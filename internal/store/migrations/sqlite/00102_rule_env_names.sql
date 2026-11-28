@@ -217,6 +217,16 @@ FROM rules AS r WHERE r.env_fault IS NOT NULL;
 DELETE FROM rule_items WHERE rule_id IN (SELECT id FROM rules WHERE env_migration = 'split');
 DELETE FROM rules WHERE env_migration = 'split';
 
+-- A faulted rule keeps every project its environment items named, as a
+-- project item: revoking it needs authority over each project of the rule,
+-- as before the upgrade, and one left with no project could not be revoked.
+-- It reaches nothing all the same, as env_fault keeps it out of evaluation.
+INSERT INTO rule_items (id, rule_id, org_id, axis, project_id, env_name, key_id, folder_path)
+SELECT 'rli_' || lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-7' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + abs(random()) % 4, 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))), f.rule_id, f.org_id, 'project', f.project_id, NULL, NULL, NULL
+FROM (SELECT DISTINCT r.id AS rule_id, r.org_id, i.project_id FROM rules AS r
+  JOIN rule_items AS i ON i.rule_id = r.id AND i.axis = 'env' AND i.project_id IS NOT NULL AND i.project_id <> ''
+  WHERE r.env_fault IS NOT NULL AND r.project_mode = 'only'
+    AND NOT EXISTS (SELECT 1 FROM rule_items AS p WHERE p.rule_id = r.id AND p.axis = 'project' AND p.project_id = i.project_id)) AS f;
 DELETE FROM rule_items WHERE axis = 'env' AND rule_id IN (SELECT id FROM rules WHERE env_fault IS NOT NULL);
 UPDATE rules SET env_mode = 'only' WHERE env_fault IS NOT NULL;
 

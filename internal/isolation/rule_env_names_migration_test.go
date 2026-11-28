@@ -848,6 +848,8 @@ func testRuleEnvNamesMigrationKeepsDelegatedRevoke(t *testing.T, cfg store.Confi
 		`INSERT INTO principals (id, kind, created_at) VALUES ('usr_rvmgr', 'human', ` + at + `)`,
 		`INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_rvmgr_a', 'usr_rvmgr', 'manage-members', 'org_rv', 'prj_rva', 'env_rva_dev', ` + at + `)`,
 		`INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_rvmgr_b', 'usr_rvmgr', 'manage-members', 'org_rv', 'prj_rvb', 'env_rvb_prod', ` + at + `)`,
+		`INSERT INTO principals (id, kind, created_at) VALUES ('usr_rvadmin', 'human', ` + at + `)`,
+		`INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_rvadmin', 'usr_rvadmin', 'manage-members', 'org_rv', 'prj_rvb', NULL, ` + at + `)`,
 	}
 	legacy := []string{
 		`INSERT INTO rules (id, principal_id, capability, org_id, project_mode, env_mode, key_mode, created_by, created_at) VALUES ('rul_rvdiff', 'usr_rvtarget', 'read', 'org_rv', 'only', 'only', 'all', 'usr_rvmgr', ` + at + `)`,
@@ -855,6 +857,10 @@ func testRuleEnvNamesMigrationKeepsDelegatedRevoke(t *testing.T, cfg store.Confi
 		`INSERT INTO rule_items (id, rule_id, org_id, axis, project_id, env_id, key_id, folder_path) VALUES ('rli_rv_pb', 'rul_rvdiff', 'org_rv', 'project', 'prj_rvb', NULL, NULL, NULL)`,
 		`INSERT INTO rule_items (id, rule_id, org_id, axis, project_id, env_id, key_id, folder_path) VALUES ('rli_rv_ea', 'rul_rvdiff', 'org_rv', 'env', 'prj_rva', 'env_rva_dev', NULL, NULL)`,
 		`INSERT INTO rule_items (id, rule_id, org_id, axis, project_id, env_id, key_id, folder_path) VALUES ('rli_rv_eb', 'rul_rvdiff', 'org_rv', 'env', 'prj_rvb', 'env_rvb_prod', NULL, NULL)`,
+		// rul_rvorph names prod in rvb but no project: 00102 faults it and
+		// deletes its environment item, and it must still be revocable.
+		`INSERT INTO rules (id, principal_id, capability, org_id, project_mode, env_mode, key_mode, created_by, created_at) VALUES ('rul_rvorph', 'usr_rvtarget', 'read', 'org_rv', 'only', 'only', 'all', 'usr_rvmgr', ` + at + `)`,
+		`INSERT INTO rule_items (id, rule_id, org_id, axis, project_id, env_id, key_id, folder_path) VALUES ('rli_rv_ob', 'rul_rvorph', 'org_rv', 'env', 'prj_rvb', 'env_rvb_prod', NULL, NULL)`,
 	}
 	for i, stmt := range append(slices.Clone(base), legacy...) {
 		if err := exec(stmt); err != nil {
@@ -892,8 +898,11 @@ func testRuleEnvNamesMigrationKeepsDelegatedRevoke(t *testing.T, cfg store.Confi
 			ids = append(ids, id[:strings.Index(id, "'")])
 		}
 	}
-	if len(ids) != 2 {
-		t.Fatalf("migrated rules %v, want one per project", ids)
+	if len(ids) != 3 || !slices.Contains(ids, "rul_rvorph") {
+		t.Fatalf("migrated rules %v, want one per project of rul_rvdiff and rul_rvorph", ids)
+	}
+	if got := lines(`SELECT i.axis || ':' || i.project_id FROM rule_items AS i WHERE i.rule_id = 'rul_rvorph'`); !slices.Equal(got, []string{"project:prj_rvb"}) {
+		t.Errorf("faulted rul_rvorph items %v, want the project its environment item named", got)
 	}
 	// Each part holds one project and that project's own name.
 	if got := lines(`SELECT p.project_id || '/' || n.env_name FROM rules AS r
@@ -902,7 +911,18 @@ func testRuleEnvNamesMigrationKeepsDelegatedRevoke(t *testing.T, cfg store.Confi
 		WHERE r.principal_id = 'usr_rvtarget' ORDER BY 1`); !slices.Equal(got, []string{"prj_rva/dev", "prj_rvb/prod"}) {
 		t.Fatalf("migrated parts select %v, want [prj_rva/dev prj_rvb/prod]", got)
 	}
+	// A faulted rule revokes as an invalid one: an environment manager is
+	// refused and a manager over its whole project succeeds.
+	if err := svc.Revoke(ctx, service.LocalPrincipal("usr_rvmgr"), "org_rv", "rul_rvorph"); err == nil {
+		t.Fatal("the manager of one environment revoked the faulted rul_rvorph")
+	}
+	if err := svc.Revoke(ctx, service.LocalPrincipal("usr_rvadmin"), "org_rv", "rul_rvorph"); err != nil {
+		t.Fatalf("revoke the faulted rul_rvorph by the manager of its project: %v (migrated rows %q)", err, migrated)
+	}
 	for _, id := range ids {
+		if id == "rul_rvorph" {
+			continue
+		}
 		if err := svc.Revoke(ctx, service.LocalPrincipal("usr_rvmgr"), "org_rv", id); err != nil {
 			t.Fatalf("revoke migrated rule %s by the manager of its environments: %v (migrated rows %q)", id, err, migrated)
 		}
