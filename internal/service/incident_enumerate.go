@@ -567,25 +567,32 @@ func orgMemberCandidates(ctx context.Context, az *authz.TxAuthorizer, org domain
 // still finds its member; collectOrg lists a selected account only while it is
 // not contained.
 func selectedAccount(ctx context.Context, az *authz.TxAuthorizer, p domain.PrincipalID) (bool, error) {
-	return az.IncidentMemberAccountExists(ctx, p)
+	account, active, err := az.IncidentMemberAccountExists(ctx, p)
+	return account && active, err
 }
 
-// incidentSelectsMember is the owners' check that an org incident selects the
-// principal as a member: the predicate collectOrg lists by, without its
-// containment filter. The owners refuse exactly what the incident did not select.
+// incidentMember is the owners' check against an org incident's selection. A
+// member is a candidate (a grant or rule in the org) that is a human principal
+// with an account row; the incident selects it while its privacy is active
+// (selectedAccount, the predicate collectOrg lists by, without its containment
+// filter). The owners answer not found for a principal that is no member. A
+// member whose privacy was restricted after the incident listed it is no longer
+// selected: its owners write nothing to it and confirm only what is already in
+// place (account.contain an account already contained, rotation.halt a rotation
+// already halted with the incident reason), and answer not found otherwise. So a
+// resume after a lost ledger update still finishes the item, and the restriction
+// is left as it is (privacy erasure of a contained account wins).
 //
 // shortcut: reads the org's grant and rule lines per item, so the cost grows with
 // the org's membership; upgrade to a per-principal read of the same predicate when
 // org incidents list many items in large orgs.
-func incidentSelectsMember(ctx context.Context, az *authz.TxAuthorizer, org domain.OrgID, p domain.PrincipalID) (bool, error) {
+func incidentMember(ctx context.Context, az *authz.TxAuthorizer, org domain.OrgID, p domain.PrincipalID) (member, selected bool, err error) {
 	_, _, candidates, err := orgMemberCandidates(ctx, az, org)
-	if err != nil {
-		return false, err
+	if err != nil || !slices.Contains(candidates, p) {
+		return false, false, err
 	}
-	if !slices.Contains(candidates, p) {
-		return false, nil
-	}
-	return selectedAccount(ctx, az, p)
+	account, active, err := az.IncidentMemberAccountExists(ctx, p)
+	return account, account && active, err
 }
 
 func (s *Incidents) collectOrg(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, a incidentAccess, now time.Time, c *collector) error {
@@ -615,21 +622,16 @@ func (s *Incidents) collectOrg(ctx context.Context, r store.Repos, az *authz.TxA
 		members[p] = true
 		if listed >= maxSourceItems || !c.spend(4) {
 			c.truncated(domain.OwnerAccountContain, a.scopeID, scope)
-			isAccount := func(p domain.PrincipalID) (bool, error) {
-				_, err := az.AccountByPrincipal(ctx, p)
-				if errors.Is(err, domain.ErrNotFound) {
-					return false, nil
-				}
-				return err == nil, err
-			}
+			// The unreached members are named by the same selection.
+			isAccount := func(p domain.PrincipalID) (bool, error) { return selectedAccount(ctx, az, p) }
 			if err := c.truncateUnreachedRotations(candidates[i:], reached, a.scopeID, scope, isAccount); err != nil {
 				return err
 			}
 			break
 		}
 		reached[p] = true
-		// The owners check the same selection (incidentSelectsMember); listing also
-		// skips an account that is already contained.
+		// The owners check the same selection (incidentMember); listing also skips
+		// an account that is already contained.
 		if ok, err := selectedAccount(ctx, az, p); err != nil {
 			return err
 		} else if !ok {

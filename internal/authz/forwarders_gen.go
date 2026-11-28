@@ -728,9 +728,9 @@ func (a *TxAuthorizer) IncidentItems(ctx context.Context, incidentID, afterID st
 }
 
 // IncidentMemberAccountExists reports whether a principal is a human with an
-// account row whose privacy is active, whatever its containment: an org
-// incident's member selection, which its owners check after containing.
-func (a *TxAuthorizer) IncidentMemberAccountExists(ctx context.Context, p domain.PrincipalID) (bool, error) {
+// account row, and whether its privacy is active, whatever its containment: an
+// org incident's member selection, which its owners check after containing.
+func (a *TxAuthorizer) IncidentMemberAccountExists(ctx context.Context, p domain.PrincipalID) (account, active bool, err error) {
 	return a.r.IncidentMemberAccountExists(ctx, p)
 }
 

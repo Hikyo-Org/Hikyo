@@ -1186,7 +1186,12 @@ func (r *Resolver) SessionExistsInInstance(ctx context.Context, id string) (bool
 }
 
 // IncidentMemberAccountExists reports whether a principal is a human with an
-// account row whose privacy is active, whatever its containment.
-func (r *Resolver) IncidentMemberAccountExists(ctx context.Context, p domain.PrincipalID) (bool, error) {
-	return r.countByID(ctx, r.sq.IncidentMemberAccountExists, r.pg.IncidentMemberAccountExists, string(p))
+// account row, and whether its privacy is active, whatever its containment.
+func (r *Resolver) IncidentMemberAccountExists(ctx context.Context, p domain.PrincipalID) (account, active bool, err error) {
+	if r.sq != nil {
+		row, err := r.sq.IncidentMemberAccountExists(ctx, string(p))
+		return row.Accounts > 0, row.Active > 0, err
+	}
+	row, err := r.pg.IncidentMemberAccountExists(ctx, string(p))
+	return row.Accounts > 0, row.Active > 0, err
 }

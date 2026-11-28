@@ -1455,20 +1455,28 @@ func (q *Queries) HoldRestoredRotations(ctx context.Context, updatedAt string) e
 }
 
 const incidentMemberAccountExists = `-- name: IncidentMemberAccountExists :one
-SELECT COUNT(*) FROM accounts JOIN principals ON principals.id = accounts.principal_id
-WHERE accounts.principal_id = ?1 AND principals.kind = 'human' AND principals.privacy_state = 'active'
+SELECT COUNT(*) AS accounts, COUNT(CASE WHEN principals.privacy_state = 'active' THEN 1 END) AS active
+FROM accounts JOIN principals ON principals.id = accounts.principal_id
+WHERE accounts.principal_id = ?1 AND principals.kind = 'human'
 `
 
-// Incident member selection: whether a principal is a human with an account row
-// whose privacy is active, whatever its containment, so an org incident's owner
-// resumed after account.contain still finds the member its listing selected.
-// hikyo:reason Incident member selection drops only the containment condition: the org incident's owners check a member they may already have contained, inside the incident's own authorized transaction, and only a count is returned.
+type IncidentMemberAccountExistsRow struct {
+	Accounts int64
+	Active   int64
+}
+
+// Incident member selection: whether a principal is a human with an account row,
+// and whether its privacy is active, whatever its containment, so an org
+// incident's owner resumed after account.contain still finds the member its
+// listing selected, and one resumed after a privacy restriction can tell a member
+// it may only confirm from a principal the incident never selected.
+// hikyo:reason Incident member selection drops only the containment condition: the org incident's owners check a member they may already have contained, inside the incident's own authorized transaction, and only counts are returned.
 // hikyo:authn-resolution
-func (q *Queries) IncidentMemberAccountExists(ctx context.Context, id string) (int64, error) {
+func (q *Queries) IncidentMemberAccountExists(ctx context.Context, id string) (IncidentMemberAccountExistsRow, error) {
 	row := q.db.QueryRowContext(ctx, incidentMemberAccountExists, id)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+	var i IncidentMemberAccountExistsRow
+	err := row.Scan(&i.Accounts, &i.Active)
+	return i, err
 }
 
 const insertAccount = `-- name: InsertAccount :exec

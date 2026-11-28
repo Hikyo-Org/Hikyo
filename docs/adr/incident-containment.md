@@ -342,6 +342,12 @@ Replacement stays with the existing owners, and the ledger orders and records it
 - Effective authority needs both states active. Privacy release does not lift
   containment, and containment release does not lift a privacy restriction. Privacy
   erasure of a contained account wins; the ledger keeps pseudonymous references only.
+- An org incident selects a member only while its privacy is active. A member restricted
+  after the listing is left as privacy holds it: the `account.contain` and `rotation.halt`
+  owners write nothing to it, and a resume confirms only what is already in place (an
+  account already contained, a rotation already halted with the incident reason), so a
+  crash that lost the ledger update still ends `done`. Anything else answers not found
+  and is attested.
 - One census. A contained or restricted principal is not a `manage-members` holder, so
   containing one manager reduces the count the other safeguard sees, and the second
   refusal is correct.
@@ -423,6 +429,10 @@ principal is contained, so a contained account would still have a scheduler acti
   each read their own state (Concurrency and fencing), so the rotation halt may run before,
   after or without the containment. The owner refuses an incident that is not an account or
   org incident, and a rotation whose authority is not an account the incident selects.
+  An org member restricted by privacy after the incident listed it is no longer selected:
+  the owner writes nothing to it and confirms the item only when the rotation is already
+  halted with the incident reason (a halt whose ledger update was lost), and refuses it
+  otherwise.
 - Release never resumes a halted rotation (O4). An operator resumes it through the
   rotation's own owner, as for any halt.
 - Authority is the account-scope containment authority: `credential-reset` at the owning

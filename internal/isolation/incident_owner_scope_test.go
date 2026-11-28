@@ -406,3 +406,180 @@ func TestIncidentRotationHaltConfirmsADeletedRotation(t *testing.T) {
 		}
 	})
 }
+
+func restrictPrincipal(t *testing.T, db *store.DB, p domain.PrincipalID) {
+	t.Helper()
+	execRaw(t, db, `UPDATE principals SET privacy_state='restricted', session_generation=session_generation+1 WHERE id='`+string(p)+`'`)
+}
+
+// A containment or halt that landed, with its ledger update lost, is finished by
+// the next resume even after privacy restricted the member since the listing:
+// the owners confirm what is already in place and write nothing to the account.
+func TestIncidentOrgResumeConfirmsWorkDoneBeforeAPrivacyRestriction(t *testing.T) {
+	t.Run("contain", func(t *testing.T) {
+		forEngines(t, func(t *testing.T, db *store.DB) {
+			w := newIncidentWorld(t, db)
+			w.realOwners()
+			seedContainMember(t, db, "usr_member", [2]string{"read", "'org_a'"})
+			inc := w.openOrg(t, incResponder)
+			key := "account.contain|account|usr_member"
+			if _, listed := w.itemMap(t, incResponder, inc)[key]; !listed {
+				t.Fatal("the org incident does not list its member")
+			}
+			// The owner commits; the ledger update is lost, so the item stays open.
+			if res := w.resumeOwner(t, incResponder, inc, domain.OwnerAccountContain, domain.ObjectKindAccount, "usr_member", "org_a"); res != service.OwnerConfirmed {
+				t.Fatalf("contain = %v, want confirmed", res)
+			}
+			stamp := `SELECT CAST(contained_at AS TEXT) FROM principals WHERE id='usr_member'`
+			at := queryString(t, db, stamp)
+			restrictPrincipal(t, db, "usr_member")
+			w.resume(t, incResponder, inc)
+			if got := w.itemMap(t, incResponder, inc)[key]; got != "done/" {
+				t.Errorf("contain item after resume = %q, want done", got)
+			}
+			if got := w.containmentState(t, "usr_member"); got != "contained" {
+				t.Errorf("the member is %q, want contained", got)
+			}
+			if got := queryString(t, db, `SELECT privacy_state FROM principals WHERE id='usr_member'`); got != "restricted" {
+				t.Errorf("the member's privacy is %q, want restricted", got)
+			}
+			if got := queryString(t, db, stamp); got != at {
+				t.Errorf("the member's containment moved from %s to %s: the resume writes nothing", at, got)
+			}
+		})
+	})
+	t.Run("halt", func(t *testing.T) {
+		forEngines(t, func(t *testing.T, db *store.DB) {
+			r := newRotationIncident(t, db)
+			inc := r.w.openOrg(t, incResponder)
+			if _, listed := r.w.itemMap(t, incResponder, inc)[r.key()]; !listed {
+				t.Fatal("the org incident does not list the member's rotation")
+			}
+			if res := r.w.resumeOwner(t, incResponder, inc, domain.OwnerRotationHalt, domain.ObjectKindRotation, r.rot.ID, r.scope()); res != service.OwnerConfirmed {
+				t.Fatalf("halt = %v, want confirmed", res)
+			}
+			gen := `SELECT CAST(generation AS TEXT) FROM rotations WHERE id='` + r.rot.ID + `'`
+			before := queryString(t, db, gen)
+			restrictPrincipal(t, db, alice)
+			r.w.resume(t, incResponder, inc)
+			if got := r.w.itemMap(t, incResponder, inc)[r.key()]; got != "done/" {
+				t.Errorf("halt item after resume = %q, want done", got)
+			}
+			if r.state(t) != store.RotationStateHalted {
+				t.Errorf("rotation state = %q, want halted", r.state(t))
+			}
+			if got := queryString(t, db, gen); got != before {
+				t.Errorf("rotation generation moved from %s to %s: the resume writes nothing", before, got)
+			}
+			if n := r.w.correlated(t, "rotation.configured", inc); n != 1 {
+				t.Errorf("%d rotation events, want 1: the resume writes nothing", n)
+			}
+		})
+	})
+}
+
+// A member restricted by privacy after the listing, with nothing yet done, is
+// left alone: neither owner writes to it, and both answer not found. A rotation
+// halted for another reason is not the incident's halt and is not found either.
+func TestIncidentOrgOwnersLeaveARestrictedMemberUntouched(t *testing.T) {
+	for _, c := range []struct{ name, setup string }{
+		{"active", ``},
+		{"halted_otherwise", `UPDATE rotations SET state='halted', halt_reason='exhausted', next_run_at=NULL`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			forEngines(t, func(t *testing.T, db *store.DB) {
+				r := newRotationIncident(t, db)
+				inc := r.w.openOrg(t, incResponder)
+				items := r.w.itemMap(t, incResponder, inc)
+				if _, listed := items["account.contain|account|"+string(alice)]; !listed {
+					t.Fatal("the org incident does not list its member")
+				}
+				if c.setup != "" {
+					execRaw(t, db, c.setup)
+				}
+				before := r.state(t)
+				if c.setup != "" && before != store.RotationStateHalted {
+					t.Fatalf("setup left the rotation %q", before)
+				}
+				restrictPrincipal(t, db, alice)
+				r.w.ownerRefusedNotFound(t, incResponder, inc, domain.OwnerAccountContain, domain.ObjectKindAccount, string(alice), "org_a")
+				if got := r.w.containmentState(t, alice); got != "none" {
+					t.Errorf("a restricted member is %q, want none", got)
+				}
+				r.w.ownerRefusedNotFound(t, incResponder, inc, domain.OwnerRotationHalt, domain.ObjectKindRotation, r.rot.ID, r.scope())
+				if got := r.state(t); got != before {
+					t.Errorf("rotation state = %q, want %q unchanged", got, before)
+				}
+				if n := r.w.correlated(t, "rotation.configured", inc) + r.w.correlated(t, "incident.principal_contained", inc); n != 0 {
+					t.Errorf("%d owner events, want none", n)
+				}
+			})
+		})
+	}
+}
+
+// Opening an org incident after one of its members was contained succeeds, and
+// the listing skips the contained account.
+func TestIncidentOrgOpenSkipsAnAlreadyContainedMember(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		seedContainMember(t, db, "usr_member", [2]string{"read", "'org_a'"})
+		first := w.openOrg(t, incResponder)
+		if res := w.resumeOwner(t, incResponder, first, domain.OwnerAccountContain, domain.ObjectKindAccount, "usr_member", "org_a"); res != service.OwnerConfirmed {
+			t.Fatalf("contain = %v, want confirmed", res)
+		}
+		if _, err := w.svc.Close(t.Context(), w.as(incResponder), first, true); err != nil {
+			t.Fatal(err)
+		}
+		second := w.openOrg(t, incResponder)
+		if second == first {
+			t.Fatal("the second open returned the first incident")
+		}
+		items := w.itemMap(t, incResponder, second)
+		if got, listed := items["account.contain|account|usr_member"]; listed {
+			t.Errorf("the second org incident lists the contained member: %q", got)
+		}
+		if _, listed := items["account.contain|account|"+string(incTarget)]; !listed {
+			t.Errorf("the second org incident does not list its uncontained member: %v", items)
+		}
+	})
+}
+
+// Each org member costs exactly four lookups (selection, account, grants and
+// footprint) and each listed member's rotation page one more. org_b's candidates
+// are its responder and bob, who have no account row, and two members with
+// accounts: a budget of 4*4+2 lists everything and one lookup less truncates.
+func TestIncidentOrgEnumerationChargesFourLookupsPerMember(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		seedContainMember(t, db, "usr_b1", [2]string{"read", "'org_b'"})
+		seedContainMember(t, db, "usr_b2", [2]string{"read", "'org_b'"})
+		if n := queryInt(t, db, `SELECT COUNT(DISTINCT principal_id) FROM grants WHERE org_id='org_b'`); n != 4 {
+			t.Fatalf("org_b has %d grant holders, want 4", n)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM rules WHERE org_id='org_b'`); n != 0 {
+			t.Fatalf("org_b has %d rules, want none", n)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM accounts WHERE principal_id IN (SELECT principal_id FROM grants WHERE org_id='org_b')`); n != 2 {
+			t.Fatalf("org_b has %d members with accounts, want 2", n)
+		}
+		for _, c := range []struct {
+			budget    int
+			truncated bool
+		}{{4*4 + 2, false}, {4*4 + 1, true}} {
+			w.svc.MaxLookups = c.budget
+			v, err := w.svc.Open(t.Context(), w.as(incOrgB), service.IncidentTarget{Kind: domain.IncidentScopeOrg, Scope: domain.Scope{Org: "org_b"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			items := w.itemMap(t, incOrgB, v.Incident.ID)
+			if got := hasTruncatedRow(items); got != c.truncated {
+				t.Errorf("budget %d: truncated = %v, want %v: %v", c.budget, got, c.truncated, items)
+			}
+			if _, err := w.svc.Close(t.Context(), w.as(incOrgB), v.Incident.ID, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}

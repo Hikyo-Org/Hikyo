@@ -207,17 +207,19 @@ func (s *Incidents) containAccount(ctx context.Context, w ownerRun, target domai
 	}
 	// The boundary comes before any lock or containment read, so a principal
 	// outside the incident answers not found whatever its state. An org incident's
-	// boundary is its member selection; its kind and privacy reads come before the
-	// authorization below and reveal nothing the incident's own listing does not
-	// (inTx already refused a caller who cannot read the incident).
+	// boundary is its member selection (incidentMember); its kind and privacy reads
+	// come before the authorization below and reveal nothing the incident's own
+	// listing does not (inTx already refused a caller who cannot read the incident).
+	restricted := false
 	if w.inc.ScopeKind == domain.IncidentScopeOrg {
-		selected, err := incidentSelectsMember(ctx, w.az, w.inc.OrgID, target)
+		member, selected, err := incidentMember(ctx, w.az, w.inc.OrgID, target)
 		if err != nil {
 			return OwnerUnconfirmed, err
 		}
-		if !selected {
+		if !member {
 			return OwnerUnconfirmed, domain.ErrNotFound
 		}
+		restricted = !selected
 	}
 	footprint, err := w.az.PrincipalFootprintOrgs(ctx, target)
 	if err != nil {
@@ -238,6 +240,19 @@ func (s *Incidents) containAccount(ctx context.Context, w ownerRun, target domai
 	}
 	if _, err := authorizeIncidentOp(ctx, w.az, w.caller, owning); err != nil {
 		return OwnerUnconfirmed, err
+	}
+	if restricted {
+		// Privacy restricted the member after the incident listed it. Nothing is
+		// written to the account: a containment already in place (its ledger update
+		// lost) is confirmed, anything else is not found.
+		_, contained, err := w.az.PrincipalContainedAt(ctx, target)
+		if err != nil {
+			return OwnerUnconfirmed, err
+		}
+		if !contained {
+			return OwnerUnconfirmed, domain.ErrNotFound
+		}
+		return OwnerConfirmed, nil
 	}
 	// The target and the managers of every org it manages are locked in one sorted
 	// pass, so two concurrent containments of the last two managers cannot deadlock.
@@ -405,7 +420,9 @@ func developerCredentialLive(ctx context.Context, az *authz.TxAuthorizer, org do
 // keeps its expiry. The item is confirmed only when the rotation is halted or gone;
 // a rotation a restore holds stays open. A rotation that no longer exists answers
 // confirmed (it schedules nothing), while one whose authority this incident does
-// not select answers not found. The two answers differ, and only the operator who
+// not select answers not found (an org member restricted by privacy since the
+// listing is confirmed only when its rotation is already halted with the incident
+// reason, and nothing is written; see incidentMember). The two answers differ, and only the operator who
 // holds the incident can tell them apart: the first is a fact about the rotation,
 // the second about the incident.
 func (o *incidentOwners) rotationHalt(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
@@ -441,7 +458,7 @@ func (o *incidentOwners) rotationHalt(ctx context.Context, actor Actor, item aut
 			return OwnerUnconfirmed, err
 		}
 		// The recorded authority must be an account this incident selects: the
-		// incident's own, or a member the org incident selects (incidentSelectsMember).
+		// incident's own, or a member the org incident selects (incidentMember).
 		// A principal tied to the org only through other rows, such as a SCIM user,
 		// is not selected. The check reads no containment: the halt must not depend
 		// on whether account.contain ran first.
@@ -451,12 +468,22 @@ func (o *incidentOwners) rotationHalt(ctx context.Context, actor Actor, item aut
 				return OwnerUnconfirmed, domain.ErrNotFound
 			}
 		} else {
-			selected, err := incidentSelectsMember(ctx, w.az, w.inc.OrgID, authority)
+			member, selected, err := incidentMember(ctx, w.az, w.inc.OrgID, authority)
 			if err != nil {
 				return OwnerUnconfirmed, err
 			}
-			if !selected {
+			if !member {
 				return OwnerUnconfirmed, domain.ErrNotFound
+			}
+			if !selected {
+				// Privacy restricted the authority after the incident listed the
+				// rotation. Nothing is written: a halt already in place with the
+				// incident reason (its ledger update lost) is confirmed, anything else
+				// is not found.
+				if cur.State != store.RotationStateHalted || cur.RawHaltReason != rotHaltIncident {
+					return OwnerUnconfirmed, domain.ErrNotFound
+				}
+				return OwnerConfirmed, nil
 			}
 		}
 		halted, err := w.r.Rotations().HaltForIncident(ctx, proof, cur.ID, rotHaltIncident, w.now)
