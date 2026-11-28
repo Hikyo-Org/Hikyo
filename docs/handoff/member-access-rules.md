@@ -462,3 +462,10 @@ passed the cap, so it has at most 500 projects, under `rule_ids`'s
 payload passes the registry with the first 1,000 ids and names in byte
 order and `env_items` 1001 (mutants `nolimit`, `desc`, `noitems`, `noorder`
 on SQLite, `nocollate` on Postgres).
+
+A faulted rule keeps a project item for each project its environment items
+named, so revoking it still needs authority over every project of the rule,
+as before the upgrade. Without it, a rule whose only items were
+environments in projects it did not name had no project, and revoke
+answered not found to every caller (`rul_rvorph` in
+`testRuleEnvNamesMigrationKeepsDelegatedRevoke`, both engines).

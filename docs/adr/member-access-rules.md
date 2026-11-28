@@ -491,6 +491,10 @@ this slice is narrower than D1 to D11:
 - **Resolver (D10)** answers in the web client over the org's grants, rules and key catalogue; a
   server-side resolver operation is owed. (2026-11-20: `rule.resolve` adds it to `/api/v1`, see the
   api-cli-surface amendment of that date; the CLI verb follows in #1474.)
+  (2026-11-28, owner, [#1447](https://github.com/Hikyo-Org/Hikyo/issues/1447): #1447's "Who can…?" and
+  parity criterion is met by name matching in the web model, which "Who can…?" asks through `resolve`, and in
+  the server's `rule.resolve`. The `hikyo access who-can` verb, its name matching and its tests belong to
+  #1474, not #1447.)
 
 ## Machine rules (2026-11-20)
 
