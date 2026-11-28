@@ -498,6 +498,49 @@ func TestABareFloorRecordIsMalformedAndRefuses(t *testing.T) {
 	}
 }
 
+// A floor below the stored list (here rewritten to list 3's record) is raised to the stored
+// list by the next run, even with the check off, so losing the store afterwards cannot let a
+// list between the two replace it.
+func TestEnsureFloorRaisesAFloorBelowTheStoredList(t *testing.T) {
+	f := testfixture.New(t)
+	snapshot := f.Snapshot(t)
+	directory := t.TempDir()
+	five, fiveSignature := signedList(t, f, 5)
+	online := bridgerevocation.Checker{Mode: bridgerevocation.Online, Fetcher: &scripted{list: five, signature: fiveSignature}, Directory: directory, Now: func() time.Time { return testNow }}
+	if _, err := online.Check(t.Context(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+	three, _ := signedList(t, f, 3)
+	floor := `{"floors":[{"sequence":3,"digest":"` + string(releaseidentity.Hash(three)) + `","root":"` + string(releaseidentity.Hash(f.Pinned.Root)) + `"}]}`
+	if err := os.WriteFile(filepath.Join(directory, "bridge-revocations-floor.json"), []byte(floor), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (bridgerevocation.Checker{Mode: bridgerevocation.Off, Directory: directory}).Check(t.Context(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(directory, "bridge-revocations-store.json")); err != nil {
+		t.Fatal(err)
+	}
+	four, fourSignature := signedList(t, f, 4)
+	online.Fetcher = &scripted{list: four, signature: fourSignature}
+	if _, err := online.Check(t.Context(), snapshot); err == nil || !strings.Contains(err.Error(), "floor (sequence 5)") {
+		t.Fatalf("the floor must have been raised to the stored list's sequence 5: %v", err)
+	}
+}
+
+// A store that exists but cannot be read (here a directory) refuses even with no floor file:
+// it is never read as nothing stored.
+func TestAnUnreadableStoreRefusesWithoutAFloor(t *testing.T) {
+	f := testfixture.New(t)
+	directory := t.TempDir()
+	if err := os.Mkdir(filepath.Join(directory, "bridge-revocations-store.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := (bridgerevocation.Checker{Mode: bridgerevocation.Off, Directory: directory}).Check(t.Context(), f.Snapshot(t)); err == nil {
+		t.Fatalf("an unreadable store must refuse, not read as nothing stored: %+v", result)
+	}
+}
+
 // Two binaries pinning different roots share one state directory (for example a security
 // rollback across a root rotation, then a bridge upgrade). Root B stored list 3, which revokes
 // X; a root-A run stores an old A list. Back on root B, the old B list 1 must not replace the

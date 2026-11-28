@@ -37,3 +37,21 @@ func TestRaiseFloorNeverLowersAFloorRaisedMeanwhile(t *testing.T) {
 		t.Fatalf("a lower raise must leave the floor at 9: %s %v", raw, err)
 	}
 }
+
+// ensureFloor can reach raiseFloor with a floor file that is not a valid set. Raising must
+// then refuse and leave the file as it is: overwriting it would hide a lost floor.
+func TestRaiseFloorRefusesAndKeepsAMalformedFloorFile(t *testing.T) {
+	snapshot := testfixture.New(t).Snapshot(t)
+	checker := Checker{Directory: t.TempDir()}
+	path := filepath.Join(checker.Directory, floorFile)
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checker.raiseFloor(snapshot, 9, releaseidentity.Hash([]byte("list nine"))); err == nil {
+		t.Fatal("raiseFloor must refuse a malformed floor file")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || string(raw) != "{" {
+		t.Fatalf("the malformed floor file must stay as it was: %q %v", raw, err)
+	}
+}
