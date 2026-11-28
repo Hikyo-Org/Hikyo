@@ -122,6 +122,34 @@ func countedAuthorize(t *testing.T, db *store.DB, principal domain.PrincipalID, 
 	return count, err
 }
 
+// rulesWithin is the principal's human rules bound within project of org,
+// read through the resolver the chokepoint uses.
+func rulesWithin(t *testing.T, db *store.DB, principal domain.PrincipalID, org domain.OrgID, project domain.ProjectID) []domain.Rule {
+	t.Helper()
+	ctx := t.Context()
+	var r *authn.Resolver
+	if db.Engine() == store.EnginePostgres {
+		pgtx, err := db.PG().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = pgtx.Rollback(ctx) }()
+		r = authn.NewPG(pgtx)
+	} else {
+		sqtx, err := db.SQLiteRead().BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = sqtx.Rollback() }()
+		r = authn.NewSQLite(sqtx)
+	}
+	rules, err := r.RulesWithin(ctx, principal, org, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rules
+}
+
 // countedMachineAuth resolves a presented machine credential through the real
 // chokepoint on a counting transaction, so the fixed-read discipline is
 // asserted rather than described.

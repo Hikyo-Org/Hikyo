@@ -185,13 +185,23 @@ func (r *Resolver) RuleEnvRefs(ctx context.Context, org, project string) ([]doma
 // (domain.Where.BindEnvsWithin) from one read of it, made whenever there is a
 // rule so the statements do not depend on which orgs the rules are in: a rule
 // of another org binds to no environment there, as a read of the project
-// under its own org would find none.
+// under its own org would find none. The read loads the project's
+// environments only when a rule of org names one.
 func (r *Resolver) bindRules(ctx context.Context, rules []domain.Rule, org domain.OrgID, project domain.ProjectID, confine bool) ([]domain.Rule, error) {
 	if confine {
 		if len(rules) == 0 {
 			return rules, nil
 		}
-		within, err := r.RuleEnvRefs(ctx, string(org), string(project))
+		// With no rule of org naming an environment there is nothing to
+		// bind, so the same statement reads under no org and finds none.
+		read := ""
+		for _, rule := range rules {
+			if rule.Org == org && len(rule.Where.EnvNames) != 0 {
+				read = string(org)
+				break
+			}
+		}
+		within, err := r.RuleEnvRefs(ctx, read, string(project))
 		if err != nil {
 			return nil, err
 		}

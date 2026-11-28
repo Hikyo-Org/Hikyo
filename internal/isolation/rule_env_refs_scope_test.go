@@ -129,5 +129,23 @@ func TestProjectCheckBindsRulesFromOneEnvironmentRead(t *testing.T) {
 		if _, err := check(t, scopeEnv(orgB, prjB1, envB1)); err != nil {
 			t.Fatalf("org b's rule does not reach its project: %v", err)
 		}
+		// The project's environments are loaded only when a rule of the org
+		// names one: org a's rule is bound against them, org b's against none.
+		named := func(org domain.OrgID, project domain.ProjectID, env domain.EnvID) bool {
+			for _, r := range rulesWithin(t, db, holder, org, project) {
+				if r.Org == org {
+					_, ok := r.Where.EnvName(project, env)
+					return ok
+				}
+			}
+			t.Fatalf("no rule of %s", org)
+			return false
+		}
+		if !named(orgA, prjA1, envA1) {
+			t.Error("org a's rule names dev but was bound without its project's environments")
+		}
+		if named(orgB, prjB1, envB1) {
+			t.Error("org b's rules name no environment but its project's environments were loaded")
+		}
 	})
 }
