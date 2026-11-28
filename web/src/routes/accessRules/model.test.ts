@@ -393,6 +393,10 @@ describe('reach and saving', () => {
     expect(reach(world, listed('all'), 'read', IDS.web, IDS.webDev, undefined)).toEqual({ hit: true, ok: true });
     expect(reach(world, listed('only'), 'read', IDS.web, IDS.webProd, undefined)).toEqual({ hit: true, ok: true });
     expect(reachOf(world, listed('only')).environments).toBe(2);
+    // Who can...? asks resolve, which answers the same by name.
+    const asked = { ...world, rules: [listed('all')] };
+    expect(resolve(asked, IDS.chen, 'read', IDS.web, IDS.webProd, undefined)).toMatchObject({ state: 'excepted', why: 'except prod' });
+    expect(resolve(asked, IDS.chen, 'read', IDS.web, IDS.webDev, undefined).state).toBe('yes');
     // A legacy grant has no names: its items alone, so web's prod stays out.
     const legacy: Rule = { ...listed('only'), envs: { mode: 'only', items: [{ project: PAY, environment: PROD }] } };
     expect(reach(world, legacy, 'read', IDS.web, IDS.webProd, undefined)).toEqual({ hit: false });

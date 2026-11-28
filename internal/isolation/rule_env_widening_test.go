@@ -209,7 +209,10 @@ func TestEnvironmentNamesWidenRules(t *testing.T) {
 		})
 
 		t.Run("a_rename_into_an_only_list_needs_confirmation", func(t *testing.T) {
-			// The narrowing rename above, should a focused run skip it.
+			// The narrowing rename above, should a focused run skip it. prod is
+			// restored on the way out even if a check below fails, for the
+			// subtests after it.
+			defer execRaw(t, db, "UPDATE environments SET name = 'prod' WHERE id = '"+string(envProd)+"'")
 			execRaw(t, db, "UPDATE environments SET name = 'production' WHERE id = '"+string(envProd)+"'")
 			_, err := envs.RenameConfirming(ctx, service.LocalPrincipal(envMgr), prodA1, "prod", nil, nil)
 			_ = refusedFor(t, err, envOnly)
@@ -1065,12 +1068,13 @@ func TestEnvironmentDeleteWideningExceptRules(t *testing.T) {
 			t.Fatalf("delete confirmations recorded = %d, want 1", n)
 		}
 		var names struct {
-			From *string `json:"from_name"`
-			To   *string `json:"to_name"`
+			From       *string              `json:"from_name"`
+			To         *string              `json:"to_name"`
+			Principals []domain.PrincipalID `json:"principals"`
 		}
 		if payload := queryStrings(t, db, "SELECT payload "+confirmations); json.Unmarshal([]byte(payload), &names) != nil ||
-			names.From == nil || *names.From != "prod" || names.To == nil || *names.To != "" {
-			t.Fatalf("delete confirmation payload = %s, want from_name prod and an empty to_name", payload)
+			names.From == nil || *names.From != "prod" || names.To == nil || *names.To != "" || !slices.Equal(names.Principals, []domain.PrincipalID{envExcpt}) {
+			t.Fatalf("delete confirmation payload = %s, want from_name prod, an empty to_name and principals [%s]", payload, envExcpt)
 		}
 		// The rule kept the name: a new prod is excepted again, a narrowing
 		// that needs no confirmation.
@@ -1445,14 +1449,22 @@ func TestDefinitionsApplyIndependentWidenings(t *testing.T) {
 			// The refusal shows the manager both scopes: the project gain is
 			// not merged into the environment gain of the same capability.
 			var widening *service.EnvWideningError
-			if _, err := svc.Apply(ctx, service.LocalPrincipal(alice), f.scope(), plan.ID, service.ApplyOptions{AllowDelete: true}); !errors.As(err, &widening) ||
-				!slices.ContainsFunc(widening.Gains, func(g service.WideningGain) bool {
-					return g.Principal == excepting && g.Capability == domain.CapRead && len(g.Envs) == 0
-				}) ||
-				!slices.ContainsFunc(widening.Gains, func(g service.WideningGain) bool {
-					return g.Principal == excepting && g.Capability == domain.CapRead && slices.Equal(g.Envs, []domain.EnvID{domain.EnvID(f.env)})
-				}) {
-				t.Fatalf("unconfirmed apply = %v, gains %+v, want a project gain and a gain on %s", err, widening, f.env)
+			_, err := svc.Apply(ctx, service.LocalPrincipal(alice), f.scope(), plan.ID, service.ApplyOptions{AllowDelete: true})
+			if !errors.As(err, &widening) {
+				t.Fatalf("unconfirmed apply = %v, want a widening refusal", err)
+			}
+			// Exactly a project gain and a gain on f.env, both read over every key.
+			var got []string
+			for _, g := range widening.Gains {
+				if g.Principal == excepting {
+					got = append(got, fmt.Sprintf("%s %v every-key=%t", g.Capability, g.Envs, g.Keys == nil))
+				}
+			}
+			want := []string{fmt.Sprintf("%s [] every-key=true", domain.CapRead), fmt.Sprintf("%s [%s] every-key=true", domain.CapRead, f.env)}
+			slices.Sort(got)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Fatalf("unconfirmed apply gains %+v, want for %s exactly a project gain and a gain on %s, read over every key", widening.Gains, excepting, f.env)
 			}
 			planRefused(t, f, plan, excepting)
 			confirmedOnly(t, "env_def_envjoint_prod", excepting)

@@ -359,14 +359,14 @@ func runAllProjectsRules(t *testing.T, db *store.DB) {
 			if err := f.rules.Revoke(ctx, actor, orgAP, held.ID); !errors.Is(err, service.ErrRuleAllProjectsAuthority) {
 				t.Errorf("%s revokes a named all-projects rule = %v, want ErrRuleAllProjectsAuthority", manager, err)
 			}
+			if _, err := f.rules.Replace(ctx, actor, service.ReplaceRulesSpec{Org: orgAP, Target: apHolder, Create: []service.RuleSpec{named}}); !errors.Is(err, service.ErrRuleAllProjectsAuthority) {
+				t.Errorf("%s replaces into a named all-projects rule = %v, want ErrRuleAllProjectsAuthority", manager, err)
+			}
 			if manager == apDevMgr {
 				continue // it holds no explicit rule over every project to replace with
 			}
 			if _, err := f.rules.Replace(ctx, actor, service.ReplaceRulesSpec{Org: orgAP, Target: apHolder, Revoke: []string{held.ID}, Create: []service.RuleSpec{every}}); !errors.Is(err, service.ErrRuleAllProjectsAuthority) {
 				t.Errorf("%s replaces a named all-projects rule = %v, want ErrRuleAllProjectsAuthority", manager, err)
-			}
-			if _, err := f.rules.Replace(ctx, actor, service.ReplaceRulesSpec{Org: orgAP, Target: apHolder, Create: []service.RuleSpec{named}}); !errors.Is(err, service.ErrRuleAllProjectsAuthority) {
-				t.Errorf("%s replaces into a named all-projects rule = %v, want ErrRuleAllProjectsAuthority", manager, err)
 			}
 		}
 		if ruleCount(t, db, held.ID) != 1 {
