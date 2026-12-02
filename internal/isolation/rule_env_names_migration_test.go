@@ -2,6 +2,7 @@ package isolation
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -913,8 +914,11 @@ func testRuleEnvNamesMigrationKeepsDelegatedRevoke(t *testing.T, cfg store.Confi
 	}
 	// A faulted rule revokes as an invalid one: an environment manager is
 	// refused and a manager over its whole project succeeds.
-	if err := svc.Revoke(ctx, service.LocalPrincipal("usr_rvmgr"), "org_rv", "rul_rvorph"); err == nil {
-		t.Fatal("the manager of one environment revoked the faulted rul_rvorph")
+	if err := svc.Revoke(ctx, service.LocalPrincipal("usr_rvmgr"), "org_rv", "rul_rvorph"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("revoke of the faulted rul_rvorph by the manager of one environment = %v, want domain.ErrNotFound", err)
+	}
+	if ruleCount(t, db, "rul_rvorph") != 1 {
+		t.Fatal("a refused revoke removed the faulted rul_rvorph")
 	}
 	if err := svc.Revoke(ctx, service.LocalPrincipal("usr_rvadmin"), "org_rv", "rul_rvorph"); err != nil {
 		t.Fatalf("revoke the faulted rul_rvorph by the manager of its project: %v (migrated rows %q)", err, migrated)

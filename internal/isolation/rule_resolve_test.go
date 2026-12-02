@@ -331,10 +331,23 @@ func runRuleResolveIsolation(t *testing.T, db *store.DB) {
 // (#1447): an "all except prod" rule over two projects is excepted in both
 // prods, including a prod created after the rule, and reaches their dev.
 func TestRuleResolveMatchesNamesAcrossProjects(t *testing.T) {
+	for name, where := range map[string]domain.Where{
+		"two_projects": {Projects: []domain.ProjectID{prjA1, prjA2}, EnvMode: domain.AxisAll, EnvNames: []string{"prod"}, KeyMode: domain.AxisAll},
+		"all_projects": {AllProjects: true, EnvMode: domain.AxisAll, EnvNames: []string{"prod"}, KeyMode: domain.AxisAll},
+	} {
+		t.Run(name, func(t *testing.T) { testRuleResolveMatchesNames(t, where) })
+	}
+}
+
+func testRuleResolveMatchesNames(t *testing.T, where domain.Where) {
+	t.Helper()
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		f := seedRulesFixture(t, db)
-		rule := f.create(t, orgAdmin, service.RuleSpec{Target: ivan, Capability: domain.CapRead, Org: orgA,
-			Where: domain.Where{Projects: []domain.ProjectID{prjA1, prjA2}, EnvMode: domain.AxisAll, EnvNames: []string{"prod"}, KeyMode: domain.AxisAll}})
+		spec := service.RuleSpec{Target: ivan, Capability: domain.CapRead, Org: orgA, Where: where}
+		if where.AllProjects {
+			spec = claimAll(t, db, spec)
+		}
+		rule := f.create(t, orgAdmin, spec)
 		ivanAt := func(s domain.Scope) service.AccessView {
 			t.Helper()
 			views, err := f.rules.Resolve(t.Context(), service.LocalPrincipal(orgAdmin), s, domain.CapRead, "")

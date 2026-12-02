@@ -323,8 +323,8 @@ apply when the implementing pull request merges.
   any rule may. Single-key items stay refused on such a rule, and machines never hold one. The 500
   bound counts the rule as a v1 response can list it: projects × (1 + folders + names), names
   being a revision-22 field with their own bound. A rule over named projects counts
-  projects × (1 + names) + key items, and the upgrade splits any rule it would convert above
-  500, so every listed rule can be saved again.
+  projects × (1 + names) + key items, and the upgrade faults any rule above 500 items, so every
+  other listed rule can be saved again.
 - **D7 with names.** Only an organization- or instance-scope grant, or another all-projects rule
   whose selector holds the names, covers a future project. A manager holding Manage access only
   through project-bound rules, or holding an all-projects rule over other names, is refused.
@@ -370,7 +370,8 @@ apply when the implementing pull request merges.
   - A rule that did not validate before the upgrade (`Rule.Validate`, and `CheckMachineRule` for a
     machine's) reached nothing, since resolution drops it; a split part could validate and widen
     its reach. Such a rule fails closed as below, before any split or conversion, with a fault
-    saying it never formed a valid rule. This covers more than `MaxRuleItems` items, a project
+    saying it never formed a valid rule. This applies option (c); the owner did not decide the
+    individual cases. This covers more than `MaxRuleItems` items, a project
     named twice, an item naming an empty project, environment or key id, a key or folder named
     twice in a project, a key or folder item outside the rule's projects, `key_mode` *only* with no
     key, key narrowing on `pin` or a whole-project capability, and a machine rule over more than one
@@ -387,6 +388,8 @@ apply when the implementing pull request merges.
     `manage-adapters`) that holds environment items. Such a rule never validated and reached
     nothing; split, a project without items would get a valid whole-project rule, so it fails
     closed before the split or the conversion. Only a corrupted database holds such a rule.
+    A faulted rule over listed projects keeps a project item for each project its environment items
+    named, so the projects revoking it needs are those of before the upgrade.
     A rule carrying a `fault` is treated as invalid whatever its selector, so revoking it takes the
     invalid-rule path: `OpRuleRevoke` on every project of the rule (the organization's current
     projects, for an all-projects rule), plus, for an all-projects rule, a `manage-members` grant at
@@ -491,10 +494,10 @@ this slice is narrower than D1 to D11:
 - **Resolver (D10)** answers in the web client over the org's grants, rules and key catalogue; a
   server-side resolver operation is owed. (2026-11-20: `rule.resolve` adds it to `/api/v1`, see the
   api-cli-surface amendment of that date; the CLI verb follows in #1474.)
-  (2026-11-28, owner, [#1447](https://github.com/Hikyo-Org/Hikyo/issues/1447): #1447's "Who can…?" and
-  parity criterion is met by name matching in the web model, which "Who can…?" asks through `resolve`, and in
-  the server's `rule.resolve`. The `hikyo access who-can` verb, its name matching and its tests belong to
-  #1474, not #1447.)
+  (2026-11-28, owner: name matching in the `hikyo access who-can` verb belongs to #1474, not
+  [#1447](https://github.com/Hikyo-Org/Hikyo/issues/1447).) The web model, which "Who can…?" asks through
+  `resolve`, and the server's `rule.resolve` match by name; `model.test.ts` and
+  `TestRuleResolveMatchesNamesAcrossProjects` cover it.
 
 ## Machine rules (2026-11-20)
 
