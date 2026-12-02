@@ -20,7 +20,8 @@ func TestTruncateUnreachedRotationsBoundsTheRowsAtTheSourceCap(t *testing.T) {
 	for i := 0; i < maxSourceItems+5; i++ {
 		rest = append(rest, domain.PrincipalID(fmt.Sprintf("usr_%05d", i)))
 	}
-	c := newCollector(0)
+	// The budget is not what this test cuts at: the source cap is.
+	c := newCollector(1 << 20)
 	// A principal that is no account (usr_machine) never gets a row and takes no slot.
 	isAccount := func(p domain.PrincipalID) (bool, error) { return p != "usr_machine", nil }
 	if err := c.truncateUnreachedRotations(rest, reached, "org_a", scope, isAccount); err != nil {
@@ -67,11 +68,12 @@ func TestTruncateUnreachedRotationsBoundsTheRowsAtTheSourceCap(t *testing.T) {
 	}
 }
 
-// Each account read of the truncation path spends from the lookup budget: a long
-// unreached tail of non-accounts cannot run past it, and the members left are
-// covered by one scope row.
+// Each account check of the truncation path spends its reads from the lookup
+// budget: a long unreached tail of non-accounts cannot run past it, and the
+// members left are covered by one scope row.
 func TestTruncateUnreachedRotationsChargesItsAccountReadsToTheBudget(t *testing.T) {
-	const budget = 7
+	const checks = 3
+	const budget = checks*tailCheckLookups + 1
 	scope := domain.Scope{Org: "org_a"}
 	var rest []domain.PrincipalID
 	for i := 0; i < 1000; i++ {
@@ -83,8 +85,8 @@ func TestTruncateUnreachedRotationsChargesItsAccountReadsToTheBudget(t *testing.
 	if err := c.truncateUnreachedRotations(rest, map[domain.PrincipalID]bool{}, "org_a", scope, isAccount); err != nil {
 		t.Fatal(err)
 	}
-	if reads != budget || c.lookups != budget {
-		t.Fatalf("account reads = %d, lookups charged = %d, want %d", reads, c.lookups, budget)
+	if reads != checks || c.lookups != checks*tailCheckLookups {
+		t.Fatalf("account checks = %d, lookups charged = %d, want %d and %d", reads, c.lookups, checks, checks*tailCheckLookups)
 	}
 	if len(c.cands) != 1 || c.cands[0].id != "org_a" || c.cands[0].reason != domain.ReasonEnumerationTruncated {
 		t.Fatalf("candidates = %+v, want one scope-level truncation row", c.cands)

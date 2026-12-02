@@ -3,6 +3,7 @@ package isolation
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -582,4 +583,50 @@ func TestIncidentOrgEnumerationChargesFourLookupsPerMember(t *testing.T) {
 			}
 		}
 	})
+}
+
+// The truncation tail names an unreached member by the listing's own predicate,
+// so a member already contained gets no rotation row there either. org_b's
+// candidates run usr_b1, usr_b2, usr_bob, then its responder: a budget of 7 lists
+// usr_b1 (four lookups and one rotation page), leaves usr_b2 to the tail (two
+// lookups), and covers the rest with one scope row.
+func TestIncidentOrgTruncationTailSkipsAnAlreadyContainedMember(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		contained bool
+	}{{"uncontained", false}, {"contained", true}} {
+		t.Run(c.name, func(t *testing.T) {
+			forEngines(t, func(t *testing.T, db *store.DB) {
+				w := newIncidentWorld(t, db)
+				seedContainMember(t, db, "usr_b1", [2]string{"read", "'org_b'"})
+				seedContainMember(t, db, "usr_b2", [2]string{"read", "'org_b'"})
+				if c.contained {
+					execRaw(t, db, `UPDATE principals SET containment_state='contained' WHERE id='usr_b2'`)
+				}
+				w.svc.MaxLookups = 7
+				v, err := w.svc.Open(t.Context(), w.as(incOrgB), service.IncidentTarget{Kind: domain.IncidentScopeOrg, Scope: domain.Scope{Org: "org_b"}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				items := w.itemMap(t, incOrgB, v.Incident.ID)
+				named := func(id string) bool {
+					for k, v := range items {
+						if strings.HasPrefix(k, string(domain.OwnerRotationHalt)+"|") && strings.HasSuffix(k, "|"+id) && v == "unknown/enumeration_truncated" {
+							return true
+						}
+					}
+					return false
+				}
+				if _, listed := items["account.contain|account|usr_b1"]; !listed {
+					t.Fatalf("usr_b1 is not listed: %v", items)
+				}
+				if !named("org_b") {
+					t.Fatalf("no scope-level truncation row: %v", items)
+				}
+				if got := named("usr_b2"); got == c.contained {
+					t.Errorf("usr_b2 tail row = %v, want %v: %v", got, !c.contained, items)
+				}
+			})
+		})
+	}
 }
