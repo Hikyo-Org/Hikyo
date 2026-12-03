@@ -139,6 +139,31 @@ func TestIncidentOrgReopenAddsNoItemForAMemberItContained(t *testing.T) {
 	})
 }
 
+// An incident already open picks up a contained member's rotation it has no item
+// for when it is opened again, and only that.
+func TestIncidentOrgReopenAddsAContainedMembersMissingRotation(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		r := newRotationIncident(t, db)
+		id := r.w.openOrg(t, incResponder)
+		r.w.resume(t, incResponder, id)
+		seedRotation(t, db, "rot_late", "org_a", "prj_a1", "env_a1", alice)
+		v, err := r.w.svc.Open(t.Context(), r.w.as(incResponder), service.IncidentTarget{Kind: domain.IncidentScopeOrg, Scope: domain.Scope{Org: orgA}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Incident.ID != id || v.Added != 1 {
+			t.Errorf("reopen = %s added=%d, want the same incident with the one rotation added", v.Incident.ID, v.Added)
+		}
+		r.w.resume(t, incResponder, id)
+		if got := r.w.itemMap(t, incResponder, id)["rotation.halt|rotation|rot_late"]; got != "done/" {
+			t.Errorf("late rotation item = %q, want done", got)
+		}
+		if got := rotationRow(t, db, "rot_late"); !strings.HasPrefix(got, "halted/incident_contained") {
+			t.Errorf("late rotation = %q, want halted", got)
+		}
+	})
+}
+
 // A restricted member is not selected, contained or not: A2 does not list it.
 func TestIncidentOrgOpenSkipsAContainedMemberPrivacyRestricted(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
