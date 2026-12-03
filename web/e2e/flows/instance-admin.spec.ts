@@ -672,7 +672,7 @@ test.describe('instance administration', () => {
       await dialog.getByRole('radio', { name: 'Apply a role template' }).check();
       await dialog.getByLabel('Role template', { exact: true }).selectOption('operator');
       await dialog.getByRole('button', { name: 'Grant', exact: true }).click();
-      await expect(page.locator('.notice').filter({ hasText: 'Applied operator to' })).toContainText(
+      await expect(page.locator('.notice').filter({ hasText: 'Applied Instance administrator to' })).toContainText(
         principal,
       );
       const listed = await browserApi(page, 'GET', '/api/v1/instance/grants', zGrantList);
