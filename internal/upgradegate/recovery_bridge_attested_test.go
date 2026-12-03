@@ -472,6 +472,11 @@ func TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired(t *testi
 			if err := check(request, expired); err != nil {
 				t.Errorf("admitted and finished: %v", err)
 			}
+			// A configuration for an upgrade still to be prepared is a new admission: it plans again, so expiry counts.
+			request.Clock = func() time.Time { return expired }
+			if err := upgradegate.PreflightApplySignedGateProcessFixture(t, request, x.b.Material.Compatibility, x.ciphertextPath); err == nil || !strings.Contains(err.Error(), "no authenticated upgrade route") {
+				t.Errorf("preparing with the admitted evidence after the expiry: %v", err)
+			}
 			refusals("finished")
 			withReplacement("finished")
 			// The startup check reads the route the gate saved. One that cannot be used is a warning.

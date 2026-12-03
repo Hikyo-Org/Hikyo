@@ -304,6 +304,17 @@ func InterruptSignedGateFixtureAfterPrepare(t *testing.T, request Request, claim
 // path the serving process takes) for the build the claim names.
 func PreflightSignedGateProcessFixture(t *testing.T, request Request, claim []byte, ciphertext string) error {
 	t.Helper()
+	return preflightSignedGateProcessFixture(t, request, claim, ciphertext, false)
+}
+
+// PreflightApplySignedGateProcessFixture checks a configuration for an upgrade that is still to be prepared.
+func PreflightApplySignedGateProcessFixture(t *testing.T, request Request, claim []byte, ciphertext string) error {
+	t.Helper()
+	return preflightSignedGateProcessFixture(t, request, claim, ciphertext, true)
+}
+
+func preflightSignedGateProcessFixture(t *testing.T, request Request, claim []byte, ciphertext string, preparing bool) error {
+	t.Helper()
 	bundle, err := upgradebundle.Load(t.Context(), request.BundleDirectory, request.Pinned, releaseidentity.SnapshotFloor{})
 	if err != nil {
 		return err
@@ -321,7 +332,7 @@ func PreflightSignedGateProcessFixture(t *testing.T, request Request, claim []by
 			return errors.New("fixture executable differs from signed release")
 		}
 		return nil
-	}, false)
+	}, preparing)
 	return err
 }
 
