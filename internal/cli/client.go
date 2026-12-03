@@ -53,9 +53,9 @@ type Client struct {
 	sleep func(ctx context.Context, d time.Duration) error
 }
 
-// The bounded retry of a throttled idempotent read (#806).
+// The bounded retry of a throttled idempotent request (#806).
 const (
-	// maxThrottledRetries is how many times one read is re-sent after the
+	// maxThrottledRetries is how many times one request is re-sent after the
 	// server throttled it.
 	maxThrottledRetries = 2
 	// maxThrottledWait is the ceiling on the total time spent honouring

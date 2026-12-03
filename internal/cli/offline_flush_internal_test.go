@@ -25,6 +25,7 @@ func TestFlushOfflineRecords(t *testing.T) {
 		code, detail string
 		retryAfter   string
 		noDate       bool
+		noCount      bool
 	}
 	ok, bad := answer{status: 200}, answer{status: 400, code: "bad_request", detail: receiptRefused}
 	old := bad
@@ -44,7 +45,8 @@ func TestFlushOfflineRecords(t *testing.T) {
 		ahead         time.Duration
 		pending, kept int
 		waits         int
-		accounts      int // the first credential's 60 records, then one of another
+		uploads       int  // expected uploads, checked when set
+		alternate     bool // every second record belongs to another credential
 		keepFails     bool
 		wantErr       bool
 	}{
@@ -58,7 +60,10 @@ func TestFlushOfflineRecords(t *testing.T) {
 		{name: "cut-off upload stays pending", answers: badRequest("body"), pending: total, wantErr: true},
 		{name: "wrong id in config stays pending", answers: badRequest("environment"), pending: total, wantErr: true},
 		{name: "refusal text with another status stays pending", answers: []answer{badGateway}, pending: total, wantErr: true},
-		{name: "another account's records do not hold back ours", answers: []answer{otherAccount, ok}, accounts: 2, pending: offlineUploadMax, wantErr: true},
+		{name: "another account's records do not hold back ours", answers: []answer{otherAccount, ok}, alternate: true, uploads: 2, pending: total/2 + 1, wantErr: true},
+		{name: "mixed credentials still use full uploads", answers: []answer{ok}, alternate: true, uploads: 2},
+		{name: "another account's backlog is tried once", answers: []answer{otherAccount}, uploads: 1, pending: total, wantErr: true},
+		{name: "unconfirmed success stays pending", answers: []answer{{status: 200, noCount: true}}, pending: total, wantErr: true},
 		{name: "nothing is cleared when the kept copy fails", answers: []answer{bad}, keepFails: true, pending: total, wantErr: true},
 		{name: "unknown server time stays pending", answers: []answer{noDate}, pending: total, wantErr: true},
 		{name: "lost access stays pending", answers: []answer{{status: 403, code: "forbidden"}}, pending: total, wantErr: true},
@@ -91,7 +96,11 @@ func TestFlushOfflineRecords(t *testing.T) {
 				case a.code != "":
 					fmt.Fprintf(w, `{"error":{"code":%q,"message":"refused","detail":%q}}`, a.code, a.detail)
 				case a.status == 200:
-					fmt.Fprint(w, `{}`)
+					n := len(body.Records)
+					if a.noCount {
+						n = 0
+					}
+					fmt.Fprintf(w, `{"accepted":%d,"duplicates":0}`, n)
 				default:
 					fmt.Fprint(w, "plain proxy text")
 				}
@@ -108,8 +117,10 @@ func TestFlushOfflineRecords(t *testing.T) {
 					SnapshotReceipt: "receipt",
 				})
 			}
-			if tt.accounts == 2 {
-				records[total-1].CredentialID = "cred_2"
+			for i := range records {
+				if tt.alternate && i%2 == 1 {
+					records[i].CredentialID = "cred_2"
+				}
 			}
 			if err := compose.Append(state, records); err != nil {
 				t.Fatal(err)
@@ -126,6 +137,9 @@ func TestFlushOfflineRecords(t *testing.T) {
 			err := flushOfflineRecords(t.Context(), &stderr, client, "org_1", "prj_1", "env_1", state)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.uploads > 0 && calls != tt.uploads {
+				t.Fatalf("uploads = %d, want %d", calls, tt.uploads)
 			}
 			if waits != tt.waits {
 				t.Fatalf("waits = %d, want %d", waits, tt.waits)

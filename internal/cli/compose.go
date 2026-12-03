@@ -496,13 +496,18 @@ func flushOfflineRecords(ctx context.Context, stderr io.Writer, client *Client, 
 		batch := records[:n]
 		records = records[n:]
 		body := apigen.ReconcileOfflineRecordsRequest{Records: toAPIRecords(batch)}
+		var done apigen.ReconcileOfflineRecordsResponse
 		err := client.retryThrottled(ctx, stderr, func() error {
-			return client.Do(ctx, http.MethodPost, path, body, nil)
+			return client.Do(ctx, http.MethodPost, path, body, &done)
 		})
+		if err == nil && done.Accepted+done.Duplicates != len(batch) {
+			return failf(ExitInternal, "the server did not confirm %d offline audit records; they stay pending", len(batch))
+		}
 		if err != nil {
 			var ce *Error
 			if asCLIError(err, &ce) && ce.Status == http.StatusBadRequest && strings.HasPrefix(ce.Detail, receiptOtherAccount) {
 				otherAccount = err
+				records = slices.DeleteFunc(records, func(r compose.OfflineRecord) bool { return r.CredentialID == batch[0].CredentialID })
 				continue
 			}
 			if !refusedForGood(err, batch) {

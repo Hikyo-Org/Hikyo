@@ -884,7 +884,7 @@ func TestComposeRenderFlushesBeforeFetch(t *testing.T) {
 		order = append(order, r.Method+" "+r.URL.Path)
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/offline-records"):
-			_, _ = w.Write([]byte(`{}`))
+			_, _ = w.Write([]byte(`{"accepted":1,"duplicates":0}`))
 		case strings.HasSuffix(r.URL.Path, "/delivery"):
 			_, _ = w.Write([]byte(deliveryJSON(t, deliveryResp([]apigen.DeliveredKey{
 				{KeyId: "key_1", Name: "DATABASE_URL", Classification: apigen.KeyClassificationConfig, Presence: apigen.DeliveredKeyPresenceSet, Value: strPtr("postgres://x")},
