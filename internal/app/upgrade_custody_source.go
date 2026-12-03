@@ -25,7 +25,9 @@ func configuredUpgradeSource(cfg *config.Config) configrollout.UpgradeCustodySou
 
 func selectedUpgradeConfiguration(cfg *config.Config, source configrollout.UpgradeCustodySource) *config.Config {
 	next := *cfg
-	next.Upgrade = config.UpgradeConfiguration{BundleDirectory: source.BundleDirectory, StateDirectory: source.StateDirectory, EvidenceDirectory: source.EvidenceDirectory, CiphertextPath: source.CiphertextPath, OperatorPublicKeyFile: source.OperatorPublicKeyFile, TargetManifestSHA256: source.TargetManifestSHA256, LegacyWritersStopped: source.LegacyWritersStopped, OperatorInstanceID: cfg.Upgrade.OperatorInstanceID}
+	next.Upgrade = config.UpgradeConfiguration{BundleDirectory: source.BundleDirectory, StateDirectory: source.StateDirectory, EvidenceDirectory: source.EvidenceDirectory, CiphertextPath: source.CiphertextPath, OperatorPublicKeyFile: source.OperatorPublicKeyFile, TargetManifestSHA256: source.TargetManifestSHA256, LegacyWritersStopped: source.LegacyWritersStopped, OperatorInstanceID: cfg.Upgrade.OperatorInstanceID,
+		// The operator's revocation settings belong to the installation, not to the selected source. Unset ones keep the default.
+		RevocationCheck: cfg.Upgrade.RevocationCheck, RevocationURL: cfg.Upgrade.RevocationURL, RevocationProxy: cfg.Upgrade.RevocationProxy}
 	return &next
 }
 
