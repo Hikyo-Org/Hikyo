@@ -455,3 +455,35 @@ func TestExpiredBridgeWithAbsentTargetDoesNotBlockTheAdmittedRoute(t *testing.T)
 		}
 	}
 }
+
+// Only an absent target makes an expired bridge ignorable. One whose target is in the bundle and
+// differs from the signed statement still refuses.
+func TestExpiredBridgeWhoseTargetDiffersStillRefuses(t *testing.T) {
+	for name, change := range map[string]func(*releasetrust.BridgeStatement){
+		"migrations": func(s *releasetrust.BridgeStatement) { s.TargetMigrations = manifest(releaseidentity.SQLite, 2) },
+		"policy":     func(s *releasetrust.BridgeStatement) { s.TargetPolicySHA256 = releaseidentity.Hash([]byte("other")) },
+		"schema":     func(s *releasetrust.BridgeStatement) { s.TargetSchemaSHA256 = releaseidentity.Hash([]byte("other")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := testfixture.New(t)
+			m := manifest(releaseidentity.SQLite, 1)
+			a := add(t, f, 1, m)
+			b := add(t, f, 2, m)
+			c := add(t, f, 3, m, edge(a, m))
+			notAfter := time.Now().UTC().Truncate(time.Second).Add(24 * time.Hour)
+			statement := maintenanceBridge(f, a, b, m, notAfter)
+			change(&statement)
+			material := f.AddBridge(t, statement)
+			snapshot := f.Snapshot(t)
+			bridges := verifyBridges(t, snapshot, material)
+			source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: m, SchemaSHA256: catalog(m)}
+			admitted, err := upgradecompat.PlanRouteAt(snapshot, source, c.Identity, nodes(t, snapshot, a, b, c), bridges, notAfter, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := upgradecompat.PlanRouteMatching(snapshot, source, c.Identity, nodes(t, snapshot, a, b, c), bridges, notAfter, nil, admitted.Digest()); err == nil || !strings.Contains(err.Error(), "bridge target policy or migration binding mismatch") {
+				t.Fatalf("an expired bridge with a different target: %v", err)
+			}
+		})
+	}
+}
