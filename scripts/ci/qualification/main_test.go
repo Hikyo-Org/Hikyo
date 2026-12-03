@@ -193,7 +193,21 @@ func overriddenRead(path string, replacement []byte) func(string) ([]byte, error
 }
 
 func TestNewestStableV1OrdersVersionsAndSkipsPrereleases(t *testing.T) {
+	// A hook's git environment would point git at the outer repository.
+	for _, entry := range os.Environ() {
+		name, value, _ := strings.Cut(entry, "=")
+		if !strings.HasPrefix(name, "GIT_") {
+			continue
+		}
+		t.Setenv(name, value) // restored after the test
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	root := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(root))
 	run := func(args ...string) {
 		t.Helper()
 		if _, err := git(root, args...); err != nil {
@@ -208,7 +222,7 @@ func TestNewestStableV1OrdersVersionsAndSkipsPrereleases(t *testing.T) {
 		}
 		return newestStableV1(tags)
 	}
-	run("init", "--quiet")
+	run("init", "--quiet", "--template=")
 	run("-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgSign=false", "commit", "--quiet", "--allow-empty", "-m", "fixture")
 	run("-c", "tag.gpgSign=false", "tag", "v1.12.0-nightly.1")
 	if got := newest(); got != "" {
