@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"fmt"
@@ -42,8 +43,8 @@ func TestFlushOfflineRecords(t *testing.T) {
 	badRequest := func(detail string) []answer { return []answer{{status: 400, code: "bad_request", detail: detail}} }
 	for _, tt := range []struct {
 		name          string
-		answers       []answer // the last one repeats
-		ahead         time.Duration
+		answers       []answer      // the last one repeats
+		ahead         time.Duration // of the server; a minute behind when unset
 		pending, kept int
 		waits         int
 		uploads       int  // expected uploads, checked when set
@@ -75,6 +76,7 @@ func TestFlushOfflineRecords(t *testing.T) {
 		{name: "fault stays pending", answers: []answer{{status: 500, code: "internal"}}, pending: total, wantErr: true},
 		{name: "bare proxy 400 stays pending", answers: []answer{{status: 400}}, pending: total, wantErr: true},
 		{name: "slightly fast clock is retried", answers: []answer{bad}, ahead: time.Minute, pending: total, wantErr: true},
+		{name: "answer just after the record's time is retried", answers: []answer{bad}, ahead: -time.Second, pending: total, wantErr: true},
 		{name: "far fast clock is set aside", answers: []answer{bad}, ahead: time.Hour, kept: total},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -83,6 +85,12 @@ func TestFlushOfflineRecords(t *testing.T) {
 				var body apigen.ReconcileOfflineRecordsRequest
 				if err := json.UnmarshalRead(r.Body, &body); err != nil || len(body.Records) == 0 || len(body.Records) > offlineUploadMax {
 					t.Errorf("upload of %d records, err=%v", len(body.Records), err)
+				}
+				for _, rec := range body.Records {
+					if rec.CredentialId != body.Records[0].CredentialId {
+						t.Errorf("one upload mixes credentials %q and %q", body.Records[0].CredentialId, rec.CredentialId)
+						break
+					}
 				}
 				a := tt.answers[min(calls, len(tt.answers)-1)]
 				calls++
@@ -115,7 +123,7 @@ func TestFlushOfflineRecords(t *testing.T) {
 			for i := range total {
 				records = append(records, compose.OfflineRecord{
 					RecordID: fmt.Sprintf("rec_%d", i), KeyID: "key_1", KeyName: "TOKEN", Classification: "config",
-					OccurredAt: now.Add(tt.ahead).Format(time.RFC3339Nano), CredentialID: "cred_1",
+					OccurredAt: now.Add(cmp.Or(tt.ahead, -time.Minute)).Format(time.RFC3339Nano), CredentialID: "cred_1",
 					Generation: "v1-00000000000000000000000000000000", ServedFrom: now.Add(-time.Hour).Format(time.RFC3339Nano),
 					SnapshotReceipt: "receipt",
 				})

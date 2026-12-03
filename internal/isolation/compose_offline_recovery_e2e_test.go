@@ -144,9 +144,8 @@ func runComposeOfflineRecovery(t *testing.T, engine store.Engine) {
 		mustRender(t, r, 0)
 		offline(t, r, 0, 1)
 		rotate(t, r)
-		// The Date header has whole seconds, so a record from this same second
-		// still looks ahead of the server and is correctly retried, not set aside.
-		time.Sleep(1100 * time.Millisecond)
+		// A record younger than offlineDateSlack is correctly retried, not set aside.
+		time.Sleep(6 * time.Second)
 		wantRecovered(t, r, mustRender(t, r, 0))
 	})
 
@@ -191,7 +190,7 @@ func runComposeOfflineRecovery(t *testing.T, engine store.Engine) {
 		if err := os.WriteFile(r.tokenFile, token, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(1100 * time.Millisecond) // past the clock rule, as above
+		time.Sleep(6 * time.Second) // past the clock rule, as above
 		if code, stderr := r.render(0); code != cli.ExitRefused || !strings.Contains(stderr, "different service account") || pending(t, r) != 1 {
 			t.Fatalf("exit=%d pending=%d; stderr=%s", code, pending(t, r), stderr)
 		}
@@ -209,7 +208,7 @@ func runComposeOfflineRecovery(t *testing.T, engine store.Engine) {
 		if err := os.WriteFile(r.tokenFile, token, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(1100 * time.Millisecond)
+		time.Sleep(6 * time.Second)
 		if stderr := mustRender(t, r, 0); !strings.Contains(stderr, "WARNING") || pending(t, r) != 0 {
 			t.Fatalf("pending = %d; stderr=%s", pending(t, r), stderr)
 		}

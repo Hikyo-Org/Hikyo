@@ -458,6 +458,9 @@ const (
 	// offlineClockWait is how far ahead of the server a record's time may be and
 	// still be worth retrying: the server accepts it once its clock catches up.
 	offlineClockWait = 5 * time.Minute
+	// offlineDateSlack covers the time between the server's check and its Date
+	// header, which also drops fractions of a second.
+	offlineDateSlack = 5 * time.Second
 	// receiptRefused starts the server's detail for a record whose receipt it
 	// will never accept. Released servers add advice after it.
 	receiptRefused = "offline snapshot receipt is missing, invalid, or does not authorize this record"
@@ -541,7 +544,7 @@ func refusedForGood(err error, batch []compose.OfflineRecord) bool {
 	return !slices.ContainsFunc(batch, func(r compose.OfflineRecord) bool {
 		at, err := time.Parse(time.RFC3339, r.OccurredAt)
 		ahead := at.Sub(ce.ServerTime)
-		return err == nil && ahead > 0 && ahead <= offlineClockWait
+		return err == nil && ahead > -offlineDateSlack && ahead <= offlineClockWait
 	})
 }
 
