@@ -349,14 +349,16 @@ Replacement stays with the existing owners, and the ledger orders and records it
   rotation with no row left in the instance, so a crash that lost the ledger update still
   ends `done`. A rotation records its halt reason, not the incident that halted it, so one
   an earlier incident halted is confirmed too. Short of the `blocked` answers below, any
-  other item of such a member answers not found and stays open as `unknown`. It cannot be
-  attested; the incident closes with it listed as a residual.
+  other `account.contain` or `rotation.halt` item of such a member answers not found and
+  stays open as `unknown`. It cannot be attested, so while it stays open the incident can
+  close only with residuals. The member's developer delegations follow their own owner, which
+  does not check the restriction: a privacy restriction already revokes them, so their items
+  end `done` when that owner authorizes the caller.
 - A restricted member keeps the authority gates of `account.contain`. One that holds an
   instance capability, or whose footprint spans several orgs while an org-level operator
   resumes, answers `blocked` rather than not found, whether or not it is already contained
   (owner decision of 2026-12-03). The footprint is every org with a grant, an access grant
-  (expired or not), a rule, a service account, a developer credential or a SCIM user for
-  the member.
+  (expired or not), a rule or a SCIM user for the member.
 - One census. A contained or restricted principal is not a `manage-members` holder, so
   containing one manager reduces the count the other safeguard sees, and the second
   refusal is correct.
@@ -409,14 +411,15 @@ principal is contained, so a contained account would still have a scheduler acti
 
 - `rotation` is an account-scope ledger object kind, owned by the `rotation.halt` owner
   function. The ledger lists the live (not disabled) rotations whose authority principal is
-  a selected account, and halts each one. An active or a paused rotation is halted; a
-  rotation a restore holds stays open until the hold clears. A blocked item (the caller
+  a selected account, and halts each one. An active or a paused rotation is halted, or
+  stays open while a restore holds it. A blocked item (the caller
   lacks the capability) needs an operator who holds it, and an unconfirmed one needs a
   successful resume; neither can be attested.
 - Scope matrix. Account scope lists the account's rotations. Org scope inherits through the
   accounts it selects: each selected member's rotations are listed within the same lookup
-  budget, and a member the budget cannot reach is an open `enumeration_truncated` row (past the source's item
-  cap, one such row at the org covers every member after the cut). That row can be neither
+  budget, and a member the budget cannot reach is an open `enumeration_truncated` row (past the
+  source's item cap, or once the budget cannot pay for checking the members left, one such row
+  at the org covers them). That row can be neither
   attested nor resumed past, and opening again lists with the same budget and order, so the
   operator pauses or deletes the unreached members' rotations through their own owners and
   closes the incident with residuals. Project
@@ -425,7 +428,8 @@ principal is contained, so a contained account would still have a scheduler acti
   in an org the account no longer belongs to has lost its recorded authority and halts by
   effect at its next gate.
 - A rotation already halted under another reason (`authority_lost`, `retries_exhausted`) is listed
-  and confirmed as it stands; its reason and generation are not rewritten.
+  and confirmed as it stands; its reason and generation are not rewritten. A restricted
+  member's rotation is the exception (below).
 - Halting uses the dedicated word `incident_contained`. The halt reason enum is open
   (`x-extensible-enum`), so the word is an additive growth that the API freeze permits.
   Reusing `authority_lost` would have made an incident halt indistinguishable from the
