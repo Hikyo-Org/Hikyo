@@ -2,7 +2,7 @@
 
 This file gives each Hikyo term one meaning. Use these terms in specs, ADRs, UI copy and documentation.
 
-The owner settled round 1 on 2026-11-19 and rounds 2 and 3 on 2026-11-27 in [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334).
+The owner settled round 1 on 2026-11-19 and rounds 2 and 3 on 2026-11-27, and round 4 on 2026-12-03, in [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334).
 
 A retired word is a word that Hikyo's own copy no longer uses for that meaning. Locked ADRs and shipped code can still contain retired words. Read them with the meaning that this glossary gives. Shipped identifiers follow these terms. A renamed identifier keeps its old name as a deprecated alias until v2.
 
@@ -30,7 +30,7 @@ A retired word is a word that Hikyo's own copy no longer uses for that meaning. 
 | **`instance-admin`** | The role template for an instance administrator: crypto custody plus instance member management. The v1 API still carries it as `operator`. | the `operator` template |
 | **Members with a value** | The members who have set their own copy of a personal value. | "holders" for personal values |
 | **Cut off** | The reversible action, and the org state, in which the org's custody keys are disabled so nothing in the org can be decrypted. | None |
-| **Shred** | The irreversible action of destroying keys so the data they protect can never be read again, for an org or a project. | "crypto-shred" |
+| **Shred** | The irreversible action of destroying keys so the data they protect can never be read again, for an org or a project. On an instance without custody keys, backups made before the shred can still be read with the root key. | "crypto-shred" |
 | **Shred pending** | The org state during the window in which a shred can still be cancelled. The org stays cut off. | None |
 | **Shredded** | The final org state after a shred. | None |
 | **Key required** | The result a member gets when they hold the grant but not the key. | "locked", "locked result" |
@@ -52,7 +52,6 @@ A retired word is a word that Hikyo's own copy no longer uses for that meaning. 
 
 ### Notes on the settled terms
 
-- **Instance and region.** The regions ticket decides how an instance relates to a region.
 - **Instance trail.** The audit trail of one instance. The name agrees with "instance administrator".
 - **Third-party names.** A third-party name keeps its own spelling, for example a GitHub organization.
 - **Managed configuration.** "Managed" left the protection mode because it collides with managed configuration.
@@ -74,3 +73,23 @@ A retired word is a word that Hikyo's own copy no longer uses for that meaning. 
 | **Evidence store** | The off-instance write-once store that holds audit copies, chain heads and floors. | "off-host store" |
 | **Evidence store unavailable** | The refusal state when the evidence store has been unreachable for too long. | None |
 | **Key service unavailable** | The refusal state when the custody keys have been unreachable for too long. | None |
+
+## Settled terms (round 4)
+
+| Term | Meaning | Retired words |
+|---|---|---|
+| **Weakening amendment** | A change to a locked rule that gives customers less protection. | None |
+| **Independent review** | A review by a different model than the author's. It starts fresh and does not see the author's conclusions. | None |
+| **Region** | One country that holds instances. An org picks it once, at creation. | None |
+| **Site** | One hosting location inside a region. | None |
+| **Zone** | A part of a site that can fail without taking down the other zones. | None |
+| **Full instance** | An instance that takes no new signups because it has reached its capacity limit. A "closed" instance has sign-up turned off. | "closed installation" |
+| **Dedicated instance** | An instance that serves one customer. | "dedicated installation" |
+| **Required durability** | No change counts as saved until a second zone has it. | None |
+| **Security contact** | A person the org names to receive breach notices. | None |
+| **Incident class** | The type of incident. It decides which steps an org must take. | None |
+| **Guided rotation** | The step-by-step flow for replacing keys and values after an incident. | "rotate-everything flow" |
+| **Exposure report** | What an org's admins see about their own exposure. | None |
+| **Security advisory page** | The public page that lists every incident. | None |
+| **Personal slot** | One personal value in a Sealed org, locked so that only its owner's member key for that org opens it. | None |
+| **Key lost** | The notice shown when a personal value was deleted because none of the owner's current keys can open it. | None |

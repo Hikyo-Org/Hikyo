@@ -2,12 +2,12 @@
 
 ## Result
 
-The owner settled the hosted vocabulary in three rounds between 2026-11-19 and 2026-11-27. [GLOSSARY.md](../../GLOSSARY.md) at the repo root is the source of truth. This change applies the terms to shipped identifiers, user copy, the ADRs and the spec.
+The owner settled the hosted vocabulary in four rounds between 2026-11-19 and 2026-12-03. [GLOSSARY.md](../../GLOSSARY.md) at the repo root is the source of truth. This change applies the terms to shipped identifiers, user copy, the ADRs and the spec.
 
 - **Instance** replaces "installation". "Organisation" is spelled with an s in Hikyo's own copy.
 - The protection modes are **Standard** and **Sealed**. "Sealed" means only the protection mode. The sealed webhook is now the **encrypted webhook**.
 - **Key holder** and **holder key** replace "holder", "holder secret" and "presented key". **Hoster**, **instance administrator** and **production operator** replace "super admin" and bare "operator" for a person.
-- Org states, keys, support, detection and rollback terms are in rounds 2 and 3 of the glossary.
+- Org states, keys, support, detection and rollback terms are in rounds 2 and 3 of the glossary. Region, breach, governance and personal-value terms are in round 4.
 
 ## Compatibility (v1 API frozen)
 
