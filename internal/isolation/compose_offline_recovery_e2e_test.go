@@ -28,9 +28,10 @@ func TestComposeOfflineRecoveryPostgres(t *testing.T) {
 func runComposeOfflineRecovery(t *testing.T, engine store.Engine) {
 	type rig struct {
 		*composeRig
-		state  string
-		render func(skew time.Duration) (int, string)
-		outage func(down bool)
+		state     string
+		tokenFile string
+		render    func(skew time.Duration) (int, string)
+		outage    func(down bool)
 	}
 	boot := func(t *testing.T) rig {
 		t.Helper()
@@ -63,7 +64,7 @@ func runComposeOfflineRecovery(t *testing.T, engine store.Engine) {
 				_ = os.Rename(r.cliSocket+".offline", r.cliSocket)
 			}
 		})
-		return rig{r, filepath.Join(r.stateDir, "compose", "acme"), func(skew time.Duration) (int, string) {
+		return rig{r, filepath.Join(r.stateDir, "compose", "acme"), tokenFile, func(skew time.Duration) (int, string) {
 			var stdout, stderr strings.Builder
 			code := cli.Run(t.Context(), cli.IO{Stdout: &stdout, Stderr: &stderr, Workdir: work,
 				Now: func() time.Time { return time.Now().Add(skew) },
@@ -152,17 +153,49 @@ func runComposeOfflineRecovery(t *testing.T, engine store.Engine) {
 	})
 
 	// One over the API's upload bound, which is also the per-minute budget: the
-	// first pass must make durable progress even though the rest is throttled.
+	// client must wait the minute out and then fetch, not serve stale again.
 	t.Run("more_records_than_one_upload", func(t *testing.T) {
+		if engine != store.EngineSQLite {
+			t.Skip("the budget is in memory, so one engine is worth its real minute")
+		}
 		r := boot(t)
 		mustRender(t, r, 0)
 		offline(t, r, 0, 61)
-		code, stderr := r.render(0)
-		if strings.Contains(stderr, "WARNING") {
-			t.Fatalf("good records were set aside: %s", stderr)
+		if stderr := mustRender(t, r, 0); strings.Contains(stderr, "WARNING") || strings.Contains(stderr, "serving stale") {
+			t.Fatalf("want a live render with nothing set aside: %s", stderr)
 		}
-		if n := reconciled(t, r); n < 60 {
-			t.Fatalf("first pass (exit %d) reconciled %d records, want at least 60; stderr=%s", code, n, stderr)
+		if n, done := pending(t, r), reconciled(t, r); n != 0 || done != 61 {
+			t.Fatalf("pending = %d, reconciled = %d, want 0 and 61", n, done)
+		}
+	})
+
+	// Switching to another account's token and back must not lose the record.
+	t.Run("other_service_account", func(t *testing.T) {
+		r := boot(t)
+		mustRender(t, r, 0)
+		offline(t, r, 0, 1)
+		own, err := os.ReadFile(r.tokenFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, other := r.mintWorkload(t)
+		token, err := os.ReadFile(other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(r.tokenFile, token, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(1100 * time.Millisecond) // past the clock rule, as above
+		if code, stderr := r.render(0); code != cli.ExitRefused || !strings.Contains(stderr, "different service account") || pending(t, r) != 1 {
+			t.Fatalf("exit=%d pending=%d; stderr=%s", code, pending(t, r), stderr)
+		}
+		if err := os.WriteFile(r.tokenFile, own, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mustRender(t, r, 0)
+		if n, done := pending(t, r), reconciled(t, r); n != 0 || done != 1 {
+			t.Fatalf("pending = %d, reconciled = %d, want 0 and 1", n, done)
 		}
 	})
 }

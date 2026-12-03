@@ -1,6 +1,6 @@
 # Hikyo Docker Compose integration (ADR, locked 2026-07-31)
 
-> **Declared amendment (owner decision 2026-12-03, options A and A1; operative when its implementation merges; cross-model review did not run and is not CLEAN; the originating ticket is not reopened yet):** an upload refused as invalid no longer blocks the client. It is kept locally as evidence in `offline-records-kept`, never in the server audit trail, and the fetch proceeds. Token-key rotation still invalidates old receipts. See the matching [ops-spec](./ops-spec.md) amendment.
+> **Declared amendment (owner decision 2026-12-03, set aside the whole refused upload and continue; operative when its implementation merges; cross-model review did not run and is not CLEAN; the originating ticket is not reopened yet):** an upload with a receipt the server refuses no longer blocks the client. It is kept locally as evidence in `offline-records-kept`, never in the server audit trail, and the fetch proceeds. Token-key rotation still invalidates old receipts. See the matching [ops-spec](./ops-spec.md) amendment.
 
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("installation" to instance); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 

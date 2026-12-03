@@ -228,7 +228,8 @@ func runRotateTokenKey(ctx context.Context, ios IO, args []string) error {
 			"performs one full fetch. No snapshot's content, revision number or\n"+
 			"pinned input revisions change. This is not a restart wave.\n"+
 			"Offline audit records that clients have not uploaded yet will be\n"+
-			"refused and kept on the client. If you can, let clients reconnect first.")
+			"refused. Current clients keep them locally and continue; older clients\n"+
+			"cannot fetch until upgraded. If you can, let clients reconnect first.")
 	if !confirm {
 		return failf(ExitRefused, "rotate-token-key needs --yes to proceed")
 	}

@@ -82,7 +82,8 @@ func rateLimited(message string, header http.Header) error {
 // retryThrottled runs an idempotent read and, while the server throttles it
 // with a usable Retry-After, waits that long and re-sends, at most
 // maxThrottledRetries times and never past maxThrottledWait in total. Each
-// wait is announced on stderr. It must wrap reads only: a re-sent write could
+// wait is announced on stderr. It must wrap reads, or writes the server
+// deduplicates (offline records, by record id): any other re-sent write could
 // apply twice.
 func (c *Client) retryThrottled(ctx context.Context, stderr io.Writer, read func() error) error {
 	var waited time.Duration
@@ -300,7 +301,7 @@ func errorFromResponse(status int, header http.Header, payload []byte) error {
 		apigen.ErrorCodeConflict, apigen.ErrorCodeLimitExceeded,
 		// A vocabulary or size refusal is the same: the server answered.
 		apigen.ErrorCodeUnprocessable, apigen.ErrorCodePayloadTooLarge:
-		refusal := &Error{Code: ExitRefused, Err: fmt.Errorf("%s", message), APICode: string(code)}
+		refusal := &Error{Code: ExitRefused, Err: fmt.Errorf("%s", message), Status: status}
 		if at, err := http.ParseTime(header.Get("Date")); err == nil {
 			refusal.ServerTime = at
 		}

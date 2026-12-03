@@ -458,14 +458,18 @@ const (
 	// offlineClockWait is how far ahead of the server a record's time may be and
 	// still be worth retrying: the server accepts it once its clock catches up.
 	offlineClockWait = 5 * time.Minute
+	// receiptRefused starts the server's detail for a record whose receipt it
+	// will never accept. Released servers add advice after it.
+	receiptRefused = "offline snapshot receipt is missing, invalid, or does not authorize this record"
 )
 
 // flushOfflineRecords is the shared flush-before-fetch for every client that
 // keeps offline disclosure records under a state directory (Compose, #164
 // file sync). Each upload is settled on its own, so progress survives a later
-// failure. An upload the server refuses as invalid can never succeed, so it is
-// set aside locally and the fetch proceeds; every other failure refuses the
-// fetch and leaves the records pending.
+// failure. An upload whose receipt the server refuses is set aside locally and
+// the fetch proceeds. Throttling is waited out, so a backlog larger than one
+// upload drains instead of growing through offline serves. Every other failure
+// refuses the fetch and leaves the records pending.
 func flushOfflineRecords(ctx context.Context, stderr io.Writer, client *Client, org, project, env, stateDir string) error {
 	records, files, err := compose.Pending(stateDir)
 	if err != nil {
@@ -474,7 +478,10 @@ func flushOfflineRecords(ctx context.Context, stderr io.Writer, client *Client, 
 	path := deliveryPath(org, project, env) + "/offline-records"
 	for batch := range slices.Chunk(records, offlineUploadMax) {
 		body := apigen.ReconcileOfflineRecordsRequest{Records: toAPIRecords(batch)}
-		if err := client.Do(ctx, http.MethodPost, path, body, nil); err != nil {
+		err := client.retryThrottled(ctx, stderr, func() error {
+			return client.Do(ctx, http.MethodPost, path, body, nil)
+		})
+		if err != nil {
 			if !refusedForGood(err, batch) {
 				return err // refuses the fetch: ExitUnavailable or the server's mapped code
 			}
@@ -482,7 +489,7 @@ func flushOfflineRecords(ctx context.Context, stderr io.Writer, client *Client, 
 				return failf(ExitInternal, "setting refused offline records aside: %v", err)
 			}
 			fmt.Fprintf(stderr, "WARNING: the server refused %d offline audit record(s): %v\n"+
-				"They are kept in %s and will not be uploaded. The server has no audit entry for these offline uses.\n",
+				"They are kept in %s and will not be uploaded. The server may have no audit entry for these offline uses.\n",
 				len(batch), err, filepath.Join(stateDir, compose.KeptOfflineDir))
 		}
 		if err := compose.MarkFlushed(stateDir, files, batch); err != nil {
@@ -492,12 +499,14 @@ func flushOfflineRecords(ctx context.Context, stderr io.Writer, client *Client, 
 	return nil
 }
 
-// refusedForGood reports whether retrying this upload unchanged cannot help.
-// Only the API's own invalid-request answer qualifies: lost access, throttling
-// and faults can all be repaired while the records stay pending.
+// refusedForGood reports whether the server refused a receipt in this upload.
+// Nothing else qualifies: lost access, another service account, a wrong id in
+// the config, a cut-off upload, throttling and faults can all be repaired while
+// the records stay pending. Without the server's time nothing is settled.
 func refusedForGood(err error, batch []compose.OfflineRecord) bool {
 	var ce *Error
-	if !asCLIError(err, &ce) || ce.APICode != string(apigen.ErrorCodeBadRequest) {
+	if !asCLIError(err, &ce) || ce.Status != http.StatusBadRequest ||
+		!strings.HasPrefix(ce.Detail, receiptRefused) || ce.ServerTime.IsZero() {
 		return false
 	}
 	return !slices.ContainsFunc(batch, func(r compose.OfflineRecord) bool {

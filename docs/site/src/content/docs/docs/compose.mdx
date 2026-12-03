@@ -103,13 +103,21 @@ snapshot:
 
 The maximum is 7 days and can only be shortened. Before releasing cached
 plaintext, Hikyo fsyncs one local disclosure record per key and later reconciles
-those records before the next fetch, at most 60 per upload.
+those records before the next fetch, at most 60 per upload. The server accepts
+60 records per minute, so a larger backlog makes the next fetch wait.
 
-If the server refuses an upload as invalid, for example after
-`rotate-token-key` or when the client clock was slow, the client prints a
-`WARNING`, moves that whole upload to `offline-records-kept` in its state
-directory, and fetches. The server has no audit entry for those uses, so keep
-the files as evidence. Delete them only when you no longer need that evidence.
+If the server refuses a record's receipt, for example after `rotate-token-key`
+or when the client clock was slow, the client prints a `WARNING`, moves that
+whole upload to `offline-records-kept` in its state directory, and fetches. The
+server may have no audit entry for those uses, so keep the files as evidence and
+keep them private. Delete them only when you no longer need that evidence. A
+receipt is also refused when you reuse one `slug` or file-sync target name for
+another environment. In that case, restore the old configuration, move the files
+back to `offline-records`, and fetch again.
+
+Records stay pending, and the fetch is refused, when they belong to another
+service account. Use a token of that account. If it no longer exists, move the
+files from `offline-records` to `offline-records-kept` yourself.
 
 Every cached delivery prints exactly:
 
