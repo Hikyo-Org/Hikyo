@@ -245,7 +245,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		return errors.New("unfinished upgrade pins a different exact route")
 	}
 	environment := host.Environment()
-	cfg, err := loadAutomaticConfiguration(environment, sourceGuard)
+	cfg, err := loadAutomaticConfiguration(environment)
 	if err != nil {
 		return err
 	}
@@ -783,12 +783,11 @@ func readAutomaticJournal(path string) (*automaticJournal, error) {
 	return &journal, nil
 }
 
-// loadAutomaticConfiguration reads the host's own configuration file. A native security upgrade,
-// the caller that carries a source guard, also takes its proxy from that file, or none: its
-// process is a service without the operator's environment. The command line keeps its process's.
-func loadAutomaticConfiguration(environment map[string]string, sourceGuard *nativeSecuritySourceGuard) (*config.Config, error) {
+// loadAutomaticConfiguration reads the host's own configuration file. The proxy of the revocation
+// check comes from that file too, or there is none: the caller's environment has no effect on it.
+func loadAutomaticConfiguration(environment map[string]string) (*config.Config, error) {
 	cfg, _, err := config.Load("upgrade", nil, func(key string) string { return environment[key] }, nil)
-	if err == nil && sourceGuard != nil {
+	if err == nil {
 		cfg.Upgrade.RevocationProxy = nativeProxySettings(environment)
 	}
 	return cfg, err

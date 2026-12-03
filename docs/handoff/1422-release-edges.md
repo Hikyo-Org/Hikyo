@@ -200,7 +200,7 @@ The test changes (4, 9, 10, 17) and the documentation (1, 2, 16) change no produ
 | 18 | e54ccfdbe | Statement paths are passed one by one. The whole rehearsal runs in a folder with a space. | rehearsal with the old verifier | exit 1, `FAIL exactly two new bridges, one per engine` | exit 0 |
 | O1 | 034e4a51f, a4feed750 | For an upgrade that was admitted with exactly this evidence, the startup check searches at the signed issuance time. | `TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired` (SQLite and PostgreSQL 18), `TestAdmittedWithFollowsTheGatesOwnRules` | `--- FAIL` on both engines | pass |
 | O2 | 35204e7ec | The check mode, the mirror URL and the proxy survive the selection. Unset ones keep the default. | `TestEnrolledUpgradeKeepsOnlyTheRevocationSettingsTheOperatorSet`, `TestEnrolledUpgradeWithTheCheckOffStillRefusesAStoredRevocation` | `--- FAIL` | pass |
-| 3 | 4df711988 | With a source guard (the native caller), the proxy comes from the host file, or there is none. The command line keeps the process's proxy. | `TestAutomaticUpgradeRevocationProxyDependsOnItsCaller` (both callers, with and without a proxy in the host file) | `--- FAIL` | pass |
+| 3 | 4df711988, replaced | `hikyo upgrade` and the native caller take the proxy from the host file, or use none. The first answer ("the command line keeps the process's proxy") is replaced: see the review of 628bb2941. | `TestAutomaticUpgradeRevocationProxyIsTheHostFiles`, `TestRunAutomaticUpgradeLoadsTheHostFilesConfiguration` | `--- FAIL` | pass |
 
 Nothing beyond these cases is accepted:
 
@@ -225,8 +225,8 @@ Nothing beyond these cases is accepted:
   unreadable list, other evidence, a wrong operator signature, an unsigned bridge, a
   wrong-engine bridge and a retired signer. A revoked bridge is also refused while its
   replacement is live.
-- **O2.** With nothing set, the check stays online, at the default address, with the process's
-  proxy. A mistyped mode is refused. `off` builds no fetcher, and a stored revocation still refuses.
+- **O2.** With nothing set, the check stays online, at the default address, with the proxy
+  of the process. A mistyped mode is refused. `off` builds no fetcher, and a stored revocation still refuses.
 
 For the review:
 
@@ -235,13 +235,10 @@ For the review:
   expired but is revoked or of a retired signer, with an absent target, still blocks matching, as before.
 - **O1** moves only the clock. It does not use the gate's `PlanAdmitted`, so it is narrower
   than the gate.
-- **3** recognises the native caller by its source guard, which survives the handoff. The
-  exported `RunSecurityUpgrade` is called only by a test and has no guard, so it counts as command line. The call inside
-  `RunAutomaticUpgrade` needs root on a Linux host. No test covers it here.
-- **Not changed, found next to 3:** `hikyo upgrade` starts the verified executable with only
-  `PATH` and `LANG` (`cmd/hikyo/main.go`). After such a handoff, the usual case, the
-  process's proxy is gone. The owner wants this fixed in #1561 (2026-12-03). The design waits
-  for approval, so nothing changed yet.
+- **3** has one rule for every caller of `RunAutomaticUpgrade`. The function needs root on a Linux
+  host, so a test reads its source instead.
+- **Found next to 3:** `hikyo upgrade` starts the verified executable with only `PATH` and `LANG`
+  (`cmd/hikyo/main.go`). That stays: the host file names the proxy, so there is nothing to hand over.
 - **Not changed, found next to O2 (D):** the selection also drops `Unattended` and
   `ScratchPostgresDSN`. See the review of 628bb2941 below.
 
@@ -306,7 +303,11 @@ route with the startup check. The parent agent decided M1, M3, M4, N3 and N4.
   bridge whose target is present but different is refused. It catches `p-expired-mismatch-ok`.
 - **N3:** the wrong test comment is fixed. **N4:** the rehearsal has a case with a bridge for one
   engine only, and the script refuses it. Removing that check makes the rehearsal fail.
-- **M1:** waits for the proxy design, because that design may change the same call.
+- **Proxy (owner's answer, 2026-12-03):** `hikyo upgrade` uses only the proxy that the host file
+  names. The caller's environment has no effect on the check, and nothing is handed over. This
+  replaces the owner's earlier answer to item 3. Native security upgrades keep their rule. The
+  other commands that make the check have no host file and are not changed.
+- **M1:** a test reads the source of `RunAutomaticUpgrade` and fails when its configuration call changes.
 - **Items 14 and 15, and the startup check:** the owner wants them to use the saved route. While
   a live replacement bridge exists, the startup check refuses an upgrade that the gate itself
   finishes. The design waits for approval.
@@ -1388,7 +1389,8 @@ scripts/release/recovery-bridge.sh reauthorize $W/cosign.key release/trust $W/le
   The floor file keeps one record per trust root, so a run under another root never lowers
   or rebinds this root's floor. The
   native security maintenance service reads the revocation policy from the host's
-  `hikyo.env`, proxy variables included. The fetcher honors the proxy environment.
+  `hikyo.env`, proxy variables included, and `hikyo upgrade` takes its proxy from there too.
+  The fetcher honors the proxy environment.
 
 - Bridge for v1.0.0 (option B): tooling, independent verifier, rehearsal and
   ceremony runbook are in the bridge PR (`docs/operations/recovery-bridge-ceremony.md`).

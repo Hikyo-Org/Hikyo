@@ -173,7 +173,10 @@ apply-time revocation list (options (a) and (c) on
   fleet clients, which use only an explicit proxy setting, it sends no credentials,
   a proxy-only host would otherwise see the endpoint as unreachable and fall back
   to `not_after`, and whatever a proxy returns is still verified against the pinned
-  recovery key.
+  recovery key. `hikyo upgrade` and a native security upgrade take the proxy from the
+  host's `hikyo.env` only, or use none (owner decision 2026-12-03, replacing the earlier
+  rule that the command line uses its own process's proxy), so the caller's environment
+  can neither redirect nor block their check.
   **Stored state.** The accepted list and its signature are stored as one file
   (`bridge-revocations-store.json`, written by fsync, one rename and a directory
   fsync), so a crash cannot leave a list beside

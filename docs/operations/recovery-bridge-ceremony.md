@@ -310,8 +310,8 @@ endpoint is unreachable, reach it again so the list it serves replaces the state
 remove that file and the floor record as an explicit operator action, accepting that revocations known only to
 that state are lost and that, without the floor (it holds every trust root's floor), the next check accepts any validly signed list the endpoint
 serves, even an older one (an old list is only reported `stale`). A list bound to another (older) trust root is unusable too until a verified
-list for this root replaces it. The fetcher honors `HTTPS_PROXY` and `NO_PROXY` (on the native security path, from
-the host's `hikyo.env`); the signature, not the path, is the authority.
+list for this root replaces it. The fetcher honors `HTTPS_PROXY` and `NO_PROXY` (`hikyo upgrade` and the native security path read them
+only from the host's `hikyo.env`); the signature, not the path, is the authority.
 
 Expiry and revocation govern admission, not an upgrade already admitted. An
 upgrade admitted before `not_after` can resume and finish after it: a resume

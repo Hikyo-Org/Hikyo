@@ -3,21 +3,21 @@
 package app
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"testing"
-	"time"
-
-	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
-	"github.com/Hikyo-Org/hikyo/internal/selfupdate"
 )
 
-// The route check of a native security upgrade uses the proxy the host file names, or none. The
-// same code run from the command line uses the proxy of its own process, whatever the host file
-// names. The guard travels with the arguments, so the verified executable a native upgrade hands
-// off to is still native.
-func TestAutomaticUpgradeRevocationProxyDependsOnItsCaller(t *testing.T) {
+// `hikyo upgrade` and a native security upgrade take the proxy of the route check from the host file,
+// or use none. The caller's environment has no effect on it.
+func TestAutomaticUpgradeRevocationProxyIsTheHostFiles(t *testing.T) {
 	const process, hostFile = "http://process-proxy.invalid:3128", "http://host-proxy.invalid:3128"
 	// net/http reads the proxy variables once per process, so this runs in its own.
 	if os.Getenv("HIKYO_TEST_PROXY_CHILD") == "" {
@@ -29,60 +29,58 @@ func TestAutomaticUpgradeRevocationProxyDependsOnItsCaller(t *testing.T) {
 		}
 		return
 	}
-	f := newNativeDriverFixture(t)
-	if _, err := f.driver.Prepare(t.Context(), f.target); err != nil {
-		t.Fatal(err)
-	}
-	identity := f.target.Identity
-	source := &f.driver.prepared.SourceGuard
-	parsed := func(arguments []string) *nativeSecuritySourceGuard {
-		index := slices.Index(arguments, "--maintenance-source")
-		if index < 0 {
-			return nil
-		}
-		guard, err := parseAutomaticSecuritySource(arguments[index+1], true, &identity)
+	for _, tc := range []struct {
+		host map[string]string
+		want string
+	}{
+		{nil, ""},
+		{map[string]string{"HTTP_PROXY": hostFile}, ""},
+		{map[string]string{"HTTPS_PROXY": hostFile}, hostFile},
+		{map[string]string{"https_proxy": hostFile}, hostFile},
+		{map[string]string{"HTTPS_PROXY": hostFile, "NO_PROXY": "github.com"}, ""},
+	} {
+		environment := map[string]string{"HIKYO_DB": "sqlite:/var/lib/hikyo/hikyo.db", "HIKYO_UPGRADE_STATE_DIR": t.TempDir()}
+		maps.Copy(environment, tc.host)
+		cfg, err := loadAutomaticConfiguration(environment)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return guard
+		if got := contactOf(t, cfg).proxy; got != tc.want {
+			t.Errorf("host file %v: proxy %q, want %q", tc.host, got, tc.want)
+		}
 	}
-	started, err := appendNativeSecuritySource(nil, source, &identity)
+}
+
+// RunAutomaticUpgrade needs Linux, root and systemd, so this reads its source: the configuration of
+// the route check comes from the loader above, given the host's own environment, and nothing in the
+// function replaces it.
+func TestRunAutomaticUpgradeLoadsTheHostFilesConfiguration(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "automatic_upgrade.go", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	handoff := func(authorization nativeSecurityAuthorization, expected *releaseidentity.Identity) []string {
-		next, err := automaticReleaseHandoffWithAuthorization(selfupdate.PreparedNightly{Identity: identity, BinaryPath: "/verified/hikyo"}, "/config", expected, authorization)
-		if err != nil {
-			t.Fatal(err)
+	var loads []string
+	for _, declaration := range file.Decls {
+		function, ok := declaration.(*ast.FuncDecl)
+		if !ok || function.Name.Name != "RunAutomaticUpgrade" {
+			continue
 		}
-		return next.Arguments
+		ast.Inspect(function.Body, func(node ast.Node) bool {
+			assign, ok := node.(*ast.AssignStmt)
+			if !ok {
+				return true
+			}
+			for _, left := range assign.Lhs {
+				name := types.ExprString(left)
+				if name == "environment" || name == "cfg" || strings.HasPrefix(name, "cfg.Upgrade") {
+					loads = append(loads, name+" = "+types.ExprString(assign.Rhs[0]))
+				}
+			}
+			return true
+		})
 	}
-	native := map[string][]string{"native": started, "native after its handoff": handoff(nativeSecurityAuthorization{Until: time.Now(), Source: source}, &identity)}
-	command := map[string][]string{"command line": {"--target", "1.2.3"}, "command line after its handoff": handoff(nativeSecurityAuthorization{}, nil), "command line with an exact release": {"--release-identity", "{}"}}
-	for _, tc := range []struct {
-		callers map[string][]string
-		host    map[string]string
-		want    string
-	}{
-		{native, nil, ""},
-		{native, map[string]string{"HTTPS_PROXY": hostFile}, hostFile},
-		{native, map[string]string{"https_proxy": hostFile}, hostFile},
-		{native, map[string]string{"HTTPS_PROXY": hostFile, "NO_PROXY": "github.com"}, ""},
-		{command, nil, process},
-		{command, map[string]string{"HTTPS_PROXY": hostFile}, process},
-	} {
-		for name, arguments := range tc.callers {
-			environment := map[string]string{"HIKYO_DB": "sqlite:/var/lib/hikyo/hikyo.db", "HIKYO_UPGRADE_STATE_DIR": t.TempDir()}
-			for key, value := range tc.host {
-				environment[key] = value
-			}
-			cfg, err := loadAutomaticConfiguration(environment, parsed(arguments))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := contactOf(t, cfg).proxy; got != tc.want {
-				t.Errorf("%s, host file %v: proxy %q, want %q", name, tc.host, got, tc.want)
-			}
-		}
+	want := []string{"environment = host.Environment()", "cfg = loadAutomaticConfiguration(environment)"}
+	if !slices.Equal(loads, want) {
+		t.Fatalf("RunAutomaticUpgrade loads its configuration by %q, want %q", loads, want)
 	}
 }

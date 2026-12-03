@@ -69,9 +69,8 @@ type UpgradeConfiguration struct {
 	RevocationCheck       string
 	RevocationURL         string
 	// RevocationProxy, when set, supplies the proxy settings the revocation fetcher honours
-	// instead of the process environment. The native security service runs without the
-	// operator's environment, so it passes the host's own file here. It is never read from
-	// the environment itself.
+	// instead of the process environment. `hikyo upgrade` and the native security service
+	// pass the host's own file here. It is never read from the environment itself.
 	RevocationProxy      *ProxySettings
 	LegacyWritersStopped bool
 }
