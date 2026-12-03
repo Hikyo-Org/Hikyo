@@ -1,6 +1,6 @@
 # Scoped incident containment and credential recovery (ADR, accepted 2026-11-12)
 
-> **Declared amendment (2026-11-23, [#1471](https://github.com/Hikyo-Org/Hikyo/issues/1471), owner decision B; operative upon the slice 3 implementation pull request merging):** scheduled rotations become an account-scope ledger object kind. A contained account's live rotations are listed by authority principal and halted with the dedicated halt word `incident_contained`, independently of the `account.contain` item. Org scope inherits through the accounts it selects, project and adapter scopes select no account and list no rotation, and release never resumes a halt. The normative text is the [amendment below](#amendment-scheduled-rotations-are-an-account-scope-object-kind-1471). Independent Standards and Spec review ran in rounds on the implementation pull request, which records each round and its repairs; cross-provider review did not run and is not CLEAN. Maintainer security review and the human merge gate remain required. Historical text below is preserved.
+> **Declared amendment (2026-11-23, [#1471](https://github.com/Hikyo-Org/Hikyo/issues/1471), owner decision B; operative upon the slice 3 implementation pull request merging):** scheduled rotations become an account-scope ledger object kind. A contained account's live rotations are listed by authority principal and halted with the dedicated halt word `incident_contained`, independently of the `account.contain` item. Org scope inherits through the accounts it selects, including one contained before the incident opened (owner answer of 2026-12-03), project and adapter scopes select no account and list no rotation, and release never resumes a halt. The normative text is the [amendment below](#amendment-scheduled-rotations-are-an-account-scope-object-kind-1471). Independent Standards and Spec review ran in rounds on the implementation pull request, which records each round and its repairs; cross-provider review did not run and is not CLEAN. Maintainer security review and the human merge gate remain required. Historical text below is preserved.
 
 > **Status: accepted by the owner on 2026-11-12 as recommended, options O1 to O8 as listed in the [Decision record](#decision-record). Operative per scope only when the implementation pull requests merge.**
 > Accepting this ADR selects the options. It adds no command, capability or schema today,
@@ -406,8 +406,11 @@ banner on the amended ADR, operative when the implementation pull request merges
 
 Declared amendment, owner decision of 2026-11-23 (option B), operative when the
 implementation pull request merges. [Credential rotation](../handoff/148-credential-rotation.md)
-records an authority principal on each rotation and keeps running it after that
-principal is contained, so a contained account would still have a scheduler acting in its name.
+records an authority principal on each rotation. Containing that principal does not change
+the rotation itself: an active one stays scheduled until its next start, where the executor
+halts it, and a paused one stays paused. So a principal released before that next start
+would find the rotation still running, and a paused rotation could be resumed after the
+release, with nothing on the rotation to show the incident.
 
 - `rotation` is an account-scope ledger object kind, owned by the `rotation.halt` owner
   function. The ledger lists the live (not disabled) rotations whose authority principal is
@@ -417,7 +420,8 @@ principal is contained, so a contained account would still have a scheduler acti
   successful resume; neither can be attested.
 - Scope matrix. Account scope lists the account's rotations. Org scope inherits through the
   accounts it selects: each selected member's rotations are listed within the same lookup
-  budget, and a member the budget cannot reach is an open `enumeration_truncated` row (past the
+  budget, whether or not the member was already contained when the incident opened (owner
+  answer of 2026-12-03; the contained account itself is not listed again), and a member the budget cannot reach is an open `enumeration_truncated` row (past the
   source's item cap, or once the budget cannot pay for checking the members left, one such row
   at the org covers them). That row can be neither
   attested nor resumed past, and opening again lists with the same budget and order, so the
@@ -437,7 +441,10 @@ principal is contained, so a contained account would still have a scheduler acti
   generation, which stops a run that has not yet published (on PostgreSQL a halt inside the
   publish transaction aborts that publish). A run already past its publish is not undone: an
   in-flight revoke finishes under the executor's own fence and the credential already
-  delivered keeps its expiry.
+  delivered keeps its expiry, with one exception. Before it extends a delivered credential
+  the executor checks the rotation and its authority, and then calls the provider. A halt
+  that lands between that check and the extend call does not stop the call, so one extension
+  of 24 hours can still go through. After that the halted rotation is not extended again.
 - The halt does not depend on the `account.contain` item. Items are independent owners that
   each read their own state (Concurrency and fencing), so the rotation halt may run before,
   after or without the containment. The owner refuses an incident that is not an account or
@@ -449,8 +456,13 @@ principal is contained, so a contained account would still have a scheduler acti
   instance, and answers not found otherwise.
 - Release never resumes a halted rotation (O4). An operator resumes it through the
   rotation's own owner, as for any halt.
-- Authority is the account-scope containment authority: `credential-reset` at the owning
-  org, or at instance scope when the account's footprint spans several orgs or none.
+- Authority is the authority of the incident: `credential-reset` at the incident's org, or at
+  instance scope for an incident no single org owns. For an account incident that is the
+  account-scope containment authority. For an org incident it is not: the halt does not ask
+  for authority over the whole account. An org incident halts its own org's rotations of a
+  selected member who also belongs to other orgs or holds an instance capability, although
+  its operator may not contain that member. That person's rotations in another org are
+  never touched. This departs from O2 for org incidents; see the owner decisions.
 - Audit: the halt event joins the incident through the incident id as its correlation id,
   like every other owner event.
 
@@ -522,6 +534,13 @@ remain to be delivered by the implementation.
   item for the operator that is always refused, so it cannot close clean while the operator's
   own rotations (halted by their independent items) stay halted. The operator hands the
   incident to another responder.
+- **An org incident halts its own rotations of any selected member** (2026-12-03). The halt
+  needs `credential-reset` at the incident's org only, also when containing the member would
+  need instance scope or is host-local. The owner was told that this departs from O2, which
+  asks for instance scope when the footprint is several orgs, and accepted it. The halt
+  reaches only rotations of the incident's own org.
+- **An org incident lists the rotations of members contained earlier** (2026-12-03),
+  following option B of 2026-11-23. The contained account is not listed again.
 - **An object outside the item stays live.** An owner whose item names an object outside
   the incident, or one placed elsewhere than the item says (another project, environment
   or org), answers not found and leaves the object live.
