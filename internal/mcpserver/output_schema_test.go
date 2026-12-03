@@ -47,9 +47,7 @@ func TestToolOutputsMatchTheirPublishedSchemas(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, raw := range []string{`{"type":"object"}`, `{}`, `true`, `false`} {
-			value := reflect.New(output).Elem()
-			fillOutput(t, value, jsontext.Value(raw))
+		validate := func(value reflect.Value) error {
 			encoded, err := json.Marshal(value.Interface())
 			if err != nil {
 				t.Fatal(err)
@@ -58,8 +56,26 @@ func TestToolOutputsMatchTheirPublishedSchemas(t *testing.T) {
 			if err := json.Unmarshal(encoded, &decoded); err != nil {
 				t.Fatal(err)
 			}
-			if err := resolved.Validate(decoded); err != nil {
-				t.Errorf("%s output %s: %v", row.Name, encoded, err)
+			return resolved.Validate(decoded)
+		}
+		if err := validate(reflect.New(output).Elem()); err != nil {
+			t.Errorf("%s empty output: %v", row.Name, err)
+		}
+		for _, raw := range []string{`{"type":"object"}`, `{}`, `true`, `false`} {
+			value := reflect.New(output).Elem()
+			fillOutput(t, value, jsontext.Value(raw))
+			if err := validate(value); err != nil {
+				t.Errorf("%s output with %s: %v", row.Name, raw, err)
+			}
+		}
+		if row.Name != "hikyo_list_definitions" {
+			continue
+		}
+		for _, raw := range []string{`null`, `"x"`, `5`, `[]`, `[1]`} {
+			value := reflect.New(output).Elem()
+			fillOutput(t, value, jsontext.Value(raw))
+			if err := validate(value); err == nil {
+				t.Errorf("%s accepts a json_schema of %s", row.Name, raw)
 			}
 		}
 	}

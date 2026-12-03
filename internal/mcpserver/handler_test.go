@@ -843,7 +843,8 @@ func TestNotificationStillRequiresMethodHeader(t *testing.T) {
 	req := request(http.MethodPost, "https://hikyo.example.com/mcp", "tools/list", "", bytes.Replace(modernBody(1, "tools/list", "", ""), []byte(`"id":1,`), nil, 1))
 	req.Header.Del("Mcp-Method")
 	rec := serve(t, testHandler(t, nil), req)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":-32020`) {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":-32020`) ||
+		!strings.Contains(rec.Body.String(), "protocol mirror headers do not match request") {
 		t.Fatalf("notification without Mcp-Method = %d %q, want 400 -32020", rec.Code, rec.Body.String())
 	}
 }

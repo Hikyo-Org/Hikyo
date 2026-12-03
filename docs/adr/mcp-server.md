@@ -54,7 +54,8 @@ tests remain required. Its header validator now decodes `Mcp-Name` before
 comparing. Hikyo keeps its own sentinel-decoding check, which refuses bad names
 before admission, and passes the header on as sent so a name is decoded once.
 The SDK also passes numbers on as the client spelled them, so Hikyo itself
-accepts every whole-number spelling of `page_size`. The
+accepts every whole-number spelling of `page_size`. The SDK accepts an empty
+`Mcp-Name`; Hikyo refuses it after the bearer check, as before. The
 [v1.9.0 review](../handoff/1638-mcp-sdk-1.9.0.md) records the changes checked.
 
 On 3 December 2026 the owner accepted three changes that come with v1.9.0: a tool

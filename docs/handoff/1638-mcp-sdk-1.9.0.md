@@ -31,7 +31,13 @@ upgrade properly instead of reverting.
 | Tool arguments keep the client's number spelling (#1239, #1462) | `page_size` `1.0` or `1e1` was refused, although the advertised schema says integer, which includes them | `page_size` accepts every whole-number spelling | `TestPageSizeAcceptsEveryWholeNumberSpelling` |
 | An empty `Mcp-Name` is accepted (#1289) | An empty tool name got `-32602` instead of `-32020`. No tool ran. | Hikyo refuses it itself, after the bearer check, for `tools/call` only | `TestEmptyToolNameIsRefusedAfterTheBearerCheck`, `TestEmptyNameRefusalAppliesOnlyToToolCalls` |
 
-Each test fails on v1.9.0 without its fix.
+Each fix has a test that fails on v1.9.0 without it.
+`TestEmptyNameRefusalAppliesOnlyToToolCalls` guards against a refusal that is too
+broad.
+
+The `Mcp-Name` adapter has two parts. The check is still needed: it refuses a bad
+name before admission, with Hikyo's own answer, and is stricter about an
+unfinished `=?base64?` wrapper. Only the write-back is gone.
 
 v1.8.0 refused every empty name too, so this refuses nothing that v1.8.0 accepted.
 The refusal text differs.
@@ -45,11 +51,7 @@ The owner accepted these on 3 December 2026.
   `TestOutputSchemaMismatchIsAnInternalError` pins the code.
 - **Numbers:** large whole numbers in results are exact instead of rounded.
 - **Wording:** refusals print numbers differently, for example `1000000` instead
-  of `1e+06`. The text for request id `1e400` also changed.
-
-The `Mcp-Name` adapter has two parts. The check is still needed: it refuses a bad
-name before admission, with Hikyo's own answer, and is stricter about an
-unfinished `=?base64?` wrapper. Only the write-back is gone.
+  of `1e+06`.
 
 ## Listing fix
 
@@ -66,6 +68,11 @@ PostgreSQL, on `/mcp` and `/mcp/codex`. The owner asked for the fix here.
   of all seven tool outputs and checks them. Only this field was wrong.
 - **Regression:** `TestMCPDefinitionsListKeysWithJSONSchema` fails without the fix
   on both engines and both endpoints.
+
+The list still fails for a `json_schema` that holds a number too large for a
+64-bit float, such as `1e400`. Hikyo stores such a number, but the SDK's output
+check cannot read it. This is the same on v1.8.0. Closing it would mean refusing
+the number on save or loosening the output check, so it is left to the owner.
 
 ## Other changes checked
 
@@ -85,6 +92,11 @@ PostgreSQL, on `/mcp` and `/mcp/codex`. The owner asked for the fix here.
 | Eight `MCPGODEBUG` flags added, seven removed | Hikyo sets no flag, so it gets every new default | Repository search |
 | Clients get result numbers as `json.Number` | None. Hikyo's clients re-encode results | Source |
 | One failed call no longer ends a client session | None. Hikyo's clients stop at the first error | Source |
+
+## Run locally
+
+Build, vet, unit, race, isolation on SQLite and PostgreSQL, lint, the MCP
+conformance script and the docs check.
 
 ## Not run
 
