@@ -100,7 +100,8 @@ CodeRabbit's first full review left 18 threads and two comments outside the diff
 (O1 and O2). All 20 are valid at 558649159. This section describes the owner's answer of
 2026-12-02, which covers this one round only: check every item, then fix 12 of them. The
 owner's answers of 2026-12-03, relayed by the parent, belong to the same round. They settle
-3, 8, 11, 12, 14, 15, 18, O1 and O2, and nothing else. The earlier parent approvals of rounds 17 and 18 are not owner approvals.
+3, 8, 11, 12, 14, 15, 18, O1 and O2, and nothing else. Later the same day the owner answered
+Q1 to Q10: see "The saved route and the owner's second answers" below. The earlier parent approvals of rounds 17 and 18 are not owner approvals.
 
 Nothing is pushed, and no thread is answered or resolved. Dev 53ce1f21b is merged into this
 local branch (bfe520447). Newer dev commits are not.
@@ -125,8 +126,8 @@ numbers count from 1.
 | 11 | `bundle.go`, `plan.go` | Probe: two live PostgreSQL bridges on one pair refuse a SQLite plan. | Fixed (2026-12-03) |
 | 12 | `plan.go` | Probe: an admitted ordinary route is refused when an expired bridge's target is absent (`bridge target lacks independent release authentication`). A live bridge with an absent target also refuses admission. | Fixed (2026-12-03) |
 | 13 | `plan.go` | Probe: a SQLite refusal tells the operator to rotate because of a PostgreSQL bridge. | Fixed, message only |
-| 14 | `matchJournaled` | Probe: 12, 14, 16 and 18 dead-end layers take 0.02, 0.12, 0.51 and 2.48 seconds. | **Stopped**: needs a new record format. See below. |
-| 15 | `matchJournaled` | Probe: with 32 releases, the admitted direct route fails with `journaled route search exceeds its path bound`. | **Stopped**: needs a new record format. See below. |
+| 14 | `matchJournaled` | Probe: 12, 14, 16 and 18 dead-end layers take 0.02, 0.12, 0.51 and 2.48 seconds. | Fixed (2026-12-03) for an upgrade whose route was saved. See the second answers below. |
+| 15 | `matchJournaled` | Probe: with 32 releases, the admitted direct route fails with `journaled route search exceeds its path bound`. | Fixed (2026-12-03) for an upgrade whose route was saved. See the second answers below. |
 | 16 | `release/trust/BRIDGES.md` | Text: the rule that the digest must match at the floor's sequence is missing. The code enforces it (mutant C2 is killed). | Fixed. A documentation sentence has no test. |
 | 17 | rehearsal, `forge_statement` | Probe: under the 2099 clock an unedited bridge fails the same check, so the rehearsal passed without the round-trip check. | Fixed |
 | 18 | `verify-recovery-bridge.sh` | Probe: a path with a space yields no engines, so a good proposal fails `exactly two new bridges`. | Fixed (2026-12-03) |
@@ -198,7 +199,7 @@ The test changes (4, 9, 10, 17) and the documentation (1, 2, 16) change no produ
 | 11 | 9d45bdbf0 | A bridge of another engine is skipped before the duplicate-pair check. | `TestDuplicateBridgePairRefusesOnlyItsOwnEngine` | `--- FAIL` | pass |
 | 12 | 9d45bdbf0 | Matching a journaled route ignores an expired bridge whose target is absent. Such a bridge is no edge. | `TestExpiredBridgeWithAbsentTargetDoesNotBlockTheAdmittedRoute`, `TestAdmittedRouteSurvivesAnExpiredBridgeWithAnAbsentTarget` | `--- FAIL` | pass |
 | 18 | e54ccfdbe | Statement paths are passed one by one. The whole rehearsal runs in a folder with a space. | rehearsal with the old verifier | exit 1, `FAIL exactly two new bridges, one per engine` | exit 0 |
-| O1 | 034e4a51f, a4feed750 | For an upgrade that was admitted with exactly this evidence, the startup check searches at the signed issuance time. | `TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired` (SQLite and PostgreSQL 18), `TestAdmittedWithFollowsTheGatesOwnRules` | `--- FAIL` on both engines | pass |
+| O1 | 034e4a51f, a4feed750 | For an upgrade that was admitted with exactly this evidence, the startup check searched at the signed issuance time. Replaced by the gate's rule (Q6). | `TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired` (SQLite and PostgreSQL 18), `TestAdmittedWithFollowsTheGatesOwnRules` | `--- FAIL` on both engines | pass |
 | O2 | 35204e7ec | The check mode, the mirror URL and the proxy survive the selection. Unset ones keep the default. | `TestEnrolledUpgradeKeepsOnlyTheRevocationSettingsTheOperatorSet`, `TestEnrolledUpgradeWithTheCheckOffStillRefusesAStoredRevocation` | `--- FAIL` | pass |
 | 3 | 4df711988, replaced | `hikyo upgrade` and the native caller take the proxy from the host file, or use none. The first answer ("the command line keeps the process's proxy") is replaced: see the review of 628bb2941. | `TestAutomaticUpgradeRevocationProxyIsTheHostFiles`, `TestRunAutomaticUpgradeLoadsTheHostFilesConfiguration` | `--- FAIL` | pass |
 
@@ -233,8 +234,8 @@ For the review:
 - **12** uses `Expired()`, the rule that admission uses. So it includes a v1 statement without
   `not_after` and a `not_after` beyond the allowed window. They add no edge. A bridge that has not
   expired but is revoked or of a retired signer, with an absent target, still blocks matching, as before.
-- **O1** moves only the clock. It does not use the gate's `PlanAdmitted`, so it is narrower
-  than the gate.
+- **O1** moves only the clock. It does not use the gate's `PlanAdmitted`, so it was narrower
+  than the gate. Replaced: see the second answers below.
 - **3** has one rule for every caller of `RunAutomaticUpgrade`. The function needs root on a Linux
   host, so a test reads its source instead.
 - **Found next to 3:** `hikyo upgrade` starts the verified executable with only `PATH` and `LANG`
@@ -247,7 +248,8 @@ For the review:
 **On bfe520447** (this branch with dev 53ce1f21b merged). The merge had no conflict. The
 branch adds no migration. Later commits change this handoff, one sentence in
 `docs/operations/manual-upgrades.md` (628bb2941), tests, one test comment and the rehearsal
-script. They change no product code. Their checks are in the review section below.
+script. They change no product code. Their checks are in the review section below. The commits
+after the review do change product code: see the second answers below.
 
 | Check | Result |
 |---|---|
@@ -288,15 +290,15 @@ A fresh review found 4 Minor and 7 Nit items. The owner approved one round to fi
 (2026-12-03, relayed by the parent). The owner asked for D, M2, the proxy handover and the saved
 route with the startup check. The parent agent decided M1, M3, M4, N3 and N4.
 
-- **D: no change, the owner must decide.** Dropping the two settings has no effect that can be
+- **D (Q8): no change.** The owner decided to leave it, because it has no reachable effect. Dropping the two settings has no effect that can be
   reached. `Unattended` together with configuration rollout enrollment is refused when the
   settings load (`validateUnattendedConfig`) and again in `RunUnattendedUpgrade`, before a source
   can be selected. Only unattended upgrades read `ScratchPostgresDSN`. So no test can show the
   effect. Keeping `Unattended` would go against the rule that the two must not be combined.
-- **M2: rollback and a bridge whose target is missing.** A security rollback ignores an expired
-  bridge with a missing target, also when that bridge is revoked. It refuses a bridge that has
-  not expired and whose target is missing, revoked or not. When the target is present, neither
-  expiry nor revocation blocks a rollback (ADR, F3). A test in
+- **M2 (Q9): rollback stays as it is.** A revoked bridge is refused in rollback only while it has
+  not expired and its target is missing. Once it has expired, a missing target is ignored, even for
+  a revoked bridge. With its target present, a revoked bridge never blocks rollback.
+  A bridge that is not revoked, has not expired and misses its target is refused too. A test in
   `TestAdmittedRouteSurvivesAnExpiredBridgeWithAnAbsentTarget` now pins the missing-target cases.
 - **M3:** the two contradicting lines above are fixed.
 - **M4:** `TestExpiredBridgeWhoseTargetDiffersStillRefuses` pins the limit of item 12. An expired
@@ -308,13 +310,11 @@ route with the startup check. The parent agent decided M1, M3, M4, N3 and N4.
   replaces the owner's earlier answer to item 3. Native security upgrades keep their rule. The
   other commands that make the check have no host file and are not changed.
 - **M1:** a test reads the source of `RunAutomaticUpgrade` and fails when its configuration call changes.
-- **Items 14 and 15, and the startup check:** the owner wants them to use the saved route. While
-  a live replacement bridge exists, the startup check refuses an upgrade that the gate itself
-  finishes. The design waits for approval.
+- **Items 14 and 15, and the startup check:** done, see the second answers below. They also cover N2.
 
 Not fixed, with the reviewer's reasons:
 
-- **N5:** mutant `o-expires-at` survives (the time at which the startup check plans again).
+- **N5:** ends. The startup check no longer plans again for an admitted upgrade, and `PlanAt` is gone.
 - **N6:** mutant `O1a` changes only the message. Both versions refuse.
 - **N7:** mutant `O1f` survives. The reviewer calls that acceptable.
 
