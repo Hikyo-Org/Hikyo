@@ -60,9 +60,13 @@ func TestAnOffModeRunReportsTheNewerStoredList(t *testing.T) {
 		r, err := (bridgerevocation.Checker{Mode: bridgerevocation.Off, Directory: directory, Now: clock}).Check(t.Context(), snapshot)
 		done <- answer{r, err}
 	}()
-	// Opening the FIFO for writing blocks until the run opens it to read: once this write is
-	// closed, the run holds sequence 1 and can only finish after the lock is released.
-	if err := os.WriteFile(store, olderStore, 0o600); err != nil {
+	// The FIFO opens once the run reads it: when this write is closed, the run holds sequence 1
+	// and can only finish after the lock is released.
+	pipe := bridgerevocation.OpenForReader(t, store, done)
+	if _, err := pipe.Write(olderStore); err != nil {
+		t.Fatal(err)
+	}
+	if err := pipe.Close(); err != nil {
 		t.Fatal(err)
 	}
 	staged := filepath.Join(directory, "staged")

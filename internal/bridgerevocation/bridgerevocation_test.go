@@ -181,8 +181,8 @@ func TestUnusableStoredStateRefusesUntilAVerifiedListReplacesIt(t *testing.T) {
 	}
 }
 
-// The last check's recorded sequence is the floor still available once the stored list is
-// unusable: a validly signed older list cannot replace it.
+// The sequence floor file is what remains once the stored list is unusable: a validly signed
+// list below it cannot replace that state. The last check's recorded outcome plays no part.
 func TestUnusableStoredStateKeepsTheRecordedFloor(t *testing.T) {
 	f := testfixture.New(t)
 	snapshot := f.Snapshot(t)

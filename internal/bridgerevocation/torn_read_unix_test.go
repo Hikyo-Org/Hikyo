@@ -101,18 +101,14 @@ func tornRead(t *testing.T, mode Mode, fetcher Fetcher, wait, age time.Duration)
 		r, err := (Checker{Mode: mode, Fetcher: fetcher, Directory: directory, Now: clock, lockWait: wait}).Check(t.Context(), snapshot)
 		done <- answer{r, err}
 	}()
-	// load reads the store, then the floor. Opening each FIFO to write blocks until the run
-	// opens it to read; the regular file is renamed in before the bytes are written, so the
+	// load reads the store, then the floor. Each FIFO opens once the run reads it; the regular file is renamed in before the bytes are written, so the
 	// run's next read finds files on disk, never a FIFO it would block on.
 	for _, feed := range []struct {
 		name string
 		raw  []byte
 	}{{storeFile, files[1][storeFile]}, {floorFile, files[2][floorFile]}} {
 		path := filepath.Join(directory, feed.name)
-		pipe, err := os.OpenFile(path, os.O_WRONLY, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+		pipe := OpenForReader(t, path, done)
 		place(t, path, feed.raw)
 		if _, err := pipe.Write(feed.raw); err != nil {
 			t.Fatal(err)
@@ -191,7 +187,8 @@ func TestATornReadIsDecidedOnlyUnderTheLock(t *testing.T) {
 
 // The floor lands before the store, so a failed floor write leaves the store as it was: a store
 // ahead of its floor would let a later loss of the store lower the floor. The floor is a FIFO
-// until persist has read it under the lock, then a directory, so only raising it fails.
+// until raiseFloor has read it, then a directory: the floor stays readable and the store stays
+// writable, so only the rename that raises the floor fails.
 func TestAFailedFloorWriteLeavesTheStoreUnchanged(t *testing.T) {
 	f := testfixture.New(t)
 	snapshot := f.Snapshot(t)
@@ -227,25 +224,25 @@ func TestAFailedFloorWriteLeavesTheStoreUnchanged(t *testing.T) {
 		r, err := (Checker{Mode: Online, Fetcher: fetcher, Directory: directory, Now: clock}).Check(t.Context(), snapshot)
 		done <- answer{r, err}
 	}()
-	// Every floor read before the fetch gets the floor. The first one after it is persist's read
-	// under the lock: the FIFO is then replaced by a directory, so raising the floor fails.
+	// Every floor read gets the floor. After the fetch there are two, both under the lock:
+	// load's, then raiseFloor's, and during that one the FIFO is replaced by a directory.
 	// Otherwise a fresh FIFO is renamed in before the write: the reader that has just read EOF
 	// may still hold the old one open, and the next open must pair with the next reader.
-	for last := false; !last; {
-		pipe, err := os.OpenFile(floorPath, os.O_WRONLY, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+	for locked := 0; locked < 2; {
+		pipe := OpenForReader(t, floorPath, done)
 		select {
 		case <-fetcher.asked:
-			last = true
+			locked++
+		default:
+		}
+		if locked == 2 {
 			if err := os.Remove(floorPath); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.Mkdir(floorPath, 0o700); err != nil {
 				t.Fatal(err)
 			}
-		default:
+		} else {
 			if err := syscall.Mkfifo(floorPath+".next", 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -262,7 +259,8 @@ func TestAFailedFloorWriteLeavesTheStoreUnchanged(t *testing.T) {
 	}
 	a := <-done
 	after, err := os.ReadFile(storePath)
-	if a.err == nil || err != nil || string(after) != string(store) {
-		t.Fatalf("a failed floor write must refuse and leave the store at list 1: %+v %v (store read: %v)", a.result, a.err, err)
+	var rename *os.LinkError
+	if !errors.As(a.err, &rename) || rename.New != floorPath || err != nil || string(after) != string(store) {
+		t.Fatalf("a failed floor rename must refuse and leave the store at list 1: %+v %v (store read: %v)", a.result, a.err, err)
 	}
 }
