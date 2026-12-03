@@ -247,15 +247,15 @@ Branch `feat/1446-all-projects-rules`. The decision is recorded in the ADR's
 
 Branch `feat/1447-env-name-binding`. The decisions are recorded in the ADR's
 [Owner decisions, 2026-11-26](../adr/member-access-rules.md#owner-decisions-2026-11-26).
-The owner chose option (c). Except where a line cites the owner, the
-implementer and the coordinating agent chose how it applies.
 
 - **Storage (migration 00102, both engines).** `rule_items.env_name` replaces
   `env_id`; name items carry no project. `rules.env_fault` holds the
   manager-facing reason of a rule the upgrade disabled. The id columns and
   every id-matching query are gone.
-- **Migration, option (c).** Consistent rules, whose projects select the same
-  names, convert in place. Others split
+- **Migration, option (c).** The owner chose option (c). Except where a line
+  cites the owner, the implementer and the coordinating agent chose how it
+  applies. Consistent rules, whose projects select the same names, convert in
+  place. Others split
   into one rule per project that reached something, audited as `rule.split`
   with the old and new ids. Undecidable rules (an item naming a missing
   environment, a project outside the rule, a repeated name, an all-projects
@@ -276,7 +276,8 @@ implementer and the coordinating agent chose how it applies.
   including the 99/102 recovery boundary;
   `TestRuleEnvNamesMigrationShapeProjectList` pins the migration's
   whole-project and pin capability lists to `domain`, and its item cap to
-  `domain.MaxRuleItems`. A faulted rule is never evaluated,
+  `domain.MaxRuleItems`. A faulted rule
+  keeps revoking as an invalid rule (owner, 2026-11-28) and is never evaluated,
   whatever items it holds: the rule resolver skips it and `GetRule` returns
   it as not valid, so only a manager over its whole scope revokes it
   (`TestDisabledRuleListsAndRevokes`).
@@ -415,7 +416,7 @@ split part or a converted row validate. Sources are at the merge base
 `2dd3f0c19`: `internal/domain/rule.go` (R) and `internal/store/authn/rules.go`
 (L). Fault clauses are in the `env_fault` statements of both engines'
 00102. "Holds" means the defect survives in every split part and in the
-converted row. Two facts carry most proofs:
+converted or unchanged row. Two facts carry most proofs:
 
 - Split parts copy `org_id`, `principal_id` and `capability`.
 - A rule over one project is never split. Environment names are unique per

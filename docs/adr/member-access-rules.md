@@ -348,7 +348,8 @@ apply when the implementing pull request merges.
   whose `all` rule reaches it because it does not except the name gains nothing by name, so that
   create needs no confirmation and no workaround. The window must name the new
   environment's id, and no session can hold one before the environment exists. The way through is
-  to create the environment under a name no *only* list names and rename it. A gain that reaches no secret plaintext passes
+  to create the environment under a name no *only* list names and rename it.
+  A gain that reaches no secret plaintext passes
   the gate with nothing to reauthenticate: a machine's `edit`, and also its `read` without `reveal`
   or `reveal-history`, which delivers config values but no secret plaintext (that config gap is
   the follow-up #1630). One option for a later decision: exempt a plain create, since an empty
@@ -371,17 +372,18 @@ apply when the implementing pull request merges.
     manager whose grants cover only the rule's environments could no longer revoke it.
   - A rule that did not validate before the upgrade (`Rule.Validate`, and `CheckMachineRule` for a
     machine's) reached nothing, since resolution drops it; a split part could validate and widen its
-    reach. Such a rule over named projects fails closed as below, before any split or conversion,
-    with a fault saying it never formed a valid rule. The fault covers more than `MaxRuleItems`
+    reach. Such a rule over named projects, if a split part or the converted row could validate,
+    fails closed as below, before any split or conversion. Unless an earlier check already gave it a
+    fault, its fault says it never formed a valid rule. The fault covers more than `MaxRuleItems`
     items, a project named twice, an item naming an empty project, environment or key id, a key or
     folder named twice in a project, a key or folder item outside the rule's projects, `key_mode`
     *only* with no key, key narrowing on `pin` or a whole-project capability, and a machine rule
     over more than one project. Every other rejection cannot be stored (a `CHECK` constraint), or
     holds in every split part and in the converted or unchanged row; the handoff tabulates each with
-    its proof and test. Only a corrupted database, or a row written past validation, holds such a
-    rule. With equal name sets a valid rule lists as many items by name as it did by id, so no
-    converted rule passes the cap. This applies option (c); the owner did not decide the individual
-    cases.
+    its proof and test. An all-projects rule without environment items is left unchanged, and
+    current validation still rejects whatever was rejected before. Only a corrupted database, or a
+    row written past validation, holds such a rule. With equal name sets a valid rule lists as many
+    items by name as it did by id, so no converted rule passes the cap.
   - A rule that cannot be split deterministically fails closed. It loses its environment items and
     reaches no environment. It carries a manager-facing `fault` naming the reason, and is audited as
     `rule.disabled`, which lists the removed items' first 1,000 ids and names and counts them all
