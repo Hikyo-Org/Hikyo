@@ -475,8 +475,8 @@ func (s *Incidents) addDeveloperCredential(ctx context.Context, az *authz.TxAuth
 
 // memberCanContain reports whether the caller may contain one org member: the
 // same classification credential-reset applies. A target with an instance grant
-// is host-local, one inside exactly one org needs credential-reset there, and one
-// in several orgs or none needs instance scope.
+// is host-local, one whose footprint is exactly one org needs credential-reset
+// there, and one whose footprint is several orgs or none needs instance scope.
 func (s *Incidents) memberCanContain(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, c *collector, p domain.PrincipalID) (bool, error) {
 	grants, err := az.GrantsForResetTarget(ctx, p)
 	if err != nil {
@@ -601,6 +601,7 @@ func listedAccount(ctx context.Context, az *authz.TxAuthorizer, p domain.Princip
 // place (account.contain an account already contained, rotation.halt a rotation
 // already halted with the incident reason, by this incident or an earlier one,
 // since a rotation does not record which), and answer not found otherwise.
+// rotation.halt confirms a rotation gone from the instance before this check.
 // account.contain answers blocked first when the member holds an instance
 // capability or the caller lacks the member's owning authority. So a resume after a
 // lost ledger update still finishes the item, and the restriction is left as it is

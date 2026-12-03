@@ -243,10 +243,11 @@ func (s *Incidents) containAccount(ctx context.Context, w ownerRun, target domai
 	}
 	if restricted {
 		// Privacy restricted the member after the incident listed it. Nothing is
-		// written to the account, and no row is locked: a containment already in place
-		// (its ledger update lost) is confirmed, anything else is not found. The gates
-		// above come first, so a restricted member with an instance capability, or one
-		// of several orgs for an org-level caller, answers blocked.
+		// written to the account, and the member's row is not locked: a containment
+		// already in place (its ledger update lost) is confirmed, anything else is not
+		// found. The gates above come first, so a restricted member with an instance
+		// capability, or one whose footprint spans several orgs for an org-level
+		// caller, answers blocked.
 		_, contained, err := w.az.PrincipalContainedAt(ctx, target)
 		if err != nil {
 			return OwnerUnconfirmed, err

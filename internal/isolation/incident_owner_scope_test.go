@@ -3,9 +3,11 @@ package isolation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
@@ -520,10 +522,10 @@ func TestIncidentOrgOwnersLeaveARestrictedMemberUntouched(t *testing.T) {
 	}
 }
 
-// Confirming a restricted member that is already contained takes no row lock on
-// PostgreSQL: it answers while another transaction holds the member's row. The test
-// waits for one of two events, the answer or a session blocked by that transaction,
-// so it depends on no timeout.
+// Confirming a restricted member that is already contained does not wait on the
+// member's row lock on PostgreSQL: it answers while another transaction holds that
+// row. The test waits for one of two events, the answer or a session blocked by that
+// transaction, and they decide it. The 30s limit only ends a hang, as a failure.
 func TestIncidentOrgContainConfirmsARestrictedMemberWithoutItsRowLock(t *testing.T) {
 	db := seededDB(t, openPostgres)
 	w := newIncidentWorld(t, db)
@@ -535,41 +537,77 @@ func TestIncidentOrgContainConfirmsARestrictedMemberWithoutItsRowLock(t *testing
 	}
 	restrictPrincipal(t, db, "usr_member")
 
-	holder, err := db.PG().Begin(t.Context())
+	// The owner runs on a pool of its own: closing a pool waits for every connection,
+	// so an owner that never returns would hang the cleanup of the shared one.
+	ownerDB, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: db.PG().Config().ConnString()}, isolationAdmission(t, db))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Ends before the database closes, whichever way the test leaves.
-	defer func() { _ = holder.Rollback(context.Background()) }()
+	w.svc.DB = ownerDB
+	ownerCtx, cancelOwner := context.WithCancel(t.Context())
+	done, ended := make(chan error, 1), make(chan struct{})
+	started := false
+	holder, err := db.PG().Begin(t.Context())
+	if err != nil {
+		cancelOwner()
+		_ = ownerDB.Close()
+		t.Fatal(err)
+	}
+	// Releases the lock and ends the owner, whichever way the test leaves.
+	defer func() {
+		_ = holder.Rollback(context.Background())
+		cancelOwner()
+		if started {
+			select {
+			case <-ended:
+			case <-time.After(10 * time.Second):
+				// Nothing ends a goroutine that ignores its context, but its transaction
+				// must not outlive the test: the next one drops the schema.
+				t.Error("the owner ignored its cancelled context: ending its transaction on the server")
+				if _, err := db.PG().Exec(context.Background(), `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+					WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_type='client backend' AND xact_start IS NOT NULL`); err != nil {
+					t.Error(err)
+				}
+				return // the owner still holds its connection, so its pool stays open
+			}
+		}
+		if err := ownerDB.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	if _, err := holder.Exec(t.Context(), `SELECT 1 FROM principals WHERE id='usr_member' FOR UPDATE`); err != nil {
 		t.Fatal(err)
 	}
-	type answer struct {
-		res service.IncidentOwnerResult
-		err error
-	}
-	done := make(chan answer, 1)
+	started = true
 	go func() {
-		res, err := w.svc.Owners[domain.OwnerAccountContain](t.Context(), w.as(incResponder), authz.IncidentItem{IncidentID: inc, OwnerFunction: domain.OwnerAccountContain, ObjectKind: domain.ObjectKindAccount, ObjectID: "usr_member", Scope: "org_a"})
-		done <- answer{res, err}
+		defer close(ended)
+		res, err := w.svc.Owners[domain.OwnerAccountContain](ownerCtx, w.as(incResponder), authz.IncidentItem{IncidentID: inc, OwnerFunction: domain.OwnerAccountContain, ObjectKind: domain.ObjectKindAccount, ObjectID: "usr_member", Scope: "org_a"})
+		if err == nil && res != service.OwnerConfirmed {
+			err = fmt.Errorf("result %v", res)
+		}
+		done <- err
 	}()
+	limit, stop := context.WithTimeout(t.Context(), 30*time.Second)
+	defer stop()
 	blockedByHolder := `SELECT COUNT(*) FROM pg_stat_activity WHERE datname=current_database() AND ` + strconv.Itoa(int(holder.Conn().PgConn().PID())) + `=ANY(pg_blocking_pids(pid))`
 	for {
 		select {
-		case a := <-done:
-			if a.err != nil || a.res != service.OwnerConfirmed {
-				t.Errorf("contain while the row is locked = %v, %v, want confirmed", a.res, a.err)
+		case err := <-done:
+			if err != nil {
+				t.Errorf("contain while the row is locked = %v, want confirmed", err)
 			}
 			return
-		default:
+		case <-limit.Done():
+			t.Error("the owner neither answered nor waited on the member's row lock within 30s")
+			return
+		case <-time.After(5 * time.Millisecond):
 		}
-		if queryInt(t, db, blockedByHolder) != 0 {
+		var blocked int
+		if err := db.PG().QueryRow(limit, blockedByHolder).Scan(&blocked); err != nil && limit.Err() == nil {
+			t.Fatal(err)
+		}
+		if blocked != 0 {
 			t.Error("the confirmation waits on the member's row lock")
-			// Release the lock so the owner's goroutine ends before the test does.
-			if err := holder.Rollback(t.Context()); err != nil {
-				t.Error(err)
-			}
-			<-done
 			return
 		}
 	}
@@ -624,8 +662,8 @@ func TestIncidentOrgClosesWithARestrictedMembersItemsAsResiduals(t *testing.T) {
 }
 
 // A restricted member keeps the authority gates of account.contain: one holding an
-// instance capability, or one in several orgs resumed by an org responder, is
-// blocked, not not-found, whether or not it is contained. The responder who holds
+// instance capability, or one whose footprint spans several orgs resumed by an org
+// responder, is blocked, not not-found, whether or not it is contained. The responder who holds
 // the instance's authority passes the gate and gets the restricted member's answer.
 func TestIncidentOrgContainBlocksARestrictedMemberBeyondTheResponder(t *testing.T) {
 	for _, c := range []struct {
