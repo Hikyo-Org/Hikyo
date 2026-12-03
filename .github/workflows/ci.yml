@@ -659,8 +659,8 @@ jobs:
           key: go-generated-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: |
             go-generated-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-
-      # Dormant until the first stable release tag exists. After that, every
-      # OpenAPI revision is checked against the newest stable v1 release.
+      # Dormant until the first stable release tag exists. After v1.0.0, every
+      # OpenAPI revision is checked against that immutable contract baseline.
       - name: Enforce frozen API surface
         if: ${{ fromJSON(needs.changes.outputs.plan)['freeze-guard'] }}
         run: ./scripts/ci/check-api-freeze.sh
