@@ -167,4 +167,15 @@ func TestAdmittedRouteSurvivesAnExpiredBridgeWithAnAbsentTarget(t *testing.T) {
 			t.Errorf("%s while the bridge is live was accepted", name)
 		}
 	}
+	// Revoking the bridge is no reason to ignore it: a rollback, which reads no revocation list,
+	// refuses its absent target until the bridge expired, and ignores it after that.
+	revoked := func(now time.Time) Bundle {
+		return at(now).WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return []releaseidentity.Digest{bridge.Digest()}, nil })
+	}
+	if _, err := revoked(notAfter.Add(-time.Second)).PlanRollback(source, c.Identity, admitted.Digest()); err == nil || !strings.Contains(err.Error(), "bridge target lacks independent release authentication") {
+		t.Errorf("rollback while the bridge is live and revoked: %v", err)
+	}
+	if matched, err := revoked(notAfter).PlanRollback(source, c.Identity, admitted.Digest()); err != nil || matched.Digest() != admitted.Digest() {
+		t.Errorf("rollback after the revoked bridge expired: %v", err)
+	}
 }
