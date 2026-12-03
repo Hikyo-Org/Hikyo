@@ -334,8 +334,9 @@ func TestExpiredBridgeAdmitsNoNewUpgradeAndPreparesNoBackup(t *testing.T) {
 
 // The startup check accepts an upgrade that was admitted before its bridge expired, as the gate
 // does, both unfinished and finished. It accepts nothing else: not before admission, not other
-// evidence, not a revoked bridge, not a bridge without the recovery signature, and not another
-// build's or a withdrawn route.
+// evidence, not a revoked bridge, not a bridge without the recovery signature, not another
+// engine's bridge and not a retired signer's. Which of the route's builds is running is not part
+// of this rule: the source build passes with the admitted evidence too.
 func TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired(t *testing.T) {
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
