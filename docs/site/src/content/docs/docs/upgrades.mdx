@@ -376,10 +376,13 @@ and its sequence floor are kept there.
   bounded only by its signed `not_after`.
 - `HIKYO_UPGRADE_REVOCATION_URL` overrides the default
   `https://github.com/Hikyo-Org/Hikyo/releases/download/trust/recovery-revocations`
-  (the `.json` list and `.sigstore.json` signature are read from that base).
+  (the `.json` list and `.sigstore.json` signature are read from that base). It must be an https URL without credentials, a query
+  or a fragment.
 
 If the list is not published (404) or the endpoint is unreachable, or the list is older
-than the maximum age, the check falls back to the bridge's expiry and says so in the log.
+than the maximum age, the check falls back to the bridge's expiry and says so in the log. A list that is served
+but whose signature cannot be fetched refuses the bridge route, and so does a reply that
+began but is unusable; a timeout counts as unreachable.
 A revoked bridge always refuses the bridge route. A stored list that cannot be read or
 cannot be used refuses the bridge route when the check is off or the endpoint is
 unreachable, and online when the fetched list is below the trust root's floor or differs

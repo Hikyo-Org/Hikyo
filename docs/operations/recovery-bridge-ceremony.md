@@ -1,13 +1,17 @@
-# Recovery bridge ceremony: v1.0.0 to v1.1.0
+# Recovery bridge ceremony: v1.0.0 to the recovery-2 release
 
 Owner runbook for [#1422](https://github.com/Hikyo-Org/Hikyo/issues/1422) and
 [#1560](https://github.com/Hikyo-Org/Hikyo/issues/1560). It authorizes one
-recovery-signed upgrade route for existing v1.0.0 installations to v1.1.0, per
-engine (SQLite and PostgreSQL), because no ordinary edge exists between them.
+recovery-signed upgrade route per engine (SQLite and PostgreSQL) for existing
+v1.0.0 installations, because no ordinary edge leads out of v1.0.0. The route
+goes to the **target release**: the first stable release whose binary embeds a
+trust root that pins `recovery-2`. No published release does yet (2026-12-03):
+v1.0.0 and v1.1.0 both pin `recovery-1`, so neither can be the target.
 The accepted design is in the [stable workflow signing ADR](../adr/stable-workflow-signing.md#recovery-bridges-1422).
 
-Every command below was rehearsed end to end with a throwaway key and a test
-root by `scripts/release/recovery-bridge-rehearsal.sh`. The rehearsal never
+`scripts/release/recovery-bridge-rehearsal.sh` rehearses the authoring, signing,
+verification and revocation commands below end to end with a throwaway key and a test
+root. It uses v1.1.0 as a stand-in for the target release. The rehearsal never
 reads production key material; this ceremony is the only step that does.
 
 ## Owner prerequisite: rotate to recovery-2
@@ -90,6 +94,7 @@ Set once (the private key is never copied, printed or placed in the repository):
 export REPO=/path/to/reviewed/checkout        # clean checkout, commit recorded in the log
 export RECOVERY_KEY=/path/to/offline/recovery.key   # or a cosign key URI (hardware)
 export WORK=$(mktemp -d)                      # public working files only
+export TARGET=                                # fill in: the target release's version, without the v
 cd "$REPO" && git rev-parse HEAD && git status --short   # expect the commit, no changes
 cosign version | grep GitVersion              # record it; the pinned CI tool is cosign v3.1.3
 ```
@@ -103,12 +108,22 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    git log --oneline "$(git rev-parse HEAD)"..origin/dev -- release/trust internal/releasetrust
    ```
 
-1. (Online) Download the published evidence for both releases. Steps 2 and 7
+1. (Online) Confirm that the target release pins `recovery-2`, and that its trust
+   root is the one in this checkout. The release build embeds that file. Expect
+   `true` and no other output; anything else means stop:
+
+   ```sh
+   git fetch origin "refs/tags/v${TARGET}:refs/tags/v${TARGET}"
+   git show "v${TARGET}:release/trust/root.json" | jq -e '.recovery.id == "recovery-2"'
+   git show "v${TARGET}:release/trust/root.json" | cmp - release/trust/root.json
+   ```
+
+   Then download the published evidence for both releases. Steps 2 and 7
    authenticate it against the pinned root and the releases' own Sigstore
    signatures, and refuse anything unverified:
 
    ```sh
-   for v in 1.0.0 1.1.0; do
+   for v in 1.0.0 "$TARGET"; do
      mkdir -p "$WORK/rel-$v" && gh release download "v$v" -R Hikyo-Org/Hikyo -D "$WORK/rel-$v" \
        -p release-manifest.json -p release-manifest.sigstore.json -p release-candidate.json \
        -p upgrade-compatibility.json -p build-provenance.json -p build-provenance.json.sigstore.json
@@ -119,7 +134,7 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    Expect two lines, `postgres <digest>` and `sqlite <digest>`; record both digests:
 
    ```sh
-   scripts/release/recovery-bridge.sh author release/trust "$WORK/rel-1.0.0" "$WORK/rel-1.1.0" "$WORK/statements" [NOT_AFTER]
+   scripts/release/recovery-bridge.sh author release/trust "$WORK/rel-1.0.0" "$WORK/rel-$TARGET" "$WORK/statements" [NOT_AFTER]
    ```
 
    `NOT_AFTER` is a canonical UTC RFC 3339 time (for example `2026-12-24T00:00:00Z`)
@@ -134,7 +149,7 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    with `jq -S`. Expect `All checks passed.` Any `FAIL` means stop and keep the log:
 
    ```sh
-   scripts/release/verify-recovery-bridge.sh unsigned release/trust "$WORK/statements" "$WORK/rel-1.0.0" "$WORK/rel-1.1.0"
+   scripts/release/verify-recovery-bridge.sh unsigned release/trust "$WORK/statements" "$WORK/rel-1.0.0" "$WORK/rel-$TARGET"
    ```
 
    Also review the statements by eye (version, sequence, commit, schema digests,
@@ -163,13 +178,13 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    is byte-identical. Expect `All checks passed.` and exit 0:
 
    ```sh
-   scripts/release/verify-recovery-bridge.sh proposal release/trust "$WORK/new-trust" "$WORK/rel-1.0.0" "$WORK/rel-1.1.0"
+   scripts/release/verify-recovery-bridge.sh proposal release/trust "$WORK/new-trust" "$WORK/rel-1.0.0" "$WORK/rel-$TARGET"
    ```
 
 7. (Online) Prove an operator can consume it (expect `releases` 2 and `bridges` equal to the base catalog's bridges plus the two new ones):
 
    ```sh
-   scripts/release/recovery-bridge.sh assemble "$WORK/new-trust" "$WORK/bundle" "$WORK/rel-1.0.0" "$WORK/rel-1.1.0"
+   scripts/release/recovery-bridge.sh assemble "$WORK/new-trust" "$WORK/bundle" "$WORK/rel-1.0.0" "$WORK/rel-$TARGET"
    jq -c '{releases: (.releases|length), bridges: (.bridges|length)}' "$WORK/bundle/index.json"
    ```
 
@@ -178,7 +193,7 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    from `$WORK/new-trust` into a branch of `release/trust/` and open a pull
    request. A second person first runs step 1 (their own download of the proofs), then re-runs step 6 against that branch, using the
    pre-ceremony tree from the base branch as the base and the step 1 proofs
-   (`$WORK/rel-1.0.0`, `$WORK/rel-1.1.0`, downloaded again independently):
+   (`$WORK/rel-1.0.0`, `$WORK/rel-$TARGET`, downloaded again independently):
 
    ```sh
    git fetch origin dev <proposal-branch>
@@ -188,7 +203,7 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    git checkout --detach origin/<proposal-branch>
    # Only release/trust may change; the verifier is the base's own, never the proposal's.
    test -z "$(git diff --name-only "$base" HEAD | grep -v '^release/trust/')" || { echo 'proposal touches files outside release/trust'; false; }
-   "$WORK/base/scripts/release/verify-recovery-bridge.sh" proposal "$WORK/base/release/trust" release/trust "$WORK/rel-1.0.0" "$WORK/rel-1.1.0"
+   "$WORK/base/scripts/release/verify-recovery-bridge.sh" proposal "$WORK/base/release/trust" release/trust "$WORK/rel-1.0.0" "$WORK/rel-$TARGET"
    ```
 
    The base is the proposal's merge base with `dev`, not the moving tip of `dev`,
@@ -208,11 +223,12 @@ owner:                      witness:
 checkout commit:            cosign version:
 open trust PRs / commits:   none pending (step 0 output pasted)
 recovery key id and public-key sha256:
-v1.0.0 manifest sha256:     v1.1.0 manifest sha256:
+target version:             step 1 target check: true (pasted)
+v1.0.0 manifest sha256:     target manifest sha256:
 statement digests:          sqlite=...   postgres=...
 step 3 verifier output:     All checks passed. (pasted, before signing)
-metadata sequence:          before 3  after 4
-catalog sequence:           before 5  after 6
+metadata sequence:          before      after      (before + 1)
+catalog sequence:           before      after      (before + 1)
 step 6 verifier output:     All checks passed. (pasted)
 key returned to custody at (time):
 owner signature:            witness signature:
@@ -249,7 +265,10 @@ bridge so a revocation can later reach hosts that fetch it. Until the assets exi
 the endpoint answers 404, which counts as no answer (like an unreachable endpoint):
 a route through an unexpired bridge plans with a logged warning and the signed
 `not_after` is the only limit. A list that is present but invalid (bad signature,
-malformed, wrong root, signature missing) still refuses. Every bridge, the legacy
+malformed, wrong root, signature missing or not retrievable for any reason) still
+refuses, and so does a reply that began but is unusable, such as a malformed header; a
+timeout still counts as no answer. A mirror URL must be https without credentials, a query
+or a fragment. Every bridge, the legacy
 nightly one included, carries a `not_after`:
 
 ```sh
@@ -311,7 +330,8 @@ other bridge, so a signing ceremony for it includes choosing its `not_after`: th
 owner picks a canonical UTC instant at most 30 days after signing and passes it as
 `scripts/release/nightly legacy-bridges --not-after ...`; the tool refuses a missing,
 past, non-canonical or longer-than-30-day value. The owner's offline steps: author
-the unsigned statements with that command, sign each with `recovery-bridge.sh sign`
+the unsigned statements with that command, move each into its own directory (below),
+sign each with `recovery-bridge.sh sign`
 (with `RECOVERY_KEY` set to `recovery-2`, after the rotation; a build whose root still pins
 `recovery-1` refuses every routable bridge, legacy `v2` included, and the recovery key never
 leaves the signing machine), catalogue the digests with
@@ -330,6 +350,21 @@ expiry-free `legacy-nightly-bridge/v1` statements in the committed catalog stay 
 until the owner re-signs `v2` statements and rotates the policy. The revocation-list verifier counts these
 statements' `not_after` toward its freshness bound, but it does not re-derive them
 (the generator and the signer's review do).
+
+The generator writes flat files named `<digest>.json`, where the digest is the file's
+SHA-256. `sign` and `reauthorize` read `<digest>/statement.json` instead and stop at
+the flat layout (`no statement.json`). Copy the bytes unchanged: `reauthorize` refuses a
+directory whose name is not the statement's digest.
+
+```sh
+go run ./scripts/release/nightly legacy-bridges --trust release/trust \
+  --directory <signed nightly download> --not-after <NOT_AFTER> --out "$WORK/legacy"
+for f in "$WORK"/legacy/*.json; do
+  d="$WORK/legacy-statements/$(basename "$f" .json)"
+  mkdir -p "$d" && cp "$f" "$d/statement.json"
+done
+scripts/release/recovery-bridge.sh sign "$RECOVERY_KEY" "$WORK/legacy-statements"
+```
 
 ## Re-signing an expired bridge
 
@@ -355,6 +390,10 @@ attestation; it is never applied automatically.
 ```sh
 scripts/release/recovery-bridge-rehearsal.sh [PROOFS_DIR]
 ```
+
+v1.1.0 is a stand-in for the target release here: it cannot be the real target, because it
+pins `recovery-1`. The rehearsal does not run the step 1 target check or the legacy
+layout conversion.
 
 It generates a throwaway key and re-roots a copy of the committed trust tree
 under it, runs steps 2 to 7 plus revocation against the real published

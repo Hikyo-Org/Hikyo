@@ -147,9 +147,12 @@ apply-time revocation list (options (a) and (c) on
   502, 503 or 504), the check falls back to the signed expiry and the last
   verified list, and records that locally. A reachable but invalid answer (other
   status, a body cut short, oversized body, bad signature, wrong root, older
-  sequence, a redirect, certificate error) fails closed. A reset or EOF before any response is no
-  answer (unreachable) unless it is a TLS or certificate failure. `HIKYO_UPGRADE_REVOCATION_CHECK=off` is the explicit
-  operator opt-out, and `HIKYO_UPGRADE_REVOCATION_URL` points at a mirror.
+  sequence, a redirect, certificate error) fails closed. So does a reply that began but is
+  unusable (not HTTP, a malformed header, cut off in the headers), unless it timed out. A
+  reset or EOF before any response is no
+  answer (unreachable) unless it is a TLS or certificate failure; each redirect starts over,
+  and a proxy that refuses CONNECT is no answer. `HIKYO_UPGRADE_REVOCATION_CHECK=off` is the explicit
+  operator opt-out, and `HIKYO_UPGRADE_REVOCATION_URL` points at a mirror (https, without credentials, a query or a fragment).
   The default endpoint is the two assets `recovery-revocations.json` and
   `recovery-revocations.sigstore.json` of the fixed `trust` release in
   `Hikyo-Org/Hikyo` (a stable GitHub release download URL). Publishing or
@@ -161,8 +164,8 @@ apply-time revocation list (options (a) and (c) on
   (nothing published yet) is no answer, like an unreachable endpoint: the route plans, a
   warning is logged, and the signed `not_after` is the limit; a 404 at the end of a
   redirect is judged the same way. A list that is
-  present without its signature (a 404 for the `.sigstore.json` asset), badly signed,
-  malformed or bound to another root fails closed. Once a list is stored, an absent
+  present without its signature (a 404, any other error or no answer for the
+  `.sigstore.json` asset), badly signed, malformed or bound to another root fails closed. Once a list is stored, an absent
   list falls back to the stored list and its sequence floor. The signature, not the
   host, is the authority. A 429 or any other unlisted status stays a reachable but
   invalid answer and fails closed.
