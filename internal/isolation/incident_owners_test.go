@@ -678,9 +678,10 @@ func TestIncidentAbsencePredicatesAuthorizeFirst(t *testing.T) {
 	})
 }
 
-// A contained account's rotations are not listed as incident items (the account
-// grants reader skips a contained principal), so the safety rests on the executor:
-// a rotation whose authority is contained halts at its gate without minting.
+// The executor's own safety, with no incident at all: a rotation whose authority
+// is contained halts at the gate of its next start without minting. An account
+// incident cannot be opened on an account that is already contained, so it cannot
+// list that rotation; an org incident that selects the account does.
 func TestIncidentContainedAuthorityRotationHaltsAtTheExecutorGate(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		x := newRotExec(t, db)

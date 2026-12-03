@@ -190,8 +190,9 @@ func (c *collector) blockedSource(owner, kind, id string, scope domain.Scope) {
 }
 
 // noRevokeOwner records an object Hikyo holds and cannot remove administratively
-// today (a linked identity, a factor, a passkey). It stays open until the person
-// removes it themselves after release or the operator attests it resolved.
+// today (a linked identity, a factor, a passkey). It stays open: no owner confirms
+// its removal. Only a linked identity can be attested resolved; a factor or a
+// passkey cannot, because Hikyo can observe whether it is still there (attestable).
 func (c *collector) noRevokeOwner(owner, kind, id string, scope domain.Scope) {
 	c.unknown(owner, kind, id, scope, domain.ReasonNoRevokeOwner)
 }
@@ -269,10 +270,10 @@ func (l rotationLister) page(ctx context.Context, a incidentAccess, target domai
 		}
 		for _, x := range rows {
 			if c.rotationRows >= maxSourceItems {
-				// One scope row for the source, since the cap is the source's: it covers
-				// this member's remaining rotations and every member after it, none of which
-				// gets a row of its own (the budget path in collectOrg names each unreached
-				// member through truncateUnreachedRotations instead).
+				// One scope row for the source, since the cap is the source's: it covers this
+				// member's remaining rotations and those of every member the listing reaches
+				// after it. If the budget or the account cap stops the listing later,
+				// truncateUnreachedRotations still names the members it did not reach.
 				c.rotationsCut = true
 				c.truncated(domain.OwnerRotationHalt, a.scopeID, l.scope)
 				return nil
@@ -390,9 +391,9 @@ func (s *Incidents) collectAccount(ctx context.Context, az *authz.TxAuthorizer, 
 	}
 
 	// Linked identities, the TOTP factor and passkeys: Hikyo holds them and has
-	// no administrative removal, so each is a ledger item the person removes
-	// themselves after release or the operator attests resolved (ADR, Credential
-	// replacement). They are listed with that truth, not as pending revocations.
+	// no administrative removal, so each is an open ledger item, not a pending
+	// revocation (ADR, Credential replacement). An operator can attest only a
+	// linked identity resolved (noRevokeOwner).
 	identities, err := az.ExternalIdentitiesForAccount(ctx, a.account.ID)
 	if err != nil {
 		return err
