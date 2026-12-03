@@ -226,7 +226,9 @@ func runRotateTokenKey(ctx context.Context, ios IO, args []string) error {
 		"rotate-token-key derives every change token under a new key.\n"+
 			"Every outstanding delivery cursor mismatches once and every consumer\n"+
 			"performs one full fetch. No snapshot's content, revision number or\n"+
-			"pinned input revisions change. This is not a restart wave.")
+			"pinned input revisions change. This is not a restart wave.\n"+
+			"Offline audit records that clients have not uploaded yet will be\n"+
+			"refused and kept on the client. If you can, let clients reconnect first.")
 	if !confirm {
 		return failf(ExitRefused, "rotate-token-key needs --yes to proceed")
 	}

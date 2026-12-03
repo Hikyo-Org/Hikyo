@@ -300,7 +300,10 @@ func errorFromResponse(status int, header http.Header, payload []byte) error {
 		apigen.ErrorCodeConflict, apigen.ErrorCodeLimitExceeded,
 		// A vocabulary or size refusal is the same: the server answered.
 		apigen.ErrorCodeUnprocessable, apigen.ErrorCodePayloadTooLarge:
-		refusal := &Error{Code: ExitRefused, Err: fmt.Errorf("%s", message)}
+		refusal := &Error{Code: ExitRefused, Err: fmt.Errorf("%s", message), APICode: string(code)}
+		if at, err := http.ParseTime(header.Get("Date")); err == nil {
+			refusal.ServerTime = at
+		}
 		if body.Error.Detail != nil {
 			refusal.Detail = *body.Error.Detail
 		}

@@ -212,7 +212,7 @@ func (s *fileSyncSession) pass(ctx context.Context, ios IO) (fileSyncOutcome, er
 		return 0, failf(ExitRefused, "file-sync: %v", err)
 	}
 	defer dest.Close()
-	if err := flushOfflineRecords(ctx, s.client, s.cfg.Org, s.cfg.Project, s.cfg.Environment, s.stateDir); err != nil {
+	if err := flushOfflineRecords(ctx, ios.Stderr, s.client, s.cfg.Org, s.cfg.Project, s.cfg.Environment, s.stateDir); err != nil {
 		// Records from an earlier offline serve stay pending; an outage that
 		// refuses their flush is the same outage offline serve exists for.
 		return s.offline(ctx, ios, dest, err)

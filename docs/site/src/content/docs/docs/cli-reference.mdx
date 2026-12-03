@@ -192,7 +192,9 @@ executed successfully. Use `--instance-scope` for that scope.
 These ceremonies each need `--yes` to proceed:
 
 - `hikyo rotate-token-key --yes` creates a new token key; clients need one full
-  fetch and there is no restart wave.
+  fetch and there is no restart wave. Offline audit records that clients have not
+  uploaded yet will be refused and kept on the client. If you can, let clients
+  reconnect first.
 - `hikyo rotate-scanning-key --yes` creates a new scanning key and drops every
   dismissal.
 - `hikyo rotate-master-key --yes` creates a new master key and re-wraps every

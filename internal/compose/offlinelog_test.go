@@ -51,7 +51,7 @@ func TestOfflineAppendPendingFlush(t *testing.T) {
 		t.Fatalf("pending handles = %d, want 2", len(handles))
 	}
 	// Flush one batch; one record file remains.
-	if err := MarkFlushed(state, handles[:1]); err != nil {
+	if err := MarkFlushed(state, handles[:1], records[:2]); err != nil {
 		t.Fatal(err)
 	}
 	_, handles2, err := Pending(state)
@@ -77,7 +77,7 @@ func TestMarkFlushedRefusesNonOpaqueHandle(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{"../victim", "/etc/passwd", "sub/dir.json", ".."} {
-		if err := MarkFlushed(state, []string{bad}); err == nil {
+		if err := MarkFlushed(state, []string{bad}, nil); err == nil {
 			t.Errorf("MarkFlushed accepted a non-opaque handle %q", bad)
 		}
 	}
@@ -147,5 +147,38 @@ func TestPendingMissingDir(t *testing.T) {
 	records, handles, err := Pending(offlineState(t))
 	if err != nil || records != nil || handles != nil {
 		t.Fatalf("no dir should be empty, not error: %v %v %v", records, handles, err)
+	}
+}
+
+func TestOfflineSettleKeepsUnsettledAndSetAsideRecords(t *testing.T) {
+	state := offlineState(t)
+	if err := Append(state, []OfflineRecord{rec(t, "A"), rec(t, "B")}); err != nil {
+		t.Fatal(err)
+	}
+	records, handles, err := Pending(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SetAside(state, records[:1]); err != nil {
+		t.Fatal(err)
+	}
+	if err := MarkFlushed(state, handles, records[:1]); err != nil {
+		t.Fatal(err)
+	}
+	left, _, err := Pending(state)
+	if err != nil || len(left) != 1 || left[0] != records[1] {
+		t.Fatalf("pending = %+v, %v, want only the unsettled record", left, err)
+	}
+	kept, err := os.ReadDir(filepath.Join(state, KeptOfflineDir))
+	if err != nil || len(kept) != 1 {
+		t.Fatalf("kept files = %v, %v", kept, err)
+	}
+	raw, err := os.ReadFile(filepath.Join(state, KeptOfflineDir, kept[0].Name()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var evidence []OfflineRecord
+	if err := json.Unmarshal(raw, &evidence); err != nil || len(evidence) != 1 || evidence[0] != records[0] {
+		t.Fatalf("kept evidence = %+v, %v", evidence, err)
 	}
 }

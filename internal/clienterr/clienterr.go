@@ -47,6 +47,10 @@ type Error struct {
 	// Detail is the API's safe machine-readable detail for a refusal, when the
 	// response carried one. Callers match it exactly instead of the message.
 	Detail string
+	// APICode is the API's error code and ServerTime the response's Date, when a
+	// refusal response carried them.
+	APICode    string
+	ServerTime time.Time
 }
 
 func (e *Error) Error() string { return e.Err.Error() }

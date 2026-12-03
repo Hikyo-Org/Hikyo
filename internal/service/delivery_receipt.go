@@ -43,7 +43,7 @@ func (s *Delivery) issueOfflineReceipt(signer *crypto.DeliveryTokenSnapshot, pri
 
 func (s *Delivery) verifyOfflineReceipt(signer *crypto.DeliveryTokenSnapshot, principal domain.PrincipalID, record OfflineRecord, now time.Time) (offlineReceiptClaims, error) {
 	refuse := func() (offlineReceiptClaims, error) {
-		return offlineReceiptClaims{}, invalidDetail("offline snapshot receipt is missing, invalid, or does not authorize this record; fetch online to refresh the snapshot")
+		return offlineReceiptClaims{}, invalidDetail("offline snapshot receipt is missing, invalid, or does not authorize this record; set the refused offline records aside on the client, then fetch online to refresh the snapshot")
 	}
 	if s.Keyring == nil || len(record.SnapshotReceipt) > 4096 || !strings.HasPrefix(record.SnapshotReceipt, "sr1:") {
 		return refuse()

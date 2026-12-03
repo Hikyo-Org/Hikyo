@@ -103,7 +103,15 @@ snapshot:
 
 The maximum is 7 days and can only be shortened. Before releasing cached
 plaintext, Hikyo fsyncs one local disclosure record per key and later reconciles
-those records before the next fetch. Every cached delivery prints exactly:
+those records before the next fetch, at most 60 per upload.
+
+If the server refuses an upload as invalid, for example after
+`rotate-token-key` or when the client clock was slow, the client prints a
+`WARNING`, moves that whole upload to `offline-records-kept` in its state
+directory, and fetches. The server has no audit entry for those uses, so keep
+the files as evidence. Delete them only when you no longer need that evidence.
+
+Every cached delivery prints exactly:
 
 ```text
 serving stale from <issued_at RFC3339>, generation <stamp>

@@ -142,7 +142,7 @@ func TestOpenComposeStackNoConfig(t *testing.T) {
 	if !reflect.DeepEqual(binding, crypto.SnapshotBinding{}) {
 		t.Fatalf("configless stack created snapshot binding: %+v", binding)
 	}
-	if err := stack.flushOffline(t.Context()); err != nil {
+	if err := stack.flushOffline(t.Context(), ios); err != nil {
 		t.Fatal(err)
 	}
 	if requests != 0 {

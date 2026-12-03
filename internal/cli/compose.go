@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -443,40 +444,67 @@ func (s *composeStack) fetchDelivery(ctx context.Context, acknowledged []string,
 }
 
 // flushOffline reconciles buffered offline records before a fetch (ops-spec § 6
-// ordering rule). Records chunk to the server's 1000-per-call limit; the files
-// are marked flushed only after every chunk is accepted, so a mid-run failure
-// re-sends idempotently rather than dropping evidence.
-func (s *composeStack) flushOffline(ctx context.Context) error {
+// ordering rule).
+func (s *composeStack) flushOffline(ctx context.Context, ios IO) error {
 	if s.stateDir == "" {
 		return nil
 	}
-	return flushOfflineRecords(ctx, s.client, s.org, s.project, s.env, s.stateDir)
+	return flushOfflineRecords(ctx, ios.Stderr, s.client, s.org, s.project, s.env, s.stateDir)
 }
+
+const (
+	// offlineUploadMax is the API's maxItems for one offline-records call.
+	offlineUploadMax = 60
+	// offlineClockWait is how far ahead of the server a record's time may be and
+	// still be worth retrying: the server accepts it once its clock catches up.
+	offlineClockWait = 5 * time.Minute
+)
 
 // flushOfflineRecords is the shared flush-before-fetch for every client that
 // keeps offline disclosure records under a state directory (Compose, #164
-// file sync).
-func flushOfflineRecords(ctx context.Context, client *Client, org, project, env, stateDir string) error {
+// file sync). Each upload is settled on its own, so progress survives a later
+// failure. An upload the server refuses as invalid can never succeed, so it is
+// set aside locally and the fetch proceeds; every other failure refuses the
+// fetch and leaves the records pending.
+func flushOfflineRecords(ctx context.Context, stderr io.Writer, client *Client, org, project, env, stateDir string) error {
 	records, files, err := compose.Pending(stateDir)
 	if err != nil {
 		return failf(ExitInternal, "reading pending offline records: %v", err)
 	}
-	if len(records) == 0 {
-		return nil
-	}
 	path := deliveryPath(org, project, env) + "/offline-records"
-	const batch = 1000
-	for i := 0; i < len(records); i += batch {
-		end := min(i+batch, len(records))
-		body := apigen.ReconcileOfflineRecordsRequest{Records: toAPIRecords(records[i:end])}
+	for batch := range slices.Chunk(records, offlineUploadMax) {
+		body := apigen.ReconcileOfflineRecordsRequest{Records: toAPIRecords(batch)}
 		if err := client.Do(ctx, http.MethodPost, path, body, nil); err != nil {
-			return err // refuses the fetch: ExitUnavailable or the server's mapped code
+			if !refusedForGood(err, batch) {
+				return err // refuses the fetch: ExitUnavailable or the server's mapped code
+			}
+			if err := compose.SetAside(stateDir, batch); err != nil {
+				return failf(ExitInternal, "setting refused offline records aside: %v", err)
+			}
+			fmt.Fprintf(stderr, "WARNING: the server refused %d offline audit record(s): %v\n"+
+				"They are kept in %s and will not be uploaded. The server has no audit entry for these offline uses.\n",
+				len(batch), err, filepath.Join(stateDir, compose.KeptOfflineDir))
+		}
+		if err := compose.MarkFlushed(stateDir, files, batch); err != nil {
+			return failf(ExitInternal, "marking offline records flushed: %v", err)
 		}
 	}
-	if err := compose.MarkFlushed(stateDir, files); err != nil {
-		return failf(ExitInternal, "marking offline records flushed: %v", err)
-	}
 	return nil
+}
+
+// refusedForGood reports whether retrying this upload unchanged cannot help.
+// Only the API's own invalid-request answer qualifies: lost access, throttling
+// and faults can all be repaired while the records stay pending.
+func refusedForGood(err error, batch []compose.OfflineRecord) bool {
+	var ce *Error
+	if !asCLIError(err, &ce) || ce.APICode != string(apigen.ErrorCodeBadRequest) {
+		return false
+	}
+	return !slices.ContainsFunc(batch, func(r compose.OfflineRecord) bool {
+		at, err := time.Parse(time.RFC3339, r.OccurredAt)
+		ahead := at.Sub(ce.ServerTime)
+		return err == nil && ahead > 0 && ahead <= offlineClockWait
+	})
 }
 
 func toAPIRecords(recs []compose.OfflineRecord) []apigen.OfflineDeliveryRecord {
