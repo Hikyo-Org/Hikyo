@@ -87,7 +87,7 @@ func (r routeFixture) at(now time.Time, revoked ...releaseidentity.Digest) (upgr
 }
 
 func (r routeFixture) match(want releaseidentity.Digest, revoked ...releaseidentity.Digest) (upgradecompat.Plan, error) {
-	return upgradecompat.PlanRouteMatching(r.snapshot, r.source, r.target, r.nodes, r.bridges, revoked, want)
+	return upgradecompat.PlanRouteMatching(r.snapshot, r.source, r.target, r.nodes, r.bridges, time.Now(), revoked, want)
 }
 
 // P01: a lapsed bridge X (A to C, sequence 2) and a live bridge Y (A to D, sequence 3),

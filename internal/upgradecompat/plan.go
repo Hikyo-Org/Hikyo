@@ -139,13 +139,14 @@ const maxJournaledPaths = 20000
 // digest. It does not repeat the admission's search and compare: it accepts the
 // route only if some simple path from source to target, over edges that exist in
 // the authenticated graph (ordinary edges and every verified bridge, a bridge not
-// shadowing the ordinary edge on its pair), has that digest. Expiry is never
-// consulted: not_after limits new admissions. Bridges in revoked are not edges.
-func PlanRouteMatching(snapshot releasetrust.Snapshot, source InstalledSource, target releaseidentity.Identity, nodes []VerifiedNode, bridges []releasetrust.VerifiedBridge, revoked []releaseidentity.Digest, want releaseidentity.Digest) (Plan, error) {
+// shadowing the ordinary edge on its pair), has that digest. Expiry never removes an
+// edge: not_after limits new admissions. The clock only lets an expired bridge whose
+// target is absent, which is no edge at all, be ignored. Bridges in revoked are not edges.
+func PlanRouteMatching(snapshot releasetrust.Snapshot, source InstalledSource, target releaseidentity.Identity, nodes []VerifiedNode, bridges []releasetrust.VerifiedBridge, now time.Time, revoked []releaseidentity.Digest, want releaseidentity.Digest) (Plan, error) {
 	if want.Validate() != nil {
 		return Plan{}, ErrJournaledRoute
 	}
-	return planRoute(snapshot, source, target, nodes, bridges, routeOptions{revoked: revoked, parallel: true, want: want})
+	return planRoute(snapshot, source, target, nodes, bridges, routeOptions{now: now, revoked: revoked, parallel: true, want: want})
 }
 
 type routeOptions struct {
@@ -272,6 +273,10 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 		// its re-signed replacement (same pair, new digest) and every other plan survive.
 		// It still counted toward the complete inventory above.
 		statement := bridge.Statement()
+		// Another engine's bridge is no edge here, so a duplicate pair there is not this plan's problem.
+		if statement.SourceMigrations.Engine != engine {
+			continue
+		}
 		// Matching a journaled route (parallel) ignores the clock: expiry limits only new
 		// admissions. A legacy v1 statement (no not_after, always expired) stays an edge here
 		// because an older build did route it and a security rollback must still match it;
@@ -279,9 +284,7 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 		if !options.parallel && bridge.RetiredSigner() {
 			// Verified and counted, but under a root that still pins recovery-1 it never routes.
 			// Only a bridge for this engine can be the reason the route is missing.
-			if statement.SourceMigrations.Engine == engine {
-				retiredSkipped = true
-			}
+			retiredSkipped = true
 			continue
 		}
 		if (!options.parallel && bridge.Expired(now)) || slices.Contains(revoked, bridge.Digest()) {
@@ -292,9 +295,6 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 			return Plan{}, ErrDuplicateBridgePair
 		}
 		seenBridgePairs[pair] = true
-		if statement.SourceMigrations.Engine != engine {
-			continue
-		}
 		fromSource := statement.SourceIdentity()
 		if fromSource != source.Identity {
 			if _, present := byIdentity[statement.Source]; !present {
@@ -306,6 +306,11 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 		}
 		to, authenticated := byIdentity[statement.Target]
 		if !authenticated {
+			// Matching reaches here with an expired bridge, which admission skipped. Without its
+			// target it can be no step of any route, so it must not block the journaled one.
+			if bridge.Expired(now) {
+				continue
+			}
 			return Plan{}, errors.New("bridge target lacks independent release authentication")
 		}
 		manifest, err := to.Manifest(engine)

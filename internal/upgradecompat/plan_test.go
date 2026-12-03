@@ -319,3 +319,139 @@ func TestRetiredBridgeExplainsNoRouteOnlyForItsOwnEngine(t *testing.T) {
 		})
 	}
 }
+
+// bothEngines declares one release for SQLite and PostgreSQL, with ordinary SQLite sources only.
+func bothEngines(t *testing.T, f *testfixture.Fixture, sequence int, sqlite, postgres releaseidentity.MigrationManifest, sources ...upgradecompat.SourceEdge) testfixture.SignedRelease {
+	t.Helper()
+	d := upgradecompat.Declaration{Schema: upgradecompat.Schema, Profile: releaseidentity.StableV1, Version: fmt.Sprintf("1.%d.0", sequence), Sequence: uint64(sequence), Commit: commit, Engines: []upgradecompat.EngineDeclaration{
+		{Migrations: sqlite, SchemaSHA256: catalog(sqlite), Sources: append([]upgradecompat.SourceEdge{}, sources...)},
+		{Migrations: postgres, SchemaSHA256: catalog(postgres), Sources: []upgradecompat.SourceEdge{}},
+	}}
+	return f.AddStable(t, d.Version, int64(sequence), commit, testfixture.JSON(t, d))
+}
+
+func maintenanceBridge(f *testfixture.Fixture, a, b testfixture.SignedRelease, m releaseidentity.MigrationManifest, notAfter time.Time) releasetrust.BridgeStatement {
+	policy := releaseidentity.Hash(f.Pinned.Root)
+	return releasetrust.BridgeStatement{Schema: releasetrust.BridgeSchemaV2, NotAfter: notAfter.UTC().Truncate(time.Second).Format(time.RFC3339), Source: a.Identity, Target: b.Identity, SourcePolicySHA256: policy, TargetPolicySHA256: policy, SourceMigrations: m, TargetMigrations: m, SourceSchemaSHA256: catalog(m), TargetSchemaSHA256: catalog(m), Mode: "maintenance"}
+}
+
+func verifyBridges(t *testing.T, snapshot releasetrust.Snapshot, materials ...releasetrust.BridgeMaterial) []releasetrust.VerifiedBridge {
+	t.Helper()
+	verified := []releasetrust.VerifiedBridge{}
+	for _, material := range materials {
+		bridge, err := releasetrust.VerifyBridge(snapshot, material)
+		if err != nil {
+			t.Fatal(err)
+		}
+		verified = append(verified, bridge)
+	}
+	return verified
+}
+
+// Two live PostgreSQL bridges on one pair are ambiguous for PostgreSQL only. A SQLite plan
+// ignores them, and no bridge becomes usable for the other engine because of it.
+func TestDuplicateBridgePairRefusesOnlyItsOwnEngine(t *testing.T) {
+	f := testfixture.New(t)
+	sqlite, postgres := manifest(releaseidentity.SQLite, 1), manifest(releaseidentity.Postgres, 1)
+	a := bothEngines(t, f, 1, sqlite, postgres)
+	b := bothEngines(t, f, 2, sqlite, postgres, edge(a, sqlite))
+	c := bothEngines(t, f, 3, sqlite, postgres)
+	now := time.Now().UTC().Truncate(time.Second)
+	materials := []releasetrust.BridgeMaterial{}
+	for _, days := range []int{1, 2} {
+		for _, target := range []testfixture.SignedRelease{b, c} {
+			materials = append(materials, f.AddBridge(t, maintenanceBridge(f, a, target, postgres, now.AddDate(0, 0, days))))
+		}
+	}
+	snapshot := f.Snapshot(t)
+	bridges := verifyBridges(t, snapshot, materials...)
+	ns := nodes(t, snapshot, a, b, c)
+	installed := func(m releaseidentity.MigrationManifest) upgradecompat.InstalledSource {
+		return upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: m, SchemaSHA256: catalog(m)}
+	}
+	plan, err := upgradecompat.PlanRouteAt(snapshot, installed(sqlite), b.Identity, ns, bridges, now, nil)
+	if err != nil || len(plan.Steps()) != 1 || len(plan.BridgeDigests()) != 0 {
+		t.Fatalf("SQLite plan beside duplicate PostgreSQL bridges: %v, %d steps, bridges %v", err, len(plan.Steps()), plan.BridgeDigests())
+	}
+	if _, err := upgradecompat.PlanRouteAt(snapshot, installed(sqlite), c.Identity, ns, bridges, now, nil); err == nil || errors.Is(err, upgradecompat.ErrDuplicateBridgePair) {
+		t.Fatalf("a PostgreSQL bridge must never be a SQLite route: %v", err)
+	}
+	if _, err := upgradecompat.PlanRouteAt(snapshot, installed(postgres), b.Identity, ns, bridges, now, nil); !errors.Is(err, upgradecompat.ErrDuplicateBridgePair) {
+		t.Fatalf("PostgreSQL must still refuse its own duplicate pair: %v", err)
+	}
+	all := []releaseidentity.Digest{}
+	for _, bridge := range bridges {
+		all = append(all, bridge.Digest())
+	}
+	if _, err := upgradecompat.PlanRouteAt(snapshot, installed(postgres), b.Identity, ns, bridges, now, all); err == nil {
+		t.Fatal("PostgreSQL must still refuse when every bridge is revoked")
+	}
+	// The other engine's bridges are skipped only after their proof: an unproven, repeated or
+	// missing one refuses the SQLite plan exactly as before.
+	for name, list := range map[string][]releasetrust.VerifiedBridge{
+		"no proof":          append(slices.Clone(bridges[:len(bridges)-1]), releasetrust.VerifiedBridge{}),
+		"one proof twice":   append(slices.Clone(bridges[:len(bridges)-1]), bridges[0]),
+		"missing from list": bridges[:len(bridges)-1],
+	} {
+		if _, err := upgradecompat.PlanRouteAt(snapshot, installed(sqlite), b.Identity, ns, list, now, nil); err == nil {
+			t.Errorf("%s: the SQLite plan was accepted", name)
+		}
+	}
+	unsigned := materials[0]
+	unsigned.Signature = testfixture.Sign(t, f.PrimarySigner, unsigned.Statement)
+	if _, err := releasetrust.VerifyBridge(snapshot, unsigned); err == nil {
+		t.Error("a bridge without the recovery signature was verified")
+	}
+}
+
+// An expired bridge whose target release is gone cannot be a step of any route, so it must not
+// stop an admitted ordinary route from resuming or rolling back. A live one still refuses.
+func TestExpiredBridgeWithAbsentTargetDoesNotBlockTheAdmittedRoute(t *testing.T) {
+	f := testfixture.New(t)
+	m := manifest(releaseidentity.SQLite, 1)
+	a := add(t, f, 1, m)
+	b := add(t, f, 2, m)
+	c := add(t, f, 3, m, edge(a, m))
+	d := add(t, f, 4, m, edge(b, m))
+	now := time.Now().UTC().Truncate(time.Second)
+	notAfter := now.Add(24 * time.Hour)
+	material := f.AddBridge(t, maintenanceBridge(f, a, b, m, notAfter))
+	snapshot := f.Snapshot(t)
+	bridges := verifyBridges(t, snapshot, material)
+	without := nodes(t, snapshot, a, c, d) // b is not in the bundle
+	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: m, SchemaSHA256: catalog(m)}
+	admitted, err := upgradecompat.PlanRouteAt(snapshot, source, c.Identity, without, bridges, notAfter, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	match := func(at time.Time, target releaseidentity.Identity, ns []upgradecompat.VerifiedNode, list []releasetrust.VerifiedBridge, revoked []releaseidentity.Digest, want releaseidentity.Digest) (upgradecompat.Plan, error) {
+		return upgradecompat.PlanRouteMatching(snapshot, source, target, ns, list, at, revoked, want)
+	}
+	if plan, err := match(notAfter, c.Identity, without, bridges, nil, admitted.Digest()); err != nil || plan.Digest() != admitted.Digest() || len(plan.BridgeDigests()) != 0 {
+		t.Fatalf("the admitted ordinary route: %v", err)
+	}
+	if _, err := match(notAfter.Add(-time.Second), c.Identity, without, bridges, nil, admitted.Digest()); err == nil || !strings.Contains(err.Error(), "bridge target lacks independent release authentication") {
+		t.Fatalf("a live bridge with an absent target must still refuse: %v", err)
+	}
+	// The route through the bridge, admitted while its target was present, is not matched
+	// without it, and stays matched after expiry with it.
+	bridged, err := upgradecompat.PlanRouteAt(snapshot, source, d.Identity, nodes(t, snapshot, a, b, c, d), bridges, now, nil)
+	if err != nil || len(bridged.BridgeDigests()) != 1 {
+		t.Fatalf("bridged route: %v %v", err, bridged.BridgeDigests())
+	}
+	if _, err := match(notAfter, d.Identity, without, bridges, nil, bridged.Digest()); err == nil {
+		t.Fatal("a route through a bridge whose target is absent was matched")
+	}
+	present := nodes(t, snapshot, a, b, c, d)
+	if plan, err := match(notAfter.Add(time.Hour), d.Identity, present, bridges, nil, bridged.Digest()); err != nil || plan.Digest() != bridged.Digest() {
+		t.Fatalf("an admitted bridge route must still match after its bridge expired: %v", err)
+	}
+	if _, err := match(notAfter.Add(time.Hour), d.Identity, present, bridges, []releaseidentity.Digest{bridges[0].Digest()}, bridged.Digest()); err == nil {
+		t.Fatal("a revoked bridge was matched")
+	}
+	for name, list := range map[string][]releasetrust.VerifiedBridge{"no proof": {{}}, "missing from list": {}} {
+		if _, err := match(notAfter, c.Identity, without, list, nil, admitted.Digest()); err == nil {
+			t.Errorf("%s: the admitted route was matched", name)
+		}
+	}
+}

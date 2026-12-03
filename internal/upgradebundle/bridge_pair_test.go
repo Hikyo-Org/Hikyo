@@ -113,3 +113,58 @@ func TestRevokedBridgeAndItsReplacementCoexist(t *testing.T) {
 		t.Fatalf("an unreadable list must refuse: %v", err)
 	}
 }
+
+// Resume and rollback of an ordinary route ignore an expired bridge whose target release left
+// the bundle, at the bundle's own clock. One second earlier the bridge is live and both refuse.
+func TestAdmittedRouteSurvivesAnExpiredBridgeWithAnAbsentTarget(t *testing.T) {
+	f := testfixture.New(t)
+	commit := strings.Repeat("a", 40)
+	m := releaseidentity.MigrationManifest{Engine: releaseidentity.SQLite, Entries: []releaseidentity.Migration{{Version: 1, SHA256: releaseidentity.Hash([]byte("x"))}}}
+	schema, _ := m.Digest()
+	release := func(sequence int, sources ...upgradecompat.SourceEdge) testfixture.SignedRelease {
+		version := fmt.Sprintf("1.%d.0", sequence)
+		return f.AddStable(t, version, int64(sequence), commit, testfixture.JSON(t, upgradecompat.Declaration{Schema: upgradecompat.Schema, Profile: releaseidentity.StableV1, Version: version, Sequence: uint64(sequence), Commit: commit, Engines: []upgradecompat.EngineDeclaration{{Migrations: m, SchemaSHA256: schema, Sources: append([]upgradecompat.SourceEdge{}, sources...)}}}))
+	}
+	a, gone := release(1), release(2)
+	c := release(3, upgradecompat.SourceEdge{Source: releaseidentity.Source{Release: a.Identity}, Migrations: m, SchemaSHA256: schema, Mode: upgradecompat.Maintenance})
+	notAfter, policy := time.Now().UTC().Truncate(time.Second).Add(24*time.Hour), releaseidentity.Hash(f.Pinned.Root)
+	material := f.AddBridge(t, releasetrust.BridgeStatement{Schema: releasetrust.BridgeSchemaV2, NotAfter: notAfter.Format(time.RFC3339), Source: a.Identity, Target: gone.Identity, SourcePolicySHA256: policy, TargetPolicySHA256: policy, SourceMigrations: m, TargetMigrations: m, SourceSchemaSHA256: schema, TargetSchemaSHA256: schema, Mode: "maintenance"})
+	snapshot := f.Snapshot(t)
+	bridge, err := releasetrust.VerifyBridge(snapshot, material)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := Bundle{snapshot: snapshot, bridges: []releasetrust.VerifiedBridge{bridge}}
+	for _, signed := range []testfixture.SignedRelease{a, c} {
+		verified, err := releasetrust.VerifyStable(snapshot, signed.Material)
+		if err != nil {
+			t.Fatal(err)
+		}
+		node, err := upgradecompat.Bind(verified, signed.Material.Compatibility)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bundle.nodes = append(bundle.nodes, node)
+	}
+	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: m, SchemaSHA256: schema}
+	at := func(now time.Time) Bundle { return bundle.WithClock(func() time.Time { return now }) }
+	admitted, err := at(notAfter).Plan(source, c.Identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, plan := range map[string]func(Bundle) (upgradecompat.Plan, error){
+		"resume": func(b Bundle) (upgradecompat.Plan, error) {
+			return b.PlanAdmitted(source, c.Identity, admitted.Digest())
+		},
+		"rollback": func(b Bundle) (upgradecompat.Plan, error) {
+			return b.PlanRollback(source, c.Identity, admitted.Digest())
+		},
+	} {
+		if matched, err := plan(at(notAfter)); err != nil || matched.Digest() != admitted.Digest() {
+			t.Errorf("%s after the bridge expired: %v", name, err)
+		}
+		if _, err := plan(at(notAfter.Add(-time.Second))); err == nil {
+			t.Errorf("%s while the bridge is live was accepted", name)
+		}
+	}
+}

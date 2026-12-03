@@ -71,11 +71,14 @@ var errMissingRevocationLookup = errors.New("recovery bridge revocation check: n
 
 // Plan is the route for a new admission: expired and revoked bridges are not used.
 func (b Bundle) Plan(source upgradecompat.InstalledSource, target releaseidentity.Identity) (upgradecompat.Plan, error) {
-	now := time.Now
+	return b.PlanAt(source, target, b.now())
+}
+
+func (b Bundle) now() time.Time {
 	if b.clock != nil {
-		now = b.clock
+		return b.clock()
 	}
-	return b.PlanAt(source, target, now())
+	return time.Now()
 }
 
 // PlanAt is Plan as of the instant now: the route an admission at that instant
@@ -120,7 +123,7 @@ func (b Bundle) PlanAt(source upgradecompat.InstalledSource, target releaseident
 // not be the one a fresh search would pick today: it must be a valid path in the
 // authenticated graph with exactly the journaled digest.
 func (b Bundle) PlanAdmitted(source upgradecompat.InstalledSource, target releaseidentity.Identity, journaled releaseidentity.Digest) (upgradecompat.Plan, error) {
-	plan, err := upgradecompat.PlanRouteMatching(b.snapshot, source, target, b.nodes, b.bridges, nil, journaled)
+	plan, err := upgradecompat.PlanRouteMatching(b.snapshot, source, target, b.nodes, b.bridges, b.now(), nil, journaled)
 	if err != nil || len(plan.BridgeDigests()) == 0 {
 		return plan, err
 	}
@@ -155,7 +158,7 @@ func (b Bundle) PlanAdmitted(source upgradecompat.InstalledSource, target releas
 // PlanRollback validates the journaled route for a security rollback. Neither
 // expiry nor revocation blocks it: returning to the journaled source is never refused.
 func (b Bundle) PlanRollback(source upgradecompat.InstalledSource, target releaseidentity.Identity, journaled releaseidentity.Digest) (upgradecompat.Plan, error) {
-	return upgradecompat.PlanRouteMatching(b.snapshot, source, target, b.nodes, b.bridges, nil, journaled)
+	return upgradecompat.PlanRouteMatching(b.snapshot, source, target, b.nodes, b.bridges, b.now(), nil, journaled)
 }
 
 // revocationLookup runs the lookup once and reuses its outcome.
