@@ -125,8 +125,8 @@ and the ledger (O5). Only the account needs a state.
   opened by an org-scope holder for the owning org; a project owner without it acts through
   the individual owners, as today. Reset's other refusals do not all carry over:
   containment sets no password, so an account with a linked identity is containable over the
-  network, and its release waits on an attested outcome for the identity (O4). A target with
-  grants in several orgs or none needs instance scope, as for reset. Every fan-out item needs its
+  network, and its release waits on an attested outcome for the identity (O4). A target whose
+  footprint is several orgs or none needs instance scope, as for reset. Every fan-out item needs its
   existing owner's capability (`manage-identities`, `manage-adapters`, `manage-members`,
   `scim-provision`, instance-config, and so on). An item the caller is not authorized for
   is recorded `blocked: needs another operator` and is never performed on the caller's

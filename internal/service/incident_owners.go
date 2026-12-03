@@ -123,9 +123,10 @@ type ownerRun struct {
 // inTx authorizes the incident again, binds the item to it and runs fn in one
 // transaction. The item must belong to the incident, the incident must be open,
 // and an item scoped to an org must lie inside the incident's own org, so an
-// owner never acts outside what the incident was opened and authorized on. A
+// owner never acts outside what the incident was opened and authorized on. fn gets
+// the transaction's context, so its work stops at the transaction's time limit. A
 // refusal for want of the owner's capability is blocked, not an error.
-func (o *incidentOwners) inTx(ctx context.Context, actor Actor, item authz.IncidentItem, kind string, fn func(ownerRun) (IncidentOwnerResult, error)) (IncidentOwnerResult, error) {
+func (o *incidentOwners) inTx(ctx context.Context, actor Actor, item authz.IncidentItem, kind string, fn func(context.Context, ownerRun) (IncidentOwnerResult, error)) (IncidentOwnerResult, error) {
 	if item.ObjectKind != kind {
 		return OwnerUnconfirmed, domain.ErrInvalid
 	}
@@ -147,7 +148,7 @@ func (o *incidentOwners) inTx(ctx context.Context, actor Actor, item authz.Incid
 		if inc.OrgID != "" && scope.Org != "" && scope.Org != inc.OrgID {
 			return domain.ErrNotFound
 		}
-		res, err = fn(ownerRun{r: r, az: az, caller: caller, inc: inc, item: item, scope: scope, now: now})
+		res, err = fn(ctx, ownerRun{r: r, az: az, caller: caller, inc: inc, item: item, scope: scope, now: now})
 		return err
 	})
 	switch {
@@ -173,7 +174,7 @@ func confirm(done bool) IncidentOwnerResult {
 // or an account incident's own target). ADR O1 B: the reversible contained
 // state, so nothing is deleted and no grant is removed.
 func (o *incidentOwners) accountContain(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
-	return o.inTx(ctx, actor, item, domain.ObjectKindAccount, func(w ownerRun) (IncidentOwnerResult, error) {
+	return o.inTx(ctx, actor, item, domain.ObjectKindAccount, func(ctx context.Context, w ownerRun) (IncidentOwnerResult, error) {
 		return o.s.containAccount(ctx, w, domain.PrincipalID(item.ObjectID))
 	})
 }
@@ -306,7 +307,7 @@ func (s *Incidents) containAccount(ctx context.Context, w ownerRun, target domai
 // delegations minted from the session end, and the session event is recorded
 // under the incident's correlation.
 func (o *incidentOwners) sessionRevoke(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
-	return o.inTx(ctx, actor, item, domain.ObjectKindSession, func(w ownerRun) (IncidentOwnerResult, error) {
+	return o.inTx(ctx, actor, item, domain.ObjectKindSession, func(ctx context.Context, w ownerRun) (IncidentOwnerResult, error) {
 		if w.inc.ScopeKind != domain.IncidentScopeAccount {
 			return OwnerUnconfirmed, domain.ErrInvalid
 		}
@@ -353,7 +354,7 @@ func (o *incidentOwners) sessionRevoke(ctx context.Context, actor Actor, item au
 // account incident, under the incident's authority, so one outside the incident
 // is not found and stays live, and the cost does not depend on the table size.
 func (o *incidentOwners) developerRevoke(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
-	return o.inTx(ctx, actor, item, domain.ObjectKindDeveloperCred, func(w ownerRun) (IncidentOwnerResult, error) {
+	return o.inTx(ctx, actor, item, domain.ObjectKindDeveloperCred, func(ctx context.Context, w ownerRun) (IncidentOwnerResult, error) {
 		var proof authz.Proof
 		if w.scope.Project != "" {
 			p, err := w.az.Authorize(ctx, w.caller, authz.OpDeveloperCredentialRevokeProject, domain.Scope{Org: w.scope.Org, Project: w.scope.Project})
@@ -430,7 +431,7 @@ func developerCredentialLive(ctx context.Context, az *authz.TxAuthorizer, org do
 // incident can tell them apart: the first is a fact about the rotation, the second
 // about the incident.
 func (o *incidentOwners) rotationHalt(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
-	return o.inTx(ctx, actor, item, domain.ObjectKindRotation, func(w ownerRun) (IncidentOwnerResult, error) {
+	return o.inTx(ctx, actor, item, domain.ObjectKindRotation, func(ctx context.Context, w ownerRun) (IncidentOwnerResult, error) {
 		if w.inc.ScopeKind != domain.IncidentScopeAccount && w.inc.ScopeKind != domain.IncidentScopeOrg {
 			return OwnerUnconfirmed, domain.ErrInvalid
 		}

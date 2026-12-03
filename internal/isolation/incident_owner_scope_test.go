@@ -4,8 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -880,4 +884,92 @@ func TestIncidentOrgTruncationTailNamesOnlyWhatTheListingNames(t *testing.T) {
 			})
 		})
 	}
+}
+
+// callerCtx is a caller's context that records who reads its deadline or its
+// cancellation. A transaction derives its own limited context from it, which only
+// the context package does; any other reader is a query or helper that runs under
+// the caller's context instead of the transaction's.
+type callerCtx struct {
+	context.Context
+	mu     sync.Mutex
+	direct map[string]bool
+}
+
+func (c *callerCtx) Deadline() (time.Time, bool) { c.record(); return c.Context.Deadline() }
+func (c *callerCtx) Done() <-chan struct{}       { c.record(); return c.Context.Done() }
+func (c *callerCtx) Err() error                  { c.record(); return c.Context.Err() }
+
+func (c *callerCtx) record() {
+	pcs := make([]uintptr, 1)
+	if runtime.Callers(3, pcs) == 0 {
+		return
+	}
+	frame, _ := runtime.CallersFrames(pcs).Next()
+	if strings.HasPrefix(frame.Function, "context.") {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.direct[frame.Function] = true
+}
+
+// confirmsUnderTheTransactionsContext runs one owner and fails if anything inside
+// it ran under the caller's context.
+func (w *incidentWorld) confirmsUnderTheTransactionsContext(t *testing.T, incident, owner, kind, id, scope string) {
+	t.Helper()
+	ctx := &callerCtx{Context: t.Context(), direct: map[string]bool{}}
+	res, err := w.svc.Owners[owner](ctx, w.as(incResponder), authz.IncidentItem{IncidentID: incident, OwnerFunction: owner, ObjectKind: kind, ObjectID: id, Scope: scope})
+	if err != nil || res != service.OwnerConfirmed {
+		t.Fatalf("%s = %v, %v, want confirmed", owner, res, err)
+	}
+	ctx.mu.Lock()
+	defer ctx.mu.Unlock()
+	if len(ctx.direct) != 0 {
+		t.Errorf("%s runs under the caller's context, not the transaction's: read by %v", owner, slices.Sorted(maps.Keys(ctx.direct)))
+	}
+}
+
+func TestIncidentAccountContainRunsUnderTheTransactionsContext(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		inc := w.openAccount(t, incResponder).Incident.ID
+		w.confirmsUnderTheTransactionsContext(t, inc, domain.OwnerAccountContain, domain.ObjectKindAccount, string(incTarget), "instance")
+		if got := w.containmentState(t, incTarget); got != "contained" {
+			t.Errorf("the account is %q, want contained", got)
+		}
+	})
+}
+
+func TestIncidentSessionRevokeRunsUnderTheTransactionsContext(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		inc := w.openAccount(t, incResponder).Incident.ID
+		w.confirmsUnderTheTransactionsContext(t, inc, domain.OwnerSessionRevoke, domain.ObjectKindSession, "ses_it_1", "instance")
+	})
+}
+
+func TestIncidentDeveloperRevokeRunsUnderTheTransactionsContext(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		inc := w.openAccount(t, incResponder).Incident.ID
+		w.confirmsUnderTheTransactionsContext(t, inc, domain.OwnerDeveloperRevoke, domain.ObjectKindDeveloperCred, "devc_it", "org_a/prj_a1/env_a1")
+	})
+}
+
+func TestIncidentRotationHaltRunsUnderTheTransactionsContext(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		r := newRotationIncident(t, db)
+		v, err := r.w.svc.Open(t.Context(), r.w.as(incResponder), service.IncidentTarget{Kind: domain.IncidentScopeAccount, Principal: alice})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.w.confirmsUnderTheTransactionsContext(t, v.Incident.ID, domain.OwnerRotationHalt, domain.ObjectKindRotation, r.rot.ID, r.scope())
+		if got := r.state(t); got != store.RotationStateHalted {
+			t.Errorf("rotation state = %q, want halted", got)
+		}
+	})
 }
