@@ -37,7 +37,7 @@
     "qrcode-generator": "2.0.4",
     "react": "19.2.8",
     "react-dom": "19.2.8",
-    "react-router": "8.3.0",
+    "react-router": "8.5.1",
     "yaml": "2.9.0",
     "zod": "4.6.6"
   },

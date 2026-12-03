@@ -66,7 +66,7 @@ func (p *probe) namedClients(ctx context.Context, dir string) error {
 			return errors.New("official SDK did not read published synthetic configuration")
 		}
 	}
-	p.receipt.Checks["official_go_v1.8.0_requested_negotiated_2026-07-28_five_tools"] = "PASS"
+	p.receipt.Checks["official_go_v1.9.0_requested_negotiated_2026-07-28_five_tools"] = "PASS"
 	if err := p.inspector(ctx, dir); err != nil {
 		return err
 	}
