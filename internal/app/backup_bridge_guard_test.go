@@ -59,10 +59,25 @@ func bridgedBundle(t *testing.T, source upgradecompat.InstalledSource, notAfter 
 		SourceMigrations: source.Migrations.Clone(), TargetMigrations: source.Migrations.Clone(), SourceSchemaSHA256: source.SchemaSHA256, TargetSchemaSHA256: source.SchemaSHA256, Mode: "maintenance"})
 	bridge = releaseidentity.Hash(raw)
 	f.Catalog.Bridges, f.Catalog.Sequence = append(f.Catalog.Bridges, bridge), f.Catalog.Sequence+1
+	directory, write := writeSignedBundle(t, f, []trustfixture.SignedRelease{a, b}, []releaseidentity.Digest{bridge})
+	write("bridges/"+string(bridge)+"/statement.json", raw)
+	write("bridges/"+string(bridge)+"/statement.sigstore.json", trustfixture.Sign(t, f.RecoverySigner, raw))
+	// The recovery-signed list that revokes the bridge, stored where an installation keeps its last verified list.
+	list := trustfixture.JSON(t, releasetrust.RevocationList{Schema: releasetrust.RevocationSchema, Sequence: 1, IssuedAt: time.Now().UTC().Truncate(time.Second).Format(time.RFC3339), TrustRootSHA256: releaseidentity.Hash(f.Pinned.Root), Revoked: []releaseidentity.Digest{bridge}})
+	write("revocations/bridge-revocations-store.json", trustfixture.JSON(t, struct {
+		List      []byte `json:"list"`
+		Signature []byte `json:"signature"`
+	}{list, trustfixture.Sign(t, f.RecoverySigner, list)}))
+	return directory, f.Pinned, b.Identity, bridge, a.Identity
+}
+
+// writeSignedBundle writes the releases as an offline bundle. write adds a file to it.
+func writeSignedBundle(t *testing.T, f *trustfixture.Fixture, releases []trustfixture.SignedRelease, bridges []releaseidentity.Digest) (directory string, write func(name string, content []byte)) {
+	t.Helper()
 	material := f.Material(t)
-	index := upgradebundle.Index{Format: upgradebundle.IndexFormat, PrimaryKeyIDs: []string{"test-primary"}, Releases: []upgradebundle.ReleaseEntry{}, Bridges: []releaseidentity.Digest{bridge}}
+	index := upgradebundle.Index{Format: upgradebundle.IndexFormat, PrimaryKeyIDs: []string{"test-primary"}, Releases: []upgradebundle.ReleaseEntry{}, Bridges: bridges}
 	directory = t.TempDir()
-	write := func(name string, content []byte) {
+	write = func(name string, content []byte) {
 		path := filepath.Join(directory, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
@@ -71,7 +86,7 @@ func bridgedBundle(t *testing.T, source upgradecompat.InstalledSource, notAfter 
 			t.Fatal(err)
 		}
 	}
-	for _, release := range []trustfixture.SignedRelease{a, b} {
+	for _, release := range releases {
 		index.Releases = append(index.Releases, upgradebundle.ReleaseEntry{Profile: releaseidentity.StableV1, ManifestSHA256: release.Identity.ManifestSHA256})
 		root := "releases/" + string(release.Identity.ManifestSHA256) + "/"
 		for name, content := range map[string][]byte{"manifest.json": release.Material.Manifest, "manifest.sigstore.json": release.Material.ManifestSignature, "release-candidate.json": release.Material.Candidate, "upgrade-compatibility.json": release.Material.Compatibility} {
@@ -81,18 +96,10 @@ func bridgedBundle(t *testing.T, source upgradecompat.InstalledSource, notAfter 
 			write(root+name, content)
 		}
 	}
-	write("bridges/"+string(bridge)+"/statement.json", raw)
-	write("bridges/"+string(bridge)+"/statement.sigstore.json", trustfixture.Sign(t, f.RecoverySigner, raw))
 	for name, content := range map[string][]byte{"index.json": trustfixture.JSON(t, index), "keys/test-primary.pub": f.PrimaryPublic, "metadata.json": material.Metadata, "metadata.sigstore.json": material.MetadataSignature, "catalog.json": material.Catalog, "catalog.sigstore.json": material.CatalogSignature} {
 		write(name, content)
 	}
-	// The recovery-signed list that revokes the bridge, stored where an installation keeps its last verified list.
-	list := trustfixture.JSON(t, releasetrust.RevocationList{Schema: releasetrust.RevocationSchema, Sequence: 1, IssuedAt: time.Now().UTC().Truncate(time.Second).Format(time.RFC3339), TrustRootSHA256: releaseidentity.Hash(f.Pinned.Root), Revoked: []releaseidentity.Digest{bridge}})
-	write("revocations/bridge-revocations-store.json", trustfixture.JSON(t, struct {
-		List      []byte `json:"list"`
-		Signature []byte `json:"signature"`
-	}{list, trustfixture.Sign(t, f.RecoverySigner, list)}))
-	return directory, f.Pinned, b.Identity, bridge, a.Identity
+	return directory, write
 }
 
 // A revoked bridge must stop the export and the drill before anything is

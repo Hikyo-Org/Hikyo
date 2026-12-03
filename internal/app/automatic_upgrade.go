@@ -35,6 +35,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecustody"
+	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
 	"github.com/gofrs/flock"
 )
 
@@ -66,6 +67,10 @@ type automaticJournal struct {
 	// Only that phase carries it; the final rewrite to "preparing" drops it so the
 	// source image, which does not know the field, can still read the journal.
 	RollbackDatabase string `json:"rollback_database,omitempty"`
+
+	// saved is the route hint beside the journal. It is not part of the journal, which older programs
+	// read strictly.
+	saved *upgradecompat.SavedRoute
 }
 
 // RunAutomaticUpgrade is the root operator entrypoint. It is deliberately
@@ -349,6 +354,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		return next
 	}
 	diagnostics.Printf(ctx, 1, "  Resolving the migration route from the installed release.")
+	previous.readSavedRoute(ctx, journalPath)
 	var route automaticRoute
 	if expected != nil {
 		route, err = discoverReleaseRoute(ctx, cfg, unattendedRouteInstaller{installer}, source, target, pinned, automaticStore{database}, database.Engine, previous, true)
@@ -434,6 +440,9 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 			return err
 		}
 		journal = &automaticJournal{Format: hostJournalFormat, Phase: "preparing", Target: target.Identity, Source: upgradecompat.InstalledSource{Identity: route.Plan.Source(), Migrations: manifest, SchemaSHA256: route.Plan.SourceSchemaDigest()}, Instance: route.Instance, Route: route.Plan.Digest(), Runtime: hostupgrade.RuntimeEvidence{BundleDirectory: publicBundle, OperatorPublicKey: publicKey, TargetManifest: string(target.Identity.ManifestSHA256), LegacyWritersStopped: route.Plan.Source().Genesis == releaseidentity.LegacyGenesisV1}}
+		if err := saveOperationRoute(journalPath, route.Plan); err != nil {
+			return err
+		}
 		var sourceEvidence hostupgrade.RuntimeEvidence
 		if sourceGuard != nil {
 			sourceEvidence, err = nativeSourceEvidence(host, previous)
@@ -754,6 +763,26 @@ func writeAutomaticJournal(path string, journal *automaticJournal) error {
 		return err
 	}
 	return writeAutomaticFile(path, raw, 0600)
+}
+
+// saveOperationRoute writes the admitted route beside the journal, so that a resume and a rollback can
+// follow it. Both coordinators call it while a refusal still leaves everything as it was.
+func saveOperationRoute(journalPath string, plan upgradecompat.Plan) error {
+	if err := upgradegate.WriteSavedRoute(operationRoutePath(journalPath), plan); err != nil {
+		return fmt.Errorf("save the upgrade route: %w", err)
+	}
+	return nil
+}
+
+func operationRoutePath(journalPath string) string {
+	return filepath.Join(filepath.Dir(journalPath), "operation-route.json")
+}
+
+// readSavedRoute looks up the route of an unfinished upgrade.
+func (j *automaticJournal) readSavedRoute(ctx context.Context, journalPath string) {
+	if j != nil && j.Phase != "complete" {
+		j.saved = upgradegate.ReadSavedRoute(ctx, operationRoutePath(journalPath))
+	}
 }
 
 func readAutomaticJournal(path string) (*automaticJournal, error) {

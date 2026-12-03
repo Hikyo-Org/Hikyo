@@ -168,7 +168,7 @@ func rollbackFencedSnapshot(ctx context.Context, cfg *config.Config, run securit
 	if run.revocations != nil {
 		bundle = bundle.WithBridgeRevocations(run.revocations)
 	}
-	plan, err := bundle.PlanRollback(journal.Source, journal.Target, journal.Route, nil)
+	plan, err := bundle.PlanRollback(journal.Source, journal.Target, journal.Route, upgradegate.ReadSavedRoute(ctx, operationRoutePath(run.journalPath)))
 	if err != nil {
 		return report, errors.Join(err, errors.New("journaled route differs from the authenticated bundle"))
 	}

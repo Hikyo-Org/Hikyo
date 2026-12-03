@@ -358,12 +358,41 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if _, err := os.Stat(filepath.Join(directory, "operation.json")); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("starting the current image created an upgrade journal: %v", err)
 			}
+			// A route that cannot be saved refuses before the journal, the scratch and any export.
+			routePath := filepath.Join(directory, "operation-route.json")
+			if err := os.MkdirAll(filepath.Join(routePath, "blocked"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := runChild(1); err == nil || !strings.Contains(err.Error(), "save the upgrade route") {
+				t.Fatalf("unsaved route: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(directory, "operation.json")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unsaved route left an upgrade journal: %v", err)
+			}
+			if exports, _ := filepath.Glob(filepath.Join(directory, "backup-*")); len(exports) != 0 {
+				t.Fatalf("unsaved route exported a backup: %v", exports)
+			}
+			if after, err := upgrade.InspectControl(t.Context(), upgrade.Config{Engine: releaseidentity.Engine(engine), Path: live.Path, DSN: live.DSN}); err != nil || after.Applied.Release != identities[0] || after.Pending.Phase != upgrade.Healthy || after.Maintenance {
+				t.Fatalf("unsaved route changed the healthy source: %v", err)
+			}
+			if err := os.RemoveAll(routePath); err != nil {
+				t.Fatal(err)
+			}
+			// A file left by a crash before the journal, or by an earlier upgrade, is replaced.
+			if err := os.WriteFile(routePath, []byte("stale"), 0600); err != nil {
+				t.Fatal(err)
+			}
 			// Reverting the policy (the plain config) lets the upgrade proceed.
 			if engine == store.EngineSQLite {
 				unattendedTargetFailsBeforeWritingAndSourceResumes(t, live, directory, identities, children, fixture, runChild)
 			}
 			if err := runChild(1); err != nil {
 				t.Fatalf("image replacement: %v", err)
+			}
+			if upgraded, err := readAutomaticJournal(filepath.Join(directory, "operation.json")); err != nil {
+				t.Fatal(err)
+			} else if saved := upgradegate.ReadSavedRoute(t.Context(), routePath); saved == nil || saved.Route != upgraded.Route {
+				t.Fatalf("saved route: %+v, journal %s", saved, upgraded.Route)
 			}
 			if err := runChild(1); err != nil {
 				t.Fatalf("upgraded restart: %v", err)

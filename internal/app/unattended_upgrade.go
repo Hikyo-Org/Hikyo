@@ -293,6 +293,7 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 		}
 		return errors.Join(fmt.Errorf("%w: %s", ErrPreparationAborted, previous.Aborted), maintenanceErr)
 	}
+	previous.readSavedRoute(ctx, journalPath)
 	var route automaticRoute
 	if concrete, ok := installer.(*selfupdate.Installer); ok {
 		var staged bool
@@ -332,6 +333,9 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 	if journal == nil || journal.Phase == "complete" {
 		manifest, err := route.Plan.SourceManifest(database.Engine)
 		if err != nil {
+			return err
+		}
+		if err := saveOperationRoute(journalPath, route.Plan); err != nil {
 			return err
 		}
 		// The record must exist before the journal that names the completed run's backup is replaced.

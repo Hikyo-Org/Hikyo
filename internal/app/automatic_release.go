@@ -110,7 +110,7 @@ func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer aut
 			// Physical schema may already belong to an intermediate hop. Retain
 			// the original source and route; apply reconciliation measures its
 			// exact durable position before any process can migrate or serve.
-			plan, planErr := result.Bundle.PlanAdmitted(previous.Source, target.Identity, previous.Route, nil)
+			plan, planErr := result.Bundle.PlanAdmitted(previous.Source, target.Identity, previous.Route, previous.saved)
 			if planErr == nil {
 				result.Plan, result.Instance = plan, previous.Instance
 				return completeAutomaticRouteExecutables(ctx, installer, source, result, allowStable)
