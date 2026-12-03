@@ -239,7 +239,9 @@ fourth (the headroom delete, below), which is what makes survival independent of
    their last access is always recent. The listing shows the newest main seed accessed 5 minutes before it
    was taken. The rates differ by base, and they are the weak point for main: the review counted 24 pull
    requests to main against 80 to dev in 8 days (not re-measured here), and the tooling and cli entries
-   are restored only by specific lanes. The survival below rests on this assumption; the sensitivity
+   are restored only by specific lanes. A family or lane that nobody uses can therefore lose its seed. If
+   feedback runs get slow, check that each family's newest seeds still exist and, if one is missing, run
+   `cache-seed-feedback-backend` manually on its branch (main or dev). The survival below rests on this assumption; the sensitivity
    shows what is left without it. The model's busy entries are all touched at one fixed offset (25
    minutes before the hour), the same for every entry and not a function of the key; ties go against
    the seeds.

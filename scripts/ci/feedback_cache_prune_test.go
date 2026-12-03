@@ -415,6 +415,41 @@ func cachePolicyFixture(t *testing.T) (string, func() (string, error)) {
 	return root, run
 }
 
+// A step may start with any key, so an unnamed save step must not pass on the guard of the step
+// before it.
+func TestCachePolicyGuardDoesNotCarryIntoTheNextStep(t *testing.T) {
+	root, run := cachePolicyFixture(t)
+	const saveName = "      - name: Save bounded feedback seed from trusted main only\n"
+	const saveUses = "        uses: actions/cache/save@"
+	for name, start := range map[string]string{
+		"after a uses step":  "        uses: actions/checkout@v7\n      - uses: actions/cache/save@",
+		"after a run step":   "        run: 'true'\n      - uses: actions/cache/save@",
+		"step with id first": "        uses: actions/checkout@v7\n      - id: save\n        if: always()\n        uses: actions/cache/save@",
+		"dash alone":         "        uses: actions/checkout@v7\n      -\n        uses: actions/cache/save@",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(root, ".github/workflows/ci-feedback-cache.yml")
+			original, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = os.WriteFile(path, original, 0o644) }()
+			if strings.Count(string(original), saveName) != 1 || strings.Count(string(original), saveUses) != 1 {
+				t.Fatal("ci-feedback-cache.yml no longer saves this way")
+			}
+			// The named step keeps its trusted guard but no longer saves; the save becomes a new step.
+			changed := strings.Replace(string(original), saveUses, start, 1)
+			if err := os.WriteFile(path, []byte(changed), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out, err := run()
+			if err == nil || !strings.Contains(out, "cache writer without trusted-main exact-miss guard in ci-feedback-cache.yml") {
+				t.Fatalf("accepted an unguarded save step: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
 // The module cache path is part of the cache version: a drifted spelling is a silent miss on every
 // restore, so each module reader must carry the exact path line.
 func TestCachePolicyModuleCachePathIsExact(t *testing.T) {

@@ -498,7 +498,7 @@ for file in "$@"; do
 		-v main_guard="(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'" \
 		-v dev_guard="(github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/dev'" \
 		-v dev_seed="$dev_seed" '
-		/^[[:space:]]+- name:/ { in_if = 0; cond = "" }
+		/^[[:space:]]+-([[:space:]]|$)/ { in_if = 0; cond = "" }
 		in_if && /^[[:space:]]+uses:/ { in_if = 0 }
 		in_if { line = $0; gsub(/^[[:space:]]+|[[:space:]]+$/, "", line); cond = (cond == "" ? line : cond " " line); next }
 		/^[[:space:]]+if: >-[[:space:]]*$/ { in_if = 1; cond = ""; next }
