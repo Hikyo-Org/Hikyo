@@ -43,16 +43,25 @@ origin to be HTTPS. Plain HTTP is accepted only when the external host is a
 loopback literal or `localhost` and development mode is explicitly enabled.
 The route is disabled unless MCP is explicitly enabled.
 
-The server uses `github.com/modelcontextprotocol/go-sdk` at exactly `v1.8.0`.
+The server uses `github.com/modelcontextprotocol/go-sdk` at exactly `v1.9.0`.
 Dependency upgrades require a reviewed changelog and the same protocol,
 security, and interoperability tests as the initial pin. A floating version or
 an SDK default is not policy.
 
-The [v1.8.0 changelog](https://github.com/modelcontextprotocol/go-sdk/releases/tag/v1.8.0)
-keeps the supported protocol set unchanged and hardens decoding and transport
-lifecycle handling. The protocol, security, and official-client adapter tests
-remain required. Its header validator still compares `Mcp-Name` without
-decoding, so Hikyo retains its validated sentinel-decoding adapter.
+The [v1.9.0 changelog](https://github.com/modelcontextprotocol/go-sdk/releases/tag/v1.9.0)
+adds no protocol revision. The protocol, security, and official-client adapter
+tests remain required. Its header validator now decodes `Mcp-Name` before
+comparing. Hikyo keeps its own sentinel-decoding check, which refuses bad names
+before admission, and passes the header on as sent so a name is decoded once.
+The SDK also passes numbers on as the client spelled them, so Hikyo itself
+accepts every whole-number spelling of `page_size`. The SDK accepts an empty
+`Mcp-Name`; Hikyo refuses it after the bearer check, as before. The
+[v1.9.0 review](../handoff/1638-mcp-sdk-1.9.0.md) records the changes checked.
+
+On 3 December 2026 the owner accepted three changes that come with v1.9.0: a tool
+whose output does not match its schema answers JSON-RPC `-32603` instead of `0`;
+large whole numbers in results are exact; and refusal texts may spell numbers
+differently. HTTP status and acceptance do not change.
 
 The normative and only accepted protocol is `2026-07-28`. The migration policy
 is explicit refusal, not accidental partial compatibility: `2025-11-25` and

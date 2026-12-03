@@ -34,6 +34,10 @@ func TestCodexLifecycleAndTools(t *testing.T) {
 			t.Fatalf("notification = %d %s", rec.Code, rec.Body.String())
 		}
 	}
+	ping := serve(t, h, codexRequest(`{"jsonrpc":"2.0","id":2,"method":"ping"}`))
+	if ping.Code != 200 || !strings.Contains(ping.Body.String(), `"result":{}`) {
+		t.Fatalf("ping = %d %s", ping.Code, ping.Body.String())
+	}
 	list := serve(t, h, codexRequest(`{"jsonrpc":"2.0","id":"list","method":"tools/list","params":{}}`))
 	if list.Code != 200 || !strings.Contains(list.Body.String(), `"name":"echo"`) {
 		t.Fatalf("list = %d %s", list.Code, list.Body.String())
