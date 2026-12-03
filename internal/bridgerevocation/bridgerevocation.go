@@ -17,11 +17,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"encoding/json/v2"
@@ -131,8 +133,10 @@ func ProxyFrom(httpProxy, httpsProxy, noProxy string) func(*http.Request) (*url.
 // NewHTTPFetcherWithProxy is NewHTTPFetcher with an explicit proxy resolver.
 func NewHTTPFetcherWithProxy(base string, proxy func(*http.Request) (*url.URL, error)) (HTTPFetcher, error) {
 	parsed, err := url.Parse(base)
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil {
-		return HTTPFetcher{}, errors.New("revocation endpoint must be an https URL")
+	// Fetch appends a suffix to the URL, which a query or fragment would swallow. The raw text
+	// is checked because a bare trailing "#" leaves no trace in the parsed URL.
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || strings.ContainsAny(base, "?#") {
+		return HTTPFetcher{}, errors.New("revocation endpoint must be an https URL without credentials, a query or a fragment")
 	}
 	dialer := &net.Dialer{Timeout: connectTimeout}
 	client := &http.Client{
@@ -153,10 +157,12 @@ func (f HTTPFetcher) Fetch(ctx context.Context) ([]byte, []byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	// A list without its signature is an answer that cannot be trusted, not an absence.
+	// The list was served, so the endpoint answered: without its signature, for whatever
+	// reason, that answer cannot be trusted. The cause is kept as text only, so that it never
+	// counts as ErrUnreachable.
 	signature, err := f.get(ctx, f.BaseURL+".sigstore.json")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, errors.New("the revocation list was served without its signature: " + err.Error())
 	}
 	return list, signature, nil
 }
@@ -165,13 +171,20 @@ func (f HTTPFetcher) Fetch(ctx context.Context) ([]byte, []byte, error) {
 var errNotFound = errors.New("revocation endpoint has no such asset")
 
 func (f HTTPFetcher) get(ctx context.Context, target string) ([]byte, error) {
+	// answered: a reply to the current request began to arrive. Every redirect takes a
+	// connection of its own and starts over; a proxy's reply to CONNECT does not count.
+	var answered atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GetConn:              func(string) { answered.Store(false) },
+		GotFirstResponseByte: func() { answered.Store(true) },
+	})
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, err
 	}
 	response, err := f.Client.Do(request)
 	if err != nil {
-		if transportFailure(err) {
+		if transportFailure(err) && (!answered.Load() || timedOut(err)) {
 			return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 		}
 		return nil, fmt.Errorf("revocation endpoint answered unusably: %w", err)
@@ -190,8 +203,7 @@ func (f HTTPFetcher) get(ctx context.Context, target string) ([]byte, error) {
 	if err != nil {
 		// A response began and then broke: a timeout is no answer, anything else
 		// (a truncated body) is an answer that cannot be trusted.
-		var network net.Error
-		if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &network) && network.Timeout()) {
+		if timedOut(err) {
 			return nil, fmt.Errorf("%w: reading body: %w", ErrUnreachable, err)
 		}
 		return nil, fmt.Errorf("revocation response body unusable: %w", err)
@@ -202,10 +214,15 @@ func (f HTTPFetcher) get(ctx context.Context, target string) ([]byte, error) {
 	return body, nil
 }
 
-// transportFailure is true for errors before any HTTP response: name
-// resolution, dialing, resets, EOF and timeouts. They mean "no authoritative
-// answer". A certificate or TLS protocol failure means a server did answer,
-// wrongly, and is not a fallback case.
+func timedOut(err error) bool {
+	var network net.Error
+	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &network) && network.Timeout())
+}
+
+// transportFailure is true for name resolution, dialing, resets, EOF and timeouts: the
+// connection gave no authoritative answer, unless a reply had begun (see get). A
+// certificate or TLS protocol failure means a server did answer, wrongly, and is not a
+// fallback case.
 func transportFailure(err error) bool {
 	var unknownAuthority x509.UnknownAuthorityError
 	var invalidCertificate x509.CertificateInvalidError

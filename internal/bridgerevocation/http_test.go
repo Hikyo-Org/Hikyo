@@ -1,12 +1,14 @@
 package bridgerevocation_test
 
 import (
+	"bufio"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -187,9 +189,10 @@ func TestHTTPFetcherSeparatesUnreachableFromInvalid(t *testing.T) {
 		t.Fatalf("a timeout is unreachable: %v", err)
 	}
 
-	for _, bad := range []string{"http://hikyo.dev/r", "ftp://x/r", "https://user:pw@hikyo.dev/r", "https:///r", "::"} {
+	// A query or fragment would swallow the .json and .sigstore.json suffixes.
+	for _, bad := range []string{"http://hikyo.dev/r", "ftp://x/r", "https://user:pw@hikyo.dev/r", "https:///r", "::", "https://hikyo.dev/r?channel=stable", "https://hikyo.dev/r?", "https://hikyo.dev/r#", "https://hikyo.dev/r#frag"} {
 		if _, err := bridgerevocation.NewHTTPFetcher(bad); err == nil {
-			t.Fatalf("%q must be refused", bad)
+			t.Errorf("%q must be refused", bad)
 		}
 	}
 	if _, err := bridgerevocation.NewHTTPFetcher(bridgerevocation.DefaultURL); err != nil {
@@ -387,4 +390,133 @@ func TestFetcherHonorsTheProxyEnvironment(t *testing.T) {
 	if !ok || transport.Proxy == nil {
 		t.Fatal("the production fetcher must resolve its proxy from the environment")
 	}
+}
+
+// Once the list was served, its signature is the rest of the same answer: whatever stops the
+// signature from arriving refuses, with or without a usable stored list, and is never the
+// fallback to expiry that an endpoint with no answer gets.
+func TestAServedListWhoseSignatureCannotBeFetchedRefuses(t *testing.T) {
+	f := testfixture.New(t)
+	snapshot := f.Snapshot(t)
+	list, signature := signedList(t, f, 5)
+	for name, fail := range map[string]func(http.ResponseWriter, *http.Request){
+		"502":       func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) },
+		"503":       func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) },
+		"504":       func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusGatewayTimeout) },
+		"404":       http.NotFound,
+		"EOF":       func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
+		"timed out": func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			broken := false
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case !strings.HasSuffix(r.URL.Path, ".sigstore.json"):
+					_, _ = w.Write(list)
+				case broken:
+					fail(w, r)
+				default:
+					_, _ = w.Write(signature)
+				}
+			}))
+			defer server.Close()
+			fetcher := fetcherFor(t, server.URL+"/r", server)
+			stored := bridgerevocation.Checker{Mode: bridgerevocation.Online, Fetcher: fetcher, Directory: t.TempDir(), Now: func() time.Time { return testNow }}
+			if result, err := stored.Check(t.Context(), snapshot); err != nil || result.Outcome != bridgerevocation.Checked {
+				t.Fatalf("control: the signed list is applied and stored: %+v %v", result, err)
+			}
+			broken = true
+			fetcher.Client.Timeout = 500 * time.Millisecond
+			empty := stored
+			empty.Directory = t.TempDir()
+			for state, checker := range map[string]bridgerevocation.Checker{"a stored list": stored, "nothing stored": empty} {
+				if result, err := checker.Check(t.Context(), snapshot); err == nil || errors.Is(err, bridgerevocation.ErrUnreachable) {
+					t.Errorf("%s: a served list without its signature must refuse: %+v %v", state, result, err)
+				}
+			}
+		})
+	}
+}
+
+// rawServer is a TLS server that reads one request per connection and hands the
+// connection to reply, which writes whatever bytes it likes. It returns a fetcher for it.
+func rawServer(t *testing.T, reply func(net.Conn)) bridgerevocation.HTTPFetcher {
+	t.Helper()
+	certificate := httptest.NewTLSServer(http.NotFoundHandler())
+	defer certificate.Close()
+	listener, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: certificate.TLS.Certificates, MinVersion: tls.VersionTLS12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = conn.Close() }()
+				if _, err := http.ReadRequest(bufio.NewReader(conn)); err == nil {
+					reply(conn)
+				}
+			}()
+		}
+	}()
+	return fetcherFor(t, "https://"+listener.Addr().String()+"/r", certificate)
+}
+
+// An endpoint that began to reply has answered: a reply that is not HTTP, or that breaks off
+// in its headers, is an unusable answer, like a truncated body. Only no reply at all, or a
+// timeout, is "no answer". A redirect starts over: its target has not answered yet.
+func TestAReplyThatBeganIsAnAnswerEvenWhenItIsUnusable(t *testing.T) {
+	write := func(raw string) func(net.Conn) {
+		return func(conn net.Conn) { _, _ = conn.Write([]byte(raw)) }
+	}
+	closed, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = closed.Close()
+	hold := make(chan struct{})
+	defer close(hold)
+	for name, tc := range map[string]struct {
+		reply       func(net.Conn)
+		unreachable bool
+	}{
+		"not HTTP":                    {write("garbage\r\n\r\n"), false},
+		"a malformed status line":     {write("HTTP/1.1 abc OK\r\n\r\n"), false},
+		"a malformed header":          {write("HTTP/1.1 200 OK\r\nno colon\r\n\r\n"), false},
+		"cut short in the headers":    {write("HTTP/1.1 200 OK\r\nContent-Le"), false},
+		"an unusable redirect":        {write("HTTP/1.1 302 Found\r\nLocation: https://%zz/\r\nContent-Length: 0\r\n\r\n"), false},
+		"closed before any reply":     {write(""), true},
+		"a timeout in the headers":    {func(conn net.Conn) { write("HTTP/1.1 200 OK\r\n")(conn); <-hold }, true},
+		"a redirect to a closed port": {write("HTTP/1.1 302 Found\r\nLocation: https://" + closed.Addr().String() + "/\r\nContent-Length: 0\r\n\r\n"), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fetcher := rawServer(t, tc.reply)
+			fetcher.Client.CheckRedirect = nil
+			fetcher.Client.Timeout = 500 * time.Millisecond
+			_, _, err := fetcher.Fetch(t.Context())
+			if err == nil || errors.Is(err, bridgerevocation.ErrUnreachable) != tc.unreachable {
+				t.Fatalf("unreachable must be %v: %v", tc.unreachable, err)
+			}
+		})
+	}
+	// The endpoint itself said nothing when the proxy refuses the tunnel.
+	t.Run("a proxy that refuses CONNECT", func(t *testing.T) {
+		proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
+		defer proxy.Close()
+		address, err := url.Parse(proxy.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fetcher, err := bridgerevocation.NewHTTPFetcherWithProxy("https://revocations.example/r", http.ProxyURL(address))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := fetcher.Fetch(t.Context()); !errors.Is(err, bridgerevocation.ErrUnreachable) {
+			t.Fatalf("a refused tunnel is no answer: %v", err)
+		}
+	})
 }
