@@ -102,7 +102,8 @@ CodeRabbit's first full review left 18 threads and two comments outside the diff
 owner's answers of 2026-12-03, relayed by the parent, belong to the same round. They settle
 3, 8, 11, 12, 14, 15, 18, O1 and O2, and nothing else. The earlier parent approvals of rounds 17 and 18 are not owner approvals.
 
-Nothing is pushed, no thread is answered or resolved, and dev is not merged.
+Nothing is pushed, and no thread is answered or resolved. Dev 53ce1f21b is merged into this
+local branch (bfe520447). Newer dev commits are not.
 
 ### Verdicts
 
@@ -239,13 +240,17 @@ For the review:
   `RunAutomaticUpgrade` needs root on a Linux host. No test covers it here.
 - **Not changed, found next to 3:** `hikyo upgrade` starts the verified executable with only
   `PATH` and `LANG` (`cmd/hikyo/main.go`). After such a handoff, the usual case, the
-  process's proxy is gone. Carrying it over needs a decision.
-- **Not changed, found next to O2:** the selection also drops `Unattended` and `ScratchPostgresDSN`.
+  process's proxy is gone. The owner wants this fixed in #1561 (2026-12-03). The design waits
+  for approval, so nothing changed yet.
+- **Not changed, found next to O2 (D):** the selection also drops `Unattended` and
+  `ScratchPostgresDSN`. See the review of 628bb2941 below.
 
 ### Checks
 
-**On bfe520447** (this branch with dev 53ce1f21b merged; later commits change only this
-handoff). The merge had no conflict. The branch adds no migration.
+**On bfe520447** (this branch with dev 53ce1f21b merged). The merge had no conflict. The
+branch adds no migration. Later commits change this handoff, one sentence in
+`docs/operations/manual-upgrades.md` (628bb2941), tests, one test comment and the rehearsal
+script. They change no product code. Their checks are in the review section below.
 
 | Check | Result |
 |---|---|
@@ -279,6 +284,44 @@ non-blocking open and with the older blocking one. So this round did not cause i
 hangs until its limit.
 
 Not checked here: the full batch, hosted CI, and `RunAutomaticUpgrade` on a real host.
+
+### Review of 628bb2941
+
+A fresh review found 4 Minor and 7 Nit items. The owner approved one round to fix and review
+(2026-12-03, relayed by the parent). The owner decided D, M2, the proxy handover and the saved
+route with the startup check. The parent agent decided M1, M3, M4, N3 and N4.
+
+- **D: no change, the owner must decide.** Dropping the two settings has no effect that can be
+  reached. `Unattended` together with configuration rollout enrollment is refused when the
+  settings load (`validateUnattendedConfig`) and again in `RunUnattendedUpgrade`, before a source
+  can be selected. Only unattended upgrades read `ScratchPostgresDSN`. So no test can show the
+  effect. Keeping `Unattended` would go against the rule that the two must not be combined.
+- **M2: rollback and a bridge whose target is missing.** A security rollback ignores an expired
+  bridge with a missing target, also when that bridge is revoked. It refuses a bridge that has
+  not expired and whose target is missing, revoked or not. When the target is present, neither
+  expiry nor revocation blocks a rollback (ADR, F3). A test in
+  `TestAdmittedRouteSurvivesAnExpiredBridgeWithAnAbsentTarget` now pins the missing-target cases.
+- **M3:** the two contradicting lines above are fixed.
+- **M4:** `TestExpiredBridgeWhoseTargetDiffersStillRefuses` pins the limit of item 12. An expired
+  bridge whose target is present but different is refused. It catches `p-expired-mismatch-ok`.
+- **N3:** the wrong test comment is fixed. **N4:** the rehearsal has a case with a bridge for one
+  engine only, and the script refuses it. Removing that check makes the rehearsal fail.
+- **M1:** waits for the proxy design, because that design may change the same call.
+- **Items 14 and 15, and the startup check:** the owner wants them to use the saved route. While
+  a live replacement bridge exists, the startup check refuses an upgrade that the gate itself
+  finishes. The design waits for approval.
+
+Not fixed, with the reviewer's reasons:
+
+- **N5:** mutant `o-expires-at` survives (the time at which the startup check plans again).
+- **N6:** mutant `O1a` changes only the message. Both versions refuse.
+- **N7:** mutant `O1f` survives. The reviewer calls that acceptable.
+
+| Check on this round | Result |
+|---|---|
+| M4 test on mutant `p-expired-mismatch-ok`, then on the code | fails, then passes |
+| M2 test on a rollback that ignores revoked bridges, then on the code | fails, then passes. The old test passes on that mutant |
+| rehearsal with the engine check removed, then on the script | exit 1 (`NOT REFUSED`), then exit 0, also in a folder with a space |
 
 ### Probe sources
 
