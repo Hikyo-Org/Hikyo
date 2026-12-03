@@ -99,7 +99,8 @@ workflow (full `check-compatibility-unchanged.sh`).
 CodeRabbit's first full review left 18 threads and two comments outside the diff
 (O1 and O2). All 20 are valid at 558649159. This section describes the owner's answer of
 2026-12-02, which covers this one round only: check every item, then fix 12 of them. The
-earlier parent approvals of rounds 17 and 18 are not owner approvals.
+owner's answers of 2026-12-03, relayed by the parent, belong to the same round. They settle
+3, 8, 11, 12, 14, 15, 18, O1 and O2, and nothing else. The earlier parent approvals of rounds 17 and 18 are not owner approvals.
 
 Nothing is pushed, no thread is answered or resolved, and dev is not merged.
 
@@ -112,45 +113,38 @@ numbers count from 1.
 |---|---|---|---|
 | 1 | ceremony runbook, bridge target | Tags: v1.0.0 and v1.1.0, the only stable releases, pin `recovery-1` (same public key digest `1eb7ad20...`). Of 93 tags, 77 pin `recovery-1`, 16 have no root file, none pins `recovery-2`. The release build embeds `release/trust/root.json`. | Fixed: the target is a variable, and step 1 checks its root. No test can cover wording; the new check was run on both releases and stops on both. |
 | 2 | ceremony runbook, legacy bridge | Probe: `sign` on flat `<digest>.json` files stops with `no statement.json`. | Fixed: the runbook has the conversion. No test can cover wording; the commands were run with a throwaway key (below). |
-| 3 | `automatic_upgrade.go:247-249` | Probe: loading leaves the proxy unset, so the route check uses the process proxy and the native guard uses the host file's proxy. Both callers (`cmd/hikyo/main.go:604`, `security_native_upgrade.go:101`) share these lines. `RunAutomaticUpgrade` needs a real host, so the shared configuration lines were probed. | Held |
+| 3 | `automatic_upgrade.go:247-249` | Probe: loading leaves the proxy unset, so the route check uses the process proxy and the native guard uses the host file's proxy. Both callers (`cmd/hikyo/main.go:604`, `native_security_upgrade.go:101`) share these lines. `RunAutomaticUpgrade` needs a real host, so the shared configuration lines were probed. | Fixed (2026-12-03) |
 | 4 | `bridgerevocation_test.go` comment | Text: the comment said the floor comes from the last check's record. The code reads the floor file. | Fixed. A comment has no test. |
 | 5 | `NewHTTPFetcherWithProxy` | Probe: four base URLs with `?` or `#` were accepted, and the file suffix landed in the query. | Fixed |
 | 6 | `Fetch` | Probe: list 200 and signature 503 fell back to the expiry, with and without a stored list. | Fixed |
 | 7 | `get` | Probe: a malformed reply counted as unreachable. | Fixed |
-| 8 | `readStored` and `load` | Probe: a store without read permission refuses in every mode, with or without a floor, even when a verified list is online. A store that cannot be parsed is replaced by a verified list, with or without a floor. | Held |
+| 8 | `readStored` and `load` | Probe: a store without read permission refuses in every mode, with or without a floor, even when a verified list is online. A store that cannot be parsed is replaced by a verified list, with or without a floor. | Decided: no code change, it stays blocked. Documented. The reply is drafted, not posted. |
 | 9 | `concurrent_test.go`, `equivocation_test.go` | Mutant: an early failure hung both tests until the time limit. | Fixed, with the FIFO siblings |
 | 10 | `TestAFailedFloorWriteLeavesTheStoreUnchanged` | Mutant: ignoring a failed floor write survived the whole package. | Fixed |
-| 11 | `bundle.go`, `plan.go` | Probe: two live PostgreSQL bridges on one pair refuse a SQLite plan. | Held |
-| 12 | `plan.go` | Probe: an admitted ordinary route is refused when an expired bridge's target is absent (`bridge target lacks independent release authentication`). A live bridge with an absent target also refuses admission. | Held |
+| 11 | `bundle.go`, `plan.go` | Probe: two live PostgreSQL bridges on one pair refuse a SQLite plan. | Fixed (2026-12-03) |
+| 12 | `plan.go` | Probe: an admitted ordinary route is refused when an expired bridge's target is absent (`bridge target lacks independent release authentication`). A live bridge with an absent target also refuses admission. | Fixed (2026-12-03) |
 | 13 | `plan.go` | Probe: a SQLite refusal tells the operator to rotate because of a PostgreSQL bridge. | Fixed, message only |
-| 14 | `matchJournaled` | Probe: 12, 14, 16 and 18 dead-end layers take 0.02, 0.12, 0.51 and 2.48 seconds. | Held |
-| 15 | `matchJournaled` | Probe: with 32 releases, the admitted direct route fails with `journaled route search exceeds its path bound`. | Held |
+| 14 | `matchJournaled` | Probe: 12, 14, 16 and 18 dead-end layers take 0.02, 0.12, 0.51 and 2.48 seconds. | **Stopped**: needs a new record format. See below. |
+| 15 | `matchJournaled` | Probe: with 32 releases, the admitted direct route fails with `journaled route search exceeds its path bound`. | **Stopped**: needs a new record format. See below. |
 | 16 | `release/trust/BRIDGES.md` | Text: the rule that the digest must match at the floor's sequence is missing. The code enforces it (mutant C2 is killed). | Fixed. A documentation sentence has no test. |
 | 17 | rehearsal, `forge_statement` | Probe: under the 2099 clock an unedited bridge fails the same check, so the rehearsal passed without the round-trip check. | Fixed |
-| 18 | `verify-recovery-bridge.sh` | Probe: a path with a space yields no engines, so a good proposal fails `exactly two new bridges`. | **Stopped, not committed.** See below. |
-| O1 | `preflight.go:174` | Probe, SQLite and PostgreSQL 18: on an admitted upgrade the startup check passes one second before `not_after` and says `no authenticated upgrade route` one second after, while the gate itself finishes. It still refuses after the upgrade finished, while the evidence stays configured. The caller is `upgrade_custody_source.go:129` (enrolled self-configuration only). | Held |
-| O2 | `upgrade_custody_source.go:26-30` | Probe: `off`, the mirror URL and the proxy are lost. After the selection the check is online, at the default address, through the process proxy. | Held |
+| 18 | `verify-recovery-bridge.sh` | Probe: a path with a space yields no engines, so a good proposal fails `exactly two new bridges`. | Fixed (2026-12-03) |
+| O1 | `preflight.go:174` | Probe, SQLite and PostgreSQL 18: on an admitted upgrade the startup check passes one second before `not_after` and says `no authenticated upgrade route` one second after, while the gate itself finishes. It still refuses after the upgrade finished, while the evidence stays configured. The caller is `upgrade_custody_source.go:129` (enrolled self-configuration only). | Fixed (2026-12-03) |
+| O2 | `upgrade_custody_source.go:26-30` | Probe: `off`, the mirror URL and the proxy are lost. After the selection the check is online, at the default address, through the process proxy. | Fixed (2026-12-03) |
 
-### Item 18: a question, not a commit
+### Items 8, 14 and 15: evidence
 
-Every input the fix concerns is refused today and would be accepted: a correct proposal in a
-directory whose path has a space. The instruction is to stop when a refused input becomes
-accepted, so the fix is not committed. It lets no bad bridge through: each file still has to
-pass every check, and only the list of statement paths is quoted. The patch is below. It
-was tried: with the old verifier the new rehearsal step fails (exit 1, `FAIL exactly two new
-bridges`), with the patch it passes (exit 0).
-
-**Question for the owner or parent: may item 18 be committed as it is?** Recommended: yes.
-
-### Evidence for the held items
-
-- **14 and 15: the recorded route cannot be followed today.** The automatic journal holds the
+- **14 and 15: the recorded route cannot be followed today.** The owner's answer is to
+  follow the saved route if the saved record holds enough, and else to stop. It does not, so
+  nothing changed. The automatic journal holds the
   target, the source, the instance, the route digest and the hop. The control record
   (`Operation`) holds the route source, the current hop, the route digest, the hop and the
   route length. `BackupPreparation` holds the target, the route digest and the key id.
   `Acceptance` holds the route digest and generation. The attestation holds the route
   digest, the target and a sorted set of bridge digests. None of them records the ordered
-  steps. The route length and the bridge set could only bound or prune a search.
+  steps. The route length and the bridge set could only bound or prune a search. Following the
+  route needs the ordered steps in the record, which is a format change. The question whether
+  that would accept more than the search does was therefore not tested.
 - **8: what N1 option A covers.** The owner decision (commit 2f67f80ac, ADR "Owner decision
   2026-11-27") covers unusable state with a readable floor. It does not name a permission
   error. Today `load` returns on a permission error before it reads the floor, so it
@@ -193,75 +187,64 @@ Both versions got the same inputs (sources below, `DIFF_OUT` tables compared by 
 | Planner (13) | 224 (168 refused) | 28, all only whether the rotation is named | 0 | no route and no other refusal text changed, 0 newly named |
 
 The test changes (4, 9, 10, 17) and the documentation (1, 2, 16) change no product code.
-Item 18 is the one exception, so it is stopped.
 
-### Checks on f4781f36d
+### The owner's answers of 2026-12-03
 
-The batch was started on f4781f36d. Every result is **pending** when this section is first
-committed; this commit and later ones change only this handoff, so logs written after it
-name a later commit.
+"Before" is the new test on the code before the fix. "After" is this branch.
 
-| Check | Result |
-|---|---|
-| vet, `go fmt` (0 files), `git diff --exit-code` | pass (exit 0) |
-| `go build ./...` | pending |
-| `internal/bridgerevocation` with `-race -count=5`; FIFO tests with `-race -count=100` | pending |
-| `TestVetDriverRepo`, `golangci-lint-new.sh` | pending |
-| rehearsal, shellcheck | pending |
-| bridgerevocation, upgradecompat, upgradebundle, upgradegate, recoverybridge, config and app, SQLite | pending |
-| the same packages, PostgreSQL 18 | pending |
-| 41 older mutants | pending |
+| # | Commit | Change | Test | Before | After |
+|---|---|---|---|---|---|
+| 11 | 9d45bdbf0 | A bridge of another engine is skipped before the duplicate-pair check. | `TestDuplicateBridgePairRefusesOnlyItsOwnEngine` | `--- FAIL` | pass |
+| 12 | 9d45bdbf0 | Matching a journaled route ignores an expired bridge whose target is absent. Such a bridge is no edge. | `TestExpiredBridgeWithAbsentTargetDoesNotBlockTheAdmittedRoute`, `TestAdmittedRouteSurvivesAnExpiredBridgeWithAnAbsentTarget` | `--- FAIL` | pass |
+| 18 | e54ccfdbe | Statement paths are passed one by one. The whole rehearsal runs in a folder with a space. | rehearsal with the old verifier | exit 1, `FAIL exactly two new bridges, one per engine` | exit 0 |
+| O1 | 034e4a51f, a4feed750 | For an upgrade that was admitted with exactly this evidence, the startup check searches at the signed issuance time. | `TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired` (SQLite and PostgreSQL 18), `TestAdmittedWithFollowsTheGatesOwnRules` | `--- FAIL` on both engines | pass |
+| O2 | 35204e7ec | The check mode, the mirror URL and the proxy survive the selection. Unset ones keep the default. | `TestEnrolledUpgradeKeepsOnlyTheRevocationSettingsTheOperatorSet`, `TestEnrolledUpgradeWithTheCheckOffStillRefusesAStoredRevocation` | `--- FAIL` | pass |
+| 3 | 4df711988 | With a source guard (the native caller), the proxy comes from the host file, or there is none. The command line keeps the process's proxy. | `TestAutomaticUpgradeRevocationProxyDependsOnItsCaller` (both callers, with and without a proxy in the host file) | `--- FAIL` | pass |
 
-Not checked here: the full batch (it runs once, on the final head after the dev merge),
-hosted CI, and `RunAutomaticUpgrade` on a real host (item 3). The rehearsal does not run the
-step 1 target check or the legacy conversion.
+Nothing beyond these cases is accepted:
 
-### Item 18 patch (not committed)
+- **11 and 12.** The old and the new planner got the same 8372 inputs: signed, unsigned
+  ("invalid"), revoked, expired, retired and wrong-engine bridges, with present and absent
+  targets, for admission and for matching.
 
-````diff
-diff --git a/scripts/release/verify-recovery-bridge.sh b/scripts/release/verify-recovery-bridge.sh
-index 10c5f5ff1..72b29af48 100755
---- a/scripts/release/verify-recovery-bridge.sh
-+++ b/scripts/release/verify-recovery-bridge.sh
-@@ -243,16 +243,16 @@ proposal)
- 	check_authorized "$new/metadata.json"
- 	policy_digest=$(sha256_of "$new/stable-policy.json")
- 	count=0
--	listed=
-+	set --
- 	for digest in $new_bridges; do
- 		count=$((count + 1))
- 		statement="$new/bridges/$digest/statement.json"
--		listed="$listed $statement"
-+		set -- "$@" "$statement"
- 		check "$digest: the stable policy does not list it (it would change the digest the statement binds)" jq -e --arg d "$digest" '(.bridges // []) | index($d) | not' "$new/stable-policy.json"
- 		check "$digest: recovery signature verifies" verify_blob "$statement" "$new/bridges/$digest/statement.sigstore.json"
- 		check_statement "$digest" "$statement" "$policy_digest"
- 	done
--	check 'exactly two new bridges, one per engine' equal "$count:$(engines_of $listed)" '2:postgres,sqlite,'
-+	check 'exactly two new bridges, one per engine' equal "$count:$(engines_of "$@")" '2:postgres,sqlite,'
- 	finish
- 	;;
- revocation)
-````
+  | Old result | New result | Inputs |
+  |---|---|---|
+  | accepted | accepted, the same route | 2952 |
+  | refused | refused, the same text | 4796 |
+  | refused | refused, another text | 288 |
+  | refused | accepted | 336: 16 duplicate pairs of the other engine (item 11), 320 expired bridges with an absent target (item 12) |
+  | accepted | refused | 0 |
 
-New rehearsal step, before step 5:
+  None of the 336 routes uses a revoked, unsigned, wrong-engine or absent-target bridge. No
+  admitted route uses a bridge that is not live. The 288 are refused by a later check instead.
+- **18.** The verifier was called 69 times in a plain and in a spaced folder, 61 of them
+  with a bad input. The old verifier in the plain folder and the new one in both folders give the
+  same verdicts and the same refusal reasons.
+- **O1.** Still refused after the expiry: an upgrade that was never admitted, a revoked bridge, an
+  unreadable list, other evidence, a wrong operator signature, an unsigned bridge, a
+  wrong-engine bridge and a retired signer. A revoked bridge is also refused while its
+  replacement is live.
+- **O2.** With nothing set, the check stays online, at the default address, with the process's
+  proxy. A mistyped mode is refused. `off` builds no fetcher, and a stored revocation still refuses.
 
-````sh
-step '4b. the verifier takes paths with spaces'
-mkdir "$scratch/with space"
-cp -R "$scratch/base" "$scratch/with space/base"
-cp -R "$scratch/new" "$scratch/with space/new"
-cp -R "$scratch/statements" "$scratch/with space/statements"
-cp -R "$proofs/rel100" "$scratch/with space/source proofs"
-cp -R "$proofs/rel110" "$scratch/with space/target proofs"
-"$script_dir/verify-recovery-bridge.sh" unsigned "$scratch/with space/base" "$scratch/with space/statements" "$scratch/with space/source proofs" "$scratch/with space/target proofs" >/dev/null ||
-	{ printf 'REFUSED: unsigned statements under a path with a space\n'; exit 1; }
-"$script_dir/verify-recovery-bridge.sh" proposal "$scratch/with space/base" "$scratch/with space/new" "$scratch/with space/source proofs" "$scratch/with space/target proofs" >"$scratch/with space/out" ||
-	{ printf 'REFUSED: a proposal under a path with a space\n'; grep '^FAIL' "$scratch/with space/out"; exit 1; }
-rm -rf "$scratch/with space"
-printf 'ok: unsigned and proposal accept paths with spaces\n'
-````
+For the review:
+
+- **12** uses `Expired()`, the rule that admission uses. So it includes a v1 statement without
+  `not_after` and a `not_after` beyond the allowed window. They add no edge. A bridge that has not
+  expired but is revoked or of a retired signer, with an absent target, still blocks matching, as before.
+- **O1** moves only the clock. It does not use the gate's `PlanAdmitted`, so it is narrower
+  than the gate.
+- **3** recognises the native caller by its source guard, which survives the handoff. The
+  exported `RunSecurityUpgrade` is called only by a test and has no guard, so it counts as command line. The call inside
+  `RunAutomaticUpgrade` needs root on a Linux host. No test covers it here.
+- **Not changed, found next to 3:** `hikyo upgrade` starts the verified executable with only
+  `PATH` and `LANG` (`cmd/hikyo/main.go`). After such a handoff, the usual case, the
+  process's proxy is gone. Carrying it over needs a decision.
+- **Not changed, found next to O2:** the selection also drops `Unattended` and `ScratchPostgresDSN`.
+
+### Checks
+
+Pending when this text is first committed. The next commit fills in the results.
 
 ### Probe sources
 
