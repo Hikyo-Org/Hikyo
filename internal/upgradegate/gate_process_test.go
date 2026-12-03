@@ -40,6 +40,7 @@ type gateProcessConfig struct {
 	CiphertextPath    string
 	OperatorPublicKey []byte
 	OperatorInstance  string
+	StateDirectory    string
 }
 
 func TestGateCrashChild(t *testing.T) {
@@ -60,6 +61,7 @@ func TestGateCrashChild(t *testing.T) {
 		request.RootKey = cfg.Root
 	}
 	request.Target, request.Evidence = cfg.Target, cfg.Evidence
+	request.StateDirectory, request.InitialOperatorPublicKey = cfg.StateDirectory, cfg.OperatorPublicKey
 	if cfg.CiphertextPath != "" {
 		request.Ciphertext, err = backupreceipt.PinCiphertext(t.Context(), cfg.CiphertextPath, filepath.Dir(path))
 		if err != nil {
@@ -113,6 +115,7 @@ func killGateAtBoundary(t *testing.T, request Request, claim []byte, boundary du
 	marker := filepath.Join(dir, "boundary")
 	cfg := gateProcessConfig{Store: request.Store, Directory: request.BundleDirectory, Pinned: request.Pinned, Claim: claim, Identity: node.Identity(), Boundary: boundary, Marker: marker}
 	cfg.Root, cfg.Target, cfg.Evidence = request.RootKey, request.Target, request.Evidence
+	cfg.StateDirectory, cfg.OperatorPublicKey = request.StateDirectory, request.InitialOperatorPublicKey
 	if request.Ciphertext != nil {
 		cfg.CiphertextPath = filepath.Join(dir, "ciphertext.age")
 		in, err := request.Ciphertext.Open()
@@ -129,7 +132,6 @@ func killGateAtBoundary(t *testing.T, request Request, claim []byte, boundary du
 			t.Fatal(err)
 		}
 		cfg.OperatorInstance = request.Operator.InstanceID()
-		cfg.OperatorPublicKey = request.InitialOperatorPublicKey
 	}
 
 	raw, err := json.Marshal(cfg, jsonwire.Stable)

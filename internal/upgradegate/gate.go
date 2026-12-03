@@ -235,6 +235,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 				return err
 			}
 			operation := operationFor(plan, 0, 1, incarnation, backup, acceptance)
+			request.saveRoute(ctx, plan)
 			current, err = session.Bootstrap(ctx, source.Migrations, operation, domain)
 			if err != nil {
 				return err
@@ -318,6 +319,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			if plan.Steps()[0].Target != node.Identity() {
 				return ErrNextBinary
 			}
+			request.saveRoute(ctx, plan)
 			current, err = session.PrepareAfterRestore(ctx, current, operationFor(plan, 0, current.Generation+1, incarnation, backup, acceptance))
 			if err != nil {
 				return err
@@ -332,7 +334,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			if err != nil {
 				return err
 			}
-			plan, err := bundle.PlanAdmitted(source, desiredTarget(request, node), current.Pending.RouteDigest, nil)
+			plan, err := bundle.PlanAdmitted(source, desiredTarget(request, node), current.Pending.RouteDigest, request.savedRoute(ctx))
 			if errors.Is(err, upgradecompat.ErrJournaledRoute) {
 				return fmt.Errorf("%w: %w", upgrade.ErrConflict, err)
 			}
@@ -380,6 +382,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			if err != nil {
 				return err
 			}
+			request.saveRoute(ctx, plan)
 			current, err = session.Prepare(ctx, current, operationFor(plan, 0, current.Generation+1, incarnation, backup, acceptance))
 			if err != nil {
 				return err
@@ -392,7 +395,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 		if err != nil {
 			return err
 		}
-		plan, err := bundle.PlanAdmitted(source, desiredTarget(request, node), current.Pending.RouteDigest, nil)
+		plan, err := bundle.PlanAdmitted(source, desiredTarget(request, node), current.Pending.RouteDigest, request.savedRoute(ctx))
 		if errors.Is(err, upgradecompat.ErrJournaledRoute) {
 			return fmt.Errorf("%w: %w", upgrade.ErrConflict, err)
 		}

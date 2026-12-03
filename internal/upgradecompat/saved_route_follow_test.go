@@ -14,7 +14,7 @@ func TestSavedRouteNeverVisitsAReleaseTwiceOrGuessesBetweenEdges(t *testing.T) {
 	from := func(sequence uint64) releaseidentity.Source { return releaseidentity.Source{Release: id(sequence)} }
 	source := InstalledSource{Identity: from(1)}
 	adjacency := map[string][]Step{}
-	for _, pair := range [][2]uint64{{1, 2}, {2, 1}, {2, 3}, {2, 4}, {3, 2}, {1, 5}, {1, 5}, {5, 4}, {4, 2}} {
+	for _, pair := range [][2]uint64{{1, 2}, {2, 1}, {2, 3}, {2, 4}, {3, 2}, {1, 5}, {1, 5}, {5, 4}, {4, 2}, {1, 6}, {6, 4}} {
 		key := nodeKey(from(pair[0]))
 		adjacency[key] = append(adjacency[key], Step{Source: from(pair[0]), Target: id(pair[1])})
 	}
@@ -25,7 +25,7 @@ func TestSavedRouteNeverVisitsAReleaseTwiceOrGuessesBetweenEdges(t *testing.T) {
 		"direct":            {[]uint64{2, 4}, true},
 		"longer":            {[]uint64{2, 3, 4}, false}, // no edge from 3 to 4
 		"back to a release": {[]uint64{2, 3, 2, 4}, false},
-		"back to source":    {[]uint64{2, 1, 2, 4}, false},
+		"back to source":    {[]uint64{2, 1, 6, 4}, false},
 		"through target":    {[]uint64{2, 4, 2, 4}, false},
 		"not at the target": {[]uint64{2, 3}, false},
 		"two equal edges":   {[]uint64{5, 4}, false},

@@ -27,7 +27,7 @@ func inspectMaintenanceConfiguration(ctx context.Context, session *upgrade.Sessi
 	if err != nil {
 		return Result{}, err
 	}
-	if _, err := bundle.PlanAdmitted(source, node.Identity(), routeDigest, nil); err != nil {
+	if _, err := bundle.PlanAdmitted(source, node.Identity(), routeDigest, request.savedRoute(ctx)); err != nil {
 		return Result{}, fmt.Errorf("%w: %w", upgrade.ErrConflict, err)
 	}
 	keys, err := session.MaintenanceConfigurationKeys(ctx, current)

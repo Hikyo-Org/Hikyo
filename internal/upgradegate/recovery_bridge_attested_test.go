@@ -8,6 +8,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -227,6 +228,10 @@ func TestInFlightBridgedUpgradeResumesAfterNotAfterButNotWhenRevoked(t *testing.
 			inFlight, err := upgrade.InspectControl(t.Context(), x.cfg)
 			if err != nil || inFlight.Pending == nil || inFlight.Pending.Phase != upgrade.Prepared || inFlight.Applied.Release == x.b.Identity {
 				t.Fatalf("the interrupted upgrade must be prepared and unfinished: %+v %v", inFlight.Pending, err)
+			}
+			// It replaced the route the installation itself left there, and names its own bridge.
+			if saved := upgradegate.ReadSavedRoute(t.Context(), filepath.Join(request.StateDirectory, "upgrade-route.json")); saved == nil || saved.Route != inFlight.Pending.RouteDigest || len(saved.Steps) != 1 || saved.Steps[0].Bridge != releaseidentity.Hash(x.raw) {
+				t.Fatalf("saved route: %+v", saved)
 			}
 			// Cross not_after with an injected clock, not a real-time sleep.
 			request.Clock = func() time.Time { return notAfter.Add(time.Second) }
