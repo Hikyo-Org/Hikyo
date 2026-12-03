@@ -159,7 +159,7 @@ func TestOfflineSettleKeepsUnsettledAndSetAsideRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := SetAside(state, records[:1]); err != nil {
+	if _, err := SetAside(state, records[:1]); err != nil {
 		t.Fatal(err)
 	}
 	if err := MarkFlushed(state, handles, records[:1]); err != nil {

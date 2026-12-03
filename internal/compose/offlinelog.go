@@ -108,55 +108,58 @@ func NewRecordID() (string, error) {
 // written. Callers MUST call Append and confirm success BEFORE releasing any
 // plaintext to the workload.
 func Append(stateDir string, records []OfflineRecord) error {
-	return appendBatch(stateDir, offlineDir, records)
+	_, err := appendBatch(stateDir, offlineDir, records)
+	return err
 }
 
-// SetAside durably copies refused records to KeptOfflineDir. Only after it
-// succeeds may the caller clear them from the pending files with MarkFlushed.
-func SetAside(stateDir string, records []OfflineRecord) error {
+// SetAside durably copies refused records to a new file in KeptOfflineDir and
+// returns its path. Only after it succeeds may the caller clear them from the
+// pending files with MarkFlushed.
+func SetAside(stateDir string, records []OfflineRecord) (string, error) {
 	return appendBatch(stateDir, KeptOfflineDir, records)
 }
 
-func appendBatch(stateDir, subDir string, records []OfflineRecord) error {
+func appendBatch(stateDir, subDir string, records []OfflineRecord) (string, error) {
 	if len(records) == 0 {
-		return nil
+		return "", nil
 	}
 	for i, r := range records {
 		if err := r.validate(); err != nil {
-			return fmt.Errorf("compose: offline record %d invalid: %w", i, err)
+			return "", fmt.Errorf("compose: offline record %d invalid: %w", i, err)
 		}
 	}
 	dir := filepath.Join(stateDir, subDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("compose: create %s dir: %w", subDir, err)
+		return "", fmt.Errorf("compose: create %s dir: %w", subDir, err)
 	}
 	// The entry for a newly created dir must survive a crash too.
 	if err := filedurability.SyncDirectory(stateDir); err != nil {
-		return fmt.Errorf("compose: fsync state dir: %w", err)
+		return "", fmt.Errorf("compose: fsync state dir: %w", err)
 	}
 	// Explicit 0700, not umask-dependent (client local-state protection model).
 	if err := os.Chmod(dir, 0o700); err != nil {
-		return fmt.Errorf("compose: chmod %s dir: %w", subDir, err)
+		return "", fmt.Errorf("compose: chmod %s dir: %w", subDir, err)
 	}
 
 	data, err := json.Marshal(records, jsonwire.Stable)
 	if err != nil {
-		return fmt.Errorf("compose: marshal offline records: %w", err)
+		return "", fmt.Errorf("compose: marshal offline records: %w", err)
 	}
 	suffix, err := NewRecordID()
 	if err != nil {
-		return err
+		return "", err
 	}
 	// <unix-nanos>-<random>.json: nanos orders locally (not trusted for audit
 	// ordering — the server keys off recorded_at), random avoids collisions.
 	name := fmt.Sprintf("%d-%s.json", time.Now().UnixNano(), suffix)
-	if err := writeFileFsync(filepath.Join(dir, name), data, 0o600); err != nil {
-		return fmt.Errorf("compose: write offline record: %w", err)
+	file := filepath.Join(dir, name)
+	if err := writeFileFsync(file, data, 0o600); err != nil {
+		return "", fmt.Errorf("compose: write offline record: %w", err)
 	}
 	if err := filedurability.SyncDirectory(dir); err != nil {
-		return fmt.Errorf("compose: fsync %s dir: %w", subDir, err)
+		return "", fmt.Errorf("compose: fsync %s dir: %w", subDir, err)
 	}
-	return nil
+	return file, nil
 }
 
 // Pending returns all buffered records (flattened) and OPAQUE handles for the

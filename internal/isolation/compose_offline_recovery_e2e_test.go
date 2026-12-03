@@ -130,15 +130,20 @@ func runComposeOfflineRecovery(t *testing.T, engine store.Engine) {
 		}
 	}
 
-	t.Run("token_key_rotation", func(t *testing.T) {
-		r := boot(t)
-		mustRender(t, r, 0)
-		offline(t, r, 0, 1)
+	rotate := func(t *testing.T, r rig) {
+		t.Helper()
 		execRaw(t, r.db, fmt.Sprintf(`INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_c_rotate', '%s', 'rotate-dek', NULL, NULL, NULL, %s)`, cAdmin, ts))
 		seedOrigins(t, r.db)
 		if _, err := revisionSvc(t, r.db).RotateTokenKey(t.Context(), service.LocalPrincipal(domain.PrincipalID(cAdmin))); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	t.Run("token_key_rotation", func(t *testing.T) {
+		r := boot(t)
+		mustRender(t, r, 0)
+		offline(t, r, 0, 1)
+		rotate(t, r)
 		// The Date header has whole seconds, so a record from this same second
 		// still looks ahead of the server and is correctly retried, not set aside.
 		time.Sleep(1100 * time.Millisecond)
@@ -196,6 +201,17 @@ func runComposeOfflineRecovery(t *testing.T, engine store.Engine) {
 		mustRender(t, r, 0)
 		if n, done := pending(t, r), reconciled(t, r); n != 0 || done != 1 {
 			t.Fatalf("pending = %d, reconciled = %d, want 0 and 1", n, done)
+		}
+
+		// A receipt nobody can use any more must not wait for the other account.
+		offline(t, r, 0, 1)
+		rotate(t, r)
+		if err := os.WriteFile(r.tokenFile, token, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(1100 * time.Millisecond)
+		if stderr := mustRender(t, r, 0); !strings.Contains(stderr, "WARNING") || pending(t, r) != 0 {
+			t.Fatalf("pending = %d; stderr=%s", pending(t, r), stderr)
 		}
 	})
 }

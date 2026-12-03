@@ -461,42 +461,66 @@ const (
 	// receiptRefused starts the server's detail for a record whose receipt it
 	// will never accept. Released servers add advice after it.
 	receiptRefused = "offline snapshot receipt is missing, invalid, or does not authorize this record"
+	// receiptOtherAccount starts the detail for a record only another service
+	// account's token can upload.
+	receiptOtherAccount = "offline snapshot receipt belongs to a different service account"
 )
 
 // flushOfflineRecords is the shared flush-before-fetch for every client that
 // keeps offline disclosure records under a state directory (Compose, #164
 // file sync). Each upload is settled on its own, so progress survives a later
 // failure. An upload whose receipt the server refuses is set aside locally and
-// the fetch proceeds. Throttling is waited out, so a backlog larger than one
-// upload drains instead of growing through offline serves. Every other failure
-// refuses the fetch and leaves the records pending.
+// the fetch proceeds. Throttling is waited out, up to maxThrottledWait per
+// upload, so a backlog larger than one upload can drain. Records of another
+// service account stay pending and refuse the fetch, but never hold back this
+// account's own records. Every other failure refuses the fetch at once and
+// leaves the remaining records pending.
 func flushOfflineRecords(ctx context.Context, stderr io.Writer, client *Client, org, project, env, stateDir string) error {
 	records, files, err := compose.Pending(stateDir)
 	if err != nil {
 		return failf(ExitInternal, "reading pending offline records: %v", err)
 	}
 	path := deliveryPath(org, project, env) + "/offline-records"
-	for batch := range slices.Chunk(records, offlineUploadMax) {
+	if len(records) > offlineUploadMax {
+		fmt.Fprintf(stderr, "hikyo: uploading %d offline audit records before the fetch; the server accepts %d per minute\n", len(records), offlineUploadMax)
+	}
+	// One upload holds one credential's records, so the server's answer about a
+	// service account covers all of it.
+	slices.SortStableFunc(records, func(a, b compose.OfflineRecord) int { return strings.Compare(a.CredentialID, b.CredentialID) })
+	var otherAccount error
+	for len(records) > 0 {
+		n := 1
+		for n < min(len(records), offlineUploadMax) && records[n].CredentialID == records[0].CredentialID {
+			n++
+		}
+		batch := records[:n]
+		records = records[n:]
 		body := apigen.ReconcileOfflineRecordsRequest{Records: toAPIRecords(batch)}
 		err := client.retryThrottled(ctx, stderr, func() error {
 			return client.Do(ctx, http.MethodPost, path, body, nil)
 		})
 		if err != nil {
+			var ce *Error
+			if asCLIError(err, &ce) && ce.Status == http.StatusBadRequest && strings.HasPrefix(ce.Detail, receiptOtherAccount) {
+				otherAccount = err
+				continue
+			}
 			if !refusedForGood(err, batch) {
 				return err // refuses the fetch: ExitUnavailable or the server's mapped code
 			}
-			if err := compose.SetAside(stateDir, batch); err != nil {
-				return failf(ExitInternal, "setting refused offline records aside: %v", err)
+			kept, keepErr := compose.SetAside(stateDir, batch)
+			if keepErr != nil {
+				return failf(ExitInternal, "setting refused offline records aside: %v", keepErr)
 			}
 			fmt.Fprintf(stderr, "WARNING: the server refused %d offline audit record(s): %v\n"+
 				"They are kept in %s and will not be uploaded. The server may have no audit entry for these offline uses.\n",
-				len(batch), err, filepath.Join(stateDir, compose.KeptOfflineDir))
+				len(batch), err, kept)
 		}
 		if err := compose.MarkFlushed(stateDir, files, batch); err != nil {
 			return failf(ExitInternal, "marking offline records flushed: %v", err)
 		}
 	}
-	return nil
+	return otherAccount
 }
 
 // refusedForGood reports whether the server refused a receipt in this upload.

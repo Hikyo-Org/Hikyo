@@ -35,6 +35,8 @@ func TestFlushOfflineRecords(t *testing.T) {
 	noDate, badGateway := bad, bad
 	noDate.noDate = true
 	badGateway.status = 502
+	otherAccount := bad
+	otherAccount.detail = receiptOtherAccount + "; retry with a token of that account"
 	badRequest := func(detail string) []answer { return []answer{{status: 400, code: "bad_request", detail: detail}} }
 	for _, tt := range []struct {
 		name          string
@@ -42,6 +44,8 @@ func TestFlushOfflineRecords(t *testing.T) {
 		ahead         time.Duration
 		pending, kept int
 		waits         int
+		accounts      int // the first credential's 60 records, then one of another
+		keepFails     bool
 		wantErr       bool
 	}{
 		{name: "all accepted in bounded uploads", answers: []answer{ok}},
@@ -50,10 +54,12 @@ func TestFlushOfflineRecords(t *testing.T) {
 		{name: "throttling is waited out", answers: []answer{ok, waitable, ok}, waits: 1},
 		{name: "throttling is not waited out forever", answers: []answer{waitable}, pending: total, waits: 1, wantErr: true},
 		{name: "older server's refusal is set aside", answers: []answer{old}, kept: total},
-		{name: "other service account stays pending", answers: badRequest("offline snapshot receipt belongs to a different service account; retry with a token of that account"), pending: total, wantErr: true},
+		{name: "other service account stays pending", answers: []answer{otherAccount}, pending: total, wantErr: true},
 		{name: "cut-off upload stays pending", answers: badRequest("body"), pending: total, wantErr: true},
 		{name: "wrong id in config stays pending", answers: badRequest("environment"), pending: total, wantErr: true},
 		{name: "refusal text with another status stays pending", answers: []answer{badGateway}, pending: total, wantErr: true},
+		{name: "another account's records do not hold back ours", answers: []answer{otherAccount, ok}, accounts: 2, pending: offlineUploadMax, wantErr: true},
+		{name: "nothing is cleared when the kept copy fails", answers: []answer{bad}, keepFails: true, pending: total, wantErr: true},
 		{name: "unknown server time stays pending", answers: []answer{noDate}, pending: total, wantErr: true},
 		{name: "lost access stays pending", answers: []answer{{status: 403, code: "forbidden"}}, pending: total, wantErr: true},
 		{name: "revoked login stays pending", answers: []answer{{status: 401, code: "unauthenticated"}}, pending: total, wantErr: true},
@@ -102,8 +108,16 @@ func TestFlushOfflineRecords(t *testing.T) {
 					SnapshotReceipt: "receipt",
 				})
 			}
+			if tt.accounts == 2 {
+				records[total-1].CredentialID = "cred_2"
+			}
 			if err := compose.Append(state, records); err != nil {
 				t.Fatal(err)
+			}
+			if tt.keepFails {
+				if err := os.WriteFile(filepath.Join(state, compose.KeptOfflineDir), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			var stderr strings.Builder
 			waits := 0

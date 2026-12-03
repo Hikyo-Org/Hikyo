@@ -42,6 +42,7 @@ func (s *Delivery) issueOfflineReceipt(signer *crypto.DeliveryTokenSnapshot, pri
 }
 
 func (s *Delivery) verifyOfflineReceipt(signer *crypto.DeliveryTokenSnapshot, principal domain.PrincipalID, record OfflineRecord, now time.Time) (offlineReceiptClaims, error) {
+	// Clients match the start of both refusals below (internal/cli/compose.go).
 	refuse := func() (offlineReceiptClaims, error) {
 		return offlineReceiptClaims{}, invalidDetail("offline snapshot receipt is missing, invalid, or does not authorize this record")
 	}

@@ -489,7 +489,9 @@ The CLI exits `7` and prints the value on stderr, for example
 
 Machine `values export` reads are idempotent, so the CLI re-sends a throttled
 one after the advertised wait, at most twice and never waiting more than 60
-seconds in total. A longer wait is reported at once instead of slept.
+seconds in total. A longer wait is reported at once instead of slept. Uploads of
+offline audit records in `run`, `compose` and `file-sync` follow the same rule,
+with the 60 seconds counted per upload of at most 60 records.
 
 Paths that verify a presented credential with expensive work (password login,
 recovery, and OIDC federation tokens presented by CI jobs and workloads) share

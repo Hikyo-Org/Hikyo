@@ -45,7 +45,7 @@ type Error struct {
 	Code int
 	Err  error
 	// Detail is the API's safe machine-readable detail for a refusal, when the
-	// response carried one. Callers match it exactly instead of the message.
+	// response carried one. Callers match it, or its fixed start, instead of the message.
 	Detail string
 	// Status is a refusal's HTTP status and ServerTime its Date, zero without one.
 	Status     int
