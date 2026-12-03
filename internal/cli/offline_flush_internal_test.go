@@ -97,15 +97,15 @@ func TestFlushOfflineRecords(t *testing.T) {
 				w.WriteHeader(a.status)
 				switch {
 				case a.code != "":
-					fmt.Fprintf(w, `{"error":{"code":%q,"message":"refused","detail":%q}}`, a.code, a.detail)
+					_, _ = fmt.Fprintf(w, `{"error":{"code":%q,"message":"refused","detail":%q}}`, a.code, a.detail)
 				case a.status == 200:
 					accepted, duplicates := len(body.Records)-a.missing, 0
 					if a.duplicates {
 						accepted, duplicates = duplicates, accepted
 					}
-					fmt.Fprintf(w, `{"accepted":%d,"duplicates":%d}`, accepted, duplicates)
+					_, _ = fmt.Fprintf(w, `{"accepted":%d,"duplicates":%d}`, accepted, duplicates)
 				default:
-					fmt.Fprint(w, "plain proxy text")
+					_, _ = fmt.Fprint(w, "plain proxy text")
 				}
 			}))
 			defer server.Close()

@@ -482,7 +482,7 @@ func flushOfflineRecords(ctx context.Context, stderr io.Writer, client *Client, 
 	}
 	path := deliveryPath(org, project, env) + "/offline-records"
 	if len(records) > offlineUploadMax {
-		fmt.Fprintf(stderr, "hikyo: uploading %d offline audit records before the fetch; the server accepts %d per minute\n", len(records), offlineUploadMax)
+		_, _ = fmt.Fprintf(stderr, "hikyo: uploading %d offline audit records before the fetch; the server accepts %d per minute\n", len(records), offlineUploadMax)
 	}
 	// One upload holds one credential's records, so the server's answer about a
 	// service account covers all of it.
@@ -517,7 +517,7 @@ func flushOfflineRecords(ctx context.Context, stderr io.Writer, client *Client, 
 			if keepErr != nil {
 				return failf(ExitInternal, "setting refused offline records aside: %v", keepErr)
 			}
-			fmt.Fprintf(stderr, "WARNING: the server refused %d offline audit record(s): %v\n"+
+			_, _ = fmt.Fprintf(stderr, "WARNING: the server refused %d offline audit record(s): %v\n"+
 				"They are kept in %s and will not be uploaded. The server may have no audit entry for these offline uses.\n",
 				len(batch), err, kept)
 		}
