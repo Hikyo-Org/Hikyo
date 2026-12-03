@@ -75,7 +75,7 @@ export const establishCredential = <ThrowOnError extends boolean = false>(option
  * Local password login; mints a CLI or browser session artifact.
  *
  * The local floor (human-auth ADR § Lockout and the local floor), which
- * an installation may never remove. Verifies an Argon2id password
+ * an instance may never remove. Verifies an Argon2id password
  * verifier inside the instance-wide admission budget; an unknown account
  * traverses a bounded dummy-verifier path so timing is comparable and no
  * pre-authentication path distinguishes an existing account from a
@@ -1272,7 +1272,7 @@ export const listOrgGrants = <ThrowOnError extends boolean = false>(options: Opt
  *
  * `manage-members` held at org scope may grant capabilities the grantor
  * does not hold — the escalation path the threat model accepts, and the
- * one that keeps a fresh installation bootstrappable.
+ * one that keeps a fresh instance bootstrappable.
  *
  */
 export const createOrgGrant = <ThrowOnError extends boolean = false>(options: Options<CreateOrgGrantData, ThrowOnError>): RequestResult<CreateOrgGrantResponses, CreateOrgGrantErrors, ThrowOnError> => (options.client ?? client).post<CreateOrgGrantResponses, CreateOrgGrantErrors, ThrowOnError>({

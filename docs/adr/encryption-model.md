@@ -168,7 +168,7 @@ Deployment-docs requirement, restated from the threat model: **the root key must
 
 Five operations across the three key tiers; all ship in v1, all **initiated by an instance administrator** — nothing auto-rotates, because § *Primitives* removed the usage-count trigger that would justify it.
 
-- **`rotate-root-key`** — replace the root held by the production operator. Re-wraps the master key only; no data touched. Crash-safe protocol below. This is the rotation production operators actually need after an env-file leak.
+- **`rotate-root-key`** — replace the root held by the production operator. Re-wraps the master key only; no data touched. Crash-safe protocol below. This is the rotation an instance administrator actually needs after an env-file leak.
 - **`rotate-master-key`** — generate a new master key and re-wrap **every** tier-3 key (all project DEKs, the instance DEK, the root token key) under it. Retire the old master only after a fenced zero-reference check. Bounded by the number of projects, so seconds.
 - **`rotate-dek --project X` / `--instance`** — append a new DEK version. New writes use it; old versions remain readable (Vault keyring semantics). Free, and incomplete on its own.
 - **`rotate-token-key`** — new root token key version, then **invalidate the change-token cache and recompute it eagerly for every current published snapshot**. Separate command precisely so it is never a side effect of another rotation. Protocol below, because "rotate the key and tokens change" is false as stated: a token is served from a cache, so a new key changes nothing a consumer sees until that cache is invalidated.
@@ -191,7 +191,7 @@ So:
 - **Scope generation** — guards tier-3 key state for one project or the instance scope (version append, retirement). Writers carry the generation they resolved; a stale commit is rejected and retried against the current key; the zero-reference check runs inside the fence.
 - **Hierarchy generation** — guards the tier-1 and tier-2 state (root rotation, master rotation) and is acquired by **any tier-3 key creation or version append**, which therefore serializes against master rotation. Master rotation's zero-reference check over tier-3 keys runs inside this fence, so no tier-3 key can appear under a retiring master after the check.
 
-**`rotate-master-key` is refused while the root is dual-wrapped**, and `rotate-root-key --prepare` is refused while a master rotation is in flight. Allowing them to interleave would require dual-wrapping the new master under both roots to preserve the "either root boots" guarantee, and that state — two masters times two roots — is a four-way matrix nobody will reason about correctly at 3am during an incident. Refusing the overlap costs a production operator one `--finalize` and removes the matrix. The recovery order above already runs them sequentially.
+**`rotate-master-key` is refused while the root is dual-wrapped**, and `rotate-root-key --prepare` is refused while a master rotation is in flight. Allowing them to interleave would require dual-wrapping the new master under both roots to preserve the "either root boots" guarantee, and that state — two masters times two roots — is a four-way matrix nobody will reason about correctly at 3am during an incident. Refusing the overlap costs an instance administrator one `--finalize` and removes the matrix. The recovery order above already runs them sequentially.
 
 "No global lock" means no lock over *data*. Key-state transitions are serialized: per scope for tier-3, hierarchy-wide for tier-1 and tier-2.
 
@@ -206,7 +206,7 @@ So:
 - **Retirement.** The old token-key version retires once no cache entry references it. Because tokens are derived rather than stored-forever facts, retirement is reachable — unlike a scheme where historical snapshots pin an old key permanently.
 - **Recomputation is eager for current snapshots and lazy for the rest.** Current snapshots are recomputed immediately so the wave happens once, promptly, and observably; historical and pinned snapshot tokens are recomputed on read. A cache entry is always tagged with the key version that produced it, so a stale entry is detectable rather than silently wrong.
 - **Atomicity is per environment, not global.** A rollout wave crossing environments over a few seconds is acceptable; a cache entry with a half-written token is not. Interrupted rotation is resumable, and because the token is derived, an interruption can lose no information — worst case some entries recompute lazily later.
-- **Exactly one wave** follows from recomputing each current snapshot exactly once. Running the command twice produces two waves, which is the production operator's choice and is warned about, not prevented.
+- **Exactly one wave** follows from recomputing each current snapshot exactly once. Running the command twice produces two waves, which is the instance administrator's choice and is warned about, not prevented.
 
 **Root-key rotation is crash-safe across two storage domains.** The wrapped master lives in the datastore; the root key lives in a file, environment, systemd credential or secret mount that no database transaction can update atomically. Writing either side first has a failure window that bricks startup. So rotation is a three-phase protocol over a **dual-wrapped master**:
 

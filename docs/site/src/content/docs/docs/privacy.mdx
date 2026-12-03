@@ -26,7 +26,7 @@ column or operational log is encrypted by Hikyo; protect storage and access acco
 
 ## Identity workflows
 
-These are host-local instance-operator commands, with no HTTP route. Root-key
+These are host-local production-operator commands, with no HTTP route. Root-key
 custody authorizes inspection of the selected account across organisations; this
 is not a tenant-admin permission. Filter the response to the requesting
 controller's lawful scope before disclosure. Use the instance's
@@ -138,8 +138,8 @@ Review those values and their metadata separately. Ordinary key deletion refuses
 live values; clearing a value and publishing does not erase historical snapshots.
 
 The supported coarse erasure boundary is an environment. After completing the
-normal lifecycle teardown of dependent grants, adapters and dynamic leases, an
-authorized instance administrator can use:
+normal lifecycle teardown of dependent grants, adapters and dynamic leases, a
+member with `definitions-edit` on the project can use:
 
 ```bash
 hikyo env delete ENV_ID --org ORG_ID --project PROJECT_ID
@@ -207,7 +207,7 @@ supported; Windows replay refuses. The receipt must be an owner-only regular fil
 at most 4096 bytes, and match the instance and account. Reapplication does not erase customer content or external copies; repeat
 those separately approved actions as well. Keep networking and provisioning isolated
 until reconciliation is complete. Test the procedure on a scratch restore and record
-cleanup. An instance administrator runs the command; it is not an automatic restoration hook.
+cleanup. A production operator runs the command; it is not an automatic restoration hook.
 
 ## Website and integration boundary
 
@@ -221,7 +221,7 @@ a complete website privacy notice.
 
 Inventory your own reverse proxy logs, monitoring, identity providers, support
 uploads and delivery destinations. Product no-egress claims do not describe those
-systems an instance administrator selects.
+systems you select.
 
 ## Sources
 

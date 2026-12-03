@@ -134,7 +134,7 @@ the closed-set trust-store decoder silently reads it as `compat`. Strict gives
 confidentiality only; authentication stays classical (E-20). No external hop
 (adapters, federation, mail, database, update, pairing) is reached.
 
-### Stage 3: sealed webhook protocol 2 (#1128), receiver first
+### Stage 3: encrypted webhook protocol 2 (#1128), receiver first
 
 Follow [the migration guide](encrypted-webhook-v2-migration.md) steps 1 to 7. Gates:
 receiver keys made with `hikyo-receiver-example keygen -protocol 2 -dir DIR` and

@@ -29,7 +29,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
-// Sealed webhook protocol 2 (#1128), end to end through the real service,
+// Encrypted webhook protocol 2 (#1128), end to end through the real service,
 // store, outbox runtime, worker and sender module, egress dialer and TLS
 // against the in-tree reference receiver (which actually verifies both
 // signatures, decrypts the hybrid ciphertext and signs the acknowledgement).

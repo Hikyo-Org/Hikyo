@@ -6676,9 +6676,9 @@ type CreateFederationIssuerRequest struct {
 
 	// JwksMode Where the issuer's signing keys come from. `discovery` is the default:
 	// keys are fetched and cached with a bounded staleness window. `static` is
-	// the configured alternative for air-gapped installations and for
+	// the configured alternative for air-gapped instances and for
 	// deployments whose issuer discovery endpoint this instance cannot reach —
-	// deliberately not the default, because a static-only installation breaks
+	// deliberately not the default, because a static-only instance breaks
 	// silently on the day someone rotates the issuer's keys.
 	JwksMode         JWKSMode `json:"jwks_mode"`
 	RefusedAudiences []string `json:"refused_audiences"`
@@ -8154,9 +8154,9 @@ type FederationIssuer struct {
 
 	// JwksMode Where the issuer's signing keys come from. `discovery` is the default:
 	// keys are fetched and cached with a bounded staleness window. `static` is
-	// the configured alternative for air-gapped installations and for
+	// the configured alternative for air-gapped instances and for
 	// deployments whose issuer discovery endpoint this instance cannot reach —
-	// deliberately not the default, because a static-only installation breaks
+	// deliberately not the default, because a static-only instance breaks
 	// silently on the day someone rotates the issuer's keys.
 	JwksMode JWKSMode `json:"jwks_mode"`
 
@@ -8842,9 +8842,9 @@ type IssuerType string
 
 // JWKSMode Where the issuer's signing keys come from. `discovery` is the default:
 // keys are fetched and cached with a bounded staleness window. `static` is
-// the configured alternative for air-gapped installations and for
+// the configured alternative for air-gapped instances and for
 // deployments whose issuer discovery endpoint this instance cannot reach —
-// deliberately not the default, because a static-only installation breaks
+// deliberately not the default, because a static-only instance breaks
 // silently on the day someone rotates the issuer's keys.
 type JWKSMode string
 
@@ -12102,7 +12102,7 @@ type SecurityMaintenancePublicStatus struct {
 	Mode              *string    `json:"mode,omitzero"`
 	Phase             string     `json:"phase"`
 
-	// ProtectionGap A known advisory stays unremediated and the installation is stuck, not waiting for a schedule.
+	// ProtectionGap A known advisory stays unremediated and the instance is stuck, not waiting for a schedule.
 	ProtectionGap  bool    `json:"protection_gap"`
 	Reason         *string `json:"reason,omitzero"`
 	RunningVersion *string `json:"running_version,omitzero"`
@@ -12775,9 +12775,9 @@ type UpdateFederationIssuerRequest struct {
 
 	// JwksMode Where the issuer's signing keys come from. `discovery` is the default:
 	// keys are fetched and cached with a bounded staleness window. `static` is
-	// the configured alternative for air-gapped installations and for
+	// the configured alternative for air-gapped instances and for
 	// deployments whose issuer discovery endpoint this instance cannot reach —
-	// deliberately not the default, because a static-only installation breaks
+	// deliberately not the default, because a static-only instance breaks
 	// silently on the day someone rotates the issuer's keys.
 	JwksMode         JWKSMode `json:"jwks_mode"`
 	RefusedAudiences []string `json:"refused_audiences"`

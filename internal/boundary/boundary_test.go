@@ -180,7 +180,7 @@ var cryptoPrimitivePrefixes = []string{
 
 var ageImporters = map[string]bool{
 	module + "/internal/crypto/backup":          true, // backup containers (#76)
-	module + "/internal/crypto/webhookenvelope": true, // sealed webhook payloads (#163)
+	module + "/internal/crypto/webhookenvelope": true, // encrypted webhook payloads (#163)
 }
 
 type pkg struct {

@@ -1,4 +1,4 @@
-// Package webhookenvelope owns every cryptographic operation of the sealed webhook
+// Package webhookenvelope owns every cryptographic operation of the encrypted webhook
 // receiver protocol (docs/spec/encrypted-webhook.md). Payloads are age-encrypted
 // to a pinned X25519 recipient, envelopes and acknowledgements are Ed25519
 // signed over a length-prefixed injective encoding, and nothing outside the

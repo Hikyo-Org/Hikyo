@@ -2555,9 +2555,9 @@ export const zIssuerType = z.enum([
 /**
  * Where the issuer's signing keys come from. `discovery` is the default:
  * keys are fetched and cached with a bounded staleness window. `static` is
- * the configured alternative for air-gapped installations and for
+ * the configured alternative for air-gapped instances and for
  * deployments whose issuer discovery endpoint this instance cannot reach —
- * deliberately not the default, because a static-only installation breaks
+ * deliberately not the default, because a static-only instance breaks
  * silently on the day someone rotates the issuer's keys.
  *
  */

@@ -1,5 +1,5 @@
 // Package encryptedreceiver is the reference implementation of the receiver side
-// of the sealed webhook protocol (docs/spec/encrypted-webhook.md). It exists for
+// of the encrypted webhook protocol (docs/spec/encrypted-webhook.md). It exists for
 // documentation, interoperability, and adversarial tests; it is not shipped
 // in the Hikyo release binary.
 //

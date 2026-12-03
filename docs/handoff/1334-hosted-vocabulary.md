@@ -22,7 +22,7 @@ The API freeze guard now compares against the newest stable v1 tag instead of v1
 
 ## ADR amendment
 
-Each ADR and spec file this change touches carries one dated terminology banner. The banner records that no decision changed. The owner authorized this in place of the cross-model review that GOVERNANCE.md requires. The governance ticket should record it as a deviation. The sealed webhook spec and runbook moved to `docs/spec/encrypted-webhook.md` and `docs/operations/encrypted-webhook-v2-migration.md`.
+Each ADR and spec file this change touches carries one dated terminology note. Most have a banner; `docs/adr/hosted-service.md` records it in its amendment paragraph. The banner records that no decision changed. The owner authorized this in place of the cross-model review that GOVERNANCE.md requires. The governance ticket should record it as a deviation. The sealed webhook spec and runbook moved to `docs/spec/encrypted-webhook.md` and `docs/operations/encrypted-webhook-v2-migration.md`.
 
 ## Not verified
 

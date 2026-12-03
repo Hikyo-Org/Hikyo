@@ -1744,7 +1744,7 @@ export type SecurityMaintenancePublicStatus = {
     phase: string;
     reason?: string;
     /**
-     * A known advisory stays unremediated and the installation is stuck, not waiting for a schedule.
+     * A known advisory stays unremediated and the instance is stuck, not waiting for a schedule.
      */
     protection_gap: boolean;
     applicable: Array<string>;
@@ -3948,9 +3948,9 @@ export type IssuerType = 'kubernetes' | 'forgejo' | 'github-actions';
 /**
  * Where the issuer's signing keys come from. `discovery` is the default:
  * keys are fetched and cached with a bounded staleness window. `static` is
- * the configured alternative for air-gapped installations and for
+ * the configured alternative for air-gapped instances and for
  * deployments whose issuer discovery endpoint this instance cannot reach —
- * deliberately not the default, because a static-only installation breaks
+ * deliberately not the default, because a static-only instance breaks
  * silently on the day someone rotates the issuer's keys.
  *
  */

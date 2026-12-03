@@ -4,7 +4,7 @@ description: SOC 2 and GDPR control responsibilities, evidence, and current limi
 editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs/docs/compliance.mdx
 ---
 
-Hikyo provides security controls that operators can use in their own compliance
+Hikyo provides security controls that organisations can use in their own compliance
 program. Installing Hikyo does not establish GDPR compliance or a SOC 2 report.
 This guide covers self-hosted instances. It makes no claim of certification,
 attestation, or an independently assessed production deployment.
@@ -14,7 +14,7 @@ Start with the [personal-data inventory](/docs/privacy/), then use the
 
 ## Responsibility boundary
 
-| Area | Hikyo product | Hoster |
+| Area | Hikyo product | Your organisation |
 | --- | --- | --- |
 | Access | Scoped authorization, MFA, federation and SCIM controls | Configure privileges, review access, secure administrators and remove access when people leave |
 | Protection | Encrypted value storage, key rotation, TLS boundaries and encrypted archives | Protect hosts, database metadata, keys, disks, network and archive destinations |
@@ -22,7 +22,7 @@ Start with the [personal-data inventory](/docs/privacy/), then use the
 | Privacy | Existing scoped reads and lifecycle operations | Determine purposes, lawful bases, notices, rights handling and justified retention; account for the gaps below |
 | Recovery | Backup scheduling, archive retention and restore drills | Maintain independent recovery material, off-host copies and exercised recovery procedures |
 
-An operator may be a controller, processor, or both for different processing.
+Your organisation may be a controller, processor, or both for different processing.
 Determine roles from actual purposes and instructions. Distributing the software
 does not by itself make its publisher the processor of a customer's instance.
 Support access or hosted services would require a separate assessment.

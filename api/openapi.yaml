@@ -242,7 +242,7 @@ paths:
       summary: Local password login; mints a CLI or browser session artifact.
       description: |
         The local floor (human-auth ADR § Lockout and the local floor), which
-        an installation may never remove. Verifies an Argon2id password
+        an instance may never remove. Verifies an Argon2id password
         verifier inside the instance-wide admission budget; an unknown account
         traverses a bounded dummy-verifier path so timing is comparable and no
         pre-authentication path distinguishes an existing account from a
@@ -2798,7 +2798,7 @@ paths:
       description: |
         `manage-members` held at org scope may grant capabilities the grantor
         does not hold — the escalation path the threat model accepts, and the
-        one that keeps a fresh installation bootstrappable.
+        one that keeps a fresh instance bootstrappable.
       x-hikyo-class: tenant
       x-hikyo-operation: grant.create-org
       x-hikyo-formula: [manage-members@org]
@@ -19577,7 +19577,7 @@ components:
           type: string
         protection_gap:
           type: boolean
-          description: A known advisory stays unremediated and the installation is stuck, not waiting for a schedule.
+          description: A known advisory stays unremediated and the instance is stuck, not waiting for a schedule.
         applicable:
           type: array
           items:
@@ -22646,9 +22646,9 @@ components:
       description: |
         Where the issuer's signing keys come from. `discovery` is the default:
         keys are fetched and cached with a bounded staleness window. `static` is
-        the configured alternative for air-gapped installations and for
+        the configured alternative for air-gapped instances and for
         deployments whose issuer discovery endpoint this instance cannot reach —
-        deliberately not the default, because a static-only installation breaks
+        deliberately not the default, because a static-only instance breaks
         silently on the day someone rotates the issuer's keys.
       enum: [discovery, static]
 

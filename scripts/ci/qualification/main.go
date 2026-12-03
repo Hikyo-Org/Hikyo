@@ -209,16 +209,16 @@ func prepare(root string) (*inventory, error) {
 			return nil, err
 		}
 	}
-	i.FreezeRef, err = git(root, "for-each-ref", "--format=%(refname)", "refs/tags/v1.0.0")
+	// Same baseline as check-api-freeze.sh: the newest stable v1 tag.
+	tags, err := git(root, "for-each-ref", "--sort=-v:refname", "--format=%(refname)", "refs/tags/v1.*")
 	if err != nil {
 		return nil, err
 	}
+	stableTag := regexp.MustCompile(`(?m)^refs/tags/v1\.[0-9]+\.[0-9]+$`)
+	i.FreezeRef = stableTag.FindString(tags)
 	i.FreezeMode, i.SkewMode = "DORMANT", "pre-freeze-rehearsal"
 	if i.FreezeRef != "" {
-		if i.FreezeRef != "refs/tags/v1.0.0" {
-			return nil, fmt.Errorf("ambiguous local freeze ref: %s", i.FreezeRef)
-		}
-		i.FreezeCommit, err = git(root, "rev-parse", "--verify", "refs/tags/v1.0.0^{commit}")
+		i.FreezeCommit, err = git(root, "rev-parse", "--verify", i.FreezeRef+"^{commit}")
 		if err != nil {
 			return nil, err
 		}
