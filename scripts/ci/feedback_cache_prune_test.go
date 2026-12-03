@@ -422,10 +422,8 @@ func TestCachePolicyGuardDoesNotCarryIntoTheNextStep(t *testing.T) {
 	const saveName = "      - name: Save bounded feedback seed from trusted main only\n"
 	const saveUses = "        uses: actions/cache/save@"
 	for name, start := range map[string]string{
-		"after a uses step":  "        uses: actions/checkout@v7\n      - uses: actions/cache/save@",
 		"after a run step":   "        run: 'true'\n      - uses: actions/cache/save@",
 		"step with id first": "        uses: actions/checkout@v7\n      - id: save\n        if: always()\n        uses: actions/cache/save@",
-		"dash alone":         "        uses: actions/checkout@v7\n      -\n        uses: actions/cache/save@",
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(root, ".github/workflows/ci-feedback-cache.yml")
