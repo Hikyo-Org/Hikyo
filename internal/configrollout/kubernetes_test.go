@@ -374,6 +374,37 @@ func TestKubernetesRolloutRefusesDriftAndUnsafeValues(t *testing.T) {
 	})
 }
 
+// Admission may refuse to write such a value back during Restore.
+func TestKubernetesPrepareRefusesUnapprovedInstalledValues(t *testing.T) {
+	for name, tc := range map[string]struct {
+		key, value string
+		allowed    bool
+	}{
+		"approved path":   {"HIKYO_BACKUP_DIR", "/var/backups/hikyo", true},
+		"unapproved path": {"HIKYO_BACKUP_DIR", "/unapproved", false},
+		"alias, not path": {"HIKYO_BACKUP_DIR", "primary", false},
+		"no source":       {"HIKYO_TLS_KEY_FILE", "/run/key", false},
+		"scalar":          {"HIKYO_ADMISSION_BUDGET_MIB", "272", true},
+		"low budget":      {"HIKYO_ADMISSION_BUDGET_MIB", "16", false},
+		"node identity":   {"HIKYO_NODE_ID", "hikyo-server", false},
+		"HA":              {"HIKYO_HA", "false", true},
+		"invalid HA":      {"HIKYO_HA", "maybe", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			config := f.secret(t, "config")
+			config.Data = map[string][]byte{tc.key: []byte(tc.value)}
+			if _, err := f.client.CoreV1().Secrets("hikyo").Update(t.Context(), config, metav1.UpdateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			_, err := f.executor.Prepare(t.Context(), f.intent, f.changes())
+			if tc.allowed && err != nil || !tc.allowed && !errors.Is(err, ErrUnsupported) {
+				t.Fatalf("prepare: %v", err)
+			}
+		})
+	}
+}
+
 func TestKubernetesRestoreUsesExactBeforeImagesAndRefusesUnrelatedChanges(t *testing.T) {
 	f := newFixture(t)
 	p := f.prepare(t)

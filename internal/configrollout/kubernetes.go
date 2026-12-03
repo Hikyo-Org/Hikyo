@@ -439,8 +439,9 @@ func (k *Kubernetes) prepare(ctx context.Context, intent Intent, changes []Chang
 	if err != nil {
 		return nil, err
 	}
-	for key := range secrets[k.target.ConfigSecret].Data {
-		if !allowed(Variable(key)) {
+	// Only approved values may be recorded for Restore to write back.
+	for key, value := range secrets[k.target.ConfigSecret].Data {
+		if !k.approved(Variable(key), string(value)) {
 			return nil, ErrUnsupported
 		}
 	}
@@ -547,6 +548,15 @@ func (k *Kubernetes) resolve(change Change, replicas int32) (string, error) {
 		return "", ErrUnsupported
 	}
 	return change.Value, nil
+}
+
+// approved reports whether an installed value is one resolve could have produced.
+func (k *Kubernetes) approved(variable Variable, value string) bool {
+	if sourceVariable(variable) {
+		return slices.Contains(slices.Collect(maps.Values(k.target.Sources[variable])), value)
+	}
+	_, err := k.resolve(Change{Variable: variable, Value: value}, 1)
+	return err == nil
 }
 
 func variableFlag(v Variable) string {

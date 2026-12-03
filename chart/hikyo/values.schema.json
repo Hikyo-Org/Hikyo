@@ -418,6 +418,16 @@
         },
         "fileSources": {
           "type": "object",
+          "propertyNames": {
+            "enum": [
+              "HIKYO_BACKUP_DIR",
+              "HIKYO_ADAPTER_EGRESS_POLICY_FILE",
+              "HIKYO_DYNAMIC_EGRESS_POLICY_FILE",
+              "HIKYO_OIDC_EGRESS_POLICY_FILE",
+              "HIKYO_TLS_CERT_FILE",
+              "HIKYO_TLS_KEY_FILE"
+            ]
+          },
           "additionalProperties": {
             "type": "object",
             "additionalProperties": {
