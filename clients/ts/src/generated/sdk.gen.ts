@@ -75,7 +75,7 @@ export const establishCredential = <ThrowOnError extends boolean = false>(option
  * Local password login; mints a CLI or browser session artifact.
  *
  * The local floor (human-auth ADR § Lockout and the local floor), which
- * an installation may never remove. Verifies an Argon2id password
+ * an instance may never remove. Verifies an Argon2id password
  * verifier inside the instance-wide admission budget; an unknown account
  * traverses a bounded dummy-verifier path so timing is comparable and no
  * pre-authentication path distinguishes an existing account from a
@@ -1320,7 +1320,7 @@ export const listOrgGrants = <ThrowOnError extends boolean = false>(options: Opt
  *
  * `manage-members` held at org scope may grant capabilities the grantor
  * does not hold — the escalation path the threat model accepts, and the
- * one that keeps a fresh installation bootstrappable.
+ * one that keeps a fresh instance bootstrappable.
  *
  */
 export const createOrgGrant = <ThrowOnError extends boolean = false>(options: Options<CreateOrgGrantData, ThrowOnError>): RequestResult<CreateOrgGrantResponses, CreateOrgGrantErrors, ThrowOnError> => (options.client ?? client).post<CreateOrgGrantResponses, CreateOrgGrantErrors, ThrowOnError>({
@@ -5372,7 +5372,7 @@ export const exportValues = <ThrowOnError extends boolean = false>(options: Opti
  * poll topology even with a healthy connection to observe other-node
  * writes. The SPA polls topology every 30 seconds while mounted. A client
  * that cannot keep up is disconnected rather than buffered. Connection
- * admission is bounded per principal, per organization, and instance-wide;
+ * admission is bounded per principal, per organisation, and instance-wide;
  * a refusal is 429. Accepted streams begin with a jittered `retry:` hint.
  *
  */
@@ -5383,7 +5383,7 @@ export const watchProjectEvents = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * One bounded page of the organization's audit trail.
+ * One bounded page of the organisation's audit trail.
  *
  * Reads one bounded page of the append-only trail in stable
  * commit-sequence order, oldest first. Filtering by principal,
@@ -5414,7 +5414,7 @@ export const queryOrgAudit = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 /**
- * Stream the organization's audit trail as JSONL.
+ * Stream the organisation's audit trail as JSONL.
  *
  * Streams the filtered slice of the trail as newline-delimited JSON, one
  * schema-versioned event per line, in gap-free commit-sequence order up
@@ -5542,8 +5542,8 @@ export const queryInstanceAudit = <ThrowOnError extends boolean = false>(options
  * `exportOrgAudit`; supported consumers require verified completion.
  *
  * Authorization and artifact eligibility are as for
- * `queryInstanceAudit`. Instance exports have no organization, so the
- * per-organization export concurrency bound does not apply; the
+ * `queryInstanceAudit`. Instance exports have no organisation, so the
+ * per-organisation export concurrency bound does not apply; the
  * per-principal rate and the instance-wide concurrency bound do.
  *
  */

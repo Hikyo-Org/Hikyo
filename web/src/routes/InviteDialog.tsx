@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 
 import { formatWhen } from '../lib/formatWhen.ts';
+import { templateLabel } from '../api/access-templates.ts';
 import { useSensitiveState } from '../api/sensitiveMutation.ts';
 import {
   inviteFailureText,
@@ -58,7 +59,7 @@ export function InviteDialog({
     const doneText =
       template === ''
         ? `Invited ${handle} at ${scopeName} with no grants yet: they can sign in once they establish a credential, and see nothing until someone grants them something. The authority was shown once.`
-        : `Invited ${handle} at ${scopeName} as ${template}. The authority was shown once; if it lapses, reset their credential.`;
+        : `Invited ${handle} at ${scopeName} as ${templateLabel(template)}. The authority was shown once; if it lapses, reset their credential.`;
     return (
       <IssuedAuthorityDialog
         title={`Invitation for ${handle}`}
@@ -216,7 +217,7 @@ function InviteForm({
           <option value="">No initial grants</option>
           {templates.map((candidate) => (
             <option key={candidate.id} value={candidate.id}>
-              {candidate.id}
+              {templateLabel(candidate.id)}
             </option>
           ))}
         </Select>

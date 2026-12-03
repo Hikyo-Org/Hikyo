@@ -339,7 +339,7 @@ Branch `feat/1447-env-name-binding`. The decisions are recorded in the ADR's
   name, so a later environment of it is excepted again and widens nothing
   through that rule; another rule naming it, such as an *only* rule, still
   needs its gainers confirmed.
-  Project and organization deletions never cascade into environments.
+  Project and organisation deletions never cascade into environments.
 - **Wire.** API revision 22, additive: `where.environments.names` and
   `fault`, `confirm_widening` on environment create, rename and clone, and as a
   query parameter on environment delete, and `widening.gainers[].keys`. CLI:

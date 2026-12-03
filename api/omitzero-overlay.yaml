@@ -520,6 +520,10 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
+  - target: $['components']['schemas']['PersonalValueCount']['properties']['members']
+    update:
+      x-omitempty: false
+      x-omitzero: true
   - target: $['components']['schemas']['SetValueRequest']['properties']['acknowledgements']
     update:
       x-omitempty: false

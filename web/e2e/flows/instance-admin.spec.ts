@@ -496,7 +496,7 @@ test.describe('instance administration', () => {
     // Instance scope admits exactly one template.
     await expect(dialog.getByLabel('Role template').locator('option')).toHaveText([
       'No initial grants',
-      'operator',
+      'Instance administrator',
     ]);
     await dialog.getByLabel('Username').fill(username);
     await dialog.getByLabel('Display name (optional)').fill('Second Operator');
@@ -510,7 +510,7 @@ test.describe('instance administration', () => {
       await expect(page.getByRole('dialog')).toBeHidden();
       await expectStatusIsTextAndAria(
         page,
-        page.locator('.notice').filter({ hasText: `Invited ${username} at Instance as operator` }),
+        page.locator('.notice').filter({ hasText: `Invited ${username} at Instance as Instance administrator` }),
       );
       // Every expanded line is the inviter's, at instance scope.
       const row = page.locator('.access-person').filter({ has: page.locator(`.member-name[title="${principal}"]`) });
@@ -672,7 +672,7 @@ test.describe('instance administration', () => {
       await dialog.getByRole('radio', { name: 'Apply a role template' }).check();
       await dialog.getByLabel('Role template', { exact: true }).selectOption('operator');
       await dialog.getByRole('button', { name: 'Grant', exact: true }).click();
-      await expect(page.locator('.notice').filter({ hasText: 'Applied operator to' })).toContainText(
+      await expect(page.locator('.notice').filter({ hasText: 'Applied Instance administrator to' })).toContainText(
         principal,
       );
       const listed = await browserApi(page, 'GET', '/api/v1/instance/grants', zGrantList);

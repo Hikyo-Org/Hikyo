@@ -44,7 +44,7 @@ exactly what every rule it converts or splits reaches:
   match only its own environments, is converted in place.
 - Any other rule is split into one rule per project, recorded in the audit log
   as `rule.split` with the old and new rule ids.
-- Splitting adds rules. An organization that ends above the 1000 rules it may
+- Splitting adds rules. An organisation that ends above the 1000 rules it may
   hold keeps every rule working, but refuses new rules, and replacements that
   leave it above, until some are revoked.
 - A rule that cannot be kept exactly is disabled, listed with its reason, and
@@ -95,7 +95,7 @@ Finish the rollout, or remove the padding from the environment and files first.
 For the mail password specifically: restoring an older revision re-publishes its
 password trimmed. If your relay password intentionally begins or ends with
 whitespace, change it to one without before upgrading. On an upgraded
-installation the configuration page may still describe the password as preserved
+instance the configuration page may still describe the password as preserved
 byte-for-byte; that description is stale, and the trim applies
 ([#1562](https://github.com/Hikyo-Org/Hikyo/issues/1562)). See
 [Mail](/docs/signup-mail/).
@@ -123,8 +123,8 @@ interrupted provider ceremony after the upgrade.
 The earlier migration `00044_retire_oidc_provisioning` removed the legacy OIDC
 JIT policy. Existing provisioned accounts and explicit identity links remain.
 Migration `00058_registration_switch` does not fold that retired policy into
-registration, reread its old column or remove its audit history again. An
-operator must explicitly create and enable a
+registration, reread its old column or remove its audit history again. A
+member manager of the organisation or the instance must explicitly create and enable a
 [registration policy](/docs/social-signin/#open-registration-deliberately) to
 admit unknown identities. Existing linked identities continue through ordinary
 sign-in. Review these changes when your upgrade route crosses those migrations,
@@ -182,9 +182,9 @@ rewrapped the next time `sudo hikyo upgrade` runs from a terminal; it asks for
 the passphrase once more and never again. This explicitly chosen local custody
 model does not provide an off-host recovery copy. Preserve the encrypted vault
 together with the root key through your recovery process. The server cannot reach
-this root-only vault, so `hikyo rotate-root-key` does not re-seal it: after a
+this root-only vault, so `hikyo rotate-root-key` does not re-encrypt it: after a
 root rotation `sudo hikyo upgrade` reports that custody did not open under the
-root key in use. Keep the retired root key until a host re-seal procedure is
+root key in use. Keep the retired root key until a host re-encryption procedure is
 documented.
 After each completed upgrade the command keeps only the encrypted backup taken
 before the current schema under `/var/lib/hikyo-upgrade`; earlier `backup-*`,
@@ -362,7 +362,7 @@ to obtain and verify the signed bundle before the maintenance window.
 ## Manual upgrade inputs
 
 Every production boot and `hikyo migrate` needs `HIKYO_UPGRADE_BUNDLE`, naming
-a complete authenticated offline release bundle, and the installation's public
+a complete authenticated offline release bundle, and the instance's public
 operator pin and persistent custody state. A binary, image digest, ordinary
 release download directory or successful backup upload alone is insufficient.
 
@@ -422,7 +422,7 @@ For multiple hops keep `HIKYO_UPGRADE_TARGET_MANIFEST` set to the final verified
 manifest SHA-256, execute each required binary in order, and retain maintenance
 between hops.
 
-A genuinely fresh empty installation omits evidence and backup paths. Ordinary
+A genuinely fresh empty instance omits evidence and backup paths. Ordinary
 healthy same-release restarts need no new receipt; remove the evidence, backup
 and legacy-stop environment settings after the final healthy boot. Startup with
 automatic migrations enabled still uses this gate; there is no missing-backup
@@ -459,7 +459,7 @@ security defaults, including for existing records. Choose justified
 required evidence before starting the upgraded server. Keep current privacy action
 receipts separately from backups and use the
 [restore reconciliation procedure](/docs/privacy/#backups-and-restoration) before
-reopening a restored installation.
+reopening a restored instance.
 
 ## Social sign-in schema upgrade
 
