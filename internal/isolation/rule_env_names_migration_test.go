@@ -586,10 +586,13 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 	if err := json.Unmarshal([]byte(db.text(`SELECT payload FROM audit_tenant_events WHERE type = 'rule.disabled' AND object_id = 'rul_wide'`)), &wide); err != nil {
 		t.Fatalf("rul_wide rule.disabled payload: %v", err)
 	}
-	if wide.EnvItems != 1001 || len(wide.EnvIDs) != 1000 || wide.EnvIDs[0] != "prj_e/env_E_1000" || wide.EnvIDs[999] != "prj_e/env_e_0998" ||
-		len(wide.EnvNames) != 1000 || wide.EnvNames[0] != "E1000" || wide.EnvNames[999] != "e0998" {
-		t.Errorf("rul_wide rule.disabled = %d items, %d ids (%v ... %v), %d names; want 1001, the first 1000 ids and names in byte order",
-			wide.EnvItems, len(wide.EnvIDs), wide.EnvIDs[:1], wide.EnvIDs[len(wide.EnvIDs)-1:], len(wide.EnvNames))
+	if len(wide.EnvIDs) != 1000 || len(wide.EnvNames) != 1000 {
+		t.Fatalf("rul_wide rule.disabled = %d items, %d ids, %d names; want 1001, 1000, 1000", wide.EnvItems, len(wide.EnvIDs), len(wide.EnvNames))
+	}
+	if wide.EnvItems != 1001 || wide.EnvIDs[0] != "prj_e/env_E_1000" || wide.EnvIDs[999] != "prj_e/env_e_0998" ||
+		wide.EnvNames[0] != "E1000" || wide.EnvNames[999] != "e0998" {
+		t.Errorf("rul_wide rule.disabled = %d items, ids %s ... %s, names %s ... %s; want 1001, the first 1000 ids and names in byte order",
+			wide.EnvItems, wide.EnvIDs[0], wide.EnvIDs[999], wide.EnvNames[0], wide.EnvNames[999])
 	}
 
 	// Consistent: converted in place to one rule-wide name item.

@@ -83,14 +83,17 @@ func TestEnvironmentNamesWidenRules(t *testing.T) {
 					continue
 				}
 				var names struct {
-					From       string   `json:"from_name"`
+					From       *string  `json:"from_name"`
 					To         string   `json:"to_name"`
 					Principals []string `json:"principals"`
 				}
 				if err := json.Unmarshal([]byte(row), &names); err != nil {
 					t.Fatalf("confirmation payload %q: %v", row, err)
 				}
-				out = append(out, names.From+">"+names.To+"@"+strings.Join(names.Principals, ","))
+				if names.From == nil {
+					t.Fatalf("confirmation payload %q has no from_name", row)
+				}
+				out = append(out, *names.From+">"+names.To+"@"+strings.Join(names.Principals, ","))
 			}
 			return out
 		}
@@ -1289,6 +1292,11 @@ func TestDefinitionsApplyEnvironmentDeleteAndRenameNarrows(t *testing.T) {
 		if reachesProject(t, db, reader, domain.Scope{Org: orgA, Project: f.project}) || reachesEnv(t, db, reader, f.envScope()) {
 			t.Fatal("the renamed prod is not excepted")
 		}
+		// The apply deleted the first prod and renamed dev, rather than
+		// leaving them as they were.
+		if got, want := queryStrings(t, db, "SELECT id || '=' || name FROM environments WHERE project_id = '"+string(f.project)+"'"), f.env+"=prod"; got != want {
+			t.Fatalf("environments after the apply = %s, want %s", got, want)
+		}
 	})
 }
 
@@ -1456,11 +1464,9 @@ func TestDefinitionsApplyIndependentWidenings(t *testing.T) {
 			// Exactly a project gain and a gain on f.env, both read over every key.
 			var got []string
 			for _, g := range widening.Gains {
-				if g.Principal == excepting {
-					got = append(got, fmt.Sprintf("%s %v every-key=%t", g.Capability, g.Envs, g.Keys == nil))
-				}
+				got = append(got, fmt.Sprintf("%s %s %v every-key=%t", g.Principal, g.Capability, g.Envs, g.Keys == nil))
 			}
-			want := []string{fmt.Sprintf("%s [] every-key=true", domain.CapRead), fmt.Sprintf("%s [%s] every-key=true", domain.CapRead, f.env)}
+			want := []string{fmt.Sprintf("%s %s [] every-key=true", excepting, domain.CapRead), fmt.Sprintf("%s %s [%s] every-key=true", excepting, domain.CapRead, f.env)}
 			slices.Sort(got)
 			slices.Sort(want)
 			if !slices.Equal(got, want) {

@@ -157,7 +157,7 @@ func TestRuleCreateRefusalDoesNotProbeEnvironmentIDs(t *testing.T) {
 			return err
 		}
 		existing, unknown := outside(envA2), outside("env_no_such")
-		if !errors.Is(existing, domain.ErrInvalid) || unknown == nil || existing.Error() != unknown.Error() {
+		if !errors.Is(existing, domain.ErrInvalid) || !errors.Is(unknown, domain.ErrInvalid) || existing.Error() != unknown.Error() {
 			t.Fatalf("an item of an unlisted project: existing id %v, unknown id %v; want the same invalid refusal", existing, unknown)
 		}
 		// Beside an item of its own listed project, the unlisted item is
@@ -171,7 +171,7 @@ func TestRuleCreateRefusalDoesNotProbeEnvironmentIDs(t *testing.T) {
 		if err := mixed(envA2); !errors.Is(err, domain.ErrInvalid) || err.Error() != existing.Error() {
 			t.Fatalf("listed and unlisted items: %v, want %v", err, existing)
 		}
-		if err := mixed("env_no_such"); err == nil || err.Error() != existing.Error() {
+		if err := mixed("env_no_such"); !errors.Is(err, domain.ErrInvalid) || err.Error() != existing.Error() {
 			t.Fatalf("listed and an unknown unlisted item: %v, want %v", err, existing)
 		}
 	})

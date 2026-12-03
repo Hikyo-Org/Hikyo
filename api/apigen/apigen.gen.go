@@ -5547,8 +5547,10 @@ type AddRemoteRequest struct {
 	Credential string `json:"credential"`
 
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The 128-byte bound is the one the organisation contract has
 	// carried since the first slice, adopted for every entity so there is one
 	// number rather than four; no ADR fixes a per-entity name length. The
 	// grammar itself (non-empty, no control characters, no surrounding
@@ -6469,8 +6471,10 @@ type CloneEnvironmentRequest struct {
 	ConfirmWidening *ConfirmWidening `json:"confirm_widening,omitzero"`
 
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The 128-byte bound is the one the organisation contract has
 	// carried since the first slice, adopted for every entity so there is one
 	// number rather than four; no ADR fixes a per-entity name length. The
 	// grammar itself (non-empty, no control characters, no surrounding
@@ -6649,8 +6653,10 @@ type CreateEnvironmentRequest struct {
 	ConfirmWidening *ConfirmWidening `json:"confirm_widening,omitzero"`
 
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The 128-byte bound is the one the organisation contract has
 	// carried since the first slice, adopted for every entity so there is one
 	// number rather than four; no ADR fixes a per-entity name length. The
 	// grammar itself (non-empty, no control characters, no surrounding
@@ -6838,8 +6844,10 @@ type CreateProjectRequest struct {
 	Acknowledgements *Acknowledgements `json:"acknowledgements,omitzero"`
 
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The 128-byte bound is the one the organisation contract has
 	// carried since the first slice, adopted for every entity so there is one
 	// number rather than four; no ADR fixes a per-entity name length. The
 	// grammar itself (non-empty, no control characters, no surrounding
@@ -7896,8 +7904,10 @@ type EmergencyAccessInput struct {
 }
 
 // EntityName A display name for an organisation, project or environment. Identity is
-// the immutable id, so this is a label and a rename never breaks a
-// reference. The 128-byte bound is the one the organisation contract has
+// the immutable id, so a rename never breaks a reference made by id. A
+// reference made by name follows the name: renaming an environment can
+// change the access a member access rule gives, because the rule's
+// `names` (`RuleEnvironmentAxis`) match environments by name. The 128-byte bound is the one the organisation contract has
 // carried since the first slice, adopted for every entity so there is one
 // number rather than four; no ADR fixes a per-entity name length. The
 // grammar itself (non-empty, no control characters, no surrounding
@@ -10504,8 +10514,10 @@ type Remote struct {
 	LastAttemptAt Timestamp `json:"last_attempt_at"`
 
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The 128-byte bound is the one the organisation contract has
 	// carried since the first slice, adopted for every entity so there is one
 	// number rather than four; no ADR fixes a per-entity name length. The
 	// grammar itself (non-empty, no control characters, no surrounding
@@ -10662,8 +10674,10 @@ type RenameKeyRequest struct {
 // RenameRemoteRequest defines model for RenameRemoteRequest.
 type RenameRemoteRequest struct {
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The 128-byte bound is the one the organisation contract has
 	// carried since the first slice, adopted for every entity so there is one
 	// number rather than four; no ADR fixes a per-entity name length. The
 	// grammar itself (non-empty, no control characters, no surrounding
@@ -10694,8 +10708,10 @@ type RenameRequest struct {
 	ConfirmWidening *ConfirmWidening `json:"confirm_widening,omitzero"`
 
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The 128-byte bound is the one the organisation contract has
 	// carried since the first slice, adopted for every entity so there is one
 	// number rather than four; no ADR fixes a per-entity name length. The
 	// grammar itself (non-empty, no control characters, no surrounding
@@ -13566,8 +13582,10 @@ type ProviderSlug = string
 type ProviderSlugPath = string
 
 // RemoteName A display name for an organisation, project or environment. Identity is
-// the immutable id, so this is a label and a rename never breaks a
-// reference. The 128-byte bound is the one the organisation contract has
+// the immutable id, so a rename never breaks a reference made by id. A
+// reference made by name follows the name: renaming an environment can
+// change the access a member access rule gives, because the rule's
+// `names` (`RuleEnvironmentAxis`) match environments by name. The 128-byte bound is the one the organisation contract has
 // carried since the first slice, adopted for every entity so there is one
 // number rather than four; no ADR fixes a per-entity name length. The
 // grammar itself (non-empty, no control characters, no surrounding

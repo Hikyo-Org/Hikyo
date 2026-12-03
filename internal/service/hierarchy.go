@@ -1210,10 +1210,10 @@ func (s *Environments) Reorder(ctx context.Context, actor Actor, scope domain.Sc
 // their positions: display order is a property of each row, not an invariant
 // over the set, so a gap is not a defect and closing it would be an
 // unrequested write to rows the caller did not name. confirm is the
-// principals the caller confirms
-// the delete gives access through member access rules (#1447): deleting the
-// environment an `all, except` rule names lets the rule reach the project's
-// other atoms, so it fails closed unless confirmed; see envChange.
+// principals the caller confirms the delete gives access through member
+// access rules (#1447): deleting the environment an `all, except` rule names
+// lets the rule reach the project's other atoms, so it fails closed unless
+// confirmed; see envChange.
 func (s *Environments) DeleteConfirming(ctx context.Context, actor Actor, scope domain.Scope, confirm []domain.PrincipalID) error {
 	var rateCharged bool
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
