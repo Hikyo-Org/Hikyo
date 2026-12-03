@@ -1,5 +1,7 @@
 # Scoped incident containment and credential recovery (ADR, accepted 2026-11-12)
 
+> **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("installation" to instance); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
+
 > **Declared amendment (2026-11-23, [#1471](https://github.com/Hikyo-Org/Hikyo/issues/1471), owner decision B; operative upon the slice 3 implementation pull request merging):** scheduled rotations become an account-scope ledger object kind. A contained account's live rotations are listed by authority principal and halted with the dedicated halt word `incident_contained`, independently of the `account.contain` item. Org scope inherits through the accounts it selects, including one contained before the incident opened (owner answer of 2026-12-03), project and adapter scopes select no account and list no rotation, and release never resumes a halt. The normative text is the [amendment below](#amendment-scheduled-rotations-are-an-account-scope-object-kind-1471). Independent Standards and Spec review ran in rounds on the implementation pull request, which records each round and its repairs; cross-provider review did not run and is not CLEAN. Maintainer security review and the human merge gate remain required. Historical text below is preserved.
 
 > **Status: accepted by the owner on 2026-11-12 as recommended, options O1 to O8 as listed in the [Decision record](#decision-record). Operative per scope only when the implementation pull requests merge.**
@@ -64,7 +66,7 @@ These come from locked ADRs and the issue. Every option below respects them.
 - Hikyo does not claim to recall delivered plaintext, caches or live consumers, and does
   not claim an upstream revocation it did not observe.
 - Host or database compromise is contained outside Hikyo (isolation) and recovered on a
-  clean installation. An in-product state in a datastore the attacker can write is not
+  clean instance. An in-product state in a datastore the attacker can write is not
   containment evidence ([threat-model ADR](./threat-model.md)).
 
 ## Vocabulary
@@ -260,7 +262,7 @@ not yet verified. Detail by credential class, with the owner and evidence per ro
 | **Organisation** | The accounts selected from the enumerated footprint (each as above); org SCIM binding credentials revoked | Everything in the account row, per account; provisioners; consumers. Remote credentials and invitations are instance-scoped, so they appear only under Instance | Each item under its owner's capability |
 | **Project** | Selected service-account credentials and federation bindings revoked; machine-reveal opt-in off; project developer delegations revoked; adapter targets paused | Adapter and provider upstream secrets; leases; project DEK rotation and re-encryption; consumers | Org-scope `credential-reset` opens the incident; project owners' capabilities for the items |
 | **Adapter** (or dynamic provider) | Targets paused, credential jobs retired; local credential cleared only after the replace-before-clear checks | Upstream PAT revocation (attested); remote name scrub; leases to a verified terminal state; existing database sessions | `manage-adapters` / dynamic-provider owner |
-| **Instance** | Nothing automatic in product. Fan-out across every org under one ledger; selected remote credentials and invitations revoked by instance-scope holders | The external fence; host-local resets; root, master and DEK rotation order; recovery on a clean installation | Instance-scope holders and the host operator |
+| **Instance** | Nothing automatic in product. Fan-out across every org under one ledger; selected remote credentials and invitations revoked by instance-scope holders | The external fence; host-local resets; root, master and DEK rotation order; recovery on a clean instance | Instance-scope holders and the host operator |
 
 Irreversible by design: session and delegation revocation, machine, SCIM, remote and
 adapter credential revocation, and local credential clearing. Reversible: the `contained`

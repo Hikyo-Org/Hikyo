@@ -25,7 +25,9 @@ const (
 	TemplateHistorian  Template = "historian"
 	TemplateMaintainer Template = "maintainer"
 	TemplateAdmin      Template = "admin"
-	TemplateOperator   Template = "operator"
+	// TemplateInstanceAdmin is the instance administrator template. Its v1
+	// wire name is `operator`; it becomes `instance-admin` in v2.
+	TemplateInstanceAdmin Template = "operator"
 )
 
 // templateSpec is one row of the ADR's template table.
@@ -80,7 +82,7 @@ var templates = map[Template]templateSpec{
 		},
 		orgOnly: []Capability{CapManageProjects},
 	},
-	TemplateOperator: {
+	TemplateInstanceAdmin: {
 		applicable: instanceOnly,
 		creates:    append(append([]Capability{}, OperatorSet...), CapManageMembers),
 	},

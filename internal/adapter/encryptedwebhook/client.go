@@ -1,12 +1,12 @@
-// Package sealedwebhook is the generic HTTPS push adapter. It delivers
+// Package encryptedwebhook is the generic HTTPS push adapter. It delivers
 // recipient-encrypted, signed envelopes to an instance-admin configured
-// receiver (docs/spec/sealed-webhook.md) and accepts only acknowledgements
+// receiver (docs/spec/encrypted-webhook.md) and accepts only acknowledgements
 // signed by the pinned acknowledgement key and bound to the exact envelope.
 //
 // Its provider interface can express exactly one operation, a POST of an
 // envelope to the fixed protocol path. There is no read, no GET, and no
 // callback: nothing a receiver returns can move the configured trust boundary.
-package sealedwebhook
+package encryptedwebhook
 
 import (
 	"bytes"
@@ -24,7 +24,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
-	"github.com/Hikyo-Org/hikyo/internal/crypto/sealedhook"
+	"github.com/Hikyo-Org/hikyo/internal/crypto/webhookenvelope"
 	"github.com/Hikyo-Org/hikyo/internal/netpolicy"
 )
 
@@ -32,16 +32,16 @@ const (
 	// MaxTimeout bounds one delivery round trip.
 	MaxTimeout = 10 * time.Second
 	// MaxResponseBytes bounds an acknowledgement body.
-	MaxResponseBytes = sealedhook.MaxAck
+	MaxResponseBytes = webhookenvelope.MaxAck
 )
 
 var (
 	// ErrNoAck marks a delivery whose outcome is ambiguous: the receiver may
 	// or may not have applied it. The effect stays unknown and is retried
 	// under the same idempotency key.
-	ErrNoAck = errors.New("sealed-webhook: no valid acknowledgement")
+	ErrNoAck = errors.New("encrypted-webhook: no valid acknowledgement")
 	// ErrOversizedResponse is an ErrNoAck whose body exceeded the bound.
-	ErrOversizedResponse = errors.New("sealed-webhook: acknowledgement exceeded the configured size bound")
+	ErrOversizedResponse = errors.New("encrypted-webhook: acknowledgement exceeded the configured size bound")
 )
 
 // Delivery is one exact request body and the binding its ack must carry.
@@ -53,7 +53,7 @@ type Delivery struct {
 
 // API is the closed provider surface. The structural test pins it.
 type API interface {
-	Deliver(context.Context, Delivery) (sealedhook.Ack, error)
+	Deliver(context.Context, Delivery) (webhookenvelope.Ack, error)
 }
 
 type operation struct {
@@ -65,24 +65,24 @@ type operation struct {
 // protocol version. A client speaks exactly one of them and never retries a
 // failed version 2 request as version 1.
 var operationRegistry = map[string]operation{
-	"deliver":    {Method: http.MethodPost, Path: sealedhook.SyncPath},
-	"deliver.v2": {Method: http.MethodPost, Path: sealedhook.SyncPathV2},
+	"deliver":    {Method: http.MethodPost, Path: webhookenvelope.SyncPath},
+	"deliver.v2": {Method: http.MethodPost, Path: webhookenvelope.SyncPathV2},
 }
 
 // ResponseError is a non-200 receiver answer. Bodies are never surfaced.
 type ResponseError struct{ Status int }
 
 func (e *ResponseError) Error() string {
-	return "sealed-webhook: receiver answered status " + strconv.Itoa(e.Status) + " without an acknowledgement"
+	return "encrypted-webhook: receiver answered status " + strconv.Itoa(e.Status) + " without an acknowledgement"
 }
 
 // ClientConfig is the transport half of an Endpoint.
 type ClientConfig struct {
 	Origin string
-	AckKey sealedhook.PublicKey
+	AckKey webhookenvelope.PublicKey
 	// AckKeyMLDSA65 and Protocol 2 select the version 2 protocol, which
 	// requires both acknowledgement keys.
-	AckKeyMLDSA65    sealedhook.MLDSAPublicKey
+	AckKeyMLDSA65    webhookenvelope.MLDSAPublicKey
 	Protocol         int
 	AllowedCIDRs     []netip.Prefix
 	Timeout          time.Duration
@@ -96,8 +96,8 @@ type ClientConfig struct {
 // Client is the hand-rolled receiver transport.
 type Client struct {
 	origin   string
-	ackKey   sealedhook.PublicKey
-	ackPQ    sealedhook.MLDSAPublicKey
+	ackKey   webhookenvelope.PublicKey
+	ackPQ    webhookenvelope.MLDSAPublicKey
 	protocol int
 	maxBytes int64
 	http     *http.Client
@@ -116,30 +116,30 @@ func newClient(cfg ClientConfig, resolver netpolicy.Resolver, dialer netpolicy.D
 		return nil, err
 	}
 	if cfg.AckKey.String() == "" {
-		return nil, errors.New("sealed-webhook: a pinned acknowledgement key is required")
+		return nil, errors.New("encrypted-webhook: a pinned acknowledgement key is required")
 	}
 	protocol := cfg.Protocol
 	if protocol == 0 {
 		protocol = 1
 	}
 	if protocol != 1 && protocol != 2 {
-		return nil, fmt.Errorf("sealed-webhook: unsupported protocol %d", protocol)
+		return nil, fmt.Errorf("encrypted-webhook: unsupported protocol %d", protocol)
 	}
 	if (protocol == 2) != (cfg.AckKeyMLDSA65.String() != "") {
-		return nil, errors.New("sealed-webhook: protocol 2 requires, and protocol 1 refuses, the ML-DSA-65 acknowledgement key")
+		return nil, errors.New("encrypted-webhook: protocol 2 requires, and protocol 1 refuses, the ML-DSA-65 acknowledgement key")
 	}
 	if cfg.Timeout <= 0 || cfg.Timeout > MaxTimeout || cfg.Timeout >= adapter.LeaseTime {
-		return nil, fmt.Errorf("sealed-webhook: timeout must be in (0, %s]", MaxTimeout)
+		return nil, fmt.Errorf("encrypted-webhook: timeout must be in (0, %s]", MaxTimeout)
 	}
 	if cfg.MaxResponseBytes <= 0 || cfg.MaxResponseBytes > MaxResponseBytes {
-		return nil, fmt.Errorf("sealed-webhook: max response bytes must be in (0, %d]", MaxResponseBytes)
+		return nil, fmt.Errorf("encrypted-webhook: max response bytes must be in (0, %d]", MaxResponseBytes)
 	}
-	if protocol == 2 && cfg.MaxResponseBytes < sealedhook.MinResponseBytesV2 {
-		return nil, fmt.Errorf("sealed-webhook: protocol 2 needs max response bytes of at least %d", sealedhook.MinResponseBytesV2)
+	if protocol == 2 && cfg.MaxResponseBytes < webhookenvelope.MinResponseBytesV2 {
+		return nil, fmt.Errorf("encrypted-webhook: protocol 2 needs max response bytes of at least %d", webhookenvelope.MinResponseBytesV2)
 	}
 	publicDialer, err := netpolicy.NewPublicDialer(cfg.AllowedCIDRs, resolver, dialer)
 	if err != nil {
-		return nil, fmt.Errorf("sealed-webhook: egress policy: %w", err)
+		return nil, fmt.Errorf("encrypted-webhook: egress policy: %w", err)
 	}
 	transport := &http.Transport{
 		Proxy:             nil,
@@ -153,7 +153,7 @@ func newClient(cfg ClientConfig, resolver netpolicy.Resolver, dialer netpolicy.D
 			Transport: transport,
 			Timeout:   cfg.Timeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return errors.New("sealed-webhook: redirects are refused")
+				return errors.New("encrypted-webhook: redirects are refused")
 			},
 		},
 	}, nil
@@ -174,48 +174,48 @@ func CanonicalOrigin(raw string) (string, error) {
 //   - well-formed ack that fails signature, key, digest, or idempotency
 //     binding: adapter.ErrAckForged (terminal, attention);
 //   - verified ack: returned, whatever its status.
-func (c *Client) Deliver(ctx context.Context, d Delivery) (sealedhook.Ack, error) {
-	op, contentType, ackType := operationRegistry["deliver"], sealedhook.ContentType, sealedhook.AckContentType
+func (c *Client) Deliver(ctx context.Context, d Delivery) (webhookenvelope.Ack, error) {
+	op, contentType, ackType := operationRegistry["deliver"], webhookenvelope.ContentType, webhookenvelope.AckContentType
 	if c.protocol == 2 {
-		op, contentType, ackType = operationRegistry["deliver.v2"], sealedhook.ContentTypeV2, sealedhook.AckContentTypeV2
+		op, contentType, ackType = operationRegistry["deliver.v2"], webhookenvelope.ContentTypeV2, webhookenvelope.AckContentTypeV2
 	}
 	req, err := http.NewRequestWithContext(ctx, op.Method, c.origin+op.Path, bytes.NewReader(d.Body))
 	if err != nil {
-		return sealedhook.Ack{}, err
+		return webhookenvelope.Ack{}, err
 	}
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Accept", ackType)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return sealedhook.Ack{}, fmt.Errorf("%w: %w", ErrNoAck, sanitizeTransport(err))
+		return webhookenvelope.Ack{}, fmt.Errorf("%w: %w", ErrNoAck, sanitizeTransport(err))
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, c.maxBytes+1))
 	if err != nil {
-		return sealedhook.Ack{}, fmt.Errorf("%w: body could not be read", ErrNoAck)
+		return webhookenvelope.Ack{}, fmt.Errorf("%w: body could not be read", ErrNoAck)
 	}
 	if int64(len(raw)) > c.maxBytes {
-		return sealedhook.Ack{}, fmt.Errorf("%w: %w", ErrNoAck, ErrOversizedResponse)
+		return webhookenvelope.Ack{}, fmt.Errorf("%w: %w", ErrNoAck, ErrOversizedResponse)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return sealedhook.Ack{}, fmt.Errorf("%w: %w", ErrNoAck, &ResponseError{Status: resp.StatusCode})
+		return webhookenvelope.Ack{}, fmt.Errorf("%w: %w", ErrNoAck, &ResponseError{Status: resp.StatusCode})
 	}
 	if media, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err != nil || media != ackType {
-		return sealedhook.Ack{}, fmt.Errorf("%w: unexpected media type", ErrNoAck)
+		return webhookenvelope.Ack{}, fmt.Errorf("%w: unexpected media type", ErrNoAck)
 	}
-	var ack sealedhook.Ack
+	var ack webhookenvelope.Ack
 	if c.protocol == 2 {
-		ack, err = sealedhook.VerifyAckV2(raw, c.ackKey, c.ackPQ, d.Digest, d.IdempotencyKey)
+		ack, err = webhookenvelope.VerifyAckV2(raw, c.ackKey, c.ackPQ, d.Digest, d.IdempotencyKey)
 	} else {
-		ack, err = sealedhook.VerifyAck(raw, c.ackKey, d.Digest, d.IdempotencyKey)
+		ack, err = webhookenvelope.VerifyAck(raw, c.ackKey, d.Digest, d.IdempotencyKey)
 	}
 	switch {
 	case err == nil:
 		return ack, nil
-	case errors.Is(err, sealedhook.ErrSignature), errors.Is(err, sealedhook.ErrUnknownKey), errors.Is(err, sealedhook.ErrAckMismatch):
-		return sealedhook.Ack{}, fmt.Errorf("%w: %w", adapter.ErrAckForged, err)
+	case errors.Is(err, webhookenvelope.ErrSignature), errors.Is(err, webhookenvelope.ErrUnknownKey), errors.Is(err, webhookenvelope.ErrAckMismatch):
+		return webhookenvelope.Ack{}, fmt.Errorf("%w: %w", adapter.ErrAckForged, err)
 	default:
-		return sealedhook.Ack{}, fmt.Errorf("%w: malformed acknowledgement", ErrNoAck)
+		return webhookenvelope.Ack{}, fmt.Errorf("%w: malformed acknowledgement", ErrNoAck)
 	}
 }
 
