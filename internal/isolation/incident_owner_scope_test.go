@@ -3,6 +3,7 @@ package isolation
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -519,6 +520,213 @@ func TestIncidentOrgOwnersLeaveARestrictedMemberUntouched(t *testing.T) {
 	}
 }
 
+// Confirming a restricted member that is already contained takes no row lock on
+// PostgreSQL: it answers while another transaction holds the member's row. The test
+// waits for one of two events, the answer or a session blocked by that transaction,
+// so it depends on no timeout.
+func TestIncidentOrgContainConfirmsARestrictedMemberWithoutItsRowLock(t *testing.T) {
+	db := seededDB(t, openPostgres)
+	w := newIncidentWorld(t, db)
+	w.realOwners()
+	seedContainMember(t, db, "usr_member", [2]string{"read", "'org_a'"})
+	inc := w.openOrg(t, incResponder)
+	if res := w.resumeOwner(t, incResponder, inc, domain.OwnerAccountContain, domain.ObjectKindAccount, "usr_member", "org_a"); res != service.OwnerConfirmed {
+		t.Fatalf("contain = %v, want confirmed", res)
+	}
+	restrictPrincipal(t, db, "usr_member")
+
+	holder, err := db.PG().Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Ends before the database closes, whichever way the test leaves.
+	defer func() { _ = holder.Rollback(context.Background()) }()
+	if _, err := holder.Exec(t.Context(), `SELECT 1 FROM principals WHERE id='usr_member' FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	type answer struct {
+		res service.IncidentOwnerResult
+		err error
+	}
+	done := make(chan answer, 1)
+	go func() {
+		res, err := w.svc.Owners[domain.OwnerAccountContain](t.Context(), w.as(incResponder), authz.IncidentItem{IncidentID: inc, OwnerFunction: domain.OwnerAccountContain, ObjectKind: domain.ObjectKindAccount, ObjectID: "usr_member", Scope: "org_a"})
+		done <- answer{res, err}
+	}()
+	blockedByHolder := `SELECT COUNT(*) FROM pg_stat_activity WHERE datname=current_database() AND ` + strconv.Itoa(int(holder.Conn().PgConn().PID())) + `=ANY(pg_blocking_pids(pid))`
+	for {
+		select {
+		case a := <-done:
+			if a.err != nil || a.res != service.OwnerConfirmed {
+				t.Errorf("contain while the row is locked = %v, %v, want confirmed", a.res, a.err)
+			}
+			return
+		default:
+		}
+		if queryInt(t, db, blockedByHolder) != 0 {
+			t.Error("the confirmation waits on the member's row lock")
+			// Release the lock so the owner's goroutine ends before the test does.
+			if err := holder.Rollback(t.Context()); err != nil {
+				t.Error(err)
+			}
+			<-done
+			return
+		}
+	}
+}
+
+// What the owners leave open for a restricted member is not an operator's to
+// attest, because Hikyo can observe it. It does not hold the incident open either:
+// a close with residuals lists the items.
+func TestIncidentOrgClosesWithARestrictedMembersItemsAsResiduals(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		r := newRotationIncident(t, db)
+		inc := r.w.openOrg(t, incResponder)
+		keys := []string{"account.contain|account|" + string(alice), r.key()}
+		items := r.w.itemMap(t, incResponder, inc)
+		for _, key := range keys {
+			if _, listed := items[key]; !listed {
+				t.Fatalf("the org incident does not list %s", key)
+			}
+		}
+		restrictPrincipal(t, db, alice)
+		r.w.resume(t, incResponder, inc)
+		items = r.w.itemMap(t, incResponder, inc)
+		for _, key := range keys {
+			if items[key] != "unknown/owner_unconfirmed" {
+				t.Errorf("%s after resume = %q, want it open as unknown/owner_unconfirmed", key, items[key])
+			}
+			if err := r.w.svc.Attest(t.Context(), r.w.as(incResponder), inc, r.w.itemIDByKey(t, incResponder, inc, key)); !errors.Is(err, domain.ErrConflict) {
+				t.Errorf("attest %s = %v, want a conflict: it is not attestable", key, err)
+			}
+		}
+		if _, err := r.w.svc.Close(t.Context(), r.w.as(incResponder), inc, false); !errors.Is(err, service.ErrIncidentOpenItems) {
+			t.Errorf("a clean close with open items = %v, want it refused", err)
+		}
+		v, err := r.w.svc.Close(t.Context(), r.w.as(incResponder), inc, true)
+		if err != nil {
+			t.Fatalf("close with residuals: %v", err)
+		}
+		if v.Incident.Status != domain.IncidentClosedWithResiduals {
+			t.Errorf("status = %q, want closed with residuals", v.Incident.Status)
+		}
+		closed := queryString(t, db, `SELECT CAST(payload AS TEXT) FROM audit_instance_events WHERE type='incident.closed' AND correlation_id='`+inc+`'`)
+		items = r.w.itemMap(t, incResponder, inc)
+		for _, key := range keys {
+			if items[key] != "unknown/owner_unconfirmed" {
+				t.Errorf("%s after close = %q, want it left as it was", key, items[key])
+			}
+			if id := r.w.itemIDByKey(t, incResponder, inc, key); !strings.Contains(closed, `"`+id+`"`) {
+				t.Errorf("the close event does not list %s (%s): %s", key, id, closed)
+			}
+		}
+	})
+}
+
+// A restricted member keeps the authority gates of account.contain: one holding an
+// instance capability, or one in several orgs resumed by an org responder, is
+// blocked, not not-found, whether or not it is contained. The responder who holds
+// the instance's authority passes the gate and gets the restricted member's answer.
+func TestIncidentOrgContainBlocksARestrictedMemberBeyondTheResponder(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		actor domain.PrincipalID
+		grant [2]string
+	}{
+		{"instance_capability", incInstance, [2]string{"instance-config", "NULL"}},
+		{"several_orgs", incResponder, [2]string{"read", "'org_b'"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			forEngines(t, func(t *testing.T, db *store.DB) {
+				w := newIncidentWorld(t, db)
+				w.realOwners()
+				seedContainMember(t, db, "usr_shape", [2]string{"read", "'org_a'"}, c.grant)
+				inc := w.openOrg(t, c.actor)
+				restrictPrincipal(t, db, "usr_shape")
+				blocked := func() {
+					t.Helper()
+					if res := w.callOwner(t, c.actor, inc, domain.OwnerAccountContain, domain.ObjectKindAccount, "usr_shape", "org_a"); res != service.OwnerBlocked {
+						t.Errorf("contain = %v, want blocked", res)
+					}
+				}
+				blocked()
+				if got := w.containmentState(t, "usr_shape"); got != "none" {
+					t.Errorf("the restricted member is %q, want none", got)
+				}
+				if c.name == "several_orgs" {
+					w.ownerRefusedNotFound(t, incInstance, inc, domain.OwnerAccountContain, domain.ObjectKindAccount, "usr_shape", "org_a")
+				}
+				execRaw(t, db, `UPDATE principals SET containment_state='contained' WHERE id='usr_shape'`)
+				blocked()
+				if c.name == "several_orgs" {
+					if res := w.callOwner(t, incInstance, inc, domain.OwnerAccountContain, domain.ObjectKindAccount, "usr_shape", "org_a"); res != service.OwnerConfirmed {
+						t.Errorf("contain by the instance responder = %v, want confirmed", res)
+					}
+				}
+			})
+		})
+	}
+}
+
+// A halt already in place confirms nothing for an authority that is no member of
+// the org incident: one with no account, a machine, or one with no grant in the org.
+func TestIncidentOrgRotationHaltRefusesANonMemberAlreadyHalted(t *testing.T) {
+	for _, c := range []struct{ name, org, setup string }{
+		{"no_account", "'org_a'", `DELETE FROM accounts WHERE principal_id='usr_nm'`},
+		{"machine", "'org_a'", `UPDATE principals SET kind='machine', class='workload' WHERE id='usr_nm'`},
+		{"no_grant", "'org_b'", ``},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			forEngines(t, func(t *testing.T, db *store.DB) {
+				r := newRotationIncident(t, db)
+				seedContainMember(t, db, "usr_nm", [2]string{"read", c.org})
+				inc := r.w.openOrg(t, incResponder)
+				if c.setup != "" {
+					execRaw(t, db, c.setup)
+				}
+				execRaw(t, db, `UPDATE rotations SET authority_principal_id='usr_nm', state='halted', halt_reason='incident_contained', next_run_at=NULL WHERE id='`+r.rot.ID+`'`)
+				r.w.ownerRefusedNotFound(t, incResponder, inc, domain.OwnerRotationHalt, domain.ObjectKindRotation, r.rot.ID, r.scope())
+			})
+		})
+	}
+}
+
+// A rotation records its halt reason, not the incident that halted it, so a
+// restricted member's rotation that an earlier incident halted is done for a later
+// one too, and the later resume writes nothing.
+func TestIncidentOrgResumeConfirmsARestrictedMembersHaltByAnEarlierIncident(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		r := newRotationIncident(t, db)
+		first, err := r.w.svc.Open(t.Context(), r.w.as(incResponder), service.IncidentTarget{Kind: domain.IncidentScopeAccount, Principal: alice})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res := r.w.resumeOwner(t, incResponder, first.Incident.ID, domain.OwnerRotationHalt, domain.ObjectKindRotation, r.rot.ID, r.scope()); res != service.OwnerConfirmed {
+			t.Fatalf("halt by the first incident = %v, want confirmed", res)
+		}
+		if _, err := r.w.svc.Close(t.Context(), r.w.as(incResponder), first.Incident.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		second := r.w.openOrg(t, incResponder)
+		if got := r.w.itemMap(t, incResponder, second)[r.key()]; got != "pending/" {
+			t.Fatalf("the second incident lists the halted rotation as %q, want pending", got)
+		}
+		gen := `SELECT CAST(generation AS TEXT) FROM rotations WHERE id='` + r.rot.ID + `'`
+		before := queryString(t, db, gen)
+		restrictPrincipal(t, db, alice)
+		r.w.resume(t, incResponder, second)
+		if got := r.w.itemMap(t, incResponder, second)[r.key()]; got != "done/" {
+			t.Errorf("halt item after resume = %q, want done", got)
+		}
+		if got := queryString(t, db, gen); got != before {
+			t.Errorf("rotation generation moved from %s to %s: the resume writes nothing", before, got)
+		}
+		if n := r.w.correlated(t, "rotation.configured", second); n != 0 {
+			t.Errorf("%d rotation events join the second incident, want none", n)
+		}
+	})
+}
+
 // Opening an org incident after one of its members was contained succeeds, and
 // the listing skips the contained account.
 func TestIncidentOrgOpenSkipsAnAlreadyContainedMember(t *testing.T) {
@@ -585,23 +793,28 @@ func TestIncidentOrgEnumerationChargesFourLookupsPerMember(t *testing.T) {
 	})
 }
 
-// The truncation tail names an unreached member by the listing's own predicate,
-// so a member already contained gets no rotation row there either. org_b's
+// The truncation tail names an unreached member by the listing's own predicate, so
+// what the listing skips gets no rotation row there either: a member already
+// contained, and a principal that has an account row but is no human. org_b's
 // candidates run usr_b1, usr_b2, usr_bob, then its responder: a budget of 7 lists
 // usr_b1 (four lookups and one rotation page), leaves usr_b2 to the tail (two
 // lookups), and covers the rest with one scope row.
-func TestIncidentOrgTruncationTailSkipsAnAlreadyContainedMember(t *testing.T) {
+func TestIncidentOrgTruncationTailNamesOnlyWhatTheListingNames(t *testing.T) {
 	for _, c := range []struct {
-		name      string
-		contained bool
-	}{{"uncontained", false}, {"contained", true}} {
+		name, setup string
+		named       bool
+	}{
+		{"member", ``, true},
+		{"contained", `UPDATE principals SET containment_state='contained' WHERE id='usr_b2'`, false},
+		{"non_human", `UPDATE principals SET kind='machine', class='workload' WHERE id='usr_b2'`, false},
+	} {
 		t.Run(c.name, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
 				w := newIncidentWorld(t, db)
 				seedContainMember(t, db, "usr_b1", [2]string{"read", "'org_b'"})
 				seedContainMember(t, db, "usr_b2", [2]string{"read", "'org_b'"})
-				if c.contained {
-					execRaw(t, db, `UPDATE principals SET containment_state='contained' WHERE id='usr_b2'`)
+				if c.setup != "" {
+					execRaw(t, db, c.setup)
 				}
 				w.svc.MaxLookups = 7
 				v, err := w.svc.Open(t.Context(), w.as(incOrgB), service.IncidentTarget{Kind: domain.IncidentScopeOrg, Scope: domain.Scope{Org: "org_b"}})
@@ -623,8 +836,8 @@ func TestIncidentOrgTruncationTailSkipsAnAlreadyContainedMember(t *testing.T) {
 				if !named("org_b") {
 					t.Fatalf("no scope-level truncation row: %v", items)
 				}
-				if got := named("usr_b2"); got == c.contained {
-					t.Errorf("usr_b2 tail row = %v, want %v: %v", got, !c.contained, items)
+				if got := named("usr_b2"); got != c.named {
+					t.Errorf("usr_b2 tail row = %v, want %v: %v", got, c.named, items)
 				}
 			})
 		})
