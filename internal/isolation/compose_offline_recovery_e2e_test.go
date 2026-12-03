@@ -190,7 +190,6 @@ func runComposeOfflineRecovery(t *testing.T, engine store.Engine) {
 		if err := os.WriteFile(r.tokenFile, token, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(6 * time.Second) // past the clock rule, as above
 		if code, stderr := r.render(0); code != cli.ExitRefused || !strings.Contains(stderr, "different service account") || pending(t, r) != 1 {
 			t.Fatalf("exit=%d pending=%d; stderr=%s", code, pending(t, r), stderr)
 		}

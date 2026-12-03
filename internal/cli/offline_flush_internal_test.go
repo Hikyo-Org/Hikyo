@@ -76,6 +76,10 @@ func TestFlushOfflineRecords(t *testing.T) {
 		{name: "fault stays pending", answers: []answer{{status: 500, code: "internal"}}, pending: total, wantErr: true},
 		{name: "bare proxy 400 stays pending", answers: []answer{{status: 400}}, pending: total, wantErr: true},
 		{name: "slightly fast clock is retried", answers: []answer{bad}, ahead: time.Minute, pending: total, wantErr: true},
+		{name: "just inside the slack is retried", answers: []answer{bad}, ahead: -4 * time.Second, pending: total, wantErr: true},
+		{name: "at the slack is set aside", answers: []answer{bad}, ahead: -5 * time.Second, kept: total},
+		{name: "at the clock limit is retried", answers: []answer{bad}, ahead: 5 * time.Minute, pending: total, wantErr: true},
+		{name: "past the clock limit is set aside", answers: []answer{bad}, ahead: 5*time.Minute + time.Second, kept: total},
 		{name: "answer just after the record's time is retried", answers: []answer{bad}, ahead: -time.Second, pending: total, wantErr: true},
 		{name: "far fast clock is set aside", answers: []answer{bad}, ahead: time.Hour, kept: total},
 	} {
