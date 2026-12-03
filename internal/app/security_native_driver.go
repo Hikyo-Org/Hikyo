@@ -616,7 +616,7 @@ func (d *nativeSecurityDriver) RestoreAborted(ctx context.Context, _ securitymai
 			stopped = true
 			err := d.runTarget(ctx, journal.Target, nativeSecurityAuthorization{Rollback: true})
 			if !errors.Is(err, securitymaintenance.ErrSourceRestored) {
-				return errors.Join(errors.New("native rollback did not finish"), err)
+				return errors.Join(errors.New("the native rollback did not put the source back"), err)
 			}
 			// The target's own report: it restored the snapshot, or found the source untouched.
 			outcome = err

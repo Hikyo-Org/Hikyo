@@ -99,7 +99,7 @@ type AbortRestorer interface {
 }
 
 // GateProver is implemented by drivers that can show, without the target answering, that
-// the target has not crossed the final gate. Without such proof an unobservable target is
+// the target has not crossed the final gate, or that a rollback which stopped it past the gate only has to start it again. Without such proof an unobservable target is
 // never stopped by the deadline.
 type GateProver interface {
 	NoFinalGate(ctx context.Context, operation Operation) (bool, error)
@@ -816,7 +816,7 @@ func (e *Engine) restoreOrRollBack(ctx context.Context, operation Operation, obs
 		if !ok {
 			return false, errors.Join(ErrPastFinalGate, errors.New("the target cannot be read and this driver cannot prove it did not pass the final gate"))
 		}
-		// shortcut: a target can cross the gate between this read and the stop, and rule 2 then refuses the restore with it stopped, upgrade if a lock that excludes the gate becomes available.
+		// shortcut: a target can cross the gate between this read and the stop, which interrupts it until the driver starts it again, upgrade if a lock that excludes the gate becomes available.
 		proven, err := prover.NoFinalGate(ctx, operation)
 		if err != nil || !proven {
 			return false, errors.Join(ErrPastFinalGate, err, errors.New("the target cannot be read and nothing proves it did not pass the final gate"))

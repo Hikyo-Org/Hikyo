@@ -101,7 +101,7 @@ func (d *securityDeploymentDriver) RestoreAborted(ctx context.Context, aborted s
 }
 
 // NoFinalGate proves it for an unobservable container target by reading the control row
-// through a one-off container or Pod, or from the journal of a rollback that already began.
+// through a one-off container or Pod, or from the journal of a rollback that already began, which is also finished past the gate.
 // An executor that cannot, or a row that cannot be read, leaves the pin for a person.
 func (d *securityDeploymentDriver) NoFinalGate(ctx context.Context, operation securitymaintenance.Operation) (bool, error) {
 	owner, ok := d.executor.(interface {
@@ -332,7 +332,7 @@ func (d *securityDeploymentDriver) rollBackAtDeadline(parent context.Context, so
 	if parent.Err() != nil {
 		return cause
 	}
-	// shortcut: a target can cross the gate between this read and the stop, and rule 2 then refuses with it stopped; upgrade by stopping under a lock that excludes the gate.
+	// shortcut: a target can cross the gate between this read and the stop, which interrupts it until the owner starts it again; upgrade by stopping under a lock that excludes the gate.
 	read, cancel := context.WithTimeout(parent, d.timeout)
 	observed, err := d.executor.Observe(read)
 	cancel()
