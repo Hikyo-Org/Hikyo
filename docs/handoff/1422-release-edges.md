@@ -315,7 +315,7 @@ route with the startup check. The parent agent decided M1, M3, M4, N3 and N4.
 Not fixed, with the reviewer's reasons:
 
 - **N5:** ends. The startup check no longer plans again for an admitted upgrade, and `PlanAt` is gone.
-- **N6:** mutant `O1a` changes only the message. Both versions refuse.
+- **N6:** mutant `O1a` changes only the message. Both versions refuse. A later test catches it, see below.
 - **N7:** mutant `O1f` survives. The reviewer calls that acceptable.
 
 | Check on this round | Result |
@@ -359,9 +359,10 @@ Not changed, because they have no host file: the gate at `server` and `migrate`,
 commands, the startup check, the unattended container upgrade and the container security image
 staging. They still use the proxy of their own process.
 
-Every behaviour change has a test that failed before it. Of 60 mutants, 59 are caught. The one
-left drops `!preparing` in the startup check. It is the same change as `O1a` (N6): only the
-message differs. No migration and no generated file changes.
+Every behaviour change has a test that failed before it. All 62 mutants are caught. One of them
+drops `!preparing` in the startup check. It first survived and only changes the message: both
+versions refuse. A new test now pins that message, so it also catches `O1a` (N6).
+No migration and no generated file changes.
 
 Checks after the dev merge, SQLite only. The test runs started at dedd71e71 or 17fda8740. Later
 code commits change tests and one ignored close error, and `upgradegate` ran again on them.
@@ -371,7 +372,7 @@ code commits change tests and one ignored close error, and `upgradegate` ran aga
 | upgradecompat, upgradebundle, upgradegate, recoverybridge, bridgerevocation, backupreceipt, config | exit 0: 759 passed, 0 failed, 37 skipped |
 | upgrade, native, backup, bridge and security tests of app | exit 0: 548 passed, 0 failed, 36 skipped |
 | `upgradegate` again on 88a8198e5 | exit 0: 79 passed, 0 failed, 35 skipped |
-| `TestVetDriverRepo`, `golangci-lint-new.sh` | failed at first on the new test code, exit 0 after 88a8198e5 |
+| `TestVetDriverRepo`, `golangci-lint-new.sh` | failed at first on the new code (tests, and one ignored close error in `saved_route_unix.go`), exit 0 after 88a8198e5 |
 | Windows vet of `upgradegate` | failed at first on a new test, exit 0 after 17fda8740 |
 | build, vet, gofmt, commit signatures | exit 0 |
 
