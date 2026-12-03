@@ -221,25 +221,27 @@ apply-time revocation list (options (a) and (c) on
   lost. A security rollback is never blocked.
 - **Admission time (F3).** A bridge's `not_after` and its revocation limit what
   may be *admitted*, not what an admitted upgrade may finish. Every site that
-  holds the journaled route digest of an upgrade (the gate's in-flight and
-  recovery resume, the maintenance configuration, the automatic upgrade resume)
-  does not repeat the admission's search and compare: a fresh search over a
-  graph with other expiry and revocation facts can pick another route than the
-  one admitted. It checks that the journaled digest is the digest of some valid
-  path in the authenticated graph (ordinary edges and every verified bridge, with
-  parallel edges kept), ignoring expiry; an upgrade admitted before `not_after`
-  therefore finishes after it. A revoked bridge on that route still refuses a
-  forward resume, and so does a journaled route through an expiry-free legacy `v1`
-  bridge (an older build may have routed it; it can never resume, only a security
-  rollback may use it). A security rollback validates the journaled route the same way
-  with neither check, so neither expiry nor revocation ever blocks returning to
-  the journaled source. Journals carry no timestamp: their formats are strictly
-  decoded and an older image must still read them, so the journaled route digest
-  is the record of admission. A new admission skips an expired or revoked bridge;
-  if a revoked bridge and its re-signed replacement share a pair, the list picks
-  the live one (without the list that pair is a catalog error).
-  New admissions (backup preparation, bootstrap, export, drill, preflight and
-  automatic route discovery) check both.
+  holds the route digest of an admitted upgrade (gate resume, recovery resume,
+  maintenance configuration, automatic resume, and the startup check for the
+  evidence the upgrade was admitted with) does not plan again. Admission also saves
+  the ordered steps in an unauthenticated file. The site follows those steps over
+  the authenticated graph and accepts them only if their route digest equals the
+  digest in the control row, the journal or the signed attestation. The file only
+  says which path to try. A missing or wrong file falls back to the bounded search
+  for a path with that digest. Expiry is ignored; a revoked, retired or `v1` bridge
+  refuses a forward resume. A security rollback follows the route the same way, with
+  none of these checks. The control row and the journal keep their formats, because
+  older programs read them strictly.
+  When the file cannot be written, the coordinator refuses before anything changes.
+  The gate warns and continues: the service has already stopped, and the search
+  remains. A file that cannot be used is a warning, and then the search.
+  New admissions (backup preparation, bootstrap, export, drill, automatic route
+  discovery, and the startup check for evidence that is not the admitted one) check
+  expiry and revocation. If a revoked bridge and its re-signed replacement share a
+  pair, the list picks the live one (without the list that pair is a catalog error).
+  The startup check is wider than before in one way: it does not ask again whether
+  the bridge had expired when the evidence was issued (owner, 2026-12-03, Q6). The
+  gate accepted that evidence at admission.
 - **Legacy nightly bridge (owner decision, #1561).** The legacy nightly bridge carries
   a signed `not_after` like every other bridge, at most 30 days after signing, so
   expiry bounds it. Its schema is `hikyo.dev/legacy-nightly-bridge/v2`, which
