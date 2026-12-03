@@ -73,7 +73,7 @@ func TestTruncateUnreachedRotationsBoundsTheRowsAtTheSourceCap(t *testing.T) {
 // members left are covered by one scope row.
 func TestTruncateUnreachedRotationsChargesItsAccountReadsToTheBudget(t *testing.T) {
 	const checks = 3
-	const budget = checks*tailCheckLookups + 1
+	const budget = checks * tailCheckLookups
 	scope := domain.Scope{Org: "org_a"}
 	var rest []domain.PrincipalID
 	for i := 0; i < 1000; i++ {
