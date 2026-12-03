@@ -99,13 +99,14 @@ UPDATE rules AS r SET env_fault = 'Disabled by the upgrade to environment names:
 WHERE r.env_fault IS NULL
   AND r.capability IN ('manage-adapters', 'manage-identities', 'project-settings')
   AND EXISTS (SELECT 1 FROM rule_items AS i WHERE i.rule_id = r.id AND i.axis = 'env');
--- Rules that did not validate before this upgrade (domain.Rule.Validate,
--- and domain.CheckMachineRule for a machine's) reached nothing. A split part
--- keeps only its own project's items and could validate, granting what the
--- old rule did not, so these fail closed before either predicate runs too:
--- more than 500 items (domain.MaxRuleItems, pinned with the capability lists
--- by TestRuleEnvNamesMigrationShapeProjectList), a project named twice, an
--- item naming an empty project, environment or key id, a key or folder named
+-- Rules over named projects that did not validate before this upgrade
+-- (domain.Rule.Validate, and domain.CheckMachineRule for a machine's)
+-- reached nothing. A split part keeps only its own project's items and could
+-- validate, granting what the old rule did not, so these fail closed before
+-- either predicate runs too: more than 500 items (domain.MaxRuleItems,
+-- pinned with the capability lists by
+-- TestRuleEnvNamesMigrationShapeProjectList), a project named twice, an item
+-- naming an empty project, environment or key id, a key or folder named
 -- twice in a project, a key or folder item outside the rule's projects,
 -- only-keys with no key item, Pin narrowed by keys, a whole-project
 -- permission narrowed by keys, and a machine's rule over more than one

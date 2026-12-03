@@ -31,8 +31,8 @@ exactly what every rule it converts or splits reaches:
   leave it above, until some are revoked.
 - A rule that cannot be kept exactly is disabled, listed with its reason, and
   recorded as `rule.disabled`. So is a rule over named projects that was not
-  valid before the upgrade and that converting or splitting could have made
-  valid, such as one stored with more than the 500 items a rule carries: it
+  valid before the upgrade because of a defect that converting or splitting
+  could remove, such as storing more than the 500 items a rule carries: it
   reached nothing, and stays that way. Only a damaged database, or a rule
   stored bypassing validation, holds one. A disabled rule reaches no
   environment; remove it and create it again.

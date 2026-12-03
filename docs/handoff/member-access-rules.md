@@ -261,9 +261,9 @@ Branch `feat/1447-env-name-binding`. The decisions are recorded in the ADR's
   environment, a project outside the rule, a repeated name, an all-projects
   rule holding environment items, or a whole-project capability such as
   `project-settings` holding environment items, which never validated and
-  which a split would have made live, and any other rule that did not pass
-  `Rule.Validate` or `CheckMachineRule` before the upgrade and that a split
-  could lift: more than `MaxRuleItems` items, a repeated project, an item
+  which a split would have made live, and any other rule over named projects
+  that did not pass `Rule.Validate` or `CheckMachineRule` before the upgrade,
+  for a defect that a split or a conversion could remove: more than `MaxRuleItems` items, a repeated project, an item
   naming an empty project, environment or key id, a key or folder repeated
   in a project, a key or folder item outside the rule's projects,
   `key_mode` only with no key, key narrowing on `pin` or a whole-project

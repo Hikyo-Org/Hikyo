@@ -372,7 +372,7 @@ apply when the implementing pull request merges.
     manager whose grants cover only the rule's environments could no longer revoke it.
   - A rule that did not validate before the upgrade (`Rule.Validate`, and `CheckMachineRule` for a
     machine's) reached nothing, since resolution drops it; a split part could validate and widen its
-    reach. Such a rule over named projects, if a split part or the converted row could validate,
+    reach. Such a rule over named projects, with a defect that a split or conversion could remove,
     fails closed as below, before any split or conversion. Unless an earlier check already gave it a
     fault, its fault says it never formed a valid rule. The fault covers more than `MaxRuleItems`
     items, a project named twice, an item naming an empty project, environment or key id, a key or
