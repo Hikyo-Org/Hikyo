@@ -191,3 +191,13 @@ func overriddenRead(path string, replacement []byte) func(string) ([]byte, error
 		return os.ReadFile(filepath.Join("../../..", p))
 	}
 }
+
+func TestNewestStableV1SkipsPrereleases(t *testing.T) {
+	refs := "refs/tags/v1.2.0-nightly.1\nrefs/tags/v1.1.0\nrefs/tags/v1.0.0"
+	if got := newestStableV1(refs); got != "refs/tags/v1.1.0" {
+		t.Fatalf("newest stable = %q", got)
+	}
+	if got := newestStableV1("refs/tags/v1.2.0-nightly.1"); got != "" {
+		t.Fatalf("prerelease only = %q, want none", got)
+	}
+}

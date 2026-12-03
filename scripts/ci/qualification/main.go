@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -214,15 +215,18 @@ func prepare(root string) (*inventory, error) {
 	if err != nil {
 		return nil, err
 	}
-	stableTag := regexp.MustCompile(`(?m)^refs/tags/v1\.[0-9]+\.[0-9]+$`)
-	i.FreezeRef = stableTag.FindString(tags)
+	i.FreezeRef = newestStableV1(tags)
 	i.FreezeMode, i.SkewMode = "DORMANT", "pre-freeze-rehearsal"
+	// check-client-skew.sh tests the oldest stable client, v1.0.0.
+	if slices.Contains(strings.Fields(tags), "refs/tags/v1.0.0") {
+		i.SkewMode = "frozen-v1.0.0-NOTRUN"
+	}
 	if i.FreezeRef != "" {
 		i.FreezeCommit, err = git(root, "rev-parse", "--verify", i.FreezeRef+"^{commit}")
 		if err != nil {
 			return nil, err
 		}
-		i.FreezeMode, i.SkewMode = "tag-present-NOTRUN", "frozen-v1.0.0-NOTRUN"
+		i.FreezeMode = "tag-present-NOTRUN"
 	}
 	raw, err := read("scripts/ci/qualification/requirements.json")
 	if err != nil {
@@ -465,4 +469,9 @@ func reference(name, path string, raw []byte) testReference {
 		r.BuildConstraint = string(m[1])
 	}
 	return r
+}
+
+// newestStableV1 picks the first stable v1 tag from refs sorted newest first.
+func newestStableV1(refs string) string {
+	return regexp.MustCompile(`(?m)^refs/tags/v1\.[0-9]+\.[0-9]+$`).FindString(refs)
 }
