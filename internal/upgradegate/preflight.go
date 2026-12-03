@@ -171,12 +171,12 @@ func preflightConfiguration(ctx context.Context, input ConfigurationPreflight, b
 		if input.TargetManifest == "" {
 			evidenceTarget = statement.TargetIdentity
 		}
-		plan, err := bundle.Plan(source, evidenceTarget)
-		if !preparing && (err != nil || plan.Digest() != statement.RouteSHA256) && admittedWith(state.Pending, evidence, statement) {
-			// not_after limits new admissions, and this upgrade was admitted with this evidence, so
-			// only the clock moves: to the signed issuance time the evidence is judged at below. The
-			// same search still refuses revoked, retired and unsigned bridges.
-			plan, err = bundle.PlanAt(source, evidenceTarget, statement.IssuedAt)
+		var plan upgradecompat.Plan
+		if !preparing && admittedWith(state.Pending, evidence, statement) {
+			// As the gate resumes it: admission is not asked again, so expiry is not either.
+			plan, err = bundle.PlanAdmitted(source, evidenceTarget, statement.RouteSHA256, request.savedRoute(ctx))
+		} else {
+			plan, err = bundle.Plan(source, evidenceTarget)
 		}
 		if err != nil {
 			return refusal(err)

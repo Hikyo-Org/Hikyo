@@ -201,7 +201,7 @@ func TestRouteDerivationsForAdmissionResumeAndRollback(t *testing.T) {
 				t.Fatal(err)
 			}
 			// The route an admission one hour before not_after journaled.
-			journaledPlan, err := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }).PlanAt(source, target, c.notAfter.Add(-time.Hour))
+			journaledPlan, err := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }).WithClock(func() time.Time { return c.notAfter.Add(-time.Hour) }).Plan(source, target)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -268,7 +268,7 @@ func TestSecurityRollbackRouteCheckIgnoresExpiryAndRevocation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			plan, err := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }).PlanAt(source, target, notAfter.Add(-time.Hour))
+			plan, err := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }).WithClock(func() time.Time { return notAfter.Add(-time.Hour) }).Plan(source, target)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -418,7 +418,7 @@ func TestAutomaticResumeKeepsTheJournaledRouteAfterNotAfter(t *testing.T) {
 	if _, err := bundle.Plan(installed, target); err == nil {
 		t.Fatal("the bridge is expired, so a new admission must have no route")
 	}
-	plan, err := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }).PlanAt(installed, target, time.Now().Add(-48*time.Hour))
+	plan, err := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }).WithClock(func() time.Time { return time.Now().Add(-48 * time.Hour) }).Plan(installed, target)
 	if err != nil || len(plan.BridgeDigests()) != 1 {
 		t.Fatalf("the journaled route goes through the bridge: %v", err)
 	}
@@ -494,7 +494,7 @@ func TestGuardedBundleRefusesARevokedBridgeAndBackupCodeUsesNothingElse(t *testi
 						if pkg, ok := selector.X.(*ast.Ident); ok && pkg.Name == "upgradebundle" && selector.Sel.Name == "Load" {
 							loads = true
 						}
-						if selector.Sel.Name == "Plan" || selector.Sel.Name == "PlanAt" || selector.Sel.Name == "PlanAdmitted" {
+						if selector.Sel.Name == "Plan" || selector.Sel.Name == "PlanAdmitted" {
 							plans = true
 						}
 					}

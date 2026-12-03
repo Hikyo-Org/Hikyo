@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +20,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/crypto/backup"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	trustfixture "github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
@@ -337,6 +340,32 @@ func TestExpiredBridgeAdmitsNoNewUpgradeAndPreparesNoBackup(t *testing.T) {
 	}
 }
 
+// rewritePending records the running upgrade differently.
+func rewritePending(t *testing.T, cfg upgrade.Config, mutate func(*upgrade.Operation)) {
+	t.Helper()
+	state, err := upgrade.InspectControl(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutate(state.Pending)
+	raw, err := json.Marshal(state.Pending, jsonwire.Stable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver, dsn := "pgx", cfg.DSN
+	if cfg.Engine == releaseidentity.SQLite {
+		driver, dsn = "sqlite", store.SQLiteDSN(cfg.Path)
+	}
+	db, err := sql.Open(driver, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.ExecContext(t.Context(), `UPDATE upgrade_pending SET operation_json=$1 WHERE singleton=1`, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The startup check accepts an upgrade that was admitted before its bridge expired, as the gate
 // does, both unfinished and finished. It accepts nothing else: not before admission, not other
 // evidence, not a revoked bridge, not a bridge without the recovery signature, not another
@@ -420,39 +449,49 @@ func TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired(t *testi
 				wrongEngine := request
 				wrongEngine.BundleDirectory = upgradegate.WriteBridgeBundleForTest(t, x.f, []trustfixture.SignedRelease{x.a, x.b}, []releasetrust.BridgeMaterial{{Statement: foreign, Signature: trustfixture.Sign(t, x.f.RecoverySigner, foreign)}})
 				x.f.Catalog = catalog
-				refusedAfterExpiry(state+", bridge for the other engine", "no authenticated upgrade route", wrongEngine)
+				refusedAfterExpiry(state+", bridge for the other engine", "journaled route is not a valid route in the authenticated graph", wrongEngine)
 				// A root whose recovery key was retired since: the bridge verifies but never routes.
 				sum := sha256.Sum256(x.f.Pinned.RecoveryPublicKey)
 				undo := releasetrust.DenyBridgeSignerForTest(hex.EncodeToString(sum[:]))
 				refusedAfterExpiry(state+", retired signer", releasetrust.ErrRetiredBridgeSigner.Error(), request)
+				if err := check(request, live); !errors.Is(err, releasetrust.ErrRetiredBridgeSigner) {
+					t.Errorf("%s, retired signer, live bridge: %v", state, err)
+				}
 				undo()
 			}
 			if err := check(request, expired); err != nil {
 				t.Errorf("admitted and unfinished: %v", err)
 			}
-			// A replacement signed later routes today, so today's search finds another route than the
-			// admitted one. The admitted upgrade still starts, and revoking its bridge still refuses it.
+			// A replacement for the same pair was signed later. It is live together with the admitted bridge
+			// first, and alone after that. The admitted upgrade starts in both, as the gate finishes it, and
+			// revoking its own bridge still refuses it.
 			var replacement releasetrust.BridgeStatement
 			if err := json.Unmarshal(x.raw, &replacement); err != nil {
 				t.Fatal(err)
 			}
-			replacement.NotAfter = notAfter.AddDate(0, 0, 40).Format(time.RFC3339)
+			replacement.NotAfter = notAfter.AddDate(0, 0, 20).Format(time.RFC3339)
 			later, catalog := trustfixture.JSON(t, replacement), x.f.Catalog
 			x.f.Catalog.Bridges = []releaseidentity.Digest{releaseidentity.Hash(x.raw), releaseidentity.Hash(later)}
 			x.f.Catalog.Sequence++
 			replaced := request
 			replaced.BundleDirectory = upgradegate.WriteBridgeBundleForTest(t, x.f, []trustfixture.SignedRelease{x.a, x.b}, []releasetrust.BridgeMaterial{{Statement: x.raw, Signature: trustfixture.Sign(t, x.f.RecoverySigner, x.raw)}, {Statement: later, Signature: trustfixture.Sign(t, x.f.RecoverySigner, later)}})
 			x.f.Catalog = catalog
-			whileReplacementLives := notAfter.AddDate(0, 0, 20)
-			if err := check(replaced, whileReplacementLives); err != nil {
-				t.Errorf("admitted, replacement bridge live: %v", err)
+			withReplacement := func(state string) {
+				t.Helper()
+				revoked := replaced
+				revoked.BridgeRevocation = func(context.Context, releasetrust.Snapshot) ([]releaseidentity.Digest, error) {
+					return []releaseidentity.Digest{releaseidentity.Hash(x.raw)}, nil
+				}
+				for _, at := range []time.Time{live, expired, notAfter.AddDate(0, 0, 10)} {
+					if err := check(replaced, at); err != nil {
+						t.Errorf("%s, replacement bridge live at %s: %v", state, at, err)
+					}
+					if err := check(revoked, at); err == nil || !strings.Contains(err.Error(), "recovery bridge revoked") {
+						t.Errorf("%s, admitted bridge revoked, replacement live at %s: %v", state, at, err)
+					}
+				}
 			}
-			replaced.BridgeRevocation = func(context.Context, releasetrust.Snapshot) ([]releaseidentity.Digest, error) {
-				return []releaseidentity.Digest{releaseidentity.Hash(x.raw)}, nil
-			}
-			if err := check(replaced, whileReplacementLives); err == nil {
-				t.Error("a revoked admitted bridge was accepted because a replacement exists")
-			}
+			withReplacement("unfinished")
 			refusals("unfinished")
 			request.Clock = func() time.Time { return expired }
 			if result, err := upgradegate.RunSignedGateProcessFixture(t, request, x.b.Material.Compatibility); err != nil || !result.Admission.Valid() {
@@ -462,6 +501,35 @@ func TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired(t *testi
 				t.Errorf("admitted and finished: %v", err)
 			}
 			refusals("finished")
+			withReplacement("finished")
+			// The startup check reads the route the gate saved. One that cannot be used is a warning.
+			var log bytes.Buffer
+			logger := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+			defer slog.SetDefault(logger)
+			if err := os.WriteFile(filepath.Join(request.StateDirectory, "upgrade-route.json"), []byte("broken"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := check(request, expired); err != nil || !strings.Contains(log.String(), "cannot use the saved upgrade route") {
+				t.Errorf("broken saved route: %v %s", err, log.String())
+			}
+			// The gate admits a route once and does not ask again when its bridge expired, so neither does
+			// this check: not even for evidence that was issued after the expiry.
+			var statement backupreceipt.Attestation
+			if err := json.Unmarshal(x.drill.Attestation, &statement); err != nil {
+				t.Fatal(err)
+			}
+			statement.IssuedAt, statement.ExpiresAt = expired.Add(time.Hour), expired.Add(2*time.Hour)
+			issuedLate := request
+			issuedLate.Evidence.Attestation = trustfixture.JSON(t, statement)
+			issuedLate.Evidence.Signature = trustfixture.Sign(t, x.f.PrimarySigner, issuedLate.Evidence.Attestation)
+			refusedAfterExpiry("issued late, not the admitted evidence", "no authenticated upgrade route", issuedLate)
+			rewritePending(t, x.cfg, func(pending *upgrade.Operation) {
+				pending.Acceptance.Attestation.EvidenceDigest = issuedLate.Evidence.Digest()
+			})
+			if err := check(issuedLate, expired); err != nil {
+				t.Errorf("admitted evidence issued after the expiry: %v", err)
+			}
 		})
 	}
 }

@@ -71,19 +71,7 @@ var errMissingRevocationLookup = errors.New("recovery bridge revocation check: n
 
 // Plan is the route for a new admission: expired and revoked bridges are not used.
 func (b Bundle) Plan(source upgradecompat.InstalledSource, target releaseidentity.Identity) (upgradecompat.Plan, error) {
-	return b.PlanAt(source, target, b.now())
-}
-
-func (b Bundle) now() time.Time {
-	if b.clock != nil {
-		return b.clock()
-	}
-	return time.Now()
-}
-
-// PlanAt is Plan as of the instant now: the route an admission at that instant
-// would have journaled.
-func (b Bundle) PlanAt(source upgradecompat.InstalledSource, target releaseidentity.Identity, now time.Time) (upgradecompat.Plan, error) {
+	now := b.now()
 	plan, err := upgradecompat.PlanRouteAt(b.snapshot, source, target, b.nodes, b.bridges, now, nil)
 	if errors.Is(err, upgradecompat.ErrDuplicateBridgePair) && b.revocations != nil {
 		// A revoked statement and its re-signed replacement share a pair; the list
@@ -115,6 +103,13 @@ func (b Bundle) PlanAt(source upgradecompat.InstalledSource, target releaseident
 		return upgradecompat.Plan{}, fmt.Errorf("recovery bridge revoked: %w", err)
 	}
 	return plan, nil
+}
+
+func (b Bundle) now() time.Time {
+	if b.clock != nil {
+		return b.clock()
+	}
+	return time.Now()
 }
 
 // PlanAdmitted validates the route an earlier admission journaled by digest, for
