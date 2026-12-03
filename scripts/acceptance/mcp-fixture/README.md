@@ -78,7 +78,7 @@ The campaign runs:
    restoration and recovery using the same bearer.
 5. The existing public smoke checker using another predecessor, so its polling
    cannot consume the first-call probes. Its receipt remains `endpoint_smoke_only`.
-6. Actual Go SDK v1.8.0, Inspector 2.11.0 Modern and native Codex 0.160.1 reads.
+6. Actual Go SDK v1.9.0, Inspector 2.11.0 Modern and native Codex 0.160.1 reads.
    Go/Inspector report `2026-07-28`; gateway observations capture Codex's
    requested/negotiated `2025-06-18` and authenticated call header separately.
 7. A real admitted request held on the owned PostgreSQL `keys` table, proxy
@@ -338,7 +338,8 @@ delete a shared parent/export/dataset or execute agent NAS commands. Missing
 identity/path proof leaves teardown HOLD for the named owner.
 
 The owner-approved 1.0 mandatory matrix is Go v1.8.0, Inspector 2.11.0 and Codex
-0.160.1 only. Claude Code and Responses remain not verified for 1.0. Native Codex
+0.160.1 only. The source pin has since moved to Go v1.9.0 (#1638), which has no
+acceptance evidence yet. Claude Code and Responses remain not verified for 1.0. Native Codex
 proof does not establish T3 desktop acceptance. #631's managed-credential,
 no-OAuth ruling and its lifecycle limitations remain unchanged.
 
