@@ -305,6 +305,14 @@ case $(uname) in Darwin) utf8=en_US.UTF-8 ;; *) utf8=C.UTF-8 ;; esac
 LC_ALL=$utf8 proposal_fails 'plain name' 'a non-ASCII file name under a UTF-8 locale (the verifier must pin LC_ALL=C)'
 rm -f "$scratch/dup-statement.json"
 
+# Every remaining check passes on one bridge alone, so only the count can refuse it.
+cp -R "$scratch/new" "$scratch/t"
+rm -rf "$scratch/t/bridges/$first"
+# shellcheck disable=SC2016
+edit_t catalog.json --arg old "$first" '.bridges |= map(select(. != $old))'
+resign_t "$recovery_key"
+proposal_fails 'exactly two new bridges, one per engine' 'a proposal with a bridge for one engine only'
+
 step '6c. expiry: a signed, catalogued statement with a bad not_after is refused by the not_after check'
 # forge_statement JQ_FILTER PATTERN DESCRIPTION: replace the first new bridge by a validly
 # signed, catalogued edit of it, so only the statement's own checks can refuse it. The check
