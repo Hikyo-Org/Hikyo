@@ -242,6 +242,25 @@ func TestPageSizeOutOfRangeIsRejected(t *testing.T) {
 	}
 }
 
+// JSON Schema counts 1.0 and 1e0 as integers, and the advertised schema says
+// integer, so every spelling of a whole number must work.
+func TestPageSizeAcceptsEveryWholeNumberSpelling(t *testing.T) {
+	h := toolHandler(t, envServices(env("a"), env("b")))
+	for _, size := range []string{"1", "1.0", "1e0", "10e-1"} {
+		args := `{"org_id":"org_a","project_id":"prj_a","page_size":` + size + `}`
+		page := structuredContent(t, callTool(t, h, ToolListEnvironments, args))
+		if items, ok := page["environments"].([]any); !ok || len(items) != 1 || page["next_cursor"] == nil {
+			t.Fatalf("page_size %s = %v, want one item and a cursor", size, page)
+		}
+	}
+	for _, size := range []string{"1.5", "0.0", "1.01e2", "9007199254740993", "null", `"1"`} {
+		args := `{"org_id":"org_a","project_id":"prj_a","page_size":` + size + `}`
+		if body := bodyString(t, h, ToolListEnvironments, args); !strings.Contains(body, `"isError":true`) {
+			t.Fatalf("page_size %s response = %q, want a refusal", size, body)
+		}
+	}
+}
+
 func TestSharedAdmissionLimitUsesUniformHTTP429(t *testing.T) {
 	services := envServices(env("a"))
 	services.Admission = fakeAdmission{err: fmt.Errorf("shared coordinator: %w", admission.ErrOverloaded)}

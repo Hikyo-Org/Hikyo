@@ -775,6 +775,29 @@ func TestBase64SentinelMcpNameIsDecodedBeforeComparison(t *testing.T) {
 	}
 }
 
+// A tool name can itself look like an encoded header. It must be decoded once,
+// so the answer is "unknown tool" and never the tool hidden inside the name.
+func TestEncodedLookingToolNameIsDecodedOnce(t *testing.T) {
+	encode := func(s string) string { return "=?base64?" + base64.StdEncoding.EncodeToString([]byte(s)) + "?=" }
+	for _, name := range []string{encode("echo"), encode(encode("echo")), "=?base64?***?="} {
+		registry, seen := testRegistry(t, "echo")
+		h := testHandler(t, registry)
+		modern := request(http.MethodPost, "https://hikyo.example.com/mcp", "tools/call", encode(name), modernBody(1, "tools/call", name, `{"value":"no"}`))
+		codex := codexRequest(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":` + strconvQuote(name) + `,"arguments":{"value":"no"}}}`)
+		for _, req := range []*http.Request{modern, codex} {
+			path := req.URL.Path
+			req.Header.Set("Authorization", "Bearer token")
+			rec := serve(t, h, req)
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":-32602`) || !strings.Contains(rec.Body.String(), "unknown tool") {
+				t.Errorf("%s name %q = %d %q, want 400 -32602 unknown tool", path, name, rec.Code, rec.Body.String())
+			}
+			if len(seen) != 0 {
+				t.Fatalf("%s name %q ran a tool", path, name)
+			}
+		}
+	}
+}
+
 func TestCancellationReachesRegisteredOperation(t *testing.T) {
 	registry := NewRegistry()
 	started := make(chan struct{})
