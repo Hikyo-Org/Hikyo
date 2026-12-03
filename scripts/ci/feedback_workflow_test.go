@@ -2,7 +2,7 @@ package ci_test
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"os/exec"
@@ -720,10 +720,6 @@ func seedStepByName(steps []any, name string) map[string]any {
 		}
 	}
 	return map[string]any{}
-}
-
-func requireFeedbackSeed(workflow map[string]any) error {
-	return requireFeedbackSeedProfile(workflow, false)
 }
 
 func requireFeedbackSeedProfile(workflow map[string]any, compact bool) error {
