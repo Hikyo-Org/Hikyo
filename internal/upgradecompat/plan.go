@@ -278,7 +278,10 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 		// resume refuses such a route in upgradebundle (PlanAdmitted).
 		if !options.parallel && bridge.RetiredSigner() {
 			// Verified and counted, but under a root that still pins recovery-1 it never routes.
-			retiredSkipped = true
+			// Only a bridge for this engine can be the reason the route is missing.
+			if statement.SourceMigrations.Engine == engine {
+				retiredSkipped = true
+			}
 			continue
 		}
 		if (!options.parallel && bridge.Expired(now)) || slices.Contains(revoked, bridge.Digest()) {

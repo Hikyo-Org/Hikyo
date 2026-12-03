@@ -1,6 +1,9 @@
 package upgradecompat_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -263,5 +266,56 @@ func TestLapsedOrRevokedBridgeKeepsMaintenancePrecedence(t *testing.T) {
 		if plan, err := upgradecompat.PlanRouteAt(snapshot, source, b.Identity, ns, []releasetrust.VerifiedBridge{bridge}, c.at, c.revoked); err == nil {
 			t.Errorf("%s bridge: the overridden ordinary edge became the route (mode %s, attestation %v)", name, plan.Steps()[0].Mode, plan.RequiresOperatorAttestation())
 		}
+	}
+}
+
+// Only a bridge for the installed engine can explain why that engine has no route: a retired
+// PostgreSQL bridge must not send a SQLite operator to the recovery-2 rotation. Either way the
+// plan is refused, and an ordinary route still plans.
+func TestRetiredBridgeExplainsNoRouteOnlyForItsOwnEngine(t *testing.T) {
+	for name, tc := range map[string]struct {
+		bridge   releaseidentity.Engine
+		ordinary bool
+		refused  bool
+		retired  bool
+	}{
+		"same engine":                  {releaseidentity.SQLite, false, true, true},
+		"other engine":                 {releaseidentity.Postgres, false, true, false},
+		"other engine, beside an edge": {releaseidentity.Postgres, true, false, false},
+		"same engine, over an edge":    {releaseidentity.SQLite, true, true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := testfixture.New(t)
+			installed, other := manifest(releaseidentity.SQLite, 1), manifest(releaseidentity.Postgres, 1)
+			release := func(sequence int, sources ...upgradecompat.SourceEdge) testfixture.SignedRelease {
+				d := upgradecompat.Declaration{Schema: upgradecompat.Schema, Profile: releaseidentity.StableV1, Version: fmt.Sprintf("1.%d.0", sequence), Sequence: uint64(sequence), Commit: commit, Engines: []upgradecompat.EngineDeclaration{
+					{Migrations: installed, SchemaSHA256: catalog(installed), Sources: append([]upgradecompat.SourceEdge{}, sources...)},
+					{Migrations: other, SchemaSHA256: catalog(other), Sources: []upgradecompat.SourceEdge{}},
+				}}
+				return f.AddStable(t, d.Version, int64(sequence), commit, testfixture.JSON(t, d))
+			}
+			a := release(1)
+			var sources []upgradecompat.SourceEdge
+			if tc.ordinary {
+				sources = append(sources, edge(a, installed))
+			}
+			b := release(2, sources...)
+			m, policy := manifest(tc.bridge, 1), releaseidentity.Hash(f.Pinned.Root)
+			now := time.Now().UTC().Truncate(time.Second)
+			raw := f.AddBridge(t, releasetrust.BridgeStatement{Schema: releasetrust.BridgeSchemaV2, NotAfter: now.Add(24 * time.Hour).Format(time.RFC3339), Source: a.Identity, Target: b.Identity, SourcePolicySHA256: policy, TargetPolicySHA256: policy, SourceMigrations: m, TargetMigrations: m, SourceSchemaSHA256: catalog(m), TargetSchemaSHA256: catalog(m), Mode: "maintenance"})
+			snapshot := f.Snapshot(t)
+			sum := sha256.Sum256(f.Pinned.RecoveryPublicKey)
+			undo := releasetrust.DenyBridgeSignerForTest(hex.EncodeToString(sum[:]))
+			bridge, err := releasetrust.VerifyBridge(snapshot, raw)
+			undo()
+			if err != nil || !bridge.RetiredSigner() {
+				t.Fatalf("the bridge must verify as signed by a retired key: %v", err)
+			}
+			source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: installed, SchemaSHA256: catalog(installed)}
+			_, err = upgradecompat.PlanRouteAt(snapshot, source, b.Identity, nodes(t, snapshot, a, b), []releasetrust.VerifiedBridge{bridge}, now, nil)
+			if (err != nil) != tc.refused || errors.Is(err, releasetrust.ErrRetiredBridgeSigner) != tc.retired || (err != nil && !strings.Contains(err.Error(), "no authenticated upgrade route")) {
+				t.Fatalf("refused must be %v, naming the rotation %v: %v", tc.refused, tc.retired, err)
+			}
+		})
 	}
 }
