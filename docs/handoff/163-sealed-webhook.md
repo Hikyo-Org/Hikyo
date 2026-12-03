@@ -100,8 +100,8 @@ redirects fails the redirect case and the transport policy test.
 ## Verify
 
 ```sh
-go test ./internal/crypto/sealedhook/ ./internal/adapter/... ./internal/sealedreceiver/ \
+go test ./internal/crypto/webhookenvelope/ ./internal/adapter/... ./internal/encryptedreceiver/ \
   ./cmd/hikyo-receiver-example/ ./internal/app/ ./internal/config/ ./internal/boundary/
 HIKYO_TEST_POSTGRES_DSN=postgres://... go test ./internal/store/...
-go test -run '^$' -fuzz FuzzParseEnvelope -fuzztime 30s ./internal/crypto/sealedhook/
+go test -run '^$' -fuzz FuzzParseEnvelope -fuzztime 30s ./internal/crypto/webhookenvelope/
 ```

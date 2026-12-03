@@ -333,6 +333,15 @@ func TestGitLabManifestRefusesCanonicalAliasCollision(t *testing.T) {
 	}
 }
 
+func TestWebhookHasNoWorkflowUnderEitherName(t *testing.T) {
+	entries := []ManifestEntry{{CanonicalName: "TOKEN", Classification: SecretClassification}}
+	for _, name := range []string{EncryptedWebhookName, string(EncryptedWebhookProvider)} {
+		if got, err := WorkflowForProvider(name, "P_", entries); err != nil || got != "" {
+			t.Fatalf("%s workflow = %q, %v; want none", name, got, err)
+		}
+	}
+}
+
 func TestVaultWorkflowRequiresDestinationMapping(t *testing.T) {
 	entries := []ManifestEntry{{CanonicalName: "TOKEN", Classification: SecretClassification}}
 	if got, err := WorkflowForProvider("vault-kv", "P_", entries); err == nil || got != "" {
