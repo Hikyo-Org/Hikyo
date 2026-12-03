@@ -424,6 +424,29 @@ func TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired(t *testi
 			if err := check(request, expired); err != nil {
 				t.Errorf("admitted and unfinished: %v", err)
 			}
+			// A replacement signed later routes today, so today's search finds another route than the
+			// admitted one. The admitted upgrade still starts, and revoking its bridge still refuses it.
+			var replacement releasetrust.BridgeStatement
+			if err := json.Unmarshal(x.raw, &replacement); err != nil {
+				t.Fatal(err)
+			}
+			replacement.NotAfter = notAfter.AddDate(0, 0, 40).Format(time.RFC3339)
+			later, catalog := trustfixture.JSON(t, replacement), x.f.Catalog
+			x.f.Catalog.Bridges = []releaseidentity.Digest{releaseidentity.Hash(x.raw), releaseidentity.Hash(later)}
+			x.f.Catalog.Sequence++
+			replaced := request
+			replaced.BundleDirectory = upgradegate.WriteBridgeBundleForTest(t, x.f, []trustfixture.SignedRelease{x.a, x.b}, []releasetrust.BridgeMaterial{{Statement: x.raw, Signature: trustfixture.Sign(t, x.f.RecoverySigner, x.raw)}, {Statement: later, Signature: trustfixture.Sign(t, x.f.RecoverySigner, later)}})
+			x.f.Catalog = catalog
+			whileReplacementLives := notAfter.AddDate(0, 0, 20)
+			if err := check(replaced, whileReplacementLives); err != nil {
+				t.Errorf("admitted, replacement bridge live: %v", err)
+			}
+			replaced.BridgeRevocation = func(context.Context, releasetrust.Snapshot) ([]releaseidentity.Digest, error) {
+				return []releaseidentity.Digest{releaseidentity.Hash(x.raw)}, nil
+			}
+			if err := check(replaced, whileReplacementLives); err == nil {
+				t.Error("a revoked admitted bridge was accepted because a replacement exists")
+			}
 			refusals("unfinished")
 			request.Clock = func() time.Time { return expired }
 			if result, err := upgradegate.RunSignedGateProcessFixture(t, request, x.b.Material.Compatibility); err != nil || !result.Admission.Valid() {
