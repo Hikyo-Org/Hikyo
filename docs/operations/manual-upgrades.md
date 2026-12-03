@@ -169,7 +169,7 @@ trust root's floor in `bridge-revocations-floor.json`, which holds one record pe
 sequence it must be the list the floor records. Otherwise, as an explicit operator action, stop the service and remove
 `bridge-revocations-store.json` and `bridge-revocations-floor.json`,
 accepting that revocations known only to that state are lost and that, without the floor (it holds every trust root's floor), the next check accepts any
-validly signed list the endpoint serves, even an older one (an old list is only reported `stale`). A security rollback is never blocked. `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` from the service environment file reach the upgrade child, so a proxy-only host can reach the endpoint. A native security upgrade takes its proxy for this check from that file only, and uses none when the file names none; `hikyo upgrade` uses the proxy of its own process. Ordinary upgrades never
+validly signed list the endpoint serves, even an older one (an old list is only reported `stale`). A security rollback is never blocked. `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` from the service environment file reach the upgrade child, so a proxy-only host can reach the endpoint. A native security upgrade takes its proxy for this check from that file only, and uses none when the file names none; `hikyo upgrade` uses the proxy of its own process, which is not passed on when it hands over to the verified target executable. Ordinary upgrades never
 contact the endpoint.
 
 Fresh installation pins the configured operator public key before database
