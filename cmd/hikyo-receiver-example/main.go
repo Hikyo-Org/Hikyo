@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Hikyo-Org/hikyo/internal/crypto/encryptedhook"
+	"github.com/Hikyo-Org/hikyo/internal/crypto/webhookenvelope"
 	"github.com/Hikyo-Org/hikyo/internal/encryptedreceiver"
 )
 
@@ -67,12 +67,12 @@ func keygen(args []string, stdout io.Writer) error {
 	if *protocol != 1 && *protocol != 2 {
 		return errors.New("keygen: protocol must be 1 or 2")
 	}
-	ackPEM, ackKey, err := encryptedhook.GenerateSigningKey()
+	ackPEM, ackKey, err := webhookenvelope.GenerateSigningKey()
 	if err != nil {
 		return err
 	}
 	if *protocol == 1 {
-		identity, recipient, err := encryptedhook.GenerateRecipient()
+		identity, recipient, err := webhookenvelope.GenerateRecipient()
 		if err != nil {
 			return err
 		}
@@ -85,11 +85,11 @@ func keygen(args []string, stdout io.Writer) error {
 		_, err = fmt.Fprintf(stdout, "recipient_key: %s\nack_key: %s\n", recipient, ackKey)
 		return err
 	}
-	identity, recipient, err := encryptedhook.GenerateHybridRecipient()
+	identity, recipient, err := webhookenvelope.GenerateHybridRecipient()
 	if err != nil {
 		return err
 	}
-	pqPEM, pqKey, err := encryptedhook.GenerateMLDSASigningKey()
+	pqPEM, pqKey, err := webhookenvelope.GenerateMLDSASigningKey()
 	if err != nil {
 		return err
 	}
@@ -113,7 +113,7 @@ func senderKeygen(args []string, stdout io.Writer) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	pqPEM, _, err := encryptedhook.GenerateMLDSASigningKey()
+	pqPEM, _, err := webhookenvelope.GenerateMLDSASigningKey()
 	if err != nil {
 		return err
 	}
@@ -121,7 +121,7 @@ func senderKeygen(args []string, stdout io.Writer) error {
 		return err
 	}
 	if *withEd {
-		edPEM, _, err := encryptedhook.GenerateSigningKey()
+		edPEM, _, err := webhookenvelope.GenerateSigningKey()
 		if err != nil {
 			return err
 		}
@@ -147,11 +147,11 @@ func pubkey(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if ed, err := encryptedhook.ParseSigningKeyPEM(raw); err == nil {
+	if ed, err := webhookenvelope.ParseSigningKeyPEM(raw); err == nil {
 		_, err = fmt.Fprintf(stdout, "public_key: %s\nkey_id_v1: %s\nkey_id_v2: %s\n", ed.Public(), ed.Public().ID(), ed.Public().IDV2())
 		return err
 	}
-	pq, err := encryptedhook.ParseMLDSASigningKeyPEM(raw)
+	pq, err := webhookenvelope.ParseMLDSASigningKeyPEM(raw)
 	if err != nil {
 		return errors.New("pubkey: not an Ed25519 or ML-DSA-65 PKCS#8 signing key")
 	}
@@ -191,13 +191,13 @@ func fingerprint(args []string, stdout io.Writer) error {
 		if *ackPQ != "" {
 			return errors.New("fingerprint: -ack-key-mldsa65 needs -protocol 2")
 		}
-		fp, err = encryptedhook.Fingerprint(*origin, *recipient, *ack, *generation)
+		fp, err = webhookenvelope.Fingerprint(*origin, *recipient, *ack, *generation)
 	case 2:
-		var ed encryptedhook.PublicKey
-		var pq encryptedhook.MLDSAPublicKey
-		if ed, err = encryptedhook.ParsePublicKey(*ack); err == nil {
-			if pq, err = encryptedhook.ParseMLDSAPublicKey(*ackPQ); err == nil {
-				fp, err = encryptedhook.FingerprintV2(*origin, *recipient, ed, pq, *generation)
+		var ed webhookenvelope.PublicKey
+		var pq webhookenvelope.MLDSAPublicKey
+		if ed, err = webhookenvelope.ParsePublicKey(*ack); err == nil {
+			if pq, err = webhookenvelope.ParseMLDSAPublicKey(*ackPQ); err == nil {
+				fp, err = webhookenvelope.FingerprintV2(*origin, *recipient, ed, pq, *generation)
 			}
 		}
 	default:
@@ -255,7 +255,7 @@ func loadReceiver(path string) (encryptedreceiver.Config, error) {
 	if err != nil {
 		return encryptedreceiver.Config{}, fmt.Errorf("ack key: %w", err)
 	}
-	ack, err := encryptedhook.ParseSigningKeyPEM(ackPEM)
+	ack, err := webhookenvelope.ParseSigningKeyPEM(ackPEM)
 	if err != nil {
 		return encryptedreceiver.Config{}, err
 	}
@@ -270,11 +270,11 @@ func loadReceiver(path string) (encryptedreceiver.Config, error) {
 		cfg.Identity, cfg.AckSigner = strings.TrimSpace(string(identity)), ack
 	}
 	for _, s := range file.Senders {
-		key, err := encryptedhook.ParsePublicKey(s.Key)
+		key, err := webhookenvelope.ParsePublicKey(s.Key)
 		if err != nil {
 			return encryptedreceiver.Config{}, fmt.Errorf("sender: %w", err)
 		}
-		pinned := encryptedhook.PinnedKey{Key: key}
+		pinned := webhookenvelope.PinnedKey{Key: key}
 		if s.NotAfter != "" {
 			if pinned.NotAfter, err = time.Parse(time.RFC3339, s.NotAfter); err != nil {
 				return encryptedreceiver.Config{}, fmt.Errorf("sender not_after: %w", err)
@@ -291,22 +291,22 @@ func loadReceiver(path string) (encryptedreceiver.Config, error) {
 		if err != nil {
 			return encryptedreceiver.Config{}, fmt.Errorf("ML-DSA-65 ack key: %w", err)
 		}
-		pq, err := encryptedhook.ParseMLDSASigningKeyPEM(pqPEM)
+		pq, err := webhookenvelope.ParseMLDSASigningKeyPEM(pqPEM)
 		if err != nil {
 			return encryptedreceiver.Config{}, err
 		}
-		if cfg.AckSignerV2, err = encryptedhook.NewSignerV2(ack, pq); err != nil {
+		if cfg.AckSignerV2, err = webhookenvelope.NewSignerV2(ack, pq); err != nil {
 			return encryptedreceiver.Config{}, err
 		}
 		cfg.HybridIdentity = strings.TrimSpace(string(identity))
 	}
 	for _, s := range file.SendersV2 {
-		ed, err1 := encryptedhook.ParsePublicKey(s.Key)
-		pq, err2 := encryptedhook.ParseMLDSAPublicKey(s.KeyMLDSA65)
+		ed, err1 := webhookenvelope.ParsePublicKey(s.Key)
+		pq, err2 := webhookenvelope.ParseMLDSAPublicKey(s.KeyMLDSA65)
 		if err := errors.Join(err1, err2); err != nil {
 			return encryptedreceiver.Config{}, fmt.Errorf("sender pair: %w", err)
 		}
-		pinned := encryptedhook.PinnedSenderV2{Ed: ed, PQ: pq}
+		pinned := webhookenvelope.PinnedSenderV2{Ed: ed, PQ: pq}
 		if s.NotAfter != "" {
 			if pinned.NotAfter, err = time.Parse(time.RFC3339, s.NotAfter); err != nil {
 				return encryptedreceiver.Config{}, fmt.Errorf("sender pair not_after: %w", err)
@@ -355,8 +355,8 @@ func serve(args []string) error {
 		return persistState(*statePath, raw)
 	}
 	mux := http.NewServeMux()
-	mux.Handle(encryptedhook.SyncPath, receiver)
-	mux.Handle(encryptedhook.SyncPathV2, receiver)
+	mux.Handle(webhookenvelope.SyncPath, receiver)
+	mux.Handle(webhookenvelope.SyncPathV2, receiver)
 	server := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second}
 	return server.ListenAndServeTLS(*cert, *key)
 }

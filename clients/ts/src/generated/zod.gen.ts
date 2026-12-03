@@ -2259,7 +2259,7 @@ export const zPersonalValueHolder = z.object({
 export const zPersonalValueCount = z.object({
     key_id: zId,
     name: z.string().max(256),
-    members: z.int().gte(0),
+    members: z.int().gte(0).optional(),
     holders: z.int().gte(0),
     notices: z.int().gte(0),
     required: z.boolean()

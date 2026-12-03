@@ -9811,7 +9811,7 @@ type PersonalValueCount struct {
 	KeyId ID `json:"key_id"`
 
 	// Members Members with a value of their own for this key here.
-	Members int    `json:"members"`
+	Members *int   `json:"members,omitempty"`
 	Name    string `json:"name"`
 
 	// Notices People with an unacknowledged removal notice.

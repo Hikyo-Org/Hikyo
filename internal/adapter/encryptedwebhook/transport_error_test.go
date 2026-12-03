@@ -13,16 +13,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Hikyo-Org/hikyo/internal/crypto/encryptedhook"
+	"github.com/Hikyo-Org/hikyo/internal/crypto/webhookenvelope"
 )
 
 func TestTransportErrorsDoNotLogReceiverSecrets(t *testing.T) {
 	const marker = "github_pat_CANARY_PRIVATE_TOKEN"
-	_, public, err := encryptedhook.GenerateSigningKey()
+	_, public, err := webhookenvelope.GenerateSigningKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	ackKey, err := encryptedhook.ParsePublicKey(public)
+	ackKey, err := webhookenvelope.ParsePublicKey(public)
 	if err != nil {
 		t.Fatal(err)
 	}

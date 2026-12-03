@@ -10,8 +10,8 @@ import (
 type Provider string
 
 const (
-	ForgejoProvider           Provider = "forgejo"
-	GitHubActionsProvider     Provider = "github-actions"
+	ForgejoProvider       Provider = "forgejo"
+	GitHubActionsProvider Provider = "github-actions"
 	// EncryptedWebhookProvider keeps its v1 wire and stored id until v2.
 	EncryptedWebhookProvider  Provider = "sealed-webhook"
 	CloudflareProvider        Provider = "cloudflare"

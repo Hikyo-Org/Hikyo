@@ -5,7 +5,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/adapter/encryptedwebhook"
 	"github.com/Hikyo-Org/hikyo/internal/config"
-	"github.com/Hikyo-Org/hikyo/internal/crypto/encryptedhook"
+	"github.com/Hikyo-Org/hikyo/internal/crypto/webhookenvelope"
 )
 
 // activateEncryptedWebhookEndpoints validates the operator registry before the
@@ -16,13 +16,13 @@ func activateEncryptedWebhookEndpoints(cfg *config.EncryptedWebhookConfig) (encr
 	if cfg == nil {
 		return nil, nil
 	}
-	signer, err := encryptedhook.ParseSigningKeyPEM(cfg.SigningKeyPEM)
+	signer, err := webhookenvelope.ParseSigningKeyPEM(cfg.SigningKeyPEM)
 	if err != nil {
 		return nil, fmt.Errorf("encrypted webhook: %w", err)
 	}
-	var signerPQ *encryptedhook.MLDSASigner
+	var signerPQ *webhookenvelope.MLDSASigner
 	if len(cfg.SigningKeyMLDSA65PEM) > 0 {
-		if signerPQ, err = encryptedhook.ParseMLDSASigningKeyPEM(cfg.SigningKeyMLDSA65PEM); err != nil {
+		if signerPQ, err = webhookenvelope.ParseMLDSASigningKeyPEM(cfg.SigningKeyMLDSA65PEM); err != nil {
 			return nil, fmt.Errorf("encrypted webhook: %w", err)
 		}
 	}

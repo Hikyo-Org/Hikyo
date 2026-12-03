@@ -21,6 +21,11 @@ describe('countsMark', () => {
     });
   });
 
+  it('reads an older v1 server that sends only holders', () => {
+    const { members: _members, ...older } = count({ required: true, holders: 11 });
+    expect(countsMark(older, 14)?.text).toBe('personal · 11/14');
+  });
+
   it('counts members and notices for an optional key', () => {
     expect(countsMark(count({ members: 3, holders: 3, notices: 1 }), 14)?.text).toBe('3 personal · 1 notice');
     expect(countsMark(count({ members: 1, holders: 1 }), 14)?.words).toBe('1 member has a personal value');

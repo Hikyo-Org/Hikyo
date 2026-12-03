@@ -127,9 +127,10 @@ func runPersonal(ctx context.Context, ios IO, args []string) (returnErr error) {
 		}
 		t := Table{Columns: []string{"KEY", "MEMBERS", "NOTICES", "REQUIRED"}, JSON: counts}
 		for _, c := range counts.Items {
-			members := strconv.Itoa(c.Members)
+			// Older v1 servers send only the holders alias; every v1 server sends it.
+			members := strconv.Itoa(c.Holders)
 			if c.Required {
-				members = fmt.Sprintf("%d/%d", c.Members, counts.Eligible)
+				members = fmt.Sprintf("%d/%d", c.Holders, counts.Eligible)
 			}
 			required := "no"
 			if c.Required {

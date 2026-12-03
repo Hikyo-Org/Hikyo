@@ -179,8 +179,8 @@ var cryptoPrimitivePrefixes = []string{
 }
 
 var ageImporters = map[string]bool{
-	module + "/internal/crypto/backup":        true, // backup containers (#76)
-	module + "/internal/crypto/encryptedhook": true, // sealed webhook payloads (#163)
+	module + "/internal/crypto/backup":          true, // backup containers (#76)
+	module + "/internal/crypto/webhookenvelope": true, // sealed webhook payloads (#163)
 }
 
 type pkg struct {
@@ -377,7 +377,7 @@ func TestCryptoChokepoint(t *testing.T) {
 					}
 				}
 				if matchesDependencyPrefix(imp, "filippo.io/age") && !ageImporters[p.ImportPath] {
-					t.Errorf("%s imports %s: age is confined to internal/crypto/backup and internal/crypto/encryptedhook", p.ImportPath, imp)
+					t.Errorf("%s imports %s: age is confined to internal/crypto/backup and internal/crypto/webhookenvelope", p.ImportPath, imp)
 				}
 			}
 		}

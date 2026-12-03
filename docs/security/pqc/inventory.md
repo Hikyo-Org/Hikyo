@@ -129,7 +129,7 @@ together.
 | I14-I15 | `internal/adapter/*`, `internal/crypto/sealed_box.go` | Adapter modules | Providers |
 | I16-I19 | `internal/mail`, `internal/federationhttp`, `internal/jwkssource`, `internal/oidc{rp,fed}`, `internal/oauth2rp`, `internal/samlsp`, `internal/webauthnrp` | `internal/service/{saml_providers,federation}.go` (configuration) | `internal/service/{auth,saml,oidc,oidc_flow,oauth2_flow}.go`, `internal/server/saml.go` |
 | I20 | `internal/pairing/{srp,phrase,dpop}.go` | `internal/service/remote_pairing.go`, `internal/remotefetch` | `internal/store/authn/remote_pairing.go`, `internal/app/pairing_identity.go`, migration 00079 |
-| I21 | `internal/crypto/encryptedhook/encryptedhook.go` | `internal/adapter/encryptedwebhook`, `internal/config/encrypted_webhook.go`, `internal/app/encrypted_webhook.go` | `internal/encryptedreceiver`, `cmd/hikyo-receiver-example`, ack verifiers |
+| I21 | `internal/crypto/webhookenvelope/webhookenvelope.go` | `internal/adapter/encryptedwebhook`, `internal/config/encrypted_webhook.go`, `internal/app/encrypted_webhook.go` | `internal/encryptedreceiver`, `cmd/hikyo-receiver-example`, ack verifiers |
 | I22 | `internal/crypto/transit.go`, `internal/transit/{transit,software}.go` | `internal/service/transit*.go`, API, CLI, UI | Same, generated clients, both 00065 migrations |
 | I23 | `internal/configrollout/{transport,controller,custody,bootstrap,upgrade,kubernetes}.go` | `cmd/hikyo/config_rollout.go`, self-config service | Controller, `internal/app/self_config_deployment.go`, journals |
 | I24 | `internal/pki/{keys,sign,policy,pem}.go` | `internal/service/pki*.go`, API, CLI, UI | Relying parties, CRL readers, both 00064 migrations |

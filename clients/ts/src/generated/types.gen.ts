@@ -3265,7 +3265,7 @@ export type PersonalValueCount = {
     /**
      * Members with a value of their own for this key here.
      */
-    members: number;
+    members?: number;
     /**
      * Deprecated alias of `members`, kept until v2.
      */

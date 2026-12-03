@@ -165,14 +165,16 @@ export type PersonalMark = { readonly text: string; readonly words: string };
  * members with a value `3 personal`. Notices add `1 notice`.
  */
 export function countsMark(item: PersonalValueCounts['items'][number], eligible: number): PersonalMark | null {
+  // Older v1 servers send only the `holders` alias; every v1 server sends it.
+  const members = item.holders;
   const parts: string[] = [];
   const words: string[] = [];
   if (item.required) {
-    parts.push(`personal · ${String(item.members)}/${String(eligible)}`);
-    words.push(`personal value required, ${String(item.members)} of ${String(eligible)} members have one`);
-  } else if (item.members > 0) {
-    parts.push(`${String(item.members)} personal`);
-    words.push(`${String(item.members)} ${item.members === 1 ? 'member has' : 'members have'} a personal value`);
+    parts.push(`personal · ${String(members)}/${String(eligible)}`);
+    words.push(`personal value required, ${String(members)} of ${String(eligible)} members have one`);
+  } else if (members > 0) {
+    parts.push(`${String(members)} personal`);
+    words.push(`${String(members)} ${members === 1 ? 'member has' : 'members have'} a personal value`);
   }
   if (item.notices > 0) {
     parts.push(`${String(item.notices)} ${item.notices === 1 ? 'notice' : 'notices'}`);

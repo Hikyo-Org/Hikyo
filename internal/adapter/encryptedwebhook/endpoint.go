@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Hikyo-Org/hikyo/internal/crypto/encryptedhook"
+	"github.com/Hikyo-Org/hikyo/internal/crypto/webhookenvelope"
 )
 
 // EndpointConfig is one instance-admin configured receiver. It is never
@@ -24,8 +24,8 @@ type EndpointConfig struct {
 	// Signer is the Ed25519 envelope signing key. Protocol 2 also requires
 	// SignerPQ (ML-DSA-65) and AckKeyMLDSA65; both signatures are always
 	// required and there is no single-algorithm version 2 target.
-	Signer        *encryptedhook.Signer
-	SignerPQ      *encryptedhook.MLDSASigner
+	Signer        *webhookenvelope.Signer
+	SignerPQ      *webhookenvelope.MLDSASigner
 	AckKeyMLDSA65 string
 	// Protocol is 0 or 1 for the version 1 protocol, or 2.
 	Protocol int
@@ -33,7 +33,7 @@ type EndpointConfig struct {
 
 // sealer is the version-specific half of an endpoint.
 type sealer interface {
-	Seal(encryptedhook.Draft) (encryptedhook.Sealed, error)
+	Seal(webhookenvelope.Draft) (webhookenvelope.Sealed, error)
 }
 
 // Endpoint is an activated receiver: its origin, keys, and generation were
@@ -43,14 +43,14 @@ type Endpoint struct {
 	id          string
 	instanceID  string
 	origin      string
-	ackKey      encryptedhook.PublicKey
+	ackKey      webhookenvelope.PublicKey
 	generation  int64
 	timeout     time.Duration
 	maxResponse int64
 	fingerprint string
 	sealer      sealer
 	protocol    int
-	ackPQ       encryptedhook.MLDSAPublicKey
+	ackPQ       webhookenvelope.MLDSAPublicKey
 }
 
 // ErrFingerprintUnconfirmed refuses activation without an exact match.
@@ -58,7 +58,7 @@ var ErrFingerprintUnconfirmed = errors.New("encrypted-webhook: endpoint fingerpr
 
 // NewEndpoint validates and activates one receiver.
 func NewEndpoint(cfg EndpointConfig) (*Endpoint, error) {
-	if !encryptedhook.ValidID(cfg.ID) || !encryptedhook.ValidID(cfg.InstanceID) {
+	if !webhookenvelope.ValidID(cfg.ID) || !webhookenvelope.ValidID(cfg.InstanceID) {
 		return nil, errors.New("encrypted-webhook: endpoint and instance ids must match [a-z0-9][a-z0-9._-]{0,62}")
 	}
 	protocol := cfg.Protocol
@@ -75,7 +75,7 @@ func NewEndpoint(cfg EndpointConfig) (*Endpoint, error) {
 	if origin != cfg.Origin {
 		return nil, fmt.Errorf("encrypted-webhook: endpoint %s: origin must be written canonically as %s", cfg.ID, origin)
 	}
-	ackKey, err := encryptedhook.ParsePublicKey(cfg.AckKey)
+	ackKey, err := webhookenvelope.ParsePublicKey(cfg.AckKey)
 	if err != nil {
 		return nil, fmt.Errorf("endpoint %s: ack key: %w", cfg.ID, err)
 	}
@@ -99,17 +99,17 @@ func NewEndpoint(cfg EndpointConfig) (*Endpoint, error) {
 		if cfg.SignerPQ != nil || cfg.AckKeyMLDSA65 != "" {
 			return nil, fmt.Errorf("encrypted-webhook: endpoint %s: ML-DSA material needs protocol 2", cfg.ID)
 		}
-		if e.fingerprint, err = encryptedhook.Fingerprint(origin, cfg.RecipientKey, ackKey.String(), cfg.Generation); err != nil {
+		if e.fingerprint, err = webhookenvelope.Fingerprint(origin, cfg.RecipientKey, ackKey.String(), cfg.Generation); err != nil {
 			return nil, fmt.Errorf("endpoint %s: %w", cfg.ID, err)
 		}
 	case 2:
-		if cfg.MaxResponseBytes < encryptedhook.MinResponseBytesV2 {
-			return nil, fmt.Errorf("encrypted-webhook: endpoint %s: a protocol 2 acknowledgement is about 5 KB, so max response bytes must be at least %d", cfg.ID, encryptedhook.MinResponseBytesV2)
+		if cfg.MaxResponseBytes < webhookenvelope.MinResponseBytesV2 {
+			return nil, fmt.Errorf("encrypted-webhook: endpoint %s: a protocol 2 acknowledgement is about 5 KB, so max response bytes must be at least %d", cfg.ID, webhookenvelope.MinResponseBytesV2)
 		}
-		if e.ackPQ, err = encryptedhook.ParseMLDSAPublicKey(cfg.AckKeyMLDSA65); err != nil {
+		if e.ackPQ, err = webhookenvelope.ParseMLDSAPublicKey(cfg.AckKeyMLDSA65); err != nil {
 			return nil, fmt.Errorf("endpoint %s: ack key (ML-DSA-65): %w", cfg.ID, err)
 		}
-		if e.fingerprint, err = encryptedhook.FingerprintV2(origin, cfg.RecipientKey, ackKey, e.ackPQ, cfg.Generation); err != nil {
+		if e.fingerprint, err = webhookenvelope.FingerprintV2(origin, cfg.RecipientKey, ackKey, e.ackPQ, cfg.Generation); err != nil {
 			return nil, fmt.Errorf("endpoint %s: %w", cfg.ID, err)
 		}
 	}
@@ -117,11 +117,11 @@ func NewEndpoint(cfg EndpointConfig) (*Endpoint, error) {
 		return nil, fmt.Errorf("%w (endpoint %s)", ErrFingerprintUnconfirmed, cfg.ID)
 	}
 	if protocol == 1 {
-		e.sealer, err = encryptedhook.NewSealer(cfg.RecipientKey, cfg.Signer)
+		e.sealer, err = webhookenvelope.NewSealer(cfg.RecipientKey, cfg.Signer)
 	} else {
-		var signer *encryptedhook.SignerV2
-		if signer, err = encryptedhook.NewSignerV2(cfg.Signer, cfg.SignerPQ); err == nil {
-			e.sealer, err = encryptedhook.NewSealerV2(cfg.RecipientKey, signer)
+		var signer *webhookenvelope.SignerV2
+		if signer, err = webhookenvelope.NewSignerV2(cfg.Signer, cfg.SignerPQ); err == nil {
+			e.sealer, err = webhookenvelope.NewSealerV2(cfg.RecipientKey, signer)
 		}
 	}
 	if err != nil {
@@ -145,16 +145,16 @@ func (e *Endpoint) ConnectionVersion() string {
 // endpoint's fingerprint and protocol.
 func (e *Endpoint) DestinationID(namespace string) int64 {
 	if e.protocol == 2 {
-		return encryptedhook.DestinationIDV2(e.fingerprint, namespace)
+		return webhookenvelope.DestinationIDV2(e.fingerprint, namespace)
 	}
-	return encryptedhook.DestinationID(e.fingerprint, namespace)
+	return webhookenvelope.DestinationID(e.fingerprint, namespace)
 }
 
-func (e *Endpoint) idempotencyKey(p encryptedhook.IdempotencyParts) string {
+func (e *Endpoint) idempotencyKey(p webhookenvelope.IdempotencyParts) string {
 	if e.protocol == 2 {
-		return encryptedhook.IdempotencyKeyV2(p)
+		return webhookenvelope.IdempotencyKeyV2(p)
 	}
-	return encryptedhook.IdempotencyKey(p)
+	return webhookenvelope.IdempotencyKey(p)
 }
 
 // Origin is the canonical configured origin.

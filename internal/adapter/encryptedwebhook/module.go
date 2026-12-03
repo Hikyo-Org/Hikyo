@@ -7,14 +7,14 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
-	"github.com/Hikyo-Org/hikyo/internal/crypto/encryptedhook"
+	"github.com/Hikyo-Org/hikyo/internal/crypto/webhookenvelope"
 )
 
 // ConnectionVersion is reported by TestConnection for a protocol 1 endpoint.
 const ConnectionVersion = "sealed-webhook/v1"
 
 // envelopeLifetime is how long a sealed envelope stays acceptable. It is well
-// under encryptedhook.MaxLifetime and longer than any delivery round trip.
+// under webhookenvelope.MaxLifetime and longer than any delivery round trip.
 const envelopeLifetime = time.Minute
 
 // probeRoute names a connection probe, which belongs to no target yet.
@@ -76,7 +76,7 @@ func Namespace(d adapter.Destination) (string, error) {
 	if d.Kind != adapter.Organization || d.Name != "" || d.Environment != "" || d.Visibility != "" || len(d.SelectedRepositoryIDs) != 0 || d.RepositoryID != 0 {
 		return "", errors.New("encrypted-webhook: destination must be kind organization with only the receiver namespace as owner")
 	}
-	if !encryptedhook.ValidID(d.Owner) {
+	if !webhookenvelope.ValidID(d.Owner) {
 		return "", errors.New("encrypted-webhook: namespace must match [a-z0-9][a-z0-9._-]{0,62}")
 	}
 	return d.Owner, nil
@@ -121,11 +121,11 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 	if req.Destination.NumericID != 0 && req.Destination.NumericID != id {
 		return adapter.Connection{}, fmt.Errorf("%w: endpoint trust boundary changed since this target was bound", adapter.ErrDestinationID)
 	}
-	key, err := encryptedhook.NewProbeKey()
+	key, err := webhookenvelope.NewProbeKey()
 	if err != nil {
 		return adapter.Connection{}, err
 	}
-	sealed, err := m.seal(namespace, probeRoute, encryptedhook.Source{}, encryptedhook.OpProbe, nil, nil, key)
+	sealed, err := m.seal(namespace, probeRoute, webhookenvelope.Source{}, webhookenvelope.OpProbe, nil, nil, key)
 	if err != nil {
 		return adapter.Connection{}, err
 	}
@@ -146,11 +146,11 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 }
 
 // ackError maps a verified non-success ack to the seam's error vocabulary.
-func ackError(ack encryptedhook.Ack, what string) error {
+func ackError(ack webhookenvelope.Ack, what string) error {
 	switch ack.Status {
-	case encryptedhook.AckApplied, encryptedhook.AckAlreadyApplied:
+	case webhookenvelope.AckApplied, webhookenvelope.AckAlreadyApplied:
 		return nil
-	case encryptedhook.AckConflict:
+	case webhookenvelope.AckConflict:
 		return fmt.Errorf("%w: %s (%s)", adapter.ErrConflict, what, ack.Reason)
 	}
 	if ack.Reason == ReasonUnauthorized {
@@ -190,11 +190,11 @@ func (m *Module) Plan(ctx context.Context, req adapter.PlanRequest) (adapter.Pla
 	return adapter.Plan{Changes: changes}, nil
 }
 
-func (m *Module) seal(namespace, route string, source encryptedhook.Source, op encryptedhook.Op, names []encryptedhook.Name, values []encryptedhook.Value, key string) (Delivery, error) {
+func (m *Module) seal(namespace, route string, source webhookenvelope.Source, op webhookenvelope.Op, names []webhookenvelope.Name, values []webhookenvelope.Value, key string) (Delivery, error) {
 	if names == nil {
-		names = []encryptedhook.Name{}
+		names = []webhookenvelope.Name{}
 	}
-	sealed, err := m.Endpoint.sealer.Seal(encryptedhook.Draft{
+	sealed, err := m.Endpoint.sealer.Seal(webhookenvelope.Draft{
 		TargetID: m.Endpoint.id, InstanceID: m.Endpoint.instanceID, Namespace: namespace, Route: route,
 		Generation: m.Endpoint.generation, Source: source, Op: op, Names: names, Binding: m.Binding,
 		Values: values, IdempotencyKey: key, IssuedAt: m.now(), Lifetime: envelopeLifetime,
@@ -208,20 +208,20 @@ func (m *Module) seal(namespace, route string, source encryptedhook.Source, op e
 type syncContext struct {
 	namespace string
 	route     string
-	source    encryptedhook.Source
+	source    webhookenvelope.Source
 	target    adapter.Target
 	revision  int64
 }
 
-func (m *Module) delivery(sc syncContext, op encryptedhook.Op, surface adapter.Surface, name, value string) (Delivery, error) {
-	key := m.Endpoint.idempotencyKey(encryptedhook.IdempotencyParts{
+func (m *Module) delivery(sc syncContext, op webhookenvelope.Op, surface adapter.Surface, name, value string) (Delivery, error) {
+	key := m.Endpoint.idempotencyKey(webhookenvelope.IdempotencyParts{
 		TargetID: m.Endpoint.id, Fingerprint: m.Endpoint.fingerprint, Route: sc.route, Generation: sc.target.Generation,
 		Revision: sc.revision, Op: op, Surface: string(surface), Name: name,
 	})
-	names := []encryptedhook.Name{{Surface: string(surface), Name: name}}
-	var values []encryptedhook.Value
-	if op == encryptedhook.OpUpsert {
-		values = []encryptedhook.Value{{Surface: string(surface), Name: name, Value: value}}
+	names := []webhookenvelope.Name{{Surface: string(surface), Name: name}}
+	var values []webhookenvelope.Value
+	if op == webhookenvelope.OpUpsert {
+		values = []webhookenvelope.Value{{Surface: string(surface), Name: name, Value: value}}
 	}
 	return m.seal(sc.namespace, sc.route, sc.source, op, names, values, key)
 }
@@ -261,7 +261,7 @@ func (m *Module) Sync(ctx context.Context, req adapter.SyncRequest, journal adap
 	}
 	sc := syncContext{
 		namespace: namespace, route: req.Target.ID, target: req.Target, revision: req.Source.Revision,
-		source: encryptedhook.Source{Org: req.Source.OrgID, Project: req.Source.ProjectID, Environment: req.Source.EnvironmentID, Revision: req.Source.Revision},
+		source: webhookenvelope.Source{Org: req.Source.OrgID, Project: req.Source.ProjectID, Environment: req.Source.EnvironmentID, Revision: req.Source.Revision},
 	}
 	ledger, err := adapter.IndexLedger(req.Ledger)
 	if err != nil {
@@ -288,7 +288,7 @@ func (m *Module) Sync(ctx context.Context, req adapter.SyncRequest, journal adap
 			record = adapter.LedgerEntry{Surface: row.Surface, EffectiveName: row.EffectiveName, State: state}
 			ledger[key] = record
 		}
-		delivery, err := m.delivery(sc, encryptedhook.OpUpsert, row.Surface, row.EffectiveName, row.Value)
+		delivery, err := m.delivery(sc, webhookenvelope.OpUpsert, row.Surface, row.EffectiveName, row.Value)
 		if err != nil {
 			return result, err
 		}
@@ -327,7 +327,7 @@ func (m *Module) Sync(ctx context.Context, req adapter.SyncRequest, journal adap
 	for _, row := range prunes {
 		effect := adapter.Effect{Surface: row.Surface, EffectiveName: row.EffectiveName, Disposition: adapter.Delete}
 		change := adapter.Change{Surface: row.Surface, EffectiveName: row.EffectiveName, Disposition: adapter.Delete}
-		delivery, err := m.delivery(sc, encryptedhook.OpPrune, row.Surface, row.EffectiveName, "")
+		delivery, err := m.delivery(sc, webhookenvelope.OpPrune, row.Surface, row.EffectiveName, "")
 		if err != nil {
 			return result, err
 		}
@@ -350,7 +350,7 @@ func (m *Module) Sync(ctx context.Context, req adapter.SyncRequest, journal adap
 
 // sent is the result of one POST: a verified ack or the delivery error.
 type sent struct {
-	ack encryptedhook.Ack
+	ack webhookenvelope.Ack
 	err error
 }
 
@@ -386,7 +386,7 @@ func (m *Module) dispatch(ctx context.Context, journal adapter.Journal, effect a
 //   - verified conflict: a bare reservation is released with a conflict
 //     artifact; a claimed name keeps its state;
 //   - verified rejection: failure, reservation released.
-func upsertCompletion(ack encryptedhook.Ack, err error, state adapter.LedgerState, missing bool, row adapter.DesiredRow) (adapter.Completion, error) {
+func upsertCompletion(ack webhookenvelope.Ack, err error, state adapter.LedgerState, missing bool, row adapter.DesiredRow) (adapter.Completion, error) {
 	withMissing := func(c adapter.Completion) adapter.Completion {
 		if missing && !c.ReleaseLedger && (c.State == adapter.Owned || c.State == adapter.Dispatched) {
 			c.Missing, c.Finding = true, "owned_missing"
@@ -408,7 +408,7 @@ func upsertCompletion(ack encryptedhook.Ack, err error, state adapter.LedgerStat
 	if outErr == nil {
 		return adapter.Completion{Outcome: adapter.OutcomeSuccess, State: adapter.Owned, ProviderStatus: 200}, nil
 	}
-	completion := adapter.Completion{Outcome: adapter.OutcomeFailure, ProviderStatus: 200, Conflict: ack.Status == encryptedhook.AckConflict}
+	completion := adapter.Completion{Outcome: adapter.OutcomeFailure, ProviderStatus: 200, Conflict: ack.Status == webhookenvelope.AckConflict}
 	if state == adapter.Reserved {
 		completion.ReleaseLedger = true
 	} else {
@@ -417,7 +417,7 @@ func upsertCompletion(ack encryptedhook.Ack, err error, state adapter.LedgerStat
 	return withMissing(completion), outErr
 }
 
-func pruneCompletion(ack encryptedhook.Ack, err error, row adapter.LedgerEntry) (adapter.Completion, error) {
+func pruneCompletion(ack webhookenvelope.Ack, err error, row adapter.LedgerEntry) (adapter.Completion, error) {
 	switch {
 	case errors.Is(err, adapter.ErrAckForged):
 		return adapter.Completion{Outcome: adapter.OutcomeFailure, State: row.State, ProviderStatus: 200}, err
@@ -426,7 +426,7 @@ func pruneCompletion(ack encryptedhook.Ack, err error, row adapter.LedgerEntry) 
 			fmt.Errorf("%w: prune %s %s: %w", adapter.ErrIndeterminate, row.Surface, row.EffectiveName, err)
 	}
 	if outErr := ackError(ack, "prune "+string(row.Surface)+" "+row.EffectiveName); outErr != nil {
-		return adapter.Completion{Outcome: adapter.OutcomeFailure, State: row.State, ProviderStatus: 200, Conflict: ack.Status == encryptedhook.AckConflict}, outErr
+		return adapter.Completion{Outcome: adapter.OutcomeFailure, State: row.State, ProviderStatus: 200, Conflict: ack.Status == webhookenvelope.AckConflict}, outErr
 	}
 	return adapter.Completion{Outcome: adapter.OutcomeSuccess, State: adapter.Released, ProviderStatus: 200}, nil
 }

@@ -6,7 +6,7 @@ cd "$repo_root"
 
 # Compare against the newest stable v1 release (v1.0.0 until a later one is
 # tagged), so fields added in a minor release freeze too.
-freeze_tag=$(git for-each-ref --sort=-v:refname --format='%(refname:short)' 'refs/tags/v1.*' |
+freeze_tag=$(git for-each-ref --sort=-v:refname --format='%(refname:lstrip=2)' 'refs/tags/v1.*' |
 	grep -E '^v1\.[0-9]+\.[0-9]+$' | head -n 1 || true)
 freeze_tag=${freeze_tag:-v1.0.0}
 freeze_ref="refs/tags/$freeze_tag"

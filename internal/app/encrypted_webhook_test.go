@@ -8,18 +8,18 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
 	"github.com/Hikyo-Org/hikyo/internal/adapter/encryptedwebhook"
 	"github.com/Hikyo-Org/hikyo/internal/config"
-	"github.com/Hikyo-Org/hikyo/internal/crypto/encryptedhook"
+	"github.com/Hikyo-Org/hikyo/internal/crypto/webhookenvelope"
 )
 
 func encryptedWebhookRegistry(t *testing.T) *config.EncryptedWebhookConfig {
 	t.Helper()
-	signing, _, err := encryptedhook.GenerateSigningKey()
+	signing, _, err := webhookenvelope.GenerateSigningKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, recipient, _ := encryptedhook.GenerateRecipient()
-	_, ack, _ := encryptedhook.GenerateSigningKey()
-	fp, err := encryptedhook.Fingerprint("https://recv.example", recipient, ack, 1)
+	_, recipient, _ := webhookenvelope.GenerateRecipient()
+	_, ack, _ := webhookenvelope.GenerateSigningKey()
+	fp, err := webhookenvelope.Fingerprint("https://recv.example", recipient, ack, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestEncryptedWebhookFactoryBuildsOnlyInstanceAdminOrigins(t *testing.T) {
 
 func TestEncryptedWebhookActivationRefusesUnconfirmedTrustBoundary(t *testing.T) {
 	registry := encryptedWebhookRegistry(t)
-	_, other, _ := encryptedhook.GenerateRecipient()
+	_, other, _ := webhookenvelope.GenerateRecipient()
 	registry.Targets[0].RecipientKey = other // key swapped without re-confirmation
 	if _, err := activateEncryptedWebhookEndpoints(registry); err == nil || !strings.Contains(err.Error(), "fingerprint") {
 		t.Fatalf("activation = %v, want fingerprint refusal", err)
@@ -71,16 +71,16 @@ func TestEncryptedWebhookActivationRefusesUnconfirmedTrustBoundary(t *testing.T)
 func encryptedWebhookRegistryV2(t *testing.T) *config.EncryptedWebhookConfig {
 	t.Helper()
 	registry := encryptedWebhookRegistry(t)
-	pqPEM, _, err := encryptedhook.GenerateMLDSASigningKey()
+	pqPEM, _, err := webhookenvelope.GenerateMLDSASigningKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, recipient, _ := encryptedhook.GenerateHybridRecipient()
-	_, ackEdText, _ := encryptedhook.GenerateSigningKey()
-	_, ackPQText, _ := encryptedhook.GenerateMLDSASigningKey()
-	ackEd, _ := encryptedhook.ParsePublicKey(ackEdText)
-	ackPQ, _ := encryptedhook.ParseMLDSAPublicKey(ackPQText)
-	fp, err := encryptedhook.FingerprintV2("https://recv2.example", recipient, ackEd, ackPQ, 1)
+	_, recipient, _ := webhookenvelope.GenerateHybridRecipient()
+	_, ackEdText, _ := webhookenvelope.GenerateSigningKey()
+	_, ackPQText, _ := webhookenvelope.GenerateMLDSASigningKey()
+	ackEd, _ := webhookenvelope.ParsePublicKey(ackEdText)
+	ackPQ, _ := webhookenvelope.ParseMLDSAPublicKey(ackPQText)
+	fp, err := webhookenvelope.FingerprintV2("https://recv2.example", recipient, ackEd, ackPQ, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestEncryptedWebhookProtocolTwoActivationRefusesBeforeServing(t *testing.T)
 	for name, edit := range map[string]func(*config.EncryptedWebhookConfig){
 		"response bound under one real acknowledgement": func(c *config.EncryptedWebhookConfig) { c.Targets[1].MaxResponseBytes = 4096 },
 		"fingerprint not reconfirmed after a recipient swap": func(c *config.EncryptedWebhookConfig) {
-			_, c.Targets[1].RecipientKey, _ = encryptedhook.GenerateHybridRecipient()
+			_, c.Targets[1].RecipientKey, _ = webhookenvelope.GenerateHybridRecipient()
 		},
 		"v1 fingerprint pasted onto a v2 target": func(c *config.EncryptedWebhookConfig) {
 			c.Targets[1].ConfirmedFingerprint = c.Targets[0].ConfirmedFingerprint

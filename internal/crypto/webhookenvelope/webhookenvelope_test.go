@@ -1,4 +1,4 @@
-package encryptedhook
+package webhookenvelope
 
 import (
 	"bytes"

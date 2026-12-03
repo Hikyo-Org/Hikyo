@@ -54,7 +54,7 @@ export const RecoveryRequired: Story = {
     await expect(
       await canvas.findByRole('heading', { name: 'Recovery needs a production operator' }),
     ).toBeVisible();
-    await expect(canvas.getByRole('status')).toHaveTextContent(/an operator must recover it/i);
+    await expect(canvas.getByRole('status')).toHaveTextContent(/a production operator must recover it/i);
   },
 };
 

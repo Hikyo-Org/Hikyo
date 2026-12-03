@@ -21683,7 +21683,7 @@ components:
     PersonalValueCount:
       type: object
       additionalProperties: false
-      required: [key_id, name, members, holders, notices, required]
+      required: [key_id, name, holders, notices, required]
       properties:
         key_id: {$ref: "#/components/schemas/ID"}
         name: {type: string, maxLength: 256}

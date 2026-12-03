@@ -327,7 +327,7 @@ instance, epoch, generation, target, issue/expiry times and one-use nonce.
 Attestations expire after 24 hours and are consumed with pending-state creation.
 The signing key is an instance-local operator recovery/attestation key held
 outside the server and deployment controller. Its public key is pinned during
-local instance; rotation requires the prior key or local break-glass custody
+local installation; rotation requires the prior key or local break-glass custody
 and increments the epoch, invalidating pending attestations. Use the configured
 standard signature tooling, not custom cryptographic signing code.
 

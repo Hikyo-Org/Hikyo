@@ -21,7 +21,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
 	"github.com/Hikyo-Org/hikyo/internal/adapter/encryptedwebhook"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
-	"github.com/Hikyo-Org/hikyo/internal/crypto/encryptedhook"
+	"github.com/Hikyo-Org/hikyo/internal/crypto/webhookenvelope"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/encryptedreceiver"
 	"github.com/Hikyo-Org/hikyo/internal/service"
@@ -70,10 +70,10 @@ type swReceiver struct {
 	log     []swRequest
 
 	identityV1, identityV2 string
-	edSender               *encryptedhook.Signer
-	pqSender               *encryptedhook.MLDSASigner
-	ackEd                  *encryptedhook.Signer
-	ackPQ                  *encryptedhook.MLDSASigner
+	edSender               *webhookenvelope.Signer
+	pqSender               *webhookenvelope.MLDSASigner
+	ackEd                  *webhookenvelope.Signer
+	ackPQ                  *webhookenvelope.MLDSASigner
 	recipientV1            string
 	recipientV2            string
 	receiver               *encryptedreceiver.Receiver
@@ -112,26 +112,26 @@ func (w *swWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return w.ResponseWriter.(http.Hijacker).Hijack()
 }
 
-func mustEd(t *testing.T) *encryptedhook.Signer {
+func mustEd(t *testing.T) *webhookenvelope.Signer {
 	t.Helper()
-	pemKey, _, err := encryptedhook.GenerateSigningKey()
+	pemKey, _, err := webhookenvelope.GenerateSigningKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := encryptedhook.ParseSigningKeyPEM(pemKey)
+	s, err := webhookenvelope.ParseSigningKeyPEM(pemKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s
 }
 
-func mustPQ(t *testing.T) *encryptedhook.MLDSASigner {
+func mustPQ(t *testing.T) *webhookenvelope.MLDSASigner {
 	t.Helper()
-	pemKey, _, err := encryptedhook.GenerateMLDSASigningKey()
+	pemKey, _, err := webhookenvelope.GenerateMLDSASigningKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := encryptedhook.ParseMLDSASigningKeyPEM(pemKey)
+	s, err := webhookenvelope.ParseMLDSASigningKeyPEM(pemKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,10 +142,10 @@ func newSWReceiver(t *testing.T) *swReceiver {
 	t.Helper()
 	r := &swReceiver{t: t, edSender: mustEd(t), pqSender: mustPQ(t), ackEd: mustEd(t), ackPQ: mustPQ(t)}
 	var err error
-	if r.identityV1, r.recipientV1, err = encryptedhook.GenerateRecipient(); err != nil {
+	if r.identityV1, r.recipientV1, err = webhookenvelope.GenerateRecipient(); err != nil {
 		t.Fatal(err)
 	}
-	if r.identityV2, r.recipientV2, err = encryptedhook.GenerateHybridRecipient(); err != nil {
+	if r.identityV2, r.recipientV2, err = webhookenvelope.GenerateHybridRecipient(); err != nil {
 		t.Fatal(err)
 	}
 	r.receiver = r.build(true, true, nil)
@@ -181,18 +181,18 @@ func newSWReceiver(t *testing.T) *swReceiver {
 
 // build returns a receiver serving the selected versions with the given
 // sender pairs pinned (nil pins the current pair).
-func (r *swReceiver) build(v1, v2 bool, pairs []encryptedhook.PinnedSenderV2) *encryptedreceiver.Receiver {
+func (r *swReceiver) build(v1, v2 bool, pairs []webhookenvelope.PinnedSenderV2) *encryptedreceiver.Receiver {
 	cfg := encryptedreceiver.Config{TargetID: swTargetID, InstanceID: swInstance, Generation: 1, Bindings: map[string]string{swNamespace: swBinding}}
 	if v1 {
-		cfg.Identity, cfg.AckSigner, cfg.Senders = r.identityV1, r.ackEd, []encryptedhook.PinnedKey{{Key: r.edSender.Public()}}
+		cfg.Identity, cfg.AckSigner, cfg.Senders = r.identityV1, r.ackEd, []webhookenvelope.PinnedKey{{Key: r.edSender.Public()}}
 	}
 	if v2 {
-		signer, err := encryptedhook.NewSignerV2(r.ackEd, r.ackPQ)
+		signer, err := webhookenvelope.NewSignerV2(r.ackEd, r.ackPQ)
 		if err != nil {
 			r.t.Fatal(err)
 		}
 		if pairs == nil {
-			pairs = []encryptedhook.PinnedSenderV2{{Ed: r.edSender.Public(), PQ: r.pqSender.Public()}}
+			pairs = []webhookenvelope.PinnedSenderV2{{Ed: r.edSender.Public(), PQ: r.pqSender.Public()}}
 		}
 		cfg.HybridIdentity, cfg.AckSignerV2, cfg.SendersV2 = r.identityV2, signer, pairs
 	}
@@ -237,9 +237,9 @@ type swRegistry struct {
 	endpoint *encryptedwebhook.Endpoint
 }
 
-func (g *swRegistry) v2(generation int64, ed *encryptedhook.Signer, pq *encryptedhook.MLDSASigner) *encryptedwebhook.Endpoint {
+func (g *swRegistry) v2(generation int64, ed *webhookenvelope.Signer, pq *webhookenvelope.MLDSASigner) *encryptedwebhook.Endpoint {
 	g.t.Helper()
-	fp, err := encryptedhook.FingerprintV2(g.recv.origin, g.recv.recipientV2, g.recv.ackEd.Public(), g.recv.ackPQ.Public(), generation)
+	fp, err := webhookenvelope.FingerprintV2(g.recv.origin, g.recv.recipientV2, g.recv.ackEd.Public(), g.recv.ackPQ.Public(), generation)
 	if err != nil {
 		g.t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func (g *swRegistry) v2(generation int64, ed *encryptedhook.Signer, pq *encrypte
 
 func (g *swRegistry) v1(generation int64) *encryptedwebhook.Endpoint {
 	g.t.Helper()
-	fp, err := encryptedhook.Fingerprint(g.recv.origin, g.recv.recipientV1, g.recv.ackEd.Public().String(), generation)
+	fp, err := webhookenvelope.Fingerprint(g.recv.origin, g.recv.recipientV1, g.recv.ackEd.Public().String(), generation)
 	if err != nil {
 		g.t.Fatal(err)
 	}
@@ -438,7 +438,7 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 		t.Fatalf("receiver decrypted %q, want %q", value(), swPlain1)
 	}
 	for _, p := range recv.paths() {
-		if p != encryptedhook.SyncPathV2 {
+		if p != webhookenvelope.SyncPathV2 {
 			t.Fatalf("a request left the version 2 route: %s", p)
 		}
 	}
@@ -463,7 +463,7 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 		if e.status != http.StatusOK {
 			return fmt.Sprintf("http-%d", e.status)
 		}
-		ack, err := encryptedhook.ParseAckV2(e.resp)
+		ack, err := webhookenvelope.ParseAckV2(e.resp)
 		if err != nil {
 			return "unparsed"
 		}
@@ -485,9 +485,9 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 		t.Helper()
 		applies := map[string]int{}
 		for _, e := range logFrom(0) {
-			if e.path == encryptedhook.SyncPathV2 && statusOf(e) == string(encryptedhook.AckApplied) {
+			if e.path == webhookenvelope.SyncPathV2 && statusOf(e) == string(webhookenvelope.AckApplied) {
 				if e.resp != nil {
-					if env, err := encryptedhook.ParseEnvelopeV2(e.body); err == nil && env.Op != encryptedhook.OpProbe {
+					if env, err := webhookenvelope.ParseEnvelopeV2(e.body); err == nil && env.Op != webhookenvelope.OpProbe {
 						applies[env.IdempotencyKey]++
 					}
 				}
@@ -504,10 +504,10 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 	// already_applied without a second effect.
 	captured := logFrom(recv.requests() - 1)[0]
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, encryptedhook.SyncPathV2, bytes.NewReader(captured.body))
-	req.Header.Set("Content-Type", encryptedhook.ContentTypeV2)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, webhookenvelope.SyncPathV2, bytes.NewReader(captured.body))
+	req.Header.Set("Content-Type", webhookenvelope.ContentTypeV2)
 	recv.receiver.ServeHTTP(rec, req)
-	if ack, err := encryptedhook.ParseAckV2(rec.Body.Bytes()); err != nil || ack.Status != encryptedhook.AckAlreadyApplied {
+	if ack, err := webhookenvelope.ParseAckV2(rec.Body.Bytes()); err != nil || ack.Status != webhookenvelope.AckAlreadyApplied {
 		t.Fatalf("duplicate delivery answered %q (%v)", rec.Body.String(), err)
 	}
 	if applied() != appliedAfterFirst || value() != swPlain1 {
@@ -565,7 +565,7 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 			answers = append(answers, statusOf(e))
 		}
 	}
-	if len(answers) < 2 || answers[0] != "unparsed" && answers[0] != "http-0" || answers[len(answers)-1] != string(encryptedhook.AckAlreadyApplied) {
+	if len(answers) < 2 || answers[0] != "unparsed" && answers[0] != "http-0" || answers[len(answers)-1] != string(webhookenvelope.AckAlreadyApplied) {
 		t.Fatalf("answers for the key whose acknowledgement was lost = %v, want the dropped attempt then already_applied", answers)
 	}
 	if got := queryInt(t, db, fmt.Sprintf(`SELECT COUNT(*) FROM adapter_effects e JOIN audit_tenant_events o ON o.id=e.outcome_audit_id WHERE e.target_id='%s' AND e.outcome='unknown' AND o.type='adapter.push_outcome'`, target.ID)); got == 0 {
@@ -601,7 +601,7 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("the first revision 3 request never reached the receiver")
 	}
-	recv.swap(recv.build(false, true, []encryptedhook.PinnedSenderV2{
+	recv.swap(recv.build(false, true, []webhookenvelope.PinnedSenderV2{
 		{Ed: recv.edSender.Public(), PQ: recv.pqSender.Public(), NotAfter: time.Now().Add(-time.Hour)}, // the receiver judges with real time
 		{Ed: nextEd.Public(), PQ: nextPQ.Public()},
 	}), true)
@@ -636,8 +636,8 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 			break
 		}
 	}
-	retryEnv, err := encryptedhook.ParseEnvelopeV2(retry.body)
-	if err != nil || retryEnv.KeyIDEd25519 != nextEd.Public().IDV2() || retryEnv.KeyIDMLDSA65 != nextPQ.Public().ID() || statusOf(retry) != string(encryptedhook.AckApplied) {
+	retryEnv, err := webhookenvelope.ParseEnvelopeV2(retry.body)
+	if err != nil || retryEnv.KeyIDEd25519 != nextEd.Public().IDV2() || retryEnv.KeyIDMLDSA65 != nextPQ.Public().ID() || statusOf(retry) != string(webhookenvelope.AckApplied) {
 		t.Fatalf("retry of the held key under the new pair = %+v, status %q", retryEnv.KeyIDEd25519, statusOf(retry))
 	}
 
@@ -683,7 +683,7 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 	stalledKey := keyOf(logFrom(takeoverFrom)[0])
 	var sawAlreadyApplied bool
 	for _, e := range logFrom(takeoverFrom) {
-		sawAlreadyApplied = sawAlreadyApplied || keyOf(e) == stalledKey && statusOf(e) == string(encryptedhook.AckAlreadyApplied)
+		sawAlreadyApplied = sawAlreadyApplied || keyOf(e) == stalledKey && statusOf(e) == string(webhookenvelope.AckAlreadyApplied)
 	}
 	if !sawAlreadyApplied {
 		t.Fatal("node 2's retry of the applied-but-unacknowledged effect was not answered already_applied")
@@ -698,8 +698,8 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 	// retries as version 2; no version 1 request is ever sent. Re-upgrading
 	// the receiver converges it. The retired sender pair stays pinned with a
 	// not_after in the past from here on.
-	retiredPin := encryptedhook.PinnedSenderV2{Ed: recv.edSender.Public(), PQ: recv.pqSender.Public(), NotAfter: time.Now().Add(-time.Hour)}
-	currentPin := encryptedhook.PinnedSenderV2{Ed: nextEd.Public(), PQ: nextPQ.Public()}
+	retiredPin := webhookenvelope.PinnedSenderV2{Ed: recv.edSender.Public(), PQ: recv.pqSender.Public(), NotAfter: time.Now().Add(-time.Hour)}
+	currentPin := webhookenvelope.PinnedSenderV2{Ed: nextEd.Public(), PQ: nextPQ.Public()}
 	recv.swap(recv.build(true, false, nil), true)
 	skewFrom := recv.requests()
 	publish("sw-plaintext-skew")
@@ -709,12 +709,12 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 		t.Fatal("no delivery attempt reached the version 1 only receiver: the phase proved nothing")
 	}
 	for _, e := range skewed {
-		if e.path != encryptedhook.SyncPathV2 || e.status != http.StatusNotFound {
+		if e.path != webhookenvelope.SyncPathV2 || e.status != http.StatusNotFound {
 			t.Fatalf("a protocol 2 target sent %s and was answered %d: it must send only version 2 and be refused", e.path, e.status)
 		}
 	}
 	outboxPending("version 1 only receiver")
-	recv.swap(recv.build(true, true, []encryptedhook.PinnedSenderV2{retiredPin, currentPin}), true)
+	recv.swap(recv.build(true, true, []webhookenvelope.PinnedSenderV2{retiredPin, currentPin}), true)
 	advance(adapter.LeaseTime + time.Minute)
 	drain(worker)
 	converged(5, "after the receiver is upgraded again")
@@ -741,7 +741,7 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 		t.Fatal("the retired pair never reached the receiver: the phase proved nothing")
 	}
 	for _, e := range retired {
-		env, err := encryptedhook.ParseEnvelopeV2(e.body)
+		env, err := webhookenvelope.ParseEnvelopeV2(e.body)
 		if err != nil || env.KeyIDEd25519 != recv.edSender.Public().IDV2() || statusOf(e) != "http-400" {
 			t.Fatalf("retired pair request answered %q", statusOf(e))
 		}
@@ -772,7 +772,7 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 
 func idemOfV2Body(t *testing.T, body []byte) string {
 	t.Helper()
-	e, err := encryptedhook.ParseEnvelopeV2(body)
+	e, err := webhookenvelope.ParseEnvelopeV2(body)
 	if err != nil {
 		t.Fatal(err)
 	}

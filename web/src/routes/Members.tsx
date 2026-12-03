@@ -1484,8 +1484,8 @@ export function GrantModal({
         >
           <option value="">Choose a template…</option>
           {templates.map((template) => (
-            <option key={templateLabel(template.id)} value={template.id}>
-              {template.id}
+            <option key={template.id} value={template.id}>
+              {templateLabel(template.id)}
             </option>
           ))}
         </Select>

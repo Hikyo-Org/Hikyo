@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Hikyo-Org/hikyo/internal/crypto/encryptedhook"
+	"github.com/Hikyo-Org/hikyo/internal/crypto/webhookenvelope"
 	"github.com/Hikyo-Org/hikyo/internal/encryptedreceiver"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
@@ -45,11 +45,11 @@ func TestKeygenFingerprintAndConfigRoundTrip(t *testing.T) {
 	if err := run([]string{"fingerprint", "-origin", "https://recv.example", "-recipient", recipient, "-ack-key", ack}, &out); err != nil {
 		t.Fatal(err)
 	}
-	want, _ := encryptedhook.Fingerprint("https://recv.example", recipient, ack, 1)
+	want, _ := webhookenvelope.Fingerprint("https://recv.example", recipient, ack, 1)
 	if strings.TrimSpace(out.String()) != want {
 		t.Fatalf("fingerprint = %q, want %q", out.String(), want)
 	}
-	_, sender, _ := encryptedhook.GenerateSigningKey()
+	_, sender, _ := webhookenvelope.GenerateSigningKey()
 	cfg, _ := json.Marshal(map[string]any{
 		"target_id": "payments", "instance_id": "hikyo", "generation": 1,
 		"identity_file": "identity.age", "ack_key_file": "ack.pem",
@@ -156,9 +156,9 @@ func TestProtocolTwoKeygenFingerprintAndPQRequiredReceiver(t *testing.T) {
 	if err := run([]string{"fingerprint", "-protocol", "2", "-origin", "https://recv.example", "-recipient", pub["recipient_key"], "-ack-key", pub["ack_key"], "-ack-key-mldsa65", pub["ack_key_mldsa65"], "-generation", "4"}, &out); err != nil {
 		t.Fatal(err)
 	}
-	ed, _ := encryptedhook.ParsePublicKey(pub["ack_key"])
-	pq, _ := encryptedhook.ParseMLDSAPublicKey(pub["ack_key_mldsa65"])
-	want, err := encryptedhook.FingerprintV2("https://recv.example", pub["recipient_key"], ed, pq, 4)
+	ed, _ := webhookenvelope.ParsePublicKey(pub["ack_key"])
+	pq, _ := webhookenvelope.ParseMLDSAPublicKey(pub["ack_key_mldsa65"])
+	want, err := webhookenvelope.FingerprintV2("https://recv.example", pub["recipient_key"], ed, pq, 4)
 	if err != nil || strings.TrimSpace(out.String()) != want {
 		t.Fatalf("fingerprint = %q, want %q (%v)", out.String(), want, err)
 	}
@@ -197,8 +197,8 @@ func TestProtocolTwoKeygenFingerprintAndPQRequiredReceiver(t *testing.T) {
 	}
 	// The version 1 route does not exist on a PQ-required receiver.
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, encryptedhook.SyncPath, strings.NewReader("{}"))
-	req.Header.Set("Content-Type", encryptedhook.ContentType)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, webhookenvelope.SyncPath, strings.NewReader("{}"))
+	req.Header.Set("Content-Type", webhookenvelope.ContentType)
 	receiver.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("v1 route on a PQ-required receiver = %d", rec.Code)

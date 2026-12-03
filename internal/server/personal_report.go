@@ -23,7 +23,7 @@ func (a *API) ListPersonalValueCounts(ctx context.Context, req apigen.ListPerson
 // personalValueCountView answers the count under both names: `holders` is the
 // deprecated alias of `members`, kept until v2 so existing clients keep working.
 func personalValueCountView(c service.PersonalCount) apigen.PersonalValueCount {
-	return apigen.PersonalValueCount{KeyId: c.KeyID, Name: c.Name, Members: c.Members, Holders: c.Members, Notices: c.Notices, Required: c.Required}
+	return apigen.PersonalValueCount{KeyId: c.KeyID, Name: c.Name, Members: new(c.Members), Holders: c.Members, Notices: c.Notices, Required: c.Required}
 }
 
 func (a *API) GetPersonalOffboardingReport(ctx context.Context, req apigen.GetPersonalOffboardingReportRequestObject) (apigen.GetPersonalOffboardingReportResponseObject, error) {

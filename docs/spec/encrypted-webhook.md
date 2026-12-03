@@ -4,7 +4,7 @@
 
 Status: normative for the `encrypted-webhook` deployment adapter (`sealed-webhook` on the v1 API; [#163](https://github.com/Hikyo-Org/Hikyo/issues/163)).
 Owning ADR: [deployment-adapter.md](../adr/deployment-adapter.md), declared amendment of 2026-09-26.
-Reference implementation: `internal/crypto/encryptedhook` (all cryptography),
+Reference implementation: `internal/crypto/webhookenvelope` (all cryptography),
 `internal/adapter/encryptedwebhook` (sender), `internal/encryptedreceiver` and
 `cmd/hikyo-receiver-example` (receiver).
 
@@ -96,7 +96,7 @@ the domain string `hikyo/sealed-webhook/envelope/v1`, `v`, `target_id`,
 `names`, then `surface` and `name` for each entry, the raw ciphertext bytes,
 `idempotency_key`, `issued_at`, `expires_at`, `key_id`. This is the same
 injective encoding as the encryption-model AAD schema. A frozen known-answer
-vector lives in `internal/crypto/encryptedhook/encryptedhook_test.go`.
+vector lives in `internal/crypto/webhookenvelope/webhookenvelope_test.go`.
 
 **Payload.** The ciphertext decrypts to JSON:
 
@@ -526,7 +526,7 @@ already recorded are exposed to a recording adversary.
 
 ### 11.9 Published vectors
 
-[`internal/crypto/encryptedhook/testdata/sealed-webhook-v2-vectors.json`](../../internal/crypto/encryptedhook/testdata/sealed-webhook-v2-vectors.json)
+[`internal/crypto/webhookenvelope/testdata/sealed-webhook-v2-vectors.json`](../../internal/crypto/webhookenvelope/testdata/sealed-webhook-v2-vectors.json)
 is the protocol vector: one envelope and its acknowledgement, the pinned public
 keys, the key ids, recipient id, fingerprint and destination id they derive, the
 exact signed bytes of both messages in hex, and negative bodies with the error
