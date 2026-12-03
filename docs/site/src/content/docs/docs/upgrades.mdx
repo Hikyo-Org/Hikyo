@@ -7,6 +7,24 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
+## MCP SDK upgrade notes
+
+The MCP server now uses Go SDK v1.9.0. Three things change for clients:
+
+- When a tool's output does not match its published schema, the JSON-RPC error
+  code is `-32603` instead of `0`. The HTTP status stays 200.
+- Large whole numbers in results are exact. Earlier releases could round them.
+- The text of a refusal may spell a number differently, for example `1000000`
+  instead of `1e+06`. Do not match on refusal text.
+
+`hikyo_list_definitions` now works in projects where a key has a `json_schema`.
+Earlier releases refused the whole list. The list still fails if a `json_schema`
+holds a number too large for a 64-bit float, such as `1e400`. The tool's
+published output schema now says `json_schema` is an object or a boolean. Clients
+that cache tool schemas should reload them.
+
+See [MCP](/docs/mcp/).
+
 ## Scheduled rotation upgrade notes
 
 A scheduled credential rotation that an earlier release only recorded now runs

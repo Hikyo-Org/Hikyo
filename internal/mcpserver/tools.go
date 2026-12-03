@@ -128,11 +128,16 @@ type (
 )
 
 func (p *pageSizeInput) UnmarshalJSON(data []byte) error {
-	var value int
+	// The advertised schema is a JSON Schema integer, which includes 25.0 and
+	// 1e1. The SDK passes numbers on as the client spelled them.
+	var value float64
 	if err := json.Unmarshal(data, &value); err != nil {
 		return err
 	}
-	p.value = value
+	if value != math.Trunc(value) || value < math.MinInt32 || value > math.MaxInt32 {
+		return ErrInvalidArgument
+	}
+	p.value = int(value)
 	p.set = true
 	return nil
 }
