@@ -103,8 +103,8 @@ owner's answers of 2026-12-03, relayed by the parent, belong to the same round. 
 3, 8, 11, 12, 14, 15, 18, O1 and O2, and nothing else. Later the same day the owner answered
 Q1 to Q10: see "The saved route and the owner's second answers" below. The earlier parent approvals of rounds 17 and 18 are not owner approvals.
 
-Nothing is pushed, and no thread is answered or resolved. Dev 53ce1f21b is merged into this
-local branch (bfe520447). Newer dev commits are not.
+Nothing is pushed, and no thread is answered or resolved. Dev 53ce1f21b (bfe520447) and dev
+94290916b (dedd71e71) are merged into this local branch. Newer dev commits are not.
 
 ### Verdicts
 
@@ -323,6 +323,45 @@ Not fixed, with the reviewer's reasons:
 | M4 test on mutant `p-expired-mismatch-ok`, then on the code | fails, then passes |
 | M2 test on a rollback that ignores revoked bridges, then on the code | fails, then passes. The old test passes on that mutant |
 | rehearsal with the engine check removed, then on the script | exit 1 (`NOT REFUSED`), then exit 0, also in a folder with a space |
+
+### The saved route and the owner's second answers
+
+The owner answered Q1 to Q10 on 2026-12-03, relayed by the parent.
+
+| Question | Answer | Commit |
+|---|---|---|
+| Q1, Q2 | `hikyo upgrade` uses only the proxy that the host file names. The caller's environment has no effect on the check. Nothing is handed over. | eb6ef67b6 |
+| Q3 | The saved route design is approved as written. | f00d8690d, 15d9d2154, 8d31e4f27 |
+| Q4 | If the file cannot be written, the coordinator refuses before anything changes. The gate warns and continues. | 15d9d2154, 8d31e4f27 |
+| Q5 | A broken file gives a warning, and then today's search. | 15d9d2154 |
+| Q6 | The startup check follows the gate's rule. It does not ask again whether the bridge had expired when the evidence was issued. Revoked, retired and v1 bridges are still refused. | c96cfc3a4 |
+| Q7 | The fallback search does not change. | none |
+| Q8 | The dropped settings stay as they are. See D above. | none |
+| Q9 | Rollback stays as it is. See M2 above. | handoff text only |
+| Q10 | Revocation files owned by root: to be proven on Linux, then fixed here after a design is approved. | none yet, another helper works on it |
+
+The saved route is the ordered list of steps, in the file `upgrade-route.json` (gate) or
+`operation-route.json` (coordinator). The file is not signed. It only says which path to try. The
+path counts only if it exists in the signed graph and its digest equals the admitted digest.
+
+Limits:
+
+- It helps only upgrades that a program with this change admitted.
+- For an admitted upgrade without a usable file, the startup check now searches as the gate does.
+  The search limits of 14 and 15 can then refuse an upgrade that the old check accepted.
+- Recovery resume has no steps, so the file has no effect there.
+- A wrong owner or mode of the file costs only the shortcut. The search still runs.
+- At 15d9d2154 and 8d31e4f27, `TestUpgradeConfigurationPreflightPreservesInstalledAuthority` fails,
+  because it expected one file in the state folder. c96cfc3a4 fixes the test.
+- `RunAutomaticUpgrade` needs root on a Linux host. A test reads its source to check the order.
+
+Not changed, because they have no host file: the gate at `server` and `migrate`, the evidence
+commands, the startup check, the unattended container upgrade and the container security image
+staging. They still use the proxy of their own process.
+
+Every behaviour change has a test that failed before it. Of 60 mutants, 59 are caught. The one
+left drops `!preparing` in the startup check. It is the same change as `O1a` (N6): only the
+message differs. No migration and no generated file changes.
 
 ### Probe sources
 
