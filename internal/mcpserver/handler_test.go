@@ -816,6 +816,29 @@ func TestEmptyToolNameIsRefusedAfterTheBearerCheck(t *testing.T) {
 	}
 }
 
+func TestEmptyNameRefusalAppliesOnlyToToolCalls(t *testing.T) {
+	registry, seen := testRegistry(t, "echo")
+	h := testHandler(t, registry)
+	for _, method := range []string{"server/discover", "tools/list"} {
+		body := modernBody(1, method, "", "")
+		for _, sent := range [][]byte{body, bytes.Replace(body, []byte(`"params":{`), []byte(`"params":{"name":"",`), 1)} {
+			rec := serve(t, h, request(http.MethodPost, "https://hikyo.example.com/mcp", method, "", sent))
+			if rec.Code != http.StatusOK {
+				t.Errorf("%s without a name = %d %q", method, rec.Code, rec.Body.String())
+			}
+		}
+	}
+	if rec := serve(t, h, codexRequest(`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`)); rec.Code != http.StatusOK {
+		t.Errorf("codex tools/list = %d %q", rec.Code, rec.Body.String())
+	}
+	call := request(http.MethodPost, "https://hikyo.example.com/mcp", "tools/call", "echo", modernBody(1, "tools/call", "echo", `{"value":"ok"}`))
+	call.Header.Set("Authorization", "Bearer token")
+	if rec := serve(t, h, call); rec.Code != http.StatusOK {
+		t.Errorf("named call = %d %q", rec.Code, rec.Body.String())
+	}
+	<-seen
+}
+
 func TestNotificationStillRequiresMethodHeader(t *testing.T) {
 	req := request(http.MethodPost, "https://hikyo.example.com/mcp", "tools/list", "", bytes.Replace(modernBody(1, "tools/list", "", ""), []byte(`"id":1,`), nil, 1))
 	req.Header.Del("Mcp-Method")

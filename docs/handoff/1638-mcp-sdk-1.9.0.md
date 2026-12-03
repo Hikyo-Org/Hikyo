@@ -11,7 +11,7 @@ upgrade properly instead of reverting.
 - The pin stays exact, now at v1.9.0. No other dependency changes.
 - The ADR's policy does not change.
 - Three SDK changes would have changed behaviour. They are fixed here, with tests.
-- One error code still changes. See "Remaining differences".
+- The owner accepted three remaining differences on 3 December 2026.
 
 ## How it was reviewed
 
@@ -29,16 +29,20 @@ upgrade properly instead of reverting.
 | --- | --- | --- | --- |
 | The header check now decodes `Mcp-Name` (#1242) | Hikyo also wrote the decoded name back, so a name that looks encoded was decoded twice. It got `-32020` instead of `-32602 unknown tool`. No tool ran. | Hikyo passes the header on as sent and keeps its own check | `TestEncodedLookingToolNameIsDecodedOnce` |
 | Tool arguments keep the client's number spelling (#1239, #1462) | `page_size` `1.0` or `1e1` was refused, although the advertised schema says integer, which includes them | `page_size` accepts every whole-number spelling | `TestPageSizeAcceptsEveryWholeNumberSpelling` |
-| An empty `Mcp-Name` is accepted (#1289) | An empty tool name got `-32602` instead of `-32020`. No tool ran. | Hikyo refuses it itself, after the bearer check | `TestEmptyToolNameIsRefusedAfterTheBearerCheck` |
+| An empty `Mcp-Name` is accepted (#1289) | An empty tool name got `-32602` instead of `-32020`. No tool ran. | Hikyo refuses it itself, after the bearer check, for `tools/call` only | `TestEmptyToolNameIsRefusedAfterTheBearerCheck`, `TestEmptyNameRefusalAppliesOnlyToToolCalls` |
 
 Each test fails on v1.9.0 without its fix.
 
+v1.8.0 refused every empty name too, so this refuses nothing that v1.8.0 accepted.
+The refusal text differs.
+
 ## Remaining differences
+
+The owner accepted these on 3 December 2026.
 
 - **Error code:** when a tool's output does not match its schema, the JSON-RPC
   error code is now `-32603` (internal error) instead of `0`. HTTP stays 200.
-  Today `hikyo_list_definitions` reaches this for a key whose rule has a
-  `json_schema`. That listing failed on v1.8.0 too, and is a separate bug.
+  `TestOutputSchemaMismatchIsAnInternalError` pins the code.
 - **Numbers:** large whole numbers in results are exact instead of rounded.
 - **Wording:** refusals print numbers differently, for example `1000000` instead
   of `1e+06`. The text for request id `1e400` also changed.

@@ -57,6 +57,11 @@ The SDK also passes numbers on as the client spelled them, so Hikyo itself
 accepts every whole-number spelling of `page_size`. The
 [v1.9.0 review](../handoff/1638-mcp-sdk-1.9.0.md) records the changes checked.
 
+On 3 December 2026 the owner accepted three changes that come with v1.9.0: a tool
+whose output does not match its schema answers JSON-RPC `-32603` instead of `0`;
+large whole numbers in results are exact; and refusal texts may spell numbers
+differently. HTTP status and acceptance do not change.
+
 The normative and only accepted protocol is `2026-07-28`. The migration policy
 is explicit refusal, not accidental partial compatibility: `2025-11-25` and
 older clients receive the pinned unsupported-version error and operator-facing
