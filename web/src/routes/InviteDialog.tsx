@@ -59,7 +59,7 @@ export function InviteDialog({
     const doneText =
       template === ''
         ? `Invited ${handle} at ${scopeName} with no grants yet: they can sign in once they establish a credential, and see nothing until someone grants them something. The authority was shown once.`
-        : `Invited ${handle} at ${scopeName} as ${template}. The authority was shown once; if it lapses, reset their credential.`;
+        : `Invited ${handle} at ${scopeName} as ${templateLabel(template)}. The authority was shown once; if it lapses, reset their credential.`;
     return (
       <IssuedAuthorityDialog
         title={`Invitation for ${handle}`}

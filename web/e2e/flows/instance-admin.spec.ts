@@ -510,7 +510,7 @@ test.describe('instance administration', () => {
       await expect(page.getByRole('dialog')).toBeHidden();
       await expectStatusIsTextAndAria(
         page,
-        page.locator('.notice').filter({ hasText: `Invited ${username} at Instance as operator` }),
+        page.locator('.notice').filter({ hasText: `Invited ${username} at Instance as Instance administrator` }),
       );
       // Every expanded line is the inviter's, at instance scope.
       const row = page.locator('.access-person').filter({ has: page.locator(`.member-name[title="${principal}"]`) });

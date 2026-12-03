@@ -83,8 +83,8 @@ interrupted provider ceremony after the upgrade.
 The earlier migration `00044_retire_oidc_provisioning` removed the legacy OIDC
 JIT policy. Existing provisioned accounts and explicit identity links remain.
 Migration `00058_registration_switch` does not fold that retired policy into
-registration, reread its old column or remove its audit history again. An
-instance administrator must explicitly create and enable a
+registration, reread its old column or remove its audit history again. A
+member manager of the organisation or the instance must explicitly create and enable a
 [registration policy](/docs/social-signin/#open-registration-deliberately) to
 admit unknown identities. Existing linked identities continue through ordinary
 sign-in. Review these changes when your upgrade route crosses those migrations,
@@ -142,9 +142,9 @@ rewrapped the next time `sudo hikyo upgrade` runs from a terminal; it asks for
 the passphrase once more and never again. This explicitly chosen local custody
 model does not provide an off-host recovery copy. Preserve the encrypted vault
 together with the root key through your recovery process. The server cannot reach
-this root-only vault, so `hikyo rotate-root-key` does not re-seal it: after a
+this root-only vault, so `hikyo rotate-root-key` does not re-encrypt it: after a
 root rotation `sudo hikyo upgrade` reports that custody did not open under the
-root key in use. Keep the retired root key until a host re-seal procedure is
+root key in use. Keep the retired root key until a host re-encryption procedure is
 documented.
 After each completed upgrade the command keeps only the encrypted backup taken
 before the current schema under `/var/lib/hikyo-upgrade`; earlier `backup-*`,

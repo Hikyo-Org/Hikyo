@@ -37,7 +37,7 @@ secret derived from its root key. A compromised runtime that can read that root
 key also has recovery authority. Keep the encrypted vault and root key in your
 recovery process; local custody does not provide an off-host copy.
 
-`hikyo rotate-root-key --prepare` re-seals this vault under the new root key
+`hikyo rotate-root-key --prepare` re-encrypts this vault under the new root key
 beside the current one, so it opens under either root while the rotation is in
 flight. `--finalize` makes the new root the only one that opens it and replaces
 the root escrow inside it. Finalize is refused, keeping the old root wrapper, if
