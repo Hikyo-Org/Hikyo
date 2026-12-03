@@ -798,6 +798,41 @@ func TestEncodedLookingToolNameIsDecodedOnce(t *testing.T) {
 	}
 }
 
+func TestEmptyToolNameIsRefusedAfterTheBearerCheck(t *testing.T) {
+	registry, _ := testRegistry(t, "echo")
+	h := testHandler(t, registry)
+	for _, header := range []string{"", "=?base64??="} {
+		for bearer, want := range map[string]int{"": http.StatusUnauthorized, "Bearer token": http.StatusBadRequest} {
+			req := request(http.MethodPost, "https://hikyo.example.com/mcp", "tools/call", "", modernBody(1, "tools/call", "", `{}`))
+			req.Header.Set("Mcp-Name", header)
+			if bearer != "" {
+				req.Header.Set("Authorization", bearer)
+			}
+			rec := serve(t, h, req)
+			if rec.Code != want || (want == http.StatusBadRequest && !strings.Contains(rec.Body.String(), `"code":-32020`)) {
+				t.Errorf("Mcp-Name %q bearer %q = %d %q, want %d", header, bearer, rec.Code, rec.Body.String(), want)
+			}
+		}
+	}
+}
+
+func TestNotificationStillRequiresMethodHeader(t *testing.T) {
+	req := request(http.MethodPost, "https://hikyo.example.com/mcp", "tools/list", "", bytes.Replace(modernBody(1, "tools/list", "", ""), []byte(`"id":1,`), nil, 1))
+	req.Header.Del("Mcp-Method")
+	rec := serve(t, testHandler(t, nil), req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":-32020`) {
+		t.Fatalf("notification without Mcp-Method = %d %q, want 400 -32020", rec.Code, rec.Body.String())
+	}
+}
+
+func TestInitializeIsRefusedBeforeTheSDK(t *testing.T) {
+	req := request(http.MethodPost, "https://hikyo.example.com/mcp", "initialize", "", modernBody(1, "initialize", "", ""))
+	rec := serve(t, testHandler(t, nil), req)
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":-32601`) {
+		t.Fatalf("initialize = %d %q, want 404 -32601", rec.Code, rec.Body.String())
+	}
+}
+
 func TestCancellationReachesRegisteredOperation(t *testing.T) {
 	registry := NewRegistry()
 	started := make(chan struct{})

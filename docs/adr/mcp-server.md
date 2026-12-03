@@ -55,7 +55,7 @@ comparing. Hikyo keeps its own sentinel-decoding check, which refuses bad names
 before admission, and passes the header on as sent so a name is decoded once.
 The SDK also passes numbers on as the client spelled them, so Hikyo itself
 accepts every whole-number spelling of `page_size`. The
-[v1.9.0 review](../handoff/1638-mcp-sdk-1.9.0.md) records each change.
+[v1.9.0 review](../handoff/1638-mcp-sdk-1.9.0.md) records the changes checked.
 
 The normative and only accepted protocol is `2026-07-28`. The migration policy
 is explicit refusal, not accidental partial compatibility: `2025-11-25` and

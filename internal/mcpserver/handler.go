@@ -346,6 +346,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeUnauthorized(w)
 		return
 	}
+	if requestedName == "" {
+		// SDK v1.9.0 accepts an empty Mcp-Name; Hikyo keeps refusing it, and only
+		// after the bearer check, so a caller without one still gets the 401.
+		writeRPCError(w, http.StatusBadRequest, envelope.ID, -32020, "protocol mirror headers do not match request", nil)
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, ToolExecutionTimeout)
 	defer cancel()
 	state := &callState{}

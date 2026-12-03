@@ -261,6 +261,16 @@ func TestPageSizeAcceptsEveryWholeNumberSpelling(t *testing.T) {
 	}
 }
 
+// The advertised schema refuses these first; this covers the decoder itself.
+func TestPageSizeDecoderRefusesFractionsAndHugeNumbers(t *testing.T) {
+	for _, size := range []string{"1.5", "1e300", "-1e300"} {
+		var input pageSizeInput
+		if err := input.UnmarshalJSON([]byte(size)); !errors.Is(err, ErrInvalidArgument) || input.set {
+			t.Errorf("page_size %s = %+v, %v, want ErrInvalidArgument", size, input, err)
+		}
+	}
+}
+
 func TestSharedAdmissionLimitUsesUniformHTTP429(t *testing.T) {
 	services := envServices(env("a"))
 	services.Admission = fakeAdmission{err: fmt.Errorf("shared coordinator: %w", admission.ErrOverloaded)}
