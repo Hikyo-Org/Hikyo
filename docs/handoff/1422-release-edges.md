@@ -288,7 +288,7 @@ Not checked here: the full batch, hosted CI, and `RunAutomaticUpgrade` on a real
 ### Review of 628bb2941
 
 A fresh review found 4 Minor and 7 Nit items. The owner approved one round to fix and review
-(2026-12-03, relayed by the parent). The owner decided D, M2, the proxy handover and the saved
+(2026-12-03, relayed by the parent). The owner asked for D, M2, the proxy handover and the saved
 route with the startup check. The parent agent decided M1, M3, M4, N3 and N4.
 
 - **D: no change, the owner must decide.** Dropping the two settings has no effect that can be
