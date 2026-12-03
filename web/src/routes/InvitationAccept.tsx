@@ -112,7 +112,7 @@ export function InvitationAccept() {
   if (outcome.success) {
     const { org_name: org, template, signed_out: signedOut } = outcome.data.joined;
     body = <>
-      <Alert tone="done">You joined {org} as {template}.</Alert>
+      <Alert tone="done">You joined {org} as {templateLabel(template)}.</Alert>
       {signedOut ? <>
         <p>Accepting ended all your sessions, so sign in again to continue.</p>
         <Link className="btn btn--primary" to={login}>Sign in</Link>
