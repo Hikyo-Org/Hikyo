@@ -243,16 +243,16 @@ proposal)
 	check_authorized "$new/metadata.json"
 	policy_digest=$(sha256_of "$new/stable-policy.json")
 	count=0
-	listed=
+	set --
 	for digest in $new_bridges; do
 		count=$((count + 1))
 		statement="$new/bridges/$digest/statement.json"
-		listed="$listed $statement"
+		set -- "$@" "$statement"
 		check "$digest: the stable policy does not list it (it would change the digest the statement binds)" jq -e --arg d "$digest" '(.bridges // []) | index($d) | not' "$new/stable-policy.json"
 		check "$digest: recovery signature verifies" verify_blob "$statement" "$new/bridges/$digest/statement.sigstore.json"
 		check_statement "$digest" "$statement" "$policy_digest"
 	done
-	check 'exactly two new bridges, one per engine' equal "$count:$(engines_of $listed)" '2:postgres,sqlite,'
+	check 'exactly two new bridges, one per engine' equal "$count:$(engines_of "$@")" '2:postgres,sqlite,'
 	finish
 	;;
 revocation)

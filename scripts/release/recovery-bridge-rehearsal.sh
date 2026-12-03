@@ -18,8 +18,12 @@ repo_root=$(CDPATH='' cd -- "$script_dir/../.." && pwd)
 : "${COSIGN_BIN:=cosign}"
 # The throwaway key has an empty password; a real key prompts the signer instead.
 export COSIGN_PASSWORD=''
-scratch=$(mktemp -d)
-trap 'chmod -R u+rwx "$scratch" 2>/dev/null; rm -rf "$scratch"' EXIT
+scratch_root=$(mktemp -d)
+trap 'chmod -R u+rwx "$scratch_root" 2>/dev/null; rm -rf "$scratch_root"' EXIT
+# The space is deliberate: every step and every refusal below runs on paths that contain one.
+# REHEARSAL_DIRECTORY (default "a folder") picks another name to compare the two.
+scratch="$scratch_root/${REHEARSAL_DIRECTORY:-a folder}"
+mkdir "$scratch"
 step() { printf '\n== %s\n' "$*"; }
 sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
