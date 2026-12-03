@@ -220,9 +220,9 @@ func TestRouteDerivationsForAdmissionResumeAndRollback(t *testing.T) {
 			}
 			plan, err := bundle.Plan(source, target)
 			admission := check("admission", plan, err, c.admission)
-			plan, err = bundle.PlanAdmitted(source, target, journaled)
+			plan, err = bundle.PlanAdmitted(source, target, journaled, nil)
 			resume := check("resume", plan, err, c.resume)
-			plan, err = bundle.PlanRollback(source, target, journaled)
+			plan, err = bundle.PlanRollback(source, target, journaled, nil)
 			back := check("rollback", plan, err, c.back)
 			if back == "" || (admission != "" && admission != back) || (resume != "" && resume != back) {
 				t.Fatalf("every accepted derivation must name the same route: %s %s %s", admission, resume, back)

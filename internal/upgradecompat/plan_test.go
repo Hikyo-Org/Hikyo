@@ -425,7 +425,7 @@ func TestExpiredBridgeWithAbsentTargetDoesNotBlockTheAdmittedRoute(t *testing.T)
 		t.Fatal(err)
 	}
 	match := func(at time.Time, target releaseidentity.Identity, ns []upgradecompat.VerifiedNode, list []releasetrust.VerifiedBridge, revoked []releaseidentity.Digest, want releaseidentity.Digest) (upgradecompat.Plan, error) {
-		return upgradecompat.PlanRouteMatching(snapshot, source, target, ns, list, at, revoked, want)
+		return upgradecompat.PlanRouteMatching(snapshot, source, target, ns, list, at, revoked, want, nil)
 	}
 	if plan, err := match(notAfter, c.Identity, without, bridges, nil, admitted.Digest()); err != nil || plan.Digest() != admitted.Digest() || len(plan.BridgeDigests()) != 0 {
 		t.Fatalf("the admitted ordinary route: %v", err)
@@ -481,7 +481,7 @@ func TestExpiredBridgeWhoseTargetDiffersStillRefuses(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := upgradecompat.PlanRouteMatching(snapshot, source, c.Identity, nodes(t, snapshot, a, b, c), bridges, notAfter, nil, admitted.Digest()); err == nil || !strings.Contains(err.Error(), "bridge target policy or migration binding mismatch") {
+			if _, err := upgradecompat.PlanRouteMatching(snapshot, source, c.Identity, nodes(t, snapshot, a, b, c), bridges, notAfter, nil, admitted.Digest(), nil); err == nil || !strings.Contains(err.Error(), "bridge target policy or migration binding mismatch") {
 				t.Fatalf("an expired bridge with a different target: %v", err)
 			}
 		})

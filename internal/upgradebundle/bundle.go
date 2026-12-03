@@ -122,8 +122,8 @@ func (b Bundle) PlanAt(source upgradecompat.InstalledSource, target releaseident
 // not consulted; a revoked bridge, or one under a root that still pins recovery-1, refuses it. The route need
 // not be the one a fresh search would pick today: it must be a valid path in the
 // authenticated graph with exactly the journaled digest.
-func (b Bundle) PlanAdmitted(source upgradecompat.InstalledSource, target releaseidentity.Identity, journaled releaseidentity.Digest) (upgradecompat.Plan, error) {
-	plan, err := upgradecompat.PlanRouteMatching(b.snapshot, source, target, b.nodes, b.bridges, b.now(), nil, journaled)
+func (b Bundle) PlanAdmitted(source upgradecompat.InstalledSource, target releaseidentity.Identity, journaled releaseidentity.Digest, saved *upgradecompat.SavedRoute) (upgradecompat.Plan, error) {
+	plan, err := upgradecompat.PlanRouteMatching(b.snapshot, source, target, b.nodes, b.bridges, b.now(), nil, journaled, saved)
 	if err != nil || len(plan.BridgeDigests()) == 0 {
 		return plan, err
 	}
@@ -157,8 +157,8 @@ func (b Bundle) PlanAdmitted(source upgradecompat.InstalledSource, target releas
 
 // PlanRollback validates the journaled route for a security rollback. Neither
 // expiry nor revocation blocks it: returning to the journaled source is never refused.
-func (b Bundle) PlanRollback(source upgradecompat.InstalledSource, target releaseidentity.Identity, journaled releaseidentity.Digest) (upgradecompat.Plan, error) {
-	return upgradecompat.PlanRouteMatching(b.snapshot, source, target, b.nodes, b.bridges, b.now(), nil, journaled)
+func (b Bundle) PlanRollback(source upgradecompat.InstalledSource, target releaseidentity.Identity, journaled releaseidentity.Digest, saved *upgradecompat.SavedRoute) (upgradecompat.Plan, error) {
+	return upgradecompat.PlanRouteMatching(b.snapshot, source, target, b.nodes, b.bridges, b.now(), nil, journaled, saved)
 }
 
 // revocationLookup runs the lookup once and reuses its outcome.

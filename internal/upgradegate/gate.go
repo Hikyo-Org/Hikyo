@@ -332,7 +332,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			if err != nil {
 				return err
 			}
-			plan, err := bundle.PlanAdmitted(source, desiredTarget(request, node), current.Pending.RouteDigest)
+			plan, err := bundle.PlanAdmitted(source, desiredTarget(request, node), current.Pending.RouteDigest, nil)
 			if errors.Is(err, upgradecompat.ErrJournaledRoute) {
 				return fmt.Errorf("%w: %w", upgrade.ErrConflict, err)
 			}
@@ -392,7 +392,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 		if err != nil {
 			return err
 		}
-		plan, err := bundle.PlanAdmitted(source, desiredTarget(request, node), current.Pending.RouteDigest)
+		plan, err := bundle.PlanAdmitted(source, desiredTarget(request, node), current.Pending.RouteDigest, nil)
 		if errors.Is(err, upgradecompat.ErrJournaledRoute) {
 			return fmt.Errorf("%w: %w", upgrade.ErrConflict, err)
 		}

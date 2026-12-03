@@ -158,10 +158,14 @@ func TestNightlyOfflineBundleAuthenticatesActualClosedPayloadDirectory(t *testin
 			if err != nil || !plan.Valid() || !plan.RequiresOperatorAttestation() {
 				t.Fatal("recovery-authorized nightly route refused or lost operator proof", err)
 			}
+			// All of this holds the same with the route each admission saved.
+			saved, v1Saved := savedRoute(t, plan), savedRoute(t, plan)
 			// A rollback to the journaled route is never blocked by the inventory, the
 			// expiry-free statement included, with no revocation lookup at all.
-			if rolled, err := bundle.PlanRollback(source, node.Identity(), plan.Digest()); err != nil || rolled.Digest() != plan.Digest() {
-				t.Fatalf("rollback of the journaled route must not be blocked: %v", err)
+			for _, hint := range []*upgradecompat.SavedRoute{nil, saved} {
+				if rolled, err := bundle.PlanRollback(source, node.Identity(), plan.Digest(), hint); err != nil || rolled.Digest() != plan.Digest() {
+					t.Fatalf("rollback of the journaled route must not be blocked: %v", err)
+				}
 			}
 			// The expiry-free v1 statement is never a route today, but an older build routed it and the
 			// journal is an unauthenticated file: a journaled route through it never resumes, while a
@@ -169,18 +173,27 @@ func TestNightlyOfflineBundleAuthenticatesActualClosedPayloadDirectory(t *testin
 			v1Steps := plan.Steps()
 			v1Steps[0].BridgeSHA256 = legacyDigest
 			v1Route := journaledRouteDigest(t, source, node.Identity(), v1Steps)
-			if _, err := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }).PlanAdmitted(source, node.Identity(), v1Route); !errors.Is(err, ErrLegacyBridgeCannotResume) || errors.Is(err, releasetrust.ErrRetiredBridgeSigner) || strings.Contains(err.Error(), "recovery-1") {
-				t.Fatalf("a resume through the legacy v1 bridge must be refused: %v", err)
+			v1Saved.Route, v1Saved.Steps[0].Bridge = v1Route, legacyDigest
+			for _, hint := range []*upgradecompat.SavedRoute{nil, v1Saved} {
+				if _, err := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }).PlanAdmitted(source, node.Identity(), v1Route, hint); !errors.Is(err, ErrLegacyBridgeCannotResume) || errors.Is(err, releasetrust.ErrRetiredBridgeSigner) || strings.Contains(err.Error(), "recovery-1") {
+					t.Fatalf("a resume through the legacy v1 bridge must be refused: %v", err)
+				}
 			}
-			if rolled, err := bundle.PlanRollback(source, node.Identity(), v1Route); err != nil || rolled.Digest() != v1Route {
-				t.Fatalf("security rollback of a route through the legacy v1 bridge must stay permissive: %v", err)
+			for _, hint := range []*upgradecompat.SavedRoute{nil, v1Saved} {
+				if rolled, err := bundle.PlanRollback(source, node.Identity(), v1Route, hint); err != nil || rolled.Digest() != v1Route {
+					t.Fatalf("security rollback of a route through the legacy v1 bridge must stay permissive: %v", err)
+				}
 			}
 			// A resume is also refused when the revocation check cannot be made: no lookup, or a failing one.
-			if _, err := bundle.PlanAdmitted(source, node.Identity(), plan.Digest()); err == nil || !strings.Contains(err.Error(), "no revocation lookup") {
-				t.Fatalf("a resume with no revocation lookup must be refused: %v", err)
+			for _, hint := range []*upgradecompat.SavedRoute{nil, saved} {
+				if _, err := bundle.PlanAdmitted(source, node.Identity(), plan.Digest(), hint); err == nil || !strings.Contains(err.Error(), "no revocation lookup") {
+					t.Fatalf("a resume with no revocation lookup must be refused: %v", err)
+				}
 			}
-			if _, err := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, errors.New("list unreadable") }).PlanAdmitted(source, node.Identity(), plan.Digest()); err == nil || !strings.Contains(err.Error(), "revocation check") {
-				t.Fatalf("a resume whose revocation lookup fails must be refused: %v", err)
+			for _, hint := range []*upgradecompat.SavedRoute{nil, saved} {
+				if _, err := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, errors.New("list unreadable") }).PlanAdmitted(source, node.Identity(), plan.Digest(), hint); err == nil || !strings.Contains(err.Error(), "revocation check") {
+					t.Fatalf("a resume whose revocation lookup fails must be refused: %v", err)
+				}
 			}
 			// R2: under a root that still pins recovery-1 the routable v2 bridge and the inert v1
 			// bridge both load and count, a new admission is refused with the way out named, and a
@@ -196,13 +209,17 @@ func TestNightlyOfflineBundleAuthenticatesActualClosedPayloadDirectory(t *testin
 			if _, err := retired.Plan(source, node.Identity()); !errors.Is(err, releasetrust.ErrRetiredBridgeSigner) || !strings.Contains(err.Error(), "recovery-2") || !strings.Contains(err.Error(), "recovery-bridge-ceremony.md") {
 				t.Fatalf("a new admission must say the root pins recovery-1 and name the runbook: %v", err)
 			}
-			if rolled, err := retired.PlanRollback(source, node.Identity(), plan.Digest()); err != nil || rolled.Digest() != plan.Digest() {
-				t.Fatalf("security rollback must not be affected by the recovery-1 denial: %v", err)
+			for _, hint := range []*upgradecompat.SavedRoute{nil, saved} {
+				if rolled, err := retired.PlanRollback(source, node.Identity(), plan.Digest(), hint); err != nil || rolled.Digest() != plan.Digest() {
+					t.Fatalf("security rollback must not be affected by the recovery-1 denial: %v", err)
+				}
 			}
 			// A resume is not a rollback: the journal is an unauthenticated file, so a journaled route
 			// through a bridge under the recovery-1 root is refused with the same operator message.
-			if _, err := retired.PlanAdmitted(source, node.Identity(), plan.Digest()); !errors.Is(err, releasetrust.ErrRetiredBridgeSigner) || !strings.Contains(err.Error(), "recovery-2") || !strings.Contains(err.Error(), "recovery-bridge-ceremony.md") {
-				t.Fatalf("a resume through a recovery-1 bridge must be refused naming the owner prerequisite: %v", err)
+			for _, hint := range []*upgradecompat.SavedRoute{nil, saved} {
+				if _, err := retired.PlanAdmitted(source, node.Identity(), plan.Digest(), hint); !errors.Is(err, releasetrust.ErrRetiredBridgeSigner) || !strings.Contains(err.Error(), "recovery-2") || !strings.Contains(err.Error(), "recovery-bridge-ceremony.md") {
+					t.Fatalf("a resume through a recovery-1 bridge must be refused naming the owner prerequisite: %v", err)
+				}
 			}
 			// The legacy nightly bridge expires at its signed not_after like every bridge. An
 			// absent list (404) or an unreachable endpoint falls back to that expiry; a present

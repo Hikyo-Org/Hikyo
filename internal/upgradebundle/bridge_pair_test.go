@@ -98,15 +98,17 @@ func TestRevokedBridgeAndItsReplacementCoexist(t *testing.T) {
 	// The admitted route resumes and rolls back although both statements are in the
 	// bundle; only a revocation of the bridge it uses refuses the resume.
 	journaled := plan.Digest()
-	if _, err := revokedOld.PlanAdmitted(source, target, journaled); err != nil {
-		t.Fatalf("resume of the admitted route: %v", err)
-	}
 	revokedNew := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return []releaseidentity.Digest{statements[1].Digest}, nil })
-	if _, err := revokedNew.PlanAdmitted(source, target, journaled); err == nil || !strings.Contains(err.Error(), "recovery bridge revoked") {
-		t.Fatalf("resume over a revoked bridge must be refused: %v", err)
-	}
-	if plan, err := revokedNew.PlanRollback(source, target, journaled); err != nil || plan.Digest() != journaled {
-		t.Fatalf("rollback is never blocked by revocation: %v", err)
+	for _, saved := range []*upgradecompat.SavedRoute{nil, savedRoute(t, plan)} {
+		if _, err := revokedOld.PlanAdmitted(source, target, journaled, saved); err != nil {
+			t.Fatalf("resume of the admitted route: %v", err)
+		}
+		if _, err := revokedNew.PlanAdmitted(source, target, journaled, saved); err == nil || !strings.Contains(err.Error(), "recovery bridge revoked") {
+			t.Fatalf("resume over a revoked bridge must be refused: %v", err)
+		}
+		if plan, err := revokedNew.PlanRollback(source, target, journaled, saved); err != nil || plan.Digest() != journaled {
+			t.Fatalf("rollback is never blocked by revocation: %v", err)
+		}
 	}
 	failing := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, errors.New("status 404") })
 	if _, err := failing.Plan(source, target); err == nil || !strings.Contains(err.Error(), "recovery bridge revocation check") {
@@ -152,19 +154,21 @@ func TestAdmittedRouteSurvivesAnExpiredBridgeWithAnAbsentTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, plan := range map[string]func(Bundle) (upgradecompat.Plan, error){
-		"resume": func(b Bundle) (upgradecompat.Plan, error) {
-			return b.PlanAdmitted(source, c.Identity, admitted.Digest())
-		},
-		"rollback": func(b Bundle) (upgradecompat.Plan, error) {
-			return b.PlanRollback(source, c.Identity, admitted.Digest())
-		},
-	} {
-		if matched, err := plan(at(notAfter)); err != nil || matched.Digest() != admitted.Digest() {
-			t.Errorf("%s after the bridge expired: %v", name, err)
-		}
-		if _, err := plan(at(notAfter.Add(-time.Second))); err == nil {
-			t.Errorf("%s while the bridge is live was accepted", name)
+	for _, saved := range []*upgradecompat.SavedRoute{nil, savedRoute(t, admitted)} {
+		for name, plan := range map[string]func(Bundle) (upgradecompat.Plan, error){
+			"resume": func(b Bundle) (upgradecompat.Plan, error) {
+				return b.PlanAdmitted(source, c.Identity, admitted.Digest(), saved)
+			},
+			"rollback": func(b Bundle) (upgradecompat.Plan, error) {
+				return b.PlanRollback(source, c.Identity, admitted.Digest(), saved)
+			},
+		} {
+			if matched, err := plan(at(notAfter)); err != nil || matched.Digest() != admitted.Digest() {
+				t.Errorf("%s after the bridge expired: %v", name, err)
+			}
+			if _, err := plan(at(notAfter.Add(-time.Second))); err == nil {
+				t.Errorf("%s while the bridge is live was accepted", name)
+			}
 		}
 	}
 	// Revoking the bridge is no reason to ignore it: a rollback, which reads no revocation list,
@@ -172,10 +176,24 @@ func TestAdmittedRouteSurvivesAnExpiredBridgeWithAnAbsentTarget(t *testing.T) {
 	revoked := func(now time.Time) Bundle {
 		return at(now).WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return []releaseidentity.Digest{bridge.Digest()}, nil })
 	}
-	if _, err := revoked(notAfter.Add(-time.Second)).PlanRollback(source, c.Identity, admitted.Digest()); err == nil || !strings.Contains(err.Error(), "bridge target lacks independent release authentication") {
+	if _, err := revoked(notAfter.Add(-time.Second)).PlanRollback(source, c.Identity, admitted.Digest(), nil); err == nil || !strings.Contains(err.Error(), "bridge target lacks independent release authentication") {
 		t.Errorf("rollback while the bridge is live and revoked: %v", err)
 	}
-	if matched, err := revoked(notAfter).PlanRollback(source, c.Identity, admitted.Digest()); err != nil || matched.Digest() != admitted.Digest() {
+	if matched, err := revoked(notAfter).PlanRollback(source, c.Identity, admitted.Digest(), nil); err != nil || matched.Digest() != admitted.Digest() {
 		t.Errorf("rollback after the revoked bridge expired: %v", err)
 	}
+}
+
+// savedRoute is what an admission of plan leaves beside its record.
+func savedRoute(t *testing.T, plan upgradecompat.Plan) *upgradecompat.SavedRoute {
+	t.Helper()
+	raw, err := plan.Saved()
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := upgradecompat.ParseSavedRoute(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return saved
 }

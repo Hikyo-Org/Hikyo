@@ -142,11 +142,12 @@ const maxJournaledPaths = 20000
 // shadowing the ordinary edge on its pair), has that digest. Expiry never removes an
 // edge: not_after limits new admissions. The clock only lets an expired bridge whose
 // target is absent, which is no edge at all, be ignored. Bridges in revoked are not edges.
-func PlanRouteMatching(snapshot releasetrust.Snapshot, source InstalledSource, target releaseidentity.Identity, nodes []VerifiedNode, bridges []releasetrust.VerifiedBridge, now time.Time, revoked []releaseidentity.Digest, want releaseidentity.Digest) (Plan, error) {
+// saved, when set, is the path to try first. A wrong one changes nothing: the same search follows.
+func PlanRouteMatching(snapshot releasetrust.Snapshot, source InstalledSource, target releaseidentity.Identity, nodes []VerifiedNode, bridges []releasetrust.VerifiedBridge, now time.Time, revoked []releaseidentity.Digest, want releaseidentity.Digest, saved *SavedRoute) (Plan, error) {
 	if want.Validate() != nil {
 		return Plan{}, ErrJournaledRoute
 	}
-	return planRoute(snapshot, source, target, nodes, bridges, routeOptions{now: now, revoked: revoked, parallel: true, want: want})
+	return planRoute(snapshot, source, target, nodes, bridges, routeOptions{now: now, revoked: revoked, parallel: true, want: want, saved: saved})
 }
 
 type routeOptions struct {
@@ -154,6 +155,7 @@ type routeOptions struct {
 	revoked  []releaseidentity.Digest
 	parallel bool // keep every edge, even two on one pair; used only to match a journaled digest
 	want     releaseidentity.Digest
+	saved    *SavedRoute // path to try first for want; nil when none was saved
 }
 
 func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target releaseidentity.Identity, nodes []VerifiedNode, bridges []releasetrust.VerifiedBridge, options routeOptions) (Plan, error) {
@@ -352,6 +354,9 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 		return plan, err
 	}
 	if options.want != "" {
+		if plan, ok := options.saved.follow(snapshot, source, target, adjacency, options.want); ok {
+			return plan, nil
+		}
 		return matchJournaled(snapshot, source, target, adjacency, options.want)
 	}
 	for key := range adjacency {
