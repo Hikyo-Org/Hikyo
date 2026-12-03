@@ -51,6 +51,22 @@ The `Mcp-Name` adapter has two parts. The check is still needed: it refuses a ba
 name before admission, with Hikyo's own answer, and is stricter about an
 unfinished `=?base64?` wrapper. Only the write-back is gone.
 
+## Listing fix
+
+`hikyo_list_definitions` failed on both SDK versions when a listed key has a
+`json_schema`. It was reproduced through the real service on SQLite and
+PostgreSQL, on `/mcp` and `/mcp/codex`. The owner asked for the fix here.
+
+- **Cause:** `json_schema` is stored as raw JSON bytes, so the schema generator
+  advertised a list of integers. Valid values are an object or a boolean, so the
+  SDK refused the whole list.
+- **Fix:** the advertised type is now object or boolean. Validation stays on, and
+  the tool returns the same fields as before.
+- **Other tools:** `TestToolOutputsMatchTheirPublishedSchemas` fills every field
+  of all seven tool outputs and checks them. Only this field was wrong.
+- **Regression:** `TestMCPDefinitionsListKeysWithJSONSchema` fails without the fix
+  on both engines and both endpoints.
+
 ## Other changes checked
 
 | SDK change | Effect on Hikyo | Evidence |

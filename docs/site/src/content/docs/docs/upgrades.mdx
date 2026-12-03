@@ -17,6 +17,11 @@ The MCP server now uses Go SDK v1.9.0. Three things change for clients:
 - The text of a refusal may spell a number differently, for example `1000000`
   instead of `1e+06`. Do not match on refusal text.
 
+`hikyo_list_definitions` now works in projects where a key has a `json_schema`.
+Earlier releases refused the whole list. Its published output schema now says
+`json_schema` is an object or a boolean. Clients that cache tool schemas should
+reload them.
+
 See [MCP](/docs/mcp/).
 
 ## Scheduled rotation upgrade notes
