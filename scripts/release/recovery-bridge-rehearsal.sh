@@ -303,7 +303,8 @@ rm -f "$scratch/dup-statement.json"
 
 step '6c. expiry: a signed, catalogued statement with a bad not_after is refused by the not_after check'
 # forge_statement JQ_FILTER PATTERN DESCRIPTION: replace the first new bridge by a validly
-# signed, catalogued edit of it, so only the statement's own checks can refuse it.
+# signed, catalogued edit of it, so only the statement's own checks can refuse it. The check
+# must fail for the edit itself: another bridge may fail the same one (VERIFY_NOW below).
 forge_statement() {
 	cp -R "$scratch/new" "$scratch/t"
 	jq -S "$1" "$scratch/new/bridges/$first/statement.json" >"$scratch/forged-sorted.json"
@@ -316,7 +317,7 @@ forge_statement() {
 	# shellcheck disable=SC2016
 	edit_t catalog.json --arg old "$first" --arg new "$forged" '.bridges |= map(if . == $old then $new else . end)'
 	resign_t "$recovery_key"
-	proposal_fails "$2" "$3"
+	proposal_fails "$forged .*$2" "$3"
 }
 # The honest statement carries a not_after inside the window.
 jq -e '.schema == "hikyo.dev/recovery-bridge/v2" and (.not_after | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))' "$scratch/new/bridges/$first/statement.json" >/dev/null
