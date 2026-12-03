@@ -211,7 +211,7 @@ func prepare(root string) (*inventory, error) {
 		}
 	}
 	// Same baseline as check-api-freeze.sh: the newest stable v1 tag.
-	tags, err := git(root, "for-each-ref", "--sort=-v:refname", "--format=%(refname)", "refs/tags/v1.*")
+	tags, err := v1Tags(root)
 	if err != nil {
 		return nil, err
 	}
@@ -469,6 +469,11 @@ func reference(name, path string, raw []byte) testReference {
 		r.BuildConstraint = string(m[1])
 	}
 	return r
+}
+
+// v1Tags lists every v1 tag ref, newest version first.
+func v1Tags(root string) (string, error) {
+	return git(root, "for-each-ref", "--sort=-v:refname", "--format=%(refname)", "refs/tags/v1.*")
 }
 
 // newestStableV1 picks the first stable v1 tag from refs sorted newest first.

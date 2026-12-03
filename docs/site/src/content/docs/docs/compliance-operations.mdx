@@ -1,5 +1,5 @@
 ---
-title: Compliance operator procedures
+title: Compliance procedures
 description: Handle privacy requests, preserve evidence, review access and respond to personal-data breaches.
 editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs/docs/compliance-operations.mdx
 ---
@@ -18,7 +18,7 @@ your installed version.
 5. Respond and record evidence, exceptions and follow-up. The ordinary response deadline is one month; a permitted extension requires timely notice and reasons.
 
 A complete instance backup is not a safe subject-access export. A self-service UI is
-not necessary for every workflow, but the operator must be able to fulfil the
+not necessary for every workflow, but you must be able to fulfil the
 applicable right. See [EDPB rights guidance](https://www.edpb.europa.eu/sme/be-compliant/respect-individuals-rights_en).
 
 ## Access review and evidence
@@ -41,7 +41,7 @@ version and explicit unassessed controls to the existing findings. Ordinary doct
 output remains available without the flag. Error findings still produce exit code
 4 after output. The report is a collection record, not a signed attestation.
 
-Store it in a restricted evidence destination alongside operator identity and
+Store it in a restricted evidence destination alongside the identity of the person who ran it and
 remediation records. It excludes session credentials and configuration dumps, but
 server origins and provider metadata can still be sensitive.
 Doctor covers operational findings documented in the
@@ -58,7 +58,7 @@ Alert on missed collection, failed exports and backup/restore findings.
 
 Follow the [recurring restore drill](/docs/backup-and-restore/#6-recurring-restore-drill).
 Record archive identity, recovery result and timing, key-custody verification,
-operator decisions, privacy reconciliation and cleanup. Include externally managed
+decisions made, privacy reconciliation and cleanup. Include externally managed
 copies and failed scratch targets in the evidence. A successful technical restore
 alone does not prove that deleted personal data will stay deleted.
 
@@ -79,10 +79,10 @@ targets do not replace GDPR deadlines. Follow [EDPB breach guidance](https://www
 | Control | Owner | Evidence and review |
 | --- | --- | --- |
 | Access | Named security owner | Membership/grant review, privileged access and completed revocations |
-| Recovery | Named operator | Backup health, restore result, escrow verification and cleanup |
+| Recovery | Named production operator | Backup health, restore result, escrow verification and cleanup |
 | Privacy | Named privacy owner | Inventory, retention decisions, requests and processor/copy register |
 | Incidents | Named incident owner | Assessment, notification decisions, exercise and corrective actions |
-| Changes and vulnerabilities | Named maintainer/operator | Reviewed release, CI evidence, installed version and remediation decisions |
+| Changes and vulnerabilities | Named maintainer or production operator | Reviewed release, CI evidence, installed version and remediation decisions |
 
 Store evidence with restricted access and justified retention. Do not attach
 production secrets, full archives or unredacted personal data to public issues.
@@ -93,7 +93,7 @@ Open **Instance settings → Audit → Open instance audit**. This trail include
 login failures and instance security changes; tenant audit views do not include
 those events. Inspect an event for its actor class, principal, credential,
 source IP, user agent, origin and correlation. An absent actor or source is
-shown explicitly, rather than attributed to the viewing operator.
+shown explicitly, rather than attributed to the person viewing it.
 
 An interactive human with instance `audit-read` and a second factor can also
 run `hikyo audit query --instance NAME --instance-scope -o json` or

@@ -192,12 +192,32 @@ func overriddenRead(path string, replacement []byte) func(string) ([]byte, error
 	}
 }
 
-func TestNewestStableV1SkipsPrereleases(t *testing.T) {
-	refs := "refs/tags/v1.2.0-nightly.1\nrefs/tags/v1.1.0\nrefs/tags/v1.0.0"
-	if got := newestStableV1(refs); got != "refs/tags/v1.1.0" {
-		t.Fatalf("newest stable = %q", got)
+func TestNewestStableV1OrdersVersionsAndSkipsPrereleases(t *testing.T) {
+	root := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		if _, err := git(root, args...); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if got := newestStableV1("refs/tags/v1.2.0-nightly.1"); got != "" {
+	newest := func() string {
+		t.Helper()
+		tags, err := v1Tags(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return newestStableV1(tags)
+	}
+	run("init", "--quiet")
+	run("-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgSign=false", "commit", "--quiet", "--allow-empty", "-m", "fixture")
+	run("-c", "tag.gpgSign=false", "tag", "v1.12.0-nightly.1")
+	if got := newest(); got != "" {
 		t.Fatalf("prerelease only = %q, want none", got)
+	}
+	for _, tag := range []string{"v1.0.0", "v1.10.0", "v1.9.0"} {
+		run("-c", "tag.gpgSign=false", "tag", tag)
+	}
+	if got := newest(); got != "refs/tags/v1.10.0" {
+		t.Fatalf("newest stable = %q", got)
 	}
 }
