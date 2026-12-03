@@ -363,6 +363,20 @@ Every behaviour change has a test that failed before it. Of 60 mutants, 59 are c
 left drops `!preparing` in the startup check. It is the same change as `O1a` (N6): only the
 message differs. No migration and no generated file changes.
 
+Checks after the dev merge, SQLite only. The test runs started at dedd71e71 or 17fda8740. Later
+code commits change tests and one ignored close error, and `upgradegate` ran again on them.
+
+| Check | Result |
+|---|---|
+| upgradecompat, upgradebundle, upgradegate, recoverybridge, bridgerevocation, backupreceipt, config | exit 0: 759 passed, 0 failed, 37 skipped |
+| upgrade, native, backup, bridge and security tests of app | exit 0: 548 passed, 0 failed, 36 skipped |
+| `upgradegate` again on 88a8198e5 | exit 0: 79 passed, 0 failed, 35 skipped |
+| `TestVetDriverRepo`, `golangci-lint-new.sh` | failed at first on the new test code, exit 0 after 88a8198e5 |
+| Windows vet of `upgradegate` | failed at first on a new test, exit 0 after 17fda8740 |
+| build, vet, gofmt, commit signatures | exit 0 |
+
+Not run in this round: PostgreSQL, `-race`, the full batch and hosted CI.
+
 ### Probe sources
 
 Each file was added to its package as `zz_probe_r18_test.go` through `go test -overlay`, so
