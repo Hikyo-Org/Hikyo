@@ -496,19 +496,19 @@ func (s *Incidents) memberCanContain(ctx context.Context, az *authz.TxAuthorizer
 	return c.holds(ctx, az, caller, authz.OpIncidentInstance, domain.Scope{})
 }
 
-// tailCheckLookups is what one isAccount check of the truncation tail costs: the
-// listing predicate (listedAccount) reads the selection and the account row.
-const tailCheckLookups = 2
+// tailCheckLookups is what one isAccount check of the truncation tail costs: one
+// read of the selection (selectedAccount).
+const tailCheckLookups = 1
 
 // truncateUnreachedRotations records, for each member the lookup budget or the
 // source cap never reached, an open truncation row under the rotation owner: the
 // member's rotations were not checked. Past the cap one row at the scope's own id
 // covers the members left over, so the cut is never silent and the row count stays
 // bounded. A member already reached was read and is skipped, and so is a
-// principal the listing would not name (a service account or a machine holds
+// principal the incident does not select (a service account or a machine holds
 // grants but owns no scheduled rotation), which isAccount tells.
 //
-// shortcut: one account check (tailCheckLookups reads) per unreached candidate,
+// shortcut: one account check (tailCheckLookups) per unreached candidate,
 // each charged to the lookup budget (past it one scope row covers the rest),
 // upgrade to a batched read when an org has far more unreached non-accounts than
 // accounts.
@@ -568,34 +568,17 @@ func orgMemberCandidates(ctx context.Context, az *authz.TxAuthorizer, org domain
 
 // selectedAccount reports whether a candidate of an org incident is an account
 // the incident selects: a human principal with an account row whose privacy is
-// active. It reads no containment, so an owner resumed after account.contain
-// still finds its member; collectOrg lists a selected account only while it is
-// not contained (listedAccount).
+// active. It reads no containment: an owner resumed after account.contain still
+// finds its member, and collectOrg still lists a contained member's rotations.
 func selectedAccount(ctx context.Context, az *authz.TxAuthorizer, p domain.PrincipalID) (bool, error) {
 	account, active, err := az.IncidentMemberAccountExists(ctx, p)
 	return account && active, err
 }
 
-// listedAccount reports whether collectOrg lists a candidate: an account the
-// incident selects (selectedAccount) that is not already contained. The listing
-// loop and its truncation tail both name members by it.
-func listedAccount(ctx context.Context, az *authz.TxAuthorizer, p domain.PrincipalID) (bool, error) {
-	if ok, err := selectedAccount(ctx, az, p); err != nil || !ok {
-		return false, err
-	}
-	if _, err := az.AccountByPrincipal(ctx, p); errors.Is(err, domain.ErrNotFound) {
-		return false, nil
-	} else if err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
 // incidentMember is the owners' check against an org incident's selection. A
 // member is a candidate (a grant or rule in the org) that is a human principal
 // with an account row; the incident selects it while its privacy is active
-// (selectedAccount, the predicate collectOrg lists by, without its containment
-// filter). The owners answer not found for a principal that is no member. A
+// (selectedAccount, the predicate collectOrg selects by). The owners answer not found for a principal that is no member. A
 // member whose privacy was restricted after the incident listed it is no longer
 // selected: its owners write nothing to it and confirm only what is already in
 // place (account.contain an account already contained, rotation.halt a rotation
@@ -647,29 +630,36 @@ func (s *Incidents) collectOrg(ctx context.Context, r store.Repos, az *authz.TxA
 		members[p] = true
 		if listed >= maxSourceItems || !c.spend(4) {
 			c.truncated(domain.OwnerAccountContain, a.scopeID, scope)
-			// The unreached members are named by the listing's own predicate.
-			isAccount := func(p domain.PrincipalID) (bool, error) { return listedAccount(ctx, az, p) }
+			// The unreached members are named by the listing's own selection.
+			isAccount := func(p domain.PrincipalID) (bool, error) { return selectedAccount(ctx, az, p) }
 			if err := c.truncateUnreachedRotations(candidates[i:], reached, a.scopeID, scope, isAccount); err != nil {
 				return err
 			}
 			break
 		}
 		reached[p] = true
-		// The owners check the same selection (incidentMember); listing also skips
-		// an account that is already contained.
-		if ok, err := listedAccount(ctx, az, p); err != nil {
+		// The owners check the same selection (incidentMember).
+		if ok, err := selectedAccount(ctx, az, p); err != nil {
 			return err
 		} else if !ok {
 			continue
 		}
-		// Pending or blocked by grant shape is the same information the
-		// account-open path already reveals to a credential-reset holder.
-		ok, err := s.memberCanContain(ctx, az, a.caller, c, p)
+		_, contained, err := az.PrincipalContainedAt(ctx, p)
 		if err != nil {
 			return err
 		}
-		listed++
-		c.add(domain.OwnerAccountContain, domain.ObjectKindAccount, string(p), scope, ok)
+		// An account already contained is not listed again; its rotations are, because
+		// containment alone does not halt them (owner answer A2, 2026-12-03).
+		if !contained {
+			// Pending or blocked by grant shape is the same information the
+			// account-open path already reveals to a credential-reset holder.
+			ok, err := s.memberCanContain(ctx, az, a.caller, c, p)
+			if err != nil {
+				return err
+			}
+			listed++
+			c.add(domain.OwnerAccountContain, domain.ObjectKindAccount, string(p), scope, ok)
+		}
 		// Org scope inherits through the accounts it selects (#1471, option B).
 		if err := rotations.page(ctx, a, p, c); err != nil {
 			return err

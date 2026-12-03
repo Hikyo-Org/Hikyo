@@ -797,7 +797,7 @@ func TestIncidentOrgOpenSkipsAnAlreadyContainedMember(t *testing.T) {
 	})
 }
 
-// Each org member costs exactly four lookups (selection, account, grants and
+// Each org member costs exactly four lookups (selection, containment, grants and
 // footprint) and each listed member's rotation page one more. org_b's candidates
 // are its responder and bob, who have no account row, and two members with
 // accounts: a budget of 4*4+2 lists everything and one lookup less truncates.
@@ -835,19 +835,19 @@ func TestIncidentOrgEnumerationChargesFourLookupsPerMember(t *testing.T) {
 	})
 }
 
-// The truncation tail names an unreached member by the listing's own predicate, so
-// what the listing skips gets no rotation row there either: a member already
-// contained, and a principal that has an account row but is no human. org_b's
-// candidates run usr_b1, usr_b2, usr_bob, then its responder: a budget of 7 lists
-// usr_b1 (four lookups and one rotation page), leaves usr_b2 to the tail (two
-// lookups), and covers the rest with one scope row.
+// The truncation tail names an unreached member by the listing's own selection: a
+// member already contained is named, since its rotations would have been listed,
+// and a principal that has an account row but is no human is not. org_b's
+// candidates run usr_b1, usr_b2, usr_bob, then its responder: a budget of 6 lists
+// usr_b1 (four lookups and one rotation page), leaves usr_b2 to the tail (one
+// lookup), and covers the rest with one scope row.
 func TestIncidentOrgTruncationTailNamesOnlyWhatTheListingNames(t *testing.T) {
 	for _, c := range []struct {
 		name, setup string
 		named       bool
 	}{
 		{"member", ``, true},
-		{"contained", `UPDATE principals SET containment_state='contained' WHERE id='usr_b2'`, false},
+		{"contained", `UPDATE principals SET containment_state='contained' WHERE id='usr_b2'`, true},
 		{"non_human", `UPDATE principals SET kind='machine', class='workload' WHERE id='usr_b2'`, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -858,7 +858,7 @@ func TestIncidentOrgTruncationTailNamesOnlyWhatTheListingNames(t *testing.T) {
 				if c.setup != "" {
 					execRaw(t, db, c.setup)
 				}
-				w.svc.MaxLookups = 7
+				w.svc.MaxLookups = 6
 				v, err := w.svc.Open(t.Context(), w.as(incOrgB), service.IncidentTarget{Kind: domain.IncidentScopeOrg, Scope: domain.Scope{Org: "org_b"}})
 				if err != nil {
 					t.Fatal(err)
