@@ -94,6 +94,1218 @@ stable edge without the filter. The edge is checked before tagging by the
 release planner (`security-patch-plan.sh`) and by the `release-compatibility-check`
 workflow (full `check-compatibility-unchanged.sh`).
 
+## Review threads: verification and one fix round (#1561)
+
+CodeRabbit's first full review left 18 threads and two comments outside the diff
+(O1 and O2). All 20 are valid at 558649159. This section describes the owner's answer of
+2026-12-02, which covers this one round only: check every item, then fix 12 of them. The
+earlier parent approvals of rounds 17 and 18 are not owner approvals.
+
+Nothing is pushed, no thread is answered or resolved, and dev is not merged.
+
+### Verdicts
+
+"Probe" means a throwaway test or script was run at 558649159. Its source is below. The
+numbers count from 1.
+
+| # | Where | Evidence at 558649159 | State |
+|---|---|---|---|
+| 1 | ceremony runbook, bridge target | Tags: v1.0.0 and v1.1.0, the only stable releases, pin `recovery-1` (same public key digest `1eb7ad20...`). Of 93 tags, 77 pin `recovery-1`, 16 have no root file, none pins `recovery-2`. The release build embeds `release/trust/root.json`. | Fixed: the target is a variable, and step 1 checks its root. No test can cover wording; the new check was run on both releases and stops on both. |
+| 2 | ceremony runbook, legacy bridge | Probe: `sign` on flat `<digest>.json` files stops with `no statement.json`. | Fixed: the runbook has the conversion. No test can cover wording; the commands were run with a throwaway key (below). |
+| 3 | `automatic_upgrade.go:247-249` | Probe: loading leaves the proxy unset, so the route check uses the process proxy and the native guard uses the host file's proxy. Both callers (`cmd/hikyo/main.go:604`, `security_native_upgrade.go:101`) share these lines. `RunAutomaticUpgrade` needs a real host, so the shared configuration lines were probed. | Held |
+| 4 | `bridgerevocation_test.go` comment | Text: the comment said the floor comes from the last check's record. The code reads the floor file. | Fixed. A comment has no test. |
+| 5 | `NewHTTPFetcherWithProxy` | Probe: four base URLs with `?` or `#` were accepted, and the file suffix landed in the query. | Fixed |
+| 6 | `Fetch` | Probe: list 200 and signature 503 fell back to the expiry, with and without a stored list. | Fixed |
+| 7 | `get` | Probe: a malformed reply counted as unreachable. | Fixed |
+| 8 | `readStored` and `load` | Probe: a store without read permission refuses in every mode, with or without a floor, even when a verified list is online. A store that cannot be parsed is replaced by a verified list, with or without a floor. | Held |
+| 9 | `concurrent_test.go`, `equivocation_test.go` | Mutant: an early failure hung both tests until the time limit. | Fixed, with the FIFO siblings |
+| 10 | `TestAFailedFloorWriteLeavesTheStoreUnchanged` | Mutant: ignoring a failed floor write survived the whole package. | Fixed |
+| 11 | `bundle.go`, `plan.go` | Probe: two live PostgreSQL bridges on one pair refuse a SQLite plan. | Held |
+| 12 | `plan.go` | Probe: an admitted ordinary route is refused when an expired bridge's target is absent (`bridge target lacks independent release authentication`). A live bridge with an absent target also refuses admission. | Held |
+| 13 | `plan.go` | Probe: a SQLite refusal tells the operator to rotate because of a PostgreSQL bridge. | Fixed, message only |
+| 14 | `matchJournaled` | Probe: 12, 14, 16 and 18 dead-end layers take 0.02, 0.12, 0.51 and 2.48 seconds. | Held |
+| 15 | `matchJournaled` | Probe: with 32 releases, the admitted direct route fails with `journaled route search exceeds its path bound`. | Held |
+| 16 | `release/trust/BRIDGES.md` | Text: the rule that the digest must match at the floor's sequence is missing. The code enforces it (mutant C2 is killed). | Fixed. A documentation sentence has no test. |
+| 17 | rehearsal, `forge_statement` | Probe: under the 2099 clock an unedited bridge fails the same check, so the rehearsal passed without the round-trip check. | Fixed |
+| 18 | `verify-recovery-bridge.sh` | Probe: a path with a space yields no engines, so a good proposal fails `exactly two new bridges`. | **Stopped, not committed.** See below. |
+| O1 | `preflight.go:174` | Probe, SQLite and PostgreSQL 18: on an admitted upgrade the startup check passes one second before `not_after` and says `no authenticated upgrade route` one second after, while the gate itself finishes. It still refuses after the upgrade finished, while the evidence stays configured. The caller is `upgrade_custody_source.go:129` (enrolled self-configuration only). | Held |
+| O2 | `upgrade_custody_source.go:26-30` | Probe: `off`, the mirror URL and the proxy are lost. After the selection the check is online, at the default address, through the process proxy. | Held |
+
+### Item 18: a question, not a commit
+
+Every input the fix concerns is refused today and would be accepted: a correct proposal in a
+directory whose path has a space. The instruction is to stop when a refused input becomes
+accepted, so the fix is not committed. It lets no bad bridge through: each file still has to
+pass every check, and only the list of statement paths is quoted. The patch is below. It
+was tried: with the old verifier the new rehearsal step fails (exit 1, `FAIL exactly two new
+bridges`), with the patch it passes (exit 0).
+
+**Question for the owner or parent: may item 18 be committed as it is?** Recommended: yes.
+
+### Evidence for the held items
+
+- **14 and 15: the recorded route cannot be followed today.** The automatic journal holds the
+  target, the source, the instance, the route digest and the hop. The control record
+  (`Operation`) holds the route source, the current hop, the route digest, the hop and the
+  route length. `BackupPreparation` holds the target, the route digest and the key id.
+  `Acceptance` holds the route digest and generation. The attestation holds the route
+  digest, the target and a sorted set of bridge digests. None of them records the ordered
+  steps. The route length and the bridge set could only bound or prune a search.
+- **8: what N1 option A covers.** The owner decision (commit 2f67f80ac, ADR "Owner decision
+  2026-11-27") covers unusable state with a readable floor. It does not name a permission
+  error. Today `load` returns on a permission error before it reads the floor, so it
+  refuses. Without a floor, a store that cannot be parsed is replaced by a verified list,
+  and a permission error still refuses.
+
+### Fixes and their tests
+
+"Before" is the new test on the 558649159 code. "After" is this branch.
+
+| # | Test | Before | After |
+|---|---|---|---|
+| 5 | `TestHTTPFetcherSeparatesUnreachableFromInvalid` | `--- FAIL` | pass |
+| 6 | `TestAServedListWhoseSignatureCannotBeFetchedRefuses` (502, 503, 504, EOF, timed out) | `--- FAIL`, all five | pass |
+| 7 | `TestAReplyThatBeganIsAnAnswerEvenWhenItIsUnusable` (not HTTP, malformed status line, malformed header, cut short in the headers, unusable redirect) | `--- FAIL`, all five | pass |
+| 9 | `TestConcurrentChecks...` (both), and the FIFO siblings `TestATornRead...`, `TestAnOffModeRun...` | old tests hang on mutants `m8-early` and `n8-allmodes` | new tests fail those mutants at once |
+| 10 | `TestAFailedFloorWriteLeavesTheStoreUnchanged` | old test passes on mutant `m9-nowrite` | new test fails it |
+| 13 | `TestRetiredBridgeExplainsNoRouteOnlyForItsOwnEngine/other_engine` | `--- FAIL` | pass |
+| 17 | rehearsal step 6c, on a verifier without the round-trip check | old rehearsal passes (exit 0) | new rehearsal fails (exit 1) |
+
+Item 7 keeps the unreachable path for a timeout, for a connection that ends before any reply
+and for a proxy that answers CONNECT with 502. The "reply has started" mark resets on
+each redirect. The constructor of item 5 is the only one, so the configuration and the
+native path share the check.
+
+Mutants of the new code, each killed by `-overlay`: `n5-any`, `n5-query-only`, `n5-parsed`,
+`n6-wrap`, `n7-noanswered`, `n7-noreset`, `n7-notimeout`, `n7-nevernet`, `n13-noengine`,
+`n13-inverted`, plus `m8-early`, `n8-allmodes` and `m9-nowrite`.
+
+Item 2, run with a throwaway key: `sign` on the flat layout exits 1. After the documented
+conversion the bytes of both statements are unchanged, and `sign` and `reauthorize` exit 0.
+
+### Proof that 5, 6, 7 and 13 only get stricter
+
+Both versions got the same inputs (sources below, `DIFF_OUT` tables compared by script).
+
+| Set | Inputs | Changed | Refused to accepted | Other |
+|---|---|---|---|---|
+| Fetcher (5, 6, 7) | 987 | 178, all accepted to refused (42 base URLs, 136 fallbacks) | 0 | accepted 293 before, 115 after |
+| Planner (13) | 224 (168 refused) | 28, all only whether the rotation is named | 0 | no route and no other refusal text changed, 0 newly named |
+
+The test changes (4, 9, 10, 17) and the documentation (1, 2, 16) change no product code.
+Item 18 is the one exception, so it is stopped.
+
+### Checks on f4781f36d
+
+The batch was started on f4781f36d. Every result is **pending** when this section is first
+committed; this commit and later ones change only this handoff, so logs written after it
+name a later commit.
+
+| Check | Result |
+|---|---|
+| vet, `go fmt` (0 files), `git diff --exit-code` | pass (exit 0) |
+| `go build ./...` | pending |
+| `internal/bridgerevocation` with `-race -count=5`; FIFO tests with `-race -count=100` | pending |
+| `TestVetDriverRepo`, `golangci-lint-new.sh` | pending |
+| rehearsal, shellcheck | pending |
+| bridgerevocation, upgradecompat, upgradebundle, upgradegate, recoverybridge, config and app, SQLite | pending |
+| the same packages, PostgreSQL 18 | pending |
+| 41 older mutants | pending |
+
+Not checked here: the full batch (it runs once, on the final head after the dev merge),
+hosted CI, and `RunAutomaticUpgrade` on a real host (item 3). The rehearsal does not run the
+step 1 target check or the legacy conversion.
+
+### Item 18 patch (not committed)
+
+````diff
+diff --git a/scripts/release/verify-recovery-bridge.sh b/scripts/release/verify-recovery-bridge.sh
+index 10c5f5ff1..72b29af48 100755
+--- a/scripts/release/verify-recovery-bridge.sh
++++ b/scripts/release/verify-recovery-bridge.sh
+@@ -243,16 +243,16 @@ proposal)
+ 	check_authorized "$new/metadata.json"
+ 	policy_digest=$(sha256_of "$new/stable-policy.json")
+ 	count=0
+-	listed=
++	set --
+ 	for digest in $new_bridges; do
+ 		count=$((count + 1))
+ 		statement="$new/bridges/$digest/statement.json"
+-		listed="$listed $statement"
++		set -- "$@" "$statement"
+ 		check "$digest: the stable policy does not list it (it would change the digest the statement binds)" jq -e --arg d "$digest" '(.bridges // []) | index($d) | not' "$new/stable-policy.json"
+ 		check "$digest: recovery signature verifies" verify_blob "$statement" "$new/bridges/$digest/statement.sigstore.json"
+ 		check_statement "$digest" "$statement" "$policy_digest"
+ 	done
+-	check 'exactly two new bridges, one per engine' equal "$count:$(engines_of $listed)" '2:postgres,sqlite,'
++	check 'exactly two new bridges, one per engine' equal "$count:$(engines_of "$@")" '2:postgres,sqlite,'
+ 	finish
+ 	;;
+ revocation)
+````
+
+New rehearsal step, before step 5:
+
+````sh
+step '4b. the verifier takes paths with spaces'
+mkdir "$scratch/with space"
+cp -R "$scratch/base" "$scratch/with space/base"
+cp -R "$scratch/new" "$scratch/with space/new"
+cp -R "$scratch/statements" "$scratch/with space/statements"
+cp -R "$proofs/rel100" "$scratch/with space/source proofs"
+cp -R "$proofs/rel110" "$scratch/with space/target proofs"
+"$script_dir/verify-recovery-bridge.sh" unsigned "$scratch/with space/base" "$scratch/with space/statements" "$scratch/with space/source proofs" "$scratch/with space/target proofs" >/dev/null ||
+	{ printf 'REFUSED: unsigned statements under a path with a space\n'; exit 1; }
+"$script_dir/verify-recovery-bridge.sh" proposal "$scratch/with space/base" "$scratch/with space/new" "$scratch/with space/source proofs" "$scratch/with space/target proofs" >"$scratch/with space/out" ||
+	{ printf 'REFUSED: a proposal under a path with a space\n'; grep '^FAIL' "$scratch/with space/out"; exit 1; }
+rm -rf "$scratch/with space"
+printf 'ok: unsigned and proposal accept paths with spaces\n'
+````
+
+### Probe sources
+
+Each file was added to its package as `zz_probe_r18_test.go` through `go test -overlay`, so
+the tree stayed clean. A probe fails or prints `PROBE` lines to show today's behaviour. The
+app probe must run with `HTTPS_PROXY=http://process-proxy.invalid:3128` set from outside,
+because net/http reads the environment once.
+
+<details><summary>internal/app (items 3, O2)</summary>
+
+````go
+//go:build darwin || linux
+
+package app
+
+import (
+	"net/http"
+	"net/url"
+	"testing"
+
+	"github.com/Hikyo-Org/hikyo/internal/bridgerevocation"
+	"github.com/Hikyo-Org/hikyo/internal/config"
+	"github.com/Hikyo-Org/hikyo/internal/configrollout"
+	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
+	trustfixture "github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
+)
+
+// captureFetcher records the address and the proxy the checker resolved, and reports whether one was built.
+type captured struct {
+	built          bool
+	address, proxy string
+}
+
+func probeRevocation(t *testing.T, cfg *config.Config) (captured, error) {
+	t.Helper()
+	var got captured
+	previous := newRevocationFetcher
+	newRevocationFetcher = func(address string, proxy func(*http.Request) (*url.URL, error)) (bridgerevocation.Fetcher, error) {
+		got.built, got.address = true, address
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://github.com/x.json", nil)
+		if err != nil {
+			return nil, err
+		}
+		resolved, err := proxy(request)
+		if resolved != nil {
+			got.proxy = resolved.String()
+		}
+		return unreachableFetcher{}, err
+	}
+	defer func() { newRevocationFetcher = previous }()
+	_, err := bridgeRevocation(cfg)(t.Context(), trustfixture.New(t).Snapshot(t))
+	return got, err
+}
+
+// Probe item 3: RunAutomaticUpgrade builds its configuration with these three lines
+// (automatic_upgrade.go:247-249) for both of its callers, the `hikyo upgrade` command and the
+// native security service. The host file names one proxy, the process environment another.
+func TestProbeR18AutomaticUpgradeProxy(t *testing.T) {
+	const process, hostFile = "http://process-proxy.invalid:3128", "http://host-proxy.invalid:3128"
+	t.Setenv("HTTPS_PROXY", process) // net/http reads the environment once: the run sets it from outside too
+	environment := map[string]string{"HIKYO_DB": "sqlite:/var/lib/hikyo/hikyo.db", "HTTPS_PROXY": hostFile, "HIKYO_UPGRADE_STATE_DIR": t.TempDir()}
+	cfg, _, err := config.Load("upgrade", nil, func(key string) string { return environment[key] }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("PROBE RevocationProxy set by the load: %v", cfg.Upgrade.RevocationProxy != nil)
+	shared, err := probeRevocation(t, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard := nativeSecurityRevocationGuard(&nativeDriverHost{configuration: hostupgrade.Config{StateDirectory: t.TempDir()}, policy: environment})
+	guarded, err := probeRevocation(t, guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("PROBE route check proxy=%q, guard proxy=%q, host file proxy=%q", shared.proxy, guarded.proxy, hostFile)
+}
+
+// Probe item O2: what an enrolled upgrade keeps of the revocation settings.
+func TestProbeR18EnrolledUpgradeRevocationSettings(t *testing.T) {
+	cfg := &config.Config{Upgrade: config.UpgradeConfiguration{StateDirectory: t.TempDir(), RevocationCheck: "off", RevocationURL: "https://mirror.example/r",
+		RevocationProxy: &config.ProxySettings{HTTPS: "http://configured-proxy.invalid:3128"}}}
+	t.Setenv("HTTPS_PROXY", "http://process-proxy.invalid:3128")
+	before, err := probeRevocation(t, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := selectedUpgradeConfiguration(cfg, configrollout.UpgradeCustodySource{StateDirectory: t.TempDir()})
+	after, err := probeRevocation(t, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("PROBE before: check=%q url=%q proxy=%v -> contacts the endpoint %v", cfg.Upgrade.RevocationCheck, cfg.Upgrade.RevocationURL, cfg.Upgrade.RevocationProxy != nil, before.built)
+	t.Logf("PROBE after: check=%q url=%q proxy=%v -> contacts the endpoint %v at %q through %q", next.Upgrade.RevocationCheck, next.Upgrade.RevocationURL, next.Upgrade.RevocationProxy != nil, after.built, after.address, after.proxy)
+}
+````
+
+</details>
+
+<details><summary>internal/upgradegate (item O1; SQLite and HIKYO_TEST_POSTGRES_DSN)</summary>
+
+````go
+package upgradegate_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/backupreceipt"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
+	trustfixture "github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
+	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
+)
+
+// Probe item O1: the startup check on an upgrade that was admitted before its bridge expired,
+// just before and just after not_after, next to what the gate itself does with the same request.
+func TestProbeR18StartupCheckOnAnAdmittedExpiredBridge(t *testing.T) {
+	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
+		t.Run(string(engine), func(t *testing.T) {
+			notAfter := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Second)
+			x := newBridgedFixture(t, engine, notAfter)
+			request := x.request
+			request.Target, request.Evidence = x.b.Identity, backupreceipt.EvidenceMaterial{Receipt: x.receipt, Attestation: x.drill.Attestation, Signature: trustfixture.Sign(t, x.f.PrimarySigner, x.drill.Attestation)}
+			request.Operator, request.Ciphertext = x.operator, x.pinned
+			request.BridgeRevocation = func(context.Context, releasetrust.Snapshot) ([]releaseidentity.Digest, error) { return nil, nil }
+			t.Logf("PROBE interrupt after prepare: %v", upgradegate.InterruptSignedGateFixtureAfterPrepare(t, request, x.b.Material.Compatibility))
+			check := func(at time.Time) error {
+				moved := request
+				moved.Clock = func() time.Time { return at }
+				return upgradegate.PreflightSignedGateProcessFixture(t, moved, x.b.Material.Compatibility, x.ciphertextPath)
+			}
+			t.Logf("PROBE startup check one second before not_after: %v", check(notAfter.Add(-time.Second)))
+			t.Logf("PROBE startup check one second after not_after: %v", check(notAfter.Add(time.Second)))
+			request.Clock = func() time.Time { return notAfter.Add(time.Second) }
+			result, err := upgradegate.RunSignedGateProcessFixture(t, request, x.b.Material.Compatibility)
+			t.Logf("PROBE gate itself after not_after: err=%v admitted=%v", err, result.Admission.Valid())
+			t.Logf("PROBE startup check after the upgrade finished, expired: %v", check(notAfter.Add(time.Second)))
+		})
+	}
+}
+````
+
+</details>
+
+<details><summary>internal/bridgerevocation (items 5, 6, 7)</summary>
+
+````go
+package bridgerevocation_test
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/bridgerevocation"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
+)
+
+// Probe R18-5: a base URL with a query or fragment is accepted, and the suffixes land in the query.
+func TestProbeR18BaseURLWithQueryOrFragment(t *testing.T) {
+	for _, base := range []string{"https://r.example/r?channel=stable", "https://r.example/r?", "https://r.example/r#", "https://r.example/r#frag"} {
+		if _, err := bridgerevocation.NewHTTPFetcherWithProxy(base, nil); err == nil {
+			t.Errorf("PROBE accepted base %q", base)
+		}
+	}
+	var mu sync.Mutex
+	seen := []string{}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.URL.Path+" ? "+r.URL.RawQuery)
+		mu.Unlock()
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer server.Close()
+	_, _, err := fetcherFor(t, server.URL+"/r?channel=stable", server).Fetch(t.Context())
+	t.Logf("PROBE fetch with query base: err=%v requests=%q", err, seen)
+}
+
+// Probe R18-6: the list answers 200 and the signature 503.
+func TestProbeR18SignatureUnavailableAfterAList(t *testing.T) {
+	f := testfixture.New(t)
+	snapshot := f.Snapshot(t)
+	list, signature := signedList(t, f, 1)
+	sigStatus := http.StatusOK
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".sigstore.json") {
+			if sigStatus != http.StatusOK {
+				w.WriteHeader(sigStatus)
+				return
+			}
+			_, _ = w.Write(signature)
+			return
+		}
+		_, _ = w.Write(list)
+	}))
+	defer server.Close()
+	fetcher := fetcherFor(t, server.URL+"/r", server)
+	// (a) no stored state.
+	sigStatus = http.StatusServiceUnavailable
+	empty := bridgerevocation.Checker{Mode: bridgerevocation.Online, Fetcher: fetcher, Directory: t.TempDir(), Now: func() time.Time { return testNow }}
+	r, err := empty.Check(t.Context(), snapshot)
+	t.Logf("PROBE no stored state, sig 503: outcome=%s seq=%d err=%v", r.Outcome, r.Sequence, err)
+	if err == nil {
+		t.Errorf("PROBE no stored state: a list with an unavailable signature fell back (outcome %s)", r.Outcome)
+	}
+	// (b) a usable stored list (sequence 1 stored first).
+	sigStatus = http.StatusOK
+	directory := t.TempDir()
+	stored := bridgerevocation.Checker{Mode: bridgerevocation.Online, Fetcher: fetcher, Directory: directory, Now: func() time.Time { return testNow }}
+	if _, err := stored.Check(t.Context(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+	sigStatus = http.StatusServiceUnavailable
+	r, err = stored.Check(t.Context(), snapshot)
+	t.Logf("PROBE usable stored list, sig 503: outcome=%s seq=%d err=%v", r.Outcome, r.Sequence, err)
+	// (c) signature 404 with a usable stored list, for comparison.
+	sigStatus = http.StatusNotFound
+	r, err = stored.Check(t.Context(), snapshot)
+	t.Logf("PROBE usable stored list, sig 404: outcome=%s seq=%d err=%v", r.Outcome, r.Sequence, err)
+}
+
+// Probe R18-7: how get classifies a malformed response, a proxy CONNECT 502, EOF before any
+// reply and a refused connection.
+func TestProbeR18TransportClassification(t *testing.T) {
+	report := func(name string, err error) bool {
+		chain := []string{}
+		for e := err; e != nil; e = errors.Unwrap(e) {
+			chain = append(chain, fmt.Sprintf("%T", e))
+		}
+		unreachable := errors.Is(err, bridgerevocation.ErrUnreachable)
+		t.Logf("PROBE %s: unreachable=%v err=%v types=%v", name, unreachable, err, chain)
+		return unreachable
+	}
+	malformed := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, buffered, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		_, _ = buffered.WriteString("NOT-HTTP garbage\r\n\r\n")
+		_ = buffered.Flush()
+		_ = conn.Close()
+	}))
+	defer malformed.Close()
+	_, _, err := fetcherFor(t, malformed.URL+"/r", malformed).Fetch(t.Context())
+	if report("malformed status line over TLS", err) {
+		t.Errorf("PROBE a malformed HTTP response counts as unreachable")
+	}
+
+	closed := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			_ = conn.Close()
+		}
+	}))
+	defer closed.Close()
+	_, _, err = fetcherFor(t, closed.URL+"/r", closed).Fetch(t.Context())
+	report("EOF before any reply (after TLS)", err)
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	_ = listener.Close()
+	refused, err := bridgerevocation.NewHTTPFetcherWithProxy("https://"+address+"/r", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = refused.Fetch(t.Context())
+	report("connection refused", err)
+
+	proxy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	go func() {
+		for {
+			conn, err := proxy.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				_, _ = http.ReadRequest(bufio.NewReader(conn))
+				_, _ = conn.Write([]byte("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"))
+			}()
+		}
+	}()
+	proxyURL, _ := url.Parse("http://" + proxy.Addr().String())
+	viaProxy, err := bridgerevocation.NewHTTPFetcherWithProxy("https://revocations.invalid/r", http.ProxyURL(proxyURL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = viaProxy.Fetch(t.Context())
+	report("proxy answers CONNECT with 502", err)
+}
+````
+
+</details>
+
+<details><summary>internal/bridgerevocation (items 8, 7)</summary>
+
+````go
+package bridgerevocation_test
+
+import (
+	"bufio"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httptrace"
+	"net/url"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/bridgerevocation"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
+)
+
+// Probe R18-8: an unreadable store with a verified list available online.
+func TestProbeR18UnreadableStoreOnline(t *testing.T) {
+	for _, withFloor := range []bool{true, false} {
+		f := testfixture.New(t)
+		snapshot := f.Snapshot(t)
+		directory := t.TempDir()
+		fetcher := &scripted{}
+		fetcher.list, fetcher.signature = signedList(t, f, 5)
+		c := bridgerevocation.Checker{Mode: bridgerevocation.Online, Fetcher: fetcher, Directory: directory, Now: func() time.Time { return testNow }}
+		if _, err := c.Check(t.Context(), snapshot); err != nil {
+			t.Fatal(err)
+		}
+		store := filepath.Join(directory, "bridge-revocations-store.json")
+		if err := os.Chmod(store, 0); err != nil {
+			t.Fatal(err)
+		}
+		if !withFloor {
+			if err := os.Remove(filepath.Join(directory, "bridge-revocations-floor.json")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := c.Check(t.Context(), snapshot)
+		t.Logf("PROBE unreadable store, floor=%v, verified list 5 online: err=%v", withFloor, err)
+		if err := os.Chmod(store, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(store, []byte("junk"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = c.Check(t.Context(), snapshot)
+		t.Logf("PROBE unparseable store, floor=%v, verified list 5 online: err=%v", withFloor, err)
+	}
+}
+
+// Probe R18-7 design: does GotFirstResponseByte separate an answer from a transport failure?
+func TestProbeR18FirstResponseByte(t *testing.T) {
+	run := func(name string, f bridgerevocation.HTTPFetcher) {
+		got := false
+		ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{GotFirstResponseByte: func() { got = true }})
+		_, _, err := f.Fetch(ctx)
+		t.Logf("PROBE first byte %s: got=%v err=%v", name, got, err)
+	}
+	malformed := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, b, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			_, _ = b.WriteString("NOT-HTTP garbage\r\n\r\n")
+			_ = b.Flush()
+			_ = conn.Close()
+		}
+	}))
+	defer malformed.Close()
+	run("malformed", fetcherFor(t, malformed.URL+"/r", malformed))
+	eof := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}))
+	defer eof.Close()
+	run("EOF", fetcherFor(t, eof.URL+"/r", eof))
+	proxy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	go func() {
+		for {
+			conn, err := proxy.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = http.ReadRequest(bufio.NewReader(conn))
+			_, _ = conn.Write([]byte("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"))
+			_ = conn.Close()
+		}
+	}()
+	u, _ := url.Parse("http://" + proxy.Addr().String())
+	via, err := bridgerevocation.NewHTTPFetcherWithProxy("https://revocations.invalid/r", http.ProxyURL(u))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run("proxy CONNECT 502", via)
+}
+````
+
+</details>
+
+<details><summary>internal/upgradecompat (items 11 to 15)</summary>
+
+````go
+package upgradecompat_test
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
+	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
+)
+
+// addBoth declares a release for SQLite and PostgreSQL with the given sources per engine.
+func addBoth(t *testing.T, f *testfixture.Fixture, seq int, mS, mP releaseidentity.MigrationManifest, sqlite, postgres []upgradecompat.SourceEdge) testfixture.SignedRelease {
+	t.Helper()
+	if sqlite == nil {
+		sqlite = []upgradecompat.SourceEdge{}
+	}
+	if postgres == nil {
+		postgres = []upgradecompat.SourceEdge{}
+	}
+	d := upgradecompat.Declaration{Schema: upgradecompat.Schema, Profile: releaseidentity.StableV1, Version: fmt.Sprintf("1.%d.0", seq), Sequence: uint64(seq), Commit: commit, Engines: []upgradecompat.EngineDeclaration{
+		{Migrations: mS, SchemaSHA256: catalog(mS), Sources: sqlite},
+		{Migrations: mP, SchemaSHA256: catalog(mP), Sources: postgres},
+	}}
+	return f.AddStable(t, d.Version, int64(seq), commit, testfixture.JSON(t, d))
+}
+
+func pgBridge(t *testing.T, f *testfixture.Fixture, a, b testfixture.SignedRelease, m releaseidentity.MigrationManifest, notAfter time.Time) releasetrust.BridgeMaterial {
+	policy := releaseidentity.Hash(f.Pinned.Root)
+	return f.AddBridge(t, releasetrust.BridgeStatement{Schema: releasetrust.BridgeSchemaV2, NotAfter: notAfter.UTC().Truncate(time.Second).Format(time.RFC3339), Source: a.Identity, Target: b.Identity, SourcePolicySHA256: policy, TargetPolicySHA256: policy, SourceMigrations: m, TargetMigrations: m, SourceSchemaSHA256: catalog(m), TargetSchemaSHA256: catalog(m), Mode: "maintenance"})
+}
+
+// Probe R18-11: two live PostgreSQL bridges on one pair refuse a SQLite plan that has an ordinary edge.
+func TestProbeR18DuplicatePostgresPairRefusesASQLitePlan(t *testing.T) {
+	f := testfixture.New(t)
+	mS, mP := manifest(releaseidentity.SQLite, 1), manifest(releaseidentity.Postgres, 1)
+	a := addBoth(t, f, 1, mS, mP, nil, nil)
+	b := addBoth(t, f, 2, mS, mP, []upgradecompat.SourceEdge{edge(a, mS)}, nil)
+	now := time.Now()
+	raw1 := pgBridge(t, f, a, b, mP, now.Add(24*time.Hour))
+	raw2 := pgBridge(t, f, a, b, mP, now.Add(48*time.Hour))
+	snapshot := f.Snapshot(t)
+	bridges := []releasetrust.VerifiedBridge{}
+	for _, raw := range []releasetrust.BridgeMaterial{raw1, raw2} {
+		bridge, err := releasetrust.VerifyBridge(snapshot, raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bridges = append(bridges, bridge)
+	}
+	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: mS, SchemaSHA256: catalog(mS)}
+	plan, err := upgradecompat.PlanRouteAt(snapshot, source, b.Identity, nodes(t, snapshot, a, b), bridges, now, nil)
+	t.Logf("PROBE SQLite plan with two live PG bridges on one pair: steps=%d err=%v duplicate=%v", len(plan.Steps()), err, errors.Is(err, upgradecompat.ErrDuplicateBridgePair))
+	if err != nil {
+		t.Errorf("PROBE the SQLite plan was refused: %v", err)
+	}
+}
+
+// Probe R18-13: a retired PostgreSQL bridge turns a SQLite "no route" into the recovery-2 guidance.
+func TestProbeR18RetiredPostgresBridgeNamesRotationForSQLite(t *testing.T) {
+	f := testfixture.New(t)
+	mS, mP := manifest(releaseidentity.SQLite, 1), manifest(releaseidentity.Postgres, 1)
+	a := addBoth(t, f, 1, mS, mP, nil, nil)
+	b := addBoth(t, f, 2, mS, mP, nil, nil) // no SQLite edge at all
+	raw := pgBridge(t, f, a, b, mP, time.Now().Add(24*time.Hour))
+	snapshot := f.Snapshot(t)
+	sum := sha256.Sum256(f.Pinned.RecoveryPublicKey)
+	undo := releasetrust.DenyBridgeSignerForTest(hex.EncodeToString(sum[:]))
+	bridge, err := releasetrust.VerifyBridge(snapshot, raw)
+	undo()
+	if err != nil || !bridge.RetiredSigner() {
+		t.Fatalf("retired fixture: %v %v", err, bridge.RetiredSigner())
+	}
+	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: mS, SchemaSHA256: catalog(mS)}
+	_, err = upgradecompat.PlanRouteAt(snapshot, source, b.Identity, nodes(t, snapshot, a, b), []releasetrust.VerifiedBridge{bridge}, time.Now(), nil)
+	t.Logf("PROBE SQLite plan, retired PG bridge only: err=%v retired=%v", err, errors.Is(err, releasetrust.ErrRetiredBridgeSigner))
+	if errors.Is(err, releasetrust.ErrRetiredBridgeSigner) {
+		t.Errorf("PROBE a SQLite refusal names the recovery-2 rotation for a PostgreSQL bridge")
+	}
+}
+
+// Probe R18-12: an expired bridge whose target is absent blocks matching an ordinary admitted route.
+func TestProbeR18ExpiredBridgeWithAbsentTargetBlocksMatching(t *testing.T) {
+	f := testfixture.New(t)
+	m := manifest(releaseidentity.SQLite, 1)
+	a := add(t, f, 1, m)
+	b := add(t, f, 2, m)
+	c := add(t, f, 3, m, edge(a, m))
+	policy := releaseidentity.Hash(f.Pinned.Root)
+	now := time.Now().UTC().Truncate(time.Second)
+	raw := f.AddBridge(t, releasetrust.BridgeStatement{Schema: releasetrust.BridgeSchemaV2, NotAfter: now.Add(24 * time.Hour).Format(time.RFC3339), Source: a.Identity, Target: b.Identity, SourcePolicySHA256: policy, TargetPolicySHA256: policy, SourceMigrations: m, TargetMigrations: m, SourceSchemaSHA256: catalog(m), TargetSchemaSHA256: catalog(m), Mode: "maintenance"})
+	snapshot := f.Snapshot(t)
+	bridge, err := releasetrust.VerifyBridge(snapshot, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ns := nodes(t, snapshot, a, c) // b is absent from the bundle
+	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: m, SchemaSHA256: catalog(m)}
+	admitted, err := upgradecompat.PlanRouteAt(snapshot, source, c.Identity, ns, []releasetrust.VerifiedBridge{bridge}, now.Add(48*time.Hour), nil)
+	t.Logf("PROBE admission after expiry: steps=%d err=%v", len(admitted.Steps()), err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, liveErr := upgradecompat.PlanRouteAt(snapshot, source, c.Identity, ns, []releasetrust.VerifiedBridge{bridge}, now, nil)
+	t.Logf("PROBE admission while live: steps=%d err=%v", len(live.Steps()), liveErr)
+	_, err = upgradecompat.PlanRouteMatching(snapshot, source, c.Identity, ns, []releasetrust.VerifiedBridge{bridge}, nil, admitted.Digest())
+	t.Logf("PROBE matching the admitted ordinary route: err=%v", err)
+	if err != nil {
+		t.Errorf("PROBE the admitted route does not match: %v", err)
+	}
+}
+
+// layered builds a, then `layers` layers of two releases each fully connected to the previous
+// layer, then the target. toTarget connects the last layer to the target; the direct edge from
+// a is declared last, so it is last in a's adjacency.
+func layered(t *testing.T, layers int, toTarget bool) (releasetrust.Snapshot, upgradecompat.InstalledSource, releaseidentity.Identity, []upgradecompat.VerifiedNode) {
+	f := testfixture.New(t)
+	m := manifest(releaseidentity.SQLite, 1)
+	a := add(t, f, 1, m)
+	all := []testfixture.SignedRelease{a}
+	previous := []testfixture.SignedRelease{a}
+	seq := 2
+	for range layers {
+		layer := []testfixture.SignedRelease{}
+		for range 2 {
+			sources := []upgradecompat.SourceEdge{}
+			for _, p := range previous {
+				sources = append(sources, edge(p, m))
+			}
+			layer = append(layer, add(t, f, seq, m, sources...))
+			seq++
+		}
+		all = append(all, layer...)
+		previous = layer
+	}
+	sources := []upgradecompat.SourceEdge{}
+	if toTarget {
+		for _, p := range previous {
+			sources = append(sources, edge(p, m))
+		}
+	}
+	sources = append(sources, edge(a, m))
+	target := add(t, f, seq, m, sources...)
+	all = append(all, target)
+	snapshot := f.Snapshot(t)
+	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: m, SchemaSHA256: catalog(m)}
+	return snapshot, source, target.Identity, nodes(t, snapshot, all...)
+}
+
+// Probe R18-15: admission's direct route is not matched once 2^15 other completed paths precede it.
+func TestProbeR18MatchingMissesAnAdmittedDirectRoute(t *testing.T) {
+	snapshot, source, target, ns := layered(t, 15, true)
+	admitted, err := upgradecompat.PlanRoute(snapshot, source, target, ns, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, err = upgradecompat.PlanRouteMatching(snapshot, source, target, ns, nil, nil, admitted.Digest())
+	t.Logf("PROBE nodes=%d admitted steps=%d; matching err=%v after %s", len(ns), len(admitted.Steps()), err, time.Since(start))
+	if err != nil {
+		t.Errorf("PROBE matching refused the admitted direct route: %v", err)
+	}
+}
+
+// Probe R18-14: dead-end layers (no path to the target through them) are walked without counting.
+func TestProbeR18MatchingWorkGrowsWithDeadEndLayers(t *testing.T) {
+	for _, layers := range []int{12, 14, 16, 18} {
+		snapshot, source, target, ns := layered(t, layers, false)
+		admitted, err := upgradecompat.PlanRoute(snapshot, source, target, ns, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		_, err = upgradecompat.PlanRouteMatching(snapshot, source, target, ns, nil, nil, admitted.Digest())
+		t.Logf("PROBE dead-end layers=%d nodes=%d: matching err=%v after %s", layers, len(ns), err, time.Since(start))
+	}
+}
+````
+
+</details>
+
+<details><summary>stricter-only proof, internal/bridgerevocation</summary>
+
+````go
+package bridgerevocation_test
+
+import (
+	"bufio"
+	"crypto/tls"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/bridgerevocation"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
+)
+
+// TestDiffR18 writes one line per input: the input, then refused or the accepted outcome.
+// Run against the old and the new bridgerevocation.go, the two tables are compared line by line.
+func TestDiffR18(t *testing.T) {
+	var lines []string
+	note := func(input string, result bridgerevocation.Result, err error) {
+		outcome := "REFUSED"
+		if err == nil {
+			outcome = fmt.Sprintf("ACCEPTED %s sequence %d revoked %d", result.Outcome, result.Sequence, len(result.Revoked))
+		}
+		lines = append(lines, input+"\t"+outcome)
+	}
+	f := testfixture.New(t)
+	snapshot := f.Snapshot(t)
+	bridge := releaseidentity.Hash([]byte("bridge"))
+	seedList, seedSignature := signedList(t, f, 1, bridge)
+	goodList, goodSignature := signedList(t, f, 2, bridge)
+	oldList, oldSignature := signedListAt(t, f, testNow.Add(-240*time.Hour), 2, bridge)
+	_ = oldSignature
+	hold := make(chan struct{})
+	defer close(hold)
+	plain := func(status int, body []byte) func(net.Conn) {
+		return func(conn net.Conn) {
+			fmt.Fprintf(conn, "HTTP/1.1 %d X\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", status, len(body))
+			_, _ = conn.Write(body)
+		}
+	}
+	raw := func(s string) func(net.Conn) { return func(conn net.Conn) { _, _ = conn.Write([]byte(s)) } }
+	stall := func(s string) func(net.Conn) {
+		return func(conn net.Conn) { _, _ = conn.Write([]byte(s)); <-hold }
+	}
+	closed, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = closed.Close()
+	faults := map[string]func(net.Conn){
+		"not HTTP": raw("garbage\r\n\r\n"), "one byte": raw("H"), "status line only": raw("HTTP/1.1 200 OK\r\n"), "bad status": raw("HTTP/1.1 abc OK\r\n\r\n"),
+		"HTTP/9.9": raw("HTTP/9.9 200 OK\r\n\r\n"), "bad header": raw("HTTP/1.1 200 OK\r\nno colon\r\n\r\n"), "header cut": raw("HTTP/1.1 200 OK\r\nConte"),
+		"bad length": raw("HTTP/1.1 200 OK\r\nContent-Length: -5\r\n\r\n"), "bad chunk": raw("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n"),
+		"bad transfer coding": raw("HTTP/1.1 200 OK\r\nTransfer-Encoding: odd\r\n\r\n"), "100 then EOF": raw("HTTP/1.1 100 Continue\r\n\r\n"), "103 then EOF": raw("HTTP/1.1 103 Early Hints\r\n\r\n"),
+		"body cut": raw("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{"), "EOF": raw(""), "stall": stall(""), "stall one byte": stall("H"), "stall in headers": stall("HTTP/1.1 200 OK\r\n"),
+		"stall in body": stall("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{"), "redirect bad location": raw("HTTP/1.1 302 X\r\nLocation: https://%zz/\r\nContent-Length: 0\r\n\r\n"),
+		"redirect no location": raw("HTTP/1.1 302 X\r\nContent-Length: 0\r\n\r\n"), "redirect to a closed port": raw("HTTP/1.1 302 X\r\nLocation: https://" + closed.Addr().String() + "/\r\nContent-Length: 0\r\n\r\n"),
+		"redirect to http": raw("HTTP/1.1 302 X\r\nLocation: http://" + closed.Addr().String() + "/\r\nContent-Length: 0\r\n\r\n"), "redirect loop": raw("HTTP/1.1 302 X\r\nLocation: /loop.json\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+		"reset": func(conn net.Conn) {
+			if tc, ok := conn.(*tls.Conn); ok {
+				if tcp, ok := tc.NetConn().(*net.TCPConn); ok {
+					_ = tcp.SetLinger(0)
+					_ = tcp.Close()
+				}
+			}
+		},
+		"large": plain(200, []byte(strings.Repeat("x", 70<<10))), "empty": plain(200, nil), "braces": plain(200, []byte("{}")),
+	}
+	for _, status := range []int{201, 204, 304, 400, 401, 403, 404, 407, 408, 410, 425, 429, 500, 501, 502, 503, 504, 507, 520, 599} {
+		faults[fmt.Sprint("status ", status)] = plain(status, nil)
+	}
+	lists, signatures := map[string]func(net.Conn){"good": plain(200, goodList), "stale": plain(200, oldList), "old seed": plain(200, seedList)}, map[string]func(net.Conn){"good": plain(200, goodSignature), "stale": plain(200, oldSignature), "old seed": plain(200, seedSignature)}
+	for name, fault := range faults {
+		lists[name], signatures[name] = fault, fault
+	}
+	run := func(input string, list, signature func(net.Conn)) {
+		var fetchers []bridgerevocation.HTTPFetcher
+		for _, redirected := range []bool{false, true} {
+			certificate := httptest.NewTLSServer(http.NotFoundHandler())
+			listener, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: certificate.TLS.Certificates, MinVersion: tls.VersionTLS12})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer certificate.Close()
+			defer func() { _ = listener.Close() }()
+			go func() {
+				for {
+					conn, err := listener.Accept()
+					if err != nil {
+						return
+					}
+					go func() {
+						defer func() { _ = conn.Close() }()
+						request, err := http.ReadRequest(bufio.NewReader(conn))
+						if err != nil {
+							return
+						}
+						if redirected && !strings.HasPrefix(request.URL.Path, "/moved") {
+							fmt.Fprintf(conn, "HTTP/1.1 302 X\r\nLocation: /moved%s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", request.URL.Path)
+						} else if strings.HasSuffix(request.URL.Path, ".sigstore.json") {
+							signature(conn)
+						} else {
+							list(conn)
+						}
+					}()
+				}
+			}()
+			fetcher := fetcherFor(t, "https://"+listener.Addr().String()+"/r", certificate)
+			fetcher.Client.CheckRedirect = nil
+			fetcher.Client.Timeout = 1500 * time.Millisecond
+			fetchers = append(fetchers, fetcher)
+		}
+		for i, fetcher := range fetchers {
+			for _, seeded := range []bool{false, true} {
+				checker := bridgerevocation.Checker{Mode: bridgerevocation.Online, Directory: t.TempDir(), Now: func() time.Time { return testNow }}
+				if seeded {
+					checker.Fetcher = fetchFunc(func() ([]byte, []byte, error) { return seedList, seedSignature, nil })
+					if _, err := checker.Check(t.Context(), snapshot); err != nil {
+						t.Fatal(err)
+					}
+				}
+				checker.Fetcher = fetcher
+				result, err := checker.Check(t.Context(), snapshot)
+				note(fmt.Sprintf("%s, redirected %v, stored list %v", input, i == 1, seeded), result, err)
+			}
+		}
+	}
+	for name, list := range lists {
+		run("list "+name+", signature good", list, signatures["good"])
+	}
+	for name, signature := range signatures {
+		run("list good, signature "+name, lists["good"], signature)
+	}
+	run("list stale, signature stale", lists["stale"], signatures["stale"])
+	run("list old seed, signature old seed", lists["old seed"], signatures["old seed"])
+	for name, reply := range map[string]string{"502": "HTTP/1.1 502 X\r\n\r\n", "403": "HTTP/1.1 403 X\r\n\r\n", "407": "HTTP/1.1 407 X\r\n\r\n", "garbage": "garbage\r\n\r\n", "EOF": "", "header cut": "HTTP/1.1 200 OK\r\nCon", "200 then EOF": "HTTP/1.1 200 OK\r\n\r\n"} {
+		listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			for {
+				conn, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				_, _ = http.ReadRequest(bufio.NewReader(conn))
+				_, _ = conn.Write([]byte(reply))
+				_ = conn.Close()
+			}
+		}()
+		fetcher, err := bridgerevocation.NewHTTPFetcherWithProxy("https://revocations.example/r", http.ProxyURL(&url.URL{Scheme: "http", Host: listener.Addr().String()}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := (bridgerevocation.Checker{Mode: bridgerevocation.Online, Fetcher: fetcher, Directory: t.TempDir(), Now: func() time.Time { return testNow }}).Check(t.Context(), snapshot)
+		note("proxy CONNECT reply "+name, result, err)
+		_ = listener.Close()
+	}
+	for _, scheme := range []string{"https://", "http://", "HTTPS://", "", "ftp://", "//"} {
+		for _, host := range []string{"hikyo.dev", "hikyo.dev:8443", "user:pw@hikyo.dev", "", "[::1]", "a b"} {
+			for _, path := range []string{"", "/", "/r", "/r/", "/r%3Fx", "/r%23x", "/r?x=1", "/r?", "/r#", "/r#x", "/r?x#y", "?x", "#", "/%zz", "/r;x", "/r&x=1"} {
+				_, err := bridgerevocation.NewHTTPFetcher(scheme + host + path)
+				outcome := "REFUSED"
+				if err == nil {
+					outcome = "ACCEPTED"
+				}
+				lines = append(lines, "base URL "+scheme+host+path+"\t"+outcome)
+			}
+		}
+	}
+	sort.Strings(lines)
+	if err := os.WriteFile(os.Getenv("DIFF_OUT"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%d inputs", len(lines))
+}
+````
+
+</details>
+
+<details><summary>stricter-only proof, internal/upgradecompat</summary>
+
+````go
+package upgradecompat_test
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
+	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
+)
+
+// TestDiffR18Plan writes, for every combination, the planner's answer (route digest or the refusal
+// without the retired-signer part) and, apart, whether the refusal named the retired signer.
+func TestDiffR18Plan(t *testing.T) {
+	var lines []string
+	kinds := []string{"none", "live", "retired", "expired", "revoked", "retired and expired", "two live"}
+	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
+		for _, sqliteKind := range kinds {
+			for _, postgresKind := range kinds {
+				for _, ordinary := range []bool{false, true} {
+					f := testfixture.New(t)
+					ms := map[releaseidentity.Engine]releaseidentity.MigrationManifest{releaseidentity.SQLite: manifest(releaseidentity.SQLite, 1), releaseidentity.Postgres: manifest(releaseidentity.Postgres, 1)}
+					release := func(sequence int, from *testfixture.SignedRelease) testfixture.SignedRelease {
+						d := upgradecompat.Declaration{Schema: upgradecompat.Schema, Profile: releaseidentity.StableV1, Version: fmt.Sprintf("1.%d.0", sequence), Sequence: uint64(sequence), Commit: commit}
+						for _, e := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
+							sources := []upgradecompat.SourceEdge{}
+							if from != nil {
+								sources = append(sources, edge(*from, ms[e]))
+							}
+							d.Engines = append(d.Engines, upgradecompat.EngineDeclaration{Migrations: ms[e], SchemaSHA256: catalog(ms[e]), Sources: sources})
+						}
+						return f.AddStable(t, d.Version, int64(sequence), commit, testfixture.JSON(t, d))
+					}
+					a := release(1, nil)
+					var from *testfixture.SignedRelease
+					if ordinary {
+						from = &a
+					}
+					b := release(2, from)
+					now := time.Now().UTC().Truncate(time.Second)
+					policy := releaseidentity.Hash(f.Pinned.Root)
+					type entry struct {
+						raw     releasetrust.BridgeMaterial
+						retired bool
+					}
+					var entries []entry
+					revoked := []releaseidentity.Digest{}
+					for e, kind := range map[releaseidentity.Engine]string{releaseidentity.SQLite: sqliteKind, releaseidentity.Postgres: postgresKind} {
+						hours := []int{24}
+						if kind == "none" {
+							hours = nil
+						} else if kind == "two live" {
+							hours = []int{24, 48}
+						}
+						for _, h := range hours {
+							m := ms[e]
+							raw := f.AddBridge(t, releasetrust.BridgeStatement{Schema: releasetrust.BridgeSchemaV2, NotAfter: now.Add(time.Duration(h) * time.Hour).Format(time.RFC3339), Source: a.Identity, Target: b.Identity, SourcePolicySHA256: policy, TargetPolicySHA256: policy, SourceMigrations: m, TargetMigrations: m, SourceSchemaSHA256: catalog(m), TargetSchemaSHA256: catalog(m), Mode: "maintenance"})
+							entries = append(entries, entry{raw, strings.HasPrefix(kind, "retired")})
+							if kind == "revoked" {
+								revoked = append(revoked, releaseidentity.Hash(raw.Statement))
+							}
+						}
+					}
+					at := now
+					if strings.HasSuffix(sqliteKind, "expired") || strings.HasSuffix(postgresKind, "expired") {
+						at = now.Add(72 * time.Hour) // expiry is judged by the clock, so it applies to both
+					}
+					snapshot := f.Snapshot(t)
+					bridges := []releasetrust.VerifiedBridge{}
+					for _, e := range entries {
+						undo := func() {}
+						if e.retired {
+							sum := sha256.Sum256(f.Pinned.RecoveryPublicKey)
+							undo = releasetrust.DenyBridgeSignerForTest(hex.EncodeToString(sum[:]))
+						}
+						bridge, err := releasetrust.VerifyBridge(snapshot, e.raw)
+						undo()
+						if err != nil {
+							t.Fatal(err)
+						}
+						bridges = append(bridges, bridge)
+					}
+					source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: ms[engine], SchemaSHA256: catalog(ms[engine])}
+					ns := nodes(t, snapshot, a, b)
+					describe := func(plan upgradecompat.Plan, err error) (string, bool) {
+						if err == nil {
+							used := 0
+							for _, step := range plan.Steps() {
+								if step.BridgeSHA256 != "" {
+									used++
+								}
+							}
+							return fmt.Sprintf("ROUTE steps %d bridges %d attested %v", len(plan.Steps()), used, plan.RequiresOperatorAttestation()), false
+						}
+						retired := errors.Is(err, releasetrust.ErrRetiredBridgeSigner)
+						return "REFUSED " + strings.TrimSuffix(err.Error(), ": "+releasetrust.ErrRetiredBridgeSigner.Error()), retired
+					}
+					input := fmt.Sprintf("installed %s, sqlite bridge %s, postgres bridge %s, ordinary edge %v", engine, sqliteKind, postgresKind, ordinary)
+					plan, err := upgradecompat.PlanRouteAt(snapshot, source, b.Identity, ns, bridges, at, revoked)
+					answer, retired := describe(plan, err)
+					lines = append(lines, fmt.Sprintf("admit: %s\t%s\t%v", input, answer, retired))
+					if err == nil {
+						matched, err := upgradecompat.PlanRouteMatching(snapshot, source, b.Identity, ns, bridges, revoked, plan.Digest())
+						answer, retired := describe(matched, err)
+						lines = append(lines, fmt.Sprintf("match: %s\t%s same %v\t%v", input, answer, matched.Digest() == plan.Digest(), retired))
+					}
+				}
+			}
+		}
+	}
+	slices.Sort(lines)
+	if err := os.WriteFile(os.Getenv("DIFF_OUT"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%d inputs", len(lines))
+}
+````
+
+</details>
+
+<details><summary>stricter-only proof, comparison</summary>
+
+````python
+import sys,collections
+R=sys.argv[1]
+def load(n):
+    d=collections.OrderedDict()
+    for l in open(f'{R}/{n}'):
+        p=l.rstrip('\n').split('\t'); assert p[0] not in d or d[p[0]]==p[1:],p; d[p[0]]=p[1:]
+    return d
+for k in ('br','uc'):
+    o,n=load(f'diff-{k}-old.tsv'),load(f'diff-{k}-new.tsv')
+    print(k,'inputs',len(o),len(n),'same set',set(o)==set(n))
+    changed={i:(o[i],n[i]) for i in o if o[i]!=n[i]}
+    cat=collections.Counter((' '.join(a)[:48],' '.join(b)[:48]) if k=='br' else ('retired named '+a[1],'retired named '+b[1]) for a,b in changed.values())
+    print(' changed',len(changed)); [print('  ',c,v) for c,v in cat.items()]
+    loosened=[i for i,(a,b) in changed.items() if a[0].startswith('REFUSED') and not b[0].startswith('REFUSED')]
+    print(' old refused -> new accepted:',len(loosened),loosened[:5])
+    other=[i for i,(a,b) in changed.items() if a[0].startswith('ACCEPTED') and b[0].startswith('ACCEPTED')]
+    print(' accepted with another outcome:',len(other),other[:5])
+    if k=='uc':
+        print(' answer (route or refusal text) differs:',sum(a[0]!=b[0] for a,b in changed.values()))
+        print(' old refused',sum(v[0].startswith('REFUSED') for v in o.values()))
+        gained=[i for i,(a,b) in changed.items() if a[1]=='false' and b[1]=='true']; print(' newly named',len(gained))
+        for i in list(changed)[:30]:
+            if not i.startswith('admit: installed sqlite'): continue
+            print('   ',i)
+    else:
+        print(' old accepted',sum(v[0].startswith('ACC') for v in o.values()),'new accepted',sum(v[0].startswith('ACC') for v in n.values()))
+        names=sorted({i.split(', redirected')[0] for i in changed}); print('\n'.join('    '+x for x in names))
+````
+
+</details>
+
+<details><summary>overlays of the probes and of m8-early and m9-nowrite (at 558649159)</summary>
+
+````python
+import json, os, sys
+R, ROOT = sys.argv[1], sys.argv[2]
+br = ROOT + '/internal/bridgerevocation'
+uc = ROOT + '/internal/upgradecompat'
+def ov(name, replace):
+    os.makedirs(f'{R}/ov/{name}', exist_ok=True)
+    json.dump({'Replace': replace}, open(f'{R}/ov/{name}/overlay.json', 'w'))
+ov('probe-br', {br + '/zz_probe_r18_test.go': R + '/probe/br_probe_test.go'})
+ov('probe-uc', {uc + '/zz_probe_r18_test.go': R + '/probe/uc_probe_test.go'})
+src = open(br + '/bridgerevocation.go').read()
+def mut(name, old, new):
+    assert src.count(old) == 1, name
+    os.makedirs(f'{R}/ov/{name}', exist_ok=True)
+    open(f'{R}/ov/{name}/bridgerevocation.go', 'w').write(src.replace(old, new))
+    ov(name, {br + '/bridgerevocation.go': f'{R}/ov/{name}/bridgerevocation.go'})
+# R18-8: Check fails before Fetch.
+mut('m8-early', '\tusable := st.have && st.unusable == nil\n', '\tif c.Mode == Online {\n\t\treturn Result{}, errors.New("probe: early failure before Fetch")\n\t}\n\tusable := st.have && st.unusable == nil\n')
+# R18-9: raiseFloor ignores a failed floor write.
+mut('m9-nowrite', '\treturn writeAtomic(filepath.Join(c.Directory, floorFile), raw)\n', '\t_ = writeAtomic(filepath.Join(c.Directory, floorFile), raw)\n\treturn nil\n')
+print('ok')
+ov('probe-app', {ROOT + '/internal/app/zz_probe_r18_test.go': R + '/probe/app_probe_test.go'})
+ov('probe-gate', {ROOT + '/internal/upgradegate/zz_probe_r18_test.go': R + '/probe/gate_probe_test.go'})
+````
+
+</details>
+
+<details><summary>overlays of the new-code mutants</summary>
+
+````python
+import json, os, sys
+R, ROOT = sys.argv[1], sys.argv[2]
+BR='internal/bridgerevocation/bridgerevocation.go'; UC='internal/upgradecompat/plan.go'
+def mut(name, rel, old, new):
+    s=open(f'{ROOT}/{rel}').read(); assert s.count(old)==1,(name,s.count(old))
+    d=f'{R}/ov/{name}'; os.makedirs(d,exist_ok=True)
+    out=f'{d}/{os.path.basename(rel)}'; open(out,'w').write(s.replace(old,new))
+    json.dump({'Replace':{f'{ROOT}/{rel}':out}},open(f'{d}/overlay.json','w'))
+mut('n5-any',BR,' || strings.ContainsAny(base, "?#")','')
+mut('n5-query-only',BR,'strings.ContainsAny(base, "?#")','parsed.RawQuery != ""')
+mut('n5-parsed',BR,'strings.ContainsAny(base, "?#")','(parsed.RawQuery != "" || parsed.Fragment != "")')
+mut('n6-wrap',BR,'errors.New("the revocation list was served without its signature: " + err.Error())','fmt.Errorf("the revocation list was served without its signature: %w", err)')
+mut('n7-noanswered',BR,'(!answered.Load() || timedOut(err))','(true || answered.Load())')
+mut('n7-noreset',BR,'GetConn:              func(string) { answered.Store(false) },','')
+mut('n7-notimeout',BR,'(!answered.Load() || timedOut(err))','!answered.Load()')
+mut('n7-nevernet',BR,'!answered.Load() || timedOut(err)','timedOut(err)')
+mut('n13-noengine',UC,'if statement.SourceMigrations.Engine == engine {\n\t\t\t\tretiredSkipped','if true {\n\t\t\t\tretiredSkipped')
+mut('n13-inverted',UC,'if statement.SourceMigrations.Engine == engine {\n\t\t\t\tretiredSkipped','if statement.SourceMigrations.Engine != engine {\n\t\t\t\tretiredSkipped')
+mut('n8-allmodes',BR,'\tusable := st.have && st.unusable == nil\n','\tif true {\n\t\treturn Result{}, errors.New("probe: early failure")\n\t}\n\tusable := st.have && st.unusable == nil\n')
+````
+
+</details>
+
+<details><summary>items 1 and 2: target check and legacy conversion, throwaway key</summary>
+
+````sh
+set -u
+export PATH=/usr/local/go/bin:/run/current-system/sw/bin:$PATH COSIGN_PASSWORD=
+W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+for TARGET in 1.0.0 1.1.0; do
+  git show "v${TARGET}:release/trust/root.json" | jq -e '.recovery.id == "recovery-2"'; echo "v$TARGET key check exit=$?"
+done
+(cd $W && cosign generate-key-pair >/dev/null 2>&1); echo keygen=$?
+mkdir $W/legacy
+for d in release/trust/bridges/*/; do cp "${d}statement.json" "$W/legacy/$(basename $d).json"; done
+for f in $W/legacy/*.json; do [ "$(shasum -a 256 $f | cut -d' ' -f1)" = "$(basename $f .json)" ] || echo BADNAME; done
+scripts/release/recovery-bridge.sh sign $W/cosign.key $W/legacy; echo "flat layout sign exit=$?"
+WORK=$W
+for f in "$WORK"/legacy/*.json; do
+  d="$WORK/legacy-statements/$(basename "$f" .json)"
+  mkdir -p "$d" && cp "$f" "$d/statement.json"
+done
+scripts/release/recovery-bridge.sh sign "$W/cosign.key" "$WORK/legacy-statements" 2>/dev/null; echo "documented layout sign exit=$?"
+n=0; for f in $W/legacy/*.json; do cmp $f $W/legacy-statements/$(basename $f .json)/statement.json && n=$((n+1)); done; echo "unchanged bytes: $n"
+scripts/release/recovery-bridge.sh reauthorize $W/cosign.key release/trust $W/legacy-statements $W/new 2>/dev/null; echo "documented layout reauthorize exit=$?"
+````
+
+</details>
+
 ## Remaining work
 
 - Owner decision (#1561): the legacy nightly bridge now carries a signed `not_after`
