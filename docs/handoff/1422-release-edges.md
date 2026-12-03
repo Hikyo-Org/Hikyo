@@ -244,7 +244,41 @@ For the review:
 
 ### Checks
 
-Pending when this text is first committed. The next commit fills in the results.
+**On bfe520447** (this branch with dev 53ce1f21b merged; later commits change only this
+handoff). The merge had no conflict. The branch adds no migration.
+
+| Check | Result |
+|---|---|
+| vet, `go fmt` (0 files), `git diff --exit-code`, `go build ./...` | exit 0 |
+| commit signatures | exit 0, 69 commits verified |
+| `TestVetDriverRepo`, `golangci-lint-new.sh` (0 issues), shellcheck | exit 0 |
+| rehearsal, in a folder with a space and in a plain one | exit 0, both |
+| bridgerevocation, upgradecompat, upgradebundle, upgradegate, recoverybridge, config, app, backupreceipt, SQLite | exit 0: 1640 passed, 0 failed, 97 skipped (they need PostgreSQL, root or real release files) |
+| the same packages, PostgreSQL 18 | seven packages exit 0. app hit its 20-minute limit while other lanes were testing (no failed test; the running test was 6 seconds old). app alone, same limit: exit 0 in 925 s, 970 passed, 0 failed, 3 skipped |
+| `-race`: bridgerevocation, upgradecompat, upgradebundle, backupreceipt, upgradegate, and the upgrade and native tests of app, SQLite | exit 0 |
+
+**Mutants of the new code.** Of the 37 planned, 34 are caught. N11 did not compile at first
+and is caught in its corrected form. The other three are:
+
+- `O1a` drops `!preparing`. It is believed to change no result: in that mode the applied
+  source and generation must match the evidence, so evidence of a finished upgrade is refused
+  later, and an unfinished upgrade is refused earlier. This was read, not tested.
+- `O1f` uses the real clock where the tests use their own. `O1f2`, the same change on the
+  test's clock, is caught.
+- `I3w` drops the caller at the call inside `RunAutomaticUpgrade`. It survives the upgrade and
+  native tests of app (the whole package was not run for it). The call needs root on a Linux host.
+
+**On f4781f36d**, before these answers: every check exited 0 on SQLite and PostgreSQL 18,
+and all 41 older mutants are caught. `R2` first hung at its 20-minute limit and is caught when
+run alone.
+
+**A test hang on macOS, not changed here.** The hang was in
+`TestATornReadIsDecidedOnlyUnderTheLock`. A reader of a FIFO can miss that the writer closed it. A
+small program outside the tests saw this once in 40000 runs, both with the new
+non-blocking open and with the older blocking one. So this round did not cause it. A test then
+hangs until its limit.
+
+Not checked here: the full batch, hosted CI, and `RunAutomaticUpgrade` on a real host.
 
 ### Probe sources
 
