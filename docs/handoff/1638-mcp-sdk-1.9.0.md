@@ -72,7 +72,8 @@ PostgreSQL, on `/mcp` and `/mcp/codex`. The owner asked for the fix here.
 The list still fails for a `json_schema` that holds a number too large for a
 64-bit float, such as `1e400`. Hikyo stores such a number, but the SDK's output
 check cannot read it. This is the same on v1.8.0. Closing it would mean refusing
-the number on save or loosening the output check, so it is left to the owner.
+the number on save and handling keys already stored, or loosening the output
+check, so it is left to the owner.
 
 ## Other changes checked
 
@@ -95,8 +96,16 @@ the number on save or loosening the output check, so it is left to the owner.
 
 ## Run locally
 
-Build, vet, unit, race, isolation on SQLite and PostgreSQL, lint, the MCP
-conformance script and the docs check.
+All passed at `88088e38e`; later commits change documentation only.
+
+- Build of every package; vet of the MCP packages and `internal/isolation`.
+- Unit tests of `internal/mcpserver`, `internal/schema`, `internal/boundary`,
+  `internal/conformance` and the MCP scripts; MCP and owner tests in
+  `internal/app` and `internal/server`.
+- Race tests of `internal/mcpserver`.
+- Isolation tests matching `MCP|Codex|Preauth|RequestRefusalMCP` on SQLite and
+  PostgreSQL. The native Codex and deployment-fixture tests were skipped.
+- Lint against `dev`, `check-mcp-conformance.sh` and `verify-docs.sh`.
 
 ## Not run
 

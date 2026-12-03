@@ -19,9 +19,9 @@ The MCP server now uses Go SDK v1.9.0. Three things change for clients:
 
 `hikyo_list_definitions` now works in projects where a key has a `json_schema`.
 Earlier releases refused the whole list. The list still fails if a `json_schema`
-holds a number too large for a 64-bit float, such as `1e400`. Its published output schema now says
-`json_schema` is an object or a boolean. Clients that cache tool schemas should
-reload them.
+holds a number too large for a 64-bit float, such as `1e400`. The tool's
+published output schema now says `json_schema` is an object or a boolean. Clients
+that cache tool schemas should reload them.
 
 See [MCP](/docs/mcp/).
 
