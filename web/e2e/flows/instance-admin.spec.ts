@@ -496,7 +496,7 @@ test.describe('instance administration', () => {
     // Instance scope admits exactly one template.
     await expect(dialog.getByLabel('Role template').locator('option')).toHaveText([
       'No initial grants',
-      'operator',
+      'Instance administrator',
     ]);
     await dialog.getByLabel('Username').fill(username);
     await dialog.getByLabel('Display name (optional)').fill('Second Operator');
