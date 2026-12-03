@@ -372,8 +372,10 @@ Ordinary upgrades never do. Two settings control it, next to the other
 and its sequence floor are kept there.
 
 - `HIKYO_UPGRADE_REVOCATION_CHECK` is `online` (default) or `off`. `off` is your explicit
-  opt-out: nothing is fetched, the last stored list still applies, and each bridge is
-  bounded only by its signed `not_after`.
+  opt-out, and it really turns the check off: nothing is fetched, so a bridge revoked since
+  the last stored list is not refused. The stored list still applies, and beyond it each
+  bridge is bounded only by its signed `not_after`. An upgrade source selected through
+  self-configuration keeps this setting and the URL below; unset, they keep their defaults.
 - `HIKYO_UPGRADE_REVOCATION_URL` overrides the default
   `https://github.com/Hikyo-Org/Hikyo/releases/download/trust/recovery-revocations`
   (the `.json` list and `.sigstore.json` signature are read from that base). It must be an https URL without credentials, a query
@@ -383,10 +385,13 @@ If the list is not published (404) or the endpoint is unreachable, or the list i
 than the maximum age, the check falls back to the bridge's expiry and says so in the log. A list that is served
 but whose signature cannot be fetched refuses the bridge route, and so does a reply that
 began but is unusable; a timeout counts as unreachable.
-A revoked bridge always refuses the bridge route. A stored list that cannot be read or
-cannot be used refuses the bridge route when the check is off or the endpoint is
-unreachable, and online when the fetched list is below the trust root's floor or differs
-from the list the floor records at its sequence. Otherwise, online, the next verified list
+A revoked bridge always refuses the bridge route. A stored list that Hikyo has no permission
+to read refuses every bridge route in every mode, even when a verified list was fetched:
+Hikyo does not replace a file it cannot read, so you must fix the permissions of
+`bridge-revocations-store.json` in the state directory (readable and writable by the Hikyo
+service user). A stored list that cannot be used refuses the bridge route when the check is
+off or the endpoint is unreachable, and online when the fetched list is below the trust
+root's floor or differs from the list the floor records at its sequence. Otherwise, online, the next verified list
 at or above the trust root's floor replaces it automatically, whatever its age. A floor that
 cannot be read refuses until it is repaired. Removing the state files under the state
 directory is the fallback, and it loses every trust root's floor.

@@ -158,11 +158,12 @@ fetches the signed revocation list (default: the `trust` release assets in
 `HIKYO_UPGRADE_REVOCATION_URL`) and remembers the highest sequence it saw in
 `HIKYO_UPGRADE_STATE_DIR`, which is required for bridge routes. An unreachable
 endpoint falls back to `not_after` and logs a warning; a reachable but invalid answer
-refuses the route. `HIKYO_UPGRADE_REVOCATION_CHECK=off` skips the network and is
-your explicit decision to rely on `not_after` alone (also logged as a warning). The list is stored in `HIKYO_UPGRADE_STATE_DIR` as `bridge-revocations-store.json`. If it exists but
+refuses the route. `HIKYO_UPGRADE_REVOCATION_CHECK=off` really turns the check off: it skips the network, the
+stored list still applies, and for anything revoked since it is
+your explicit decision to rely on `not_after` alone (also logged as a warning). An upgrade source selected through self-configuration keeps this setting and `HIKYO_UPGRADE_REVOCATION_URL`. The list is stored in `HIKYO_UPGRADE_STATE_DIR` as `bridge-revocations-store.json`. If it exists but
 does not verify (a damaged file or a list signed by another key), is behind the sequence floor (a removed store, a crash between the two writes) or is bound to another trust root, bridge routes are refused, including
 under `off` and when the endpoint is unreachable, because the revocations it held
-are lost. The way out: restore access so a verified list replaces it, whatever its age (lists are signed only when something
+are lost. If Hikyo has no permission to read the file, bridge routes are refused in every mode, even with a verified list at hand, because it never replaces a file it cannot read: the operator must make `bridge-revocations-store.json` readable and writable by the service user again. For the other cases the way out is: restore access so a verified list replaces it, whatever its age (lists are signed only when something
 is revoked, so an old list is normal and is only reported `stale`). It must not be below the
 trust root's floor in `bridge-revocations-floor.json`, which holds one record per trust root and which only a list stored under that root raises, and at the floor's
 sequence it must be the list the floor records. Otherwise, as an explicit operator action, stop the service and remove
