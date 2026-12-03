@@ -375,7 +375,7 @@ func TestGateSavesTheRouteItAdmitsAfterARestore(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				defer prepared.Close()
+				defer func() { _ = prepared.Close() }()
 				exported, err = service.ExportPreparedUpgrade(t.Context(), prepared, backup.Options{Recipients: []string{recipient}}, t.TempDir(), plan, nil)
 				return err
 			}); err != nil {
@@ -389,7 +389,7 @@ func TestGateSavesTheRouteItAdmitsAfterARestore(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer pinned.Close()
+			defer func() { _ = pinned.Close() }()
 			operator, err := backupreceipt.PinOperator(rotated.InstanceID, next.PrimaryPublic)
 			if err != nil {
 				t.Fatal(err)

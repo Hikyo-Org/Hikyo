@@ -86,7 +86,8 @@ func TestGateResumesAlongTheRouteItSaved(t *testing.T) {
 			interrupted := errors.New("interrupted")
 			func() {
 				defer func() {
-					if recovered := recover(); recovered != interrupted {
+					recovered := recover()
+					if err, ok := recovered.(error); !ok || !errors.Is(err, interrupted) {
 						panic(recovered)
 					}
 				}()

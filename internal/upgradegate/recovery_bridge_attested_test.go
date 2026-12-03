@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
@@ -20,7 +19,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/crypto/backup"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
-	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	trustfixture "github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
@@ -340,32 +338,6 @@ func TestExpiredBridgeAdmitsNoNewUpgradeAndPreparesNoBackup(t *testing.T) {
 	}
 }
 
-// rewritePending records the running upgrade differently.
-func rewritePending(t *testing.T, cfg upgrade.Config, mutate func(*upgrade.Operation)) {
-	t.Helper()
-	state, err := upgrade.InspectControl(t.Context(), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mutate(state.Pending)
-	raw, err := json.Marshal(state.Pending, jsonwire.Stable)
-	if err != nil {
-		t.Fatal(err)
-	}
-	driver, dsn := "pgx", cfg.DSN
-	if cfg.Engine == releaseidentity.SQLite {
-		driver, dsn = "sqlite", store.SQLiteDSN(cfg.Path)
-	}
-	db, err := sql.Open(driver, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.ExecContext(t.Context(), `UPDATE upgrade_pending SET operation_json=$1 WHERE singleton=1`, string(raw)); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // The startup check accepts an upgrade that was admitted before its bridge expired, as the gate
 // does, both unfinished and finished. It accepts nothing else: not before admission, not other
 // evidence, not a revoked bridge, not a bridge without the recovery signature, not another
@@ -524,7 +496,7 @@ func TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired(t *testi
 			issuedLate.Evidence.Attestation = trustfixture.JSON(t, statement)
 			issuedLate.Evidence.Signature = trustfixture.Sign(t, x.f.PrimarySigner, issuedLate.Evidence.Attestation)
 			refusedAfterExpiry("issued late, not the admitted evidence", "no authenticated upgrade route", issuedLate)
-			rewritePending(t, x.cfg, func(pending *upgrade.Operation) {
+			upgradegate.RewritePending(t, x.cfg, func(pending *upgrade.Operation) {
 				pending.Acceptance.Attestation.EvidenceDigest = issuedLate.Evidence.Digest()
 			})
 			if err := check(issuedLate, expired); err != nil {

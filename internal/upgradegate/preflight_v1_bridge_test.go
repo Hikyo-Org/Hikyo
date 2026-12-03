@@ -153,7 +153,7 @@ func TestStartupCheckRefusesAnAdmittedRouteThroughAV1Bridge(t *testing.T) {
 		return upgradegate.PreflightSignedGateProcessFixture(t, request, a.Material.Compatibility, filepath.Join(t.TempDir(), "absent.age"))
 	}
 	admitted := func(route releaseidentity.Digest) {
-		rewritePending(t, cfg, func(pending *upgrade.Operation) {
+		upgradegate.RewritePending(t, cfg, func(pending *upgrade.Operation) {
 			use := &upgrade.AttestationUse{Authority: string(attestation.Authority), EvidenceDigest: request.Evidence.Digest(), OperatorKeyID: attestation.OperatorKeyID, InstanceID: attestation.InstanceID, RouteGeneration: 1, RouteDigest: route, IssuedAt: issued, ExpiresAt: attestation.ExpiresAt}
 			if use.Nonce.UnmarshalText([]byte(attestation.Nonce)) != nil || use.RecoveryIncarnation.UnmarshalText([]byte(incarnation)) != nil {
 				t.Fatal("invalid evidence nonce")

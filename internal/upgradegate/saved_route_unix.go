@@ -17,7 +17,7 @@ func readSavedRouteFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	file := os.NewFile(uintptr(fd), path)
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	if err := operatorSecure(file, false); err != nil {
 		return nil, err
 	}

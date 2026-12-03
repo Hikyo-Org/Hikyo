@@ -221,3 +221,29 @@ func TestResumeRefusesATamperedRouteLength(t *testing.T) {
 		})
 	}
 }
+
+// RewritePending records the running upgrade differently.
+func RewritePending(t *testing.T, cfg upgrade.Config, mutate func(*upgrade.Operation)) {
+	t.Helper()
+	state, err := upgrade.InspectControl(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutate(state.Pending)
+	raw, err := json.Marshal(state.Pending, jsonwire.Stable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver, dsn := "pgx", cfg.DSN
+	if cfg.Engine == releaseidentity.SQLite {
+		driver, dsn = "sqlite", store.SQLiteDSN(cfg.Path)
+	}
+	db, err := sql.Open(driver, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(t.Context(), `UPDATE upgrade_pending SET operation_json=$1 WHERE singleton=1`, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+}
