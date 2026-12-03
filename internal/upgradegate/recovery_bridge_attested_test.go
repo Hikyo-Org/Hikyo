@@ -3,6 +3,8 @@ package upgradegate_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"os"
@@ -326,6 +328,111 @@ func TestExpiredBridgeAdmitsNoNewUpgradeAndPreparesNoBackup(t *testing.T) {
 					t.Fatalf("%s changed the installation: %v", name, err)
 				}
 			}
+		})
+	}
+}
+
+// The startup check accepts an upgrade that was admitted before its bridge expired, as the gate
+// does, both unfinished and finished. It accepts nothing else: not before admission, not other
+// evidence, not a revoked bridge, not a bridge without the recovery signature, and not another
+// build's or a withdrawn route.
+func TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired(t *testing.T) {
+	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
+		t.Run(string(engine), func(t *testing.T) {
+			notAfter := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Second)
+			x := newBridgedFixture(t, engine, notAfter)
+			request := x.request
+			request.Evidence = backupreceipt.EvidenceMaterial{Receipt: x.receipt, Attestation: x.drill.Attestation, Signature: trustfixture.Sign(t, x.f.PrimarySigner, x.drill.Attestation)}
+			nothing := func(context.Context, releasetrust.Snapshot) ([]releaseidentity.Digest, error) { return nil, nil }
+			request.BridgeRevocation = nothing
+			check := func(request upgradegate.Request, at time.Time) error {
+				request.Clock = func() time.Time { return at }
+				return upgradegate.PreflightSignedGateProcessFixture(t, request, x.b.Material.Compatibility, x.ciphertextPath)
+			}
+			live, expired := notAfter.Add(-time.Second), notAfter
+			refusedAfterExpiry := func(when, want string, request upgradegate.Request) {
+				t.Helper()
+				if err := check(request, expired); err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("%s: %v, want %q", when, err, want)
+				}
+			}
+			if err := check(request, live); err != nil {
+				t.Fatalf("live and not admitted: %v", err)
+			}
+			refusedAfterExpiry("expired and never admitted", "no authenticated upgrade route", request)
+			if err := upgradegate.InterruptSignedGateFixtureAfterPrepare(t, request, x.b.Material.Compatibility); !errors.Is(err, upgradegate.ErrFixtureInterrupted) {
+				t.Fatal(err)
+			}
+			refusals := func(state string) {
+				t.Helper()
+				revoked := request
+				revoked.BridgeRevocation = func(context.Context, releasetrust.Snapshot) ([]releaseidentity.Digest, error) {
+					return []releaseidentity.Digest{releaseidentity.Hash(x.raw)}, nil
+				}
+				if err := check(revoked, live); err == nil || !strings.Contains(err.Error(), "recovery bridge revoked") {
+					t.Errorf("%s, live and revoked: %v", state, err)
+				}
+				refusedAfterExpiry(state+", revoked", "recovery bridge revoked", revoked)
+				unreadable := request
+				unreadable.BridgeRevocation = func(context.Context, releasetrust.Snapshot) ([]releaseidentity.Digest, error) {
+					return nil, errors.New("list unreadable")
+				}
+				refusedAfterExpiry(state+", unreadable list", "list unreadable", unreadable)
+				// The same statement, signed again: valid evidence, but not what this upgrade consumed.
+				var statement backupreceipt.Attestation
+				if err := json.Unmarshal(x.drill.Attestation, &statement); err != nil {
+					t.Fatal(err)
+				}
+				statement.IssuedAt = statement.IssuedAt.Add(time.Second)
+				other := request
+				other.Evidence.Attestation = trustfixture.JSON(t, statement)
+				other.Evidence.Signature = trustfixture.Sign(t, x.f.PrimarySigner, other.Evidence.Attestation)
+				if err := check(other, live); err != nil {
+					t.Fatalf("%s, other evidence, live: %v", state, err)
+				}
+				refusedAfterExpiry(state+", other evidence", "no authenticated upgrade route", other)
+				badOperator := request
+				badOperator.Evidence.Signature = trustfixture.Sign(t, x.f.RecoverySigner, x.drill.Attestation)
+				refusedAfterExpiry(state+", evidence not signed by the operator", "", badOperator)
+				// The bridge itself: not signed by the recovery key.
+				unsigned := request
+				unsigned.BundleDirectory = upgradegate.WriteBridgeBundleForTest(t, x.f, []trustfixture.SignedRelease{x.a, x.b}, []releasetrust.BridgeMaterial{{Statement: x.raw, Signature: trustfixture.Sign(t, x.f.PrimarySigner, x.raw)}})
+				refusedAfterExpiry(state+", unsigned bridge", "", unsigned)
+				// A properly signed and catalogued bridge for the other engine instead of this one.
+				var bridge releasetrust.BridgeStatement
+				if err := json.Unmarshal(x.raw, &bridge); err != nil {
+					t.Fatal(err)
+				}
+				bridge.SourceMigrations.Engine = releaseidentity.SQLite
+				if engine == releaseidentity.SQLite {
+					bridge.SourceMigrations.Engine = releaseidentity.Postgres
+				}
+				bridge.TargetMigrations.Engine = bridge.SourceMigrations.Engine
+				foreign, catalog := trustfixture.JSON(t, bridge), x.f.Catalog
+				x.f.Catalog.Bridges = []releaseidentity.Digest{releaseidentity.Hash(foreign)}
+				x.f.Catalog.Sequence++
+				wrongEngine := request
+				wrongEngine.BundleDirectory = upgradegate.WriteBridgeBundleForTest(t, x.f, []trustfixture.SignedRelease{x.a, x.b}, []releasetrust.BridgeMaterial{{Statement: foreign, Signature: trustfixture.Sign(t, x.f.RecoverySigner, foreign)}})
+				x.f.Catalog = catalog
+				refusedAfterExpiry(state+", bridge for the other engine", "no authenticated upgrade route", wrongEngine)
+				// A root whose recovery key was retired since: the bridge verifies but never routes.
+				sum := sha256.Sum256(x.f.Pinned.RecoveryPublicKey)
+				undo := releasetrust.DenyBridgeSignerForTest(hex.EncodeToString(sum[:]))
+				refusedAfterExpiry(state+", retired signer", releasetrust.ErrRetiredBridgeSigner.Error(), request)
+				undo()
+			}
+			if err := check(request, expired); err != nil {
+				t.Errorf("admitted and unfinished: %v", err)
+			}
+			refusals("unfinished")
+			request.Clock = func() time.Time { return expired }
+			if result, err := upgradegate.RunSignedGateProcessFixture(t, request, x.b.Material.Compatibility); err != nil || !result.Admission.Valid() {
+				t.Fatalf("the gate itself: %v", err)
+			}
+			if err := check(request, expired); err != nil {
+				t.Errorf("admitted and finished: %v", err)
+			}
+			refusals("finished")
 		})
 	}
 }

@@ -172,6 +172,12 @@ func preflightConfiguration(ctx context.Context, input ConfigurationPreflight, b
 			evidenceTarget = statement.TargetIdentity
 		}
 		plan, err := bundle.Plan(source, evidenceTarget)
+		if !preparing && (err != nil || plan.Digest() != statement.RouteSHA256) && admittedWith(state.Pending, evidence, statement) {
+			// not_after limits new admissions, and this upgrade was admitted with this evidence, so
+			// only the clock moves: to the signed issuance time the evidence is judged at below. The
+			// same search still refuses revoked, retired and unsigned bridges.
+			plan, err = bundle.PlanAt(source, evidenceTarget, statement.IssuedAt)
+		}
 		if err != nil {
 			return refusal(err)
 		}
@@ -212,4 +218,11 @@ func preflightConfiguration(ctx context.Context, input ConfigurationPreflight, b
 		return refusal(err)
 	}
 	return ConfigurationProof{MaterialDigest: string(releaseidentity.Hash(encoded)), StateDigest: string(releaseidentity.Hash(rawState))}, nil
+}
+
+// admittedWith reports that the recorded upgrade consumed exactly this evidence and, by the
+// gate's own rules in Run, may still resume or serve.
+func admittedWith(pending *upgrade.Operation, evidence backupreceipt.EvidenceMaterial, statement backupreceipt.Attestation) bool {
+	return pending != nil && !pending.Invalidated && pending.Phase != upgrade.BackupPreparing && pending.Phase != upgrade.RestoreRequired &&
+		pending.Acceptance.Attestation != nil && pending.Acceptance.Attestation.EvidenceDigest == evidence.Digest() && pending.RouteDigest == statement.RouteSHA256
 }
