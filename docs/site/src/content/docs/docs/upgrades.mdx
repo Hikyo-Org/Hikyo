@@ -20,7 +20,7 @@ you do not want to start, then resume them deliberately. See
 
 Access rules now select environments by name in every project a rule covers
 ([#1447](https://github.com/Hikyo-Org/Hikyo/issues/1447)). The upgrade keeps
-what every rule reaches exactly:
+exactly what every rule it converts or splits reaches:
 
 - A rule whose projects all select the same environment names, and whose names
   match only its own environments, is converted in place.
@@ -30,9 +30,9 @@ what every rule reaches exactly:
   hold keeps every rule working, but refuses new rules, and replacements that
   leave it above, until some are revoked.
 - A rule that cannot be kept exactly is disabled, listed with its reason, and
-  recorded as `rule.disabled`. So is a rule that was not valid before the
-  upgrade, such as one stored with more than the 500 items a rule carries: it
-  reached nothing, and stays that way. Only a damaged database, or a rule
+  recorded as `rule.disabled`. So is a rule over named projects that was not
+  valid before the upgrade, such as one stored with more than the 500 items a
+  rule carries: it reached nothing, and stays that way. Only a damaged database, or a rule
   stored bypassing validation, holds one. It reaches no environment; remove it
   and create it again.
 

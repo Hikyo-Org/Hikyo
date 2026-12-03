@@ -247,6 +247,8 @@ Branch `feat/1446-all-projects-rules`. The decision is recorded in the ADR's
 
 Branch `feat/1447-env-name-binding`. The decisions are recorded in the ADR's
 [Owner decisions, 2026-11-26](../adr/member-access-rules.md#owner-decisions-2026-11-26).
+The owner chose option (c). Except where a line cites the owner, the
+implementer and the coordinating agent chose how it applies.
 
 - **Storage (migration 00102, both engines).** `rule_items.env_name` replaces
   `env_id`; name items carry no project. `rules.env_fault` holds the

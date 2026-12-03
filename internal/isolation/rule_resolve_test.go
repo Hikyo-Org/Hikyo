@@ -328,8 +328,9 @@ func runRuleResolveIsolation(t *testing.T, db *store.DB) {
 }
 
 // "Who can...?" matches environments by name across a rule's projects
-// (#1447): an "all except prod" rule over two projects is excepted in both
-// prods, including a prod created after the rule, and reaches their dev.
+// (#1447): an "all except prod" rule over two named projects or all projects
+// is excepted in both prods, including a prod created after the rule, and
+// reaches their dev.
 func TestRuleResolveMatchesNamesAcrossProjects(t *testing.T) {
 	for name, where := range map[string]domain.Where{
 		"two_projects": {Projects: []domain.ProjectID{prjA1, prjA2}, EnvMode: domain.AxisAll, EnvNames: []string{"prod"}, KeyMode: domain.AxisAll},

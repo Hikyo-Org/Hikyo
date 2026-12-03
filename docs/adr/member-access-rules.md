@@ -323,8 +323,9 @@ apply when the implementing pull request merges.
   any rule may. Single-key items stay refused on such a rule, and machines never hold one. The 500
   bound counts the rule as a v1 response can list it: projects × (1 + folders + names), names
   being a revision-22 field with their own bound. A rule over named projects counts
-  projects × (1 + names) + key items, and the upgrade faults any rule above 500 items, so every
-  other listed rule can be saved again.
+  projects × (1 + names) + key items. The upgrade faults any rule over named projects that stores
+  more than 500 items, so no named-projects rule it converts or splits goes over this bound. The
+  implementer and the coordinating agent chose how the upgrade applies the bound; the owner did not.
 - **D7 with names.** Only an organization- or instance-scope grant, or another all-projects rule
   whose selector holds the names, covers a future project. A manager holding Manage access only
   through project-bound rules, or holding an all-projects rule over other names, is refused.
@@ -359,7 +360,8 @@ apply when the implementing pull request merges.
   2026-11-27, which replaces the limitation first disclosed here.
 - **Migration, option (c) (owner, 2026-11-26).** The upgrade (schema 102, both engines) keeps
   the reach of every rule it converts or splits exactly, and fails closed on the rest, which can
-  remove access:
+  remove access. The owner chose option (c). Except where a line cites the owner, the implementer
+  and the coordinating agent chose how it applies:
   - A rule whose projects all select the same names, and whose names in every project it covers
     match only its own items, is converted in place, with one name per distinct name.
   - Any other rule is split into one rule per project. A project where it reached nothing gets
@@ -368,17 +370,18 @@ apply when the implementing pull request merges.
     environments: converted, each project would carry a name none of its environments has, and a
     manager whose grants cover only the rule's environments could no longer revoke it.
   - A rule that did not validate before the upgrade (`Rule.Validate`, and `CheckMachineRule` for a
-    machine's) reached nothing, since resolution drops it; a split part could validate and widen
-    its reach. Such a rule fails closed as below, before any split or conversion, with a fault
-    saying it never formed a valid rule. This applies option (c); the owner did not decide the
-    individual cases. This covers more than `MaxRuleItems` items, a project
-    named twice, an item naming an empty project, environment or key id, a key or folder named
-    twice in a project, a key or folder item outside the rule's projects, `key_mode` *only* with no
-    key, key narrowing on `pin` or a whole-project capability, and a machine rule over more than one
-    project. Every other rejection cannot be stored (a `CHECK` constraint), or holds in every split
-    part and in the converted row; the handoff tabulates each with its proof and test. Only a
-    corrupted database, or a row written past validation, holds such a rule. With equal name sets
-    a valid rule lists as many items by name as it did by id, so no converted rule passes the cap.
+    machine's) reached nothing, since resolution drops it; a split part could validate and widen its
+    reach. Such a rule over named projects fails closed as below, before any split or conversion,
+    with a fault saying it never formed a valid rule. The fault covers more than `MaxRuleItems`
+    items, a project named twice, an item naming an empty project, environment or key id, a key or
+    folder named twice in a project, a key or folder item outside the rule's projects, `key_mode`
+    *only* with no key, key narrowing on `pin` or a whole-project capability, and a machine rule
+    over more than one project. Every other rejection cannot be stored (a `CHECK` constraint), or
+    holds in every split part and in the converted or unchanged row; the handoff tabulates each with
+    its proof and test. Only a corrupted database, or a row written past validation, holds such a
+    rule. With equal name sets a valid rule lists as many items by name as it did by id, so no
+    converted rule passes the cap. This applies option (c); the owner did not decide the individual
+    cases.
   - A rule that cannot be split deterministically fails closed. It loses its environment items and
     reaches no environment. It carries a manager-facing `fault` naming the reason, and is audited as
     `rule.disabled`, which lists the removed items' first 1,000 ids and names and counts them all
@@ -390,11 +393,11 @@ apply when the implementing pull request merges.
     closed before the split or the conversion. Only a corrupted database holds such a rule.
     A faulted rule over listed projects keeps a project item for each project its environment items
     named, so the projects revoking it needs are those of before the upgrade.
-    A rule carrying a `fault` is treated as invalid whatever its selector, so revoking it takes the
-    invalid-rule path: `OpRuleRevoke` on every project of the rule (the organization's current
-    projects, for an all-projects rule), plus, for an all-projects rule, a `manage-members` grant at
-    organization or instance scope. Unlike D7, another all-projects rule does not cover it, since a
-    faulted selector is never evaluated (owner, 2026-11-28).
+    A rule carrying a `fault` is treated as invalid whatever its selector (owner, 2026-11-28), so
+    revoking it takes the invalid-rule path: `OpRuleRevoke` on every project of the rule (the
+    organization's current projects, for an all-projects rule), plus, for an all-projects rule, a
+    `manage-members` grant at organization or instance scope. Unlike D7, another all-projects rule
+    does not cover it, since a faulted selector is never evaluated.
   - The split does not check the 1,000-rule `MaxRulesPerOrg` cap, so an org may be above it after
     the upgrade. A create, or a replacement that leaves the org above the cap, is refused until
     rules are removed, and no access changes (owner, 2026-11-28).
