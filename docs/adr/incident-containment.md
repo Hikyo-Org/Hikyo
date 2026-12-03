@@ -346,8 +346,14 @@ Replacement stays with the existing owners, and the ledger orders and records it
   after the listing is left as privacy holds it: the `account.contain` and `rotation.halt`
   owners write nothing to it, and a resume confirms only what is already in place (an
   account already contained, a rotation already halted with the incident reason), so a
-  crash that lost the ledger update still ends `done`. Anything else answers not found
-  and is attested.
+  crash that lost the ledger update still ends `done`. A rotation records its halt reason,
+  not the incident that halted it, so one an earlier incident halted is confirmed too.
+  Anything else answers not found and the item stays open as `unknown`. It cannot be
+  attested; the incident closes with it listed as a residual.
+- A restricted member keeps the authority gates of `account.contain`. One that holds an
+  instance capability, or that belongs to several orgs while an org-level operator resumes,
+  answers `blocked` rather than not found, whether or not it is already contained
+  (owner decision of 2026-12-03).
 - One census. A contained or restricted principal is not a `manage-members` holder, so
   containing one manager reduces the count the other safeguard sees, and the second
   refusal is correct.
@@ -431,8 +437,8 @@ principal is contained, so a contained account would still have a scheduler acti
   org incident, and a rotation whose authority is not an account the incident selects.
   An org member restricted by privacy after the incident listed it is no longer selected:
   the owner writes nothing to it and confirms the item only when the rotation is already
-  halted with the incident reason (a halt whose ledger update was lost), and refuses it
-  otherwise.
+  halted with the incident reason, by this incident or an earlier one (the rotation records
+  the reason, not the incident; owner decision of 2026-12-03), and refuses it otherwise.
 - Release never resumes a halted rotation (O4). An operator resumes it through the
   rotation's own owner, as for any halt.
 - Authority is the account-scope containment authority: `credential-reset` at the owning

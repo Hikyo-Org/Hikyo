@@ -599,9 +599,13 @@ func listedAccount(ctx context.Context, az *authz.TxAuthorizer, p domain.Princip
 // member whose privacy was restricted after the incident listed it is no longer
 // selected: its owners write nothing to it and confirm only what is already in
 // place (account.contain an account already contained, rotation.halt a rotation
-// already halted with the incident reason), and answer not found otherwise. So a
-// resume after a lost ledger update still finishes the item, and the restriction
-// is left as it is (privacy erasure of a contained account wins).
+// already halted with the incident reason, by this incident or an earlier one,
+// since a rotation does not record which), and answer not found otherwise.
+// account.contain answers blocked first when the member holds an instance
+// capability or the caller lacks the member's owning authority. So a resume after a
+// lost ledger update still finishes the item, and the restriction is left as it is
+// (privacy erasure of a contained account wins). An item left open is a residual
+// when the incident closes: it is not attestable.
 //
 // shortcut: reads the org's grant and rule lines per item, so the cost grows with
 // the org's membership; upgrade to a per-principal read of the same predicate when

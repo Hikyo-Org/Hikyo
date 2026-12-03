@@ -482,7 +482,7 @@ func TestIncidentOrgResumeConfirmsWorkDoneBeforeAPrivacyRestriction(t *testing.T
 
 // A member restricted by privacy after the listing, with nothing yet done, is
 // left alone: neither owner writes to it, and both answer not found. A rotation
-// halted for another reason is not the incident's halt and is not found either.
+// halted for another reason than an incident's is not found either.
 func TestIncidentOrgOwnersLeaveARestrictedMemberUntouched(t *testing.T) {
 	for _, c := range []struct{ name, setup string }{
 		{"active", ``},

@@ -243,8 +243,10 @@ func (s *Incidents) containAccount(ctx context.Context, w ownerRun, target domai
 	}
 	if restricted {
 		// Privacy restricted the member after the incident listed it. Nothing is
-		// written to the account: a containment already in place (its ledger update
-		// lost) is confirmed, anything else is not found.
+		// written to the account, and no row is locked: a containment already in place
+		// (its ledger update lost) is confirmed, anything else is not found. The gates
+		// above come first, so a restricted member with an instance capability, or one
+		// of several orgs for an org-level caller, answers blocked.
 		_, contained, err := w.az.PrincipalContainedAt(ctx, target)
 		if err != nil {
 			return OwnerUnconfirmed, err
@@ -422,9 +424,10 @@ func developerCredentialLive(ctx context.Context, az *authz.TxAuthorizer, org do
 // confirmed (it schedules nothing), while one whose authority this incident does
 // not select answers not found (an org member restricted by privacy since the
 // listing is confirmed only when its rotation is already halted with the incident
-// reason, and nothing is written; see incidentMember). The two answers differ, and only the operator who
-// holds the incident can tell them apart: the first is a fact about the rotation,
-// the second about the incident.
+// reason, by this incident or an earlier one, and nothing is written; see
+// incidentMember). The two answers differ, and only the operator who holds the
+// incident can tell them apart: the first is a fact about the rotation, the second
+// about the incident.
 func (o *incidentOwners) rotationHalt(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
 	return o.inTx(ctx, actor, item, domain.ObjectKindRotation, func(w ownerRun) (IncidentOwnerResult, error) {
 		if w.inc.ScopeKind != domain.IncidentScopeAccount && w.inc.ScopeKind != domain.IncidentScopeOrg {
@@ -478,8 +481,9 @@ func (o *incidentOwners) rotationHalt(ctx context.Context, actor Actor, item aut
 			if !selected {
 				// Privacy restricted the authority after the incident listed the
 				// rotation. Nothing is written: a halt already in place with the
-				// incident reason (its ledger update lost) is confirmed, anything else
-				// is not found.
+				// incident reason is confirmed, whether this incident's (its ledger
+				// update lost) or an earlier one's (the rotation records the reason, not
+				// the incident). Anything else is not found.
 				if cur.State != store.RotationStateHalted || cur.RawHaltReason != rotHaltIncident {
 					return OwnerUnconfirmed, domain.ErrNotFound
 				}
