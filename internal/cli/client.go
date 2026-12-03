@@ -48,7 +48,7 @@ type Client struct {
 	// It contains no authorization state; grants are still checked server-side.
 	meta       *apigen.Meta
 	metaOrigin string
-	// sleep waits out a Retry-After between throttled reads. Nil is the real
+	// sleep waits out a Retry-After between throttled requests. Nil is the real
 	// clock; tests substitute one that records the wait instead of sleeping.
 	sleep func(ctx context.Context, d time.Duration) error
 }
@@ -79,7 +79,7 @@ func rateLimited(message string, header http.Header) error {
 	return &Error{Code: ExitRateLimited, Err: e}
 }
 
-// retryThrottled runs an idempotent read and, while the server throttles it
+// retryThrottled runs an idempotent request and, while the server throttles it
 // with a usable Retry-After, waits that long and re-sends, at most
 // maxThrottledRetries times and never past maxThrottledWait in total. Each
 // wait is announced on stderr. It must wrap reads, or writes the server

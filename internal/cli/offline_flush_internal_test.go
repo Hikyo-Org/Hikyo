@@ -25,7 +25,8 @@ func TestFlushOfflineRecords(t *testing.T) {
 		code, detail string
 		retryAfter   string
 		noDate       bool
-		noCount      bool
+		missing      int  // records the reply does not account for
+		duplicates   bool // the reply counts duplicates instead of accepted
 	}
 	ok, bad := answer{status: 200}, answer{status: 400, code: "bad_request", detail: receiptRefused}
 	old := bad
@@ -63,7 +64,9 @@ func TestFlushOfflineRecords(t *testing.T) {
 		{name: "another account's records do not hold back ours", answers: []answer{otherAccount, ok}, alternate: true, uploads: 2, pending: total/2 + 1, wantErr: true},
 		{name: "mixed credentials still use full uploads", answers: []answer{ok}, alternate: true, uploads: 2},
 		{name: "another account's backlog is tried once", answers: []answer{otherAccount}, uploads: 1, pending: total, wantErr: true},
-		{name: "unconfirmed success stays pending", answers: []answer{{status: 200, noCount: true}}, pending: total, wantErr: true},
+		{name: "unconfirmed success stays pending", answers: []answer{{status: 200, missing: offlineUploadMax}}, pending: total, wantErr: true},
+		{name: "partly confirmed upload stays pending", answers: []answer{{status: 200, missing: 1}}, pending: total, wantErr: true},
+		{name: "records the server already has are cleared", answers: []answer{{status: 200, duplicates: true}}},
 		{name: "nothing is cleared when the kept copy fails", answers: []answer{bad}, keepFails: true, pending: total, wantErr: true},
 		{name: "unknown server time stays pending", answers: []answer{noDate}, pending: total, wantErr: true},
 		{name: "lost access stays pending", answers: []answer{{status: 403, code: "forbidden"}}, pending: total, wantErr: true},
@@ -96,11 +99,11 @@ func TestFlushOfflineRecords(t *testing.T) {
 				case a.code != "":
 					fmt.Fprintf(w, `{"error":{"code":%q,"message":"refused","detail":%q}}`, a.code, a.detail)
 				case a.status == 200:
-					n := len(body.Records)
-					if a.noCount {
-						n = 0
+					accepted, duplicates := len(body.Records)-a.missing, 0
+					if a.duplicates {
+						accepted, duplicates = duplicates, accepted
 					}
-					fmt.Fprintf(w, `{"accepted":%d,"duplicates":0}`, n)
+					fmt.Fprintf(w, `{"accepted":%d,"duplicates":%d}`, accepted, duplicates)
 				default:
 					fmt.Fprint(w, "plain proxy text")
 				}

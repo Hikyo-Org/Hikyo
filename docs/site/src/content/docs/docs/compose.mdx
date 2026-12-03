@@ -107,8 +107,8 @@ those records before the next fetch, at most 60 per upload. The server accepts
 60 records per minute for each service account, so a larger backlog makes the
 next fetch wait about one minute per 60 records. Every offline render adds one
 record per key: 20 keys rendered every 5 minutes for 24 hours need about 96
-minutes. `compose render` and `compose sync` hold the project lock while they wait, and an interrupted
-upload continues where it stopped. Clients that share a service account share
+minutes. `compose render` and `compose sync` hold the project lock while they
+wait, and an interrupted upload continues where it stopped. Clients that share a service account share
 this limit. With a large backlog they can keep serving the snapshot, so give each
 client its own service account.
 
