@@ -288,8 +288,9 @@ Limits: the check trusts the origin host's TLS, which is also classical, so it
 needs an attacker to forge two independent parties instead of one. It does not
 review the code. It does not cover the Go toolchain download, npm packages,
 container images, or Go tools run by `go run module@version` from
-`scripts/ci/go-tool-modules.txt`, which have no `go.sum`. A change that only
-touches `desktop/go.sum` selects no queue lane, so only the PR run checks it.
+`scripts/ci/go-tool-modules.txt`, which have no `go.sum`. `desktop/go.mod` and
+`desktop/go.sum` select `supply-chain-checks` for this purpose only; no root
+lane builds the desktop module.
 
 ### Independent release rebuild
 
@@ -298,9 +299,10 @@ checks out the tag again, rebuilds the embedded WebUI, rederives the release
 candidate and compatibility declaration (both digests must equal the publisher's),
 and runs the same pinned GoReleaser recipe. It restores no cache and downloads no
 artifact. All six archives and eight native packages must be byte-identical.
-`build-signed-draft` depends on it and requires the bytes it is about to sign
-(Linux and Windows archives, native packages and installer verifiers) to match
-the rebuild.
+`apple-sign` waits for it and compares the unsigned Darwin archives before it
+imports the signing identity. `build-signed-draft` requires the Linux and Windows
+archives, native packages and installer verifiers to match before it publishes
+the image or chart or signs anything.
 
 Reproducibility inputs: the `go.mod` toolchain, `.nvmrc`, the pnpm lockfiles,
 GoReleaser `v2.17.1`, `-trimpath`, and the commit timestamp for binary, archive

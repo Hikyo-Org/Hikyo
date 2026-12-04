@@ -50,7 +50,32 @@ func TestReleaseRebuildVerification(t *testing.T) {
 			t.Fatalf("rebuild must not exchange files or caches: %s", step.Uses)
 		}
 	}
-	compare := find(workflow.Jobs["build-signed-draft"].Steps, "Require published bytes to match the independent rebuild")
+	// Both comparisons must precede the first irreversible use of the bytes.
+	index := func(job, match string) int {
+		t.Helper()
+		for i, step := range workflow.Jobs[job].Steps {
+			if step.Name == match || strings.HasPrefix(step.Uses, match) {
+				return i
+			}
+		}
+		t.Fatalf("%s lacks step %s", job, match)
+		return 0
+	}
+	const draftCompare = "Require published bytes to match the independent rebuild"
+	for _, publish := range []string{"docker/build-push-action@", "Package and publish digest-pinned Helm chart"} {
+		if index("build-signed-draft", draftCompare) > index("build-signed-draft", publish) {
+			t.Fatalf("%s runs before the rebuild comparison", publish)
+		}
+	}
+	const darwinCompare = "Require unsigned macOS archives to match the independent rebuild"
+	if index("apple-sign", darwinCompare) > index("apple-sign", "Sign macOS binaries and disk images") {
+		t.Fatal("macOS bytes are signed before the rebuild comparison")
+	}
+	darwin := find(workflow.Jobs["apple-sign"].Steps, darwinCompare)
+	if darwin.If != "" || darwin.Env["DARWIN_DIGESTS"] != "${{ needs.rebuild-verify.outputs.darwin_digests }}" {
+		t.Fatal("Apple signing must compare its input with the rebuild")
+	}
+	compare := find(workflow.Jobs["build-signed-draft"].Steps, draftCompare)
 	if compare.If != "" || compare.Env["FINAL_DIGESTS"] != "${{ needs.rebuild-verify.outputs.final_digests }}" || compare.Env["VERIFIER_DIGESTS"] != "${{ needs.rebuild-verify.outputs.verifier_digests }}" {
 		t.Fatal("publication must compare its bytes with the rebuild")
 	}

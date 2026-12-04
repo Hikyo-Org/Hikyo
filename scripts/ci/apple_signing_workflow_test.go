@@ -63,7 +63,7 @@ func TestAppleSigningGatesFinalReleaseBytes(t *testing.T) {
 	}
 	for name, expected := range map[string][]string{
 		"build-artifacts":    {"validation", "docs", "floor-bench"},
-		"apple-sign":         {"build-artifacts"},
+		"apple-sign":         {"build-artifacts", "rebuild-verify"},
 		"apple-notarize":     {"build-artifacts", "apple-sign"},
 		"rebuild-verify":     {"build-artifacts"},
 		"build-signed-draft": {"validation", "docs", "floor-bench", "build-artifacts", "rebuild-verify", "apple-sign", "apple-notarize"},

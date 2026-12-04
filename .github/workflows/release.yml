@@ -297,6 +297,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       final_digests: ${{ steps.compare.outputs.final }}
+      darwin_digests: ${{ steps.compare.outputs.darwin }}
       verifier_digests: ${{ steps.verifiers.outputs.list }}
     permissions:
       contents: read
@@ -401,6 +402,8 @@ jobs:
           diff <(printf '%s\n' "$EXPECTED") <(printf '%s\n' "$actual")
           list=$(./scripts/release/artifact-digests.sh dist final)
           printf 'final<<DIGESTS\n%s\nDIGESTS\n' "$list" >>"$GITHUB_OUTPUT"
+          darwin=$(cd dist && LC_ALL=C sha256sum hikyo_*_Darwin_*.tar.gz)
+          printf 'darwin<<DIGESTS\n%s\nDIGESTS\n' "$darwin" >>"$GITHUB_OUTPUT"
 
       - name: Rebuild installer verifiers
         id: verifiers
@@ -417,7 +420,7 @@ jobs:
     outputs:
       artifact_id: ${{ steps.upload-inputs.outputs.artifact-id }}
       darwin_sha256: ${{ steps.signed-digests.outputs.sha256 }}
-    needs: build-artifacts
+    needs: [build-artifacts, rebuild-verify]
     environment: apple-signing
     runs-on: macos-15
     permissions:
@@ -440,6 +443,14 @@ jobs:
           path: ${{ runner.temp }}/release-inputs
       - name: Restore canonical release artifacts
         run: tar -xzf "$RUNNER_TEMP/release-inputs/release-inputs.tar.gz"
+      # Before the signing identity is imported: Apple signing replaces these
+      # bytes, so this is the only point where they can match the rebuild.
+      - name: Require unsigned macOS archives to match the independent rebuild
+        env:
+          DARWIN_DIGESTS: ${{ needs.rebuild-verify.outputs.darwin_digests }}
+        run: |
+          actual=$(cd dist && LC_ALL=C shasum -a 256 hikyo_*_Darwin_*.tar.gz)
+          diff <(printf '%s\n' "$DARWIN_DIGESTS") <(printf '%s\n' "$actual")
       - name: Sign macOS binaries and disk images
         env:
           APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
@@ -698,6 +709,19 @@ jobs:
           digest=$( (cd dist && sha256sum hikyo_*_Linux_*.tar.gz hikyo_*_Windows_*.zip | LC_ALL=C sort) | sha256sum | awk '{print $1}')
           test "$digest" = "$NON_DARWIN_SHA256"
 
+      - name: Build installer verifiers from the same source
+        run: ./scripts/release/build-installer-verifiers.sh dist
+
+      - name: Require published bytes to match the independent rebuild
+        env:
+          FINAL_DIGESTS: ${{ needs.rebuild-verify.outputs.final_digests }}
+          VERIFIER_DIGESTS: ${{ needs.rebuild-verify.outputs.verifier_digests }}
+        run: |
+          final=$(./scripts/release/artifact-digests.sh dist final)
+          diff <(printf '%s\n' "$FINAL_DIGESTS") <(printf '%s\n' "$final")
+          verifiers=$(cd dist && sha256sum hikyo-release-verifier_*)
+          diff <(printf '%s\n' "$VERIFIER_DIGESTS") <(printf '%s\n' "$verifiers")
+
       - name: Verify every native package payload
         run: go run ./scripts/release/verify-native-packages.go dist "${{ needs.build-artifacts.outputs.version }}"
 
@@ -815,19 +839,6 @@ jobs:
         run: |
           cosign generate "$IMAGE@$IMAGE_DIGEST" >dist/image-index.oci-payload.json
           cosign generate "$CHART@$CHART_DIGEST" >dist/chart-index.oci-payload.json
-
-      - name: Build installer verifiers from the same source
-        run: ./scripts/release/build-installer-verifiers.sh dist
-
-      - name: Require published bytes to match the independent rebuild
-        env:
-          FINAL_DIGESTS: ${{ needs.rebuild-verify.outputs.final_digests }}
-          VERIFIER_DIGESTS: ${{ needs.rebuild-verify.outputs.verifier_digests }}
-        run: |
-          final=$(./scripts/release/artifact-digests.sh dist final)
-          diff <(printf '%s\n' "$FINAL_DIGESTS") <(printf '%s\n' "$final")
-          verifiers=$(cd dist && sha256sum hikyo-release-verifier_*)
-          diff <(printf '%s\n' "$VERIFIER_DIGESTS") <(printf '%s\n' "$verifiers")
 
       - name: Render installer with pinned trust root
         env:
