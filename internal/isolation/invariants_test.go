@@ -411,7 +411,7 @@ func TestInvariant11SystemProofEnumeration(t *testing.T) {
 		}
 		if site == authz.SiteBoot {
 			if len(ops) != len(wantBoot) {
-				t.Errorf("boot's operation set = %v, want exactly the keyring surface", ops)
+				t.Errorf("boot's operation set = %v, want exactly the keyring surface plus the compat audit insert", ops)
 			}
 			for _, op := range ops {
 				if !wantBoot[op] {

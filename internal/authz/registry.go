@@ -5946,7 +5946,8 @@ const (
 // SystemProof presented for any operation outside its site's set is rejected
 // fail-closed, exactly like an operation-mismatched ordinary proof. Boot
 // carries the keyring set the ADR names verbatim ("boot to its pragma/
-// keyring checks"); migration's DDL runs below the store-method surface,
+// keyring checks") plus the one config_rollout.authority_compat audit
+// insert; migration's DDL runs below the store-method surface,
 // and recovery reconciliation and break-glass arrive with #54/#55 — for
 // those three an empty set is the fail-closed default.
 var systemSites = map[SystemSite]map[StoreOp]bool{
