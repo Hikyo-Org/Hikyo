@@ -241,7 +241,11 @@ LC_ALL=C tar -xOf "$scratch/archive.tar" hikyo >"$scratch/hikyo" || fail 'cannot
 [ "$(wc -c <"$scratch/hikyo")" -eq "$binary_size" ] || fail 'hikyo member size mismatch'
 if [ "$strict" = 1 ]; then
 	printf '{"sequence":%s,"manifest_sha256":"%s"}\n' "$sequence" "$manifest_sha" >"$scratch/installed.json"
-	cp "$scratch/installed.json" "$installed_mark" || fail 'cannot remember the installed release'
+	# Staged and renamed: a truncated mark would refuse every later strict install.
+	if ! cp "$scratch/installed.json" "$installed_mark.new" || ! mv -f "$installed_mark.new" "$installed_mark"; then
+		rm -f "$installed_mark.new"
+		fail 'cannot remember the installed release'
+	fi
 fi
 mkdir -p "$install_dir"
 # Publish the way internal/selfupdate/replace_unix.go does: stage beside the
