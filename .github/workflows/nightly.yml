@@ -353,7 +353,8 @@ jobs:
     needs: build-artifacts
     if: github.ref == 'refs/heads/main' && needs.build-artifacts.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # A cold direct-origin module fetch alone took 27 minutes locally.
+    timeout-minutes: 90
     permissions:
       actions: read
       contents: read

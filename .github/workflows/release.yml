@@ -295,7 +295,8 @@ jobs:
   rebuild-verify:
     needs: build-artifacts
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # A cold direct-origin module fetch alone took 27 minutes locally.
+    timeout-minutes: 90
     outputs:
       final_digests: ${{ steps.compare.outputs.final }}
       darwin_digests: ${{ steps.compare.outputs.darwin }}
