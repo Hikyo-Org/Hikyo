@@ -824,9 +824,11 @@ type InstanceConnection struct {
 }
 
 type InstanceIdentity struct {
-	ID        int64
-	Identity  string
-	CreatedAt string
+	ID                int64
+	Identity          string
+	CreatedAt         string
+	TlsDefaultProfile string
+	TlsPolicySince    string
 }
 
 type Key struct {

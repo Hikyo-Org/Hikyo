@@ -20,6 +20,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/clienttrust"
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
+	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 )
 
@@ -240,8 +241,10 @@ func Usage(w io.Writer) {
 const usageText = `hikyo - environment and secret management
 
 authentication:
-  hikyo login <instance-url> [--device] [--provider KIND:SLUG] [--name REF] [--tls-mode spki|system-ca] [--trust-file PATH]
-  hikyo login <instance-url> --local --as USER [--name REF] [--socket PATH] [--tls-mode spki|system-ca] [--trust-file PATH]
+  hikyo login <instance-url> [--device] [--provider KIND:SLUG] [--name REF] [--tls-mode spki|system-ca] [--tls-profile strict|compat]
+      [--trust-file PATH]
+  hikyo login <instance-url> --local --as USER [--name REF] [--socket PATH] [--tls-mode spki|system-ca]
+      [--tls-profile strict|compat] [--trust-file PATH]
                                                  terminal-native local login
       Use browser login (default) or --device for enrolled TOTP or passkeys.
   hikyo logout [--instance REF]                    revoke the stored session
@@ -262,7 +265,8 @@ accounts:
 
 contexts:
   hikyo context create <name> --instance <url|ref> [--org O] [--project P] [--env E]
-      [--socket PATH] [--tls-mode spki|system-ca] [--trust-file PATH]          authenticated local transport or provisioned trust
+      [--socket PATH] [--tls-mode spki|system-ca] [--tls-profile strict|compat] [--trust-file PATH]
+                                                 authenticated local transport or provisioned trust
   hikyo context list [-o table|json]
   hikyo context show <name> [-o table|json]
   hikyo context delete <name>
@@ -277,6 +281,7 @@ contexts:
 
   New HTTPS interactive trust requires --tls-mode spki or --tls-mode system-ca.
   Existing stored or provisioned trust does not require the flag.
+  A new HTTPS entry is strict (TLS 1.3, X25519MLKEM768) unless --tls-profile compat selects the downgrade.
   Any command that reauthenticates accepts --approve-in-browser to use the browser approval for the
   reauthentication windows of that one invocation.
 
@@ -910,6 +915,7 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 	socket := fs.String("socket", "", "same-user local CLI socket for a loopback HTTP instance")
 	trustFile := fs.String("trust-file", "", "provisioned trust bundle (the CI path)")
 	tlsMode := fs.String("tls-mode", "", "HTTPS establishment verification: spki or system-ca (required for new HTTPS trust)")
+	tlsProfile := fs.String("tls-profile", "", tlsProfileFlagUsage)
 	positional, err := parseInterspersed(fs, args)
 	if err != nil {
 		return err
@@ -938,7 +944,7 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 	}
 	target := positional[0]
 
-	entry, err := establishWithTLSMode(ios, st, target, *name, *trustFile, *socket, *tlsMode)
+	entry, err := establishWithTLSMode(ios, st, target, *name, *trustFile, *socket, *tlsMode, *tlsProfile)
 	if err != nil {
 		return err
 	}
@@ -1008,10 +1014,15 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 // establish records an instance in the trust store by one of the two
 // permitted acts, and only those two.
 func establish(ios IO, st *State, target, name, trustFile, socket string) (TrustEntry, error) {
-	return establishWithTLSMode(ios, st, target, name, trustFile, socket, "")
+	return establishWithTLSMode(ios, st, target, name, trustFile, socket, "", "")
 }
 
-func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tlsMode string) (TrustEntry, error) {
+func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tlsMode, tlsProfile string) (TrustEntry, error) {
+	if tlsProfile != "" {
+		if _, err := tlspolicy.ParseProfile(tlsProfile); err != nil {
+			return TrustEntry{}, failf(ExitRefused, "%v", err)
+		}
+	}
 	if tlsMode != "" && tlsMode != TLSModeSPKI && tlsMode != TLSModeSystemCA {
 		return TrustEntry{}, failf(ExitRefused, "unknown TLS verification mode %q", tlsMode)
 	}
@@ -1041,6 +1052,12 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 		if err := requireSameTLSMode(tlsMode, entry); err != nil {
 			return TrustEntry{}, err
 		}
+		if entry.TLSProfile == "" {
+			entry.TLSProfile = TLSProfile(tlsProfile)
+		}
+		if err := requireSameTLSProfile(tlsProfile, entry); err != nil {
+			return TrustEntry{}, err
+		}
 		if entry.Name == "" {
 			return TrustEntry{}, failf(ExitRefused, "trust bundle %s names no instance reference", bundlePath)
 		}
@@ -1056,6 +1073,9 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 			return TrustEntry{}, failf(ExitRefused, "instance reference %q does not match provisioned reference %q", target, entry.Name)
 		}
 		if err := requireSameOrigin(target, entry.Origin); err != nil {
+			return TrustEntry{}, err
+		}
+		if entry.TLSProfile, err = newEntryProfile(store, entry); err != nil {
 			return TrustEntry{}, err
 		}
 		if err := store.Put(entry); err != nil {
@@ -1074,7 +1094,7 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 			return TrustEntry{}, failf(ExitRefused, "the explicit local CLI socket does not match established instance %q", target)
 		}
 		if err == nil {
-			err = requireSameTLSMode(tlsMode, entry)
+			err = cmp.Or(requireSameTLSMode(tlsMode, entry), requireSameTLSProfile(tlsProfile, entry))
 		}
 		return entry, err
 	}
@@ -1094,7 +1114,7 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 		if socket != "" && socket != entry.CLISocket {
 			return TrustEntry{}, failf(ExitRefused, "the explicit local CLI socket does not match the established instance")
 		}
-		if err := requireSameTLSMode(tlsMode, entry); err != nil {
+		if err := cmp.Or(requireSameTLSMode(tlsMode, entry), requireSameTLSProfile(tlsProfile, entry)); err != nil {
 			return TrustEntry{}, err
 		}
 		return entry, nil
@@ -1107,7 +1127,10 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 	// Interactive establishment. It REQUIRES a terminal and refuses non-TTY
 	// invocation outright: there is no silent trust-on-first-use, because the
 	// whole point is that a human looked at the fingerprint.
-	entry := TrustEntry{Name: originReference(origin, name), Origin: origin, TLSMode: TLSMode(tlsMode), CLISocket: socket}
+	entry := TrustEntry{Name: originReference(origin, name), Origin: origin, TLSMode: TLSMode(tlsMode), CLISocket: socket, TLSProfile: TLSProfile(tlsProfile)}
+	if entry.TLSProfile, err = newEntryProfile(store, entry); err != nil {
+		return TrustEntry{}, err
+	}
 	if err := validateTLSMode(entry); err != nil {
 		return TrustEntry{}, failf(ExitRefused, "cannot establish %s: %v", origin, err)
 	}
@@ -1117,7 +1140,7 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 	}
 	var pin string
 	if strings.HasPrefix(origin, "https://") {
-		pin, err = inspectTLSIdentity(context.Background(), origin, 10*time.Second, entry.TLSMode)
+		pin, err = inspectTLSIdentity(context.Background(), origin, 10*time.Second, entry.TLSMode, entry.TLSProfile)
 		if err != nil {
 			return TrustEntry{}, err
 		}
@@ -1164,6 +1187,17 @@ func validateTLSModeFlag(fs *flag.FlagSet, mode string) error {
 func requireSameTLSMode(requested string, entry TrustEntry) error {
 	if requested != "" && TLSMode(requested) != effectiveTLSMode(entry) {
 		return failf(ExitRefused, "TLS mode %q does not match established or provisioned mode %q; remove the entry deliberately and establish it again", requested, effectiveTLSMode(entry))
+	}
+	return nil
+}
+
+const tlsProfileFlagUsage = "TLS key-exchange policy of a new HTTPS entry: strict (default) or compat (explicit downgrade for a peer or proxy without X25519MLKEM768)"
+
+// requireSameTLSProfile mirrors requireSameTLSMode: the flag can select a new
+// entry's profile or confirm an established one, never rewrite it.
+func requireSameTLSProfile(requested string, entry TrustEntry) error {
+	if requested != "" && requested != effectiveTLSProfile(entry) {
+		return failf(ExitRefused, "TLS profile %q does not match established or provisioned profile %q; remove the entry deliberately and establish it again", requested, effectiveTLSProfile(entry))
 	}
 	return nil
 }
@@ -1731,6 +1765,7 @@ func runContext(_ context.Context, ios IO, args []string) error {
 		trustFile := fs.String("trust-file", "", "provisioned trust bundle")
 		tlsMode := fs.String("tls-mode", "", "HTTPS establishment verification: spki or system-ca (required for new HTTPS trust)")
 		socket := fs.String("socket", "", "same-user local CLI socket for a loopback HTTP instance")
+		tlsProfile := fs.String("tls-profile", "", tlsProfileFlagUsage)
 		positional, err := parseInterspersed(fs, rest)
 		if err != nil {
 			return err
@@ -1742,7 +1777,7 @@ func runContext(_ context.Context, ios IO, args []string) error {
 		if name == "" || *instance == "" {
 			return failf(ExitUsage, "usage: hikyo context create <name> --instance <url|ref>")
 		}
-		entry, err := establishWithTLSMode(ios, st, *instance, "", *trustFile, *socket, *tlsMode)
+		entry, err := establishWithTLSMode(ios, st, *instance, "", *trustFile, *socket, *tlsMode, *tlsProfile)
 		if err != nil {
 			return err
 		}

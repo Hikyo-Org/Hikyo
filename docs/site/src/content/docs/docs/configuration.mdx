@@ -358,6 +358,40 @@ before upgrading is seeded `optional`, so its sign-in posture is unchanged until
 an instance administrator opts in. See
 [account security](/docs/account-security/#second-factor-at-sign-in).
 
+## TLS profile
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `HIKYO_TLS_PROFILE` | `strict` on a new install with a TLS certificate pair, `compat` on an existing install | Native listener key-exchange policy. `strict` requires TLS 1.3 and the hybrid `X25519MLKEM768` group. `compat` allows TLS 1.2 and classical groups. |
+
+The default is chosen once, when the datastore is first initialized, and stored
+with the instance. Upgrading never changes it. A listener without a certificate
+serves plaintext and has no profile to raise; an install initialized that way
+that adopted managed configuration keeps `compat` until you publish `strict`.
+After adoption the [managed value](/docs/managed-configuration/) decides.
+
+A TLS listener on `compat` logs a warning at every start. From 180 days after
+the instance was initialized, or after it first ran this release,
+`hikyo doctor` reports `listener-tls-profile` as degraded (`warn`). Hikyo never
+refuses a connection or a start for it.
+
+Selecting `compat` on a new install is an explicit downgrade. Use it only for a
+peer or proxy that cannot negotiate hybrid TLS. Applying it through managed
+configuration, or setting it in the environment before adoption, records the
+audit event `transport.tls_profile_downgraded`.
+
+Check every client of the native listener before relying on `strict`: a client
+without `X25519MLKEM768` fails the handshake. That includes curl built against
+OpenSSL older than 3.5, the LibreSSL curl shipped with macOS, and proxies or
+load balancers on the same libraries. `curl -v` should report
+`X25519MLKEM768` for a successful connection.
+
+`strict` protects the key exchange only. Certificate authentication stays
+classical. A proxy in front of Hikyo is a separate hop with its own settings.
+
+New CLI trust entries for an `https` origin are also written `strict`. See
+[contexts](/docs/contexts/).
+
 ## Update notifications
 
 | Variable | Default | Meaning |

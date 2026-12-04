@@ -3,6 +3,7 @@ package tlspolicy
 import (
 	"crypto/tls"
 	"fmt"
+	"time"
 )
 
 // Profile is the transport key-exchange policy of one controlled hop (#1127,
@@ -16,13 +17,18 @@ import (
 type Profile string
 
 const (
-	// ProfileCompat is today's behavior, unchanged: TLS 1.2 minimum, Go's default
-	// groups, nothing claimed. It is the default and must not silently change.
+	// ProfileCompat is TLS 1.2 minimum, Go's default groups, nothing claimed.
+	// Existing installs keep it; new installs default to strict.
 	ProfileCompat Profile = "compat"
 	// ProfileStrict refuses anything weaker before a credential or application
 	// byte leaves the process.
 	ProfileStrict Profile = "strict"
 )
+
+// CompatDeadline is how long a compat listener is only warned about, from the
+// persisted anchor, before diagnostics report it as degraded (DEC-05 amended,
+// matching DEC-10's exception expiry). It is never refused.
+const CompatDeadline = 180 * 24 * time.Hour
 
 // ParseProfile accepts exactly "compat" or "strict". Case, whitespace and the
 // empty string are refused so a typo in a security setting is visible; callers

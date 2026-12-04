@@ -31,9 +31,39 @@ Strict also does not cover a proxy or ingress terminator in front of Hikyo, the
 database, provider adapters, mail, federation, the update check or pairing. Those
 stay at `compat` (see the matrix in the handoff).
 
+## Install default (DEC-05 amended, 2026-12-04)
+
+| Install | Default | Persisted as |
+| --- | --- | --- |
+| New: initialized by a build with this change | `strict` | `instance_identity.tls_default_profile`, written only by fresh initialization, which proves the datastore is empty |
+| Existing: any datastore that ran migration 00100 without being freshly initialized | `compat` | the column default |
+
+- Nothing is inferred at boot. An unset `HIKYO_TLS_PROFILE` takes the persisted
+  default, and only on a listener with a certificate. A plaintext listener
+  (loopback or trusted proxy) has no profile; if such a new install adopts
+  managed configuration, it records `compat`. Publish `strict` when you add a
+  certificate.
+- A `compat` TLS listener logs a warning at each activation.
+  `instance_identity.tls_policy_since` anchors a 180-day deadline (migration
+  time, which is initialization time for a new install). After it `hikyo doctor`
+  reports `listener-tls-profile` with severity `warn` and a `Degraded:` message.
+  Nothing is refused.
+- Selecting `compat` below `strict` is audited as
+  `transport.tls_profile_downgraded`: `source=managed_apply` with the deciding
+  principal, or `source=environment` (system actor) at each boot of an
+  unadopted new install whose environment selects it. Host-authority recovery
+  and deployment restore that select an older `compat` revision (E-21) do not
+  emit it.
+- CLI trust entries: a new `https` entry is written `strict`
+  (`--tls-profile compat` is the downgrade). An established entry, and a second
+  name for an established origin, keeps what it records. The downgrade is local
+  to the client and is not in the server audit trail.
+- The operator client still has no per-instance field, so its default is
+  unchanged.
+
 ## The two profiles
 
-| | `compat` (default) | `strict` (opt-in) |
+| | `compat` (existing installs) | `strict` (new installs) |
 | --- | --- | --- |
 | TLS versions | 1.2 and 1.3, exactly as before | 1.3 only |
 | Groups | Go's defaults, exactly as before | exactly `X25519MLKEM768` |
@@ -41,8 +71,7 @@ stay at `compat` (see the matrix in the handoff).
 | Classical-only or TLS 1.2 peer | served | refused during the handshake, before any request byte or credential |
 | Claim | none | handshake confidentiality on this hop |
 
-`compat` is today's behavior and the default for every install, new or
-upgraded. An upgrade records `compat` explicitly (migration 6) and never raises
+`compat` is the behavior existing installs keep. An upgrade records `compat` explicitly (migration 6) and never raises
 the floor silently. Strict does not depend on `GODEBUG` or Go's defaults: it sets
 the version bounds and the group list explicitly, so `GODEBUG=tlsmlkem=0` or a
 toolchain change cannot widen what a strict hop accepts.
@@ -57,7 +86,7 @@ environment value is not read for policy, so a stale or invalid value does not
 stop startup; Hikyo logs a warning (`HIKYO_TLS_PROFILE in the environment is
 ignored`) when it differs from the adopted profile, without echoing it.
 
-Precedence: **managed > bootstrap > default `compat`.** The environment variable
+Precedence: **managed > bootstrap > persisted install default.** The environment variable
 only seeds the managed configuration at first adoption. After adoption, the
 adopted managed value decides, and a process environment value, `GODEBUG` or a
 per-request flag cannot relax it. Changing it is a managed change: edit the key
@@ -77,6 +106,23 @@ certificate and accepts the value; the refusal happens when a node applies it.
 Applying a profile change closes existing public connections even if the
 certificate is unchanged, so a classical keep-alive cannot outlive strict. The
 upgrade maintenance listener uses the same certificate and profile.
+
+## Reverse proxy in front of Hikyo
+
+The proxy is a separate hop that Hikyo cannot enforce or observe. The reference
+`deploy/mcp/nginx.conf`:
+
+- client leg: `ssl_protocols TLSv1.3` and
+  `ssl_ecdh_curve X25519MLKEM768:X25519`. This needs nginx built against
+  **OpenSSL 3.5 or newer**. `X25519` remains for clients without ML-KEM, so this
+  leg prefers hybrid but does not require it.
+- backend leg: TLS 1.3, `proxy_ssl_conf_command Groups X25519MLKEM768`,
+  certificate verified against the supplied backend CA with the name `hikyo`.
+  Hikyo runs it with `HIKYO_TLS_PROFILE=strict`.
+
+If you run your own proxy and cannot give the backend TLS, keep the backend on a
+loopback address reachable only from the proxy on the same host. A plaintext
+backend on a shared network is outside the claim.
 
 ## Clients that call Hikyo
 
@@ -143,7 +189,7 @@ ADR and needs its own amendment (see remaining work).
    can be strict; confirm every client of the listener is on a build whose TLS
    stack offers `X25519MLKEM768` (Go 1.24 and later does by default). A
    browser or tool that does not will be refused.
-2. Keep `compat`. Verify the new binary on every node. The offline upgrade gate
+2. On an existing install keep `compat` while you inventory. Verify the new binary on every node. The offline upgrade gate
    runs migration 6, which writes `HIKYO_TLS_PROFILE=compat` into a new desired
    configuration revision; a binary older than this change refuses that revision
    because it does not know the key, as it does for earlier migrated keys. Binary

@@ -251,7 +251,7 @@ func TLSConfig(origin string, mode Mode, pin string, profile Profile) *tls.Confi
 // flag for new trust, or human consent for an SPKI-only remote inspection.
 // Empty and unknown policies never dial. A later fingerprint confirmation is
 // still required before the SPKI result may become trusted.
-func InspectIdentity(parent context.Context, origin string, timeout time.Duration, trustMode Mode) (string, error) {
+func InspectIdentity(parent context.Context, origin string, timeout time.Duration, trustMode Mode, profile Profile) (string, error) {
 	if trustMode != ModeSPKI && trustMode != ModeSystemCA {
 		return "", clienterr.Failf(clienterr.ExitRefused, "TLS identity inspection requires an explicit verification policy, got %q", trustMode)
 	}
@@ -283,6 +283,9 @@ func InspectIdentity(parent context.Context, origin string, timeout time.Duratio
 		// Neither policy sends application requests or credentials here.
 		InsecureSkipVerify: trustMode == ModeSPKI,
 	}
+	// The probe carries no credential, but a strict entry must not be
+	// established from a handshake its own connections would refuse.
+	tlspolicy.Profile(profile).Apply(config)
 	conn := tls.Client(rawConn, config)
 	if err := conn.HandshakeContext(ctx); err != nil {
 		_ = conn.Close()

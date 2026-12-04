@@ -106,7 +106,7 @@ func (m *Manager) Add(ctx context.Context, req AddRequest) (string, error) {
 		return "", &shellErr{codeInvalid, "instances must use https"}
 	}
 	if !loopback {
-		fingerprint, err := clienttrust.InspectIdentity(ctx, origin, 15*time.Second, req.Mode)
+		fingerprint, err := clienttrust.InspectIdentity(ctx, origin, 15*time.Second, req.Mode, "")
 		if err != nil {
 			return "", &shellErr{codeFailed, "the instance could not be reached or its certificate was refused"}
 		}

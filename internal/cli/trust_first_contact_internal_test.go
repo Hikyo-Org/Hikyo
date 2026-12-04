@@ -122,7 +122,7 @@ func TestTLSIdentityInspectionRejectsEmptyOrUnknownPolicyBeforeDial(t *testing.T
 	for _, policy := range []TLSMode{"", "unknown"} {
 		t.Run(string(policy), func(t *testing.T) {
 			server, listener, requests := firstContactServer(t)
-			if _, err := inspectTLSIdentity(t.Context(), server.URL, time.Second, policy); err == nil {
+			if _, err := inspectTLSIdentity(t.Context(), server.URL, time.Second, policy, ""); err == nil {
 				t.Error("invalid inspection policy accepted")
 			}
 			if listener.accepted.Load() != 0 || requests.Load() != 0 {
@@ -141,7 +141,7 @@ func TestExplicitSPKIEstablishmentRequiresFingerprintConsent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			entry, err := establishWithTLSMode(ios, state, server.URL, "ci", "", "", TLSModeSPKI)
+			entry, err := establishWithTLSMode(ios, state, server.URL, "ci", "", "", TLSModeSPKI, "")
 			if (err == nil) != (answer == "y\n") {
 				t.Fatalf("fingerprint consent entry=%+v err=%v", entry, err)
 			}
@@ -187,7 +187,7 @@ func TestExistingAndProvisionedSPKITrustDoesNotRequireModeFlag(t *testing.T) {
 			} else if err := state.Trust().Put(entry); err != nil {
 				t.Fatal(err)
 			}
-			got, err := establishWithTLSMode(ios, state, "ci", "", bundlePath, "", "")
+			got, err := establishWithTLSMode(ios, state, "ci", "", bundlePath, "", "", "")
 			if err != nil || got.SPKIPin != entry.SPKIPin {
 				t.Fatalf("legacy trust without flag=%+v %v", got, err)
 			}

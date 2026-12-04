@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
@@ -20,8 +21,19 @@ type managedCertificate struct {
 	// travels with the certificate so both are prepared, activated and replaced
 	// together at the graph boundary.
 	profile tlspolicy.Profile
+	// compatSince anchors the compat deadline for the activation log.
+	compatSince time.Time
 	// observe receives each handshake that reaches verification. Nil discards.
 	observe func(tlspolicy.Negotiation)
+}
+
+// anchoredAt carries the persisted compat deadline anchor. A nil certificate (a
+// plaintext listener) stays nil.
+func (c *managedCertificate) anchoredAt(since time.Time) *managedCertificate {
+	if c != nil {
+		c.compatSince = since
+	}
+	return c
 }
 
 func newManagedCertificate(certPEM, keyPEM string, profile tlspolicy.Profile) (*managedCertificate, error) {
@@ -76,6 +88,10 @@ func (c *managedCertificate) observeTo(log *slog.Logger) {
 func (c *managedCertificate) logConfigured(log *slog.Logger) {
 	if c == nil || log == nil {
 		return
+	}
+	if c.profile != tlspolicy.ProfileStrict {
+		severity, message := diagnostics.ListenerTLS(c.profile, c.compatSince, time.Now())
+		log.Warn(message, "hop", tlspolicy.HopNativeListener, "profile", tlspolicy.ProfileCompat, "degraded", severity != "ok")
 	}
 	log.Info("native listener TLS policy", "hop", tlspolicy.HopNativeListener, "profile", c.profile, "evidence", "configured",
 		"authentication", "classical certificate chain; reported separately")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -73,6 +74,40 @@ func (c *Coordination) SelfConfigSeedAttest(ctx context.Context, nodeID string, 
 		}
 		return err
 	})
+}
+
+// TransportPolicy is the instance's persisted TLS install default (#1127).
+// Only fresh initialization sets "strict"; a migrated database keeps "compat".
+// Since anchors the compat deadline.
+type TransportPolicy struct {
+	DefaultProfile string
+	Since          time.Time
+}
+
+func (c *Coordination) TransportPolicy(ctx context.Context) (TransportPolicy, error) {
+	var out TransportPolicy
+	err := c.transaction(ctx, true, func(q *coordinationTx) error {
+		var since string
+		if q.db.engine == EnginePostgres {
+			row, err := pggen.New(q.db.pool).CoordinationTransportPolicy(ctx)
+			if err != nil {
+				return err
+			}
+			out.DefaultProfile, since = row.TlsDefaultProfile, row.TlsPolicySince
+		} else {
+			row, err := sqlitegen.New(q.db.sqRead).CoordinationTransportPolicy(ctx)
+			if err != nil {
+				return err
+			}
+			out.DefaultProfile, since = row.TlsDefaultProfile, row.TlsPolicySince
+		}
+		var err error
+		if out.Since, err = time.Parse(time.RFC3339, since); err != nil {
+			return fmt.Errorf("store: TLS policy anchor: %w", err)
+		}
+		return nil
+	})
+	return out, err
 }
 
 var ErrSelfConfigSeedDisagreement = errors.New("store: admitted replicas have missing, stale or different self-configuration seeds")

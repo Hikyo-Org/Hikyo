@@ -146,6 +146,7 @@ var driverFiles = map[string]bool{
 	"internal/app/security_rollback_store_test.go":                       true, // raw database/sql handle seeds and inspects rows for rollback-to-fenced-snapshot refusal tests
 	"internal/app/self_config_deployment_test.go":                        true, // one write-pool UPDATE of self_config_binding simulates a changed binding for bootstrap-deployment proof tests
 	"internal/app/self_config_topology_repair_test.go":                   true, // one read on the restored Postgres pool asserts coordination rows survive source repair after HA restore
+	"internal/app/tls_install_default_test.go":                           true, // records a live fixture instance as predating the TLS install default and counts downgrade audit rows on the served node
 	"internal/app/unattended_integration_test.go":                        true, // raw SQLite handle runs statements against the live fixture database for packaged unattended enrollment and upgrade acceptance
 	"internal/app/unattended_scratch_test.go":                            true, // pgx connection plants unowned data in the scratch database to prove unattended scratch reuse preserves it
 	"internal/conformance/privacy_content_test.go":                       true, // per-scope read-only counts through PG()/SQLiteRead assert privacy-masked content is absent at rest

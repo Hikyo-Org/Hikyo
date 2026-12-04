@@ -64,7 +64,7 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 		return nil, fmt.Errorf("managed TLS certificate: %w", err)
 	}
 	db, kr, log, resources := owner.server.db, owner.server.keyring, owner.server.log, owner.resources
-	certificate.observeTo(log)
+	certificate.anchoredAt(cfg.TLSPolicySince).observeTo(log)
 	sc := storeConfig(cfg)
 	// The secret-scanning ruleset compiles once at boot; a Load error refuses to
 	// serve (#74, ADR §7 fail-fast; a binary that ships a half-compiled ruleset
@@ -146,6 +146,9 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 	}
 	pairingConfigurationError, pairingSPKIPin := newPairingIdentity(cfg, certificate, fetcher)
 	diagnostics := &service.Diagnostics{Passwords: &kdf}
+	if certificate != nil {
+		diagnostics.ListenerTLS = &service.ListenerTLSPolicy{Profile: certificate.profile, Since: certificate.compatSince}
+	}
 	var postgresStorage *storagehealth.Kubernetes
 	if cfg.Store.Engine == config.EngineSQLite {
 		diagnostics.Volume = func() (storagehealth.Capacity, error) { return storagehealth.Read(filepath.Dir(cfg.Store.Path)) }

@@ -826,9 +826,11 @@ type InstanceConnection struct {
 }
 
 type InstanceIdentity struct {
-	ID        int32
-	Identity  string
-	CreatedAt pgtype.Timestamptz
+	ID                int32
+	Identity          string
+	CreatedAt         pgtype.Timestamptz
+	TlsDefaultProfile string
+	TlsPolicySince    pgtype.Timestamptz
 }
 
 type Key struct {

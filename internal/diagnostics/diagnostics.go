@@ -107,3 +107,17 @@ func (t Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	return response, err
 }
+
+// ListenerTLS judges the native TLS listener's profile (#1127, DEC-05
+// amended). since is the persisted anchor of the compat deadline. Degraded is
+// reported, never enforced: the listener is not refused.
+func ListenerTLS(profile tlspolicy.Profile, since, now time.Time) (severity, message string) {
+	if profile == tlspolicy.ProfileStrict {
+		return "ok", "Native listener TLS profile is strict: TLS 1.3 and X25519MLKEM768; certificate authentication stays classical"
+	}
+	deadline := since.Add(tlspolicy.CompatDeadline).UTC().Format(time.DateOnly)
+	if now.Before(since.Add(tlspolicy.CompatDeadline)) {
+		return "ok", "Native listener TLS profile is compat; set HIKYO_TLS_PROFILE=strict before " + deadline + ", after which diagnostics report it as degraded"
+	}
+	return "warn", "Degraded: native listener TLS profile is still compat after the " + deadline + " deadline; set HIKYO_TLS_PROFILE=strict. Connections are not refused"
+}

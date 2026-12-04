@@ -175,12 +175,18 @@ type Config struct {
 	// runtimeconfig migration so an existing instance's posture is unchanged.
 	SecondFactor string
 	// TLSProfile is the native listener's transport key-exchange policy (#1127):
-	// "compat" is today's behavior and the default; "strict" requires TLS 1.3 and
+	// "compat" is the parse default and what existing installs keep; a new
+	// install's unset value is raised at boot (TLSInstallDefault). "strict" requires TLS 1.3 and
 	// the hybrid X25519MLKEM768 group (handshake confidentiality only, not
 	// post-quantum authentication). Owner-managed: an adopted value outranks the
 	// bootstrap environment, which only seeds it. Vocabulary is owned by
 	// tlspolicy.ParseProfile; config stays a leaf package and mirrors the names.
 	TLSProfile string
+	// TLSInstallDefault and TLSPolicySince are read from the datastore at boot,
+	// never from the environment: the profile this install was initialized with,
+	// and the anchor of the compat deadline.
+	TLSInstallDefault string
+	TLSPolicySince    time.Time
 	// MaxKeysPerProject is shared owner policy, reloaded through managed config.
 	MaxKeysPerProject     int
 	DefaultKeysPerProject int

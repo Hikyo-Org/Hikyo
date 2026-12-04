@@ -92,6 +92,14 @@ Use the executable fixture at `deploy/mcp/compose.yaml` with its exact
 `deploy/mcp/nginx.conf` reverse proxy. It pins the proxy image by digest,
 requires a digest-pinned Hikyo image, publishes only HTTPS publicly, preserves
 the exact `/mcp` and `/mcp/codex` routes and MCP headers, and configures no session affinity.
+Both legs are TLS 1.3. The proxy offers `X25519MLKEM768` first to clients and
+requires it towards Hikyo, which serves the backend leg with
+`HIKYO_TLS_PROFILE=strict`. This needs nginx built against OpenSSL 3.5 or newer.
+Supply a backend certificate whose name is `hikyo`, its key, and the CA that
+signed it. An installation that already adopted managed configuration ignores
+the certificate variables: publish and Apply the backend certificate for the
+node first, then switch the proxy.
+
 Its one-shot staging service copies the root key into an owner-only file for
 the image's nonroot process; Hikyo never consumes Compose's group-readable
 file-backed secret directly. Keep the DSN, root key, and TLS key outside the
@@ -105,6 +113,9 @@ export HIKYO_COMPOSE_SUBNET='<dedicated-compose-network-cidr>'
 export HIKYO_ROOT_KEY_FILE=/run/credentials/hikyo-root-key
 export HIKYO_TLS_CERT_FILE=/run/credentials/hikyo-tls-cert
 export HIKYO_TLS_KEY_FILE=/run/credentials/hikyo-tls-key
+export HIKYO_BACKEND_TLS_CA_FILE=/run/credentials/hikyo-backend-ca
+export HIKYO_BACKEND_TLS_CERT_FILE=/run/credentials/hikyo-backend-cert
+export HIKYO_BACKEND_TLS_KEY_FILE=/run/credentials/hikyo-backend-key
 export HIKYO_UPGRADE_PUBLIC_DIR=/srv/hikyo-public
 export HIKYO_UPGRADE_INSTALLATION_DIR=/srv/hikyo-installation
 ./scripts/mcp-compose-preflight.sh

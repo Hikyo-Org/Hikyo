@@ -644,6 +644,10 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 		runEmailInvitationAuditLifecycle(t, db)
 		// Incident ledger: opened, item intent and outcome, and closed.
 		runIncidentAuditLifecycle(t, db)
+		// A boot that selects compat TLS over a strict install default (#1127).
+		if err := service.RecordTLSDowngradeAtBoot(tctx(t), db); err != nil {
+			t.Fatal(err)
+		}
 
 		recovered := runBackupLifecycle(t, db.Engine())
 		managed := runSelfConfigAuditLifecycle(t, db.Engine())

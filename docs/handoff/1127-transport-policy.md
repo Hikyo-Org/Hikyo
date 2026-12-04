@@ -263,3 +263,54 @@ Hosted CI and the independent pre-merge reviews, then merge bottom-up under the
 2026-11-04 authorization. No release or deployment is authorized. The stale-node
 fence stays unbuilt, as the owner accepted, and the owner confirmed the proxy leg as built. The DEC-17 budgets
 are deferred until an amd64 baseline exists.
+
+## 2026-12-04: install default (DEC-05 amended, DEC-21)
+
+Result: new installs default to `strict`, existing installs keep `compat` with a
+warning and a 180-day degraded finding, downgrades are audited, and the MCP
+Compose reference uses TLS 1.3 on both legs. Behavior is described in
+[transport policy](../operations/transport-policy.md#install-default-dec-05-amended-2026-12-04).
+
+Client impact: a strict listener refuses clients without `X25519MLKEM768`,
+including the hosted runner's OpenSSL 3.0 curl. The kind chart jobs therefore
+fetch the UI document with `scripts/ci/hybridget`.
+
+Review pins updated for `InitializeFreshHierarchy` (writes the install default
+inside the proven-empty transaction) and the runtime `Catalogue` (description
+text).
+
+Hardcoded `tls.Config{MinVersion: TLS12}` audit:
+
+| Site | Hop | Result |
+| --- | --- | --- |
+| `internal/app/tls.go` | native listener | tlspolicy; persisted default |
+| `internal/clienttrust` `TLSConfig` | CLI to Hikyo | tlspolicy; new entries strict |
+| `internal/clienttrust` `InspectIdentity` | CLI first contact | rerouted through tlspolicy |
+| `desktop/internal/shell` | desktop app to Hikyo (not in the hop table) | stays `compat`; no persisted profile |
+| `internal/operator/client` | operator to Hikyo | tlspolicy option only; no CRD field |
+| `internal/remotefetch` (three sites) | pairing and its proxy | stays `compat` (hop table) |
+| `federationhttp`, `updatecheck`, `adapter/*`, `mail`, `dynamic/postgres`, `service/saml_providers`, `oidcfed` | third-party peers | stay `compat`; a source test forbids setting `CurvePreferences` outside `tlspolicy`, so Go's hybrid default is not removed |
+
+Remaining:
+
+1. Owner decision: how a new operator install defaults to `strict`. A CRD schema
+   default would also apply to stored objects, which is a silent flip. Options:
+   an optional `spec.tlsProfile` with new manifests setting it, or an admission
+   webhook that defaults on create.
+2. Owner decision: whether host-authority recovery to a `compat` revision should
+   emit the downgrade event (E-21).
+3. An install that has not adopted managed configuration and keeps
+   `HIKYO_TLS_PROFILE=compat` records the downgrade again at every start.
+4. Operator-to-Hikyo (I11) is not rerouted to a strict default until item 1 is
+   decided.
+5. The doctor finding covers the native listener only. CLI entries carry no
+   deadline.
+6. Owner decision: the desktop app is not in the hop table and stores no
+   profile, so its connections stay `compat`. Go still offers the hybrid group,
+   so it connects to a strict listener.
+7. Owner decision: the deadline anchor. The DEC-05 amended text on the base
+   branch, updated while this change was in progress, counts 180 days from the
+   first release that contains the implementing pull request. This change counts
+   from the time each existing install records its profile (the migration), so a
+   late upgrade gets a full 180 days. A release-anchored date can only be set
+   once that release has a date.

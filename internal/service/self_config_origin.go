@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
+	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/runtimeconfig"
@@ -21,6 +22,7 @@ type selfConfigOriginReview struct {
 	owner, incarnation, oldSnapshot, candidateSnapshot string
 	generation, candidateRevision                      int64
 	oldOrigin, candidateOrigin                         string
+	tlsDowngrade                                       bool
 }
 
 type selfConfigRepairOrigin struct {
@@ -67,7 +69,17 @@ func (s *SelfConfig) prepareOriginReview(ctx context.Context, binding store.Self
 		}
 		oldOrigin = previous.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"]
 	}
-	s.originReview.Store(&selfConfigOriginReview{owner: binding.OwnerInstanceID, incarnation: binding.Incarnation,
+	downgrade := false
+	if candidate.OwnerValues()[config.TLSProfileKey] == config.TLSProfileCompat {
+		old := previous
+		if old == nil {
+			old, _ = s.prepareRuntimeSnapshot(ctx, binding, binding.DesiredSnapshotID, binding.DesiredRevision)
+		}
+		// An unreadable previous policy is audited as a downgrade: a spare
+		// event is recoverable, a missing one is not.
+		downgrade = old == nil || old.OwnerValues()[config.TLSProfileKey] == config.TLSProfileStrict
+	}
+	s.originReview.Store(&selfConfigOriginReview{tlsDowngrade: downgrade, owner: binding.OwnerInstanceID, incarnation: binding.Incarnation,
 		oldSnapshot: binding.DesiredSnapshotID, generation: binding.Generation, candidateSnapshot: job.SnapshotID, candidateRevision: job.Revision,
 		oldOrigin: oldOrigin, candidateOrigin: candidate.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"]})
 	return nil

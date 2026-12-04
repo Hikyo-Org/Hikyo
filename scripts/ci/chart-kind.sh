@@ -532,10 +532,10 @@ if ! jq -e --arg engine postgres --arg volume_severity unknown -f scripts/ci/ass
 fi
 echo 'chart-kind: authenticated instance doctor reported the complete measured finding set'
 
-document_status=$(forwarded_get https://localhost:18080/ "$work/document.html" \
-	--cacert "$work/tls/ca.crt" --header 'Accept: text/html') || exit 1
-if [[ "$document_status" != 200 ]]; then
-	echo "chart-kind: UI document request returned $document_status" >&2
+# A fresh install serves strict TLS; the runner's curl cannot offer the hybrid group.
+if ! go run ./scripts/ci/hybridget --cacert "$work/tls/ca.crt" https://localhost:18080/ >"$work/document.html"; then
+	echo "chart-kind: UI document request failed" >&2
+	cat "$work/port-forward.log" >&2
 	exit 1
 fi
 document=$(<"$work/document.html")

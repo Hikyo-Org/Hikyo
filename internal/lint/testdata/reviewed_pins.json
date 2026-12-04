@@ -1600,7 +1600,7 @@
       }
     },
     "internal/store/upgrade/candidate_initialize.go:Session.InitializeFreshHierarchy": {
-      "hash": "d3a0dc19f1ef91421a64e676734e1fa748f28c2774edb9a9270151d7d7dccff7",
+      "hash": "93471e5a471d6aeb4c5cf58e91b0c2e501af907d3cacaadd198a164cc07dae5c",
       "reason": "Candidate initialization under migration exclusion first verifies the exact schema-applied candidate and fresh hierarchy/epochs; the source can have no prior adopted runtime authority.",
       "dependencies": [
         "internal/crypto/aad.go:appendAAD",
@@ -3028,7 +3028,7 @@
     "internal/releaseidentity/identity.go:ValidateTarget": "43a03a0e2bd8d405d876e735f94c8d07c332a3df439becfdc16ad7741665d360",
     "internal/releasetrust/release.go:VerifiedRelease.Identity": "19cbd759e2711523af924639524842ab67c2b2e0157c2e0e44ff25efe9c3ac4f",
     "internal/releasetrust/release.go:VerifiedRelease.Valid": "a8d77d22c174df82b168e113855acb99ace2110eecb8ecc7be9cf3947ead4c66",
-    "internal/runtimeconfig/catalogue.go:Catalogue": "67ff3292c5dc96932afac74713d2a2a6d4faa559cfbcee09c5e27cef86597e74",
+    "internal/runtimeconfig/catalogue.go:Catalogue": "be51139a9713096b8c998b2423a02f6fdeecb0bcea10a5ad6429c6f163eb0206",
     "internal/runtimeconfig/migrations.go:Migrations": "44ceade46c82864efa5237336ea18e6b4cdee7a1cc61227e607b2ecc62a6e78f",
     "internal/schema/classification.go:checkDeclarationClassification": "b8b13609049eb9aa5d5405af74cc68bdad1cba7433d15c7d7988f08441668be0",
     "internal/schema/classification.go:valueLiteralKeyword": "f56c5cd43145ac755965fc51625be15877f7afb31db54d05f020af6e67138e9b",
