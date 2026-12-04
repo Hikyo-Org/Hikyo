@@ -58,6 +58,7 @@ type (
 const (
 	TLSModeSPKI     = clienttrust.ModeSPKI
 	TLSModeSystemCA = clienttrust.ModeSystemCA
+	TLSModePQCA     = clienttrust.ModePQCA
 )
 
 // TrustEntry records the canonical origin and verification policy captured
@@ -79,6 +80,8 @@ type TrustEntry struct {
 	// identity-free TCP listener. Its directory and socket are euid-owned 0700
 	// and 0600, and both peers verify the other's kernel-reported UID.
 	CLISocket string `json:"cli_socket,omitempty"`
+	// CAPEM is the ML-DSA-65 anchor bundle of pq-ca trust (DEC-23).
+	CAPEM string `json:"ca_pem,omitempty"`
 	// TLSProfile selects the key-exchange policy for this HTTPS origin (#1127):
 	// omitted or "compat" is today's behavior; "strict" requires TLS 1.3 and the
 	// hybrid X25519MLKEM768 group and fails before the bearer leaves the process.
@@ -96,6 +99,7 @@ type TrustBundle struct {
 	Origin    string  `json:"origin"`
 	SPKIPin   string  `json:"spki_pin,omitempty"`
 	TLSMode   TLSMode `json:"tls_mode,omitempty"`
+	CAPEM     string  `json:"ca_pem,omitempty"`
 	CLISocket string  `json:"cli_socket,omitempty"`
 	// TLSProfile is carried into the entry unchanged; see TrustEntry.TLSProfile.
 	TLSProfile TLSProfile `json:"tls_profile,omitempty"`
@@ -208,7 +212,7 @@ func validateTrustEntry(name string, entry TrustEntry) error {
 		return err
 	}
 	if strings.HasPrefix(origin, "https://") {
-		if entry.TLSMode == TLSModeSystemCA {
+		if entry.TLSMode == TLSModeSystemCA || entry.TLSMode == TLSModePQCA {
 			return nil
 		}
 		if entry.CLISocket != "" {
@@ -235,7 +239,7 @@ func validateTrustEntry(name string, entry TrustEntry) error {
 }
 
 func samePolicy(a, b TrustEntry) bool {
-	return effectiveTLSMode(a) == effectiveTLSMode(b) && a.SPKIPin == b.SPKIPin && a.CLISocket == b.CLISocket && effectiveTLSProfile(a) == effectiveTLSProfile(b)
+	return effectiveTLSMode(a) == effectiveTLSMode(b) && a.SPKIPin == b.SPKIPin && a.CAPEM == b.CAPEM && a.CLISocket == b.CLISocket && effectiveTLSProfile(a) == effectiveTLSProfile(b)
 }
 
 // effectiveTLSProfile makes an omitted profile and an explicit compat equivalent.
@@ -249,7 +253,7 @@ func effectiveTLSMode(entry TrustEntry) TLSMode {
 }
 
 func validateTLSMode(entry TrustEntry) error {
-	return clienttrust.Policy{Origin: entry.Origin, Mode: entry.TLSMode, Profile: entry.TLSProfile, SPKIPin: entry.SPKIPin, CLISocket: entry.CLISocket}.Validate()
+	return clienttrust.Policy{Origin: entry.Origin, Mode: entry.TLSMode, Profile: entry.TLSProfile, SPKIPin: entry.SPKIPin, CAPEM: entry.CAPEM, CLISocket: entry.CLISocket}.Validate()
 }
 
 func validateCredentialTransport(entry TrustEntry) error {
@@ -320,7 +324,7 @@ func (s *TrustStore) Put(e TrustEntry) error {
 		}
 	}
 	if prior, ok := entries[e.Name]; ok {
-		if prior.Origin != e.Origin || effectiveTLSMode(prior) != effectiveTLSMode(e) || prior.SPKIPin != e.SPKIPin || prior.CLISocket != e.CLISocket || effectiveTLSProfile(prior) != effectiveTLSProfile(e) {
+		if prior.Origin != e.Origin || effectiveTLSMode(prior) != effectiveTLSMode(e) || prior.SPKIPin != e.SPKIPin || prior.CAPEM != e.CAPEM || prior.CLISocket != e.CLISocket || effectiveTLSProfile(prior) != effectiveTLSProfile(e) {
 			return failf(ExitRefused,
 				"instance %q is already established with a different identity\n"+
 					"  recorded: %s (mode %s, pin %s)\n"+

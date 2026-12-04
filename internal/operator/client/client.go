@@ -99,7 +99,12 @@ type Client struct {
 	origin    string
 	http      *http.Client
 	userAgent string
+	pq        bool
 }
+
+// PostQuantum reports whether the instance is authenticated only through an
+// ML-DSA-65 chain (DEC-23). False means classical authentication.
+func (c *Client) PostQuantum() bool { return c.pq }
 
 // Option adjusts how NewClient builds the transport.
 type Option func(*clientOptions)
@@ -108,8 +113,8 @@ type clientOptions struct{ profile tlspolicy.Profile }
 
 // WithTLSProfile selects the key-exchange policy (#1127). Strict requires TLS 1.3
 // and the hybrid X25519MLKEM768 group and refuses a classical-only instance
-// before the bearer is sent. It is handshake confidentiality only: certificate
-// authentication is still the instance's CA bundle or system roots, classical.
+// before the bearer is sent. It is handshake confidentiality only: how the
+// server is authenticated follows from the CA bundle (see PostQuantum).
 func WithTLSProfile(profile tlspolicy.Profile) Option {
 	return func(o *clientOptions) { o.profile = profile }
 }
@@ -158,8 +163,16 @@ func NewClient(rawURL string, caBundlePEM []byte, userAgent string, options ...O
 		option(&settings)
 	}
 	settings.profile.Apply(tlsCfg)
+	// DEC-23: a caBundle made only of ML-DSA-65 anchors requires the whole
+	// verified path to be ML-DSA-65. The requirement comes from the recorded
+	// trust, never from what the server presents.
+	anchors, pqErr := tlspolicy.ParsePQAnchors(caBundlePEM)
+	if pqErr == nil {
+		tlspolicy.RequirePQChain(tlsCfg, anchors)
+	}
 
 	return &Client{
+		pq:        pqErr == nil,
 		origin:    origin,
 		userAgent: userAgent,
 		http: &http.Client{

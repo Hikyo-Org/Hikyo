@@ -139,6 +139,10 @@ func applyManagedOwnerValues(base *Config, values map[string]string, validateNod
 	if base.TLSCertPEM != "" && base.TLSKeyPEM != "" {
 		inputs["HIKYO_TLS_CERT_FILE"], inputs["HIKYO_TLS_KEY_FILE"] = "managed-content", "managed-content"
 	}
+	inputs["HIKYO_TLS_PQ_CERT_FILE"], inputs["HIKYO_TLS_PQ_KEY_FILE"] = base.TLSPQCertFile, base.TLSPQKeyFile
+	if base.TLSPQCertPEM != "" && base.TLSPQKeyPEM != "" {
+		inputs["HIKYO_TLS_PQ_CERT_FILE"], inputs["HIKYO_TLS_PQ_KEY_FILE"] = "managed-content", "managed-content"
+	}
 	origin := inputs["HIKYO_EXTERNAL_ORIGIN"]
 	// LoadBootstrap defers owner settings into ManagedInputs. A matching
 	// statement for the current hostname derivation remains explicit when the

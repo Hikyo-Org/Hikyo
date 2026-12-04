@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+
+	"github.com/Hikyo-Org/hikyo/internal/testutil/pqtls"
 )
 
 // PeerOptions selects the server side of a real, in-process TLS peer. The zero
@@ -24,6 +26,8 @@ type PeerOptions struct {
 	Hosts []string
 	// Tickets leaves server session tickets enabled so resumption can be tested.
 	Tickets bool
+	// PQ serves an ML-DSA-65 leaf, which exists only in TLS 1.3.
+	PQ bool
 }
 
 // Peer is an HTTPS server that records what actually reached it. It is the
@@ -102,7 +106,13 @@ func StartPeer(t testing.TB, options PeerOptions) *Peer {
 	if len(hosts) == 0 {
 		hosts = []string{"localhost", "127.0.0.1"}
 	}
-	certPEM, keyPEM, _ := MintServerCert(t, hosts...)
+	var certPEM, keyPEM []byte
+	if options.PQ {
+		chain := pqtls.New(t, pqtls.MLDSA65, pqtls.MLDSA65, hosts...)
+		certPEM, keyPEM = append(chain.CertPEM, chain.AnchorPEM...), chain.KeyPEM
+	} else {
+		certPEM, keyPEM, _ = MintServerCert(t, hosts...)
+	}
 	pair, err := tls.X509KeyPair(certPEM, keyPEM)
 	if err != nil {
 		t.Fatal(err)

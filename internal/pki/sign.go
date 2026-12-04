@@ -113,11 +113,9 @@ func CheckPath(certs []*x509.Certificate) error {
 // classical root, ML-DSA Y, X, I, the list [I, X] looks pure ML-DSA and X would
 // be taken for the root. certs is the leaf or issuer first and the anchor last.
 //
-// Callers: VerifyCA (install and import of an ML-DSA issuer). The TLS
-// relying-party walk in the tests uses it the same way inside VerifyConnection;
-// no production relying party calls it, and tlspolicy only observes what was
-// negotiated (profiles.md: strict authenticity is a verified-chain walk that no
-// product hop performs yet).
+// Callers: VerifyCA (install and import of an ML-DSA issuer),
+// tlspolicy.ParsePQAnchors, and tlspolicy.RequirePQChain, which owned clients
+// run inside VerifyConnection (DEC-23).
 func CheckPQPath(certs []*x509.Certificate) error {
 	if len(certs) == 0 || !signatureIsPQ(certs[0].SignatureAlgorithm) {
 		return fmt.Errorf("%w: the path is not post-quantum (ML-DSA-65)", ErrInvalidCA)

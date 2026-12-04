@@ -90,12 +90,18 @@ type Config struct {
 	SecurityMaintenanceStatusFile string
 	TLSCertFile                   string
 	TLSKeyFile                    string
+	TLSPQCertFile                 string
+	TLSPQKeyFile                  string
 	ConfigRolloutEnrollment       string
 	ConfigRolloutSigningKey       string
 	// TLS PEM contents are consumed only after managed node activation. Runtime
 	// callers must never reopen the original bootstrap file paths.
-	TLSCertPEM        string
-	TLSKeyPEM         string
+	TLSCertPEM string
+	TLSKeyPEM  string
+	// TLSPQCertPEM and TLSPQKeyPEM are the optional second listener pair, an
+	// ML-DSA-65 chain served to clients that offer that scheme (DEC-23).
+	TLSPQCertPEM      string
+	TLSPQKeyPEM       string
 	TrustedProxyCIDRs []string
 	AutoMigrate       bool
 	Store             Datastore
@@ -315,6 +321,8 @@ var knownEnv = map[string]bool{
 	"HIKYO_CLI_SOCKET":                       true,
 	"HIKYO_TLS_CERT_FILE":                    true,
 	"HIKYO_TLS_KEY_FILE":                     true,
+	"HIKYO_TLS_PQ_CERT_FILE":                 true,
+	"HIKYO_TLS_PQ_KEY_FILE":                  true,
 	"HIKYO_SECURITY_MAINTENANCE_STATUS_FILE": true,
 	"HIKYO_TLS_PROFILE":                      true,
 	"HIKYO_EXTERNAL_ORIGIN":                  true,
@@ -649,6 +657,13 @@ func loadWithOptions(subcommand string, args []string, getenv func(string) strin
 		}
 		if (cfg.TLSCertFile == "") != (cfg.TLSKeyFile == "") {
 			return nil, nil, fmt.Errorf("HIKYO_TLS_CERT_FILE and HIKYO_TLS_KEY_FILE must be configured together")
+		}
+		cfg.TLSPQCertFile, cfg.TLSPQKeyFile = getenv("HIKYO_TLS_PQ_CERT_FILE"), getenv("HIKYO_TLS_PQ_KEY_FILE")
+		if (cfg.TLSPQCertFile == "") != (cfg.TLSPQKeyFile == "") {
+			return nil, nil, fmt.Errorf("HIKYO_TLS_PQ_CERT_FILE and HIKYO_TLS_PQ_KEY_FILE must be configured together")
+		}
+		if cfg.TLSPQCertFile != "" && cfg.TLSCertFile == "" {
+			return nil, nil, fmt.Errorf("HIKYO_TLS_PQ_CERT_FILE is a second chain and requires the HIKYO_TLS_CERT_FILE pair")
 		}
 		if cfg.OperationalListen == cfg.Listen {
 			return nil, nil, fmt.Errorf("operational listen %q must differ from public listen", cfg.OperationalListen)

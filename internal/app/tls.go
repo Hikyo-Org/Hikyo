@@ -15,7 +15,10 @@ import (
 // The applied certificate belongs to an immutable application generation.
 // Bootstrap paths are imported once by configuration and never watched here.
 type managedCertificate struct {
-	pair     *tls.Certificate
+	pair *tls.Certificate
+	// pq is the optional ML-DSA-65 chain (DEC-23). notAfter is the earlier
+	// expiry of the two.
+	pq       *tls.Certificate
 	notAfter int64
 	// profile is the listener's key-exchange policy for this generation. It
 	// travels with the certificate so both are prepared, activated and replaced
@@ -34,6 +37,33 @@ func (c *managedCertificate) anchoredAt(since time.Time) *managedCertificate {
 		c.compatSince = since
 	}
 	return c
+}
+
+// withPQ adds the ML-DSA-65 chain served to clients that offer the scheme.
+func (c *managedCertificate) withPQ(certPEM, keyPEM string) (*managedCertificate, error) {
+	if certPEM == "" && keyPEM == "" {
+		return c, nil
+	}
+	if c == nil {
+		return nil, errors.New("a post-quantum TLS pair requires the primary TLS certificate pair")
+	}
+	pair, leaf, err := tlspolicy.ParsePQCertificatePEM([]byte(certPEM), []byte(keyPEM), time.Now())
+	if err != nil {
+		return nil, err
+	}
+	c.pq, c.notAfter = pair, min(c.notAfter, leaf.NotAfter.Unix())
+	return c, nil
+}
+
+// certificateFor selects the chain per ClientHello (DEC-23): ML-DSA-65 when the
+// client can use it, which includes offering the scheme in TLS 1.3 and asking
+// for a name the chain covers, classical otherwise. The name condition lets a
+// separate post-quantum name leave existing classical pins untouched.
+func (c *managedCertificate) certificateFor(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	if c.pq != nil && hello.SupportsCertificate(c.pq) == nil {
+		return c.pq, nil
+	}
+	return c.pair, nil
 }
 
 func newManagedCertificate(certPEM, keyPEM string, profile tlspolicy.Profile) (*managedCertificate, error) {
@@ -56,10 +86,10 @@ func newManagedCertificate(certPEM, keyPEM string, profile tlspolicy.Profile) (*
 
 // tlsConfig is the one place the listener policy is applied. Compat keeps the
 // TLS 1.2 floor and Go's group defaults exactly as before. Strict handshakes
-// refuse a classical-only peer before any request byte is read. Certificate
-// authentication is unchanged and classical; it is not reported as PQ.
+// refuse a classical-only peer before any request byte is read. Which chain
+// authenticates the handshake is certificateFor's choice, not the profile's.
 func (c *managedCertificate) tlsConfig() *tls.Config {
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return c.pair, nil }}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: c.certificateFor}
 	c.profile.Apply(cfg)
 	if c.observe != nil {
 		tlspolicy.Observe(cfg, tlspolicy.HopNativeListener, c.profile, c.observe)
@@ -94,7 +124,15 @@ func (c *managedCertificate) logConfigured(log *slog.Logger) {
 		log.Warn(message, "hop", tlspolicy.HopNativeListener, "profile", tlspolicy.ProfileCompat, "degraded", severity != "ok")
 	}
 	log.Info("native listener TLS policy", "hop", tlspolicy.HopNativeListener, "profile", c.profile, "evidence", "configured",
-		"authentication", "classical certificate chain; reported separately")
+		"authentication", c.authentication())
+}
+
+// authentication describes what is configured, never what a client verified.
+func (c *managedCertificate) authentication() string {
+	if c.pq == nil {
+		return "classical certificate chain only; owned clients cannot authenticate this listener against a post-quantum attacker"
+	}
+	return "ML-DSA-65 chain for clients that can use it, classical chain otherwise"
 }
 
 func (c *managedCertificate) TLSMetrics() (int64, uint64) {

@@ -1,9 +1,9 @@
 hikyo - environment and secret management
 
 authentication:
-  hikyo login <instance-url> [--device] [--provider KIND:SLUG] [--name REF] [--tls-mode spki|system-ca] [--tls-profile strict|compat]
+  hikyo login <instance-url> [--device] [--provider KIND:SLUG] [--name REF] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM] [--tls-profile strict|compat]
       [--trust-file PATH]
-  hikyo login <instance-url> --local --as USER [--name REF] [--socket PATH] [--tls-mode spki|system-ca]
+  hikyo login <instance-url> --local --as USER [--name REF] [--socket PATH] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM]
       [--tls-profile strict|compat] [--trust-file PATH]
                                                  terminal-native local login
       Use browser login (default) or --device for enrolled TOTP or passkeys.
@@ -25,7 +25,7 @@ accounts:
 
 contexts:
   hikyo context create <name> --instance <url|ref> [--org O] [--project P] [--env E]
-      [--socket PATH] [--tls-mode spki|system-ca] [--tls-profile strict|compat] [--trust-file PATH]
+      [--socket PATH] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM] [--tls-profile strict|compat] [--trust-file PATH]
                                                  authenticated local transport or provisioned trust
   hikyo context list [-o table|json]
   hikyo context show <name> [-o table|json]
@@ -39,9 +39,10 @@ contexts:
       handoff is refused, and account-security proofs (for example access registration set|delete)
       still ask for a code.
 
-  New HTTPS interactive trust requires --tls-mode spki or --tls-mode system-ca.
+  New HTTPS interactive trust requires --tls-mode pq-ca (with --ca-file), spki or system-ca.
   Existing stored or provisioned trust does not require the flag.
   A new HTTPS entry is strict (TLS 1.3, X25519MLKEM768) unless --tls-profile compat selects the downgrade.
+  Strict refuses an SPKI pin on a classical key; pin an ML-DSA-65 leaf or use pq-ca.
   Any command that reauthenticates accepts --approve-in-browser to use the browser approval for the
   reauthentication windows of that one invocation.
 

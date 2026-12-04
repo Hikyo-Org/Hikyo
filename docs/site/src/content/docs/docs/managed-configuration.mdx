@@ -152,6 +152,10 @@ Initial file aliases import once; private TLS files must have mode `0400` or
 an old file path or SIGHUP to override them. A mismatched certificate/key pair
 is refused before activation.
 
+The optional ML-DSA-65 pair uses `HIKYO_TLS_PQ_CERT_PEM` and
+`HIKYO_TLS_PQ_KEY_PEM` in the same entry. See
+[post-quantum server authentication](/docs/configuration/#post-quantum-server-authentication).
+
 Live Apply prepares resources, drains old requests and workers, installs the
 new service graph and acknowledges actual installation. Changing a listener
 inside Hikyo does not configure an external reverse proxy, firewall, Service or

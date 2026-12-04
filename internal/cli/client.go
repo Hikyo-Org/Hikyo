@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -42,6 +43,10 @@ type Client struct {
 	// lastStatus records the most recent response's 2xx status for DoStatus. A
 	// client serves one command at a time, so this needs no synchronization.
 	lastStatus int
+	// warn receives the one-time notice that this connection rests on a
+	// classical SPKI pin. Nil discards.
+	warn   io.Writer
+	warned bool
 	// machine is true when Bearer is a machine credential rather than a session.
 	machine bool
 	// Capability metadata is scoped to this command's origin-bound client.
@@ -134,7 +139,15 @@ func NewClient(entry TrustEntry, bearer string) (*Client, error) {
 				"trust entry %q names an https origin with no recorded certificate pin; re-establish it", entry.Name)
 		}
 
-		transport.TLSClientConfig = clienttrust.TLSConfig(entry.Origin, entry.TLSMode, entry.SPKIPin, entry.TLSProfile)
+		if entry.TLSMode == TLSModePQCA {
+			config, err := clienttrust.PQConfig(entry.CAPEM, entry.TLSProfile)
+			if err != nil {
+				return nil, failf(ExitRefused, "invalid trust entry %q: %v; re-establish it", entry.Name, err)
+			}
+			transport.TLSClientConfig = config
+		} else {
+			transport.TLSClientConfig = clienttrust.TLSConfig(entry.Origin, entry.TLSMode, entry.SPKIPin, entry.TLSProfile)
+		}
 	} else if !isLoopbackOrigin(entry.Origin) {
 		// http to anywhere but loopback would put the bearer on the wire in
 		// clear. There is no flag for this.
@@ -226,6 +239,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		return failf(ExitUnavailable, "%s %s: %v", method, path, err)
 	}
 	defer resp.Body.Close()
+	c.warnClassicalPin(resp)
 
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
@@ -250,6 +264,22 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		return failf(ExitInternal, "the server's response did not match the contract: %v", err)
 	}
 	return nil
+}
+
+// classicalPin reports a response authenticated only by a pin on a classical
+// key. Such an entry keeps working under compat but is degraded.
+func (c *Client) classicalPin(state *tls.ConnectionState) bool {
+	return state != nil && len(state.PeerCertificates) > 0 && effectiveTLSMode(c.Entry) == TLSModeSPKI &&
+		!tlspolicy.IsPQLeaf(state.PeerCertificates[0])
+}
+
+func (c *Client) warnClassicalPin(resp *http.Response) {
+	if c.warn == nil || c.warned || !c.classicalPin(resp.TLS) {
+		return
+	}
+	c.warned = true
+	fmt.Fprintf(c.warn, "warning: degraded: instance %q is pinned to a classical certificate key, which does not authenticate the server against a post-quantum attacker. %s\n",
+		c.Entry.Name, clienttrust.MigrationHint)
 }
 
 // errorFromResponse maps the contract's closed error enum onto the closed

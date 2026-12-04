@@ -27,15 +27,16 @@ Trust entries and provisioned bundles share these fields:
 | --- | --- | --- | --- |
 | HTTPS, existing SPKI behavior | omitted or `spki` | Required, base64 SHA-256 of the leaf SPKI | Absent |
 | HTTPS, system CA verification | `system-ca` | Absent | Absent |
+| HTTPS, ML-DSA-65 private CA (#1654) | `pq-ca`, with `ca_pem` holding only ML-DSA-65 root certificates | Absent | Absent |
 | Existing loopback HTTP socket | Absent | Absent | Required for credential transport |
 
 Both also accept an optional `tls_profile` (#1127): omitted or `compat` keeps
 the table's behavior (an explicit empty string or `null` is refused, as it is for
 `tls_mode`), and `strict` additionally requires TLS 1.3 and the hybrid
-`X25519MLKEM768` group on an HTTPS entry. It is allowed with either HTTPS mode,
-never with a local socket, and does not change the mode's trust model: strict
-protects handshake confidentiality only, and an SPKI pin still gives no
-authenticity claim beyond the pin. See
+`X25519MLKEM768` group on an HTTPS entry. It also refuses an SPKI pin on a
+classical key (#1654). It is allowed with any HTTPS mode,
+never with a local socket. It adds no authenticity claim: that follows from the
+mode, and an SPKI pin gives none beyond the pin. See
 [transport policy](./transport-policy.md#clients-that-call-hikyo).
 
 Origins compare without the scheme's default port, a trailing host dot, leading

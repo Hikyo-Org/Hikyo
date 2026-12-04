@@ -1,0 +1,64 @@
+# Owned-client post-quantum pinning and dual chains (#1654)
+
+Branch `dunky13/owned-client-pq-pinning`, stacked on
+`dunky13/tls-strict-default-profile` (PR #1671, base commit `b36ea0f49`).
+Merge #1671 first. If it changes, merge its branch into this one with
+`git merge --signoff -S`; do not rebase.
+
+Threat model: classical asymmetric keys are forgeable, ML-KEM and ML-DSA hold.
+Decision: DEC-23 of the [post-quantum migration ADR](../adr/post-quantum-migration.md),
+review-derived and **pending owner confirmation**.
+
+## What changed
+
+- Listener: optional second ML-DSA-65 pair (`HIKYO_TLS_PQ_CERT_FILE` and
+  `_KEY_FILE`, node values `HIKYO_TLS_PQ_CERT_PEM` and `_KEY_PEM`), selected per
+  ClientHello with `SupportsCertificate`.
+- CLI: trust mode `pq-ca` (`ca_pem`, `--ca-file`); `strict` refuses a classical
+  SPKI pin at handshake and at interactive establishment; `compat` classical pins
+  print a `degraded` warning once per command.
+- Operator client: a `caBundle` of only ML-DSA-65 roots requires a pure
+  ML-DSA-65 chain; otherwise classical, logged `degraded` once per instance URL.
+- Shared checks in `internal/tlspolicy/pq.go`, using `internal/pki` and the Go
+  standard library. Test fixtures in `internal/testutil/pqtls`.
+- Docs: configuration, contexts, operator and managed configuration pages,
+  transport policy, CLI trust operations, API/CLI ADR note.
+- No datastore migration. Open branches for #1664, #1670, #1671 and #1662 all
+  claim migration 00100; this change takes no number.
+
+## Owner decisions
+
+1. DEC-23 is still pending confirmation (item 4 of the ADR's pending list).
+2. Strict now refuses classical SPKI entries that already exist, including ones
+   established under #1127 or #1671. `compat` entries keep working, degraded.
+   Recommendation: keep; this is what DEC-23 says.
+3. `system-ca` under strict still accepts classical chains. Refusing it would
+   break every public-CA install. Recommendation: keep until public CAs issue
+   ML-DSA, and record it as part of E-18 or E-20.
+4. An ML-DSA-65 leaf SPKI pin is accepted under strict. E-20 says pin-based
+   clients carry no authenticity claim; confirm whether a PQ leaf pin may.
+5. Client degraded state is immediate, local and unaudited. The server cannot see
+   a client's pin, so there is no audit event or 180-day anchor.
+
+## Residuals
+
+- Paired remotes keep classical pins until the DEC-13 redesign. A PQ chain on the
+  name a peer dials breaks them, as it breaks classical CLI pins and Go
+  `system-ca` clients on that name. Use a separate DNS name.
+- Controlled Helm rollout (`internal/configrollout`, `rollout-admission.yaml`)
+  does not manage the PQ pair.
+- `HIKYO_NODE_OVERRIDES` is capped at 65536 bytes, which limits ML-DSA chains
+  across many nodes.
+- WireGuard with a pre-shared key is documented only.
+- Removing the PQ pair is a node configuration change with no dedicated
+  downgrade event.
+- No `hikyo doctor` finding for a client's classical pin.
+- Older CLI releases cannot read a trust store with a `pq-ca` entry (fail closed).
+- A `pq-ca` probe against a classical-only server reports a connection failure
+  that carries the TLS error, not a dedicated refusal message.
+- Desktop app trust is unchanged.
+
+## Evidence and next steps
+
+Check results are recorded in the pull request. Remaining: independent Standards
+and Spec review, hosted CI, owner confirmation of DEC-23, merge after #1671.
