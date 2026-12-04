@@ -185,9 +185,11 @@ their response and on stderr, so stopping a rotation never silently schedules an
 outage. The expiry can still move once: a run that has already checked the rotation
 and is about to extend the credential still extends it, by 24 hours, and no further
 extension follows while the rotation stays paused or deleted. The expiry named by
-`pause` or `delete` is then the one from before that extension; `show` on the paused
-rotation later reports the new expiry. A credential that was already in the keys before the first rotation ran is
-the operator's own and is never revoked by a rotation.
+`pause` or `delete` is then the one from before that extension. Right after the
+extension, `show` reports the new expiry for a paused rotation, and
+`list --include-disabled` reports it for a deleted one. A credential that was
+already in the keys before the first rotation ran is the operator's own and is
+never revoked by a rotation.
 
 ## Create and manage
 
