@@ -622,6 +622,12 @@ A failure to copy is logged and never fails the run.
 
 ### On a separate host with a kubeconfig
 
+First state the coordinator's
+[release trust](#release-trust-for-the-coordinator) in
+`/etc/hikyo/security-maintenance.env`. Updates are refused without it, including
+on a coordinator enrolled before this requirement: add the file and refresh the
+installed unit.
+
 Keep a separate protected kubeconfig with a fixed context, namespace and Deployment
 and staging Pod name in the configuration. Do not put that
 kubeconfig/token in the server container. This mode has no CronJob to follow and no
@@ -707,6 +713,12 @@ warning when it kept an image other than the requested one, and
   application refuses and the next run prepares again.
 
 ## ECS/Fargate singleton/PostgreSQL
+
+Before anything else, state the coordinator's
+[release trust](#release-trust-for-the-coordinator) in
+`/etc/hikyo/security-maintenance.env`. Updates are refused without it, including
+on a coordinator enrolled before this requirement: add the file and refresh the
+installed unit.
 
 The [ECS configuration](../../install/security-maintenance/ecs.json.example)
 contains illustrative resource identifiers and a service-creation timestamp.

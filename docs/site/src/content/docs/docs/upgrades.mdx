@@ -350,7 +350,7 @@ under the known trust-anchor bootstrap limit (exception E-11).
 | In-cluster Kubernetes security maintenance | The coordinator pod's environment. The chart sets none, so it runs `compat`. | PQ or approved digest |
 | Security feed publishing | The process environment | PQ or approved digest |
 | `install.sh` | Variables set for the script | Approved digest only |
-| First-use nightly bridge script | The managed server's environment file; variables passed through `sudo` only while that file states none | Approved digest only |
+| First-use nightly bridge script | The managed server's environment file plus variables passed through `sudo`; strict from either wins | Approved digest only |
 
 The two shell scripts cannot verify PQ signatures, so with a pinned root they
 still need the approved digest. Nightlies and older releases signed with a
@@ -364,10 +364,10 @@ is `compat` or cannot be read.
 remembered in `release-trust-installed.json`. `install.sh` uses the CLI state
 directory (`HIKYO_STATE_DIR`, else `$XDG_STATE_HOME/hikyo`, else
 `~/.local/state/hikyo`) and, with a pinned root, also the PQ-verified sequence
-there. The bridge reads that directory, root's, and the ones under
-`/var/lib/hikyo-upgrader`. A native host that was never installed or updated
-through those has no such file; the startup gate still refuses to start below the
-release the database runs.
+there. The bridge reads that directory and root's. `sudo hikyo upgrade` writes no
+such file, so a native host that was never installed or updated through those two
+has none; the startup gate still refuses to start below the release the database
+runs.
 
 Limits: startup checks that the running build belongs to the approved release
 manifest, but it does not hash the executable on disk again. Replacing an image or
