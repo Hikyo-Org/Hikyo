@@ -102,6 +102,20 @@ func TestNewPQPinFailsClosed(t *testing.T) {
 		{"ML-DSA id equals the bootstrap primary id", releasetrust.ErrPQScope, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
 			r.PQ.Recovery[1].ID = r.BootstrapPrimary.ID
 		}},
+		{"SLH-DSA member missing", releasetrust.ErrPQMalformed, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
+			r.PQ.Recovery = r.PQ.Recovery[:2]
+		}},
+		{"ML-DSA key under the SLH-DSA label", releasetrust.ErrPQScope, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
+			f["recovery-slhdsa-1.pub"] = mk(t, mldsa.MLDSA65())
+			r.PQ.Recovery[2].SHA256 = string(releaseidentity.Hash(f["recovery-slhdsa-1.pub"]))
+		}},
+		{"SLH-DSA key under the mldsa65 label", releasetrust.ErrPQMalformed, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
+			f["recovery-mldsa-1.pub"] = f["recovery-slhdsa-1.pub"]
+			r.PQ.Recovery[1].SHA256 = r.PQ.Recovery[2].SHA256
+		}},
+		{"SLH-DSA id reused", releasetrust.ErrPQScope, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
+			r.PQ.Recovery[2].ID = r.PQ.Recovery[1].ID
+		}},
 		{"generation zero", releasetrust.ErrPQMalformed, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
 			r.PQ.Generation = 0
 		}},
@@ -111,7 +125,7 @@ func TestNewPQPinFailsClosed(t *testing.T) {
 		{"v1 schema carrying a pq member", releasetrust.ErrPQUnsupported, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
 			r.Schema = "hikyo.dev/trust-root/v1"
 		}},
-		{"third recovery member", releasetrust.ErrPQMalformed, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
+		{"fourth recovery member", releasetrust.ErrPQMalformed, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
 			r.PQ.Recovery = append(r.PQ.Recovery, r.PQ.Recovery[1])
 		}},
 		{"non-canonical PEM", releasetrust.ErrPQMalformed, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
