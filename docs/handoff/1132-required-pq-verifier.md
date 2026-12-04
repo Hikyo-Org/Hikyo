@@ -16,6 +16,15 @@ says no shipping path calls the verifiers, this one supersedes it.
 - Without PQ evidence only an operator-approved `release-manifest.json` SHA-256
   is accepted, never moving the sequence backwards.
 
+## Evidence
+
+- Local: `go test` passes for `releasetrust`, `selfupdate`, `config`, `cli`,
+  `cmd/hikyo`, `hostupgrade`, `upgradebundle`, `upgradegate`, and `internal/app`
+  (split as CI splits it). `-race` passes for `releasetrust` (125 s) and
+  `selfupdate`. `fast-feedback.sh --working-tree` and the installer script tests
+  pass; the installer fixture ran against a stand-in `cosign`.
+- Review: fresh-context review pending. Cross-provider review SKIPPED, not CLEAN.
+
 ## Remaining work
 
 - Owner: ML-DSA and SLH-DSA recovery key custody (HOLD). No production key, root
