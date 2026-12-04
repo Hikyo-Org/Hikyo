@@ -338,7 +338,7 @@ The owner answered Q1 to Q10 on 2026-12-03, relayed by the parent.
 | Q7 | The fallback search does not change. | none |
 | Q8 | The dropped settings stay as they are. See D above. | none |
 | Q9 | Rollback stays as it is. See M2 above. | handoff text only |
-| Q10 | Revocation files owned by root: to be proven on Linux, then fixed here after a design is approved. | none yet, another helper works on it |
+| Q10 | Revocation files owned by root: proven on Linux, design approved 2026-12-04, built. See "Q10: root's own revocation folder" below. | 5b297f34c |
 
 The saved route is the ordered list of steps, in the file `upgrade-route.json` (gate) or
 `operation-route.json` (coordinator). The file is not signed. It only says which path to try. The
@@ -348,7 +348,10 @@ Limits:
 
 - It helps only upgrades that a program with this change admitted.
 - For an admitted upgrade without a usable file, the startup check now searches as the gate does.
-  The search limits of 14 and 15 can then refuse an upgrade that the old check accepted.
+  The search limits of 14 and 15 can then refuse an upgrade that the old check accepted. The
+  owner kept this (2026-12-04, R2 option A): the startup check follows the gate's rule only,
+  with no fallback to the normal planner. So an admitted upgrade with no usable saved route,
+  for example one an older program admitted, can be refused on very large route graphs.
 - Recovery resume has no steps, so the file has no effect there.
 - A wrong owner or mode of the file costs only the shortcut. The search still runs.
 - At 15d9d2154 and 8d31e4f27, `TestUpgradeConfigurationPreflightPreservesInstalledAuthority` fails,
@@ -357,7 +360,8 @@ Limits:
 
 Not changed, because they have no host file: the gate at `server` and `migrate`, the evidence
 commands, the startup check, the unattended container upgrade and the container security image
-staging. They still use the proxy of their own process.
+staging. They still use the proxy of their own process. The owner kept this (2026-12-04, R1
+option A); the ADR and the guide say so next to the Q1 rule.
 
 Every behaviour change has a test that failed before it. All 62 mutants are caught. One of them
 drops `!preparing` in the startup check. It first survived and only changes the message: both
@@ -377,6 +381,61 @@ code commits change tests and one ignored close error, and `upgradegate` ran aga
 | build, vet, gofmt, commit signatures | exit 0 |
 
 Not run in this round: PostgreSQL, `-race`, the full batch and hosted CI.
+
+### Q10: root's own revocation folder
+
+The owner approved the design on 2026-12-04 and answered its choices:
+
+1. Root always uses its private folder (`host.Config().StateDirectory`) in both halves of a
+   native upgrade, with a check before the stop that reads the service's list and floor and
+   can only refuse, and an owner check. The revocation check has its own folder setting.
+2. Start fresh: no import of the old list or floor.
+3. Root's old files in the service folder: repair automatically when unattended upgrades are
+   active; otherwise ask whether to repair automatically or to follow a step-by-step guide.
+4. Today's first-run rule stays.
+
+Built (answers 1, 2 and 4):
+
+- `bridgerevocation.Checker` refuses a folder its own user does not own, before it creates
+  anything (`owner_unix.go`). With a `Peer`, it then reads the service folder like the
+  service's own check would and refuses if that check would refuse after the stop
+  (`peer.go`). The read takes no link, no pipe, only regular files of the service user up to
+  1 MiB, and verifies each list. It never accepts and never writes.
+- `config.UpgradeConfiguration` has `RevocationDirectory` and `RevocationPeer`, never read
+  from the environment. `hostRevocationState` sets them, and the proxy, for both
+  `hikyo upgrade` (`loadAutomaticConfiguration`) and the native staging half.
+- Guide, runbooks and ADR: root's folder, the check before the stop, and the repair of all
+  three files (store, floor, lock) with `chown -h`, never by deletion.
+
+Tests that failed before the change (go test exit 1 on 91fe878ca, exit 0 after):
+the owner check (test 7), the peer refusals (test 4), links, pipes and oversized files
+(test 5), both halves in root's folder with no folder or the service folder named (tests 2
+and 3), root's floor after the service deletes its own (test 6). In a Linux container with
+systemd and a real `hikyo` user, the same cases ran against `hikyo upgrade` as root: on
+91fe878ca the shared folder stopped the service, a planted link made root create a file, a
+planted pipe hung root past a 400 s limit and a deleted floor let an older list through; on
+fe68a72ba each passed or was refused before the stop with the service still running, and
+root's files left in the service folder were refused with the `chown -h` command, after
+which the upgrade completed.
+
+34 mutants of the new checks, through overlays: 33 are caught. b11 removed the size check on
+the opened file; the read's own limit refused anyway, so 7f735d21d deleted that check. Four
+first survived and are caught by tests added afterwards: a lock file of root (b06, a test that
+runs only as root, here in a container), a shorter final length check (b12), and an unreadable
+floor or another list at the floor's sequence in the service folder (b18, b24). b08 (no
+`O_NONBLOCK`) is caught by the 20-minute test limit, because the read then waits on the pipe.
+
+Not built: answer 3. In the code "unattended" is `HIKYO_UPGRADE_UNATTENDED`, the container
+upgrade, which runs as the server's user and can never meet root's files nor change their
+owner. Root's automatic path is native security maintenance (a root timer without a
+terminal, handing over to `hikyo upgrade --maintenance-source`). Which of these counts as
+"unattended upgrades are active" is an open question to the parent. Until then root refuses
+before the stop and prints the `chown -h` command.
+
+Hosted CI: `scripts/ci/test-host-upgrade.sh` already runs a test binary as root in a
+container; adding `internal/bridgerevocation` there would run the root-only test. The
+`hikyo upgrade` container cases need the throwaway-key fixture build and a local list
+server, as in `scripts/ci/test-host-upgrade-systemd.sh` plus a fixture; not tried.
 
 ### Probe sources
 
