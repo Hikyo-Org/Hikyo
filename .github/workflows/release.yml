@@ -77,6 +77,7 @@ jobs:
       compatibility_sha256: ${{ steps.compatibility.outputs.sha256 }}
       non_darwin_sha256: ${{ steps.input-digests.outputs.non_darwin_sha256 }}
       channel: ${{ steps.identity.outputs.channel }}
+      built_digests: ${{ steps.built-digests.outputs.list }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -252,6 +253,12 @@ jobs:
           digest=$( (cd dist && sha256sum hikyo_*_Linux_*.tar.gz hikyo_*_Windows_*.zip | LC_ALL=C sort) | sha256sum | awk '{print $1}')
           printf 'non_darwin_sha256=%s\n' "$digest" >>"$GITHUB_OUTPUT"
 
+      - name: Record built artifact digests for the independent rebuild
+        id: built-digests
+        run: |
+          list=$(./scripts/release/artifact-digests.sh dist built)
+          printf 'list<<DIGESTS\n%s\nDIGESTS\n' "$list" >>"$GITHUB_OUTPUT"
+
       - name: Source dependency SBOM (Go and frontend)
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
         with:
@@ -277,6 +284,134 @@ jobs:
           path: ${{ runner.temp }}/release-inputs.tar.gz
           if-no-files-found: error
           retention-days: 1
+      - name: Remove CI PostgreSQL
+        if: ${{ always() && steps.ci-postgres.outcome == 'success' }}
+        run: docker container rm --force hikyo-ci-postgres
+
+  # DEC-26: a second runner rebuilds the tagged source with the same pins and
+  # nothing from build-artifacts but its identity digests. Any differing byte
+  # stops the release before anything is signed or staged.
+  rebuild-verify:
+    needs: build-artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      final_digests: ${{ steps.compare.outputs.final }}
+      verifier_digests: ${{ steps.verifiers.outputs.list }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Start healthy PostgreSQL with Docker Hub cache fallback
+        id: ci-postgres
+        env:
+          POSTGRES_PASSWORD: release-schema-fixture
+          POSTGRES_DB: hikyo_release_schema
+          POSTGRES_HEALTH_RETRIES: 12
+        run: ./scripts/ci/start-ci-postgres.sh
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Install Corepack and enable pnpm
+        run: ./scripts/ci/install-corepack.sh
+      # working-directory matters: corepack resolves the packageManager pin
+      # from the CWD's package.json — from the repo root (which has none) it
+      # falls back to its default pnpm and the pinned project refuses it.
+      - name: Build the SPA (the `ui` build tag embeds it)
+        working-directory: web
+        run: |
+          pnpm --dir ../clients/ts install --frozen-lockfile
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Rederive the release candidate
+        id: candidate
+        env:
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+          EXPECTED_SHA256: ${{ needs.build-artifacts.outputs.candidate_sha256 }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          candidate="$RUNNER_TEMP/release-candidate.json"
+          go run ./scripts/release/stable candidate --trust release/trust \
+            --version "${TAG#v}" --commit "$COMMIT" --out "$candidate"
+          sha256=$(sha256sum "$candidate" | awk '{print $1}')
+          test "$sha256" = "$EXPECTED_SHA256"
+          printf 'path=%s\nsha256=%s\nversion=%s\ncommit=%s\n' \
+            "$candidate" "$sha256" "${TAG#v}" "$COMMIT" >>"$GITHUB_OUTPUT"
+
+      - name: Encode stable updater trust material
+        id: update-trust
+        run: |
+          recovery=$(jq -r '.recovery.public_key' release/trust/root.json)
+          {
+            printf 'root='
+            base64 <release/trust/root.json | tr -d '\n'
+            printf '\nrecovery='
+            base64 <"release/trust/$recovery" | tr -d '\n'
+            printf '\n'
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Generate exact compatibility from both migrated engines
+        id: compatibility
+        env:
+          CANDIDATE: ${{ steps.candidate.outputs.path }}
+          HIKYO_RELEASE_SCHEMA_POSTGRES_DSN: postgres://hikyo:release-schema-fixture@127.0.0.1:5432/hikyo_release_schema?sslmode=disable
+        run: |
+          declaration="$RUNNER_TEMP/upgrade-compatibility.json"
+          go run ./scripts/release/compatibility --candidate "$CANDIDATE" --out "$declaration"
+          {
+            printf 'path=%s\n' "$declaration"
+            printf 'sha256=%s\n' "$(sha256sum "$declaration" | awk '{print $1}')"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Require the identical compatibility declaration
+        env:
+          ACTUAL_SHA256: ${{ steps.compatibility.outputs.sha256 }}
+          EXPECTED_SHA256: ${{ needs.build-artifacts.outputs.compatibility_sha256 }}
+        run: test "$ACTUAL_SHA256" = "$EXPECTED_SHA256"
+
+      - uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
+        env:
+          # The desktop tag shares this commit once published; never let
+          # GoReleaser pick a tag by commit.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
+          HIKYO_RELEASE_VERSION: ${{ steps.candidate.outputs.version }}
+          HIKYO_RELEASE_COMMIT: ${{ steps.candidate.outputs.commit }}
+          HIKYO_UPDATE_CHANNEL: stable
+          HIKYO_UPDATE_TRUST_ROOT: ${{ steps.update-trust.outputs.root }}
+          HIKYO_UPDATE_RECOVERY_KEY: ${{ steps.update-trust.outputs.recovery }}
+          HIKYO_COMPATIBILITY_PATH: ${{ steps.compatibility.outputs.path }}
+          HIKYO_COMPATIBILITY_SHA256: ${{ steps.compatibility.outputs.sha256 }}
+        with:
+          distribution: goreleaser
+          version: v2.17.1
+          args: release --clean --skip=publish
+
+      - name: Require byte-identical artifacts
+        id: compare
+        env:
+          EXPECTED: ${{ needs.build-artifacts.outputs.built_digests }}
+        run: |
+          actual=$(./scripts/release/artifact-digests.sh dist built)
+          diff <(printf '%s\n' "$EXPECTED") <(printf '%s\n' "$actual")
+          list=$(./scripts/release/artifact-digests.sh dist final)
+          printf 'final<<DIGESTS\n%s\nDIGESTS\n' "$list" >>"$GITHUB_OUTPUT"
+
+      - name: Rebuild installer verifiers
+        id: verifiers
+        run: |
+          mkdir "$RUNNER_TEMP/verifiers"
+          ./scripts/release/build-installer-verifiers.sh "$RUNNER_TEMP/verifiers"
+          list=$(cd "$RUNNER_TEMP/verifiers" && sha256sum hikyo-release-verifier_*)
+          printf 'list<<DIGESTS\n%s\nDIGESTS\n' "$list" >>"$GITHUB_OUTPUT"
       - name: Remove CI PostgreSQL
         if: ${{ always() && steps.ci-postgres.outcome == 'success' }}
         run: docker container rm --force hikyo-ci-postgres
@@ -507,7 +642,7 @@ jobs:
           retention-days: 30
 
   build-signed-draft:
-    needs: [validation, docs, floor-bench, build-artifacts, apple-sign, apple-notarize]
+    needs: [validation, docs, floor-bench, build-artifacts, rebuild-verify, apple-sign, apple-notarize]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -685,18 +820,17 @@ jobs:
           cosign generate "$CHART@$CHART_DIGEST" >dist/chart-index.oci-payload.json
 
       - name: Build installer verifiers from the same source
+        run: ./scripts/release/build-installer-verifiers.sh dist
+
+      - name: Require published bytes to match the independent rebuild
+        env:
+          FINAL_DIGESTS: ${{ needs.rebuild-verify.outputs.final_digests }}
+          VERIFIER_DIGESTS: ${{ needs.rebuild-verify.outputs.verifier_digests }}
         run: |
-          for goos in linux darwin windows; do
-            for goarch in amd64 arm64; do
-              case "$goos" in linux) platform=Linux ;; darwin) platform=Darwin ;; windows) platform=Windows ;; esac
-              arch=$goarch
-              if [ "$goarch" = amd64 ]; then arch=x86_64; fi
-              suffix=
-              if [ "$goos" = windows ]; then suffix=.exe; fi
-              CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath \
-                -o "dist/hikyo-release-verifier_${platform}_${arch}${suffix}" ./scripts/release/stable
-            done
-          done
+          final=$(./scripts/release/artifact-digests.sh dist final)
+          diff <(printf '%s\n' "$FINAL_DIGESTS") <(printf '%s\n' "$final")
+          verifiers=$(cd dist && sha256sum hikyo-release-verifier_*)
+          diff <(printf '%s\n' "$VERIFIER_DIGESTS") <(printf '%s\n' "$verifiers")
 
       - name: Render installer with pinned trust root
         env:

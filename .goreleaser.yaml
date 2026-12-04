@@ -64,8 +64,19 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
+    # Checkout time and the builder's account must not reach the bytes: the
+    # independent rebuild compares digests (DEC-26).
+    builds_info:
+      owner: root
+      group: root
+      mtime: "{{ .CommitDate }}"
     files:
-      - LICENSE
+      - src: LICENSE
+        info:
+          owner: root
+          group: root
+          mode: 0644
+          mtime: "{{ .CommitDate }}"
 
 nfpms:
   - id: hikyo-packages
@@ -84,6 +95,10 @@ nfpms:
     # release-bound, including prereleases.
     epoch: 0
     bindir: /usr/bin
+    mtime: "{{ .CommitDate }}"
+    rpm:
+      # nFPM otherwise records the build machine's hostname in the header.
+      buildhost: reproducible.hikyo.invalid
     formats:
       - deb
       - rpm
@@ -92,6 +107,11 @@ nfpms:
     contents:
       - src: LICENSE
         dst: /usr/share/doc/hikyo/LICENSE
+        file_info:
+          owner: root
+          group: root
+          mode: 0644
+          mtime: "{{ .CommitDate }}"
 
 checksum:
   name_template: checksums.txt
