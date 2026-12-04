@@ -326,13 +326,23 @@ treat the publisher runner as compromised. Never drop an artifact from the list.
 
 Not covered: signed and notarized macOS archives and disk images (the unsigned
 Darwin archives are compared, the signature step is not repeatable), the desktop
-app, SBOMs, the container image, the Helm chart and nightlies. Both runners use
+app, SBOMs, the container image and the Helm chart. Both runners use
 the same hosted image family, and these inputs are not independent: Node, the
 GoReleaser binary, pnpm via Corepack, the npm packages and the PostgreSQL image.
 `build-artifacts` takes its Go toolchain from `setup-go` and its modules from the
 proxy; only the rebuild's copies are pinned and origin-fetched, and both go.dev
 and the origins are reached over classical TLS. The rebuild therefore detects a
 tampered or nondeterministic build, not a compromised shared input.
+
+`nightly-release` job `rebuild-verify` repeats the byte comparison for all 14
+nightly artifacts, with the same pinned toolchain and origin-fetched modules, to
+collect cross-runner evidence between stable releases. It is advisory: no job
+needs it, so a mismatch turns the run red and annotates it while publication
+continues. It is less independent than the stable rebuild, because it downloads
+the publisher's retained inputs, builds with the publisher's compatibility
+declaration (which depends on authenticated predecessor releases and is checked
+against the publisher's digest) and compares with the publisher's unsigned
+`dist`. Investigate a red nightly rebuild before the next stable tag.
 
 ## Pinned tool downloads
 

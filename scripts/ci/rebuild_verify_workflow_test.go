@@ -82,6 +82,70 @@ func TestReleaseRebuildVerification(t *testing.T) {
 	}
 }
 
+// The nightly rebuild is evidence only: nothing waits for it, it holds no
+// authority and it builds with the publisher's recipe.
+func TestNightlyRebuildStaysAdvisory(t *testing.T) {
+	raw, err := os.ReadFile("../../.github/workflows/nightly.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workflow mainValidationWorkflow
+	if err := yaml.Unmarshal(raw, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	build, rebuild := workflow.Jobs["build-artifacts"], workflow.Jobs["rebuild-verify"]
+	if !reflect.DeepEqual(rebuild.Permissions, map[string]string{"actions": "read", "contents": "read"}) {
+		t.Fatal("nightly rebuild must be read-only")
+	}
+	for name, job := range workflow.Jobs {
+		if job.Needs.Kind == 0 {
+			continue
+		}
+		needs, err := workflowNeeds(job.Needs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if contains(needs, "rebuild-verify") {
+			t.Fatalf("%s must not wait for the advisory rebuild", name)
+		}
+	}
+	requirePinnedGoFirst(t, rebuild.Steps)
+	for _, step := range rebuild.Steps {
+		if step.If != "" || strings.Contains(step.Uses, "actions/cache") || strings.Contains(step.Uses, "upload-artifact@") {
+			t.Fatalf("nightly rebuild step %s%s may not be optional, cache or upload", step.Name, step.Uses)
+		}
+	}
+	find := func(steps []mainValidationStep, match func(mainValidationStep) bool) mainValidationStep {
+		t.Helper()
+		for _, step := range steps {
+			if match(step) {
+				step.If = ""
+				return step
+			}
+		}
+		t.Fatal("nightly recipe step is missing")
+		return mainValidationStep{}
+	}
+	for _, name := range []string{"Build tested embedded WebUI", "Embed mandatory production trust material"} {
+		named := func(step mainValidationStep) bool { return step.Name == name }
+		if want, got := find(build.Steps, named), find(rebuild.Steps, named); !reflect.DeepEqual(want, got) {
+			t.Fatalf("nightly rebuild step %s drifted: %+v != %+v", name, got, want)
+		}
+	}
+	for _, uses := range []string{"actions/setup-node@", "goreleaser/goreleaser-action@"} {
+		used := func(step mainValidationStep) bool { return strings.HasPrefix(step.Uses, uses) }
+		want, got := find(build.Steps, used), find(rebuild.Steps, used)
+		// The rebuild has no identity steps of its own.
+		if env := want.Env; env["HIKYO_RELEASE_VERSION"] != "" {
+			env["HIKYO_RELEASE_VERSION"] = "${{ needs.build-artifacts.outputs.version }}"
+			env["HIKYO_RELEASE_COMMIT"] = "${{ needs.build-artifacts.outputs.commit }}"
+		}
+		if !reflect.DeepEqual(want.With, got.With) || want.Uses != got.Uses || !reflect.DeepEqual(want.Env, got.Env) {
+			t.Fatalf("nightly rebuild step %s drifted: %+v != %+v", uses, got, want)
+		}
+	}
+}
+
 // A rebuild through setup-go and the module proxy would share both inputs with
 // the publisher, so the pinned install precedes every Go command.
 func requirePinnedGoFirst(t *testing.T, steps []mainValidationStep) {
