@@ -7,15 +7,20 @@ fail() { printf 'fast-feedback: %s\n' "$*" >&2; exit 1; }
 remaining=$((FAST_FEEDBACK_DEADLINE - $(date +%s)))
 [ "$remaining" -gt 0 ] || fail 'deadline exhausted during setup; selected checks did not complete'
 if [ "${1:-}" = --reserve ]; then
-	[[ ${2:-} =~ ^[1-9][0-9]*$ ]] || fail 'invalid setup reserve'
+	[[ ${2:-} =~ ^[1-9][0-9]{0,5}$ ]] || fail 'invalid setup reserve'
 	[ "$remaining" -gt "$2" ] || fail "deadline has insufficient setup headroom (${remaining}s remaining); selected checks did not complete"
 	exit 0
 fi
 if [ "${1:-}" = --probe ]; then
 	# For an optional step: report the headroom as ok=true|false instead of failing, so the step can be skipped.
-	[[ ${2:-} =~ ^[1-9][0-9]*$ ]] || fail 'invalid setup reserve'
+	[[ ${2:-} =~ ^[1-9][0-9]{0,5}$ ]] || fail 'invalid setup reserve'
 	[ -n "${GITHUB_OUTPUT:-}" ] || fail 'missing GITHUB_OUTPUT'
-	if [ "$remaining" -gt "$2" ]; then echo ok=true; else echo ok=false; fi >>"$GITHUB_OUTPUT"
+	if [ "$remaining" -gt "$2" ]; then
+		echo ok=true >>"$GITHUB_OUTPUT"
+	else
+		echo ok=false >>"$GITHUB_OUTPUT"
+		printf 'fast-feedback: skipping optional restore (%ss remaining, reserve %ss)\n' "$remaining" "$2" >&2
+	fi
 	exit 0
 fi
 [ "$#" -gt 0 ] || fail 'missing setup command'
