@@ -37,7 +37,7 @@ func TestReleaseRebuildVerification(t *testing.T) {
 		return mainValidationStep{}
 	}
 	for _, match := range []string{
-		"goreleaser/goreleaser-action@", "actions/setup-go@", "actions/setup-node@",
+		"goreleaser/goreleaser-action@", "actions/setup-node@",
 		"Build the SPA (the `ui` build tag embeds it)", "Encode stable updater trust material",
 		"Generate exact compatibility from both migrated engines",
 	} {
@@ -45,6 +45,7 @@ func TestReleaseRebuildVerification(t *testing.T) {
 			t.Fatalf("rebuild step %s drifted from the publisher: %+v != %+v", match, got, want)
 		}
 	}
+	requirePinnedGoFirst(t, rebuild.Steps)
 	for _, step := range rebuild.Steps {
 		if strings.Contains(step.Uses, "-artifact@") || strings.Contains(step.Uses, "actions/cache") {
 			t.Fatalf("rebuild must not exchange files or caches: %s", step.Uses)
@@ -78,6 +79,32 @@ func TestReleaseRebuildVerification(t *testing.T) {
 	compare := find(workflow.Jobs["build-signed-draft"].Steps, draftCompare)
 	if compare.If != "" || compare.Env["FINAL_DIGESTS"] != "${{ needs.rebuild-verify.outputs.final_digests }}" || compare.Env["VERIFIER_DIGESTS"] != "${{ needs.rebuild-verify.outputs.verifier_digests }}" {
 		t.Fatal("publication must compare its bytes with the rebuild")
+	}
+}
+
+// A rebuild through setup-go and the module proxy would share both inputs with
+// the publisher, so the pinned install precedes every Go command.
+func requirePinnedGoFirst(t *testing.T, steps []mainValidationStep) {
+	t.Helper()
+	installed := false
+	for _, step := range steps {
+		if strings.HasPrefix(step.Uses, "actions/setup-go@") {
+			t.Fatal("rebuild must not take its toolchain from setup-go")
+		}
+		if step.Run == `./scripts/ci/install-pinned-go.sh "$RUNNER_TEMP/pinned-go"` && step.If == "" {
+			installed = true
+		}
+		if !installed && (strings.HasPrefix(step.Uses, "goreleaser/") || strings.Contains(step.Run, "go run ") || strings.Contains(step.Run, "build-installer-verifiers.sh")) {
+			t.Fatalf("Go runs before the pinned toolchain: %s%s", step.Name, step.Uses)
+		}
+		for key := range step.Env {
+			if key == "GOPROXY" || key == "GOSUMDB" || key == "GOMODCACHE" || key == "GOTOOLCHAIN" {
+				t.Fatalf("step %s%s overrides the rebuild's module source", step.Name, step.Uses)
+			}
+		}
+	}
+	if !installed {
+		t.Fatal("rebuild lost its pinned Go toolchain")
 	}
 }
 

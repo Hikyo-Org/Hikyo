@@ -288,8 +288,9 @@ jobs:
         if: ${{ always() && steps.ci-postgres.outcome == 'success' }}
         run: docker container rm --force hikyo-ci-postgres
 
-  # DEC-26: a second runner rebuilds the tagged source with the same pins and
-  # nothing from build-artifacts but its identity digests. Any differing byte
+  # DEC-26: a second runner rebuilds the tagged source, with a SHA-256 pinned Go
+  # toolchain, modules from their VCS origins and nothing from build-artifacts
+  # but its identity digests. Any differing byte
   # stops the release before anything is signed or staged.
   rebuild-verify:
     needs: build-artifacts
@@ -313,10 +314,8 @@ jobs:
           POSTGRES_DB: hikyo_release_schema
           POSTGRES_HEALTH_RETRIES: 12
         run: ./scripts/ci/start-ci-postgres.sh
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
+      - name: Install the pinned Go toolchain and fetch modules from their origins
+        run: ./scripts/ci/install-pinned-go.sh "$RUNNER_TEMP/pinned-go"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc

@@ -286,9 +286,10 @@ until someone compares the source. Do not replace the pin to make the check pass
 
 Limits: the check trusts the origin host's TLS, which is also classical, so it
 needs an attacker to forge two independent parties instead of one. It does not
-review the code. It does not cover the Go toolchain download, npm packages,
-container images, or Go tools run by `go run module@version` from
-`scripts/ci/go-tool-modules.txt`, which have no `go.sum`. `desktop/go.mod` and
+review the code. It does not cover the Go toolchain download (only the stable
+rebuild pins that), npm packages, container images, or Go tools run by
+`go run module@version` from `scripts/ci/go-tool-modules.txt`, which have no
+`go.sum`. `desktop/go.mod` and
 `desktop/go.sum` select `supply-chain-checks` for this purpose only; no root
 lane builds the desktop module.
 
@@ -305,7 +306,16 @@ archives, native packages and installer verifiers to match before it publishes
 the image or chart or signs anything. `desktop-draft` waits for it too, although
 the desktop app itself is not rebuilt.
 
-Reproducibility inputs: the `go.mod` toolchain, `.nvmrc`, the pnpm lockfiles,
+It does not use `setup-go` or the module proxy.
+[`install-pinned-go.sh`](../../scripts/ci/install-pinned-go.sh) installs the
+`go.mod` toolchain from `scripts/ci/pinned-tools/go-linux-amd64.pin`, only when
+go.dev's published checksum and the downloaded archive both match the pin. Every
+later step runs with `GOPROXY=direct`, `GOSUMDB=off` and an empty
+`GOMODCACHE=$RUNNER_TEMP/modcache`; `go.sum` and `-mod=readonly` still enforce the
+pins. A Go version bump must update the pin in the same change. An origin that is
+unreachable fails the rebuild; rerun the failed jobs once it answers.
+
+Reproducibility inputs: the `go.mod` Go version, `.nvmrc`, the pnpm lockfiles,
 GoReleaser `v2.17.1`, `-trimpath`, and the commit timestamp for binary, archive
 and package times. `.goreleaser.yaml` also fixes archive owners and modes and the
 RPM build host. Go's build ID is derived from content, so it needs no override.
@@ -317,7 +327,11 @@ treat the publisher runner as compromised. Never drop an artifact from the list.
 Not covered: signed and notarized macOS archives and disk images (the unsigned
 Darwin archives are compared, the signature step is not repeatable), the desktop
 app, SBOMs, the container image, the Helm chart and nightlies. Both runners use
-the same hosted image family and the same module proxy, so this detects a
+the same hosted image family, and these inputs are not independent: Node, the
+GoReleaser binary, pnpm via Corepack, the npm packages and the PostgreSQL image.
+`build-artifacts` takes its Go toolchain from `setup-go` and its modules from the
+proxy; only the rebuild's copies are pinned and origin-fetched, and both go.dev
+and the origins are reached over classical TLS. The rebuild therefore detects a
 tampered or nondeterministic build, not a compromised shared input.
 
 ## Pinned tool downloads
