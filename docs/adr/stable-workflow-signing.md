@@ -239,7 +239,10 @@ apply-time revocation list (options (a) and (c) on
   own, before creating anything. First runs behave as before (answer 4).
   Root's files that a pre-release build left in the service folder are refused before the
   stop with the `chown -h` command that hands them to the service user; they are never
-  deleted, because that erases a floor.
+  deleted, because that erases a floor. The owner's answer 3 ("if unattended upgrades are
+  active, repair automatically; otherwise ask the user whether they want automatic repair
+  or a step-by-step guide to repair") is approved but not built: until it is settled which
+  path counts as unattended, root refuses and prints the steps.
 - **Admission time (F3).** A bridge's `not_after` and its revocation limit what
   may be *admitted*, not what an admitted upgrade may finish. Every site that
   holds the route digest of an admitted upgrade (gate resume, recovery resume,
