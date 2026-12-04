@@ -133,12 +133,17 @@ can prepare the new seeds with:
 
 ```sh
 gh workflow run ci-feedback-backend-cache.yml --repo Hikyo-Org/Hikyo --ref main
+# Merge main back into dev first: the workflow runs from the ref it is dispatched on,
+# so dev's copy must carry the change before the dev dispatch.
 gh workflow run ci-feedback-backend-cache.yml --repo Hikyo-Org/Hikyo --ref dev
 ```
 
-Verify the seed jobs succeed and publish their exact revision keys
-before relying on a subsequent feedback cache restore. Publication and a warm
-local run do not establish hosted feedback acceptance or merge.
+Verify the seed jobs succeed before relying on a subsequent feedback cache restore.
+A main key ends in the commit and the UTC day, so check that exact key. A dev key
+has no commit (`...-dev-<UTC day>`): check the run's success, then the entry's
+`created_at` (`gh api "repos/Hikyo-Org/Hikyo/actions/caches?ref=refs/heads/dev&key=go-feedback-v2-"`)
+or the run's save log. Publication and a warm local run do not establish hosted
+feedback acceptance or merge.
 
 ## `preflight.sh` — pre-push gate
 

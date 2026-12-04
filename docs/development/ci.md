@@ -264,9 +264,13 @@ fourth (the headroom delete, below), which is what makes survival independent of
      `contents: read` plus `actions: write`, a checkout of the immutable main commit without
      credentials, the runner ABI step and the script, nothing else; `seed` keeps the read-only token and
      is pinned so by the workflow tests. The job is best effort (`continue-on-error`), so the seed never
-     waits on its success. It runs once for the race lane and once for the module lane (race), or for
-     the lint driver lane (lint), each with `HEADROOM_SKIP_KEY` set to the exact key the seed is about to
-     look up: on an exact main hit no save follows and the script deletes nothing. The weekly `ci-main`
+     waits on its success. It makes one script call: for the race,
+     feedback and module lanes together (race; two calls would each judge their own save against room the
+     other still needs, and overshoot together by up to the smaller one), or for the lint driver lane (lint, with
+     `HEADROOM_SKIP_KEY` set to the exact key the seed is about to look up: on an exact main hit no save follows and
+     the script deletes nothing). The lint seed saves under the generation (ISO week) its headroom job selected and
+     published as a job output; it computes its own only when that output is empty, so a week rollover between the
+     two jobs cannot split them, and an empty output never fails or skips the seed. The weekly `ci-main`
      writers are jobs of `ci.yml`, which runs pull-request code, so none of them can hold the token;
      and `ci-main.yml` is a promotion-proof producer whose job inventory `scripts/ci/source-proof`
      checks, so a job added there would fail the next proof. Option (b) was taken: a separate workflow,
@@ -281,7 +285,9 @@ fourth (the headroom delete, below), which is what makes survival independent of
      that backmerge is a landing step, not a side effect. A manual ci-main run is covered by a `workflow_run`
      trigger of the same workflow (`workflows: [ci-main]`, `types: [requested]`, `branches: [main]`):
      `requested` is the earliest event GitHub offers, before any job of the run. The trigger runs the file
-     as it is on main, at main's latest commit, with a write-capable token, so the job carries the guard of
+     as it is on main, at main's latest commit, with a write-capable token, and its checkout reads the
+     triggering run's `head_sha` (a main commit, as the guard proved; a schedule or a dispatch uses
+     `github.sha`), so the files hashed for the skip key are the ones the run hashes; the job carries the guard of
      `ci-cache-prune.yml` (event branch and repository, `github.ref`) and takes its concurrency group at
      job level, after that guard, so a run the guard skips cannot replace a pending trusted one. What the
      documentation says: `workflow_run` supports `requested`, `in_progress` and `completed`, and
@@ -306,8 +312,11 @@ fourth (the headroom delete, below), which is what makes survival independent of
      only when every key hits a main entry). Residual: a Node ABI bump alone, with no lockfile change, is
      not seen by that skip and sizes the stores (conservative, 0.41 GB). The model asserts that a lockfile
      change on the same day as go.sum loses no newest seed at either limit (sampled by default, every minute in the full sweep).
-   * Margin 0.25 GB (budget 9.75 GB): it equals the largest single CodeQL overlay (0.268 GB), so one
-     concurrent CodeQL save between the delete and the save still fits.
+   * Margin 0.25 GB = 250,000,000 bytes (budget 9,750,000,000 bytes, decimal). It is about 18 MB below the
+     largest single CodeQL overlay (0.268 GB), so it does not by itself cover one concurrent overlay save when
+     the limit is exactly 10^10 bytes; GitHub does not say whether its "10 GB" is 10^10 or 2^30 bytes (see above),
+     and at 10 GiB (10,737,418,240 bytes) the margin is about 0.99 GB and covers one. The model asserts the
+     seeds survive at both limits.
    * Incoming size: the sum, over the lanes named, of the size of the newest main entry of that lane
      (compressed archive bytes, which is what the new generation will be about the size of). `du` is not
      used: the headroom job has no build cache, and `du` of the uncompressed tree overestimates the
@@ -318,12 +327,12 @@ fourth (the headroom delete, below), which is what makes survival independent of
      bump, whose entries carry the old image, so the lane would look empty and the save would be sized as
      nothing; the exact-key skip, which must match, keeps the image. A test runs the script on entries of
      an older image.
-   * Module cache (`go-mod-v2`, race seed): the module headroom step has no skip key. Its save is a hit
+   * Module cache (`go-mod-v2`, race seed): the race headroom call has no skip key, because the module lane is in it. The module save is a hit
      only when key and cache version match, and the version includes the cached path, which this change
      alters (`cache/download` only), so an exact-key listing hit says nothing about the save and the
      version of the new save cannot be computed in the headroom job (the listing exposes `version`, but
-     only for entries that exist). The step therefore sizes the module save every day. The cost is
-     conservative: the newest `go-mod-v2` entry is 0.44 GB (estimated for the new path, measured 0.79 GB
+     only for entries that exist). The call therefore sizes the module save every day, and with it the race and feedback saves on a day
+     the race key hits. The cost is conservative: the newest `go-mod-v2` entry is 0.44 GB (estimated for the new path, measured 0.79 GB
      for the old), so on a day with no save the step may delete up to that much idle material that
      GitHub would not have evicted yet. The first save under the new path is also the one that rolls the
      old entry (0.79 GB) out, which the model plays as part of the rotation-day sweeps.
@@ -442,7 +451,7 @@ observed times and at most 10.77 / 11.10 with the saves serialised, Sunday after
 
 How long a lost seed stays lost: the main and dev seeds are re-saved daily (main by its day key, dev by
 its refresh); the main-seed saves ended 11:46 to 14:07 (2.35 hours apart) on the observed days, and the
-worst gap between two saves is about 26.4 hours, so a lost seed is back after at most about 27 hours.
+worst gap between two saves is about 26.4 hours, so a lost seed is back after about 27 hours at most, an observed estimate: delayed or skipped runs can take longer.
 The cost is cold feedback builds in that window (the main seed compile took 3.6 minutes in the measured
 run), so slower feedback jobs and no loss of coverage: the same checks run, uncached. The daily
 `cache-seed-tools` run (14:16 to 14:49) is not modelled.
