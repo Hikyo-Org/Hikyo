@@ -33,6 +33,9 @@ type leftover struct {
 	directory string
 	// refusal, when set, is what Repair returns after it was asked.
 	refusal error
+	// before, when set, runs after Repair approves and before the files are handed over: where
+	// a manual run waits on its prompt.
+	before  func()
 	asked   []string
 	calls   int
 	changed []string
@@ -83,6 +86,9 @@ func (l *leftover) check(t *testing.T, sequence int64, approve bool, repair bool
 			}
 			if !approve {
 				return nil
+			}
+			if l.before != nil {
+				l.before()
 			}
 			var err error
 			l.changed, err = handOver()
@@ -304,4 +310,32 @@ func errorsJoin(errs ...error) error {
 		}
 	}
 	return nil
+}
+
+// The service user owns the folder and can swap a name between the listing and the change, for
+// as long as a manual run waits on its prompt. A file swapped for a link to a root file after
+// the listing is refused when it is handed over, and the root file keeps its owner and mode.
+func TestAFileSwappedBeforeTheHandOverIsNotChanged(t *testing.T) {
+	l := newLeftover(t, 1)
+	outside := filepath.Join(t.TempDir(), "root-only")
+	// Empty, so a followed lock link would pass the lock's content check.
+	if err := os.WriteFile(outside, nil, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	outsideUID, outsideMode := owner(t, outside)
+	l.before = func() {
+		if err := errorsJoin(os.Remove(l.path(stateFiles[2])), os.Symlink(outside, l.path(stateFiles[2]))); err != nil {
+			t.Error(err)
+		}
+	}
+	err := l.check(t, 1, true, true)
+	if err == nil || !strings.Contains(err.Error(), l.path(stateFiles[2])+" changed before it could be handed to hikyo:hikyo") {
+		t.Errorf("the swapped lock was not refused: %v", err)
+	}
+	if slices.Contains(l.changed, l.path(stateFiles[2])) {
+		t.Error("the swapped lock was reported changed")
+	}
+	if uid, mode := owner(t, outside); uid != outsideUID || mode != outsideMode {
+		t.Errorf("the root file behind the swapped name changed: uid %d mode %v", uid, mode)
+	}
 }
