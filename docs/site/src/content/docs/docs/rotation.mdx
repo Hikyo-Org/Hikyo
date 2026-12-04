@@ -472,7 +472,8 @@ confirmation that every rotation of its members reached `halted`:
 - A member an org incident does not select: an org incident selects members through
   their grants and rules, so a rotation authored by an account whose only rows in the
   org are access grants, developer credentials, SCIM users or service accounts is not
-  listed. Open an account incident for that account to reach it.
+  listed. Open an account incident for that account to reach it. That works only while
+  the account is not contained: an account incident cannot be opened on one that is.
 
 Check the incident's items, not its status, before you rely on a halt. You resume a
 halted rotation yourself.
