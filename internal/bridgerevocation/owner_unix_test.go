@@ -59,3 +59,24 @@ func TestPeerReadAloneRefusesALinkAPipeAForeignOrOversizedFile(t *testing.T) {
 		t.Error("a file of another user was read")
 	}
 }
+
+// As root: a lock file of another user in the service folder is named with the command that
+// hands it back. The lock is never read, so only inspect sees it.
+func TestPeerNamesAForeignLockFile(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root, to own a file in a folder of another user")
+	}
+	const service = 4242
+	directory := t.TempDir()
+	if err := os.Chown(directory, service, service); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(directory, lockFile)
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := Peer{Directory: directory, UID: service, Owner: "hikyo:hikyo"}.inspect()
+	if err == nil || !strings.Contains(err.Error(), "chown -h hikyo:hikyo "+lock) {
+		t.Fatalf("a lock file of root: %v", err)
+	}
+}
