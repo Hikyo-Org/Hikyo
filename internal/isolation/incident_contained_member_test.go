@@ -415,3 +415,35 @@ func TestIncidentOrgWithAContainedMembersRotationCloses(t *testing.T) {
 		})
 	}
 }
+
+// A blocked item counts as open: when it is the only open item a clean close is
+// refused and a close with residuals names it (#1538 review M1).
+func TestIncidentCleanCloseRefusedWhenOnlyABlockedItemIsOpen(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		r := newRotationIncident(t, db)
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_m1','`+string(alice)+`','read','org_b',`+ts+`)`)
+		id := r.w.openOrg(t, incResponder)
+		r.w.resume(t, incResponder, id)
+		contain := "account.contain|account|" + string(alice)
+		open := []string{}
+		for k, v := range r.w.itemMap(t, incResponder, id) {
+			if !strings.HasPrefix(v, "done/") && !strings.HasPrefix(v, "out_of_scope/") {
+				open = append(open, k+" "+v)
+			}
+		}
+		if len(open) != 1 || !strings.HasPrefix(open[0], contain+" blocked/") {
+			t.Fatalf("open after the resume: %v, want only %s blocked", open, contain)
+		}
+		if _, err := r.w.svc.Close(t.Context(), r.w.as(incResponder), id, false); !errors.Is(err, service.ErrIncidentOpenItems) {
+			t.Errorf("clean close with only a blocked item open = %v, want it refused", err)
+		}
+		v, err := r.w.svc.Close(t.Context(), r.w.as(incResponder), id, true)
+		if err != nil || v.Incident.Status != domain.IncidentClosedWithResiduals {
+			t.Fatalf("close with residuals = %q, %v", v.Incident.Status, err)
+		}
+		closed := queryString(t, db, `SELECT CAST(payload AS TEXT) FROM audit_instance_events WHERE type='incident.closed' AND correlation_id='`+id+`'`)
+		if res := r.w.itemIDByKey(t, incResponder, id, contain); strings.Count(closed, `"itm_`) != 1 || !strings.Contains(closed, `"`+res+`"`) {
+			t.Errorf("the close event's residuals are not exactly %s: %s", res, closed)
+		}
+	})
+}
