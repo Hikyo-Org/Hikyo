@@ -182,10 +182,11 @@ Pausing or deleting a rotation stops future rotations, but the credential it las
 delivered keeps its expiry. `show` and `list` report it as `credential_expires_at`
 (the `CREDENTIAL EXPIRES` column in the CLI), and `pause` and `delete` name it in
 their response and on stderr, so stopping a rotation never silently schedules an
-outage. One case differs: a run that has already checked the rotation and is about
-to extend the credential still extends it once, by 24 hours, and nothing extends it
-after that. The expiry named by `pause` or `delete` is then the one from before that
-extension; for a paused rotation, `show` reports the new expiry. A credential that was already in the keys before the first rotation ran is
+outage. The expiry can still move once: a run that has already checked the rotation
+and is about to extend the credential still extends it, by 24 hours, and no further
+extension follows while the rotation stays paused or deleted. The expiry named by
+`pause` or `delete` is then the one from before that extension; `show` on the paused
+rotation later reports the new expiry. A credential that was already in the keys before the first rotation ran is
 the operator's own and is never revoked by a rotation.
 
 ## Create and manage
