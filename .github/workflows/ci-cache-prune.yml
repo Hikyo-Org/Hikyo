@@ -86,7 +86,7 @@ jobs:
               def stem: sub("-[0-9a-f]{64}(-.*)?$"; "") | sub("-[0-9a-f]{40}(-[0-9]+-[0-9]+)?$"; "");
               def lane: stem | gsub("-ubuntu[0-9]+"; "") | gsub("-[0-9]+(\\.[0-9]+)+"; "") | gsub("-[0-9a-f]{16}(?=-)"; "");
               def regenerable: test("^(go-mod-v2|go-test-v2|go-race-v2|go-lint(driver)?-v2|go-generated-v2|go-k8s-e2e-v2|go-fuzz-v2|go-feedback-v1|pinned-tool-v1|pnpm-store-v2|codeql-overlay-base-database|codeql-dependencies|codeql-trap)-");
-              def matches($k): ($k | split("*")) as $p | if ($p | length) == 1 then . == $k else (startswith($p[0]) and endswith($p[-1]) and (length >= (($p[0] | length) + ($p[-1] | length)))) end;
+              def matches($k): ($k | split("*")) as $p | if ($p | length) > 2 then error("skip key with more than one star: " + $k) elif ($p | length) == 1 then . == $k else (startswith($p[0]) and endswith($p[-1]) and (length >= (($p[0] | length) + ($p[-1] | length)))) end;
               def epoch: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
               def feedbackfam: test("^go-feedback-v2-.*-(main|dev)-(application|cli|tooling)-");
               def untouchable: test("^go-feedback-v2-") and (feedbackfam | not);

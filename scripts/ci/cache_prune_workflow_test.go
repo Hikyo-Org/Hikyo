@@ -506,6 +506,7 @@ func requireHeadroomBehavior(script string) error {
 	}{
 		{"star key that exists", "go-race-v2-Linux-X64-*-" + strings.Repeat("b", 64), []int{1}},
 		{"star key of another hash", "go-race-v2-Linux-X64-*-" + strings.Repeat("d", 64), []int{1, 3, 7}},
+		{"star ends that overlap in the key", "go-race-v2-Linux-X64-ubuntu26-" + strings.Repeat("b", 64) + "*" + strings.Repeat("b", 64), []int{1, 3, 7}},
 		{"star key of another lane", "go-test-v2-Linux-X64-*-" + strings.Repeat("b", 64), []int{1, 3, 7}},
 		{"every key exists", "go-race-v2-Linux-X64-*-" + strings.Repeat("b", 64) + " go-lintdriver-v2-Linux-X64-ubuntu26-" + strings.Repeat("a", 64) + "-2026-W48", []int{1}},
 		{"one key missing", "go-race-v2-Linux-X64-*-" + strings.Repeat("b", 64) + " go-lintdriver-v2-Linux-X64-ubuntu26-" + strings.Repeat("d", 64) + "-2026-W48", []int{1, 3, 7}},
@@ -517,6 +518,10 @@ func requireHeadroomBehavior(script string) error {
 		if !reflect.DeepEqual(got, tc.want) {
 			return fmt.Errorf("skip keys, %s: deleted %v, want %v", tc.name, got, tc.want)
 		}
+	}
+	// A second star is an error, not a silently ignored part.
+	if _, _, err = runCachePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY=go-race-v2-Linux-X64-*-"+strings.Repeat("b", 64)+"-*"); err == nil {
+		return fmt.Errorf("a skip key with two stars must fail the job")
 	}
 	// A save that will be a hit needs no room: the exact key exists on main (id 2's key), so nothing beyond the dead goes.
 	got, _, err = runCachePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY=go-race-v2-Linux-X64-ubuntu26-"+strings.Repeat("b", 64))
@@ -593,6 +598,12 @@ func TestCachePruneHeadroom(t *testing.T) {
 		},
 		"skip star ignored":  func(s string) string { return strings.Replace(s, `($k | split("*"))`, "[$k]", 1) },
 		"skip needs one key": func(s string) string { return strings.Replace(s, "all($keys[];", "any($keys[];", 1) },
+		"skip star ends may overlap": func(s string) string {
+			return strings.Replace(s, " and (length >= (($p[0] | length) + ($p[-1] | length)))", "", 1)
+		},
+		"second star ignored": func(s string) string {
+			return strings.Replace(s, `if ($p | length) > 2 then error("skip key with more than one star: " + $k) elif`, "if", 1)
+		},
 		"skip star too loose": func(s string) string {
 			return strings.Replace(s, "startswith($p[0]) and endswith($p[-1])", "startswith($p[0])", 1)
 		},
