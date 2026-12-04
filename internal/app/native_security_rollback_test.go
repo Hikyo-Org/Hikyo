@@ -32,6 +32,7 @@ type rollbackDriverHost struct {
 
 func (h *rollbackDriverHost) Maintenance() (bool, error)         { return h.maintenance, nil }
 func (h *rollbackDriverHost) RuntimeUID() int                    { return os.Geteuid() }
+func (h *rollbackDriverHost) RuntimeGID() int                    { return os.Getegid() }
 func (h *rollbackDriverHost) FenceAndStop(context.Context) error { h.maintenance = true; return nil }
 func (h *rollbackDriverHost) StartCandidate(context.Context, string, bool, time.Duration) error {
 	return nil

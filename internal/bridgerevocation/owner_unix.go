@@ -59,10 +59,64 @@ func (p Peer) inspect() error {
 		problems = append(problems, "not a regular file: "+strings.Join(odd, " "))
 	}
 	if len(foreign) > 0 {
-		problems = append(problems, fmt.Sprintf("owned by another user than %s: %s. Hand them to the service user, without following links: chown -h %s %s", p.Owner, strings.Join(foreign, " "), p.Owner, strings.Join(foreign, " ")))
+		files := strings.Join(foreign, " ")
+		problems = append(problems, fmt.Sprintf("owned by another user than %s: %s. To repair, as root: 1. chown -h %s %s 2. chmod 0600 %s 3. run hikyo upgrade again", p.Owner, files, p.Owner, files, files))
 	}
 	if len(problems) > 0 {
 		return errors.New(strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+// repair offers Repair this program's own state files in the peer folder: regular files with
+// one link, found without following links, in a folder of the service user.
+func (p Peer) repair() error {
+	var stat unix.Stat_t
+	if err := unix.Lstat(p.Directory, &stat); err != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR || int(stat.Uid) != p.UID {
+		return nil // inspect refuses
+	}
+	var own []string
+	for _, name := range []string{storeFile, floorFile, lockFile} {
+		path := filepath.Join(p.Directory, name)
+		if unix.Lstat(path, &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFREG && int(stat.Uid) == effectiveUID() && stat.Nlink == 1 {
+			own = append(own, path)
+		}
+	}
+	if len(own) == 0 {
+		return nil
+	}
+	return p.Repair(own, func() ([]string, error) {
+		var changed []string
+		for _, path := range own {
+			if err := p.handOver(path); err != nil {
+				return changed, err
+			}
+			changed = append(changed, path)
+		}
+		return changed, nil
+	})
+}
+
+// handOver gives one file to the service user through its own descriptor, so a file swapped
+// in after the listing is refused rather than changed.
+func (p Peer) handOver(path string) error {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	defer func() { _ = unix.Close(fd) }()
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		return err
+	}
+	if stat.Mode&unix.S_IFMT != unix.S_IFREG || int(stat.Uid) != effectiveUID() || stat.Nlink != 1 {
+		return fmt.Errorf("%s changed before it could be handed to %s", path, p.Owner)
+	}
+	if err := unix.Fchmod(fd, 0o600); err != nil {
+		return &os.PathError{Op: "chmod", Path: path, Err: err}
+	}
+	if err := unix.Fchown(fd, p.UID, p.GID); err != nil {
+		return &os.PathError{Op: "chown", Path: path, Err: err}
 	}
 	return nil
 }

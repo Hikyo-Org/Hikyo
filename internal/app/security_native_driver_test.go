@@ -48,6 +48,7 @@ func (h *nativeDriverHost) RuntimeUID() int {
 	return h.uid
 }
 
+func (h *nativeDriverHost) RuntimeGID() int            { return os.Getegid() }
 func (h *nativeDriverHost) Config() hostupgrade.Config { return h.configuration }
 func (h *nativeDriverHost) Environment() map[string]string {
 	environment := map[string]string{"HIKYO_DB": "sqlite:fixture.db"}
@@ -588,13 +589,13 @@ func TestNativeSecurityParseRefusalsUnderMaintenanceSourceAreNotStarted(t *testi
 		"single-dash": {"-maintenance-source", "not-json"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := RunAutomaticUpgrade(t.Context(), args, io.Discard, nil)
+			err := RunAutomaticUpgrade(t.Context(), args, io.Discard, nil, nil)
 			if !errors.Is(err, securitymaintenance.ErrNotStarted) || AutomaticUpgradeExitCode(err) != AutomaticUpgradeRefusedExitCode {
 				t.Fatalf("parse refusal retained an ambiguous exit: %v", err)
 			}
 		})
 	}
-	if err := RunAutomaticUpgrade(t.Context(), []string{"--release-identity", "not-json"}, io.Discard, nil); err == nil || errors.Is(err, securitymaintenance.ErrNotStarted) {
+	if err := RunAutomaticUpgrade(t.Context(), []string{"--release-identity", "not-json"}, io.Discard, nil, nil); err == nil || errors.Is(err, securitymaintenance.ErrNotStarted) {
 		t.Fatalf("unguarded command gained maintenance classification: %v", err)
 	}
 }

@@ -37,6 +37,7 @@ type revocationHost interface {
 	Config() hostupgrade.Config
 	Environment() map[string]string
 	RuntimeUID() int
+	RuntimeGID() int
 }
 
 // hostRevocationState is the revocation check of `hikyo upgrade` and the native security service,
@@ -46,7 +47,7 @@ type revocationHost interface {
 func hostRevocationState(upgrade *config.UpgradeConfiguration, host revocationHost) {
 	c := host.Config()
 	upgrade.RevocationDirectory = c.StateDirectory
-	upgrade.RevocationPeer = &config.RevocationPeer{Directory: c.InstallationDirectory, UID: host.RuntimeUID(), Owner: c.User + ":" + c.Group}
+	upgrade.RevocationPeer = &config.RevocationPeer{Directory: c.InstallationDirectory, UID: host.RuntimeUID(), GID: host.RuntimeGID(), Owner: c.User + ":" + c.Group}
 	upgrade.RevocationProxy = nativeProxySettings(host.Environment())
 }
 
@@ -502,6 +503,8 @@ func nativeSecurityRevocationGuard(host nativeSecurityHost) *config.Config {
 		RevocationURL:   environment["HIKYO_UPGRADE_REVOCATION_URL"],
 	}}
 	hostRevocationState(&cfg.Upgrade, host)
+	// The native security service runs unattended.
+	cfg.Upgrade.RevocationPeer.Repair = serviceFileRepair(true, nil, cfg.Upgrade.RevocationPeer.Owner)
 	return cfg
 }
 

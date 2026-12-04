@@ -16,9 +16,16 @@ import (
 type Peer struct {
 	Directory string
 	// UID is the service's user. Every revocation file in Directory must be a regular file it owns.
-	UID int
+	// GID is its group, which a repaired file gets.
+	UID, GID int
 	// Owner is "user:group", for the command that hands a file back.
 	Owner string
+	// Repair, when set, is called before the read with this program's own revocation files in
+	// Directory (regular, one link, never followed), which an earlier build left there. It
+	// decides, and calls handOver to give them to UID:GID with mode 0600; handOver returns the
+	// files it changed. The read then runs on the result. Nil, or a Repair that does not call
+	// handOver, leaves the files, and the read refuses with the steps.
+	Repair func(files []string, handOver func() ([]string, error)) error
 }
 
 // maxStateFile bounds what is read from the peer folder: a stored list and its signature
@@ -26,6 +33,11 @@ type Peer struct {
 const maxStateFile = 1 << 20
 
 func (p Peer) check(snapshot releasetrust.Snapshot, fresh releasetrust.VerifiedRevocations, result Result) (Result, error) {
+	if p.Repair != nil {
+		if err := p.repair(); err != nil {
+			return Result{}, p.refuse(err)
+		}
+	}
 	if err := p.inspect(); err != nil {
 		return Result{}, p.refuse(err)
 	}

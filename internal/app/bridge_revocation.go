@@ -79,7 +79,7 @@ func bridgeRevocation(cfg *config.Config) revocationLookup {
 		}
 		checker := bridgerevocation.Checker{Mode: mode, Directory: directory}
 		if peer := cfg.Upgrade.RevocationPeer; peer != nil {
-			checker.Peer = &bridgerevocation.Peer{Directory: peer.Directory, UID: peer.UID, Owner: peer.Owner}
+			checker.Peer = &bridgerevocation.Peer{Directory: peer.Directory, UID: peer.UID, GID: peer.GID, Owner: peer.Owner, Repair: peer.Repair}
 		}
 		if mode == bridgerevocation.Online {
 			address := cfg.Upgrade.RevocationURL

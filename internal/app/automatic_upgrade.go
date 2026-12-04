@@ -75,7 +75,8 @@ type automaticJournal struct {
 
 // RunAutomaticUpgrade is the root operator entrypoint. It is deliberately
 // separate from the retired remotely callable updater and server boot path.
-func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, readPassword func(string) (string, error)) (err error) {
+// confirm asks a yes/no question on the operator's terminal; it is nil without one.
+func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, readPassword func(string) (string, error), confirm func(string) (bool, error)) (err error) {
 	fs := flag.NewFlagSet("hikyo upgrade", flag.ContinueOnError)
 	fs.SetOutput(out)
 	configuration := fs.String("config", hostupgrade.ConfigPath, "root-owned deployment configuration")
@@ -253,6 +254,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	if err != nil {
 		return err
 	}
+	cfg.Upgrade.RevocationPeer.Repair = serviceFileRepair(sourceGuard != nil, confirm, cfg.Upgrade.RevocationPeer.Owner)
 	if !filepath.IsAbs(cfg.Store.Path) {
 		cfg.Store.Path = filepath.Join(c.WorkingDirectory, cfg.Store.Path)
 	}

@@ -10,4 +10,5 @@ func ownedByThisUser(string) error { return nil }
 var errPeerUnsupported = errors.New("the service's revocation folder can be checked only on Unix")
 
 func (Peer) inspect() error              { return errPeerUnsupported }
+func (Peer) repair() error               { return errPeerUnsupported }
 func (Peer) read(string) ([]byte, error) { return nil, errPeerUnsupported }

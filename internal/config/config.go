@@ -84,9 +84,12 @@ type UpgradeConfiguration struct {
 // RevocationPeer is the service's revocation folder and the user that owns it.
 type RevocationPeer struct {
 	Directory string
-	UID       int
+	UID, GID  int
 	// Owner is "user:group", for the command that hands a file back.
 	Owner string
+	// Repair decides about root's own revocation files left in Directory; see
+	// bridgerevocation.Peer.Repair. Nil leaves them, and the check refuses with the steps.
+	Repair func(files []string, handOver func() ([]string, error)) error
 }
 
 // ProxySettings are the HTTP_PROXY, HTTPS_PROXY and NO_PROXY values of one environment.
