@@ -28,6 +28,7 @@ for activation, promotion and operator commands.
 | Refresh the lint driver compiler cache | `cache-seed-lint` | Daily or manual, trusted main only. Prepares the lint matrix compiler cache and runs the `internal/lint` tests in a fresh cache, then publishes one entry per ISO week that `test_core_serial` and `ci-advisory-invariants` restore by prefix. Its key follows `go.mod`, `go.sum`, the tool modules, the runner toolchain and the week, so a seed is at most a week stale. Expect up to two seeds during a weekly rotation, plus one per module change; superseded seeds go idle and age out after seven days. Run it manually after a dependency or toolchain change on main. |
 | Refresh the pinned tool downloads | `cache-seed-tools` | Daily or manual, trusted main only. Downloads each checksum-pinned release file (ShellCheck, kind, Cosign, Node, Helm, the Calico manifest) with bounded backoff and publishes one entry per `scripts/ci/pinned-tools/<name>.pin`. `lint`, `supply-chain-checks`, `k8s-e2e`, reliability and `ci-feedback` restore it so a GitHub release outage does not fail them. Dispatch it manually after a pin file changes. |
 | Run repository invariants before queueing | `ci-advisory-invariants` | Advisory, per PR push touching Go code, the golangci-lint config, workflows, Git hooks, scripts, release policy, or the store, lint fixture and web e2e inputs those suites read. Runs the `internal/boundary`, `internal/lint` and `scripts/ci` suites on the exact PR head. Not a required context; the queue still runs everything. |
+| Cross-check new Go module pins | `ci-advisory-module-origins` | PRs that change any `go.mod` or `go.sum`. Fetches each new or changed module version from its VCS origin and compares hashes. Not a required context; the merge queue repeats the check as a blocking step. See [build input cross-checks](#build-input-cross-checks). |
 | Run the Storybook suite before merge | `ci-advisory-storybook` | Advisory, per PR push touching `web/`, `clients/ts/`, `.nvmrc`, the root `package.json`, `docs/site/scripts/test-csp.mjs`, `scripts/ci/storybook-suite.sh` or the workflow's setup helpers (`install-corepack.sh`, `export-pnpm-cache.sh`). Runs the same commands as the `storybook` job in `ci.yml` (story tests in both palettes, production build, theme and docs checks, static demo) on the exact PR head in the Playwright container. The pre-push hook runs the same script locally. Not a required context; `ci-dev` and the queue still run the job. |
 | Lint new Go code | `ci-advisory-golangci` | Advisory, per PR push touching Go files, `go.mod`, `go.sum`, `.golangci.yml`, `.golangci-strict.yml`, `scripts/ci/golangci-lint-new.sh`, its version pin or `scripts/ci/run-go-tool.sh`. Runs golangci-lint (version in `scripts/ci/golangci-lint-version`, rules in `.golangci.yml`: errcheck, errorlint, noctx, staticcheck `SA*` except `SA4006`/`SA4009`, `QF1001`/`QF1003`, gosec G115/G204/G306 outside tests) and reports only issues on lines changed since the merge base, so the existing baseline of those rules is not enforced. A second strict pass runs wastedassign, unused and staticcheck `SA4006`/`SA4009` (`.golangci-strict.yml`) on every whole changed package (a moved file counts for both packages), because those rules hold at zero across the repo. Run it locally with `scripts/ci/golangci-lint-new.sh <base>`; the pre-push hook runs it too (`HIKYO_PREPUSH_GOLANGCI=skip` opts out). Lints only the default build (not other-OS files or `ui`, `k8se2e`, `floor*` tags); type errors are always reported in full. Restores caches only, saves none. Not a required context and in no required job or fast-feedback lane. |
 | Lint the desktop module | `ci-advisory-golangci-desktop` | Advisory, per PR push touching `desktop/`, `.golangci.yml`, `.golangci-strict.yml`, `scripts/ci/golangci-lint-version`, `scripts/ci/run-go-tool.sh` or the workflow itself. Pinned `golangci-lint` over the whole nested module on macOS; a Linux pre-job skips the macOS job where `desktop/go.mod` does not exist. The strict pass runs only where `.golangci-strict.yml` exists. |
@@ -253,6 +254,68 @@ validation is manual recovery plus a weekly cache-writing run. Stable releases
 and nightlies reuse exact-commit full source proof; a nightly is built from main,
 never from dev. Preserve pins, signatures, cache
 ownership, native runners, budget admission, and protected publication.
+
+## Build input cross-checks
+
+DEC-26 in the [post-quantum register](../adr/post-quantum-migration.md) assumes
+that a classical signer, including the Go checksum database, can be forged.
+Existing `go.sum` SHA-256 pins still hold. Two checks cover what they do not.
+
+### Module origins
+
+[`verify-module-origins.sh`](../../scripts/ci/verify-module-origins.sh)
+`BASE_COMMIT` collects the lines that any tracked `go.sum` has and no `go.sum` at
+the base had. For each it runs `go mod download` from an empty directory with a
+fresh module cache, `GOPROXY=direct` and `GOSUMDB=off`, and requires the origin's
+`h1:` hash to equal the pin. A mismatch, a malformed line or an origin that stays
+unreachable after three attempts fails the run.
+
+| Where | Base | Effect |
+| --- | --- | --- |
+| `ci-advisory-module-origins`, PRs changing `go.mod` or `go.sum` | PR merge commit's first parent | Visible on the PR, including dev feature PRs. Not required. |
+| `supply-chain-checks` in `ci`, merge group only | merge group base | Blocks the queue, so nothing reaches main unchecked. |
+
+It is outside `ci-feedback` because origin clones are slow: a 12 update
+Dependabot group (50 new pins) took over seven minutes locally. Neither place
+restores or saves a cache.
+
+Reproduce locally with `./scripts/ci/verify-module-origins.sh origin/dev`. A
+mismatch means the origin and the pin disagree. Treat it as an incident, not a
+flake: a moved upstream tag and a forged checksum database answer look the same
+until someone compares the source. Do not replace the pin to make the check pass.
+
+Limits: the check trusts the origin host's TLS, which is also classical, so it
+needs an attacker to forge two independent parties instead of one. It does not
+review the code. It does not cover the Go toolchain download, npm packages,
+container images, or Go tools run by `go run module@version` from
+`scripts/ci/go-tool-modules.txt`, which have no `go.sum`. A change that only
+touches `desktop/go.sum` selects no queue lane, so only the PR run checks it.
+
+### Independent release rebuild
+
+`release` job `rebuild-verify` runs on its own runner after `build-artifacts`. It
+checks out the tag again, rebuilds the embedded WebUI, rederives the release
+candidate and compatibility declaration (both digests must equal the publisher's),
+and runs the same pinned GoReleaser recipe. It restores no cache and downloads no
+artifact. All six archives and eight native packages must be byte-identical.
+`build-signed-draft` depends on it and requires the bytes it is about to sign
+(Linux and Windows archives, native packages and installer verifiers) to match
+the rebuild.
+
+Reproducibility inputs: the `go.mod` toolchain, `.nvmrc`, the pnpm lockfiles,
+GoReleaser `v2.17.1`, `-trimpath`, and the commit timestamp for binary, archive
+and package times. `.goreleaser.yaml` also fixes archive owners and modes and the
+RPM build host. Go's build ID is derived from content, so it needs no override.
+
+On a mismatch the release stops before signing. Find the nondeterminism (compare
+the two jobs' digest lists, then rebuild twice locally from separate clones) or
+treat the publisher runner as compromised. Never drop an artifact from the list.
+
+Not covered: signed and notarized macOS archives and disk images (the unsigned
+Darwin archives are compared, the signature step is not repeatable), the desktop
+app, SBOMs, the container image, the Helm chart and nightlies. Both runners use
+the same hosted image family and the same module proxy, so this detects a
+tampered or nondeterministic build, not a compromised shared input.
 
 ## Pinned tool downloads
 

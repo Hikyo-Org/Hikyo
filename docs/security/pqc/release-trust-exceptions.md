@@ -37,5 +37,39 @@ column below says what was read and what was not.
 | R-17 | Release stage has no digest | The PQ floor stores a release sequence and pin but no digest, so two different manifests at one sequence are not detected | n/a | A claim of release equivocation detection | The release stage stores a digest | An equivocated release at an accepted sequence is not flagged by the PQ floor | #1132 |
 | R-18 | Artifact stage takes no floor | `VerifyPQArtifact` checks the keyset object only against the pin, so a superseded keyset object under the same pin is accepted for an artifact signed by a key a later keyset revoked; `VerifyPQRelease` compares with the floor | n/a | A claim that artifact verification honours a revocation the host has already seen | A floor argument is added to `VerifyPQArtifact`, or the caller contract is enforced where an official path calls it | A caller that passes an older keyset object accepts an artifact signed by a revoked key | #1132 |
 
+## Build input hedges for R-08 (DEC-26)
+
+R-08 stays open. Two checks narrow it, both described in the
+[CI guide](../../development/ci.md#build-input-cross-checks): new or changed
+`go.sum` pins are compared with the module's VCS origin, and stable releases must
+match an independent rebuild. Neither authenticates commits or covers the
+toolchain, and both still rest on classical TLS to the hosts involved.
+
+### Committing `vendor/`: evaluated, not adopted
+
+Measured on 2026-12-04 with `go mod vendor` at Go 1.27.4:
+
+| Module | Vendored modules | Files | Size | gzip of the tree |
+| --- | --- | --- | --- | --- |
+| root | 328 | 16411 | 331 MB | 58.6 MB |
+| `desktop/` | 37 | 2366 | 33 MB | 5.8 MB |
+
+The repository had 6171 tracked files and a 333 MB pack.
+
+- Integrity gains nothing over `go.sum`. Go does not hash `vendor/` against
+  `go.sum`: in a scratch module, a line appended to a vendored dependency built
+  and ran under `-mod=vendor`, and `go mod verify` still passed. Committing it
+  would therefore add a way to change dependency code that only review catches,
+  unless CI also regenerates the tree and requires no diff.
+- It does nothing for a new or changed dependency. `go mod vendor` copies from
+  the same download the checksum database vouched for; the origin cross-check is
+  the second source.
+- What it would add: builds without a module proxy, and dependency changes that
+  show up as reviewable source diffs. Neither is a DEC-26 requirement, and
+  reviewing updates of this size by hand is not realistic.
+
+Decision input: do not commit `vendor/`. Revisit if offline source availability
+becomes a requirement.
+
 No row is closed by this change. Each is registered with a named owner and an
 unblocking trigger so that the missing control stays visible.
