@@ -15,7 +15,22 @@
 
 ## Evidence
 
-Package tests, published vectors and migration tests are in the PR description.
+Local, 2026-12-04, SQLite and PostgreSQL where the test covers both:
+
+- Passed: `internal/boundary`, `service`, `store/...`, `upgradegate/...`,
+  `buildcompat`, `config`, `crypto/webhookenvelope` (published vectors),
+  `adapter/encryptedwebhook`, `encryptedreceiver`, the receiver example, and the
+  `internal/isolation` subset `InstallProfile|BackupRestoreDrill|EncryptedWebhook|SealedWebhook|Diagnostic`.
+- `internal/lint` failed on the new boot read, then passed after the fix.
+- `internal/app`: the full run had one failure,
+  `TestSchedulerHAThreeNodesOnePostgres` (lease not live; the test drives the
+  scheduler directly and this change does not edit it). One rerun with the
+  PostgreSQL DSN set, together with the webhook and protocol 1 tests, passed.
+  The cause was not diagnosed; host load is an unverified guess. The full
+  package was not rerun after the lint fix.
+- `scripts/ci/fast-feedback.sh --working-tree` passed under Node 26.12.1.
+- Not run: the rest of `internal/isolation`, `-race`, web checks, hosted CI.
+
 Cross-provider review is SKIPPED by owner instruction (2026-11-02), not CLEAN.
 Independent adversarial review of the pull request is required and has not run
 yet.
@@ -36,6 +51,11 @@ yet.
    destination id before opening.
 5. **Fingerprint** excludes the pre-shared key so rotation needs no re-binding.
 6. **Primitive allowlist.** Review the added `internal/boundary` entry.
+7. **Store lint exceptions.** Review the raw driver handle entries in
+   `internal/lint/handle_positions.go` (`internal/store/install_profile.go`, a
+   boot read that takes no proof, and its migration test), the new
+   `hikyo:reason` justification on the `InstallProfile` query, and the
+   `FreshInstall` boolean entry in `internal/lint/sqlcontract.go`.
 
 ## Remaining
 
@@ -48,5 +68,5 @@ yet.
 ## Next steps
 
 1. Run the adversarial review against the PR head.
-2. Decide items 1 to 6.
+2. Decide items 1 to 7.
 3. Merge after #1651, retargeting the base to `main`.
