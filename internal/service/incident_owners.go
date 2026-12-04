@@ -421,7 +421,8 @@ func developerCredentialLive(ctx context.Context, az *authz.TxAuthorizer, org do
 // halt writes the row the publish writes), so the rerun finds the rotation
 // halted. A run already past its publish is not undone: an in-flight revoke
 // finishes under the executor's own fence and the credential already delivered
-// keeps its expiry. The item is confirmed only when the rotation is halted or gone;
+// keeps its expiry, except that a halt landing between the executor's check and its
+// extend call still lets that one 24-hour extension through (ADR). The item is confirmed only when the rotation is halted or gone;
 // a rotation a restore holds stays open. A rotation that no longer exists answers
 // confirmed (it schedules nothing), while one whose authority this incident does
 // not select answers not found (an org member restricted by privacy since the
