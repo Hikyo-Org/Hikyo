@@ -92,10 +92,14 @@ func processReleaseTrust() releasetrust.ReleaseTrustSettings {
 }
 
 // hostReleaseTrust reads the posture from the managed server's environment file:
-// sudo and the native coordinator do not inherit it.
-func hostReleaseTrust(host interface{ Environment() map[string]string }) releasetrust.ReleaseTrustSettings {
+// sudo and the native coordinator do not inherit it. Only a preflighted host has
+// read that file; an unread one must never pass for compat.
+func hostReleaseTrust(host interface{ Environment() map[string]string }) (releasetrust.ReleaseTrustSettings, error) {
 	environment := host.Environment()
-	return releasetrust.ReleaseTrustSettingsFrom(func(key string) string { return environment[key] })
+	if len(environment) == 0 {
+		return releasetrust.ReleaseTrustSettings{}, errors.New("release trust: the managed server environment has not been read")
+	}
+	return releasetrust.ReleaseTrustSettingsFrom(func(key string) string { return environment[key] }), nil
 }
 
 // prepareSecurityRelease treats a feed's identity as an untrusted locator.

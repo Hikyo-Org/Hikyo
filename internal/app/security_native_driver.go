@@ -167,7 +167,14 @@ func newNativeSecurityDriver(configuration string, out io.Writer) (securitymaint
 		if err != nil {
 			return preparedSecurityRelease{}, err
 		}
-		return prepareSecurityRelease(ctx, identity, directory, hostReleaseTrust(host))
+		if err := preflightNativeHost(ctx, host, c.StateDirectory); err != nil {
+			return preparedSecurityRelease{}, err
+		}
+		trust, err := hostReleaseTrust(host)
+		if err != nil {
+			return preparedSecurityRelease{}, err
+		}
+		return prepareSecurityRelease(ctx, identity, directory, trust)
 	}
 	if out == nil {
 		out = io.Discard
@@ -311,8 +318,12 @@ func verifyNativeSecuritySource(ctx context.Context, installation nativeSecurity
 	if state.TrustDomain != upgrade.Production || state.ReleaseRootDigest != releaseidentity.Hash(pinned.Root) {
 		return result, errors.New("native installed release belongs to another production trust root")
 	}
+	trust, err := hostReleaseTrust(installation.Host)
+	if err != nil {
+		return result, err
+	}
 	installer, err := selfupdate.NewInstaller(selfupdate.Config{StateDir: installation.SourceCache,
-		TrustRootBase64: base64.StdEncoding.EncodeToString(pinned.Root), RecoveryKeyBase64: base64.StdEncoding.EncodeToString(pinned.RecoveryPublicKey), ReleaseTrust: hostReleaseTrust(installation.Host)})
+		TrustRootBase64: base64.StdEncoding.EncodeToString(pinned.Root), RecoveryKeyBase64: base64.StdEncoding.EncodeToString(pinned.RecoveryPublicKey), ReleaseTrust: trust})
 	if err != nil {
 		return result, err
 	}

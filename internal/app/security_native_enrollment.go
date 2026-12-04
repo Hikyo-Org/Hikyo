@@ -14,6 +14,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/securitymaintenance"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecustody"
@@ -55,7 +56,7 @@ type nativeEnrollment struct {
 	// Fresh fails unless the database is empty: a datastore without control objects may still be a legacy installation.
 	Fresh   func(context.Context, upgrade.Config) error
 	RootKey func(string) ([]byte, error)
-	Release func(context.Context, hostupgrade.Config) (nativeInstalledRelease, error)
+	Release func(context.Context, hostupgrade.Config, releasetrust.ReleaseTrustSettings) (nativeInstalledRelease, error)
 }
 
 func newNativeEnrollment(host *hostupgrade.Host, out io.Writer) nativeEnrollment {
@@ -66,17 +67,13 @@ func newNativeEnrollment(host *hostupgrade.Host, out io.Writer) nativeEnrollment
 // installedNativeRelease downloads and verifies the release the installed executable
 // claims to be, as the container recipe does for its image, so a source build or a
 // replaced binary cannot enroll.
-func installedNativeRelease(ctx context.Context, c hostupgrade.Config) (nativeInstalledRelease, error) {
+func installedNativeRelease(ctx context.Context, c hostupgrade.Config, trust releasetrust.ReleaseTrustSettings) (nativeInstalledRelease, error) {
 	var result nativeInstalledRelease
 	claim, declaration, err := buildcompat.Current()
 	if err != nil {
 		return result, err
 	}
-	host, err := hostupgrade.New(c)
-	if err != nil {
-		return result, err
-	}
-	prepared, err := prepareSecurityReleaseVersion(ctx, declaration.Version, nil, filepath.Join(c.StateDirectory, "downloads"), hostReleaseTrust(host))
+	prepared, err := prepareSecurityReleaseVersion(ctx, declaration.Version, nil, filepath.Join(c.StateDirectory, "downloads"), trust)
 	if err != nil {
 		return result, err
 	}
@@ -205,7 +202,12 @@ func (e nativeEnrollment) Prepare(ctx context.Context) (result error) {
 	if _, err := e.Host.PublishPublicEvidence("operator.pub", public); err != nil {
 		return err
 	}
-	release, err := e.Release(ctx, c)
+	// The caller preflighted this host, so its environment file has been read.
+	trust, err := hostReleaseTrust(e.Host)
+	if err != nil {
+		return err
+	}
+	release, err := e.Release(ctx, c, trust)
 	if err != nil {
 		return err
 	}
