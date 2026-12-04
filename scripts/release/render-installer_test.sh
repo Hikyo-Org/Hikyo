@@ -313,20 +313,26 @@ unset INSTALLER_CURL_FAIL INSTALLER_MV_FAIL INSTALLER_VERIFY_FAIL
 rm -rf "$install_dir" "$fixture_dir/state"
 jq -nc --arg name "$archive" '{release_sequence:5,artifacts:[{name:$name,kind:"binary",sha256:"0"}]}' >"$fixture_dir/release-manifest.json"
 approved=$(sha256_file "$fixture_dir/release-manifest.json")
-if (export HIKYO_RELEASE_TRUST=strict; run_installer); then
+export HIKYO_RELEASE_TRUST=strict
+if run_installer; then
 	printf 'installer fixture failed: strict trust installed an unapproved release\n' >&2; exit 1
 fi
 grep -F 'set HIKYO_RELEASE_APPROVED_SHA256' "$fixture_dir/install-error" >/dev/null
 [ ! -e "$install_dir/hikyo" ] || { printf 'refused release was installed\n' >&2; exit 1; }
-(export HIKYO_RELEASE_TRUST=strict HIKYO_RELEASE_APPROVED_SHA256="$approved"; run_installer) \
-	|| { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: approved release refused\n' >&2; exit 1; }
+export HIKYO_RELEASE_APPROVED_SHA256="$approved"
+run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: approved release refused\n' >&2; exit 1; }
 jq -nc --arg name "$archive" '{release_sequence:4,artifacts:[{name:$name,kind:"binary",sha256:"0"}]}' >"$fixture_dir/release-manifest.json"
-if (export HIKYO_RELEASE_TRUST=strict HIKYO_RELEASE_APPROVED_SHA256="$(sha256_file "$fixture_dir/release-manifest.json")"; run_installer); then
+older=$(sha256_file "$fixture_dir/release-manifest.json")
+export HIKYO_RELEASE_APPROVED_SHA256="$older"
+if run_installer; then
 	printf 'installer fixture failed: approved digest rolled the release back\n' >&2; exit 1
 fi
 grep -F 'lower or equal release sequence' "$fixture_dir/install-error" >/dev/null
-if (export HIKYO_RELEASE_TRUST=compat HIKYO_PQ_ROOT_SHA256=x; run_installer); then
+unset HIKYO_RELEASE_APPROVED_SHA256
+export HIKYO_RELEASE_TRUST=compat HIKYO_PQ_ROOT_SHA256=x
+if run_installer; then
 	printf 'installer fixture failed: pinned root ran under compat\n' >&2; exit 1
 fi
 grep -F 'cannot run under HIKYO_RELEASE_TRUST=compat' "$fixture_dir/install-error" >/dev/null
+unset HIKYO_RELEASE_TRUST HIKYO_PQ_ROOT_SHA256
 printf 'installer fixture: strict release trust needs an approved digest and refuses rollback\n'
