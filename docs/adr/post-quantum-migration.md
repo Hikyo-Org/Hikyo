@@ -110,6 +110,52 @@ linked documents.
 - **Consequence column.** The Decision column is the owner's. The Consequence column is explanatory text written for review. DEC-04's Consequence was reworded in review (the 256-bit field statement holds only while no `operator.age` copy holds a root that opens the fields; the profiles and migration documents use the same wording) and is not the owner's text.
 - **Amendment banners.** The banners on the API and CLI surface, encryption model, threat model and signed upgrade compatibility ADRs derive from these decisions and were narrowed in review. The owner chose to label them not owner-locked (2026-11-04). Each has a separate note stating its relation to the body of its ADR. Independent adversarial review of them is recorded on the amendment PR; cross-provider review is SKIPPED by explicit owner instruction, not CLEAN.
 
+## Worst-case amendments (2026-12-04)
+
+**Trigger.** Early December 2026 reports suggested that 256-bit elliptic curves
+may be classically weakened. They also covered AI-found lattice cryptanalysis and
+accelerated national migration advice (the NSA's urging, the joint CISA statement,
+NCSC UK, BSI and NCSC NL). The claims are unconfirmed and no practical break is
+public. The owner asked for the register to assume the worst case. A review of
+this register against that case found that the hybrid "all required signatures
+verify" design (DEC-03) holds. The gaps are classical defaults, an unwired release
+verifier and channel authenticity that rests on ECDSA or RSA certificates.
+
+**Owner decision.** On 2026-12-04 the owner, Marc Went, replied "Let's address all
+findings as recommended" to that review. The rows below record each
+recommendation as decided. Status of every row: **owner decided, not operative**.
+Each row takes effect when its implementing pull request merges with independent
+adversarial review. Cross-provider review stays SKIPPED by the 2026-11-02 owner
+instruction, not CLEAN.
+
+**Tiers.**
+
+- **Tier A** means curves and RSA are broken classically now, and ML-KEM and
+  ML-DSA hold. Hybrid AND composition survives. The damage is present-day forgery
+  and decryption of recorded traffic.
+- **Tier B** means lattices are broken too. Only symmetric keys, SHA-2, HMAC and
+  HKDF, Argon2id, pre-shared keys and stateless hash-based signatures survive.
+
+| ID | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| DEC-21 | Threat target | Tier A is the default target. Tier B is an opt-in hardening for long-lived roots and owned channels | Hybrids are worthless under Tier B. Only DEC-02 (amended), DEC-25 and the pre-shared key paths hedge it |
+| DEC-01 (reaffirmed) | KEM set | Keep hybrid X25519 + ML-KEM-768. ML-KEM-1024 is not added | A structural lattice break defeats 1024 as well. Pre-shared keys (DEC-25, DEC-23) are the hedge |
+| DEC-02 (amended) | Signature set | ML-DSA-65 stays the general algorithm. **SLH-DSA-SHA2-128s** is added for long-lived roots only: the release root and recovery set (DEC-14) and the offline PKI root (DEC-19). Products verify it with `github.com/cloudflare/circl/sign/slhdsa` and never sign with it. Signing happens offline in separate tooling. Root sets require ECDSA P-256, ML-DSA-65 and SLH-DSA, and all must verify (DEC-03) | Category 1 matches the DEC-04 floor. A signature is 7856 bytes, and bounds must be rechecked per consumer (DEC-08). Stateful LMS and XMSS are rejected (DEC-27) |
+| DEC-05 (amended) | Profile default | **New installs** default to the strict or hybrid profile on every surface whose qualification exists. **Existing installs** keep `compat`, but they log a startup warning, and after a 180-day deadline (matching DEC-10's exception expiry) diagnostics report them as degraded. `compat` remains an explicit, audited downgrade | No silent flip of running installs. Proxies and peers that cannot negotiate hybrid TLS need the explicit downgrade |
+| DEC-13 (amended) | Pairing | Option (c), a redesign. SRP-2048 is replaced by a single-use, short-lived 256-bit code delivered out of band. That code keys an HMAC or HKDF authentication of the pairing transcript over strict hybrid TLS. DPoP moves to the DEC-03 hybrid set, or to a symmetric proof-of-possession key established at pairing | This is standard pre-shared-key authentication, not a new PAKE, so the earlier exclusion of (b) does not apply. A broken discrete log would otherwise allow offline guessing from a recorded SRP transcript |
+| DEC-14 (amended) | Release trust | The PQ verifier becomes **required** on install, update and startup paths once an operator has pinned a PQ root. The PQ root is published out of band in at least two independent channels, and the operator pins it by fingerprint. A PQ anchor delivered inside a P-256-signed update is never trusted. Until a PQ-signed release exists, strict release trust accepts an update only against a SHA-256 digest the operator supplies from a second channel. Updates are not frozen | ML-DSA recovery key custody stays HOLD for the owner. Generating keys is a human step |
+| DEC-22 | Exposure rotation | Re-encryption is hygiene, not remediation. Provide tooling and a runbook to rotate secrets that sat in X25519 `age` backups, crossed classical TLS, went through webhook v1 or were uploaded through a GitHub sealed box. Rotate bearer tokens and sessions, and shorten default lifetimes | Copies an adversary already holds cannot be destroyed. Rotation is the only fix |
+| DEC-23 | Channel authenticity | Owned clients (CLI, agents, operator and admin automation) pin a private CA that issues ML-DSA certificates (DEC-19), or reach Hikyo over WireGuard with a pre-shared key. Browsers on public web certificates are a registered residual risk | A strict key exchange does not stop active impersonation while server certificates are ECDSA or RSA |
+| DEC-24 | Federation authority | An OIDC token, SAML assertion or passkey alone never grants instance-admin authority. Admin actions require a factor Hikyo verifies itself (TOTP) over the DEC-23 channel | Under Tier A, RS and ES tokens, RSA and ECDSA assertions, and ES256 passkeys can be forged |
+| DEC-25 | Encrypted webhook | Protocol 3 mixes a 256-bit receiver pre-shared key into the protocol 2 hybrid construction through HKDF. Protocol 1 is deprecated: new installs refuse new protocol 1 targets, and existing ones warn until the DEC-05 deadline | The pre-shared key is the Tier B hedge where Hikyo owns both ends |
+| DEC-26 | Build inputs | Release builds get an independent reproducible rebuild that compares digests. New dependencies are cross-checked against a second source, because the Go checksum database signs its tree heads with Ed25519 | Existing `go.sum` SHA-256 pins already hold |
+| DEC-27 | Stateful hash-based signatures | LMS and XMSS are rejected | Reusing state without an HSM is catastrophic |
+| DEC-28 | Rollout authority, PKI and SSH CA | New rollout enrollments default to strict (Ed25519 + ML-DSA-65, DEC-20 re-enrollment). The DEC-19 offline ML-DSA PKI root is built now. A hybrid ML-DSA SSH CA ships only after OpenSSH support for the chosen algorithm is verified from the upstream release notes | Shorter certificate lifetimes do not help when the CA key itself can be forged |
+
+Residual risks outside Hikyo's control: browser certificates on the public web,
+GitHub logins and commit signatures, Sigstore (Fulcio and Rekor), the Go checksum
+database, identity providers and Apple notarization.
+
 ## Proposed amendments to locked ADRs
 
 Proposed text only, copied into the named ADR when its ticket is reopened. Backups and
