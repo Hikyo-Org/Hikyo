@@ -77,4 +77,31 @@ if (cd "$repo" && PATH="$work/bin:$PATH" "$script" "$base" >/dev/null 2>&1); the
 	printf 'module origins fixture: judged the working tree\n' >&2
 	exit 1
 fi
+git -C "$repo" checkout -q -- tool/go.sum
+run >/dev/null 2>&1 || true
+rm "$repo/tool/go.sum"
+printf 'example.com/new v1.0.0 h1:forged\n' >"$repo/tool/ "
+ln -s ' ' "$repo/tool/go.sum"
+expect_refusal 'a symlinked go.sum' 'is not a regular file'
+symlinked=$(git -C "$repo" rev-parse HEAD)
+# Replaced in the working tree only, and then only at the candidate commit.
+rm "$repo/tool/go.sum"
+: >"$repo/tool/go.sum"
+refuses() {
+	if output=$(cd "$repo" && PATH="$work/bin:$PATH" "$script" "$1" 2>&1); then
+		printf 'module origins fixture: accepted %s\n%s\n' "$2" "$output" >&2
+		exit 1
+	fi
+	printf '%s\n' "$output" | grep -F "$3" >/dev/null || {
+		printf 'module origins fixture: %s refused for another reason:\n%s\n' "$2" "$output" >&2
+		exit 1
+	}
+}
+refuses "$base" 'a symlinked go.sum at the candidate commit' 'HEAD:tool/go.sum (mode 120000)'
+git -C "$repo" add -A
+git -C "$repo" commit -q -m regular
+refuses "$symlinked" 'a symlinked go.sum at the base commit' "$symlinked:tool/go.sum (mode 120000)"
+rm "$repo/tool/go.sum"
+ln -s ' ' "$repo/tool/go.sum"
+refuses "$base" 'a symlinked go.sum in the working tree' 'working tree tool/go.sum'
 printf 'module origins fixtures passed\n'

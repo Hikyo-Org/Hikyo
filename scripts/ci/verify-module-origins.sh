@@ -22,12 +22,31 @@ mkdir "$tmp/work" "$tmp/results"
 
 # Every go.sum record of a commit, never of the working tree, which an earlier
 # job step could have rewritten. Go accepts CRLF and an unterminated last line.
+# go follows a symlinked go.sum while git shows only the link text, so anything
+# but a regular file is refused, here and in the working tree.
+irregular() {
+	printf 'module origins: %s is not a regular file\n' "$1" >&2
+	exit 1
+}
+git ls-files -z >"$tmp/index"
+while IFS= read -r -d '' file; do
+	case "$file" in
+		go.sum | */go.sum)
+			if [ -L "$file" ] || [ ! -f "$file" ]; then irregular "working tree $file"; fi
+			;;
+	esac
+done <"$tmp/index"
 pins() {
-	git ls-tree -r -z --name-only "$1" >"$tmp/tree"
+	git ls-tree -r -z "$1" >"$tmp/tree"
 	: >"$tmp/raw"
-	while IFS= read -r -d '' file; do
+	while IFS= read -r -d '' entry; do
+		file=${entry#*$'\t'}
 		case "$file" in
 			go.sum | */go.sum)
+				case "${entry%% *}" in
+					100644 | 100755) ;;
+					*) irregular "$1:$file (mode ${entry%% *})" ;;
+				esac
 				git show "$1:$file" >>"$tmp/raw"
 				printf '\n' >>"$tmp/raw"
 				;;
