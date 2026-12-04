@@ -273,7 +273,7 @@ unreachable after three attempts fails the run.
 | Where | Base | Effect |
 | --- | --- | --- |
 | `ci-advisory-module-origins`, PRs changing `go.mod` or `go.sum` | PR merge commit's first parent | Visible on the PR, including dev feature PRs. Not required. |
-| `supply-chain-checks` in `ci`, merge group only | merge group base | Blocks the queue, so nothing reaches main unchecked. |
+| `supply-chain-checks` in `ci`, merge group only | merge group base | Blocks the queue. Runs the base commit's copy of the script, so a candidate cannot rewrite its own check. |
 
 It is outside `ci-feedback` because origin clones are slow: a 12 update
 Dependabot group (50 new pins) took over seven minutes locally. Neither place

@@ -353,8 +353,17 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
+          set -euo pipefail
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          ./scripts/ci/verify-module-origins.sh "$BASE_SHA"
+          # The base's copy judges the candidate; its own copy only while the
+          # base has none.
+          script="$RUNNER_TEMP/verify-module-origins.sh"
+          if git cat-file -e "$BASE_SHA:scripts/ci/verify-module-origins.sh"; then
+            git show "$BASE_SHA:scripts/ci/verify-module-origins.sh" >"$script"
+          else
+            cp scripts/ci/verify-module-origins.sh "$script"
+          fi
+          bash "$script" "$BASE_SHA"
       - name: DCO fixture
         run: ./scripts/ci/check-dco_test.sh
       - name: Commit signature fixture

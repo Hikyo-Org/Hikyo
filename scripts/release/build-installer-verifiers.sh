@@ -14,8 +14,7 @@ for goos in linux darwin windows; do
 		if [ "$goarch" = amd64 ]; then arch=x86_64; fi
 		suffix=
 		if [ "$goos" = windows ]; then suffix=.exe; fi
-		CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -buildvcs=false \
-			-ldflags=-buildid= \
+		CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath \
 			-o "$1/hikyo-release-verifier_${platform}_${arch}${suffix}" ./scripts/release/stable
 	done
 done
