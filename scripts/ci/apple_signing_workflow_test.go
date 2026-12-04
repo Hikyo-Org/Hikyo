@@ -66,6 +66,7 @@ func TestAppleSigningGatesFinalReleaseBytes(t *testing.T) {
 		"apple-sign":         {"build-artifacts", "rebuild-verify"},
 		"apple-notarize":     {"build-artifacts", "apple-sign"},
 		"rebuild-verify":     {"build-artifacts"},
+		"desktop-draft":      {"rebuild-verify"},
 		"build-signed-draft": {"validation", "docs", "floor-bench", "build-artifacts", "rebuild-verify", "apple-sign", "apple-notarize"},
 	} {
 		needs, err := workflowNeeds(workflow.Jobs[name].Needs)

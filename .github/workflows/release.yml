@@ -1010,7 +1010,7 @@ jobs:
   # it, but a failure here still fails the run (ADR D13). Publication creates the
   # tag from the draft's target commit, so this run never creates it.
   desktop-draft:
-    needs: [build-artifacts, desktop-app]
+    needs: [build-artifacts, rebuild-verify, desktop-app]
     if: needs.build-artifacts.outputs.channel == 'stable'
     runs-on: ubuntu-latest
     permissions:
