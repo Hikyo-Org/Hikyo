@@ -462,7 +462,7 @@ release, with nothing on the rotation to show the incident.
   instance scope for an incident no single org owns. For an account incident that is the
   account-scope containment authority. For an org incident it is not: the halt does not ask
   for authority over the whole account. An org incident halts its own org's rotations of a
-  selected member who also belongs to other orgs or holds an instance capability, although
+  selected member who also belongs to other orgs or holds an instance capability, even when
   its operator may not contain that member. That person's rotations in another org are
   never touched. This departs from O2 for org incidents; see the owner decisions.
 - Audit: the halt event joins the incident through the incident id as its correlation id,
@@ -536,11 +536,9 @@ remain to be delivered by the implementation.
   item for the operator that is always refused, so it cannot close clean while the operator's
   own rotations (halted by their independent items) stay halted. The operator hands the
   incident to another responder.
-- **An org incident halts its own rotations of any selected member** (2026-12-03). The halt
-  needs `credential-reset` at the incident's org only, also when containing the member would
-  need instance scope or is host-local. The owner was told that this departs from O2, which
-  asks for instance scope when the footprint is several orgs, and accepted it. The halt
-  reaches only rotations of the incident's own org.
+- **An org incident halts its org's own rotation; the same person's rotation in another org
+  is not touched** (2026-12-03). The owner was told that this departs from O2 and accepted
+  it. The amendment above states the authority.
 - **An org incident lists the rotations of members contained earlier** (2026-12-03),
   following option B of 2026-11-23. The contained account is not listed again.
 - **An object outside the item stays live.** An owner whose item names an object outside
