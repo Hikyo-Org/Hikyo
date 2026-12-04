@@ -346,6 +346,15 @@ jobs:
         run: ./scripts/release/prepare-image-root_test.sh
       - name: Release binary workflow fixture
         run: ./scripts/ci/check-release-binary-reuse_test.sh
+      # DEC-26: the blocking counterpart of ci-module-origins.yml. Everything
+      # that reaches main passes the queue.
+      - name: Verify new module pins against their VCS origins
+        if: github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          ./scripts/ci/verify-module-origins.sh "$BASE_SHA"
       - name: DCO fixture
         run: ./scripts/ci/check-dco_test.sh
       - name: Commit signature fixture
