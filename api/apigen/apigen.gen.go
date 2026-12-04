@@ -5551,8 +5551,9 @@ type AddRemoteRequest struct {
 	// reference made by name follows the name: renaming an environment can
 	// change the access a member access rule gives, because the rule's
 	// `names` (`RuleEnvironmentAxis`) match environments by name. The
-	// 128-byte bound is the one the organisation contract has carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The
 	// grammar itself (non-empty, no control characters, no surrounding
 	// whitespace) is enforced in the domain rather than restated as a pattern
 	// here — two grammars would be two things to keep in sync.
@@ -6475,8 +6476,9 @@ type CloneEnvironmentRequest struct {
 	// reference made by name follows the name: renaming an environment can
 	// change the access a member access rule gives, because the rule's
 	// `names` (`RuleEnvironmentAxis`) match environments by name. The
-	// 128-byte bound is the one the organisation contract has carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The
 	// grammar itself (non-empty, no control characters, no surrounding
 	// whitespace) is enforced in the domain rather than restated as a pattern
 	// here — two grammars would be two things to keep in sync.
@@ -6657,8 +6659,9 @@ type CreateEnvironmentRequest struct {
 	// reference made by name follows the name: renaming an environment can
 	// change the access a member access rule gives, because the rule's
 	// `names` (`RuleEnvironmentAxis`) match environments by name. The
-	// 128-byte bound is the one the organisation contract has carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The
 	// grammar itself (non-empty, no control characters, no surrounding
 	// whitespace) is enforced in the domain rather than restated as a pattern
 	// here — two grammars would be two things to keep in sync.
@@ -6848,8 +6851,9 @@ type CreateProjectRequest struct {
 	// reference made by name follows the name: renaming an environment can
 	// change the access a member access rule gives, because the rule's
 	// `names` (`RuleEnvironmentAxis`) match environments by name. The
-	// 128-byte bound is the one the organisation contract has carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The
 	// grammar itself (non-empty, no control characters, no surrounding
 	// whitespace) is enforced in the domain rather than restated as a pattern
 	// here — two grammars would be two things to keep in sync.
@@ -7908,8 +7912,9 @@ type EmergencyAccessInput struct {
 // reference made by name follows the name: renaming an environment can
 // change the access a member access rule gives, because the rule's
 // `names` (`RuleEnvironmentAxis`) match environments by name. The
-// 128-byte bound is the one the organisation contract has carried since the first slice, adopted for every entity so there is one
-// number rather than four; no ADR fixes a per-entity name length. The
+// 128-byte bound is the one the organisation contract has carried since
+// the first slice, adopted for every entity so there is one number rather
+// than four; no ADR fixes a per-entity name length. The
 // grammar itself (non-empty, no control characters, no surrounding
 // whitespace) is enforced in the domain rather than restated as a pattern
 // here — two grammars would be two things to keep in sync.
@@ -10518,8 +10523,9 @@ type Remote struct {
 	// reference made by name follows the name: renaming an environment can
 	// change the access a member access rule gives, because the rule's
 	// `names` (`RuleEnvironmentAxis`) match environments by name. The
-	// 128-byte bound is the one the organisation contract has carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The
 	// grammar itself (non-empty, no control characters, no surrounding
 	// whitespace) is enforced in the domain rather than restated as a pattern
 	// here — two grammars would be two things to keep in sync.
@@ -10678,8 +10684,9 @@ type RenameRemoteRequest struct {
 	// reference made by name follows the name: renaming an environment can
 	// change the access a member access rule gives, because the rule's
 	// `names` (`RuleEnvironmentAxis`) match environments by name. The
-	// 128-byte bound is the one the organisation contract has carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The
 	// grammar itself (non-empty, no control characters, no surrounding
 	// whitespace) is enforced in the domain rather than restated as a pattern
 	// here — two grammars would be two things to keep in sync.
@@ -10712,8 +10719,9 @@ type RenameRequest struct {
 	// reference made by name follows the name: renaming an environment can
 	// change the access a member access rule gives, because the rule's
 	// `names` (`RuleEnvironmentAxis`) match environments by name. The
-	// 128-byte bound is the one the organisation contract has carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The
 	// grammar itself (non-empty, no control characters, no surrounding
 	// whitespace) is enforced in the domain rather than restated as a pattern
 	// here — two grammars would be two things to keep in sync.
@@ -13586,8 +13594,9 @@ type ProviderSlugPath = string
 // reference made by name follows the name: renaming an environment can
 // change the access a member access rule gives, because the rule's
 // `names` (`RuleEnvironmentAxis`) match environments by name. The
-// 128-byte bound is the one the organisation contract has carried since the first slice, adopted for every entity so there is one
-// number rather than four; no ADR fixes a per-entity name length. The
+// 128-byte bound is the one the organisation contract has carried since
+// the first slice, adopted for every entity so there is one number rather
+// than four; no ADR fixes a per-entity name length. The
 // grammar itself (non-empty, no control characters, no surrounding
 // whitespace) is enforced in the domain rather than restated as a pattern
 // here — two grammars would be two things to keep in sync.
