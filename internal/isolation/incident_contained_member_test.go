@@ -164,6 +164,40 @@ func TestIncidentOrgReopenAddsAContainedMembersMissingRotation(t *testing.T) {
 	})
 }
 
+// A contained member whose rotations were listed is not also named as unreached,
+// although its rule makes it a candidate a second time, after the cut. org_b's
+// candidates run usr_b1, usr_b2, usr_bob, its responder, then usr_b1 by its rule: a
+// budget of 17 lists the first three (5 + 5 + 4 lookups), cuts at the responder and
+// pays for checking the rest.
+func TestIncidentOrgTruncationTailSkipsAContainedMemberAlreadyListed(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		seedContainMember(t, db, "usr_b1", [2]string{"read", "'org_b'"})
+		seedContainMember(t, db, "usr_b2", [2]string{"read", "'org_b'"})
+		execRaw(t, db, `INSERT INTO rules (id, principal_id, capability, org_id, env_mode, key_mode, created_by, created_at) VALUES ('rul_b1', 'usr_b1', 'read', 'org_b', 'all', 'all', 'usr_alice', `+ts+`)`)
+		seedRotation(t, db, "rot_b1", "org_b", "prj_b1", "env_b1", "usr_b1")
+		execRaw(t, db, `UPDATE principals SET containment_state='contained' WHERE id='usr_b1'`)
+		w.svc.MaxLookups = 17
+		v, err := w.svc.Open(t.Context(), w.as(incOrgB), service.IncidentTarget{Kind: domain.IncidentScopeOrg, Scope: domain.Scope{Org: "org_b"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		items := w.itemMap(t, incOrgB, v.Incident.ID)
+		if got := items["rotation.halt|rotation|rot_b1"]; got != "pending/" {
+			t.Errorf("the contained member's rotation = %q, want pending", got)
+		}
+		truncated := []string{}
+		for k, o := range items {
+			if o == "unknown/enumeration_truncated" {
+				truncated = append(truncated, k)
+			}
+		}
+		if len(truncated) != 1 || !strings.HasPrefix(truncated[0], "account.contain|") || !strings.HasSuffix(truncated[0], "|org_b") {
+			t.Errorf("truncation rows = %v, want only the account cut at org_b", truncated)
+		}
+	})
+}
+
 // A restricted member is not selected, contained or not: A2 does not list it.
 func TestIncidentOrgOpenSkipsAContainedMemberPrivacyRestricted(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
