@@ -812,9 +812,11 @@ func readAutomaticJournal(path string) (*automaticJournal, error) {
 	return &journal, nil
 }
 
-// applyConfiguration is the configuration of the half that applies a native upgrade: the host's
-// own, with what root does with its revocation files left in the service folder. A run handed
-// over by native security maintenance (a source guard) is unattended and repairs them.
+// applyConfiguration is the configuration RunAutomaticUpgrade applies with, for a manual `sudo
+// hikyo upgrade` and for native security maintenance alike: the host's own, with what root does
+// with its revocation files left in the service folder. A run with a source guard
+// (--maintenance-source) is unattended and repairs them; a manual run asks through confirm, and
+// without a terminal (no confirm) prints the steps and stops.
 func applyConfiguration(host revocationHost, sourceGuard *nativeSecuritySourceGuard, confirm func(string) (bool, error)) (*config.Config, error) {
 	cfg, err := loadAutomaticConfiguration(host)
 	if err != nil {
