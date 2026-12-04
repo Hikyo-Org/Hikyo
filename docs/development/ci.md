@@ -258,6 +258,9 @@ fourth (the headroom delete, below), which is what makes survival independent of
    entries that are not seeds. It never deletes the newest main or dev entry of any seed family
    (`go-race-v2`, `go-lint(driver)-v2`, `pinned-tool-v1`, the familied `go-feedback-v2`), never touches
    the two unfamilied `go-feedback-v2` entries, and deletes at most 100 entries a run.
+   * Cap: only the deletes that run under the 100-a-run cap are credited against the deficit. A deficit they
+     leave uncovered (protected entries, or more victims than the cap) is a `::warning::` with its bytes on
+     stderr, never a failure.
    * **Where it runs.** `actions: write` never sits in a job that runs repository code (a security review
      finding on the first version, which put the step in the seed jobs next to `go run` and `go test`).
      The race and lint seed workflows each get a `headroom` job before `seed` (`needs: headroom`):
@@ -285,10 +288,16 @@ fourth (the headroom delete, below), which is what makes survival independent of
      that backmerge is a landing step, not a side effect. A manual ci-main run is covered by a `workflow_run`
      trigger of the same workflow (`workflows: [ci-main]`, `types: [requested]`, `branches: [main]`):
      `requested` is the earliest event GitHub offers, before any job of the run. The trigger runs the file
-     as it is on main, at main's latest commit, with a write-capable token, and its checkout reads the
-     triggering run's `head_sha` (a main commit, as the guard proved; a schedule or a dispatch uses
-     `github.sha`), so the files hashed for the skip key are the ones the run hashes; the job carries the guard of
-     `ci-cache-prune.yml` (event branch and repository, `github.ref`) and takes its concurrency group at
+     as it is on main, at main's latest commit, with a write-capable token. Every script it runs comes from
+     the checkout of `github.sha`. A step then picks the commit whose files the skip keys hash: the triggering
+     run's `head_sha` when the compare API reports it `ahead` or `identical` to `github.sha` (so an ancestor of
+     main; a head branch named `main` does not prove that), `github.sha` otherwise and always for a schedule or
+     a dispatch, and it logs which and why. That commit is checked out a second time under `triggering/` (no
+     credentials, sparse, only the files the skip keys hash) and is data: no step runs, enters or uses anything
+     from it, which a test pins. The job guard is the one of
+     `ci-cache-prune.yml` (event branch and repository, `github.ref`) plus the run's workflow path, which GitHub
+     reports as `.github/workflows/ci-main.yml` for ci-main runs on main (checked on this repository's
+     schedule and dispatch runs), and it takes its concurrency group at
      job level, after that guard, so a run the guard skips cannot replace a pending trusted one. What the
      documentation says: `workflow_run` supports `requested`, `in_progress` and `completed`, and
      `requested` does not occur on a re-run; it does not say whether `requested` fires for a run started
@@ -314,7 +323,7 @@ fourth (the headroom delete, below), which is what makes survival independent of
      change on the same day as go.sum loses no newest seed at either limit (sampled by default, every minute in the full sweep).
    * Margin 0.25 GB = 250,000,000 bytes (budget 9,750,000,000 bytes, decimal). It is about 18 MB below the
      largest single CodeQL overlay (0.268 GB), so it does not by itself cover one concurrent overlay save when
-     the limit is exactly 10^10 bytes; GitHub does not say whether its "10 GB" is 10^10 or 2^30 bytes (see above),
+     the limit is exactly 10 x 10^9 bytes; GitHub does not say whether its "10 GB" is 10 x 10^9 or 10 x 2^30 bytes (see above),
      and at 10 GiB (10,737,418,240 bytes) the margin is about 0.99 GB and covers one. The model asserts the
      seeds survive at both limits.
    * Incoming size: the sum, over the lanes named, of the size of the newest main entry of that lane
@@ -331,11 +340,14 @@ fourth (the headroom delete, below), which is what makes survival independent of
      only when key and cache version match, and the version includes the cached path, which this change
      alters (`cache/download` only), so an exact-key listing hit says nothing about the save and the
      version of the new save cannot be computed in the headroom job (the listing exposes `version`, but
-     only for entries that exist). The call therefore sizes the module save every day, and with it the race and feedback saves on a day
-     the race key hits. The cost is conservative: the newest `go-mod-v2` entry is 0.44 GB (estimated for the new path, measured 0.79 GB
-     for the old), so on a day with no save the step may delete up to that much idle material that
-     GitHub would not have evicted yet. The first save under the new path is also the one that rolls the
-     old entry (0.79 GB) out, which the model plays as part of the rotation-day sweeps.
+     only for entries that exist). The call therefore sizes the module save every day, and with it every
+     other lane of the call, with no skip key: on a day the race key already exists it also sizes the race
+     save (newest `go-race-v2`, 0.72 GB in the 2026-11-25 listing) and the `go-feedback-v1` save (0.26 GB there).
+     The cost is conservative: with the newest `go-mod-v2` entry at 0.44 GB (estimated for the new path,
+     measured 0.79 GB for the old), the call may delete up to the module, race and feedback sizes together
+     (about 1.4 GB) of idle material that GitHub would not have evicted yet on a day with no save. The call
+     now also reserves room for the daily `go-feedback-v1` save, which got none before. The first save under the new
+     path is also the one that rolls the old entry (0.79 GB) out, which the model plays as part of the rotation-day sweeps.
    * Window: the headroom job runs before the seed's compile, so the room is made minutes before the
      save, not seconds: the race seed ran 1 to 7 minutes on the observed days (its job limit is 30; the
      model takes 20), the lint seed 2 to 11 (the model takes 11, and less behind the race run in the

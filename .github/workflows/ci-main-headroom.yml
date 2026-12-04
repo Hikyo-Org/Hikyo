@@ -2,16 +2,20 @@
 # "Headroom before the save"). The writers are jobs of ci.yml, which runs pull-request code, so none of them can
 # hold actions: write; and ci-main.yml is a promotion-proof producer whose job inventory the source proof
 # checks, so the step cannot live there either. This workflow is the separate trusted producer: it runs 45
-# minutes before ci-main's cron (13:23 on Sunday), holds actions: write, checks out only the immutable main
-# commit and runs only the runner ABI selector and scripts/ci/cache-prune.sh, never repository dependencies or Go
-# code. Best effort: ci-main does not wait for it, and a failure here changes nothing for it.
+# minutes before ci-main's cron (13:23 on Sunday) and holds actions: write. Every script it runs
+# (export-runner-cache-abi.sh, cache-prune.sh) comes from the checkout of github.sha, the latest commit of main
+# when the event fired; no repository dependency or Go code runs. Best effort: ci-main does not wait for it, and
+# a failure here changes nothing for it.
 # A manual ci-main run is covered by the workflow_run trigger on its request (type requested: it fires when the
 # run is queued, before any job, which is the earliest event GitHub offers). The trigger runs this file as it is
-# on main, with the default branch's latest commit as github.sha and a write-capable token, so the job guard
-# below is the one of ci-cache-prune.yml: the event's branch and repository are read in it, and the checkout
-# reads the triggering run's head_sha (a commit of main, as the guard proved), so the files hashed for the skip
-# key are the ones the ci-main run is about to hash; a schedule or a dispatch has no such run and uses github.sha.
-# Nothing else of the event is read. GitHub's documentation does not say whether `requested` fires for a run started by workflow_dispatch; the
+# on main, with a write-capable token, so the job guard is the one of ci-cache-prune.yml plus the workflow file
+# of the run: it reads the event's head branch, head repository and workflow path. The head branch only names
+# a branch; it does not prove that head_sha is a commit of main. So the "Pick the commit the skip keys read"
+# step asks the compare API whether head_sha is an ancestor of github.sha (status ahead or identical) and uses
+# it only then; otherwise, and always for a schedule or a dispatch, it uses github.sha. That commit is checked out
+# a second time under triggering/ (no credentials, sparse, only the files the skip keys hash), and is data: no
+# step runs or reads anything else from it. Nothing else of the event is read.
+# GitHub's documentation does not say whether `requested` fires for a run started by workflow_dispatch; the
 # completed type is observed to (fuzz-report ran two seconds after five dispatched ci-main runs on 2026-10-31).
 # Until a manual run has been seen to start this workflow, dispatching it first stays the fallback.
 name: ci-main-headroom
@@ -38,7 +42,8 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository)) &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/ci-main.yml')) &&
       github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -49,8 +54,54 @@ jobs:
       - name: Check out immutable trusted main without credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
+      # head_sha is data for the skip keys, never code: it is used only when it is an ancestor of github.sha
+      # (compare status ahead or identical), the one thing the guard's branch name does not prove. github.sha is
+      # the main side because it is fixed for this run, where refs/heads/main may move while the job runs.
+      - name: Pick the commit the skip keys read
+        id: data
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          MAIN_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          sha=$MAIN_SHA reason="$EVENT_NAME has no triggering run"
+          if [ "$EVENT_NAME" = workflow_run ]; then
+            if [[ $HEAD_SHA =~ ^[0-9a-f]{40}$ ]]; then
+              status=$(gh api "repos/$GH_REPO/compare/$HEAD_SHA...$MAIN_SHA" --jq .status || echo error)
+              case $status in
+                ahead | identical) sha=$HEAD_SHA reason="head_sha is an ancestor of main (compare: $status)" ;;
+                *) reason="head_sha is not an ancestor of main (compare: $status)" ;;
+              esac
+            else
+              reason='head_sha is not a commit id'
+            fi
+          fi
+          echo "skip keys read $sha: $reason"
+          echo "sha=$sha" >>"$GITHUB_OUTPUT"
+      # Data only: never executed, and no step runs a script, takes a working directory or uses an action from it.
+      - name: Check out the files the skip keys hash
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.data.outputs.sha }}
+          path: triggering
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /go.mod
+            /go.sum
+            /scripts/ci/go-tool-modules.txt
+            /.nvmrc
+            /web/package.json
+            /web/pnpm-lock.yaml
+            /web/pnpm-workspace.yaml
+            /clients/ts/package.json
+            /clients/ts/pnpm-lock.yaml
+            /clients/ts/pnpm-workspace.yaml
       - name: Select runner cache ABI
         id: runner-cache-abi
         run: ./scripts/ci/export-runner-cache-abi.sh
@@ -61,17 +112,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           HEADROOM_PREFIXES: go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2- pnpm-store-v2-
-          HEADROOM_SKIP_KEY: go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}
+          HEADROOM_SKIP_KEY: go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('triggering/go.mod', 'triggering/go.sum', 'triggering/scripts/ci/go-tool-modules.txt') }}
         run: ./scripts/ci/cache-prune.sh
       # The pnpm stores (host and Playwright, 0.2 GB each) are saved by the same weekly run when a lockfile or the
       # Node pin changed, which go.mod and go.sum do not show. The step above already counts them (a
       # conservative 0.41 GB on a day they are not saved): a step that sized only the stores would not know of
-      # the 3.3 GB the go lanes are about to save, and the two steps together would leave the room short. Their keys carry the Node ABI, which this job cannot
-      # compute (no Node, no repository code), so the skip keys stand for it with a star.
+      # the 3.3 GB the go lanes are about to save, and the two steps together would leave the room short. Their
+      # keys carry the Node ABI, which this job cannot compute (no Node, no repository code), so the skip keys
+      # stand for it with a star.
       - name: Make room in the Actions cache for the weekly pnpm stores
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           HEADROOM_PREFIXES: pnpm-store-v2-
-          HEADROOM_SKIP_KEY: pnpm-store-v2-host-${{ runner.os }}-${{ runner.arch }}-*-${{ hashFiles('.nvmrc', 'web/package.json', 'web/pnpm-lock.yaml', 'web/pnpm-workspace.yaml', 'clients/ts/package.json', 'clients/ts/pnpm-lock.yaml', 'clients/ts/pnpm-workspace.yaml') }} pnpm-store-v2-playwright-${{ runner.os }}-${{ runner.arch }}-*-${{ hashFiles('.nvmrc', 'web/package.json', 'web/pnpm-lock.yaml', 'web/pnpm-workspace.yaml', 'clients/ts/package.json', 'clients/ts/pnpm-lock.yaml', 'clients/ts/pnpm-workspace.yaml') }}
+          HEADROOM_SKIP_KEY: pnpm-store-v2-host-${{ runner.os }}-${{ runner.arch }}-*-${{ hashFiles('triggering/.nvmrc', 'triggering/web/package.json', 'triggering/web/pnpm-lock.yaml', 'triggering/web/pnpm-workspace.yaml', 'triggering/clients/ts/package.json', 'triggering/clients/ts/pnpm-lock.yaml', 'triggering/clients/ts/pnpm-workspace.yaml') }} pnpm-store-v2-playwright-${{ runner.os }}-${{ runner.arch }}-*-${{ hashFiles('triggering/.nvmrc', 'triggering/web/package.json', 'triggering/web/pnpm-lock.yaml', 'triggering/web/pnpm-workspace.yaml', 'triggering/clients/ts/package.json', 'triggering/clients/ts/pnpm-lock.yaml', 'triggering/clients/ts/pnpm-workspace.yaml') }}
         run: ./scripts/ci/cache-prune.sh
