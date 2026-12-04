@@ -36,9 +36,11 @@ const (
 	// maxScanPages bounds how many pages a filtered scan reads.
 	maxScanPages = 20
 	// maxLookups bounds the per-row follow-up reads one enumeration makes inside
-	// its authorizing transaction (a selection, containment, grant and footprint read
-	// per member, a credential read per service account). When it
-	// is spent the source stops and records an enumeration_truncated item.
+	// its authorizing transaction (a selection, containment, grant and footprint
+	// read per member, a credential read per service account, a read per page of
+	// a member's rotations, and an account check per member the rotation listing
+	// did not reach). When it is spent the source stops and records an
+	// enumeration_truncated item.
 	maxLookups = 4000
 )
 
