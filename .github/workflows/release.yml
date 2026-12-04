@@ -321,9 +321,6 @@ jobs:
           node-version-file: .nvmrc
       - name: Install Corepack and enable pnpm
         run: ./scripts/ci/install-corepack.sh
-      # working-directory matters: corepack resolves the packageManager pin
-      # from the CWD's package.json — from the repo root (which has none) it
-      # falls back to its default pnpm and the pinned project refuses it.
       - name: Build the SPA (the `ui` build tag embeds it)
         working-directory: web
         run: |
