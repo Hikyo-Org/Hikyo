@@ -15,12 +15,15 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
 )
 
-const serviceUser = 4242
+const (
+	serviceUser  = 4242
+	serviceGroup = 4244
+)
 
 var stateFiles = []string{"bridge-revocations-store.json", "bridge-revocations-floor.json", ".bridge-revocations.lock"}
 
 // leftover is root's own state files at list sequence, as an earlier build left them in a
-// folder of the service user. It needs root.
+// folder of the service user, with the lock at mode 0640. It needs root.
 type leftover struct {
 	f       *testfixture.Fixture
 	fetcher *scripted
@@ -45,6 +48,9 @@ func newLeftover(t *testing.T, sequence int64) *leftover {
 			t.Fatal(err)
 		}
 	}
+	if err := os.Chmod(l.path(stateFiles[2]), 0o640); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chown(l.service, serviceUser, serviceUser); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +63,7 @@ func (l *leftover) path(name string) string { return filepath.Join(l.service, na
 func (l *leftover) check(t *testing.T, sequence int64, approve bool, repair bool) error {
 	t.Helper()
 	l.fetcher.list, l.fetcher.signature = signedList(t, l.f, sequence)
-	peer := &bridgerevocation.Peer{Directory: l.service, UID: serviceUser, GID: serviceUser, Owner: "hikyo:hikyo"}
+	peer := &bridgerevocation.Peer{Directory: l.service, UID: serviceUser, GID: serviceGroup, Owner: "hikyo:hikyo"}
 	if repair {
 		peer.Repair = func(files []string, handOver func() ([]string, error)) error {
 			l.asked = files
@@ -99,8 +105,12 @@ func owner(t *testing.T, path string) (uid uint32, mode os.FileMode) {
 
 func handedOver(t *testing.T, path string) bool {
 	t.Helper()
-	uid, mode := owner(t, path)
-	return uid == serviceUser && mode == 0o600
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && stat.Uid == serviceUser && stat.Gid == serviceGroup && info.Mode() == 0o600
 }
 
 // An approved repair hands root's files to the service user with mode 0600, and the check then
@@ -167,6 +177,9 @@ func TestARepairTouchesOnlyRootsOwnRegularFiles(t *testing.T) {
 		"another root file renamed to the store": func(l *leftover, _ string) (string, error) {
 			return stateFiles[0], errorsJoin(os.Remove(l.path(stateFiles[0])), os.WriteFile(l.path(stateFiles[0]), []byte(`{"outcome":"current","sequence":1,"at":"2026-12-04T00:00:00Z"}`), 0o600))
 		},
+		"another root file renamed to the floor": func(l *leftover, _ string) (string, error) {
+			return stateFiles[1], errorsJoin(os.Remove(l.path(stateFiles[1])), os.WriteFile(l.path(stateFiles[1]), []byte(`{"outcome":"current","sequence":1,"at":"2026-12-04T00:00:00Z"}`), 0o600))
+		},
 		"a lock with content": func(l *leftover, _ string) (string, error) {
 			return stateFiles[2], os.WriteFile(l.path(stateFiles[2]), []byte("root"), 0o600)
 		},
@@ -174,7 +187,8 @@ func TestARepairTouchesOnlyRootsOwnRegularFiles(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := newLeftover(t, 1)
 			outside := filepath.Join(t.TempDir(), "root-only")
-			if err := os.WriteFile(outside, []byte("root"), 0o640); err != nil {
+			// Empty, so a followed lock link would pass the lock's content check.
+			if err := os.WriteFile(outside, nil, 0o640); err != nil {
 				t.Fatal(err)
 			}
 			planted, err := plant(l, outside)
@@ -198,6 +212,25 @@ func TestARepairTouchesOnlyRootsOwnRegularFiles(t *testing.T) {
 				t.Errorf("the file outside the folder changed: uid %d mode %v", uid, mode)
 			}
 		})
+	}
+}
+
+// A repair needs a folder of the service user: in a folder of a third user nothing changes.
+func TestARepairNeedsAFolderOfTheServiceUser(t *testing.T) {
+	l := newLeftover(t, 1)
+	if err := os.Chown(l.service, serviceUser+1, serviceUser+1); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.check(t, 1, true, true); err == nil || !strings.Contains(err.Error(), "is not a folder owned by hikyo:hikyo") {
+		t.Fatalf("%v", err)
+	}
+	if l.asked != nil {
+		t.Errorf("asked about %v", l.asked)
+	}
+	for _, name := range stateFiles {
+		if uid, _ := owner(t, l.path(name)); uid != 0 {
+			t.Errorf("%s changed owner", name)
+		}
 	}
 }
 
