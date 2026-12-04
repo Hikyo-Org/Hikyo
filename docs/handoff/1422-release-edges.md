@@ -455,6 +455,32 @@ touched, a folder of a third user changes nothing) and
 `internal/app/revocation_repair_unix_test.go` (unattended repairs and logs, a terminal asks
 and yes or no decides, no terminal never repairs).
 
+Mutants of the repair, through overlays: 31 in total, 29 caught. The 21 in
+`bridgerevocation` ran as root in pinned Alpine, the 5 policy ones on macOS and the 5 wiring
+ones in the Linux container below. Six root mutants were caught only after tests were added
+(919e08996, 67641f9b2): a link in place of the folder, a pipe as the lock, an empty store, an
+oversized floor, a Repair error ignored, and Repair called with no files. In the container,
+w01 (the `--maintenance-source` test replaced by true) repaired without a terminal. w03
+(Repair not passed to the Peer) and w05 (no `confirm` from `main.go`) refused instead of
+repairing. w04 (the group taken from the UID) left the lock as `hikyo:995`. Two survivors:
+b16, `handOver` opening the path again without `ownState`, which only a swap between the
+listing and the change shows, so no deterministic test catches it; and w02 (the
+`--maintenance-source` test replaced by false). The container's maintenance case stops at
+"control state absent" before the check, because a well-formed source guard is not a real
+native enrollment. So the unattended wiring of `hikyo upgrade --maintenance-source` is
+tested only through `serviceFileRepair(true, ...)`; the staging half's wiring has its own
+test.
+
+Container (Debian with systemd, a real `hikyo` user with its own group, throwaway keys; red
+at f5c8366f9, green at b448bd1b8; later commits change tests and docs only): with a
+terminal, `y` repaired the three files to `hikyo:hikyo` 0600 (the lock was 0640), logged
+them and the upgrade completed; `n` printed the steps and stopped with the service running;
+without a terminal it printed the steps and stopped, and after the printed `chown -h` the
+upgrade completed. A root check record in the store's place was not touched and was named
+to inspect by hand, while the floor and lock were repaired. The cases from round 4 (shared
+folder, no folder, planted link, planted pipe, deleted floor) still pass. On red, every
+leftover case refused, with or without a terminal.
+
 Hosted CI: `scripts/ci/test-host-upgrade.sh` now also builds the `internal/bridgerevocation`
 test binary and runs it as root in the same pinned Alpine container and limits, so the
 root-only tests run in CI. The `hikyo upgrade` container cases still need the throwaway-key
