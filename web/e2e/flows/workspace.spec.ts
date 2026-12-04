@@ -817,7 +817,7 @@ pairingTest.describe('manual remote pairing', () => {
       await codeElement.waitFor({ state: 'visible' });
       const code = (await codeElement.textContent()) ?? '';
       // Boolean assertions keep secret values out of failure diagnostics.
-      expect(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){12}$/.test(code), 'the generated code has its grouped form').toBe(true);
+      expect(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){13}$/.test(code), 'the generated code has its grouped form').toBe(true);
       await requester.getByRole('button', { name: 'Hide pairing code' }).click();
       await expect(codeElement).toHaveCount(0);
       await expect(requester.getByText(/Your local continuation is still held/)).toBeVisible();
