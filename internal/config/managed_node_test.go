@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/testutil/pqtls"
 )
 
 func managedNodeTestValues() map[string]string {
@@ -113,8 +115,10 @@ func TestManagedOriginFollowsEffectiveNodeUnlessExplicit(t *testing.T) {
 
 func TestManagedNodeSeedImportsExactContentsOnceAndAppliesWithoutSourceFiles(t *testing.T) {
 	cert, key := managedNodeTestTLS(t)
+	pq := pqtls.New(t, pqtls.MLDSA65, pqtls.MLDSA65)
 	contents := map[string]string{
 		"HIKYO_TLS_CERT_FILE": "\n" + cert, "HIKYO_TLS_KEY_FILE": key + "\n",
+		"HIKYO_TLS_PQ_CERT_FILE": string(pq.CertPEM), "HIKYO_TLS_PQ_KEY_FILE": string(pq.KeyPEM),
 		"HIKYO_ADAPTER_EGRESS_POLICY_FILE": `{ "https://adapter.example": ["10.1.2.3/8"] }`,
 		"HIKYO_OIDC_EGRESS_POLICY_FILE":    `{ "https://identity.example": ["192.168.0.0/16"] }`,
 		"HIKYO_DYNAMIC_EGRESS_POLICY_FILE": `{ "postgres://operator@db.example/app": ["10.0.0.0/8"] }`,
@@ -168,6 +172,9 @@ func TestManagedNodeSeedImportsExactContentsOnceAndAppliesWithoutSourceFiles(t *
 	}
 	if effective.TLSCertFile != "" || effective.TLSKeyFile != "" || effective.TLSCertPEM != "\n"+cert || effective.TLSKeyPEM != key+"\n" {
 		t.Fatal("managed TLS did not retain exact content and clear source paths")
+	}
+	if effective.TLSPQCertFile != "" || effective.TLSPQKeyFile != "" || effective.TLSPQCertPEM != string(pq.CertPEM) || effective.TLSPQKeyPEM != string(pq.KeyPEM) {
+		t.Fatal("managed post-quantum TLS pair was not retained")
 	}
 	if effective.AdapterEgressPolicy["https://adapter.example"][0].String() != "10.0.0.0/8" || effective.Store.DSN != cfg.Store.DSN || effective.Store.PostgresPoolMax != 7 {
 		t.Fatal("node policy or bootstrap engine/DSN changed")

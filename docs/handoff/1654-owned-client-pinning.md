@@ -1,5 +1,8 @@
 # Owned-client post-quantum pinning and dual chains (#1654)
 
+Status: **implemented on the branch, not merged.** Independent review, hosted CI
+and owner confirmation of DEC-23 are outstanding.
+
 Branch `dunky13/owned-client-pq-pinning`, stacked on
 `dunky13/tls-strict-default-profile` (PR #1671, base commit `b36ea0f49`).
 Merge #1671 first. If it changes, merge its branch into this one with
@@ -29,16 +32,19 @@ review-derived and **pending owner confirmation**.
 ## Owner decisions
 
 1. DEC-23 is still pending confirmation (item 4 of the ADR's pending list).
-2. Strict now refuses classical SPKI entries that already exist, including ones
-   established under #1127 or #1671. `compat` entries keep working, degraded.
-   Recommendation: keep; this is what DEC-23 says.
+2. Existing pins keep working, degraded, in `compat`, which covers every entry
+   without a recorded profile. The exception is an entry that explicitly records
+   `strict` (a #1127 bundle opt-in, or the unmerged #1671 default) with a
+   classical leaf: it is now refused. #1654 says that path "must refuse classical
+   leaves in strict mode" and DEC-23 states no carve-out.
 3. `system-ca` under strict still accepts classical chains. Refusing it would
    break every public-CA install. Recommendation: keep until public CAs issue
    ML-DSA, and record it as part of E-18 or E-20.
 4. An ML-DSA-65 leaf SPKI pin is accepted under strict. E-20 says pin-based
    clients carry no authenticity claim; confirm whether a PQ leaf pin may.
-5. Client degraded state is immediate, local and unaudited. The server cannot see
-   a client's pin, so there is no audit event or 180-day anchor.
+5. Client degraded state is immediate, local and unaudited, and there is no
+   `hikyo doctor` finding: doctor reports server state, and the server cannot see
+   a client's pin. The CLI profile downgrade from #1671 is local the same way.
 
 ## Residuals
 
@@ -52,7 +58,6 @@ review-derived and **pending owner confirmation**.
 - WireGuard with a pre-shared key is documented only.
 - Removing the PQ pair is a node configuration change with no dedicated
   downgrade event.
-- No `hikyo doctor` finding for a client's classical pin.
 - Older CLI releases cannot read a trust store with a `pq-ca` entry (fail closed).
 - A `pq-ca` probe against a classical-only server reports a connection failure
   that carries the TLS error, not a dedicated refusal message.

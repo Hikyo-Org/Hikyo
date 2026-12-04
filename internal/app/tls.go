@@ -130,7 +130,7 @@ func (c *managedCertificate) logConfigured(log *slog.Logger) {
 // authentication describes what is configured, never what a client verified.
 func (c *managedCertificate) authentication() string {
 	if c.pq == nil {
-		return "classical certificate chain only; owned clients cannot authenticate this listener against a post-quantum attacker"
+		return "classical certificate chain; reported separately"
 	}
 	return "ML-DSA-65 chain for clients that can use it, classical chain otherwise"
 }
