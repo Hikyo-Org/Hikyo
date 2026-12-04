@@ -52,10 +52,12 @@ const (
 // CompatDegradedFrom. DEC-05 (amended) counts 180 days from the first release
 // containing this change.
 // shortcut: that date is unknown before the release, so the constant counts from
-// 2026-12-04, which can only be early; move it (and CompatWarning) when released.
-const CompatWarning = "config rollout: this enrollment is the Ed25519-only compatibility authority; re-enroll the strict authority (docs/operations/config-rollout-authority.md), diagnostics report it as degraded from 2027-06-02"
-
+// 2026-12-04, which can only be early; move it to release date plus 180 days when
+// the release is cut, together with the same date for webhook protocol 1 (#1664).
 var CompatDegradedFrom = time.Date(2027, time.June, 2, 0, 0, 0, 0, time.UTC)
+
+// CompatWarning is the startup warning for a compatibility enrollment.
+var CompatWarning = "config rollout: this enrollment is the Ed25519-only compatibility authority; re-enroll the strict authority (docs/operations/config-rollout-authority.md), diagnostics report it as degraded from " + CompatDegradedFrom.Format(time.DateOnly)
 
 // CompatDegraded reports whether a compatibility enrollment is past its deadline.
 func CompatDegraded(now time.Time) bool { return !now.Before(CompatDegradedFrom) }

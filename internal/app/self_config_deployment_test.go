@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/configrollout"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
@@ -608,5 +609,26 @@ func TestCompatRolloutAuthorityNeedsAnEnrollment(t *testing.T) {
 		if got := compatRolloutAuthority(c.deployment); got != c.want {
 			t.Errorf("%s: compatibility = %v, want %v", name, got, c.want)
 		}
+	}
+}
+
+func TestCompatRolloutAuthorityIsAudited(t *testing.T) {
+	provider, srv, _ := deploymentAdapterFixture(t, false)
+	sc := store.Config{Engine: store.EngineSQLite, Path: provider.cfg.Store.Path}
+	count := func() int64 { return countInstanceEvents(t, sc, string(audit.EventConfigRolloutAuthorityCompat)) }
+
+	provider.enrollment.Authority = &configrollout.Authority{}
+	if err := reportCompatRolloutAuthority(t.Context(), testLogger(), srv.db, provider); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(); got != 0 {
+		t.Fatalf("strict authority wrote %d compatibility events", got)
+	}
+	provider.enrollment.Authority = nil
+	if err := reportCompatRolloutAuthority(t.Context(), testLogger(), srv.db, provider); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(); got != 1 {
+		t.Fatalf("compatibility authority wrote %d events, want 1", got)
 	}
 }

@@ -470,6 +470,11 @@ class Fixture:
         self.kube("rollout", "status", "deployment/hikyo-hikyo", "--timeout=180s")
         self.enroll()
 
+    def authority_key_ids(self):
+        output = self.run("go", "run", "-p", "2", "./cmd/hikyo", "config-rollout", "--print-authority-ids",
+                          "--authority-public-key", str(self.work / "authority.pub"), timeout=600)
+        return [line.split()[1] for line in output.decode().splitlines()]
+
     def enroll(self):
         if self.values["rollout"].get("enrolled"):
             # Reusing a prepared fixture must not reapply Helm's initial source
@@ -483,10 +488,10 @@ class Fixture:
                         "deploymentUID": self.get("deployment", "hikyo-hikyo")["metadata"]["uid"],
                         "authorityPublicKey": (self.work / "authority.pub").read_text(),
                         "authorityExistingSecret": "rollout-authority",
-                        "authority": {"compat": True},
                         "initialDatabaseSource": "primary", "initialRootSource": "primary",
                         "databaseSources": {alias: {"name": "database-" + alias, "key": "HIKYO_DB"} for alias in ("primary", "next")},
                         "rootSources": {alias: {"name": "root-" + alias, "key": "root-key"} for alias in ("primary", "next")}})
+        rollout["authority"] = {"compat": False, "keyIDs": self.authority_key_ids()}
         for suffix in ("command", "response", "journal"):
             rollout[suffix + "SecretUID"] = self.get("secret", "hikyo-hikyo-rollout-" + suffix)["metadata"]["uid"]
         rollout["leaseUID"] = self.get("lease", "hikyo-hikyo-rollout")["metadata"]["uid"]
@@ -514,8 +519,16 @@ class Fixture:
         for alias in ("primary", "next"):
             self.secret("database-" + alias, {"HIKYO_DB": (dsn + "&application_name=" + alias).encode()})
             self.secret("root-" + alias, {"root-key": secrets.token_hex(32).encode()})
-        openssl("genpkey", "-algorithm", "ED25519", "-out", str(self.work / "authority.key"))
-        openssl("pkey", "-in", str(self.work / "authority.key"), "-pubout", "-out", str(self.work / "authority.pub"))
+        # The strict dual authority, generated as the operator runbook does. Hikyo
+        # accepts only the seed-only ML-DSA-65 form.
+        parts = {"ed25519": ["-algorithm", "ED25519"],
+                 "mldsa65": ["-algorithm", "ML-DSA-65", "-provparam", "ml-dsa.output_formats=seed-only"]}
+        for name, options in parts.items():
+            key = str(self.work / f"authority-{name}.key")
+            openssl("genpkey", *options, "-out", key)
+            openssl("pkey", "-in", key, "-pubout", "-out", str(self.work / f"authority-{name}.pub"))
+        for suffix in ("key", "pub"):
+            self.private("authority." + suffix, b"".join((self.work / f"authority-{name}.{suffix}").read_bytes() for name in parts))
         self.secret("rollout-authority", {"authority.key": (self.work / "authority.key").read_bytes()})
         container = {"name": "postgres", "image": "postgres:18@sha256:06cad38a5d9f5d24b4d83d86def30795d5e4b757fedbf5281172b576dedcd941",
                      "args": ["-c", "ssl=on", "-c", "ssl_cert_file=/tls/tls.crt", "-c", "ssl_key_file=/tls/tls.key"],

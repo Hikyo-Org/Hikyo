@@ -13,7 +13,8 @@ This applies only to Helm installs with `rollout.enrolled: true`. The chart now
 enrolls the strict (Ed25519 plus ML-DSA-65) authority by default. If your
 enrollment has one Ed25519 key, set `rollout.authority.compat: true` before
 upgrading, otherwise the chart refuses to render. The rendered enrollment does
-not change. The server and controller log a warning, and from 2027-06-02
+not change. The server and controller log a warning, each server start records
+`config_rollout.authority_compat` in the instance audit trail, and from 2027-06-02
 diagnostics report the instance as degraded. To move to strict, follow
 `docs/operations/config-rollout-authority.md` in the repository. See
 [Configuration rollouts](/docs/configuration-rollouts/).

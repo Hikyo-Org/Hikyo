@@ -17,7 +17,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/config"
-	"github.com/Hikyo-Org/hikyo/internal/configrollout"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 	"github.com/Hikyo-Org/hikyo/internal/localsocket"
@@ -362,8 +361,8 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 		return nil, fmt.Errorf("boot: deployment enrollment unavailable")
 	}
 	bootstrapAuth.SelfConfig = selfConfig
-	if compatRolloutAuthority(selfConfig.Deployment) {
-		log.Warn(configrollout.CompatWarning)
+	if err := reportCompatRolloutAuthority(ctx, log, db, selfConfig.Deployment); err != nil {
+		return nil, fmt.Errorf("boot: refusing to serve: audit compatibility rollout authority: %w", err)
 	}
 	bundle, err := selfConfig.ResolveRuntimeBundle(ctx)
 	if err != nil {

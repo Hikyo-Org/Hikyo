@@ -1753,6 +1753,9 @@ var bootKeyringOps = map[StoreOp]bool{
 	StoreKeysInsertMaster:               true,
 	StoreKeysInsertTier3:                true,
 	StoreKeysInsertScopeGeneration:      true,
+	// The one boot audit row: config_rollout.authority_compat (tenant-isolation
+	// amendment 2026-12-04). systemSiteEvents confines it to that type.
+	StoreAuditInstanceInsert: true,
 }
 
 // Class is the probe classification (tenant-isolation ADR § enforcement
@@ -6030,6 +6033,7 @@ var systemSiteEvents = map[SystemSite][]audit.EventType{
 	// Managed-data migration emits below the runtime store surface, under the
 	// exact SchemaApplied session fence. SiteMigration retains no runtime doors.
 	SiteMigration:          {audit.EventSelfConfigMigrated},
+	SiteBoot:               {audit.EventConfigRolloutAuthorityCompat},
 	SiteSelfConfigRecovery: {audit.EventSelfConfigRecovered},
 	SiteSelfConfigRuntime:  {audit.EventSelfConfigApplied, audit.EventSelfConfigRecoveryFenced, audit.EventSelfConfigTestCompleted},
 	SiteEscrow:             {audit.EventRootEscrowVerified},

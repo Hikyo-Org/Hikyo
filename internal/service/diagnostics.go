@@ -103,7 +103,7 @@ func (s *Retention) diagnosticHealth(meta store.OpsMetadata, instance, incarnati
 		add("argon2-floor", "unknown", "Boot-validated Argon2id policy is unavailable")
 	}
 	if s.Diagnostics != nil && s.Diagnostics.CompatRolloutAuthority && configrollout.CompatDegraded(s.now()) {
-		add("rollout-authority", "warn", "Degraded: configuration rollout still trusts the Ed25519-only compatibility authority past its 2027-06-02 deadline; re-enroll the strict authority")
+		add("rollout-authority", "warn", "Degraded: configuration rollout still trusts the Ed25519-only compatibility authority past its "+configrollout.CompatDegradedFrom.Format(time.DateOnly)+" deadline; re-enroll the strict authority")
 	}
 	return h
 }

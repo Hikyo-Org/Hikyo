@@ -36,8 +36,9 @@ Host, GitOps and multi-member HA bootstrap providers are not implemented.
    `rollout.authorityPublicKey`. Never reuse the Hikyo root key. The chart
    enrolls the strict profile by default: list both key ids in
    `rollout.authority.keyIDs`. An existing Ed25519-only enrollment must set
-   `rollout.authority.compat: true` before upgrading the chart; it logs a warning
-   and is reported as degraded from 2027-06-02. Enroll, rotate and retire only
+   `rollout.authority.compat: true` before upgrading the chart; it logs a warning,
+   records `config_rollout.authority_compat` in the instance audit trail at each
+   server start, and is reported as degraded from 2027-06-02. Enroll, rotate and retire only
    as described in the repository's `docs/operations/config-rollout-authority.md`.
 3. Record the actual Deployment, command/response/journal Secret and Lease UIDs.
    Fill `rollout.deploymentUID`, `commandSecretUID`, `responseSecretUID`,

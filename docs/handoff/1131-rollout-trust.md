@@ -39,10 +39,14 @@ Where it differs, this section replaces the older text below.
 - Release follow-up: move `CompatDegradedFrom` to the first containing
   release date plus 180 days (DEC-05 amended); it currently counts from
   2026-12-04, as the #1130 pairing branch does.
-- Not implemented: no audit record for declaring `compat` (DEC-05 amended calls
-  it an audited downgrade; the chart value is only explicit).
-- Not run: a live kind rehearsal of a strict enrollment (the kind script
-  enrolls compatibility).
+- Done (review repair): each server boot under `compat` writes
+  `config_rollout.authority_compat` to the instance trail and refuses to serve if
+  it cannot. This adds one door to the `boot` system site (tenant-isolation
+  amendment 2026-12-04). The controller has no datastore and only logs.
+- Done (review repair): the kind script now enrolls the strict dual authority.
+- Not run: the live kind rehearsal itself. No CI workflow invokes
+  `check-config-rollout-kind.py`; it is a manual run (see
+  `scripts/ci/CONFIG_ROLLOUT_KIND.md`).
 
 ## Review repair round (2026-11-03)
 

@@ -91,7 +91,10 @@ rollout:
 It renders the same enrollment as before. Nothing switches in band: the only way
 to strict is the re-enrollment below, run by an operator (DEC-20). While an
 enrollment stays on compatibility, the server and the controller log a warning at
-startup. DEC-05 (amended) allows 180 days from the first release containing this
+startup. Each server boot also writes one `config_rollout.authority_compat` event
+to the instance audit trail, with `owner_instance_id` and `enrollment_id`; the
+server refuses to start if it cannot write it. The controller has no datastore
+and only logs. DEC-05 (amended) allows 180 days from the first release containing this
 change. That date is not known yet, so the build carries **2027-06-02** (180 days
 from 2026-12-04), which can only be early. From that date instance
 diagnostics also report a `rollout-authority` finding with severity `warn`,

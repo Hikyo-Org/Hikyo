@@ -43,6 +43,8 @@ func runConfigRollout(ctx context.Context, args []string, stderr io.Writer) int 
 		return 1
 	}
 	if enrollment.Authority == nil {
+		// Log only: the controller has no datastore. The server audits the
+		// downgrade (config_rollout.authority_compat) at its own boot.
 		fmt.Fprintln(stderr, "warning: "+configrollout.CompatWarning)
 	}
 	publicRaw, err := readRolloutInstalled(*publicPath)

@@ -19,6 +19,9 @@ type EventType string
 // the surfaces that replace them — #47/#48/#54/#55 — under the completeness
 // invariant, which forces every newly registered operation to map here).
 const (
+	// config_rollout.authority_compat is the audited half of the DEC-05 downgrade:
+	// one per server boot while the Ed25519-only rollout authority is in effect.
+	EventConfigRolloutAuthorityCompat         EventType = "config_rollout.authority_compat"
 	EventSelfConfigMigrated                   EventType = "self_config.migrated"
 	EventSelfConfigResumed                    EventType = "self_config.resumed"
 	EventSelfConfigTargetCommitted            EventType = "self_config.target_committed"
@@ -2074,6 +2077,11 @@ var registry = map[EventType]TypeSpec{
 			"scope":      {Kind: KindString, Required: true},
 			"rows_moved": {Kind: KindInt, Required: true},
 		},
+	},
+	EventConfigRolloutAuthorityCompat: {
+		SchemaVersion: 1, Retention: RetentionSecurity,
+		Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true},
+		Schema: Schema{"owner_instance_id": {Kind: KindString, Required: true}, "enrollment_id": {Kind: KindString, Required: true}},
 	},
 	EventRootEscrowVerified: {
 		SchemaVersion: 1, Retention: RetentionSecurity,

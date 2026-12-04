@@ -10,6 +10,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -70,6 +71,16 @@ var _ service.BootstrapDeployment = (*bootstrapDeployment)(nil)
 func compatRolloutAuthority(deployment service.BootstrapDeployment) bool {
 	installed, ok := deployment.(*bootstrapDeployment)
 	return ok && installed.enrollment.Authority == nil
+}
+
+// reportCompatRolloutAuthority warns about and audits the compatibility
+// authority. Boot calls it once; a downgrade that cannot be audited fails boot.
+func reportCompatRolloutAuthority(ctx context.Context, log *slog.Logger, db *store.DB, deployment service.BootstrapDeployment) error {
+	if !compatRolloutAuthority(deployment) {
+		return nil
+	}
+	log.Warn(configrollout.CompatWarning)
+	return service.RecordCompatRolloutAuthority(ctx, db, deployment.Identity())
 }
 
 func configureBootstrapDeployment(ctx context.Context, cfg *config.Config, db *store.DB, kr *crypto.Keyring) (service.BootstrapDeployment, error) {
