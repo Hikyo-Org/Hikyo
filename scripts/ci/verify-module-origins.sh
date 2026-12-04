@@ -76,7 +76,7 @@ download() {
 		GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=-modcacherw \
 		GOPROXY=direct GOSUMDB=off GONOPROXY= GONOSUMDB= GOPRIVATE= GOINSECURE= \
 		GOPATH="$tmp/gopath" GOMODCACHE="$tmp/modcache" \
-		"$gobin" mod download -json "$1")
+		"$gobin" mod download -x -json "$1")
 }
 
 checked=0
@@ -97,9 +97,19 @@ while read -r module version want extra <&3; do
 	if [ ! -f "$result" ]; then
 		attempt=1
 		# An unreachable origin fails the check: unverified is not verified.
-		until download "$query" >"$result.partial"; do
+		while :; do
+			status=0
+			download "$query" >"$result.partial" 2>"$tmp/trace" || status=$?
+			# direct mode follows a `mod` go-import tag to a module proxy. -json
+			# Origin comes from that proxy, so judge by the requests go itself logs.
+			if grep -E '^# get .*/@(v/|latest)' "$tmp/trace" >&2; then
+				printf 'module origins: the origin of %s sends go to a module proxy\n' "$query" >&2
+				exit 1
+			fi
+			[ "$status" -ne 0 ] || break
 			if [ "$attempt" -ge 3 ]; then
 				printf 'module origins: cannot fetch %s from its origin\n' "$query" >&2
+				tail -n 20 "$tmp/trace" >&2
 				cat "$result.partial" >&2
 				exit 1
 			fi

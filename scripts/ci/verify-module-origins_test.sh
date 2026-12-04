@@ -18,7 +18,13 @@ fi
 # No ambient Git rewrite may redirect an origin.
 [ "$GIT_CONFIG_GLOBAL" = /dev/null ] && [ "$GIT_CONFIG_NOSYSTEM" = 1 ] || exit 9
 [ -z "$(git config --get-regexp '^url\.')" ] || exit 9
-[ "$4" != example.com/unreachable@v1.0.0 ] || exit 1
+# Only -x shows a fetch that went through a module proxy.
+[ "$3" = -x ] || exit 9
+[ "$5" != example.com/unreachable@v1.0.0 ] || exit 1
+printf '# get https://example.com/new?go-get=1\n' >&2
+if [ "$5" = example.com/mirrored@v1.0.0 ]; then
+	printf '# get https://proxy.invalid/example.com/mirrored/@v/v1.0.0.info\n' >&2
+fi
 printf '{"Sum":"h1:zip","GoModSum":"h1:mod"}\n'
 STUB
 printf '#!/bin/sh\n' >"$work/bin/sleep"
@@ -67,6 +73,8 @@ rm "$repo/tool/go.sum"
 expect_refusal 'a changed existing pin' 'MISMATCH example.com/old@v1.0.0 Sum'
 printf 'example.com/unreachable v1.0.0 h1:zip\n' >"$repo/go.sum"
 expect_refusal 'an unreachable origin' 'cannot fetch'
+printf 'example.com/mirrored v1.0.0 h1:zip\n' >"$repo/go.sum"
+expect_refusal 'an origin that names a module proxy' 'sends go to a module proxy'
 printf 'example.com/new v1.0.0\n' >"$repo/go.sum"
 expect_refusal 'a malformed line' 'malformed go.sum line'
 printf '%s\n' '-example.com/flag v1.0.0 h1:zip' >"$repo/go.sum"
