@@ -11,8 +11,6 @@ import (
 	"net/http"
 	"sync"
 	"testing"
-
-	"github.com/Hikyo-Org/hikyo/internal/testutil/pqtls"
 )
 
 // PeerOptions selects the server side of a real, in-process TLS peer. The zero
@@ -108,7 +106,7 @@ func StartPeer(t testing.TB, options PeerOptions) *Peer {
 	}
 	var certPEM, keyPEM []byte
 	if options.PQ {
-		chain := pqtls.New(t, pqtls.MLDSA65, pqtls.MLDSA65, hosts...)
+		chain := NewChain(t, MLDSA65, MLDSA65, hosts...)
 		certPEM, keyPEM = append(chain.CertPEM, chain.AnchorPEM...), chain.KeyPEM
 	} else {
 		certPEM, keyPEM, _ = MintServerCert(t, hosts...)

@@ -29,6 +29,10 @@ Other changes:
 - A new CLI trust entry for an `https` origin is written `strict`. Established
   entries do not change. If the origin sits behind a proxy without hybrid TLS,
   establish it with `--tls-profile compat`.
+- A `strict` entry refuses an SPKI pin on a classical key. Runners that import a
+  classical `spki_pin` bundle into empty CLI state must add
+  `"tls_profile": "compat"` to it, or move to
+  [ML-DSA-65 trust](/docs/contexts/#authenticate-the-server-with-ml-dsa-65).
 - The MCP Compose reference now uses TLS between the proxy and Hikyo and limits
   the proxy to TLS 1.3. It needs three new backend certificate files; see
   [MCP](/docs/mcp/#docker-compose).

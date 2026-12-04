@@ -5,13 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/Hikyo-Org/hikyo/internal/testutil/pqtls"
 )
 
 func TestPostQuantumListenerPairValidation(t *testing.T) {
 	classicalCert, classicalKey := managedNodeTestTLS(t)
-	pq := pqtls.New(t, pqtls.MLDSA65, pqtls.MLDSA65)
+	pqCert, pqKey := managedNodeTestPQTLS(t)
 	node := func(extra map[string]string) error {
 		values := managedNodeTestValues()
 		maps.Copy(values, extra)
@@ -19,7 +17,7 @@ func TestPostQuantumListenerPairValidation(t *testing.T) {
 	}
 	good := map[string]string{
 		"HIKYO_TLS_CERT_PEM": classicalCert, "HIKYO_TLS_KEY_PEM": classicalKey,
-		"HIKYO_TLS_PQ_CERT_PEM": string(pq.CertPEM), "HIKYO_TLS_PQ_KEY_PEM": string(pq.KeyPEM),
+		"HIKYO_TLS_PQ_CERT_PEM": pqCert, "HIKYO_TLS_PQ_KEY_PEM": pqKey,
 	}
 	if err := node(good); err != nil {
 		t.Fatalf("valid dual chain: %v", err)
@@ -41,7 +39,7 @@ func TestPostQuantumListenerPairValidation(t *testing.T) {
 	paths := map[string]string{}
 	for name, content := range map[string]string{
 		"HIKYO_TLS_CERT_FILE": classicalCert, "HIKYO_TLS_KEY_FILE": classicalKey,
-		"HIKYO_TLS_PQ_CERT_FILE": string(pq.CertPEM), "HIKYO_TLS_PQ_KEY_FILE": string(pq.KeyPEM),
+		"HIKYO_TLS_PQ_CERT_FILE": pqCert, "HIKYO_TLS_PQ_KEY_FILE": pqKey,
 	} {
 		paths[name] = filepath.Join(t.TempDir(), name)
 		if err := os.WriteFile(paths[name], []byte(content), 0o600); err != nil {

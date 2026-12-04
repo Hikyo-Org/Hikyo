@@ -6,15 +6,15 @@ import (
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
-	"github.com/Hikyo-Org/hikyo/internal/testutil/pqtls"
 	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
+	"github.com/Hikyo-Org/hikyo/internal/tlstest"
 )
 
 // DEC-23 dual chains: the listener picks per ClientHello, and an owned client
 // that requires ML-DSA-65 gets nothing from a downgrade to the classical chain.
 func TestListenerSelectsTheChainPerClientHello(t *testing.T) {
-	classical := pqtls.New(t, pqtls.ECDSA, pqtls.ECDSA, "localhost", "pq.localhost")
-	pq := pqtls.New(t, pqtls.MLDSA65, pqtls.MLDSA65, "pq.localhost")
+	classical := tlstest.NewChain(t, tlstest.ECDSA, tlstest.ECDSA, "localhost", "pq.localhost")
+	pq := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65, "pq.localhost")
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(classical.AnchorPEM)
 	roots.AppendCertsFromPEM(pq.AnchorPEM)
@@ -74,22 +74,22 @@ func TestListenerSelectsTheChainPerClientHello(t *testing.T) {
 }
 
 func TestListenerRefusesAnUnusablePostQuantumPair(t *testing.T) {
-	classical := pqtls.New(t, pqtls.ECDSA, pqtls.ECDSA)
+	classical := tlstest.NewChain(t, tlstest.ECDSA, tlstest.ECDSA)
 	primary, err := newManagedCertificate(string(classical.CertPEM), string(classical.KeyPEM), tlspolicy.ProfileStrict)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, chain := range map[string]pqtls.Chain{
+	for name, chain := range map[string]tlstest.Chain{
 		"classical leaf":              classical,
-		"classical leaf, PQ anchor":   pqtls.New(t, pqtls.MLDSA65, pqtls.ECDSA),
-		"PQ leaf, classical issuer":   pqtls.New(t, pqtls.ECDSA, pqtls.MLDSA65),
-		"weaker ML-DSA parameter set": pqtls.New(t, pqtls.MLDSA65, pqtls.MLDSA44),
+		"classical leaf, PQ anchor":   tlstest.NewChain(t, tlstest.MLDSA65, tlstest.ECDSA),
+		"PQ leaf, classical issuer":   tlstest.NewChain(t, tlstest.ECDSA, tlstest.MLDSA65),
+		"weaker ML-DSA parameter set": tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA44),
 	} {
 		if _, err := primary.withPQ(string(chain.CertPEM), string(chain.KeyPEM)); err == nil {
 			t.Fatalf("%s: accepted as the post-quantum pair", name)
 		}
 	}
-	pq := pqtls.New(t, pqtls.MLDSA65, pqtls.MLDSA65)
+	pq := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65)
 	var plaintext *managedCertificate
 	if _, err := plaintext.withPQ(string(pq.CertPEM), string(pq.KeyPEM)); err == nil {
 		t.Fatal("a post-quantum pair without the primary pair must fail closed")

@@ -7,14 +7,14 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Hikyo-Org/hikyo/internal/testutil/pqtls"
+	"github.com/Hikyo-Org/hikyo/internal/tlstest"
 )
 
 // DEC-23: a CA bundle of ML-DSA-65 anchors makes the operator refuse any server
 // that is not authenticated by an ML-DSA-65 chain.
 func TestOperatorPostQuantumBundle(t *testing.T) {
-	pq := pqtls.New(t, pqtls.MLDSA65, pqtls.MLDSA65)
-	serve := func(chain pqtls.Chain) (string, *int) {
+	pq := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65)
+	serve := func(chain tlstest.Chain) (string, *int) {
 		hits := new(int)
 		server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { *hits++ }))
 		server.TLS = &tls.Config{Certificates: []tls.Certificate{chain.Pair}}
@@ -23,18 +23,18 @@ func TestOperatorPostQuantumBundle(t *testing.T) {
 		return server.URL, hits
 	}
 	for name, tc := range map[string]struct {
-		served pqtls.Chain
+		served tlstest.Chain
 		bundle []byte
 		pq, ok bool
 	}{
 		"ML-DSA chain":                      {pq, pq.AnchorPEM, true, true},
-		"another ML-DSA anchor":             {pqtls.New(t, pqtls.MLDSA65, pqtls.MLDSA65), pq.AnchorPEM, true, false},
-		"classical leaf under a PQ anchor":  {pqtls.Chain{}, nil, true, false},
-		"mixed bundle stays classical mode": {pq, slices.Concat(pq.AnchorPEM, pqtls.New(t, pqtls.ECDSA, pqtls.ECDSA).AnchorPEM), false, true},
+		"another ML-DSA anchor":             {tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65), pq.AnchorPEM, true, false},
+		"classical leaf under a PQ anchor":  {tlstest.Chain{}, nil, true, false},
+		"mixed bundle stays classical mode": {pq, slices.Concat(pq.AnchorPEM, tlstest.NewChain(t, tlstest.ECDSA, tlstest.ECDSA).AnchorPEM), false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if tc.bundle == nil {
-				tc.served = pqtls.New(t, pqtls.MLDSA65, pqtls.ECDSA)
+				tc.served = tlstest.NewChain(t, tlstest.MLDSA65, tlstest.ECDSA)
 				tc.bundle = tc.served.AnchorPEM
 			}
 			url, hits := serve(tc.served)

@@ -1,6 +1,7 @@
-// Package pqtls builds throwaway server chains for transport-authentication
-// tests. Keys are generated per call and never persisted.
-package pqtls
+package tlstest
+
+// Server chains for transport-authentication tests. Keys are generated per call
+// and never persisted.
 
 import (
 	"crypto"
@@ -34,7 +35,7 @@ type Chain struct {
 	Pair                       tls.Certificate
 }
 
-func generate(t testing.TB, algorithm Key) crypto.Signer {
+func generateKey(t testing.TB, algorithm Key) crypto.Signer {
 	t.Helper()
 	var key crypto.Signer
 	var err error
@@ -52,12 +53,12 @@ func generate(t testing.TB, algorithm Key) crypto.Signer {
 	return key
 }
 
-// New issues an anchor of one algorithm and a leaf of another for names, which
+// NewChain issues an anchor of one algorithm and a leaf of another for names, which
 // default to 127.0.0.1 and localhost.
-func New(t testing.TB, anchor, leaf Key, names ...string) Chain {
+func NewChain(t testing.TB, anchor, leaf Key, names ...string) Chain {
 	t.Helper()
 	now := time.Now()
-	anchorKey, leafKey := generate(t, anchor), generate(t, leaf)
+	anchorKey, leafKey := generateKey(t, anchor), generateKey(t, leaf)
 	root := &x509.Certificate{
 		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "fixture anchor"},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour),

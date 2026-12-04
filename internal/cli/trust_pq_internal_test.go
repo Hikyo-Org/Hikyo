@@ -10,12 +10,12 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Hikyo-Org/hikyo/internal/testutil/pqtls"
 	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
+	"github.com/Hikyo-Org/hikyo/internal/tlstest"
 )
 
 // pqServer serves one fixture pair and counts requests that reached it.
-func pqServer(t *testing.T, chain pqtls.Chain) (string, *atomic.Int32) {
+func pqServer(t *testing.T, chain tlstest.Chain) (string, *atomic.Int32) {
 	t.Helper()
 	var requests atomic.Int32
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -41,24 +41,24 @@ func get(t *testing.T, entry TrustEntry) (*Client, error) {
 // DEC-23: pq-ca trust accepts only an ML-DSA-65 path to its own anchor, and a
 // downgraded or substituted server never receives a request.
 func TestPQCATrust(t *testing.T) {
-	good := pqtls.New(t, pqtls.MLDSA65, pqtls.MLDSA65)
+	good := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65)
 	for name, tc := range map[string]struct {
-		served pqtls.Chain
+		served tlstest.Chain
 		anchor []byte
 		ok     bool
 	}{
 		"ml-dsa chain":                   {good, good.AnchorPEM, true},
-		"classical server (downgrade)":   {pqtls.New(t, pqtls.ECDSA, pqtls.ECDSA), good.AnchorPEM, false},
-		"other ml-dsa anchor":            {pqtls.New(t, pqtls.MLDSA65, pqtls.MLDSA65), good.AnchorPEM, false},
+		"classical server (downgrade)":   {tlstest.NewChain(t, tlstest.ECDSA, tlstest.ECDSA), good.AnchorPEM, false},
+		"other ml-dsa anchor":            {tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65), good.AnchorPEM, false},
 		"classical leaf under pq anchor": {},
 		"unselected parameter set (44)":  {},
 	} {
 		switch name {
 		case "classical leaf under pq anchor":
-			mixed := pqtls.New(t, pqtls.MLDSA65, pqtls.ECDSA)
+			mixed := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.ECDSA)
 			tc.served, tc.anchor = mixed, mixed.AnchorPEM
 		case "unselected parameter set (44)":
-			weak := pqtls.New(t, pqtls.MLDSA65, pqtls.MLDSA44)
+			weak := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA44)
 			tc.served, tc.anchor = weak, weak.AnchorPEM
 		}
 		for _, profile := range []tlspolicy.Profile{tlspolicy.ProfileStrict, tlspolicy.ProfileCompat} {
@@ -75,8 +75,8 @@ func TestPQCATrust(t *testing.T) {
 }
 
 func TestPQCAEntryValidation(t *testing.T) {
-	pq := pqtls.New(t, pqtls.MLDSA65, pqtls.MLDSA65)
-	classical := pqtls.New(t, pqtls.ECDSA, pqtls.ECDSA)
+	pq := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65)
+	classical := tlstest.NewChain(t, tlstest.ECDSA, tlstest.ECDSA)
 	base := TrustEntry{Name: "a", Origin: "https://hikyo.example", TLSMode: TLSModePQCA, CAPEM: string(pq.AnchorPEM)}
 	if err := validateTrustEntry("a", base); err != nil {
 		t.Fatal(err)
@@ -100,11 +100,11 @@ func TestPQCAEntryValidation(t *testing.T) {
 // DEC-23: under strict a classical SPKI pin is refused even though it matches; a
 // pin on an ML-DSA-65 leaf works; compat keeps the old pin and reports it.
 func TestSPKIPinAlgorithm(t *testing.T) {
-	pq := pqtls.New(t, pqtls.MLDSA65, pqtls.MLDSA65)
-	classical := pqtls.New(t, pqtls.ECDSA, pqtls.ECDSA)
-	other := pqtls.New(t, pqtls.MLDSA65, pqtls.MLDSA65)
+	pq := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65)
+	classical := tlstest.NewChain(t, tlstest.ECDSA, tlstest.ECDSA)
+	other := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65)
 	for name, tc := range map[string]struct {
-		served, pinned pqtls.Chain
+		served, pinned tlstest.Chain
 		profile        tlspolicy.Profile
 		ok, degraded   bool
 	}{
@@ -144,8 +144,8 @@ func TestSPKIPinAlgorithm(t *testing.T) {
 // default before anything is recorded, and a provisioned classical pin is
 // refused before the first request. pq-ca establishment records the anchor.
 func TestEstablishOwnedTrust(t *testing.T) {
-	classical := pqtls.New(t, pqtls.ECDSA, pqtls.ECDSA)
-	pq := pqtls.New(t, pqtls.MLDSA65, pqtls.MLDSA65)
+	classical := tlstest.NewChain(t, tlstest.ECDSA, tlstest.ECDSA)
+	pq := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65)
 	origin, requests := pqServer(t, classical)
 
 	ios, state := pqTrustIO(t)

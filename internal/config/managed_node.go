@@ -2,13 +2,14 @@ package config
 
 import (
 	"bytes"
+	"crypto/mldsa"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 	"io"
 	"maps"
 	"math"
@@ -17,7 +18,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
@@ -296,8 +296,10 @@ func parseManagedNodeValues(base *Config, values map[string]string) (*Config, er
 		if node.TLSCertPEM == "" {
 			return nil, errors.New("managed post-quantum TLS pair requires the primary TLS pair")
 		}
-		if _, _, err := tlspolicy.ParsePQCertificatePEM([]byte(node.TLSPQCertPEM), []byte(node.TLSPQKeyPEM), time.Now()); err != nil {
-			return nil, errors.New("managed post-quantum TLS requires a current ML-DSA-65 certificate chain and matching private key")
+		// config is a leaf package: only the leaf algorithm is refused here. The
+		// listener walks the whole chain and its validity before activation.
+		if !mldsa65Leaf(node.TLSPQCertPEM) {
+			return nil, errors.New("managed post-quantum TLS requires an ML-DSA-65 server certificate")
 		}
 	}
 	node.AdapterEgressPolicy, err = parseManagedEgress(values["HIKYO_ADAPTER_EGRESS_POLICY_JSON"], "adapter")
@@ -313,6 +315,19 @@ func parseManagedNodeValues(base *Config, values map[string]string) (*Config, er
 		return nil, err
 	}
 	return &node, nil
+}
+
+func mldsa65Leaf(certificate string) bool {
+	block, _ := pem.Decode([]byte(certificate))
+	if block == nil {
+		return false
+	}
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return false
+	}
+	key, ok := leaf.PublicKey.(*mldsa.PublicKey)
+	return ok && key.Parameters() == mldsa.MLDSA65()
 }
 
 func validateManagedTLS(cert, key string) error {

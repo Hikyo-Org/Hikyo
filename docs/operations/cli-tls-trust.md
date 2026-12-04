@@ -30,8 +30,9 @@ Trust entries and provisioned bundles share these fields:
 | HTTPS, ML-DSA-65 private CA (#1654) | `pq-ca`, with `ca_pem` holding only ML-DSA-65 root certificates | Absent | Absent |
 | Existing loopback HTTP socket | Absent | Absent | Required for credential transport |
 
-Both also accept an optional `tls_profile` (#1127): omitted or `compat` keeps
-the table's behavior (an explicit empty string or `null` is refused, as it is for
+Both also accept an optional `tls_profile` (#1127). A new HTTPS entry that omits
+it is written `strict`, an established entry without it stays `compat`, and
+`compat` keeps the table's behavior (an explicit empty string or `null` is refused, as it is for
 `tls_mode`), and `strict` additionally requires TLS 1.3 and the hybrid
 `X25519MLKEM768` group on an HTTPS entry. It also refuses an SPKI pin on a
 classical key (#1654). It is allowed with any HTTPS mode,

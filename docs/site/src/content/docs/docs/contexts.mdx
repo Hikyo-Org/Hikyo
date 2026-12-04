@@ -69,8 +69,10 @@ the hostname and validity checks apply. A provisioned bundle carries the same
 root as `"tls_mode": "pq-ca"` with `"ca_pem"`. `--tls-mode spki` also works when
 the server key itself is ML-DSA-65.
 
-**A `strict` entry refuses an SPKI pin on a classical key**, including entries
-established before this rule. Move to one of the two options above. To do that,
+**A `strict` entry refuses an SPKI pin on a classical key.** That includes
+entries already recorded as `strict`, and every newly imported bundle that omits
+`tls_profile`, for example on a CI runner that starts with empty CLI state. Such
+a bundle needs `"tls_profile": "compat"` until the server has an ML-DSA-65 key. Move to one of the two options above. To do that,
 delete the entry with `hikyo context delete --instance <name>` and establish it
 again. `--tls-profile compat` is the explicit downgrade. A `compat` entry with a
 classical pin keeps working and each command prints a `degraded` warning. The

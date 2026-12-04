@@ -22,8 +22,10 @@ review-derived and **pending owner confirmation**.
   print a `degraded` warning once per command.
 - Operator client: a `caBundle` of only ML-DSA-65 roots requires a pure
   ML-DSA-65 chain; otherwise classical, logged `degraded` once per instance URL.
-- Shared checks in `internal/tlspolicy/pq.go`, using `internal/pki` and the Go
-  standard library. Test fixtures in `internal/testutil/pqtls`.
+- Shared checks in `internal/tlspolicy/pq.go`, including the certificate path
+  walk that `internal/pki` now calls. Test chains in `internal/tlstest`.
+- `internal/config` is a leaf package: managed validation refuses a classical
+  leaf; the full chain walk runs when the listener generation is built.
 - Docs: configuration, contexts, operator and managed configuration pages,
   transport policy, CLI trust operations, API/CLI ADR note.
 - No datastore migration. Open branches for #1664, #1670, #1671 and #1662 all
@@ -36,7 +38,10 @@ review-derived and **pending owner confirmation**.
    without a recorded profile. The exception is an entry that explicitly records
    `strict` (a #1127 bundle opt-in, or the unmerged #1671 default) with a
    classical leaf: it is now refused. #1654 says that path "must refuse classical
-   leaves in strict mode" and DEC-23 states no carve-out.
+   leaves in strict mode" and DEC-23 states no carve-out. **Highest impact:** a
+   newly imported provisioned bundle without `tls_profile` is `strict` (#1671),
+   so ephemeral CI runners with a classical `spki_pin` bundle are refused until
+   the bundle says `"tls_profile": "compat"`.
 3. `system-ca` under strict still accepts classical chains. Refusing it would
    break every public-CA install. Recommendation: keep until public CAs issue
    ML-DSA, and record it as part of E-18 or E-20.
