@@ -172,7 +172,7 @@ func preflightConfiguration(ctx context.Context, input ConfigurationPreflight, b
 			evidenceTarget = statement.TargetIdentity
 		}
 		var plan upgradecompat.Plan
-		if !preparing && admittedWith(state.Pending, evidence, statement) {
+		if !preparing && admittedWith(state, node.Identity(), evidence, statement) {
 			// As the gate resumes it: admission is not asked again, so expiry is not either.
 			plan, err = bundle.PlanAdmitted(source, evidenceTarget, statement.RouteSHA256, request.savedRoute(ctx))
 		} else {
@@ -221,8 +221,14 @@ func preflightConfiguration(ctx context.Context, input ConfigurationPreflight, b
 }
 
 // admittedWith reports that the recorded upgrade consumed exactly this evidence and, by the
-// gate's own rules in Run, may still resume or serve.
-func admittedWith(pending *upgrade.Operation, evidence backupreceipt.EvidenceMaterial, statement backupreceipt.Attestation) bool {
+// gate's own rules in Run, may still resume or serve with the build node. Where the gate plans
+// afresh instead (a healthy upgrade, not under maintenance, of another build than node), it
+// asks for admission again, expiry included, and so does this check.
+func admittedWith(state upgrade.State, node releaseidentity.Identity, evidence backupreceipt.EvidenceMaterial, statement backupreceipt.Attestation) bool {
+	pending := state.Pending
+	if pending != nil && pending.Phase == upgrade.Healthy && !state.Maintenance && state.Applied != (releaseidentity.Source{Release: node}) {
+		return false
+	}
 	return pending != nil && !pending.Invalidated && pending.Phase != upgrade.BackupPreparing && pending.Phase != upgrade.RestoreRequired &&
 		pending.Acceptance.Attestation != nil && pending.Acceptance.Attestation.EvidenceDigest == evidence.Digest() && pending.RouteDigest == statement.RouteSHA256
 }
