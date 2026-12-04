@@ -455,27 +455,53 @@ touched, a folder of a third user changes nothing) and
 `internal/app/revocation_repair_unix_test.go` (unattended repairs and logs, a terminal asks
 and yes or no decides, no terminal never repairs).
 
-Mutants of the repair, through overlays: 31 in total, 29 caught. The 21 in
+Mutants of the repair, through overlays: 31 in total, all caught (29 in round 5, b16 and w02
+in round 6). The 21 in
 `bridgerevocation` ran as root in pinned Alpine, the 5 policy ones on macOS and the 5 wiring
 ones in the Linux container below. Six root mutants were caught only after tests were added
 (919e08996, 67641f9b2): a link in place of the folder, a pipe as the lock, an empty store, an
 oversized floor, a Repair error ignored, and Repair called with no files. In the container,
 w01 (the `--maintenance-source` test replaced by true) repaired without a terminal. w03
 (Repair not passed to the Peer) and w05 (no `confirm` from `main.go`) refused instead of
-repairing. w04 (the group taken from the UID) left the lock as `hikyo:995`. Two survivors:
-b16, `handOver` opening the path again without `ownState`, which only a swap between the
-listing and the change shows, so no deterministic test catches it; and w02 (the
-`--maintenance-source` test replaced by false). The container's maintenance case stops at
-"control state absent" before the check, because a well-formed source guard is not a real
-native enrollment. The `--maintenance-source` wiring is pinned textually by the source check
-of `RunAutomaticUpgrade` (`TestRunAutomaticUpgradeLoadsTheHostFilesConfiguration`, which
-expects exactly the line `serviceFileRepair(sourceGuard != nil, confirm, ...)`) but not
-demonstrated: that test reads the file from disk, so an overlay mutant cannot show it, and
-w02 is not counted as caught. The staging half's wiring has its own test.
+repairing. w04 (the group taken from the UID) left the lock as `hikyo:995`. The staging
+half's wiring has its own test.
 
-That source check failed from bafb26722 to e6bd99562, because the repair line is a second
-assignment to the configuration; 004e6ae6e makes it expect exactly that line, so any other
-assignment still fails. The focused test runs of this round had not selected it.
+w02 (`--maintenance-source` replaced by false) survived round 5: the container's maintenance
+case stops at "control state absent" before the check, because a well-formed source guard is
+not a real native enrollment. In round 6, `applyConfiguration` (7c51f6017, behaviour
+unchanged) became the one step that gives `RunAutomaticUpgrade` its configuration and repair
+policy, and `TestMaintenanceSourceRepairsRootsFilesWithoutATerminal` drives it:
+`parseAutomaticSecuritySource` (the parser of `--maintenance-source`) on a well-formed guard,
+then `applyConfiguration(host, guard, nil)` (no terminal), then the real revocation lookup
+`bridgeRevocation(cfg)` with root's store, floor and lock in the service folder. It expects
+the files handed to the service user with mode 0600, the log line with `unattended=true`, and
+a list below the repaired store refused as a rollback. With w02 it fails (exit 1, as root and
+on macOS); without it, it passes. It does not drive `RunAutomaticUpgrade` itself (Linux, root
+and systemd) or the flag parsing of `main.go`; that no terminal gives no prompt rests on w05,
+caught in the container.
+
+The source check of `RunAutomaticUpgrade`
+(`TestRunAutomaticUpgradeLoadsTheHostFilesConfiguration`) failed from bafb26722 to e6bd99562,
+because the repair line was a second assignment to the configuration. It now expects exactly
+`cfg = applyConfiguration(host, sourceGuard, confirm)`, so any other assignment still fails.
+
+Known limit, the swap before the hand-over (b16). `repair` lists root's own state files in the
+service folder, then calls the policy, then hands each file over. Between the listing and the
+hand-over the service user, who owns the folder and decides what each name points to, can
+replace a name, for example with a link to a root file such as `/etc/shadow`. On a manual run
+that window is the whole confirm prompt, as long as a person takes to answer; unattended it is
+short but real. If the hand-over opened the path plainly (mutant b16), root would chmod and
+chown whatever the name then points to and hand that file to the service user, which is a
+privilege escalation. The hand-over therefore opens again through `ownState`: no following of
+links, then type, owner, one link and content checked on that descriptor, and the chmod and
+chown go through the same descriptor, so what changes is what was checked. What remains is
+narrower: the service user can only swap in another file that passes those checks, which is
+root's own revocation state, and handing that over is what the repair does anyway.
+`TestAFileSwappedBeforeTheHandOverIsNotChanged` makes the swap deterministic through the
+Repair callback, at the point where a manual run waits on its prompt: the swapped lock is
+refused and the root file behind it keeps its owner and mode; with b16 the root file became
+the service user's with mode 0600 (exit 1, as root). Round 5 called b16 untestable; that was
+wrong, as the callback gives a fixed point between the listing and the hand-over.
 
 Choices of the implementer, not the owner's (see the ADR's implementation note): the content
 check of root's own state, "inspect by hand" without a command for any other file, and steps
@@ -483,7 +509,9 @@ with only `chown -h` (no `chmod 0600`; a hand-repaired file keeps root's mode, a
 may stay 0640, which the service's check accepts).
 
 Container (Debian with systemd, a real `hikyo` user with its own group, throwaway keys; red
-at f5c8366f9, green at b448bd1b8; later commits change tests and docs only): with a
+at f5c8366f9, green at b448bd1b8; later commits change tests and docs, apart from
+7c51f6017, which moves two lines of `RunAutomaticUpgrade` into `applyConfiguration` without
+changing behaviour): with a
 terminal, `y` repaired the three files to `hikyo:hikyo` 0600 (the lock was 0640), logged
 them and the upgrade completed; `n` printed the steps and stopped with the service running;
 without a terminal it printed the steps and stopped, and after the printed `chown -h` the
