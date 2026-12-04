@@ -447,7 +447,7 @@ func (s *Access) Queue(ctx context.Context, actor Actor, scope domain.Scope) (Ac
 				if policy != nil && policy.policy.Enabled && policy.policy.Version == req.PolicyVersion &&
 					ok && covering.ID == policy.policy.ID && covering.Version == policy.policy.Version &&
 					(req.RequesterPrincipalID != string(caller.Principal) || policy.policy.AllowSelfApproval) {
-					view.CanApprove, err = views.canApprove(ctx, r, az, p, scope, policy, caller.Principal, req.Capabilities)
+					view.CanApprove, err = views.canApprove(ctx, r, az, p, scope, policy, caller, req.Capabilities)
 					if err != nil {
 						return err
 					}
@@ -1450,7 +1450,8 @@ func (b *accessRequestViews) policy(ctx context.Context, r store.Repos, p authz.
 }
 
 func (b *accessRequestViews) canApprove(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof,
-	scope domain.Scope, policy *accessPolicyVotes, voter domain.PrincipalID, caps []string) (bool, error) {
+	scope domain.Scope, policy *accessPolicyVotes, identity authz.Identity, caps []string) (bool, error) {
+	voter := identity.Principal
 	eligible, ok := policy.eligible[voter]
 	if !ok {
 		var err error
@@ -1463,20 +1464,26 @@ func (b *accessRequestViews) canApprove(ctx context.Context, r store.Repos, az *
 	if !eligible {
 		return false, nil
 	}
+	// The cache holds principal-wide authority; the acting caller's session may
+	// hold less, so it is never read from or written to the cache.
+	session := identity.SessionID != ""
 	authority, ok := b.voters[voter]
-	if !ok {
+	if !ok || session {
+		authority = accessVoterAuthority{}
 		var err error
-		authority.holdsVote, err = az.CallerHolds(ctx, authz.Identity{Principal: voter}, authz.OpAccessVote, scope)
+		authority.holdsVote, err = az.CallerHolds(ctx, identity, authz.OpAccessVote, scope)
 		if err != nil {
 			return false, err
 		}
 		if authority.holdsVote {
-			authority.grants, err = az.GrantRowsForPrincipal(ctx, voter)
+			authority.grants, err = az.CallerGrantRows(ctx, identity)
 			if err != nil {
 				return false, err
 			}
 		}
-		b.voters[voter] = authority
+		if !session {
+			b.voters[voter] = authority
+		}
 	}
 	if !authority.holdsVote {
 		return false, nil
@@ -1512,7 +1519,7 @@ func (b *accessRequestViews) view(ctx context.Context, r store.Repos, az *authz.
 		if policy != nil {
 			view.MinApprovals = policy.policy.MinApprovals
 			view.Approvals, err = countAccessApprovalVotes(votes, req, policy.policy, func(voter domain.PrincipalID) (bool, error) {
-				return b.canApprove(ctx, r, az, p, scope, policy, voter, req.Capabilities)
+				return b.canApprove(ctx, r, az, p, scope, policy, authz.Identity{Principal: voter}, req.Capabilities)
 			})
 			if err != nil {
 				return AccessRequestView{}, err

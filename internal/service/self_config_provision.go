@@ -251,7 +251,7 @@ func (s *SelfConfig) provision(ctx context.Context, r store.Repos, az *authz.TxA
 	}
 	// The org is new in this transaction, so no rule can block; checked anyway
 	// so every project creation passes the same gate.
-	if err := refuseProjectAboveAllProjectsRules(ctx, az, caller.Principal, domain.OrgID(orgID)); err != nil {
+	if err := refuseProjectAboveAllProjectsRules(ctx, az, caller, domain.OrgID(orgID)); err != nil {
 		return store.SelfConfigBinding{}, err
 	}
 	projectName := "Hikyo " + seed.owner
