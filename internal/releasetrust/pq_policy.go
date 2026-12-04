@@ -359,6 +359,10 @@ func (p ReleasePolicy) verifyEvidence(a ReleaseAdmission, floor PQFloor, manifes
 	if failure == nil && (decodeDocument(sets.Keyset, &keyset) != nil || len(keyset.Keys) > 64) {
 		failure = pqErr(ErrPQMalformed, "keyset")
 	}
+	// Return before the loop: an oversized keyset must not drive key file reads.
+	if failure != nil {
+		return failure
+	}
 	for _, key := range keyset.Keys {
 		if !releaseidentity.SafeName(key.PublicKey) {
 			return pqErr(ErrPQMalformed, "keyset key file name")
