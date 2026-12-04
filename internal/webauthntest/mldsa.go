@@ -37,7 +37,7 @@ const (
 
 func (d *Device) authData(flags byte) []byte {
 	rpHash := sha256.Sum256([]byte(d.rp.ID))
-	return binary.BigEndian.AppendUint32(append(rpHash[:], flags|flagUserPresent|flagUserVerified), 0)
+	return binary.BigEndian.AppendUint32(append(rpHash[:], flags|flagUserPresent|flagUserVerified), d.cred.Counter)
 }
 
 func (d *Device) clientData(typ string, challenge []byte) ([]byte, error) {
