@@ -33,7 +33,8 @@ git -C "$repo" commit -q -m base
 base=$(git -C "$repo" rev-parse HEAD)
 
 run() {
-	(cd "$repo" && git add -A && PATH="$work/bin:$PATH" "$script" "$base" 2>&1)
+	(cd "$repo" && git add -A && git commit -q --allow-empty -m head &&
+		PATH="$work/bin:$PATH" "$script" "$base" 2>&1)
 }
 expect_refusal() {
 	if output=$(run); then
@@ -60,4 +61,16 @@ printf 'example.com/unreachable v1.0.0 h1:zip\n' >"$repo/go.sum"
 expect_refusal 'an unreachable origin' 'cannot fetch'
 printf 'example.com/new v1.0.0\n' >"$repo/go.sum"
 expect_refusal 'a malformed line' 'malformed go.sum line'
+mkdir -p "$repo/tool"
+printf 'example.com/old v1.0.0 h1:never-refetched' >"$repo/go.sum"
+printf 'example.com/new v1.0.0 h1:zip\r\n' >"$repo/tool/go.sum"
+run | grep -F '1 new or changed pins' >/dev/null
+# A working tree edit cannot hide a committed pin.
+printf 'example.com/new v1.0.0 h1:forged\n' >"$repo/tool/go.sum"
+run >/dev/null 2>&1 || true
+: >"$repo/tool/go.sum"
+if (cd "$repo" && PATH="$work/bin:$PATH" "$script" "$base" >/dev/null 2>&1); then
+	printf 'module origins fixture: judged the working tree\n' >&2
+	exit 1
+fi
 printf 'module origins fixtures passed\n'

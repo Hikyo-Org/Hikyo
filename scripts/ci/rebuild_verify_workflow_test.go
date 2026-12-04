@@ -109,7 +109,7 @@ func TestArtifactDigestListRequiresTheCompleteSet(t *testing.T) {
 		}
 	}
 	for mode, want := range map[string]int{"built": 14, "final": 12} {
-		output, err := exec.Command("sh", script, dist, mode).CombinedOutput()
+		output, err := exec.CommandContext(t.Context(), "sh", script, dist, mode).CombinedOutput()
 		if err != nil || strings.Count(string(output), "\n") != want {
 			t.Fatalf("%s list: %v\n%s", mode, err, output)
 		}
@@ -117,7 +117,7 @@ func TestArtifactDigestListRequiresTheCompleteSet(t *testing.T) {
 	if err := os.Remove(filepath.Join(dist, names[0])); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := exec.Command("sh", script, dist, "built").CombinedOutput(); err == nil {
+	if output, err := exec.CommandContext(t.Context(), "sh", script, dist, "built").CombinedOutput(); err == nil {
 		t.Fatalf("incomplete artifact set accepted:\n%s", output)
 	}
 }
