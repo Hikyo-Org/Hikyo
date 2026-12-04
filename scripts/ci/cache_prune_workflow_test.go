@@ -662,13 +662,19 @@ func requireCombinedHeadroom(script string) error {
 	}}
 	for _, lane := range []string{"HEADROOM_PREFIXES=go-race-v2-Linux-X64-", "HEADROOM_PREFIXES=go-mod-v2-Linux-"} {
 		got, _, err := runCachePrune(script, pages, "", "", lane)
-		if err != nil || len(got) != 0 {
-			return fmt.Errorf("%s alone fits (9.04 GB + the lane): deleted %v, err %v", lane, got, err)
+		if err != nil {
+			return fmt.Errorf("%s alone: %w", lane, err)
+		}
+		if len(got) != 0 {
+			return fmt.Errorf("%s alone fits (9.04 GB + the lane): deleted %v", lane, got)
 		}
 	}
 	got, _, err := runCachePrune(script, pages, "", "", "HEADROOM_PREFIXES=go-race-v2-Linux-X64- go-mod-v2-Linux-")
-	if err != nil || !reflect.DeepEqual(got, []int{3}) {
-		return fmt.Errorf("both saves together need 0.39 GB: deleted %v, want [3], err %v", got, err)
+	if err != nil {
+		return fmt.Errorf("both saves together: %w", err)
+	}
+	if !reflect.DeepEqual(got, []int{3}) {
+		return fmt.Errorf("both saves together need 0.39 GB: deleted %v, want [3]", got)
 	}
 	return nil
 }

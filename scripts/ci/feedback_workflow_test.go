@@ -175,10 +175,10 @@ func requireFeedbackWorkflow(raw []byte) error {
 				return fmt.Errorf("external Actions require a one-minute bound")
 			}
 			cliRestore := step.Name == "Restore bounded feedback CLI Go cache"
-			if index > 1 && !strings.Contains(job.Steps[index-1].Run, "feedback-budget.sh\" --reserve 60") && !(cliRestore && job.Steps[index-1].Run == feedbackCLIBudgetRun) {
+			if index > 1 && !strings.Contains(job.Steps[index-1].Run, "feedback-budget.sh\" --reserve 60") && (!cliRestore || job.Steps[index-1].Run != feedbackCLIBudgetRun) {
 				return fmt.Errorf("external setup must reserve cumulative headroom first")
 			}
-			if index > 3 && job.Steps[index-1].If != step.If && !(cliRestore && step.If == feedbackCLIReaderGate && job.Steps[index-1].If == feedbackCLIReaderCondition) {
+			if index > 3 && job.Steps[index-1].If != step.If && (!cliRestore || step.If != feedbackCLIReaderGate || job.Steps[index-1].If != feedbackCLIReaderCondition) {
 				return fmt.Errorf("setup reserve and action must consume the same planned prerequisite")
 			}
 		}
