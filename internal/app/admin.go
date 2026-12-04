@@ -287,7 +287,7 @@ func runAdminRevokeSessions(ctx context.Context, cfg *config.Config, log *slog.L
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stderr, "revoked %d sessions and %d developer credentials across %d people\n",
+	_, _ = fmt.Fprintf(stderr, "revoked %d sessions and %d developer credentials across %d people\n",
 		result.Sessions, result.DeveloperCredentials, result.Principals)
 	return nil
 }

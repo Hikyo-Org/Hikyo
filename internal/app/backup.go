@@ -389,7 +389,7 @@ func runBackupRewrap(args []string, stderr io.Writer) (returnErr error) {
 	if err != nil {
 		return fmt.Errorf("open archive %s: %w", *from, err)
 	}
-	defer source.Close()
+	defer func() { _ = source.Close() }() // read-only: a close error loses nothing
 	staged, err := os.CreateTemp(*out, ".hikyo-rewrap-*.partial")
 	if err != nil {
 		return fmt.Errorf("stage re-encrypted archive: %w", err)
@@ -400,12 +400,15 @@ func runBackupRewrap(args []string, stderr io.Writer) (returnErr error) {
 			returnErr = errors.Join(returnErr, fmt.Errorf("remove staged archive: %w", err))
 		}
 	}()
-	defer staged.Close()
+	defer func() { _ = staged.Close() }() // error paths only; success closes below
 	if err := backup.Rewrap(staged, source, unlock, options); err != nil {
 		return err
 	}
 	if err := staged.Sync(); err != nil {
 		return fmt.Errorf("sync re-encrypted archive: %w", err)
+	}
+	if err := staged.Close(); err != nil {
+		return fmt.Errorf("close re-encrypted archive: %w", err)
 	}
 	final := filepath.Join(*out, strings.TrimSuffix(filepath.Base(*from), ".age")+"-hybrid.age")
 	// link(2) never replaces an existing file.
@@ -415,7 +418,7 @@ func runBackupRewrap(args []string, stderr io.Writer) (returnErr error) {
 	if err := filedurability.SyncDirectory(*out); err != nil {
 		return fmt.Errorf("%w: %s: %w", service.ErrBackupDurabilityUnconfirmed, final, err)
 	}
-	fmt.Fprintf(stderr, "re-encrypted archive written to %s; the original is unchanged. Drill the copy before deleting anything\n", final)
+	_, _ = fmt.Fprintf(stderr, "re-encrypted archive written to %s; the original is unchanged. Drill the copy before deleting anything\n", final)
 	return nil
 }
 

@@ -114,6 +114,10 @@ hikyo restore drill --from DIR/NAME-hybrid.age --identity-file /secure-custody/h
   --target-sqlite NEW_EMPTY_FILE
 ```
 
+If `rewrap` reports an error after it printed or created `DIR/NAME-hybrid.age`
+(for example, the directory sync failed), a retry refuses to overwrite it. Drill
+that file as above, or delete it and retry. Keep the original archive either way.
+
 `rewrap` leaves the original in place. After the drill passes, delete the
 original and its other copies yourself. The new file has a new digest, carries no
 upgrade receipt, and is not pruned by scheduled retention: delete it when the
@@ -138,9 +142,17 @@ hikyo audit query --org ORG --operation 'adapter.*' --to STRICT_SINCE -o json
 ```
 
 `STRICT_SINCE` is an RFC3339 time. Follow `next_after_seq` until `exhausted`.
-Writes crossed the same channel, and the audit retention window is shorter than
-a recording adversary's memory, so the key inventory
-(`hikyo values list --env ENV` per environment) is the upper bound.
+Writes crossed the same channel. The key inventory
+(`hikyo values list --env ENV` per environment) lists only keys that are set now,
+so it is not an upper bound: a key cleared from Hikyo is absent from it but may
+still be valid at its issuer. Add the cleared keys from the audit trail:
+
+```sh
+hikyo audit query --org ORG --operation 'value.*' --to STRICT_SINCE -o json
+```
+
+The audit retention window is shorter than a recording adversary's memory, so
+record any key that appears in neither source as residual exposure.
 
 **Also exposed on the same hop.** Passwords, TOTP seeds, recovery codes, bearer
 tokens, adapter and provider admin credentials you typed in, imported SSH CA or
@@ -206,8 +218,21 @@ It ends every browser, CLI and workspace session and every developer credential
 on the instance in one transaction, and records
 `auth.instance_sessions_revoked`. It is not a lockdown: passwords and factors
 are unchanged, so rotate them (5.3) right after people sign in again. It does not
-revoke one-time invitations or establishment authorities; they lapse within 7
-days. For one person, use `hikyo admin reset-credential --principal ID`.
+revoke one-time invitations or establishment authorities. Those are bearer
+tokens that were mailed over the classical hop, so revoke them too:
+
+```sh
+hikyo access invitation list --org ORG -o json
+hikyo access invitation revoke ID --org ORG
+hikyo remote-invite list -o json
+hikyo remote-invite revoke --id ID
+```
+
+Re-send invitations only after step 0. Re-issue any unconsumed reset authority
+out of band ([0.1](#01-where-a-rotated-value-may-travel)). For one person, use
+`hikyo admin reset-credential --principal ID`. For instance admins, prefer it over
+waiting for 5.3: after `revoke-sessions`, anyone holding a recorded password and
+TOTP seed can sign in, and change the password, before the owner rotates them.
 
 Run it again after step 0 is complete if any session was created in between.
 Run it after upgrading to shortened lifetimes too: existing sessions keep the
@@ -300,6 +325,22 @@ Envelope rotation changes no value. For each exposed secret:
    state.
 4. Redeploy consumers and confirm adoption
    ([consumer adoption](./incident-containment.md#6-consumer-adoption)).
+
+### 7.1 Instance-level provider credentials
+
+These are not stored values, so steps 1 to 4 do not reach them, yet they crossed
+classical hops. Rotate each at its issuer, then update Hikyo:
+
+| Credential | Inventory | Rotate in Hikyo |
+| --- | --- | --- |
+| SMTP password | I16 | `HIKYO_MAIL_PASSWORD_FILE`, then restart |
+| OIDC and OAuth2 client secrets, lifecycle secrets | I17 | `hikyo instance-config provider update NAME --client-secret-file PATH` (and `--lifecycle-secret-file PATH`) |
+| PostgreSQL datastore credential | I12 | Change the role password, update the DSN, restart |
+| Vault and Kubernetes import tokens | I28, I30 | Revoke at the source, re-import with a new token |
+| SOPS files encrypted to age X25519 | I28 | Treat every value in them as exposed wherever the files live (for example in Git). Rotate the values, then re-encrypt the files to a hybrid recipient |
+
+A credential still used over a hop that step 0 left `compat` stays exposed after
+rotation. Record it as residual.
 
 Data that cannot be rotated (personal data, historical secrets that protect old
 ciphertext) stays disclosed. Record it as residual.
