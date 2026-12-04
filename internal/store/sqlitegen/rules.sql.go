@@ -329,7 +329,7 @@ type ListRuleEnvRefsInOrgRow struct {
 // environment items are names (#1447), bound to the environments carrying
 // them in each project the rule covers at every read, so an environment
 // created or renamed later is matched with no rule rewrite.
-// hikyo:reason Every read of a principal's rules not confined to one project binds its environment-name rule items to the environments of each rule's org: authorize() before it decides whether to mint a proof, so it runs even when authorization is then refused; the other authz checks reading one principal's rules, the caller's or another's, before or after the caller is authorized (rule delegation and listing, approval, developer, key-definition and personal-eligibility checks, the recorded-authority check of credential rotation, and the machine widening gates); and the organisation visibility of the org rail and its avatar read (OrgsForPrincipal, OrgVisibleTo), which reads the principal's own rules and authorizes nothing. A rule create over several or all projects binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved, and the org's rule listing binds the listed rules' items after the caller was authorized; ids and names only, scoped to the org.
+// hikyo:reason Every read of a principal's rules not confined to one project binds its environment-name rule items to the environments of each rule's org: authorize() before it decides whether to mint a proof, so it runs even when authorization is then refused; the other authz checks reading one principal's rules, the caller's or another's, before or after the caller is authorized (rule delegation and listing, approval, developer, key-definition and personal-eligibility checks, the recorded-authority check of credential rotation, and the machine widening gates); and the organisation visibility of the org rail and its avatar read (OrgsForPrincipal, OrgVisibleTo), which reads the principal's own rules and authorizes nothing. A rule create over several or all projects binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved, and the org's rule listing binds the listed rules' items after the caller was authorized, only when a rule it shows names an environment; ids and names only, scoped to the org.
 // hikyo:authn-resolution
 func (q *Queries) ListRuleEnvRefsInOrg(ctx context.Context, orgID string) ([]ListRuleEnvRefsInOrgRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRuleEnvRefsInOrg, orgID)
@@ -369,7 +369,7 @@ type ListRuleEnvRefsInProjectRow struct {
 	Name      string
 }
 
-// hikyo:reason authorize() binds the caller's own environment-name rule items, and a rule target's selector, to the chain project's environments before it decides whether to mint a proof, so it runs even when authorization is then refused and returns nothing beyond that decision; a rule create over one project binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved; the project's rule listing, who-can and the widening censuses bind rule items to one project's environments after the caller was authorized in that project. Ids and names only, scoped to the org and project.
+// hikyo:reason authorize() binds the caller's own environment-name rule items, and a rule target's selector, to the chain project's environments before it decides whether to mint a proof, so it runs even when authorization is then refused and returns nothing beyond that decision; a rule create over one project binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved; the project's rule listing (only when a rule it shows names an environment), who-can and the widening censuses bind rule items to one project's environments after the caller was authorized in that project. Ids and names only, scoped to the org and project.
 // hikyo:authn-resolution
 func (q *Queries) ListRuleEnvRefsInProject(ctx context.Context, arg ListRuleEnvRefsInProjectParams) ([]ListRuleEnvRefsInProjectRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRuleEnvRefsInProject, arg.OrgID, arg.ProjectID)
@@ -1258,7 +1258,7 @@ type RecoveryListRulesForProjectBeforeAllProjectsRow struct {
 	FolderPath  string
 }
 
-// hikyo:reason Historical recovery of source schema 89 through 98 reads the folder-move census without rules.project_mode, which that schema does not have; it reads human rules only, as that schema's folder-move census did, and omits the privacy, containment and restore-epoch gates so the census stays a superset.
+// hikyo:reason Historical recovery of source schema 89 through 98 reads the folder-move census without rules.project_mode, which that schema does not have; it reads human rules only, as that schema's folder-move census did, and omits the privacy, containment and restore-epoch gates so the census stays a superset. The superset is of the rows selected only: RulesForProject reads an environment item bound by id as an unknown axis and drops the whole rule holding it.
 // hikyo:authn-resolution
 func (q *Queries) RecoveryListRulesForProjectBeforeAllProjects(ctx context.Context, arg RecoveryListRulesForProjectBeforeAllProjectsParams) ([]RecoveryListRulesForProjectBeforeAllProjectsRow, error) {
 	rows, err := q.db.QueryContext(ctx, recoveryListRulesForProjectBeforeAllProjects, arg.OrgID, arg.ProjectID)
@@ -1332,7 +1332,7 @@ type RecoveryListRulesForProjectBeforeEnvNamesRow struct {
 	FolderPath  string
 }
 
-// hikyo:reason Historical recovery of source schema 99 reads the folder-move census with environment items by id, which that schema stores; it reads human rules only, as that schema's folder-move census did, and omits the privacy, containment and restore-epoch gates so the census stays a superset. Unlike today's ListRulesForProject it returns no machine rule, and that schema has no disabled rule to leave out.
+// hikyo:reason Historical recovery of source schema 99 reads the folder-move census with environment items by id, which that schema stores; it reads human rules only, as that schema's folder-move census did, and omits the privacy, containment and restore-epoch gates so the census stays a superset. Unlike today's ListRulesForProject it returns no machine rule, and that schema has no disabled rule to leave out. The superset is of the rows selected only: RulesForProject reads an environment item bound by id as an unknown axis and drops the whole rule holding it.
 // hikyo:authn-resolution
 func (q *Queries) RecoveryListRulesForProjectBeforeEnvNames(ctx context.Context, arg RecoveryListRulesForProjectBeforeEnvNamesParams) ([]RecoveryListRulesForProjectBeforeEnvNamesRow, error) {
 	rows, err := q.db.QueryContext(ctx, recoveryListRulesForProjectBeforeEnvNames, arg.OrgID, arg.ProjectID)

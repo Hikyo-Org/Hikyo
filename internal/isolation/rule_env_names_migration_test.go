@@ -589,10 +589,14 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 	if len(wide.EnvIDs) != 1000 || len(wide.EnvNames) != 1000 {
 		t.Fatalf("rul_wide rule.disabled = %d items, %d ids, %d names; want 1001, 1000, 1000", wide.EnvItems, len(wide.EnvIDs), len(wide.EnvNames))
 	}
-	if wide.EnvItems != 1001 || wide.EnvIDs[0] != "prj_e/env_E_1000" || wide.EnvIDs[999] != "prj_e/env_e_0998" ||
-		wide.EnvNames[0] != "E1000" || wide.EnvNames[999] != "e0998" {
-		t.Errorf("rul_wide rule.disabled = %d items, ids %s ... %s, names %s ... %s; want 1001, the first 1000 ids and names in byte order",
-			wide.EnvItems, wide.EnvIDs[0], wide.EnvIDs[999], wide.EnvNames[0], wide.EnvNames[999])
+	// Byte order puts the upper-case E1000 first, then e0000 to e0998.
+	wantIDs, wantNames := []string{"prj_e/env_E_1000"}, []string{"E1000"}
+	for i := range 999 {
+		wantIDs, wantNames = append(wantIDs, fmt.Sprintf("prj_e/env_e_%04d", i)), append(wantNames, fmt.Sprintf("e%04d", i))
+	}
+	if wide.EnvItems != 1001 || !slices.Equal(wide.EnvIDs, wantIDs) || !slices.Equal(wide.EnvNames, wantNames) {
+		t.Errorf("rul_wide rule.disabled = %d items, ids %v, names %v; want 1001, the first 1000 ids and names in byte order",
+			wide.EnvItems, wide.EnvIDs, wide.EnvNames)
 	}
 
 	// Consistent: converted in place to one rule-wide name item.

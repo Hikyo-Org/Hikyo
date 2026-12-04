@@ -89,11 +89,15 @@ func TestRuleResolveReadsOneProjectsEnvironments(t *testing.T) {
 			return seen
 		}
 		caps := []domain.Capability{domain.CapRead, domain.CapManageMembers}
+		projectReads := map[domain.Capability]int{domain.CapRead: 2, domain.CapManageMembers: 3}
 		before := map[domain.Capability][]string{}
 		for _, c := range caps {
 			before[c] = statements(c)
-			if slices.Contains(before[c], "ListRuleEnvRefsInOrg") || !slices.Contains(before[c], "ListRuleEnvRefsInProject") {
-				t.Errorf("%s: want the project's environment read and no organisation's: %v", c, before[c])
+			// One read of the project's environments per answered principal
+			// whose rules are bound (authn bindRules), never a second for the
+			// same principal: two for read, three for manage-members here.
+			if slices.Contains(before[c], "ListRuleEnvRefsInOrg") || countOf(before[c], "ListRuleEnvRefsInProject") != projectReads[c] {
+				t.Errorf("%s: want %d reads of the project's environments and none of an organisation's: %v", c, projectReads[c], before[c])
 			}
 		}
 		rawRule{id: "rul_wc_b", holder: carol, org: orgB, cap: domain.CapRead, projects: []domain.ProjectID{prjB1}, envMode: domain.AxisOnly, envs: []string{"dev"}}.insert(t, db)
@@ -271,3 +275,14 @@ a1/qa reveal db key: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_ca
 a1/qa manage-members db key: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_carol=excepted except(r2_manage envs[env_wc_qa] keys0 limited=false); usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=none; usr_hank=none; usr_ivan=excepted except(u_rest envs[] keys1 limited=false)
 a1/dev reveal opted in: mch_wc_bad=none; mch_wc_bot=none; mch_workload=can grant:prj_a1; usr_carol=can r1_reveal; usr_dave=excepted except(r1_exkeys envs[] keys0 limited=true); usr_erin=none; usr_frank=excepted except(rall_keys envs[] keys0 limited=true); usr_gina=none; usr_hank=none; usr_ivan=none
 `
+
+// countOf counts the statements named name.
+func countOf(statements []string, name string) int {
+	n := 0
+	for _, s := range statements {
+		if s == name {
+			n++
+		}
+	}
+	return n
+}

@@ -166,16 +166,36 @@ func TestEnvironmentNamesWidenRules(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			// Dropping a name from an only list narrows: no refusal.
+			// An only list naming ghost, which no environment carries, shows
+			// that client prod alone: replacing it by ids would drop ghost
+			// unseen, so it is refused too (#1447 round 17). A plain create
+			// beside it drops nothing and stands.
 			held, err := rules.Create(ctx, as, spec(domain.AxisOnly, []string{"prod", "ghost"}, prjA1))
 			if err != nil {
 				t.Fatal(err)
 			}
 			old := spec(domain.AxisOnly, nil, prjA1)
 			old.Where.Envs = map[domain.ProjectID][]domain.EnvID{prjA1: {envProd}}
-			views, err := replace(held.ID, old)
+			_, err = replace(held.ID, old)
+			refused(t, err)
+			beside := old
+			beside.Capability = domain.CapPublish
+			created, err := rules.Create(ctx, as, beside)
 			if err != nil {
-				t.Fatalf("replacing an only list without names: %v", err)
+				t.Fatalf("an only create by ids beside the rule: %v", err)
+			}
+			if err := rules.Revoke(ctx, as, orgA, created.ID); err != nil {
+				t.Fatal(err)
+			}
+			// Sent by name, dropping ghost is explicit.
+			views, err := replace(held.ID, spec(domain.AxisOnly, []string{"prod"}, prjA1))
+			if err != nil {
+				t.Fatalf("dropping ghost by name explicitly: %v", err)
+			}
+			// Ids that are the whole selector still replace it.
+			views, err = replace(views[0].ID, old)
+			if err != nil {
+				t.Fatalf("replacing an only list its ids cover without names: %v", err)
 			}
 			if err := rules.Revoke(ctx, as, orgA, views[0].ID); err != nil {
 				t.Fatal(err)
@@ -1330,18 +1350,14 @@ func TestEnvironmentRenameWideningKeepsKeySelectors(t *testing.T) {
 		if !errors.As(err, &widening) || !slices.Equal(widening.Principals, []domain.PrincipalID{envExcpt}) {
 			t.Fatalf("renaming dev into the restricted rule's qa = %v, want a refusal naming %s", err, envExcpt)
 		}
-		// The gains over keys are exactly the restricted folder of dev: not the
-		// whole of dev, and not shared, which every environment holds already.
-		var keyed []service.WideningGain
-		for _, g := range widening.Gains {
-			if g.Keys != nil {
-				keyed = append(keyed, g)
-			}
+		// The one gain is edit of dev over the restricted folder: not the whole
+		// of dev, and not shared, which every environment holds already.
+		if len(widening.Gains) != 1 {
+			t.Fatalf("rename gains = %+v, want exactly edit of dev over folder restricted", widening.Gains)
 		}
-		if len(keyed) != 1 || keyed[0].Principal != envExcpt || keyed[0].Capability != domain.CapEdit || !slices.Equal(keyed[0].Envs, []domain.EnvID{"env_a1"}) ||
-			keyed[0].Keys.Project != prjA1 || keyed[0].Keys.Mode != domain.AxisOnly || !slices.Equal(keyed[0].Keys.Items, []domain.RuleKeyItem{folderItem("restricted")}) ||
-			slices.ContainsFunc(widening.Gains, func(g service.WideningGain) bool { return g.Capability == domain.CapEdit && g.Keys == nil }) {
-			t.Fatalf("rename gains = %+v, want edit of dev over folder restricted only", widening.Gains)
+		if g := widening.Gains[0]; g.Principal != envExcpt || g.Capability != domain.CapEdit || !slices.Equal(g.Envs, []domain.EnvID{"env_a1"}) ||
+			g.Keys == nil || g.Keys.Project != prjA1 || g.Keys.Mode != domain.AxisOnly || !slices.Equal(g.Keys.Items, []domain.RuleKeyItem{folderItem("restricted")}) {
+			t.Fatalf("rename gain = %+v, want edit of dev over folder restricted", g)
 		}
 		if _, err := envs.RenameConfirming(ctx, service.LocalPrincipal(envMgr), dev, "qa", nil, []domain.PrincipalID{envExcpt}); err != nil {
 			t.Fatalf("confirmed rename: %v", err)

@@ -62,7 +62,9 @@ var (
 	// client before revision 22, #1447) over a project where the principal's
 	// all rules except a name no environment there carries yet: that client
 	// cannot show the name, so the new rule would silently lack the exception
-	// and reach an environment created or renamed to it later.
+	// and reach an environment created or renamed to it later. It refuses an
+	// only rule replacing one by ids alike when the replaced rule names such
+	// a name: the new rule would silently stop reaching it.
 	ErrRuleUnmatchedNamesDropped = fmt.Errorf("%w: service: a rule's environment names that match no environment yet must be sent by name", domain.ErrConflict)
 )
 
@@ -470,6 +472,11 @@ type preparedRule struct {
 	// covers is, for an all-projects rule, the org's projects it was proved
 	// in (locked); a response lists them (#1446).
 	covers []domain.ProjectID
+	// namesSent, projects and refs are what a replacement needs to tell
+	// whether an id-only rule drops a name (checkOnlyNamesKept).
+	namesSent bool
+	projects  []domain.ProjectID
+	refs      []domain.EnvRef
 }
 
 // prepareRuleCreate validates authority before any rule or session mutation.
@@ -700,7 +707,8 @@ func prepareRuleCreate(ctx context.Context, az *authz.TxAuthorizer, actor Actor,
 	if spec.Where.AllProjects {
 		covers = projects
 	}
-	return preparedRule{rule: rule, caller: caller, proof: proof, unheld: unheld, class: class, covers: covers}, nil
+	return preparedRule{rule: rule, caller: caller, proof: proof, unheld: unheld, class: class, covers: covers,
+		namesSent: namesSent, projects: projects, refs: refs}, nil
 }
 
 // envNamesOf derives the names of a pre-revision-22 request's environment
@@ -933,16 +941,6 @@ func (s *Rules) List(ctx context.Context, actor Actor, scope domain.Scope) ([]Ru
 		if err != nil {
 			return err
 		}
-		// Listed environments are the ones each rule's names match now, in
-		// the listed project only on a project listing.
-		listed := domain.ProjectID("")
-		if level == domain.LevelProject {
-			listed = scope.Project
-		}
-		refs, err := az.RuleEnvRefs(ctx, scope.Org, listed)
-		if err != nil {
-			return err
-		}
 		// An all-projects rule spans more than the listed project as soon as
 		// the org has another one; it never names a project in its items.
 		var orgProjects []domain.ProjectID
@@ -960,6 +958,27 @@ func (s *Rules) List(ctx context.Context, actor Actor, scope domain.Scope) ([]Ru
 		if level == domain.LevelProject {
 			manageable, err = ruleLinesManageable(ctx, az, caller, scope, lines)
 			if err != nil {
+				return err
+			}
+		}
+		// Listed environments are the ones each rule's names match now, in
+		// the listed project only on a project listing. They are read only
+		// when a rule the caller is shown names one, so whether the read
+		// happens depends on nothing the listing does not return.
+		named := false
+		for i, line := range lines {
+			if (level != domain.LevelProject || manageable[i]) && len(lineWhere(line).EnvNames) > 0 {
+				named = true
+				break
+			}
+		}
+		var refs []domain.EnvRef
+		if named {
+			listed := domain.ProjectID("")
+			if level == domain.LevelProject {
+				listed = scope.Project
+			}
+			if refs, err = az.RuleEnvRefs(ctx, scope.Org, listed); err != nil {
 				return err
 			}
 		}
@@ -1449,6 +1468,40 @@ func confirmMoveWidening(ctx context.Context, r store.Repos, az *authz.TxAuthori
 		return err
 	}
 	return r.Audit().InsertTenant(ctx, p, ev)
+}
+
+// checkOnlyNamesKept refuses ErrRuleUnmatchedNamesDropped when an `only`
+// replacement sent without names leaves out a name that a rule it revokes
+// lists in a project both cover and that no environment of that project
+// carries: a client before revision 22 sees the list only as environments,
+// so it could not have chosen to drop the name. The revoked rules are the
+// caller's to manage, proved before this. A replacement whose ids are the
+// whole list drops nothing and stands.
+func checkOnlyNamesKept(add preparedRule, revoked []domain.Rule) error {
+	w := add.rule.Where
+	if add.namesSent || w.EnvMode != domain.AxisOnly {
+		return nil
+	}
+	var hidden []string
+	for _, project := range add.projects {
+		for _, held := range revoked {
+			if held.Where.EnvMode != domain.AxisOnly || !held.Where.Names(project) {
+				continue
+			}
+			for _, name := range held.Where.EnvNames {
+				carried := slices.ContainsFunc(add.refs, func(e domain.EnvRef) bool { return e.Project == project && e.Name == name })
+				if !carried && !slices.Contains(w.EnvNames, name) && !slices.Contains(hidden, name) {
+					hidden = append(hidden, name)
+				}
+			}
+		}
+	}
+	if len(hidden) == 0 {
+		return nil
+	}
+	slices.Sort(hidden)
+	return &detailErr{err: ErrRuleUnmatchedNamesDropped, detail: "the rule this replaces lists environment names no environment of these projects carries yet (" +
+		strings.Join(hidden, ", ") + "); send the rule's environments as names (API revision 22) to keep or drop them explicitly"}
 }
 
 // checkHiddenExceptionsKept refuses ErrRuleUnmatchedNamesDropped when an

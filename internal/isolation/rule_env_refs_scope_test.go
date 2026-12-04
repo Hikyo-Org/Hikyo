@@ -149,3 +149,88 @@ func TestProjectCheckBindsRulesFromOneEnvironmentRead(t *testing.T) {
 		}
 	})
 }
+
+// A rule listing reads the environments only when a rule it shows names one
+// (#1447 round 17): whether the read happens depends on nothing the listing
+// does not return. A project listing leaves out the rules its caller may not
+// manage, so a named rule outside frank's folders costs frank no read.
+func TestRuleListReadsEnvironmentsOnlyForShownNames(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		f := seedRulesFixture(t, db)
+		inDB := whereIn(domain.AxisAll, nil, domain.AxisOnly, folderItem("db"))
+		for _, c := range []domain.Capability{domain.CapManageMembers, domain.CapEdit, domain.CapPublish} {
+			f.create(t, orgAdmin, service.RuleSpec{Target: frank, Capability: c, Org: orgA, Where: inDB})
+		}
+		project, org := domain.Scope{Org: orgA, Project: prjA1}, domain.Scope{Org: orgA}
+		list := func(t *testing.T, as domain.PrincipalID, scope domain.Scope) (reads int, shown []string) {
+			t.Helper()
+			var seen []string
+			restore := authn.SetQueryObserver(func(sql string) { seen = append(seen, queryIdentity(sql)) })
+			views, err := f.rules.List(t.Context(), service.LocalPrincipal(as), scope)
+			restore()
+			if err != nil {
+				t.Fatalf("list %+v as %s: %v", scope, as, err)
+			}
+			for _, v := range views {
+				shown = append(shown, v.ID)
+			}
+			return countOf(seen, "ListRuleEnvRefsInProject") + countOf(seen, "ListRuleEnvRefsInOrg"), shown
+		}
+		named := func(name, folder string) string {
+			t.Helper()
+			w := whereIn(domain.AxisAll, nil, domain.AxisOnly, folderItem(folder))
+			w.EnvNames = []string{name}
+			return f.create(t, orgAdmin, service.RuleSpec{Target: gina, Capability: domain.CapEdit, Org: orgA, Where: w})
+		}
+		// The organisation admin is answered from grants, so every read it
+		// causes is the listing's own.
+		for _, scope := range []domain.Scope{project, org} {
+			if reads, _ := list(t, orgAdmin, scope); reads != 0 {
+				t.Errorf("listing %+v with no rule naming an environment: %d environment reads, want none", scope, reads)
+			}
+		}
+		// Frank is authorized and filtered through his own rules, which read
+		// environments too (#1656): the listing's read is what comes on top.
+		base, _ := list(t, frank, project)
+		ghost := named("ghost", "stripe")
+		if reads, shown := list(t, frank, project); reads != base || slices.Contains(shown, ghost) {
+			t.Errorf("frank's listing beside a named rule he may not manage: %d environment reads, shown %v; want %d, without it", reads, shown, base)
+		}
+		for _, scope := range []domain.Scope{project, org} {
+			if reads, shown := list(t, orgAdmin, scope); reads != 1 || !slices.Contains(shown, ghost) {
+				t.Errorf("listing %+v showing a named rule: %d environment reads, shown %v; want one, with it", scope, reads, shown)
+			}
+		}
+		spectre := named("spectre", "db")
+		if reads, shown := list(t, frank, project); reads != base+1 || !slices.Contains(shown, spectre) {
+			t.Errorf("frank's listing showing a named rule he manages: %d environment reads, shown %v; want %d, with it", reads, shown, base+1)
+		}
+		// A refused listing returns before it reads any rule, so it reads no
+		// environments either, with a named rule in the project or not, and
+		// for a missing project alike.
+		refused := func(scope domain.Scope) []string {
+			t.Helper()
+			var seen []string
+			// Which trail records the refusal differs by design; the reads do not.
+			restore := authn.SetQueryObserver(func(sql string) {
+				if q := queryIdentity(sql); q != "InsertTenantAuditEvent" && q != "InsertInstanceAuditEvent" {
+					seen = append(seen, q)
+				}
+			})
+			_, err := f.rules.List(t.Context(), service.LocalPrincipal(bob), scope)
+			restore()
+			if !errors.Is(err, domain.ErrNotFound) {
+				t.Fatalf("bob listing %+v: %v, want not found", scope, err)
+			}
+			return seen
+		}
+		denied := refused(project)
+		t.Logf("refused listing statements: %v", denied)
+		if countOf(denied, "ListRuleEnvRefsInProject")+countOf(denied, "ListRuleEnvRefsInOrg") != 0 || slices.Contains(denied, "ListRuleLinesInProject") {
+			t.Errorf("refused listing statements %v: want no rule or environment read", denied)
+		}
+		if missing := refused(domain.Scope{Org: orgA, Project: "prj_list_missing"}); !slices.Equal(missing, denied) {
+			t.Errorf("refused listing of a missing project: statements %v, want %v", missing, denied)
+		}
+	})
+}
