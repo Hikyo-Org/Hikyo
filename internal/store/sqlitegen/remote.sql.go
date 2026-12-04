@@ -423,6 +423,7 @@ type InstallProfileRow struct {
 
 // Install state recorded by migration 00100. Boot reads it before it admits a
 // configuration that a new install refuses.
+// hikyo:reason Boot reads the singleton install state before it serves any request; the row names no tenant and carries only a new-install flag and its stamp.
 // hikyo:instance-scoped
 func (q *Queries) InstallProfile(ctx context.Context) (InstallProfileRow, error) {
 	row := q.db.QueryRowContext(ctx, installProfile)

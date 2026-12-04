@@ -82,6 +82,7 @@ SELECT identity FROM instance_identity WHERE id = 1;
 
 -- Install state recorded by migration 00100. Boot reads it before it admits a
 -- configuration that a new install refuses.
+-- hikyo:reason Boot reads the singleton install state before it serves any request; the row names no tenant and carries only a new-install flag and its stamp.
 -- hikyo:instance-scoped
 -- name: InstallProfile :one
 SELECT fresh_install, install_profile_at FROM instance_identity WHERE id = 1;
