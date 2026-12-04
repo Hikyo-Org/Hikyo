@@ -328,19 +328,22 @@ Envelope rotation changes no value. For each exposed secret:
 
 ### 7.1 Instance-level provider credentials
 
-These are not stored values, so steps 1 to 4 do not reach them, yet they crossed
-classical hops. Rotate each at its issuer, then update Hikyo:
+Steps 1 to 4 do not reach these, yet they crossed classical hops. Rotate each at
+its issuer, then update Hikyo:
 
 | Credential | Inventory | Rotate in Hikyo |
 | --- | --- | --- |
-| SMTP password | I16 | `HIKYO_MAIL_PASSWORD_FILE`, then restart |
-| OIDC and OAuth2 client secrets, lifecycle secrets | I17 | `hikyo instance-config provider update NAME --client-secret-file PATH` (and `--lifecycle-secret-file PATH`) |
+| SMTP password | I16 | Before adoption: `HIKYO_MAIL_PASSWORD_FILE`, then restart. After adoption the managed snapshot owns it: set the managed `HIKYO_MAIL_PASSWORD` value, publish the revision, then `hikyo instance-config apply --revision N --expected-generation N` ([managed configuration](/docs/managed-configuration/)) |
+| OIDC client secrets and lifecycle secrets | I17 | `hikyo instance-config provider update NAME --kind oidc --client-secret-file PATH` (and `--lifecycle-secret-file PATH`) |
+| OAuth2 client secrets | I17 | `hikyo instance-config oauth2-provider update SLUG --client-secret-file PATH` |
 | PostgreSQL datastore credential | I12 | Change the role password, update the DSN, restart |
 | Vault and Kubernetes import tokens | I28, I30 | Revoke at the source, re-import with a new token |
 | SOPS files encrypted to age X25519 | I28 | Treat every value in them as exposed wherever the files live (for example in Git). Rotate the values, then re-encrypt the files to a hybrid recipient |
 
 A credential still used over a hop that step 0 left `compat` stays exposed after
-rotation. Record it as residual.
+rotation. Record it as residual. SAML service provider signing keys are classical by design:
+rotating one to another classical key does not survive Tier A, so record SAML
+federation as residual rather than rotating it for this purpose.
 
 Data that cannot be rotated (personal data, historical secrets that protect old
 ciphertext) stays disclosed. Record it as residual.
