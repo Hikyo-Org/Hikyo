@@ -76,7 +76,7 @@ func TestPeerNamesAForeignLockFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := Peer{Directory: directory, UID: service, Owner: "hikyo:hikyo"}.inspect()
-	if err == nil || !strings.Contains(err.Error(), "chown -h hikyo:hikyo "+lock) {
+	if err == nil || !strings.Contains(err.Error(), "chown -h hikyo:hikyo '"+lock+"'") {
 		t.Fatalf("a lock file of root: %v", err)
 	}
 }

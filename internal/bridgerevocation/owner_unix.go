@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -91,16 +92,30 @@ func (p Peer) inspect() error {
 		problems = append(problems, "not a regular file: "+strings.Join(odd, " "))
 	}
 	if len(handable) > 0 {
-		files := strings.Join(handable, " ")
-		problems = append(problems, fmt.Sprintf("owned by another user than %s: %s. To repair, as root: 1. chown -h %s %s 2. run hikyo upgrade again", p.Owner, files, p.Owner, files))
+		problems = append(problems, fmt.Sprintf("owned by another user than %s: %s. To repair, as root: 1. chown -h %s %s 2. run hikyo upgrade again", p.Owner, strings.Join(handable, " "), p.Owner, shellWords(handable)))
 	}
 	if len(byHand) > 0 {
-		problems = append(problems, fmt.Sprintf("owned by another user than %s and not this program's own revocation state (another owner, more than one link, or content that is not a revocation file): %s. Inspect these by hand; no command is given for them", p.Owner, strings.Join(byHand, " ")))
+		problems = append(problems, fmt.Sprintf("owned by another user than %s and not this program's own revocation state (another owner, more than one link, or content that is not a revocation file): %s", p.Owner, strings.Join(byHand, " ")))
+	}
+	// Owner decision 2026-12-05: a file that is not root's own state gets read-only steps only.
+	if unknown := append(slices.Clip(odd), byHand...); len(unknown) > 0 {
+		files := shellWords(unknown)
+		problems = append(problems, fmt.Sprintf("these files were left unchanged, and no command that changes them is given. To inspect them, read only: 1. ls -lnd -- %s 2. stat -- %s. A correct Hikyo revocation file there is a regular file with one link (not a link, pipe or folder), owned by %s, with mode 0600", files, files, p.Owner))
 	}
 	if len(problems) > 0 {
 		return errors.New(strings.Join(problems, "; "))
 	}
 	return nil
+}
+
+// shellWords quotes each path as one word for a POSIX shell, so a printed command names exactly
+// these files whatever their names hold.
+func shellWords(paths []string) string {
+	words := make([]string, len(paths))
+	for i, path := range paths {
+		words[i] = "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+	}
+	return strings.Join(words, " ")
 }
 
 // repair offers Repair this program's own state files in the peer folder (see ownState), in a

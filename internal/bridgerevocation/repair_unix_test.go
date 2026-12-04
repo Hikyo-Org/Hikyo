@@ -5,7 +5,9 @@ package bridgerevocation_test
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -161,7 +163,7 @@ func TestWithoutARepairRootsFilesStayAndTheStepsArePrinted(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := newLeftover(t, 1)
 			err := l.check(t, 1, false, repair)
-			files := strings.Join([]string{l.path(stateFiles[0]), l.path(stateFiles[1]), l.path(stateFiles[2])}, " ")
+			files := "'" + strings.Join([]string{l.path(stateFiles[0]), l.path(stateFiles[1]), l.path(stateFiles[2])}, "' '") + "'"
 			if err == nil || !strings.Contains(err.Error(), "1. chown -h hikyo:hikyo "+files+" 2. run hikyo upgrade again") {
 				t.Fatalf("%v", err)
 			}
@@ -411,5 +413,105 @@ func TestAHandOverDoesNotFollowAFolderSwappedForALink(t *testing.T) {
 		if _, mode := owner(t, filepath.Join(private, name)); mode != 0o640 {
 			t.Errorf("%s behind the swapped folder changed to %v", name, mode)
 		}
+	}
+}
+
+// oddName is a folder name that a shell would split, expand, run or redirect if it were not quoted.
+const oddName = `a b'c"d$(touch pwned);e|f>g&h*`
+
+// readOnlySteps checks the steps for files that are not root's own state (owner decision
+// 2026-12-05): each file quoted, inspected read only, and what a correct file looks like. Apart
+// from the file names, the message holds no command that changes anything and no redirection,
+// pipe or substitution; run by a shell, the steps read exactly these files and run nothing else.
+func readOnlySteps(t *testing.T, message, directory string, paths ...string) {
+	t.Helper()
+	words := make([]string, len(paths))
+	for i, path := range paths {
+		words[i] = "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+	}
+	files := strings.Join(words, " ")
+	list, stat := "ls -lnd -- "+files, "stat -- "+files
+	steps := "To inspect them, read only: 1. " + list + " 2. " + stat + ". A correct Hikyo revocation file there is a regular file with one link (not a link, pipe or folder), owned by hikyo:hikyo, with mode 0600"
+	if !strings.Contains(message, steps) {
+		t.Fatalf("no read-only steps\n%s\nin\n%s", steps, message)
+	}
+	rest := strings.ReplaceAll(message, files, "")
+	for _, path := range paths {
+		rest = strings.ReplaceAll(rest, path, "")
+	}
+	rest = strings.ReplaceAll(rest, directory, "")
+	if word := regexp.MustCompile(`\b(chown|chmod|chgrp|chattr|setfacl|rm|rmdir|unlink|mv|ln|cp|install|tee|dd|truncate|touch|mkdir|mkfifo|sed|perl|find|xargs|sh|bash|sudo)\b`).FindString(rest); word != "" {
+		t.Errorf("a command that changes files, %q, in %q", word, rest)
+	}
+	if strings.ContainsAny(rest, "<>|&`$") {
+		t.Errorf("a redirection, pipe or substitution in %q", rest)
+	}
+	work := t.TempDir()
+	for _, command := range []string{list, stat} {
+		run := exec.Command("/bin/sh", "-c", command)
+		run.Dir = work
+		if out, err := run.CombinedOutput(); err != nil {
+			t.Errorf("%s: %v\n%s", command, err, out)
+		}
+	}
+	for _, place := range []string{work, filepath.Dir(directory)} {
+		if _, err := os.Lstat(filepath.Join(place, "pwned")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the steps ran a command from a file name: %v", err)
+		}
+	}
+}
+
+// A link in place of the lock is not root's state: refused, named and given read-only steps,
+// in a folder whose name a shell would otherwise split and run.
+func TestAFileThatIsNotRootsStateGetsReadOnlySteps(t *testing.T) {
+	f := testfixture.New(t)
+	fetcher := &scripted{}
+	fetcher.list, fetcher.signature = signedList(t, f, 1)
+	directory := filepath.Join(t.TempDir(), oddName)
+	if err := os.Mkdir(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(directory, stateFiles[2])
+	if err := os.Symlink(filepath.Join(t.TempDir(), "elsewhere"), lock); err != nil {
+		t.Fatal(err)
+	}
+	peer := &bridgerevocation.Peer{Directory: directory, UID: os.Geteuid(), GID: os.Getegid(), Owner: "hikyo:hikyo"}
+	root := bridgerevocation.Checker{Mode: bridgerevocation.Online, Fetcher: fetcher, Directory: t.TempDir(), Now: func() time.Time { return testNow }, Peer: peer}
+	_, err := root.Check(t.Context(), f.Snapshot(t))
+	if err == nil {
+		t.Fatal("a link as the lock was accepted")
+	}
+	readOnlySteps(t, err.Error(), directory, lock)
+	if target, err := os.Readlink(lock); err != nil || filepath.Base(target) != "elsewhere" {
+		t.Errorf("the link changed: %q %v", target, err)
+	}
+}
+
+// As root, with root's own store repaired: a floor of a third user and a link as the lock get
+// read-only steps, never a chown, and stay as they were.
+func TestRootGivesReadOnlyStepsForFilesThatAreNotItsState(t *testing.T) {
+	l := newLeftover(t, 1)
+	directory := filepath.Join(t.TempDir(), oddName)
+	if err := os.Rename(l.service, directory); err != nil {
+		t.Fatal(err)
+	}
+	l.service = directory
+	floor, lock := l.path(stateFiles[1]), l.path(stateFiles[2])
+	if err := errorsJoin(os.Chown(floor, serviceUser+1, serviceUser+1), os.Remove(lock), os.Symlink(filepath.Join(t.TempDir(), "elsewhere"), lock)); err != nil {
+		t.Fatal(err)
+	}
+	err := l.check(t, 1, true, true)
+	if err == nil {
+		t.Fatal("a floor of a third user and a link as the lock were accepted")
+	}
+	readOnlySteps(t, err.Error(), directory, lock, floor)
+	if strings.Contains(err.Error(), "chown") {
+		t.Errorf("a command that changes files: %v", err)
+	}
+	if uid, _ := owner(t, floor); uid != serviceUser+1 {
+		t.Errorf("the floor of a third user changed owner to %d", uid)
+	}
+	if !handedOver(t, l.path(stateFiles[0])) {
+		t.Error("root's own store was not handed over")
 	}
 }
