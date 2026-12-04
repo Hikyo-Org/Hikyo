@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/Hikyo-Org/hikyo/internal/definitions"
 )
 
 // effectiveUID is the user this program runs as; tests replace it.
@@ -54,13 +56,25 @@ func (p Peer) inspect() error {
 			foreign = append(foreign, path)
 		}
 	}
+	var handable, byHand []string
+	for _, path := range foreign {
+		if file, err := ownState(path); err == nil {
+			_ = file.Close()
+			handable = append(handable, path)
+		} else {
+			byHand = append(byHand, path)
+		}
+	}
 	var problems []string
 	if len(odd) > 0 {
 		problems = append(problems, "not a regular file: "+strings.Join(odd, " "))
 	}
-	if len(foreign) > 0 {
-		files := strings.Join(foreign, " ")
-		problems = append(problems, fmt.Sprintf("owned by another user than %s: %s. To repair, as root: 1. chown -h %s %s 2. chmod 0600 %s 3. run hikyo upgrade again", p.Owner, files, p.Owner, files, files))
+	if len(handable) > 0 {
+		files := strings.Join(handable, " ")
+		problems = append(problems, fmt.Sprintf("owned by another user than %s: %s. To repair, as root: 1. chown -h %s %s 2. run hikyo upgrade again", p.Owner, files, p.Owner, files))
+	}
+	if len(byHand) > 0 {
+		problems = append(problems, fmt.Sprintf("owned by another user than %s and not this program's own revocation state (another owner, more than one link, or content that is not a revocation file): %s. Inspect these by hand; no command is given for them", p.Owner, strings.Join(byHand, " ")))
 	}
 	if len(problems) > 0 {
 		return errors.New(strings.Join(problems, "; "))
@@ -68,8 +82,8 @@ func (p Peer) inspect() error {
 	return nil
 }
 
-// repair offers Repair this program's own state files in the peer folder: regular files with
-// one link, found without following links, in a folder of the service user.
+// repair offers Repair this program's own state files in the peer folder (see ownState), in a
+// folder of the service user.
 func (p Peer) repair() error {
 	var stat unix.Stat_t
 	if err := unix.Lstat(p.Directory, &stat); err != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR || int(stat.Uid) != p.UID {
@@ -78,7 +92,8 @@ func (p Peer) repair() error {
 	var own []string
 	for _, name := range []string{storeFile, floorFile, lockFile} {
 		path := filepath.Join(p.Directory, name)
-		if unix.Lstat(path, &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFREG && int(stat.Uid) == effectiveUID() && stat.Nlink == 1 {
+		if file, err := ownState(path); err == nil {
+			_ = file.Close()
 			own = append(own, path)
 		}
 	}
@@ -97,28 +112,65 @@ func (p Peer) repair() error {
 	})
 }
 
-// handOver gives one file to the service user through its own descriptor, so a file swapped
-// in after the listing is refused rather than changed.
+// handOver gives one file to the service user through the descriptor ownState checked, so a
+// file swapped in after the listing is refused rather than changed.
 func (p Peer) handOver(path string) error {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	file, err := ownState(path)
 	if err != nil {
-		return &os.PathError{Op: "open", Path: path, Err: err}
+		return fmt.Errorf("%s changed before it could be handed to %s: %w", path, p.Owner, err)
 	}
-	defer func() { _ = unix.Close(fd) }()
-	var stat unix.Stat_t
-	if err := unix.Fstat(fd, &stat); err != nil {
+	defer func() { _ = file.Close() }()
+	if err := file.Chmod(0o600); err != nil {
 		return err
 	}
+	return file.Chown(p.UID, p.GID)
+}
+
+// ownState opens a revocation file without following a link or waiting on a pipe and returns
+// it only if it is this program's own state: a regular file of this program's user with one
+// link and the content its name requires (an empty lock, or a store or floor that parses
+// strictly). The service user names the files in its folder, so a name alone proves nothing.
+func ownState(path string) (*os.File, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	file := os.NewFile(uintptr(fd), path)
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
 	if stat.Mode&unix.S_IFMT != unix.S_IFREG || int(stat.Uid) != effectiveUID() || stat.Nlink != 1 {
-		return fmt.Errorf("%s changed before it could be handed to %s", path, p.Owner)
+		_ = file.Close()
+		return nil, fmt.Errorf("%s is not a regular file of user ID %d with one link", path, effectiveUID())
 	}
-	if err := unix.Fchmod(fd, 0o600); err != nil {
-		return &os.PathError{Op: "chmod", Path: path, Err: err}
+	raw, err := io.ReadAll(io.LimitReader(file, maxStateFile+1))
+	if err == nil && !stateContent(filepath.Base(path), raw) {
+		err = fmt.Errorf("%s does not hold this program's revocation state", path)
 	}
-	if err := unix.Fchown(fd, p.UID, p.GID); err != nil {
-		return &os.PathError{Op: "chown", Path: path, Err: err}
+	if err != nil {
+		_ = file.Close()
+		return nil, err
 	}
-	return nil
+	return file, nil
+}
+
+func stateContent(name string, raw []byte) bool {
+	if len(raw) > maxStateFile {
+		return false
+	}
+	switch name {
+	case lockFile:
+		return len(raw) == 0
+	case storeFile:
+		var stored storedList
+		return definitions.DecodeStrict(raw, &stored) == nil && len(stored.List) > 0 && len(stored.Signature) > 0
+	case floorFile:
+		_, err := parseFloors(raw)
+		return err == nil
+	}
+	return false
 }
 
 // read opens a file of the peer folder without following a link or waiting on a pipe, and reads

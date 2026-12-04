@@ -579,6 +579,10 @@ func (c Checker) readFloors() ([]floorRecord, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseFloors(raw)
+}
+
+func parseFloors(raw []byte) ([]floorRecord, error) {
 	var set floorSet
 	if definitions.DecodeStrict(raw, &set) != nil {
 		return nil, errors.New("sequence floor record is malformed")
