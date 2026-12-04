@@ -33,17 +33,17 @@ import (
 // sessions because a session lifetime is not a plaintext-exposure window —
 // disclosure is independently gated by the reveal ceremony and assurance.
 const (
-	CLISessionIdle     = 30 * 24 * time.Hour
-	CLISessionAbsolute = 90 * 24 * time.Hour
+	CLISessionIdle     = 7 * 24 * time.Hour
+	CLISessionAbsolute = 30 * 24 * time.Hour
 	// BrowserSessionIdle/Absolute are the browser artifact's clocks. Recorded
 	// here beside their sibling so the two are read together; the browser
 	// artifact itself is minted by #54's login page.
-	BrowserSessionIdle     = 7 * 24 * time.Hour
-	BrowserSessionAbsolute = 30 * 24 * time.Hour
+	BrowserSessionIdle     = 24 * time.Hour
+	BrowserSessionAbsolute = 7 * 24 * time.Hour
 	// SlideGranularity bounds how often a read request rewrites the idle
 	// clock. Without it every authenticated GET would issue a write; with it
-	// the clock is accurate to the minute, which is four orders of magnitude
-	// finer than the 30-day window it governs.
+	// the clock is accurate to the minute, which is three orders of magnitude
+	// finer than the one-day window it governs.
 	SlideGranularity = time.Minute
 	// PasswordMinLength is the ADR's length floor: no composition rules, no
 	// forced rotation. Composition rules produce `Password1!`.

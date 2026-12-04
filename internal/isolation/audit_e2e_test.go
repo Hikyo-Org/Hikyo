@@ -644,6 +644,11 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 		runEmailInvitationAuditLifecycle(t, db)
 		// Incident ledger: opened, item intent and outcome, and closed.
 		runIncidentAuditLifecycle(t, db)
+		// Host-only instance-wide sign-out. Last on this datastore: it ends
+		// every session the lifecycles above still hold.
+		if _, err := authService(t, db).BreakGlassRevokeAllSessions(tctx(t)); err != nil {
+			t.Fatalf("instance-wide session revocation: %v", err)
+		}
 
 		recovered := runBackupLifecycle(t, db.Engine())
 		managed := runSelfConfigAuditLifecycle(t, db.Engine())

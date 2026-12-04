@@ -711,6 +711,11 @@ func (a *TxAuthorizer) HoldRestoredRotations(ctx context.Context, now time.Time)
 	return a.r.HoldRestoredRotations(ctx, now)
 }
 
+// HumanPrincipals names every human principal in lock order.
+func (a *TxAuthorizer) HumanPrincipals(ctx context.Context) ([]domain.PrincipalID, error) {
+	return a.r.HumanPrincipals(ctx)
+}
+
 func (a *TxAuthorizer) IncidentByID(ctx context.Context, id string) (Incident, error) {
 	return a.r.IncidentByID(ctx, id)
 }
@@ -1271,6 +1276,11 @@ func (a *TxAuthorizer) ServiceAccountsCreatedBy(ctx context.Context, creator dom
 
 func (a *TxAuthorizer) ServiceAccountsIn(ctx context.Context, scope domain.Scope) ([]ServiceAccount, error) {
 	return a.r.ServiceAccountsIn(ctx, scope)
+}
+
+// SessionCount counts every session row on the instance.
+func (a *TxAuthorizer) SessionCount(ctx context.Context) (int64, error) {
+	return a.r.SessionCount(ctx)
 }
 
 // SessionsForPrincipal and RevokeSessionForPrincipal are the self-scoped

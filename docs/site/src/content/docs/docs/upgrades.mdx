@@ -7,6 +7,24 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
+## Shorter session lifetimes upgrade notes
+
+| Credential | Before | After |
+| --- | --- | --- |
+| Browser session (idle / absolute) | 7 days / 30 days | 24 hours / 7 days |
+| CLI session (idle / absolute) | 30 days / 90 days | 7 days / 30 days |
+| New SCIM provisioning credential | 365 days | 90 days |
+
+- Sessions that already exist keep their stored absolute expiry. The shorter
+  idle window applies from their next use. To end them all, run
+  `hikyo admin revoke-sessions --confirm` on the server host: everyone signs in
+  again and every developer delegation ends.
+- Unattended jobs that rely on a stored CLI session now need a sign-in at least
+  every 30 days. Use a [machine credential](/docs/machine-identities/) for
+  automation.
+- Existing SCIM credentials keep their expiry. Schedule rotation in your
+  identity provider before the 90 days of any newly minted one run out.
+
 ## MCP SDK upgrade notes
 
 The MCP server now uses Go SDK v1.9.0. Three things change for clients:

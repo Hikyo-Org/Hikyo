@@ -38,6 +38,7 @@ func AdminUsage(w io.Writer) {
                     [--output-file PATH | --dangerously-print]
   hikyo admin reset-credential --principal ID
                     [--output-file PATH | --dangerously-print]
+  hikyo admin revoke-sessions --confirm
   hikyo admin privacy export --principal ID --output-file PATH
   hikyo admin privacy restrict|erase|release --principal ID --output-file PATH --confirm
   hikyo admin privacy correct --principal ID [--username USER] [--display-name NAME]
@@ -59,6 +60,11 @@ network reset can reach, advances that principal's session generation and revoke
 its sessions. Both create no session and carry no assurance: the holder sets a
 password with the authority, then logs in like anyone else. The authority is
 never re-displayed - if it lapses, mint a new one here on the host.
+
+revoke-sessions ends every browser, CLI and workspace session and every
+developer delegation on the instance, and records one audit event. It changes no
+password, factor or grant, so people sign in again. It does not touch machine,
+SCIM or remote-instance credentials.
 
 grant is the break-glass recovery grant: it creates one (principal, capability,
 scope) grant under local host authority, naming its target and capability
@@ -84,13 +90,15 @@ func RunAdmin(ctx context.Context, cfg *config.Config, log *slog.Logger, args []
 ) error {
 	if len(args) == 0 {
 		AdminUsage(stderr)
-		return errors.New("usage: hikyo admin create | reset-credential | grant | privacy | config (hikyo admin --help)")
+		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | grant | privacy | config (hikyo admin --help)")
 	}
 	switch args[0] {
 	case "create":
 		return runAdminCreate(ctx, cfg, log, args, stderr, terminalSession, terminalError)
 	case "reset-credential":
 		return runAdminReset(ctx, cfg, log, args, stderr, terminalSession, terminalError)
+	case "revoke-sessions":
+		return runAdminRevokeSessions(ctx, cfg, log, args, stderr)
 	case "privacy":
 		return runAdminPrivacy(ctx, cfg, log, args[1:], stderr)
 	case "config":
@@ -99,7 +107,7 @@ func RunAdmin(ctx context.Context, cfg *config.Config, log *slog.Logger, args []
 		return runAdminGrant(ctx, cfg, log, args, stderr)
 	default:
 		AdminUsage(stderr)
-		return errors.New("usage: hikyo admin create | reset-credential | grant | privacy | config (hikyo admin --help)")
+		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | grant | privacy | config (hikyo admin --help)")
 	}
 }
 
@@ -253,6 +261,34 @@ func runAdminReset(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 	fmt.Fprintf(stderr,
 		"reset credential for %q (account %s); authority delivered to the %s and expires %s\n",
 		result.TargetUser, result.TargetAccount, dest, result.ExpiresAt.Format("2006-01-02 15:04 MST"))
+	return nil
+}
+
+// runAdminRevokeSessions ends every human session on the instance (DEC-22).
+func runAdminRevokeSessions(ctx context.Context, cfg *config.Config, log *slog.Logger, args []string, stderr io.Writer) error {
+	fs := flag.NewFlagSet("admin revoke-sessions", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	confirm := fs.Bool("confirm", false, "confirm ending every session and developer delegation on the instance")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("hikyo admin revoke-sessions: unexpected argument(s) %q", fs.Args())
+	}
+	if !*confirm {
+		return errors.New("revoke-sessions signs out every user and ends every developer delegation: pass --confirm")
+	}
+	auth, closeDB, err := adminAuth(ctx, cfg, log)
+	if err != nil {
+		return err
+	}
+	defer closeDB()
+	result, err := auth.BreakGlassRevokeAllSessions(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stderr, "revoked %d sessions and %d developer credentials across %d people\n",
+		result.Sessions, result.DeveloperCredentials, result.Principals)
 	return nil
 }
 

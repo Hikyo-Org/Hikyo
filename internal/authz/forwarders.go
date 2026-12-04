@@ -593,6 +593,11 @@ type txForwarded interface {
 	RestoreState(ctx context.Context) (RestoreState, error)
 	RestrictPrivacyPrincipal(ctx context.Context, p, state string) error
 
+	// HumanPrincipals names every human principal in lock order.
+	HumanPrincipals(ctx context.Context) ([]domain.PrincipalID, error)
+	// SessionCount counts every session row on the instance.
+	SessionCount(ctx context.Context) (int64, error)
+
 	// RevokeAllSessionsFor deletes every session of a principal.
 	//hikyo:forward DeleteSessionsForPrincipal
 	RevokeAllSessionsFor(ctx context.Context, p domain.PrincipalID) error

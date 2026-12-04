@@ -321,6 +321,12 @@ hikyo login https://hikyo.example.com --tls-mode system-ca --local --as alice
 
 Sessions are stored in the local Hikyo state directory with mode `0600`.
 
+A CLI session ends after 7 days idle or 30 days in total; a browser session
+after 24 hours idle or 7 days in total. See
+[lifetimes](/docs/configuration/#session-and-credential-lifetimes). To end every
+session and developer delegation on an instance at once, run
+`hikyo admin revoke-sessions --confirm` on the server host.
+
 ## Account recovery
 
 Credential-establishment and recovery authorities are single-use, expiring,

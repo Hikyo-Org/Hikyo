@@ -1,0 +1,308 @@
+# Worst-case exposure rotation runbook
+
+For [#1652](https://github.com/Hikyo-Org/Hikyo/issues/1652), implementing DEC-22 of
+the [post-quantum migration ADR](../adr/post-quantum-migration.md#worst-case-amendments-2026-12-04).
+
+> **Not executed against a deployed instance.** Commands are checked against
+> `internal/cli/testdata/help.txt` and the host usage strings.
+> `admin revoke-sessions` and `backup rewrap` are covered by
+> `TestBreakGlassRevokeAllSessions` and `TestBackupRewrapToHybrid`. Rehearse on a
+> disposable instance with synthetic credentials first.
+
+## The assumption
+
+**Tier A (default):** curves and RSA are broken now; ML-KEM and ML-DSA hold.
+Assume an adversary recorded everything protected only by X25519, P-256 or RSA
+and can read it. **Tier B:** lattices are broken too.
+
+- Rotation is the only fix. Re-encrypting is hygiene: it protects the copy you
+  still control, never the one the adversary holds.
+- Nothing proves a value was not recorded. Where Hikyo holds no evidence, treat
+  the value as exposed.
+- A rotated value sent over the same classical channel is exposed again. Close
+  the channel first (step 0).
+
+This runbook is planned rotation. If you have evidence of an actual intrusion, run
+[incident containment](./incident-containment.md) first.
+
+## 0. Close the channels before rotating anything
+
+| Channel | Close it by | Evidence |
+| --- | --- | --- |
+| Clients to Hikyo | Set the native listener to `HIKYO_TLS_PROFILE=strict` and give clients a `strict` trust entry, following [transport policy](./transport-policy.md). Strict protects confidentiality only | CLI `-vv` prints `TLS hop=cli-client ... group=X25519MLKEM768 ... evidence=observed` |
+| Server authenticity (DEC-23) | Server certificates are still classical, so strict TLS does not stop active impersonation. Reach Hikyo over WireGuard with a pre-shared key, or pin a private CA that issues ML-DSA certificates once your build and clients support it | Your own network configuration. Browsers on public web certificates remain a residual risk |
+| Proxies and ingress in front of Hikyo | Require TLS 1.3 with a hybrid group on every terminator and on the hop behind it | The terminator's own logs. Hikyo cannot observe them |
+| Encrypted webhook | Move every target off protocol 1: [protocol 2 migration](./encrypted-webhook-v2-migration.md). Retirement of protocol 1 and the pre-shared key protocol 3 are DEC-25 work, tracked separately | Target registry shows `"protocol": 2` and the receiver no longer serves `/hikyo/v1/sync` |
+| Backups | Switch the backup policy to hybrid recipients: [hybrid recipients](../site/src/content/docs/docs/backup-and-restore.mdx) | A scheduled archive drills with the hybrid identity |
+| Provider APIs (adapters, dynamic providers, mail, federation, database) | These hops stay at `compat`. Where the provider or database offers no hybrid group, the channel stays open: record it as a residual | Provider documentation or a packet capture |
+| GitHub Actions secrets | **Cannot be closed.** GitHub requires a libsodium sealed box (X25519). Every re-upload is recordable again | See [section 4](#4-github-actions-sealed-boxes) |
+
+Do all rotation below from a client that satisfies the first two rows.
+
+### 0.1 Where a rotated value may travel
+
+**Rule: deliver a rotated secret only over a hop where you have observed a hybrid
+(post-quantum) TLS group, inside a hybrid envelope, or out of band.** A new value
+pushed over a classical provider or relay hop is exposed again (exception E-07 in
+the [exception register](../security/pqc/migration.md#prior-exposure)).
+
+Hikyo cannot enforce this on outbound hops. The
+[hop table](../security/pqc/profiles.md#hop-starting-profiles) starts every one
+below at `compat`, strict is not selectable for them, and no negotiated group has
+been qualified with a real provider
+([external compatibility](../security/pqc/external-compatibility.md)). Treat each
+as classical until you hold your own capture of the real path, including any
+proxy.
+
+| Hop that would carry the rotated value | Status | What to do |
+| --- | --- | --- |
+| `github-actions` adapter | Payload is an X25519 sealed box whatever TLS negotiates. No compliant path exists, including pasting into GitHub's web UI | Do not put the value back in GitHub. If you must, record it as exposed again ([section 4](#4-github-actions-sealed-boxes)) |
+| `gitlab`, `forgejo`, `vault-kv` adapters | Peer group depends on the server build; unqualified | Observe the group on your server, or deliver out of band |
+| `aws-secrets-manager` adapter, including STS for its credentials | AWS documents hybrid groups for some non-FIPS endpoints only; not observed by Hikyo | Same |
+| `cloudflare` adapter | Unknown | Same |
+| Encrypted webhook, protocol 2 | The payload envelope is itself hybrid, so the value stays confidential on an unqualified TLS leg | Allowed. Protocol 1 is not |
+| Mail relay (invitations, resets, notices carrying tokens) | Unqualified, and later relay hops are outside your control | Hand one-time tokens over out of band |
+| PostgreSQL (dynamic providers and rotations) and other issuer APIs | Server-controlled; unqualified | Observe the group, or change the credential on the issuer's own host |
+
+**Publishing pushes to adapters.** Before you publish rotated values, pause every
+target you have not cleared, and resume only a cleared one:
+
+```sh
+hikyo adapter target pause TARGET
+hikyo adapter target resume TARGET
+```
+
+Out of band means a path that never relies on classical public-key cryptography:
+hand-carried media, console access on the target host, or a WireGuard tunnel with
+a pre-shared key.
+
+## 1. Secrets in X25519 `age` backups
+
+**Identify.** Every archive written to an `age1...` recipient (not `age1pq1...`),
+every pre-upgrade export, and every copy of those, including off-site and
+deleted-but-retained copies. Upgrade receipts with an `age-x25519-sha256:`
+fingerprint mark classical exports.
+
+What an archive gives away: the metadata and the envelope ciphertext. Reading a
+stored value also needs the matching root key. So:
+
+- Root key never crossed a classical channel and was never in the same custody:
+  stored values stay protected by symmetric encryption. Metadata (names, topology,
+  accounts, audit trail) is disclosed.
+- Root key may have crossed a classical channel, or you cannot show it did not:
+  treat every value, credential and private key in the archive as disclosed.
+
+**Passphrase archives.** An archive sealed only with an scrypt passphrase uses no
+public key. It survives Tier A and Tier B, subject to the passphrase's entropy
+and to the channel the passphrase itself travelled over. An archive written to
+hybrid recipients survives Tier A only: it falls under Tier B.
+
+**Rotate.** For every secret that existed when any exposed archive was taken, go
+through [section 7](#7-rotate-the-values-themselves).
+
+**Hygiene (not remediation).** Re-encrypt retained archives so the copies you
+keep stop depending on X25519:
+
+```sh
+hikyo backup keygen --hybrid --output-file /secure-custody/hikyo-backup-identity-pq
+hikyo backup rewrap --from ARCHIVE --identity-file OLD_IDENTITY_FILE \
+  --recipient age1pq1... --out DIR
+hikyo restore drill --from DIR/NAME-hybrid.age --identity-file /secure-custody/hikyo-backup-identity-pq \
+  --root-key-file ROOT_KEY_FILE --principal PRINCIPAL --project ORG/PROJECT \
+  --target-sqlite NEW_EMPTY_FILE
+```
+
+`rewrap` leaves the original in place. After the drill passes, delete the
+original and its other copies yourself. The new file has a new digest, carries no
+upgrade receipt, and is not pruned by scheduled retention: delete it when the
+original would have expired. A PostgreSQL archive drills against
+`--target-postgres-dsn-file`.
+
+## 2. Values that crossed classical TLS
+
+**Identify.** Hikyo does not record the negotiated group per request (the only
+observation is a server debug log line and the CLI `-vv` line), so past traffic
+cannot be sorted into hybrid and classical afterwards. Unless you can show a hop
+was strict for the whole period, every value entered, revealed, exported,
+imported or delivered before strict enforcement on every hop is exposed.
+
+Use the audit trail to order the work, not to exclude anything:
+
+```sh
+hikyo audit query --org ORG --operation 'disclosure.*' --to STRICT_SINCE -o json
+hikyo audit query --org ORG --operation 'personal_value.*' --to STRICT_SINCE -o json
+hikyo audit query --org ORG --operation 'identity.delivery_fetched' --to STRICT_SINCE -o json
+hikyo audit query --org ORG --operation 'adapter.*' --to STRICT_SINCE -o json
+```
+
+`STRICT_SINCE` is an RFC3339 time. Follow `next_after_seq` until `exhausted`.
+Writes crossed the same channel, and the audit retention window is shorter than
+a recording adversary's memory, so the key inventory
+(`hikyo values list --env ENV` per environment) is the upper bound.
+
+**Also exposed on the same hop.** Passwords, TOTP seeds, recovery codes, bearer
+tokens, adapter and provider admin credentials you typed in, imported SSH CA or
+PKI private keys, and generated private keys or data keys the server returned.
+
+**Rotate.** Sections 5, 6 and 7.
+
+## 3. Values delivered through encrypted webhook protocol 1
+
+**Identify.** In the file named by `HIKYO_ENCRYPTED_WEBHOOK_FILE`, every target
+without `"protocol": 2` speaks protocol 1. Include protocol 2 targets that were
+once protocol 1. `hikyo adapter list` and `hikyo adapter show ADAPTER` give the
+keys each target delivered; `hikyo audit query --org ORG --operation 'adapter.*'`
+gives the history.
+
+**Rotate.** Move the target to protocol 2 first, then rotate every value it ever
+delivered ([section 7](#7-rotate-the-values-themselves)), then
+`hikyo adapter sync --target TARGET` (protocol 2 targets only, see
+[0.1](#01-where-a-rotated-value-may-travel)). Replace the namespace binding credential
+too: it was in the same protocol 1 payloads. Change receiver and sender keys as
+the migration guide describes.
+
+## 4. GitHub Actions sealed boxes
+
+**Identify.** Every `github-actions` adapter, its targets and their keys:
+
+```sh
+hikyo adapter list -o json
+hikyo adapter target list --adapter ADAPTER
+hikyo adapter target show TARGET
+```
+
+Include secrets uploaded to GitHub by hand or by other tooling, and removed
+targets: the upload was recorded when it happened.
+
+**Rotate.** Pause each target, replace each value at its issuer, and publish.
+Replace the adapter PAT at GitHub and set it with
+`hikyo adapter credential set --adapter ADAPTER --value-file PRIVATE_FILE`.
+Resume a target only after deciding that its values may be exposed again.
+
+**The re-upload is recorded again.** For anything high-value, stop storing it in
+GitHub: use short-lived credentials through GitHub OIDC federation (at the cloud
+provider, or at Hikyo with `hikyo sa binding create`), and
+`hikyo adapter target remove TARGET`. Note that under Tier A a GitHub OIDC token
+(RSA) is itself forgeable by an active attacker; scope what a binding can read.
+Short-lived values that GitHub must hold should be rotated on a schedule short
+enough that a delayed decryption is worthless.
+
+## 5. Sessions and bearer tokens
+
+### 5.1 Human sessions and developer credentials
+
+On the server host:
+
+```sh
+hikyo admin revoke-sessions --confirm
+```
+
+It ends every browser, CLI and workspace session and every developer credential
+on the instance in one transaction, and records
+`auth.instance_sessions_revoked`. It is not a lockdown: passwords and factors
+are unchanged, so rotate them (5.3) right after people sign in again. It does not
+revoke one-time invitations or establishment authorities; they lapse within 7
+days. For one person, use `hikyo admin reset-credential --principal ID`.
+
+Run it again after step 0 is complete if any session was created in between.
+Run it after upgrading to shortened lifetimes too: existing sessions keep the
+absolute expiry they were created with.
+
+### 5.2 Machine, SCIM and remote credentials
+
+These are not sessions and are not touched by `revoke-sessions`.
+
+```sh
+hikyo sa list -o json
+hikyo sa credential list --sa SA -o json
+hikyo sa credential rotate --sa SA --id CREDENTIAL --output-file PRIVATE_FILE
+hikyo scim binding list
+hikyo scim credential mint BINDING --output-file PRIVATE_FILE
+hikyo scim credential revoke BINDING CREDENTIAL
+hikyo remote-credential list
+hikyo remote-credential create --label PEER --output-file PRIVATE_FILE
+hikyo remote-credential revoke --id CONNECTION
+hikyo remote-invite list
+hikyo remote-invite revoke --id INVITATION
+```
+
+`sa credential rotate` revokes the predecessor as soon as the replacement is
+delivered, without waiting for adoption. For a workload that cannot take that,
+mint, deploy, test, then revoke.
+
+To put a deadline on every machine credential at once, lower the instance
+ceiling. The first call lists what would be clamped; `--confirm` applies it:
+
+```sh
+hikyo instance-config credential-policy get
+hikyo instance-config credential-policy set --max-lifetime 72h --allow-indefinite false
+hikyo instance-config credential-policy set --max-lifetime 72h --allow-indefinite false --confirm
+```
+
+Clamping shortens, it does not revoke: a recorded token works until the new
+expiry. Raising the ceiling later does not extend clamped credentials.
+
+### 5.3 Passwords, TOTP seeds, recovery codes and passkeys
+
+Each person, from a client that satisfies step 0:
+
+1. `hikyo account password change`.
+2. Re-enrol TOTP. Existing seeds were enrolled over classical TLS, so a recorded
+   seed generates valid codes forever. Remove the authenticator under
+   **Account & security** in the web app, reached over the DEC-23 channel (it asks
+   for the password; the CLI has no removal verb), then
+   `hikyo account factor enrol-totp --output-file ./hikyo-otpauth-uri` and
+   `hikyo account factor confirm-totp`. Delete the file afterwards. Enrol the new
+   seed only over WireGuard with a pre-shared key or a client that pins a
+   post-quantum private CA.
+3. `hikyo account recovery-codes regenerate --output-file PRIVATE_FILE`.
+4. Passkeys are signature keys; no secret crossed the wire, but ES256 is forgeable
+   under Tier A. DEC-24 covers what a passkey alone may authorize.
+
+## 6. Root key and Hikyo-held keys
+
+**Identify.** The root key is exposed if it, or a file containing it, ever
+travelled over classical TLS, SSH with a classical key exchange, a classical VPN,
+a secret store reached over those, or sat in an X25519-encrypted file. Upgrade
+operator custody vaults and manual transfers count.
+
+**Rotate.** Follow [encryption custody](./incident-containment.md#7-encryption-custody-only-when-key-material-may-be-exposed)
+in order: `rotate-root-key --prepare`, `--verify`, `--finalize`;
+`rotate-master-key`; `rotate-dek` and `reencrypt` for the instance and every
+project; `rotate-token-key` and `rotate-scanning-key`. Generate and move the new
+root only over channels from step 0. Then take a fresh hybrid backup and drill it.
+
+A new root does nothing for copies already held: an old archive still opens with
+the old root. If the old root was exposed together with any archive, every value
+in that archive is disclosed.
+
+Replace other keys the same adversary could have recorded or can now forge:
+transit keys (`hikyo transit key rotate`, or `compromise`), SSH CAs
+(`hikyo ssh-ca rotate`), PKI issuers (`hikyo pki issuer rotate`).
+
+## 7. Rotate the values themselves
+
+Envelope rotation changes no value. For each exposed secret:
+
+1. Replace it at its issuer and revoke the old one there. Editing it in Hikyo
+   invalidates nothing upstream. Order and verification per credential type are in
+   [replace upstream secrets](./incident-containment.md#5-replace-upstream-secrets).
+2. Store the new value over a closed channel
+   (`hikyo values set KEY --env ENV --value-file PRIVATE_FILE`) and publish it,
+   with uncleared adapter targets paused. Every onward delivery follows
+   [0.1](#01-where-a-rotated-value-may-travel).
+3. Where a schedule exists, `hikyo rotation run-now ROTATION --env ENV --confirm-destructive`.
+   For dynamic leases, `hikyo lease revoke LEASE --env ENV` and wait for a terminal
+   state.
+4. Redeploy consumers and confirm adoption
+   ([consumer adoption](./incident-containment.md#6-consumer-adoption)).
+
+Data that cannot be rotated (personal data, historical secrets that protect old
+ciphertext) stays disclosed. Record it as residual.
+
+## 8. Record the outcome
+
+For each exposed item keep: what it was, the channel, when the channel was closed,
+when the replacement was published, when the old value was revoked at its issuer,
+and any consumer not confirmed. Report anything you could not rotate or verify as
+open. Never write secret values into that record.

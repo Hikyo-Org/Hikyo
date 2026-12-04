@@ -312,7 +312,7 @@ var reviewedWireExtras = wireExtras{
 		// same local-authority verb group and emits the reset issuance beside the mint.
 		// `hikyo admin grant` (#55 break-glass) joins the same local-authority verb
 		// group: a recovery grant issued on the host, with no network route.
-		"cli:admin": {Class: "ClassSystem", Events: []string{"EventAuthAuthorityMinted", "EventAuthCredentialResetIssued", "EventBreakGlassGrant", "EventPrivacySubjectCorrected", "EventPrivacySubjectExported", "EventPrivacySubjectRestricted", "EventPrivacySubjectReleased", "EventPrivacySubjectErased"}},
+		"cli:admin": {Class: "ClassSystem", Events: []string{"EventAuthAuthorityMinted", "EventAuthCredentialResetIssued", "EventBreakGlassGrant", "EventAuthInstanceSessionsRevoked", "EventDeveloperCredentialRevoked", "EventPrivacySubjectCorrected", "EventPrivacySubjectExported", "EventPrivacySubjectRestricted", "EventPrivacySubjectReleased", "EventPrivacySubjectErased"}},
 		"job:converge": {Class: "ClassSystem", Ops: []string{"OpAdapterPush"}, Events: []string{
 			"EventAdapterPushIntent", "EventAdapterPushOutcome", "EventAdapterKeyDelivered", "EventAdapterAbort",
 		}},

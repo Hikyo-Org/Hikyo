@@ -359,6 +359,19 @@ func (q *Queries) CountIncompatiblePasswordKDFs(ctx context.Context, arg CountIn
 	return count, err
 }
 
+const countSessions = `-- name: CountSessions :one
+SELECT COUNT(*) FROM sessions
+`
+
+// hikyo:reason Local-host instance-wide session revocation records how many sessions it ended; the count carries no identifier or verifier.
+// hikyo:authn-resolution
+func (q *Queries) CountSessions(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countSessions)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteExternalIdentity = `-- name: DeleteExternalIdentity :exec
 DELETE FROM external_identities WHERE id = ?
 `
@@ -2187,6 +2200,35 @@ func (q *Queries) ListGrantsForResetTarget(ctx context.Context, principalID stri
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHumanPrincipals = `-- name: ListHumanPrincipals :many
+SELECT id FROM principals WHERE kind = 'human' ORDER BY id
+`
+
+// hikyo:reason Local-host instance-wide session revocation names no target, so it must enumerate every human principal; no network route reaches it.
+// hikyo:authn-resolution
+func (q *Queries) ListHumanPrincipals(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listHumanPrincipals)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

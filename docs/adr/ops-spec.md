@@ -1,5 +1,7 @@
 # Hikyo v1 operational & deployment spec (ADR, locked 2026-08-05)
 
+> **Declared amendment (2026-12-04, [post-quantum-migration.md](./post-quantum-migration.md) DEC-22, [#1652](https://github.com/Hikyo-Org/Hikyo/issues/1652), operative when its implementation PR merges):** § 3 session lifetimes shorten. Browser sessions are idle 24 h and absolute 7 d; CLI sessions are idle 7 d and absolute 30 d. The values are compiled in; the former "instance-config" scope was never implemented. Cross-provider review is SKIPPED by the 2026-11-02 owner instruction, not CLEAN.
+
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("installation" to instance); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
 > **Proposed declared amendment (2026-11-03, owner decisions O5 to O8 on 2026-11-06, [personal-values.md](./personal-values.md), operative when its implementation PR merges; cross-provider review waived by the owner on 2026-11-06, did not run and is not CLEAN; the amended tickets are not reopened yet):** personal values have no history. A retention sweep deletes one 14 days after it first finds the owner without access, and clears that record if access returns. Credential changes that end qualification delete at once. Restore purges all personal values and records notices. A project holds at most 100 000 of them, each at most 64 KiB. Deleted values persist in backups under the retention and erasure rules, including their recovery exceptions.
@@ -120,8 +122,8 @@ No shipped profiles; one set of defaults. Bigger hardware buys headroom, not dif
 | Reveal absolute cap (activity cannot extend) | **4 h** | `project-settings`, overridable |
 | Auto-remask countdown | **30 s** | `project-settings`, overridable |
 | Protected-environment window cap | **0 — fixed** (per-disclosure ceremony; effective 0 ⇒ WebAuthn required, TOTP structurally cannot honour it, locked #16/#21) | fixed |
-| Browser session | **idle 7 d / absolute 30 d** | instance-config |
-| CLI session (distinct artifact, #16) | **idle 30 d / absolute 90 d** | instance-config |
+| Browser session | **idle 24 h / absolute 7 d** (amended 2026-12-04, DEC-22) | fixed |
+| CLI session (distinct artifact, #16) | **idle 7 d / absolute 30 d** (amended 2026-12-04, DEC-22) | fixed |
 
 Session lifetime is not a plaintext-exposure window — disclosure is independently gated by the reveal ceremony and assurance policy (locked #16). That is why CLI sessions may run longer than browser sessions.
 
