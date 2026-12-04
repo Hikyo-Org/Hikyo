@@ -54,8 +54,8 @@ func TestAutomaticUpgradeRevocationProxyIsTheHostFiles(t *testing.T) {
 }
 
 // RunAutomaticUpgrade needs Linux, root and systemd, so this reads its source: the configuration of
-// the route check comes from the loader above, given the host's own environment, and nothing in the
-// function replaces it.
+// the route check comes from applyConfiguration (the loader above, given the host's own environment,
+// plus the repair policy of root's files), and nothing in the function replaces it.
 func TestRunAutomaticUpgradeLoadsTheHostFilesConfiguration(t *testing.T) {
 	file, err := parser.ParseFile(token.NewFileSet(), "automatic_upgrade.go", nil, 0)
 	if err != nil {
@@ -81,9 +81,7 @@ func TestRunAutomaticUpgradeLoadsTheHostFilesConfiguration(t *testing.T) {
 			return true
 		})
 	}
-	// The one field set after loading is the repair policy of root's files in the service folder
-	// (owner's answer 3), which no environment supplies.
-	want := []string{"cfg = loadAutomaticConfiguration(host)", "cfg.Upgrade.RevocationPeer.Repair = serviceFileRepair(sourceGuard != nil, confirm, cfg.Upgrade.RevocationPeer.Owner)"}
+	want := []string{"cfg = applyConfiguration(host, sourceGuard, confirm)"}
 	if !slices.Equal(loads, want) {
 		t.Fatalf("RunAutomaticUpgrade loads its configuration by %q, want %q", loads, want)
 	}

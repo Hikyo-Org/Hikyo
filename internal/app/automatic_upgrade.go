@@ -250,11 +250,10 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	if expectedRoute != "" && previous != nil && previous.Phase != "complete" && previous.Route != expectedRoute {
 		return errors.New("unfinished upgrade pins a different exact route")
 	}
-	cfg, err := loadAutomaticConfiguration(host)
+	cfg, err := applyConfiguration(host, sourceGuard, confirm)
 	if err != nil {
 		return err
 	}
-	cfg.Upgrade.RevocationPeer.Repair = serviceFileRepair(sourceGuard != nil, confirm, cfg.Upgrade.RevocationPeer.Owner)
 	if !filepath.IsAbs(cfg.Store.Path) {
 		cfg.Store.Path = filepath.Join(c.WorkingDirectory, cfg.Store.Path)
 	}
@@ -811,6 +810,18 @@ func readAutomaticJournal(path string) (*automaticJournal, error) {
 		return nil, errors.New("unknown upgrade journal phase")
 	}
 	return &journal, nil
+}
+
+// applyConfiguration is the configuration of the half that applies a native upgrade: the host's
+// own, with what root does with its revocation files left in the service folder. A run handed
+// over by native security maintenance (a source guard) is unattended and repairs them.
+func applyConfiguration(host revocationHost, sourceGuard *nativeSecuritySourceGuard, confirm func(string) (bool, error)) (*config.Config, error) {
+	cfg, err := loadAutomaticConfiguration(host)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Upgrade.RevocationPeer.Repair = serviceFileRepair(sourceGuard != nil, confirm, cfg.Upgrade.RevocationPeer.Owner)
+	return cfg, nil
 }
 
 // loadAutomaticConfiguration reads the host's own configuration file. The revocation check
