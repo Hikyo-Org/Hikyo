@@ -21,8 +21,10 @@ the local instance's storage and can be reused by those clients.
   `X25519MLKEM768`, and that TLS connection must **end on the serving Hikyo
   listener**. A reverse proxy or load balancer that terminates TLS in front of the
   serving instance, or an egress proxy that intercepts TLS, breaks both pairing
-  and later directory fetches. TCP (layer 4) passthrough and an HTTPS `CONNECT`
-  egress proxy work.
+  and later directory fetches. A proxy that re-encrypts to Hikyo with the strict
+  profile also spends the invitation on the refused attempt. TCP (layer 4)
+  passthrough and an HTTPS `CONNECT` egress proxy work; see
+  [Remote pairing behind a proxy](../site/src/content/docs/docs/self-hosting.mdx).
 
 ## Browser flow
 
@@ -182,7 +184,7 @@ Any other delivery carries no such claim.
 Connections paired before protocol v2 keep working, but their proofs are classical
 (Ed25519). Each side logs a warning once per process. On the serving instance,
 operational diagnostics report finding `pairing-protocol`: a warning while any
-live v1 connection remains, and an error ("Degraded") from 2027-06-02. The viewing
+live v1 connection remains, and an error ("Degraded") from 2027-05-03. The viewing
 instance has no diagnostics finding; check its logs.
 
 Upgrade both instances first. Pending v1 invitations are deleted by the upgrade
@@ -202,7 +204,8 @@ passthrough before removing the working v1 remote.
 ## Revocation and recovery
 
 A redeemed invitation creates a normal directory connection entry, bound to a
-pairing key that both instances derived and neither transmitted. Revoke that
+pairing key that both instances derived and neither transmitted. Revoking the
+connection also clears the serving instance's sealed copy of that key. Revoke that
 connection in the serving instance's connection credential panel, or with
 `remote-credential revoke`. Revoking an invitation after consumption does not
 revoke the connection it created. Removing a viewing-side remote deletes the local

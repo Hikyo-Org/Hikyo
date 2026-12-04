@@ -324,7 +324,7 @@ pull request merges; until then the original row stands.
 
 | Exception | Change | Decision | Child |
 | --- | --- | --- | --- |
-| E-01 | Narrowed: new pairings use the pre-shared-code protocol bound to the TLS exporter, which removes the offline SRP dictionary attack and Ed25519 DPoP. Existing v1 connections stay under E-01 until re-paired or until the DEC-05 deadline | DEC-13 (amended) | #1130 |
+| E-01 | Narrowed: new pairings use the pre-shared-code protocol bound to the TLS exporter, which removes the offline SRP dictionary attack and Ed25519 DPoP. Existing v1 connections stay under E-01 until re-paired, until the E-01 expiry (2027-05-03) or until the DEC-05 deadline (2027-06-02 or later), whichever comes first. A renewal of E-01 follows DEC-10 | DEC-13 (amended) | #1130 |
 | E-02 | Unchanged until an OpenSSH-supported, specified ML-DSA algorithm is verified | DEC-28 | #1133, #1134 |
 | E-03 | Narrowed for Go modules and the toolchain: direct-origin checks and an independent rebuild. Sigstore, commit signing and platform signatures unchanged | DEC-26 | #1655 |
 | E-04 | Narrowed: identity-provider assertions no longer grant instance-admin authority alone | DEC-24 | #1653 |

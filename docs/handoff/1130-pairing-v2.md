@@ -25,17 +25,17 @@ diagnostics.
 ## Decisions for the owner
 
 1. A TLS-terminating reverse proxy can no longer pair or serve paired directory
-   fetches. The browser fixture models exactly that deployment, so its flow now
-   asserts the refusal. The successful exchange is covered only against a direct
-   listener (`internal/isolation/remote_pairing_e2e_test.go`). A browser success
-   path needs a serving fixture with its own strict TLS listener.
+   fetches. The browser flow asserts that refusal against the shared TLS front,
+   and pairs successfully with a second fixture instance that terminates strict
+   TLS on its own listener (`startPairingPeer`).
 2. v2 directory fetches check neither the SPKI pin nor the certificate chain. A
    TLS terminator in the middle sees the token and proof, both useless to it, and
    the fetch is refused.
 3. Custom passwords, phrases and generated word phrases are removed.
-4. `pairing.V1Deadline` is 2027-06-02. DEC-05 (amended) counts from the first
-   release containing v2, so that release should move it. E-01 itself expires on
-   2027-05-03 and needs its own renewal or disposition before then.
+4. Diagnostics report a live v1 connection as degraded from the earlier of
+   `pairing.E01Expiry` (2027-05-03) and `pairing.V1Deadline` (2027-06-02).
+   DEC-05 (amended) counts from the first release containing v2, so that release
+   should move the second. An E-01 renewal moves the first.
 5. The upgrade deletes pending v1 invitations. Both instances must run v2 to pair.
 6. The locked pairing ADR banner is stale. Proposed text is in `pairing-v2.md`.
 7. The response proof is a new optional `DirectoryListing.pairing_proof` member,
@@ -47,8 +47,18 @@ diagnostics.
 ## Not done
 
 - The viewing side of a v1 connection is only logged, not reported in diagnostics.
-- The unused v1 exchanges table is retained.
 - Before and after UI screenshots.
+
+## Review round 1
+
+- Migration 00100 now also drops the v1 exchanges table and the invitation
+  `attempts` column. Revoking a connection clears its sealed pairing key.
+- One pairing code pairs at most one remote on the requesting side too.
+- Migration number 00100 collides with other open pull requests; renumber when
+  merging.
+- 2027-06-02 is also defined by #1662 (`CompatDegradedFrom`) and #1664
+  (`protocol1DegradedAfter`); consolidate when merging.
+- Check results for this round are in the pull request body.
 
 ## Next steps
 

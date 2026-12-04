@@ -77,7 +77,10 @@ before any HTTP byte.
 Consequence: **a proxy or load balancer that terminates TLS in front of the remote
 breaks v2 pairing and v2 directory fetches**, and so does a TLS-intercepting egress
 proxy on the requesting side. Their connection to Hikyo has a different exporter
-value, which is exactly what a man in the middle looks like. TCP (layer 4)
+value, which is exactly what a man in the middle looks like. A proxy that
+re-encrypts to Hikyo under the strict profile passes the channel check, so the
+redemption reaches the invitation, consumes it and fails the MAC: the invitation
+is spent. TCP (layer 4)
 passthrough and an HTTPS `CONNECT` egress proxy work. v1 had no such requirement.
 
 ## Key schedule
@@ -118,8 +121,10 @@ anything. That is key confirmation in both directions, under distinct keys.
 
 **Nothing long-lived is transmitted during pairing.** Both sides derive the
 connection token (the `hik_1_ic_` artifact built from `T`) and `Kp`
-independently. The invitation capability is the only bearer value sent, and it is
-spent by the request that carries it.
+independently. The invitation capability is the only bearer value sent during
+pairing, and it is spent by the request that carries it. Later directory requests
+do transmit the connection token, in `Authorization: DPoP`; `Kp` is never
+transmitted.
 
 ## Mutual authentication of every later connection
 
@@ -208,12 +213,15 @@ directory fetch whose answer lacks a valid response proof is recorded as
   preparations and bundles are refused. Both instances must run v2 to pair.
 - Existing v1 connections keep working with Ed25519 DPoP. Each side logs a warning.
 - The remote's operational diagnostics report finding `pairing-protocol`: `warn`
-  while live v1 connections remain, and `error` ("Degraded") from 2027-06-02. The
+  while live v1 connections remain, and `error` ("Degraded") from 2027-05-03, the
+  earlier of the E-01 expiry and the DEC-05 limit (`pairing.V1DegradedFrom`). The
   requesting side logs the warning but has no diagnostics finding.
+- A revoked v2 connection's sealed `Kp` is cleared in the revoking transaction.
 - DEC-05 (amended) counts 180 days from the first release containing this change.
   That date is not known before the release, so `pairing.V1Deadline` carries
   2027-06-02 (180 days from 2026-12-04), which can only be early. The first release
-  containing v2 should move it to its release date plus 180 days.
+  containing v2 should move it to its release date plus 180 days. A renewal of
+  E-01 moves `pairing.E01Expiry`.
 - Re-pairing: see [remote instance pairing operations](../../operations/remote-instance-pairing.md).
 
 ## Limits of the claim
@@ -226,10 +234,12 @@ directory fetch whose answer lacks a valid response proof is recorded as
   connection, not the bytes.
 - **Tier A:** pairing authentication and request proofs hold. Transport
   confidentiality holds through ML-KEM-768.
-- **Tier B:** code authentication, `Kp` and the derived token's secrecy hold because
-  none of them is transmitted. There is no confidentiality claim for anything that
-  crosses the TLS channel, including the invitation capability and the connection
-  token on each directory request (E-01). The token alone authenticates nothing.
+- **Tier B:** code authentication and the secrecy of the code and `Kp` hold because
+  neither is transmitted. There is no confidentiality claim for anything that
+  crosses the TLS channel. That includes the invitation capability and the
+  connection token, which each directory request sends in `Authorization: DPoP`,
+  so a recorded and broken channel exposes it (E-01). The token alone
+  authenticates nothing.
   Per DEC-21 this Tier B claim also requires that the code reached the other
   operator in person, by voice with a known maintainer, on printed media or over an
   existing pre-shared-key channel. Any other delivery falls under E-24.
@@ -249,4 +259,4 @@ Proposed text, not applied to the locked banner:
 > Hikyo listener is required to redeem an invitation and for every v2 directory
 > fetch. A v2 remote is authenticated by the mutual per-connection pairing proof,
 > not by its SPKI pin. Existing v1 connections remain
-> classical under E-01 and are reported degraded from 2027-06-02.
+> classical under E-01 and are reported degraded from 2027-05-03.
