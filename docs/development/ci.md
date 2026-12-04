@@ -313,7 +313,9 @@ go.dev's published checksum and the downloaded archive both match the pin. Every
 later step runs with `GOPROXY=direct`, `GOSUMDB=off` and an empty
 `GOMODCACHE=$RUNNER_TEMP/modcache`; `go.sum` and `-mod=readonly` still enforce the
 pins. A Go version bump must update the pin in the same change. An origin that is
-unreachable fails the rebuild; rerun the failed jobs once it answers.
+unreachable fails the rebuild; rerun the failed jobs once it answers. An origin
+that no longer serves a pinned version blocks the release until the owner decides
+how to treat that module.
 
 Reproducibility inputs: the `go.mod` Go version, `.nvmrc`, the pnpm lockfiles,
 GoReleaser `v2.17.1`, `-trimpath`, and the commit timestamp for binary, archive
