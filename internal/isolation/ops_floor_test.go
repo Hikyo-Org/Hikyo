@@ -53,7 +53,15 @@ func TestOpsFloorDoctor(t *testing.T) {
 	// channels: the session steps up with ML-DSA, offered only under
 	// enforcement, and doctor uses the CLI socket.
 	setInstanceStepUp(t, db, true)
-	token = enrolPasskeyAndStepUp(t, auth, t.Context(), token, artifacts.password, webauthntest.NewMLDSA(waRPID, waOrigin))
+	// The drill administrator holds an authenticator, so a code is the only
+	// proof its enrolment accepts. The fixture spent steps up to a minute
+	// ahead of its own start, so this one is further ahead still.
+	next := time.Now().UTC().Add(90 * time.Second)
+	auth.Now = func() time.Time { return next }
+	pq := webauthntest.NewMLDSA(waRPID, waOrigin)
+	token = enrolPasskeyWithCode(t, auth, t.Context(), token, totpCode(t, "otpauth://totp/x?secret="+artifacts.totpSecret, next), pq)
+	auth.Now = nil
+	token = stepUpPasskey(t, auth, t.Context(), token, pq)
 	target.cfg.RefusePublicAdmin = true
 	target.cfg.Dev = true
 	target.cfg.Listen, target.cfg.OperationalListen = "127.0.0.1:0", "localhost:0"
