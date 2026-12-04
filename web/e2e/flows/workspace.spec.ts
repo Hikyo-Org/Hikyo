@@ -16,7 +16,6 @@ import {
   nextServingCode,
   readServing,
   readPairingPeer,
- 
   REMOTE_NAME,
   refreshServingSession,
   STORAGE_STATE,
