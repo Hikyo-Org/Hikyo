@@ -335,6 +335,8 @@ const OK: Reach = { hit: true, ok: true };
  * key-narrowed rule counts only for a permission checked against one key.
  */
 export function reach(world: World, rule: Rule, id: PermId, project: string, env: string, key: Key | undefined): Reach {
+  // A disabled rule is kept out of evaluation on the server (env_fault).
+  if (rule.fault !== undefined) return MISS;
   if (!effective(rule).includes(id)) return MISS;
   if (!projectsOf(world, rule).includes(project)) return MISS;
   const envs = envsIn(world, rule, project);
@@ -455,7 +457,8 @@ type ReachSummary = {
 
 /** What a rule covers, counted. */
 export function reachOf(world: World, rule: Rule): ReachSummary {
-  const pairs = projectsOf(world, rule).flatMap((project) => {
+  const disabled = rule.fault !== undefined;
+  const pairs = (disabled ? [] : projectsOf(world, rule)).flatMap((project) => {
     const envs = envsIn(world, rule, project);
     return (projectById(world, project)?.envs ?? [])
       .filter((e) => (rule.envs.mode === 'all' ? !envs.includes(e.id) : envs.includes(e.id)))
@@ -478,7 +481,7 @@ export function reachOf(world: World, rule: Rule): ReachSummary {
     keys: readable ? keys.size : null,
     secrets: readable && effective(rule).includes('reveal') ? secrets : null,
     protectedEnvs: pairs.filter((pair) => pair.env.protected === true).length,
-    grows: growthOf(rule),
+    grows: disabled ? null : growthOf(rule),
   };
 }
 
