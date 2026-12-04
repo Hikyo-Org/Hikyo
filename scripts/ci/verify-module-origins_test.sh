@@ -17,6 +17,7 @@ fi
 [ "$GOPROXY" = direct ] && [ "$GOSUMDB" = off ] && [ "$GOENV" = off ] || exit 9
 # No ambient Git rewrite may redirect an origin.
 [ "$GIT_CONFIG_GLOBAL" = /dev/null ] && [ "$GIT_CONFIG_NOSYSTEM" = 1 ] || exit 9
+[ -z "$(git config --get-regexp '^url\.')" ] || exit 9
 [ "$4" != example.com/unreachable@v1.0.0 ] || exit 1
 printf '{"Sum":"h1:zip","GoModSum":"h1:mod"}\n'
 STUB
@@ -50,6 +51,11 @@ expect_refusal() {
 }
 
 run | grep -F '0 new or changed pins' >/dev/null
+printf 'example.com/new v1.0.0 h1:zip\n' >"$repo/tool/go.sum"
+(export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://evil.invalid/.insteadOf GIT_CONFIG_VALUE_0=https://example.com/
+	run) | grep -F '1 new or changed pins' >/dev/null
+(export GIT_CONFIG_PARAMETERS="'url.https://evil.invalid/.insteadOf'='https://example.com/'"
+	run) | grep -F '1 new or changed pins' >/dev/null
 printf 'example.com/new v1.0.0 h1:zip\nexample.com/new v1.0.0/go.mod h1:mod\n' >"$repo/tool/go.sum"
 run | grep -F '2 new or changed pins' >/dev/null
 printf 'example.com/new v1.0.0 h1:forged\n' >"$repo/tool/go.sum"

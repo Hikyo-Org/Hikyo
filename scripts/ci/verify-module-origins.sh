@@ -62,8 +62,16 @@ LC_ALL=C comm -13 "$tmp/base" "$tmp/head" >"$tmp/new"
 
 # Run from an empty directory with every ambient Go setting that could reroute
 # or skip the fetch overridden. The module cache starts empty.
+# Command-scope Git config (an insteadOf, say) outranks the null config files
+# below, so drop every variable that carries it.
+gitconfig=(-u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS)
+while IFS= read -r name; do
+	case "$name" in
+		GIT_CONFIG_KEY_* | GIT_CONFIG_VALUE_*) gitconfig+=(-u "$name") ;;
+	esac
+done < <(compgen -e)
 download() {
-	(cd "$tmp/work" && env \
+	(cd "$tmp/work" && env "${gitconfig[@]}" \
 		GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
 		GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=-modcacherw \
 		GOPROXY=direct GOSUMDB=off GONOPROXY= GONOSUMDB= GOPRIVATE= GOINSECURE= \
