@@ -409,8 +409,9 @@ banner on the amended ADR, operative when the implementation pull request merges
 Declared amendment, owner decision of 2026-11-23 (option B), operative when the
 implementation pull request merges. [Credential rotation](../handoff/148-credential-rotation.md)
 records an authority principal on each rotation. Containing that principal does not change
-the rotation itself: an active one stays scheduled until its next start, where the executor
-halts it, and a paused one stays paused. So a principal released before that next start
+the rotation itself: an active one stays scheduled until the executor next checks that
+principal (before a run starts, before it publishes, or before it extends a delivered
+credential) and halts it, and a paused one stays paused. So a principal released before that check
 would find the rotation still running, and a paused rotation could be resumed after the
 release, with nothing on the rotation to show the incident.
 
