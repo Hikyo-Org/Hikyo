@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { seedTenant, totpCode } from './seed.ts';
 import { startMailSink } from './mail.ts';
 import { SECURITY_SEEDED, seedSecurityTenant, type SecuritySeed } from '../security/seed.ts';
-import { instanceFetch as fetch, SERVING_HOST } from './instance-fetch.ts';
+import { instanceFetch as fetch, SERVING_HOST, trustInstanceCertificate } from './instance-fetch.ts';
 
 /**
  * TWO real Hikyo instances for the flow suite.
@@ -97,6 +97,8 @@ const PORT_OIDC = Number(process.env['HIKYO_E2E_PORT_OIDC'] ?? 0);
 /** Operational listeners stay loopback-only and isolated from both browser origins. */
 const PORT_OPERATIONAL = Number(process.env['HIKYO_E2E_PORT_OPERATIONAL'] ?? 28793);
 const PORT_OPERATIONAL_B = Number(process.env['HIKYO_E2E_PORT_OPERATIONAL_B'] ?? 28794);
+const PORT_PEER = Number(process.env['HIKYO_E2E_PORT_PEER'] ?? 28795);
+const PORT_OPERATIONAL_PEER = Number(process.env['HIKYO_E2E_PORT_OPERATIONAL_PEER'] ?? 28796);
 export const OIDC_PROVIDER = { slug: 'e2e-oidc', displayName: 'E2E Identity Provider' };
 
 /**
@@ -654,12 +656,12 @@ async function mintFromLoginChallenge(
  * Every instance-scope capability is MFA-mandatory, so without this the setup
  * would be testing the refusal rather than the surface.
  */
-async function enrolTotp(instance: Instance): Promise<void> {
+async function enrolTotp(instance: Instance, ledger: string = SERVING): Promise<void> {
   const { otpauth_uri: otpauth } = z
     .object({ otpauth_uri: z.string() })
     .parse(await api(instance, 'POST', '/api/v1/auth/totp/enrol/start', { password: ADMIN.password }));
-  writeFileSync(SERVING, JSON.stringify({ otpauth, lastTotpStep: -1 }));
-  await api(instance, 'POST', '/api/v1/auth/totp/enrol/confirm', { code: await nextServingCode() });
+  writeFileSync(ledger, JSON.stringify({ otpauth, lastTotpStep: -1 }));
+  await api(instance, 'POST', '/api/v1/auth/totp/enrol/confirm', { code: await drawTotpCode(ledger) });
 }
 
 /** The server's TOTP step, in seconds. `seed.ts`'s generator assumes the same. */
@@ -1092,6 +1094,62 @@ export function readPairingPeer(): { origin: string; spki_pin: string } {
   return {
     origin: `https://localhost:${PORT_TLS}`,
     spki_pin: createHash('sha256').update(spki).digest('base64'),
+  };
+}
+
+/**
+ * startPairingPeer starts a serving instance that terminates strict TLS on its
+ * own listener, the only shape pairing protocol v2 accepts. It belongs to the
+ * one flow that pairs successfully: B stays on plain http for the workspace tier.
+ * It reuses the viewing instance's binary and the front's certificate.
+ */
+export async function startPairingPeer(): Promise<{
+  origin: string;
+  spki_pin: string;
+  createInvitation: (code: string) => Promise<string>;
+  stop: () => void;
+}> {
+  const shared = dirname(readSeed().dbPath);
+  const certificate = join(shared, 'front.crt');
+  const origin = `https://localhost:${PORT_PEER}`;
+  trustInstanceCertificate(origin, readFileSync(certificate, 'utf8'));
+  const peer = await startInstanceAt(
+    'localhost', PORT_PEER, PORT_OPERATIONAL_PEER, origin, 'flows',
+    process.env['HIKYO_E2E_BINARY'] ?? join(shared, 'hikyo'),
+    { HIKYO_TLS_CERT_FILE: certificate, HIKYO_TLS_KEY_FILE: join(shared, 'front.key') },
+  );
+  const stop = (): void => {
+    peer.expectedExit = true;
+    peer.proc.kill('SIGKILL');
+    rmSync(peer.dir, { recursive: true, force: true });
+    instances = instances.filter((instance) => instance !== peer);
+  };
+  try {
+    const ledger = join(peer.dir, 'totp.json');
+    const draw = (): Promise<string> => drawTotpCode(ledger);
+    await establishCredential(peer);
+    seedDirectoryGrant(peer.dir);
+    await signIn(peer, draw);
+    await enrolTotp(peer, ledger);
+    await signIn(peer, draw);
+    // One organisation, so the paired directory has something of the peer's own.
+    // Creating it invalidates the session.
+    await api(peer, 'POST', '/api/v1/orgs', { name: 'peer-co' });
+    await signIn(peer, draw);
+  } catch (error) {
+    stop();
+    throw error;
+  }
+  return {
+    origin,
+    spki_pin: readPairingPeer().spki_pin,
+    createInvitation: async (code) => z.object({ invite_bundle: z.string() }).parse(
+      await api(peer, 'POST', '/api/v1/instance/pairing-invites', {
+        phrase: code, label: 'Manual browser pairing',
+        invite_lifetime_seconds: 600, credential_lifetime_seconds: 86_400,
+      }),
+    ).invite_bundle,
+    stop,
   };
 }
 

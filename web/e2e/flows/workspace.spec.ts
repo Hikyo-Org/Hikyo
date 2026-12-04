@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import qrcode from 'qrcode-generator';
 import type { WorkspaceHandoffEstablishment, WorkspaceHandoffStepUp } from '@hikyo/client';
+import { zRemote } from '@hikyo/zod';
 
 import { expectNoSeriousAxeViolations, expectPinnedAssertionSet, expectStatusIsTextAndAria } from '../fixtures/assertions.ts';
 import {
@@ -17,6 +18,7 @@ import {
   readPairingPeer,
   REMOTE_NAME,
   refreshServingSession,
+  startPairingPeer,
   STORAGE_STATE,
 } from '../fixtures/instance.ts';
 import { surfacesForFlow } from '../registry.ts';
@@ -869,9 +871,7 @@ pairingTest.describe('manual remote pairing', () => {
         response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/instance/remotes/pair');
       await requester.getByRole('button', { name: 'Connect remote', exact: true }).click();
       // The fixture peer sits behind a TLS-terminating proxy, which protocol v2
-      // must refuse: the proxy's tls-exporter value is not the listener's. The
-      // successful exchange is covered against a direct listener in
-      // internal/isolation/remote_pairing_e2e_test.go.
+      // must refuse: the proxy's tls-exporter value is not the listener's.
       expect((await pairedResponse).status()).toBe(409);
       await expect(requester.getByRole('alert')).toContainText('A proxy that terminates TLS cannot be paired through.');
       await expectNoSeriousAxeViolations(page);
@@ -892,6 +892,57 @@ pairingTest.describe('manual remote pairing', () => {
       rmSync(pairingCameraFile, { force: true });
       if (!administrator.isClosed()) await administrator.close();
       if (!page.isClosed()) await page.goto('/instance/remotes');
+    }
+  });
+
+  pairingTest('manual code pairing connects to a serving instance that terminates strict TLS itself', async ({ page }, testInfo) => {
+    // The peer's own sign-ins wait for fresh single-use TOTP steps.
+    pairingTest.setTimeout(150_000);
+    const peer = await startPairingPeer();
+    const name = 'paired-peer';
+    const entry = page.locator('.remote').filter({ hasText: name });
+    try {
+      await page.goto('/instance/remotes');
+      await page.getByRole('button', { name: 'Pair a remote', exact: true }).click();
+      const requester = page.getByRole('complementary', { name: 'Pair a remote', exact: true });
+      await requester.getByRole('button', { name: 'Generate pairing code' }).click();
+      const codeElement = requester.getByLabel('Pairing code', { exact: true });
+      await codeElement.waitFor({ state: 'visible' });
+      const code = (await codeElement.textContent()) ?? '';
+      await requester.getByRole('button', { name: 'Hide pairing code' }).click();
+      // The approval screen is proven by the flow above; here the peer's
+      // administrator approves through the API.
+      const invitation = await peer.createInvitation(code);
+      await requester.getByLabel('Remote name').fill(name);
+      await setPrivatePairingInput(requester.getByLabel('Invitation from the administrator'), invitation);
+      await expect(requester.getByRole('region', { name: 'Invitation destination review' })).toContainText(peer.origin);
+      const pairedResponse = page.waitForResponse((response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/instance/remotes/pair');
+      await requester.getByRole('button', { name: 'Connect remote', exact: true }).click();
+      const response = await pairedResponse;
+      expect(response.status()).toBe(201);
+      // The result follows the real key-schedule redemption and an authenticated
+      // directory fetch; a seeded or cached listing cannot create it.
+      const paired = zRemote.parse(await response.json());
+      expect(paired.state).toBe('ok');
+      expect(paired.url).toBe(peer.origin);
+      expect(paired.spki_pin).toBe(peer.spki_pin);
+      await expect(requester).toHaveCount(0);
+      await expect(entry.getByText('Reachable', { exact: true })).toBeVisible();
+      await expect(entry).toContainText(peer.origin);
+      await expect(entry.getByText('Identity', { exact: true })).toBeVisible();
+      await expect(entry).toContainText('peer-co');
+      await expectNoSeriousAxeViolations(page);
+      await entry.screenshot({ path: testInfo.outputPath('manual-pairing-card.png') });
+      await page.screenshot({ path: testInfo.outputPath('manual-pairing-directory.png'), fullPage: true });
+      await entry.getByRole('button', { name: 'Remove', exact: true }).click();
+      await expect(entry).toHaveCount(0);
+    } finally {
+      // A failure after pairing must not leave a second card for later flows.
+      if (!page.isClosed() && (await entry.count()) > 0) {
+        await entry.getByRole('button', { name: 'Remove', exact: true }).click();
+      }
+      peer.stop();
     }
   });
 });
