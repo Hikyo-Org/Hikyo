@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -97,22 +98,28 @@ var cachePruneNow = time.Date(2026, 11, 25, 19, 10, 0, 0, time.UTC)
 // runCachePrune serves the pages as the cache listing and records deletes. The fake date is fixed so
 // idle times are exact.
 func runCachePrune(script string, pages [][]apiCacheEntry, missing, broken string, extraEnv ...string) (deleted []int, listed []string, err error) {
+	deleted, listed, _, err = runCachePruneOut(script, pages, missing, broken, extraEnv...)
+	return deleted, listed, err
+}
+
+// runCachePruneOut is runCachePrune that also returns what the script printed, warnings included.
+func runCachePruneOut(script string, pages [][]apiCacheEntry, missing, broken string, extraEnv ...string) (deleted []int, listed []string, output string, err error) {
 	dir, err := os.MkdirTemp("", "cache-prune-test")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	var served strings.Builder
 	for _, page := range pages {
 		raw, err := json.Marshal(map[string]any{"total_count": len(page), "actions_caches": page})
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, "", err
 		}
 		served.Write(raw)
 		served.WriteString("\n")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "pages.json"), []byte(served.String()), 0o600); err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	gh := `#!/bin/sh
 [ "$1" = api ] || exit 64
@@ -132,11 +139,18 @@ printf '%s\n' "$id" >>"$FAKE_DIR/deleted"
 	date := "#!/bin/sh\n[ \"$*\" = '-u +%s' ] || exit 64\necho \"$FAKE_NOW\"\n"
 	for name, body := range map[string]string{"gh": gh, "date": date} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
-			return nil, nil, err
+			return nil, nil, "", err
 		}
 	}
 	cmd := exec.CommandContext(context.Background(), "bash", "-c", script)
-	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "FAKE_DIR="+dir, "FAKE_MISSING="+missing, "FAKE_BROKEN="+broken,
+	// An inherited HEADROOM_* would turn every plain prune into a headroom run.
+	var inherited []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "HEADROOM_PREFIXES=") && !strings.HasPrefix(kv, "HEADROOM_SKIP_KEY=") {
+			inherited = append(inherited, kv)
+		}
+	}
+	cmd.Env = append(inherited, "PATH="+dir+":"+os.Getenv("PATH"), "FAKE_DIR="+dir, "FAKE_MISSING="+missing, "FAKE_BROKEN="+broken,
 		"FAKE_NOW="+strconv.FormatInt(cachePruneNow.Unix(), 10), "RUNNER_TEMP="+dir, "GH_TOKEN=t", "GH_REPO=o/r")
 	cmd.Env = append(cmd.Env, extraEnv...)
 	out, runErr := cmd.CombinedOutput()
@@ -144,7 +158,7 @@ printf '%s\n' "$id" >>"$FAKE_DIR/deleted"
 		for _, field := range strings.Fields(string(raw)) {
 			id, convErr := strconv.Atoi(field)
 			if convErr != nil {
-				return nil, nil, convErr
+				return nil, nil, "", convErr
 			}
 			deleted = append(deleted, id)
 		}
@@ -153,9 +167,9 @@ printf '%s\n' "$id" >>"$FAKE_DIR/deleted"
 		listed = strings.Split(strings.TrimSpace(string(raw)), "\n")
 	}
 	if runErr != nil {
-		return deleted, listed, fmt.Errorf("%w: %s", runErr, out)
+		return deleted, listed, string(out), fmt.Errorf("%w: %s", runErr, out)
 	}
-	return deleted, listed, nil
+	return deleted, listed, string(out), nil
 }
 
 func cachePrunePages() [][]apiCacheEntry {
@@ -388,7 +402,7 @@ func TestCachePruneDeletesDeadEntriesOnly(t *testing.T) {
 		},
 		"only the first page": func(s string) string { return strings.Replace(s, "jq -s -r", "jq -r", 1) },
 		"no delete cap": func(s string) string {
-			return strings.Replace(s, "head -n 100 \"${RUNNER_TEMP}/victims.tsv\" |", "cat \"${RUNNER_TEMP}/victims.tsv\" |", 1)
+			return strings.Replace(s, "$superseded + $idle | .[:100])", "$superseded + $idle)", 1)
 		},
 		"jq id renamed": func(s string) string { return strings.Replace(s, "[.id, .ref, .key]", "[.identifier, .ref, .key]", 1) },
 		"404 is failure": func(s string) string {
@@ -504,6 +518,8 @@ func requireHeadroomBehavior(script string) error {
 		skip string
 		want []int
 	}{
+		// The key's only holder is the superseded id 1, which this run deletes: the save is then a miss.
+		{"skip key held by a superseded entry", "go-race-v2-Linux-X64-ubuntu26-" + strings.Repeat("a", 64), []int{1, 3, 7}},
 		{"star key that exists", "go-race-v2-Linux-X64-*-" + strings.Repeat("b", 64), []int{1}},
 		{"star key of another hash", "go-race-v2-Linux-X64-*-" + strings.Repeat("d", 64), []int{1, 3, 7}},
 		{"star ends that overlap in the key", "go-race-v2-Linux-X64-ubuntu26-" + strings.Repeat("b", 64) + "*" + strings.Repeat("b", 64), []int{1, 3, 7}},
@@ -544,6 +560,147 @@ func requireHeadroomBehavior(script string) error {
 	return nil
 }
 
+func warningLines(out string) []string {
+	var lines []string
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "::warning::") {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// requireHeadroomCap pins what the 100-delete cap does to the plan: only the deletes that run are credited,
+// headroom gets only the room the dead entries leave, and a shortfall is a warning, never a failure.
+func requireHeadroomCap(script string) error {
+	const mb = 1_000_000
+	const budget = 9_750_000_000
+	mod := func(id int, size int64) apiCacheEntry {
+		return apiCacheEntry{ID: id, Ref: "refs/heads/main", Key: fmt.Sprintf("go-mod-v2-Linux-%064x", id),
+			Created: fmt.Sprintf("2026-10-01T00:%02d:%02dZ", id%3600/60, id%60), Accessed: "2026-11-25T18:00:00Z", Size: size}
+	}
+	filler := func(id int, size int64, accessed string) apiCacheEntry {
+		return apiCacheEntry{ID: id, Ref: "refs/pull/9/merge", Key: fmt.Sprintf("go-test-v2-Linux-X64-ubuntu26-%064x", id),
+			Created: "2026-11-25T08:00:00Z", Accessed: accessed, Size: size}
+	}
+	protected := func(id int, size int64) apiCacheEntry {
+		return apiCacheEntry{ID: id, Ref: "refs/heads/main", Key: fmt.Sprintf("go-feedback-v2-Linux-X64-ubuntu26-%064x-%040x", id, id),
+			Created: "2026-11-10T13:20:00Z", Accessed: "2026-11-25T18:00:00Z", Size: size}
+	}
+	const prefix = "HEADROOM_PREFIXES=go-mod-v2-Linux-"
+	warning := func(short int64) string {
+		return fmt.Sprintf("::warning::cache headroom is short by %d bytes", short)
+	}
+	// 120 superseded entries, one newest: the cap credits 100 of them. 1 MB stays over the budget and no room is
+	// left for headroom, so the run deletes the 100 and warns instead of failing.
+	var many []apiCacheEntry
+	for i := 0; i < 121; i++ {
+		many = append(many, mod(1000+i, mb))
+	}
+	many = append(many, filler(900, budget+100*mb-121*mb, "2026-11-25T18:00:00Z"))
+	got, _, out, err := runCachePruneOut(script, [][]apiCacheEntry{many}, "", "", prefix)
+	if err != nil {
+		return fmt.Errorf("a shortfall must never fail the job: %w", err)
+	}
+	if len(got) != 100 || !strings.Contains(out, warning(mb)) {
+		return fmt.Errorf("100 dead entries credit 100 MB, not 120: deleted %d, want 100 and the warning %q, got %q", len(got), warning(mb), warningLines(out))
+	}
+	// 99 dead entries leave room for one headroom delete: of the two pull request entries the order reaches (4 MB
+	// each, 6 MB to free), the second would be over the cap, so 2 MB stay uncovered.
+	var some []apiCacheEntry
+	for i := 0; i < 100; i++ {
+		some = append(some, mod(2000+i, mb))
+	}
+	some = append(some, filler(901, 4*mb, "2026-11-25T10:00:00Z"), filler(902, 4*mb, "2026-11-25T11:00:00Z"), filler(903, 4*mb, "2026-11-25T12:00:00Z"),
+		protected(950, budget-8*mb))
+	got, _, out, err = runCachePruneOut(script, [][]apiCacheEntry{some}, "", "", prefix)
+	if err != nil {
+		return err
+	}
+	sort.Ints(got)
+	if len(got) != 100 || !slices.Contains(got, 901) || slices.Contains(got, 902) || !strings.Contains(out, warning(2*mb)) {
+		return fmt.Errorf("headroom is limited to the room under the cap: want 99 dead entries and 901 deleted with the warning %q, got %d deletes, warnings %q", warning(2*mb), len(got), warningLines(out))
+	}
+	// When what the plan may delete covers the need, nothing is said.
+	_, _, out, err = runCachePruneOut(script, headroomPages(), "", "", "HEADROOM_PREFIXES=go-race-v2-Linux-X64-")
+	if err != nil {
+		return err
+	}
+	if strings.Contains(out, "::warning::") {
+		return fmt.Errorf("a covered plan must not warn: %q", warningLines(out))
+	}
+	// Protected entries leave too few victims: everything open goes, the rest is the shortfall.
+	huge := headroomPages()
+	huge[0] = append(huge[0], apiCacheEntry{ID: 14, Ref: "refs/heads/main", Key: "oversized-v1-x", Created: "2026-11-25T18:55:00Z", Accessed: "2026-11-25T18:55:00Z", Size: 50_000_000_000})
+	var total int64
+	for _, e := range huge[0] {
+		total += e.Size
+	}
+	freed := int64(700+1000+250+1000+2000+3000) * mb
+	freed += 50_000_000_000
+	short := total + 50_000_000_000 - budget - freed
+	_, _, out, err = runCachePruneOut(script, huge, "", "", "HEADROOM_PREFIXES=oversized-")
+	if err != nil {
+		return fmt.Errorf("an unmeetable save must not fail the job: %w", err)
+	}
+	if !strings.Contains(out, warning(short)) {
+		return fmt.Errorf("protected entries leave too few victims: want the warning %q, got %q", warning(short), warningLines(out))
+	}
+	return nil
+}
+
+// requireCombinedHeadroom pins what one call over two lanes does that two calls cannot: at 9.04 GB the 0.7 GB race
+// save and the 0.4 GB module save each fit alone, and do not fit together.
+func requireCombinedHeadroom(script string) error {
+	const mb = 1_000_000
+	pages := [][]apiCacheEntry{{
+		{ID: 1, Ref: "refs/heads/main", Key: "go-race-v2-Linux-X64-ubuntu26-" + strings.Repeat("a", 64), Created: "2026-11-25T13:30:00Z", Accessed: "2026-11-25T13:30:00Z", Size: 700 * mb},
+		{ID: 2, Ref: "refs/heads/main", Key: "go-mod-v2-Linux-" + strings.Repeat("a", 64), Created: "2026-11-25T13:00:00Z", Accessed: "2026-11-25T13:00:00Z", Size: 400 * mb},
+		{ID: 3, Ref: "refs/pull/9/merge", Key: "go-test-v2-Linux-X64-ubuntu26-" + strings.Repeat("a", 64), Created: "2026-11-25T08:00:00Z", Accessed: "2026-11-25T18:00:00Z", Size: 500 * mb},
+		{ID: 4, Ref: "refs/heads/main", Key: "custom-thing-v1-aaa", Created: "2026-11-10T08:00:00Z", Accessed: "2026-11-24T08:00:00Z", Size: 7440 * mb},
+	}}
+	for _, lane := range []string{"HEADROOM_PREFIXES=go-race-v2-Linux-X64-", "HEADROOM_PREFIXES=go-mod-v2-Linux-"} {
+		got, _, err := runCachePrune(script, pages, "", "", lane)
+		if err != nil || len(got) != 0 {
+			return fmt.Errorf("%s alone fits (9.04 GB + the lane): deleted %v, err %v", lane, got, err)
+		}
+	}
+	got, _, err := runCachePrune(script, pages, "", "", "HEADROOM_PREFIXES=go-race-v2-Linux-X64- go-mod-v2-Linux-")
+	if err != nil || !reflect.DeepEqual(got, []int{3}) {
+		return fmt.Errorf("both saves together need 0.39 GB: deleted %v, want [3], err %v", got, err)
+	}
+	return nil
+}
+
+func cachePruneScript(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), cachePruneWorkflow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workflow map[string]any
+	if err := yaml.Unmarshal(raw, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	run, err := requireCachePruneWorkflow(workflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return run
+}
+
+func TestCachePruneHeadroomCap(t *testing.T) {
+	if err := requireHeadroomCap(cachePruneScript(t)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCachePruneCombinedHeadroom(t *testing.T) {
+	if err := requireCombinedHeadroom(cachePruneScript(t)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCachePruneHeadroom(t *testing.T) {
 	root := repositoryRoot(t)
 	raw, err := os.ReadFile(filepath.Join(root, cachePruneWorkflow))
@@ -578,7 +735,14 @@ func TestCachePruneHeadroom(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(string) string{
-		"headroom dropped": func(s string) string { return strings.Replace(s, "($regular + $headroom)[]", "$regular[]", 1) },
+		"headroom dropped": func(s string) string { return strings.Replace(s, "($regular + $headroom.list)[]", "$regular[]", 1) },
+		"dead entry holds the skip key": func(s string) string {
+			return strings.Replace(s, "(.id | IN($gone[]) | not) and .ref == \"refs/heads/main\" and (.key | matches($k))", ".ref == \"refs/heads/main\" and (.key | matches($k))", 1)
+		},
+		"headroom ignores the cap": func(s string) string {
+			return strings.Replace(s, " | .[:(100 - ($regular | length))]", "", 1)
+		},
+		"shortfall silent": func(s string) string { return strings.Replace(s, `[ "$short" -eq 0 ] ||`, "true ||", 1) },
 		"order inverted": func(s string) string {
 			return strings.Replace(s, "$olderFeedback + $pullRequests + $idleDays + $leastRecent", "$leastRecent + $idleDays + $pullRequests + $olderFeedback", 1)
 		},
@@ -618,7 +782,7 @@ func TestCachePruneHeadroom(t *testing.T) {
 			if changed == run {
 				t.Fatal("mutation changed nothing; the script text it targets moved")
 			}
-			if requireHeadroomBehavior(changed) == nil {
+			if requireHeadroomBehavior(changed) == nil && requireHeadroomCap(changed) == nil {
 				t.Fatal("accepted a headroom selection that can delete the wrong entries or too few")
 			}
 		})
@@ -677,7 +841,7 @@ func requireCIMainHeadroom(workflow map[string]any) error {
 			map[string]any{
 				"name": "Check out immutable trusted main without credentials",
 				"uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-				"with": map[string]any{"ref": "${{ github.sha }}", "persist-credentials": false},
+				"with": map[string]any{"ref": "${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}", "persist-credentials": false},
 			},
 			map[string]any{"name": "Select runner cache ABI", "id": "runner-cache-abi", "run": "./scripts/ci/export-runner-cache-abi.sh"},
 			map[string]any{
@@ -782,11 +946,12 @@ func TestCIMainHeadroomWorkflow(t *testing.T) {
 		"second job": func(w map[string]any) {
 			w["jobs"].(map[string]any)["extra"] = map[string]any{"runs-on": "ubuntu-latest"}
 		},
-		"mutable checkout":          func(w map[string]any) { step(w, 0)["with"].(map[string]any)["ref"] = "${{ github.ref }}" },
-		"checkout keeps credential": func(w map[string]any) { step(w, 0)["with"].(map[string]any)["persist-credentials"] = true },
-		"runs every week":           func(w map[string]any) { delete(step(w, 2)["env"].(map[string]any), "HEADROOM_SKIP_KEY") },
-		"another lane":              func(w map[string]any) { step(w, 2)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2-" },
-		"another script":            func(w map[string]any) { step(w, 2)["run"] = "./scripts/ci/cache-prune.sh && true" },
+		"checkout ignores the triggering run": func(w map[string]any) { step(w, 0)["with"].(map[string]any)["ref"] = "${{ github.sha }}" },
+		"mutable checkout":                    func(w map[string]any) { step(w, 0)["with"].(map[string]any)["ref"] = "${{ github.ref }}" },
+		"checkout keeps credential":           func(w map[string]any) { step(w, 0)["with"].(map[string]any)["persist-credentials"] = true },
+		"runs every week":                     func(w map[string]any) { delete(step(w, 2)["env"].(map[string]any), "HEADROOM_SKIP_KEY") },
+		"another lane":                        func(w map[string]any) { step(w, 2)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2-" },
+		"another script":                      func(w map[string]any) { step(w, 2)["run"] = "./scripts/ci/cache-prune.sh && true" },
 		"k8s-e2e lane dropped": func(w map[string]any) {
 			step(w, 2)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-fuzz-v2- pnpm-store-v2-"
 		},
@@ -825,16 +990,23 @@ func TestPnpmLockHashMatchesCIPnpmStoreKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys := 0
+	host, playwright := 0, 0
 	for _, line := range strings.Split(string(raw), "\n") {
-		if key, ok := strings.CutPrefix(strings.TrimSpace(line), "key: pnpm-store-v2-"); ok {
-			keys++
-			if !strings.HasSuffix(key, "-"+pnpmLockHash) {
-				t.Errorf("ci.yml pnpm store key %q does not end in the hash list the headroom skip key uses", line)
-			}
+		key, ok := strings.CutPrefix(strings.TrimSpace(line), "key: pnpm-store-v2-")
+		if !ok {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(key, "host-"):
+			host++
+		case strings.HasPrefix(key, "playwright-"):
+			playwright++
+		}
+		if !strings.HasSuffix(key, "-"+pnpmLockHash) {
+			t.Errorf("ci.yml pnpm store key %q does not end in the hash list the headroom skip key uses", line)
 		}
 	}
-	if keys != 4 {
-		t.Fatalf("ci.yml has %d pnpm store keys, want 4 (two host, two playwright)", keys)
+	if host != 2 || playwright != 2 {
+		t.Fatalf("ci.yml has %d host and %d playwright pnpm store keys, want 2 and 2", host, playwright)
 	}
 }

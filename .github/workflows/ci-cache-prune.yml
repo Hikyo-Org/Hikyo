@@ -77,7 +77,8 @@ jobs:
           #   the incoming save fits in 10 GB less a 0.25 GB margin, in this order: older feedback seeds, pull-request
           #   entries, entries idle for three days, then the least recently used entries that are not seeds. Never the
           #   newest main or dev entry of a seed lane (race, lint driver, pinned tools, feedback) and never an unfamilied
-          #   feedback seed. At most 100 deletes a run.
+          #   feedback seed. At most 100 deletes a run: only those are credited toward the room (headroom gets what the dead
+          #   entries leave under the cap), and a deficit they cannot cover is a ::warning:: with its bytes, never a failure.
           set -euo pipefail
           now=$(date -u +%s)
           prefixes=${HEADROOM_PREFIXES:-}
@@ -100,17 +101,17 @@ jobs:
                   | group_by([.ref, (.key | lane)])
                   | map(sort_by([.created_at, .id]) | reverse | .[1:][])) as $superseded
               | [$all[] | select((.ref | test("^refs/pull/[0-9]+/(merge|head)$")) and ((.last_accessed_at | epoch) < ($now - 86400)))] as $idle
-              | ($superseded + $idle) as $regular
+              | ($superseded + $idle | .[:100]) as $regular
               | ([$prefixes | split(" ")[] | select(. != "")] as $wanted
                   | [$all[] | select(.ref == "refs/heads/main" and (.key as $k | any($wanted[]; . as $p | $k | startswith($p))))]
                   | group_by(.key | lane) | map(sort_by([.created_at, .id]) | last | .size_in_bytes) | add // 0) as $planned
               | [$skip | split(" ")[] | select(. != "") | if (split("*") | length) > 2 then error("skip key with more than one star: " + .) else . end] as $keys
-              | (if ($keys | length) > 0 and all($keys[]; . as $k | any($all[]; .ref == "refs/heads/main" and (.key | matches($k)))) then 0 else $planned end) as $incoming
-              | (if $incoming == 0 then [] else
+              | ($regular | map(.id)) as $gone
+              | (if ($keys | length) > 0 and all($keys[]; . as $k | any($all[]; (.id | IN($gone[]) | not) and .ref == "refs/heads/main" and (.key | matches($k)))) then 0 else $planned end) as $incoming
+              | (if $incoming == 0 then {over: 0, list: []} else
                   ((($all | map(.size_in_bytes) | add // 0) - ($regular | map(.size_in_bytes) | add // 0)) + $incoming - $budget) as $over
-                  | if $over <= 0 then [] else
-                      ($regular | map(.id)) as $gone
-                      | [$all[] | select((.id | IN($gone[]) | not) and (.key | untouchable | not))] as $left
+                  | if $over <= 0 then {over: 0, list: []} else
+                      [$all[] | select((.id | IN($gone[]) | not) and (.key | untouchable | not))] as $left
                       | ([$left[] | select((.ref == "refs/heads/main" or .ref == "refs/heads/dev") and (.key | seed))]
                           | group_by([.ref, (.key | lane)]) | map(sort_by([.created_at, .id]) | last.id)) as $newest
                       | [$left[] | select(.id | IN($newest[]) | not)] as $open
@@ -118,11 +119,15 @@ jobs:
                       | ([$open[] | select(.ref | test("^refs/pull/[0-9]+/(merge|head)$"))] | oldest) as $pullRequests
                       | ([$open[] | select((.last_accessed_at | epoch) < ($now - 259200))] | oldest) as $idleDays
                       | ([$open[] | select(.key | seed | not)] | oldest) as $leastRecent
-                      | ($olderFeedback + $pullRequests + $idleDays + $leastRecent | dedupe | take($over))
+                      | {over: $over, list: ($olderFeedback + $pullRequests + $idleDays + $leastRecent | dedupe | take($over) | .[:(100 - ($regular | length))])}
                     end
                 end) as $headroom
-              | ($regular + $headroom)[] | [.id, .ref, .key] | @tsv' >"${RUNNER_TEMP}/victims.tsv"
-          head -n 100 "${RUNNER_TEMP}/victims.tsv" | while IFS="$(printf '\t')" read -r id ref key; do
+              | ($headroom.over - ($headroom.list | map(.size_in_bytes) | add // 0)) as $short
+              | (if $short > 0 then $short else 0 end), (($regular + $headroom.list)[] | [.id, .ref, .key] | @tsv)' >"${RUNNER_TEMP}/victims.tsv"
+          # Line one is the bytes the deletes that fit under the cap cannot free: advisory, the save may still fit.
+          short=$(head -n 1 "${RUNNER_TEMP}/victims.tsv")
+          [ "$short" -eq 0 ] || printf '::warning::cache headroom is short by %s bytes: the deletes that may run cannot free enough room\n' "$short" >&2
+          tail -n +2 "${RUNNER_TEMP}/victims.tsv" | while IFS="$(printf '\t')" read -r id ref key; do
             if ! gh api -X DELETE "repos/${GH_REPO}/actions/caches/${id}" 2>"${RUNNER_TEMP}/delete.err"; then
               grep -q 'HTTP 404' "${RUNNER_TEMP}/delete.err" || { cat "${RUNNER_TEMP}/delete.err" >&2; exit 1; }
             fi
