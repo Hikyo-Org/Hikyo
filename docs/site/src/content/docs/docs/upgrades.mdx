@@ -370,6 +370,10 @@ hikyo migrate
 hikyo server --auto-migrate=false --root-key-file=/run/hikyo-root/root-key
 ```
 
+Run these as the Hikyo service user: `HIKYO_UPGRADE_STATE_DIR` must be a folder that
+user owns, mode 0700. `hikyo upgrade` and native security maintenance run as root and do
+not keep their revocation state there; see the next section.
+
 For the first pre-gate hop, set `HIKYO_UPGRADE_LEGACY_WRITERS_STOPPED=true` only
 after verifying every old process exited. This assertion does not retroactively
 fence legacy binaries. HA uses full stop by default; ordinary rolling replacement
@@ -386,8 +390,17 @@ between hops.
 
 A route that uses a recovery bridge first consults the signed bridge revocation list.
 Ordinary upgrades never do. Two settings control it, next to the other
-`HIKYO_UPGRADE_*` settings, and `HIKYO_UPGRADE_STATE_DIR` is required because the list
-and its sequence floor are kept there.
+`HIKYO_UPGRADE_*` settings. The list and its sequence floor are kept in a folder of the
+user that runs the check:
+
+- The server, its upgrade steps and the other commands use `HIKYO_UPGRADE_STATE_DIR`,
+  which they then require (`/var/lib/hikyo-installation` in the native recipe).
+- `hikyo upgrade` and native security maintenance run as root and always use root's private
+  folder, the host's state directory (`/var/lib/hikyo-upgrader` by default), whatever
+  `HIKYO_UPGRADE_STATE_DIR` names. They need no folder setting for the check. Root's state
+  there starts fresh: nothing is taken over from the service folder.
+
+The check refuses a folder that its own user does not own, before it creates anything there.
 
 - `HIKYO_UPGRADE_REVOCATION_CHECK` is `online` (default) or `off`. `off` is your explicit
   opt-out, and it really turns the check off: nothing is fetched, so a bridge revoked since
@@ -405,9 +418,16 @@ but whose signature cannot be fetched refuses the bridge route, and so does a re
 began but is unusable; a timeout counts as unreachable.
 A revoked bridge always refuses the bridge route. A stored list that Hikyo has no permission
 to read refuses every bridge route in every mode, even when a verified list was fetched:
-Hikyo does not replace a file it cannot read, so you must fix the permissions of
-`bridge-revocations-store.json` in the state directory (readable and writable by the Hikyo
-service user). A stored list that cannot be used refuses the bridge route when the check is
+Hikyo does not replace a file it cannot read, so you must give the state files back to the
+user that runs the check. In the service folder that is, without following links:
+
+```sh
+cd /var/lib/hikyo-installation
+chown -h hikyo:hikyo bridge-revocations-store.json bridge-revocations-floor.json .bridge-revocations.lock
+chmod 0600 bridge-revocations-store.json bridge-revocations-floor.json .bridge-revocations.lock
+```
+
+Never delete them to repair ownership: that erases the floor. A stored list that cannot be used refuses the bridge route when the check is
 off or the endpoint is unreachable, and online when the fetched list is below the trust
 root's floor or differs from the list the floor records at its sequence. Otherwise, online, the next verified list
 at or above the trust root's floor replaces it automatically, whatever its age. A floor that
@@ -416,6 +436,25 @@ directory is the fallback, and it loses every trust root's floor.
 Within one trust root an older list never replaces a newer one: each root keeps its own
 floor, so a binary pinning another root can replace the stored list but not this root's
 floor, and this root then refuses until it fetches a list at or above its floor.
+
+Before it stops the service, `hikyo upgrade` also reads the service's own list and floor in
+the service folder, and refuses if the service's check would refuse after the stop. Files
+that the service user cannot use, such as root's files that a pre-release build left there,
+are named with the `chown -h` command above, and nothing changes. This read can only
+refuse: it never makes root accept a list and never changes root's floor. It follows no
+link, does not wait on a pipe, reads only regular files of the service user up to 1 MiB, and
+checks each list's signature and trust root.
+
+`hikyo upgrade` and native security maintenance take the proxy for this check from the
+host's `hikyo.env` only, and use none when it names none; the caller's environment has no
+effect. Programs without a host file keep their own process's proxy, as before: the gate at
+`server` and `migrate`, the startup check, the evidence commands, the unattended container
+upgrade and container image staging.
+
+An upgrade admitted over a bridge is finished at startup along the route the admission
+saved. Without a usable saved route, for example for an upgrade that an older program
+admitted, the startup check searches for the route as the gate does, with no fallback to the
+normal planner. On a very large route graph the search limits can then refuse it.
 
 A genuinely fresh empty instance omits evidence and backup paths. Ordinary
 healthy same-release restarts need no new receipt; remove the evidence, backup

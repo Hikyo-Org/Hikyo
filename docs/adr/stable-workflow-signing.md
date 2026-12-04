@@ -176,7 +176,10 @@ apply-time revocation list (options (a) and (c) on
   recovery key. `hikyo upgrade` and a native security upgrade take the proxy from the
   host's `hikyo.env` only, or use none (owner decision 2026-12-03, replacing the earlier
   rule that the command line uses its own process's proxy), so the caller's environment
-  can neither redirect nor block their check.
+  can neither redirect nor block their check. Programs without a host file keep their own
+  process's proxy, as before: the gate, the startup check, the evidence commands, the
+  unattended container upgrade and container image staging (owner decision 2026-12-04,
+  R1 option A).
   **Stored state.** The accepted list and its signature are stored as one file
   (`bridge-revocations-store.json`, written by fsync, one rename and a directory
   fsync), so a crash cannot leave a list beside
@@ -219,6 +222,24 @@ apply-time revocation list (options (a) and (c) on
   restore access, or stop the service and remove the named files (including the floor
   record), accepting that revocations known only to that list and every root's floor are
   lost. A security rollback is never blocked.
+  **Root's own folder (owner decision 2026-12-04, Q10 answers 1, 2 and 4).** `hikyo upgrade`
+  runs as root and its child programs as the service user, so one shared folder either
+  leaves root's files unreadable to the children after the service has stopped, or lets
+  the service user plant links and pipes and delete the floor that root relies on. Root
+  therefore always keeps its revocation state in its private folder, the host's state
+  directory, in both halves of a native upgrade; the check has its own folder setting
+  and leaves the general `HIKYO_UPGRADE_STATE_DIR` alone. The children and the server
+  keep theirs in the service folder. A bridge must pass both checks, and no floor is
+  copied from one to the other. Root starts fresh there: no list or floor is imported.
+  Before the stop root reads the service's store and floor and refuses if the service's
+  own check would refuse after it. That read can only refuse: it never makes root accept
+  and never changes root's floor. It follows no link, never waits on a pipe, takes only
+  regular files owned by the service user within a size limit, and checks each list's
+  signature and trust root. The revocation code refuses a folder its own user does not
+  own, before creating anything. First runs behave as before (answer 4).
+  Root's files that a pre-release build left in the service folder are refused before the
+  stop with the `chown -h` command that hands them to the service user; they are never
+  deleted, because that erases a floor.
 - **Admission time (F3).** A bridge's `not_after` and its revocation limit what
   may be *admitted*, not what an admitted upgrade may finish. Every site that
   holds the route digest of an admitted upgrade (gate resume, recovery resume,
