@@ -162,11 +162,18 @@ func newNativeSecurityDriver(configuration string, out io.Writer) (securitymaint
 	if _, err := hostupgrade.New(c); err != nil {
 		return nil, err
 	}
+	prepare := func(ctx context.Context, identity releaseidentity.Identity, directory string) (preparedSecurityRelease, error) {
+		host, err := hostupgrade.New(c)
+		if err != nil {
+			return preparedSecurityRelease{}, err
+		}
+		return prepareSecurityRelease(ctx, identity, directory, hostReleaseTrust(host))
+	}
 	if out == nil {
 		out = io.Discard
 	}
 	driver := &nativeSecurityDriver{configuration: configuration, out: out,
-		prepareRelease: prepareSecurityRelease, verifySource: verifyNativeSecuritySource, runUpgrade: runNativeSecurityUpgrade, executeHandoff: executeNativeSecurityHandoff, now: time.Now, timeout: defaultNativeRollbackTimeout}
+		prepareRelease: prepare, verifySource: verifyNativeSecuritySource, runUpgrade: runNativeSecurityUpgrade, executeHandoff: executeNativeSecurityHandoff, now: time.Now, timeout: defaultNativeRollbackTimeout}
 	driver.load = func(ctx context.Context) (nativeSecurityInstallation, error) {
 		current, err := hostupgrade.LoadConfig(configuration)
 		if err != nil {
@@ -305,7 +312,7 @@ func verifyNativeSecuritySource(ctx context.Context, installation nativeSecurity
 		return result, errors.New("native installed release belongs to another production trust root")
 	}
 	installer, err := selfupdate.NewInstaller(selfupdate.Config{StateDir: installation.SourceCache,
-		TrustRootBase64: base64.StdEncoding.EncodeToString(pinned.Root), RecoveryKeyBase64: base64.StdEncoding.EncodeToString(pinned.RecoveryPublicKey)})
+		TrustRootBase64: base64.StdEncoding.EncodeToString(pinned.Root), RecoveryKeyBase64: base64.StdEncoding.EncodeToString(pinned.RecoveryPublicKey), ReleaseTrust: hostReleaseTrust(installation.Host)})
 	if err != nil {
 		return result, err
 	}

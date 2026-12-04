@@ -42,10 +42,12 @@ type coordinatorFollower struct {
 // driver is the deployment driver of an in-cluster configuration.
 func newCoordinatorFollower(c SecurityMaintenanceConfiguration, driver *securityDeploymentDriver) *coordinatorFollower {
 	f := &coordinatorFollower{
-		own:     func() (upgradecompat.Declaration, error) { _, d, err := buildcompat.Current(); return d, err },
-		check:   func() error { return selfupdate.CheckExecutable(securitydeployment.RequireInstalledExecutable) },
-		prepare: prepareSecurityRelease,
-		bind:    signedSecurityImage,
+		own:   func() (upgradecompat.Declaration, error) { _, d, err := buildcompat.Current(); return d, err },
+		check: func() error { return selfupdate.CheckExecutable(securitydeployment.RequireInstalledExecutable) },
+		prepare: func(ctx context.Context, identity releaseidentity.Identity, directory string) (preparedSecurityRelease, error) {
+			return prepareSecurityRelease(ctx, identity, directory, processReleaseTrust())
+		},
+		bind: signedSecurityImage,
 		replace: func(ctx context.Context, p preparedSecurityRelease, _ string) error {
 			return p.Installer.ReplaceWithPrepared(ctx, p.Target, securitydeployment.RequireInstalledExecutable)
 		},

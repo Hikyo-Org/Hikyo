@@ -174,7 +174,7 @@ func stageSecurityImage(ctx context.Context, cfg *config.Config, expected releas
 	if err != nil {
 		return observed, err
 	}
-	installer, err := newSecurityImageInstaller(cache, pinned)
+	installer, err := newSecurityImageInstaller(cache, pinned, cfg.ReleaseTrust)
 	if err != nil {
 		return observed, err
 	}

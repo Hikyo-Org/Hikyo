@@ -287,6 +287,68 @@ without changing it; use that installation's package or service procedure.
 `hikyo update check` bypasses the 24-hour refresh interval and performs the same
 confirmation flow immediately.
 
+## Release trust
+
+By default (`compat`), releases are accepted on their classical signatures. Those
+algorithms are not expected to survive a quantum attacker. You can require more.
+The settings are listed in [configuration](/docs/configuration/#release-trust).
+
+With a pinned PQ root, a release that has a PQ signature set in your evidence
+directory must verify under every pinned algorithm: ECDSA P-256, ML-DSA-65 and
+SLH-DSA-SHA2-128s on the root's own documents, and ML-DSA-65 plus SLH-DSA on the
+release manifest. A failed verification is final. An approved digest does not
+override it. A PQ anchor that arrives with an update is ignored; only the file you
+pinned is an anchor.
+
+With `strict` and no PQ signature set for a release, you approve it yourself:
+
+1. Obtain the SHA-256 of the release's `release-manifest.json` through a trusted
+   channel, as described below.
+2. Add it to `HIKYO_RELEASE_APPROVED_SHA256`. List every release the upgrade
+   route needs, including the installed release and every intermediate one,
+   because each of them is checked.
+3. Run the upgrade as usual.
+
+The manifest carries the release sequence number and the SHA-256 of every
+artifact, so your approval covers both. Downloaded archives are checked against
+those artifact digests. An approved digest never moves an installation to a lower
+sequence, or to a different release at the same sequence. Restarting the release
+you already run is allowed. Updates are never frozen: a new release only needs a
+new approval.
+
+### Confirm a fingerprint or digest
+
+No online channel is unforgeable once classical public-key signatures can be
+forged. Publishing a fingerprint or digest takes at least two independently
+operated channels, but several online channels together still do not authenticate
+it. Confirm the PQ root fingerprint, and each approved digest, through a channel
+that does not rely on classical public-key authentication: in person, by voice
+with a maintainer you know, on printed media, or over a channel that is already
+authenticated with post-quantum algorithms. A pin you confirmed only online stays
+under the known trust-anchor bootstrap limit (exception E-11).
+
+### Where each path reads the settings
+
+| Path | Reads settings from | What it can check |
+| --- | --- | --- |
+| Server start and `hikyo migrate` | The process environment | PQ or approved digest |
+| `sudo hikyo upgrade` and the native security coordinator | The managed server's environment | PQ or approved digest |
+| `hikyo update` | The CLI process environment | PQ or approved digest |
+| Container security maintenance and publishing | The process environment | PQ or approved digest |
+| `install.sh` | Variables set for the script | Approved digest only |
+| First-use nightly bridge script | Variables passed through `sudo` | Approved digest only |
+
+The two shell scripts cannot verify PQ signatures, so with a pinned root they
+still need the approved digest. Nightlies and older releases signed with a
+maintainer key have no PQ signer and are always approved by digest. The Helm chart
+has no values for these settings; set them on the container environment yourself.
+
+Limits: startup checks that the running build belongs to the approved release
+manifest, but it does not hash the executable on disk again. Replacing an image or
+a binary by hand bypasses the install-time artifact check. A first-time `strict`
+installation has no remembered sequence, so the digest you approve sets the
+starting point.
+
 ## Remote apply is disabled
 
 The legacy `hikyo updater` helper and its Compose, systemd, and Flux adapters are

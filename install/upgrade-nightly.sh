@@ -11,6 +11,22 @@ fail() { printf 'hikyo upgrade bootstrap: %s\n' "$*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || fail 'run this bootstrap with sudo sh'
 [ "$(uname -s)" = Linux ] || fail 'only Linux systemd is supported'
 [ -d /run/systemd/system ] || fail 'systemd must be running on this host'
+# Release trust (DEC-14): nightlies have no post-quantum signer, and this bridge
+# runs the candidate as root. Under strict trust it needs the operator-supplied
+# manifest digest; pass the variables through sudo explicitly.
+pq_pinned=0
+[ -z "${HIKYO_PQ_ROOT_FILE:-}${HIKYO_PQ_ROOT_SHA256:-}" ] || pq_pinned=1
+case "${HIKYO_RELEASE_TRUST:-}" in
+	'') strict=$pq_pinned ;;
+	strict) strict=1 ;;
+	compat)
+		[ "$pq_pinned" = 0 ] || fail 'a pinned PQ root cannot run under HIKYO_RELEASE_TRUST=compat'
+		strict=0
+		;;
+	*) fail 'HIKYO_RELEASE_TRUST must be compat or strict' ;;
+esac
+[ "$strict" = 1 ] || printf 'warning: release trust is compat: this nightly is accepted on classical signatures only (DEC-05, DEC-14)\n' >&2
+
 for command_name in curl python3 openssl; do
 	command -v "$command_name" >/dev/null 2>&1 || fail "$command_name is required"
 done
@@ -462,6 +478,13 @@ tag=$(python3 "$scratch/verify.py" release "$scratch/releases.json")
 base_url="https://github.com/$repository/releases/download/$tag"
 download "$base_url/release-manifest.json" "$scratch/manifest.json" 4194304
 download "$base_url/release-manifest.sigstore.json" "$scratch/manifest.sigstore.json" 4194304
+if [ "$strict" = 1 ]; then
+	manifest_sha=$(python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$scratch/manifest.json")
+	case ",$(printf '%s' "${HIKYO_RELEASE_APPROVED_SHA256:-}" | tr -d '[:space:]')," in
+		*",$manifest_sha,"*) ;;
+		*) fail 'strict release trust: set HIKYO_RELEASE_APPROVED_SHA256 to the release manifest SHA-256 obtained from a second channel' ;;
+	esac
+fi
 commit=$(python3 "$scratch/verify.py" commit "$scratch/manifest.json" "$tag")
 
 download "https://github.com/sigstore/cosign/releases/download/v3.1.3/cosign-linux-$arch" "$scratch/cosign" 314572800

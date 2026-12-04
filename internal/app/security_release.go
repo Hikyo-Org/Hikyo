@@ -81,28 +81,41 @@ func securityStageCache(directory string, target, source releaseidentity.Digest)
 	return cache, nil
 }
 
-func newSecurityImageInstaller(cache string, pinned releasetrust.PinnedTrust) (*selfupdate.Installer, error) {
-	return selfupdate.NewInstaller(selfupdate.Config{StateDir: cache, TrustRootBase64: base64.StdEncoding.EncodeToString(pinned.Root), RecoveryKeyBase64: base64.StdEncoding.EncodeToString(pinned.RecoveryPublicKey), TransientBundles: true})
+func newSecurityImageInstaller(cache string, pinned releasetrust.PinnedTrust, trust releasetrust.ReleaseTrustSettings) (*selfupdate.Installer, error) {
+	return selfupdate.NewInstaller(selfupdate.Config{StateDir: cache, TrustRootBase64: base64.StdEncoding.EncodeToString(pinned.Root), RecoveryKeyBase64: base64.StdEncoding.EncodeToString(pinned.RecoveryPublicKey), TransientBundles: true, ReleaseTrust: trust})
+}
+
+// processReleaseTrust is the operator posture of a process that carries it in
+// its own environment (containers, publishers, interactive commands).
+func processReleaseTrust() releasetrust.ReleaseTrustSettings {
+	return releasetrust.ReleaseTrustSettingsFrom(os.Getenv)
+}
+
+// hostReleaseTrust reads the posture from the managed server's environment file:
+// sudo and the native coordinator do not inherit it.
+func hostReleaseTrust(host interface{ Environment() map[string]string }) releasetrust.ReleaseTrustSettings {
+	environment := host.Environment()
+	return releasetrust.ReleaseTrustSettingsFrom(func(key string) string { return environment[key] })
 }
 
 // prepareSecurityRelease treats a feed's identity as an untrusted locator.
 // Existing independently pinned release authority authenticates every byte.
-func prepareSecurityRelease(ctx context.Context, identity releaseidentity.Identity, directory string) (preparedSecurityRelease, error) {
+func prepareSecurityRelease(ctx context.Context, identity releaseidentity.Identity, directory string, trust releasetrust.ReleaseTrustSettings) (preparedSecurityRelease, error) {
 	if identity.Validate() != nil {
 		return preparedSecurityRelease{}, errors.New("security maintenance requires an exact release identity")
 	}
-	return prepareSecurityReleaseVersion(ctx, identity.Version, &identity, directory)
+	return prepareSecurityReleaseVersion(ctx, identity.Version, &identity, directory, trust)
 }
 
 // prepareSecurityReleaseVersion derives the exact identity from the signed
 // release itself when expected is nil, as publishers do when authoring a target.
-func prepareSecurityReleaseVersion(ctx context.Context, version string, expected *releaseidentity.Identity, directory string) (preparedSecurityRelease, error) {
+func prepareSecurityReleaseVersion(ctx context.Context, version string, expected *releaseidentity.Identity, directory string, trust releasetrust.ReleaseTrustSettings) (preparedSecurityRelease, error) {
 	var result preparedSecurityRelease
 	pinned, err := buildcompat.ProductionTrust()
 	if err != nil {
 		return result, err
 	}
-	installer, err := newSecurityImageInstaller(directory, pinned)
+	installer, err := newSecurityImageInstaller(directory, pinned, trust)
 	if err != nil {
 		return result, err
 	}

@@ -214,7 +214,7 @@ func (d *securityDeploymentDriver) Prepare(ctx context.Context, target securitym
 	if !strings.HasPrefix(target.Image, d.repository+"@sha256:") {
 		return result, errors.New("security feed cannot change the installed image repository")
 	}
-	prepared, err := prepareSecurityRelease(ctx, target.Identity, d.cache)
+	prepared, err := prepareSecurityRelease(ctx, target.Identity, d.cache, processReleaseTrust())
 	if err != nil {
 		return result, err
 	}
@@ -250,7 +250,7 @@ func (d *securityDeploymentDriver) Apply(ctx context.Context, target securitymai
 	}
 	// Revalidate executable authorization immediately before workload mutation,
 	// independently of the separate bulletin/TUF freshness check.
-	prepared, err := prepareSecurityRelease(ctx, target.Identity, d.cache)
+	prepared, err := prepareSecurityRelease(ctx, target.Identity, d.cache, processReleaseTrust())
 	if err != nil {
 		return errors.Join(securitymaintenance.ErrNotStarted, err)
 	}

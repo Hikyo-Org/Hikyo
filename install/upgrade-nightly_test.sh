@@ -487,5 +487,16 @@ class BootstrapBoundaries(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(marker.exists())
 
+    def test_strict_release_trust_needs_the_approved_manifest_digest(self):
+        manifest = self.root / 'manifest.json'
+        manifest.write_text('{"release_sequence":5}')
+        approved = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        posture = script[script.index('pq_pinned=0'):script.index('for command_name in')]
+        gate = script[script.index('if [ "$strict" = 1 ]; then\n\tmanifest_sha'):script.index('commit=$(python3')]
+        shell = 'set -eu\nfail() { echo "$*" >&2; exit 1; }\nscratch=' + shlex.quote(str(self.root)) + '\n' + posture + gate
+        for environment, accepted in (({}, True), ({'HIKYO_RELEASE_TRUST': 'strict'}, False), ({'HIKYO_PQ_ROOT_SHA256': 'x'}, False), ({'HIKYO_RELEASE_TRUST': 'strict', 'HIKYO_RELEASE_APPROVED_SHA256': approved}, True), ({'HIKYO_RELEASE_TRUST': 'maybe'}, False), ({'HIKYO_RELEASE_TRUST': 'compat', 'HIKYO_PQ_ROOT_FILE': 'x'}, False)):
+            result = subprocess.run(['sh', '-c', shell], env={'PATH': '/usr/bin:/bin', **environment}, capture_output=True, text=True)
+            self.assertEqual(result.returncode == 0, accepted, (environment, result.stderr))
+
 unittest.main(argv=['bootstrap-tests'])
 PY

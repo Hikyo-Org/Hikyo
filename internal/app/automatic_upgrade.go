@@ -218,7 +218,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	}
 	if previous != nil && previous.Phase == "rolling-back" {
 		return refetchNativeRollbackSource(ctx, c.StateDirectory, expected, func(ctx context.Context, identity releaseidentity.Identity) error {
-			installer, err := newSecurityImageInstaller(filepath.Join(c.StateDirectory, "downloads"), pinned)
+			installer, err := newSecurityImageInstaller(filepath.Join(c.StateDirectory, "downloads"), pinned, hostReleaseTrust(host))
 			if err != nil {
 				return err
 			}
@@ -261,7 +261,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		}
 	}
 	cache := filepath.Join(c.StateDirectory, "downloads")
-	installer, err := newSecurityImageInstaller(cache, pinned)
+	installer, err := newSecurityImageInstaller(cache, pinned, cfg.ReleaseTrust)
 	if err != nil {
 		return err
 	}

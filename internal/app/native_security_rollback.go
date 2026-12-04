@@ -300,7 +300,7 @@ func runNativeSecurityRollback(ctx context.Context, host *hostupgrade.Host, c ho
 		return err
 	}
 	cache := filepath.Join(c.StateDirectory, "downloads")
-	installer, err := selfupdate.NewInstaller(selfupdate.Config{StateDir: cache, TrustRootBase64: base64.StdEncoding.EncodeToString(pinned.Root), RecoveryKeyBase64: base64.StdEncoding.EncodeToString(pinned.RecoveryPublicKey)})
+	installer, err := selfupdate.NewInstaller(selfupdate.Config{StateDir: cache, TrustRootBase64: base64.StdEncoding.EncodeToString(pinned.Root), RecoveryKeyBase64: base64.StdEncoding.EncodeToString(pinned.RecoveryPublicKey), ReleaseTrust: hostReleaseTrust(host)})
 	if err != nil {
 		return err
 	}

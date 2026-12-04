@@ -1048,3 +1048,16 @@ func TestOIDCEgressPolicyIsExplicitAndOriginScoped(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseTrustSettings(t *testing.T) {
+	load := func(env map[string]string) (*Config, []string, error) {
+		return Load("server", nil, func(key string) string { return env[key] }, nil)
+	}
+	cfg, _, err := load(map[string]string{"HIKYO_DB": "sqlite:hikyo.db", "HIKYO_RELEASE_TRUST": "strict"})
+	if err != nil || !cfg.ReleaseTrust.Strict() {
+		t.Fatalf("strict: %v", err)
+	}
+	if _, _, err := load(map[string]string{"HIKYO_DB": "sqlite:hikyo.db", "HIKYO_PQ_ROOT_FILE": "/etc/hikyo/pq-root.json"}); err == nil {
+		t.Fatal("a pin without a fingerprint loaded")
+	}
+}

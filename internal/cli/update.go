@@ -12,6 +12,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/console"
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/selfupdate"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/gofrs/flock"
@@ -347,6 +348,9 @@ func promptAndApplyUpdate(ctx context.Context, ios IO, status updatecheck.Status
 func applyUpdate(ctx context.Context, ios IO, status updatecheck.Status) (bool, error) {
 	if ios.BinaryUpdater == nil {
 		return false, errors.New("binary updater is unavailable")
+	}
+	if getenv := ios.Env.Getenv; getenv == nil || !releasetrust.ReleaseTrustSettingsFrom(getenv).Strict() {
+		fmt.Fprintln(ios.Stderr, "warning: "+releasetrust.CompatWarning)
 	}
 	diagnostics.Printf(ctx, 1, "applying verified CLI update")
 	if err := ios.BinaryUpdater.Apply(ctx, status); err != nil {

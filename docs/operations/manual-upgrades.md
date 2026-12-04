@@ -162,6 +162,48 @@ HA replica and local operator command against the same database must use the
 same installation authority, with working shared locks and file/directory
 durability. An ephemeral volume or unrelated per-pod directory is unsuitable.
 
+## Release trust gate
+
+Every production boot, `hikyo migrate` and `sudo hikyo upgrade` also applies the
+operator's release trust (DEC-14 amended). The default `compat` changes nothing
+except a startup warning. Settings, from the managed server environment:
+
+```sh
+# Digest gate: no PQ signer needed.
+HIKYO_RELEASE_TRUST=strict
+HIKYO_RELEASE_APPROVED_SHA256=<manifest SHA-256 of each release in the route, comma separated>
+
+# Pinned PQ root (implies strict). Root and its three public keys in one directory.
+HIKYO_PQ_ROOT_FILE=/etc/hikyo/pq/root.json
+HIKYO_PQ_ROOT_SHA256=<SHA-256 of the whole root.json>
+HIKYO_PQ_EVIDENCE_DIR=/etc/hikyo/pq/evidence
+```
+
+The evidence directory layout is:
+
+```text
+keyset.json
+keyset.sigset.json
+keys/<release public key file>
+snapshots/<metadata.json SHA-256>/metadata.sigset.json
+snapshots/<metadata.json SHA-256>/catalog.sigset.json
+snapshots/<metadata.json SHA-256>/stable-policy.sigset.json    # if the bundle has one
+snapshots/<metadata.json SHA-256>/nightly-policy.sigset.json   # if the bundle has one
+releases/<release-manifest.json SHA-256>.sigset.json
+```
+
+Provide every file from your own copy. A release with a file under `releases/`
+must verify completely; a digest cannot override a failure. Without one, the
+manifest digest must be approved, and the sequence may never go down. Confirm the
+fingerprint and digests in person, by voice with a known maintainer, on printed
+media, or over an existing PQ-authenticated channel. Online channels alone do not
+authenticate them (E-11).
+
+The persisted PQ floor and the installed-release mark sit beside
+`release-trust.json` in the installation state directory. Do not delete or lower
+them. There is no supported way to move to a lower sequence under strict trust;
+database restore keeps following [failure and restore](#failure-and-restore).
+
 ## Fresh native installation
 
 This is the manual procedure: the operator key stays on separate custody and updates

@@ -30,6 +30,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/importer"
 	"github.com/Hikyo-Org/hikyo/internal/multicall"
 	"github.com/Hikyo-Org/hikyo/internal/operator"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	binaryupdate "github.com/Hikyo-Org/hikyo/internal/selfupdate"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/updater"
@@ -287,6 +288,7 @@ func binaryUpdater() cli.BinaryUpdater {
 		StateDir:          state.Dir(),
 		TrustRootBase64:   updateTrustRoot,
 		RecoveryKeyBase64: updateRecoveryKey,
+		ReleaseTrust:      releasetrust.ReleaseTrustSettingsFrom(os.Getenv),
 	})
 	if err != nil {
 		return unavailableBinaryUpdater{err: err}
@@ -334,6 +336,9 @@ func runServer(ctx context.Context, args []string) int {
 	log := app.Logger(cfg.Dev)
 	for _, w := range warnings {
 		log.Warn(w)
+	}
+	if !cfg.Dev && !cfg.ReleaseTrust.Strict() {
+		log.Warn(releasetrust.CompatWarning)
 	}
 	window := app.NewUpgradeWindow()
 	upgradeCtx, cancelUpgrade := context.WithCancel(ctx)

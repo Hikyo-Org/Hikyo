@@ -189,6 +189,11 @@ func (i *Installer) verifyStableLocked(ctx context.Context, status updatecheck.S
 	if err != nil {
 		return err
 	}
+	// A historical keyed release has no PQ signer: strict trust needs its digest.
+	mark := releasetrust.ReleaseMark{Sequence: uint64(manifest.ReleaseSequence), Manifest: releaseidentity.Hash(manifestRaw)}
+	if err := i.admit(releasetrust.ReleaseAdmission{Mark: mark, ManifestRaw: manifestRaw}); err != nil {
+		return err
+	}
 	return updateVerificationState(filepath.Join(i.config.StateDir, "release-trust.json"), snapshot.Floor())
 }
 

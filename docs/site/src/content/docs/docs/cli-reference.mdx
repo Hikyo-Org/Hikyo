@@ -89,7 +89,7 @@ results and errors keep their existing formats.
 | `context` | Store named targets and trusted instance references. |
 | `config` | Read and set a per-instance CLI setting. The one key is `reauth.method`. |
 | `doctor` | Report server-authoritative provider health. |
-| `update` | Select `stable`, `nightly`, or `off`, check for a newer release, and install it after confirmation. |
+| `update` | Select `stable`, `nightly`, or `off`, check for a newer release, and install it after confirmation. Honors the [release trust](/docs/configuration/#release-trust) settings. Confirm a PQ root fingerprint or approved digest offline or over a PQ-authenticated channel; online channels alone do not authenticate it. |
 
 Passwords and authorities are read from the controlling terminal. Sessions are
 stored locally and are never printed as a login receipt.

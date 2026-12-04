@@ -89,7 +89,7 @@ this table gives required size, proposed maximum and fit (DEC-08).
 | Transit | sig 3309 | unchanged | Yes; closed CHECK constraints and enums need a roll-forward migration |
 | Rollout record | sig 3309 | unchanged (512 KiB) | Yes; other mailbox boundaries not traced |
 | PKI | Leaf signed by ML-DSA-65 about 5.7 KB DER [est] (1952 + 3309 + about 400); 3-certificate chain about 17 KB DER, 23 KB PEM [est] | unchanged | Yes |
-| Release trust | pk 1952 / sig 3309 | unchanged (4 MiB) | Yes |
+| Release trust | ML-DSA pk 1952 / sig 3309; SLH-DSA-SHA2-128s pk 32 / sig 7856. Release-role set 4592 B, release manifest set (ML-DSA + SLH-DSA) 15211 B, recovery set 15354 B plus the base64 ECDSA signature | Signature set unchanged (64 KiB, 4 signatures), documents unchanged (4 MiB), at most 64 approved digests | Yes; the recovery set uses 3 of 4 signatures and about a quarter of 64 KiB |
 | TLS handshake | ClientHello +1184 bytes (1216 versus 32); ML-DSA chain about +5.7 KB per certificate [est] | n/a | Middlebox behavior unqualified |
 
 CPU, memory and concurrency budgets are DEC-17; no measurement exists (NOTRUN).

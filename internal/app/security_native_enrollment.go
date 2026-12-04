@@ -72,7 +72,11 @@ func installedNativeRelease(ctx context.Context, c hostupgrade.Config) (nativeIn
 	if err != nil {
 		return result, err
 	}
-	prepared, err := prepareSecurityReleaseVersion(ctx, declaration.Version, nil, filepath.Join(c.StateDirectory, "downloads"))
+	host, err := hostupgrade.New(c)
+	if err != nil {
+		return result, err
+	}
+	prepared, err := prepareSecurityReleaseVersion(ctx, declaration.Version, nil, filepath.Join(c.StateDirectory, "downloads"), hostReleaseTrust(host))
 	if err != nil {
 		return result, err
 	}
