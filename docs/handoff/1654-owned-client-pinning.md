@@ -68,7 +68,28 @@ review-derived and **pending owner confirmation**.
   that carries the TLS error, not a dedicated refusal message.
 - Desktop app trust is unchanged.
 
-## Evidence and next steps
+## Evidence
 
-Check results are recorded in the pull request. Remaining: independent Standards
-and Spec review, hosted CI, owner confirmation of DEC-23, merge after #1671.
+Local macOS runs, 2026-12-04, without `HIKYO_TEST_POSTGRES_DSN`:
+
+- `go build ./...`, `go vet ./...`: pass.
+- Full `go test -p 2 ./...` before the boundary fix: all other packages passed;
+  `internal/boundary` and one TLS consumer test failed and were fixed and rerun
+  (pass); `internal/app`, `internal/isolation` and `internal/lint` hit the
+  default 10 minute timeout; `scripts/ci` refused macOS bash 3.2.
+- `internal/app` complete with `-timeout=45m`: pass (648 s).
+- `internal/isolation`: only the TLS, downgrade and consumer subsets ran to
+  completion (pass). The full rerun was stopped at the 2 hour background limit.
+- `scripts/ci`: not completed locally.
+- PostgreSQL subtests: skipped (no DSN).
+- `check-doc-status.mjs --check`: pass.
+- `internal/lint` and golangci-lint: left to the pre-push gate; the pull request
+  records the result.
+
+## Next steps
+
+1. Independent Standards and Spec review.
+2. Hosted CI, including full `internal/isolation`, `scripts/ci` and PostgreSQL.
+3. Merge #1671 first (fixes were being prepared on
+   `dunky13/tls-strict-default-review-fixes`); merge its branch into this one.
+4. Owner confirmation of DEC-23 and the decisions above.
