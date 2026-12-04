@@ -54,6 +54,7 @@ const (
 // shortcut: that date is unknown before the release, so the constant counts from
 // 2026-12-04, which can only be early; move it to release date plus 180 days when
 // the release is cut, together with the same date for webhook protocol 1 (#1664).
+// Docs and chart values quote it too (grep 2027-06-02).
 var CompatDegradedFrom = time.Date(2027, time.June, 2, 0, 0, 0, 0, time.UTC)
 
 // CompatWarning is the startup warning for a compatibility enrollment.
