@@ -519,9 +519,11 @@ func requireHeadroomBehavior(script string) error {
 			return fmt.Errorf("skip keys, %s: deleted %v, want %v", tc.name, got, tc.want)
 		}
 	}
-	// A second star is an error, not a silently ignored part.
-	if _, _, err = runCachePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY=go-race-v2-Linux-X64-*-"+strings.Repeat("b", 64)+"-*"); err == nil {
-		return fmt.Errorf("a skip key with two stars must fail the job")
+	// A second star is an error, not a silently ignored part, even after a key that is missing on main.
+	for _, keys := range []string{"", "go-race-v2-missing "} {
+		if _, _, err = runCachePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY="+keys+"go-race-v2-Linux-X64-*-"+strings.Repeat("b", 64)+"-*"); err == nil {
+			return fmt.Errorf("a skip key with two stars must fail the job (keys before it: %q)", keys)
+		}
 	}
 	// A save that will be a hit needs no room: the exact key exists on main (id 2's key), so nothing beyond the dead goes.
 	got, _, err = runCachePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY=go-race-v2-Linux-X64-ubuntu26-"+strings.Repeat("b", 64))
@@ -566,8 +568,11 @@ func TestCachePruneHeadroom(t *testing.T) {
 		t.Fatal("the prune workflow's step must be scripts/ci/cache-prune.sh after its shebang line, byte for byte")
 	}
 	info, err := os.Stat(filepath.Join(root, "scripts/ci/cache-prune.sh"))
-	if err != nil || info.Mode()&0o111 == 0 {
-		t.Fatalf("scripts/ci/cache-prune.sh must be executable: %v", err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&0o111 == 0 {
+		t.Fatal("scripts/ci/cache-prune.sh must be executable")
 	}
 	if err := requireHeadroomBehavior(run); err != nil {
 		t.Fatal(err)
@@ -602,7 +607,7 @@ func TestCachePruneHeadroom(t *testing.T) {
 			return strings.Replace(s, " and (length >= (($p[0] | length) + ($p[-1] | length)))", "", 1)
 		},
 		"second star ignored": func(s string) string {
-			return strings.Replace(s, `if ($p | length) > 2 then error("skip key with more than one star: " + $k) elif`, "if", 1)
+			return strings.Replace(s, ` | if (split("*") | length) > 2 then error("skip key with more than one star: " + .) else . end]`, "]", 1)
 		},
 		"skip star too loose": func(s string) string {
 			return strings.Replace(s, "startswith($p[0]) and endswith($p[-1])", "startswith($p[0])", 1)
