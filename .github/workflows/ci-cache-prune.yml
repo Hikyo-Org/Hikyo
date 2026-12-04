@@ -76,8 +76,8 @@ jobs:
           #   and 16-hex parts, so an image bump must not make the lane look absent). Deletion goes on until the total plus
           #   the incoming save fits in 10 GB less a 0.25 GB margin, in this order: older feedback seeds, pull-request
           #   entries, entries idle for three days, then the least recently used entries that are not seeds. Never the
-          #   newest main or dev entry of a seed lane (race, lint driver, pinned
-          #   tools, feedback) and never an unfamilied feedback seed. At most 100 deletes a run.
+          #   newest main or dev entry of a seed lane (race, lint driver, pinned tools, feedback) and never an unfamilied
+          #   feedback seed. At most 100 deletes a run.
           set -euo pipefail
           now=$(date -u +%s)
           prefixes=${HEADROOM_PREFIXES:-}
