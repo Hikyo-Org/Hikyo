@@ -73,11 +73,18 @@ go test -run '^$' -bench BenchmarkSignAndVerify -benchmem ./internal/configrollo
 ## New enrollments and existing compatibility enrollments
 
 **A new enrollment** has no journal entry to carry across, so enroll strict from
-the start: generate both keys (OpenSSL 3.5 or newer;
-`openssl genpkey -algorithm ED25519 -out authority-ed25519.key`, and the
-ML-DSA-65 command in step 1 below), then follow steps 2 to 4 and set
-`rollout.authority.keyIDs`. `generation` and `required` already default to `1`
-and `[ed25519, mldsa65]`. Without `keyIDs` the chart refuses to render.
+the start: generate both keys (OpenSSL 3.5 or newer). Create the Ed25519 pair
+with these commands and the ML-DSA-65 pair as in step 1 below:
+
+```sh
+umask 077
+openssl genpkey -algorithm ED25519 -out authority-ed25519.key
+openssl pkey -in authority-ed25519.key -pubout -out authority-ed25519.pub
+```
+
+Then follow steps 2 to 4 and set `rollout.authority.keyIDs`. `generation` and
+`required` already default to `1` and `[ed25519, mldsa65]`. Without `keyIDs` the
+chart refuses to render.
 
 **An existing Ed25519-only enrollment** must set this before the next
 `helm upgrade` or `helm template`, or the chart refuses to render:
