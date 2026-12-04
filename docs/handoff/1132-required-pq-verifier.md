@@ -43,3 +43,18 @@ says no shipping path calls the verifiers, this one supersedes it.
    [the runbook](../operations/pqc-release-signing-runbook.md).
 2. Decide whether a separate SLH-DSA release key should replace the root key on
    release manifests.
+
+## Review repairs on PR #1663
+
+- Compose coordinators read release trust from the deployment's
+  `environment_file`; ECS and host-run Kubernetes coordinators refuse to prepare
+  a release until their environment states a posture; `run` logs the compat
+  warning. The shipped unit loads `/etc/hikyo/security-maintenance.env`.
+- The nightly bridge reads the managed server's environment file and checks the
+  remembered installed releases; `install.sh` honours `HIKYO_STATE_DIR` and the
+  PQ floor.
+- A PQ-signed release can no longer go below the installed one, and a missing
+  `HIKYO_PQ_EVIDENCE_DIR` is refused.
+- Not done: the coordinator does not compare its posture with the server
+  container's own settings on ECS or Kubernetes, and the chart has no values.
+  The DEC-05 and DEC-14 ADR wording is left to the parent task.

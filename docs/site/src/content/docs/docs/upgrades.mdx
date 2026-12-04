@@ -300,6 +300,13 @@ release manifest. A failed verification is final. An approved digest does not
 override it. A PQ anchor that arrives with an update is ignored; only the file you
 pinned is an anchor.
 
+Digest approval is kept for releases that have no PQ signature set: nightlies,
+older releases signed with a maintainer key, and anything the shell installers
+handle, because they cannot verify PQ signatures. It never overrides a failed PQ
+verification and never lowers the sequence. A valid PQ signature does not lower it
+either: installing or starting a lower sequence, or a different release at the
+same sequence, is refused on both paths.
+
 With `strict` and no PQ signature set for a release, you approve it yourself:
 
 1. Obtain the SHA-256 of the release's `release-manifest.json` through a trusted
@@ -336,22 +343,39 @@ under the known trust-anchor bootstrap limit (exception E-11).
 | Path | Reads settings from | What it can check |
 | --- | --- | --- |
 | Server start and `hikyo migrate` | The process environment | PQ or approved digest |
-| `sudo hikyo upgrade` and the native security coordinator | The managed server's environment | PQ or approved digest |
+| `sudo hikyo upgrade` and the native security coordinator | The managed server's environment file | PQ or approved digest |
 | `hikyo update` | The CLI process environment | PQ or approved digest |
-| Container security maintenance and publishing | The process environment | PQ or approved digest |
+| Compose security maintenance | The deployment's `environment_file` (`/etc/hikyo/install.env` in the shipped recipe) | PQ or approved digest |
+| ECS and host-run Kubernetes security maintenance | The coordinator's environment (`/etc/hikyo/security-maintenance.env` for the shipped unit). Updates are refused until it sets `HIKYO_RELEASE_TRUST` or pins a root. | PQ or approved digest |
+| In-cluster Kubernetes security maintenance | The coordinator pod's environment. The chart sets none, so it runs `compat`. | PQ or approved digest |
+| Security feed publishing | The process environment | PQ or approved digest |
 | `install.sh` | Variables set for the script | Approved digest only |
-| First-use nightly bridge script | Variables passed through `sudo` | Approved digest only |
+| First-use nightly bridge script | The managed server's environment file; variables passed through `sudo` only while that file states none | Approved digest only |
 
 The two shell scripts cannot verify PQ signatures, so with a pinned root they
 still need the approved digest. Nightlies and older releases signed with a
 maintainer key have no PQ signer and are always approved by digest. The Helm chart
 has no values for these settings; set them on the container environment yourself.
+The coordinator does not copy the server's settings on ECS or Kubernetes: state
+them for both. Every `security-maintenance run` logs a warning while its posture
+is `compat` or cannot be read.
+
+`install.sh` and the nightly bridge compare an approved digest with the releases
+remembered in `release-trust-installed.json`. `install.sh` uses the CLI state
+directory (`HIKYO_STATE_DIR`, else `$XDG_STATE_HOME/hikyo`, else
+`~/.local/state/hikyo`) and, with a pinned root, also the PQ-verified sequence
+there. The bridge reads that directory, root's, and the ones under
+`/var/lib/hikyo-upgrader`. A native host that was never installed or updated
+through those has no such file; the startup gate still refuses to start below the
+release the database runs.
 
 Limits: startup checks that the running build belongs to the approved release
 manifest, but it does not hash the executable on disk again. Replacing an image or
 a binary by hand bypasses the install-time artifact check. A first-time `strict`
 installation has no remembered sequence, so the digest you approve sets the
-starting point.
+starting point. In digest mode your approval covers only the release manifest and
+the artifacts it lists. `metadata.json` and `catalog.json`, including release
+withdrawals, still rest on classical signatures only.
 
 ## Remote apply is disabled
 
