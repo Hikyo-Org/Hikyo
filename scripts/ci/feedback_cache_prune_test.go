@@ -424,6 +424,7 @@ func TestCachePolicyGuardDoesNotCarryIntoTheNextStep(t *testing.T) {
 	for name, start := range map[string]string{
 		"after a run step":   "        run: 'true'\n      - uses: actions/cache/save@",
 		"step with id first": "        uses: actions/checkout@v7\n      - id: save\n        if: always()\n        uses: actions/cache/save@",
+		"dash alone":         "        uses: actions/checkout@v7\n      -\n        uses: actions/cache/save@",
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(root, ".github/workflows/ci-feedback-cache.yml")
@@ -445,6 +446,30 @@ func TestCachePolicyGuardDoesNotCarryIntoTheNextStep(t *testing.T) {
 				t.Fatalf("accepted an unguarded save step: %v\n%s", err, out)
 			}
 		})
+	}
+}
+
+// A step may start with any key, so an unnamed restore with a wrong path must not pass on the
+// good named restore before it.
+func TestCachePolicyReaderCheckSeesUnnamedSteps(t *testing.T) {
+	root, run := cachePolicyFixture(t)
+	path := filepath.Join(root, ".github/workflows/ci-golangci.yml")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.WriteFile(path, original, 0o644) }()
+	const after = "          restore-keys: go-mod-v2-${{ runner.os }}-\n"
+	if strings.Count(string(original), after) != 1 {
+		t.Fatal("ci-golangci.yml no longer restores the module cache this way")
+	}
+	unnamed := after + "      - uses: actions/cache/restore@v6\n        with:\n          path: ~/go/pkg/mod/cache\n          key: go-mod-v2-wrong\n"
+	if err := os.WriteFile(path, []byte(strings.Replace(string(original), after, unnamed, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run()
+	if err == nil || !strings.Contains(out, "incompatible Go cache reader in ci-golangci.yml") {
+		t.Fatalf("accepted an unnamed restore step with a wrong path and key: %v\n%s", err, out)
 	}
 }
 

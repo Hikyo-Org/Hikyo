@@ -374,7 +374,7 @@ for file in "$@"; do
                     index(block, build_hash) == 0 || index(block, mode) == 0) bad = 1
             }
 		}
-		/^[[:space:]]+- name:/ { validate(); block = "" }
+		/^[[:space:]]+-([[:space:]]|$)/ { validate(); block = "" }
 		{ block = block $0 "\n" }
 		END { validate(); if (bad) exit 1 }
 	' "$file" || fail "incompatible Go cache reader in $(basename "$file")"
