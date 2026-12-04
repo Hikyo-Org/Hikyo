@@ -186,6 +186,12 @@ owner confirms it:
 5. DEC-24: browser admin allowed under E-23 when no client-authenticating channel is configured.
 6. Migration E-05: offering ML-DSA-65 passkey parameters for step-up reverses the owner's F-05 decision.
 7. DEC-22: the specific lifetime values from #1659, including keeping machine credentials at 30d.
+8. DEC-05 for release trust (#1663): release trust is excluded from the new-install strict default until the first PQ-signed release is published. Until then new installs keep `compat` with the startup warning, and the 180-day degraded diagnostic counts from that publication.
+9. DEC-14 wording (#1663), replacing the matching sentences of the row above:
+   - Sequence: the digest "never authorises a lower sequence, or a different manifest at the same sequence" (an identical manifest at the same sequence is needed for restarts).
+   - Digest scope: an operator-approved digest obtained through a DEC-14 channel stays accepted for releases without a PQ signature set (nightlies, keyed releases, shell installers). It never overrides a failed PQ verification and never lowers the sequence.
+   - Non-claim: startup enforces admission and sequence for the build's declared identity; artifact bytes are authenticated at install time only. A binary checking its own hash is circular.
+   - Non-claim: in digest mode, release metadata other than the manifest (`metadata.json`, `catalog.json`, including withdrawals) rests on classical signatures only.
 
 The exception register reconciliation is in [migration](../security/pqc/migration.md#worst-case-reconciliation-2026-12-04).
 
