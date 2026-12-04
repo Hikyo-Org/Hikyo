@@ -297,6 +297,8 @@ type LoginResult struct {
 	// CSRFToken is the synchronizer token for a browser session, returned once
 	// at mint (A9). Empty for CLI sessions.
 	CSRFToken string
+	// SteppedUp reports that the session's instance-admin step-up window is open.
+	SteppedUp bool
 	// Challenge is set instead of a session when a browser password login lands
 	// on an account with an enrolled factor (#760): no session and no cookie
 	// exist until a finish op consumes the challenge. When it is non-nil every

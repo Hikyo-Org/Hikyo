@@ -205,6 +205,14 @@ func (r *Resolver) RecoveryCodes(ctx context.Context, accountID string) (Recover
 	}, nil
 }
 
+// DeleteRecoveryCodesForAccount removes an account's recovery batch, if any.
+func (r *Resolver) DeleteRecoveryCodesForAccount(ctx context.Context, accountID string) error {
+	if r.sq != nil {
+		return r.sq.DeleteRecoveryCodesForAccount(ctx, accountID)
+	}
+	return r.pg.DeleteRecoveryCodesForAccount(ctx, accountID)
+}
+
 // CreateRecoveryCodes writes the first batch for an account.
 func (r *Resolver) CreateRecoveryCodes(ctx context.Context, b RecoveryBatch, at time.Time) error {
 	if r.sq != nil {

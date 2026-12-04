@@ -10,6 +10,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 )
 
+// Outside enforcement ML-DSA-65 (-49) is offered last.
 // The persisted enrol session keeps the bytes encoding/json (v1) wrote; v2
 // alone adds "largeBlobRead":false and three more false extension members.
 func TestEnrolSessionKeepsV1Bytes(t *testing.T) {
@@ -22,7 +23,7 @@ func TestEnrolSessionKeepsV1Bytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Replace(string(session), `"challenge":"`+challenge+`"`, `"challenge":"C"`, 1)
-	const want = `{"challenge":"C","rpId":"example.com","user_id":"aA==","expires":"0001-01-01T00:00:00Z","userVerification":"required","extensions":{"requested":["credProps"]},"credParams":[{"type":"public-key","alg":-7},{"type":"public-key","alg":-35},{"type":"public-key","alg":-36},{"type":"public-key","alg":-257},{"type":"public-key","alg":-258},{"type":"public-key","alg":-259},{"type":"public-key","alg":-37},{"type":"public-key","alg":-38},{"type":"public-key","alg":-39},{"type":"public-key","alg":-8}]}`
+	const want = `{"challenge":"C","rpId":"example.com","user_id":"aA==","expires":"0001-01-01T00:00:00Z","userVerification":"required","extensions":{"requested":["credProps"]},"credParams":[{"type":"public-key","alg":-7},{"type":"public-key","alg":-35},{"type":"public-key","alg":-36},{"type":"public-key","alg":-257},{"type":"public-key","alg":-258},{"type":"public-key","alg":-259},{"type":"public-key","alg":-37},{"type":"public-key","alg":-38},{"type":"public-key","alg":-39},{"type":"public-key","alg":-8},{"type":"public-key","alg":-49}]}`
 	if got != want {
 		t.Fatalf("enrol session bytes changed:\n got %s\nwant %s", got, want)
 	}

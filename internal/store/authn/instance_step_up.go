@@ -2,6 +2,7 @@ package authn
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
@@ -10,11 +11,9 @@ import (
 )
 
 // InstanceStepUp is the persisted DEC-24 posture: whether instance-admin
-// authority needs a Hikyo-verified TOTP factor, and since when this posture has
-// stood.
+// authority needs a factor hikyo verifies itself.
 type InstanceStepUp struct {
 	Required bool
-	Since    time.Time
 }
 
 const (
@@ -24,27 +23,19 @@ const (
 
 func (r *Resolver) InstanceStepUp(ctx context.Context) (InstanceStepUp, error) {
 	var mode string
-	var since time.Time
+	var err error
 	if r.sq != nil {
-		row, err := r.sq.GetInstanceStepUp(ctx)
-		if err != nil {
-			return InstanceStepUp{}, err
-		}
-		mode = row.InstanceStepUp
-		if since, err = decodeTime(row.InstanceStepUpSince); err != nil {
-			return InstanceStepUp{}, err
-		}
+		mode, err = r.sq.GetInstanceStepUp(ctx)
 	} else {
-		row, err := r.pg.GetInstanceStepUp(ctx)
-		if err != nil {
-			return InstanceStepUp{}, err
-		}
-		mode, since = row.InstanceStepUp, row.InstanceStepUpSince.Time
+		mode, err = r.pg.GetInstanceStepUp(ctx)
+	}
+	if err != nil {
+		return InstanceStepUp{}, err
 	}
 	if mode != instanceStepUpRequired && mode != instanceStepUpCompat {
 		return InstanceStepUp{}, fmt.Errorf("authn: unknown instance step-up mode %q", mode)
 	}
-	return InstanceStepUp{Required: mode == instanceStepUpRequired, Since: since.UTC()}, nil
+	return InstanceStepUp{Required: mode == instanceStepUpRequired}, nil
 }
 
 func (r *Resolver) SetInstanceStepUp(ctx context.Context, p InstanceStepUp) error {
@@ -53,13 +44,20 @@ func (r *Resolver) SetInstanceStepUp(ctx context.Context, p InstanceStepUp) erro
 		mode = instanceStepUpRequired
 	}
 	if r.sq != nil {
-		return r.sq.SetInstanceStepUp(ctx, sqlitegen.SetInstanceStepUpParams{
-			InstanceStepUp: mode, InstanceStepUpSince: encodeTime(p.Since),
+		return r.sq.SetInstanceStepUp(ctx, mode)
+	}
+	return r.pg.SetInstanceStepUp(ctx, mode)
+}
+
+// StampSessionStepUp records that this session has just presented a factor
+// that satisfies the step-up.
+func (r *Resolver) StampSessionStepUp(ctx context.Context, id string, at time.Time) error {
+	if r.sq != nil {
+		return r.sq.StampSessionStepUp(ctx, sqlitegen.StampSessionStepUpParams{
+			SteppedUpAt: sql.NullString{String: encodeTime(at), Valid: true}, ID: id,
 		})
 	}
-	return r.pg.SetInstanceStepUp(ctx, pggen.SetInstanceStepUpParams{
-		InstanceStepUp: mode, InstanceStepUpSince: pgTimestamp(p.Since),
-	})
+	return r.pg.StampSessionStepUp(ctx, pggen.StampSessionStepUpParams{SteppedUpAt: pgTimestamp(at), ID: id})
 }
 
 func (r *Resolver) InstanceAdminsWithTOTP(ctx context.Context) (int64, error) {
@@ -67,4 +65,28 @@ func (r *Resolver) InstanceAdminsWithTOTP(ctx context.Context) (int64, error) {
 		return r.sq.CountInstanceAdminsWithTOTP(ctx)
 	}
 	return r.pg.CountInstanceAdminsWithTOTP(ctx)
+}
+
+// InstanceAdminPasskeys returns the COSE public keys of the usable passkeys
+// instance administrators hold.
+func (r *Resolver) InstanceAdminPasskeys(ctx context.Context) ([][]byte, error) {
+	var keys [][]byte
+	if r.sq != nil {
+		rows, err := r.sq.ListInstanceAdminPasskeys(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			keys = append(keys, row.PublicKey)
+		}
+		return keys, nil
+	}
+	rows, err := r.pg.ListInstanceAdminPasskeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		keys = append(keys, row.PublicKey)
+	}
+	return keys, nil
 }

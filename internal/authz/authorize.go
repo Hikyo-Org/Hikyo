@@ -28,6 +28,7 @@ type TxAuthorizer struct {
 	// every path that has not asked for one.
 	object                  audit.Object
 	developerDenialIdentity Identity
+	publicUseCaptured       bool // one E-23 use record per attempt
 }
 
 // NewTxAuthorizer binds authorize() to one transaction attempt. Called by
@@ -332,6 +333,9 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 		a.captureDenial(ctx, principal, op, spec, resolutionResolvable, chain, domain.Scope{})
 		return nil, domain.ErrNotFound
 	}
+	if err := a.auditPublicInstanceUse(ctx, caller, spec.formula, chain, grants); err != nil {
+		return nil, err
+	}
 	if op == OpKeySchemaPublishEmpty && key.kind != keyToCreate {
 		a.captureDenial(ctx, principal, op, spec, resolutionResolvable, chain, domain.Scope{})
 		return nil, domain.ErrNotFound
@@ -539,6 +543,9 @@ func (a *TxAuthorizer) authorizeInstance(ctx context.Context, caller Identity, o
 	if a.assuranceInadequate(caller, op) {
 		a.captureDenial(ctx, principal, op, spec, resolutionResolvable, domain.Scope{}, domain.Scope{})
 		return nil, domain.ErrUnauthorized
+	}
+	if err := a.auditPublicInstanceUse(ctx, caller, spec.formula, domain.Scope{}, grants); err != nil {
+		return nil, err
 	}
 	return &proof{kind: kindInstance, op: op, tok: a.tok, selfConfigAdmin: selfConfigSessionEligible(caller) && evaluate(Formula{{Cap: domain.CapInstanceConfig, At: domain.LevelNone}}, domain.Scope{}, grants)}, nil
 }

@@ -1618,6 +1618,7 @@ var registry = map[EventType]TypeSpec{
 			"authority_id":     {Kind: KindString}, // success only
 			"delivery":         {Kind: KindString}, // success only
 			"sessions_revoked": {Kind: KindBool},   // success only
+			"factors_cleared":  {Kind: KindBool},   // local-host --factors only
 			"cause":            {Kind: KindString}, // failures only, by class
 		},
 	},
@@ -2579,9 +2580,6 @@ var registry = map[EventType]TypeSpec{
 		},
 	},
 
-	// Break-glass grants (#55, permission-model ADR - Break-glass). Instance trail
-	// only: local host authority has no session, no tenant actor and, by the
-	// ADR's own words, no grant to be evaluated against.
 	EventInstanceStepUpChanged: {
 		SchemaVersion: 1,
 		Retention:     RetentionSecurity,
@@ -2592,6 +2590,9 @@ var registry = map[EventType]TypeSpec{
 			"authority": {Kind: KindString, Required: true}, // local-host
 		},
 	},
+	// Break-glass grants (#55, permission-model ADR - Break-glass). Instance trail
+	// only: local host authority has no session, no tenant actor and, by the
+	// ADR's own words, no grant to be evaluated against.
 	EventBreakGlassGrant: {
 		SchemaVersion: 1,
 		Retention:     RetentionSecurity,

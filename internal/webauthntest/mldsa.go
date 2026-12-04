@@ -56,12 +56,14 @@ func (d *Device) respond(response map[string]string, extensions map[string]any) 
 	})
 }
 
+const credentialIDLength = 32
+
 func (d *Device) enrolMLDSA(att *vw.AttestationOptions) ([]byte, error) {
 	key, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
 		return nil, err
 	}
-	d.pq.key, d.pq.id, d.pq.userHandle = key, make([]byte, 32), []byte(att.UserID)
+	d.pq.key, d.pq.id, d.pq.userHandle = key, make([]byte, credentialIDLength), []byte(att.UserID)
 	if _, err := rand.Read(d.pq.id); err != nil {
 		return nil, err
 	}
@@ -70,7 +72,7 @@ func (d *Device) enrolMLDSA(att *vw.AttestationOptions) ([]byte, error) {
 		return nil, err
 	}
 	data := append(d.authData(flagAttested), make([]byte, 16)...) // zero AAGUID
-	data = binary.BigEndian.AppendUint16(data, uint16(len(d.pq.id)))
+	data = binary.BigEndian.AppendUint16(data, credentialIDLength)
 	data = slices.Concat(data, d.pq.id, cose)
 	object, err := cbor.Marshal(map[string]any{"fmt": "none", "attStmt": map[string]any{}, "authData": data})
 	if err != nil {

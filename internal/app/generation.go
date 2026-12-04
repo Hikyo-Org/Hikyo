@@ -150,7 +150,7 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 		return nil, fmt.Errorf("boot: outbound directory client: %w", err)
 	}
 	pairingConfigurationError, pairingSPKIPin := newPairingIdentity(cfg, certificate, fetcher)
-	diagnostics := &service.Diagnostics{Passwords: &kdf, RefusePublicAdmin: cfg.RefusePublicAdmin}
+	diagnostics := &service.Diagnostics{Passwords: &kdf, RefusePublicAdmin: cfg.RefusePublicAdmin, LoopbackIsHost: cfg.LoopbackIsHost}
 	var postgresStorage *storagehealth.Kubernetes
 	if cfg.Store.Engine == config.EngineSQLite {
 		diagnostics.Volume = func() (storagehealth.Capacity, error) { return storagehealth.Read(filepath.Dir(cfg.Store.Path)) }
@@ -386,6 +386,7 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 		Log:               log,
 		TrustedProxies:    proxies,
 		RefusePublicAdmin: cfg.RefusePublicAdmin,
+		LoopbackIsHost:    cfg.LoopbackIsHost,
 	}
 
 	var mcpHandler http.Handler
@@ -423,6 +424,7 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 			AllowedOrigins:    cfg.MCPAllowedOrigins,
 			TrustedProxies:    proxies,
 			RefusePublicAdmin: cfg.RefusePublicAdmin,
+			LoopbackIsHost:    cfg.LoopbackIsHost,
 			Admission:         limiter,
 			Version:           Version,
 			CursorSealer:      cursorSealer,

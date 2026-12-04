@@ -271,6 +271,12 @@ type API struct {
 	// RefusePublicAdmin withholds instance authority from requests that are not
 	// local host access (DEC-24, exception E-23).
 	RefusePublicAdmin bool
+	// LoopbackIsHost additionally counts direct loopback TCP as host access.
+	LoopbackIsHost bool
+}
+
+func (a *API) adminChannel() localsocket.Policy {
+	return localsocket.Policy{LoopbackIsHost: a.LoopbackIsHost, Refuse: a.RefusePublicAdmin}
 }
 
 type OperationalRetentionHealthService interface {
@@ -765,7 +771,7 @@ func (a *API) wireContext(next http.Handler) http.Handler {
 			// issued to; nothing else reads it.
 			RequestOrigin: r.Header.Get("Origin"),
 		})
-		ctx = localsocket.Classify(ctx, r, a.trusted, a.RefusePublicAdmin)
+		ctx = localsocket.Classify(ctx, r, a.trusted, a.adminChannel())
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

@@ -20,6 +20,8 @@ type Diagnostics struct {
 	// RefusePublicAdmin reports that instance authority is limited to local
 	// host access.
 	RefusePublicAdmin bool
+	// LoopbackIsHost reports that direct loopback TCP counts as host access.
+	LoopbackIsHost bool
 }
 
 type DiagnosticHealth struct {
@@ -105,18 +107,18 @@ func (s *Retention) diagnosticHealth(meta store.OpsMetadata, stepUp authz.Instan
 	switch {
 	case stepUp.Required:
 		add("instance-step-up", "ok", "Instance-admin authority requires a factor hikyo verifies itself")
-	case s.now().Before(stepUp.Since.Add(authz.InstanceStepUpDeadline)):
-		add("instance-step-up", "warn", "Instance-admin step-up is in compat: a forged identity-provider assertion or passkey can yield instance-admin authority. Enrol an authenticator, then run hikyo admin instance-step-up --mode required before "+stepUp.Since.Add(authz.InstanceStepUpDeadline).UTC().Format(time.DateOnly))
+	case s.now().Before(authz.InstanceStepUpDegradedAfter):
+		add("instance-step-up", "warn", "Instance-admin step-up is in compat: a forged identity-provider assertion or passkey can yield instance-admin authority. Enrol an authenticator, then run hikyo admin instance-step-up --mode required before "+authz.InstanceStepUpDegradedAfter.Format(time.DateOnly))
 	default:
-		add("instance-step-up", "error", "Degraded: instance-admin step-up is still in compat after the 180-day deadline. Enrol an authenticator, then run hikyo admin instance-step-up --mode required")
+		add("instance-step-up", "error", "Degraded: instance-admin step-up is still in compat after "+authz.InstanceStepUpDegradedAfter.Format(time.DateOnly)+". Enrol an authenticator, then run hikyo admin instance-step-up --mode required")
 	}
 	switch {
 	case s.Diagnostics == nil || !s.Diagnostics.RefusePublicAdmin:
-		add("admin-channel", "warn", "Exception E-23: browser administration over public web PKI is accepted, and audited under the instance-admin step-up. Set HIKYO_ADMIN_PUBLIC_CHANNEL=refuse to limit instance authority to local host access")
-	case !stepUp.Required:
-		add("admin-channel", "warn", "Exception E-23: HIKYO_ADMIN_PUBLIC_CHANNEL=refuse has no effect until the instance-admin step-up is required")
+		add("admin-channel", "warn", "Exception E-23: browser administration over public web PKI is accepted, and audited only while the instance-admin step-up is required. Set HIKYO_ADMIN_PUBLIC_CHANNEL=refuse to limit instance authority to local host access")
+	case s.Diagnostics.LoopbackIsHost:
+		add("admin-channel", "warn", "Public channels are refused instance authority, but HIKYO_ADMIN_LOOPBACK_IS_HOST=true counts loopback TCP as local: a same-host proxy that adds no forwarding header is not excluded")
 	default:
-		add("admin-channel", "ok", "Instance authority is limited to local host access (CLI socket or loopback)")
+		add("admin-channel", "ok", "Instance authority is limited to the local CLI socket")
 	}
 	return h
 }

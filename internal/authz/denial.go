@@ -36,6 +36,8 @@ type Denial struct {
 	Trail audit.Trail
 	Scope domain.Scope
 	Event audit.Event
+	// Recorded runs once the event is durable; nil for most.
+	Recorded func()
 }
 
 // AttributeDenials names the OBJECT every denial captured from here on

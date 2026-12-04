@@ -36,7 +36,7 @@ func AdminUsage(w io.Writer) {
 
   hikyo admin create --username USER [--display-name NAME]
                     [--output-file PATH | --dangerously-print]
-  hikyo admin reset-credential --principal ID
+  hikyo admin reset-credential --principal ID [--factors]
                     [--output-file PATH | --dangerously-print]
   hikyo admin privacy export --principal ID --output-file PATH
   hikyo admin privacy restrict|erase|release --principal ID --output-file PATH --confirm
@@ -57,7 +57,9 @@ create mints the first administrator and a single-use credential-establishment
 authority. reset-credential is the break-glass recovery path: it mints the same
 authority for ANY existing principal, including an instance-capability holder no
 network reset can reach, advances that principal's session generation and revokes
-its sessions. Both create no session and carry no assurance: the holder sets a
+its sessions. --factors additionally removes the authenticator, every passkey
+and the recovery codes, for an account that lost them; personal values are
+purged if that leaves it unqualified. Both create no session and carry no assurance: the holder sets a
 password with the authority, then logs in like anyone else. The authority is
 never re-displayed - if it lapses, mint a new one here on the host.
 
@@ -223,6 +225,7 @@ func runAdminReset(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 	principal := fs.String("principal", "", "the target principal id to reset")
 	outputFile := fs.String("output-file", "", "write the authority to a file this command creates (0600)")
 	dangerous := fs.Bool("dangerously-print", false, "write the authority to stdout, and to whatever collects it")
+	factors := fs.Bool("factors", false, "also remove the authenticator, every passkey and the recovery codes")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -244,7 +247,11 @@ func runAdminReset(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 	}
 	defer closeDB()
 
-	result, err := auth.BreakGlassResetCredential(ctx, *principal, delivery)
+	reset := auth.BreakGlassResetCredential
+	if *factors {
+		reset = auth.BreakGlassResetFactors
+	}
+	result, err := reset(ctx, *principal, delivery)
 	if err != nil {
 		return err
 	}
@@ -357,8 +364,8 @@ func runAdminInstanceStepUp(ctx context.Context, cfg *config.Config, log *slog.L
 	if changed {
 		state = "now"
 	}
-	fmt.Fprintf(stderr, "instance-admin step-up is %s %s\n", state, *mode)
-	return nil
+	_, err = fmt.Fprintf(stderr, "instance-admin step-up is %s %s\n", state, *mode)
+	return err
 }
 
 // scopeLabel renders a scope for the operator's confirmation line.

@@ -484,7 +484,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 		}
 	}
 	// Reverse 00100 only after proving enforcement was never recorded.
-	drillExec(t, db, "ALTER TABLE auth_instance_state DROP COLUMN instance_step_up_since")
+	drillExec(t, db, "ALTER TABLE sessions DROP COLUMN stepped_up_at")
 	drillExec(t, db, "ALTER TABLE auth_instance_state DROP COLUMN instance_step_up")
 	// Reverse 00095 only after proving no lifecycle profile is configured. The
 	// secret's CHECK names the profile column, so it goes first.

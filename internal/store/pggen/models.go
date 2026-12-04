@@ -447,13 +447,12 @@ type AuditTenantEvent struct {
 }
 
 type AuthInstanceState struct {
-	ID                  int32
-	CredentialEpoch     int64
-	UpdatedAt           pgtype.Timestamptz
-	RestoreEpoch        int64
-	ReactivatedAt       pgtype.Timestamptz
-	InstanceStepUp      string
-	InstanceStepUpSince pgtype.Timestamptz
+	ID              int32
+	CredentialEpoch int64
+	UpdatedAt       pgtype.Timestamptz
+	RestoreEpoch    int64
+	ReactivatedAt   pgtype.Timestamptz
+	InstanceStepUp  string
 }
 
 type AuthRefusalWindow struct {
@@ -1788,6 +1787,7 @@ type Session struct {
 	EnrolmentRequired bool
 	Oauth2ProviderID  pgtype.Text
 	CliHandoffID      pgtype.Text
+	SteppedUpAt       pgtype.Timestamptz
 }
 
 type SingletonLease struct {

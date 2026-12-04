@@ -167,21 +167,23 @@ func (w waUser) WebAuthnCredentials() []webauthn.Credential {
 // BeginEnrol starts a registration ceremony. It returns the options JSON for the
 // client, the opaque session blob the service stores on the ceremony row, and
 // the base64url challenge the service hashes into the row's lookup key.
-func (rp *RP) BeginEnrol(u User, offerMLDSA bool) (options, session []byte, challenge string, err error) {
+func (rp *RP) BeginEnrol(u User, preferMLDSA bool) (options, session []byte, challenge string, err error) {
 	if len(u.Handle) == 0 {
 		return nil, nil, "", ErrCeremony
 	}
 	// credProps is a client extension: the browser reports residency only when
 	// the RP asks, and an unreported residency is recorded non-discoverable
 	// (B13), which the passkey sign-in then refuses.
-	// Under DEC-24 enforcement ML-DSA-65 is offered first: only such a passkey
-	// satisfies the instance-admin step-up. Authenticators without it pick a
+	// ML-DSA-65 is always offered, since only such a passkey satisfies the
+	// instance-admin step-up: first under enforcement, last in compat so that
+	// classical enrolment is unchanged. Authenticators without it pick a
 	// classical one.
 	params := webauthn.CredentialParametersDefault()
-	if offerMLDSA {
-		params = append([]protocol.CredentialParameter{
-			{Type: protocol.PublicKeyCredentialType, Algorithm: webauthncose.AlgMLDSA65},
-		}, params...)
+	mldsa := protocol.CredentialParameter{Type: protocol.PublicKeyCredentialType, Algorithm: webauthncose.AlgMLDSA65}
+	if preferMLDSA {
+		params = append([]protocol.CredentialParameter{mldsa}, params...)
+	} else {
+		params = append(params, mldsa)
 	}
 	creation, sess, err := rp.wa.BeginRegistration(waUser{u},
 		webauthn.WithCredentialParameters(params),
@@ -377,7 +379,7 @@ func assertPresence(pca *protocol.ParsedCredentialAssertionData) error {
 
 func assertionOf(cred *webauthn.Credential, pca *protocol.ParsedCredentialAssertionData) Assertion {
 	return Assertion{
-		MLDSA: isMLDSA(cred.PublicKey), CredentialID: cred.ID, UserHandle: pca.Response.UserHandle,
+		MLDSA: IsMLDSA(cred.PublicKey), CredentialID: cred.ID, UserHandle: pca.Response.UserHandle,
 		SignCount:      pca.Response.AuthenticatorData.Counter,
 		BackupEligible: cred.Flags.BackupEligible, BackupState: cred.Flags.BackupState,
 	}
@@ -398,7 +400,8 @@ func credProps(ext protocol.AuthenticationExtensionsClientOutputs) map[string]an
 	return map[string]any{"rk": *ext.CredProps.RK}
 }
 
-func isMLDSA(coseKey []byte) bool {
+// IsMLDSA reports a stored COSE key that satisfies the instance-admin step-up.
+func IsMLDSA(coseKey []byte) bool {
 	parsed, err := webauthncose.ParsePublicKey(coseKey)
 	key, ok := parsed.(webauthncose.AKPPublicKeyData)
 	return err == nil && ok && key.Algorithm == int64(webauthncose.AlgMLDSA65)

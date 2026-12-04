@@ -3,12 +3,17 @@ package isolation
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/localsocket"
+	"github.com/Hikyo-Org/hikyo/internal/server"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
@@ -20,7 +25,7 @@ import (
 func setInstanceStepUp(t *testing.T, db *store.DB, required bool) {
 	t.Helper()
 	err := tx.Write(t.Context(), db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
-		return az.SetInstanceStepUp(ctx, authz.InstanceStepUp{Required: required, Since: time.Now().UTC()})
+		return az.SetInstanceStepUp(ctx, authz.InstanceStepUp{Required: required})
 	})
 	if err != nil {
 		t.Fatalf("setting the instance step-up posture: %v", err)
@@ -56,7 +61,7 @@ func publicChannelEvents(t *testing.T, db *store.DB) int64 {
 // public channel is audited or refused.
 func TestInstanceStepUpNewInstall(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
-		ctx := t.Context()
+		ctx := localsocket.Mark(t.Context())
 		auth := webauthnAuthService(t, db)
 		base := time.Now().UTC()
 		clk := base
@@ -113,8 +118,9 @@ func TestInstanceStepUpNewInstall(t *testing.T) {
 		if err := createOrg(public, db, overPublic.SessionToken, "public"); err != nil {
 			t.Fatalf("an allowed public channel was refused: %v", err)
 		}
-		if got := publicChannelEvents(t, db); got != 1 {
-			t.Fatalf("E-23 audit events = %d, want 1", got)
+		// One at the step-up, one at the first use of the authority.
+		if got := publicChannelEvents(t, db); got != 2 {
+			t.Fatalf("E-23 audit events = %d, want 2", got)
 		}
 		refused := localsocket.WithPublic(ctx, true)
 		pqLogin, err = discoverableLogin(t, auth, refused, pq)
@@ -225,9 +231,234 @@ func TestInstanceStepUpRefusesFederatedFactorCreation(t *testing.T) {
 		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type = 'auth.credential_authority_refused' AND payload LIKE '%instance-step-up%'"); n == 0 {
 			t.Fatal("the refusal was not audited")
 		}
+		if err := h.auth.ConfigureWebAuthnRP(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.auth.EnrolPasskeyStart(ctx, verified.SessionToken, "", ""); !errors.Is(err, service.ErrInstanceAdminEstablish) {
+			t.Fatalf("a federated session started a passkey enrolment: %v", err)
+		}
 		setInstanceStepUp(t, db, false)
 		if _, err := h.auth.EnrolTOTPStart(ctx, verified.SessionToken, ""); err != nil {
 			t.Fatalf("compat changed the establish path: %v", err)
+		}
+	})
+}
+
+// mldsaAdmin bootstraps a new, enforcing install whose first administrator
+// holds an ML-DSA passkey, and returns that account's reissued CLI session.
+func mldsaAdmin(t *testing.T, db *store.DB, ctx context.Context) (*service.Auth, *webauthntest.Device, string) {
+	t.Helper()
+	auth := webauthnAuthService(t, db)
+	const password = "correct horse battery staple window"
+	boot, err := auth.BootstrapAdmin(ctx, "factor-admin", "Admin", "terminal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.EstablishCredential(ctx, boot.Authority, password); err != nil {
+		t.Fatal(err)
+	}
+	login, err := auth.LocalLogin(ctx, "factor-admin", password, service.ArtifactCLI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pq := webauthntest.NewMLDSA(waRPID, waOrigin)
+	return auth, pq, enrolPasskey(t, auth, ctx, login.SessionToken, password, pq)
+}
+
+// A step-up lasts InstanceStepUpWindow, is not inherited by a derived session,
+// and the refused public channel stays refused in compat.
+func TestInstanceStepUpWindowAndDerivedSessions(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := localsocket.Mark(t.Context())
+		auth, pq, _ := mldsaAdmin(t, db, ctx)
+		browser, err := discoverableLogin(t, auth, ctx, pq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cli := cliLoginFromBrowser(t, auth, browser)
+		if slices.Contains(cli.Assurance.Factors, authz.FactorWebAuthnMLDSA) {
+			t.Fatalf("a CLI login inherited the ML-DSA factor: %v", cli.Assurance.Factors)
+		}
+		if got := withheldFor(t, auth, ctx, cli.SessionToken); got != authz.WithheldStepUp {
+			t.Fatalf("a derived CLI session: withheld %q", got)
+		}
+		if err := createOrg(ctx, db, cli.SessionToken, "derived"); !errors.Is(err, domain.ErrUnauthorized) {
+			t.Fatalf("a derived CLI session used instance authority: %v", err)
+		}
+
+		age := func(d time.Duration) {
+			t.Helper()
+			if err := tx.Write(ctx, db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+				return az.StampSessionStepUp(ctx, browser.SessionID, time.Now().UTC().Add(-d))
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		age(authz.InstanceStepUpWindow - time.Minute)
+		if got := withheldFor(t, auth, ctx, browser.SessionToken); got != "" {
+			t.Fatalf("inside the window: withheld %q", got)
+		}
+		age(authz.InstanceStepUpWindow + time.Minute)
+		if got := withheldFor(t, auth, ctx, browser.SessionToken); got != authz.WithheldStepUp {
+			t.Fatalf("after the window: withheld %q", got)
+		}
+		if err := createOrg(ctx, db, browser.SessionToken, "expired"); !errors.Is(err, domain.ErrUnauthorized) {
+			t.Fatalf("an expired step-up used instance authority: %v", err)
+		}
+
+		setInstanceStepUp(t, db, false)
+		refused := localsocket.WithPublic(ctx, true)
+		if got := withheldFor(t, auth, refused, browser.SessionToken); got != authz.WithheldChannel {
+			t.Fatalf("refused public channel in compat: withheld %q", got)
+		}
+		if err := createOrg(refused, db, browser.SessionToken, "compat-refused"); !errors.Is(err, domain.ErrUnauthorized) {
+			t.Fatalf("a refused public channel used instance authority in compat: %v", err)
+		}
+		if err := createOrg(ctx, db, browser.SessionToken, "compat-host"); err != nil {
+			t.Fatalf("host access in compat was refused: %v", err)
+		}
+	})
+}
+
+// Clone detection ends every session of the principal, including one that only
+// stepped up with the cloned passkey and was not minted by it.
+func TestInstanceStepUpClonedPasskeyEndsSteppedUpSession(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := localsocket.Mark(t.Context())
+		auth, pq, token := mldsaAdmin(t, db, ctx)
+		stepped := stepUpPasskey(t, auth, ctx, token, pq)
+		if got := withheldFor(t, auth, ctx, stepped); got != "" {
+			t.Fatalf("stepped up: withheld %q", got)
+		}
+		pq.SetCounter(50)
+		if _, err := discoverableLogin(t, auth, ctx, pq); err != nil {
+			t.Fatal(err)
+		}
+		pq.SetCounter(3)
+		if _, err := discoverableLogin(t, auth, ctx, pq); !errors.Is(err, domain.ErrUnauthenticated) {
+			t.Fatalf("a sign-count regression was accepted: %v", err)
+		}
+		if _, err := auth.Identity(ctx, stepped); !errors.Is(err, domain.ErrUnauthenticated) {
+			t.Fatalf("the stepped-up session survived clone detection: %v", err)
+		}
+	})
+}
+
+// E-23 through the public router: with `refuse`, neither a remote peer nor
+// loopback TCP carries instance authority; the CLI socket does.
+func TestInstanceStepUpRefusesPublicChannelOverHTTP(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := localsocket.Mark(t.Context())
+		auth, pq, token := mldsaAdmin(t, db, ctx)
+		token = stepUpPasskey(t, auth, ctx, token, pq)
+		create := func(peer, name string, socket, loopbackIsHost bool) int {
+			t.Helper()
+			handler := server.NewPublic(&server.API{
+				Auth: auth, Orgs: &service.Orgs{DB: db},
+				RefusePublicAdmin: true, LoopbackIsHost: loopbackIsHost,
+			}, nil, server.PublicOptions{})
+			requestContext := t.Context()
+			if socket {
+				requestContext = localsocket.Mark(requestContext)
+			}
+			req := httptest.NewRequestWithContext(requestContext, http.MethodPost, "/api/v1/orgs", strings.NewReader(`{"name":"`+name+`"}`))
+			req.RemoteAddr = peer
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			return rec.Code
+		}
+		for _, peer := range []string{"192.0.2.10:4000", "127.0.0.1:4000"} {
+			if got := create(peer, "refused", false, false); got != http.StatusForbidden {
+				t.Fatalf("public channel from %s = %d, want 403", peer, got)
+			}
+		}
+		if stepUpDenials(t, db, authz.WithheldChannel) == 0 {
+			t.Fatal("the channel refusal was not audited")
+		}
+		if got := create("127.0.0.1:4000", "loopback-opt-in", false, true); got != http.StatusCreated {
+			t.Fatalf("opted-in loopback = %d, want 201", got)
+		}
+	})
+}
+
+// `hikyo admin reset-credential --factors` is the way back for the sole
+// administrator who lost every factor: it clears all three kinds, ends the
+// account's sessions, and leaves a password-only sign-in to enrol again from.
+func TestBreakGlassResetFactors(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := localsocket.Mark(t.Context())
+		auth := webauthnAuthService(t, db)
+		base := time.Now().UTC()
+		clk := base
+		auth.Now = func() time.Time { return clk }
+		const password = "correct horse battery staple factors"
+		boot, err := auth.BootstrapAdmin(ctx, "factor-admin", "Admin", "terminal")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := auth.EstablishCredential(ctx, boot.Authority, password); err != nil {
+			t.Fatal(err)
+		}
+		login, err := auth.LocalLogin(ctx, "factor-admin", password, service.ArtifactCLI)
+		if err != nil {
+			t.Fatal(err)
+		}
+		uri, err := auth.EnrolTOTPStart(ctx, login.SessionToken, password)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clk = base.Add(30 * time.Second)
+		confirmed, err := auth.EnrolTOTPConfirm(ctx, login.SessionToken, totpCode(t, uri, clk))
+		if err != nil {
+			t.Fatal(err)
+		}
+		clk = base.Add(60 * time.Second)
+		_, regenerated, err := auth.GenerateRecoveryCodes(ctx, confirmed.SessionToken, totpCode(t, uri, clk))
+		if err != nil {
+			t.Fatal(err)
+		}
+		clk = base.Add(90 * time.Second)
+		token := enrolPasskeyWithCode(t, auth, ctx, regenerated.SessionToken, totpCode(t, uri, clk), webauthntest.NewMLDSA(waRPID, waOrigin))
+
+		factorRows := func() int64 {
+			t.Helper()
+			var n int64
+			for _, table := range []string{"totp_credentials", "webauthn_credentials", "recovery_codes"} {
+				got := queryInt(t, db, "SELECT COUNT(*) FROM "+table)
+				if got != 0 {
+					n++
+				}
+			}
+			return n
+		}
+		if got := factorRows(); got != 3 {
+			t.Fatalf("fixture holds %d factor kinds, want 3", got)
+		}
+		reset, err := auth.BreakGlassResetFactors(ctx, string(boot.PrincipalID), "terminal")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := factorRows(); got != 0 {
+			t.Fatalf("%d factor kinds survived the reset", got)
+		}
+		if _, err := auth.Identity(ctx, token); !errors.Is(err, domain.ErrUnauthenticated) {
+			t.Fatalf("a session survived the factor reset: %v", err)
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type = 'auth.credential_reset_issued' AND payload LIKE '%factors_cleared%'"); n != 1 {
+			t.Fatalf("factor reset audited %d times, want 1", n)
+		}
+		const replacement = "correct horse battery staple replaced"
+		if err := auth.EstablishCredential(ctx, reset.Authority, replacement); err != nil {
+			t.Fatal(err)
+		}
+		again, err := auth.LocalLogin(ctx, "factor-admin", replacement, service.ArtifactCLI)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := auth.EnrolTOTPStart(ctx, again.SessionToken, replacement); err != nil {
+			t.Fatalf("the reset administrator cannot enrol again: %v", err)
 		}
 	})
 }

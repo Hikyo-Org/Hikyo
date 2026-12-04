@@ -1131,6 +1131,11 @@ func (a *TxAuthorizer) RemoveExternalIdentity(ctx context.Context, id string) er
 	return a.r.DeleteExternalIdentity(ctx, id)
 }
 
+// RemoveRecoveryCodes deletes an account's recovery batch.
+func (a *TxAuthorizer) RemoveRecoveryCodes(ctx context.Context, accountID string) error {
+	return a.r.DeleteRecoveryCodesForAccount(ctx, accountID)
+}
+
 // RemoveTOTPForAccount deletes every TOTP row of an account.
 func (a *TxAuthorizer) RemoveTOTPForAccount(ctx context.Context, accountID string) error {
 	return a.r.DeleteTOTPForAccount(ctx, accountID)

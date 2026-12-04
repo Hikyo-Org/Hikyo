@@ -79,7 +79,7 @@ func remoteOriginSource(a *API) func(*http.Request) []string {
 			return nil
 		}
 		ctx := audit.WithContext(r.Context(), audit.Context{SourceIP: a.sourceIP(r), UserAgent: r.UserAgent(), Origin: audit.OriginAPI})
-		ctx = localsocket.Classify(ctx, r, a.trusted, a.RefusePublicAdmin)
+		ctx = localsocket.Classify(ctx, r, a.trusted, a.adminChannel())
 		ctx = a.withRequestAdmission(ctx, audit.FromContext(ctx).SourceIP)
 		origins, err := a.Remotes.RemoteOrigins(ctx, service.Bearer(cookie.Value))
 		if err != nil {

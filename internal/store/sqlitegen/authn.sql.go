@@ -361,11 +361,19 @@ func (q *Queries) CountIncompatiblePasswordKDFs(ctx context.Context, arg CountIn
 
 const countInstanceAdminsWithTOTP = `-- name: CountInstanceAdminsWithTOTP :one
 SELECT COUNT(DISTINCT a.id) FROM accounts a
+JOIN principals p ON p.id = a.principal_id
 JOIN grants g ON g.principal_id = a.principal_id AND g.org_id IS NULL
 JOIN totp_credentials t ON t.account_id = a.id AND t.confirmed_at IS NOT NULL
-WHERE t.credential_epoch = (SELECT credential_epoch FROM auth_instance_state WHERE id = 1)
+WHERE g.capability IN ('instance-config', 'manage-members')
+  AND p.privacy_state = 'active'
+  AND p.containment_state = 'none'
+  AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+  AND t.credential_epoch = (SELECT credential_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
 `
 
+// Enforcement may only be switched on while an administrator the chokepoint
+// would admit holds a qualifying authenticator: the same principal gates as
+// ListGrantsForPrincipal, over the grants that administer the instance.
 // hikyo:reason enforcement may only be switched on while an instance admin can step up
 // hikyo:authn-resolution
 func (q *Queries) CountInstanceAdminsWithTOTP(ctx context.Context) (int64, error) {
@@ -451,6 +459,17 @@ func (q *Queries) DeleteReauthWindowsForEnvironment(ctx context.Context, environ
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const deleteRecoveryCodesForAccount = `-- name: DeleteRecoveryCodesForAccount :exec
+DELETE FROM recovery_codes WHERE account_id = ?
+`
+
+// hikyo:reason The local-host factor reset removes the one recovery batch of the account it has locked.
+// hikyo:authn-resolution
+func (q *Queries) DeleteRecoveryCodesForAccount(ctx context.Context, accountID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRecoveryCodesForAccount, accountID)
+	return err
 }
 
 const deleteRestoredRemotes = `-- name: DeleteRestoredRemotes :exec
@@ -986,21 +1005,16 @@ func (q *Queries) GetExternalIdentityByID(ctx context.Context, id string) (Exter
 }
 
 const getInstanceStepUp = `-- name: GetInstanceStepUp :one
-SELECT instance_step_up, instance_step_up_since FROM auth_instance_state WHERE id = 1
+SELECT instance_step_up FROM auth_instance_state WHERE id = 1
 `
-
-type GetInstanceStepUpRow struct {
-	InstanceStepUp      string
-	InstanceStepUpSince string
-}
 
 // hikyo:reason instance posture is read while resolving the session that may use instance authority
 // hikyo:authn-resolution
-func (q *Queries) GetInstanceStepUp(ctx context.Context) (GetInstanceStepUpRow, error) {
+func (q *Queries) GetInstanceStepUp(ctx context.Context) (string, error) {
 	row := q.db.QueryRowContext(ctx, getInstanceStepUp)
-	var i GetInstanceStepUpRow
-	err := row.Scan(&i.InstanceStepUp, &i.InstanceStepUpSince)
-	return i, err
+	var instance_step_up string
+	err := row.Scan(&instance_step_up)
+	return instance_step_up, err
 }
 
 const getLoginChallengeByID = `-- name: GetLoginChallengeByID :one
@@ -1344,7 +1358,8 @@ const getSessionByID = `-- name: GetSessionByID :one
 SELECT id, principal_id, artifact, session_generation, credential_epoch,
        auth_method, factors, authenticated_at, ceremony_id, created_at,
        last_seen_at, idle_expires_at, absolute_expires_at, csrf_verifier,
-       requesting_origin, provider_id, oauth2_provider_id, saml_provider_id, enrolment_required
+       requesting_origin, provider_id, oauth2_provider_id, saml_provider_id, enrolment_required,
+       stepped_up_at
 FROM sessions WHERE id = ?
 `
 
@@ -1368,6 +1383,7 @@ type GetSessionByIDRow struct {
 	Oauth2ProviderID  sql.NullString
 	SamlProviderID    sql.NullString
 	EnrolmentRequired int64
+	SteppedUpAt       sql.NullString
 }
 
 // hikyo:authn-resolution
@@ -1394,6 +1410,7 @@ func (q *Queries) GetSessionByID(ctx context.Context, id string) (GetSessionByID
 		&i.Oauth2ProviderID,
 		&i.SamlProviderID,
 		&i.EnrolmentRequired,
+		&i.SteppedUpAt,
 	)
 	return i, err
 }
@@ -1402,7 +1419,8 @@ const getSessionByVerifier = `-- name: GetSessionByVerifier :one
 SELECT id, principal_id, verifier, artifact, session_generation, credential_epoch,
        auth_method, factors, authenticated_at, ceremony_id, created_at,
        last_seen_at, idle_expires_at, absolute_expires_at, csrf_verifier,
-       requesting_origin, provider_id, oauth2_provider_id, saml_provider_id, enrolment_required
+       requesting_origin, provider_id, oauth2_provider_id, saml_provider_id, enrolment_required,
+       stepped_up_at
 FROM sessions WHERE verifier = ?
 `
 
@@ -1427,6 +1445,7 @@ type GetSessionByVerifierRow struct {
 	Oauth2ProviderID  sql.NullString
 	SamlProviderID    sql.NullString
 	EnrolmentRequired int64
+	SteppedUpAt       sql.NullString
 }
 
 // hikyo:authn-resolution
@@ -1454,6 +1473,7 @@ func (q *Queries) GetSessionByVerifier(ctx context.Context, verifier []byte) (Ge
 		&i.Oauth2ProviderID,
 		&i.SamlProviderID,
 		&i.EnrolmentRequired,
+		&i.SteppedUpAt,
 	)
 	return i, err
 }
@@ -1905,8 +1925,9 @@ INSERT INTO sessions
     (id, principal_id, verifier, artifact, session_generation, credential_epoch,
      auth_method, factors, authenticated_at, ceremony_id, created_at,
      last_seen_at, idle_expires_at, absolute_expires_at, source_ip, user_agent,
-     provider_id, csrf_verifier, requesting_origin, handoff_id, enrolment_required, cli_handoff_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     provider_id, csrf_verifier, requesting_origin, handoff_id, enrolment_required, cli_handoff_id,
+     stepped_up_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertSessionParams struct {
@@ -1932,6 +1953,7 @@ type InsertSessionParams struct {
 	HandoffID         sql.NullString
 	EnrolmentRequired int64
 	CliHandoffID      sql.NullString
+	SteppedUpAt       sql.NullString
 }
 
 // One insert for every session artifact, including the workspace session
@@ -1964,6 +1986,7 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 		arg.HandoffID,
 		arg.EnrolmentRequired,
 		arg.CliHandoffID,
+		arg.SteppedUpAt,
 	)
 	return err
 }
@@ -2218,6 +2241,49 @@ func (q *Queries) ListGrantsForResetTarget(ctx context.Context, principalID stri
 			&i.ProjectID,
 			&i.EnvID,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInstanceAdminPasskeys = `-- name: ListInstanceAdminPasskeys :many
+SELECT DISTINCT w.id, w.public_key FROM accounts a
+JOIN principals p ON p.id = a.principal_id
+JOIN grants g ON g.principal_id = a.principal_id AND g.org_id IS NULL
+JOIN webauthn_credentials w ON w.account_id = a.id AND w.disabled_at IS NULL
+WHERE g.capability IN ('instance-config', 'manage-members')
+  AND p.privacy_state = 'active'
+  AND p.containment_state = 'none'
+  AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+  AND w.credential_epoch = (SELECT credential_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+`
+
+type ListInstanceAdminPasskeysRow struct {
+	ID        string
+	PublicKey []byte
+}
+
+// The key algorithm is inside the COSE blob, so the caller picks out ML-DSA.
+// hikyo:reason enforcement may only be switched on while an instance admin can step up
+// hikyo:authn-resolution
+func (q *Queries) ListInstanceAdminPasskeys(ctx context.Context) ([]ListInstanceAdminPasskeysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listInstanceAdminPasskeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInstanceAdminPasskeysRow
+	for rows.Next() {
+		var i ListInstanceAdminPasskeysRow
+		if err := rows.Scan(&i.ID, &i.PublicKey); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -3108,18 +3174,13 @@ func (q *Queries) RotateSessionFactors(ctx context.Context, arg RotateSessionFac
 }
 
 const setInstanceStepUp = `-- name: SetInstanceStepUp :exec
-UPDATE auth_instance_state SET instance_step_up = ?, instance_step_up_since = ? WHERE id = 1
+UPDATE auth_instance_state SET instance_step_up = ? WHERE id = 1
 `
-
-type SetInstanceStepUpParams struct {
-	InstanceStepUp      string
-	InstanceStepUpSince string
-}
 
 // hikyo:reason instance posture is written inside the proof-free local-host recovery verb
 // hikyo:authn-resolution
-func (q *Queries) SetInstanceStepUp(ctx context.Context, arg SetInstanceStepUpParams) error {
-	_, err := q.db.ExecContext(ctx, setInstanceStepUp, arg.InstanceStepUp, arg.InstanceStepUpSince)
+func (q *Queries) SetInstanceStepUp(ctx context.Context, instanceStepUp string) error {
+	_, err := q.db.ExecContext(ctx, setInstanceStepUp, instanceStepUp)
 	return err
 }
 
@@ -3143,6 +3204,24 @@ func (q *Queries) SlideReauthWindow(ctx context.Context, arg SlideReauthWindowPa
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const stampSessionStepUp = `-- name: StampSessionStepUp :exec
+UPDATE sessions SET stepped_up_at = ? WHERE id = ?
+`
+
+type StampSessionStepUpParams struct {
+	SteppedUpAt sql.NullString
+	ID          string
+}
+
+// A rotation preserves the step-up clock; only a rotation that has just
+// verified a qualifying factor restarts it, and records which one.
+// hikyo:reason A step-up ceremony stamps only the one session it has just authenticated; the clock decides which of that session's own grants count.
+// hikyo:authn-resolution
+func (q *Queries) StampSessionStepUp(ctx context.Context, arg StampSessionStepUpParams) error {
+	_, err := q.db.ExecContext(ctx, stampSessionStepUp, arg.SteppedUpAt, arg.ID)
+	return err
 }
 
 const strandedRevealPrincipalsForEnvironment = `-- name: StrandedRevealPrincipalsForEnvironment :many

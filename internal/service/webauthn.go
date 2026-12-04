@@ -1025,6 +1025,7 @@ func (s *Auth) finishAssertionElevation(ctx context.Context, presented string, r
 		}
 		completion, err := s.completeSession(ctx, az, RotateSession{
 			session: live, account: account, factors: newFactors,
+			verifiedStepUp: purpose == "step-up" && assertion.MLDSA,
 		}, now)
 		if err != nil {
 			return err
