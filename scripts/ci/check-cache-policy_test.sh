@@ -293,7 +293,7 @@ fi
 grep -F 'path: ~/go/pkg/mod/cache/download' "$@" >/dev/null || fail 'no Go module cache reader found'
 # Only the download cache is archived: the extracted tree is rebuilt from it on first use, which
 # keeps the entry about 44% smaller (docs/development/ci.md).
-! grep -E 'path: ~/go/pkg/mod$' "$@" >/dev/null || fail 'a Go module cache reader archives the whole module tree'
+! grep -E "path: [\"']?~/go/pkg/mod[\"']?\$" "$@" >/dev/null || fail 'a Go module cache reader archives the whole module tree'
 grep -F 'path: ~/.cache/go-build' "$@" >/dev/null || fail 'no Go build cache reader found'
 for file in "$@"; do
 	feedback_cache=false
@@ -499,9 +499,14 @@ for file in "$@"; do
 		-v dev_guard="(github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/dev'" \
 		-v dev_seed="$dev_seed" '
 		/^[[:space:]]+-([[:space:]]|$)/ { in_if = 0; cond = "" }
-		in_if && /^[[:space:]]+uses:/ { in_if = 0 }
-		in_if { line = $0; gsub(/^[[:space:]]+|[[:space:]]+$/, "", line); cond = (cond == "" ? line : cond " " line); next }
-		/^[[:space:]]+if: >-[[:space:]]*$/ { in_if = 1; cond = ""; next }
+		# A folded scalar ends at the first line indented no deeper than its `if:` key (a sibling key such as timeout-minutes).
+		in_if {
+			match($0, /^[[:space:]]*/)
+			if (RLENGTH == length($0)) next
+			if (RLENGTH > if_indent) { line = $0; gsub(/^[[:space:]]+|[[:space:]]+$/, "", line); cond = (cond == "" ? line : cond " " line); next }
+			in_if = 0
+		}
+		/^[[:space:]]+if: >-[[:space:]]*$/ { in_if = 1; cond = ""; match($0, /^[[:space:]]*/); if_indent = RLENGTH; next }
 		/actions\/cache\/save@/ {
 			if (!match(cond, /steps\.[A-Za-z0-9_-]+\.outputs\.cache-hit != .true./)) { bad = 1; next }
 			hit = substr(cond, RSTART, RLENGTH)

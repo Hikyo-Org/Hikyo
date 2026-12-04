@@ -131,8 +131,8 @@ func publishedFeedbackEntries(seedRaw []byte) ([]seededEntry, error) {
 	return published, nil
 }
 
-// restoreFeedbackEntry mirrors actions/cache restore: the exact key, then each restore key as a
-// prefix in order, taking the newest (last published) match.
+// restoreFeedbackEntry mirrors actions/cache restore: the exact key, then the readable entries whose key starts with the
+// primary key, then each restore key as a prefix in order, taking the newest (last published) match.
 //
 // The platform also scopes reads by ref: a PR sees entries saved on its base branch (exact case) and on the
 // default branch, nothing else. That, not the family string, is what keeps the families apart.
@@ -143,7 +143,8 @@ func restoreFeedbackEntry(store []seededEntry, key, restoreKeys, base string) *s
 			return &store[i]
 		}
 	}
-	for _, prefix := range strings.Split(restoreKeys, "\n") {
+	prefixes := append([]string{key}, strings.Split(restoreKeys, "\n")...)
+	for _, prefix := range prefixes {
 		prefix = strings.TrimSpace(prefix)
 		if prefix == "" {
 			continue
@@ -155,6 +156,27 @@ func restoreFeedbackEntry(store []seededEntry, key, restoreKeys, base string) *s
 		}
 	}
 	return nil
+}
+
+// A key that is the start of a published entry restores it before any restore key does, even when a restore key
+// matches a newer entry.
+func TestRestoreFeedbackEntryTriesThePrimaryKeyPrefixFirst(t *testing.T) {
+	store := []seededEntry{
+		{key: "go-feedback-v2-main-app-hashA-sha1", family: "main", scope: "older, matches the primary key's start"},
+		{key: "go-feedback-v2-main-app-hashB-sha2", family: "main", scope: "newer, matches only the restore key"},
+	}
+	got := restoreFeedbackEntry(store, "go-feedback-v2-main-app-hashA", "go-feedback-v2-main-app-", "main")
+	if got == nil || got.key != store[0].key {
+		t.Fatalf("restored %+v, want the entry that the primary key is a prefix of", got)
+	}
+	// With no primary-key match the newest restore-key match still wins, and an unreadable family never matches.
+	got = restoreFeedbackEntry(store, "go-feedback-v2-main-app-hashZ", "go-feedback-v2-main-app-", "main")
+	if got == nil || got.key != store[1].key {
+		t.Fatalf("restored %+v, want the newest restore-key match", got)
+	}
+	if got := restoreFeedbackEntry([]seededEntry{{key: "go-feedback-v2-dev-app-hashA", family: "dev"}}, "go-feedback-v2-dev-app-hashA", "", "main"); got != nil {
+		t.Fatalf("restored %+v from a family the base cannot read", got)
+	}
 }
 
 func requireFeedbackCacheTrust(seedRaw, readerRaw []byte) error {
@@ -175,7 +197,7 @@ func requireFeedbackCacheTrust(seedRaw, readerRaw []byte) error {
 	laneReader := feedbackStepWith(reader.Jobs.Feedback.Steps, "Restore bounded feedback Go cache")
 	cliStep := seedStepByName(reader.Jobs.Feedback.Steps, "Restore bounded feedback CLI Go cache")
 	cliReader, _ := cliStep["with"].(map[string]any)
-	if cliStep["if"] != feedbackCLIReaderCondition {
+	if cliStep["if"] != feedbackCLIReaderGate {
 		return fmt.Errorf("the CLI entry is read by the application lane only")
 	}
 	type readerKeys struct{ key, restore string }
@@ -252,11 +274,16 @@ func requireFeedbackCacheTrust(seedRaw, readerRaw []byte) error {
 // requireNoOtherFeedbackV2Reader fails when a workflow other than the seed and the feedback
 // workflow names the v2 family, which no main, merge-queue or release context may read.
 func requireNoOtherFeedbackV2Reader(dir string) error {
+	// GitHub loads both extensions.
 	files, err := filepath.Glob(filepath.Join(dir, "*.yml"))
 	if err != nil {
 		return err
 	}
-	for _, file := range files {
+	yamlFiles, err := filepath.Glob(filepath.Join(dir, "*.yaml"))
+	if err != nil {
+		return err
+	}
+	for _, file := range append(files, yamlFiles...) {
 		switch filepath.Base(file) {
 		case "ci-feedback.yml", "ci-feedback-backend-cache.yml":
 			continue
@@ -312,8 +339,9 @@ func TestFeedbackCacheFamiliesStaySeparate(t *testing.T) {
 		"main prefix matches dev entries": func(s string) string {
 			return strings.Replace(s, restoreKeysLn, "restore-keys: go-feedback-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-", 1)
 		},
+		// A literal block, so the value really holds two prefixes on two lines (a plain scalar would fold them into one).
 		"extra bare fallback": func(s string) string {
-			return strings.Replace(s, restoreKeysLn, restoreKeysLn+"\n            go-feedback-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-", 1)
+			return strings.Replace(s, restoreKeysLn, "restore-keys: |\n            "+strings.TrimPrefix(restoreKeysLn, "restore-keys: ")+"\n            go-feedback-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-", 1)
 		},
 		"every PR reads dev":  func(s string) string { return strings.ReplaceAll(s, devFamily, "dev") },
 		"every PR reads main": func(s string) string { return strings.ReplaceAll(s, devFamily, "main") },
@@ -346,6 +374,23 @@ func TestFeedbackCacheFamiliesStaySeparate(t *testing.T) {
 			if requireFeedbackCacheTrust(seedRaw, []byte(changed)) == nil {
 				t.Fatal("accepted a reader that can restore across the trust families")
 			}
+			if name == "extra bare fallback" {
+				var decoded struct {
+					Jobs struct {
+						Feedback struct {
+							Steps []any `yaml:"steps"`
+						} `yaml:"feedback"`
+					} `yaml:"jobs"`
+				}
+				if err := yaml.Unmarshal([]byte(changed), &decoded); err != nil {
+					t.Fatal(err)
+				}
+				restore, _ := feedbackStepWith(decoded.Jobs.Feedback.Steps, "Restore bounded feedback Go cache")["restore-keys"].(string)
+				const bare = "go-feedback-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-"
+				if want := strings.TrimPrefix(restoreKeysLn, "restore-keys: ") + "\n" + bare + "\n"; restore != want {
+					t.Fatalf("restore-keys decodes to %q, want the original prefix and the bare fallback on separate lines (%q)", restore, want)
+				}
+			}
 		})
 	}
 	seed := map[string]func(string) string{
@@ -376,15 +421,17 @@ func TestFeedbackCacheFamiliesStaySeparate(t *testing.T) {
 			}
 		})
 	}
-	t.Run("another workflow reads the v2 family", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "ci.yml"), []byte("restore-keys: go-feedback-v2-${{ runner.os }}-\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if requireNoOtherFeedbackV2Reader(dir) == nil {
-			t.Fatal("accepted a main or merge-queue reader of the v2 family")
-		}
-	})
+	for _, name := range []string{"ci.yml", "ci.yaml"} {
+		t.Run("another workflow reads the v2 family/"+name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, name), []byte("restore-keys: go-feedback-v2-${{ runner.os }}-\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if requireNoOtherFeedbackV2Reader(dir) == nil {
+				t.Fatal("accepted a main or merge-queue reader of the v2 family")
+			}
+		})
+	}
 }
 
 func requireBackendSeed(workflow map[string]any) error {

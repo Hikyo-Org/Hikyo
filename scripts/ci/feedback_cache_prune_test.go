@@ -168,6 +168,8 @@ func pruneCaches() []fakeCache {
 		// alone must not protect.
 		{"18", base + "main-tooling-h1-w1-shaOTHER-2026-11-25", "2026-11-25T02:00:00Z", ""},
 		{"19", base + "main-tooling-h1-w1-shaNEW-2026-11-25", "2026-11-25T13:20:00Z", ""},
+		// Dev's key has no commit, only the day: two entries of one day are two seeds, and only the newest stays.
+		{"20", base + "dev-application-h1-w1-dev-2026-11-25", "2026-11-25T02:00:00Z", ""},
 	}
 	for i := range caches {
 		if caches[i].ref != "" {
@@ -199,8 +201,8 @@ func requirePruneBehavior(script string) error {
 		// dev family, another entry, another ABI or another cache family is touched.
 		{"main application", "refs/heads/main", "application", "key=go-feedback-v2-Linux-X64-ubuntu24-main-application-", []string{"2", "3"}},
 		{"main cli", "refs/heads/main", "cli", "key=go-feedback-v2-Linux-X64-ubuntu24-main-cli-", []string{"16", "5"}},
-		// Dev keeps today's set and the newest, removes earlier days, and never touches a main entry.
-		{"dev application", "refs/heads/dev", "application", "key=go-feedback-v2-Linux-X64-ubuntu24-dev-application-", []string{"4", "12"}},
+		// Dev keeps only its newest entry, removes every other (the same day's older one too), and never touches a main entry.
+		{"dev application", "refs/heads/dev", "application", "key=go-feedback-v2-Linux-X64-ubuntu24-dev-application-", []string{"20", "4", "12"}},
 		{"main tooling", "refs/heads/main", "tooling", "key=go-feedback-v2-Linux-X64-ubuntu24-main-tooling-", []string{"18", "6"}},
 		{"dev tooling", "refs/heads/dev", "tooling", "key=go-feedback-v2-Linux-X64-ubuntu24-dev-tooling-", nil},
 	} {
@@ -216,8 +218,13 @@ func requirePruneBehavior(script string) error {
 		}
 	}
 	// An entry that is already gone is success; any other failure is not.
-	if _, _, err := runPrune(script, pruneEnv("refs/heads/main", "application"), pruneCaches(), "2", ""); err != nil {
+	gone, _, err := runPrune(script, pruneEnv("refs/heads/main", "application"), pruneCaches(), "2", "")
+	if err != nil {
 		return fmt.Errorf("a 404 on delete must count as deleted: %w", err)
+	}
+	// 2 is the 404; the delete after it (3) must still happen.
+	if !reflect.DeepEqual(gone, []string{"3"}) {
+		return fmt.Errorf("a 404 on delete must not stop the deletes after it: deleted %v, want [3]", gone)
 	}
 	if _, _, err := runPrune(script, pruneEnv("refs/heads/main", "application"), pruneCaches(), "", "2"); err == nil {
 		return fmt.Errorf("a failed delete must fail the job")
@@ -329,6 +336,10 @@ func TestSeedPrunesSupersededEntriesOnly(t *testing.T) {
 		"keeps any entry of the day for main": func(s string) string {
 			return strings.Replace(s, "suffix=$GITHUB_SHA-$SEED_DAY", "suffix=$SEED_DAY", 1)
 		},
+		"keeps dev's same-day entries": func(s string) string {
+			s = strings.Replace(s, "then family=dev; fi", "then family=dev; suffix=dev-$SEED_DAY; fi", 1)
+			return strings.Replace(s, `if [ "$family" = main ]; then case`, "if true; then case", 1)
+		},
 	}
 	for name, mutate := range scriptMutations {
 		t.Run("script/"+name, func(t *testing.T) {
@@ -415,6 +426,29 @@ func cachePolicyFixture(t *testing.T) (string, func() (string, error)) {
 	return root, run
 }
 
+// A folded `if:` ends where a key of the step's own indentation begins, so a key between the guard and `uses:`
+// is not part of the guard.
+func TestCachePolicyFoldedGuardEndsAtASiblingKey(t *testing.T) {
+	root, run := cachePolicyFixture(t)
+	path := filepath.Join(root, ".github/workflows/ci-race-cache.yml")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const guardEnd = "github.ref == 'refs/heads/main'\n        uses: actions/cache/save@"
+	head, tail, ok := strings.Cut(string(original), "- name: Save race seed from trusted main only\n")
+	if !ok || !strings.Contains(tail, guardEnd) {
+		t.Fatal("ci-race-cache.yml no longer saves this way")
+	}
+	changed := head + "- name: Save race seed from trusted main only\n" + strings.Replace(tail, guardEnd, "github.ref == 'refs/heads/main'\n        timeout-minutes: 5\n        uses: actions/cache/save@", 1)
+	if err := os.WriteFile(path, []byte(changed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(); err != nil {
+		t.Fatalf("refused a guarded save step with a timeout between its guard and its action: %v\n%s", err, out)
+	}
+}
+
 // A step may start with any key, so an unnamed save step must not pass on the guard of the step
 // before it.
 func TestCachePolicyGuardDoesNotCarryIntoTheNextStep(t *testing.T) {
@@ -486,10 +520,11 @@ func TestCachePolicyModuleCachePathIsExact(t *testing.T) {
 	root, run := cachePolicyFixture(t)
 	const exact = "path: ~/go/pkg/mod/cache/download\n"
 	for name, drifted := range map[string]string{
-		"parent directory":   "path: ~/go/pkg/mod/cache\n",
-		"trailing slash":     "path: ~/go/pkg/mod/cache/download/\n",
-		"extracted tree":     "path: ~/go/pkg/mod\n",
-		"different sub-path": "path: ~/go/pkg/mod/cache/download-v2\n",
+		"parent directory":        "path: ~/go/pkg/mod/cache\n",
+		"trailing slash":          "path: ~/go/pkg/mod/cache/download/\n",
+		"extracted tree":          "path: ~/go/pkg/mod\n",
+		"extracted tree (quoted)": "path: \"~/go/pkg/mod\"\n",
+		"different sub-path":      "path: ~/go/pkg/mod/cache/download-v2\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(root, ".github/workflows/ci-golangci.yml")
@@ -508,7 +543,7 @@ func TestCachePolicyModuleCachePathIsExact(t *testing.T) {
 			out, err := run()
 			// The whole-tree spelling is refused by its own earlier check, the rest by the reader check.
 			want := "incompatible Go cache reader in ci-golangci.yml"
-			if name == "extracted tree" {
+			if strings.HasPrefix(name, "extracted tree") {
 				want = "archives the whole module tree"
 			}
 			if err == nil || !strings.Contains(out, want) {

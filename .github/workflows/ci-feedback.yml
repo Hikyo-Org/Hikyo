@@ -116,11 +116,13 @@ jobs:
           restore-keys: go-feedback-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ github.event.pull_request.base.ref == 'dev' && 'dev' || 'main' }}-${{ fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].goScope }}-
       # The go lane also reads the CLI entry: its closure outgrows what one bounded entry holds
       # together with the application's.
+      # Optional: with too little time left only this restore is skipped; the lane still runs its checks.
       - name: Check budget before CLI Go build cache restore
+        id: cli-cache-budget
         if: fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].prerequisites.go && fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].goScope == 'application'
-        run: bash "$FAST_FEEDBACK_TOOLS_DIR/feedback-budget.sh" --reserve 60
+        run: bash "$FAST_FEEDBACK_TOOLS_DIR/feedback-budget.sh" --probe 60
       - name: Restore bounded feedback CLI Go cache
-        if: fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].prerequisites.go && fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].goScope == 'application'
+        if: fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].prerequisites.go && fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].goScope == 'application' && steps.cli-cache-budget.outputs.ok == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         timeout-minutes: 1
         with:

@@ -224,6 +224,25 @@ done
 # The generic setup wrapper uses the same epoch and refuses exhausted reserves.
 FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 3)) bash "$script_dir/feedback-budget.sh" --reserve 60 >"$work/output" 2>&1 && exit 1
 grep -F 'insufficient setup headroom' "$work/output"
+# The probe reports a short budget in its output and still succeeds, so an optional step can be skipped on it;
+# an invalid reserve, a missing output file or a bad deadline still fail.
+probe_out="$work/probe-output"
+: >"$probe_out"
+GITHUB_OUTPUT=$probe_out FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 300)) bash "$script_dir/feedback-budget.sh" --probe 60 >"$work/output" 2>&1 || { cat "$work/output" >&2; exit 1; }
+[ "$(cat "$probe_out")" = ok=true ]
+: >"$probe_out"
+GITHUB_OUTPUT=$probe_out FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 10)) bash "$script_dir/feedback-budget.sh" --probe 60 >"$work/output" 2>&1 || { cat "$work/output" >&2; exit 1; }
+[ "$(cat "$probe_out")" = ok=false ]
+for bad in '' 0 -1 abc; do
+	: >"$probe_out"
+	GITHUB_OUTPUT=$probe_out FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 300)) bash "$script_dir/feedback-budget.sh" --probe "$bad" >"$work/output" 2>&1 && exit 1
+	grep -F 'invalid setup reserve' "$work/output"
+	[ ! -s "$probe_out" ]
+done
+FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 300)) bash "$script_dir/feedback-budget.sh" --probe 60 >"$work/output" 2>&1 && exit 1
+grep -F 'missing GITHUB_OUTPUT' "$work/output"
+GITHUB_OUTPUT=$probe_out FAST_FEEDBACK_DEADLINE=malformed bash "$script_dir/feedback-budget.sh" --probe 60 >"$work/output" 2>&1 && exit 1
+grep -F 'invalid FAST_FEEDBACK_DEADLINE' "$work/output"
 status=0
 FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 1)) bash "$script_dir/feedback-budget.sh" bash -c 'trap "" TERM; while :; do sleep 1; done' >"$work/output" 2>&1 || status=$?
 [ "$status" -ne 0 ]

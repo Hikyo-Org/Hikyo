@@ -22,6 +22,11 @@ const (
 	feedbackReaderFamilyOnly   = "${{ github.event.pull_request.base.ref == 'dev' && 'dev' || 'main' }}-"
 	feedbackReaderFamily       = feedbackReaderFamilyOnly + "${{ fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].goScope }}-"
 	feedbackCLIReaderCondition = "fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].prerequisites.go && fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].goScope == 'application'"
+	// The CLI entry is optional: a short budget skips only its restore (the probe reports it, never fails), and the
+	// lane runs its checks. The application restore keeps its failing reserve.
+	feedbackCLIBudgetName = "Check budget before CLI Go build cache restore"
+	feedbackCLIBudgetRun  = `bash "$FAST_FEEDBACK_TOOLS_DIR/feedback-budget.sh" --probe 60`
+	feedbackCLIReaderGate = feedbackCLIReaderCondition + " && steps.cli-cache-budget.outputs.ok == 'true'"
 )
 
 func TestFeedbackWorkflowPreservesLatestUsefulCommitAndImmutableBootstrap(t *testing.T) {
@@ -113,9 +118,12 @@ func requireFeedbackWorkflow(raw []byte) error {
 	if job.Steps[1].With["fetch-depth"] != "2" {
 		return fmt.Errorf("immutable tooling must retain the synthetic merge's actual parents")
 	}
-	var pinnedBase, buildReader, cliReader, runnerABI bool
+	var pinnedBase, buildReader, cliReader, cliBudget, runnerABI bool
 	buildReaders, cliReaders := 0, 0
 	for _, step := range job.Steps {
+		if step.Name == feedbackCLIBudgetName {
+			cliBudget = step.ID == "cli-cache-budget" && step.If == feedbackCLIReaderCondition && !step.Continue && step.Run == feedbackCLIBudgetRun
+		}
 		if step.Name == "Select fast feedback domains" {
 			pinnedBase = step.ID == "plan" && step.If == "" && !step.Continue && strings.Contains(step.Run, "rev-parse HEAD^1") && strings.Contains(step.Run, `test "$(git -C ../feedback-tools rev-parse HEAD^2)" = "$FAST_FEEDBACK_HEAD"`) && strings.Contains(step.Run, `export FAST_FEEDBACK_BASE="$base"`) && strings.Contains(step.Run, `plan=$(bash "$FAST_FEEDBACK_TOOLS_DIR/fast-feedback.sh" --plan)`)
 		}
@@ -128,7 +136,7 @@ func requireFeedbackWorkflow(raw []byte) error {
 		if step.Name == "Restore bounded feedback CLI Go cache" {
 			cliReaders++
 			cliReader = step.Uses == "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9" &&
-				step.If == feedbackCLIReaderCondition &&
+				step.If == feedbackCLIReaderGate &&
 				!step.Continue && reflect.DeepEqual(step.With, map[string]string{
 				"path":         ".ci-cache/go-feedback-compact",
 				"key":          feedbackCacheABIPrefix + feedbackReaderFamilyOnly + "cli-${{ hashFiles('feedback-tools/go.mod', 'feedback-tools/go.sum', 'feedback-tools/scripts/ci/go-tool-modules.txt') }}-${{ env.FAST_FEEDBACK_BASE }}",
@@ -147,7 +155,7 @@ func requireFeedbackWorkflow(raw []byte) error {
 		}
 
 	}
-	if !pinnedBase || !buildReader || !cliReader || !runnerABI || buildReaders != 1 || cliReaders != 1 {
+	if !pinnedBase || !buildReader || !cliReader || !cliBudget || !runnerABI || buildReaders != 1 || cliReaders != 1 {
 		return fmt.Errorf("feedback needs a verified integration base and bounded compatible read-only Go build cache")
 	}
 	shellcheckInstallers, shellcheckRestores, releasePythonInstallers := 0, 0, 0
@@ -166,10 +174,11 @@ func requireFeedbackWorkflow(raw []byte) error {
 			if step.Timeout != 1 {
 				return fmt.Errorf("external Actions require a one-minute bound")
 			}
-			if index > 1 && !strings.Contains(job.Steps[index-1].Run, "feedback-budget.sh\" --reserve 60") {
+			cliRestore := step.Name == "Restore bounded feedback CLI Go cache"
+			if index > 1 && !strings.Contains(job.Steps[index-1].Run, "feedback-budget.sh\" --reserve 60") && !(cliRestore && job.Steps[index-1].Run == feedbackCLIBudgetRun) {
 				return fmt.Errorf("external setup must reserve cumulative headroom first")
 			}
-			if index > 3 && job.Steps[index-1].If != step.If {
+			if index > 3 && job.Steps[index-1].If != step.If && !(cliRestore && step.If == feedbackCLIReaderGate && job.Steps[index-1].If == feedbackCLIReaderCondition) {
 				return fmt.Errorf("setup reserve and action must consume the same planned prerequisite")
 			}
 		}
@@ -387,6 +396,15 @@ func TestFeedbackWorkflowRejectsSkippedOrFailOpenLanes(t *testing.T) {
 		},
 		"restore loses prerequisite": func(j map[string]any) {
 			mutateFeedbackNamedStep(j, "Restore pinned ShellCheck", "if", "false")
+		},
+		"CLI restore ignores its budget": func(j map[string]any) {
+			mutateFeedbackNamedStep(j, "Restore bounded feedback CLI Go cache", "if", feedbackCLIReaderCondition)
+		},
+		"CLI budget fails the lane": func(j map[string]any) {
+			mutateFeedbackNamedStep(j, feedbackCLIBudgetName, "run", `bash "$FAST_FEEDBACK_TOOLS_DIR/feedback-budget.sh" --reserve 60`)
+		},
+		"CLI budget error is swallowed": func(j map[string]any) {
+			mutateFeedbackNamedStep(j, feedbackCLIBudgetName, "continue-on-error", true)
 		},
 		"restore without reserve": func(j map[string]any) {
 			mutateFeedbackNamedStep(j, "Check budget before ShellCheck restore", "run", "true")

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Bound setup commands and reserve headroom for bounded external Actions.
+# Bound setup commands and reserve headroom for bounded external Actions. --reserve N fails when under N seconds
+# remain; --probe N writes ok=true|false to $GITHUB_OUTPUT for a step that may be skipped instead.
 set -euo pipefail
 fail() { printf 'fast-feedback: %s\n' "$*" >&2; exit 1; }
 [[ ${FAST_FEEDBACK_DEADLINE:-} =~ ^[1-9][0-9]{0,10}$ ]] || fail 'invalid FAST_FEEDBACK_DEADLINE; expected a positive epoch timestamp'
@@ -8,6 +9,13 @@ remaining=$((FAST_FEEDBACK_DEADLINE - $(date +%s)))
 if [ "${1:-}" = --reserve ]; then
 	[[ ${2:-} =~ ^[1-9][0-9]*$ ]] || fail 'invalid setup reserve'
 	[ "$remaining" -gt "$2" ] || fail "deadline has insufficient setup headroom (${remaining}s remaining); selected checks did not complete"
+	exit 0
+fi
+if [ "${1:-}" = --probe ]; then
+	# For an optional step: report the headroom as ok=true|false instead of failing, so the step can be skipped.
+	[[ ${2:-} =~ ^[1-9][0-9]*$ ]] || fail 'invalid setup reserve'
+	[ -n "${GITHUB_OUTPUT:-}" ] || fail 'missing GITHUB_OUTPUT'
+	if [ "$remaining" -gt "$2" ]; then echo ok=true; else echo ok=false; fi >>"$GITHUB_OUTPUT"
 	exit 0
 fi
 [ "$#" -gt 0 ] || fail 'missing setup command'

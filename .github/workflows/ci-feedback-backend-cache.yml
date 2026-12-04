@@ -133,7 +133,7 @@ jobs:
           [ -n "$ABI" ] && [ -n "$SEED_DAY" ] || { echo "the seed run did not name its ABI and day" >&2; exit 1; }
           family=main
           suffix=$GITHUB_SHA-$SEED_DAY
-          if [ "$GITHUB_REF" = refs/heads/dev ]; then family=dev; suffix=dev-$SEED_DAY; fi
+          if [ "$GITHUB_REF" = refs/heads/dev ]; then family=dev; fi
           prefix="go-feedback-v2-${RUNNER_OS}-${RUNNER_ARCH}-${ABI}-${family}-${ENTRY}-"
           rows=$(gh api --paginate "repos/${GH_REPO}/actions/caches?per_page=100&ref=${GITHUB_REF}&key=${prefix}" \
             --jq '.actions_caches[] | select(.ref == env.GITHUB_REF) | [.id, .key, .created_at] | @tsv' |
@@ -144,7 +144,8 @@ jobs:
             # Load-bearing: abi and day come from whichever matrix leg finished last, so across UTC
             # midnight SEED_DAY can differ from this run's key; the entry just saved is then the newest.
             [ "$id" != "$newest" ] || continue
-            case "$key" in *"-${suffix}") continue ;; esac
+            # Main only: dev's key has no commit, so a same-day suffix would keep every earlier dev seed of the day.
+            if [ "$family" = main ]; then case "$key" in *"-${suffix}") continue ;; esac; fi
             if ! gh api -X DELETE "repos/${GH_REPO}/actions/caches/${id}" 2>"${RUNNER_TEMP}/delete.err"; then
               grep -q 'HTTP 404' "${RUNNER_TEMP}/delete.err" || { cat "${RUNNER_TEMP}/delete.err" >&2; exit 1; }
             fi
