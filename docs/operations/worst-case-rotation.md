@@ -101,7 +101,9 @@ hybrid recipients survives Tier A only: it falls under Tier B.
 through [section 7](#7-rotate-the-values-themselves).
 
 **Hygiene (not remediation).** Re-encrypt retained archives so the copies you
-keep stop depending on X25519:
+keep stop depending on X25519, and destroy classical copies wherever retention
+allows (E-10). Do not rewrap a passphrase-only archive unless its passphrase is
+weak or exposed: moving it to hybrid recipients gives up Tier B survival.
 
 ```sh
 hikyo backup keygen --hybrid --output-file /secure-custody/hikyo-backup-identity-pq
@@ -162,6 +164,9 @@ too: it was in the same protocol 1 payloads. Change receiver and sender keys as
 the migration guide describes.
 
 ## 4. GitHub Actions sealed boxes
+
+Exception E-06: delivery to GitHub is unchanged, so values already delivered are
+rotation targets.
 
 **Identify.** Every `github-actions` adapter, its targets and their keys:
 
@@ -267,9 +272,8 @@ a secret store reached over those, or sat in an X25519-encrypted file. Upgrade
 operator custody vaults and manual transfers count.
 
 **Rotate.** Follow [encryption custody](./incident-containment.md#7-encryption-custody-only-when-key-material-may-be-exposed)
-in order: `rotate-root-key --prepare`, `--verify`, `--finalize`;
-`rotate-master-key`; `rotate-dek` and `reencrypt` for the instance and every
-project; `rotate-token-key` and `rotate-scanning-key`. Generate and move the new
+in order: root key, master key, data keys with re-encryption, then token and
+scanning keys. Generate and move the new
 root only over channels from step 0. Then take a fresh hybrid backup and drill it.
 
 A new root does nothing for copies already held: an old archive still opens with

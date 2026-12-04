@@ -89,7 +89,10 @@ X25519 identity: archives already written for it stay readable only with it.
    --recipient <hybrid recipient> --out DIR` (use `--passphrase-file` for a
    passphrase archive). It streams without writing plaintext to disk, writes
    `NAME-hybrid.age` without ever overwriting a file, and leaves the original in
-   place. Drill the new file before you delete the old one. The new file has a
+   place. Rewriting a
+   passphrase-only archive makes it depend on public-key cryptography again, so
+   do it only if the passphrase is weak or exposed. Drill the new file before
+   you delete the old one. The new file has a
    new digest, no upgrade receipt, and is not pruned by scheduled retention.
    Rewriting is hygiene: it cannot protect a copy someone already holds. See the
    [worst-case rotation runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/worst-case-rotation.md).
