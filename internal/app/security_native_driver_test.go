@@ -37,8 +37,8 @@ type nativeDriverHost struct {
 	check         func()
 	failure       error
 	policy        map[string]string
-	// uid is the service user; zero is this test's own user.
-	uid int
+	// uid and gid are the service user and group; zero is this test's own.
+	uid, gid int
 }
 
 func (h *nativeDriverHost) RuntimeUID() int {
@@ -48,7 +48,13 @@ func (h *nativeDriverHost) RuntimeUID() int {
 	return h.uid
 }
 
-func (h *nativeDriverHost) RuntimeGID() int            { return os.Getegid() }
+func (h *nativeDriverHost) RuntimeGID() int {
+	if h.gid == 0 {
+		return os.Getegid()
+	}
+	return h.gid
+}
+
 func (h *nativeDriverHost) Config() hostupgrade.Config { return h.configuration }
 func (h *nativeDriverHost) Environment() map[string]string {
 	environment := map[string]string{"HIKYO_DB": "sqlite:fixture.db"}
