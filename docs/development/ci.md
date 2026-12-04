@@ -302,7 +302,8 @@ artifact. All six archives and eight native packages must be byte-identical.
 `apple-sign` waits for it and compares the unsigned Darwin archives before it
 imports the signing identity. `build-signed-draft` requires the Linux and Windows
 archives, native packages and installer verifiers to match before it publishes
-the image or chart or signs anything.
+the image or chart or signs anything. `desktop-draft` waits for it too, although
+the desktop app itself is not rebuilt.
 
 Reproducibility inputs: the `go.mod` toolchain, `.nvmrc`, the pnpm lockfiles,
 GoReleaser `v2.17.1`, `-trimpath`, and the commit timestamp for binary, archive
