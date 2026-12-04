@@ -15,6 +15,8 @@ if [ "$1" = env ]; then
 fi
 # Refuse any invocation that could consult a proxy or the checksum database.
 [ "$GOPROXY" = direct ] && [ "$GOSUMDB" = off ] && [ "$GOENV" = off ] || exit 9
+# No ambient Git rewrite may redirect an origin.
+[ "$GIT_CONFIG_GLOBAL" = /dev/null ] && [ "$GIT_CONFIG_NOSYSTEM" = 1 ] || exit 9
 [ "$4" != example.com/unreachable@v1.0.0 ] || exit 1
 printf '{"Sum":"h1:zip","GoModSum":"h1:mod"}\n'
 STUB

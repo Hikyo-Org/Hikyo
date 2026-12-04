@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -40,6 +41,14 @@ func normalizeModuleOriginsAddition(job map[string]any) error {
 	index := slices.IndexFunc(steps, func(step any) bool { return reflect.DeepEqual(step, expected) })
 	if index < 0 {
 		return fmt.Errorf("supply-chain-checks lost its blocking module origin check")
+	}
+	// Nothing the candidate controls may run before the check.
+	if index == 0 {
+		return fmt.Errorf("module origin check has no toolchain")
+	}
+	previous, _ := steps[index-1].(map[string]any)
+	if uses, _ := previous["uses"].(string); !strings.HasPrefix(uses, "actions/setup-go@") {
+		return fmt.Errorf("module origin check must run directly after setup-go")
 	}
 	job["steps"] = slices.Delete(slices.Clone(steps), index, index+1)
 	return nil
