@@ -130,19 +130,26 @@ func TestV3NeverDowngrades(t *testing.T) {
 	}
 }
 
-func TestV3ReceiverClosesProtocolTwoUnlessAllowed(t *testing.T) {
+// A receiver with a pre-shared key serves no earlier protocol, whatever other
+// key material it is configured with, unless the migration flag says so.
+func TestV3ReceiverClosesEarlierProtocolsUnlessAllowed(t *testing.T) {
 	for _, allow := range []bool{false, true} {
-		h := newHarnessV3(t)
-		_, psk := newPSK(t)
-		h.receiver = h.newReceiver(servesV2, func(c *encryptedreceiver.Config) {
-			c.PreSharedKeys, c.AllowProtocol2 = []webhookenvelope.PinnedPSK{{PSK: psk}}, allow
-		})
-		h.override = h.receiver
-		h.endpoint = h.newEndpointV2(1, h.signer, h.k.senderPQ)
-		h.module = h.newModule(h.endpoint, []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, staticResolver{netip.MustParseAddr("127.0.0.1")})
-		_, err := h.sync(newJournal(), 1, manifest(marker), false)
-		if allow != (err == nil) {
-			t.Fatalf("AllowProtocol2=%v: protocol 2 sync = %v", allow, err)
+		for version := 1; version <= 2; version++ {
+			h := newHarnessV3(t)
+			_, psk := newPSK(t)
+			h.receiver = h.newReceiver(servesBoth, func(c *encryptedreceiver.Config) {
+				c.PreSharedKeys, c.AllowEarlierProtocols = []webhookenvelope.PinnedPSK{{PSK: psk}}, allow
+			})
+			if version == 1 {
+				h.endpoint = h.newEndpoint(1, h.signer)
+			} else {
+				h.endpoint = h.newEndpointV2(1, h.signer, h.k.senderPQ)
+			}
+			h.module = h.newModule(h.endpoint, []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, staticResolver{netip.MustParseAddr("127.0.0.1")})
+			_, err := h.sync(newJournal(), 1, manifest(marker), false)
+			if allow != (err == nil) {
+				t.Fatalf("AllowEarlierProtocols=%v: protocol %d sync = %v", allow, version, err)
+			}
 		}
 	}
 }

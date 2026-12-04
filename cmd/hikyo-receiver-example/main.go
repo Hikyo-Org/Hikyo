@@ -272,14 +272,14 @@ type receiverFile struct {
 	HybridIdentityFile string `json:"hybrid_identity_file"`
 	AckKeyMLDSA65File  string `json:"ack_key_mldsa65_file"`
 	// Protocol 3: the pre-shared key over the protocol 2 material, or two
-	// during a rotation (the retiring one with not_after). Protocol 2 is then
-	// refused unless allow_protocol_2 keeps it open while senders migrate.
+	// during a rotation (the retiring one with not_after). Protocols 1 and 2 are
+	// then refused unless allow_earlier_protocols keeps them open while senders migrate.
 	PreSharedKeys []struct {
 		File     string `json:"file"`
 		NotAfter string `json:"not_after,omitempty"`
 	} `json:"psks"`
-	AllowProtocol2 bool `json:"allow_protocol_2"`
-	Senders        []struct {
+	AllowEarlierProtocols bool `json:"allow_earlier_protocols"`
+	Senders               []struct {
 		Key      string `json:"key"`
 		NotAfter string `json:"not_after,omitempty"`
 	} `json:"senders"`
@@ -370,7 +370,7 @@ func loadReceiver(path string) (encryptedreceiver.Config, error) {
 		}
 		cfg.PreSharedKeys = append(cfg.PreSharedKeys, pinned)
 	}
-	cfg.AllowProtocol2 = file.AllowProtocol2
+	cfg.AllowEarlierProtocols = file.AllowEarlierProtocols
 	for _, s := range file.SendersV2 {
 		ed, err1 := webhookenvelope.ParsePublicKey(s.Key)
 		pq, err2 := webhookenvelope.ParseMLDSAPublicKey(s.KeyMLDSA65)

@@ -266,7 +266,7 @@ func TestProtocolThreeKeyAndReceiverConfig(t *testing.T) {
 		return loadReceiver(path)
 	}
 	loaded, err := load()
-	if err != nil || len(loaded.PreSharedKeys) != 1 || loaded.AllowProtocol2 {
+	if err != nil || len(loaded.PreSharedKeys) != 1 || loaded.AllowEarlierProtocols {
 		t.Fatalf("load = %d keys, %v", len(loaded.PreSharedKeys), err)
 	}
 	if _, err := encryptedreceiver.New(loaded); err != nil {

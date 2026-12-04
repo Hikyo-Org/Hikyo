@@ -30,8 +30,9 @@ import (
 // Config is the receiver's pinned trust material and tenant bindings. A
 // receiver serves protocol version 1 when Identity is set and version 2 when
 // HybridIdentity is set. Setting PreSharedKeys serves version 3, which uses the
-// version 2 identity, sender pairs and acknowledgement signer; version 2 is then
-// answered 404 unless AllowProtocol2 keeps it open during a migration. The Ed25519 keys may be shared between the
+// version 2 identity, sender pairs and acknowledgement signer; versions 1 and 2
+// are then answered 404 unless AllowEarlierProtocols keeps the configured ones
+// open during a migration. The Ed25519 keys may be shared between the
 // versions (the reference receiver builds the version 2 signer from the
 // version 1 Ed25519 acknowledgement key), but a shared Ed25519 key never
 // authorizes version 2 alone because both signatures are required. A
@@ -52,9 +53,9 @@ type Config struct {
 	AckSignerV2    *webhookenvelope.SignerV2
 	SendersV2      []webhookenvelope.PinnedSenderV2
 	// PreSharedKeys is the version 3 pre-shared key, or two during a rotation.
-	PreSharedKeys  []webhookenvelope.PinnedPSK
-	AllowProtocol2 bool
-	Now            func() time.Time
+	PreSharedKeys         []webhookenvelope.PinnedPSK
+	AllowEarlierProtocols bool
+	Now                   func() time.Time
 	// AfterApply runs after a mutation is durably applied and before the
 	// acknowledgement is written. Tests use it to simulate a crash window.
 	AfterApply func(w http.ResponseWriter) bool
@@ -130,11 +131,11 @@ func New(cfg Config) (*Receiver, error) {
 			return nil, err
 		}
 		r.openerV3 = opener
-		if !cfg.AllowProtocol2 {
-			r.openerV2 = nil
+		if !cfg.AllowEarlierProtocols {
+			r.opener, r.openerV2 = nil, nil
 		}
-	} else if cfg.AllowProtocol2 {
-		return nil, errors.New("encryptedreceiver: AllowProtocol2 only applies to a receiver with a pre-shared key")
+	} else if cfg.AllowEarlierProtocols {
+		return nil, errors.New("encryptedreceiver: AllowEarlierProtocols only applies to a receiver with a pre-shared key")
 	}
 	if !webhookenvelope.ValidID(cfg.TargetID) || !webhookenvelope.ValidID(cfg.InstanceID) || cfg.Generation < 1 {
 		return nil, errors.New("encryptedreceiver: target id, instance id, and generation are required")
