@@ -28,13 +28,16 @@ Host, GitOps and multi-member HA bootstrap providers are not implemented.
    and `rollout.enrolled: false`. This establishes the stable server node ID and
    creates seven empty control Secrets, a non-expiring custody Lease and two
    resource-name-limited ServiceAccounts. Keep the normal database/root sources.
-2. Install a separate Ed25519 deployment-authority key. Its private encoding is
+2. Install a separate deployment-authority key pair set: one Ed25519 key and one
+   ML-DSA-65 key (seed-only PKCS#8). The private encoding is
    PKCS#8 PEM (`PRIVATE KEY`); its public encoding is X.509 PKIX PEM (`PUBLIC KEY`).
    Reference the private Secret through `rollout.authorityExistingSecret` and
    `rollout.authorityKey`, and put only the public PEM in
-   `rollout.authorityPublicKey`. Never reuse the Hikyo root key. An optional
-   strict profile adds an ML-DSA-65 key beside it through `rollout.authority`;
-   the default stays this single Ed25519 key. Enroll, rotate and retire it only
+   `rollout.authorityPublicKey`. Never reuse the Hikyo root key. The chart
+   enrolls the strict profile by default: list both key ids in
+   `rollout.authority.keyIDs`. An existing Ed25519-only enrollment must set
+   `rollout.authority.compat: true` before upgrading the chart; it logs a warning
+   and is reported as degraded from 2027-06-02. Enroll, rotate and retire only
    as described in the repository's `docs/operations/config-rollout-authority.md`.
 3. Record the actual Deployment, command/response/journal Secret and Lease UIDs.
    Fill `rollout.deploymentUID`, `commandSecretUID`, `responseSecretUID`,

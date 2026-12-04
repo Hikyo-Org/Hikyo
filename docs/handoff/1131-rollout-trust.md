@@ -23,6 +23,27 @@ Stacked on PR #1155 (base `e5539c280b37ea3f6e3a8371a949aad8190ff0ad`, branch
 code candidate: commit `e8942c452c28c343eb0488bfb75edda3cbfc930f`. The handoff commit that follows it changes
 only documentation.
 
+## 2026-12-04: strict authority is the chart default (DEC-20, DEC-28)
+
+Where it differs, this section replaces the older text below.
+
+- Done: the chart enrolls Ed25519 plus ML-DSA-65 by default and refuses to
+  render without `rollout.authority.keyIDs`; `rollout.authority.compat: true`
+  keeps the Ed25519-only enrollment. Server and controller warn on it, and
+  instance diagnostics report it degraded from 2027-06-02. No in-band
+  transition was added.
+- Upgrade impact: an existing enrolled release must set `compat: true` (or
+  re-enroll strict) before the next chart upgrade.
+- Checks (local): rollout chart check, the Go packages above and fast-feedback
+  PASS.
+- Release follow-up: move `CompatDegradedFrom` to the first containing
+  release date plus 180 days (DEC-05 amended); it currently counts from
+  2026-12-04, as the #1130 pairing branch does.
+- Not implemented: no audit record for declaring `compat` (DEC-05 amended calls
+  it an audited downgrade; the chart value is only explicit).
+- Not run: a live kind rehearsal of a strict enrollment (the kind script
+  enrolls compatibility).
+
 ## Review repair round (2026-11-03)
 
 An independent review of `310eb9ffa` found no authority bypass and asked for

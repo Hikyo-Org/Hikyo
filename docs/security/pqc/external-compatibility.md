@@ -47,7 +47,7 @@ a row proves. "Read" means the primary source was read for this document on
 
    **Recheck 2026-12-04 (DEC-28, SSH CA), primary sources.** DEC-28 ships a hybrid
    ML-DSA SSH CA only after OpenSSH support for the chosen algorithm is verified.
-   Result: **not implemented**.
+   Result: **not implemented**; E-02 stands (DEC-28).
    - [Release notes](https://www.openssh.org/releasenotes.html): 10.6 (2026-10-06)
      enabled `ssh-mldsa44-ed25519` without the earlier `@openssh.com` suffix;
      10.6p2 (2026-11-05) lists as a bugfix that it enables the name "as an allowed

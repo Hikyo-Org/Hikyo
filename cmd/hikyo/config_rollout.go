@@ -42,6 +42,9 @@ func runConfigRollout(ctx context.Context, args []string, stderr io.Writer) int 
 		fmt.Fprintln(stderr, "hikyo config-rollout: invalid enrollment")
 		return 1
 	}
+	if enrollment.Authority == nil {
+		fmt.Fprintln(stderr, "warning: "+configrollout.CompatWarning)
+	}
 	publicRaw, err := readRolloutInstalled(*publicPath)
 	if err != nil {
 		fmt.Fprintln(stderr, "hikyo config-rollout: authority public key unavailable")

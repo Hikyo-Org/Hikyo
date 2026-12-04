@@ -64,6 +64,14 @@ type deploymentSourceProof struct {
 
 var _ service.BootstrapDeployment = (*bootstrapDeployment)(nil)
 
+// compatRolloutAuthority reports whether the installed enrollment is the
+// Ed25519-only compatibility authority. A deployment without a rollout
+// enrollment has no authority to report.
+func compatRolloutAuthority(deployment service.BootstrapDeployment) bool {
+	installed, ok := deployment.(*bootstrapDeployment)
+	return ok && installed.enrollment.Authority == nil
+}
+
 func configureBootstrapDeployment(ctx context.Context, cfg *config.Config, db *store.DB, kr *crypto.Keyring) (service.BootstrapDeployment, error) {
 	if cfg == nil {
 		return nil, configrollout.ErrUnavailable

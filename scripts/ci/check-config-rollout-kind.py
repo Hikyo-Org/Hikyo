@@ -483,6 +483,7 @@ class Fixture:
                         "deploymentUID": self.get("deployment", "hikyo-hikyo")["metadata"]["uid"],
                         "authorityPublicKey": (self.work / "authority.pub").read_text(),
                         "authorityExistingSecret": "rollout-authority",
+                        "authority": {"compat": True},
                         "initialDatabaseSource": "primary", "initialRootSource": "primary",
                         "databaseSources": {alias: {"name": "database-" + alias, "key": "HIKYO_DB"} for alias in ("primary", "next")},
                         "rootSources": {alias: {"name": "root-" + alias, "key": "root-key"} for alias in ("primary", "next")}})

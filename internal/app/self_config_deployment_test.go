@@ -595,3 +595,18 @@ func TestBootstrapDeploymentRefusesEveryOperationOnAPreRolloverRow(t *testing.T)
 		})
 	}
 }
+
+func TestCompatRolloutAuthorityNeedsAnEnrollment(t *testing.T) {
+	for name, c := range map[string]struct {
+		deployment service.BootstrapDeployment
+		want       bool
+	}{
+		"no enrollment":         {nil, false},
+		"compatibility":         {&bootstrapDeployment{}, true},
+		"strict dual authority": {&bootstrapDeployment{enrollment: configrollout.Enrollment{Authority: &configrollout.Authority{}}}, false},
+	} {
+		if got := compatRolloutAuthority(c.deployment); got != c.want {
+			t.Errorf("%s: compatibility = %v, want %v", name, got, c.want)
+		}
+	}
+}

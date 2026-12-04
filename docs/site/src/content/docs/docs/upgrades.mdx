@@ -7,6 +7,17 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
+## Configuration rollout authority upgrade notes
+
+This applies only to Helm installs with `rollout.enrolled: true`. The chart now
+enrolls the strict (Ed25519 plus ML-DSA-65) authority by default. If your
+enrollment has one Ed25519 key, set `rollout.authority.compat: true` before
+upgrading, otherwise the chart refuses to render. The rendered enrollment does
+not change. The server and controller log a warning, and from 2027-06-02
+diagnostics report the instance as degraded. To move to strict, follow
+`docs/operations/config-rollout-authority.md` in the repository. See
+[Configuration rollouts](/docs/configuration-rollouts/).
+
 ## MCP SDK upgrade notes
 
 The MCP server now uses Go SDK v1.9.0. Three things change for clients:
