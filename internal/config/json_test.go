@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json/v2"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -57,7 +58,7 @@ func TestEncryptedWebhookTargetDurationExactBytes(t *testing.T) {
 		}
 	}
 	var back EncryptedWebhookTarget
-	if err := json.Unmarshal([]byte(want), &back); err != nil || back != target {
+	if err := json.Unmarshal([]byte(want), &back); err != nil || !reflect.DeepEqual(back, target) {
 		t.Fatalf("round trip: %v %+v", err, back)
 	}
 }

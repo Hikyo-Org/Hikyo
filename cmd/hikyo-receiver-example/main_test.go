@@ -216,6 +216,70 @@ func TestProtocolTwoKeygenFingerprintAndPQRequiredReceiver(t *testing.T) {
 	}
 }
 
+func TestProtocolThreeKeyAndReceiverConfig(t *testing.T) {
+	dir := t.TempDir()
+	senderDir := t.TempDir()
+	var out bytes.Buffer
+	for _, args := range [][]string{{"keygen", "-protocol", "2", "-dir", dir}, {"sender-keygen", "-with-ed25519", "-dir", senderDir}} {
+		if err := run(args, &out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pub := map[string]string{}
+	for _, name := range []string{"signing-ed25519.pem", "signing-mldsa65.pem"} {
+		out.Reset()
+		if err := run([]string{"pubkey", "-pem", filepath.Join(senderDir, name)}, &out); err != nil {
+			t.Fatal(err)
+		}
+		pub[name] = kv(t, out.String())["public_key"]
+	}
+	out.Reset()
+	if err := run([]string{"psk-keygen", "-dir", dir}, &out); err != nil {
+		t.Fatal(err)
+	}
+	keyPath := filepath.Join(dir, "psk.key")
+	raw, err := os.ReadFile(keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(keyPath); info.Mode().Perm() != 0o600 {
+		t.Fatalf("psk.key mode = %v", info.Mode())
+	}
+	if !strings.HasPrefix(out.String(), "psk_id: psk256-sha256:") || strings.Contains(out.String(), strings.TrimSpace(string(raw))[len("psk256:"):]) {
+		t.Fatalf("psk-keygen output = %q", out.String())
+	}
+	senders := []map[string]string{{"key": pub["signing-ed25519.pem"], "key_mldsa65": pub["signing-mldsa65.pem"]}}
+	file := map[string]any{
+		"target_id": "payments", "instance_id": "hikyo", "generation": 1,
+		"hybrid_identity_file": "identity-hybrid.age", "ack_key_file": "ack.pem", "ack_key_mldsa65_file": "ack-mldsa65.pem",
+		"senders_v2": senders, "psks": []map[string]string{{"file": "psk.key"}}, "bindings": map[string]string{"prod": "token"},
+	}
+	path := filepath.Join(dir, "receiver.json")
+	load := func() (encryptedreceiver.Config, error) {
+		cfg, err := json.Marshal(file, jsonwire.Stable)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, cfg, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return loadReceiver(path)
+	}
+	loaded, err := load()
+	if err != nil || len(loaded.PreSharedKeys) != 1 || loaded.AllowProtocol2 {
+		t.Fatalf("load = %d keys, %v", len(loaded.PreSharedKeys), err)
+	}
+	if _, err := encryptedreceiver.New(loaded); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(keyPath, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := load(); err == nil {
+		t.Fatal("group-readable pre-shared key accepted")
+	}
+}
+
 // TestPersistStateSyncsTheFileThenTheRenamedEntry pins the durability order:
 // the temporary file is synced before the rename, and the parent directory is
 // synced after it, so an acknowledged apply cannot be undone by power loss.

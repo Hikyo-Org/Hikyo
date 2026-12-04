@@ -3,6 +3,7 @@ package encryptedwebhook
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,8 +28,11 @@ type EndpointConfig struct {
 	Signer        *webhookenvelope.Signer
 	SignerPQ      *webhookenvelope.MLDSASigner
 	AckKeyMLDSA65 string
-	// Protocol is 0 or 1 for the version 1 protocol, or 2.
+	// Protocol is 0 or 1 for the version 1 protocol, 2, or 3.
 	Protocol int
+	// PreSharedKey is the protocol 3 receiver pre-shared key in its text form,
+	// required exactly for protocol 3.
+	PreSharedKey []byte
 }
 
 // sealer is the version-specific half of an endpoint.
@@ -51,6 +55,7 @@ type Endpoint struct {
 	sealer      sealer
 	protocol    int
 	ackPQ       webhookenvelope.MLDSAPublicKey
+	psk         webhookenvelope.PSK
 }
 
 // ErrFingerprintUnconfirmed refuses activation without an exact match.
@@ -65,7 +70,7 @@ func NewEndpoint(cfg EndpointConfig) (*Endpoint, error) {
 	if protocol == 0 {
 		protocol = 1
 	}
-	if protocol != 1 && protocol != 2 {
+	if protocol < 1 || protocol > 3 {
 		return nil, fmt.Errorf("encrypted-webhook: endpoint %s: unsupported protocol %d", cfg.ID, protocol)
 	}
 	origin, err := CanonicalOrigin(cfg.Origin)
@@ -92,6 +97,9 @@ func NewEndpoint(cfg EndpointConfig) (*Endpoint, error) {
 		id: cfg.ID, instanceID: cfg.InstanceID, origin: origin, ackKey: ackKey, generation: cfg.Generation,
 		timeout: cfg.Timeout, maxResponse: cfg.MaxResponseBytes, protocol: protocol,
 	}
+	if protocol != 3 && len(cfg.PreSharedKey) != 0 {
+		return nil, fmt.Errorf("encrypted-webhook: endpoint %s: a pre-shared key needs protocol 3", cfg.ID)
+	}
 	switch protocol {
 	case 1:
 		// Version 2 material on a version 1 target would be silently ignored:
@@ -102,26 +110,39 @@ func NewEndpoint(cfg EndpointConfig) (*Endpoint, error) {
 		if e.fingerprint, err = webhookenvelope.Fingerprint(origin, cfg.RecipientKey, ackKey.String(), cfg.Generation); err != nil {
 			return nil, fmt.Errorf("endpoint %s: %w", cfg.ID, err)
 		}
-	case 2:
-		if cfg.MaxResponseBytes < webhookenvelope.MinResponseBytesV2 {
-			return nil, fmt.Errorf("encrypted-webhook: endpoint %s: a protocol 2 acknowledgement is about 5 KB, so max response bytes must be at least %d", cfg.ID, webhookenvelope.MinResponseBytesV2)
+	case 2, 3:
+		if minimum := minResponseBytes(protocol); cfg.MaxResponseBytes < minimum {
+			return nil, fmt.Errorf("encrypted-webhook: endpoint %s: a protocol %d acknowledgement is about 5 KB, so max response bytes must be at least %d", cfg.ID, protocol, minimum)
 		}
 		if e.ackPQ, err = webhookenvelope.ParseMLDSAPublicKey(cfg.AckKeyMLDSA65); err != nil {
 			return nil, fmt.Errorf("endpoint %s: ack key (ML-DSA-65): %w", cfg.ID, err)
 		}
-		if e.fingerprint, err = webhookenvelope.FingerprintV2(origin, cfg.RecipientKey, ackKey, e.ackPQ, cfg.Generation); err != nil {
+		if protocol == 2 {
+			e.fingerprint, err = webhookenvelope.FingerprintV2(origin, cfg.RecipientKey, ackKey, e.ackPQ, cfg.Generation)
+		} else {
+			if e.psk, err = webhookenvelope.ParsePSK(cfg.PreSharedKey); err != nil {
+				return nil, fmt.Errorf("endpoint %s: %w", cfg.ID, err)
+			}
+			e.fingerprint, err = webhookenvelope.FingerprintV3(origin, cfg.RecipientKey, ackKey, e.ackPQ, cfg.Generation)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("endpoint %s: %w", cfg.ID, err)
 		}
 	}
 	if strings.TrimSpace(cfg.ConfirmedFingerprint) != e.fingerprint {
 		return nil, fmt.Errorf("%w (endpoint %s)", ErrFingerprintUnconfirmed, cfg.ID)
 	}
-	if protocol == 1 {
+	var signer *webhookenvelope.SignerV2
+	switch protocol {
+	case 1:
 		e.sealer, err = webhookenvelope.NewSealer(cfg.RecipientKey, cfg.Signer)
-	} else {
-		var signer *webhookenvelope.SignerV2
+	case 2:
 		if signer, err = webhookenvelope.NewSignerV2(cfg.Signer, cfg.SignerPQ); err == nil {
 			e.sealer, err = webhookenvelope.NewSealerV2(cfg.RecipientKey, signer)
+		}
+	case 3:
+		if signer, err = webhookenvelope.NewSignerV2(cfg.Signer, cfg.SignerPQ); err == nil {
+			e.sealer, err = webhookenvelope.NewSealerV3(cfg.RecipientKey, e.psk, signer)
 		}
 	}
 	if err != nil {
@@ -130,31 +151,47 @@ func NewEndpoint(cfg EndpointConfig) (*Endpoint, error) {
 	return e, nil
 }
 
-// Protocol is the wire protocol version this endpoint speaks, 1 or 2.
+// Protocol is the wire protocol version this endpoint speaks, 1, 2 or 3.
 func (e *Endpoint) Protocol() int { return e.protocol }
 
 // ConnectionVersion is reported by TestConnection for this endpoint.
 func (e *Endpoint) ConnectionVersion() string {
-	if e.protocol == 2 {
-		return "sealed-webhook/v2"
+	if e.protocol == 1 {
+		return ConnectionVersion
 	}
-	return ConnectionVersion
+	return "sealed-webhook/v" + strconv.Itoa(e.protocol)
 }
 
 // DestinationID is the ledger destination identity of a namespace under this
 // endpoint's fingerprint and protocol.
 func (e *Endpoint) DestinationID(namespace string) int64 {
-	if e.protocol == 2 {
+	switch e.protocol {
+	case 3:
+		return webhookenvelope.DestinationIDV3(e.fingerprint, namespace)
+	case 2:
 		return webhookenvelope.DestinationIDV2(e.fingerprint, namespace)
 	}
 	return webhookenvelope.DestinationID(e.fingerprint, namespace)
 }
 
 func (e *Endpoint) idempotencyKey(p webhookenvelope.IdempotencyParts) string {
-	if e.protocol == 2 {
+	switch e.protocol {
+	case 3:
+		return webhookenvelope.IdempotencyKeyV3(p)
+	case 2:
 		return webhookenvelope.IdempotencyKeyV2(p)
 	}
 	return webhookenvelope.IdempotencyKey(p)
+}
+
+func minResponseBytes(protocol int) int64 {
+	switch protocol {
+	case 3:
+		return webhookenvelope.MinResponseBytesV3
+	case 2:
+		return webhookenvelope.MinResponseBytesV2
+	}
+	return 1
 }
 
 // Origin is the canonical configured origin.
@@ -168,5 +205,5 @@ func (e *Endpoint) Fingerprint() string { return e.fingerprint }
 
 // ClientConfig derives the transport configuration.
 func (e *Endpoint) ClientConfig() ClientConfig {
-	return ClientConfig{Origin: e.origin, AckKey: e.ackKey, AckKeyMLDSA65: e.ackPQ, Protocol: e.protocol, Timeout: e.timeout, MaxResponseBytes: e.maxResponse}
+	return ClientConfig{Origin: e.origin, AckKey: e.ackKey, AckKeyMLDSA65: e.ackPQ, PSK: e.psk, Protocol: e.protocol, Timeout: e.timeout, MaxResponseBytes: e.maxResponse}
 }

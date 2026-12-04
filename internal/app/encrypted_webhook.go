@@ -34,9 +34,10 @@ func activateEncryptedWebhookEndpoints(cfg *config.EncryptedWebhookConfig) (encr
 			MaxResponseBytes: target.MaxResponseBytes, ConfirmedFingerprint: target.ConfirmedFingerprint, Signer: signer,
 			Protocol: target.Protocol, AckKeyMLDSA65: target.AckKeyMLDSA65,
 		}
-		if target.Protocol == 2 {
+		if target.Protocol >= 2 {
 			endpointConfig.SignerPQ = signerPQ
 		}
+		endpointConfig.PreSharedKey = target.PreSharedKey
 		endpoint, err := encryptedwebhook.NewEndpoint(endpointConfig)
 		if err != nil {
 			return nil, fmt.Errorf("encrypted webhook: %w", err)
