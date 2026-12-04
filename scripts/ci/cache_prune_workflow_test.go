@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -814,14 +815,18 @@ const triggeringPnpmHash = "${{ hashFiles('triggering/.nvmrc', 'triggering/web/p
 // headroomPickRun is the step of ci-main-headroom.yml that picks the commit the skip keys read: a workflow_run's
 // head_sha only when the compare API proves it an ancestor of github.sha, github.sha otherwise.
 const headroomPickRun = `set -euo pipefail
-sha=$MAIN_SHA reason="$EVENT_NAME has no triggering run"
+sha=$MAIN_SHA reason="$EVENT_NAME has no workflow run"
 if [ "$EVENT_NAME" = workflow_run ]; then
   if [[ $HEAD_SHA =~ ^[0-9a-f]{40}$ ]]; then
-    status=$(gh api "repos/$GH_REPO/compare/$HEAD_SHA...$MAIN_SHA" --jq .status || echo error)
-    case $status in
-      ahead | identical) sha=$HEAD_SHA reason="head_sha is an ancestor of main (compare: $status)" ;;
-      *) reason="head_sha is not an ancestor of main (compare: $status)" ;;
-    esac
+    # On failure gh prints the error body to stdout; it must not become the status.
+    if status=$(gh api "repos/$GH_REPO/compare/$HEAD_SHA...$MAIN_SHA" --jq .status); then
+      case $status in
+        ahead | identical) sha=$HEAD_SHA reason="head_sha is an ancestor of main (compare: $status)" ;;
+        *) reason="head_sha is not an ancestor of main (compare: $status)" ;;
+      esac
+    else
+      reason="compare failed, using github.sha"
+    fi
   else
     reason='head_sha is not a commit id'
   fi
@@ -829,6 +834,38 @@ fi
 echo "skip keys read $sha: $reason"
 echo "sha=$sha" >>"$GITHUB_OUTPUT"
 `
+
+var (
+	hashFilesCall = regexp.MustCompile(`hashFiles\([^)]*\)`)
+	dataPathToken = regexp.MustCompile(`(^|[^A-Za-z0-9_.-])\.?/?` + headroomDataPath + `($|[^A-Za-z0-9_-])`)
+)
+
+// requireDataPathOnlyHashed fails on any string of the job that names the head_sha data path, except the data
+// checkout's own path and hashFiles(...) arguments. at is the dotted position of v in the job.
+func requireDataPathOnlyHashed(v any, at string) error {
+	switch x := v.(type) {
+	case map[string]any:
+		for key, child := range x {
+			if err := requireDataPathOnlyHashed(child, at+"."+key); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for i, child := range x {
+			if err := requireDataPathOnlyHashed(child, at+"."+strconv.Itoa(i)); err != nil {
+				return err
+			}
+		}
+	case string:
+		if at == ".steps.2.with.path" && x == headroomDataPath {
+			return nil
+		}
+		if dataPathToken.MatchString(hashFilesCall.ReplaceAllString(x, "")) {
+			return fmt.Errorf("%s names the head_sha data path %s/: it may only be the data checkout's path or hashed", at, headroomDataPath)
+		}
+	}
+	return nil
+}
 
 // requireCIMainHeadroom pins ci-main-headroom.yml, the one place that frees room for the weekly ci-main writers.
 // Their saves run in ci.yml's jobs, which run PR code in the pull-request workflows and so can never hold
@@ -928,20 +965,13 @@ func requireCIMainHeadroom(workflow map[string]any) error {
 		},
 	}
 	got, _ := jobs["headroom"].(map[string]any)
+	if err := requireDataPathOnlyHashed(got, ""); err != nil {
+		return err
+	}
 	// The pinned checkout action carries its version comment, which yaml drops; compare the rest exactly.
 	steps, ok := got["steps"].([]any)
 	if !ok || len(steps) != 6 {
 		return fmt.Errorf("headroom is the main checkout, the pick, the data checkout, the ABI, the go lanes' script and the pnpm lane's")
-	}
-	// The triggering run's commit is data for hashFiles: no step may run, enter or use anything from it.
-	for i, raw := range steps {
-		step, _ := raw.(map[string]any)
-		run, _ := step["run"].(string)
-		dir, _ := step["working-directory"].(string)
-		uses, _ := step["uses"].(string)
-		if strings.Contains(run, headroomDataPath+"/") || strings.Contains(dir, headroomDataPath) || strings.Contains(uses, headroomDataPath+"/") {
-			return fmt.Errorf("step %d runs or enters the head_sha data path %s/: it may only be hashed", i, headroomDataPath)
-		}
 	}
 	data, _ := steps[2].(map[string]any)["with"].(map[string]any)
 	if data["persist-credentials"] != false || data["sparse-checkout"] != headroomSparse || data["sparse-checkout-cone-mode"] != false || data["path"] != headroomDataPath {
@@ -1030,7 +1060,7 @@ func TestCIMainHeadroomWorkflow(t *testing.T) {
 			job(w)["if"] = strings.Replace(job(w)["if"].(string), " && github.event.workflow_run.path == '.github/workflows/ci-main.yml'", "", 1)
 		},
 		"pick trusts head_sha": func(w map[string]any) { step(w, 1)["run"] = "echo \"sha=$HEAD_SHA\" >>\"$GITHUB_OUTPUT\"\n" },
-		"pick step without the compare": func(w map[string]any) {
+		"pick accepts behind or diverged": func(w map[string]any) {
 			step(w, 1)["run"] = strings.Replace(step(w, 1)["run"].(string), "ahead | identical", "ahead | identical | diverged | behind", 1)
 		},
 		"pick reads the event in the script": func(w map[string]any) {
@@ -1041,17 +1071,10 @@ func TestCIMainHeadroomWorkflow(t *testing.T) {
 		"data checkout is full":            func(w map[string]any) { delete(step(w, 2)["with"].(map[string]any), "sparse-checkout") },
 		"data checkout in cone mode":       func(w map[string]any) { step(w, 2)["with"].(map[string]any)["sparse-checkout-cone-mode"] = true },
 		"data checkout over the workspace": func(w map[string]any) { delete(step(w, 2)["with"].(map[string]any), "path") },
-		"script run from the data path": func(w map[string]any) {
-			step(w, 4)["run"] = "./triggering/scripts/ci/cache-prune.sh"
-		},
-		"working directory in the data path": func(w map[string]any) { step(w, 4)["working-directory"] = "triggering" },
-		"action from the data path": func(w map[string]any) {
-			job(w)["steps"] = append(job(w)["steps"].([]any), map[string]any{"uses": "./triggering/.github/actions/x"})
-		},
-		"checkout keeps credential": func(w map[string]any) { step(w, 0)["with"].(map[string]any)["persist-credentials"] = true },
-		"runs every week":           func(w map[string]any) { delete(step(w, 4)["env"].(map[string]any), "HEADROOM_SKIP_KEY") },
-		"another lane":              func(w map[string]any) { step(w, 4)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2-" },
-		"another script":            func(w map[string]any) { step(w, 4)["run"] = "./scripts/ci/cache-prune.sh && true" },
+		"checkout keeps credential":        func(w map[string]any) { step(w, 0)["with"].(map[string]any)["persist-credentials"] = true },
+		"runs every week":                  func(w map[string]any) { delete(step(w, 4)["env"].(map[string]any), "HEADROOM_SKIP_KEY") },
+		"another lane":                     func(w map[string]any) { step(w, 4)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2-" },
+		"another script":                   func(w map[string]any) { step(w, 4)["run"] = "./scripts/ci/cache-prune.sh && true" },
 		"k8s-e2e lane dropped": func(w map[string]any) {
 			step(w, 4)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-fuzz-v2- pnpm-store-v2-"
 		},
@@ -1078,6 +1101,141 @@ func TestCIMainHeadroomWorkflow(t *testing.T) {
 			mutate(changed)
 			if requireCIMainHeadroom(changed) == nil {
 				t.Fatal("accepted a ci-main headroom workflow outside its trust boundary")
+			}
+		})
+	}
+}
+
+// The data-path scan is the semantic guard behind the whole-job comparison, which is edited together with the job:
+// each mutation must trip the scan's own message, not the comparison.
+func TestCIMainHeadroomDataPathScan(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci-main-headroom.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := func(w map[string]any) map[string]any { return w["jobs"].(map[string]any)["headroom"].(map[string]any) }
+	step := func(w map[string]any, i int) map[string]any { return job(w)["steps"].([]any)[i].(map[string]any) }
+	for name, mutate := range map[string]func(map[string]any){
+		"script run from the data path": func(w map[string]any) {
+			step(w, 4)["run"] = "./triggering/scripts/ci/cache-prune.sh"
+		},
+		"cd into the data path": func(w map[string]any) {
+			step(w, 4)["run"] = "cd triggering && ./scripts/ci/cache-prune.sh"
+		},
+		"working directory in the data path": func(w map[string]any) { step(w, 4)["working-directory"] = "triggering" },
+		"job default working directory": func(w map[string]any) {
+			job(w)["defaults"] = map[string]any{"run": map[string]any{"working-directory": "triggering"}}
+		},
+		"action from the data path": func(w map[string]any) {
+			job(w)["steps"] = append(job(w)["steps"].([]any), map[string]any{"uses": "./triggering/.github/actions/x"})
+		},
+		"action that is the data path": func(w map[string]any) { step(w, 4)["uses"] = "./triggering" },
+		"env var holding the data path": func(w map[string]any) {
+			step(w, 4)["env"].(map[string]any)["D"] = "triggering"
+			step(w, 4)["run"] = "$D/scripts/ci/cache-prune.sh"
+		},
+		"data path outside the checkout step's path": func(w map[string]any) {
+			step(w, 3)["with"] = map[string]any{"path": "triggering"}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var changed map[string]any
+			if err := yaml.Unmarshal(raw, &changed); err != nil {
+				t.Fatal(err)
+			}
+			mutate(changed)
+			err := requireCIMainHeadroom(changed)
+			if err == nil || !strings.Contains(err.Error(), "names the head_sha data path") {
+				t.Fatalf("want the data-path scan's error, got %v", err)
+			}
+		})
+	}
+}
+
+// pickStepRun is the real workflow's "Pick the commit the skip keys read" script, so the test cannot drift from it.
+func pickStepRun(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci-main-headroom.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workflow struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Name string `yaml:"name"`
+				Run  string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range workflow.Jobs["headroom"].Steps {
+		if step.Name == "Pick the commit the skip keys read" {
+			return step.Run
+		}
+	}
+	t.Fatal("the pick step is missing")
+	return ""
+}
+
+func TestCIMainHeadroomPickBehavior(t *testing.T) {
+	script := pickStepRun(t)
+	head, main := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	compare := "repos/o/r/compare/" + head + "..." + main
+	for _, tc := range []struct {
+		name, event, head, gh string
+		want                  string // the sha picked
+		wantCall              bool
+		reason                string
+	}{
+		{"ahead", "workflow_run", head, "ahead", head, true, "head_sha is an ancestor of main (compare: ahead)"},
+		{"identical", "workflow_run", head, "identical", head, true, "head_sha is an ancestor of main (compare: identical)"},
+		{"behind", "workflow_run", head, "behind", main, true, "head_sha is not an ancestor of main (compare: behind)"},
+		{"diverged", "workflow_run", head, "diverged", main, true, "head_sha is not an ancestor of main (compare: diverged)"},
+		{"gh fails with a body", "workflow_run", head, "fail", main, true, "compare failed, using github.sha"},
+		{"head is not a commit id", "workflow_run", "refs/heads/main", "ahead", main, false, "head_sha is not a commit id"},
+		{"upper case hex", "workflow_run", strings.Repeat("A", 40), "ahead", main, false, "head_sha is not a commit id"},
+		{"schedule", "schedule", head, "ahead", main, false, "schedule has no workflow run"},
+		{"dispatch", "workflow_dispatch", head, "ahead", main, false, "workflow_dispatch has no workflow run"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			ghStub := `#!/bin/sh
+printf '%s\n' "$*" >>"$FAKE_DIR/calls"
+if [ "$FAKE_GH" = fail ]; then echo '{"message":"Not Found","status":"404"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1; fi
+echo "$FAKE_GH"
+`
+			if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(ghStub), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			output := filepath.Join(dir, "output")
+			cmd := exec.CommandContext(context.Background(), "bash", "-c", script)
+			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "FAKE_DIR="+dir, "FAKE_GH="+tc.gh, "GITHUB_OUTPUT="+output,
+				"GH_TOKEN=t", "GH_REPO=o/r", "EVENT_NAME="+tc.event, "HEAD_SHA="+tc.head, "MAIN_SHA="+main)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("pick step failed: %v\n%s", err, out)
+			}
+			written, _ := os.ReadFile(output)
+			if string(written) != "sha="+tc.want+"\n" {
+				t.Fatalf("picked %q, want sha=%s", written, tc.want)
+			}
+			if want := "skip keys read " + tc.want + ": " + tc.reason + "\n"; string(out) != want && !strings.HasSuffix(string(out), want) {
+				t.Fatalf("logged %q, want it to end with %q", out, want)
+			}
+			if strings.Contains(string(out), "message") {
+				t.Fatalf("the API error body leaked into the log: %s", out)
+			}
+			calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+			if !tc.wantCall {
+				if len(calls) != 0 {
+					t.Fatalf("gh must not be called, got %q", calls)
+				}
+				return
+			}
+			if got := strings.Fields(string(calls)); len(got) < 2 || got[0] != "api" || got[1] != compare {
+				t.Fatalf("gh called as %q, want api %s (head...main)", calls, compare)
 			}
 		})
 	}

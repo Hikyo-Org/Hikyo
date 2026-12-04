@@ -290,8 +290,8 @@ fourth (the headroom delete, below), which is what makes survival independent of
      `requested` is the earliest event GitHub offers, before any job of the run. The trigger runs the file
      as it is on main, at main's latest commit, with a write-capable token. Every script it runs comes from
      the checkout of `github.sha`. A step then picks the commit whose files the skip keys hash: the triggering
-     run's `head_sha` when the compare API reports it `ahead` or `identical` to `github.sha` (so an ancestor of
-     main; a head branch named `main` does not prove that), `github.sha` otherwise and always for a schedule or
+     run's `head_sha` when `compare/{head_sha}...{github.sha}` reports `github.sha` `ahead` of it or `identical`
+     (so `head_sha` is an ancestor of main; a head branch named `main` does not prove that), `github.sha` otherwise and always for a schedule or
      a dispatch, and it logs which and why. That commit is checked out a second time under `triggering/` (no
      credentials, sparse, only the files the skip keys hash) and is data: no step runs, enters or uses anything
      from it, which a test pins. The job guard is the one of

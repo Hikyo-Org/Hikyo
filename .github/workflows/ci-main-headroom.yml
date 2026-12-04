@@ -69,14 +69,18 @@ jobs:
           MAIN_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          sha=$MAIN_SHA reason="$EVENT_NAME has no triggering run"
+          sha=$MAIN_SHA reason="$EVENT_NAME has no workflow run"
           if [ "$EVENT_NAME" = workflow_run ]; then
             if [[ $HEAD_SHA =~ ^[0-9a-f]{40}$ ]]; then
-              status=$(gh api "repos/$GH_REPO/compare/$HEAD_SHA...$MAIN_SHA" --jq .status || echo error)
-              case $status in
-                ahead | identical) sha=$HEAD_SHA reason="head_sha is an ancestor of main (compare: $status)" ;;
-                *) reason="head_sha is not an ancestor of main (compare: $status)" ;;
-              esac
+              # On failure gh prints the error body to stdout; it must not become the status.
+              if status=$(gh api "repos/$GH_REPO/compare/$HEAD_SHA...$MAIN_SHA" --jq .status); then
+                case $status in
+                  ahead | identical) sha=$HEAD_SHA reason="head_sha is an ancestor of main (compare: $status)" ;;
+                  *) reason="head_sha is not an ancestor of main (compare: $status)" ;;
+                esac
+              else
+                reason="compare failed, using github.sha"
+              fi
             else
               reason='head_sha is not a commit id'
             fi
