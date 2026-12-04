@@ -46,7 +46,7 @@ func TestNativeSecurityRevocationFetcherUsesTheHostProxyNotTheProcessEnvironment
 	} {
 		t.Run(name, func(t *testing.T) {
 			resolved = nil
-			host := &nativeDriverHost{configuration: hostupgrade.Config{StateDirectory: t.TempDir()}, policy: tc.policy}
+			host := &nativeDriverHost{configuration: hostupgrade.Config{StateDirectory: t.TempDir(), InstallationDirectory: t.TempDir()}, policy: tc.policy}
 			guard := nativeSecurityRevocationGuard(host)
 			if _, err := bridgeRevocation(guard)(t.Context(), trustfixture.New(t).Snapshot(t)); err != nil {
 				t.Fatal(err)

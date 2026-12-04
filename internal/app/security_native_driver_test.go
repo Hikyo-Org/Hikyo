@@ -37,6 +37,15 @@ type nativeDriverHost struct {
 	check         func()
 	failure       error
 	policy        map[string]string
+	// uid is the service user; zero is this test's own user.
+	uid int
+}
+
+func (h *nativeDriverHost) RuntimeUID() int {
+	if h.uid == 0 {
+		return os.Geteuid()
+	}
+	return h.uid
 }
 
 func (h *nativeDriverHost) Config() hostupgrade.Config { return h.configuration }
@@ -636,7 +645,7 @@ func TestNativeSecurityRevocationGuardReadsTheHostEnvironment(t *testing.T) {
 	host := &nativeDriverHost{configuration: hostupgrade.Config{StateDirectory: "/var/lib/hikyo/upgrade"},
 		policy: map[string]string{"HIKYO_UPGRADE_REVOCATION_CHECK": "off", "HIKYO_UPGRADE_REVOCATION_URL": "https://mirror.invalid/list"}}
 	guard := nativeSecurityRevocationGuard(host)
-	if guard.Upgrade.RevocationCheck != "off" || guard.Upgrade.RevocationURL != "https://mirror.invalid/list" || guard.Upgrade.StateDirectory != "/var/lib/hikyo/upgrade" {
+	if guard.Upgrade.RevocationCheck != "off" || guard.Upgrade.RevocationURL != "https://mirror.invalid/list" || guard.Upgrade.RevocationDirectory != "/var/lib/hikyo/upgrade" {
 		t.Fatalf("the host's hikyo.env policy must decide: %+v", guard.Upgrade)
 	}
 	unset := nativeSecurityRevocationGuard(&nativeDriverHost{})

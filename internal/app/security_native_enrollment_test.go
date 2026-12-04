@@ -70,6 +70,7 @@ func newEnrollmentFixture(t *testing.T) *enrollmentFixture {
 
 func (f *enrollmentFixture) Config() hostupgrade.Config                     { return f.c }
 func (f *enrollmentFixture) Environment() map[string]string                 { return f.environ }
+func (f *enrollmentFixture) RuntimeUID() int                                { return os.Geteuid() }
 func (f *enrollmentFixture) PreflightNewInstallation(context.Context) error { return nil }
 func (f *enrollmentFixture) PrepareDirectories() error {
 	f.directories++

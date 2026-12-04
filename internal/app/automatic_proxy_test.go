@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
 )
 
 // `hikyo upgrade` and a native security upgrade take the proxy of the route check from the host file,
@@ -39,9 +41,9 @@ func TestAutomaticUpgradeRevocationProxyIsTheHostFiles(t *testing.T) {
 		{map[string]string{"https_proxy": hostFile}, hostFile},
 		{map[string]string{"HTTPS_PROXY": hostFile, "NO_PROXY": "github.com"}, ""},
 	} {
-		environment := map[string]string{"HIKYO_DB": "sqlite:/var/lib/hikyo/hikyo.db", "HIKYO_UPGRADE_STATE_DIR": t.TempDir()}
+		environment := map[string]string{"HIKYO_DB": "sqlite:/var/lib/hikyo/hikyo.db"}
 		maps.Copy(environment, tc.host)
-		cfg, err := loadAutomaticConfiguration(environment)
+		cfg, err := loadAutomaticConfiguration(&nativeDriverHost{policy: environment, configuration: hostupgrade.Config{StateDirectory: t.TempDir(), InstallationDirectory: t.TempDir()}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -79,7 +81,7 @@ func TestRunAutomaticUpgradeLoadsTheHostFilesConfiguration(t *testing.T) {
 			return true
 		})
 	}
-	want := []string{"environment = host.Environment()", "cfg = loadAutomaticConfiguration(environment)"}
+	want := []string{"cfg = loadAutomaticConfiguration(host)"}
 	if !slices.Equal(loads, want) {
 		t.Fatalf("RunAutomaticUpgrade loads its configuration by %q, want %q", loads, want)
 	}

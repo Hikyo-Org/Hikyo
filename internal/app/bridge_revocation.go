@@ -70,10 +70,17 @@ func bridgeRevocation(cfg *config.Config) revocationLookup {
 		if err != nil {
 			return nil, err
 		}
-		if cfg.Upgrade.StateDirectory == "" {
+		directory := cfg.Upgrade.RevocationDirectory
+		if directory == "" {
+			directory = cfg.Upgrade.StateDirectory
+		}
+		if directory == "" {
 			return nil, errors.New("a recovery bridge needs HIKYO_UPGRADE_STATE_DIR to record the revocation list floor")
 		}
-		checker := bridgerevocation.Checker{Mode: mode, Directory: cfg.Upgrade.StateDirectory}
+		checker := bridgerevocation.Checker{Mode: mode, Directory: directory}
+		if peer := cfg.Upgrade.RevocationPeer; peer != nil {
+			checker.Peer = &bridgerevocation.Peer{Directory: peer.Directory, UID: peer.UID, Owner: peer.Owner}
+		}
 		if mode == bridgerevocation.Online {
 			address := cfg.Upgrade.RevocationURL
 			if address == "" {

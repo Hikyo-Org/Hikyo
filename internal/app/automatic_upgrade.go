@@ -249,8 +249,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	if expectedRoute != "" && previous != nil && previous.Phase != "complete" && previous.Route != expectedRoute {
 		return errors.New("unfinished upgrade pins a different exact route")
 	}
-	environment := host.Environment()
-	cfg, err := loadAutomaticConfiguration(environment)
+	cfg, err := loadAutomaticConfiguration(host)
 	if err != nil {
 		return err
 	}
@@ -812,12 +811,13 @@ func readAutomaticJournal(path string) (*automaticJournal, error) {
 	return &journal, nil
 }
 
-// loadAutomaticConfiguration reads the host's own configuration file. The proxy of the revocation
-// check comes from that file too, or there is none: the caller's environment has no effect on it.
-func loadAutomaticConfiguration(environment map[string]string) (*config.Config, error) {
+// loadAutomaticConfiguration reads the host's own configuration file. The revocation check
+// follows hostRevocationState: the caller's environment has no effect on it.
+func loadAutomaticConfiguration(host revocationHost) (*config.Config, error) {
+	environment := host.Environment()
 	cfg, _, err := config.Load("upgrade", nil, func(key string) string { return environment[key] }, nil)
 	if err == nil {
-		cfg.Upgrade.RevocationProxy = nativeProxySettings(environment)
+		hostRevocationState(&cfg.Upgrade, host)
 	}
 	return cfg, err
 }

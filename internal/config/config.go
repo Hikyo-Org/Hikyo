@@ -71,8 +71,22 @@ type UpgradeConfiguration struct {
 	// RevocationProxy, when set, supplies the proxy settings the revocation fetcher honours
 	// instead of the process environment. `hikyo upgrade` and the native security service
 	// pass the host's own file here. It is never read from the environment itself.
-	RevocationProxy      *ProxySettings
+	RevocationProxy *ProxySettings
+	// RevocationDirectory, when set, holds the revocation list and floor instead of
+	// StateDirectory, and RevocationPeer names the service's own folder, which is read before
+	// the service stops. `hikyo upgrade` and the native security service set both from the host
+	// configuration. Neither is ever read from the environment.
+	RevocationDirectory  string
+	RevocationPeer       *RevocationPeer
 	LegacyWritersStopped bool
+}
+
+// RevocationPeer is the service's revocation folder and the user that owns it.
+type RevocationPeer struct {
+	Directory string
+	UID       int
+	// Owner is "user:group", for the command that hands a file back.
+	Owner string
 }
 
 // ProxySettings are the HTTP_PROXY, HTTPS_PROXY and NO_PROXY values of one environment.

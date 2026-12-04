@@ -250,8 +250,13 @@ type Checker struct {
 	Fetcher   Fetcher
 	Directory string
 	Now       func() time.Time
+	// Peer, when set, is the service's own folder, which a later program reads under the
+	// service's user. It is read, never written: see Peer.
+	Peer *Peer
 	// lockWait overrides lockWait for tests.
 	lockWait time.Duration
+	// read reads a state file; nil is os.ReadFile. A missing file is os.ErrNotExist.
+	read func(path string) ([]byte, error)
 }
 
 const (
@@ -278,47 +283,63 @@ type checkRecord struct {
 // returns a result without a fresh list, and neither does while stored state is
 // unusable.
 func (c Checker) Check(ctx context.Context, snapshot releasetrust.Snapshot) (Result, error) {
+	// Before anything is created: a folder of another user is not this process's to write.
+	if err := ownedByThisUser(c.Directory); err != nil {
+		return Result{}, err
+	}
+	result, fresh, err := c.check(ctx, snapshot)
+	if err != nil || c.Peer == nil {
+		return result, err
+	}
+	return c.Peer.check(snapshot, fresh, result)
+}
+
+// check is Check in this folder alone. fresh is the list fetched in this run, if any.
+func (c Checker) check(ctx context.Context, snapshot releasetrust.Snapshot) (Result, releasetrust.VerifiedRevocations, error) {
+	var none releasetrust.VerifiedRevocations
 	// This read is unlocked, so it can land between a concurrent persist's floor and store
 	// writes and see the store behind the floor. It only seeds the result: whether the
 	// state is unusable is decided by the locked re-read in newest or persist.
 	st, err := c.load(snapshot)
 	if err != nil {
-		return Result{}, err
+		return Result{}, none, err
 	}
 	usable := st.have && st.unusable == nil
 	result := Result{Outcome: Disabled}
 	if usable {
 		result.Sequence, result.Revoked = st.known.Sequence(), st.known.Revoked()
 		if err := c.ensureFloor(snapshot, st.known); err != nil {
-			return Result{}, err
+			return Result{}, none, err
 		}
 	}
 	if c.Mode == Off {
-		return c.newest(snapshot, result, nil)
+		result, err := c.newest(snapshot, result, nil)
+		return result, none, err
 	}
 	list, signature, err := c.Fetcher.Fetch(ctx)
 	if errors.Is(err, ErrUnreachable) {
 		result.Outcome = Unreachable
-		return c.newest(snapshot, result, err)
+		result, err := c.newest(snapshot, result, err)
+		return result, none, err
 	}
 	if err != nil {
-		return Result{}, err
+		return Result{}, none, err
 	}
 	fresh, err := snapshot.VerifyRevocations(list, signature)
 	if err != nil {
-		return Result{}, err
+		return Result{}, none, err
 	}
 	now := c.clock()
 	age := now.Sub(fresh.IssuedAt())
 	if age < -maxFutureSkew {
-		return Result{}, errors.New("revocation list is issued in the future")
+		return Result{}, none, errors.New("revocation list is issued in the future")
 	}
 	if usable {
 		if fresh.Sequence() < st.known.Sequence() {
-			return Result{}, errors.New("revocation list rollback refused")
+			return Result{}, none, errors.New("revocation list rollback refused")
 		}
 		if fresh.Sequence() == st.known.Sequence() && fresh.Digest() != st.known.Digest() {
-			return Result{}, errors.New("revocation list equivocation refused")
+			return Result{}, none, errors.New("revocation list equivocation refused")
 		}
 	}
 	// stored is the list the directory holds afterwards, read under the lock: a concurrent run
@@ -327,13 +348,13 @@ func (c Checker) Check(ctx context.Context, snapshot releasetrust.Snapshot) (Res
 	// directory already holds this list or a newer one.
 	stored, err := c.persist(snapshot, fresh, list, signature)
 	if err != nil {
-		return Result{}, err
+		return Result{}, none, err
 	}
 	outcome := Checked
 	if now.Sub(stored.IssuedAt()) > MaxListAge {
 		outcome = Stale
 	}
-	return Result{Outcome: outcome, Sequence: stored.Sequence(), Revoked: stored.Revoked()}, c.record(Result{Outcome: outcome, Sequence: stored.Sequence()})
+	return Result{Outcome: outcome, Sequence: stored.Sequence(), Revoked: stored.Revoked()}, fresh, c.record(Result{Outcome: outcome, Sequence: stored.Sequence()})
 }
 
 // newest finishes a result that carries no fresh list (opt-out, or unreachable, the fetch
@@ -465,7 +486,7 @@ func parseStored(raw []byte) (list, signature []byte) {
 // readStored reads the store. Content that cannot be parsed comes back as found with
 // empty bytes, which then fails verification.
 func (c Checker) readStored() (list, signature []byte, found bool, err error) {
-	raw, err := os.ReadFile(filepath.Join(c.Directory, storeFile))
+	raw, err := c.readFile(filepath.Join(c.Directory, storeFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil, false, nil
 	}
@@ -551,7 +572,7 @@ type floorSet struct {
 // readFloors reads every root's floor. Anything but a non-empty set with one valid record
 // per root is malformed.
 func (c Checker) readFloors() ([]floorRecord, error) {
-	raw, err := os.ReadFile(filepath.Join(c.Directory, floorFile))
+	raw, err := c.readFile(filepath.Join(c.Directory, floorFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -651,6 +672,13 @@ func (c Checker) lock() (func(), error) {
 		return nil, errors.New("revocation list state is locked by another run")
 	}
 	return func() { _ = file.Unlock() }, nil
+}
+
+func (c Checker) readFile(path string) ([]byte, error) {
+	if c.read != nil {
+		return c.read(path)
+	}
+	return os.ReadFile(path)
 }
 
 func (c Checker) clock() time.Time {

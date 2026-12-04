@@ -28,9 +28,26 @@ import (
 )
 
 type nativeSecurityHost interface {
+	revocationHost
+	CheckRunning(context.Context, string) error
+}
+
+// revocationHost is the part of the host the revocation check reads. *hostupgrade.Host satisfies it.
+type revocationHost interface {
 	Config() hostupgrade.Config
 	Environment() map[string]string
-	CheckRunning(context.Context, string) error
+	RuntimeUID() int
+}
+
+// hostRevocationState is the revocation check of `hikyo upgrade` and the native security service,
+// both halves. Root keeps its list and floor in the host's private folder, whatever hikyo.env
+// names, and reads the service's folder before the service stops (owner, 2026-12-04). The proxy
+// comes from the host file, or there is none.
+func hostRevocationState(upgrade *config.UpgradeConfiguration, host revocationHost) {
+	c := host.Config()
+	upgrade.RevocationDirectory = c.StateDirectory
+	upgrade.RevocationPeer = &config.RevocationPeer{Directory: c.InstallationDirectory, UID: host.RuntimeUID(), Owner: c.User + ":" + c.Group}
+	upgrade.RevocationProxy = nativeProxySettings(host.Environment())
 }
 
 // nativeSourceEvidenceCommand seeds the release archive of the installed version.
@@ -480,13 +497,12 @@ func (d *nativeSecurityDriver) Prepare(ctx context.Context, target securitymaint
 // comes from the host's own environment (hikyo.env), never the process environment.
 func nativeSecurityRevocationGuard(host nativeSecurityHost) *config.Config {
 	environment := host.Environment()
-	return &config.Config{Upgrade: config.UpgradeConfiguration{
-		StateDirectory:  host.Config().StateDirectory,
+	cfg := &config.Config{Upgrade: config.UpgradeConfiguration{
 		RevocationCheck: environment["HIKYO_UPGRADE_REVOCATION_CHECK"],
 		RevocationURL:   environment["HIKYO_UPGRADE_REVOCATION_URL"],
-		// The proxy comes from the same host file as the policy, not the service's own environment.
-		RevocationProxy: nativeProxySettings(environment),
 	}}
+	hostRevocationState(&cfg.Upgrade, host)
+	return cfg
 }
 
 // nativeProxySettings reads the proxy variables out of the host environment, upper or lower
