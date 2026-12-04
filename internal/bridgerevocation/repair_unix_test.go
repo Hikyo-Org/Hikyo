@@ -3,6 +3,7 @@
 package bridgerevocation_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,6 +29,10 @@ type leftover struct {
 	f       *testfixture.Fixture
 	fetcher *scripted
 	service string
+	// directory, when set, is the folder the check is given instead of service.
+	directory string
+	// refusal, when set, is what Repair returns after it was asked.
+	refusal error
 	asked   []string
 	changed []string
 }
@@ -63,10 +68,17 @@ func (l *leftover) path(name string) string { return filepath.Join(l.service, na
 func (l *leftover) check(t *testing.T, sequence int64, approve bool, repair bool) error {
 	t.Helper()
 	l.fetcher.list, l.fetcher.signature = signedList(t, l.f, sequence)
-	peer := &bridgerevocation.Peer{Directory: l.service, UID: serviceUser, GID: serviceGroup, Owner: "hikyo:hikyo"}
+	directory := l.service
+	if l.directory != "" {
+		directory = l.directory
+	}
+	peer := &bridgerevocation.Peer{Directory: directory, UID: serviceUser, GID: serviceGroup, Owner: "hikyo:hikyo"}
 	if repair {
 		peer.Repair = func(files []string, handOver func() ([]string, error)) error {
 			l.asked = files
+			if l.refusal != nil {
+				return l.refusal
+			}
 			if !approve {
 				return nil
 			}
@@ -129,8 +141,9 @@ func TestARepairHandsRootsFilesToTheServiceAndTheCheckRunsOnThem(t *testing.T) {
 			t.Errorf("%s was not handed over", path)
 		}
 	}
-	if err := l.check(t, 3, true, true); err != nil || l.asked != nil && len(l.changed) != 3 {
-		t.Fatalf("list 3 after the repair: %v", err)
+	l.asked = nil
+	if err := l.check(t, 3, true, true); err != nil || l.asked != nil {
+		t.Fatalf("list 3 after the repair: %v, asked again about %v", err, l.asked)
 	}
 }
 
@@ -180,6 +193,19 @@ func TestARepairTouchesOnlyRootsOwnRegularFiles(t *testing.T) {
 		"another root file renamed to the floor": func(l *leftover, _ string) (string, error) {
 			return stateFiles[1], errorsJoin(os.Remove(l.path(stateFiles[1])), os.WriteFile(l.path(stateFiles[1]), []byte(`{"outcome":"current","sequence":1,"at":"2026-12-04T00:00:00Z"}`), 0o600))
 		},
+		"lock pipe": func(l *leftover, _ string) (string, error) {
+			return stateFiles[2], errorsJoin(os.Remove(l.path(stateFiles[2])), syscall.Mkfifo(l.path(stateFiles[2]), 0o600))
+		},
+		"an empty object as the store": func(l *leftover, _ string) (string, error) {
+			return stateFiles[0], errorsJoin(os.Remove(l.path(stateFiles[0])), os.WriteFile(l.path(stateFiles[0]), []byte(`{}`), 0o600))
+		},
+		"a floor beyond the size limit": func(l *leftover, _ string) (string, error) {
+			raw, err := os.ReadFile(l.path(stateFiles[1]))
+			if err != nil {
+				return "", err
+			}
+			return stateFiles[1], os.WriteFile(l.path(stateFiles[1]), append(raw, []byte(strings.Repeat(" ", 1<<20))...), 0o600)
+		},
 		"a lock with content": func(l *leftover, _ string) (string, error) {
 			return stateFiles[2], os.WriteFile(l.path(stateFiles[2]), []byte("root"), 0o600)
 		},
@@ -212,6 +238,41 @@ func TestARepairTouchesOnlyRootsOwnRegularFiles(t *testing.T) {
 				t.Errorf("the file outside the folder changed: uid %d mode %v", uid, mode)
 			}
 		})
+	}
+}
+
+// A link of the service user in place of its folder is not a folder: nothing behind it is
+// repaired.
+func TestARepairFollowsNoLinkInPlaceOfTheFolder(t *testing.T) {
+	l := newLeftover(t, 1)
+	l.directory = filepath.Join(t.TempDir(), "service")
+	if err := os.Symlink(l.service, l.directory); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Lchown(l.directory, serviceUser, serviceUser); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.check(t, 1, true, true); err == nil || !strings.Contains(err.Error(), "is not a folder owned by hikyo:hikyo") {
+		t.Fatalf("%v", err)
+	}
+	for _, name := range stateFiles {
+		if uid, _ := owner(t, l.path(name)); uid != 0 {
+			t.Errorf("%s behind the link changed owner", name)
+		}
+	}
+}
+
+// A Repair that fails, such as a closed terminal, is the check's refusal and changes nothing.
+func TestAFailedRepairRefuses(t *testing.T) {
+	l := newLeftover(t, 1)
+	l.refusal = errors.New("terminal closed")
+	if err := l.check(t, 1, true, true); !errors.Is(err, l.refusal) {
+		t.Fatalf("%v", err)
+	}
+	for _, name := range stateFiles {
+		if uid, _ := owner(t, l.path(name)); uid != 0 {
+			t.Errorf("%s changed owner", name)
+		}
 	}
 }
 
