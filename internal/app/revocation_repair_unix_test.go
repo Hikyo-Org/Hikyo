@@ -14,7 +14,6 @@ import (
 
 // repairRun records one call of a repair policy.
 type repairRun struct {
-	prompt  string
 	handed  bool
 	err     error
 	logLine string

@@ -81,7 +81,9 @@ func TestRunAutomaticUpgradeLoadsTheHostFilesConfiguration(t *testing.T) {
 			return true
 		})
 	}
-	want := []string{"cfg = loadAutomaticConfiguration(host)"}
+	// The one field set after loading is the repair policy of root's files in the service folder
+	// (owner's answer 3), which no environment supplies.
+	want := []string{"cfg = loadAutomaticConfiguration(host)", "cfg.Upgrade.RevocationPeer.Repair = serviceFileRepair(sourceGuard != nil, confirm, cfg.Upgrade.RevocationPeer.Owner)"}
 	if !slices.Equal(loads, want) {
 		t.Fatalf("RunAutomaticUpgrade loads its configuration by %q, want %q", loads, want)
 	}
