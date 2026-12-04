@@ -1,4 +1,4 @@
-[
+        [
   {
     "engine": "postgres",
     "name": "AdapterHealthCounts",
@@ -143,7 +143,7 @@
     "engine": "postgres",
     "name": "BindRemotePairedConnection",
     "annotation": "authn-resolution",
-    "hash": "ae948c4073f10b4cb9e67880901e18b9035687eb1c8f3e11a3b156c5c6a5634c",
+    "hash": "45fafc0e9829fb896a57bc21750fc6ded007db6ece11ce69b2626be5344a223a",
     "reason": "Enrollment permanently marks this connection proof-bound; ordinary bearer resolution must reject it."
   },
   {
@@ -214,10 +214,10 @@
   },
   {
     "engine": "postgres",
-    "name": "ClaimRemotePairingAttempt",
+    "name": "ClaimRemotePairingCode",
     "annotation": "authn-resolution",
-    "hash": "791b9c8419061eb08cd51c34d7885c555ab3c76764da904987942233616341d9",
-    "reason": "Each valid capability admits at most eight expensive PAKE attempts across all nodes."
+    "hash": "48ef9cf6a079e1f4851a5995b83f056a46fca7aea631c85ea700872bcd7b35a0",
+    "reason": "A pairing code opens at most one invitation, ever; the verifier of a 256-bit random value is not reversible."
   },
   {
     "engine": "postgres",
@@ -334,13 +334,6 @@
     "annotation": "authn-resolution",
     "hash": "fa06314989b112a991ef6fb1d21667a7d6c354fa07bdde2e1afc941c097e74a5",
     "reason": "A verified signup bearer is CAS-consumed by its row id and verifier inside the account-creation transaction."
-  },
-  {
-    "engine": "postgres",
-    "name": "ConsumeRemotePairingExchange",
-    "annotation": "authn-resolution",
-    "hash": "fcb239e1b5c70d96cc8d828dad3fb63e22c43d7995bde26adf570dd76ca263a6",
-    "reason": "Exchanges can be consumed once even when two nodes receive the same finish concurrently."
   },
   {
     "engine": "postgres",
@@ -659,13 +652,6 @@
   },
   {
     "engine": "postgres",
-    "name": "CountLiveRemotePairingExchanges",
-    "annotation": "authn-resolution",
-    "hash": "23f6b6b0afefb41caa48a640f309546cc05c82f3de4bb804301aa7b87f4874fb",
-    "reason": "Bound outstanding PAKE sessions per invitation before expensive server state creation."
-  },
-  {
-    "engine": "postgres",
     "name": "CountLiveRemotePairingInvites",
     "annotation": "authn-resolution",
     "hash": "2797e5a0f1a4413e5c157aa184a942781d035802b274c2c4dbad56345182007f",
@@ -775,13 +761,6 @@
     "name": "CreateRemote",
     "annotation": "instance-scoped",
     "hash": "1a1b8110c33878fac6d1d02b3259d4696c4083380d4eb58c1cf4df9be4bb3ea1"
-  },
-  {
-    "engine": "postgres",
-    "name": "CreateRemotePairingExchange",
-    "annotation": "authn-resolution",
-    "hash": "b027cde468768aab2b3dceca6103b89090f4b1614f203c63720c98eeb11b32fc",
-    "reason": "Persist sealed PAKE exchange state so continuation works across server nodes."
   },
   {
     "engine": "postgres",
@@ -1424,7 +1403,7 @@
     "engine": "postgres",
     "name": "GetOpsDiagnostics",
     "annotation": "instance-scoped",
-    "hash": "a802e9ed5095b702172266766e4e06b874a5533c361ae6482cbd8fadcb9f44c3"
+    "hash": "e309719bf940b4b871dfa54070eb7a114a9b3cb8ff784cfbab581b23ac7464c2"
   },
   {
     "engine": "postgres",
@@ -2263,6 +2242,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ListPairedConnectionsForReencrypt",
+    "annotation": "authn-resolution",
+    "hash": "808ff0063529ea1c6e02f298e4a504a85dadba39b185bb8e4e0d66a869f3b405",
+    "reason": "Instance reencrypt authorization precedes this bounded ciphertext scan; the proof-gated repository verifies the exact transaction and operation."
+  },
+  {
+    "engine": "postgres",
     "name": "ListPairingExchangesForReencrypt",
     "annotation": "authn-resolution",
     "hash": "7b44a3c1f2f2d8db47df476c5f8a899513309b86a72b55e3bf627f0e84b05ff5",
@@ -2343,7 +2329,7 @@
     "name": "ListRemotePairingInvites",
     "annotation": "authn-resolution",
     "hash": "874125882105fab9c9aed392536543949642f5e2a6540ea3b83054da1bfd2048",
-    "reason": "Authorized instance custody listing returns metadata through its caller, never capability or PAKE records."
+    "reason": "Authorized instance custody listing returns metadata through its caller, never capability or code records."
   },
   {
     "engine": "postgres",
@@ -3240,6 +3226,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ReencryptPairedConnections",
+    "annotation": "authn-resolution",
+    "hash": "2307a488826a46668de574a4a30c2c1e7c541660b9f93ca753da01db157a4578",
+    "reason": "Instance reencrypt authorization precedes ciphertext replacement guarded by the old blob; no pairing consent or credential authority is widened."
+  },
+  {
+    "engine": "postgres",
     "name": "ReencryptPairingExchanges",
     "annotation": "authn-resolution",
     "hash": "99f56384c951eceba6e6e75c506b55158056746fc5e8f22eeaa0c9784dd0f71a",
@@ -3311,24 +3304,10 @@
   },
   {
     "engine": "postgres",
-    "name": "RemotePairingExchangeByID",
-    "annotation": "authn-resolution",
-    "hash": "ec1966b5ae8a64b3bf1e00b64a31b2e34c0f8017599bb348ee23534de62cb57e",
-    "reason": "Resolve bounded exchange state before atomic invitation consumption."
-  },
-  {
-    "engine": "postgres",
     "name": "RemotePairingInviteByCapability",
     "annotation": "authn-resolution",
     "hash": "c9dc14d7b8078ce65e77a394d5060391eea81bbf2f130cf3e7de9fadf4da076a",
-    "reason": "Resolve the unguessable invitation capability before invoking PAKE."
-  },
-  {
-    "engine": "postgres",
-    "name": "RemotePairingInviteByID",
-    "annotation": "authn-resolution",
-    "hash": "f3fe60c681859909c437cd5818960c21744d45c95a1f422d02ff2cc31c244fb5",
-    "reason": "Exchange continuation resolves its recorded invitation inside the consuming transaction."
+    "reason": "Resolve the unguessable invitation capability before touching sealed state."
   },
   {
     "engine": "postgres",
@@ -4068,7 +4047,7 @@
     "engine": "sqlite",
     "name": "BindRemotePairedConnection",
     "annotation": "authn-resolution",
-    "hash": "ae948c4073f10b4cb9e67880901e18b9035687eb1c8f3e11a3b156c5c6a5634c",
+    "hash": "45fafc0e9829fb896a57bc21750fc6ded007db6ece11ce69b2626be5344a223a",
     "reason": "Enrollment permanently marks this connection proof-bound; ordinary bearer resolution must reject it."
   },
   {
@@ -4132,10 +4111,10 @@
   },
   {
     "engine": "sqlite",
-    "name": "ClaimRemotePairingAttempt",
+    "name": "ClaimRemotePairingCode",
     "annotation": "authn-resolution",
-    "hash": "791b9c8419061eb08cd51c34d7885c555ab3c76764da904987942233616341d9",
-    "reason": "Each valid capability admits at most eight expensive PAKE attempts across all nodes."
+    "hash": "48ef9cf6a079e1f4851a5995b83f056a46fca7aea631c85ea700872bcd7b35a0",
+    "reason": "A pairing code opens at most one invitation, ever; the verifier of a 256-bit random value is not reversible."
   },
   {
     "engine": "sqlite",
@@ -4252,13 +4231,6 @@
     "annotation": "authn-resolution",
     "hash": "fe3b6b0081aeec032b0d163cfd12c2f231223e9d162857b4e570381a80b7512a",
     "reason": "A verified signup bearer is CAS-consumed by its row id and verifier inside the account-creation transaction."
-  },
-  {
-    "engine": "sqlite",
-    "name": "ConsumeRemotePairingExchange",
-    "annotation": "authn-resolution",
-    "hash": "fcb239e1b5c70d96cc8d828dad3fb63e22c43d7995bde26adf570dd76ca263a6",
-    "reason": "Exchanges can be consumed once even when two nodes receive the same finish concurrently."
   },
   {
     "engine": "sqlite",
@@ -4549,13 +4521,6 @@
   },
   {
     "engine": "sqlite",
-    "name": "CountLiveRemotePairingExchanges",
-    "annotation": "authn-resolution",
-    "hash": "23f6b6b0afefb41caa48a640f309546cc05c82f3de4bb804301aa7b87f4874fb",
-    "reason": "Bound outstanding PAKE sessions per invitation before expensive server state creation."
-  },
-  {
-    "engine": "sqlite",
     "name": "CountLiveRemotePairingInvites",
     "annotation": "authn-resolution",
     "hash": "2797e5a0f1a4413e5c157aa184a942781d035802b274c2c4dbad56345182007f",
@@ -4665,13 +4630,6 @@
     "name": "CreateRemote",
     "annotation": "instance-scoped",
     "hash": "b49c203a3c38607420b2ec4dc18592cd9f172ab7863f56c08a6ff6b90d898dae"
-  },
-  {
-    "engine": "sqlite",
-    "name": "CreateRemotePairingExchange",
-    "annotation": "authn-resolution",
-    "hash": "b027cde468768aab2b3dceca6103b89090f4b1614f203c63720c98eeb11b32fc",
-    "reason": "Persist sealed PAKE exchange state so continuation works across server nodes."
   },
   {
     "engine": "sqlite",
@@ -5314,7 +5272,7 @@
     "engine": "sqlite",
     "name": "GetOpsDiagnostics",
     "annotation": "instance-scoped",
-    "hash": "02e196d1a8a8e6e0deaba49cd10fe2169a6fd1d83eb44a2c69bd258413afc2f6"
+    "hash": "fb63eb5ab47a66f16a1e5fb3bad37c66a895ea25719354040c2751e2856af3e0"
   },
   {
     "engine": "sqlite",
@@ -6153,6 +6111,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "ListPairedConnectionsForReencrypt",
+    "annotation": "authn-resolution",
+    "hash": "808ff0063529ea1c6e02f298e4a504a85dadba39b185bb8e4e0d66a869f3b405",
+    "reason": "Instance reencrypt authorization precedes this bounded ciphertext scan; the proof-gated repository verifies the exact transaction and operation."
+  },
+  {
+    "engine": "sqlite",
     "name": "ListPairingExchangesForReencrypt",
     "annotation": "authn-resolution",
     "hash": "7b44a3c1f2f2d8db47df476c5f8a899513309b86a72b55e3bf627f0e84b05ff5",
@@ -6233,7 +6198,7 @@
     "name": "ListRemotePairingInvites",
     "annotation": "authn-resolution",
     "hash": "874125882105fab9c9aed392536543949642f5e2a6540ea3b83054da1bfd2048",
-    "reason": "Authorized instance custody listing returns metadata through its caller, never capability or PAKE records."
+    "reason": "Authorized instance custody listing returns metadata through its caller, never capability or code records."
   },
   {
     "engine": "sqlite",
@@ -7130,6 +7095,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "ReencryptPairedConnections",
+    "annotation": "authn-resolution",
+    "hash": "2307a488826a46668de574a4a30c2c1e7c541660b9f93ca753da01db157a4578",
+    "reason": "Instance reencrypt authorization precedes ciphertext replacement guarded by the old blob; no pairing consent or credential authority is widened."
+  },
+  {
+    "engine": "sqlite",
     "name": "ReencryptPairingExchanges",
     "annotation": "authn-resolution",
     "hash": "99f56384c951eceba6e6e75c506b55158056746fc5e8f22eeaa0c9784dd0f71a",
@@ -7201,24 +7173,10 @@
   },
   {
     "engine": "sqlite",
-    "name": "RemotePairingExchangeByID",
-    "annotation": "authn-resolution",
-    "hash": "ec1966b5ae8a64b3bf1e00b64a31b2e34c0f8017599bb348ee23534de62cb57e",
-    "reason": "Resolve bounded exchange state before atomic invitation consumption."
-  },
-  {
-    "engine": "sqlite",
     "name": "RemotePairingInviteByCapability",
     "annotation": "authn-resolution",
     "hash": "c9dc14d7b8078ce65e77a394d5060391eea81bbf2f130cf3e7de9fadf4da076a",
-    "reason": "Resolve the unguessable invitation capability before invoking PAKE."
-  },
-  {
-    "engine": "sqlite",
-    "name": "RemotePairingInviteByID",
-    "annotation": "authn-resolution",
-    "hash": "f3fe60c681859909c437cd5818960c21744d45c95a1f422d02ff2cc31c244fb5",
-    "reason": "Exchange continuation resolves its recorded invitation inside the consuming transaction."
+    "reason": "Resolve the unguessable invitation capability before touching sealed state."
   },
   {
     "engine": "sqlite",

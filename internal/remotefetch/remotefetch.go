@@ -34,6 +34,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/pairing"
 	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
@@ -220,46 +221,14 @@ func New(cfg Config) (*Client, error) {
 // remote on a LAN address with a private CA work without weakening anything.
 // The verification below is mandatory, not optional: an empty chain fails.
 func (c *Client) httpClient(pin string) *http.Client {
-	dialer := &net.Dialer{Timeout: c.cfg.Deadline}
 
 	transport := &http.Transport{
 		// A transport is scoped to one Directory call because its pin is scoped
 		// to one remote. Keeping an idle pool on that short-lived transport
 		// would orphan the successful TLS or CONNECT socket after the response.
 		DisableKeepAlives: true,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			// Counted here, at the one place a connection is actually
-			// originated, so the instrumentation cannot be bypassed by a
-			// different call path.
-			if c.cfg.Proxy != nil {
-				return c.dialThroughProxy(ctx, addr)
-			}
-			dials.Add(1)
-			// Private-range targets are explicitly PERMITTED: remotes on LAN
-			// addresses are the homelab's normal case. Rebinding is defeated by
-			// the pin rather than by an address filter — a rebound host cannot
-			// present the pinned key — and an address filter would break the
-			// deployment this product is built for.
-			return dialer.DialContext(ctx, network, addr)
-		},
-		TLSClientConfig: &tls.Config{
-			MinVersion: tls.VersionTLS12,
-			// See the doc comment: the pin is the trust root, not the CA.
-			InsecureSkipVerify: true,
-			VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-				if len(rawCerts) == 0 {
-					return ErrPinMismatch
-				}
-				leaf, err := x509.ParseCertificate(rawCerts[0])
-				if err != nil {
-					return ErrPinMismatch
-				}
-				if SPKIFingerprint(leaf) != pin {
-					return ErrPinMismatch
-				}
-				return nil
-			},
-		},
+		DialContext:       c.dial,
+		TLSClientConfig:   pinnedTLS(pin),
 		// Proxy is deliberately NIL even when a proxy is configured. Go applies
 		// ONE TLSClientConfig to both hops, so with the pinned config above the
 		// proxy's own certificate would be compared against the REMOTE's SPKI
@@ -282,6 +251,45 @@ func (c *Client) httpClient(pin string) *http.Client {
 		// A redirect is a fetch failure by name, never followed.
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return errRedirect
+		},
+	}
+}
+
+// dial originates the one connection a pinned request uses.
+func (c *Client) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	// Counted here, at the one place a connection is actually originated, so
+	// the instrumentation cannot be bypassed by a different call path.
+	if c.cfg.Proxy != nil {
+		return c.dialThroughProxy(ctx, addr)
+	}
+	dials.Add(1)
+	// Private-range targets are explicitly PERMITTED: remotes on LAN addresses
+	// are the homelab's normal case. Rebinding is defeated by the pin rather
+	// than by an address filter: a rebound host cannot present the pinned key,
+	// and an address filter would break the deployment this product is built
+	// for.
+	return (&net.Dialer{Timeout: c.cfg.Deadline}).DialContext(ctx, network, addr)
+}
+
+// pinnedTLS is the one pin-verifying client configuration. The doc comment on
+// httpClient explains why the pin replaces chain validation.
+func pinnedTLS(pin string) *tls.Config {
+	return &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		// See the doc comment: the pin is the trust root, not the CA.
+		InsecureSkipVerify: true,
+		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+			if len(rawCerts) == 0 {
+				return ErrPinMismatch
+			}
+			leaf, err := x509.ParseCertificate(rawCerts[0])
+			if err != nil {
+				return ErrPinMismatch
+			}
+			if SPKIFingerprint(leaf) != pin {
+				return ErrPinMismatch
+			}
+			return nil
 		},
 	}
 }
@@ -420,6 +428,8 @@ func ClassifyError(err error, statusCode int) Outcome {
 		return OutcomePinMismatch
 	case errors.Is(err, errRedirect) || (err != nil && strings.Contains(err.Error(), errRedirect.Error())):
 		return OutcomeRedirectRefused
+	case errors.Is(err, pairing.ErrInvalidProof):
+		return OutcomeCredentialRejected
 	case err != nil:
 		return OutcomeUnreachable
 	case statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden:

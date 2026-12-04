@@ -164,16 +164,14 @@ func checkNoSyncCommitDowngrade(src source, repoRoot string, exts []string) []st
 // the wording to human disposition.
 var ResolutionSurfaceWriters = map[string]bool{
 	// #1034 approved bounded singleton accounting, with atomic append-only seals.
-	"UpdateRequestRefusals":        true,
-	"ClaimRemotePairingAttempt":    true,
-	"CreateRemotePairingInvite":    true,
-	"RevokeRemotePairingInvite":    true,
-	"ConsumeRemotePairingInvite":   true,
-	"CreateRemotePairingExchange":  true,
-	"ConsumeRemotePairingExchange": true,
-	"BindRemotePairedConnection":   true,
-	"ClaimRemotePairingReplay":     true,
-	"PruneRemotePairingState":      true,
+	"UpdateRequestRefusals":      true,
+	"CreateRemotePairingInvite":  true,
+	"RevokeRemotePairingInvite":  true,
+	"ConsumeRemotePairingInvite": true,
+	"BindRemotePairedConnection": true,
+	"ClaimRemotePairingReplay":   true,
+	"ClaimRemotePairingCode":     true,
+	"PruneRemotePairingState":    true,
 
 	"CreateCLILogin": true, "ApproveCLILogin": true, "PollCLILogin": true, "ConsumeCLILogin": true, "PruneCLILogins": true,
 

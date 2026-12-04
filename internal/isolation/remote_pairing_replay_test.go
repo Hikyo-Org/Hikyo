@@ -1,9 +1,7 @@
 package isolation
 
 import (
-	"crypto/ed25519"
 	"errors"
-	"net/http"
 	"testing"
 	"time"
 
@@ -20,54 +18,26 @@ func TestRemotePairingReplayAdmissionIsolatesPeers(t *testing.T) {
 	db := seededDB(t, openSQLite)
 	now := time.Now().UTC()
 	i := newPairingInstance(t, db, func() time.Time { return now })
-	enroll := func() (string, ed25519.PrivateKey) {
-		const phrase = "independent peers"
-		created := i.invite(t, phrase)
-		key, public := pairingTestKey(t)
-		started, err := i.service.Start(t.Context(), decodePairingBundle(t, created).Capability, public)
-		if err != nil {
-			t.Fatal(err)
-		}
-		message, proof := pairingFinishFixture(t, phrase, started, key, now)
-		finished, err := i.service.Finish(t.Context(), started.Exchange, message, proof)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return finished.Credential, key
-	}
-	attackerToken, attackerKey := enroll()
-	healthyToken, healthyKey := enroll()
-	public, err := pairing.PublicJWK(attackerKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	thumbprint, err := pairing.PublicKeyThumbprint(public)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = db.SQLiteWrite().ExecContext(t.Context(), `
+	attacker := i.enroll(t, i.service)
+	healthy := i.enroll(t, i.service)
+	_, err := db.SQLiteWrite().ExecContext(t.Context(), `
 		WITH RECURSIVE entries(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM entries WHERE n<?)
 		INSERT INTO remote_pairing_replays(thumbprint,jti_verifier,expires_at)
-		SELECT ?,randomblob(32),? FROM entries`, authz.ReplayKeyLimit, thumbprint, now.Add(pairing.MaxProofAge+pairing.MaxFutureSkew).Format(time.RFC3339Nano))
+		SELECT ?,randomblob(32),? FROM entries`, authz.ReplayKeyLimit, "v2:"+attacker.id, now.Add(pairing.MaxProofAge+pairing.MaxFutureSkew).Format(time.RFC3339Nano))
 	if err != nil {
 		t.Fatal(err)
 	}
-	makeProof := func(token string, key ed25519.PrivateKey) string {
-		proof, err := pairing.GenerateDPoP(key, pairing.DPoPClaims{Method: http.MethodGet,
-			URL: i.server.URL + "/api/v1/instance/directory", AccessToken: token, IssuedAt: now})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return proof
-	}
-	if _, err := i.workspace.Serve(t.Context(), service.PairedConnectionActor(attackerToken, makeProof(attackerToken, attackerKey))); !errors.Is(err, domain.ErrLimitExceeded) {
+	if _, err := i.workspace.Serve(t.Context(), attacker.actor(t, i.server.URL, now)); !errors.Is(err, domain.ErrLimitExceeded) {
 		t.Fatalf("saturated peer admission = %v, want limit exceeded", err)
 	}
-	proof := makeProof(healthyToken, healthyKey)
-	if _, err := i.workspace.Serve(t.Context(), service.PairedConnectionActor(healthyToken, proof)); err != nil {
+	admitted := healthy.proof(t, i.server.URL, testBinding, now)
+	present := func() service.Actor {
+		return service.PairedConnectionActor(healthy.token, &service.PairedRequest{Proof: admitted, Binding: testBinding})
+	}
+	if _, err := i.workspace.Serve(t.Context(), present()); err != nil {
 		t.Fatalf("one peer's replay history denied an unrelated healthy peer: %v", err)
 	}
-	if _, err := i.workspace.Serve(t.Context(), service.PairedConnectionActor(healthyToken, proof)); !errors.Is(err, domain.ErrUnauthenticated) {
+	if _, err := i.workspace.Serve(t.Context(), present()); !errors.Is(err, domain.ErrUnauthenticated) {
 		t.Fatalf("previously admitted proof = %v, want replay refusal", err)
 	}
 	// Many independent keys can still reach the installation's hard ceiling.
@@ -80,12 +50,12 @@ func TestRemotePairingReplayAdmissionIsolatesPeers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := i.workspace.Serve(t.Context(), service.PairedConnectionActor(healthyToken, makeProof(healthyToken, healthyKey))); !errors.Is(err, domain.ErrLimitExceeded) {
+	if _, err := i.workspace.Serve(t.Context(), healthy.actor(t, i.server.URL, now)); !errors.Is(err, domain.ErrLimitExceeded) {
 		t.Fatalf("global replay ceiling = %v, want limit exceeded", err)
 	}
 	// Expired records free admission; no live record is evicted to do so.
 	now = now.Add(71 * time.Second)
-	if _, err := i.workspace.Serve(t.Context(), service.PairedConnectionActor(attackerToken, makeProof(attackerToken, attackerKey))); err != nil {
+	if _, err := i.workspace.Serve(t.Context(), attacker.actor(t, i.server.URL, now)); err != nil {
 		t.Fatalf("expired replay history still denied its peer: %v", err)
 	}
 }

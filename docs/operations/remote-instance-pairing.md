@@ -1,8 +1,7 @@
-# Pair remote instances with a phrase
+# Pair remote instances with a pairing code
 
-This feature is implemented on the current branch. It is not yet a released
-contract. The [design proposal](../adr/remote-instance-pairing.md) records its
-security profile and outstanding maintainer review.
+This describes [pairing protocol v2](../security/pqc/pairing-v2.md). The
+[pairing ADR](../adr/remote-instance-pairing.md) records the original profile.
 
 Pairing connects a viewing instance to a serving instance's directory. Each
 operator needs `instance-config` on their own instance. A successful pairing
@@ -15,18 +14,26 @@ standalone client app is not required. Dedicated desktop and mobile clients
 are future work. The invitation format and remote exchange are separate from
 the local instance's storage and can be reused by those clients.
 
+## Requirements
+
+- Both instances must run a release with protocol v2.
+- The requesting instance must reach the serving instance over TLS 1.3 with
+  `X25519MLKEM768`, and that TLS connection must **end on the serving Hikyo
+  listener**. A reverse proxy or load balancer that terminates TLS in front of the
+  serving instance, or an egress proxy that intercepts TLS, breaks both pairing
+  and later directory fetches. TCP (layer 4) passthrough and an HTTPS `CONNECT`
+  egress proxy work.
+
 ## Browser flow
 
-1. On the viewing instance, open **Remotes** and the phrase-pairing panel.
-   Choose **Use my own password or phrase**, or generate a phrase with the
-   word count you prefer. Four- or five-character custom passwords are allowed;
-   generated phrases default to six words. Keep that page open. Preparation
-   does not contact the serving instance.
-2. Share only the phrase with the serving administrator outside Hikyo. Use a
+1. On the viewing instance, open **Remotes** and choose **Pair a remote**, then
+   **Generate pairing code**. Keep that page open. Preparation does not contact the
+   serving instance.
+2. Share only the pairing code with the serving administrator outside Hikyo. Use a
    channel appropriate for granting this access. Never share the private local
    continuation.
 3. On the serving instance, its administrator opens **Remotes** and creates an
-   invitation using that phrase, a peer label, and expiry settings. Check the
+   invitation using that code, a peer label, and expiry settings. Check the
    read-only **Connects to** address. Hikyo uses its configured public origin
    and resolves the certificate fingerprint automatically.
 4. The administrator returns the invitation text or its QR encoding. In the
@@ -43,18 +50,13 @@ are never uploaded. Input images are limited to 8 MB and 16 million pixels.
 Scanning or importing an invitation fills the form without redeeming it;
 the connection starts only after **Connect remote**.
 
-Case and spaces are significant: the administrator must enter the exact same
-secret. The browser fields accept one line and reject multiline pastes before
-the browser can strip line breaks. CLI hidden prompts also read one line and
-process terminal control characters; use a secret that both operators can enter
-unchanged. Arbitrary multiline/control-character UTF-8 secrets are API-only.
-Short passwords are easier to guess if the invitation leaks; an immediate
-pairing window does not change that. The invitation remains independently
-random and admits at most eight starts.
-Custom secrets have a 4,096-byte UTF-8 resource bound; generated phrases allow
-1 through 128 words. No minimum password strength is enforced.
+The code is 14 groups of 4 characters, generated from 256 random bits. Case,
+spaces and hyphens do not matter, and `O`, `I` and `L` are read as `0` and `1`. A
+checksum catches typing errors. Custom passwords and word phrases are not
+accepted. A code opens one invitation, and an invitation admits exactly one
+redemption attempt.
 
-The phrase and invitation are separate artifacts. The invitation contains the
+The code and invitation are separate artifacts. The invitation contains the
 approved origin and fingerprint, so its authenticity matters. Hikyo verifies
 that fingerprint before sending any pairing HTTP request. QR is an alternative
 encoding of the invitation, with the same trust requirements.
@@ -77,13 +79,14 @@ is sent during discovery. A configured directory egress proxy is honored.
 Discovery runs only after an administrator creates an invitation; opening the
 panel, listing invitations, preparing a request, or starting Hikyo does not probe.
 
-If the reverse proxy uses a self-signed certificate, or the server cannot reach
-its own public endpoint, set `HIKYO_PAIRING_SPKI_PIN` in instance settings through
-the existing configuration validation and Apply workflow. This optional setting
-is the trusted fingerprint of the external HTTPS endpoint, applies to new
-invitations, and takes precedence over automatic resolution. Remove it to resume
-discovery. Certificate verification is never silently disabled. If the external
-TLS key changes, create a fresh invitation and pair again.
+If the server cannot reach its own public endpoint to discover the certificate,
+set `HIKYO_PAIRING_SPKI_PIN` in instance settings through the existing
+configuration validation and Apply workflow. This optional setting is the trusted
+fingerprint of the external HTTPS endpoint, applies to new invitations, and takes
+precedence over automatic resolution. Remove it to resume discovery. It does not
+make a TLS-terminating proxy pairable. The fingerprint is checked when the
+invitation is redeemed; later v2 directory fetches are authenticated by the
+pairing key instead, so a changed certificate does not require pairing again.
 
 Upgrading an existing managed instance adds the optional fingerprint declaration
 without setting a value. Automatic discovery remains the default, and any
@@ -102,13 +105,12 @@ openssl x509 -in serving-certificate.pem -pubkey -noout |
 ```
 
 The result is a 44-character base64 fingerprint. Use the certificate deployed
-at the HTTPS endpoint the requester will reach. A different certificate at an
-internal Hikyo listener will not identify a TLS-terminating reverse proxy.
+at the HTTPS endpoint the requester will reach.
 
 Browser pairing state is held in memory and clears when the page is closed,
 the session changes, or preparation expires. Hidden disclosures can be shown
 again while their pending state remains valid. A discarded or expired local
-preparation requires a new phrase and invitation.
+preparation requires a new code and invitation.
 
 ## CLI flow
 
@@ -124,27 +126,10 @@ On the requesting operator's machine:
 hikyo remote-pairing prepare --context viewing --output-file pairing-request.json
 ```
 
-To choose your own password or phrase, use a hidden terminal prompt:
-
-```sh
-hikyo remote-pairing prepare --context viewing --custom-secret \
-  --output-file pairing-request.json
-```
-
-To select a generated phrase length instead, use `--words`, for example:
-
-```sh
-hikyo remote-pairing prepare --context viewing --words 4 \
-  --output-file pairing-request.json
-```
-
-Choose one preparation command. `--custom-secret` and `--words` are mutually
-exclusive. Secret values are never command arguments.
-
-The command writes a private JSON file containing the phrase, encrypted
-`requester_state`, and expiry. Read it locally and share only `phrase` with the
-serving administrator. Do not send the whole file. The continuation is bound
-to the creating principal and viewing instance.
+The command writes a private JSON file containing the pairing code (in the
+`phrase` field), encrypted `requester_state`, and expiry. Read it locally and
+share only `phrase` with the serving administrator. Do not send the whole file.
+The continuation is bound to the creating principal and viewing instance.
 
 On the serving operator's machine, create an invitation using the serving
 instance's configured public HTTPS address and automatic certificate identity:
@@ -156,7 +141,7 @@ hikyo remote-invite create --context serving \
   --output-file pairing-invitation.txt
 ```
 
-The phrase is requested through a hidden terminal prompt. The command writes
+The pairing code is requested through a hidden terminal prompt. The command writes
 the invitation to a private file and prints only metadata. Return the file
 through an approved channel. On the requesting machine, preserve private file
 ownership and permissions after transfer, then accept:
@@ -168,7 +153,7 @@ hikyo remote list --context viewing
 ```
 
 The new remote should show a reachable directory and the serving identity.
-Omitting either input-file option uses a hidden terminal prompt. Phrases,
+Omitting either input-file option uses a hidden terminal prompt. Pairing codes,
 continuations, and invitation values are never accepted as command arguments.
 Remove temporary private files after successful pairing or abandonment.
 
@@ -179,26 +164,47 @@ hikyo remote-invite list --context serving
 hikyo remote-invite revoke --context serving --id INVITATION_ID
 ```
 
-The list returns metadata only. Invitation lifetime is at most one hour;
-the local preparation lasts one hour. Each exchange lasts two minutes and an
-invitation admits at most eight starts over its lifetime. Expiry, revocation,
-consumption, or exhausted attempts require a new invitation. Connection
-credentials are finite and subject to the existing credential policy.
+The list returns metadata only. Invitation lifetime is at most one hour and the
+local preparation lasts one hour. Expiry, revocation or any redemption attempt
+requires a new code and invitation. Connection credentials are finite and subject
+to the existing credential policy.
+
+## Re-pairing protocol v1 connections
+
+Connections paired before protocol v2 keep working, but their proofs are classical
+(Ed25519). Each side logs a warning once per process. On the serving instance,
+operational diagnostics report finding `pairing-protocol`: a warning while any
+live v1 connection remains, and an error ("Degraded") from 2027-06-02. The viewing
+instance has no diagnostics finding; check its logs.
+
+Upgrade both instances first. Pending v1 invitations are deleted by the upgrade
+and pending v1 preparations are refused. Then, for each v1 connection:
+
+1. On the viewing instance, remove the remote
+   (`hikyo remote remove NAME --context viewing`, or **Remotes**).
+2. Pair again with the browser or CLI flow above.
+3. On the serving instance, revoke the old connection
+   (`hikyo remote-credential list`, then
+   `hikyo remote-credential revoke --id CONNECTION_ID --context serving`).
+   Revoking it is what clears the diagnostics finding.
+
+If the serving instance is behind a TLS-terminating proxy, change the proxy to TCP
+passthrough before removing the working v1 remote.
 
 ## Revocation and recovery
 
-A redeemed invitation creates a normal directory connection entry, bound to
-the enrolled signing key. Revoke that connection in the serving instance's
-connection credential panel, or with `remote-credential revoke`. Revoking an
-invitation after consumption does not revoke the connection it created.
-Removing a viewing-side remote deletes the local credential and key; it does
-not revoke serving-side authority.
+A redeemed invitation creates a normal directory connection entry, bound to a
+pairing key that both instances derived and neither transmitted. Revoke that
+connection in the serving instance's connection credential panel, or with
+`remote-credential revoke`. Revoking an invitation after consumption does not
+revoke the connection it created. Removing a viewing-side remote deletes the local
+credential and key; it does not revoke serving-side authority.
 
-Losing the requesting private key requires pairing again. It cannot be
-reconstructed from the phrase. A supported restore invalidates prior
-invitations, exchanges and credentials, and discards stored foreign remotes.
+Losing the viewing side's stored credential requires pairing again. A supported
+restore invalidates prior invitations and credentials, and discards stored foreign
+remotes.
 
-Someone who obtains both the phrase and invitation before redemption can
-pair first. Once enrolled, stealing the connection token alone is insufficient:
-each directory request must also prove possession of its independent private
-key. Compromise of the viewing host can expose both.
+Someone who obtains both the code and invitation before redemption can pair first.
+Once enrolled, the connection token alone is useless: each directory request must
+also prove the pairing key on that very TLS connection, and the answer must prove
+it back. Compromise of either host's keyring exposes the key.

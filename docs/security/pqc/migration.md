@@ -165,6 +165,10 @@ Accepted as recommended on 2026-11-02. Owner: Marc Went. Not operative; see the
 
 ### Pairing and remote proofs (I20)
 
+Superseded for new pairings by the amended DEC-13 (2026-12-04):
+[pairing protocol v2](pairing-v2.md). The text below describes protocol v1, which
+now covers only connections paired earlier.
+
 2048-bit SRP and Ed25519 DPoP; no standards-backed maintained PQ PAKE in the
 pinned dependencies; `go-jose` was v4.1.6 at decision time (no ML-DSA); `dev`
 now pins v4.1.9, which has ML-DSA since v4.1.8 (Go 1.27 only), but Hikyo's key

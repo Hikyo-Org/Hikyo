@@ -940,6 +940,10 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
+  - target: $['components']['schemas']['DirectoryListing']['properties']['pairing_proof']
+    update:
+      x-omitempty: false
+      x-omitzero: true
   - target: $['components']['schemas']['Remote']['properties']['observed_at','stale_for_seconds','identity','version','org_count','project_count','orgs']
     update:
       x-omitempty: false

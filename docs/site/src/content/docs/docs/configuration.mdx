@@ -39,7 +39,7 @@ Do not use `--dev` for real secret material or any non-loopback deployment.
 | `HIKYO_TRUSTED_PROXY_CIDRS` | Alternative proxy mode for a non-loopback plaintext public listener. |
 | `HIKYO_ADAPTER_EGRESS_POLICY_FILE` | Optional startup-only adapter origin-to-CIDR exception policy, for any provider. |
 | `HIKYO_ADAPTER_AWS_WORKLOAD_IDENTITY` | `allow` lets AWS Secrets Manager adapters use this node's own AWS identity (`ambient`, `assume-role`, `web-identity`). Default `deny`: only static access keys are accepted. |
-| `HIKYO_DIRECTORY_PROXY` | Optional HTTPS forward proxy for outbound traffic to connected instances (directory-tier remotes and pairing). Must be an `https` URL naming a host; default is direct egress. Treated as a secret because the URL may carry credentials. The process environment's `HTTP_PROXY` is never consulted. |
+| `HIKYO_DIRECTORY_PROXY` | Optional HTTPS forward proxy for outbound traffic to connected instances (directory-tier remotes and pairing). Must be an `https` URL naming a host; default is direct egress. Treated as a secret because the URL may carry credentials. The process environment's `HTTP_PROXY` is never consulted. A proxy that intercepts TLS breaks pairing and paired directory fetches; it must tunnel with `CONNECT`. |
 | `HIKYO_ENCRYPTED_WEBHOOK_FILE` | Optional startup-only registry of encrypted webhook receivers; see below. The deprecated name `HIKYO_SEALED_WEBHOOK_FILE` is accepted with a warning until v2; setting both to different values stops startup. |
 
 The server's public origin must use a hostname. WebAuthn 0.18 rejects IP-address

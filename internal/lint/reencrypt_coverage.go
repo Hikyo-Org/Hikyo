@@ -81,8 +81,9 @@ func checkReencryptCoverage(src source, sqliteMigrationsDir string, reencryptCov
 // Keep this in lockstep with that walk: a column here that the walk does not
 // cover, or vice versa, is the exact gap this gate exists to prevent.
 var reencryptCovered = map[string]string{
-	"remote_pairing_invites.pake_sealed":    "remote_pairing_invites",
-	"remote_pairing_exchanges.state_sealed": "remote_pairing_exchanges",
+	"remote_pairing_invites.pake_sealed":       "remote_pairing_invites",
+	"remote_pairing_exchanges.state_sealed":    "remote_pairing_exchanges",
+	"remote_paired_connections.pop_key_sealed": "remote_paired_connections",
 	// project scope (9)
 	"value_entries.ciphertext":                          "value",
 	"personal_values.ciphertext":                        "personal_value",
@@ -111,6 +112,7 @@ var reencryptCovered = map[string]string{
 var reencryptExemptBlobs = map[string]string{
 	"remote_pairing_invites.capability_verifier": "SHA256 verifier of random 256-bit invitation capability",
 	"remote_pairing_replays.jti_verifier":        "SHA256 verifier of proof replay identifier, never decryptable",
+	"remote_pairing_codes.code_verifier":         "SHA256 verifier of a random 256-bit pairing code, never decryptable",
 	"org_email_invitations.token_verifier":       "SHA256 verifier of a random single-use invitation artifact, never decryptable",
 	// Chrome identity avatars: plaintext PNG/JPEG/WebP bytes served to any reader of the org or project, not secret.
 	"orgs.identity_image":     "public avatar image bytes (not secret, not enveloped)",

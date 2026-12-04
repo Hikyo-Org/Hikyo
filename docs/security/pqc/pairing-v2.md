@@ -68,16 +68,17 @@ That is a denial of service only; a new code and invitation recover.
 
 ## Channel requirement
 
-Redemption runs over the `internal/tlspolicy` strict profile: TLS 1.3 only,
-`X25519MLKEM768` only, no resumption. The requester also keeps the SPKI pin check,
-before any HTTP byte. The remote refuses a request whose connection to the Hikyo
-listener is not TLS 1.3 with `X25519MLKEM768`.
+Redemption and every later paired request run over the `internal/tlspolicy` strict
+profile: TLS 1.3 only, `X25519MLKEM768` only, no resumption. The remote refuses a
+request whose connection to the Hikyo listener is not TLS 1.3 with
+`X25519MLKEM768`. At redemption the requester also checks the invitation's SPKI pin
+before any HTTP byte.
 
 Consequence: **a proxy or load balancer that terminates TLS in front of the remote
-cannot be paired through.** Its connection to Hikyo has a different exporter value,
-which is exactly what a man in the middle looks like. TCP (layer 4) passthrough
-works. An HTTPS `CONNECT` egress proxy on the requesting side works. v1 had no such
-requirement.
+breaks v2 pairing and v2 directory fetches**, and so does a TLS-intercepting egress
+proxy on the requesting side. Their connection to Hikyo has a different exporter
+value, which is exactly what a man in the middle looks like. TCP (layer 4)
+passthrough and an HTTPS `CONNECT` egress proxy work. v1 had no such requirement.
 
 ## Key schedule
 
@@ -120,7 +121,7 @@ connection token (the `hik_1_ic_` artifact built from `T`) and `Kp`
 independently. The invitation capability is the only bearer value sent, and it is
 spent by the request that carries it.
 
-## Request proof
+## Mutual authentication of every later connection
 
 Decision: a symmetric proof-of-possession key, not the DEC-03 hybrid signature set.
 
@@ -133,27 +134,53 @@ Decision: a symmetric proof-of-possession key, not the DEC-03 hybrid signature s
 - The verifier is the resource owner, so a verifier that can forge proofs gains no
   authority it does not already hold.
 
-Each directory request carries `Authorization: DPoP <connection token>` and a
-`DPoP` header with:
+The only later connection between paired instances is the directory fetch. Each
+one is a fresh connection on which both sides prove the never-transmitted `Kp` over
+that connection's own `E`. Each directory request carries
+`Authorization: DPoP <connection token>` and a `DPoP` header with:
 
 ```text
 v2.<jti>.<iat>.<mac>
 jti = 24 random bytes, base64url without padding (32 characters)
 iat = Unix seconds, canonical decimal
 mac = HMAC-SHA256(Kp, enc(L/request, method, URI without query or fragment,
-                          SHA-256(token), jti, iat)), base64url without padding
+                          SHA-256(token), jti, iat, E)), base64url without padding
 ```
 
-The header names are reused from DPoP; the v2 value is not a JWT and claims no
-RFC 9449 conformance. A proof is at most 128 bytes, far below the 8192-byte bound.
-Replay protection equals v1: maximum age 1 minute, future skew 5 seconds, one-time
-`jti` admission in the database, 256 live entries per connection and 10,000 per
-instance, retention of 65 seconds from issuance, fail closed when full.
+A `200` answer carries the optional listing member `pairing_proof`:
+
+```text
+HMAC-SHA256(Kp, enc(L/response, jti, E)), base64url without padding
+```
+
+The two directions use distinct labels, so neither proof can be reflected. Both are
+compared in constant time. The requester verifies the response proof before it
+uses anything else in the answer, and refuses a missing or wrong one. The proof is
+a response member rather than a header because the frozen API permits a new
+optional response member and refuses a new response header.
+
+The header names `Authorization: DPoP` and `DPoP` are reused; the v2 value is not a
+JWT and claims no RFC 9449 conformance. A request proof is at most 128 bytes, far
+below the 8192-byte bound. Replay protection equals v1: maximum age 1 minute,
+future skew 5 seconds, one-time `jti` admission in the database, 256 live entries
+per connection and 10,000 per instance, retention of 65 seconds from issuance, fail
+closed when full.
+
+**This replaces the SPKI pin as the authentication of a paired v2 remote.** The
+certificate key is classical, so a pin proves nothing against an attacker who can
+forge with it. v2 directory fetches therefore do not check the certificate or the
+pin: authentication is the mutual proof, bound to the connection. Whoever
+terminates TLS without `Kp` learns the connection token, which authenticates
+nothing alone, and a request proof that is useless on any other connection. It
+cannot produce a response proof the requester accepts. A changed certificate no
+longer requires re-pairing a v2 remote. The pin stays stored on the entry and is
+still checked at redemption, and remains the only server authentication of v1 and
+static-credential remotes.
 
 The verifier follows the protocol version **stored on the connection**, never the
 shape of the presented proof. The remote seals `Kp` under its instance keyring
 (covered by reencryption). The requester seals the token and `Kp` in the existing
-remote credential field. Paired v2 directory fetches use the strict TLS profile.
+remote credential field.
 
 ## Failure behaviour
 
@@ -164,11 +191,14 @@ Everything fails closed. No step retries with a weaker protocol.
 | invalid pairing | unknown, expired, revoked, consumed or stale-epoch invitation; wrong MAC | 401, no detail |
 | channel | connection is not TLS 1.3 with `X25519MLKEM768`; checked before any state is read | 409 with a fixed message |
 | protocol retired | v1 `start` or `finish` | 409 with a fixed message |
-| limit | admission or replay bound reached | 429 |
+| limit | pre-authentication admission bound reached | 429 |
+| directory | wrong, stale, replayed or foreign-connection proof; channel not strict | 401, no detail; a full replay store answers 409 `limit_exceeded` |
 
 The requester reports fixed classes too: invalid code or invitation, version 1
 invitation or preparation, channel refused (handshake or remote 409), remote without
-v2 (404), refused (401), confirmation failed (`server_mac` mismatch) and limit.
+v2 (404), refused (401), confirmation failed (`server_mac` mismatch) and limit. A
+directory fetch whose answer lacks a valid response proof is recorded as
+`credential-rejected`; a channel that cannot be strict is `unreachable`.
 
 ## Compatibility and migration
 
@@ -185,9 +215,12 @@ v2 (404), refused (401), confirmation failed (`server_mac` mismatch) and limit.
 
 ## Limits of the claim
 
-- Peer authentication of the TLS certificate stays classical (pin over ECDSA or
-  RSA). v2 does not rely on it against an active forger: without the code a forger
-  cannot produce either MAC, and cannot relay one because `E` differs.
+- TLS certificate authentication stays classical (ECDSA or RSA). v2 does not rely
+  on it against an active forger: without the code or `Kp` a forger cannot produce
+  any of the MACs, and cannot relay one because `E` differs.
+- The request body of the directory fetch is empty and the answer holds names only.
+  Both are protected by TLS between the two proven endpoints; the proofs cover the
+  connection, not the bytes.
 - **Tier A:** pairing authentication and request proofs hold. Transport
   confidentiality holds through ML-KEM-768.
 - **Tier B:** code authentication, `Kp` and the derived token's secrecy hold because
@@ -207,5 +240,7 @@ Proposed text, not applied to the locked banner:
 > Amended by DEC-13 (2026-12-04): new pairings use protocol v2 as specified in
 > `docs/security/pqc/pairing-v2.md`. The SRP profile, custom passwords and phrases,
 > and generated word phrases are retired. Strict hybrid TLS terminating on the
-> Hikyo listener is required to redeem an invitation. Existing v1 connections remain
+> Hikyo listener is required to redeem an invitation and for every v2 directory
+> fetch. A v2 remote is authenticated by the mutual per-connection pairing proof,
+> not by its SPKI pin. Existing v1 connections remain
 > classical under E-01 and are reported degraded from 2027-06-02.

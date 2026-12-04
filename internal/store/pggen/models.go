@@ -1322,6 +1322,12 @@ type RemotePairedConnection struct {
 	PublicJwk    string
 	Thumbprint   string
 	Origin       string
+	Protocol     int64
+	PopKeySealed []byte
+}
+
+type RemotePairingCode struct {
+	CodeVerifier []byte
 }
 
 type RemotePairingExchange struct {

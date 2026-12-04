@@ -60,6 +60,7 @@ type OpsMetadata struct {
 	EscrowRootEpoch, RootEpoch, RootWrappers, RetiringScopes int64
 	PinsExpired, PinsDay, PinsWeek, PinsMonth                int64
 	LastReencryptSuccess                                     time.Time
+	PairingV1Live                                            int64
 }
 
 type EscrowRecord struct {

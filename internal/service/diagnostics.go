@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
+	"github.com/Hikyo-Org/hikyo/internal/pairing"
 	"github.com/Hikyo-Org/hikyo/internal/storagehealth"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
@@ -83,6 +84,14 @@ func (s *Retention) diagnosticHealth(meta store.OpsMetadata, instance, incarnati
 		severity = "warn"
 	}
 	add("reencrypt", severity, fmt.Sprintf("%d key scopes have retiring versions; %s", meta.RetiringScopes, last))
+	switch {
+	case meta.PairingV1Live == 0:
+		add("pairing-protocol", "ok", "No live protocol v1 paired connections")
+	case s.now().Before(pairing.V1Deadline):
+		add("pairing-protocol", "warn", fmt.Sprintf("%d live paired connections use protocol v1 (classical proofs); pair them again before %s", meta.PairingV1Live, pairing.V1Deadline.Format(time.DateOnly)))
+	default:
+		add("pairing-protocol", "error", fmt.Sprintf("Degraded: %d live paired connections still use protocol v1 (classical proofs) after %s; pair them again", meta.PairingV1Live, pairing.V1Deadline.Format(time.DateOnly)))
+	}
 	if s.DB.DurabilityVerified() {
 		message := "SQLite boot verified WAL, synchronous=FULL, foreign_keys=on and read_uncommitted=off"
 		if s.DB.Engine() == store.EnginePostgres {

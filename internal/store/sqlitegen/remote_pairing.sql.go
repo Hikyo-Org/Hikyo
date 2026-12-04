@@ -11,7 +11,7 @@ import (
 )
 
 const bindRemotePairedConnection = `-- name: BindRemotePairedConnection :exec
-INSERT INTO remote_paired_connections(connection_id,public_jwk,thumbprint,origin) VALUES(?1,?2,?3,?4)
+INSERT INTO remote_paired_connections(connection_id,public_jwk,thumbprint,origin,protocol,pop_key_sealed) VALUES(?1,?2,?3,?4,?5,?6)
 `
 
 type BindRemotePairedConnectionParams struct {
@@ -19,6 +19,8 @@ type BindRemotePairedConnectionParams struct {
 	PublicJwk    string
 	Thumbprint   string
 	Origin       string
+	Protocol     int64
+	PopKeySealed []byte
 }
 
 // hikyo:reason Enrollment permanently marks this connection proof-bound; ordinary bearer resolution must reject it.
@@ -29,23 +31,20 @@ func (q *Queries) BindRemotePairedConnection(ctx context.Context, arg BindRemote
 		arg.PublicJwk,
 		arg.Thumbprint,
 		arg.Origin,
+		arg.Protocol,
+		arg.PopKeySealed,
 	)
 	return err
 }
 
-const claimRemotePairingAttempt = `-- name: ClaimRemotePairingAttempt :execrows
-UPDATE remote_pairing_invites SET attempts=attempts+1 WHERE id=?1 AND attempts<8 AND revoked_at IS NULL AND consumed_at IS NULL AND expires_at>?2
+const claimRemotePairingCode = `-- name: ClaimRemotePairingCode :execrows
+INSERT INTO remote_pairing_codes(code_verifier) VALUES(?1) ON CONFLICT DO NOTHING
 `
 
-type ClaimRemotePairingAttemptParams struct {
-	ID  string
-	Now string
-}
-
-// hikyo:reason Each valid capability admits at most eight expensive PAKE attempts across all nodes.
+// hikyo:reason A pairing code opens at most one invitation, ever; the verifier of a 256-bit random value is not reversible.
 // hikyo:authn-resolution
-func (q *Queries) ClaimRemotePairingAttempt(ctx context.Context, arg ClaimRemotePairingAttemptParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, claimRemotePairingAttempt, arg.ID, arg.Now)
+func (q *Queries) ClaimRemotePairingCode(ctx context.Context, verifier []byte) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimRemotePairingCode, verifier)
 	if err != nil {
 		return 0, err
 	}
@@ -72,26 +71,6 @@ func (q *Queries) ClaimRemotePairingReplay(ctx context.Context, arg ClaimRemoteP
 	return result.RowsAffected()
 }
 
-const consumeRemotePairingExchange = `-- name: ConsumeRemotePairingExchange :execrows
-UPDATE remote_pairing_exchanges SET consumed_at=?1 WHERE id=?2 AND consumed_at IS NULL AND expires_at>?1 AND credential_epoch=?3
-`
-
-type ConsumeRemotePairingExchangeParams struct {
-	Now   sql.NullString
-	ID    string
-	Epoch int64
-}
-
-// hikyo:reason Exchanges can be consumed once even when two nodes receive the same finish concurrently.
-// hikyo:authn-resolution
-func (q *Queries) ConsumeRemotePairingExchange(ctx context.Context, arg ConsumeRemotePairingExchangeParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, consumeRemotePairingExchange, arg.Now, arg.ID, arg.Epoch)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const consumeRemotePairingInvite = `-- name: ConsumeRemotePairingInvite :execrows
 UPDATE remote_pairing_invites SET consumed_at=?1 WHERE id=?2 AND revoked_at IS NULL AND consumed_at IS NULL AND expires_at>?1 AND credential_epoch=?3
 `
@@ -110,24 +89,6 @@ func (q *Queries) ConsumeRemotePairingInvite(ctx context.Context, arg ConsumeRem
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const countLiveRemotePairingExchanges = `-- name: CountLiveRemotePairingExchanges :one
-SELECT COUNT(*) FROM remote_pairing_exchanges WHERE invite_id=?1 AND consumed_at IS NULL AND expires_at>?2
-`
-
-type CountLiveRemotePairingExchangesParams struct {
-	InviteID string
-	Now      string
-}
-
-// hikyo:reason Bound outstanding PAKE sessions per invitation before expensive server state creation.
-// hikyo:authn-resolution
-func (q *Queries) CountLiveRemotePairingExchanges(ctx context.Context, arg CountLiveRemotePairingExchangesParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countLiveRemotePairingExchanges, arg.InviteID, arg.Now)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
 }
 
 const countLiveRemotePairingInvites = `-- name: CountLiveRemotePairingInvites :one
@@ -169,33 +130,6 @@ func (q *Queries) CountRemotePairingReplaysForKey(ctx context.Context, thumbprin
 	return count, err
 }
 
-const createRemotePairingExchange = `-- name: CreateRemotePairingExchange :exec
-INSERT INTO remote_pairing_exchanges(id,invite_id,state_sealed,credential_epoch,created_at,expires_at) VALUES(?1,?2,?3,?4,?5,?6)
-`
-
-type CreateRemotePairingExchangeParams struct {
-	ID              string
-	InviteID        string
-	StateSealed     []byte
-	CredentialEpoch int64
-	CreatedAt       string
-	ExpiresAt       string
-}
-
-// hikyo:reason Persist sealed PAKE exchange state so continuation works across server nodes.
-// hikyo:authn-resolution
-func (q *Queries) CreateRemotePairingExchange(ctx context.Context, arg CreateRemotePairingExchangeParams) error {
-	_, err := q.db.ExecContext(ctx, createRemotePairingExchange,
-		arg.ID,
-		arg.InviteID,
-		arg.StateSealed,
-		arg.CredentialEpoch,
-		arg.CreatedAt,
-		arg.ExpiresAt,
-	)
-	return err
-}
-
 const createRemotePairingInvite = `-- name: CreateRemotePairingInvite :exec
 INSERT INTO remote_pairing_invites(id,label,origin,spki_pin,capability_verifier,pake_sealed,credential_epoch,created_by,created_at,expires_at,credential_expires_at)
 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
@@ -233,6 +167,46 @@ func (q *Queries) CreateRemotePairingInvite(ctx context.Context, arg CreateRemot
 		arg.CredentialExpiresAt,
 	)
 	return err
+}
+
+const listPairedConnectionsForReencrypt = `-- name: ListPairedConnectionsForReencrypt :many
+SELECT connection_id,pop_key_sealed FROM remote_paired_connections WHERE pop_key_sealed IS NOT NULL AND connection_id>?1 ORDER BY connection_id LIMIT ?2
+`
+
+type ListPairedConnectionsForReencryptParams struct {
+	Cursor    string
+	PageLimit int64
+}
+
+type ListPairedConnectionsForReencryptRow struct {
+	ConnectionID string
+	PopKeySealed []byte
+}
+
+// Reencrypt preserves every retained pairing secret across instance-DEK retirement.
+// hikyo:reason Instance reencrypt authorization precedes this bounded ciphertext scan; the proof-gated repository verifies the exact transaction and operation.
+// hikyo:authn-resolution
+func (q *Queries) ListPairedConnectionsForReencrypt(ctx context.Context, arg ListPairedConnectionsForReencryptParams) ([]ListPairedConnectionsForReencryptRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPairedConnectionsForReencrypt, arg.Cursor, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPairedConnectionsForReencryptRow
+	for rows.Next() {
+		var i ListPairedConnectionsForReencryptRow
+		if err := rows.Scan(&i.ConnectionID, &i.PopKeySealed); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPairingExchangesForReencrypt = `-- name: ListPairingExchangesForReencrypt :many
@@ -333,7 +307,7 @@ type ListRemotePairingInvitesRow struct {
 	ConsumedAt          sql.NullString
 }
 
-// hikyo:reason Authorized instance custody listing returns metadata through its caller, never capability or PAKE records.
+// hikyo:reason Authorized instance custody listing returns metadata through its caller, never capability or code records.
 // hikyo:authn-resolution
 func (q *Queries) ListRemotePairingInvites(ctx context.Context) ([]ListRemotePairingInvitesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRemotePairingInvites)
@@ -403,6 +377,26 @@ func (q *Queries) PruneRemotePairingReplays(ctx context.Context, now string) err
 	return err
 }
 
+const reencryptPairedConnections = `-- name: ReencryptPairedConnections :execrows
+UPDATE remote_paired_connections SET pop_key_sealed=?1 WHERE connection_id=?2 AND pop_key_sealed=?3
+`
+
+type ReencryptPairedConnectionsParams struct {
+	NewCt []byte
+	ID    string
+	OldCt []byte
+}
+
+// hikyo:reason Instance reencrypt authorization precedes ciphertext replacement guarded by the old blob; no pairing consent or credential authority is widened.
+// hikyo:authn-resolution
+func (q *Queries) ReencryptPairedConnections(ctx context.Context, arg ReencryptPairedConnectionsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, reencryptPairedConnections, arg.NewCt, arg.ID, arg.OldCt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const reencryptPairingExchanges = `-- name: ReencryptPairingExchanges :execrows
 UPDATE remote_pairing_exchanges SET state_sealed=?1 WHERE id=?2 AND state_sealed=?3
 `
@@ -444,7 +438,7 @@ func (q *Queries) ReencryptPairingInvites(ctx context.Context, arg ReencryptPair
 }
 
 const remotePairedConnectionByID = `-- name: RemotePairedConnectionByID :one
-SELECT connection_id, public_jwk, thumbprint, origin FROM remote_paired_connections WHERE connection_id=?1
+SELECT connection_id, public_jwk, thumbprint, origin, protocol, pop_key_sealed FROM remote_paired_connections WHERE connection_id=?1
 `
 
 // hikyo:reason Authentication rechecks the enrolled public key inside every directory serve transaction.
@@ -457,27 +451,8 @@ func (q *Queries) RemotePairedConnectionByID(ctx context.Context, id string) (Re
 		&i.PublicJwk,
 		&i.Thumbprint,
 		&i.Origin,
-	)
-	return i, err
-}
-
-const remotePairingExchangeByID = `-- name: RemotePairingExchangeByID :one
-SELECT id, invite_id, state_sealed, credential_epoch, created_at, expires_at, consumed_at FROM remote_pairing_exchanges WHERE id=?1
-`
-
-// hikyo:reason Resolve bounded exchange state before atomic invitation consumption.
-// hikyo:authn-resolution
-func (q *Queries) RemotePairingExchangeByID(ctx context.Context, id string) (RemotePairingExchange, error) {
-	row := q.db.QueryRowContext(ctx, remotePairingExchangeByID, id)
-	var i RemotePairingExchange
-	err := row.Scan(
-		&i.ID,
-		&i.InviteID,
-		&i.StateSealed,
-		&i.CredentialEpoch,
-		&i.CreatedAt,
-		&i.ExpiresAt,
-		&i.ConsumedAt,
+		&i.Protocol,
+		&i.PopKeySealed,
 	)
 	return i, err
 }
@@ -486,38 +461,10 @@ const remotePairingInviteByCapability = `-- name: RemotePairingInviteByCapabilit
 SELECT id, label, origin, spki_pin, capability_verifier, pake_sealed, attempts, credential_epoch, created_by, created_at, expires_at, credential_expires_at, revoked_at, consumed_at FROM remote_pairing_invites WHERE capability_verifier=?1
 `
 
-// hikyo:reason Resolve the unguessable invitation capability before invoking PAKE.
+// hikyo:reason Resolve the unguessable invitation capability before touching sealed state.
 // hikyo:authn-resolution
 func (q *Queries) RemotePairingInviteByCapability(ctx context.Context, verifier []byte) (RemotePairingInvite, error) {
 	row := q.db.QueryRowContext(ctx, remotePairingInviteByCapability, verifier)
-	var i RemotePairingInvite
-	err := row.Scan(
-		&i.ID,
-		&i.Label,
-		&i.Origin,
-		&i.SpkiPin,
-		&i.CapabilityVerifier,
-		&i.PakeSealed,
-		&i.Attempts,
-		&i.CredentialEpoch,
-		&i.CreatedBy,
-		&i.CreatedAt,
-		&i.ExpiresAt,
-		&i.CredentialExpiresAt,
-		&i.RevokedAt,
-		&i.ConsumedAt,
-	)
-	return i, err
-}
-
-const remotePairingInviteByID = `-- name: RemotePairingInviteByID :one
-SELECT id, label, origin, spki_pin, capability_verifier, pake_sealed, attempts, credential_epoch, created_by, created_at, expires_at, credential_expires_at, revoked_at, consumed_at FROM remote_pairing_invites WHERE id=?1
-`
-
-// hikyo:reason Exchange continuation resolves its recorded invitation inside the consuming transaction.
-// hikyo:authn-resolution
-func (q *Queries) RemotePairingInviteByID(ctx context.Context, id string) (RemotePairingInvite, error) {
-	row := q.db.QueryRowContext(ctx, remotePairingInviteByID, id)
 	var i RemotePairingInvite
 	err := row.Scan(
 		&i.ID,

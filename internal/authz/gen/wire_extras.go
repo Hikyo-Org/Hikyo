@@ -41,8 +41,7 @@ var reviewedWireExtras = wireExtras{
 		// a landing, the org creation and template grants its authority writes.
 		"http:GET /api/v1/auth/oidc/{provider}/callback":       {Events: []string{"EventOIDCLogin", "EventOIDCRefused", "EventIdentityLinked", "EventCredentialEstablish", "EventAuthCredentialEstablished", "EventAuthAuthorityRefused", "EventAuthSessionCreated", "EventAuthReauthenticated", "EventAuthThrottleCrossed", "EventRegistrationSignupAdmitted", "EventRegistrationSignupRefused", "EventRegistrationSignupCompleted", "EventOrgCreated", "EventGrantCreated", "EventGrantTemplateApplied"}},
 		"http:GET /api/v1/auth/oauth2/{provider}/callback":     {Events: []string{"EventOAuth2Login", "EventOAuth2Refused", "EventIdentityLinked", "EventCredentialEstablish", "EventAuthCredentialEstablished", "EventAuthAuthorityRefused", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventRegistrationSignupAdmitted", "EventRegistrationSignupRefused", "EventRegistrationSignupCompleted", "EventOrgCreated", "EventGrantCreated", "EventGrantTemplateApplied"}},
-		"http:POST /api/v1/auth/pairing/start":                 {Events: []string{"EventRemotePairingStarted", "EventRemotePairingFailed"}},
-		"http:POST /api/v1/auth/pairing/finish":                {Events: []string{"EventRemotePairingFinished", "EventRemotePairingFailed", "EventRemoteCredentialMinted"}},
+		"http:POST /api/v1/auth/pairing/v2/redeem":             {Events: []string{"EventRemotePairingFinished", "EventRemotePairingFailed", "EventRemoteCredentialMinted"}},
 		"http:GET /api/v1/auth/workspace/transactions/{state}": {Events: []string{"EventRemoteWorkspaceHandoffRead"}},
 		// The audit trail read surface (#45). Query and export at each addressed
 		// depth; the depth is in the path, so one operation per route. Reading is

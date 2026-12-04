@@ -419,6 +419,10 @@ func (s *Reencrypt) ReencryptInstance(ctx context.Context, actor Actor) (Reencry
 			return r.ReencryptPairingExchanges(ctx, p, row.ID, ciphertext, row.Ciphertext)
 		}},
 
+		{table: "remote_paired_connections", list: store.ReencryptRepo.ListPairedConnectionsForReencrypt, versionOf: func(row store.ReencryptInstanceRow) (uint32, error) { return crypto.RecordKeyVersion(row.Ciphertext) }, aad: pairedKeyAAD, reseal: func(r store.ReencryptRepo, ctx context.Context, p authz.Proof, row store.ReencryptInstanceRow, ciphertext []byte, _ uint32) (bool, error) {
+			return r.ReencryptPairedConnections(ctx, p, row.ID, ciphertext, row.Ciphertext)
+		}},
+
 		{table: "remotes",
 			list: store.ReencryptRepo.ListRemotesForReencrypt,
 			versionOf: func(row store.ReencryptInstanceRow) (uint32, error) {
