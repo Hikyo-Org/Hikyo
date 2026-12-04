@@ -192,6 +192,10 @@ snapshots/<metadata.json SHA-256>/nightly-policy.sigset.json   # if the bundle h
 releases/<release-manifest.json SHA-256>.sigset.json
 ```
 
+Before enabling `strict` on a running server, approve the digest of the release
+it runs now and keep it listed until you have upgraded past it; startup checks
+the running release, so the next restart is otherwise refused.
+
 Provide every file from your own copy. A release with a file under `releases/`
 must verify completely; a digest cannot override a failure. Without one, the
 manifest digest must be approved, and the sequence may never go down. Confirm the

@@ -309,6 +309,10 @@ With `strict` and no PQ signature set for a release, you approve it yourself:
    because each of them is checked.
 3. Run the upgrade as usual.
 
+Before you enable `strict` on a running server, approve the digest of the release
+it runs now, and keep it listed until you have upgraded past it. Startup checks
+the running release too, so without that entry the next restart is refused.
+
 The manifest carries the release sequence number and the SHA-256 of every
 artifact, so your approval covers both. Downloaded archives are checked against
 those artifact digests. An approved digest never moves an installation to a lower
