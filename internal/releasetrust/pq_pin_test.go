@@ -233,7 +233,7 @@ func TestPQFloorIsSequenceOnlyAndRefusesRollbackAndNewerFormats(t *testing.T) {
 		if partial.AuthenticityClaim(fx.Pin) == nil {
 			t.Fatal("claim without a verified release")
 		}
-		other := testfixture.NewPQStableWorkflow(t)
+		other := testfixture.NewPQOtherSigner(t)
 		if floor.AuthenticityClaim(other.Pin) == nil {
 			t.Fatal("claim carried over to a different pin")
 		}
@@ -321,7 +321,7 @@ func TestClassicalOnlyEvidenceCannotBypassTheRequiredSet(t *testing.T) {
 		t.Fatal("classical-only evidence satisfied the PQ requirement")
 	}
 	t.Run("pin that does not extend the snapshot root", func(t *testing.T) {
-		other := testfixture.NewPQStableWorkflow(t)
+		other := testfixture.NewPQOtherSigner(t)
 		_, _, err := releasetrust.VerifyPQSnapshot(other.Pin, snapshot, fx.Material, fx.Sets, releasetrust.PQFloor{})
 		class(t, err, releasetrust.ErrPQScope)
 	})

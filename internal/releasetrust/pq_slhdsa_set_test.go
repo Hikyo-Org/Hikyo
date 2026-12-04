@@ -16,7 +16,7 @@ func TestPQRecoverySetRequiresSLHDSA(t *testing.T) {
 	fx := testfixture.NewPQStableWorkflow(t)
 	binding := releasetrust.PQBinding{Kind: releasetrust.PQKindKeyset, Channel: "stable/v1", Subject: "pq-release-keys.json", Sequence: 1, Policy: fx.Pin.Digest()}
 	all := fx.Recovery(t, releasetrust.PQKindKeyset)
-	other := testfixture.NewPQStableWorkflow(t)
+	other := testfixture.NewPQOtherSigner(t)
 	foreign := other.Recovery(t, releasetrust.PQKindKeyset)[2]
 	wrongContext := testfixture.SLHDSAMember(t, fx.HashRecoveryKey, releasetrust.PQKindCatalog)
 	edit := func(change func(*releasetrust.PQSignature)) []byte {

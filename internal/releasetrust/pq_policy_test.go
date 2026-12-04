@@ -123,7 +123,7 @@ func TestStrictAdmissionRequiresPQEvidenceWhenAvailable(t *testing.T) {
 func TestStrictAdmissionRefusesInBandPQAnchor(t *testing.T) {
 	fx := testfixture.NewPQStableWorkflow(t)
 	a := admission(t, fx, "")
-	operator := testfixture.NewPQStableWorkflow(t)
+	operator := testfixture.NewPQOtherSigner(t)
 	settings := pinFiles(t, operator, a.Release)
 	attacker := pinFiles(t, fx, a.Release)
 	settings.PQEvidenceDir = attacker.PQEvidenceDir
