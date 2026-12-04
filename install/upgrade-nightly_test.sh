@@ -521,7 +521,17 @@ class BootstrapBoundaries(unittest.TestCase):
         (self.root / 'other.json').write_text(json.dumps({'environment_file': str(other)}))
         self.assertNotEqual(self.strict_gate({}, ('--config', str(self.root / 'other.json'))).returncode, 0)
         self.assertNotEqual(self.strict_gate({}, ('--config=' + str(self.root / 'absent.json'),)).returncode, 0)
-        mark = self.state / 'release-trust-installed.json'
+        # A file that states only a digest keeps the strictness passed through sudo,
+        # and is invalid on its own; strict from either side wins.
+        environment.write_text('HIKYO_RELEASE_APPROVED_SHA256=' + 'b' * 64 + '\n')
+        for variables in ({'HIKYO_RELEASE_TRUST': 'strict'}, {}):
+            self.assertNotEqual(self.strict_gate(variables).returncode, 0)
+        environment.write_text('HIKYO_RELEASE_TRUST=compat\n')
+        self.assertNotEqual(self.strict_gate({'HIKYO_RELEASE_TRUST': 'strict'}).returncode, 0)
+        environment.write_text('export HIKYO_RELEASE_TRUST=strict\n')
+        self.assertNotEqual(self.strict_gate({}).returncode, 0)
+        environment.write_text('# HIKYO_RELEASE_TRUST=strict\nHIKYO_RELEASE_TRUST=strict\nHIKYO_RELEASE_APPROVED_SHA256=' + approved + '\n')
+        mark = self.root / 'root/.local/state/hikyo/release-trust-installed.json'
         mark.parent.mkdir(parents=True, exist_ok=True)
         for sequence, digest, accepted in ((4, 'a' * 64, True), (5, approved, True), (5, 'a' * 64, False), (6, approved, False)):
             mark.write_text(json.dumps({'sequence': sequence, 'manifest_sha256': digest}))

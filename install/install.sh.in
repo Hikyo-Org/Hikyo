@@ -154,7 +154,7 @@ if [ "$strict" = 1 ]; then
 	manifest_sha=$(sha256_file "$bundle/release-manifest.json")
 	case ",$(printf '%s' "${HIKYO_RELEASE_APPROVED_SHA256:-}" | tr -d '[:space:]')," in
 		*",$manifest_sha,"*) ;;
-		*) fail 'strict release trust: set HIKYO_RELEASE_APPROVED_SHA256 to the release manifest SHA-256 obtained from a second channel' ;;
+		*) fail "strict release trust: set HIKYO_RELEASE_APPROVED_SHA256 to the release manifest SHA-256 obtained from a second channel (this download is $manifest_sha)" ;;
 	esac
 	sequence=$(jq -er '.release_sequence | select(type == "number" and . >= 1 and . == floor)' "$bundle/release-manifest.json") \
 		|| fail 'release manifest has no valid release sequence'

@@ -55,10 +55,10 @@ trap 'exit 143' TERM HUP
 # Release trust (DEC-14): nightlies have no post-quantum signer, and this bridge
 # runs the candidate as root. Under strict trust it needs the operator-supplied
 # manifest digest. sudo clears the environment, so the managed server's
-# environment file decides, as in `hikyo upgrade`; variables passed through sudo
-# apply only while that file states no release trust.
+# environment file is read as `hikyo upgrade` reads it; variables passed through
+# sudo can only add to it.
 cat >"$scratch/trust.py" <<'PY'
-import json, shlex, sys
+import json, os, shlex, sys
 
 def fail(message):
     raise SystemExit('hikyo upgrade bootstrap: ' + message)
@@ -89,24 +89,37 @@ values = {}
 for line in lines:
     key, separator, value = line.strip().partition('=')
     key, value = key.strip(), value.strip()
+    if key.startswith(('#', ';')):
+        continue
     if key not in keys:
+        # A spelling this reader would skip must not pass for an unset posture.
+        if any(name in key for name in keys):
+            fail('unsupported release trust assignment in ' + environment)
         continue
     if value[:1] in ('"', "'") and len(value) > 1 and value[-1] == value[0]:
         value = value[1:-1]
     if not separator or key in values or any(c in value for c in '"\'\\'):
         fail('unsupported release trust assignment in ' + environment)
     values[key] = value
-if values:
-    for key in keys:
-        print(key + '=' + shlex.quote(values.get(key, '')))
+# Neither side may weaken the other: strict from either wins, and a value the
+# file states replaces the same value passed through sudo.
+passed = {key: os.environ.get(key, '') for key in keys}
+merged = {key: values.get(key) or passed[key] for key in keys}
+modes = (values.get(keys[0], ''), passed[keys[0]])
+if 'strict' in modes:
+    merged[keys[0]] = 'strict'
+elif modes[0]:
+    merged[keys[0]] = modes[0]
+elif values.get(keys[1]) or values.get(keys[2]):
+    merged[keys[0]] = ''
+for key in keys:
+    print(key + '=' + shlex.quote(merged[key]))
 PY
 trust_assignments=$(python3 -I "$scratch/trust.py" /etc/hikyo/upgrade.json /etc/hikyo/hikyo.env "$@") || exit 1
 eval "$trust_assignments"
-# Releases installed on this host, as remembered by install.sh, `hikyo update` and
-# the maintenance coordinator. None of them may be lowered.
-installed_marks="/var/lib/hikyo-upgrader/release-trust-installed.json
-/var/lib/hikyo-upgrader/downloads/release-trust-installed.json
-/root/.local/state/hikyo/release-trust-installed.json
+# Releases installed on this host, as remembered by install.sh and `hikyo update`.
+# None of them may be lowered.
+installed_marks="/root/.local/state/hikyo/release-trust-installed.json
 ${HIKYO_STATE_DIR:-"${XDG_STATE_HOME:-"${HOME:-/root}/.local/state"}/hikyo"}/release-trust-installed.json"
 pq_pinned=0
 [ -z "${HIKYO_PQ_ROOT_FILE:-}${HIKYO_PQ_ROOT_SHA256:-}" ] || pq_pinned=1
@@ -119,6 +132,7 @@ case "${HIKYO_RELEASE_TRUST:-}" in
 		;;
 	*) fail 'HIKYO_RELEASE_TRUST must be compat or strict' ;;
 esac
+[ "$strict" = 1 ] || [ -z "${HIKYO_RELEASE_APPROVED_SHA256:-}" ] || fail 'HIKYO_RELEASE_APPROVED_SHA256 needs strict release trust'
 [ "$strict" = 1 ] || printf 'warning: release trust is compat: this nightly is accepted on classical signatures only (DEC-05, DEC-14)\n' >&2
 
 cat >"$scratch/verify.py" <<'PY'
