@@ -58,8 +58,8 @@ stay at `compat` (see the matrix in the handoff).
 - Selecting `compat` below `strict` is audited as
   `transport.tls_profile_downgraded`: `source=managed_apply` with the deciding
   principal (judged on effective profiles, so removing the key counts where the
-  install default is `compat`, or where the same Apply removes a node's
-  certificate), or `source=environment` (system actor) at each boot of an
+  install default is `compat`, or where an Apply without the key may remove a
+  node's certificate, including by removing or introducing the node document), or `source=environment` (system actor) at each boot of an
   unadopted new install whose environment selects it. Host-authority recovery
   and deployment restore that select an older `compat` revision (E-21) do not
   emit it.
