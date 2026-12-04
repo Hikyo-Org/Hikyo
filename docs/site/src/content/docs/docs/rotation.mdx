@@ -457,7 +457,8 @@ confirmation that every rotation of its members reached `halted`:
 - A truncated enumeration: when an org has more members than one pass can list, the
   unreached members' rotations are not halted. Hikyo records an open
   `enumeration_truncated` row for them instead (when a single source passes its item
-  cap, one row at the org covers every member after the cut), and the rotations stay active. Opening
+  cap, or the read budget runs out while Hikyo checks the members left, one row at the
+  org covers the rest), and the rotations stay active. Opening
   the incident again does not reach them (it lists with the same budget and order), and
   the row cannot be resumed or attested. Pause or delete those rotations yourself,
   then close the incident with residuals.
