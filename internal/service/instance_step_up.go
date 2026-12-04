@@ -67,6 +67,22 @@ func instanceAdminCanStepUp(ctx context.Context, az *authz.TxAuthorizer) (bool, 
 	return slices.ContainsFunc(keys, webauthnrp.IsMLDSA), err
 }
 
+// holdsStepUpPasskey reports a usable ML-DSA passkey on the principal's account.
+func holdsStepUpPasskey(ctx context.Context, az *authz.TxAuthorizer, principal domain.PrincipalID) (bool, error) {
+	account, err := az.AccountByPrincipal(ctx, principal)
+	if err != nil {
+		return false, err
+	}
+	epoch, err := az.CredentialEpoch(ctx)
+	if err != nil {
+		return false, err
+	}
+	keys, err := az.WebAuthnCredentialsForAccount(ctx, account.ID)
+	return slices.ContainsFunc(keys, func(k authz.WebAuthnCredential) bool {
+		return !k.Disabled && k.CredentialEpoch == epoch && webauthnrp.IsMLDSA(k.PublicKey)
+	}), err
+}
+
 func stepUpMode(required bool) string {
 	if required {
 		return "required"

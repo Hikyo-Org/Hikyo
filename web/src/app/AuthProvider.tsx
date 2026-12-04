@@ -167,6 +167,7 @@ function identityVersion(identity: WhoAmI | null): string | null {
     String(identity.enrolment_required === true),
     // A step-up that restores instance-admin authority must settle too.
     String(identity.instance_authority_withheld ?? ''),
+    String(identity.instance_step_up_passkey === true),
     ...identity.session.assurance.factors,
   ].join('\u001f');
 }
@@ -522,6 +523,7 @@ export function AuthProvider({ children, monitorRuntime = false }: { children: R
         capabilities: current.identity.capabilities,
         enrolment_required: current.identity.enrolment_required,
         instance_authority_withheld: current.identity.instance_authority_withheld,
+        instance_step_up_passkey: current.identity.instance_step_up_passkey,
       };
       const accepted = transferSensitiveState(transfer, current.queries, {
         sessionId: identity.session.id, principalId: identity.principal.id,

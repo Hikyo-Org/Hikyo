@@ -428,6 +428,9 @@ func (a *API) Whoami(ctx context.Context, _ apigen.WhoamiRequestObject) (apigen.
 	if id.InstanceAuthorityWithheld != "" {
 		resp.InstanceAuthorityWithheld = &id.InstanceAuthorityWithheld
 	}
+	if id.InstanceStepUpPasskey {
+		resp.InstanceStepUpPasskey = &id.InstanceStepUpPasskey
+	}
 	// Surface the enrolment gate so the SPA renders it (#760); absent otherwise.
 	if id.EnrolmentRequired {
 		gated := true

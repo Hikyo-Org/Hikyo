@@ -46,9 +46,15 @@ export function StepUpBanner({ session }: { session: WhoAmI }) {
     return null;
   }
   const hasTotp = totp.isSuccess && totp.data.confirmed;
-  const hasPasskey = passkeys.isSuccess && passkeys.data.passkeys.length > 0 && passkeysAvailable();
+  // The admin step-up accepts only an ML-DSA passkey, which the server reports.
+  const hasPasskey =
+    passkeys.isSuccess &&
+    passkeys.data.passkeys.length > 0 &&
+    passkeysAvailable() &&
+    (!adminStepUp || session.instance_step_up_passkey === true);
   // An administrator with nothing to present is told where to enrol.
-  const enrol = adminStepUp && totp.isSuccess && !totp.data.confirmed;
+  const enrol = adminStepUp && totp.isSuccess && !totp.data.confirmed && !hasPasskey;
+  const federated = !session.session.assurance.method.startsWith('local-');
   if (withheld === 'admin-channel') {
     return (
       <section className="stepup" aria-labelledby="stepup-title">
@@ -88,6 +94,9 @@ export function StepUpBanner({ session }: { session: WhoAmI }) {
             ? 'Present an authenticator code, or an ML-DSA passkey. Other passkeys and your identity provider do not count.'
             : 'Instance settings, grants and secret disclosure need a second factor presented in this session. Present it here; nothing else about the session changes.'}
           {enrol ? ' No authenticator is enrolled yet: enrol one under Account & security.' : null}
+          {enrol && federated
+            ? ' A federated session cannot create an administrator’s first credential: if this account has none, run hikyo admin reset-credential on the server host.'
+            : null}
         </p>
       </div>
       <div className="stepup__controls">

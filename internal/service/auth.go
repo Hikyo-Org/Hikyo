@@ -241,6 +241,8 @@ type Identity struct {
 	// InstanceAuthorityWithheld names why this session cannot use the
 	// instance-admin authority its principal holds (DEC-24), or "".
 	InstanceAuthorityWithheld string
+	// InstanceStepUpPasskey reports that a passkey step-up would restore it.
+	InstanceStepUpPasskey bool
 	// InstanceOperator is a disclosure-safe UI hint: the session can exercise the
 	// instance-config authority the operator-only reads (retention health, update
 	// status) require, the grant and its second factor. It is not an
@@ -1042,6 +1044,11 @@ func (s *Auth) Identity(ctx context.Context, presented string) (Identity, error)
 		// swallowing it here would only move the failure to commit.
 		if out.InstanceAuthorityWithheld, err = az.InstanceAuthorityWithheld(ctx, id); err != nil {
 			return err
+		}
+		if out.InstanceAuthorityWithheld == authz.WithheldStepUp {
+			if out.InstanceStepUpPasskey, err = holdsStepUpPasskey(ctx, az, id.Principal); err != nil {
+				return err
+			}
 		}
 		operator, err := az.HoldsInstanceCapability(ctx, id, authz.OpRetentionHealthRead)
 		if err != nil {

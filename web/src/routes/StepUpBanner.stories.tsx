@@ -80,6 +80,26 @@ export const InstanceAdminStepUp: Story = {
   },
 };
 
+// A classical passkey cannot restore instance authority, so it is not offered.
+export const InstanceAdminStepUpClassicalPasskey: Story = {
+  args: { session: { ...passwordOnly, instance_authority_withheld: 'instance-step-up' } },
+  parameters: { app: { auth: true, responses: [totpConfirmed, onePasskey] } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByLabelText(/authenticator code/i)).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: /use a passkey/i })).toBeNull();
+  },
+};
+
+export const InstanceAdminStepUpMLDSAPasskey: Story = {
+  args: {
+    session: { ...passwordOnly, instance_authority_withheld: 'instance-step-up', instance_step_up_passkey: true },
+  },
+  parameters: { app: { auth: true, responses: [noTotp, onePasskey] } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('button', { name: /use a passkey/i })).toBeVisible();
+  },
+};
+
 export const RefusedAdminChannel: Story = {
   args: { session: { ...passwordOnly, instance_authority_withheld: 'admin-channel' } },
   parameters: { app: { auth: true, responses: [totpConfirmed, noPasskeys] } },

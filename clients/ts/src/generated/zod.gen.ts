@@ -1715,7 +1715,8 @@ export const zWhoAmI = z.object({
     principal: zPrincipal,
     capabilities: zPrincipalCapabilities,
     enrolment_required: z.boolean().optional(),
-    instance_authority_withheld: z.string().optional()
+    instance_authority_withheld: z.string().optional(),
+    instance_step_up_passkey: z.boolean().optional()
 });
 
 export const zRecoveryCodesResult = z.object({
