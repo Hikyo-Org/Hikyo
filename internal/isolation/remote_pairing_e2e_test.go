@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json/jsontext"
@@ -20,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
@@ -95,10 +98,13 @@ func (r *pairingRelay) serve(t *testing.T, w http.ResponseWriter, in *http.Reque
 		t.Error(err)
 		return
 	}
-	defer func() { _ = resp.Body.Close() }()
+	// tamper may swap the body, so both the original and its replacement close.
+	original := resp.Body
+	defer func() { _ = original.Close() }()
 	r.status.Store(int64(resp.StatusCode))
 	if r.tamper != nil {
 		r.tamper(resp)
+		defer func() { _ = resp.Body.Close() }()
 	}
 	for name, values := range resp.Header {
 		w.Header()[name] = values
@@ -266,7 +272,11 @@ func (i *pairingInstance) enroll(t *testing.T, svc *service.RemotePairings) enro
 	if err != nil {
 		t.Fatalf("redeem: %v", err)
 	}
-	if !pairing.Equal(redeemed.ServerMAC, session.ServerMAC(redeemed.ConnectionID)) {
+	confirmation, err := session.ServerMAC(redeemed.ConnectionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pairing.Equal(redeemed.ServerMAC, confirmation) {
 		t.Fatal("serving instance did not confirm the pairing code")
 	}
 	token, err := crypto.ArtifactFromBody(crypto.ArtifactInstanceConn, session.TokenBody)
@@ -335,6 +345,10 @@ func (c *pairingConn) send(t *testing.T, method, target string, headers http.Hea
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	// A peer that never answers fails the test here, not at the package timeout.
+	if err := c.conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		t.Fatal(err)
 	}
 	if err := req.Write(c.conn); err != nil {
 		t.Fatal(err)
@@ -468,7 +482,7 @@ func TestRemotePairingTwoInstancesAndProofBoundDirectory(t *testing.T) {
 			t.Fatalf("proof moved to another connection status %d", resp.StatusCode)
 		}
 		wrong := enrolledPeer{token: peer.token, key: bytes.Repeat([]byte{9}, 32)}
-		classical, err := pairing.NewSigningKey()
+		_, classical, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -671,14 +685,11 @@ func TestRemotePairingLegacyConnectionWorksAndDegrades(t *testing.T) {
 		serving := newPairingInstance(t, db, nil)
 		viewing := newPairingInstance(t, secondPairingDB(t, db.Engine()), nil)
 		peer := serving.enroll(t, serving.service)
-		key, err := pairing.NewSigningKey()
+		_, key, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			t.Fatal(err)
 		}
-		public, err := pairing.PublicJWK(key)
-		if err != nil {
-			t.Fatal(err)
-		}
+		public := jose.JSONWebKey{Key: key.Public(), Algorithm: string(jose.EdDSA), Use: "sig"}
 		thumbprint, err := pairing.PublicKeyThumbprint(public)
 		if err != nil {
 			t.Fatal(err)
@@ -690,10 +701,11 @@ func TestRemotePairingLegacyConnectionWorksAndDegrades(t *testing.T) {
 		// A connection as pairing protocol v1 left it.
 		execRaw(t, db, "UPDATE remote_paired_connections SET protocol=1, pop_key_sealed=NULL, public_jwk='"+string(jwk)+"', thumbprint='"+thumbprint+"'")
 		execRaw(t, db, "UPDATE instance_connections SET expires_at='2099-01-01T00:00:00Z'")
-		stored, err := remotefetch.EncodePairedCredential(peer.token, key)
+		legacy, err := json.Marshal(map[string]any{"version": 1, "token": peer.token, "private_key": []byte(key)}, jsonwire.Stable)
 		if err != nil {
 			t.Fatal(err)
 		}
+		stored := "hikyo-paired-v1:" + base64.RawURLEncoding.EncodeToString(legacy)
 		if _, outcome, err := viewing.remotes.Fetch.Directory(t.Context(), serving.server.URL, serving.pin, stored); err != nil || outcome != remotefetch.OutcomeOK {
 			t.Fatalf("v1 connection stopped working: %v %v", outcome, err)
 		}
@@ -708,7 +720,7 @@ func TestRemotePairingLegacyConnectionWorksAndDegrades(t *testing.T) {
 		for _, tc := range []struct {
 			at       time.Time
 			severity string
-		}{{pairing.V1Deadline.Add(-time.Second), "warn"}, {pairing.V1Deadline, "error"}} {
+		}{{pairing.V1DegradedFrom().Add(-time.Second), "warn"}, {pairing.V1DegradedFrom(), "error"}} {
 			health, err := (&service.Retention{DB: db, Now: func() time.Time { return tc.at }}).GetHealth(t.Context(), service.LocalPrincipal(root))
 			if err != nil {
 				t.Fatal(err)
@@ -934,6 +946,86 @@ func TestRemotePairingCodeIsSingleUse(t *testing.T) {
 	})
 }
 
+func TestRemotePairingRedeemExpiringBehindLockSpendsNothing(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		start := time.Now().UTC()
+		var armed atomic.Bool
+		var reads atomic.Int64
+		// Once armed, only the first reading precedes the expiry: the second is
+		// the one taken after the instance lock.
+		i := newPairingInstance(t, db, func() time.Time {
+			if armed.Load() && reads.Add(1) > 1 {
+				return start.Add(2 * time.Hour)
+			}
+			return start
+		})
+		code := newPairingCode(t)
+		capability, session := deriveRedemption(t, code, i.invite(t, code), testBinding)
+		armed.Store(true)
+		if _, err := i.service.Redeem(t.Context(), capability, session.ClientMAC, testBinding); !errors.Is(err, service.ErrPairingInvalid) {
+			t.Fatalf("redemption that expired behind the lock: %v", err)
+		}
+		if reads.Load() < 2 {
+			t.Fatal("redemption never re-read the clock")
+		}
+		for _, query := range []string{"SELECT COUNT(*) FROM remote_pairing_invites WHERE consumed_at IS NOT NULL", "SELECT COUNT(*) FROM instance_connections"} {
+			if n := queryInt(t, db, query); n != 0 {
+				t.Fatalf("expired redemption left state: %s = %d", query, n)
+			}
+		}
+	})
+}
+
+func TestRemotePairingRequesterCodePairsOneRemote(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		serving := newPairingInstance(t, db, nil)
+		viewing := newPairingInstance(t, secondPairingDB(t, db.Engine()), nil)
+		admin := service.LocalPrincipal(root)
+		prepared, err := viewing.service.Prepare(t.Context(), admin, service.PreparePairingRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pair := func(name string) error {
+			_, err := viewing.service.Pair(t.Context(), admin, service.PairRemoteRequest{Name: name, RequesterState: prepared.RequesterState, InviteBundle: serving.invite(t, prepared.Phrase).InviteBundle})
+			return err
+		}
+		if err := pair("first"); err != nil {
+			t.Fatalf("first pairing: %v", err)
+		}
+		if err := viewing.remotes.RemoveRemote(t.Context(), admin, "first"); err != nil {
+			t.Fatal(err)
+		}
+		// A second serving instance has no record of the code, so it invites.
+		execRaw(t, db, "DELETE FROM remote_pairing_codes")
+		if err := pair("second"); !errors.Is(err, service.ErrPairingCodeSpent) {
+			t.Fatalf("second pairing under one code: %v", err)
+		}
+		if n := queryInt(t, viewing.db, "SELECT COUNT(*) FROM remotes"); n != 0 {
+			t.Fatal("spent code committed a remote")
+		}
+	})
+}
+
+func TestRemotePairingRevocationClearsSealedKey(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		i := newPairingInstance(t, db, nil)
+		revoked := i.enroll(t, i.service)
+		i.enroll(t, i.service)
+		if err := i.workspace.RevokeConnection(t.Context(), service.LocalPrincipal(root), revoked.id); err != nil {
+			t.Fatal(err)
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM remote_paired_connections WHERE pop_key_sealed IS NULL AND connection_id='"+revoked.id+"'"); n != 1 {
+			t.Fatal("revocation kept the sealed pairing key")
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM remote_paired_connections WHERE pop_key_sealed IS NOT NULL"); n != 1 {
+			t.Fatal("revocation reached another connection's key")
+		}
+		if _, err := i.workspace.Serve(t.Context(), revoked.actor(t, i.server.URL, time.Now())); !errors.Is(err, domain.ErrUnauthenticated) {
+			t.Fatalf("revoked connection authenticated: %v", err)
+		}
+	})
+}
+
 func TestRemotePairingConcurrentRedeemMintsOnce(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		i := newPairingInstance(t, db, nil)
@@ -1073,7 +1165,7 @@ func TestRemotePairingRestoreEpochExceedsArchivedPairingStamps(t *testing.T) {
 
 func TestRemotePairingRestoreEpochSupportsHistoricalAbsentTables(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
-		for _, table := range []string{"remote_pairing_replays", "remote_paired_connections", "remote_pairing_exchanges", "remote_pairing_invites", "remote_pairing_codes"} {
+		for _, table := range []string{"remote_pairing_replays", "remote_paired_connections", "remote_pairing_invites", "remote_pairing_codes"} {
 			execRaw(t, db, "DROP TABLE "+table)
 		}
 		if err := tx.Write(t.Context(), db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
@@ -1106,11 +1198,13 @@ func TestRemotePairingRequesterExpiryDuringNetwork(t *testing.T) {
 				pairSvc := &service.RemotePairings{DB: db, Keyring: auth.Keyring, Remotes: remoteSvc}
 				ws := &service.Workspace{DB: db, Keyring: auth.Keyring, Version: "pairing-expiry-e2e"}
 				var clock atomic.Int64
+				var reached atomic.Bool
 				now := time.Now().UTC()
 				clock.Store(now.UnixNano())
 				handler := server.New(&server.API{Auth: auth, Remotes: remoteSvc, Workspace: ws, Pairings: pairSvc, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}, nil)
 				tlsPeer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if stage == "during-redeem" && r.URL.Path == "/api/v1/auth/pairing/v2/redeem" || stage == "during-directory" && r.URL.Path == "/api/v1/instance/directory" {
+						reached.Store(true)
 						clock.Store(now.Add(2 * time.Hour).UnixNano())
 					}
 					handler.ServeHTTP(w, r)
@@ -1131,6 +1225,12 @@ func TestRemotePairingRequesterExpiryDuringNetwork(t *testing.T) {
 				}
 				if _, err := viewer.service.Pair(t.Context(), service.LocalPrincipal(root), service.PairRemoteRequest{Name: "expired-request", RequesterState: prepared.RequesterState, InviteBundle: created.InviteBundle}); !errors.Is(err, service.ErrPairingInvalid) {
 					t.Fatalf("expired network continuation result: %v", err)
+				}
+				if !reached.Load() {
+					t.Fatalf("pairing failed before the %s stage", stage)
+				}
+				if n := queryInt(t, db, "SELECT COUNT(*) FROM remote_pairing_invites WHERE consumed_at IS NOT NULL AND label='expiry-"+stage+"'"); n != 1 {
+					t.Fatal("serving instance did not consume the invitation before local expiry")
 				}
 				if n := queryInt(t, viewer.db, "SELECT COUNT(*) FROM remotes"); n != 0 {
 					t.Fatal("expired requester continuation committed a remote card")

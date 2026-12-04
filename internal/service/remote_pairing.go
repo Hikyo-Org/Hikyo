@@ -46,7 +46,9 @@ var (
 	ErrPairingOutdated      error = &pairingRefusal{domain.ErrInvalid, "This request or invitation uses retired pairing protocol v1. Prepare a new request and create a new invitation."}
 	ErrPairingUnsupported   error = &pairingRefusal{domain.ErrConflict, "The remote instance does not offer pairing protocol v2. Upgrade it, then pair again."}
 	ErrPairingRemoteRefused error = &pairingRefusal{domain.ErrConflict, "The remote instance refused the pairing. The invitation is spent or the code differs. Prepare a new request."}
-	ErrPairingUnconfirmed   error = &pairingRefusal{domain.ErrConflict, "The remote instance could not confirm the pairing code. Nothing was stored. Prepare a new request."}
+	ErrPairingUnconfirmed   error = &pairingRefusal{domain.ErrConflict, "The remote instance could not confirm the pairing code. This instance stored no remote. Revoke any new connection on the serving instance, then prepare a new request."}
+	ErrPairingUnavailable   error = &pairingRefusal{domain.ErrConflict, "The remote instance is temporarily unavailable. Check the serving instance, then retry."}
+	ErrPairingCodeSpent     error = &pairingRefusal{domain.ErrConflict, "This pairing code already paired a remote here. This instance stored nothing new. Revoke the new connection on the serving instance, then prepare a new request."}
 )
 
 var ErrPairingInvalid = fmt.Errorf("%w: pairing invitation or proof is not valid", domain.ErrUnauthenticated)
@@ -431,6 +433,11 @@ func (s *RemotePairings) Redeem(ctx context.Context, capability string, clientMA
 		if err := az.LockInstanceIdentityRow(ctx); err != nil {
 			return err
 		}
+		// The wait for the lock must not stretch the invitation past its expiry.
+		now := s.now()
+		if !i.Live(now, epoch) {
+			return pairingFailure(ctx, az, i.ID, "")
+		}
 		accepted, err := az.ConsumeRemotePairingInvite(ctx, i.ID, now, epoch)
 		if err != nil {
 			return err
@@ -514,7 +521,11 @@ func (s *RemotePairings) Redeem(ctx context.Context, capability string, clientMA
 		if err := az.BindRemotePairedConnection(ctx, authz.RemotePairedConnection{ConnectionID: connID, Thumbprint: "v2:" + connID, Origin: i.Origin, Protocol: pairingProtocol, PoPKeySealed: sealedKey}); err != nil {
 			return err
 		}
-		out = PairingRedeemed{ConnectionID: connID, ServerMAC: session.ServerMAC(connID)}
+		serverMAC, err := session.ServerMAC(connID)
+		if err != nil {
+			return err
+		}
+		out = PairingRedeemed{ConnectionID: connID, ServerMAC: serverMAC}
 		if err := pairingAudit(ctx, az, audit.EventRemotePairingFinished, pid, i.ID, ""); err != nil {
 			return err
 		}
@@ -634,13 +645,19 @@ func (s *RemotePairings) Pair(ctx context.Context, actor Actor, req PairRemoteRe
 		return RemoteView{}, ErrPairingUnsupported
 	case errors.Is(err, remotefetch.ErrPairingLimited):
 		return RemoteView{}, domain.ErrLimitExceeded
+	case errors.Is(err, remotefetch.ErrPairingUnavailable):
+		return RemoteView{}, ErrPairingUnavailable
 	case errors.Is(err, remotefetch.ErrPairingRefused):
 		return RemoteView{}, ErrPairingRemoteRefused
 	case err != nil:
 		return RemoteView{}, err
 	}
 	mac, err := base64.RawURLEncoding.Strict().DecodeString(redeemed.ServerMAC)
-	if err != nil || redeemed.ConnectionID == "" || !pairing.Equal(mac, session.ServerMAC(redeemed.ConnectionID)) {
+	if err != nil || redeemed.ConnectionID == "" {
+		return RemoteView{}, ErrPairingUnconfirmed
+	}
+	wantMAC, err := session.ServerMAC(redeemed.ConnectionID)
+	if err != nil || !pairing.Equal(mac, wantMAC) {
 		return RemoteView{}, ErrPairingUnconfirmed
 	}
 	token, err := crypto.ArtifactFromBody(crypto.ArtifactInstanceConn, session.TokenBody)
@@ -658,6 +675,15 @@ func (s *RemotePairings) Pair(ctx context.Context, actor Actor, req PairRemoteRe
 		}
 		if epoch != capsule.Epoch || !s.now().Before(capsule.ExpiresAt) {
 			return ErrPairingInvalid
+		}
+		// One code pairs one remote, even if it opened invitations on two
+		// serving instances. The claim commits with the remote or not at all.
+		unused, err := az.ClaimRemotePairingCode(ctx, crypto.ArtifactVerifier(string(code)))
+		if err != nil {
+			return err
+		}
+		if !unused {
+			return ErrPairingCodeSpent
 		}
 		return nil
 	})

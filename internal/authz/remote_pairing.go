@@ -118,7 +118,7 @@ func verifyPairedRequest(c RemotePairedConnection, token string, request *Paired
 		}
 		return verified, "", nil
 	case 2:
-		if request.OpenKey == nil || len(request.Binding) == 0 {
+		if request.OpenKey == nil || len(request.Binding) == 0 || len(c.PoPKeySealed) == 0 {
 			return refuse()
 		}
 		key, err := request.OpenKey(c.ConnectionID, c.PoPKeySealed)

@@ -254,6 +254,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ClearRemotePairedKey",
+    "annotation": "authn-resolution",
+    "hash": "e03bbf69fbaf5888ec16ad0c86e9adce0db3d0c78d7f4d41fe9500006a8118ef",
+    "reason": "Revocation destroys the sealed pairing key in the same transaction; a revoked connection never authenticates again."
+  },
+  {
+    "engine": "postgres",
     "name": "ClearSelfConfigSeedInputs",
     "annotation": "instance-scoped",
     "hash": "d27bb664779449865a5be63f640ebd3c9b55b8aafac377f140c3e54e103fe2b0"
@@ -2249,13 +2256,6 @@
   },
   {
     "engine": "postgres",
-    "name": "ListPairingExchangesForReencrypt",
-    "annotation": "authn-resolution",
-    "hash": "7b44a3c1f2f2d8db47df476c5f8a899513309b86a72b55e3bf627f0e84b05ff5",
-    "reason": "Instance reencrypt authorization precedes this bounded ciphertext scan; the proof-gated repository verifies the exact transaction and operation."
-  },
-  {
-    "engine": "postgres",
     "name": "ListPairingInvitesForReencrypt",
     "annotation": "authn-resolution",
     "hash": "1cc1404ddeb32e5ef8cc7775bdef154a4b2c94ea9a4f2ca8f12ca4bd183ad2f2",
@@ -3053,13 +3053,6 @@
   },
   {
     "engine": "postgres",
-    "name": "PruneRemotePairingExchanges",
-    "annotation": "authn-resolution",
-    "hash": "5bdd6037c85c73fdceba737adff805202f7d1134245f43404d707a8dd4e1995e",
-    "reason": "Remove expired exchange secrets in bounded control-plane lifecycle work."
-  },
-  {
-    "engine": "postgres",
     "name": "PruneRemotePairingInvites",
     "annotation": "authn-resolution",
     "hash": "6a5e5fec22d9ba06ec826dccdf2b0fc5a998433162e7b98a4534a28b8c0c9695",
@@ -3233,13 +3226,6 @@
   },
   {
     "engine": "postgres",
-    "name": "ReencryptPairingExchanges",
-    "annotation": "authn-resolution",
-    "hash": "99f56384c951eceba6e6e75c506b55158056746fc5e8f22eeaa0c9784dd0f71a",
-    "reason": "Instance reencrypt authorization precedes ciphertext replacement guarded by the old blob; no pairing consent or credential authority is widened."
-  },
-  {
-    "engine": "postgres",
     "name": "ReencryptPairingInvites",
     "annotation": "authn-resolution",
     "hash": "712d7ac4ad9a4c6a7f763bd68d652e991c566ef086daf4870a8bb6ec0ba83d39",
@@ -3313,7 +3299,7 @@
     "engine": "postgres",
     "name": "RemotePairingMaxCredentialEpoch",
     "annotation": "authn-resolution",
-    "hash": "c0a5b387bb7a3f4f24245ac7cbe517f2cf7e00942dd0c06268ccb6c05bccbb6a",
+    "hash": "0f5c4f3466dcfc2e63357471200bca35a6ca825e0d8f698224bd6560d9731e36",
     "reason": "A restored archive cannot choose an epoch that reactivates a future-stamped pairing artifact."
   },
   {
@@ -4148,6 +4134,13 @@
     "annotation": "authn-resolution",
     "hash": "c1d7f6cd5b19defe34822926e49f38d64a2329316f816e59e40344be56a806fe",
     "reason": "Release clears the retention suspension of the released principal's own personal values in the same transaction, so a clock started before containment cannot expire a value after release; it touches no ciphertext, leaves a privacy-restricted owner's clock running and clears nothing while the principal is contained."
+  },
+  {
+    "engine": "sqlite",
+    "name": "ClearRemotePairedKey",
+    "annotation": "authn-resolution",
+    "hash": "e03bbf69fbaf5888ec16ad0c86e9adce0db3d0c78d7f4d41fe9500006a8118ef",
+    "reason": "Revocation destroys the sealed pairing key in the same transaction; a revoked connection never authenticates again."
   },
   {
     "engine": "sqlite",
@@ -6118,13 +6111,6 @@
   },
   {
     "engine": "sqlite",
-    "name": "ListPairingExchangesForReencrypt",
-    "annotation": "authn-resolution",
-    "hash": "7b44a3c1f2f2d8db47df476c5f8a899513309b86a72b55e3bf627f0e84b05ff5",
-    "reason": "Instance reencrypt authorization precedes this bounded ciphertext scan; the proof-gated repository verifies the exact transaction and operation."
-  },
-  {
-    "engine": "sqlite",
     "name": "ListPairingInvitesForReencrypt",
     "annotation": "authn-resolution",
     "hash": "1cc1404ddeb32e5ef8cc7775bdef154a4b2c94ea9a4f2ca8f12ca4bd183ad2f2",
@@ -6922,13 +6908,6 @@
   },
   {
     "engine": "sqlite",
-    "name": "PruneRemotePairingExchanges",
-    "annotation": "authn-resolution",
-    "hash": "5bdd6037c85c73fdceba737adff805202f7d1134245f43404d707a8dd4e1995e",
-    "reason": "Remove expired exchange secrets in bounded control-plane lifecycle work."
-  },
-  {
-    "engine": "sqlite",
     "name": "PruneRemotePairingInvites",
     "annotation": "authn-resolution",
     "hash": "6a5e5fec22d9ba06ec826dccdf2b0fc5a998433162e7b98a4534a28b8c0c9695",
@@ -7102,13 +7081,6 @@
   },
   {
     "engine": "sqlite",
-    "name": "ReencryptPairingExchanges",
-    "annotation": "authn-resolution",
-    "hash": "99f56384c951eceba6e6e75c506b55158056746fc5e8f22eeaa0c9784dd0f71a",
-    "reason": "Instance reencrypt authorization precedes ciphertext replacement guarded by the old blob; no pairing consent or credential authority is widened."
-  },
-  {
-    "engine": "sqlite",
     "name": "ReencryptPairingInvites",
     "annotation": "authn-resolution",
     "hash": "712d7ac4ad9a4c6a7f763bd68d652e991c566ef086daf4870a8bb6ec0ba83d39",
@@ -7182,7 +7154,7 @@
     "engine": "sqlite",
     "name": "RemotePairingMaxCredentialEpoch",
     "annotation": "authn-resolution",
-    "hash": "c0a5b387bb7a3f4f24245ac7cbe517f2cf7e00942dd0c06268ccb6c05bccbb6a",
+    "hash": "0f5c4f3466dcfc2e63357471200bca35a6ca825e0d8f698224bd6560d9731e36",
     "reason": "A restored archive cannot choose an epoch that reactivates a future-stamped pairing artifact."
   },
   {

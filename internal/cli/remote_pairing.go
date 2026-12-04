@@ -75,7 +75,9 @@ func runRemotePairing(ctx context.Context, ios IO, args []string) (returnErr err
 		if _, err := sink.WriteOnce("Hikyo pairing code and local continuation", string(raw)); err != nil {
 			return failf(ExitRefused, "disclosing the pairing continuation: %v", err)
 		}
-		fmt.Fprintln(ios.Stderr, "Share only the pairing code (the phrase field) with the remote administrator. Keep requester_state private for accepting the invitation on this instance.")
+		if _, err := fmt.Fprintln(ios.Stderr, "Share only the pairing code (the phrase field) with the remote administrator. Keep requester_state private for accepting the invitation on this instance."); err != nil {
+			return err
+		}
 		return Render(ios.Stdout, f, Table{Columns: []string{"EXPIRES"}, Rows: [][]string{{out.ExpiresAt.Format(time.RFC3339)}}, JSON: struct {
 			ExpiresAt time.Time `json:"expires_at"`
 		}{out.ExpiresAt}})

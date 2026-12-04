@@ -17,6 +17,9 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
+
+	"golang.org/x/net/idna"
 
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
@@ -41,6 +44,7 @@ var (
 	ErrPairingRefused     = errors.New("remotefetch: the remote refused the pairing")
 	ErrPairingUnsupported = errors.New("remotefetch: the remote does not offer pairing protocol v2")
 	ErrPairingLimited     = errors.New("remotefetch: the remote is limiting pairing requests")
+	ErrPairingUnavailable = errors.New("remotefetch: the remote is temporarily unavailable")
 )
 
 // errRemoteUnproven refuses an answer that does not prove the pairing key over
@@ -52,15 +56,6 @@ type pairedCredential struct {
 	Token      string `json:"token"`
 	PrivateKey []byte `json:"private_key,omitempty"`
 	RequestKey []byte `json:"request_key,omitempty"`
-}
-
-// EncodePairedCredential creates the v1 sealed-storage payload, never a wire
-// bearer. v1 pairing no longer exists; existing entries keep this shape.
-func EncodePairedCredential(token string, key ed25519.PrivateKey) (string, error) {
-	if token == "" || len(key) != ed25519.PrivateKeySize {
-		return "", pairing.ErrInvalidProof
-	}
-	return encodePaired(pairedCredentialPrefix, pairedCredential{Version: 1, Token: token, PrivateKey: key})
 }
 
 // EncodePairedCredentialV2 creates the v2 sealed-storage payload.
@@ -176,6 +171,10 @@ func (c *Client) sendPaired(req *http.Request, stored pairedCredential) (*http.R
 		var answer struct {
 			Proof string `json:"pairing_proof"`
 		}
+		if int64(len(body)) > c.cfg.ResponseCap {
+			release()
+			return nil, nil, fmt.Errorf("remotefetch: response exceeds the %d-byte cap", c.cfg.ResponseCap)
+		}
 		if json.Unmarshal(body, &answer) != nil || pairing.VerifyResponseProof(answer.Proof, stored.RequestKey, binding, proof) != nil {
 			release()
 			return nil, nil, errRemoteUnproven
@@ -193,12 +192,22 @@ func (c *Client) sendPaired(req *http.Request, stored pairedCredential) (*http.R
 // handshake and the pooled transport cannot be used. The returned function
 // releases the connection.
 func (c *Client) channelBound(ctx context.Context, target *url.URL, config *tls.Config, bodyCap int64, build func(binding []byte) (*http.Request, error)) (*http.Response, func(), error) {
+	host := target.Hostname()
+	// As the pinned transport does, an internationalized name is dialed and
+	// sent as SNI in its ASCII form. ASCII names and IP literals pass unchanged.
+	if strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII }) {
+		ascii, err := idna.Lookup.ToASCII(host)
+		if err != nil {
+			return nil, nil, fmt.Errorf("remotefetch: pairing transport failed: %w", err)
+		}
+		host = ascii
+	}
 	ctx, cancel := context.WithTimeout(ctx, c.cfg.Deadline)
 	port := target.Port()
 	if port == "" {
 		port = "443"
 	}
-	conn, err := c.dial(ctx, "tcp", net.JoinHostPort(target.Hostname(), port))
+	conn, err := c.dial(ctx, "tcp", net.JoinHostPort(host, port))
 	if err != nil {
 		cancel()
 		return nil, nil, fmt.Errorf("remotefetch: pairing transport failed: %w", err)
@@ -206,7 +215,7 @@ func (c *Client) channelBound(ctx context.Context, target *url.URL, config *tls.
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	release := func() { stop(); cancel(); _ = conn.Close() }
 	resp, err := func() (*http.Response, error) {
-		config.ServerName = target.Hostname()
+		config.ServerName = host
 		tlspolicy.ProfileStrict.Apply(config)
 		secure := tls.Client(conn, config)
 		deadline, _ := ctx.Deadline()
@@ -217,7 +226,7 @@ func (c *Client) channelBound(ctx context.Context, target *url.URL, config *tls.
 			if errors.Is(err, ErrPinMismatch) {
 				return nil, ErrPinMismatch
 			}
-			return nil, fmt.Errorf("%w: handshake failed: %v", pairing.ErrChannel, err)
+			return nil, fmt.Errorf("%w: handshake failed: %w", pairing.ErrChannel, err)
 		}
 		state := secure.ConnectionState()
 		binding, err := pairing.ChannelBinding(&state)
@@ -232,17 +241,24 @@ func (c *Client) channelBound(ctx context.Context, target *url.URL, config *tls.
 		if err := req.Write(secure); err != nil {
 			return nil, fmt.Errorf("remotefetch: pairing transport failed: %w", err)
 		}
-		resp, err := http.ReadResponse(bufio.NewReader(io.LimitReader(secure, maxPairingHeaders+bodyCap+1)), req)
+		// Headers have their own budget; the body then gets its cap plus the
+		// same allowance again for chunk framing and trailers. A 1xx or any
+		// other unexpected status is classified as it stands.
+		bounded := &headerReader{Reader: secure, remaining: maxPairingHeaders, bounded: true}
+		resp, err := http.ReadResponse(bufio.NewReader(bounded), req)
 		if err != nil {
 			return nil, fmt.Errorf("remotefetch: pairing transport failed: %w", err)
 		}
+		bounded.remaining = bodyCap + maxPairingHeaders + 1
 		return resp, nil
 	}()
 	if err != nil {
 		release()
 		return nil, nil, err
 	}
-	return resp, func() { _ = resp.Body.Close(); release() }, nil
+	// The connection goes first: closing an unread body would otherwise drain
+	// whatever the remote is still trickling.
+	return resp, func() { release(); _ = resp.Body.Close() }, nil
 }
 
 // PairingRedeem performs the single v2 redemption request on one strict TLS
@@ -289,6 +305,8 @@ func (c *Client) PairingRedeem(ctx context.Context, origin, pin string, message 
 		return ErrPairingUnsupported
 	case http.StatusTooManyRequests:
 		return ErrPairingLimited
+	case http.StatusServiceUnavailable:
+		return ErrPairingUnavailable
 	default:
 		return fmt.Errorf("%w with status %d", ErrPairingRefused, resp.StatusCode)
 	}

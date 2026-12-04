@@ -60,11 +60,6 @@ SELECT COUNT(*) FROM remote_pairing_replays WHERE thumbprint=sqlc.arg(thumbprint
 -- name: PruneRemotePairingReplays :exec
 DELETE FROM remote_pairing_replays WHERE expires_at<=sqlc.arg(now);
 
--- hikyo:reason Remove expired exchange secrets in bounded control-plane lifecycle work.
--- hikyo:authn-resolution
--- name: PruneRemotePairingExchanges :exec
-DELETE FROM remote_pairing_exchanges WHERE expires_at<=sqlc.arg(now);
-
 -- hikyo:reason Remove expired finite invitation state after retaining its audit trail separately.
 -- hikyo:authn-resolution
 -- name: PruneRemotePairingInvites :exec
@@ -73,7 +68,7 @@ DELETE FROM remote_pairing_invites WHERE expires_at<=sqlc.arg(now);
 -- hikyo:reason A restored archive cannot choose an epoch that reactivates a future-stamped pairing artifact.
 -- hikyo:authn-resolution
 -- name: RemotePairingMaxCredentialEpoch :one
-SELECT MAX(epoch) FROM (SELECT COALESCE(MAX(credential_epoch),0) AS epoch FROM remote_pairing_invites UNION ALL SELECT COALESCE(MAX(credential_epoch),0) AS epoch FROM remote_pairing_exchanges) AS stamps;
+SELECT MAX(epoch) FROM (SELECT COALESCE(MAX(credential_epoch),0) AS epoch FROM remote_pairing_invites) AS stamps;
 
 -- Reencrypt preserves every retained pairing secret across instance-DEK retirement.
 -- hikyo:reason Instance reencrypt authorization precedes this bounded ciphertext scan; the proof-gated repository verifies the exact transaction and operation.
@@ -85,17 +80,6 @@ SELECT id,pake_sealed FROM remote_pairing_invites WHERE id>sqlc.arg(cursor) ORDE
 -- hikyo:authn-resolution
 -- name: ReencryptPairingInvites :execrows
 UPDATE remote_pairing_invites SET pake_sealed=sqlc.arg(new_ct) WHERE id=sqlc.arg(id) AND pake_sealed=sqlc.arg(old_ct);
-
--- Reencrypt preserves every retained pairing secret across instance-DEK retirement.
--- hikyo:reason Instance reencrypt authorization precedes this bounded ciphertext scan; the proof-gated repository verifies the exact transaction and operation.
--- hikyo:authn-resolution
--- name: ListPairingExchangesForReencrypt :many
-SELECT id,state_sealed FROM remote_pairing_exchanges WHERE id>sqlc.arg(cursor) ORDER BY id LIMIT sqlc.arg(page_limit);
-
--- hikyo:reason Instance reencrypt authorization precedes ciphertext replacement guarded by the old blob; no pairing consent or credential authority is widened.
--- hikyo:authn-resolution
--- name: ReencryptPairingExchanges :execrows
-UPDATE remote_pairing_exchanges SET state_sealed=sqlc.arg(new_ct) WHERE id=sqlc.arg(id) AND state_sealed=sqlc.arg(old_ct);
 
 -- hikyo:reason A pairing code opens at most one invitation, ever; the verifier of a 256-bit random value is not reversible.
 -- hikyo:authn-resolution
@@ -112,3 +96,8 @@ SELECT connection_id,pop_key_sealed FROM remote_paired_connections WHERE pop_key
 -- hikyo:authn-resolution
 -- name: ReencryptPairedConnections :execrows
 UPDATE remote_paired_connections SET pop_key_sealed=sqlc.arg(new_ct) WHERE connection_id=sqlc.arg(id) AND pop_key_sealed=sqlc.arg(old_ct);
+
+-- hikyo:reason Revocation destroys the sealed pairing key in the same transaction; a revoked connection never authenticates again.
+-- hikyo:authn-resolution
+-- name: ClearRemotePairedKey :exec
+UPDATE remote_paired_connections SET pop_key_sealed=NULL WHERE connection_id=sqlc.arg(id);

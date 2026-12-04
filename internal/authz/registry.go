@@ -1320,8 +1320,6 @@ const (
 	StoreReencryptSamlKey                  StoreOp = "reencrypt.ReencryptSamlKey"
 	StoreReencryptListPairingInvites       StoreOp = "reencrypt.ListPairingInvitesForReencrypt"
 	StoreReencryptPairingInvites           StoreOp = "reencrypt.ReencryptPairingInvites"
-	StoreReencryptListPairingExchanges     StoreOp = "reencrypt.ListPairingExchangesForReencrypt"
-	StoreReencryptPairingExchanges         StoreOp = "reencrypt.ReencryptPairingExchanges"
 	StoreReencryptListPairedConnections    StoreOp = "reencrypt.ListPairedConnectionsForReencrypt"
 	StoreReencryptPairedConnections        StoreOp = "reencrypt.ReencryptPairedConnections"
 	StoreReencryptListOidcLifecycleSecrets StoreOp = "reencrypt.ListOidcLifecycleSecretsForReencrypt"
@@ -1670,7 +1668,6 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreReencryptListOauth2Providers:         true,
 	StoreReencryptListSamlKeys:                true,
 	StoreReencryptListPairingInvites:          true,
-	StoreReencryptListPairingExchanges:        true,
 	StoreReencryptListPairedConnections:       true,
 	StoreReencryptListRemotes:                 true,
 	StoreReencryptListPkiIssuers:              true,
@@ -3890,7 +3887,7 @@ var operationTable = map[Operation]opSpec{
 			StoreReencryptListSamlKeys: true, StoreReencryptSamlKey: true,
 			StoreReencryptListSelfConfigSeedInputs: true, StoreReencryptSelfConfigSeedInput: true,
 			StoreReencryptListPairingInvites: true, StoreReencryptPairingInvites: true,
-			StoreReencryptListPairingExchanges: true, StoreReencryptPairingExchanges: true,
+
 			StoreReencryptListPairedConnections: true, StoreReencryptPairedConnections: true,
 			StoreReencryptListRemotes: true, StoreReencryptRemote: true,
 			StoreReencryptListPkiIssuers: true, StoreReencryptPkiIssuer: true,

@@ -338,18 +338,18 @@ func proxyDialAddress(proxy *url.URL) string {
 // cannot retain a goroutine and file descriptor past the request budget.
 const maxConnectResponseHeader = 64 << 10
 
-type connectHeaderReader struct {
+type headerReader struct {
 	io.Reader
 	remaining int64
 	bounded   bool
 }
 
-func (r *connectHeaderReader) Read(p []byte) (int, error) {
+func (r *headerReader) Read(p []byte) (int, error) {
 	if !r.bounded {
 		return r.Reader.Read(p)
 	}
 	if r.remaining <= 0 {
-		return 0, errors.New("remotefetch: forward proxy CONNECT response headers exceeded 64 KiB")
+		return 0, errors.New("remotefetch: response exceeded its read budget")
 	}
 	if int64(len(p)) > r.remaining {
 		p = p[:r.remaining]
@@ -392,7 +392,7 @@ func establishCONNECT(ctx context.Context, conn net.Conn, addr string, deadline 
 		stopCancellation()
 		return closeWithError(err)
 	}
-	bounded := &connectHeaderReader{Reader: conn, remaining: maxConnectResponseHeader + 1, bounded: true}
+	bounded := &headerReader{Reader: conn, remaining: maxConnectResponseHeader + 1, bounded: true}
 	reader := bufio.NewReader(bounded)
 	resp, err := http.ReadResponse(reader, req)
 	if err != nil {

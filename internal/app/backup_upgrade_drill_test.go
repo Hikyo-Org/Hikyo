@@ -388,7 +388,6 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 		"SELECT COUNT(*) FROM sessions WHERE cli_handoff_id IS NOT NULL",
 		// 00079: even expired or consumed pairing records are evidence and
 		// must not be silently removed to synthesize a legacy archive.
-		"SELECT COUNT(*) FROM remote_pairing_exchanges",
 		"SELECT COUNT(*) FROM remote_pairing_invites",
 		"SELECT COUNT(*) FROM remote_paired_connections",
 		"SELECT COUNT(*) FROM remote_pairing_replays",
@@ -525,7 +524,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// Reverse 00100 only after the evidence check above.
 	drillExec(t, db, "DROP TABLE remote_pairing_codes")
 	// Reverse 00079 only after the evidence checks above; children first.
-	for _, table := range []string{"remote_pairing_exchanges", "remote_pairing_invites", "remote_paired_connections", "remote_pairing_replays"} {
+	for _, table := range []string{"remote_pairing_invites", "remote_paired_connections", "remote_pairing_replays"} {
 		drillExec(t, db, "DROP TABLE "+table)
 	}
 	// Reverse 00078 only after proving no override or policy revision is lost.

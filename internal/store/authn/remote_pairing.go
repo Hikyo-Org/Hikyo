@@ -3,7 +3,6 @@ package authn
 import (
 	"context"
 	"crypto/subtle"
-	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -26,13 +25,6 @@ type RemotePairingInvite struct {
 
 func (i RemotePairingInvite) Live(now time.Time, epoch int64) bool {
 	return i.CredentialEpoch == epoch && i.RevokedAt.IsZero() && i.ConsumedAt.IsZero() && now.Before(i.ExpiresAt) && now.Before(i.CredentialExpiresAt)
-}
-
-type RemotePairingExchange struct {
-	ID, InviteID                     string
-	StateSealed                      []byte
-	CredentialEpoch                  int64
-	CreatedAt, ExpiresAt, ConsumedAt time.Time
 }
 
 // RemotePairedConnection binds a connection to its proof of possession. A v1
@@ -200,15 +192,9 @@ func (r *Resolver) PruneRemotePairingState(ctx context.Context, now time.Time) e
 		if err := r.sq.PruneRemotePairingReplays(ctx, encodeTime(now)); err != nil {
 			return err
 		}
-		if err := r.sq.PruneRemotePairingExchanges(ctx, encodeTime(now)); err != nil {
-			return err
-		}
 		return r.sq.PruneRemotePairingInvites(ctx, encodeTime(now))
 	}
 	if err := r.pg.PruneRemotePairingReplays(ctx, pgTimestamp(now)); err != nil {
-		return err
-	}
-	if err := r.pg.PruneRemotePairingExchanges(ctx, pgTimestamp(now)); err != nil {
 		return err
 	}
 	return r.pg.PruneRemotePairingInvites(ctx, pgTimestamp(now))
@@ -219,18 +205,15 @@ func (r *Resolver) restorePairingNextEpoch(ctx context.Context, next int64) (int
 	var n int64
 	var err error
 	if r.sq != nil {
-		err = r.sqdb.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('remote_pairing_invites','remote_pairing_exchanges')`).Scan(&n)
+		err = r.sqdb.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='remote_pairing_invites'`).Scan(&n)
 	} else {
-		err = r.pgdb.QueryRow(ctx, `SELECT COUNT(*) FROM pg_catalog.pg_class WHERE relkind IN ('r','p') AND oid IN (to_regclass('remote_pairing_invites'),to_regclass('remote_pairing_exchanges'))`).Scan(&n)
+		err = r.pgdb.QueryRow(ctx, `SELECT COUNT(*) FROM pg_catalog.pg_class WHERE relkind IN ('r','p') AND oid=to_regclass('remote_pairing_invites')`).Scan(&n)
 	}
 	if err != nil {
 		return 0, err
 	}
 	if n == 0 {
 		return r.restoreEmailInvitationNextEpoch(ctx, next)
-	}
-	if n != 2 {
-		return 0, fmt.Errorf("authn: incomplete remote pairing schema")
 	}
 	var raw any
 	if r.sq != nil {

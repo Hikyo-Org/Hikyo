@@ -46,7 +46,7 @@ func TestDeriveBindsCodeTranscriptAndChannel(t *testing.T) {
 		t.Fatal("two sides derived different values")
 	}
 	// Direction and purpose are separated.
-	for _, other := range [][]byte{base.ServerMAC(""), base.RequestKey, base.TokenBody} {
+	for _, other := range [][]byte{serverMAC(t, base, ""), base.RequestKey, base.TokenBody} {
 		if Equal(base.ClientMAC, other) {
 			t.Fatal("derived values collide")
 		}
@@ -67,7 +67,7 @@ func TestDeriveBindsCodeTranscriptAndChannel(t *testing.T) {
 	}
 	for name, derive := range changed {
 		got, err := derive()
-		if err != nil || Equal(got.ClientMAC, base.ClientMAC) || Equal(got.ServerMAC("icn"), base.ServerMAC("icn")) {
+		if err != nil || Equal(got.ClientMAC, base.ClientMAC) || Equal(serverMAC(t, got, "icn"), serverMAC(t, base, "icn")) {
 			t.Fatalf("%s is not bound: %v", name, err)
 		}
 	}
@@ -138,5 +138,21 @@ func TestChannelBindingRequiresStrictHybridTLS13(t *testing.T) {
 		if _, err := ChannelBinding(state); err == nil {
 			t.Fatalf("%s connection accepted", name)
 		}
+	}
+}
+
+func serverMAC(t *testing.T, s Session, connectionID string) []byte {
+	t.Helper()
+	tag, err := s.ServerMAC(connectionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tag
+}
+
+func TestGenerateRequestProofRefusesUnverifiableJTI(t *testing.T) {
+	claims := RequestClaims{Method: "GET", URL: "https://peer.example/api/v1/instance/directory", AccessToken: "token", JTI: "request-1", IssuedAt: time.Now(), Binding: make([]byte, channelBindingBytes)}
+	if proof, err := GenerateRequestProof(make([]byte, keyBytes), claims); err == nil {
+		t.Fatalf("generated a proof the verifier refuses: %q", proof)
 	}
 }

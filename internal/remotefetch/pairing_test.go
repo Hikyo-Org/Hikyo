@@ -1,6 +1,8 @@
 package remotefetch
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
@@ -9,18 +11,17 @@ import (
 	"testing"
 	"time"
 
+	jose "github.com/go-jose/go-jose/v4"
+
 	"github.com/Hikyo-Org/hikyo/internal/pairing"
 )
 
 func TestPairedDirectoryUsesFreshKeyProof(t *testing.T) {
-	private, err := pairing.NewSigningKey()
+	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	public, err := pairing.PublicJWK(private)
-	if err != nil {
-		t.Fatal(err)
-	}
+	public := jose.JSONWebKey{Key: private.Public(), Algorithm: string(jose.EdDSA), Use: "sig"}
 	jkt, err := pairing.PublicKeyThumbprint(public)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +51,8 @@ func TestPairedDirectoryUsesFreshKeyProof(t *testing.T) {
 	}))
 	defer peer.Close()
 	origin = peer.URL
-	stored, err := EncodePairedCredential("test-keybound-token", private)
+	// The sealed shape protocol v1 left behind; nothing in production writes it.
+	stored, err := encodePaired(pairedCredentialPrefix, pairedCredential{Version: 1, Token: "test-keybound-token", PrivateKey: private})
 	if err != nil {
 		t.Fatal(err)
 	}

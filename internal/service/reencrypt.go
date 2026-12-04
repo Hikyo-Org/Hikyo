@@ -413,12 +413,6 @@ func (s *Reencrypt) ReencryptInstance(ctx context.Context, actor Actor) (Reencry
 			return r.ReencryptPairingInvites(ctx, p, row.ID, ciphertext, row.Ciphertext)
 		}},
 
-		{table: "remote_pairing_exchanges", list: store.ReencryptRepo.ListPairingExchangesForReencrypt, versionOf: func(row store.ReencryptInstanceRow) (uint32, error) { return crypto.RecordKeyVersion(row.Ciphertext) }, aad: func(id string) crypto.InstanceFieldAAD {
-			return crypto.InstanceFieldAAD{OwnerTable: "remote_pairing_exchanges", OwnerRowID: id, FieldTag: "state"}
-		}, reseal: func(r store.ReencryptRepo, ctx context.Context, p authz.Proof, row store.ReencryptInstanceRow, ciphertext []byte, _ uint32) (bool, error) {
-			return r.ReencryptPairingExchanges(ctx, p, row.ID, ciphertext, row.Ciphertext)
-		}},
-
 		{table: "remote_paired_connections", list: store.ReencryptRepo.ListPairedConnectionsForReencrypt, versionOf: func(row store.ReencryptInstanceRow) (uint32, error) { return crypto.RecordKeyVersion(row.Ciphertext) }, aad: pairedKeyAAD, reseal: func(r store.ReencryptRepo, ctx context.Context, p authz.Proof, row store.ReencryptInstanceRow, ciphertext []byte, _ uint32) (bool, error) {
 			return r.ReencryptPairedConnections(ctx, p, row.ID, ciphertext, row.Ciphertext)
 		}},

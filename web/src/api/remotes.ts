@@ -341,7 +341,7 @@ export function remoteRecoveryText(remote: Remote, state: RemoteState): string |
     case 'unreachable':
       return null;
     case 'credential-rejected':
-      return `The pinned credential was rejected. Mint a new connection credential on ${remote.name} and replace it here.`;
+      return `The pinned credential was rejected, or the remote could not prove the pairing. For a paired remote, first check that no proxy terminates TLS in front of it. Otherwise mint a new connection credential on ${remote.name} and replace it here.`;
     case 'pin-mismatch':
       return 'The key at that URL is not the one this entry pinned. Do not re-add until you know why.';
     case 'redirect-refused':

@@ -1,17 +1,19 @@
 package pairing
 
 import (
-	"crypto/hkdf"
-	"crypto/hmac"
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"math"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/crypto"
 )
 
 // Label is the DEC-07 domain-separation label of pairing protocol v2.
@@ -38,9 +40,25 @@ const (
 // ErrChannel refuses any connection that cannot carry the v2 channel binding.
 var ErrChannel = errors.New("pairing: connection is not strict hybrid TLS")
 
-// V1Deadline is when live v1 connections are reported degraded: 180 days after
-// the DEC-05 amendment of 2026-12-04.
-var V1Deadline = time.Date(2027, time.June, 2, 0, 0, 0, 0, time.UTC)
+// shortcut: both dates are fixed in source; move V1Deadline when the first
+// release containing v2 ships and E01Expiry when E-01 is renewed.
+var (
+	// V1Deadline is the DEC-05 (amended) limit for v1 connections: 180 days from
+	// the first release containing v2. No such release exists yet, so it counts
+	// from 2026-12-04, which can only be early.
+	V1Deadline = time.Date(2027, time.June, 2, 0, 0, 0, 0, time.UTC)
+	// E01Expiry is when exception E-01, which covers v1 connections, lapses.
+	E01Expiry = time.Date(2027, time.May, 3, 0, 0, 0, 0, time.UTC)
+)
+
+// V1DegradedFrom is when live v1 connections are reported degraded: the earlier
+// of the DEC-05 limit and the E-01 expiry.
+func V1DegradedFrom() time.Time {
+	if E01Expiry.Before(V1Deadline) {
+		return E01Expiry
+	}
+	return V1Deadline
+}
 
 // ChannelBinding exports the RFC 9266 value of a completed handshake. It refuses
 // anything but TLS 1.3 with the hybrid group, so both ends enforce the strict
@@ -70,12 +88,16 @@ type Session struct {
 }
 
 // ServerMAC is the remote's key confirmation over the transcript and its answer.
-func (s Session) ServerMAC(connectionID string) []byte {
-	return sum(s.serverKey, append(append([]byte(nil), s.transcript...), encode(connectionID)...))
+func (s Session) ServerMAC(connectionID string) ([]byte, error) {
+	id, err := encode(connectionID)
+	if err != nil {
+		return nil, err
+	}
+	return crypto.HMACSHA256(s.serverKey, append(bytes.Clone(s.transcript), id...)), nil
 }
 
 // Equal compares two MACs in constant time.
-func Equal(a, b []byte) bool { return hmac.Equal(a, b) }
+func Equal(a, b []byte) bool { return crypto.EqualMAC(a, b) }
 
 // Clear erases the derived secrets.
 func (s Session) Clear() { clear(s.RequestKey); clear(s.TokenBody); clear(s.serverKey) }
@@ -85,9 +107,9 @@ func Derive(code []byte, t Transcript, binding []byte) (Session, error) {
 	if len(code) != CodeBytes || len(binding) != channelBindingBytes || t.InviteID == "" || t.Origin == "" || t.SPKIPin == "" || t.Capability == "" {
 		return Session{}, ErrInvalidProof
 	}
-	var failed error
+	var failed, err error
 	key := func(info string) []byte {
-		out, err := hkdf.Key(sha256.New, code, nil, Label+info, keyBytes)
+		out, err := crypto.HKDFSHA256(code, Label+info)
 		failed = errors.Join(failed, err)
 		return out
 	}
@@ -97,29 +119,35 @@ func Derive(code []byte, t Transcript, binding []byte) (Session, error) {
 		serverKey:  key("/server-confirm"),
 		RequestKey: key("/request-proof\x00" + string(binding)),
 		TokenBody:  key("/connection-token\x00" + string(binding)),
-		transcript: encode(Label, t.InviteID, t.Origin, t.SPKIPin, t.Capability, string(binding)),
 	}
-	if failed != nil {
+	s.transcript, err = encode(Label, t.InviteID, t.Origin, t.SPKIPin, t.Capability, string(binding))
+	if failed = errors.Join(failed, err); failed != nil {
 		return Session{}, failed
 	}
-	s.ClientMAC = sum(clientKey, s.transcript)
+	s.ClientMAC = crypto.HMACSHA256(clientKey, s.transcript)
 	return s, nil
 }
 
 // encode length-prefixes every field, so no two field lists share an encoding.
-func encode(fields ...string) []byte {
+func encode(fields ...string) ([]byte, error) {
 	var out []byte
 	for _, field := range fields {
+		if uint64(len(field)) > math.MaxUint32 {
+			return nil, ErrInvalidProof
+		}
 		out = binary.BigEndian.AppendUint32(out, uint32(len(field)))
 		out = append(out, field...)
 	}
-	return out
+	return out, nil
 }
 
-func sum(key, message []byte) []byte {
-	mac := hmac.New(sha256.New, key)
-	mac.Write(message)
-	return mac.Sum(nil)
+// mac is HMAC-SHA256 over the length-prefixed fields.
+func mac(key []byte, fields ...string) ([]byte, error) {
+	message, err := encode(fields...)
+	if err != nil {
+		return nil, err
+	}
+	return crypto.HMACSHA256(key, message), nil
 }
 
 // RequestClaims describes one request to authenticate on one TLS connection.
@@ -130,9 +158,9 @@ type RequestClaims struct {
 	Binding                       []byte
 }
 
-func requestMAC(key, binding []byte, method, target, token, jti, issuedAt string) []byte {
+func requestMAC(key, binding []byte, method, target, token, jti, issuedAt string) ([]byte, error) {
 	hash := sha256.Sum256([]byte(token))
-	return sum(key, encode(requestLabel, method, target, string(hash[:]), jti, issuedAt, string(binding)))
+	return mac(key, requestLabel, method, target, string(hash[:]), jti, issuedAt, string(binding))
 }
 
 // GenerateRequestProof authenticates one request with the pairing-derived key
@@ -148,10 +176,15 @@ func GenerateRequestProof(key []byte, claims RequestClaims) (string, error) {
 			return "", err
 		}
 		claims.JTI = base64.RawURLEncoding.EncodeToString(value)
+	} else if jti, err := base64.RawURLEncoding.Strict().DecodeString(claims.JTI); err != nil || len(jti) != jtiBytes {
+		return "", ErrInvalidProof
 	}
 	issuedAt := strconv.FormatInt(claims.IssuedAt.Unix(), 10)
-	mac := requestMAC(key, claims.Binding, claims.Method, target, claims.AccessToken, claims.JTI, issuedAt)
-	proof := strings.Join([]string{requestProofPrefix, claims.JTI, issuedAt, base64.RawURLEncoding.EncodeToString(mac)}, ".")
+	tag, err := requestMAC(key, claims.Binding, claims.Method, target, claims.AccessToken, claims.JTI, issuedAt)
+	if err != nil {
+		return "", err
+	}
+	proof := strings.Join([]string{requestProofPrefix, claims.JTI, issuedAt, base64.RawURLEncoding.EncodeToString(tag)}, ".")
 	if len(proof) > MaxRequestProofBytes {
 		return "", ErrInvalidProof
 	}
@@ -179,9 +212,13 @@ func VerifyRequestProof(raw string, key, binding []byte, expected DPoPExpectatio
 	if err != nil || strconv.FormatInt(seconds, 10) != parts[2] {
 		return fail()
 	}
-	mac, err := base64.RawURLEncoding.Strict().DecodeString(parts[3])
+	tag, err := base64.RawURLEncoding.Strict().DecodeString(parts[3])
 	target, targetErr := proofTarget(expected.URL)
-	if err != nil || targetErr != nil || !hmac.Equal(mac, requestMAC(key, binding, expected.Method, target, expected.AccessToken, parts[1], parts[2])) {
+	if err != nil || targetErr != nil {
+		return fail()
+	}
+	want, err := requestMAC(key, binding, expected.Method, target, expected.AccessToken, parts[1], parts[2])
+	if err != nil || !crypto.EqualMAC(tag, want) {
 		return fail()
 	}
 	issuedAt := time.Unix(seconds, 0)
@@ -197,7 +234,11 @@ func ResponseProof(key, binding []byte, jti string) (string, error) {
 	if len(key) != keyBytes || len(binding) != channelBindingBytes || jti == "" {
 		return "", ErrInvalidProof
 	}
-	return base64.RawURLEncoding.EncodeToString(sum(key, encode(responseLabel, jti, string(binding)))), nil
+	tag, err := mac(key, responseLabel, jti, string(binding))
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(tag), nil
 }
 
 // VerifyResponseProof checks the remote's proof for the request raw, which the
@@ -208,7 +249,7 @@ func VerifyResponseProof(response string, key, binding []byte, raw string) error
 		return ErrInvalidProof
 	}
 	expected, err := ResponseProof(key, binding, parts[1])
-	if err != nil || !hmac.Equal([]byte(response), []byte(expected)) {
+	if err != nil || !crypto.EqualMAC([]byte(response), []byte(expected)) {
 		return ErrInvalidProof
 	}
 	return nil

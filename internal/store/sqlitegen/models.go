@@ -1328,16 +1328,6 @@ type RemotePairingCode struct {
 	CodeVerifier []byte
 }
 
-type RemotePairingExchange struct {
-	ID              string
-	InviteID        string
-	StateSealed     []byte
-	CredentialEpoch int64
-	CreatedAt       string
-	ExpiresAt       string
-	ConsumedAt      sql.NullString
-}
-
 type RemotePairingInvite struct {
 	ID                  string
 	Label               string
@@ -1345,7 +1335,6 @@ type RemotePairingInvite struct {
 	SpkiPin             string
 	CapabilityVerifier  []byte
 	PakeSealed          []byte
-	Attempts            int64
 	CredentialEpoch     int64
 	CreatedBy           string
 	CreatedAt           string
