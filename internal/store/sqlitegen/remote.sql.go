@@ -412,6 +412,25 @@ func (q *Queries) InsertWorkspaceOrigin(ctx context.Context, arg InsertWorkspace
 	return err
 }
 
+const installProfile = `-- name: InstallProfile :one
+SELECT fresh_install, install_profile_at FROM instance_identity WHERE id = 1
+`
+
+type InstallProfileRow struct {
+	FreshInstall     int64
+	InstallProfileAt sql.NullString
+}
+
+// Install state recorded by migration 00100. Boot reads it before it admits a
+// configuration that a new install refuses.
+// hikyo:instance-scoped
+func (q *Queries) InstallProfile(ctx context.Context) (InstallProfileRow, error) {
+	row := q.db.QueryRowContext(ctx, installProfile)
+	var i InstallProfileRow
+	err := row.Scan(&i.FreshInstall, &i.InstallProfileAt)
+	return i, err
+}
+
 const instanceConnectionByVerifier = `-- name: InstanceConnectionByVerifier :one
 
 SELECT id, principal_id, label, kind, verifier, prefix_hint, lifetime,

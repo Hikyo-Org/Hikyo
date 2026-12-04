@@ -16,6 +16,16 @@ type DiagnosticFinding struct{ Code, Severity, Message string }
 type Diagnostics struct {
 	Passwords *crypto.PasswordParams
 	Volume    func() (storagehealth.Capacity, error)
+	// Protocol1Webhooks is set when this existing install still configures
+	// encrypted webhook protocol 1 targets (DEC-25).
+	Protocol1Webhooks *Protocol1Webhooks
+}
+
+// Protocol1Webhooks counts the deprecated targets and the instant from which
+// they are reported as degraded (DEC-05 amended).
+type Protocol1Webhooks struct {
+	Targets       int
+	DegradedAfter time.Time
 }
 
 type DiagnosticHealth struct {
@@ -97,6 +107,14 @@ func (s *Retention) diagnosticHealth(meta store.OpsMetadata, instance, incarnati
 		add("argon2-floor", "ok", fmt.Sprintf("Boot verified Argon2id memory=%d KiB, time=%d, parallelism=%d", p.MemoryKiB, p.Time, p.Parallelism))
 	} else {
 		add("argon2-floor", "unknown", "Boot-validated Argon2id policy is unavailable")
+	}
+	if s.Diagnostics != nil && s.Diagnostics.Protocol1Webhooks != nil {
+		legacy := s.Diagnostics.Protocol1Webhooks
+		severity, state := "warn", "deprecated; reported as degraded from "
+		if !s.now().Before(legacy.DegradedAfter) {
+			severity, state = "error", "degraded: the migration deadline passed on "
+		}
+		add("encrypted-webhook-protocol-1", severity, fmt.Sprintf("%d encrypted webhook targets use protocol 1, %s%s; move them to protocol 3", legacy.Targets, state, legacy.DegradedAfter.UTC().Format(time.DateOnly)))
 	}
 	return h
 }

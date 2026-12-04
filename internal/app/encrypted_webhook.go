@@ -1,11 +1,17 @@
 package app
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
+	"strings"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/adapter/encryptedwebhook"
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/crypto/webhookenvelope"
+	"github.com/Hikyo-Org/hikyo/internal/service"
+	"github.com/Hikyo-Org/hikyo/internal/store"
 )
 
 // activateEncryptedWebhookEndpoints validates the operator registry before the
@@ -45,4 +51,36 @@ func activateEncryptedWebhookEndpoints(cfg *config.EncryptedWebhookConfig) (encr
 		out[endpoint.Origin()] = endpoint
 	}
 	return out, nil
+}
+
+// protocol1DeadlineAfter is the DEC-05 grace period of an existing install.
+const protocol1DeadlineAfter = 180 * 24 * time.Hour
+
+// checkProtocol1Webhooks applies the protocol 1 deprecation (DEC-25) to an
+// activated registry: a new install refuses it, an existing install warns at
+// every activation and gets the returned deadline for diagnostics.
+func checkProtocol1Webhooks(ctx context.Context, cfg *config.EncryptedWebhookConfig, readProfile func(context.Context) (store.InstallProfile, error), log *slog.Logger) (*service.Protocol1Webhooks, error) {
+	if cfg == nil {
+		return nil, nil
+	}
+	var ids []string
+	for _, target := range cfg.Targets {
+		if target.Protocol <= 1 {
+			ids = append(ids, target.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	profile, err := readProfile(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("encrypted webhook: %w", err)
+	}
+	if profile.Fresh {
+		return nil, fmt.Errorf("encrypted webhook: protocol 1 is deprecated and a new installation refuses it: set protocol 2 or 3 on targets %s", strings.Join(ids, ", "))
+	}
+	legacy := &service.Protocol1Webhooks{Targets: len(ids), DegradedAfter: profile.RecordedAt.Add(protocol1DeadlineAfter)}
+	log.Warn("encrypted webhook protocol 1 is deprecated; move these targets to protocol 3",
+		"targets", ids, "degraded_after", legacy.DegradedAfter.UTC().Format(time.DateOnly))
+	return legacy, nil
 }

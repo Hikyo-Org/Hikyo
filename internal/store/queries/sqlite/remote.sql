@@ -80,6 +80,12 @@ UPDATE instance_connections SET last_used_at = ? WHERE id = ?;
 -- name: InstanceIdentity :one
 SELECT identity FROM instance_identity WHERE id = 1;
 
+-- Install state recorded by migration 00100. Boot reads it before it admits a
+-- configuration that a new install refuses.
+-- hikyo:instance-scoped
+-- name: InstallProfile :one
+SELECT fresh_install, install_profile_at FROM instance_identity WHERE id = 1;
+
 -- ---------------------------------------------------------------------------
 -- SERVING SIDE, continued: the origin allowlist and the handoff transaction.
 --
