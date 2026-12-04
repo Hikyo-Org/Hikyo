@@ -244,12 +244,18 @@ apply-time revocation list (options (a) and (c) on
   maintenance (`--maintenance-source`) repairs automatically, a manual `hikyo upgrade` with
   a terminal asks whether to repair now or print the steps and stop, and without a terminal
   it prints the steps and stops. It never repairs silently. The repair runs at the same point
-  before the stop and touches only root's own state: regular files with one link whose
-  content is a list, a floor or an empty lock, opened without following a link and handed to
-  the service user with mode 0600 through that open file. A log line names the files.
-  Nothing is deleted, because that erases a floor, and no floor is lowered. The check before
-  the stop then runs on the repaired files. Any other file is refused, and the printed steps
-  give `chown -h` only for root's own state files and name the rest to inspect by hand.
+  before the stop, follows no link, hands files only to the service user with mode 0600,
+  deletes and lowers no floor, and logs the files it changed; the check before the stop then
+  runs on the repaired files.
+
+  > **Implementation note ([#1561](https://github.com/Hikyo-Org/Hikyo/pull/1561), not
+  > owner-locked):** these choices are the implementer's, open to the reviewer and the owner.
+  > Only root's own state is repaired: a regular file of root with one link whose content is
+  > an empty lock or a store or floor that parses strictly, checked and changed through one
+  > open descriptor, because the service user names the files in its folder. Any other file
+  > is refused and named to inspect by hand, with no command. The printed steps give only
+  > `chown -h` (no `chmod`, which follows links), so a file keeps the mode root gave it; root
+  > writes its store and floor with mode 0600.
 - **Admission time (F3).** A bridge's `not_after` and its revocation limit what
   may be *admitted*, not what an admitted upgrade may finish. Every site that
   holds the route digest of an admitted upgrade (gate resume, recovery resume,

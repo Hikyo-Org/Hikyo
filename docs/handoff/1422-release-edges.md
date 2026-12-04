@@ -338,7 +338,7 @@ The owner answered Q1 to Q10 on 2026-12-03, relayed by the parent.
 | Q7 | The fallback search does not change. | none |
 | Q8 | The dropped settings stay as they are. See D above. | none |
 | Q9 | Rollback stays as it is. See M2 above. | handoff text only |
-| Q10 | Revocation files owned by root: proven on Linux, design approved 2026-12-04, built. See "Q10: root's own revocation folder" below. | 5b297f34c |
+| Q10 | Revocation files owned by root: proven on Linux, design approved 2026-12-04, built; answer 3 (option A) built 2026-12-04. See "Q10: root's own revocation folder" below. | 5b297f34c, bafb26722, a45d09a26 |
 
 The saved route is the ordered list of steps, in the file `upgrade-route.json` (gate) or
 `operation-route.json` (coordinator). The file is not signed. It only says which path to try. The
@@ -467,9 +467,20 @@ b16, `handOver` opening the path again without `ownState`, which only a swap bet
 listing and the change shows, so no deterministic test catches it; and w02 (the
 `--maintenance-source` test replaced by false). The container's maintenance case stops at
 "control state absent" before the check, because a well-formed source guard is not a real
-native enrollment. So the unattended wiring of `hikyo upgrade --maintenance-source` is
-tested only through `serviceFileRepair(true, ...)`; the staging half's wiring has its own
-test.
+native enrollment. The `--maintenance-source` wiring is pinned textually by the source check
+of `RunAutomaticUpgrade` (`TestRunAutomaticUpgradeLoadsTheHostFilesConfiguration`, which
+expects exactly the line `serviceFileRepair(sourceGuard != nil, confirm, ...)`) but not
+demonstrated: that test reads the file from disk, so an overlay mutant cannot show it, and
+w02 is not counted as caught. The staging half's wiring has its own test.
+
+That source check failed from bafb26722 to e6bd99562, because the repair line is a second
+assignment to the configuration; 004e6ae6e makes it expect exactly that line, so any other
+assignment still fails. The focused test runs of this round had not selected it.
+
+Choices of the implementer, not the owner's (see the ADR's implementation note): the content
+check of root's own state, "inspect by hand" without a command for any other file, and steps
+with only `chown -h` (no `chmod 0600`; a hand-repaired file keeps root's mode, and the lock
+may stay 0640, which the service's check accepts).
 
 Container (Debian with systemd, a real `hikyo` user with its own group, throwaway keys; red
 at f5c8366f9, green at b448bd1b8; later commits change tests and docs only): with a
