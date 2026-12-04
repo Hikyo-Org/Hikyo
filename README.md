@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/readme/hero-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="./docs/assets/readme/hero-light.svg">
-    <img alt="Hikyo. Secrets and configuration you can reason about. A fully open-source, self-hosted control plane for explicit values across development, staging, and production." src="./docs/assets/readme/hero-light.svg" width="100%">
+    <img alt="Hikyo. Secrets and configuration you can reason about. A fully open-source, self-hosted control plane for explicit values across development, staging, and production. Tags: self-hosted, one Go binary, SQLite or PostgreSQL, no /ee, ever." src="./docs/assets/readme/hero-light.svg" width="100%">
   </picture>
 </a>
 
@@ -27,7 +27,7 @@
   <tr><th align="left">Server</th><td>One Go binary with an embedded web UI, CLI and API</td></tr>
   <tr><th align="left">Storage</th><td>SQLite or PostgreSQL, encrypted under your own root key</td></tr>
   <tr><th align="left">Clients</th><td>Web UI, CLI, API, and a macOS <a href="https://hikyo.app/docs/desktop-app/">desktop app</a> (not published yet)</td></tr>
-  <tr><th align="left">Delivery</th><td><code>hikyo run</code>, Compose, Kubernetes operator, GitHub Actions, GitLab, Cloudflare, AWS Secrets Manager, Vault/OpenBao</td></tr>
+  <tr><th align="left">Delivery</th><td><code>hikyo run</code>, Compose, Kubernetes operator, Forgejo, GitHub Actions, GitLab, Cloudflare, AWS Secrets Manager, Vault/OpenBao</td></tr>
   <tr><th align="left">License</th><td><a href="./LICENSE">MPL-2.0</a>, with no enterprise edition</td></tr>
 </table>
 
@@ -42,7 +42,7 @@
   <source media="(max-width: 700px)" srcset="./docs/assets/readme/matrix-compact-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/readme/matrix-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="./docs/assets/readme/matrix-light.svg">
-  <img alt="The Hikyo environment matrix for a payments-api project, with development, staging and production columns. DATABASE_URL and STRIPE_API_KEY are secrets set in every environment. LOG_LEVEL is debug in development and info in production, with a draft changing staging to warn. SENTRY_DSN is absent in development and set in staging and production. FEATURE_CHECKOUT_V2 is true in development and staging and absent in production." src="./docs/assets/readme/matrix-light.svg" width="100%">
+  <img alt="The Hikyo environment matrix for a payments-api project, with development, staging and production columns. DATABASE_URL is a secret set in every environment. LOG_LEVEL is debug in development and info in production, with a draft changing staging to warn. SENTRY_DSN is absent in development and set in staging and production. The checkout feature flag is true in development and staging and absent in production. Absent is a value: development never borrows staging's DSN." src="./docs/assets/readme/matrix-light.svg" width="100%">
 </picture>
 
 1. **Explicit state.** Empty never means “inherited,” “unknown,” or “use a
@@ -77,14 +77,25 @@ pnpm --dir web build
 go build -tags ui -o ./bin/hikyo ./cmd/hikyo
 
 mkdir -m 700 .hikyo-runtime
-./bin/hikyo server --dev --cli-socket "$PWD/.hikyo-runtime/cli.sock"
+./bin/hikyo server --dev --cli-socket "$PWD/.hikyo-runtime/hikyo.sock"
 ```
 
-Open <http://localhost:8080>. In another terminal, log in over the same-user socket:
+In another terminal, from the same directory, create the first administrator.
+Paste the printed single-use authority at the prompt and choose a password:
+
+```bash
+./bin/hikyo admin --dev create --username admin --output-file ./hikyo-admin-authority
+cat ./hikyo-admin-authority
+./bin/hikyo account establish-credential --instance http://localhost:8080 --as admin \
+  --socket "$PWD/.hikyo-runtime/hikyo.sock"
+rm ./hikyo-admin-authority
+```
+
+Sign in at <http://localhost:8080/login>, or log in from the CLI over the same-user socket:
 
 ```bash
 ./bin/hikyo login http://localhost:8080 --local --as admin \
-  --socket "$PWD/.hikyo-runtime/cli.sock"
+  --socket "$PWD/.hikyo-runtime/hikyo.sock"
 ```
 
 Then continue with [Getting started](https://hikyo.app/docs/getting-started/) and
@@ -111,7 +122,7 @@ HIKYO_EXTERNAL_ORIGIN=https://hikyo.example.com \
 ```
 
 - `HIKYO_DB` accepts `sqlite:PATH` or a PostgreSQL DSN.
-- Native TLS reloads renewed certificates without a restart.
+- The TLS pair is imported once at startup; renew it through [managed configuration](https://hikyo.app/docs/managed-configuration/), not by replacing files.
 - Reverse-proxy mode needs exact trusted proxy CIDRs; never expose its plaintext listener.
 - `HIKYO_EXTERNAL_ORIGIN` must be an HTTPS hostname; IP-address origins are rejected.
 
