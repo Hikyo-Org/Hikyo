@@ -131,7 +131,7 @@ func TestWithoutARepairRootsFilesStayAndTheStepsArePrinted(t *testing.T) {
 			l := newLeftover(t, 1)
 			err := l.check(t, 1, false, repair)
 			files := strings.Join([]string{l.path(stateFiles[0]), l.path(stateFiles[1]), l.path(stateFiles[2])}, " ")
-			if err == nil || !strings.Contains(err.Error(), "1. chown -h hikyo:hikyo "+files+" 2. chmod 0600 "+files+" 3. run hikyo upgrade again") {
+			if err == nil || !strings.Contains(err.Error(), "1. chown -h hikyo:hikyo "+files+" 2. run hikyo upgrade again") {
 				t.Fatalf("%v", err)
 			}
 			if repair && len(l.asked) != 3 {
@@ -146,8 +146,10 @@ func TestWithoutARepairRootsFilesStayAndTheStepsArePrinted(t *testing.T) {
 	}
 }
 
-// Only root's own regular files with one link are repaired. A planted link, a pipe, a file of
-// a third user and a second link to a file are left alone, and the check refuses.
+// Only root's own state is repaired: regular files with one link and the content their name
+// requires. A planted link, a pipe, a file of a third user, a second link to a file, another
+// root file renamed to a state name and a lock with content are left alone, the check refuses,
+// and no command is printed for them.
 func TestARepairTouchesOnlyRootsOwnRegularFiles(t *testing.T) {
 	for name, plant := range map[string]func(l *leftover, outside string) (string, error){
 		"lock link": func(l *leftover, outside string) (string, error) {
@@ -162,6 +164,12 @@ func TestARepairTouchesOnlyRootsOwnRegularFiles(t *testing.T) {
 		"store with a second link": func(l *leftover, outside string) (string, error) {
 			return stateFiles[0], errorsJoin(os.Remove(outside), os.Link(l.path(stateFiles[0]), outside))
 		},
+		"another root file renamed to the store": func(l *leftover, _ string) (string, error) {
+			return stateFiles[0], errorsJoin(os.Remove(l.path(stateFiles[0])), os.WriteFile(l.path(stateFiles[0]), []byte(`{"outcome":"current","sequence":1,"at":"2026-12-04T00:00:00Z"}`), 0o600))
+		},
+		"a lock with content": func(l *leftover, _ string) (string, error) {
+			return stateFiles[2], os.WriteFile(l.path(stateFiles[2]), []byte("root"), 0o600)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := newLeftover(t, 1)
@@ -174,8 +182,9 @@ func TestARepairTouchesOnlyRootsOwnRegularFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			outsideUID, outsideMode := owner(t, outside)
-			if err := l.check(t, 1, true, true); err == nil || !strings.Contains(err.Error(), "would refuse after the service stops") {
-				t.Fatalf("accepted: %v", err)
+			err = l.check(t, 1, true, true)
+			if err == nil || !strings.Contains(err.Error(), "would refuse after the service stops") || !strings.Contains(err.Error(), l.path(planted)) || strings.Contains(err.Error(), "chown") {
+				t.Fatalf("accepted, or a command for the planted file: %v", err)
 			}
 			for _, name := range stateFiles {
 				if name != planted && !handedOver(t, l.path(name)) {
