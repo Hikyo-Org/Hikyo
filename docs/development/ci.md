@@ -241,8 +241,9 @@ fourth (the headroom delete, below), which is what makes survival independent of
    requests to main against 80 to dev in 8 days (not re-measured here), and the tooling and cli entries
    are restored only by specific lanes. A family or lane that nobody uses can therefore lose its seed. If
    feedback runs get slow, check that each family's newest seeds still exist and, if one is missing, run
-   `cache-seed-feedback-backend` manually on its branch (main or dev). The daily refill, described under "How long a lost seed stays lost", otherwise brings it back within about 27 hours. The survival below rests on this assumption; the sensitivity
-   shows what is left without it. The model's busy entries are all touched at one fixed offset (25
+   `cache-seed-feedback-backend` manually on its branch (main or dev). Otherwise the daily re-save brings it
+   back within about 27 hours (see the paragraph that starts "How long a lost seed stays lost", under the
+   tables below). The survival below rests on this assumption; the sensitivity shows what is left without it. The model's busy entries are all touched at one fixed offset (25
    minutes before the hour), the same for every entry and not a function of the key; ties go against
    the seeds.
 

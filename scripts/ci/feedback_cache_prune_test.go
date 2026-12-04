@@ -463,13 +463,20 @@ func TestCachePolicyReaderCheckSeesUnnamedSteps(t *testing.T) {
 	if strings.Count(string(original), after) != 1 {
 		t.Fatal("ci-golangci.yml no longer restores the module cache this way")
 	}
-	unnamed := after + "      - uses: actions/cache/restore@v6\n        with:\n          path: ~/go/pkg/mod/cache\n          key: go-mod-v2-wrong\n"
-	if err := os.WriteFile(path, []byte(strings.Replace(string(original), after, unnamed, 1)), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out, err := run()
-	if err == nil || !strings.Contains(out, "incompatible Go cache reader in ci-golangci.yml") {
-		t.Fatalf("accepted an unnamed restore step with a wrong path and key: %v\n%s", err, out)
+	for name, step := range map[string]string{
+		"dash and uses": "      - uses: actions/cache/restore@v6\n",
+		"dash alone":    "      -\n        uses: actions/cache/restore@v6\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			unnamed := after + step + "        with:\n          path: ~/go/pkg/mod/cache\n          key: go-mod-v2-wrong\n"
+			if err := os.WriteFile(path, []byte(strings.Replace(string(original), after, unnamed, 1)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out, err := run()
+			if err == nil || !strings.Contains(out, "incompatible Go cache reader in ci-golangci.yml") {
+				t.Fatalf("accepted an unnamed restore step with a wrong path and key: %v\n%s", err, out)
+			}
+		})
 	}
 }
 
