@@ -173,6 +173,7 @@ func TestARepairTouchesOnlyRootsOwnRegularFiles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			outsideUID, outsideMode := owner(t, outside)
 			if err := l.check(t, 1, true, true); err == nil || !strings.Contains(err.Error(), "would refuse after the service stops") {
 				t.Fatalf("accepted: %v", err)
 			}
@@ -184,7 +185,7 @@ func TestARepairTouchesOnlyRootsOwnRegularFiles(t *testing.T) {
 			if slices.Contains(l.changed, l.path(planted)) {
 				t.Errorf("the planted %s was changed", planted)
 			}
-			if uid, mode := owner(t, outside); uid != 0 || mode != 0o640 {
+			if uid, mode := owner(t, outside); uid != outsideUID || mode != outsideMode {
 				t.Errorf("the file outside the folder changed: uid %d mode %v", uid, mode)
 			}
 		})
