@@ -120,6 +120,19 @@ func TestRootAcceptsWhatTheServiceWouldRepair(t *testing.T) {
 			t.Errorf("list %d over the service's floor 3: %v", sequence, err)
 		}
 	}
+	fetcher.list, fetcher.signature = signedListAt(t, f, testNow.Add(-2*time.Hour), 3)
+	fresh := bridgerevocation.Checker{Mode: bridgerevocation.Online, Fetcher: fetcher, Directory: t.TempDir(), Now: root.Now, Peer: root.Peer}
+	if _, err := fresh.Check(t.Context(), snapshot); err == nil || !strings.Contains(err.Error(), "equivocation") {
+		t.Errorf("another list at the service's floor: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(service.Directory, "bridge-revocations-floor.json"), []byte("garbage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fetcher.list, fetcher.signature = signedList(t, f, 5)
+	fresh.Directory = t.TempDir()
+	if _, err := fresh.Check(t.Context(), snapshot); err == nil || !strings.Contains(err.Error(), "would refuse after the service stops") {
+		t.Errorf("a floor the service cannot read: %v", err)
+	}
 	fetcher.err = bridgerevocation.ErrUnreachable
 	if _, err := root.Check(t.Context(), snapshot); err == nil || !strings.Contains(err.Error(), "would refuse after the service stops") {
 		t.Fatalf("offline, nothing replaces the service's unusable state: %v", err)
