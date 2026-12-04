@@ -1,0 +1,41 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/Hikyo-Org/hikyo/internal/securitydeployment"
+)
+
+func TestCoordinatorReleaseTrustIsNeverCompatFromAnUnreadEnvironment(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "install.env")
+	compose := SecurityMaintenanceConfiguration{Kind: "compose", Deployment: &securitydeployment.Config{Compose: &securitydeployment.ComposeConfig{EnvironmentFile: file}}}
+	empty := func(string) string { return "" }
+	if _, err := coordinatorReleaseTrust(compose, empty); err == nil {
+		t.Fatal("a missing deployment environment passed for compat")
+	}
+	if err := os.WriteFile(file, []byte("HIKYO_SERVER_IMAGE=example\nHIKYO_PQ_ROOT_FILE=/etc/hikyo/pq/root.json\nHIKYO_PQ_ROOT_SHA256=abc\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if trust, err := coordinatorReleaseTrust(compose, empty); err != nil || !trust.Pinned() {
+		t.Fatalf("the deployment's pin was lost: %+v %v", trust, err)
+	}
+	ecs := SecurityMaintenanceConfiguration{Kind: "ecs"}
+	if _, err := coordinatorReleaseTrust(ecs, empty); err == nil {
+		t.Fatal("an unstated ECS posture passed for compat")
+	}
+	stated := func(key string) string {
+		if key == "HIKYO_RELEASE_TRUST" {
+			return "compat"
+		}
+		return ""
+	}
+	if trust, err := coordinatorReleaseTrust(ecs, stated); err != nil || trust.Strict() {
+		t.Fatalf("explicit compat refused: %+v %v", trust, err)
+	}
+	inCluster := SecurityMaintenanceConfiguration{Kind: "kubernetes", Deployment: &securitydeployment.Config{Kubernetes: &securitydeployment.KubernetesConfig{}}}
+	if _, err := coordinatorReleaseTrust(inCluster, empty); err != nil {
+		t.Fatalf("the chart coordinator's own environment was refused: %v", err)
+	}
+}

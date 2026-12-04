@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/buildcompat"
+	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/securitymaintenance"
@@ -86,7 +89,7 @@ func newSecurityImageInstaller(cache string, pinned releasetrust.PinnedTrust, tr
 }
 
 // processReleaseTrust is the operator posture of a process that carries it in
-// its own environment (containers, publishers, interactive commands).
+// its own environment (publishers and interactive commands).
 func processReleaseTrust() releasetrust.ReleaseTrustSettings {
 	return releasetrust.ReleaseTrustSettingsFrom(os.Getenv)
 }
@@ -100,6 +103,59 @@ func hostReleaseTrust(host interface{ Environment() map[string]string }) (releas
 		return releasetrust.ReleaseTrustSettings{}, errors.New("release trust: the managed server environment has not been read")
 	}
 	return releasetrust.ReleaseTrustSettingsFrom(func(key string) string { return environment[key] }), nil
+}
+
+// coordinatorReleaseTrust is the posture the maintenance coordinator applies. Its
+// unit starts with an empty environment, so Compose and native installations are
+// read from their own environment file. ECS and a host-run Kubernetes coordinator
+// have no such file: an unstated posture there was never read, and is refused
+// rather than taken for compat. The in-cluster pod environment is the chart's own.
+func coordinatorReleaseTrust(c SecurityMaintenanceConfiguration, getenv func(string) string) (releasetrust.ReleaseTrustSettings, error) {
+	var none releasetrust.ReleaseTrustSettings
+	switch {
+	case c.Kind == "native":
+		native, err := hostupgrade.LoadConfig(c.NativeConfig)
+		if err != nil {
+			return none, fmt.Errorf("release trust: %w", err)
+		}
+		return fileReleaseTrust(native.EnvironmentFile)
+	case c.Kind == "compose" && c.Deployment != nil && c.Deployment.Compose != nil:
+		return fileReleaseTrust(c.Deployment.Compose.EnvironmentFile)
+	}
+	trust := releasetrust.ReleaseTrustSettingsFrom(getenv)
+	if !c.inCluster() && trust.Mode == "" && !trust.Pinned() {
+		return none, errors.New("release trust: this coordinator's environment states no posture; set HIKYO_RELEASE_TRUST (compat or strict) or pin a PQ root in /etc/hikyo/security-maintenance.env")
+	}
+	return trust, nil
+}
+
+func fileReleaseTrust(path string) (releasetrust.ReleaseTrustSettings, error) {
+	var none releasetrust.ReleaseTrustSettings
+	raw, err := readBounded(path, 1<<20)
+	if err != nil {
+		return none, fmt.Errorf("release trust: %w", err)
+	}
+	values, err := hostupgrade.ParseEnvironmentFile(raw)
+	if err != nil {
+		return none, fmt.Errorf("release trust: %s: %w", path, err)
+	}
+	return hostReleaseTrust(environmentValues(values))
+}
+
+type environmentValues map[string]string
+
+func (v environmentValues) Environment() map[string]string { return v }
+
+// reportReleaseTrust says, on every maintenance run, when updates are accepted on
+// classical signatures only or will be refused.
+func reportReleaseTrust(c SecurityMaintenanceConfiguration) {
+	trust, err := coordinatorReleaseTrust(c, os.Getenv)
+	switch {
+	case err != nil:
+		slog.Warn("security maintenance cannot read release trust; updates are refused until it can", "err", err)
+	case !trust.Strict():
+		slog.Warn(releasetrust.CompatWarning)
+	}
 }
 
 // prepareSecurityRelease treats a feed's identity as an untrusted locator.

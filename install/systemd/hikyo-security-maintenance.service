@@ -10,6 +10,9 @@ Type=oneshot
 User=root
 Group=root
 UMask=0077
+# Release trust for ECS and host-run Kubernetes coordinators. Compose and native
+# installations are read from their own environment file instead.
+EnvironmentFile=-/etc/hikyo/security-maintenance.env
 ExecStart=/usr/bin/hikyo security-maintenance run --once
 # The coordinator bounds its operations and owns migration recovery. systemd
 # must not impose its default start timeout in the middle of a schema write.
