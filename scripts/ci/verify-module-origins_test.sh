@@ -1,0 +1,63 @@
+#!/bin/sh
+# Offline refusal fixtures: a stub `go` stands in for the VCS origin.
+set -eu
+
+script=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)/verify-module-origins.sh
+work=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-origins-fixture.XXXXXX")
+trap 'rm -rf "$work"' EXIT HUP INT TERM
+
+mkdir "$work/bin" "$work/repo"
+cat >"$work/bin/go" <<'STUB'
+#!/bin/sh
+if [ "$1" = env ]; then
+	dirname "$(dirname "$0")"
+	exit 0
+fi
+# Refuse any invocation that could consult a proxy or the checksum database.
+[ "$GOPROXY" = direct ] && [ "$GOSUMDB" = off ] && [ "$GOENV" = off ] || exit 9
+[ "$4" != example.com/unreachable@v1.0.0 ] || exit 1
+printf '{"Sum":"h1:zip","GoModSum":"h1:mod"}\n'
+STUB
+printf '#!/bin/sh\n' >"$work/bin/sleep"
+chmod +x "$work/bin/go" "$work/bin/sleep"
+
+repo=$work/repo
+git -C "$repo" init -q
+git -C "$repo" config user.name 'Fixture Author'
+git -C "$repo" config user.email 'fixture@example.com'
+git -C "$repo" config commit.gpgsign false
+mkdir "$repo/tool"
+printf 'example.com/old v1.0.0 h1:never-refetched\n' >"$repo/go.sum"
+git -C "$repo" add go.sum
+git -C "$repo" commit -q -m base
+base=$(git -C "$repo" rev-parse HEAD)
+
+run() {
+	(cd "$repo" && git add -A && PATH="$work/bin:$PATH" "$script" "$base" 2>&1)
+}
+expect_refusal() {
+	if output=$(run); then
+		printf 'module origins fixture: accepted %s\n%s\n' "$1" "$output" >&2
+		exit 1
+	fi
+	printf '%s\n' "$output" | grep -F "$2" >/dev/null || {
+		printf 'module origins fixture: %s refused for another reason:\n%s\n' "$1" "$output" >&2
+		exit 1
+	}
+}
+
+run | grep -F '0 new or changed pins' >/dev/null
+printf 'example.com/new v1.0.0 h1:zip\nexample.com/new v1.0.0/go.mod h1:mod\n' >"$repo/tool/go.sum"
+run | grep -F '2 new or changed pins' >/dev/null
+printf 'example.com/new v1.0.0 h1:forged\n' >"$repo/tool/go.sum"
+expect_refusal 'a forged zip hash' 'MISMATCH example.com/new@v1.0.0 Sum'
+printf 'example.com/new v1.0.0/go.mod h1:forged\n' >"$repo/tool/go.sum"
+expect_refusal 'a forged go.mod hash' 'MISMATCH example.com/new@v1.0.0 GoModSum'
+printf 'example.com/old v1.0.0 h1:changed\n' >"$repo/go.sum"
+rm "$repo/tool/go.sum"
+expect_refusal 'a changed existing pin' 'MISMATCH example.com/old@v1.0.0 Sum'
+printf 'example.com/unreachable v1.0.0 h1:zip\n' >"$repo/go.sum"
+expect_refusal 'an unreachable origin' 'cannot fetch'
+printf 'example.com/new v1.0.0\n' >"$repo/go.sum"
+expect_refusal 'a malformed line' 'malformed go.sum line'
+printf 'module origins fixtures passed\n'

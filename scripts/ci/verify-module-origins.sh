@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Second source for new go.sum pins (DEC-26). go.sum holds SHA-256, but a pin
+# that is new or changed is only as good as the checksum database, which signs
+# its tree heads with Ed25519. Fetch each such module version from its own VCS
+# origin, without proxy or checksum database, and require the same h1: hash.
+set -euo pipefail
+
+[ "$#" -eq 1 ] || {
+	printf 'usage: %s BASE_COMMIT\n' "$0" >&2
+	exit 2
+}
+base=$1
+cd "$(git rev-parse --show-toplevel)"
+git cat-file -e "$base^{commit}"
+# Resolve the toolchain go.mod pins here, because the downloads run outside the
+# module with toolchain switching disabled.
+gobin=$(go env GOROOT)/bin/go
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/module-origins.XXXXXX")
+trap 'chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
+mkdir "$tmp/work" "$tmp/results"
+
+# A pin already present in any base go.sum is not new, wherever it moves to.
+git ls-tree -r -z --name-only "$base" >"$tmp/base-tree"
+: >"$tmp/base-raw"
+while IFS= read -r -d '' file; do
+	case "$file" in
+		go.sum | */go.sum) git show "$base:$file" >>"$tmp/base-raw" ;;
+	esac
+done <"$tmp/base-tree"
+git ls-files -z -- go.sum '*/go.sum' >"$tmp/head-files"
+: >"$tmp/head-raw"
+while IFS= read -r -d '' file; do
+	cat -- "$file" >>"$tmp/head-raw"
+done <"$tmp/head-files"
+LC_ALL=C sort -u "$tmp/base-raw" >"$tmp/base"
+LC_ALL=C sort -u "$tmp/head-raw" >"$tmp/head"
+LC_ALL=C comm -13 "$tmp/base" "$tmp/head" >"$tmp/new"
+
+# Run from an empty directory with every ambient Go setting that could reroute
+# or skip the fetch overridden. The module cache starts empty.
+download() {
+	(cd "$tmp/work" && env \
+		GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=-modcacherw \
+		GOPROXY=direct GOSUMDB=off GONOPROXY= GONOSUMDB= GOPRIVATE= GOINSECURE= \
+		GOPATH="$tmp/gopath" GOMODCACHE="$tmp/modcache" \
+		"$gobin" mod download -json "$1")
+}
+
+checked=0
+failed=0
+while read -r module version want extra <&3; do
+	[ -n "$module" ] || continue
+	if [ -z "$want" ] || [ -n "$extra" ] || [ "${want#h1:}" = "$want" ]; then
+		printf 'module origins: malformed go.sum line: %s %s %s %s\n' "$module" "$version" "$want" "$extra" >&2
+		exit 1
+	fi
+	field=Sum
+	if [ "${version%/go.mod}" != "$version" ]; then
+		field=GoModSum
+		version=${version%/go.mod}
+	fi
+	query="$module@$version"
+	result="$tmp/results/$(printf '%s' "$query" | git hash-object --stdin)"
+	if [ ! -f "$result" ]; then
+		attempt=1
+		# An unreachable origin fails the check: unverified is not verified.
+		until download "$query" >"$result.partial"; do
+			if [ "$attempt" -ge 3 ]; then
+				printf 'module origins: cannot fetch %s from its origin\n' "$query" >&2
+				cat "$result.partial" >&2
+				exit 1
+			fi
+			attempt=$((attempt + 1))
+			sleep 5
+		done
+		mv "$result.partial" "$result"
+	fi
+	got=$(jq -r --arg field "$field" '.[$field] // ""' "$result")
+	checked=$((checked + 1))
+	if [ "$got" != "$want" ]; then
+		printf 'module origins: MISMATCH %s %s: go.sum has %s, origin gives %s\n' "$query" "$field" "$want" "${got:-nothing}" >&2
+		failed=$((failed + 1))
+	else
+		printf 'module origins: ok %s %s\n' "$query" "$field"
+	fi
+done 3<"$tmp/new"
+
+if [ "$failed" -ne 0 ]; then
+	printf 'module origins: %s of %s new or changed pins disagree with their origin\n' "$failed" "$checked" >&2
+	exit 1
+fi
+printf 'module origins: %s new or changed pins match their origin\n' "$checked"
