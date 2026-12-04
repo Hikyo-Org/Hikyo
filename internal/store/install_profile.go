@@ -17,7 +17,8 @@ type InstallProfile struct {
 	// Fresh is true for an install that had never been initialized when it
 	// first ran this schema: new-install defaults apply to it.
 	Fresh bool
-	// RecordedAt anchors the deadlines existing installs get.
+	// RecordedAt is when the install first ran these rules, kept as a record.
+	// Deadlines are fixed dates and do not depend on it.
 	RecordedAt time.Time
 }
 

@@ -77,8 +77,10 @@ the protocol 2 guide first, in the same maintenance.
 
 3. On the instance, replace the content of `psk_file` and restart. Fingerprint,
    generation and bindings do not change.
-4. Remove the old entry from the receiver. If the old key is suspected to be
-   compromised, skip the overlap: remove it at once.
+4. Remove the old entry from the receiver and restart it: the receiver reads its
+   keys only at startup, so until the restart it still accepts the old key. If
+   the old key is suspected to be compromised, skip the overlap: remove it and
+   restart at once.
 
 ## Rollback
 
@@ -93,9 +95,10 @@ change by itself.
   activation, fails and names it.
 - An existing installation keeps working, logs a warning naming each protocol 1
   target at every activation, and shows the
-  `encrypted-webhook-protocol-1` diagnostic as a warning. From 2027-06-02 (180
-  days after the first release with this rule, whenever an installation
-  upgrades), the diagnostic becomes an error and reads "degraded". Delivery is not cut off.
+  `encrypted-webhook-protocol-1` diagnostic as a warning. From 2027-06-02 (no
+  later than 180 days after the first release with this rule, and moved to the
+  release date plus 180 days when it is cut; the same for every installation),
+  the diagnostic becomes an error and reads "degraded". Delivery is not cut off.
 - Secrets that already crossed protocol 1 are rotation targets (ADR DEC-22).
 
 ## Troubleshooting
