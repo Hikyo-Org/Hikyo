@@ -281,7 +281,7 @@ func (p ReleasePolicy) readFloor(statePath string) (PQFloor, error) {
 
 // above reports whether the PQ-verified release sequence is higher than sequence.
 func (f PQFloor) above(sequence uint64) bool {
-	return f.ReleaseSequence > 0 && sequence < uint64(f.ReleaseSequence) // #nosec G115 -- positive int64
+	return f.ReleaseSequence > 0 && sequence < uint64(f.ReleaseSequence)
 }
 
 // notBelow keeps progression sequence-only: nothing lower than bound, and
