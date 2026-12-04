@@ -153,13 +153,16 @@ moves to `halted` with a named reason, a fixed word the API returns as `halt_rea
 - `incident_contained`: an incident that affects the recorded person (opened on the account, or on an org that selects it) halted it, and a release never resumes it.
 - `unknown`: the server halted the rotation without a reason it can name (a halt recorded before the reason was kept, for one).
 
-A halted rotation does not extend the delivered credential. `hikyo rotation show` and
-`hikyo rotation list` print a `HALT REASON` column (a `-` when the rotation is not halted)
-and a `HALTED` line on stderr with the same sentence as the list above, and the
-browser says the same. A word this client does not know is printed quoted and
-never interpreted. `resume` starts a new cycle. As the delivered credential nears its
-expiry, the server extends its `VALID UNTIL` while the rotation is active and
-the gate still holds.
+A halted rotation is not extended again. One extension already under way when the
+halt lands can still go through (see
+[When the delivered credential expires](#when-the-delivered-credential-expires)).
+`hikyo rotation show` and `hikyo rotation list` print a `HALT REASON` column (a `-`
+when the rotation is not halted) and a `HALTED` line on stderr with the same
+sentence as the list above, and the browser says the same. A word this client does
+not know is printed quoted and never interpreted. `resume` starts a new cycle. As
+the delivered credential nears its expiry, the server extends its `VALID UNTIL`
+while the rotation is active and the gate still holds; once the rotation is halted,
+it is not extended again.
 
 If a publish succeeded but the keys later serve the old value again, the revoke
 stays held (`revoke_refused`) until the old role expires on its own. A restore
@@ -178,18 +181,18 @@ attempt.
 
 ## When the delivered credential expires
 
-Pausing or deleting a rotation stops future rotations, but the credential it last
-delivered keeps its expiry. `show` and `list` report it as `credential_expires_at`
-(the `CREDENTIAL EXPIRES` column in the CLI), and `pause` and `delete` name it in
-their response and on stderr, so stopping a rotation never silently schedules an
-outage. The expiry can still move once: a run that has already checked the rotation
-and is about to extend the credential still extends it, by 24 hours, and no further
-extension follows while the rotation stays paused or deleted. The expiry named by
-`pause` or `delete` is then the one from before that extension. Right after the
-extension, `show` reports the new expiry for a paused rotation, and
-`list --include-disabled` reports it for a deleted one. A credential that was
-already in the keys before the first rotation ran is the operator's own and is
-never revoked by a rotation.
+Pausing or deleting a rotation, or an incident halting it, stops future rotations,
+but the credential it last delivered keeps its expiry. `show` and `list` report it
+as `credential_expires_at` (the `CREDENTIAL EXPIRES` column in the CLI), and
+`pause` and `delete` name it in their response and on stderr, so stopping a
+rotation never silently schedules an outage. The expiry can still move once: a run
+that has already checked the rotation and is about to extend the credential still
+extends it, by 24 hours, and no further extension follows while the rotation stays
+paused, deleted or halted. The expiry named by `pause` or `delete` is then the one
+from before that extension. Right after the extension, `show` reports the new
+expiry for a paused rotation, and `list --include-disabled` reports it for a
+deleted one. A credential that was already in the keys before the first rotation
+ran is the operator's own and is never revoked by a rotation.
 
 ## Create and manage
 
