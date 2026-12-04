@@ -425,17 +425,41 @@ runs only as root, here in a container), a shorter final length check (b12), and
 floor or another list at the floor's sequence in the service folder (b18, b24). b08 (no
 `O_NONBLOCK`) is caught by the 20-minute test limit, because the read then waits on the pipe.
 
-Not built: answer 3. In the code "unattended" is `HIKYO_UPGRADE_UNATTENDED`, the container
-upgrade, which runs as the server's user and can never meet root's files nor change their
-owner. Root's automatic path is native security maintenance (a root timer without a
-terminal, handing over to `hikyo upgrade --maintenance-source`). Which of these counts as
-"unattended upgrades are active" is an open question to the parent. Until then root refuses
-before the stop and prints the `chown -h` command.
+Built: answer 3, as the owner answered it on 2026-12-04 ("Both: if unattended upgrades are
+active, repair automatically; otherwise ask the user whether they want automatic repair or a
+step-by-step guide to repair"), with the owner's choice A for what counts as unattended:
 
-Hosted CI: `scripts/ci/test-host-upgrade.sh` already runs a test binary as root in a
-container; adding `internal/bridgerevocation` there would run the root-only test. The
-`hikyo upgrade` container cases need the throwaway-key fixture build and a local list
-server, as in `scripts/ci/test-host-upgrade-systemd.sh` plus a fixture; not tried.
+- Native security maintenance repairs automatically: its staging half
+  (`nativeSecurityRevocationGuard`) and `hikyo upgrade --maintenance-source`
+  (`RunAutomaticUpgrade`, `sourceGuard != nil`) are unattended.
+- A manual `sudo hikyo upgrade` with a terminal asks: repair now, or print the steps and stop
+  (`cmd/hikyo/main.go` passes `ConfirmEnumerated` only when a terminal opened).
+- Without a terminal there is no repair: the check refuses and prints the steps.
+
+The policy is `serviceFileRepair` (`internal/app/revocation_repair.go`); the repair itself
+is `Peer.repair` and `Peer.handOver` (`internal/bridgerevocation/owner_unix.go`), called at
+the start of the check before the stop, which then runs on the repaired files. Only root's
+own state is repaired: `ownState` opens the file without following a link or waiting on a
+pipe and requires a regular file of root with one link whose content is an empty lock or a
+store or floor that parses strictly (the service user names the files, so a name alone
+proves nothing). Mode 0600 and owner `UID:GID` are set through that same descriptor. A
+`slog.Warn` line names the files, owner and mode. Nothing is deleted and no floor changes.
+The printed steps give only `chown -h` (no `chmod`, which follows links), and only for files
+that pass `ownState`; any other file is named to inspect by hand.
+
+Tests (root-only ones run in pinned Alpine as root; red is the code before the change through
+`-overlay`, exit 1; green exit 0): `internal/bridgerevocation/repair_unix_test.go` (repair
+then check on the repaired files, declined and no terminal print the steps, a planted link,
+pipe, third user's file, second link, renamed root file and lock with content are not
+touched, a folder of a third user changes nothing) and
+`internal/app/revocation_repair_unix_test.go` (unattended repairs and logs, a terminal asks
+and yes or no decides, no terminal never repairs).
+
+Hosted CI: `scripts/ci/test-host-upgrade.sh` now also builds the `internal/bridgerevocation`
+test binary and runs it as root in the same pinned Alpine container and limits, so the
+root-only tests run in CI. The `hikyo upgrade` container cases still need the throwaway-key
+fixture build and a local list server, as in `scripts/ci/test-host-upgrade-systemd.sh` plus a
+fixture; they ran locally only.
 
 ### Probe sources
 
