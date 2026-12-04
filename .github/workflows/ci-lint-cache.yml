@@ -36,6 +36,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     continue-on-error: true
+    # The seed saves under the generation this job sized the save for, so a week rollover between the two jobs
+    # cannot make them disagree. An empty output (the job failed before the step) makes the seed compute its own.
+    outputs:
+      generation: ${{ steps.lint-cache-generation.outputs.value }}
     permissions:
       contents: read
       actions: write
@@ -93,7 +97,9 @@ jobs:
       # marker with the week, so the new seed supersedes the old one.
       - name: Select weekly lint driver cache generation
         id: lint-cache-generation
-        run: echo "value=$(date -u +%G-W%V)-nodwarf" >>"$GITHUB_OUTPUT"
+        env:
+          HEADROOM_GENERATION: ${{ needs.headroom.outputs.generation }}
+        run: echo "value=${HEADROOM_GENERATION:-$(date -u +%G-W%V)-nodwarf}" >>"$GITHUB_OUTPUT"
       # The cache policy fixture requires restore-keys on every go-build
       # reader; lookup-only never restores, so cache-hit stays exact-key only.
       - name: Look up this lint driver seed without restoring old entries

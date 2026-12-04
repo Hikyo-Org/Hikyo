@@ -66,7 +66,7 @@ func TestRaceSeedWorkflowTrustAndBounds(t *testing.T) {
 	}
 	job := func(w map[string]any) map[string]any { return w["jobs"].(map[string]any)["seed"].(map[string]any) }
 	headroomJob := func(w map[string]any) map[string]any { return w["jobs"].(map[string]any)["headroom"].(map[string]any) }
-	// The race lane's script step (index 2) and the module step after it (index 3, no skip key).
+	// The headroom job's one script step (index 2): the race, feedback and module lanes together.
 	laneEnv := func(w map[string]any, i int) map[string]any {
 		return headroomJob(w)["steps"].([]any)[i].(map[string]any)["env"].(map[string]any)
 	}
@@ -116,11 +116,19 @@ func TestRaceSeedWorkflowTrustAndBounds(t *testing.T) {
 		"headroom token widened": func(w map[string]any) {
 			headroomJob(w)["permissions"] = map[string]any{"contents": "write", "actions": "write"}
 		},
-		"headroom runs on a hit": func(w map[string]any) {
-			delete(laneEnv(w, 2), "HEADROOM_SKIP_KEY")
+		"headroom skips the module save on a race hit": func(w map[string]any) {
+			laneEnv(w, 2)["HEADROOM_SKIP_KEY"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum') }}"
 		},
-		"module headroom skips on a key hit": func(w map[string]any) {
-			laneEnv(w, 3)["HEADROOM_SKIP_KEY"] = "go-mod-v2-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}"
+		"module headroom is a second call": func(w map[string]any) {
+			h := headroomJob(w)
+			env := laneEnv(w, 2)
+			env["HEADROOM_PREFIXES"] = strings.TrimSuffix(env["HEADROOM_PREFIXES"].(string), " go-mod-v2-${{ runner.os }}-")
+			h["steps"] = append(h["steps"].([]any), map[string]any{"name": "Make room in the Actions cache for the module cache", "env": map[string]any{
+				"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}", "HEADROOM_PREFIXES": "go-mod-v2-${{ runner.os }}-"}, "run": "./scripts/ci/cache-prune.sh"})
+		},
+		"module lane dropped from the headroom": func(w map[string]any) {
+			env := laneEnv(w, 2)
+			env["HEADROOM_PREFIXES"] = strings.TrimSuffix(env["HEADROOM_PREFIXES"].(string), " go-mod-v2-${{ runner.os }}-")
 		},
 		"race lane names the runner image": func(w map[string]any) {
 			laneEnv(w, 2)["HEADROOM_PREFIXES"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}- go-feedback-v1-${{ runner.os }}-${{ runner.arch }}-"
@@ -236,7 +244,10 @@ type reuseSeedSpec struct {
 	// generationID and generation, when set, pin a step between the ABI and
 	// the lookup whose output rotates the key.
 	generationID, generation string
-	maxTimeout               int
+	// generationSeed is the seed job's version of that step: the generation the headroom job published, and its own
+	// only when that output is empty (never a failure or a skip).
+	generationSeed string
+	maxTimeout     int
 	// headroomName names the script step of the headroom job for this seed's own lane.
 	headroomName string
 	// moduleWriter pins the daily trusted-main save of the shared module cache
@@ -255,7 +266,7 @@ var raceSeedSpec = reuseSeedSpec{
 	maxTimeout:  30,
 
 	moduleWriter: true,
-	headroomName: "Make room in the Actions cache for the race seed",
+	headroomName: "Make room in the Actions cache for the race seed and the module cache",
 }
 
 const moduleWriterPopulate = "./scripts/ci/populate-go-module-cache.sh"
@@ -373,7 +384,8 @@ func requireReuseSeed(workflow map[string]any, spec reuseSeedSpec) error {
 	}
 	if spec.generation != "" {
 		generation := step(4)
-		if len(generation) != 3 || generation["name"] == nil || generation["id"] != spec.generationID || generation["run"] != spec.generation {
+		if len(generation) != 4 || generation["name"] == nil || generation["id"] != spec.generationID || generation["run"] != spec.generationSeed ||
+			!reflect.DeepEqual(generation["env"], map[string]any{"HEADROOM_GENERATION": "${{ needs.headroom.outputs.generation }}"}) {
 			return fmt.Errorf("%s must rotate its key with exactly the reviewed generation step", spec.label)
 		}
 	}
@@ -421,7 +433,11 @@ func requireReuseSeed(workflow map[string]any, spec reuseSeedSpec) error {
 // key (the save will be skipped) makes it delete nothing.
 func requireReuseHeadroom(job, seed map[string]any, spec reuseSeedSpec) error {
 	seedSteps, _ := seed["steps"].([]any)
-	if len(seedSteps) < 4 {
+	need := 4
+	if spec.generation != "" {
+		need = 5
+	}
+	if len(seedSteps) < need {
 		return fmt.Errorf("%s seed steps are missing", spec.label)
 	}
 	script := func(name, prefix, key string) map[string]any {
@@ -436,7 +452,9 @@ func requireReuseHeadroom(job, seed map[string]any, spec reuseSeedSpec) error {
 		seedSteps[3], // the same runner ABI selection, whose output names the lanes
 	}
 	if spec.generation != "" {
-		steps = append(steps, seedSteps[4])
+		// The headroom job computes the generation; the seed reads it from this job's output.
+		generation, _ := seedSteps[4].(map[string]any)
+		steps = append(steps, map[string]any{"name": generation["name"], "id": spec.generationID, "run": spec.generation})
 	}
 	// The daily go-feedback-v1 save lands between the headroom job and the seed's save (the model's
 	// 12:58), so its room is reserved with the seed's own.
@@ -444,12 +462,14 @@ func requireReuseHeadroom(job, seed map[string]any, spec reuseSeedSpec) error {
 	// one would find no entry after an image bump and size the save as nothing. The skip key is the exact key.
 	lane := strings.Replace(strings.TrimSpace(spec.restoreKeys), "${{ steps.runner-cache-abi.outputs.value }}-", "", 1)
 	feedbackLane := "go-feedback-v1-${{ runner.os }}-${{ runner.arch }}-"
-	steps = append(steps, script(spec.headroomName, lane+" "+feedbackLane, spec.key))
+	prefixes, key := lane+" "+feedbackLane, spec.key
 	if spec.moduleWriter {
-		// No skip key: an exact key hit says nothing about the save, whose cache version (it includes the
-		// path) the headroom job cannot compute, so the save is sized every day (ci.md, "Module cache").
-		steps = append(steps, script("Make room in the Actions cache for the module cache", "go-mod-v2-${{ runner.os }}-", ""))
+		// One call sums every save of the run (two calls would each judge their own against the room the other still
+		// needs). No skip key: an exact key hit says nothing about the module save, whose cache version (it includes
+		// the path) the headroom job cannot compute, so the save is sized every day (ci.md, "Module cache").
+		prefixes, key = prefixes+" go-mod-v2-${{ runner.os }}-", ""
 	}
+	steps = append(steps, script(spec.headroomName, prefixes, key))
 	want := map[string]any{
 		"if":                "(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'",
 		"runs-on":           "ubuntu-latest",
@@ -457,6 +477,9 @@ func requireReuseHeadroom(job, seed map[string]any, spec reuseSeedSpec) error {
 		"continue-on-error": true,
 		"permissions":       map[string]any{"contents": "read", "actions": "write"},
 		"steps":             steps,
+	}
+	if spec.generation != "" {
+		want["outputs"] = map[string]any{"generation": "${{ steps." + spec.generationID + ".outputs.value }}"}
 	}
 	if !reflect.DeepEqual(job, want) {
 		return fmt.Errorf("%s headroom job differs from the reviewed one (main only, actions: write here and nowhere else, checkout, ABI, the script, no repository code): %v", spec.label, job)

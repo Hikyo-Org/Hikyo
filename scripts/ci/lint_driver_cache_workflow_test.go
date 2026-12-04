@@ -14,10 +14,12 @@ const (
 	// ci-lint-cache.yml writes one seed per ISO week for the module set and
 	// runner ABI. test_core_serial and the advisory invariants job read the
 	// newest seed by prefix, then fall back to any seed for the runner ABI.
-	lintDriverModulePrefix   = "go-lintdriver-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}-"
-	lintDriverRunnerPrefix   = "go-lintdriver-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-"
-	lintDriverGenerationID   = "lint-cache-generation"
-	lintDriverGenerationRun  = `echo "value=$(date -u +%G-W%V)-nodwarf" >>"$GITHUB_OUTPUT"`
+	lintDriverModulePrefix  = "go-lintdriver-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}-"
+	lintDriverRunnerPrefix  = "go-lintdriver-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-"
+	lintDriverGenerationID  = "lint-cache-generation"
+	lintDriverGenerationRun = `echo "value=$(date -u +%G-W%V)-nodwarf" >>"$GITHUB_OUTPUT"`
+	// The seed takes the headroom job's generation and computes its own only when that output is empty.
+	lintDriverGenerationSeed = `echo "value=${HEADROOM_GENERATION:-$(date -u +%G-W%V)-nodwarf}" >>"$GITHUB_OUTPUT"`
 	lintDriverSeedKey        = lintDriverModulePrefix + "${{ steps." + lintDriverGenerationID + ".outputs.value }}"
 	lintDriverRestoreName    = "Restore lint driver Go cache"
 	lintDriverSeedLintTests  = "go test -count=1 -timeout=20m ./internal/lint\n"
@@ -26,15 +28,16 @@ const (
 )
 
 var lintDriverSeedSpec = reuseSeedSpec{
-	label:        "lint driver seed",
-	group:        "ci-cache-seed-writers",
-	bootstrap:    "${{ runner.temp }}/lint-bootstrap",
-	lookupID:     "lint-driver-seed",
-	key:          lintDriverSeedKey,
-	restoreKeys:  lintDriverRunnerPrefix,
-	headroomName: "Make room in the Actions cache for the lint driver seed",
-	generationID: lintDriverGenerationID,
-	generation:   lintDriverGenerationRun,
+	label:          "lint driver seed",
+	group:          "ci-cache-seed-writers",
+	bootstrap:      "${{ runner.temp }}/lint-bootstrap",
+	lookupID:       "lint-driver-seed",
+	key:            lintDriverSeedKey,
+	restoreKeys:    lintDriverRunnerPrefix,
+	headroomName:   "Make room in the Actions cache for the lint driver seed",
+	generationID:   lintDriverGenerationID,
+	generation:     lintDriverGenerationRun,
+	generationSeed: lintDriverGenerationSeed,
 	compile: "cache=\"$HOME/.cache/go-build\"\n" +
 		"test ! -e \"$cache\"\n" +
 		"test \"$(go env GOCACHE)\" = \"$cache\"\n" +
@@ -127,6 +130,16 @@ func TestLintDriverSeedWorkflowTrustAndBounds(t *testing.T) {
 		"daily generation":              func(w map[string]any) { seedStep(w, 4)["run"] = `echo "value=$(date -u +%F)" >>"$GITHUB_OUTPUT"` },
 		"fixed generation":              func(w map[string]any) { seedStep(w, 4)["run"] = `echo "value=2026-W48" >>"$GITHUB_OUTPUT"` },
 		"skipped generation":            func(w map[string]any) { seedStep(w, 4)["if"] = "false" },
+		"seed ignores the headroom's generation": func(w map[string]any) {
+			delete(seedStep(w, 4), "env")
+			seedStep(w, 4)["run"] = lintDriverGenerationRun
+		},
+		"seed fails on an empty generation": func(w map[string]any) {
+			seedStep(w, 4)["run"] = `echo "value=${HEADROOM_GENERATION:?}" >>"$GITHUB_OUTPUT"`
+		},
+		"headroom does not publish its generation": func(w map[string]any) {
+			delete(w["jobs"].(map[string]any)["headroom"].(map[string]any), "outputs")
+		},
 		"removed generation": func(w map[string]any) {
 			j := job(w)
 			steps := j["steps"].([]any)

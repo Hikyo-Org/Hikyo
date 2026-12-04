@@ -29,7 +29,7 @@ jobs:
   # before the save"). A job of its own: it holds actions: write, so it runs no repository dependency and no
   # Go code, only the checked-out cache-prune.sh of the immutable main commit; the seed job below, which
   # compiles repository code, keeps the read-only token. Best effort: a failure here never blocks the seed.
-  # An exact hit of the seed key means no save follows, so it deletes nothing then.
+  # It skips nothing on an exact hit of the race key: the module cache's save follows either way (see the step).
   headroom:
     if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -47,18 +47,15 @@ jobs:
       - name: Select runner cache ABI
         id: runner-cache-abi
         run: ./scripts/ci/export-runner-cache-abi.sh
-      - name: Make room in the Actions cache for the race seed
+      # One call for every save of this run: two calls would each judge their own save against the room the other
+      # still needs, and overshoot together by up to the smaller one. No skip key: an exact hit of the race key says
+      # nothing about the module cache's save, whose cache version (it includes the path) this job cannot compute
+      # (ci.md, "Module cache"), so the run is sized every day.
+      - name: Make room in the Actions cache for the race seed and the module cache
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          HEADROOM_PREFIXES: go-race-v2-${{ runner.os }}-${{ runner.arch }}- go-feedback-v1-${{ runner.os }}-${{ runner.arch }}-
-          HEADROOM_SKIP_KEY: go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum') }}
-        run: ./scripts/ci/cache-prune.sh
-      - name: Make room in the Actions cache for the module cache
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          HEADROOM_PREFIXES: go-mod-v2-${{ runner.os }}-
+          HEADROOM_PREFIXES: go-race-v2-${{ runner.os }}-${{ runner.arch }}- go-feedback-v1-${{ runner.os }}-${{ runner.arch }}- go-mod-v2-${{ runner.os }}-
         run: ./scripts/ci/cache-prune.sh
 
   seed:
