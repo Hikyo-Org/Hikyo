@@ -135,6 +135,30 @@ describe('InviteDialog', () => {
     await unmount();
   });
 
+  it('names the instance template by its label, not its wire id', async () => {
+    mocks.inviteMember.mockResolvedValue({
+      principal_id: 'prn_new',
+      authority: AUTHORITY,
+      expires_at: '2026-09-03T10:00:00Z',
+    });
+    const { rendered, onDone } = mount({ kind: 'instance' });
+    const { container, unmount } = await rendered;
+    typeInto(input(container, 'Username'), 'dana');
+    const select = container.querySelector('select');
+    if (!(select instanceof HTMLSelectElement)) throw new Error('no template select');
+    await act(async () => {
+      select.value = 'operator';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await submit(container);
+    await settle();
+    const close = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Close');
+    if (close === undefined) throw new Error('no Close button');
+    await act(async () => close.click());
+    expect(onDone.mock.calls[0]?.[0]).toContain('as Instance administrator.');
+    await unmount();
+  });
+
   it('keeps the form on a username collision and says so', async () => {
     mocks.inviteMember.mockRejectedValue(new ApiError(409, 'conflict'));
     const { rendered, onDone } = mount({ kind: 'instance' });

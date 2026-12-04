@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -209,20 +210,23 @@ func prepare(root string) (*inventory, error) {
 			return nil, err
 		}
 	}
-	i.FreezeRef, err = git(root, "for-each-ref", "--format=%(refname)", "refs/tags/v1.0.0")
+	// Same baseline as check-api-freeze.sh: the newest stable v1 tag.
+	tags, err := v1Tags(root)
 	if err != nil {
 		return nil, err
 	}
+	i.FreezeRef = newestStableV1(tags)
 	i.FreezeMode, i.SkewMode = "DORMANT", "pre-freeze-rehearsal"
+	// check-client-skew.sh tests the oldest stable client, v1.0.0.
+	if slices.Contains(strings.Fields(tags), "refs/tags/v1.0.0") {
+		i.SkewMode = "frozen-v1.0.0-NOTRUN"
+	}
 	if i.FreezeRef != "" {
-		if i.FreezeRef != "refs/tags/v1.0.0" {
-			return nil, fmt.Errorf("ambiguous local freeze ref: %s", i.FreezeRef)
-		}
-		i.FreezeCommit, err = git(root, "rev-parse", "--verify", "refs/tags/v1.0.0^{commit}")
+		i.FreezeCommit, err = git(root, "rev-parse", "--verify", i.FreezeRef+"^{commit}")
 		if err != nil {
 			return nil, err
 		}
-		i.FreezeMode, i.SkewMode = "tag-present-NOTRUN", "frozen-v1.0.0-NOTRUN"
+		i.FreezeMode = "tag-present-NOTRUN"
 	}
 	raw, err := read("scripts/ci/qualification/requirements.json")
 	if err != nil {
@@ -465,4 +469,14 @@ func reference(name, path string, raw []byte) testReference {
 		r.BuildConstraint = string(m[1])
 	}
 	return r
+}
+
+// v1Tags lists every v1 tag ref, newest version first.
+func v1Tags(root string) (string, error) {
+	return git(root, "for-each-ref", "--sort=-v:refname", "--format=%(refname)", "refs/tags/v1.*")
+}
+
+// newestStableV1 picks the first stable v1 tag from refs sorted newest first.
+func newestStableV1(refs string) string {
+	return regexp.MustCompile(`(?m)^refs/tags/v1\.[0-9]+\.[0-9]+$`).FindString(refs)
 }

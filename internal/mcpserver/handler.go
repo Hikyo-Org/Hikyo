@@ -258,12 +258,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeRPCError(w, http.StatusBadRequest, envelope.ID, -32020, "protocol mirror headers do not match request", nil)
 			return
 		}
-		// The pinned SDK v1.8.0 validator compares Mcp-Name without decoding
-		// (mcp/streamable_headers.go, validateMcpHeaders), so
-		// it must see the decoded value this check accepted. The write-back
-		// stays correct once the SDK decodes too: a decoded tool name never
-		// carries the sentinel prefix.
-		r.Header.Set("Mcp-Name", decodedName)
+		// Leave the header as sent. The pinned SDK v1.9.0 validator decodes
+		// Mcp-Name itself (mcp/streamable_headers.go, validateMcpHeaders), so a
+		// decoded write-back would be decoded twice when the name looks encoded.
 	}
 	if requestedVersion == "" {
 		// The transport is pinned to Hikyo's modern stateless protocol. Never
@@ -347,6 +344,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		audit.NoteRefusal(ctx, audit.RefusalArtifact)
 		writeUnauthorized(w)
+		return
+	}
+	if requestedName == "" {
+		// SDK v1.9.0 accepts an empty Mcp-Name; Hikyo keeps refusing it, and only
+		// after the bearer check, so a caller without one still gets the 401.
+		writeRPCError(w, http.StatusBadRequest, envelope.ID, -32020, "protocol mirror headers do not match request", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, ToolExecutionTimeout)
