@@ -326,7 +326,7 @@ pull request merges; until then the original row stands.
 | E-04 | Narrowed: identity-provider assertions no longer grant instance-admin authority alone | DEC-24 | #1653 |
 | E-05 | Narrowed: classical passkeys no longer satisfy admin step-up under enforcement. The relying party offering ML-DSA (AKP) parameters reverses F-05 for step-up | DEC-24 | #1653 |
 | E-06 | Unchanged for delivery; values already delivered are rotation targets | DEC-22 | #1652 |
-| E-11 | Narrowed: bootstrap is operator pinning of a root-set fingerprint confirmed through independent channels; no longer "unsolved". Fresh installs without a pin stay classical | DEC-14 (amended) | #1132 |
+| E-11 | Narrowed: bootstrap is operator pinning of a root-set fingerprint confirmed through a channel that does not rely on classical public-key authentication; no longer "unsolved". A pin confirmed only online, and fresh installs without a pin, stay under this exception | DEC-14 (amended) | #1132 |
 | E-15 | Narrowed: under strict release trust, updates need the PQ set or an operator-supplied digest that respects sequence-only progression | DEC-14 (amended) | #1132 |
 | E-18 | Narrowed: strict is key exchange only by default, so browsers keep working. Admin clients move to DEC-23 | DEC-05 (amended), DEC-23 | #1127, #1654 |
 | E-20 | Narrowed: under strict, an SPKI pin to a classical leaf is refused. Owned clients authenticate through the ML-DSA private CA or a WireGuard pre-shared key | DEC-23 | #1654 |
