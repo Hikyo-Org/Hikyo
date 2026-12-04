@@ -288,7 +288,7 @@ func TestInvariant11SystemProofEnumeration(t *testing.T) {
 		t.Errorf("system mint sites = %d entries, want exactly %d — amending the set reopens the tenant-isolation ADR", len(sites), len(want))
 	}
 	// Boot's set is the keyring surface the ADR names verbatim ("boot to its
-	// pragma/keyring checks"); the other three sites stay empty until
+	// pragma/keyring checks") plus the one compat audit door (DEC-05); the other three sites stay empty until
 	// recovery mode and break-glass land (#54/#55). Both directions are
 	// pinned, so widening any set fails the build.
 	wantBoot := map[authz.StoreOp]bool{

@@ -1740,8 +1740,9 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreAccessRequestCounts:    true,
 }
 
-// bootKeyringOps is boot's closed operation set. The tenant-isolation ADR
-// names it verbatim — "boot to its pragma/keyring checks" — so the keyring
+// bootKeyringOps is boot's closed operation set: the keyring surface the
+// tenant-isolation ADR names verbatim ("boot to its pragma/keyring checks"),
+// plus one instance audit insert for config_rollout.authority_compat. The keyring
 // reaches the store under a SystemProof minted at SiteBoot, not under an
 // ambient exemption. Widening this set reopens the ADR (invariant 11).
 var bootKeyringOps = map[StoreOp]bool{
