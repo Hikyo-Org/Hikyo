@@ -422,15 +422,15 @@ func developerCredentialLive(ctx context.Context, az *authz.TxAuthorizer, org do
 // halted. A run already past its publish is not undone: an in-flight revoke
 // finishes under the executor's own fence and the credential already delivered
 // keeps its expiry, except that a halt landing between the executor's check and its
-// extend call still lets that one 24-hour extension through (ADR). The item is confirmed only when the rotation is halted or gone;
-// a rotation a restore holds stays open. A rotation that no longer exists answers
-// confirmed (it schedules nothing), while one whose authority this incident does
-// not select answers not found (an org member restricted by privacy since the
-// listing is confirmed only when its rotation is already halted with the incident
-// reason, by this incident or an earlier one, and nothing is written; see
-// incidentMember). The two answers differ, and only the operator who holds the
-// incident can tell them apart: the first is a fact about the rotation, the second
-// about the incident.
+// extend call still lets that one 24-hour extension through (ADR). The item is
+// confirmed only when the rotation is halted or gone; a rotation a restore holds
+// stays open. A rotation that no longer exists answers confirmed (it schedules
+// nothing), while one whose authority this incident does not select answers not
+// found (an org member restricted by privacy since the listing is confirmed only
+// when its rotation is already halted with the incident reason, by this incident
+// or an earlier one, and nothing is written; see incidentMember). The two answers
+// differ, and only the operator who holds the incident can tell them apart: the
+// first is a fact about the rotation, the second about the incident.
 func (o *incidentOwners) rotationHalt(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
 	return o.inTx(ctx, actor, item, domain.ObjectKindRotation, func(ctx context.Context, w ownerRun) (IncidentOwnerResult, error) {
 		if w.inc.ScopeKind != domain.IncidentScopeAccount && w.inc.ScopeKind != domain.IncidentScopeOrg {
