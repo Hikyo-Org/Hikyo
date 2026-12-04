@@ -444,16 +444,20 @@ files that a pre-release build left there are handled first:
 - Native security maintenance, the root timer that runs `hikyo upgrade --maintenance-source`,
   runs unattended and repairs them automatically.
 - A manual `sudo hikyo upgrade` with a terminal asks first: answer `y` to repair them now, or
-  `n` to print the steps and stop.
+  `n` to print the steps and stop. No answer (end of input or a terminal error) counts as `n`.
 - Without a terminal, `hikyo upgrade` prints the steps and stops. It never repairs silently.
 
 A repair touches only root's own state files: regular files with one link whose content is a
-list, a floor or an empty lock. It opens each file without following a link, gives it to the
-service user with mode 0600 through that same open file, deletes nothing and logs the files
-it changed. The check before the stop then runs on the repaired files. Any other file that
-the service user cannot use is named and nothing changes. The printed steps give a
-`chown -h` command only for root's own state files, and name any other file, such as a link,
-a pipe, a file of a third user or a file with a second link, for you to inspect by hand.
+list, a floor or an empty lock. It opens the service folder and each file in it without
+following a link, gives each file to the service user with mode 0600 through that same open
+file, deletes nothing and logs the files it changed. The check before the stop then runs on the
+repaired files. Any other file that the service user cannot use is named and nothing changes.
+The printed steps give a `chown -h` command only for root's own state files. Any other file,
+such as a link, a pipe, a file of a third user or a file with a second link, gets read-only
+steps only: `ls -lnd` and `stat` for that exact path, and what a correct file looks like (a
+regular file with one link, owned by the service user, mode 0600). Hikyo prints no command
+that changes or removes it; decide yourself what it is before you touch it. Every path in a
+printed command is quoted for the shell.
 Apart from a repair, this read can only refuse: it never makes root accept a list and
 never changes root's floor. It follows no link, does not wait on a pipe, reads only regular
 files of the service user up to 1 MiB, and checks each list's signature and trust root.

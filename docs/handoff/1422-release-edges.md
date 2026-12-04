@@ -494,9 +494,18 @@ short but real. If the hand-over opened the path plainly (mutant b16), root woul
 chown whatever the name then points to and hand that file to the service user, which is a
 privilege escalation. The hand-over therefore opens again through `ownState`: no following of
 links, then type, owner, one link and content checked on that descriptor, and the chmod and
-chown go through the same descriptor, so what changes is what was checked. What remains is
-narrower: the service user can only swap in another file that passes those checks, which is
-root's own revocation state, and handing that over is what the repair does anyway.
+chown go through the same descriptor, so what changes is what was checked. Until round 7 that
+held for the last path component only: the files were reopened by their full path, so a
+service folder renamed and replaced by a link was followed, and root handed over root's own
+state behind it, such as its private folder's (review r19, Minor 1). Since d00eb3717 the folder
+is opened once with `O_DIRECTORY|O_NOFOLLOW`, checked through fstat, and every file is opened
+with openat relative to it, so the hand-over changes only files in the folder it listed. What
+remains: (1) an ancestor of the service folder swapped for a link, which takes write access to
+that ancestor's parent; `hikyo upgrade` refuses such a host in `PrepareDirectories` before the
+check, and the native staging half relies on the enrollment's own check of the same folders;
+(2) a file swapped for another one that passes the checks, a regular root file with one link
+and valid state content of that name, which the service user can bring in only from a folder it
+can write; handing that over gives it a revocation file of root's and nothing else.
 `TestAFileSwappedBeforeTheHandOverIsNotChanged` makes the swap deterministic through the
 Repair callback, at the point where a manual run waits on its prompt: the swapped lock is
 refused and the root file behind it keeps its owner and mode; with b16 the root file became
@@ -504,9 +513,34 @@ the service user's with mode 0600 (exit 1, as root). Round 5 called b16 untestab
 wrong, as the callback gives a fixed point between the listing and the hand-over.
 
 Choices of the implementer, not the owner's (see the ADR's implementation note): the content
-check of root's own state, "inspect by hand" without a command for any other file, and steps
-with only `chown -h` (no `chmod 0600`; a hand-repaired file keeps root's mode, and the lock
-may stay 0640, which the service's check accepts).
+check of root's own state, the folder opened once without following a link, and steps with
+only `chown -h` (no `chmod 0600`; a hand-repaired file keeps root's mode, and the lock may stay
+0640, which the service's check accepts).
+
+Owner decision 2026-12-05, Author choice 2, "Read-only steps": a file that fails the
+root-state check is refused and named, with read-only inspection commands for that exact path
+(`ls -lnd -- <path>` and `stat -- <path>`) and what a correct Hikyo file looks like (a regular
+file with one link, owned by the service user, mode 0600). No command that changes or removes
+it is printed. Built in 7b882d82f; every path in a printed command, the `chown -h` steps
+included, is quoted as one shell word. `TestAFileThatIsNotRootsStateGetsReadOnlySteps` (any
+user) and `TestRootGivesReadOnlyStepsForFilesThatAreNotItsState` (root) use a folder named
+``a b'c"d$(touch pwned);e|f>g&h*``: they pin the exact steps, find no changing command,
+redirection, pipe or substitution in the rest of the message, run both printed commands
+through `/bin/sh` (exit 0) and check that nothing named `pwned` was created.
+
+Round 7, after review r19 at 7377e5426 (evidence in the lane's round7 folder, red with the
+earlier file as an overlay, green at the commit, on macOS and as root in pinned Alpine):
+
+- Minor 1, a service folder swapped for a link (d00eb3717): see the known limit above.
+  `TestAFolderSwappedForALinkBeforeTheHandOverIsNotFollowed` (root: root's private files went
+  to uid 4242 mode 0600 on red) and `TestAHandOverDoesNotFollowAFolderSwappedForALink` (any
+  user) are the reviewer's probes as tests.
+- Nit 1, no answer at the question (e0c372d2f): end of input or a read error is a "no"; the
+  check refuses with the same steps as an explicit "n" (`TestNoAnswerAtThePromptPrintsTheSameStepsAsNo`).
+- Nit 2, the startup check (6fb3e3074): `admittedWith` now also refuses to follow the admitted
+  route for a healthy upgrade, not under maintenance, of another build than the one starting,
+  where the gate plans afresh; the gate is unchanged (`TestAdmittedWithFollowsTheGatesOwnRules`).
+- Nit 4 (44363091f): the `applyConfiguration` comment names the manual upgrade too.
 
 Container (Debian with systemd, a real `hikyo` user with its own group, throwaway keys; red
 at f5c8366f9, green at b448bd1b8; later commits change tests and docs, apart from

@@ -246,16 +246,23 @@ apply-time revocation list (options (a) and (c) on
   it prints the steps and stops. It never repairs silently. The repair runs at the same point
   before the stop, follows no link, hands files only to the service user with mode 0600,
   deletes and lowers no floor, and logs the files it changed; the check before the stop then
-  runs on the repaired files.
+  runs on the repaired files. No answer at the question (end of input, a read error) counts as
+  no.
+  A file the repair may not touch, because it is not root's own state, is refused and named
+  with read-only steps only, as the owner decided on 2026-12-05 ("Read-only steps"): inspection
+  commands for that exact path, quoted for the shell (`ls -lnd` and `stat`), and what a correct
+  Hikyo file looks like (a regular file with one link, owned by the service user, mode 0600).
+  No command that changes or removes it is printed.
 
   > **Implementation note ([#1561](https://github.com/Hikyo-Org/Hikyo/pull/1561), not
   > owner-locked):** these choices are the implementer's, open to the reviewer and the owner.
   > Only root's own state is repaired: a regular file of root with one link whose content is
   > an empty lock or a store or floor that parses strictly, checked and changed through one
-  > open descriptor, because the service user names the files in its folder. Any other file
-  > is refused and named to inspect by hand, with no command. The printed steps give only
-  > `chown -h` (no `chmod`, which follows links), so a file keeps the mode root gave it; root
-  > writes its store and floor with mode 0600.
+  > open descriptor, because the service user names the files in its folder. The folder is
+  > opened once without following a link and every file is opened relative to it, so a folder
+  > swapped for a link is not followed either. The printed steps give only `chown -h` (no
+  > `chmod`, which follows links), so a file keeps the mode root gave it; root writes its store
+  > and floor with mode 0600.
 - **Admission time (F3).** A bridge's `not_after` and its revocation limit what
   may be *admitted*, not what an admitted upgrade may finish. Every site that
   holds the route digest of an admitted upgrade (gate resume, recovery resume,
