@@ -42,8 +42,10 @@ column below says what was read and what was not.
 R-08 stays open. Two checks narrow it, both described in the
 [CI guide](../../development/ci.md#build-input-cross-checks): new or changed
 `go.sum` pins are compared with the module's VCS origin, and stable releases must
-match an independent rebuild. Neither authenticates commits or covers the
-toolchain, and both still rest on classical TLS to the hosts involved.
+match an independent rebuild that fetches modules from their origins and installs
+a SHA-256 pinned Go toolchain. Neither authenticates commits, the publishing
+build's own toolchain is not pinned this way, and both checks still rest on
+classical TLS to the hosts involved.
 
 ### Committing `vendor/`: evaluated, not adopted
 
