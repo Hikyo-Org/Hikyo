@@ -32,7 +32,7 @@ a "PQ-ready" badge.
 | Topic | Proposal | Basis |
 | --- | --- | --- |
 | KEM strength | ML-KEM-768 (category 3, 192-bit classical strength); NIST recommends it as the default | [NIST] Table 5 |
-| Signature strength | ML-DSA-65 (category 3). ML-DSA-87 (category 5) is a candidate for roots only if DEC-02 option (b) is chosen. ML-DSA-44 excluded: category 2, reduced to 1 if the random bit generator gives under 192 bits | [NIST] Table 3 |
+| Signature strength | ML-DSA-65 (category 3). ML-DSA-87 (category 5) is not selected: the DEC-02 (b) revisit was settled on 2026-12-04, and roots add SLH-DSA instead. ML-DSA-44 excluded: category 2, reduced to 1 if the random bit generator gives under 192 bits | [NIST] Table 3 |
 | Hybrid | Result at least as strong as the stronger part. NIST: hybrids are expected to be temporary and add complexity; a composite KEM can be FIPS 140-validated if one input is approved | [NIST] 3.2, 4.1.2 |
 | Obligations | The issue says NIST milestones are not a universal deadline for Hikyo deployments; this plan adds no 1.0 gate. NIST will deprecate quantum-vulnerable public-key algorithms after 2030 and disallow them after 2035 for its standards; federal high-value and high-impact systems have earlier dates under EO 14412 and OMB M-26-15 (key establishment 2030-12-31, signatures 2031-12-31) | [NIST] 1, 4.1 |
 | Validation | PQ algorithm use is not FIPS validation ([below](#pq-use-versus-fips-validation)) | Go `lib/fips140` |
@@ -46,8 +46,8 @@ for comparison. Not operative. Sizes in bytes.
 | --- | --- | --- | --- | --- | --- |
 | KEM, files | age `HybridRecipient`: ML-KEM-768 + X25519 via HPKE `MLKEM768-X25519` (id `0x647a`), label `postquantum` | Public key 1216 (1184 + 32); HPKE encapsulation 1120 (1088 + 32); wrapped file key 32 | 32-byte seed | I07, I08, I21 | [src] age `pq.go`, hpke `pq.go`, `crypto/mlkem` |
 | KEM, TLS | `X25519MLKEM768` (CurveID 4588); Go also has `SecP256r1MLKEM768` (4587), `SecP384r1MLKEM1024` (4589) and pure `MLKEM1024` (514) | Client share 1216, server share 1120 | n/a | I09-I11, I13, I14, I30 | [src] `crypto/tls` |
-| Signature | ML-DSA-65; ML-DSA-87 only under DEC-02 (b); ML-DSA-44 excluded | pk 1952 / sig 3309 (65); 2592 / 4627 (87) | 32-byte seed | I21-I26 | [src] `crypto/mldsa` |
-| Root and manifest signature (DEC-02 amended 2026-12-04) | Pure SLH-DSA-SHA2-128s with a context string (FIPS 205 §10.2), verify-only through `github.com/cloudflare/circl/sign/slhdsa`; release root, recovery and manifest sets only, never in an X.509 chain (PKI: detached root attestation only) | pk 32 / sig 7856 | n/a (signed offline) | I26, I24 attestation | FIPS 205 Table 2 |
+| Signature | ML-DSA-65; ML-DSA-87 not selected (DEC-02 amended); ML-DSA-44 excluded | pk 1952 / sig 3309 (65); 2592 / 4627 (87) | 32-byte seed | I21-I26 | [src] `crypto/mldsa` |
+| Root and manifest signature (DEC-02 amended 2026-12-04) | Pure SLH-DSA-SHA2-128s with a context string (FIPS 205 §10.2), verify-only through `github.com/cloudflare/circl/sign/slhdsa`; release root, recovery and manifest sets only, never in the private PKI | pk 32 / sig 7856 | n/a (signed offline) | I26 | FIPS 205 Table 2 |
 | Not candidates | HashSLH-DSA; LMS and XMSS (DEC-27); pre-hash ML-DSA and external-mu; composite single-signature schemes | n/a | n/a | n/a | [src] |
 
 Signing mode: pure ML-DSA with a context string through `Sign`, which ignores

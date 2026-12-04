@@ -79,5 +79,9 @@ governance rows and provenance. The amended section records the repairs.
 | Owned-client channel pinning | #1654 |
 
 Human-only steps: generate the production SLH-DSA and ML-DSA signing keys;
-name ML-DSA recovery custody; publish the root-set fingerprint through
-independent channels; perform the rotations in the runbook.
+name ML-DSA recovery custody; publish the root-set fingerprint and confirm
+it through a channel that does not rely on classical public-key authentication
+(DEC-14 as amended after review); perform the rotations in the runbook.
+
+The verbatim sections above record what was presented. Later repairs live in
+the ADR and are marked there when they are review-derived.
