@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"encoding/pem"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -181,22 +182,30 @@ func copyDocument[T any](t testing.TB, value T) T {
 // pin and valid standard evidence for it.
 func NewPQStableWorkflow(t testing.TB) *PQFixture {
 	t.Helper()
-	return sharedPQ(t, "workflow", workflowBase(t))
+	return sharedPQ(t, "workflow", workflowBase)
 }
 
 // NewPQOtherSigner is NewPQStableWorkflow under unrelated keys, for tests that
 // need a foreign or attacker authority.
 func NewPQOtherSigner(t testing.TB) *PQFixture {
 	t.Helper()
-	return sharedPQ(t, "other", workflowBase(t))
+	return sharedPQ(t, "other", workflowBase)
 }
 
-func workflowBase(t testing.TB) func() *pqBase {
-	return func() *pqBase {
-		f, material, stable, sign := StableWorkflow(t)
-		return &pqBase{fixture: *f, material: material, stable: stable, signKeyless: sign}
-	}
+func workflowBase() *pqBase {
+	// The signer outlives the test that first builds it, so it must not hold
+	// that test: a late Fatal on a finished test would crash the whole binary.
+	f, material, stable, sign := StableWorkflow(detachedTB{})
+	return &pqBase{fixture: *f, material: material, stable: stable, signKeyless: sign}
 }
+
+// detachedTB reports failures by panicking. Any other testing.TB method is
+// unset and panics too.
+type detachedTB struct{ testing.TB }
+
+func (detachedTB) Helper()                           {}
+func (detachedTB) Fatal(args ...any)                 { panic(fmt.Sprint(args...)) }
+func (detachedTB) Fatalf(format string, args ...any) { panic(fmt.Sprintf(format, args...)) }
 
 // NewPQLegacy returns the recovery-signed track (metadata and catalog signed by
 // the P-256 recovery key, no delegation) with a PQ pin. Its releases are keyed
