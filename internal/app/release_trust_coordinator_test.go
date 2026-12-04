@@ -69,6 +69,13 @@ func TestCoordinatorReleaseTrustIsNeverCompatFromAnUnreadEnvironment(t *testing.
 	if err := os.WriteFile(coordinatorEnvironmentFile, []byte("HIKYO_RELEASE_TRUST=compat\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Compose reads its own file, but the unit loads this one for every kind.
+	composeFile := filepath.Join(directory, "install.env")
+	if err := os.WriteFile(composeFile, []byte("HIKYO_RELEASE_TRUST=compat\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	composeOwn := SecurityMaintenanceConfiguration{Kind: "compose", Deployment: &securitydeployment.Config{Compose: &securitydeployment.ComposeConfig{EnvironmentFile: composeFile}}}
+	unset := func(string) string { return "" }
 	for mode, accepted := range map[os.FileMode]bool{0o600: true, 0o620: false, 0o602: false, 0o644: false} {
 		// Chmod, because the umask masks WriteFile's mode.
 		if err := os.Chmod(coordinatorEnvironmentFile, mode); err != nil {
@@ -76,6 +83,9 @@ func TestCoordinatorReleaseTrustIsNeverCompatFromAnUnreadEnvironment(t *testing.
 		}
 		if _, err := coordinatorReleaseTrust(ecs, stated); (err == nil) != accepted {
 			t.Fatalf("coordinator environment file mode %04o: %v", mode, err)
+		}
+		if _, err := coordinatorReleaseTrust(composeOwn, unset); (err == nil) != accepted {
+			t.Fatalf("compose with coordinator environment file mode %04o: %v", mode, err)
 		}
 	}
 }

@@ -118,6 +118,15 @@ var coordinatorEnvironmentFile = "/etc/hikyo/security-maintenance.env"
 // rather than taken for compat. The in-cluster pod environment is the chart's own.
 func coordinatorReleaseTrust(c SecurityMaintenanceConfiguration, getenv func(string) string) (releasetrust.ReleaseTrustSettings, error) {
 	var none releasetrust.ReleaseTrustSettings
+	if !c.inCluster() {
+		// The unit loads this file for every kind if it exists, so only root may
+		// have written it: it reaches the coordinator's docker and aws children too.
+		if _, err := os.Lstat(coordinatorEnvironmentFile); !errors.Is(err, os.ErrNotExist) {
+			if err := securitydeployment.RequirePrivateFile(coordinatorEnvironmentFile); err != nil {
+				return none, fmt.Errorf("release trust: %w", err)
+			}
+		}
+	}
 	switch {
 	case c.Kind == "native":
 		native, err := hostupgrade.LoadConfig(c.NativeConfig)
@@ -127,14 +136,6 @@ func coordinatorReleaseTrust(c SecurityMaintenanceConfiguration, getenv func(str
 		return deploymentReleaseTrust(native.EnvironmentFile, getenv)
 	case c.Kind == "compose" && c.Deployment != nil && c.Deployment.Compose != nil:
 		return deploymentReleaseTrust(c.Deployment.Compose.EnvironmentFile, getenv)
-	}
-	if !c.inCluster() {
-		// The unit loads this file if it exists, so only root may have written it.
-		if _, err := os.Lstat(coordinatorEnvironmentFile); !errors.Is(err, os.ErrNotExist) {
-			if err := securitydeployment.RequirePrivateFile(coordinatorEnvironmentFile); err != nil {
-				return none, fmt.Errorf("release trust: %w", err)
-			}
-		}
 	}
 	trust := releasetrust.ReleaseTrustSettingsFrom(getenv)
 	if !c.inCluster() && trust.Mode == "" && !trust.Pinned() {

@@ -521,6 +521,11 @@ class BootstrapBoundaries(unittest.TestCase):
         (self.root / 'other.json').write_text(json.dumps({'environment_file': str(other)}))
         self.assertNotEqual(self.strict_gate({}, ('--config', str(self.root / 'other.json'))).returncode, 0)
         self.assertNotEqual(self.strict_gate({}, ('--config=' + str(self.root / 'absent.json'),)).returncode, 0)
+        # A configuration that declares a missing environment file is never compat.
+        (self.root / 'missing.json').write_text(json.dumps({'environment_file': str(self.root / 'missing.env')}))
+        missing = self.strict_gate({}, ('--config', str(self.root / 'missing.json')))
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn('declared environment file does not exist', missing.stderr)
         # A file that states only a digest keeps the strictness passed through sudo,
         # and is invalid on its own; strict from either side wins.
         environment.write_text('HIKYO_RELEASE_APPROVED_SHA256=' + 'b' * 64 + '\n')

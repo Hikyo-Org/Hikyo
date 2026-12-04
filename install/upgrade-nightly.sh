@@ -64,7 +64,7 @@ def fail(message):
     raise SystemExit('hikyo upgrade bootstrap: ' + message)
 
 config, environment, arguments = sys.argv[1], sys.argv[2], sys.argv[3:]
-named = False
+named = declared = False
 for index, argument in enumerate(arguments):
     flag, separator, value = argument.partition('=')
     if flag in ('--config', '-config'):
@@ -72,6 +72,7 @@ for index, argument in enumerate(arguments):
 try:
     with open(config, 'rb') as source:
         environment = json.loads(source.read(1 << 20))['environment_file']
+    declared = True
 except FileNotFoundError:
     if named:
         fail('the named deployment configuration does not exist')
@@ -81,6 +82,9 @@ try:
     with open(environment, 'rb') as source:
         lines = source.read(1 << 20).decode().split('\n')
 except FileNotFoundError:
+    # hikyo upgrade refuses a declared file that is missing; never read it as compat.
+    if declared:
+        fail('the declared environment file does not exist: ' + environment)
     lines = []
 except (OSError, ValueError, TypeError):
     fail('cannot read the managed server environment file')
