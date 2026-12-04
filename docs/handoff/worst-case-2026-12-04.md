@@ -1,0 +1,87 @@
+# Worst-case post-quantum review, 2026-12-04
+
+This file records the recommendation the owner accepted, so the
+[worst-case amendments](../adr/post-quantum-migration.md#worst-case-amendments-2026-12-04)
+can be audited against it.
+
+## Question
+
+On 2026-12-04 the owner asked how to ensure security, and what must change,
+assuming the worst case after the December 2026 reports on RSA, elliptic-curve
+and post-quantum cryptanalysis.
+
+## Recommendation as presented (verbatim decisions)
+
+| Decision | Recommendation | Alternative |
+|---|---|---|
+| DEC-02, signature algorithms | **A.** Add SLH-DSA for roots only, verify-only in the product | **B.** Keep ML-DSA-65 only, which stays exposed to Tier B |
+| DEC-05, defaults | **A.** Strict and hybrid by default for new installs, existing installs warned with a deadline | **B.** Keep opt-in, which leaves Tier A open on every default install |
+| DEC-14, release trust | **A.** PQ verification required, with a trust anchor delivered out of band through several channels | **B.** Keep relying on Sigstore |
+| DEC-13, pairing | **A.** Replace with an out-of-band code | **B.** Disable pairing until a PQ design exists |
+| DEC-01, key exchange | **Keep** X25519 + ML-KEM-768 | ML-KEM-1024 adds little: a structural lattice break defeats it too, so pre-shared keys are the real hedge |
+
+## Findings as presented
+
+P0, forgery and recorded-data exposure:
+
+1. Release and update path: PQ verification required, out-of-band PQ anchor
+   with operator pinning, updates gated on an operator-checked digest rather
+   than frozen.
+2. Rotate rather than only re-encrypt: secrets in X25519 backups, secrets that
+   crossed classical TLS, webhook v1 and GitHub sealed-box uploads, plus bearer
+   tokens and sessions with shorter lifetimes.
+3. Channel authenticity before any login: owned clients pin an ML-DSA private
+   CA or use WireGuard with a pre-shared key; browsers are a residual risk.
+4. Strict TLS on owned hops for new installs with an explicit downgrade; fix
+   the plain-http proxy leg.
+
+P1, long-lived signing authority:
+
+5. Rollout authority, PKI and SSH CA move to ML-DSA; an SSH CA only once
+   OpenSSH support is verified.
+6. Pairing replaced with a high-entropy out-of-band code.
+7. Federation alone never grants admin rights; require a factor Hikyo verifies
+   over the pinned channel.
+
+P2, Tier B hedges:
+
+8. Hash-based signatures (SLH-DSA) for roots, verify-only, signed offline;
+   LMS and XMSS avoided.
+9. Pre-shared keys where Hikyo owns both ends, never hand-rolled into TLS.
+10. Independent reproducible rebuilds and a second-source module check.
+
+## Owner reply
+
+"Let's address all findings as recommended." The owner also asked for an Opus
+verifier on the result.
+
+## Review
+
+The first ADR draft failed an independent `claude-opus-5-5` review with 13
+Important findings: pairing channel binding, the pairing Tier B and DPoP
+design, webhook protocol 3 against DEC-04 (b), SLH-DSA in X.509 chains, the
+Tier B claim scope, archives, browser step-up, the DEC-05 gate, DEC-14
+channels and rollback, in-place annotation, exception reconciliation,
+governance rows and provenance. The amended section records the repairs.
+
+## Implementation
+
+| Workstream | Issue |
+| --- | --- |
+| Release trust | #1132 |
+| Strict TLS defaults and proxy leg | #1127 |
+| Exposure rotation | #1652 |
+| Encrypted webhook protocol 3 and protocol 1 retirement | #1128 |
+| Admin step-up | #1653 |
+| Pairing redesign | #1130 |
+| PKI root, rollout authority, SSH CA | #1133, #1131 |
+| Build inputs | #1655 |
+| Owned-client channel pinning | #1654 |
+
+Human-only steps: generate the production SLH-DSA and ML-DSA signing keys;
+name ML-DSA recovery custody; publish the root-set fingerprint and confirm
+it through a channel that does not rely on classical public-key authentication
+(DEC-14 as amended after review); perform the rotations in the runbook.
+
+The verbatim sections above record what was presented. Later repairs live in
+the ADR and are marked there when they are review-derived.
