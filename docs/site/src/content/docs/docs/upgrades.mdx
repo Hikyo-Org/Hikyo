@@ -419,12 +419,12 @@ began but is unusable; a timeout counts as unreachable.
 A revoked bridge always refuses the bridge route. A stored list that Hikyo has no permission
 to read refuses every bridge route in every mode, even when a verified list was fetched:
 Hikyo does not replace a file it cannot read, so you must give the state files back to the
-user that runs the check. In the service folder that is, without following links:
+user that runs the check. In the service folder that is, without following links (Hikyo
+writes these files with mode 0600):
 
 ```sh
 cd /var/lib/hikyo-installation
 chown -h hikyo:hikyo bridge-revocations-store.json bridge-revocations-floor.json .bridge-revocations.lock
-chmod 0600 bridge-revocations-store.json bridge-revocations-floor.json .bridge-revocations.lock
 ```
 
 Never delete them to repair ownership: that erases the floor. A stored list that cannot be used refuses the bridge route when the check is
@@ -438,12 +438,25 @@ floor, so a binary pinning another root can replace the stored list but not this
 floor, and this root then refuses until it fetches a list at or above its floor.
 
 Before it stops the service, `hikyo upgrade` also reads the service's own list and floor in
-the service folder, and refuses if the service's check would refuse after the stop. Files
-that the service user cannot use, such as root's files that a pre-release build left there,
-are named with the `chown -h` command above, and nothing changes. This read can only
-refuse: it never makes root accept a list and never changes root's floor. It follows no
-link, does not wait on a pipe, reads only regular files of the service user up to 1 MiB, and
-checks each list's signature and trust root.
+the service folder, and refuses if the service's check would refuse after the stop. Root's own
+files that a pre-release build left there are handled first:
+
+- Native security maintenance, the root timer that runs `hikyo upgrade --maintenance-source`,
+  runs unattended and repairs them automatically.
+- A manual `sudo hikyo upgrade` with a terminal asks first: answer `y` to repair them now, or
+  `n` to print the steps and stop.
+- Without a terminal, `hikyo upgrade` prints the steps and stops. It never repairs silently.
+
+A repair touches only root's own state files: regular files with one link whose content is a
+list, a floor or an empty lock. It opens each file without following a link, gives it to the
+service user with mode 0600 through that same open file, deletes nothing and logs the files
+it changed. The check before the stop then runs on the repaired files. Any other file that
+the service user cannot use is named and nothing changes. The printed steps give a
+`chown -h` command only for root's own state files, and name any other file, such as a link,
+a pipe, a file of a third user or a file with a second link, for you to inspect by hand.
+Apart from a repair, this read can only refuse: it never makes root accept a list and
+never changes root's floor. It follows no link, does not wait on a pipe, reads only regular
+files of the service user up to 1 MiB, and checks each list's signature and trust root.
 
 `hikyo upgrade` and native security maintenance take the proxy for this check from the
 host's `hikyo.env` only, and use none when it names none; the caller's environment has no

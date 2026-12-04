@@ -237,12 +237,19 @@ apply-time revocation list (options (a) and (c) on
   regular files owned by the service user within a size limit, and checks each list's
   signature and trust root. The revocation code refuses a folder its own user does not
   own, before creating anything. First runs behave as before (answer 4).
-  Root's files that a pre-release build left in the service folder are refused before the
-  stop with the `chown -h` command that hands them to the service user; they are never
-  deleted, because that erases a floor. The owner's answer 3 ("if unattended upgrades are
-  active, repair automatically; otherwise ask the user whether they want automatic repair
-  or a step-by-step guide to repair") is approved but not built: until it is settled which
-  path counts as unattended, root refuses and prints the steps.
+  Root's files that a pre-release build left in the service folder are repaired as the
+  owner's answer 3 decides: "Both: if unattended upgrades are active, repair automatically;
+  otherwise ask the user whether they want automatic repair or a step-by-step guide to
+  repair." The owner chose option A for which path is unattended: native security
+  maintenance (`--maintenance-source`) repairs automatically, a manual `hikyo upgrade` with
+  a terminal asks whether to repair now or print the steps and stop, and without a terminal
+  it prints the steps and stops. It never repairs silently. The repair runs at the same point
+  before the stop and touches only root's own state: regular files with one link whose
+  content is a list, a floor or an empty lock, opened without following a link and handed to
+  the service user with mode 0600 through that open file. A log line names the files.
+  Nothing is deleted, because that erases a floor, and no floor is lowered. The check before
+  the stop then runs on the repaired files. Any other file is refused, and the printed steps
+  give `chown -h` only for root's own state files and name the rest to inspect by hand.
 - **Admission time (F3).** A bridge's `not_after` and its revocation limit what
   may be *admitted*, not what an admitted upgrade may finish. Every site that
   holds the route digest of an admitted upgrade (gate resume, recovery resume,
