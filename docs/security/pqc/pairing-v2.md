@@ -208,9 +208,12 @@ directory fetch whose answer lacks a valid response proof is recorded as
   preparations and bundles are refused. Both instances must run v2 to pair.
 - Existing v1 connections keep working with Ed25519 DPoP. Each side logs a warning.
 - The remote's operational diagnostics report finding `pairing-protocol`: `warn`
-  while live v1 connections remain, and `error` ("Degraded") from 2027-06-02, which
-  is 180 days after the DEC-05 amendment of 2026-12-04. The requesting side logs the
-  warning but has no diagnostics finding.
+  while live v1 connections remain, and `error` ("Degraded") from 2027-06-02. The
+  requesting side logs the warning but has no diagnostics finding.
+- DEC-05 (amended) counts 180 days from the first release containing this change.
+  That date is not known before the release, so `pairing.V1Deadline` carries
+  2027-06-02 (180 days from 2026-12-04), which can only be early. The first release
+  containing v2 should move it to its release date plus 180 days.
 - Re-pairing: see [remote instance pairing operations](../../operations/remote-instance-pairing.md).
 
 ## Limits of the claim
@@ -227,6 +230,9 @@ directory fetch whose answer lacks a valid response proof is recorded as
   none of them is transmitted. There is no confidentiality claim for anything that
   crosses the TLS channel, including the invitation capability and the connection
   token on each directory request (E-01). The token alone authenticates nothing.
+  Per DEC-21 this Tier B claim also requires that the code reached the other
+  operator in person, by voice with a known maintainer, on printed media or over an
+  existing pre-shared-key channel. Any other delivery falls under E-24.
 - The code crosses each administrator's browser or CLI connection to their own
   instance, and the out-of-band channel. Anyone who obtains both code and invitation
   before redemption can pair in the requester's place.

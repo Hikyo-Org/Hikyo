@@ -169,6 +169,14 @@ local preparation lasts one hour. Expiry, revocation or any redemption attempt
 requires a new code and invitation. Connection credentials are finite and subject
 to the existing credential policy.
 
+## Delivering the pairing code
+
+Anyone who reads both the code and the invitation before redemption can pair in
+your place, so send them separately. If the pairing must also resist an attacker
+who can break ML-KEM or ML-DSA, hand the code over in person, by voice with
+someone you know, on printed media, or over an existing pre-shared-key channel.
+Any other delivery carries no such claim.
+
 ## Re-pairing protocol v1 connections
 
 Connections paired before protocol v2 keep working, but their proofs are classical
