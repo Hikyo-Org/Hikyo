@@ -328,7 +328,22 @@ if run_installer; then
 	printf 'installer fixture failed: approved digest rolled the release back\n' >&2; exit 1
 fi
 grep -F 'lower or equal release sequence' "$fixture_dir/install-error" >/dev/null
-unset HIKYO_RELEASE_APPROVED_SHA256
+# HIKYO_STATE_DIR wins, as in the CLI, and a pinned root keeps the PQ floor.
+export HIKYO_STATE_DIR="$fixture_dir/cli-state"
+mkdir -p "$HIKYO_STATE_DIR"
+printf '{"sequence":9,"manifest_sha256":"x"}\n' >"$HIKYO_STATE_DIR/release-trust-installed.json"
+if run_installer; then
+	printf 'installer fixture failed: the CLI state directory was ignored\n' >&2; exit 1
+fi
+grep -F 'lower or equal release sequence' "$fixture_dir/install-error" >/dev/null
+rm "$HIKYO_STATE_DIR/release-trust-installed.json"
+printf '{"release_sequence":6}\n' >"$HIKYO_STATE_DIR/release-trust-pq.json"
+export HIKYO_PQ_ROOT_SHA256=x
+if run_installer; then
+	printf 'installer fixture failed: approved digest went below the PQ floor\n' >&2; exit 1
+fi
+grep -F 'below the PQ-verified sequence' "$fixture_dir/install-error" >/dev/null
+unset HIKYO_RELEASE_APPROVED_SHA256 HIKYO_STATE_DIR HIKYO_PQ_ROOT_SHA256
 export HIKYO_RELEASE_TRUST=compat HIKYO_PQ_ROOT_SHA256=x
 if run_installer; then
 	printf 'installer fixture failed: pinned root ran under compat\n' >&2; exit 1
