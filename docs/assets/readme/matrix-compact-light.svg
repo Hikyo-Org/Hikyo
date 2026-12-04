@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="352" viewBox="0 0 640 352" role="img" aria-label="The Hikyo environment matrix">
+<title>The Hikyo environment matrix</title>
+<foreignObject width="100%" height="100%">
+<div xmlns="http://www.w3.org/1999/xhtml" class="root">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+.root{width:640px;height:352px;font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;-webkit-font-smoothing:antialiased}
+
+.win{height:100%;border:1px solid #d1d9e0;border-radius:14px;overflow:hidden;background:#ffffff}
+.bar{display:flex;align-items:center;gap:7px;height:40px;padding:0 16px;border-bottom:1px solid #d1d9e0;background:#f6f8fa}
+.bar i{width:11px;height:11px;border-radius:50%;background:#d1d9e0}
+.bar span{margin-left:12px;font-size:17px;color:#59636e}.bar b{color:#1f2328;font-weight:600}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+col.k{width:200px}
+th{font-size:17px;font-weight:600;color:#818b98;text-align:left;padding:12px 14px 8px}
+td{height:54px;padding:0 14px;font:500 20px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;color:#1f2328;white-space:nowrap}
+tr:nth-child(even) td{background:#f6f8fa}
+td.k{font-weight:650}td.k svg{margin-left:7px;vertical-align:-1px}
+.secret{color:#59636e;letter-spacing:2px}
+.value{color:#13707f}
+.absent{color:#818b98}
+.draft{color:#3a5a88}
+.badge{margin-left:8px;font:700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;text-transform:uppercase;letter-spacing:.5px;padding:2px 7px;border-radius:6px;
+  color:#3a5a88;border:1px solid #3a5a8866;background:#3a5a881a;vertical-align:3px}
+.pulse{animation:ping 3.2s ease-in-out infinite}
+@keyframes ping{0%,100%{box-shadow:none}50%{box-shadow:inset 0 0 0 2px #13707f}}
+.note{padding:12px 14px 0;font-size:17px;color:#59636e}.note b{color:#1f2328;font-weight:650}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<div class="win"><div class="bar"><i></i><i></i><i></i><span>acme / <b>payments-api</b></span></div>
+<table><colgroup><col class="k"/><col/><col/><col/></colgroup>
+<tr><th>Key</th><th>development</th><th>staging</th><th>production</th></tr>
+<tr><td class="k">DATABASE_URL<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="15" height="15" fill="#818b98"><path d="M4 7V5a4 4 0 1 1 8 0v2h.5A1.5 1.5 0 0 1 14 8.5v5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 13.5v-5A1.5 1.5 0 0 1 3.5 7H4Zm1.5 0h5V5a2.5 2.5 0 0 0-5 0v2Z"/></svg></td><td><span class="secret">••••••</span></td><td><span class="secret">••••••</span></td><td><span class="secret">••••••</span></td></tr>
+<tr><td class="k">LOG_LEVEL</td><td><span class="value">debug</span></td><td><span class="value draft">warn</span><span class="badge">draft</span></td><td><span class="value">info</span></td></tr>
+<tr><td class="k">SENTRY_DSN<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="15" height="15" fill="#818b98"><path d="M4 7V5a4 4 0 1 1 8 0v2h.5A1.5 1.5 0 0 1 14 8.5v5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 13.5v-5A1.5 1.5 0 0 1 3.5 7H4Zm1.5 0h5V5a2.5 2.5 0 0 0-5 0v2Z"/></svg></td><td class="pulse"><span class="absent">· absent</span></td><td><span class="secret">••••••</span></td><td><span class="secret">••••••</span></td></tr>
+<tr><td class="k">CHECKOUT_V2</td><td><span class="value">true</span></td><td><span class="value">true</span></td><td><span class="absent">· absent</span></td></tr>
+</table>
+<p class="note"><b>· absent</b> is a value: development never borrows staging's DSN.</p></div>
+</div>
+</foreignObject>
+</svg>
