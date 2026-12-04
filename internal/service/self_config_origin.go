@@ -69,20 +69,48 @@ func (s *SelfConfig) prepareOriginReview(ctx context.Context, binding store.Self
 		}
 		oldOrigin = previous.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"]
 	}
-	downgrade := false
-	if candidate.OwnerValues()[config.TLSProfileKey] == config.TLSProfileCompat {
-		old := previous
-		if old == nil {
-			old, _ = s.prepareRuntimeSnapshot(ctx, binding, binding.DesiredSnapshotID, binding.DesiredRevision)
-		}
-		// An unreadable previous policy is audited as a downgrade: a spare
-		// event is recoverable, a missing one is not.
-		downgrade = old == nil || old.OwnerValues()[config.TLSProfileKey] == config.TLSProfileStrict
+	downgrade, err := s.tlsDowngrade(ctx, binding, previous, candidate)
+	if err != nil {
+		return err
 	}
 	s.originReview.Store(&selfConfigOriginReview{tlsDowngrade: downgrade, owner: binding.OwnerInstanceID, incarnation: binding.Incarnation,
 		oldSnapshot: binding.DesiredSnapshotID, generation: binding.Generation, candidateSnapshot: job.SnapshotID, candidateRevision: job.Revision,
 		oldOrigin: oldOrigin, candidateOrigin: candidate.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"]})
 	return nil
+}
+
+// tlsDowngrade reports whether committing candidate weakens the transport
+// profile. It compares effective profiles: an absent key means the persisted
+// install default, never a literal missing string.
+func (s *SelfConfig) tlsDowngrade(ctx context.Context, binding store.SelfConfigBinding, previous, candidate *runtimeconfig.Bundle) (bool, error) {
+	if previous == nil {
+		previous, _ = s.prepareRuntimeSnapshot(ctx, binding, binding.DesiredSnapshotID, binding.DesiredRevision)
+	}
+	_, selected := candidate.OwnerValues()[config.TLSProfileKey]
+	if !selected && previous != nil {
+		// Unselected on both sides with every certificate kept changes nothing.
+		if _, before := previous.OwnerValues()[config.TLSProfileKey]; !before && !candidate.DropsCertificate(previous) {
+			return false, nil
+		}
+	}
+	installDefault, err := s.DB.Coordination().TLSInstallDefault(ctx)
+	if err != nil {
+		return false, err
+	}
+	effective := func(b *runtimeconfig.Bundle) string {
+		if profile, selected := b.OwnerValues()[config.TLSProfileKey]; selected {
+			return profile
+		}
+		return installDefault
+	}
+	// An unreadable previous policy is audited as a downgrade: a spare event is
+	// recoverable, a missing one is not.
+	if effective(candidate) == config.TLSProfileCompat {
+		return previous == nil || effective(previous) == config.TLSProfileStrict, nil
+	}
+	// Strict by omission does not refuse a plaintext listener, so a revision
+	// that also drops a node's certificate ends strict on that node.
+	return !selected && previous != nil && effective(previous) == config.TLSProfileStrict && candidate.DropsCertificate(previous), nil
 }
 
 // requireOriginRecovery protects against retiring the RP hostname that makes

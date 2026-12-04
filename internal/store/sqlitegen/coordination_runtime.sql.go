@@ -489,21 +489,16 @@ func (q *Queries) CoordinationSetMCPRateBucket(ctx context.Context, arg Coordina
 }
 
 const coordinationTransportPolicy = `-- name: CoordinationTransportPolicy :one
-SELECT tls_default_profile,tls_policy_since FROM instance_identity WHERE id=1
+SELECT tls_default_profile FROM instance_identity WHERE id=1
 `
 
-type CoordinationTransportPolicyRow struct {
-	TlsDefaultProfile string
-	TlsPolicySince    string
-}
-
-// hikyo:reason Instance-owned TLS install default and deadline anchor (#1127). Boot read before any principal exists; singleton instance_identity row, no tenant data access.
+// hikyo:reason Instance-owned TLS install default (#1127). Boot read before any principal exists; singleton instance_identity row, no tenant data access.
 // hikyo:instance-scoped
-func (q *Queries) CoordinationTransportPolicy(ctx context.Context) (CoordinationTransportPolicyRow, error) {
+func (q *Queries) CoordinationTransportPolicy(ctx context.Context) (string, error) {
 	row := q.db.QueryRowContext(ctx, coordinationTransportPolicy)
-	var i CoordinationTransportPolicyRow
-	err := row.Scan(&i.TlsDefaultProfile, &i.TlsPolicySince)
-	return i, err
+	var tls_default_profile string
+	err := row.Scan(&tls_default_profile)
+	return tls_default_profile, err
 }
 
 const coordinationUpsertNode = `-- name: CoordinationUpsertNode :exec

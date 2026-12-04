@@ -359,7 +359,7 @@ func (s *SelfConfig) provision(ctx context.Context, r store.Repos, az *authz.TxA
 	if err != nil {
 		return store.SelfConfigBinding{}, err
 	}
-	binding := store.SelfConfigBinding{OwnerInstanceID: seed.owner, OrgID: orgID, ProjectID: projectID, EnvironmentID: envID, SchemaVersion: runtimeconfig.SchemaVersion, Generation: 1, DesiredRevision: pub.Revision, DesiredSnapshotID: snapshot.ID, Incarnation: seed.incarnation, CreatedAt: store.CanonTime(now), UpdatedAt: store.CanonTime(now), SeedFingerprint: seed.ownerToken, SeedNodes: seed.nodeReferences, HostSeedDiscovery: seed.hostSeedDiscovery, AdoptionKey: idempotencyKey, AdoptedBy: string(caller.Principal)}
+	binding := store.SelfConfigBinding{OwnerInstanceID: seed.owner, OrgID: orgID, ProjectID: projectID, EnvironmentID: envID, SchemaVersion: runtimeconfig.SchemaVersion, MigrationVersion: runtimeconfig.MigrationVersion, Generation: 1, DesiredRevision: pub.Revision, DesiredSnapshotID: snapshot.ID, Incarnation: seed.incarnation, CreatedAt: store.CanonTime(now), UpdatedAt: store.CanonTime(now), SeedFingerprint: seed.ownerToken, SeedNodes: seed.nodeReferences, HostSeedDiscovery: seed.hostSeedDiscovery, AdoptionKey: idempotencyKey, AdoptedBy: string(caller.Principal)}
 	if err := r.SelfConfig().CreateBinding(ctx, adminProof, binding); err != nil {
 		return store.SelfConfigBinding{}, err
 	}

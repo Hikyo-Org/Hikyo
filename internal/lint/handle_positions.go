@@ -15,6 +15,7 @@ const mcpFixtureDirectory = "scripts/acceptance/mcp-fixture/"
 
 var driverFiles = map[string]bool{
 	"internal/store/migrate/authorization_pending_indexes_test.go": true, // exact historical-schema fixture measures complete query plans and unchanged row/uniqueness behavior
+	"internal/service/transport_policy_test.go":                    true, // one write-pool UPDATE records the fixture instance as a new or existing TLS install before adoption
 	"internal/service/advisory_benchmark_test.go":                  true, // signed-admitted benchmark seeds isolated session/grant fixtures and counts actual driver transactions
 
 	artifactHarnessRuntimeFile:                                   true, // blackbox fixture creates/drops its owned disposable PostgreSQL database only

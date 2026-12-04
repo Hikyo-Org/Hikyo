@@ -127,6 +127,7 @@ source. A proxy or database terminator outside the process is outside any claim.
 | Browser, CLI or client to external ingress | I10 | Operator edge, outside process | compat, no claim | No | No | UNKNOWN |
 | Client to native Hikyo listener | I09 | Go, `managedCertificate` (TLS 1.2 floor in compat) | compat, strict opt-in | Yes | Yes (listener, real `Boot`) | UNKNOWN |
 | Edge to native TLS backend | I09, I10 | Same listener, edge owns the other leg | compat, strict opt-in | Yes (backend leg only) | Backend leg only; frontend leg cannot be inferred | UNKNOWN |
+| Desktop app to Hikyo | I11 | Go, `desktop/internal/shell` | compat | No | No | UNKNOWN |
 | Edge to plaintext backend (trusted proxy) | I10 | No TLS in process | compat, no claim | No (strict refused) | Refusal tested | n/a, not TLS |
 | Operational listener, local CLI socket | I09 | Plaintext local boundary | compat, no claim | No | CLI strict refused for socket entries | n/a, not TLS |
 | CLI to Hikyo HTTPS origin | I11 | Go, `cli.NewClient` | compat, strict opt-in | Yes (bundle) | Yes | UNKNOWN |
@@ -267,7 +268,7 @@ are deferred until an amd64 baseline exists.
 ## 2026-12-04: install default (DEC-05 amended, DEC-21)
 
 Result: new installs default to `strict`, existing installs keep `compat` with a
-warning and a 180-day degraded finding, downgrades are audited, and the MCP
+warning and a degraded finding from 2027-06-02 UTC, downgrades are audited, and the MCP
 Compose reference uses TLS 1.3 on both legs. Behavior is described in
 [transport policy](../operations/transport-policy.md#install-default-dec-05-amended-2026-12-04).
 
@@ -286,7 +287,7 @@ Hardcoded `tls.Config{MinVersion: TLS12}` audit:
 | `internal/app/tls.go` | native listener | tlspolicy; persisted default |
 | `internal/clienttrust` `TLSConfig` | CLI to Hikyo | tlspolicy; new entries strict |
 | `internal/clienttrust` `InspectIdentity` | CLI first contact | rerouted through tlspolicy |
-| `desktop/internal/shell` | desktop app to Hikyo (not in the hop table) | stays `compat`; no persisted profile |
+| `desktop/internal/shell` | desktop app to Hikyo | passes `compat` explicitly; no persisted profile |
 | `internal/operator/client` | operator to Hikyo | tlspolicy option only; no CRD field |
 | `internal/remotefetch` (three sites) | pairing and its proxy | stays `compat` (hop table) |
 | `federationhttp`, `updatecheck`, `adapter/*`, `mail`, `dynamic/postgres`, `service/saml_providers`, `oidcfed` | third-party peers | stay `compat`; a source test forbids setting `CurvePreferences` outside `tlspolicy`, so Go's hybrid default is not removed |
@@ -305,12 +306,16 @@ Remaining:
    decided.
 5. The doctor finding covers the native listener only. CLI entries carry no
    deadline.
-6. Owner decision: the desktop app is not in the hop table and stores no
-   profile, so its connections stay `compat`. Go still offers the hybrid group,
-   so it connects to a strict listener.
-7. Owner decision: the deadline anchor. The DEC-05 amended text on the base
-   branch, updated while this change was in progress, counts 180 days from the
-   first release that contains the implementing pull request. This change counts
-   from the time each existing install records its profile (the migration), so a
-   late upgrade gets a full 180 days. A release-anchored date can only be set
-   once that release has a date.
+
+### Round-1 review fixes (2026-12-04)
+
+- An absent managed `HIKYO_TLS_PROFILE` resolves to the stored install default
+  at boot and Apply; the downgrade audit compares effective profiles.
+- A new plaintext install seeds no profile. Adoption now records the current
+  configuration migration version; before, the next upgrade would have written
+  the `compat` default into a seed without the key.
+- The compat cut-off is the fixed date 2027-06-02 UTC, matching #1664;
+  `tls_policy_since` was removed from the unmerged migration 00100.
+- Merge-time work: migration number 00100 is also used by #1664, #1670 and #1673;
+  this change and #1664 should converge on one install-state marker.
+- The scheduler audit writer moves to the boot audit site once #1662 lands.

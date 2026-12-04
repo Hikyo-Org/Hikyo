@@ -389,10 +389,20 @@ func newEntryProfile(store *TrustStore, entry TrustEntry) (TLSProfile, error) {
 	if prior, ok := entries[entry.Name]; ok && sameOrigin(prior.Origin, entry.Origin) {
 		return prior.TLSProfile, nil
 	}
+	// Entries for one origin may disagree. Map order must not pick: the
+	// strictest recorded wins, then an explicit compat over an unrecorded one.
+	established, recorded := false, TLSProfile("")
 	for _, prior := range entries {
-		if sameOrigin(prior.Origin, entry.Origin) {
-			return prior.TLSProfile, nil
+		if !sameOrigin(prior.Origin, entry.Origin) {
+			continue
 		}
+		established = true
+		if prior.TLSProfile == TLSProfile(tlspolicy.ProfileStrict) || recorded == "" {
+			recorded = prior.TLSProfile
+		}
+	}
+	if established {
+		return recorded, nil
 	}
 	return TLSProfile(tlspolicy.ProfileStrict), nil
 }

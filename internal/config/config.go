@@ -182,11 +182,10 @@ type Config struct {
 	// bootstrap environment, which only seeds it. Vocabulary is owned by
 	// tlspolicy.ParseProfile; config stays a leaf package and mirrors the names.
 	TLSProfile string
-	// TLSInstallDefault and TLSPolicySince are read from the datastore at boot,
-	// never from the environment: the profile this install was initialized with,
-	// and the anchor of the compat deadline.
+	// TLSInstallDefault is read from the datastore at boot, never from the
+	// environment: the profile this install was initialized with. It decides
+	// what an unselected profile means on a listener with a certificate.
 	TLSInstallDefault string
-	TLSPolicySince    time.Time
 	// MaxKeysPerProject is shared owner policy, reloaded through managed config.
 	MaxKeysPerProject     int
 	DefaultKeysPerProject int
@@ -1447,12 +1446,14 @@ func loadAuditRetention(cfg *Config, getenv func(string) string) error {
 	return nil
 }
 
+var errStrictWithoutCertificate = errors.New("HIKYO_TLS_PROFILE=strict requires a TLS certificate pair; this listener would serve plaintext")
+
 // requireStrictTLS fails closed: a strict profile on a listener that serves
 // plaintext (trusted-proxy mode or loopback development) would claim a
 // protection no connection has. Compat is never refused.
 func requireStrictTLS(profile string, hasCertificate bool) error {
 	if profile == TLSProfileStrict && !hasCertificate {
-		return errors.New("HIKYO_TLS_PROFILE=strict requires a TLS certificate pair; this listener would serve plaintext")
+		return errStrictWithoutCertificate
 	}
 	return nil
 }

@@ -39,18 +39,27 @@ stay at `compat` (see the matrix in the handoff).
 | Existing: any datastore that ran migration 00100 without being freshly initialized | `compat` | the column default |
 
 - Nothing is inferred at boot. An unset `HIKYO_TLS_PROFILE` takes the persisted
-  default, and only on a listener with a certificate. A plaintext listener
-  (loopback or trusted proxy) has no profile; if such a new install adopts
-  managed configuration, it records `compat`. Publish `strict` when you add a
-  certificate.
-- A `compat` TLS listener logs a warning at each activation.
-  `instance_identity.tls_policy_since` anchors a 180-day deadline (migration
-  time, which is initialization time for a new install). After it `hikyo doctor`
-  reports `listener-tls-profile` with severity `warn` and a `Degraded:` message.
-  Nothing is refused.
+  default, and only on a listener with a certificate. This holds for the
+  environment before adoption and for an absent managed value after it. A
+  plaintext listener (loopback or trusted proxy) has no profile; if such a new
+  install adopts managed configuration, the seed records no profile (adoption
+  also records the current configuration migration, so a later upgrade does not
+  write `compat` into it). Adding a certificate then yields `strict`.
+- A new install that adopts while holding a certificate records `strict`
+  explicitly. A node without a certificate pair can then neither join nor drop
+  its certificate while `strict` is applied: it refuses with `the managed
+  configuration selects strict, but this node has no TLS certificate pair`. Give
+  that node a certificate pair.
+- A `compat` TLS listener logs a warning at each activation. From 2027-06-02
+  UTC (`tlspolicy.CompatDegradedAfter`) `hikyo doctor` reports
+  `listener-tls-profile` with severity `warn` and a `Degraded:` message. The
+  date is fixed until a first release exists, then moves to that release plus
+  180 days. Nothing is refused.
 - Selecting `compat` below `strict` is audited as
   `transport.tls_profile_downgraded`: `source=managed_apply` with the deciding
-  principal, or `source=environment` (system actor) at each boot of an
+  principal (judged on effective profiles, so removing the key counts where the
+  install default is `compat`, or where the same Apply removes a node's
+  certificate), or `source=environment` (system actor) at each boot of an
   unadopted new install whose environment selects it. Host-authority recovery
   and deployment restore that select an older `compat` revision (E-21) do not
   emit it.
@@ -112,12 +121,13 @@ upgrade maintenance listener uses the same certificate and profile.
 The proxy is a separate hop that Hikyo cannot enforce or observe. The reference
 `deploy/mcp/nginx.conf`:
 
-- client leg: `ssl_protocols TLSv1.3` and
-  `ssl_ecdh_curve X25519MLKEM768:X25519`. This needs nginx built against
-  **OpenSSL 3.5 or newer**. `X25519` remains for clients without ML-KEM, so this
-  leg prefers hybrid but does not require it.
+- client leg: `ssl_protocols TLSv1.3` and `ssl_ecdh_curve X25519MLKEM768`.
+  This needs nginx built against **OpenSSL 3.5 or newer**. A client without
+  ML-KEM is refused. The commented `X25519MLKEM768:X25519` line is the compat
+  opt-in for such clients; their bearer tokens then cross a classical exchange.
 - backend leg: TLS 1.3, `proxy_ssl_conf_command Groups X25519MLKEM768`,
   certificate verified against the supplied backend CA with the name `hikyo`.
+  The CA file must hold the full chain: the trusted root and every intermediate.
   Hikyo runs it with `HIKYO_TLS_PROFILE=strict`.
 
 If you run your own proxy and cannot give the backend TLS, keep the backend on a
@@ -214,7 +224,8 @@ ADR and needs its own amendment (see remaining work).
 | Message contains | Cause |
 | --- | --- |
 | `HIKYO_TLS_PROFILE: profile must be compat or strict` | Unknown or mis-cased value |
-| `strict ... requires a TLS certificate pair` | Strict selected where the listener would serve plaintext |
+| `strict ... requires a TLS certificate pair` | Strict selected in the environment where the listener would serve plaintext |
+| `the managed configuration selects strict, but this node has no TLS certificate pair` | An adopted or applied `strict` on a node without a certificate pair, including an HA node joining. Give the node a certificate pair |
 | `tls: no key exchanges supported by both client and server` | A classical-only peer met a strict hop |
 | `tls: client offered only unsupported versions` | A TLS 1.2 only peer met a strict hop |
 | `... does not match the pin recorded` | The SPKI pin check, unchanged and still enforced under strict |

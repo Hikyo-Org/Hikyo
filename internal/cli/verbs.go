@@ -281,7 +281,8 @@ contexts:
 
   New HTTPS interactive trust requires --tls-mode spki or --tls-mode system-ca.
   Existing stored or provisioned trust does not require the flag.
-  A new HTTPS entry is strict (TLS 1.3, X25519MLKEM768) unless --tls-profile compat selects the downgrade.
+  A new HTTPS origin is strict (TLS 1.3, X25519MLKEM768) unless --tls-profile compat selects the downgrade.
+  Another entry for an established origin keeps its profile; a provisioned bundle keeps what it states.
   Any command that reauthenticates accepts --approve-in-browser to use the browser approval for the
   reauthentication windows of that one invocation.
 

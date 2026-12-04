@@ -828,7 +828,6 @@ type InstanceIdentity struct {
 	Identity          string
 	CreatedAt         string
 	TlsDefaultProfile string
-	TlsPolicySince    string
 }
 
 type Key struct {

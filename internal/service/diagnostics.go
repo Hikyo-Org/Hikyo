@@ -18,15 +18,8 @@ type DiagnosticFinding struct{ Code, Severity, Message string }
 type Diagnostics struct {
 	Passwords *crypto.PasswordParams
 	Volume    func() (storagehealth.Capacity, error)
-	// ListenerTLS is nil on a plaintext listener, which has no profile to judge.
-	ListenerTLS *ListenerTLSPolicy
-}
-
-// ListenerTLSPolicy is the active native listener profile and the persisted
-// anchor of the compat deadline.
-type ListenerTLSPolicy struct {
-	Profile tlspolicy.Profile
-	Since   time.Time
+	// ListenerTLS is empty on a plaintext listener, which has no profile to judge.
+	ListenerTLS tlspolicy.Profile
 }
 
 type DiagnosticHealth struct {
@@ -41,8 +34,8 @@ func (s *Retention) diagnosticHealth(meta store.OpsMetadata, instance, incarnati
 	add := func(code, severity, message string) {
 		h.Findings = append(h.Findings, DiagnosticFinding{code, severity, message})
 	}
-	if s.Diagnostics != nil && s.Diagnostics.ListenerTLS != nil {
-		severity, message := diagnostics.ListenerTLS(s.Diagnostics.ListenerTLS.Profile, s.Diagnostics.ListenerTLS.Since, s.now())
+	if s.Diagnostics != nil && s.Diagnostics.ListenerTLS != "" {
+		severity, message := diagnostics.ListenerTLS(s.Diagnostics.ListenerTLS, s.now())
 		add("listener-tls-profile", severity, message)
 	}
 	if s.Diagnostics != nil && s.Diagnostics.Volume != nil {

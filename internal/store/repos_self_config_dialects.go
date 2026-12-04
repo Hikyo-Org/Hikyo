@@ -143,7 +143,7 @@ func (r sqliteSelfConfigStorage) nodes(ctx context.Context) ([]SelfConfigNode, e
 	return out, nil
 }
 func (r sqliteSelfConfigStorage) insertBinding(ctx context.Context, b SelfConfigBinding) error {
-	return constraint(affected(r.q.CreateSelfConfigBinding(ctx, sqlitegen.CreateSelfConfigBindingParams{AdoptionKey: b.AdoptionKey, AdoptedBy: b.AdoptedBy, OwnerInstanceID: b.OwnerInstanceID, OrgID: b.OrgID, ProjectID: b.ProjectID, EnvironmentID: b.EnvironmentID, SnapshotID: b.DesiredSnapshotID, SchemaVersion: b.SchemaVersion, Incarnation: b.Incarnation, CreatedAt: CanonTime(b.CreatedAt).Format(timeFormat)})))
+	return constraint(affected(r.q.CreateSelfConfigBinding(ctx, sqlitegen.CreateSelfConfigBindingParams{AdoptionKey: b.AdoptionKey, AdoptedBy: b.AdoptedBy, OwnerInstanceID: b.OwnerInstanceID, OrgID: b.OrgID, ProjectID: b.ProjectID, EnvironmentID: b.EnvironmentID, SnapshotID: b.DesiredSnapshotID, SchemaVersion: b.SchemaVersion, MigrationVersion: b.MigrationVersion, Incarnation: b.Incarnation, CreatedAt: CanonTime(b.CreatedAt).Format(timeFormat)})))
 }
 func (r sqliteSelfConfigStorage) insertJob(ctx context.Context, j SelfConfigJob) error {
 	return constraint(affected(r.q.InsertSelfConfigJob(ctx, sqlitegen.InsertSelfConfigJobParams{ConfirmRestoredCredentials: boolInt(j.ConfirmRestoredCredentials), ID: j.ID, IdempotencyKey: j.IdempotencyKey, PrincipalID: j.PrincipalID, SnapshotID: j.SnapshotID, Revision: j.Revision, SchemaVersion: j.SchemaVersion, ExpectedGeneration: j.ExpectedGeneration, CreatedAt: CanonTime(j.CreatedAt).Format(timeFormat)})))
@@ -319,7 +319,7 @@ func (r pgSelfConfigStorage) nodes(ctx context.Context) ([]SelfConfigNode, error
 	return out, nil
 }
 func (r pgSelfConfigStorage) insertBinding(ctx context.Context, b SelfConfigBinding) error {
-	return constraint(affected(r.q.CreateSelfConfigBinding(ctx, pggen.CreateSelfConfigBindingParams{AdoptionKey: b.AdoptionKey, AdoptedBy: b.AdoptedBy, OwnerInstanceID: b.OwnerInstanceID, OrgID: b.OrgID, ProjectID: b.ProjectID, EnvironmentID: b.EnvironmentID, SnapshotID: b.DesiredSnapshotID, SchemaVersion: b.SchemaVersion, Incarnation: b.Incarnation, CreatedAt: pgTimestamp(b.CreatedAt)})))
+	return constraint(affected(r.q.CreateSelfConfigBinding(ctx, pggen.CreateSelfConfigBindingParams{AdoptionKey: b.AdoptionKey, AdoptedBy: b.AdoptedBy, OwnerInstanceID: b.OwnerInstanceID, OrgID: b.OrgID, ProjectID: b.ProjectID, EnvironmentID: b.EnvironmentID, SnapshotID: b.DesiredSnapshotID, SchemaVersion: b.SchemaVersion, MigrationVersion: b.MigrationVersion, Incarnation: b.Incarnation, CreatedAt: pgTimestamp(b.CreatedAt)})))
 }
 func (r pgSelfConfigStorage) insertJob(ctx context.Context, j SelfConfigJob) error {
 	return constraint(affected(r.q.InsertSelfConfigJob(ctx, pggen.InsertSelfConfigJobParams{ConfirmRestoredCredentials: j.ConfirmRestoredCredentials, ID: j.ID, IdempotencyKey: j.IdempotencyKey, PrincipalID: j.PrincipalID, SnapshotID: j.SnapshotID, Revision: j.Revision, SchemaVersion: j.SchemaVersion, ExpectedGeneration: j.ExpectedGeneration, CreatedAt: pgTimestamp(j.CreatedAt)})))

@@ -30,6 +30,17 @@ func (b *Bundle) NodeValues(nodeID string) (map[string]string, error) {
 	return maps.Clone(values), nil
 }
 
+// DropsCertificate reports whether a node that had a TLS certificate in
+// previous is declared without one here.
+func (b *Bundle) DropsCertificate(previous *Bundle) bool {
+	for id, before := range previous.nodeValues {
+		if after, declared := b.nodeValues[id]; declared && before["HIKYO_TLS_CERT_PEM"] != "" && after["HIKYO_TLS_CERT_PEM"] == "" {
+			return true
+		}
+	}
+	return false
+}
+
 // ValidateNodeMembership binds a candidate to the exact admitted participants.
 // Neither unknown candidate nodes nor omitted admitted nodes are acceptable.
 func (b *Bundle) ValidateNodeMembership(admittedNodeIDs []string) error {

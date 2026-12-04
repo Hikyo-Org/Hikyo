@@ -1601,7 +1601,7 @@
     },
     "internal/store/upgrade/candidate_initialize.go:Session.InitializeFreshHierarchy": {
       "hash": "93471e5a471d6aeb4c5cf58e91b0c2e501af907d3cacaadd198a164cc07dae5c",
-      "reason": "Candidate initialization under migration exclusion first verifies the exact schema-applied candidate and fresh hierarchy/epochs; the source can have no prior adopted runtime authority.",
+      "reason": "Candidate initialization under migration exclusion first verifies the exact schema-applied candidate and fresh hierarchy/epochs; the source can have no prior adopted runtime authority. Inside that proven-empty transaction it also writes the strict TLS install default (#1127), which no other path writes.",
       "dependencies": [
         "internal/crypto/aad.go:appendAAD",
         "internal/crypto/aad.go:appendLP",

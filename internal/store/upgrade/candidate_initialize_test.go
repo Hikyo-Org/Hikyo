@@ -72,12 +72,12 @@ func TestFreshHierarchyIsAtomicAndCannotBeReinitialized(t *testing.T) {
 		defer crypto.Zero(root)
 		err = WithLock(t.Context(), cfg, func(session *Session) error {
 			installDefault := func(want string) error {
-				var profile, since string
-				if err := session.conn.QueryRowContext(t.Context(), "SELECT tls_default_profile, CAST(tls_policy_since AS TEXT) FROM instance_identity WHERE id=1").Scan(&profile, &since); err != nil {
+				var profile string
+				if err := session.conn.QueryRowContext(t.Context(), "SELECT tls_default_profile FROM instance_identity WHERE id=1").Scan(&profile); err != nil {
 					return err
 				}
-				if profile != want || since == "" {
-					return fmt.Errorf("TLS install default = %q since %q, want %q", profile, since, want)
+				if profile != want {
+					return fmt.Errorf("TLS install default = %q, want %q", profile, want)
 				}
 				return nil
 			}
