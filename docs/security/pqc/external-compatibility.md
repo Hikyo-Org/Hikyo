@@ -44,6 +44,35 @@ a row proves. "Read" means the primary source was read for this document on
      composite existed in the first draft and is not in the current one.
 
    Local OpenSSH is 10.3p1, so 10.6 behavior is NOTRUN.
+
+   **Recheck 2026-12-04 (DEC-28, SSH CA), primary sources.** DEC-28 ships a hybrid
+   ML-DSA SSH CA only after OpenSSH support for the chosen algorithm is verified.
+   Result: **not implemented**.
+   - [Release notes](https://www.openssh.org/releasenotes.html): 10.6 (2026-10-06)
+     enabled `ssh-mldsa44-ed25519` without the earlier `@openssh.com` suffix;
+     10.6p2 (2026-11-05) lists as a bugfix that it enables the name "as an allowed
+     CA signature algorithm". Tag `V_10_6_P2` lists it in `SSH_ALLOWED_CA_SIGALGS`
+     and defines `ssh-mldsa44-ed25519-cert`
+     ([myproposal.h](https://github.com/openssh/openssh-portable/blob/V_10_6_P2/myproposal.h),
+     [ssh-mldsa-eddsa.c](https://github.com/openssh/openssh-portable/blob/V_10_6_P2/ssh-mldsa-eddsa.c)).
+     A CA signature therefore needs 10.6p2 or later.
+   - [draft-ietf-sshm-composite-sigs-01](https://www.ietf.org/archive/id/draft-ietf-sshm-composite-sigs-01.txt)
+     (2026-11-17, an Internet-Draft, not an RFC) now also defines the certificate
+     format and the names `ssh-mldsa44-ed25519-cert` and `ssh-mldsa87-p384-cert`
+     (section 5). This supersedes "key and signature names only" above. The IANA
+     [SSH parameters registry](https://www.iana.org/assignments/ssh-parameters/ssh-parameters.xhtml)
+     lists `ssh-mldsa44-ed25519` and `ssh-mldsa87-p384`.
+   - **No released OpenSSH supports an ML-DSA-65 user certificate.** `V_10_6_P2`
+     has no ML-DSA-65 composite and no pure `ssh-mldsa-65`
+     ([draft-sfluhrer-ssh-mldsa](https://datatracker.ietf.org/doc/draft-sfluhrer-ssh-mldsa/)).
+     The individual
+     [ML-DSA-65 composite draft](https://datatracker.ietf.org/doc/draft-miller-sshm-mldsa65-ed25519-composite-sigs/)
+     expired on 2026-10-30.
+   - The one supported name uses ML-DSA-44, which DEC-02 excludes and which the
+     owner declined for SSH on 2026-11-04 (F-04). Adopting it needs a new owner
+     decision. The F-04 recheck trigger (a composite without ML-DSA-44 in
+     OpenSSH, or support in `x/crypto`) was checked for OpenSSH only; `x/crypto`
+     was not rechecked.
 2. **RFC 9964 is published** ([ML-DSA for JOSE and COSE](https://www.rfc-editor.org/rfc/rfc9964),
    May 2026). The IANA [COSE registry XML](https://www.iana.org/assignments/cose/cose.xml)
    lists algorithms `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` = -48/-49/-50 (reference
