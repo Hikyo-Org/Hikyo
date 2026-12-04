@@ -25,6 +25,7 @@ type rawRule struct {
 	keyMode  domain.AxisMode
 	folders  []string
 	keys     []string
+	fault    string
 }
 
 func (r rawRule) insert(t *testing.T, db *store.DB) {
@@ -36,8 +37,12 @@ func (r rawRule) insert(t *testing.T, db *store.DB) {
 	if r.keyMode == "" {
 		r.keyMode = domain.AxisAll
 	}
-	execRaw(t, db, fmt.Sprintf("INSERT INTO rules (id, principal_id, capability, org_id, project_mode, env_mode, key_mode, created_by, created_at) VALUES ('%s', '%s', '%s', '%s', '%s', '%s', '%s', 'usr_orgadmin', %s)",
-		r.id, r.holder, r.cap, r.org, mode, r.envMode, r.keyMode, ts))
+	fault := "NULL"
+	if r.fault != "" {
+		fault = "'" + r.fault + "'"
+	}
+	execRaw(t, db, fmt.Sprintf("INSERT INTO rules (id, principal_id, capability, org_id, project_mode, env_mode, key_mode, env_fault, created_by, created_at) VALUES ('%s', '%s', '%s', '%s', '%s', '%s', '%s', %s, 'usr_orgadmin', %s)",
+		r.id, r.holder, r.cap, r.org, mode, r.envMode, r.keyMode, fault, ts))
 	for _, p := range r.projects {
 		execRaw(t, db, fmt.Sprintf("INSERT INTO rule_items (id, rule_id, org_id, axis, project_id) VALUES ('%s_%s', '%s', '%s', 'project', '%s')", r.id, p, r.id, r.org, p))
 	}
@@ -62,10 +67,11 @@ func seedOrgC(t *testing.T, db *store.DB) {
 	execRaw(t, db, "INSERT INTO projects (id, org_id, name, created_at) VALUES ('prj_wc_c1', 'org_wc_c', 'c1', "+ts+")")
 }
 
-// "Who can...?" asks about one project, so it binds every principal's rules
-// from that project's environments (#1447): it reads no organisation's
-// environments, and a principal's rules in other organisations add no
-// statement.
+// "Who can...?" asks about one project, so it binds the rules of every
+// principal it answers about from that project's environments (#1447): it
+// reads no organisation's environments for them, and their rules in other
+// organisations add no statement. The asker here holds no rule: reading the
+// asker's own rules to choose the rules it may name is outside this test.
 func TestRuleResolveReadsOneProjectsEnvironments(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		f := seedRulesFixture(t, db)
@@ -146,6 +152,11 @@ func TestRuleResolveAnswers(t *testing.T) {
 			{id: "rall_manage", holder: hank, org: orgA, cap: domain.CapManageMembers, envMode: only, envs: []string{"prod", "only2"}},
 			{id: "u_keys", holder: ivan, org: orgA, cap: domain.CapManageMembers, projects: one, envMode: only, envs: []string{"dev"}, keyMode: only, keys: []string{f.dbKeyID}},
 			{id: "u_rest", holder: ivan, org: orgA, cap: domain.CapManageMembers, projects: one, envMode: all, envs: []string{"prod"}, keyMode: all, keys: []string{f.dbKeyID}},
+			// Reveal history, a rule the upgrade disabled, and a stored rule
+			// that does not validate (only keys, naming none).
+			{id: "r1_history", holder: gina, org: orgA, cap: domain.CapRevealHistory, projects: one, envMode: all, envs: []string{"qa"}},
+			{id: "r1_faulted", holder: ivan, org: orgA, cap: domain.CapRead, projects: one, envMode: only, envs: []string{"dev"}, fault: "disabled by the upgrade"},
+			{id: "r1_invalid", holder: erin, org: orgA, cap: domain.CapRead, projects: one, envMode: all, keyMode: only},
 			// Machines: listed environments, all-except, rules they may
 			// not hold (Reveal, all projects, two projects), and one with no
 			// class, which is never answered.
@@ -197,7 +208,7 @@ func TestRuleResolveAnswers(t *testing.T) {
 			{"a2/dev", scopeEnv(orgA, prjA2, envA2)}, {"a2/prod", scopeEnv(orgA, prjA2, "env_wc_prod2")}, {"a2/only2", scopeEnv(orgA, prjA2, "env_wc_only2")},
 		}
 		for _, p := range places {
-			for _, c := range []domain.Capability{domain.CapRead, domain.CapReveal, domain.CapEdit, domain.CapDefinitionsEdit, domain.CapManageMembers} {
+			for _, c := range []domain.Capability{domain.CapRead, domain.CapReveal, domain.CapRevealHistory, domain.CapEdit, domain.CapDefinitionsEdit, domain.CapManageMembers} {
 				got = append(got, ask(p.name+" "+string(c), p.scope, c, ""))
 			}
 		}
@@ -218,31 +229,37 @@ func TestRuleResolveAnswers(t *testing.T) {
 const ruleResolveAnswers = `
 a1/dev read: mch_wc_bad=none; mch_wc_bot=can m_except; mch_workload=can grant:prj_a1 m_listed; usr_carol=can r1_only; usr_dave=can r2_except; usr_erin=none; usr_frank=can rall_except; usr_gina=none; usr_hank=can rall_every; usr_ivan=none
 a1/dev reveal: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_carol=can r1_reveal; usr_dave=excepted except(r1_exkeys envs[] keys0 limited=true); usr_erin=none; usr_frank=excepted except(rall_keys envs[] keys0 limited=true); usr_gina=none; usr_hank=none; usr_ivan=none
+a1/dev reveal-history: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=needs-see r1_history; usr_hank=none; usr_ivan=none
 a1/dev edit: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_carol=none; usr_dave=none; usr_erin=can r2_edit; usr_frank=none; usr_gina=none; usr_hank=none; usr_ivan=none
 a1/dev definitions-edit: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=can rall_define; usr_hank=none; usr_ivan=none
 a1/dev manage-members: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_carol=can r2_manage; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=none; usr_hank=none; usr_ivan=can u_keys u_rest
 a1/prod read: mch_wc_bad=none; mch_wc_bot=excepted except(m_except envs[env_prod] keys0 limited=false); mch_workload=can grant:prj_a1; usr_carol=none; usr_dave=excepted except(r2_except envs[env_prod] keys0 limited=false); usr_erin=none; usr_frank=excepted except(rall_except envs[env_prod] keys0 limited=false); usr_gina=can rall_only; usr_hank=can rall_every; usr_ivan=none
 a1/prod reveal: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_carol=excepted except(r1_reveal envs[env_prod] keys0 limited=false); usr_dave=excepted except(r1_exkeys envs[] keys0 limited=true); usr_erin=none; usr_frank=excepted except(rall_keys envs[] keys0 limited=true); usr_gina=none; usr_hank=none; usr_ivan=needs-see r2_reveal
+a1/prod reveal-history: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=can r1_history; usr_hank=none; usr_ivan=none
 a1/prod edit: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_carol=none; usr_dave=none; usr_erin=can r1_edit; usr_frank=none; usr_gina=none; usr_hank=none; usr_ivan=none
 a1/prod definitions-edit: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=can rall_define; usr_hank=none; usr_ivan=none
 a1/prod manage-members: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_carol=can r2_manage; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=none; usr_hank=can rall_manage; usr_ivan=excepted except(u_rest envs[env_prod] keys0 limited=true)
 a1/qa read: mch_wc_bad=none; mch_wc_bot=can m_except; mch_workload=can grant:prj_a1; usr_carol=can r1_only; usr_dave=excepted except(r2_except envs[env_wc_qa] keys0 limited=false); usr_erin=none; usr_frank=can rall_except; usr_gina=none; usr_hank=can rall_every; usr_ivan=none
 a1/qa reveal: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_carol=can r1_reveal; usr_dave=excepted except(r1_exkeys envs[] keys0 limited=true); usr_erin=none; usr_frank=excepted except(rall_keys envs[env_wc_qa] keys0 limited=true); usr_gina=none; usr_hank=none; usr_ivan=none
+a1/qa reveal-history: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=excepted except(r1_history envs[env_wc_qa] keys0 limited=false); usr_hank=none; usr_ivan=none
 a1/qa edit: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_carol=none; usr_dave=none; usr_erin=can r1_edit; usr_frank=none; usr_gina=none; usr_hank=none; usr_ivan=none
 a1/qa definitions-edit: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=can rall_define; usr_hank=none; usr_ivan=none
 a1/qa manage-members: mch_wc_bad=none; mch_wc_bot=none; mch_workload=none; usr_carol=excepted except(r2_manage envs[env_wc_qa] keys0 limited=false); usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=none; usr_hank=none; usr_ivan=excepted except(u_rest envs[] keys0 limited=true)
 a2/dev read: mch_wc_bad=none; usr_carol=none; usr_dave=can r2_except; usr_erin=none; usr_frank=can rall_except; usr_gina=none; usr_hank=can rall_every; usr_ivan=none
 a2/dev reveal: mch_wc_bad=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=excepted except(rall_keys envs[] keys0 limited=true); usr_gina=none; usr_hank=none; usr_ivan=none
+a2/dev reveal-history: mch_wc_bad=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=none; usr_hank=none; usr_ivan=none
 a2/dev edit: mch_wc_bad=none; usr_carol=none; usr_dave=none; usr_erin=can r2_edit; usr_frank=none; usr_gina=none; usr_hank=none; usr_ivan=none
 a2/dev definitions-edit: mch_wc_bad=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=can rall_define; usr_hank=none; usr_ivan=none
 a2/dev manage-members: mch_wc_bad=none; usr_carol=can r2_manage; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=none; usr_hank=none; usr_ivan=none
 a2/prod read: mch_wc_bad=none; usr_carol=none; usr_dave=excepted except(r2_except envs[env_wc_prod2] keys0 limited=false); usr_erin=none; usr_frank=excepted except(rall_except envs[env_wc_prod2] keys0 limited=false); usr_gina=can rall_only; usr_hank=can rall_every; usr_ivan=none
 a2/prod reveal: mch_wc_bad=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=excepted except(rall_keys envs[] keys0 limited=true); usr_gina=none; usr_hank=none; usr_ivan=needs-see r2_reveal
+a2/prod reveal-history: mch_wc_bad=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=none; usr_hank=none; usr_ivan=none
 a2/prod edit: mch_wc_bad=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=none; usr_hank=none; usr_ivan=none
 a2/prod definitions-edit: mch_wc_bad=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=can rall_define; usr_hank=none; usr_ivan=none
 a2/prod manage-members: mch_wc_bad=none; usr_carol=can r2_manage; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=none; usr_hank=can rall_manage; usr_ivan=none
 a2/only2 read: mch_wc_bad=none; usr_carol=none; usr_dave=can r2_except; usr_erin=can r2_only2; usr_frank=can rall_except; usr_gina=none; usr_hank=can rall_every; usr_ivan=none
 a2/only2 reveal: mch_wc_bad=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=excepted except(rall_keys envs[] keys0 limited=true); usr_gina=none; usr_hank=none; usr_ivan=none
+a2/only2 reveal-history: mch_wc_bad=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=none; usr_hank=none; usr_ivan=none
 a2/only2 edit: mch_wc_bad=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=none; usr_hank=none; usr_ivan=none
 a2/only2 definitions-edit: mch_wc_bad=none; usr_carol=none; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=excepted except(rall_define envs[env_wc_only2] keys0 limited=false); usr_hank=none; usr_ivan=none
 a2/only2 manage-members: mch_wc_bad=none; usr_carol=can r2_manage; usr_dave=none; usr_erin=none; usr_frank=none; usr_gina=none; usr_hank=can rall_manage; usr_ivan=none

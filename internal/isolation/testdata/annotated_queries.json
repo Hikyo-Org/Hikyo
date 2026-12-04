@@ -2368,7 +2368,7 @@
     "name": "ListRuleEnvRefsInOrg",
     "annotation": "authn-resolution",
     "hash": "8131753e024283485f970ef327ca6e3994503774b985be3bce0af810da9e4c64",
-    "reason": "authorize() binds the principal's own environment-name rule items to the environments of the rule's org while minting a proof, a rule create over several or all projects binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved, and the org's rule listing binds the listed rules' items after the caller was authorized; ids and names only, scoped to the org."
+    "reason": "Every read of a principal's rules not confined to one project binds its environment-name rule items to the environments of each rule's org: authorize() while minting a proof, and the other authz checks reading one principal's rules, the caller's or another's, before or after the caller is authorized (rule delegation and listing, approval, developer, key-definition and personal-eligibility checks, and the machine widening gates). A rule create over several or all projects binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved, and the org's rule listing binds the listed rules' items after the caller was authorized; ids and names only, scoped to the org."
   },
   {
     "engine": "postgres",
@@ -3233,7 +3233,7 @@
     "name": "RecoveryListRulesForProjectBeforeAllProjects",
     "annotation": "authn-resolution",
     "hash": "32d60dc10824f5a35c10accb6ae38c28217470ec0599715e6cca5e4f14a8d93a",
-    "reason": "Historical recovery of source schema 89 through 98 reads the folder-move census without rules.project_mode, which that schema does not have; like ListRulesForProject it is deliberately ungated beyond human kind so the census stays a superset."
+    "reason": "Historical recovery of source schema 89 through 98 reads the folder-move census without rules.project_mode, which that schema does not have; it reads human rules only, as that schema's folder-move census did, and omits the privacy, containment and restore-epoch gates so the census stays a superset."
   },
   {
     "engine": "postgres",
@@ -6287,7 +6287,7 @@
     "name": "ListRuleEnvRefsInOrg",
     "annotation": "authn-resolution",
     "hash": "8131753e024283485f970ef327ca6e3994503774b985be3bce0af810da9e4c64",
-    "reason": "authorize() binds the principal's own environment-name rule items to the environments of the rule's org while minting a proof, a rule create over several or all projects binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved, and the org's rule listing binds the listed rules' items after the caller was authorized; ids and names only, scoped to the org."
+    "reason": "Every read of a principal's rules not confined to one project binds its environment-name rule items to the environments of each rule's org: authorize() while minting a proof, and the other authz checks reading one principal's rules, the caller's or another's, before or after the caller is authorized (rule delegation and listing, approval, developer, key-definition and personal-eligibility checks, and the machine widening gates). A rule create over several or all projects binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved, and the org's rule listing binds the listed rules' items after the caller was authorized; ids and names only, scoped to the org."
   },
   {
     "engine": "sqlite",
@@ -7152,7 +7152,7 @@
     "name": "RecoveryListRulesForProjectBeforeAllProjects",
     "annotation": "authn-resolution",
     "hash": "32d60dc10824f5a35c10accb6ae38c28217470ec0599715e6cca5e4f14a8d93a",
-    "reason": "Historical recovery of source schema 89 through 98 reads the folder-move census without rules.project_mode, which that schema does not have; like ListRulesForProject it is deliberately ungated beyond human kind so the census stays a superset."
+    "reason": "Historical recovery of source schema 89 through 98 reads the folder-move census without rules.project_mode, which that schema does not have; it reads human rules only, as that schema's folder-move census did, and omits the privacy, containment and restore-epoch gates so the census stays a superset."
   },
   {
     "engine": "sqlite",

@@ -77,3 +77,19 @@ func TestRuleResolveExceptedNamesEnvironmentAndKeyExcepts(t *testing.T) {
 		t.Fatalf("except = %+v, want env_dev and folder db", except)
 	}
 }
+
+// A rule of another organisation is never a candidate, even one in the
+// caller's view: the visible set alone does not keep it out.
+func TestRuleResolveCandidateIsOfTheAskedOrganisation(t *testing.T) {
+	q := revealQuestion(nil, "rul_x")
+	for org, want := range map[domain.OrgID]bool{"org_a": true, "org_b": false} {
+		rule := domain.Rule{ID: "rul_x", Principal: "usr_carol", Capability: domain.CapReveal, Org: org,
+			Where: domain.Where{Projects: []domain.ProjectID{"prj_a"}, EnvMode: domain.AxisAll, KeyMode: domain.AxisAll}}
+		if err := rule.Validate(); err != nil {
+			t.Fatalf("fixture rule is invalid: %v", err)
+		}
+		if got := q.candidate(rule); got != want {
+			t.Errorf("rule of %s: candidate = %t, want %t", org, got, want)
+		}
+	}
+}

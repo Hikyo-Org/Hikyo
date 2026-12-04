@@ -291,7 +291,7 @@ SELECT id FROM projects WHERE org_id = sqlc.arg(org_id) ORDER BY id FOR UPDATE;
 -- environment items are names (#1447), bound to the environments carrying
 -- them in each project the rule covers at every read, so an environment
 -- created or renamed later is matched with no rule rewrite.
--- hikyo:reason authorize() binds the principal's own environment-name rule items to the environments of the rule's org while minting a proof, a rule create over several or all projects binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved, and the org's rule listing binds the listed rules' items after the caller was authorized; ids and names only, scoped to the org.
+-- hikyo:reason Every read of a principal's rules not confined to one project binds its environment-name rule items to the environments of each rule's org: authorize() while minting a proof, and the other authz checks reading one principal's rules, the caller's or another's, before or after the caller is authorized (rule delegation and listing, approval, developer, key-definition and personal-eligibility checks, and the machine widening gates). A rule create over several or all projects binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved, and the org's rule listing binds the listed rules' items after the caller was authorized; ids and names only, scoped to the org.
 -- hikyo:authn-resolution
 -- name: ListRuleEnvRefsInOrg :many
 SELECT project_id, id, name FROM environments WHERE org_id = sqlc.arg(org_id) ORDER BY project_id, id;
@@ -402,7 +402,7 @@ WHERE r.principal_id = sqlc.arg(principal_id)
   AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
 ORDER BY r.id, i.id;
 
--- hikyo:reason Historical recovery of source schema 89 through 98 reads the folder-move census without rules.project_mode, which that schema does not have; like ListRulesForProject it is deliberately ungated beyond human kind so the census stays a superset.
+-- hikyo:reason Historical recovery of source schema 89 through 98 reads the folder-move census without rules.project_mode, which that schema does not have; it reads human rules only, as that schema's folder-move census did, and omits the privacy, containment and restore-epoch gates so the census stays a superset.
 -- hikyo:authn-resolution
 -- name: RecoveryListRulesForProjectBeforeAllProjects :many
 SELECT r.id, r.principal_id, r.capability, r.org_id, r.env_mode, r.key_mode,
