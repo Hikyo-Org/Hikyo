@@ -4,10 +4,12 @@ package bridgerevocation
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
+	"golang.org/x/sys/unix"
 )
 
 // A revocation folder of another user is refused before anything is created in it, with the
@@ -24,5 +26,36 @@ func TestARevocationFolderOfAnotherUserIsRefusedBeforeAnythingIsCreated(t *testi
 		if err == nil || !strings.Contains(err.Error(), "belongs to user ID") || readErr != nil || len(entries) != 0 {
 			t.Errorf("%s: %v; the folder holds %v %v", checker.Mode, err, entries, readErr)
 		}
+	}
+}
+
+// read refuses on its own what inspect refuses, for a file swapped in between the two.
+func TestPeerReadAloneRefusesALinkAPipeAForeignOrOversizedFile(t *testing.T) {
+	directory := t.TempDir()
+	path := func(name string) string { return filepath.Join(directory, name) }
+	if err := os.WriteFile(path("good"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path("oversized"), make([]byte, maxStateFile+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(path("good"), path("link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Mkfifo(path("pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	peer := Peer{Directory: directory, UID: os.Geteuid(), Owner: "hikyo:hikyo"}
+	if raw, err := peer.read(path("good")); err != nil || string(raw) != "{}" {
+		t.Fatalf("a good file: %q %v", raw, err)
+	}
+	for _, name := range []string{"oversized", "link", "pipe"} {
+		if _, err := peer.read(path(name)); err == nil {
+			t.Errorf("%s was read", name)
+		}
+	}
+	peer.UID++
+	if _, err := peer.read(path("good")); err == nil {
+		t.Error("a file of another user was read")
 	}
 }

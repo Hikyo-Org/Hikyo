@@ -202,4 +202,14 @@ func TestRootRefusesAServiceFolderOfAnotherUser(t *testing.T) {
 	if _, err := root.Check(t.Context(), f.Snapshot(t)); err == nil || !strings.Contains(err.Error(), "is not a folder owned by hikyo:hikyo") {
 		t.Fatalf("%v", err)
 	}
+	// A link in place of the folder is not the folder, even to one the service user owns.
+	root.Peer.UID = os.Geteuid()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root.Peer.Directory, link); err != nil {
+		t.Fatal(err)
+	}
+	root.Peer.Directory = link
+	if _, err := root.Check(t.Context(), f.Snapshot(t)); err == nil || !strings.Contains(err.Error(), "is not a folder owned by hikyo:hikyo") {
+		t.Fatalf("a link to the folder: %v", err)
+	}
 }
