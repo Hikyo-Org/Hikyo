@@ -266,9 +266,21 @@ Existing `go.sum` SHA-256 pins still hold. Two checks cover what they do not.
 [`verify-module-origins.sh`](../../scripts/ci/verify-module-origins.sh)
 `BASE_COMMIT` collects the lines that any tracked `go.sum` has and no `go.sum` at
 the base had. For each it runs `go mod download` from an empty directory with a
-fresh module cache, `GOPROXY=direct` and `GOSUMDB=off`, and requires the origin's
-`h1:` hash to equal the pin. A mismatch, a malformed line or an origin that stays
-unreachable after three attempts fails the run.
+fresh module cache, `GOPROXY=direct`, `GOSUMDB=off` and no ambient Git
+configuration, including command-scope `GIT_CONFIG_*` variables, and requires
+the origin's `h1:` hash to equal the pin. A mismatch, a malformed line, a
+`go.sum` that is not a regular file (in the working tree or at either commit) or
+an origin that stays unreachable after three attempts fails the run.
+
+`GOPROXY=direct` alone does not guarantee a VCS origin: a `go-import` meta tag
+with VCS `mod` sends `go` to whatever module proxy it names (`lookupDirect` in
+`cmd/go/internal/modfetch`), and `GOVCS` always allows that. The `Origin` field of
+`go mod download -json` cannot show it, because for such a fetch it is the
+proxy's own `.info` answer. The check therefore runs `go` with `-x` and refuses
+any logged module protocol request (`# get .../@v/...` or `.../@latest`). `go`
+rejects `file` repository roots in meta tags, so every such proxy is reached over
+a logged HTTP request. `module_proxy_test.go` pins that log line against the real
+toolchain.
 
 | Where | Base | Effect |
 | --- | --- | --- |
@@ -309,13 +321,19 @@ the desktop app itself is not rebuilt.
 It does not use `setup-go` or the module proxy.
 [`install-pinned-go.sh`](../../scripts/ci/install-pinned-go.sh) installs the
 `go.mod` toolchain from `scripts/ci/pinned-tools/go-linux-amd64.pin`, only when
-go.dev's published checksum and the downloaded archive both match the pin. Every
-later step runs with `GOPROXY=direct`, `GOSUMDB=off` and an empty
-`GOMODCACHE=$RUNNER_TEMP/modcache`; `go.sum` and `-mod=readonly` still enforce the
-pins. A Go version bump must update the pin in the same change. An origin that is
-unreachable fails the rebuild; rerun the failed jobs once it answers. An origin
-that no longer serves a pinned version blocks the release until the owner decides
-how to treat that module.
+go.dev's published checksum and the downloaded archive both match the pin. It then
+runs [`prefetch-release-modules.sh`](../../scripts/ci/prefetch-release-modules.sh),
+which fetches the modules of the release packages for every released platform into
+an empty `GOMODCACHE=$RUNNER_TEMP/modcache` with `GOPROXY=direct` and
+`GOSUMDB=off`, and refuses a `mod` origin the same way the module origin check
+does. Every later step runs with `GOPROXY=off`, so a module the prefetch missed
+fails the build instead of being fetched unchecked. A new `go run` package or
+release platform in the rebuild must be added to the prefetch. `go.sum` and
+`-mod=readonly` still enforce the pins. A Go version bump must update the pin in
+the same change. An origin that is unreachable fails the rebuild (the prefetch
+prints the fetch error and the build then stops on `GOPROXY=off`); rerun the
+failed jobs once it answers. An origin that no longer serves a pinned version
+blocks the release until the owner decides how to treat that module.
 
 Reproducibility inputs: the `go.mod` Go version, `.nvmrc`, the pnpm lockfiles,
 GoReleaser `v2.17.1`, `-trimpath`, and the commit timestamp for binary, archive
