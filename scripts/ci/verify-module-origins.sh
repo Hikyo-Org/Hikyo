@@ -45,6 +45,7 @@ LC_ALL=C comm -13 "$tmp/base" "$tmp/head" >"$tmp/new"
 # or skip the fetch overridden. The module cache starts empty.
 download() {
 	(cd "$tmp/work" && env \
+		GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
 		GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=-modcacherw \
 		GOPROXY=direct GOSUMDB=off GONOPROXY= GONOSUMDB= GOPRIVATE= GOINSECURE= \
 		GOPATH="$tmp/gopath" GOMODCACHE="$tmp/modcache" \
