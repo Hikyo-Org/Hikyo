@@ -309,6 +309,28 @@ requires. Owner: Marc Went. Expiry and renewal: [profiles](profiles.md#configura
 | E-20 | Pin-based owned clients on strict hops (`internal/clienttrust/clienttrust.go:195`; I11) | The pin replaces chain verification, so strict gives confidentiality with no authenticity claim | #1127 | DEC-06 |
 | E-21 | Host-authority recovery of configuration (`internal/service/self_config_recovery.go:55`, repair boot in `internal/app/app.go:369`; every strict surface, starting with I09, I11) | Can select a published revision below strict without the MFA-bound plan, and a repair boot runs the previous policy; host access is already operator-equivalent | #1127 | DEC-10 |
 | E-22 | Stale-node fencing under strict (every strict surface; starts with I09, I11). Peer: any node of a multi-node instance whose active generation is below the desired one. Version: from the first release that can select strict (#1127) until a fence ships. Expiry: 180 days from the owner's decision on 2026-11-04, so 2027-05-03, or the next trigger. Recheck trigger: #1127 designing the fence, or a stale node observed serving after strict was selected | Strict is per process. A stale node keeps serving after strict is selected and is not reported as not enforcing; no fence is built | #1127 | DEC-10 (amended 2026-11-04) |
+| E-23 | Browser sessions on public web PKI (I09), including admin step-up when no trusted admin network is configured. Peer: any browser. Version: from 2026-12-04. Expiry: 180 days, recheck when mainstream browsers accept ML-DSA certificates | Under Tier A an active attacker can impersonate the listener to a browser and relay credentials, including TOTP codes | #1653, #1654 | DEC-23, DEC-24 |
+| E-24 | Tier B non-claims (DEC-21): hybrid `age` archives and exports, ML-DSA-only certificates and delegations, rollout authority, Transit, webhook protocol 2 and channels without a pre-shared key. Peer: any adversary who breaks ML-KEM or ML-DSA. Version: from 2026-12-04. Expiry: recheck at each NIST or national advisory on lattice cryptanalysis | No confidentiality or authenticity claim if lattices fall. Hedged only where DEC-21 lists a hedge | #1123 | DEC-21 |
+
+### Worst-case reconciliation (2026-12-04)
+
+How the [worst-case amendments](../../adr/post-quantum-migration.md#worst-case-amendments-2026-12-04)
+change existing exceptions. Each change takes effect only when its implementing
+pull request merges; until then the original row stands.
+
+| Exception | Change | Decision | Child |
+| --- | --- | --- | --- |
+| E-01 | Narrowed: new pairings use the pre-shared-code protocol bound to the TLS exporter, which removes the offline SRP dictionary attack and Ed25519 DPoP. Existing v1 connections stay under E-01 until re-paired or until the DEC-05 deadline | DEC-13 (amended) | #1130 |
+| E-02 | Unchanged until an OpenSSH-supported, specified ML-DSA algorithm is verified | DEC-28 | #1133, #1134 |
+| E-03 | Narrowed for Go modules and the toolchain: direct-origin checks and an independent rebuild. Sigstore, commit signing and platform signatures unchanged | DEC-26 | #1655 |
+| E-04 | Narrowed: identity-provider assertions no longer grant instance-admin authority alone | DEC-24 | #1653 |
+| E-05 | Narrowed: classical passkeys no longer satisfy admin step-up under enforcement. The relying party offering ML-DSA (AKP) parameters reverses F-05 for step-up | DEC-24 | #1653 |
+| E-06 | Unchanged for delivery; values already delivered are rotation targets | DEC-22 | #1652 |
+| E-11 | Narrowed: bootstrap is operator pinning of a root-set fingerprint confirmed through independent channels; no longer "unsolved". Fresh installs without a pin stay classical | DEC-14 (amended) | #1132 |
+| E-15 | Narrowed: under strict release trust, updates need the PQ set or an operator-supplied digest that respects sequence-only progression | DEC-14 (amended) | #1132 |
+| E-18 | Narrowed: strict is key exchange only by default, so browsers keep working. Admin clients move to DEC-23 | DEC-05 (amended), DEC-23 | #1127, #1654 |
+| E-20 | Narrowed: under strict, an SPKI pin to a classical leaf is refused. Owned clients authenticate through the ML-DSA private CA or a WireGuard pre-shared key | DEC-23 | #1654 |
+| E-23, E-24 | Added | DEC-21, DEC-23, DEC-24 | see rows |
 
 ### Exception terms (#1134)
 
