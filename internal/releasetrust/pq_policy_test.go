@@ -180,3 +180,35 @@ func TestStrictDigestGateIsSequenceOnly(t *testing.T) {
 	class(t, policy.Admit(relabelled), releasetrust.ErrPQScope)
 	class(t, load(t, releasetrust.ReleaseTrustSettings{Mode: "strict", ApprovedSHA256: digests[0]}).Admit(six), releasetrust.ErrPQMissing)
 }
+
+// A valid PQ signature authorises a release, not a move backwards.
+func TestStrictPQAdmissionNeverGoesBelowTheInstalledRelease(t *testing.T) {
+	fx := testfixture.NewPQStableWorkflow(t)
+	a := admission(t, fx, "")
+	policy := load(t, pinFiles(t, fx, a.Release))
+	for _, installed := range []releasetrust.ReleaseMark{
+		{Sequence: a.Mark.Sequence + 1, Manifest: a.Mark.Manifest},
+		{Sequence: a.Mark.Sequence, Manifest: releaseidentity.Hash([]byte("another release"))},
+	} {
+		a.Installed, a.Preparation = installed, false
+		class(t, policy.Admit(a), releasetrust.ErrPQRollback)
+		a.Preparation = true
+		if err := policy.Admit(a); err != nil {
+			t.Fatalf("preparation refused: %v", err)
+		}
+	}
+	a.Installed, a.Preparation = a.Mark, false
+	if err := policy.Admit(a); err != nil {
+		t.Fatalf("restart refused: %v", err)
+	}
+}
+
+func TestStrictPolicyRefusesAMissingEvidenceDirectory(t *testing.T) {
+	fx := testfixture.NewPQStableWorkflow(t)
+	settings := pinFiles(t, fx, admission(t, fx, "").Release)
+	for _, path := range []string{filepath.Join(settings.PQEvidenceDir, "typo"), settings.PQRootFile} {
+		settings.PQEvidenceDir = path
+		_, err := releasetrust.LoadReleasePolicy(settings)
+		class(t, err, releasetrust.ErrPQScope)
+	}
+}

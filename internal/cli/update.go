@@ -350,7 +350,7 @@ func applyUpdate(ctx context.Context, ios IO, status updatecheck.Status) (bool, 
 		return false, errors.New("binary updater is unavailable")
 	}
 	if getenv := ios.Env.Getenv; getenv == nil || !releasetrust.ReleaseTrustSettingsFrom(getenv).Strict() {
-		fmt.Fprintln(ios.Stderr, "warning: "+releasetrust.CompatWarning)
+		_, _ = fmt.Fprintln(ios.Stderr, "warning: "+releasetrust.CompatWarning)
 	}
 	diagnostics.Printf(ctx, 1, "applying verified CLI update")
 	if err := ios.BinaryUpdater.Apply(ctx, status); err != nil {

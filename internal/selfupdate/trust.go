@@ -190,6 +190,9 @@ func (i *Installer) verifyStableLocked(ctx context.Context, status updatecheck.S
 		return err
 	}
 	// A historical keyed release has no PQ signer: strict trust needs its digest.
+	if manifest.ReleaseSequence < 1 {
+		return errors.New("selfupdate: release manifest has no valid release sequence")
+	}
 	mark := releasetrust.ReleaseMark{Sequence: uint64(manifest.ReleaseSequence), Manifest: releaseidentity.Hash(manifestRaw)}
 	if err := i.admit(releasetrust.ReleaseAdmission{Mark: mark, ManifestRaw: manifestRaw}); err != nil {
 		return err

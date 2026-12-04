@@ -116,6 +116,13 @@ func LoadReleasePolicy(s ReleaseTrustSettings) (ReleasePolicy, error) {
 	if err != nil {
 		return ReleasePolicy{}, err
 	}
+	// A mistyped evidence path would otherwise look like "no signature set" and
+	// fall through to the digest gate.
+	if s.PQEvidenceDir != "" {
+		if info, err := os.Stat(s.PQEvidenceDir); err != nil || !info.IsDir() {
+			return ReleasePolicy{}, pqErr(ErrPQScope, "HIKYO_PQ_EVIDENCE_DIR is not a readable directory")
+		}
+	}
 	policy := ReleasePolicy{strict: true, approved: approved, evidence: s.PQEvidenceDir}
 	if s.Pinned() {
 		if policy.pin, err = loadPQPin(s.PQRootFile, releaseidentity.Digest(s.PQRootSHA256)); err != nil {
@@ -158,7 +165,7 @@ func readBounded(directory, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, pqErr(ErrPQMalformed, "not a regular file")
@@ -206,10 +213,12 @@ func NewReleaseAdmission(snapshot Snapshot, material SnapshotMaterial, release V
 	return ReleaseAdmission{Mark: ReleaseMark{Sequence: identity.Sequence, Manifest: identity.ManifestSHA256}, ManifestRaw: manifestRaw, Snapshot: snapshot, Material: material, Release: release}
 }
 
-// Admit applies strict release trust. With a PQ-signed release available (the
-// operator's evidence directory holds its release set), every pinned algorithm
-// must verify and a digest cannot override a failure. Without one, the release
-// manifest must match an operator-supplied digest and must not move backwards.
+// Admit applies strict release trust. With a PQ signature set for the release in
+// the operator's evidence directory, every pinned algorithm must verify and a
+// digest never overrides a failed verification. Without one (nightlies, keyed
+// releases), the release manifest must match an operator-supplied digest. Neither
+// path lowers or sidesteps the sequence: unless the admission is a preparation,
+// nothing below the PQ-verified or installed release passes.
 func (p ReleasePolicy) Admit(a ReleaseAdmission) error {
 	if !p.strict {
 		return nil
@@ -227,6 +236,11 @@ func (p ReleasePolicy) Admit(a ReleaseAdmission) error {
 	if err != nil {
 		return err
 	}
+	if !a.Preparation {
+		if err := notBelow(a.Mark, a.Installed); err != nil {
+			return err
+		}
+	}
 	if p.evidence != "" {
 		set, err := readBounded(p.evidence, "releases/"+string(a.Mark.Manifest)+".sigset.json")
 		if err == nil {
@@ -237,12 +251,12 @@ func (p ReleasePolicy) Admit(a ReleaseAdmission) error {
 		}
 	}
 	if !p.approved[a.Mark.Manifest] {
-		return pqErr(ErrPQMissing, "no PQ-signed release is available; set HIKYO_RELEASE_APPROVED_SHA256 to the release manifest SHA-256 obtained from a second channel")
+		return pqErr(ErrPQMissing, "no PQ signature set for release manifest "+string(a.Mark.Manifest)+"; confirm that SHA-256 through a second channel, then add it to HIKYO_RELEASE_APPROVED_SHA256")
 	}
-	if !a.Preparation && a.Mark.Sequence < uint64(floor.ReleaseSequence) {
+	if !a.Preparation && floor.above(a.Mark.Sequence) {
 		return pqErr(ErrPQRollback, "a digest cannot approve a release below the PQ-verified sequence")
 	}
-	return notBelow(a.Mark, a.Installed)
+	return nil
 }
 
 // readFloor returns the persisted PQ floor beside statePath, zero without a pin
@@ -265,11 +279,16 @@ func (p ReleasePolicy) readFloor(statePath string) (PQFloor, error) {
 	return floor, floor.check(p.pin)
 }
 
+// above reports whether the PQ-verified release sequence is higher than sequence.
+func (f PQFloor) above(sequence uint64) bool {
+	return f.ReleaseSequence > 0 && sequence < uint64(f.ReleaseSequence) // #nosec G115 -- positive int64
+}
+
 // notBelow keeps progression sequence-only: nothing lower than bound, and
 // nothing else at its sequence. The identical release (a restart) passes.
 func notBelow(mark, bound ReleaseMark) error {
 	if mark.Sequence < bound.Sequence || (mark.Sequence == bound.Sequence && mark.Manifest != bound.Manifest) {
-		return pqErr(ErrPQRollback, "a digest cannot approve a lower or equal release sequence")
+		return pqErr(ErrPQRollback, "release is below, or differs at the sequence of, the installed release")
 	}
 	return nil
 }
@@ -288,7 +307,7 @@ func (p ReleasePolicy) RecordInstall(mark ReleaseMark, statePath string) error {
 	if err != nil {
 		return err
 	}
-	if mark.Sequence < uint64(floor.ReleaseSequence) {
+	if floor.above(mark.Sequence) {
 		return pqErr(ErrPQRollback, "release is below the PQ-verified sequence")
 	}
 	path := filepath.Join(filepath.Dir(statePath), strings.TrimSuffix(filepath.Base(statePath), ".json")+"-installed.json")
@@ -386,7 +405,7 @@ func writeStateFile(path string, raw []byte) (err error) {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(temporary.Name())
+	defer func() { _ = os.Remove(temporary.Name()) }() // gone after the rename
 	_, writeErr := temporary.Write(raw)
 	if err := errors.Join(temporary.Chmod(0o600), writeErr, temporary.Sync(), temporary.Close()); err != nil {
 		return err

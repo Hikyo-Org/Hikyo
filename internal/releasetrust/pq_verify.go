@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"math"
 	"path/filepath"
 	"strings"
 
@@ -329,6 +330,9 @@ func VerifyPQRelease(pin PQPin, keyset VerifiedPQKeyset, snapshot Snapshot, rele
 	}
 	if releaseidentity.Hash(manifestRaw) != identity.ManifestSHA256 {
 		return floor, pqErr(ErrPQScope, "manifest bytes differ from the verified release")
+	}
+	if identity.Sequence > math.MaxInt64 {
+		return floor, pqErr(ErrPQBound, "release sequence")
 	}
 	signers, err := keyset.manifestSet(pin, int64(identity.Sequence))
 	if err != nil {
