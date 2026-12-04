@@ -1788,10 +1788,10 @@ export const zMyOrgList = z.object({
  * `names` (`RuleEnvironmentAxis`) match environments by name. The
  * 128-byte bound is the one the organisation contract has carried since
  * the first slice, adopted for every entity so there is one number rather
- * than four; no ADR fixes a per-entity name length. The
- * grammar itself (non-empty, no control characters, no surrounding
- * whitespace) is enforced in the domain rather than restated as a pattern
- * here — two grammars would be two things to keep in sync.
+ * than four; no ADR fixes a per-entity name length. The grammar itself
+ * (non-empty, no control characters, no surrounding whitespace) is
+ * enforced in the domain rather than restated as a pattern here — two
+ * grammars would be two things to keep in sync.
  *
  * **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
  * `maxLength` below counts Unicode code points, which is the only length
