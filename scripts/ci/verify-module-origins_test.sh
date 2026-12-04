@@ -61,6 +61,8 @@ printf 'example.com/unreachable v1.0.0 h1:zip\n' >"$repo/go.sum"
 expect_refusal 'an unreachable origin' 'cannot fetch'
 printf 'example.com/new v1.0.0\n' >"$repo/go.sum"
 expect_refusal 'a malformed line' 'malformed go.sum line'
+printf '%s\n' '-example.com/flag v1.0.0 h1:zip' >"$repo/go.sum"
+expect_refusal 'a flag-like module path' 'malformed go.sum line'
 mkdir -p "$repo/tool"
 printf 'example.com/old v1.0.0 h1:never-refetched' >"$repo/go.sum"
 printf 'example.com/new v1.0.0 h1:zip\r\n' >"$repo/tool/go.sum"

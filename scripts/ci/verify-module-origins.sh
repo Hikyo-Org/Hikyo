@@ -55,7 +55,7 @@ checked=0
 failed=0
 while read -r module version want extra <&3; do
 	[ -n "$module" ] || continue
-	if [ -z "$want" ] || [ -n "$extra" ] || [ "${want#h1:}" = "$want" ]; then
+	if [ "${module#-}" != "$module" ] || [ -z "$want" ] || [ -n "$extra" ] || [ "${want#h1:}" = "$want" ]; then
 		printf 'module origins: malformed go.sum line: %s %s %s %s\n' "$module" "$version" "$want" "$extra" >&2
 		exit 1
 	fi
