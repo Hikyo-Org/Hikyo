@@ -184,38 +184,47 @@ func requireFeedbackCacheTrust(seedRaw, readerRaw []byte) error {
 	if err != nil {
 		return err
 	}
+	type readerKeys struct{ key, restore string }
+	type restoreStep struct {
+		Name string `yaml:"name"`
+		If   string `yaml:"if"`
+		With struct {
+			Key         string `yaml:"key"`
+			RestoreKeys string `yaml:"restore-keys"`
+		} `yaml:"with"`
+	}
 	var reader struct {
 		Jobs struct {
 			Feedback struct {
-				Steps []any `yaml:"steps"`
+				Steps []restoreStep `yaml:"steps"`
 			} `yaml:"feedback"`
 		} `yaml:"jobs"`
 	}
 	if err := yaml.Unmarshal(readerRaw, &reader); err != nil {
 		return err
 	}
-	laneReader := feedbackStepWith(reader.Jobs.Feedback.Steps, "Restore bounded feedback Go cache")
-	cliStep := seedStepByName(reader.Jobs.Feedback.Steps, "Restore bounded feedback CLI Go cache")
-	cliReader, _ := cliStep["with"].(map[string]any)
-	if cliStep["if"] != feedbackCLIReaderGate {
-		return fmt.Errorf("the CLI entry is read by the application lane only")
-	}
-	type readerKeys struct{ key, restore string }
-	templates := func(with map[string]any) (readerKeys, error) {
-		key, _ := with["key"].(string)
-		restore, _ := with["restore-keys"].(string)
-		if key == "" || restore == "" {
-			return readerKeys{}, fmt.Errorf("feedback restore lost its key or restore prefix")
+	restoreStepByName := func(name string) (restoreStep, readerKeys, error) {
+		for _, step := range reader.Jobs.Feedback.Steps {
+			if step.Name != name {
+				continue
+			}
+			if step.With.Key == "" || step.With.RestoreKeys == "" {
+				return step, readerKeys{}, fmt.Errorf("feedback restore lost its key or restore prefix")
+			}
+			return step, readerKeys{step.With.Key, step.With.RestoreKeys}, nil
 		}
-		return readerKeys{key, restore}, nil
+		return restoreStep{}, readerKeys{}, fmt.Errorf("feedback restore lost its key or restore prefix")
 	}
-	laneKeys, err := templates(laneReader)
+	_, laneKeys, err := restoreStepByName("Restore bounded feedback Go cache")
 	if err != nil {
 		return err
 	}
-	cliKeys, err := templates(cliReader)
+	cliStep, cliKeys, err := restoreStepByName("Restore bounded feedback CLI Go cache")
 	if err != nil {
 		return err
+	}
+	if cliStep.If != feedbackCLIReaderGate {
+		return fmt.Errorf("the CLI entry is read by the application lane only")
 	}
 	// Only a PR whose base is literally dev reads dev entries; look-alikes read main entries. The
 	// expression language's == ignores case, so a base named DEV takes the dev family string, but its
