@@ -4,8 +4,7 @@
 # checks, so the step cannot live there either. This workflow is the separate trusted producer: it runs 45
 # minutes before ci-main's cron (13:23 on Sunday), holds actions: write, checks out only the immutable main
 # commit and runs only the runner ABI selector and scripts/ci/cache-prune.sh, never repository dependencies or Go
-# code. Best effort: ci-main
-# does not wait for it, and a failure here changes nothing for it.
+# code. Best effort: ci-main does not wait for it, and a failure here changes nothing for it.
 # A manual ci-main run is covered by the workflow_run trigger on its request (type requested: it fires when the
 # run is queued, before any job, which is the earliest event GitHub offers). The trigger runs this file as it is
 # on main, with the default branch's latest commit as github.sha and a write-capable token, so the job guard

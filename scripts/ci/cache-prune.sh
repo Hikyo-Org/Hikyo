@@ -5,13 +5,13 @@
 #   without HEADROOM_PREFIXES: delete what is superseded or idle (the hourly prune).
 #   with it: also free room for the save that follows, unless every key of HEADROOM_SKIP_KEY (space separated)
 #   exists on main (the save will be a hit). A key may hold one `*` for a part the caller cannot compute (the pnpm
-#   store's Node ABI, which needs Node): it then matches any entry with that start and that end. The incoming size is the newest main entry of each lane that starts with
-#   one of the space-separated prefixes. A prefix names the lane without the runner image or the ABI (the
-#   lane key drops the image, so an image bump must not make the lane look absent). Deletion goes on until
-#   the total plus the incoming save fits in 10 GB less a 0.25 GB margin, in this order: older feedback seeds,
-#   pull-request entries, entries idle for three days, then the least recently used entries that are not seeds.
-#   Never the newest main or dev entry of a seed lane (race, lint driver, pinned tools, feedback) and never
-#   an unfamilied feedback seed. At most 100 deletes a run.
+#   store's Node ABI, which needs Node): it then matches any entry with that start and that end. The incoming size
+#   is the newest main entry of each lane that starts with one of the space-separated prefixes. A prefix names the
+#   lane without the runner image or the ABI (the lane key drops the image, so an image bump must not make the lane
+#   look absent). Deletion goes on until the total plus the incoming save fits in 10 GB less a 0.25 GB margin, in
+#   this order: older feedback seeds, pull-request entries, entries idle for three days, then the least recently
+#   used entries that are not seeds. Never the newest main or dev entry of a seed lane (race, lint driver, pinned
+#   tools, feedback) and never an unfamilied feedback seed. At most 100 deletes a run.
 set -euo pipefail
 now=$(date -u +%s)
 prefixes=${HEADROOM_PREFIXES:-}
