@@ -316,7 +316,7 @@ func TestLegacyDrillFixtureRefusesProjectCapacityEvidence(t *testing.T) {
 	}
 }
 
-// The runtime-created fixture includes migrations 45 through 87 (88 on PostgreSQL), then 89 through 99, while the
+// The runtime-created fixture includes migrations 45 through 87 (88 on PostgreSQL), then 89 through 100, while the
 // sole admitted legacy genesis ends at 44. Model that historical archive by
 // removing only the enumerated, pristine additions. Any recorded diagnostics,
 // audit policy, privacy restriction, configuration, ceremony, adapter finding,
@@ -347,11 +347,12 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// on rotation_runs, which goes with that table), 00097 (mint reauth handoff
 	// checks on the empty cli_reauth_handoffs), 00098 (access reauth handoff
 	// checks on the same table) and 00099 (the all-projects rule mode, on the
-	// rules and rule_items tables the 00070 reversal drops whole) are on both
-	// engines.
-	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99)
+	// rules and rule_items tables the 00070 reversal drops whole) and 00100
+	// (pairing protocol v2: the used-code table, plus columns on a table the
+	// 00079 reversal drops whole) are on both engines.
+	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100)
 	if len(current.Entries) != len(legacy.Entries)+len(versions) || !slices.Equal(current.Entries[:len(legacy.Entries)], legacy.Entries) {
-		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 99 only")
+		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 100 only")
 	}
 	for i, version := range versions {
 		if current.Entries[len(legacy.Entries)+i].Version != version {
@@ -391,6 +392,8 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 		"SELECT COUNT(*) FROM remote_pairing_invites",
 		"SELECT COUNT(*) FROM remote_paired_connections",
 		"SELECT COUNT(*) FROM remote_pairing_replays",
+		// 00100: a remembered code is single-use evidence.
+		"SELECT COUNT(*) FROM remote_pairing_codes",
 		"SELECT COUNT(*) FROM developer_credentials",
 		"SELECT COUNT(*) FROM developer_credential_policy WHERE max_lifetime_seconds <> 28800",
 		"SELECT COUNT(*) FROM adapters",
@@ -519,6 +522,8 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	drillExec(t, db, "DROP INDEX adapter_conflicts_adoption_lookup")
 	// Reverse 00081 only after proving no reviewed AWS resource witness is discarded.
 	drillExec(t, db, "ALTER TABLE adapter_conflicts DROP COLUMN observed_provider_witness")
+	// Reverse 00100 only after the evidence check above.
+	drillExec(t, db, "DROP TABLE remote_pairing_codes")
 	// Reverse 00079 only after the evidence checks above; children first.
 	for _, table := range []string{"remote_pairing_exchanges", "remote_pairing_invites", "remote_paired_connections", "remote_pairing_replays"} {
 		drillExec(t, db, "DROP TABLE "+table)
@@ -755,7 +760,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 		}
 		drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id = 88")
 	}
-	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99)")
+	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100)")
 }
 
 // reverseAWSAdapter undoes 00067 on a pristine fixture. On PostgreSQL only

@@ -16,7 +16,7 @@ import {
   nextServingCode,
   readServing,
   readPairingPeer,
-  repointPairedRemoteAtB,
+ 
   REMOTE_NAME,
   refreshServingSession,
   STORAGE_STATE,
@@ -797,7 +797,7 @@ test.describe('multi-instance', () => {
 
 pairingTest.describe('manual remote pairing', () => {
   // A trace contains request bodies and DOM snapshots. This flow intentionally
-  // carries a live phrase and invitation, so retain only a final public screen.
+  // carries a live pairing code and invitation, so retain only a final public screen.
   pairingTest.use({ storageState: STORAGE_STATE });
 
   pairingTest.beforeAll(async () => {
@@ -805,32 +805,25 @@ pairingTest.describe('manual remote pairing', () => {
     await refreshServingSession();
   });
 
-  pairingTest('manual phrase pairing scans camera and image QR with a short secret over pinned TLS', async ({ page, context, pairingCameraFile }, testInfo) => {
+  pairingTest('manual code pairing scans camera and image QR and refuses a TLS-terminating proxy', async ({ page, context, pairingCameraFile }, testInfo) => {
     const peer = readPairingPeer();
     const administrator = await context.newPage();
     try {
       await page.goto('/instance/remotes');
-      // The pre-existing fixture names B already; remove it before the actual
-      // pairing ceremony so duplicate-identity protection remains in force.
-      await card(page).getByRole('button', { name: 'Remove', exact: true }).click();
-      await expect(card(page)).toHaveCount(0);
       await page.getByRole('button', { name: 'Pair a remote', exact: true }).click();
       const requester = page.getByRole('complementary', { name: 'Pair a remote', exact: true });
-      const customSecret = ' A4b ';
-      await requester.getByRole('radio', { name: 'Use my own password or phrase' }).check();
-      await setPrivatePairingInput(requester.getByLabel('Your password or phrase'), customSecret);
-      await requester.getByRole('button', { name: 'Prepare with my password or phrase' }).click();
-      const phraseElement = requester.getByLabel('Pairing phrase', { exact: true });
-      await phraseElement.waitFor({ state: 'visible' });
-      const phrase = (await phraseElement.textContent()) ?? '';
+      await requester.getByRole('button', { name: 'Generate pairing code' }).click();
+      const codeElement = requester.getByLabel('Pairing code', { exact: true });
+      await codeElement.waitFor({ state: 'visible' });
+      const code = (await codeElement.textContent()) ?? '';
       // Boolean assertions keep secret values out of failure diagnostics.
-      expect(phrase === customSecret && phrase.length === 5, 'the five-character custom secret preserves case and spaces').toBe(true);
-      await requester.getByRole('button', { name: 'Hide pairing phrase' }).click();
-      await expect(phraseElement).toHaveCount(0);
+      expect(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){12}$/.test(code), 'the generated code has its grouped form').toBe(true);
+      await requester.getByRole('button', { name: 'Hide pairing code' }).click();
+      await expect(codeElement).toHaveCount(0);
       await expect(requester.getByText(/Your local continuation is still held/)).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
-      // Only the phrase crosses from the requester to this independent admin
+      // Only the code crosses from the requester to this independent admin
       // tab. No request is submitted to B before the admin manually approves it.
       await onB(administrator, '/instance/remotes');
       await administrator.bringToFront();
@@ -838,7 +831,7 @@ pairingTest.describe('manual remote pairing', () => {
       const approval = administrator.getByRole('complementary', { name: 'Create pairing invitation', exact: true });
       // Set a password input without a fill action that could print its value in
       // a Playwright call log. Input events still take the real React form path.
-      await setPrivatePairingInput(approval.getByLabel('Phrase received privately'), phrase);
+      await setPrivatePairingInput(approval.getByLabel('Pairing code received privately'), code);
       await approval.getByLabel('Invitation label').fill('Manual browser pairing');
       await expect(approval.getByText(`Connects to ${peer.origin}`, { exact: true })).toBeVisible();
       await approval.getByRole('button', { name: 'Approve and create invitation' }).click();
@@ -877,20 +870,13 @@ pairingTest.describe('manual remote pairing', () => {
       const pairedResponse = page.waitForResponse((response) =>
         response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/instance/remotes/pair');
       await requester.getByRole('button', { name: 'Connect remote', exact: true }).click();
-      const response = await pairedResponse;
-      expect(response.status()).toBe(201);
-      const paired = zRemote.parse(await response.json());
-      // The success result follows the real SRP+DPoP exchange and authenticated
-      // HTTPS directory fetch. A seeded or cached listing cannot create it.
-      expect(paired.state).toBe('ok');
-      expect(paired.url).toBe(peer.origin);
-      expect(paired.spki_pin).toBe(peer.spki_pin);
-      await expect(requester).toHaveCount(0);
-      const entry = card(page);
-      await expect(entry.getByText('Reachable', { exact: true })).toBeVisible();
-      await expect(entry).toContainText(peer.origin);
-      await expect(entry.getByText('Identity', { exact: true })).toBeVisible();
-      await expect(entry).toContainText('serving-co');
+      // The fixture peer sits behind a TLS-terminating proxy, which protocol v2
+      // must refuse: the proxy's tls-exporter value is not the listener's. The
+      // successful exchange is covered against a direct listener in
+      // internal/isolation/remote_pairing_e2e_test.go.
+      expect((await pairedResponse).status()).toBe(409);
+      await expect(requester.getByRole('alert')).toContainText('A proxy that terminates TLS cannot be paired through.');
+      await expectNoSeriousAxeViolations(page);
 
       const storedSecret = await page.evaluate((values) => {
         const stored = JSON.stringify({
@@ -898,19 +884,15 @@ pairingTest.describe('manual remote pairing', () => {
           cookie: document.cookie,
         });
         return values.some((value) => stored.includes(value));
-      }, [phrase, invitation]);
+      }, [code, invitation]);
       expect(storedSecret, 'pairing secrets remain absent from browser storage').toBe(false);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await expectNoSeriousAxeViolations(page);
-      // Both disclosure panels are gone before any retained screenshot.
-      await entry.screenshot({ path: testInfo.outputPath('manual-pairing-card.png') });
-      await page.screenshot({ path: testInfo.outputPath('manual-pairing-directory.png'), fullPage: true });
+      // Discard both secrets before any retained screenshot.
+      await requester.getByRole('button', { name: 'Discard pairing', exact: true }).click();
+      await page.screenshot({ path: testInfo.outputPath('manual-pairing-refused.png'), fullPage: true });
     } finally {
       rmSync(pairingCameraFile, { force: true });
       if (!administrator.isClosed()) await administrator.close();
-      // Preserve the browser workspace fixture after proving the genuine
-      // pinned HTTPS exchange. This does not change its credential or binding.
-      repointPairedRemoteAtB();
       if (!page.isClosed()) await page.goto('/instance/remotes');
     }
   });

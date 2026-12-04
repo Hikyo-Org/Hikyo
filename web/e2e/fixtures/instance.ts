@@ -1085,7 +1085,7 @@ function startTLSFront(dir: string): string {
 
 const TLS_FRONT_HOST = '127.0.0.1';
 
-/** Public TLS metadata for pairing through the real pinned serving front. */
+/** Public TLS metadata for the pinned serving front. */
 export function readPairingPeer(): { origin: string; spki_pin: string } {
   const certificate = readFileSync(join(dirname(readSeed().dbPath), 'front.crt'), 'utf8');
   const spki = new X509Certificate(certificate).publicKey.export({ type: 'spki', format: 'der' });
@@ -1093,18 +1093,6 @@ export function readPairingPeer(): { origin: string; spki_pin: string } {
     origin: `https://localhost:${PORT_TLS}`,
     spki_pin: createHash('sha256').update(spki).digest('base64'),
   };
-}
-
-/** Restore only the paired fixture entry to the browser workspace origin.
- * Call after asserting its actual pinned HTTPS directory fetch succeeded. */
-export function repointPairedRemoteAtB(): void {
-  const db = openHarnessDb(readSeed().dbPath);
-  try {
-    db.prepare('UPDATE remotes SET url = ? WHERE name = ? AND url = ?')
-      .run(BASE_URL_B, REMOTE_NAME, readPairingPeer().origin);
-  } finally {
-    db.close();
-  }
 }
 
 /**
