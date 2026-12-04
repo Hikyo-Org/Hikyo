@@ -307,7 +307,12 @@ in that archive is disclosed.
 
 Replace other keys the same adversary could have recorded or can now forge:
 transit keys (`hikyo transit key rotate`, or `compromise`), SSH CAs
-(`hikyo ssh-ca rotate`), PKI issuers (`hikyo pki issuer rotate`).
+(`hikyo ssh-ca rotate`), PKI issuers (`hikyo pki issuer rotate`). Rotating a
+classical asymmetric key to another classical key does not survive Tier A,
+because its private key is recoverable from the public key. Rotate those toward
+ML-DSA or hybrid keys where the surface offers them (PKI issuers under the
+offline ML-DSA root, DEC-19); record the rest, such as SSH CAs until E-02 closes,
+as residual. Symmetric transit keys rotate normally.
 
 ## 7. Rotate the values themselves
 
@@ -333,7 +338,7 @@ its issuer, then update Hikyo:
 
 | Credential | Inventory | Rotate in Hikyo |
 | --- | --- | --- |
-| SMTP password | I16 | Before adoption: `HIKYO_MAIL_PASSWORD_FILE`, then restart. After adoption the managed snapshot owns it: set the managed `HIKYO_MAIL_PASSWORD` value, publish the revision, then `hikyo instance-config apply --revision N --expected-generation N` ([managed configuration](/docs/managed-configuration/)) |
+| SMTP password | I16 | Before adoption: `HIKYO_MAIL_PASSWORD_FILE`, then restart. After adoption the managed snapshot owns it: set the managed `HIKYO_MAIL_PASSWORD` value, publish the revision, then `hikyo instance-config apply --revision R --expected-generation G`, where R is the published revision and G the current generation from `hikyo instance-config status` ([managed configuration](/docs/managed-configuration/)) |
 | OIDC client secrets and lifecycle secrets | I17 | `hikyo instance-config provider update NAME --kind oidc --client-secret-file PATH` (and `--lifecycle-secret-file PATH`) |
 | OAuth2 client secrets | I17 | `hikyo instance-config oauth2-provider update SLUG --client-secret-file PATH` |
 | PostgreSQL datastore credential | I12 | Change the role password, update the DSN, restart |
