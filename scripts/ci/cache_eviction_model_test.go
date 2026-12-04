@@ -189,8 +189,9 @@ func (m *cacheModel) victims(prefixes string) map[int]bool {
 		victimMemo.Store(sum, out)
 	}
 	gone := map[int]bool{}
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line == "" {
+	// Line one is the script's shortfall in bytes, not a victim.
+	for i, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" || i == 0 {
 			continue
 		}
 		id, err := strconv.Atoi(strings.Split(line, "\t")[0])
@@ -215,6 +216,8 @@ func (m *cacheModel) replaceSeed(family string, sizes [3]int64) {
 	for i, entry := range []string{"application", "cli", "tooling"} {
 		m.add(fmt.Sprintf("go-feedback-v2-Linux-X64-ubuntu26-%s-%s-%s-%s-%s", family, entry, strings.Repeat("c", 64), strings.Repeat("d", 64), m.now.Format("2006-01-02")), ref, sizes[i], family, true)
 	}
+	// The feedback runs that restore live seeds go on during the save, except for the family being replaced.
+	m.touchLiveSeeds(family)
 	m.settle()
 	for _, o := range old {
 		for i, e := range m.entries {
@@ -235,15 +238,21 @@ const bumpLag = 25 * time.Minute
 
 func (m *cacheModel) bump() {
 	h := m.now.Hour()
+	// A restore never moves an access time back: an entry touched since the lag mark keeps it.
+	touch := func(e *modelEntry) {
+		if at := m.now.Add(-bumpLag); at.After(e.accessed) {
+			e.accessed = at
+		}
+	}
 	for _, e := range m.entries {
 		if r, sparse := m.rate[e.seed]; e.seed != "" && sparse {
 			if (h+1)*r/24 != h*r/24 {
-				e.accessed = m.now.Add(-bumpLag)
+				touch(e)
 			}
 			continue
 		}
 		if e.busy {
-			e.accessed = m.now.Add(-bumpLag)
+			touch(e)
 		}
 		if e.seed != "" && m.seedsLive && !m.ordinary[e.seed] {
 			e.accessed = m.now
@@ -262,14 +271,21 @@ func (m *cacheModel) play(events []modelEvent) {
 		m.eventTimes = append(m.eventTimes, ev.at)
 		m.now = ev.at
 		ev.run()
-		if m.seedsLive {
-			for _, e := range m.entries {
-				if _, sparse := m.rate[e.seed]; e.seed != "" && !m.ordinary[e.seed] && !sparse {
-					e.accessed = m.now
-				}
-			}
-		}
+		m.touchLiveSeeds("")
 		m.settle()
+	}
+}
+
+// touchLiveSeeds is a weekday feedback run restoring every seed it reads at the model's now (when seedsLive holds),
+// except the family named skip; a sparse or ordinary seed is not restored on every event.
+func (m *cacheModel) touchLiveSeeds(skip string) {
+	if !m.seedsLive {
+		return
+	}
+	for _, e := range m.entries {
+		if _, sparse := m.rate[e.seed]; e.seed != "" && e.seed != skip && !m.ordinary[e.seed] && !sparse {
+			e.accessed = m.now
+		}
 	}
 }
 
@@ -785,10 +801,19 @@ func sunday(t *testing.T, p plan, limit int64) *cacheModel {
 	friday := time.Date(2026, 11, 27, 20, 30, 0, 0, time.UTC)
 	start := time.Date(2026, 11, 29, 20, 0, 0, 0, time.UTC)
 	for _, e := range m.entries {
-		if e.seed != "main" || p.mainBySha {
-			e.accessed = friday
-		}
-		e.created = friday
+		e.accessed, e.created = friday, friday
+	}
+	// As in sundayGoSum, the weekend's daily saves happen: the seeds are saved every day, so by Sunday 20:00 each
+	// family's set is that day's. They run before the replay window opens (the peak below is the fuzz save's, not a
+	// seed rotation's); without the daily main key (mainBySha) or the dev refresh nothing is saved and the seed keeps
+	// its Friday access time, the control the Monday and Sunday replays share.
+	if !p.mainBySha {
+		m.now = p.times.at(29, p.times.mainSeed)
+		m.replaceSeed("main", seedSizesMain)
+	}
+	if p.devRefresh {
+		m.now = p.times.at(29, p.times.devSeed)
+		m.replaceSeed("dev", seedSizesDev)
 	}
 	m.now = start
 	m.low, m.peak = 0, 0
@@ -1063,11 +1088,12 @@ func TestCacheBudgetModel(t *testing.T) {
 	}
 	t.Run("seed survival at every minute", func(t *testing.T) {
 		for _, l := range limits {
-			// The serialised rotation sweep is the baseline of two subtests: run it once.
-			serialised := sync.OnceValue(func() seedSweep { return sweepRotation(t, planAdopted, l.bytes, followAt) })
+			// The serialised rotation sweep is the baseline of two subtests: run it once, here in the owner, because a
+			// parallel child must not fail the parent's t.
+			serialised := sweepRotation(t, planAdopted, l.bytes, followAt)
 			t.Run("rotation day/"+l.name, func(t *testing.T) {
 				t.Parallel()
-				sweep := serialised()
+				sweep := serialised
 				logSweep(t, "race then lint", l, sweep)
 				if len(sweep.lost) != 0 {
 					t.Fatalf("a rotation day loses a newest seed at %v (%s)", sweep.lost, l.name)
@@ -1078,7 +1104,7 @@ func TestCacheBudgetModel(t *testing.T) {
 				// Without the shared concurrency group: the worst the model can show.
 				sweep := sweepRotation(t, planAdopted, l.bytes, coincideAt)
 				logSweep(t, "coincide", l, sweep)
-				serial := serialised()
+				serial := serialised
 				if len(sweep.lost) != 0 || sweep.peak <= serial.peak {
 					t.Fatalf("coincident saves must peak above the serialised ones (%.2f against %.2f GB) and still keep the seeds: lost %v", sweep.peak, serial.peak, sweep.lost)
 				}
@@ -1197,7 +1223,7 @@ func TestCacheBudgetModel(t *testing.T) {
 					"a newest seed is deletable": func(s string) string {
 						return strings.Replace(s, "[$left[] | select(.id | IN($newest[]) | not)] as $open", "$left as $open", 1)
 					},
-					"no headroom": func(s string) string { return strings.Replace(s, "($regular + $headroom)[]", "$regular[]", 1) },
+					"no headroom": func(s string) string { return strings.Replace(s, "($regular + $headroom.list)[]", "$regular[]", 1) },
 				} {
 					t.Run("mutation, "+name, func(t *testing.T) {
 						t.Parallel()
@@ -1335,9 +1361,10 @@ func TestCacheBudgetModel(t *testing.T) {
 	})
 }
 
-// The lanes the model's headroom steps name, which TestCacheModelNamesTheWorkflowLanes ties to the workflows': a
-// lane dropped from a workflow's step must fail the model, and a lane dropped from the model here must fail it
-// too (the daily go-feedback-v1 save lands between the headroom job and the seed's save).
+// The lanes the model's headroom steps name, one entry per script invocation in the order of the workflow's steps, which
+// TestCacheModelNamesTheWorkflowLanes ties to the workflows': a lane dropped from a workflow's step must fail the model,
+// a lane dropped from the model here must fail it too (the daily go-feedback-v1 save lands between the headroom job and
+// the seed's save), and one call over two lanes is not two calls (a call judges its own save against the room).
 const (
 	modelRaceLanes = "go-race-v2- go-mod-v2- go-feedback-v1-"
 	modelLintLanes = "go-lintdriver-v2- go-feedback-v1-"
@@ -1348,22 +1375,31 @@ const (
 
 func TestCacheModelNamesTheWorkflowLanes(t *testing.T) {
 	templates := regexp.MustCompile(`\$\{\{[^}]*\}\}-`)
-	for file, want := range map[string]string{"ci-race-cache.yml": modelRaceLanes, "ci-lint-cache.yml": modelLintLanes, "ci-main-headroom.yml": modelCIMainGoLanes + " " + modelCIMainPnpmLanes} {
+	for file, want := range map[string][]string{
+		"ci-race-cache.yml": {modelRaceLanes},
+		"ci-lint-cache.yml": {modelLintLanes},
+		// The go step counts the pnpm stores too (see the step), the second sizes them by their own skip keys.
+		"ci-main-headroom.yml": {modelCIMainGoLanes + " " + modelCIMainPnpmLanes, modelCIMainPnpmLanes},
+	} {
 		workflow, _ := readWorkflowFile(t, file)
 		job, _ := workflow["jobs"].(map[string]any)["headroom"].(map[string]any)
-		var lanes []string
+		var calls []string
 		for _, step := range job["steps"].([]any) {
 			env, _ := step.(map[string]any)["env"].(map[string]any)
 			if prefixes, ok := env["HEADROOM_PREFIXES"].(string); ok {
-				lanes = append(lanes, strings.Fields(templates.ReplaceAllString(prefixes, ""))...)
+				lanes := strings.Fields(templates.ReplaceAllString(prefixes, ""))
+				slices.Sort(lanes)
+				calls = append(calls, strings.Join(lanes, " "))
 			}
 		}
-		slices.Sort(lanes)
-		lanes = slices.Compact(lanes)
-		model := strings.Fields(want)
-		slices.Sort(model)
-		if !slices.Equal(lanes, model) {
-			t.Fatalf("%s makes room for %v, the model for %v", file, lanes, model)
+		var model []string
+		for _, call := range want {
+			lanes := strings.Fields(call)
+			slices.Sort(lanes)
+			model = append(model, strings.Join(lanes, " "))
+		}
+		if !slices.Equal(calls, model) {
+			t.Fatalf("%s makes room per call for %q, the model for %q", file, calls, model)
 		}
 	}
 }

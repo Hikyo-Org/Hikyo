@@ -12,25 +12,42 @@ import (
 // The two trusted writers of go-mod-v2 must save the same contents, so both populate the cache with
 // the one script instead of private copies that can drift.
 func TestModuleCachePopulationIsOneScript(t *testing.T) {
-	const call = "./scripts/ci/populate-go-module-cache.sh"
+	const (
+		call     = "./scripts/ci/populate-go-module-cache.sh"
+		name     = "Populate shared Go module cache"
+		onMiss   = "steps.go-module-cache.outputs.cache-hit != 'true'"
+		saveName = "actions/cache/save@"
+	)
 	for _, file := range []string{"ci.yml", "ci-race-cache.yml"} {
 		workflow, _ := readWorkflowFile(t, file)
-		found := 0
-		for _, job := range workflow["jobs"].(map[string]any) {
+		savers := 0
+		for jobName, job := range workflow["jobs"].(map[string]any) {
 			steps, _ := job.(map[string]any)["steps"].([]any)
+			populated := false
 			for _, raw := range steps {
 				step, _ := raw.(map[string]any)
-				if step["name"] != "Populate shared Go module cache" {
-					continue
+				if step["name"] == name {
+					if step["run"] != call {
+						t.Errorf("%s populates the module cache with %q, want the shared script %s", file, step["run"], call)
+					}
+					// Never switched off: the save needs the populated download cache. The exact-miss guard is the save's own.
+					if cond, guarded := step["if"]; (guarded && cond != onMiss) || step["continue-on-error"] != nil {
+						t.Errorf("%s job %s must run its populate step whenever its save does, got if %v, continue-on-error %v", file, jobName, step["if"], step["continue-on-error"])
+					}
+					populated = true
 				}
-				found++
-				if step["run"] != call {
-					t.Errorf("%s populates the module cache with %q, want the shared script %s", file, step["run"], call)
+				uses, _ := step["uses"].(string)
+				with, _ := step["with"].(map[string]any)
+				if strings.HasPrefix(uses, saveName) && with["path"] == moduleDownloadCachePath {
+					savers++
+					if !populated {
+						t.Errorf("%s job %s saves the module cache without the %q step before it in the same job", file, jobName, name)
+					}
 				}
 			}
 		}
-		if found != 1 {
-			t.Errorf("%s has %d populate steps, want 1", file, found)
+		if savers == 0 {
+			t.Errorf("%s has no module cache save, the populate step has nothing to feed", file)
 		}
 	}
 }
