@@ -423,9 +423,10 @@ describe('reach and saving', () => {
   it('a disabled rule reaches nothing, whatever its selectors say (#1447)', () => {
     const world = only([{ perms: ['read', 'reveal'], projects: [PAY], envs: { mode: 'all', names: [], items: [] }, keys: { mode: 'all', items: [] }, fault: 'Disabled by the upgrade' }]);
     const [disabled] = rulesOf(world, IDS.chen);
+    if (disabled === undefined) throw new Error('no rule');
     expect(reach(world, disabled, 'read', PAY, PROD, undefined)).toEqual({ hit: false });
     expect(state(world, IDS.chen, 'read', PROD)).toBe('no');
-    const prod = { value: 'prod', label: 'prod', scope: { kind: 'environment', org: IDS.org, project: PAY, environment: PROD }, level: 'env', group: '', isProtected: null } as const;
+    const prod = { value: 'prod', label: 'prod', scope: { kind: 'environment', org: IDS.org, project: PAY, environment: PROD }, level: 'environment', group: '', isProtected: null } as const;
     expect(ruleHolders(world, 'read', prod)).not.toContain(IDS.chen);
     expect(reachOf(world, disabled)).toMatchObject({ environments: 0, keys: 0, secrets: 0, protectedEnvs: 0, grows: null });
     // The same rule working reaches every environment.

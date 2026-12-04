@@ -419,7 +419,8 @@ apply when the implementing pull request merges.
   names match in the rule's projects, and an `all` create or replacement sent without names is
   refused (`ErrRuleUnmatchedNamesDropped`) while the principal's `all` rules except a name no
   environment of the project carries, which the old client cannot show. An `only` replacement sent
-  without names is refused the same way while a rule it replaces lists such a name.
+  without names is refused the same way while a rule it replaces lists such a name; any `only` rule
+  the replacement revokes counts, whatever its capability.
 
 ## Owner decisions, 2026-11-27
 

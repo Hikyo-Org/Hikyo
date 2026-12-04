@@ -151,7 +151,7 @@ func TestProjectCheckBindsRulesFromOneEnvironmentRead(t *testing.T) {
 }
 
 // A rule listing reads the environments only when a rule it shows names one
-// (#1447 round 17): whether the read happens depends on nothing the listing
+// (#1447): whether the read happens depends on nothing the listing
 // does not return. A project listing leaves out the rules its caller may not
 // manage, so a named rule outside frank's folders costs frank no read.
 func TestRuleListReadsEnvironmentsOnlyForShownNames(t *testing.T) {

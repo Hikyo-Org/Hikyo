@@ -327,6 +327,9 @@ export type Reach = { hit: false } | { hit: true; ok: true } | { hit: true; ok: 
 const MISS: Reach = { hit: false };
 const OK: Reach = { hit: true, ok: true };
 
+/** A disabled rule is kept out of evaluation on the server (env_fault). */
+const isDisabled = (rule: Pick<Rule, 'fault'>): boolean => rule.fault !== undefined;
+
 /**
  * Does this rule give this permission here? `hit` with `ok: false` means it
  * would, but one of its own excepts (or its key limit) leaves this out. A
@@ -335,8 +338,7 @@ const OK: Reach = { hit: true, ok: true };
  * key-narrowed rule counts only for a permission checked against one key.
  */
 export function reach(world: World, rule: Rule, id: PermId, project: string, env: string, key: Key | undefined): Reach {
-  // A disabled rule is kept out of evaluation on the server (env_fault).
-  if (rule.fault !== undefined) return MISS;
+  if (isDisabled(rule)) return MISS;
   if (!effective(rule).includes(id)) return MISS;
   if (!projectsOf(world, rule).includes(project)) return MISS;
   const envs = envsIn(world, rule, project);
@@ -457,7 +459,7 @@ type ReachSummary = {
 
 /** What a rule covers, counted. */
 export function reachOf(world: World, rule: Rule): ReachSummary {
-  const disabled = rule.fault !== undefined;
+  const disabled = isDisabled(rule);
   const pairs = (disabled ? [] : projectsOf(world, rule)).flatMap((project) => {
     const envs = envsIn(world, rule, project);
     return (projectById(world, project)?.envs ?? [])

@@ -307,7 +307,7 @@ Branch `feat/1447-env-name-binding`. The decisions are recorded in the ADR's
   `all` rules except a name no environment of one of its projects carries
   (`ErrRuleUnmatchedNamesDropped`), since that client cannot show the name.
   An `only` replacement without names is refused the same way when a rule it
-  replaces lists such a name (round 17).
+  replaces lists such a name, whatever that rule's capability (round 17).
   The web and CLI therefore always send names to a revision-22 server (`[]`
   for every environment). Two explicit steps (revoke, then create) still drop
   such an exception; each is a proved manager's own action.

@@ -16,7 +16,7 @@ import (
 
 // grantRace is a machine whose rule reads the name staging, no reveal grant,
 // a reveal grant to it over the project, and a confirmed rename of dev to
-// staging (#1447 round 17). Either alone passes its gate without a window;
+// staging (#1447). Either alone passes its gate without a window;
 // after the other, each must ask for reauthentication, which neither caller
 // holds.
 type grantRace struct {
@@ -91,7 +91,10 @@ func (g grantRace) failedClosed(t *testing.T, granted, renamed error) {
 
 // pausedAt runs first until it issues the named query, runs second to its
 // end or until it waits on a lock, then lets first go on. It reports both
-// results. A side that never reaches its query fails the test.
+// results. The first side failing to reach its query, or the second neither
+// ending nor waiting, fails the test. Both sides must run under t's context:
+// it is cancelled when the test ends, before the cleanup waits for them, so
+// no side outlives the test.
 func pausedAt(t *testing.T, db *store.DB, query string, first, second func() error) (error, error) {
 	t.Helper()
 	paused, release := make(chan struct{}), make(chan struct{})
@@ -107,29 +110,34 @@ func pausedAt(t *testing.T, db *store.DB, query string, first, second func() err
 	})
 	defer restore()
 	defer releaseOnce.Do(func() { close(release) })
+	var sides sync.WaitGroup
+	t.Cleanup(func() {
+		releaseOnce.Do(func() { close(release) })
+		sides.Wait()
+	})
 	firstDone, secondDone := make(chan error, 1), make(chan error, 1)
-	go func() { firstDone <- first() }()
+	sides.Go(func() { firstDone <- first() })
 	select {
 	case <-paused:
 	case err := <-firstDone:
 		t.Fatalf("the first side ended (%v) before %s", err, query)
-	case <-time.After(30 * time.Second):
+	case <-time.After(30 * time.Second): // awaitBlocked's deadline
 		t.Fatalf("the first side did not reach %s", query)
 	}
 	base := writerWaiters(t, db)
-	go func() { secondDone <- second() }()
-	secondFirst, second2 := awaitBlocked(t, db, base, secondDone, func() { releaseOnce.Do(func() { close(release) }) })
-	t.Logf("the second side ended before the first resumed: %v", secondFirst)
+	sides.Go(func() { secondDone <- second() })
+	secondEnded, secondErr := awaitBlocked(t, db, base, secondDone, func() { releaseOnce.Do(func() { close(release) }) })
+	t.Logf("the second side ended before the first resumed: %v", secondEnded)
 	releaseOnce.Do(func() { close(release) })
 	err1 := <-firstDone
-	if !secondFirst {
-		second2 = <-secondDone
+	if !secondEnded {
+		secondErr = <-secondDone
 	}
-	return err1, second2
+	return err1, secondErr
 }
 
 // A machine reveal grant and a rename binding the machine's rule to an
-// environment cannot both commit (#1447 round 17): each side's machine gate
+// environment cannot both commit (#1447): each side's machine gate
 // reads what the other writes. No lock orders them: the PostgreSQL write
 // transactions are SERIALIZABLE (internal/store/tx), so one of them aborts
 // and its retry meets its gate. Run with READ COMMITTED writes, all three

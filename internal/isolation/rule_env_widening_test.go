@@ -168,7 +168,7 @@ func TestEnvironmentNamesWidenRules(t *testing.T) {
 			}
 			// An only list naming ghost, which no environment carries, shows
 			// that client prod alone: replacing it by ids would drop ghost
-			// unseen, so it is refused too (#1447 round 17). A plain create
+			// unseen, so it is refused too (#1447). A plain create
 			// beside it drops nothing and stands.
 			held, err := rules.Create(ctx, as, spec(domain.AxisOnly, []string{"prod", "ghost"}, prjA1))
 			if err != nil {

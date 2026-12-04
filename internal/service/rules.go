@@ -954,26 +954,25 @@ func (s *Rules) List(ctx context.Context, actor Actor, scope domain.Scope) ([]Ru
 		if level == domain.LevelProject {
 			covers = []domain.ProjectID{scope.Project}
 		}
-		var manageable []bool
 		if level == domain.LevelProject {
-			manageable, err = ruleLinesManageable(ctx, az, caller, scope, lines)
+			manageable, err := ruleLinesManageable(ctx, az, caller, scope, lines)
 			if err != nil {
 				return err
 			}
+			shown := lines[:0:0]
+			for i, line := range lines {
+				if manageable[i] {
+					shown = append(shown, line)
+				}
+			}
+			lines = shown
 		}
 		// Listed environments are the ones each rule's names match now, in
 		// the listed project only on a project listing. They are read only
 		// when a rule the caller is shown names one, so whether the read
 		// happens depends on nothing the listing does not return.
-		named := false
-		for i, line := range lines {
-			if (level != domain.LevelProject || manageable[i]) && len(lineWhere(line).EnvNames) > 0 {
-				named = true
-				break
-			}
-		}
 		var refs []domain.EnvRef
-		if named {
+		if slices.ContainsFunc(lines, func(l authz.RuleLine) bool { return len(lineWhere(l).EnvNames) > 0 }) {
 			listed := domain.ProjectID("")
 			if level == domain.LevelProject {
 				listed = scope.Project
@@ -984,15 +983,12 @@ func (s *Rules) List(ctx context.Context, actor Actor, scope domain.Scope) ([]Ru
 		}
 		names := newPrincipalNames()
 		out = make([]RuleView, 0, len(lines))
-		for i, line := range lines {
+		for _, line := range lines {
 			where := lineWhere(line).BindEnvs(refs)
 			other := line.OtherProjects || level == domain.LevelProject && line.AllProjects && othersInOrg
 			var lineCovers []domain.ProjectID
 			if line.AllProjects {
 				lineCovers = covers
-			}
-			if level == domain.LevelProject && !manageable[i] {
-				continue
 			}
 
 			name, err := names.get(ctx, az, line.Principal)
@@ -1488,19 +1484,32 @@ func checkOnlyNamesKept(add preparedRule, revoked []domain.Rule) error {
 			if held.Where.EnvMode != domain.AxisOnly || !held.Where.Names(project) {
 				continue
 			}
-			for _, name := range held.Where.EnvNames {
-				carried := slices.ContainsFunc(add.refs, func(e domain.EnvRef) bool { return e.Project == project && e.Name == name })
-				if !carried && !slices.Contains(w.EnvNames, name) && !slices.Contains(hidden, name) {
-					hidden = append(hidden, name)
-				}
-			}
+			hidden = uncarriedNames(hidden, held.Where.EnvNames, project, add.refs, w.EnvNames)
 		}
 	}
+	return namesDropped("the rule this replaces lists", hidden)
+}
+
+// uncarriedNames adds to hidden each of names that no environment of project
+// carries and kept does not list.
+func uncarriedNames(hidden, names []string, project domain.ProjectID, refs []domain.EnvRef, kept []string) []string {
+	for _, name := range names {
+		carried := slices.ContainsFunc(refs, func(e domain.EnvRef) bool { return e.Project == project && e.Name == name })
+		if !carried && !slices.Contains(kept, name) && !slices.Contains(hidden, name) {
+			hidden = append(hidden, name)
+		}
+	}
+	return hidden
+}
+
+// namesDropped refuses ErrRuleUnmatchedNamesDropped over hidden, the names a
+// rule sent without them would drop; what says whose names they are.
+func namesDropped(what string, hidden []string) error {
 	if len(hidden) == 0 {
 		return nil
 	}
 	slices.Sort(hidden)
-	return &detailErr{err: ErrRuleUnmatchedNamesDropped, detail: "the rule this replaces lists environment names no environment of these projects carries yet (" +
+	return &detailErr{err: ErrRuleUnmatchedNamesDropped, detail: what + " environment names no environment of these projects carries yet (" +
 		strings.Join(hidden, ", ") + "); send the rule's environments as names (API revision 22) to keep or drop them explicitly"}
 }
 
@@ -1543,18 +1552,8 @@ func checkHiddenExceptionsKept(ctx context.Context, az *authz.TxAuthorizer, call
 			if !manageable[i] {
 				continue
 			}
-			for _, name := range held.Where.EnvNames {
-				carried := slices.ContainsFunc(refs, func(e domain.EnvRef) bool { return e.Project == project && e.Name == name })
-				if !carried && !slices.Contains(w.EnvNames, name) && !slices.Contains(hidden, name) {
-					hidden = append(hidden, name)
-				}
-			}
+			hidden = uncarriedNames(hidden, held.Where.EnvNames, project, refs, w.EnvNames)
 		}
 	}
-	if len(hidden) == 0 {
-		return nil
-	}
-	slices.Sort(hidden)
-	return &detailErr{err: ErrRuleUnmatchedNamesDropped, detail: "this principal's rules except environment names no environment of these projects carries yet (" +
-		strings.Join(hidden, ", ") + "); send the rule's environments as names (API revision 22) to keep or drop them explicitly"}
+	return namesDropped("this principal's rules except", hidden)
 }
