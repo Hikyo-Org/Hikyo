@@ -31,20 +31,41 @@ func ownedByThisUser(directory string) error {
 	return nil
 }
 
+// folder opens the peer folder without following a link and returns it only if it is a folder of
+// the service user. The repair and the inspection work through this descriptor, so a folder
+// swapped for a link after it was opened is never followed.
+func (p Peer) folder() (int, error) {
+	fd, err := unix.Open(p.Directory, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if errors.Is(err, unix.ENOENT) {
+		return -1, &os.PathError{Op: "open", Path: p.Directory, Err: err}
+	} else if err != nil {
+		return -1, fmt.Errorf("%s is not a folder owned by %s: %w", p.Directory, p.Owner, err)
+	}
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		_ = unix.Close(fd)
+		return -1, err
+	}
+	if stat.Mode&unix.S_IFMT != unix.S_IFDIR || int(stat.Uid) != p.UID {
+		_ = unix.Close(fd)
+		return -1, fmt.Errorf("%s is not a folder owned by %s", p.Directory, p.Owner)
+	}
+	return fd, nil
+}
+
 // inspect requires the folder and every revocation file in it to be the service user's,
 // without following links.
 func (p Peer) inspect() error {
-	var stat unix.Stat_t
-	if err := unix.Lstat(p.Directory, &stat); err != nil {
+	dir, err := p.folder()
+	if err != nil {
 		return err
 	}
-	if stat.Mode&unix.S_IFMT != unix.S_IFDIR || int(stat.Uid) != p.UID {
-		return fmt.Errorf("%s is not a folder owned by %s", p.Directory, p.Owner)
-	}
+	defer func() { _ = unix.Close(dir) }()
 	var foreign, odd []string
 	for _, name := range []string{storeFile, floorFile, lockFile} {
 		path := filepath.Join(p.Directory, name)
-		if err := unix.Lstat(path, &stat); errors.Is(err, unix.ENOENT) {
+		var stat unix.Stat_t
+		if err := unix.Fstatat(dir, name, &stat, unix.AT_SYMLINK_NOFOLLOW); errors.Is(err, unix.ENOENT) {
 			continue
 		} else if err != nil {
 			return err
@@ -58,7 +79,7 @@ func (p Peer) inspect() error {
 	}
 	var handable, byHand []string
 	for _, path := range foreign {
-		if file, err := ownState(path); err == nil {
+		if file, err := ownState(dir, path); err == nil {
 			_ = file.Close()
 			handable = append(handable, path)
 		} else {
@@ -85,14 +106,15 @@ func (p Peer) inspect() error {
 // repair offers Repair this program's own state files in the peer folder (see ownState), in a
 // folder of the service user.
 func (p Peer) repair() error {
-	var stat unix.Stat_t
-	if err := unix.Lstat(p.Directory, &stat); err != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR || int(stat.Uid) != p.UID {
+	dir, err := p.folder()
+	if err != nil {
 		return nil // inspect refuses
 	}
+	defer func() { _ = unix.Close(dir) }()
 	var own []string
 	for _, name := range []string{storeFile, floorFile, lockFile} {
 		path := filepath.Join(p.Directory, name)
-		if file, err := ownState(path); err == nil {
+		if file, err := ownState(dir, path); err == nil {
 			_ = file.Close()
 			own = append(own, path)
 		}
@@ -103,7 +125,7 @@ func (p Peer) repair() error {
 	return p.Repair(own, func() ([]string, error) {
 		var changed []string
 		for _, path := range own {
-			if err := p.handOver(path); err != nil {
+			if err := p.handOver(dir, path); err != nil {
 				return changed, err
 			}
 			changed = append(changed, path)
@@ -114,8 +136,8 @@ func (p Peer) repair() error {
 
 // handOver gives one file to the service user through the descriptor ownState checked, so a
 // file swapped in after the listing is refused rather than changed.
-func (p Peer) handOver(path string) error {
-	file, err := ownState(path)
+func (p Peer) handOver(dir int, path string) error {
+	file, err := ownState(dir, path)
 	if err != nil {
 		return fmt.Errorf("%s changed before it could be handed to %s: %w", path, p.Owner, err)
 	}
@@ -126,12 +148,13 @@ func (p Peer) handOver(path string) error {
 	return file.Chown(p.UID, p.GID)
 }
 
-// ownState opens a revocation file without following a link or waiting on a pipe and returns
-// it only if it is this program's own state: a regular file of this program's user with one
-// link and the content its name requires (an empty lock, or a store or floor that parses
-// strictly). The service user names the files in its folder, so a name alone proves nothing.
-func ownState(path string) (*os.File, error) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+// ownState opens a revocation file in the folder dir (path names it there) without following a
+// link or waiting on a pipe and returns it only if it is this program's own state: a regular file
+// of this program's user with one link and the content its name requires (an empty lock, or a
+// store or floor that parses strictly). The service user names the files in its folder, so a
+// name alone proves nothing.
+func ownState(dir int, path string) (*os.File, error) {
+	fd, err := unix.Openat(dir, filepath.Base(path), unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}

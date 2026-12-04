@@ -339,3 +339,77 @@ func TestAFileSwappedBeforeTheHandOverIsNotChanged(t *testing.T) {
 		t.Errorf("the root file behind the swapped name changed: uid %d mode %v", uid, mode)
 	}
 }
+
+// The service user may also swap the whole folder for a link, here to root's private revocation
+// folder, between the listing and the hand-over. That takes write access to the folder's parent,
+// which `hikyo upgrade` refuses on a validated host before the check. The hand-over works through
+// the folder it listed, so root's private files keep their owner and mode, and the check refuses
+// the link.
+func TestAFolderSwappedForALinkBeforeTheHandOverIsNotFollowed(t *testing.T) {
+	l := newLeftover(t, 1)
+	private := t.TempDir()
+	mine := bridgerevocation.Checker{Mode: bridgerevocation.Online, Fetcher: l.fetcher, Directory: private, Now: func() time.Time { return testNow }}
+	if _, err := mine.Check(t.Context(), l.f.Snapshot(t)); err != nil {
+		t.Fatal(err)
+	}
+	modes := map[string]os.FileMode{}
+	for _, name := range stateFiles {
+		_, modes[name] = owner(t, filepath.Join(private, name))
+	}
+	l.before = func() {
+		if err := errorsJoin(os.Rename(l.service, l.service+".away"), os.Symlink(private, l.service)); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := l.check(t, 1, true, true); err == nil || !strings.Contains(err.Error(), "is not a folder owned by hikyo:hikyo") {
+		t.Errorf("the link in place of the folder was not refused: %v", err)
+	}
+	for _, name := range stateFiles {
+		if uid, mode := owner(t, filepath.Join(private, name)); uid != 0 || mode != modes[name] {
+			t.Errorf("root's private %s behind the swapped folder changed: uid %d mode %v", name, uid, mode)
+		}
+	}
+}
+
+// The same swap without root: this user is root and the service user at once, and the link
+// points to another folder of this user's state at mode 0640. That folder is not touched.
+func TestAHandOverDoesNotFollowAFolderSwappedForALink(t *testing.T) {
+	f := testfixture.New(t)
+	fetcher := &scripted{}
+	fetcher.list, fetcher.signature = signedList(t, f, 1)
+	state := func() string {
+		t.Helper()
+		directory := filepath.Join(t.TempDir(), "folder")
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		checker := bridgerevocation.Checker{Mode: bridgerevocation.Online, Fetcher: fetcher, Directory: directory, Now: func() time.Time { return testNow }}
+		if _, err := checker.Check(t.Context(), f.Snapshot(t)); err != nil {
+			t.Fatal(err)
+		}
+		return directory
+	}
+	service, private := state(), state()
+	for _, name := range stateFiles {
+		if err := os.Chmod(filepath.Join(private, name), 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	peer := &bridgerevocation.Peer{Directory: service, UID: os.Geteuid(), GID: os.Getegid(), Owner: "hikyo:hikyo"}
+	peer.Repair = func(_ []string, handOver func() ([]string, error)) error {
+		if err := errorsJoin(os.Rename(service, service+".away"), os.Symlink(private, service)); err != nil {
+			return err
+		}
+		_, err := handOver()
+		return err
+	}
+	root := bridgerevocation.Checker{Mode: bridgerevocation.Online, Fetcher: fetcher, Directory: t.TempDir(), Now: func() time.Time { return testNow }, Peer: peer}
+	if _, err := root.Check(t.Context(), f.Snapshot(t)); err == nil || !strings.Contains(err.Error(), "is not a folder owned by hikyo:hikyo") {
+		t.Errorf("the link in place of the folder was not refused: %v", err)
+	}
+	for _, name := range stateFiles {
+		if _, mode := owner(t, filepath.Join(private, name)); mode != 0o640 {
+			t.Errorf("%s behind the swapped folder changed to %v", name, mode)
+		}
+	}
+}
