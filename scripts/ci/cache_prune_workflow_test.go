@@ -236,8 +236,12 @@ func requireCachePruneBehavior(script string) error {
 		return fmt.Errorf("api calls %v: want one paged listing and one delete each", calls)
 	}
 	// An entry that is already gone is success; any other failure is not.
-	if got, _, err := runCachePrune(script, cachePrunePages(), "3", ""); err != nil || len(got) != 9 {
-		return fmt.Errorf("a 404 on delete must count as deleted and the rest still go: %v %w", got, err)
+	got, _, err := runCachePrune(script, cachePrunePages(), "3", "")
+	if err != nil {
+		return fmt.Errorf("a 404 on delete must count as deleted and the rest still go: %w", err)
+	}
+	if len(got) != 9 {
+		return fmt.Errorf("a 404 on delete must count as deleted and the rest still go: %v", got)
 	}
 	if _, _, err := runCachePrune(script, cachePrunePages(), "", "3"); err == nil {
 		return fmt.Errorf("a failed delete must fail the job")
@@ -248,8 +252,12 @@ func requireCachePruneBehavior(script string) error {
 		many = append(many, apiCacheEntry{ID: 1000 + i, Ref: "refs/heads/main", Key: fmt.Sprintf("go-mod-v2-Linux-%064x", i),
 			Created: fmt.Sprintf("2026-10-01T00:%02d:%02dZ", i/60, i%60), Accessed: "2026-11-25T18:00:00Z"})
 	}
-	if got, _, err := runCachePrune(script, [][]apiCacheEntry{many}, "", ""); err != nil || len(got) != 100 {
-		return fmt.Errorf("one run must delete at most 100 entries, got %d: %w", len(got), err)
+	got, _, err = runCachePrune(script, [][]apiCacheEntry{many}, "", "")
+	if err != nil {
+		return fmt.Errorf("one run must delete at most 100 entries: %w", err)
+	}
+	if len(got) != 100 {
+		return fmt.Errorf("one run must delete at most 100 entries, got %d", len(got))
 	}
 	return nil
 }
@@ -457,8 +465,12 @@ func requireHeadroomBehavior(script string) error {
 		return fmt.Errorf("headroom for the race seed deleted %v, want %v", got, want)
 	}
 	// Without a save to make room for, only what is dead goes.
-	if got, _, err := runCachePrune(script, headroomPages(), "", ""); err != nil || !reflect.DeepEqual(got, []int{1}) {
-		return fmt.Errorf("without HEADROOM_PREFIXES the prune deletes %v, want [1]: %w", got, err)
+	got, _, err = runCachePrune(script, headroomPages(), "", "")
+	if err != nil {
+		return fmt.Errorf("without HEADROOM_PREFIXES the prune failed: %w", err)
+	}
+	if !reflect.DeepEqual(got, []int{1}) {
+		return fmt.Errorf("without HEADROOM_PREFIXES the prune deletes %v, want [1]", got)
 	}
 	// A save larger than everything that may go: the whole order, never a newest seed (2, 4, 5, 11, 12) and
 	// never an unfamilied feedback seed (6).
@@ -479,8 +491,12 @@ func requireHeadroomBehavior(script string) error {
 	for i, e := range bumped[0] {
 		bumped[0][i].Key = strings.ReplaceAll(e.Key, "ubuntu26", "ubuntu24")
 	}
-	if got, _, err := runCachePrune(script, bumped, "", "", race); err != nil || !reflect.DeepEqual(got, []int{1, 3, 7}) {
-		return fmt.Errorf("a lane of the old runner image must still size the save: %v %w", got, err)
+	got, _, err = runCachePrune(script, bumped, "", "", race)
+	if err != nil {
+		return fmt.Errorf("a lane of the old runner image must still size the save: %w", err)
+	}
+	if !reflect.DeepEqual(got, []int{1, 3, 7}) {
+		return fmt.Errorf("a lane of the old runner image must still size the save: %v", got)
 	}
 	// A skip key may hold one star for a part the caller cannot compute, and several keys skip only together.
 	for _, tc := range []struct {
@@ -494,17 +510,29 @@ func requireHeadroomBehavior(script string) error {
 		{"every key exists", "go-race-v2-Linux-X64-*-" + strings.Repeat("b", 64) + " go-lintdriver-v2-Linux-X64-ubuntu26-" + strings.Repeat("a", 64) + "-2026-W48", []int{1}},
 		{"one key missing", "go-race-v2-Linux-X64-*-" + strings.Repeat("b", 64) + " go-lintdriver-v2-Linux-X64-ubuntu26-" + strings.Repeat("d", 64) + "-2026-W48", []int{1, 3, 7}},
 	} {
-		if got, _, err := runCachePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY="+tc.skip); err != nil || !reflect.DeepEqual(got, tc.want) {
-			return fmt.Errorf("skip keys, %s: deleted %v, want %v: %w", tc.name, got, tc.want, err)
+		got, _, err = runCachePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY="+tc.skip)
+		if err != nil {
+			return fmt.Errorf("skip keys, %s: %w", tc.name, err)
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			return fmt.Errorf("skip keys, %s: deleted %v, want %v", tc.name, got, tc.want)
 		}
 	}
 	// A save that will be a hit needs no room: the exact key exists on main (id 2's key), so nothing beyond the dead goes.
-	if got, _, err := runCachePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY=go-race-v2-Linux-X64-ubuntu26-"+strings.Repeat("b", 64)); err != nil || !reflect.DeepEqual(got, []int{1}) {
-		return fmt.Errorf("an existing exact key must skip the headroom: %v %w", got, err)
+	got, _, err = runCachePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY=go-race-v2-Linux-X64-ubuntu26-"+strings.Repeat("b", 64))
+	if err != nil {
+		return fmt.Errorf("an existing exact key must skip the headroom: %w", err)
+	}
+	if !reflect.DeepEqual(got, []int{1}) {
+		return fmt.Errorf("an existing exact key must skip the headroom: %v", got)
 	}
 	// ... but only on main: the same key on a branch is not this save's hit.
-	if got, _, err := runCachePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY=go-race-v2-Linux-X64-ubuntu26-"+strings.Repeat("c", 64)); err != nil || !reflect.DeepEqual(got, []int{1, 3, 7}) {
-		return fmt.Errorf("a key that exists only on a branch must not skip the headroom: %v %w", got, err)
+	got, _, err = runCachePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY=go-race-v2-Linux-X64-ubuntu26-"+strings.Repeat("c", 64))
+	if err != nil {
+		return fmt.Errorf("a key that exists only on a branch must not skip the headroom: %w", err)
+	}
+	if !reflect.DeepEqual(got, []int{1, 3, 7}) {
+		return fmt.Errorf("a key that exists only on a branch must not skip the headroom: %v", got)
 	}
 	return nil
 }
@@ -581,13 +609,13 @@ func TestCachePruneHeadroom(t *testing.T) {
 	}
 }
 
+// pnpmLockHash is ci.yml's key hash of the pnpm stores: the files whose change makes the weekly run save new ones.
+const pnpmLockHash = "${{ hashFiles('.nvmrc', 'web/package.json', 'web/pnpm-lock.yaml', 'web/pnpm-workspace.yaml', 'clients/ts/package.json', 'clients/ts/pnpm-lock.yaml', 'clients/ts/pnpm-workspace.yaml') }}"
+
 // requireCIMainHeadroom pins ci-main-headroom.yml, the one place that frees room for the weekly ci-main writers.
 // Their saves run in ci.yml's jobs, which run PR code in the pull-request workflows and so can never hold
 // actions: write; and ci-main.yml is a promotion-proof producer whose job inventory the source proof checks, so
 // the step lives in a workflow of its own that runs 45 minutes before ci-main's cron.
-// pnpmLockHash is ci.yml's key hash of the pnpm stores: the files whose change makes the weekly run save new ones.
-const pnpmLockHash = "${{ hashFiles('.nvmrc', 'web/package.json', 'web/pnpm-lock.yaml', 'web/pnpm-workspace.yaml', 'clients/ts/package.json', 'clients/ts/pnpm-lock.yaml', 'clients/ts/pnpm-workspace.yaml') }}"
-
 func requireCIMainHeadroom(workflow map[string]any) error {
 	jobs, _ := workflow["jobs"].(map[string]any)
 	if len(jobs) != 1 {
@@ -771,5 +799,26 @@ func TestCIMainHeadroomWorkflow(t *testing.T) {
 				t.Fatal("accepted a ci-main headroom workflow outside its trust boundary")
 			}
 		})
+	}
+}
+
+// The skip keys of the headroom are only as good as pnpmLockHash: if ci.yml hashes another file, the
+// skip key never matches and the headroom sizes the stores every week.
+func TestPnpmLockHashMatchesCIPnpmStoreKeys(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := 0
+	for _, line := range strings.Split(string(raw), "\n") {
+		if key, ok := strings.CutPrefix(strings.TrimSpace(line), "key: pnpm-store-v2-"); ok {
+			keys++
+			if !strings.HasSuffix(key, "-"+pnpmLockHash) {
+				t.Errorf("ci.yml pnpm store key %q does not end in the hash list the headroom skip key uses", line)
+			}
+		}
+	}
+	if keys != 4 {
+		t.Fatalf("ci.yml has %d pnpm store keys, want 4 (two host, two playwright)", keys)
 	}
 }
