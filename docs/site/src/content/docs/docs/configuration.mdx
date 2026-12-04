@@ -297,7 +297,7 @@ including key rotation.
 Protocol 1 is deprecated. A new installation refuses a protocol 1 target,
 including the default when `protocol` is absent, so set `"protocol": 2` or `3`.
 An existing installation keeps it with a startup warning, and diagnostics report
-it as degraded from 180 days after the first start of a release with this rule.
+it as degraded from 2027-06-02, however late it upgrades.
 
 Adapter egress is public-address-only by default. To approve a private adapter
 origin (Forgejo or GitHub Enterprise Server), point `HIKYO_ADAPTER_EGRESS_POLICY_FILE` at a JSON object whose keys are

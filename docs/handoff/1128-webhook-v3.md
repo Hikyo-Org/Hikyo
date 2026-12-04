@@ -38,9 +38,9 @@ yet.
 ## Owner decisions
 
 1. **Deadline anchor.** DEC-05 counts 180 days from the first release containing
-   the rule. The build does not know that date, so the implementation counts
-   from the install's first start with migration 00100. Late upgraders get a
-   later date. Alternative: hardcode the release date once it is cut.
+   the rule. After review, every install uses one fixed date, 2027-06-02 (180
+   days from 2026-12-04, never later than DEC-05 allows), matching #1662. Move it
+   to the release date plus 180 days when the release is cut.
 2. **Rotation overlap** is capped at 30 days; the ADR only says bounded. The cap
    is checked when the receiver starts.
 3. **Key custody** is a file reference only. The managed secret sealed under the

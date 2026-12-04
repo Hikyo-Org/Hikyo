@@ -93,9 +93,9 @@ change by itself.
   activation, fails and names it.
 - An existing installation keeps working, logs a warning naming each protocol 1
   target at every activation, and shows the
-  `encrypted-webhook-protocol-1` diagnostic as a warning. 180 days after the
-  installation first ran a release with this rule, the diagnostic becomes an
-  error and reads "degraded". Delivery is not cut off.
+  `encrypted-webhook-protocol-1` diagnostic as a warning. From 2027-06-02 (180
+  days after the first release with this rule, whenever an installation
+  upgrades), the diagnostic becomes an error and reads "degraded". Delivery is not cut off.
 - Secrets that already crossed protocol 1 are rotation targets (ADR DEC-22).
 
 ## Troubleshooting

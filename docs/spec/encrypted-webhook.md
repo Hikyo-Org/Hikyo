@@ -696,9 +696,9 @@ SHA-256 of the **version 3** request body), `mac` (base64 of 32 bytes).
 - An **existing install** keeps protocol 1, logs a warning naming the targets at
   every activation, and reports the diagnostic
   `encrypted-webhook-protocol-1`: severity `warn`, then `error` with "degraded"
-  from 180 days after the install first ran a release with this rule. DEC-05
-  counts from the first release that contains the rule; an install that upgrades
-  later gets a correspondingly later date.
+  from 2027-06-02. DEC-05 counts 180 days from the first release that contains
+  the rule, for every install alike; the date is set no later than that and is
+  moved to the release date plus 180 days when the release is cut.
 
 ### 12.9 Published vectors
 

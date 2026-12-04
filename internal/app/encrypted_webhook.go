@@ -53,8 +53,12 @@ func activateEncryptedWebhookEndpoints(cfg *config.EncryptedWebhookConfig) (encr
 	return out, nil
 }
 
-// protocol1DeadlineAfter is the DEC-05 grace period of an existing install.
-const protocol1DeadlineAfter = 180 * 24 * time.Hour
+// protocol1DegradedAfter is the DEC-05 deadline for an existing install: 180
+// days after the first release with this rule. One date for every install, so a
+// late upgrade does not extend it.
+// shortcut: 180 days from 2026-12-04, which is no later than the release date
+// allows; set it to that release date plus 180 days when the release is cut.
+var protocol1DegradedAfter = time.Date(2027, time.June, 2, 0, 0, 0, 0, time.UTC)
 
 // checkProtocol1Webhooks applies the protocol 1 deprecation (DEC-25) to an
 // activated registry: a new install refuses it, an existing install warns at
@@ -79,7 +83,7 @@ func checkProtocol1Webhooks(ctx context.Context, cfg *config.EncryptedWebhookCon
 	if profile.Fresh {
 		return nil, fmt.Errorf("encrypted webhook: protocol 1 is deprecated and a new installation refuses it: set protocol 2 or 3 on targets %s", strings.Join(ids, ", "))
 	}
-	legacy := &service.Protocol1Webhooks{Targets: len(ids), DegradedAfter: profile.RecordedAt.Add(protocol1DeadlineAfter)}
+	legacy := &service.Protocol1Webhooks{Targets: len(ids), DegradedAfter: protocol1DegradedAfter}
 	log.Warn("encrypted webhook protocol 1 is deprecated; move these targets to protocol 3",
 		"targets", ids, "degraded_after", legacy.DegradedAfter.UTC().Format(time.DateOnly))
 	return legacy, nil

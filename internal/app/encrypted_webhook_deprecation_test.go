@@ -27,7 +27,8 @@ func TestCheckProtocol1Webhooks(t *testing.T) {
 	if _, _, _, err := run(cfg, store.InstallProfile{Fresh: true, RecordedAt: recorded}, nil); err == nil || !strings.Contains(err.Error(), "old") || strings.Contains(err.Error(), "new,") {
 		t.Fatalf("new install = %v, want a refusal naming the protocol 1 target", err)
 	}
-	log, targets, deadline, err := run(cfg, store.InstallProfile{RecordedAt: recorded}, nil)
+	// A late upgrade gets the same deadline: DEC-05 anchors on the release.
+	log, targets, deadline, err := run(cfg, store.InstallProfile{RecordedAt: recorded.AddDate(1, 0, 0)}, nil)
 	if err != nil || targets != 1 || !deadline.Equal(recorded.AddDate(0, 0, 180)) || !strings.Contains(log, "level=WARN") || !strings.Contains(log, "2027-06-02") {
 		t.Fatalf("existing install = %d %v %v %q", targets, deadline, err, log)
 	}
