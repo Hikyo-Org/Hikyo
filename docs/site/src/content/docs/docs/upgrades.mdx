@@ -327,6 +327,19 @@ sequence, or to a different release at the same sequence. Restarting the release
 you already run is allowed. Updates are never frozen: a new release only needs a
 new approval.
 
+Remove digests you have upgraded past from `HIKYO_RELEASE_APPROVED_SHA256`. The
+list holds at most 64, and while an old release stays approved, a host with no
+remembered release (see [below](#where-each-path-reads-the-settings)) can still
+be moved back to it by `install.sh` or the nightly bridge.
+
+Upgrading an ECS or host-run Kubernetes coordinator is a breaking change: it
+refuses updates until its posture is stated. Before the next run, create
+`/etc/hikyo/security-maintenance.env` (owned by root, mode 0600) with
+`HIKYO_RELEASE_TRUST=compat` or your strict settings, copy the current
+`hikyo-security-maintenance.service` over the installed unit, and run
+`sudo systemctl daemon-reload`. Do not set these variables there for a native or
+Compose coordinator.
+
 ### Confirm a fingerprint or digest
 
 No online channel is unforgeable once classical public-key signatures can be
@@ -346,7 +359,7 @@ under the known trust-anchor bootstrap limit (exception E-11).
 | `sudo hikyo upgrade` and the native security coordinator | The managed server's environment file | PQ or approved digest |
 | `hikyo update` | The CLI process environment | PQ or approved digest |
 | Compose security maintenance | The deployment's `environment_file` (`/etc/hikyo/install.env` in the shipped recipe) | PQ or approved digest |
-| ECS and host-run Kubernetes security maintenance | The coordinator's environment (`/etc/hikyo/security-maintenance.env` for the shipped unit). Updates are refused until it sets `HIKYO_RELEASE_TRUST` or pins a root. | PQ or approved digest |
+| ECS and host-run Kubernetes security maintenance | The coordinator's environment (`/etc/hikyo/security-maintenance.env`, root-owned, mode 0600, for the shipped unit). Updates are refused until it sets `HIKYO_RELEASE_TRUST` or pins a root. | PQ or approved digest |
 | In-cluster Kubernetes security maintenance | The coordinator pod's environment. The chart sets none, so it runs `compat`. | PQ or approved digest |
 | Security feed publishing | The process environment | PQ or approved digest |
 | `install.sh` | Variables set for the script | Approved digest only |
@@ -356,8 +369,12 @@ The two shell scripts cannot verify PQ signatures, so with a pinned root they
 still need the approved digest. Nightlies and older releases signed with a
 maintainer key have no PQ signer and are always approved by digest. The Helm chart
 has no values for these settings; set them on the container environment yourself.
-The coordinator does not copy the server's settings on ECS or Kubernetes: state
-them for both. Every `security-maintenance run` logs a warning while its posture
+`/etc/hikyo/security-maintenance.env` is for ECS and host-run Kubernetes only,
+and must be owned by root with mode 0600. A native or Compose coordinator refuses
+to prepare a release when its own environment sets any release trust variable, and
+Compose commands never inherit them: set them in the deployment's environment
+file. The coordinator does not copy the server's settings on ECS or Kubernetes:
+state them for both. Every `security-maintenance run` logs a warning while its posture
 is `compat` or cannot be read.
 
 `install.sh` and the nightly bridge compare an approved digest with the releases

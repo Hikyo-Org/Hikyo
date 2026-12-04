@@ -194,7 +194,7 @@ func readBounded(path string, limit int64) ([]byte, error) {
 	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err == nil && int64(len(raw)) > limit {
-		err = errors.New("status exceeds its size bound")
+		err = errors.New("file exceeds its size bound")
 	}
 	return raw, err
 }

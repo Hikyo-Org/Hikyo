@@ -80,9 +80,11 @@ state_dir=${HIKYO_STATE_DIR:-"${XDG_STATE_HOME:-"$HOME/.local/state"}/hikyo"}
 case "$state_dir" in /*) ;; *) fail 'the state directory must be absolute' ;; esac
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-install.XXXXXX")
 staged=''
+staged_mark=''
 cleanup() {
 	rm -rf "$scratch"
 	[ -z "$staged" ] || rm -f "$staged"
+	[ -z "$staged_mark" ] || rm -f "$staged_mark"
 }
 trap cleanup EXIT HUP INT TERM
 
@@ -242,10 +244,11 @@ LC_ALL=C tar -xOf "$scratch/archive.tar" hikyo >"$scratch/hikyo" || fail 'cannot
 if [ "$strict" = 1 ]; then
 	printf '{"sequence":%s,"manifest_sha256":"%s"}\n' "$sequence" "$manifest_sha" >"$scratch/installed.json"
 	# Staged and renamed: a truncated mark would refuse every later strict install.
-	if ! cp "$scratch/installed.json" "$installed_mark.new" || ! mv -f "$installed_mark.new" "$installed_mark"; then
-		rm -f "$installed_mark.new"
+	staged_mark=$(mktemp "$state_dir/.installed.XXXXXX") || fail 'cannot remember the installed release'
+	if ! cp "$scratch/installed.json" "$staged_mark" || ! mv -f "$staged_mark" "$installed_mark"; then
 		fail 'cannot remember the installed release'
 	fi
+	staged_mark=''
 fi
 mkdir -p "$install_dir"
 # Publish the way internal/selfupdate/replace_unix.go does: stage beside the

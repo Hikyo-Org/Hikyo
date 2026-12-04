@@ -58,7 +58,7 @@ trap 'exit 143' TERM HUP
 # environment file is read as `hikyo upgrade` reads it; variables passed through
 # sudo can only add to it.
 cat >"$scratch/trust.py" <<'PY'
-import json, os, shlex, sys
+import json, os, re, shlex, sys
 
 def fail(message):
     raise SystemExit('hikyo upgrade bootstrap: ' + message)
@@ -92,8 +92,9 @@ for line in lines:
     if key.startswith(('#', ';')):
         continue
     if key not in keys:
-        # A spelling this reader would skip must not pass for an unset posture.
-        if any(name in key for name in keys):
+        # A spelling this reader would skip (`export K=v`, `K: v`, `K v`), which
+        # `hikyo upgrade` refuses, must not pass for an unset posture.
+        if any(word in keys for word in re.split(r'[^A-Za-z0-9_]+', key)):
             fail('unsupported release trust assignment in ' + environment)
         continue
     if value[:1] in ('"', "'") and len(value) > 1 and value[-1] == value[0]:

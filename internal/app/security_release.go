@@ -15,6 +15,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
+	"github.com/Hikyo-Org/hikyo/internal/securitydeployment"
 	"github.com/Hikyo-Org/hikyo/internal/securitymaintenance"
 	"github.com/Hikyo-Org/hikyo/internal/selfupdate"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
@@ -105,9 +106,14 @@ func hostReleaseTrust(host interface{ Environment() map[string]string }) (releas
 	return releasetrust.ReleaseTrustSettingsFrom(func(key string) string { return environment[key] }), nil
 }
 
+// coordinatorEnvironmentFile is what the shipped unit loads. A variable only so
+// that tests can point it elsewhere.
+var coordinatorEnvironmentFile = "/etc/hikyo/security-maintenance.env"
+
 // coordinatorReleaseTrust is the posture the maintenance coordinator applies. Its
-// unit starts with an empty environment, so Compose and native installations are
-// read from their own environment file. ECS and a host-run Kubernetes coordinator
+// Compose and native installations are read from their own environment file, and
+// a posture in the coordinator's environment is refused there: the server would
+// not see it. ECS and a host-run Kubernetes coordinator
 // have no such file: an unstated posture there was never read, and is refused
 // rather than taken for compat. The in-cluster pod environment is the chart's own.
 func coordinatorReleaseTrust(c SecurityMaintenanceConfiguration, getenv func(string) string) (releasetrust.ReleaseTrustSettings, error) {
@@ -118,15 +124,30 @@ func coordinatorReleaseTrust(c SecurityMaintenanceConfiguration, getenv func(str
 		if err != nil {
 			return none, fmt.Errorf("release trust: %w", err)
 		}
-		return fileReleaseTrust(native.EnvironmentFile)
+		return deploymentReleaseTrust(native.EnvironmentFile, getenv)
 	case c.Kind == "compose" && c.Deployment != nil && c.Deployment.Compose != nil:
-		return fileReleaseTrust(c.Deployment.Compose.EnvironmentFile)
+		return deploymentReleaseTrust(c.Deployment.Compose.EnvironmentFile, getenv)
+	}
+	if !c.inCluster() {
+		// The unit loads this file if it exists, so only root may have written it.
+		if _, err := os.Lstat(coordinatorEnvironmentFile); !errors.Is(err, os.ErrNotExist) {
+			if err := securitydeployment.RequirePrivateFile(coordinatorEnvironmentFile); err != nil {
+				return none, fmt.Errorf("release trust: %w", err)
+			}
+		}
 	}
 	trust := releasetrust.ReleaseTrustSettingsFrom(getenv)
 	if !c.inCluster() && trust.Mode == "" && !trust.Pinned() {
-		return none, errors.New("release trust: this coordinator's environment states no posture; set HIKYO_RELEASE_TRUST (compat or strict) or pin a PQ root in /etc/hikyo/security-maintenance.env")
+		return none, fmt.Errorf("release trust: this coordinator's environment states no posture; set HIKYO_RELEASE_TRUST (compat or strict) or pin a PQ root in %s", coordinatorEnvironmentFile)
 	}
 	return trust, nil
+}
+
+func deploymentReleaseTrust(path string, getenv func(string) string) (releasetrust.ReleaseTrustSettings, error) {
+	if releasetrust.ReleaseTrustSettingsFrom(getenv) != (releasetrust.ReleaseTrustSettings{}) {
+		return releasetrust.ReleaseTrustSettings{}, fmt.Errorf("release trust: the coordinator's environment sets one of %s; remove it there (for example from %s) and set them in %s", strings.Join(releasetrust.ReleaseTrustKeys, ", "), coordinatorEnvironmentFile, path)
+	}
+	return fileReleaseTrust(path)
 }
 
 func fileReleaseTrust(path string) (releasetrust.ReleaseTrustSettings, error) {

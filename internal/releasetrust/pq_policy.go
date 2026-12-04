@@ -41,6 +41,9 @@ type ReleaseTrustSettings struct {
 	ApprovedSHA256 string // HIKYO_RELEASE_APPROVED_SHA256, comma-separated manifest digests
 }
 
+// ReleaseTrustKeys names every variable ReleaseTrustSettingsFrom reads.
+var ReleaseTrustKeys = []string{"HIKYO_RELEASE_TRUST", "HIKYO_PQ_ROOT_FILE", "HIKYO_PQ_ROOT_SHA256", "HIKYO_PQ_EVIDENCE_DIR", "HIKYO_RELEASE_APPROVED_SHA256"}
+
 func ReleaseTrustSettingsFrom(getenv func(string) string) ReleaseTrustSettings {
 	return ReleaseTrustSettings{
 		Mode:           getenv("HIKYO_RELEASE_TRUST"),

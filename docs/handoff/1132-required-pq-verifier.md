@@ -55,6 +55,15 @@ says no shipping path calls the verifiers, this one supersedes it.
   PQ floor.
 - A PQ-signed release can no longer go below the installed one, and a missing
   `HIKYO_PQ_EVIDENCE_DIR` is refused.
-- Not done: the coordinator does not compare its posture with the server
-  container's own settings on ECS or Kubernetes, and the chart has no values.
-  The DEC-05 and DEC-14 ADR wording is left to the parent task.
+- Native and Compose coordinators refuse release trust variables in their own
+  environment, and coordinator child processes never inherit them.
+  `security-maintenance.env` must be root-owned, mode 0600.
+- Not done:
+  - (a) The chart coordinator cannot run `strict`, and the chart has no values
+    (#1665).
+  - (b) The coordinator does not compare its posture with the server container's
+    own settings on ECS or Kubernetes (#1666).
+  - (c) `sudo hikyo upgrade` writes no installed-release mark (#1667).
+  - (d) `install.sh`, self-update and the PQ floor do not serialize their writes
+    (#1668).
+  - The DEC-05 and DEC-14 ADR wording is left to the parent task.

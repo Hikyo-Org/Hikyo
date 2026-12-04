@@ -399,7 +399,11 @@ every release it prepares. Where it reads the settings depends on the kind:
   read-only at the identical paths. Refresh `/etc/hikyo/compose.yaml` from this
   recipe if you installed an earlier copy.
 - ECS and a Kubernetes coordinator on a separate host: its own environment. The
-  shipped unit loads `/etc/hikyo/security-maintenance.env` (root, mode 0600).
+  shipped unit loads `/etc/hikyo/security-maintenance.env`. The file must be owned
+  by root with mode 0600, or updates are refused. It is for these two
+  coordinators only: a native or Compose coordinator refuses to prepare a release
+  when its own environment sets any release trust variable, and Compose commands
+  never inherit them.
   Updates are refused until `HIKYO_RELEASE_TRUST` is set there or a PQ root is
   pinned; `compat` must be stated. Set the server's settings separately. When you
   run `enroll`, `run` or the install script by hand, pass the same variables

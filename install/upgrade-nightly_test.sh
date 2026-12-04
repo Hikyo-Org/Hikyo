@@ -528,8 +528,13 @@ class BootstrapBoundaries(unittest.TestCase):
             self.assertNotEqual(self.strict_gate(variables).returncode, 0)
         environment.write_text('HIKYO_RELEASE_TRUST=compat\n')
         self.assertNotEqual(self.strict_gate({'HIKYO_RELEASE_TRUST': 'strict'}).returncode, 0)
-        environment.write_text('export HIKYO_RELEASE_TRUST=strict\n')
-        self.assertNotEqual(self.strict_gate({}).returncode, 0)
+        for line in ('export HIKYO_RELEASE_TRUST=strict', 'HIKYO_RELEASE_TRUST: strict', 'HIKYO_RELEASE_TRUST strict', '\ufeffHIKYO_RELEASE_TRUST=strict', '"HIKYO_RELEASE_TRUST"=strict'):
+            environment.write_text(line + '\nHIKYO_RELEASE_APPROVED_SHA256=' + approved + '\n')
+            self.assertIn('unsupported release trust assignment', self.strict_gate({}).stderr, line)
+        # Only the exact names are release trust settings.
+        environment.write_text('HIKYO_RELEASE_TRUST_STATE=x\nexport HIKYO_PQ_ROOT_FILE_BACKUP=y\nHIKYO_RELEASE_TRUST=strict\nHIKYO_RELEASE_APPROVED_SHA256=' + approved + '\n')
+        result = self.strict_gate({})
+        self.assertEqual(result.returncode, 0, result.stderr)
         environment.write_text('# HIKYO_RELEASE_TRUST=strict\nHIKYO_RELEASE_TRUST=strict\nHIKYO_RELEASE_APPROVED_SHA256=' + approved + '\n')
         mark = self.root / 'root/.local/state/hikyo/release-trust-installed.json'
         mark.parent.mkdir(parents=True, exist_ok=True)

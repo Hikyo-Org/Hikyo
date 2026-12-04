@@ -3,8 +3,11 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/securitydeployment"
 )
 
@@ -21,6 +24,22 @@ func TestCoordinatorReleaseTrustIsNeverCompatFromAnUnreadEnvironment(t *testing.
 	if trust, err := coordinatorReleaseTrust(compose, empty); err != nil || !trust.Pinned() {
 		t.Fatalf("the deployment's pin was lost: %+v %v", trust, err)
 	}
+	set := func(key string) func(string) string {
+		return func(asked string) string {
+			if asked == key {
+				return "x"
+			}
+			return ""
+		}
+	}
+	for _, key := range releasetrust.ReleaseTrustKeys {
+		if _, err := coordinatorReleaseTrust(compose, set(key)); err == nil || !strings.Contains(err.Error(), file) {
+			t.Fatalf("%s in the coordinator's environment was accepted: %v", key, err)
+		}
+	}
+	previous := coordinatorEnvironmentFile
+	t.Cleanup(func() { coordinatorEnvironmentFile = previous })
+	coordinatorEnvironmentFile = filepath.Join(t.TempDir(), "absent.env")
 	ecs := SecurityMaintenanceConfiguration{Kind: "ecs"}
 	if _, err := coordinatorReleaseTrust(ecs, empty); err == nil {
 		t.Fatal("an unstated ECS posture passed for compat")
@@ -37,5 +56,26 @@ func TestCoordinatorReleaseTrustIsNeverCompatFromAnUnreadEnvironment(t *testing.
 	inCluster := SecurityMaintenanceConfiguration{Kind: "kubernetes", Deployment: &securitydeployment.Config{Kubernetes: &securitydeployment.KubernetesConfig{}}}
 	if _, err := coordinatorReleaseTrust(inCluster, empty); err != nil {
 		t.Fatalf("the chart coordinator's own environment was refused: %v", err)
+	}
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		return
+	}
+	// The ownership walk refuses symlinks, which macOS temporary directories are behind.
+	directory, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	coordinatorEnvironmentFile = filepath.Join(directory, "security-maintenance.env")
+	if err := os.WriteFile(coordinatorEnvironmentFile, []byte("HIKYO_RELEASE_TRUST=compat\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for mode, accepted := range map[os.FileMode]bool{0o600: true, 0o620: false, 0o602: false, 0o644: false} {
+		// Chmod, because the umask masks WriteFile's mode.
+		if err := os.Chmod(coordinatorEnvironmentFile, mode); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := coordinatorReleaseTrust(ecs, stated); (err == nil) != accepted {
+			t.Fatalf("coordinator environment file mode %04o: %v", mode, err)
+		}
 	}
 }
