@@ -20,21 +20,25 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/module-origins.XXXXXX")
 trap 'chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 mkdir "$tmp/work" "$tmp/results"
 
+# Every go.sum record of a commit, never of the working tree, which an earlier
+# job step could have rewritten. Go accepts CRLF and an unterminated last line.
+pins() {
+	git ls-tree -r -z --name-only "$1" >"$tmp/tree"
+	: >"$tmp/raw"
+	while IFS= read -r -d '' file; do
+		case "$file" in
+			go.sum | */go.sum)
+				git show "$1:$file" >>"$tmp/raw"
+				printf '\n' >>"$tmp/raw"
+				;;
+		esac
+	done <"$tmp/tree"
+	tr -d '\r' <"$tmp/raw" | LC_ALL=C sort -u
+}
+
 # A pin already present in any base go.sum is not new, wherever it moves to.
-git ls-tree -r -z --name-only "$base" >"$tmp/base-tree"
-: >"$tmp/base-raw"
-while IFS= read -r -d '' file; do
-	case "$file" in
-		go.sum | */go.sum) git show "$base:$file" >>"$tmp/base-raw" ;;
-	esac
-done <"$tmp/base-tree"
-git ls-files -z -- go.sum '*/go.sum' >"$tmp/head-files"
-: >"$tmp/head-raw"
-while IFS= read -r -d '' file; do
-	cat -- "$file" >>"$tmp/head-raw"
-done <"$tmp/head-files"
-LC_ALL=C sort -u "$tmp/base-raw" >"$tmp/base"
-LC_ALL=C sort -u "$tmp/head-raw" >"$tmp/head"
+pins "$base" >"$tmp/base"
+pins HEAD >"$tmp/head"
 LC_ALL=C comm -13 "$tmp/base" "$tmp/head" >"$tmp/new"
 
 # Run from an empty directory with every ambient Go setting that could reroute
