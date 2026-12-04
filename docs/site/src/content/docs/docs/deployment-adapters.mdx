@@ -669,13 +669,14 @@ and `cmd/hikyo-receiver-example` is a reference receiver.
 arbitrary URL. The instance administrator lists receivers in the file named by
 `HIKYO_ENCRYPTED_WEBHOOK_FILE` (see [server configuration](/docs/configuration/)):
 
-1. The receiver operator runs `hikyo-receiver-example keygen -dir DIR`, which
-   writes the receiver's secret keys with mode `0600` and prints the public
-   `recipient_key` and `ack_key`.
-2. The receiver operator runs `hikyo-receiver-example fingerprint -origin
-   https://recv.example -recipient age1... -ack-key ed25519:... -generation 1`
-   and reads the result to the instance administrator over a separate,
-   trusted channel.
+1. The receiver operator runs `hikyo-receiver-example keygen -protocol 2 -dir
+   DIR`, which writes the receiver's secret keys with mode `0600` and prints the
+   public `recipient_key`, `ack_key` and `ack_key_mldsa65`.
+2. The receiver operator runs `hikyo-receiver-example fingerprint -protocol 2
+   -origin https://recv.example -recipient age1pq1... -ack-key ed25519:...
+   -ack-key-mldsa65 mldsa65:... -generation 1` (`-protocol 3` for a
+   pre-shared key target) and reads the result to the instance administrator
+   over a separate, trusted channel.
 3. The administrator adds the endpoint with that value as
    `confirmed_fingerprint` and restarts. A missing or different fingerprint
    refuses startup; a changed host, port, or key changes the fingerprint.
@@ -689,6 +690,22 @@ request after an error and leaves the effect unknown if the receiver cannot read
 it (an administrator can still restore the protocol 1 entry). The TLS
 hop to the receiver is not covered by the strict transport policy. See the
 [receiver migration guide](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/encrypted-webhook-v2-migration.md).
+
+**Protocol 3 (pre-shared key, opt-in per target).** Protocol 3 seals the whole
+protocol 2 request inside a second layer keyed by a 256-bit key that only your
+instance and the receiver hold, and requires an HMAC under that key on every
+acknowledgement. It protects payloads and acknowledgements even if both
+elliptic-curve and lattice cryptography fail, provided you delivered the key in
+person, on printed media, by voice or over another pre-shared-key channel.
+Create the key with `hikyo-receiver-example psk-keygen -dir DIR`. A receiver
+that holds a key refuses protocols 1 and 2 unless you allow them for a
+migration, and Hikyo never falls back. See the
+[protocol 3 migration guide](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/encrypted-webhook-v3-migration.md)
+for setup and key rotation.
+
+**Protocol 1 is deprecated.** New installations refuse protocol 1 targets.
+Existing installations keep them, log a warning at startup, and report them as
+degraded in diagnostics 180 days after first running a release with this rule.
 
 **Binding a project.** A project administrator creates the adapter with the
 activated origin, the receiver namespace as `--owner`, and a binding
