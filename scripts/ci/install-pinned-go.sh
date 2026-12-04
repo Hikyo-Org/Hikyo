@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The independent rebuild's Go toolchain and module source (DEC-26). The archive
-# must match both the committed pin and go.dev's published checksum, and every
-# later step fetches modules from their VCS origins into an empty cache. go.sum
-# and -mod=readonly still enforce the module pins.
+# must match both the committed pin and go.dev's published checksum. The modules
+# are fetched here from their VCS origins into an empty cache, and every later
+# step builds from that cache alone. go.sum and -mod=readonly still enforce the
+# module pins.
 set -euo pipefail
 
 die() {
@@ -31,6 +32,9 @@ mkdir -p "$dest"
 tar -xzf "$dest/$archive" -C "$dest"
 [[ $(GOTOOLCHAIN=local "$dest/go/bin/go" env GOVERSION) == "$version" ]] || die "installed toolchain is not $version"
 
+export GOENV=off GOTOOLCHAIN=local GOSUMDB=off GOMODCACHE="$RUNNER_TEMP/modcache"
+PATH="$dest/go/bin:$PATH" GOPROXY=direct ./scripts/ci/prefetch-release-modules.sh
+
 printf '%s\n' "$dest/go/bin" >>"$GITHUB_PATH"
-printf '%s\n' GOENV=off GOTOOLCHAIN=local GOPROXY=direct GOSUMDB=off \
-	"GOMODCACHE=$RUNNER_TEMP/modcache" >>"$GITHUB_ENV"
+printf '%s\n' GOENV=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off \
+	"GOMODCACHE=$GOMODCACHE" >>"$GITHUB_ENV"
