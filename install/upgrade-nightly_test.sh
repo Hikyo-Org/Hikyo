@@ -487,16 +487,46 @@ class BootstrapBoundaries(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(marker.exists())
 
+    def strict_gate(self, environment, arguments=()):
+        self.state = self.root / 'state'
+        posture = script[script.index('cat >"$scratch/trust.py"'):script.index('cat >"$scratch/verify.py"')]
+        posture = posture.replace('/etc/hikyo/', str(self.root) + '/').replace('/var/lib/hikyo-upgrader', str(self.state)).replace('/root/', str(self.root) + '/root/')
+        gate = script[script.index('if [ "$strict" = 1 ]; then\n\tmanifest_sha'):script.index('commit=$(python3')]
+        shell = 'set -eu\nfail() { echo "$*" >&2; exit 1; }\nscratch=' + shlex.quote(str(self.root)) + '\n' + posture + gate
+        return subprocess.run(['sh', '-c', shell, 'sh', *arguments], env={'PATH': '/usr/bin:/bin', 'HOME': str(self.root / 'home'), **environment}, capture_output=True, text=True)
+
     def test_strict_release_trust_needs_the_approved_manifest_digest(self):
         manifest = self.root / 'manifest.json'
         manifest.write_text('{"release_sequence":5}')
         approved = hashlib.sha256(manifest.read_bytes()).hexdigest()
-        posture = script[script.index('pq_pinned=0'):script.index('for command_name in')]
-        gate = script[script.index('if [ "$strict" = 1 ]; then\n\tmanifest_sha'):script.index('commit=$(python3')]
-        shell = 'set -eu\nfail() { echo "$*" >&2; exit 1; }\nscratch=' + shlex.quote(str(self.root)) + '\n' + posture + gate
         for environment, accepted in (({}, True), ({'HIKYO_RELEASE_TRUST': 'strict'}, False), ({'HIKYO_PQ_ROOT_SHA256': 'x'}, False), ({'HIKYO_RELEASE_TRUST': 'strict', 'HIKYO_RELEASE_APPROVED_SHA256': approved}, True), ({'HIKYO_RELEASE_TRUST': 'maybe'}, False), ({'HIKYO_RELEASE_TRUST': 'compat', 'HIKYO_PQ_ROOT_FILE': 'x'}, False)):
-            result = subprocess.run(['sh', '-c', shell], env={'PATH': '/usr/bin:/bin', **environment}, capture_output=True, text=True)
+            result = self.strict_gate(environment)
             self.assertEqual(result.returncode == 0, accepted, (environment, result.stderr))
+
+    def test_release_trust_comes_from_the_managed_environment_file(self):
+        manifest = self.root / 'manifest.json'
+        manifest.write_text('{"release_sequence":5}')
+        approved = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        environment = self.root / 'hikyo.env'
+        environment.write_text('HIKYO_DB=sqlite:x\nHIKYO_PQ_ROOT_FILE=/p\nHIKYO_PQ_ROOT_SHA256=x\n')
+        # sudo cleared the environment, or passed something weaker: the pin holds.
+        for variables in ({}, {'HIKYO_RELEASE_TRUST': 'compat'}):
+            self.assertNotEqual(self.strict_gate(variables).returncode, 0)
+        environment.write_text('HIKYO_RELEASE_TRUST="strict"\nHIKYO_RELEASE_APPROVED_SHA256=' + approved + '\n')
+        result = self.strict_gate({})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # A named configuration points at its own environment file.
+        other = self.root / 'other.env'
+        other.write_text('HIKYO_RELEASE_TRUST=strict\n')
+        (self.root / 'other.json').write_text(json.dumps({'environment_file': str(other)}))
+        self.assertNotEqual(self.strict_gate({}, ('--config', str(self.root / 'other.json'))).returncode, 0)
+        self.assertNotEqual(self.strict_gate({}, ('--config=' + str(self.root / 'absent.json'),)).returncode, 0)
+        mark = self.state / 'release-trust-installed.json'
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        for sequence, digest, accepted in ((4, 'a' * 64, True), (5, approved, True), (5, 'a' * 64, False), (6, approved, False)):
+            mark.write_text(json.dumps({'sequence': sequence, 'manifest_sha256': digest}))
+            result = self.strict_gate({})
+            self.assertEqual(result.returncode == 0, accepted, (sequence, result.stderr))
 
 unittest.main(argv=['bootstrap-tests'])
 PY

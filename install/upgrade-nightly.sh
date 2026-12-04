@@ -11,22 +11,6 @@ fail() { printf 'hikyo upgrade bootstrap: %s\n' "$*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || fail 'run this bootstrap with sudo sh'
 [ "$(uname -s)" = Linux ] || fail 'only Linux systemd is supported'
 [ -d /run/systemd/system ] || fail 'systemd must be running on this host'
-# Release trust (DEC-14): nightlies have no post-quantum signer, and this bridge
-# runs the candidate as root. Under strict trust it needs the operator-supplied
-# manifest digest; pass the variables through sudo explicitly.
-pq_pinned=0
-[ -z "${HIKYO_PQ_ROOT_FILE:-}${HIKYO_PQ_ROOT_SHA256:-}" ] || pq_pinned=1
-case "${HIKYO_RELEASE_TRUST:-}" in
-	'') strict=$pq_pinned ;;
-	strict) strict=1 ;;
-	compat)
-		[ "$pq_pinned" = 0 ] || fail 'a pinned PQ root cannot run under HIKYO_RELEASE_TRUST=compat'
-		strict=0
-		;;
-	*) fail 'HIKYO_RELEASE_TRUST must be compat or strict' ;;
-esac
-[ "$strict" = 1 ] || printf 'warning: release trust is compat: this nightly is accepted on classical signatures only (DEC-05, DEC-14)\n' >&2
-
 for command_name in curl python3 openssl; do
 	command -v "$command_name" >/dev/null 2>&1 || fail "$command_name is required"
 done
@@ -67,6 +51,75 @@ PY
 trap 'rm -rf "$scratch"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
+
+# Release trust (DEC-14): nightlies have no post-quantum signer, and this bridge
+# runs the candidate as root. Under strict trust it needs the operator-supplied
+# manifest digest. sudo clears the environment, so the managed server's
+# environment file decides, as in `hikyo upgrade`; variables passed through sudo
+# apply only while that file states no release trust.
+cat >"$scratch/trust.py" <<'PY'
+import json, shlex, sys
+
+def fail(message):
+    raise SystemExit('hikyo upgrade bootstrap: ' + message)
+
+config, environment, arguments = sys.argv[1], sys.argv[2], sys.argv[3:]
+named = False
+for index, argument in enumerate(arguments):
+    flag, separator, value = argument.partition('=')
+    if flag in ('--config', '-config'):
+        config, named = value if separator else ''.join(arguments[index + 1:index + 2]), True
+try:
+    with open(config, 'rb') as source:
+        environment = json.loads(source.read(1 << 20))['environment_file']
+except FileNotFoundError:
+    if named:
+        fail('the named deployment configuration does not exist')
+except (OSError, ValueError, KeyError, TypeError):
+    fail('cannot read the deployment configuration ' + config)
+try:
+    with open(environment, 'rb') as source:
+        lines = source.read(1 << 20).decode().split('\n')
+except FileNotFoundError:
+    lines = []
+except (OSError, ValueError, TypeError):
+    fail('cannot read the managed server environment file')
+keys = ('HIKYO_RELEASE_TRUST', 'HIKYO_PQ_ROOT_FILE', 'HIKYO_PQ_ROOT_SHA256', 'HIKYO_RELEASE_APPROVED_SHA256')
+values = {}
+for line in lines:
+    key, separator, value = line.strip().partition('=')
+    key, value = key.strip(), value.strip()
+    if key not in keys:
+        continue
+    if value[:1] in ('"', "'") and len(value) > 1 and value[-1] == value[0]:
+        value = value[1:-1]
+    if not separator or key in values or any(c in value for c in '"\'\\'):
+        fail('unsupported release trust assignment in ' + environment)
+    values[key] = value
+if values:
+    for key in keys:
+        print(key + '=' + shlex.quote(values.get(key, '')))
+PY
+trust_assignments=$(python3 -I "$scratch/trust.py" /etc/hikyo/upgrade.json /etc/hikyo/hikyo.env "$@") || exit 1
+eval "$trust_assignments"
+# Releases installed on this host, as remembered by install.sh, `hikyo update` and
+# the maintenance coordinator. None of them may be lowered.
+installed_marks="/var/lib/hikyo-upgrader/release-trust-installed.json
+/var/lib/hikyo-upgrader/downloads/release-trust-installed.json
+/root/.local/state/hikyo/release-trust-installed.json
+${HIKYO_STATE_DIR:-"${XDG_STATE_HOME:-"${HOME:-/root}/.local/state"}/hikyo"}/release-trust-installed.json"
+pq_pinned=0
+[ -z "${HIKYO_PQ_ROOT_FILE:-}${HIKYO_PQ_ROOT_SHA256:-}" ] || pq_pinned=1
+case "${HIKYO_RELEASE_TRUST:-}" in
+	'') strict=$pq_pinned ;;
+	strict) strict=1 ;;
+	compat)
+		[ "$pq_pinned" = 0 ] || fail 'a pinned PQ root cannot run under HIKYO_RELEASE_TRUST=compat'
+		strict=0
+		;;
+	*) fail 'HIKYO_RELEASE_TRUST must be compat or strict' ;;
+esac
+[ "$strict" = 1 ] || printf 'warning: release trust is compat: this nightly is accepted on classical signatures only (DEC-05, DEC-14)\n' >&2
 
 cat >"$scratch/verify.py" <<'PY'
 # BEGIN BOOTSTRAP VERIFIER
@@ -482,8 +535,28 @@ if [ "$strict" = 1 ]; then
 	manifest_sha=$(python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$scratch/manifest.json")
 	case ",$(printf '%s' "${HIKYO_RELEASE_APPROVED_SHA256:-}" | tr -d '[:space:]')," in
 		*",$manifest_sha,"*) ;;
-		*) fail 'strict release trust: set HIKYO_RELEASE_APPROVED_SHA256 to the release manifest SHA-256 obtained from a second channel' ;;
+		*) fail "strict release trust: after confirming it through a second channel, add manifest SHA-256 $manifest_sha to HIKYO_RELEASE_APPROVED_SHA256 in the managed server environment file" ;;
 	esac
+	printf '%s\n' "$installed_marks" | python3 -I -c '
+import json, os, sys
+with open(sys.argv[1], "rb") as source:
+    sequence = json.load(source).get("release_sequence")
+if type(sequence) is not int or sequence < 1:
+    sys.exit("hikyo upgrade bootstrap: release manifest has no valid release sequence")
+for path in sys.stdin.read().split("\n"):
+    if not path or not os.path.lexists(path):
+        continue
+    try:
+        with open(path, "rb") as source:
+            mark = json.loads(source.read(1025))
+        installed, manifest = mark["sequence"], mark["manifest_sha256"]
+        if type(installed) is not int or installed < 1:
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        sys.exit("hikyo upgrade bootstrap: unreadable installed release " + path)
+    if installed > sequence or installed == sequence and manifest != sys.argv[2]:
+        sys.exit("hikyo upgrade bootstrap: strict release trust: a digest cannot approve a lower or equal release sequence (" + path + ")")
+' "$scratch/manifest.json" "$manifest_sha" || exit 1
 fi
 commit=$(python3 "$scratch/verify.py" commit "$scratch/manifest.json" "$tag")
 

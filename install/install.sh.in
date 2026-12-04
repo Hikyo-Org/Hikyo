@@ -74,7 +74,10 @@ esac
 [ "$strict" = 1 ] || printf 'warning: release trust is compat: this release is accepted on classical signatures only (DEC-05, DEC-14)\n' >&2
 
 install_dir=${HIKYO_INSTALL_DIR:-/usr/local/bin}
-state_dir=${XDG_STATE_HOME:-"$HOME/.local/state"}/hikyo
+# Resolved as the CLI resolves it, so `hikyo update` and this script share the
+# remembered release.
+state_dir=${HIKYO_STATE_DIR:-"${XDG_STATE_HOME:-"$HOME/.local/state"}/hikyo"}
+case "$state_dir" in /*) ;; *) fail 'the state directory must be absolute' ;; esac
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-install.XXXXXX")
 staged=''
 cleanup() {
@@ -160,6 +163,11 @@ if [ "$strict" = 1 ]; then
 			'(.sequence | type) == "number" and (.sequence < $sequence or (.sequence == $sequence and .manifest_sha256 == $manifest))' \
 			"$installed_mark" >/dev/null \
 			|| fail 'strict release trust: a digest cannot approve a lower or equal release sequence'
+	fi
+	pq_floor="$state_dir/release-trust-pq.json"
+	if [ "$pq_pinned" = 1 ] && [ -e "$pq_floor" ]; then
+		jq -e --argjson sequence "$sequence" '(.release_sequence | type) == "number" and .release_sequence <= $sequence' "$pq_floor" >/dev/null \
+			|| fail 'strict release trust: a digest cannot approve a release below the PQ-verified sequence'
 	fi
 fi
 if [ "$stable_verifiers" != '{}' ]; then
