@@ -193,6 +193,11 @@ func (s *Auth) BootstrapAdmin(ctx context.Context, username, displayName, delive
 				return err
 			}
 		}
+		// DEC-24: a new install enforces the instance-admin step-up from its
+		// first administrator. Existing installs keep the migrated `compat`.
+		if err := az.SetInstanceStepUp(ctx, authz.InstanceStepUp{Required: true, Since: now}); err != nil {
+			return err
+		}
 		if err := az.MintAuthority(ctx, authz.NewCredentialAuthority{
 			ID: authorityID, Verifier: verifier, AccountID: accountID,
 			Purpose: "establish-credential", IssuedBy: "bootstrap",

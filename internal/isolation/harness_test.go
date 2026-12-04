@@ -69,6 +69,9 @@ func bootstrapAdmin(t *testing.T, db *store.DB, opts adminOpts) admin {
 	if err := auth.EstablishCredential(t.Context(), boot.Authority, opts.password); err != nil {
 		t.Fatalf("establish credential: %v", err)
 	}
+	// These fixtures exercise other behaviour with sessions that predate DEC-24;
+	// the enforced posture has its own suite.
+	setInstanceStepUp(t, db, false)
 
 	result := admin{
 		auth:      auth,

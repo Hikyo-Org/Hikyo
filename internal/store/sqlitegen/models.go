@@ -445,11 +445,13 @@ type AuditTenantEvent struct {
 }
 
 type AuthInstanceState struct {
-	ID              int64
-	CredentialEpoch int64
-	UpdatedAt       string
-	RestoreEpoch    int64
-	ReactivatedAt   sql.NullString
+	ID                  int64
+	CredentialEpoch     int64
+	UpdatedAt           string
+	RestoreEpoch        int64
+	ReactivatedAt       sql.NullString
+	InstanceStepUp      string
+	InstanceStepUpSince string
 }
 
 type AuthRefusalWindow struct {

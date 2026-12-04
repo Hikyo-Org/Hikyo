@@ -149,14 +149,23 @@ const (
 // caller's write transaction, whose tx.WriteResult return publishes only the
 // attempt that committed.
 func (s *Auth) completeSession(ctx context.Context, az *authz.TxAuthorizer, completion SessionCompletion, now time.Time) (LoginResult, error) {
+	var result LoginResult
+	var err error
 	switch value := completion.(type) {
 	case CreateSession:
-		return s.createCompletedSession(ctx, az, value, now)
+		result, err = s.createCompletedSession(ctx, az, value, now)
 	case RotateSession:
-		return s.rotateCompletedSession(ctx, az, value)
+		result, err = s.rotateCompletedSession(ctx, az, value)
 	default:
-		return LoginResult{}, fmt.Errorf("%w: unknown session completion variant", domain.ErrInvalid)
+		err = fmt.Errorf("%w: unknown session completion variant", domain.ErrInvalid)
 	}
+	if err == nil {
+		err = s.auditPublicAdminStepUp(ctx, az, result)
+	}
+	if err != nil {
+		return LoginResult{}, err
+	}
+	return result, nil
 }
 
 func (s *Auth) createCompletedSession(ctx context.Context, az *authz.TxAuthorizer, completion CreateSession, now time.Time) (LoginResult, error) {

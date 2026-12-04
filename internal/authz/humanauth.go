@@ -144,7 +144,11 @@ type OrgIdentity = authn.OrgIdentity
 // correctly gets an empty set. Protected instance configuration additionally
 // requires the caller's current MFA assurance before its org enters navigation.
 func (a *TxAuthorizer) OrgsForPrincipal(ctx context.Context, caller Identity) ([]OrgIdentity, error) {
-	return a.r.OrgsForPrincipal(ctx, caller.Principal, selfConfigSessionEligible(caller))
+	withheld, err := a.InstanceAuthorityWithheld(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	return a.r.OrgsForPrincipal(ctx, caller.Principal, selfConfigSessionEligible(caller) && withheld == "")
 }
 
 // OrgImage re-exports the navigation avatar record for the same boundary reason.
@@ -157,7 +161,11 @@ type OrgImage = authn.OrgImage
 // org.get, the same read their settings page already holds. It mints no proof.
 // domain.ErrNotFound when not visible or no image is stored.
 func (a *TxAuthorizer) OrgImageVisibleTo(ctx context.Context, caller Identity, org domain.OrgID) (OrgImage, error) {
-	visible, err := a.r.OrgVisibleTo(ctx, caller.Principal, selfConfigSessionEligible(caller), org)
+	withheld, err := a.InstanceAuthorityWithheld(ctx, caller)
+	if err != nil {
+		return OrgImage{}, err
+	}
+	visible, err := a.r.OrgVisibleTo(ctx, caller.Principal, selfConfigSessionEligible(caller) && withheld == "", org)
 	if err != nil {
 		return OrgImage{}, err
 	}

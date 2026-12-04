@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/storagehealth"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -16,6 +17,9 @@ type DiagnosticFinding struct{ Code, Severity, Message string }
 type Diagnostics struct {
 	Passwords *crypto.PasswordParams
 	Volume    func() (storagehealth.Capacity, error)
+	// RefusePublicAdmin reports that instance authority is limited to local
+	// host access.
+	RefusePublicAdmin bool
 }
 
 type DiagnosticHealth struct {
@@ -25,7 +29,7 @@ type DiagnosticHealth struct {
 	Metadata      store.OpsMetadata
 }
 
-func (s *Retention) diagnosticHealth(meta store.OpsMetadata, instance, incarnation string) DiagnosticHealth {
+func (s *Retention) diagnosticHealth(meta store.OpsMetadata, stepUp authz.InstanceStepUp, instance, incarnation string) DiagnosticHealth {
 	h := DiagnosticHealth{Metadata: meta}
 	add := func(code, severity, message string) {
 		h.Findings = append(h.Findings, DiagnosticFinding{code, severity, message})
@@ -97,6 +101,22 @@ func (s *Retention) diagnosticHealth(meta store.OpsMetadata, instance, incarnati
 		add("argon2-floor", "ok", fmt.Sprintf("Boot verified Argon2id memory=%d KiB, time=%d, parallelism=%d", p.MemoryKiB, p.Time, p.Parallelism))
 	} else {
 		add("argon2-floor", "unknown", "Boot-validated Argon2id policy is unavailable")
+	}
+	switch {
+	case stepUp.Required:
+		add("instance-step-up", "ok", "Instance-admin authority requires a factor hikyo verifies itself")
+	case s.now().Before(stepUp.Since.Add(authz.InstanceStepUpDeadline)):
+		add("instance-step-up", "warn", "Instance-admin step-up is in compat: a forged identity-provider assertion or passkey can yield instance-admin authority. Enrol an authenticator, then run hikyo admin instance-step-up --mode required before "+stepUp.Since.Add(authz.InstanceStepUpDeadline).UTC().Format(time.DateOnly))
+	default:
+		add("instance-step-up", "error", "Degraded: instance-admin step-up is still in compat after the 180-day deadline. Enrol an authenticator, then run hikyo admin instance-step-up --mode required")
+	}
+	switch {
+	case s.Diagnostics == nil || !s.Diagnostics.RefusePublicAdmin:
+		add("admin-channel", "warn", "Exception E-23: browser administration over public web PKI is accepted, and audited under the instance-admin step-up. Set HIKYO_ADMIN_PUBLIC_CHANNEL=refuse to limit instance authority to local host access")
+	case !stepUp.Required:
+		add("admin-channel", "warn", "Exception E-23: HIKYO_ADMIN_PUBLIC_CHANNEL=refuse has no effect until the instance-admin step-up is required")
+	default:
+		add("admin-channel", "ok", "Instance authority is limited to local host access (CLI socket or loopback)")
 	}
 	return h
 }

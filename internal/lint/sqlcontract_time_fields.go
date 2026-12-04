@@ -2,6 +2,8 @@ package lint
 
 // Reviewed timestamp representation pairs, scoped by query and semantic field.
 var timestampQueryFields = map[string]map[string]bool{
+	"GetInstanceStepUp": {"InstanceStepUpSince": true},
+	"SetInstanceStepUp": {"InstanceStepUpSince": true},
 	"AdapterWorkerActivateOriginRouteMoveActivateAdapter": {"Expires": true},
 	"AdapterWorkerClaimDueUpdate":                         {"LeaseUntil": true},
 	"AdapterWorkerFinishJobQuery":                         {"Due": true},

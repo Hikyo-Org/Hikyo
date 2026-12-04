@@ -31,7 +31,7 @@ func (a *TxAuthorizer) AuthorizeRule(ctx context.Context, caller Identity, op Op
 // access selector. The service must filter the listing with RulesManageable
 // once, before resolving principal names or rendering selector metadata.
 func (a *TxAuthorizer) AuthorizeRuleList(ctx context.Context, caller Identity, scope domain.Scope) (Proof, error) {
-	grants, err := a.r.Grants(ctx, caller.Principal)
+	grants, err := a.callerGrants(ctx, caller)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +55,7 @@ func (a *TxAuthorizer) AuthorizeRuleList(ctx context.Context, caller Identity, s
 // RulesManageable evaluates a listing against one live authorization snapshot.
 // Key metadata is shared only inside this call, never across later mutations.
 func (a *TxAuthorizer) RulesManageable(ctx context.Context, caller Identity, targets []domain.Rule, project domain.ProjectID) ([]bool, error) {
-	grants, err := a.r.Grants(ctx, caller.Principal)
+	grants, err := a.callerGrants(ctx, caller)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +125,7 @@ func (a *TxAuthorizer) RuleFutureProjectsHeld(ctx context.Context, caller Identi
 	if !target.Where.AllProjects {
 		return false, false, fmt.Errorf("authz: the future-project check addresses an all-projects rule")
 	}
-	grants, err := a.r.Grants(ctx, caller.Principal)
+	grants, err := a.callerGrants(ctx, caller)
 	if err != nil {
 		return false, false, err
 	}
@@ -154,7 +154,7 @@ func (a *TxAuthorizer) RuleFutureProjectsHeld(ctx context.Context, caller Identi
 // all-except axis. This is separate from the management proof: possessing
 // Manage access never implies Reveal or Publish.
 func (a *TxAuthorizer) RuleCapabilityHeld(ctx context.Context, caller Identity, target domain.Rule, project domain.ProjectID) (bool, error) {
-	grants, err := a.r.Grants(ctx, caller.Principal)
+	grants, err := a.callerGrants(ctx, caller)
 	if err != nil {
 		return false, err
 	}

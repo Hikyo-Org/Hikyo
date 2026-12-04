@@ -499,7 +499,7 @@ func (s *Auth) LoginChallengeWebauthnFinish(ctx context.Context, challengeID str
 		// Mint against the RELOADED ceremony id (A3): it is what was consumed, so
 		// the minted session's ceremony_id traces the credential that authored it
 		// for a later clone sweep.
-		attempt.result, err = s.mintSession(ctx, az, account, ArtifactBrowser, []string{"password", "webauthn"}, fresh.ID, now)
+		attempt.result, err = s.mintSession(ctx, az, account, ArtifactBrowser, passkeyFactors([]string{"password", "webauthn"}, assertion), fresh.ID, now)
 		return err
 	})
 	if err != nil {

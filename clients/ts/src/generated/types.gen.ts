@@ -1671,6 +1671,16 @@ export type WhoAmI = {
      *
      */
     enrolment_required?: boolean;
+    /**
+     * Present when the principal holds instance-admin authority that this
+     * session cannot use. `instance-step-up`: present an authenticator
+     * code (or an ML-DSA passkey) in a step-up. `admin-channel`: the
+     * operator refuses instance authority to requests that are not local
+     * host access. Absent
+     * otherwise, and always absent while the instance is in `compat`.
+     *
+     */
+    instance_authority_withheld?: string;
 };
 
 /**

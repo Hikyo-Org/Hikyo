@@ -17,7 +17,7 @@ func TestEnrolSessionKeepsV1Bytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, session, challenge, err := rp.BeginEnrol(User{Handle: []byte("h"), Name: "a", DisplayName: "A"})
+	_, session, challenge, err := rp.BeginEnrol(User{Handle: []byte("h"), Name: "a", DisplayName: "A"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

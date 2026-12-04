@@ -24,6 +24,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/localsocket"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 )
 
@@ -47,9 +48,11 @@ type Options struct {
 	ExternalOrigin string
 	AllowedOrigins []string
 	TrustedProxies []*net.IPNet
-	Admission      discoveryAdmission
-	Version        string
-	MaxConcurrent  int
+	// RefusePublicAdmin is the DEC-24 exception E-23 refusal.
+	RefusePublicAdmin bool
+	Admission         discoveryAdmission
+	Version           string
+	MaxConcurrent     int
 	// CursorSealer encrypts and authenticates pagination cursors. Its live key
 	// comes from shared authoritative configuration, so cursors are portable
 	// across replicas and token-key rotation cannot leave a stale cached key.
@@ -67,16 +70,17 @@ type Options struct {
 }
 
 type handler struct {
-	version        string
-	sdk            http.Handler
-	externalScheme string
-	externalHost   string
-	allowedOrigins []string
-	trustedProxies []*net.IPNet
-	admission      discoveryAdmission
-	slots          chan struct{}
-	cursorSealer   CursorSealer
-	onReleaseFail  func(operation string, err error)
+	version           string
+	sdk               http.Handler
+	externalScheme    string
+	externalHost      string
+	allowedOrigins    []string
+	trustedProxies    []*net.IPNet
+	refusePublicAdmin bool
+	admission         discoveryAdmission
+	slots             chan struct{}
+	cursorSealer      CursorSealer
+	onReleaseFail     func(operation string, err error)
 }
 
 type bearerContextKey struct{}
@@ -170,9 +174,10 @@ func New(options Options) (http.Handler, error) {
 	return &handler{
 		version: options.Version,
 		sdk:     sdk, externalScheme: origin.Scheme, externalHost: origin.Host,
-		allowedOrigins: slices.Clone(options.AllowedOrigins),
-		trustedProxies: slices.Clone(options.TrustedProxies),
-		admission:      options.Admission, slots: make(chan struct{}, concurrency),
+		allowedOrigins:    slices.Clone(options.AllowedOrigins),
+		trustedProxies:    slices.Clone(options.TrustedProxies),
+		refusePublicAdmin: options.RefusePublicAdmin,
+		admission:         options.Admission, slots: make(chan struct{}, concurrency),
 		cursorSealer: options.CursorSealer, onReleaseFail: options.OnReleaseFailure,
 	}, nil
 }
@@ -294,6 +299,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := audit.WithContext(r.Context(), audit.Context{
 		SourceIP: sourceIP, UserAgent: r.UserAgent(), Origin: audit.OriginMCP, RequestOrigin: r.Header.Get("Origin"),
 	})
+	ctx = localsocket.Classify(ctx, r, h.trusted, h.refusePublicAdmin)
 	if h.admission != nil {
 		ctx = operation.WithPreauthenticationAdmission(ctx, func() error {
 			if !h.admission.AllowDiscovery(sourceIP) {

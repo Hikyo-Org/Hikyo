@@ -19456,6 +19456,18 @@ components:
             recovery-code generation, `whoami`, and `logout` at the
             authorization chokepoint until a factor stands. Absent or false
             otherwise.
+        instance_authority_withheld:
+          type: string
+          x-extensible-enum:
+            - instance-step-up
+            - admin-channel
+          description: |
+            Present when the principal holds instance-admin authority that this
+            session cannot use. `instance-step-up`: present an authenticator
+            code (or an ML-DSA passkey) in a step-up. `admin-channel`: the
+            operator refuses instance authority to requests that are not local
+            host access. Absent
+            otherwise, and always absent while the instance is in `compat`.
 
     PrincipalCapabilities:
       type: object

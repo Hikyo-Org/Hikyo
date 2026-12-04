@@ -106,6 +106,11 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 	if err := authSvc.ConfigureWebAuthnRP(); err != nil {
 		return nil, fmt.Errorf("boot: refusing to serve: webauthn relying party: %w", err)
 	}
+	if warning, err := authSvc.InstanceStepUpWarning(ctx); err != nil {
+		return nil, fmt.Errorf("boot: instance-admin step-up posture: %w", err)
+	} else if warning != "" {
+		log.Warn(warning)
+	}
 	workspaceSvc := &service.Workspace{DB: db, Version: Version, Reauth: authSvc}
 	if err := workspaceSvc.PrimeOriginAllowlist(ctx); err != nil {
 		return nil, fmt.Errorf("boot: refusing to serve: workspace origin allowlist: %w", err)
@@ -145,7 +150,7 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 		return nil, fmt.Errorf("boot: outbound directory client: %w", err)
 	}
 	pairingConfigurationError, pairingSPKIPin := newPairingIdentity(cfg, certificate, fetcher)
-	diagnostics := &service.Diagnostics{Passwords: &kdf}
+	diagnostics := &service.Diagnostics{Passwords: &kdf, RefusePublicAdmin: cfg.RefusePublicAdmin}
 	var postgresStorage *storagehealth.Kubernetes
 	if cfg.Store.Engine == config.EngineSQLite {
 		diagnostics.Volume = func() (storagehealth.Capacity, error) { return storagehealth.Read(filepath.Dir(cfg.Store.Path)) }
@@ -370,16 +375,17 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 		// foreign directory instance. Creating a pairing invitation can also
 		// explicitly probe this instance's configured public TLS identity;
 		// startup, listing and local preparation never trigger that probe.
-		Remotes:        &service.Remotes{DB: db, Keyring: kr, Fetch: fetcher},
-		Workspace:      workspaceSvc,
-		Pairings:       &service.RemotePairings{DB: db, Keyring: kr, Remotes: &service.Remotes{DB: db, Keyring: kr, Fetch: fetcher}, Origin: cfg.ExternalOrigin, ResolveSPKIPin: pairingSPKIPin, ConfigurationError: pairingConfigurationError},
-		Admission:      limiter,
-		RequestBudget:  budget,
-		Metrics:        metrics,
-		Refusals:       refusals,
-		Version:        Version,
-		Log:            log,
-		TrustedProxies: proxies,
+		Remotes:           &service.Remotes{DB: db, Keyring: kr, Fetch: fetcher},
+		Workspace:         workspaceSvc,
+		Pairings:          &service.RemotePairings{DB: db, Keyring: kr, Remotes: &service.Remotes{DB: db, Keyring: kr, Fetch: fetcher}, Origin: cfg.ExternalOrigin, ResolveSPKIPin: pairingSPKIPin, ConfigurationError: pairingConfigurationError},
+		Admission:         limiter,
+		RequestBudget:     budget,
+		Metrics:           metrics,
+		Refusals:          refusals,
+		Version:           Version,
+		Log:               log,
+		TrustedProxies:    proxies,
+		RefusePublicAdmin: cfg.RefusePublicAdmin,
 	}
 
 	var mcpHandler http.Handler
@@ -412,13 +418,14 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 			return nil, fmt.Errorf("boot: refusing to serve: MCP cursor sealer: %w", err)
 		}
 		mcpHandler, err = mcpserver.New(mcpserver.Options{
-			Registry:       registry,
-			ExternalOrigin: cfg.ExternalOrigin,
-			AllowedOrigins: cfg.MCPAllowedOrigins,
-			TrustedProxies: proxies,
-			Admission:      limiter,
-			Version:        Version,
-			CursorSealer:   cursorSealer,
+			Registry:          registry,
+			ExternalOrigin:    cfg.ExternalOrigin,
+			AllowedOrigins:    cfg.MCPAllowedOrigins,
+			TrustedProxies:    proxies,
+			RefusePublicAdmin: cfg.RefusePublicAdmin,
+			Admission:         limiter,
+			Version:           Version,
+			CursorSealer:      cursorSealer,
 			// The MCP package owns no telemetry sink; a slot release that fails
 			// after a committed call is surfaced through the app's logger here.
 			OnReleaseFailure: func(operation string, err error) {

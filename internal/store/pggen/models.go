@@ -447,11 +447,13 @@ type AuditTenantEvent struct {
 }
 
 type AuthInstanceState struct {
-	ID              int32
-	CredentialEpoch int64
-	UpdatedAt       pgtype.Timestamptz
-	RestoreEpoch    int64
-	ReactivatedAt   pgtype.Timestamptz
+	ID                  int32
+	CredentialEpoch     int64
+	UpdatedAt           pgtype.Timestamptz
+	RestoreEpoch        int64
+	ReactivatedAt       pgtype.Timestamptz
+	InstanceStepUp      string
+	InstanceStepUpSince pgtype.Timestamptz
 }
 
 type AuthRefusalWindow struct {

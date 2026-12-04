@@ -950,3 +950,21 @@ JOIN principals AS p ON p.id = g.principal_id
 WHERE g.principal_id = $1
   AND p.privacy_state = 'active'
   AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1);
+
+-- hikyo:reason instance posture is read while resolving the session that may use instance authority
+-- hikyo:authn-resolution
+-- name: GetInstanceStepUp :one
+SELECT instance_step_up, instance_step_up_since FROM auth_instance_state WHERE id = 1;
+
+-- hikyo:reason instance posture is written inside the proof-free local-host recovery verb
+-- hikyo:authn-resolution
+-- name: SetInstanceStepUp :exec
+UPDATE auth_instance_state SET instance_step_up = $1, instance_step_up_since = $2 WHERE id = 1;
+
+-- hikyo:reason enforcement may only be switched on while an instance admin can step up
+-- hikyo:authn-resolution
+-- name: CountInstanceAdminsWithTOTP :one
+SELECT COUNT(DISTINCT a.id) FROM accounts a
+JOIN grants g ON g.principal_id = a.principal_id AND g.org_id IS NULL
+JOIN totp_credentials t ON t.account_id = a.id AND t.confirmed_at IS NOT NULL
+WHERE t.credential_epoch = (SELECT credential_epoch FROM auth_instance_state WHERE id = 1);

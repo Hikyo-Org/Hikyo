@@ -418,7 +418,7 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 		}
 		srv.CLISocket = cfg.CLISocket
 		owner.cliServer = newHTTPServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			owner.handler(false).ServeHTTP(w, r)
+			owner.handler(false).ServeHTTP(w, r.WithContext(localsocket.Mark(r.Context())))
 		}))
 		guard.add(func() error { return resources.closeListener(srv.cliLn) })
 	}

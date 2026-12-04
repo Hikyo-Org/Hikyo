@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect } from 'storybook/test';
+import { expect, waitFor } from 'storybook/test';
 
 import type { WhoAmI } from '../api/session.ts';
 import { authenticatedIdentity } from '../testkit/identity.ts';
@@ -65,5 +65,31 @@ export const Passkey: Story = {
   parameters: { app: { auth: true, responses: [noTotp, onePasskey] } },
   play: async ({ canvas }) => {
     await expect(await canvas.findByRole('button', { name: /use a passkey/i })).toBeVisible();
+  },
+};
+
+// A federated or passkey session holding instance authority the server withholds.
+export const InstanceAdminStepUp: Story = {
+  args: { session: { ...passwordOnly, instance_authority_withheld: 'instance-step-up' } },
+  parameters: { app: { auth: true, responses: [noTotp, noPasskeys] } },
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByRole('heading', { name: /instance administration needs a step-up/i }),
+    ).toBeVisible();
+    await expect(await canvas.findByText(/enrol one under account & security/i)).toBeVisible();
+  },
+};
+
+export const RefusedAdminChannel: Story = {
+  args: { session: { ...passwordOnly, instance_authority_withheld: 'admin-channel' } },
+  parameters: { app: { auth: true, responses: [totpConfirmed, noPasskeys] } },
+  play: async ({ canvas }) => {
+    // Nothing in this branch waits on a query, so the first match can be the
+    // tree the app shell replaces once its identity settles.
+    await waitFor(() =>
+      expect(
+        canvas.getByRole('heading', { name: /not available over this connection/i }),
+      ).toBeVisible(),
+    );
   },
 };

@@ -7,6 +7,18 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
+## Instance-admin step-up upgrade notes
+
+Upgraded instances keep their previous behaviour (`compat`) and log a warning at
+startup. 180 days after the upgrade, diagnostics report them as degraded. Enrol
+an authenticator on an administrator account, then run
+`hikyo admin instance-step-up --mode required` on the host. Read
+[instance-admin step-up](/docs/identity-and-access/#instance-admin-step-up)
+first if administrators sign in only through single sign-on or passkeys.
+
+While the step-up is `required`, newly enrolled passkeys prefer ML-DSA-65 when
+the authenticator supports it. In `compat`, enrolment is unchanged.
+
 ## MCP SDK upgrade notes
 
 The MCP server now uses Go SDK v1.9.0. Three things change for clients:

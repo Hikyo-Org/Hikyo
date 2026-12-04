@@ -254,7 +254,11 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 		}
 		grantPrincipal = caller.AuthorityPrincipal
 	}
-	grants, err := a.r.Grants(ctx, grantPrincipal)
+	allGrants, err := a.r.Grants(ctx, grantPrincipal)
+	if err != nil {
+		return nil, err
+	}
+	grants, withheld, err := a.sessionGrants(ctx, caller, allGrants)
 	if err != nil {
 		return nil, err
 	}
@@ -317,6 +321,11 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 			return nil, err
 		}
 	}
+	if !held && withheld != "" && evaluate(spec.formula, chain, allGrants) {
+		// The authority is the caller's, pending a TOTP step-up (DEC-24).
+		a.captureStepUpDenial(ctx, principal, op, spec, chain, withheld)
+		return nil, domain.ErrUnauthorized
+	}
 	if !held {
 		// Resolvable, unauthorized: the truthful resolved chain, tenant
 		// trail.
@@ -371,6 +380,14 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 	if err != nil {
 		return nil, err
 	}
+	if !permitted && withheld != "" {
+		if _, unlocked, err := a.selfConfigProfile(ctx, caller, op, chain, allGrants); err != nil {
+			return nil, err
+		} else if unlocked {
+			a.captureStepUpDenial(ctx, principal, op, spec, chain, withheld)
+			return nil, domain.ErrUnauthorized
+		}
+	}
 	if !permitted {
 		a.captureDenial(ctx, principal, op, spec, resolutionResolvable, chain, domain.Scope{})
 		return nil, domain.ErrNotFound
@@ -408,7 +425,7 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 // All results are discarded. The caller retains the original missing result
 // and cannot enter formula evaluation or proof construction from this helper.
 func (a *TxAuthorizer) missingScopeRefusalWork(ctx context.Context, caller Identity, op Operation, spec authorizationSpec, key *KeyTarget, targetRule *domain.Rule) error {
-	if _, err := a.r.Grants(ctx, caller.Principal); err != nil {
+	if _, err := a.callerGrants(ctx, caller); err != nil {
 		return err
 	}
 	if rulesApply(caller) && (ruleSatisfiable(spec.formula) || targetRule != nil || ruleNavigationOperation(op)) {
@@ -501,9 +518,17 @@ func (a *TxAuthorizer) authorizeInstance(ctx context.Context, caller Identity, o
 		return nil, domain.ErrUnauthorized
 	}
 	principal := caller.Principal
-	grants, err := a.r.Grants(ctx, principal)
+	allGrants, err := a.r.Grants(ctx, principal)
 	if err != nil {
 		return nil, err
+	}
+	grants, withheld, err := a.sessionGrants(ctx, caller, allGrants)
+	if err != nil {
+		return nil, err
+	}
+	if withheld != "" && evaluate(spec.formula, domain.Scope{}, allGrants) && !evaluate(spec.formula, domain.Scope{}, grants) {
+		a.captureStepUpDenial(ctx, principal, op, spec, domain.Scope{}, withheld)
+		return nil, domain.ErrUnauthorized
 	}
 	if !evaluate(spec.formula, domain.Scope{}, grants) {
 		// Instance-scoped grant refusal: no tenant object exists, the
@@ -668,7 +693,7 @@ func (a *TxAuthorizer) CallerHolds(ctx context.Context, caller Identity,
 	if caller.Principal == "" {
 		return false, errors.New("authz: empty principal")
 	}
-	_, chain, holds, err := a.principalFormulaEvaluation(ctx, caller.Principal, op, scope, nil)
+	_, chain, holds, err := a.principalFormulaEvaluation(ctx, caller, op, scope, nil)
 	if err != nil {
 		return false, err
 	}
@@ -712,7 +737,7 @@ func (a *TxAuthorizer) HoldsInstanceCapability(ctx context.Context, caller Ident
 	if (op == OpSelfConfigStatus || op == OpSelfConfigAdopt || op == OpSelfConfigPreview) && !selfConfigSessionEligible(caller) {
 		return false, nil
 	}
-	holds, err := a.principalInstanceHolds(ctx, caller.Principal, spec)
+	holds, err := a.principalInstanceHolds(ctx, caller, spec)
 	if err != nil || !holds {
 		return false, err
 	}
@@ -724,8 +749,8 @@ func (a *TxAuthorizer) HoldsInstanceCapability(ctx context.Context, caller Ident
 // Grant resolution returns nothing for a principal that is not active
 // (restricted, erased) or not reconciled after a restore, so status is part
 // of the answer, not a separate check.
-func (a *TxAuthorizer) principalInstanceHolds(ctx context.Context, principal domain.PrincipalID, spec authorizationSpec) (bool, error) {
-	grants, err := a.r.Grants(ctx, principal)
+func (a *TxAuthorizer) principalInstanceHolds(ctx context.Context, holder Identity, spec authorizationSpec) (bool, error) {
+	grants, err := a.callerGrants(ctx, holder)
 	if err != nil {
 		return false, err
 	}
@@ -751,7 +776,7 @@ func (a *TxAuthorizer) RecordedPrincipalHolds(ctx context.Context, caller Identi
 	if principal == "" {
 		return false, errors.New("authz: empty recorded authority principal")
 	}
-	spec, chain, holds, err := a.principalFormulaEvaluation(ctx, principal, op, scope, key)
+	spec, chain, holds, err := a.principalFormulaEvaluation(ctx, Identity{Principal: principal}, op, scope, key)
 	if err != nil {
 		return false, err
 	}
@@ -771,8 +796,9 @@ func (a *TxAuthorizer) RecordedPrincipalHolds(ctx context.Context, caller Identi
 	return holds, nil
 }
 
-func (a *TxAuthorizer) principalFormulaEvaluation(ctx context.Context, principal domain.PrincipalID,
+func (a *TxAuthorizer) principalFormulaEvaluation(ctx context.Context, holder Identity,
 	op Operation, scope domain.Scope, key *KeyTarget) (authorizationSpec, domain.Scope, bool, error) {
+	principal := holder.Principal
 	spec, ok := registry.authorizationSpec(op)
 	if !ok {
 		return authorizationSpec{}, domain.Scope{}, false, fmt.Errorf("authz: operation %q is not in the operation registry", op)
@@ -787,7 +813,7 @@ func (a *TxAuthorizer) principalFormulaEvaluation(ctx context.Context, principal
 		}
 		return authorizationSpec{}, domain.Scope{}, false, err
 	}
-	grants, err := a.r.Grants(ctx, principal)
+	grants, err := a.callerGrants(ctx, holder)
 	if err != nil {
 		return authorizationSpec{}, domain.Scope{}, false, err
 	}

@@ -29,6 +29,7 @@ type Device struct {
 	cred vw.Credential
 
 	enrolled bool
+	pq       *mldsaCredential
 }
 
 // New builds a Device for the given RP id and origin (matching the server's
@@ -91,6 +92,9 @@ func (d *Device) Enrol(optionsJSON []byte) ([]byte, error) {
 	if err := json.Unmarshal(optionsJSON, &requested); err != nil {
 		return nil, err
 	}
+	if d.pq != nil {
+		return d.enrolMLDSA(att)
+	}
 	d.opts.ClientExtensionResults = nil
 	if requested.PublicKey.Extensions.CredProps {
 		d.opts.ClientExtensionResults = map[string]any{"credProps": map[string]any{"rk": true}}
@@ -112,6 +116,9 @@ func (d *Device) Assert(optionsJSON []byte) ([]byte, error) {
 	as, err := vw.ParseAssertionOptions(string(optionsJSON))
 	if err != nil {
 		return nil, err
+	}
+	if d.pq != nil {
+		return d.assertMLDSA(as)
 	}
 	// Refresh the authenticator so a counter set since enrolment is reflected.
 	// credProps is registration-only; a browser must not replay that output in

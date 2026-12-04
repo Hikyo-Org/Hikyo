@@ -45,6 +45,7 @@ func AdminUsage(w io.Writer) {
   hikyo admin privacy reapply --receipt PATH --output-file PATH --confirm
   hikyo admin grant --principal ID --capability CAP
                     [--org ID [--project ID [--env ID]]]
+  hikyo admin instance-step-up --mode required|compat
   hikyo admin config status
   hikyo admin config recover --revision NUMBER
 
@@ -69,6 +70,12 @@ manage-members holder. It has no network route, and the origin it writes is
 break-glass, not manual, so the row is distinguishable on the membership surface
 from an ordinary grant.
 
+instance-step-up sets whether instance-admin authority needs a factor hikyo
+verifies itself (an authenticator code or an ML-DSA passkey) in the session.
+required is refused until an instance administrator has confirmed an
+authenticator. compat is the audited downgrade, and the way back in when every
+such factor is lost. It has no network route.
+
 Delivery follows the print triad. The value goes to the controlling terminal,
 or to a file this command creates itself (0600, in a directory you own), or
 to stdout only under --dangerously-print. Ordinary stdout is refused even
@@ -84,7 +91,7 @@ func RunAdmin(ctx context.Context, cfg *config.Config, log *slog.Logger, args []
 ) error {
 	if len(args) == 0 {
 		AdminUsage(stderr)
-		return errors.New("usage: hikyo admin create | reset-credential | grant | privacy | config (hikyo admin --help)")
+		return errors.New("usage: hikyo admin create | reset-credential | grant | instance-step-up | privacy | config (hikyo admin --help)")
 	}
 	switch args[0] {
 	case "create":
@@ -97,9 +104,11 @@ func RunAdmin(ctx context.Context, cfg *config.Config, log *slog.Logger, args []
 		return runAdminConfig(ctx, cfg, log, args[1:], stderr)
 	case "grant":
 		return runAdminGrant(ctx, cfg, log, args, stderr)
+	case "instance-step-up":
+		return runAdminInstanceStepUp(ctx, cfg, log, args, stderr)
 	default:
 		AdminUsage(stderr)
-		return errors.New("usage: hikyo admin create | reset-credential | grant | privacy | config (hikyo admin --help)")
+		return errors.New("usage: hikyo admin create | reset-credential | grant | instance-step-up | privacy | config (hikyo admin --help)")
 	}
 }
 
@@ -322,6 +331,33 @@ func runAdminGrant(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 	}
 	fmt.Fprintf(stderr, "break-glass grant %s: %s (%s at %s) for %s\n",
 		verb, res.GrantID, *capability, scopeLabel(scope), *principal)
+	return nil
+}
+
+func runAdminInstanceStepUp(ctx context.Context, cfg *config.Config, log *slog.Logger, args []string, stderr io.Writer) error {
+	fs := flag.NewFlagSet("admin instance-step-up", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	mode := fs.String("mode", "", "required or compat")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if *mode != "required" && *mode != "compat" {
+		return errors.New("--mode must be required or compat")
+	}
+	auth, closeDB, err := adminAuth(ctx, cfg, log)
+	if err != nil {
+		return err
+	}
+	defer closeDB()
+	changed, err := auth.SetInstanceStepUp(ctx, *mode == "required")
+	if err != nil {
+		return err
+	}
+	state := "already"
+	if changed {
+		state = "now"
+	}
+	fmt.Fprintf(stderr, "instance-admin step-up is %s %s\n", state, *mode)
 	return nil
 }
 

@@ -210,11 +210,11 @@ func (s *Access) CreatePolicy(ctx context.Context, actor Actor, scope domain.Sco
 			return err
 		}
 		named, kept := policyRosterPrincipals(input.Approvers, input.Bypassers, nil, nil)
-		if err := checkNamedPrincipals(ctx, az, caller.Principal, scope.Org, named, kept); err != nil {
+		if err := checkNamedPrincipals(ctx, az, caller, scope.Org, named, kept); err != nil {
 			return err
 		}
 		if input.Enabled && len(input.Bypassers) > 0 {
-			if err := requireEmergencyGrantBound(ctx, az, caller.Principal, scope, input.EnvironmentID, caps); err != nil {
+			if err := requireEmergencyGrantBound(ctx, az, caller, scope, input.EnvironmentID, caps); err != nil {
 				return err
 			}
 		}
@@ -275,7 +275,7 @@ func (s *Access) UpdatePolicy(ctx context.Context, actor Actor, scope domain.Sco
 			return err
 		}
 		named, kept := policyRosterPrincipals(input.Approvers, input.Bypassers, approvers, bypassers)
-		if err := checkNamedPrincipals(ctx, az, caller.Principal, scope.Org, named, kept); err != nil {
+		if err := checkNamedPrincipals(ctx, az, caller, scope.Org, named, kept); err != nil {
 			return err
 		}
 		// An emergency allowlist is a standing delegation. Creating or widening
@@ -289,7 +289,7 @@ func (s *Access) UpdatePolicy(ctx context.Context, actor Actor, scope domain.Sco
 				widening = widening || !slices.ContainsFunc(bypassers, func(b store.ApprovalBypasser) bool { return b.PrincipalID == principal })
 			}
 			if widening {
-				if err := requireEmergencyGrantBound(ctx, az, caller.Principal, scope, input.EnvironmentID, caps); err != nil {
+				if err := requireEmergencyGrantBound(ctx, az, caller, scope, input.EnvironmentID, caps); err != nil {
 					return err
 				}
 			}
@@ -633,7 +633,7 @@ func (s *Access) Vote(ctx context.Context, actor Actor, scope domain.Scope, requ
 			if self && !policy.AllowSelfApproval {
 				return ErrAccessSelfApproval
 			}
-			can, err := canGrantAll(ctx, az, caller.Principal, req.Capabilities, scope)
+			can, err := canGrantAll(ctx, az, caller, req.Capabilities, scope)
 			if err != nil {
 				return err
 			}
@@ -1169,9 +1169,9 @@ func accessStaleRefusal(cause string) error {
 // requireEmergencyGrantBound applies the ordinary grantor bound to a
 // standing emergency delegation. A project-wide policy must be backed by
 // authority at project scope, including environments created in the future.
-func requireEmergencyGrantBound(ctx context.Context, az *authz.TxAuthorizer, principal domain.PrincipalID, scope domain.Scope, env string, caps []string) error {
+func requireEmergencyGrantBound(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope, env string, caps []string) error {
 	scope.Env = domain.EnvID(env)
-	can, err := canGrantAll(ctx, az, principal, caps, scope)
+	can, err := canGrantAll(ctx, az, caller, caps, scope)
 	if err != nil {
 		return err
 	}
@@ -1186,8 +1186,8 @@ func requireEmergencyGrantBound(ctx context.Context, az *authz.TxAuthorizer, pri
 // org- or instance-scope manage-members. Only PERMANENT grants count
 // (GrantRowsForPrincipal reads `grants`), so temporary authority never
 // approves more temporary authority.
-func canGrantAll(ctx context.Context, az *authz.TxAuthorizer, principal domain.PrincipalID, caps []string, scope domain.Scope) (bool, error) {
-	rows, err := az.GrantRowsForPrincipal(ctx, principal)
+func canGrantAll(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, caps []string, scope domain.Scope) (bool, error) {
+	rows, err := az.CallerGrantRows(ctx, caller)
 	if err != nil {
 		return false, err
 	}
@@ -1225,7 +1225,7 @@ func countAccessApprovals(ctx context.Context, r store.Repos, az *authz.TxAuthor
 		if err != nil || !holdsVote {
 			return false, err
 		}
-		return canGrantAll(ctx, az, voter, req.Capabilities, scope)
+		return canGrantAll(ctx, az, authz.Identity{Principal: voter}, req.Capabilities, scope)
 	})
 }
 

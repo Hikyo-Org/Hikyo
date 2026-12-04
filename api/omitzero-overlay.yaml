@@ -288,7 +288,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['WhoAmI']['properties']['enrolment_required']
+  - target: $['components']['schemas']['WhoAmI']['properties']['enrolment_required','instance_authority_withheld']
     update:
       x-omitempty: false
       x-omitzero: true

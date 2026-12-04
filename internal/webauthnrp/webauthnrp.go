@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
+	"github.com/go-webauthn/webauthn/protocol/webauthncose"
 	"github.com/go-webauthn/webauthn/webauthn"
 
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
@@ -95,6 +96,8 @@ type Assertion struct {
 	SignCount      uint32
 	BackupEligible bool
 	BackupState    bool
+	// MLDSA reports that the verifying credential is an ML-DSA-65 (COSE AKP) key.
+	MLDSA bool
 }
 
 // New builds a relying party from immutable instance configuration. rpID is the
@@ -164,14 +167,24 @@ func (w waUser) WebAuthnCredentials() []webauthn.Credential {
 // BeginEnrol starts a registration ceremony. It returns the options JSON for the
 // client, the opaque session blob the service stores on the ceremony row, and
 // the base64url challenge the service hashes into the row's lookup key.
-func (rp *RP) BeginEnrol(u User) (options, session []byte, challenge string, err error) {
+func (rp *RP) BeginEnrol(u User, offerMLDSA bool) (options, session []byte, challenge string, err error) {
 	if len(u.Handle) == 0 {
 		return nil, nil, "", ErrCeremony
 	}
 	// credProps is a client extension: the browser reports residency only when
 	// the RP asks, and an unreported residency is recorded non-discoverable
 	// (B13), which the passkey sign-in then refuses.
+	// Under DEC-24 enforcement ML-DSA-65 is offered first: only such a passkey
+	// satisfies the instance-admin step-up. Authenticators without it pick a
+	// classical one.
+	params := webauthn.CredentialParametersDefault()
+	if offerMLDSA {
+		params = append([]protocol.CredentialParameter{
+			{Type: protocol.PublicKeyCredentialType, Algorithm: webauthncose.AlgMLDSA65},
+		}, params...)
+	}
 	creation, sess, err := rp.wa.BeginRegistration(waUser{u},
+		webauthn.WithCredentialParameters(params),
 		webauthn.WithExtensions(webauthn.WithExtensionCredProps()))
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("%w: %v", ErrCeremony, err)
@@ -364,7 +377,7 @@ func assertPresence(pca *protocol.ParsedCredentialAssertionData) error {
 
 func assertionOf(cred *webauthn.Credential, pca *protocol.ParsedCredentialAssertionData) Assertion {
 	return Assertion{
-		CredentialID: cred.ID, UserHandle: pca.Response.UserHandle,
+		MLDSA: isMLDSA(cred.PublicKey), CredentialID: cred.ID, UserHandle: pca.Response.UserHandle,
 		SignCount:      pca.Response.AuthenticatorData.Counter,
 		BackupEligible: cred.Flags.BackupEligible, BackupState: cred.Flags.BackupState,
 	}
@@ -383,4 +396,10 @@ func credProps(ext protocol.AuthenticationExtensionsClientOutputs) map[string]an
 		return nil
 	}
 	return map[string]any{"rk": *ext.CredProps.RK}
+}
+
+func isMLDSA(coseKey []byte) bool {
+	parsed, err := webauthncose.ParsePublicKey(coseKey)
+	key, ok := parsed.(webauthncose.AKPPublicKeyData)
+	return err == nil && ok && key.Algorithm == int64(webauthncose.AlgMLDSA65)
 }

@@ -359,6 +359,22 @@ func (q *Queries) CountIncompatiblePasswordKDFs(ctx context.Context, arg CountIn
 	return count, err
 }
 
+const countInstanceAdminsWithTOTP = `-- name: CountInstanceAdminsWithTOTP :one
+SELECT COUNT(DISTINCT a.id) FROM accounts a
+JOIN grants g ON g.principal_id = a.principal_id AND g.org_id IS NULL
+JOIN totp_credentials t ON t.account_id = a.id AND t.confirmed_at IS NOT NULL
+WHERE t.credential_epoch = (SELECT credential_epoch FROM auth_instance_state WHERE id = 1)
+`
+
+// hikyo:reason enforcement may only be switched on while an instance admin can step up
+// hikyo:authn-resolution
+func (q *Queries) CountInstanceAdminsWithTOTP(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countInstanceAdminsWithTOTP)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteExternalIdentity = `-- name: DeleteExternalIdentity :exec
 DELETE FROM external_identities WHERE id = ?
 `
@@ -966,6 +982,24 @@ func (q *Queries) GetExternalIdentityByID(ctx context.Context, id string) (Exter
 		&i.CredentialEpoch,
 		&i.CreatedAt,
 	)
+	return i, err
+}
+
+const getInstanceStepUp = `-- name: GetInstanceStepUp :one
+SELECT instance_step_up, instance_step_up_since FROM auth_instance_state WHERE id = 1
+`
+
+type GetInstanceStepUpRow struct {
+	InstanceStepUp      string
+	InstanceStepUpSince string
+}
+
+// hikyo:reason instance posture is read while resolving the session that may use instance authority
+// hikyo:authn-resolution
+func (q *Queries) GetInstanceStepUp(ctx context.Context) (GetInstanceStepUpRow, error) {
+	row := q.db.QueryRowContext(ctx, getInstanceStepUp)
+	var i GetInstanceStepUpRow
+	err := row.Scan(&i.InstanceStepUp, &i.InstanceStepUpSince)
 	return i, err
 }
 
@@ -3070,6 +3104,22 @@ type RotateSessionFactorsParams struct {
 // the enrolment gate lifts (#760).
 func (q *Queries) RotateSessionFactors(ctx context.Context, arg RotateSessionFactorsParams) error {
 	_, err := q.db.ExecContext(ctx, rotateSessionFactors, arg.Verifier, arg.Factors, arg.ID)
+	return err
+}
+
+const setInstanceStepUp = `-- name: SetInstanceStepUp :exec
+UPDATE auth_instance_state SET instance_step_up = ?, instance_step_up_since = ? WHERE id = 1
+`
+
+type SetInstanceStepUpParams struct {
+	InstanceStepUp      string
+	InstanceStepUpSince string
+}
+
+// hikyo:reason instance posture is written inside the proof-free local-host recovery verb
+// hikyo:authn-resolution
+func (q *Queries) SetInstanceStepUp(ctx context.Context, arg SetInstanceStepUpParams) error {
+	_, err := q.db.ExecContext(ctx, setInstanceStepUp, arg.InstanceStepUp, arg.InstanceStepUpSince)
 	return err
 }
 

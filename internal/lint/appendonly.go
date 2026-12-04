@@ -250,6 +250,9 @@ var ResolutionSurfaceWriters = map[string]bool{
 	"UpdateRecoveryCodes":           true,
 	"RotateSessionFactors":          true,
 	"ConsumeOutstandingAuthorities": true,
+	// DEC-24: the instance posture decides which session factors count, which is
+	// resolution; only the local-host verb and bootstrap write it.
+	"SetInstanceStepUp": true,
 	// Login challenge (#760): the single-use authority that proves the password
 	// step passed before a session mints. Proof-free by design (no session
 	// exists yet) and part of how a caller authenticates, which is resolution.

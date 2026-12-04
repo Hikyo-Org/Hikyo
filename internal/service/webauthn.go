@@ -188,7 +188,11 @@ func (s *Auth) EnrolPasskeyStart(ctx context.Context, presented, password, code 
 		if err != nil {
 			return err
 		}
-		opts, sessionData, challenge, err := s.WebAuthn.BeginEnrol(rpUser(handle, account, existing))
+		stepUp, err := az.InstanceStepUp(ctx)
+		if err != nil {
+			return err
+		}
+		opts, sessionData, challenge, err := s.WebAuthn.BeginEnrol(rpUser(handle, account, existing), stepUp.Required)
 		if err != nil {
 			return err
 		}
@@ -540,7 +544,7 @@ func (s *Auth) attemptPasskeyLogin(ctx context.Context, responseJSON []byte) (Lo
 		// Mint against the RELOADED ceremony row (A3): its id is what was consumed
 		// above, so the minted session's ceremony_id traces the credential that
 		// authored it even if the pre-tx row were ever superseded.
-		attempt.result, err = s.mintPasskeySession(ctx, az, account, fresh.ID, now)
+		attempt.result, err = s.mintPasskeySession(ctx, az, account, assertion, fresh.ID, now)
 		if err != nil {
 			return err
 		}
@@ -597,14 +601,22 @@ func (s *Auth) respondToClone(ctx context.Context, az *authz.TxAuthorizer, accou
 	return az.RecordAuthEvent(ctx, e)
 }
 
+// passkeyFactors adds the ML-DSA factor when that kind of key verified.
+func passkeyFactors(factors []string, assertion webauthnrp.Assertion) []string {
+	if assertion.MLDSA {
+		return stepUpFactors(factors, authz.FactorWebAuthnMLDSA)
+	}
+	return factors
+}
+
 // mintPasskeySession mints a browser session for a discoverable login. Its
 // ceremony_id is the login ceremony, whose credential_id is the passkey that
 // authored it — the link the clone sweep traces.
-func (s *Auth) mintPasskeySession(ctx context.Context, az *authz.TxAuthorizer, account authz.Account, ceremonyID string, now time.Time) (LoginResult, error) {
+func (s *Auth) mintPasskeySession(ctx context.Context, az *authz.TxAuthorizer, account authz.Account, assertion webauthnrp.Assertion, ceremonyID string, now time.Time) (LoginResult, error) {
 	result, err := s.completeSession(ctx, az, CreateSession{
 		account: account, artifact: ArtifactBrowser,
 		assurance: Assurance{
-			Method: MethodLocalPasskey, Factors: []string{"webauthn"},
+			Method: MethodLocalPasskey, Factors: passkeyFactors([]string{"webauthn"}, assertion),
 			AuthenticatedAt: now, CeremonyID: ceremonyID,
 		},
 		csrf: sessionWithCSRF,
@@ -938,7 +950,7 @@ func (s *Auth) finishAssertionElevation(ctx context.Context, presented string, r
 		return LoginResult{}, domain.ErrUnauthenticated
 	}
 
-	factors := stepUpFactors(acting.Assurance.Factors, "webauthn")
+	factors := passkeyFactors(stepUpFactors(acting.Assurance.Factors, "webauthn"), assertion)
 
 	attempt, err := writeCommittedSessionAttempt(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer, attempt *sessionCompletionAttempt) error {
 		now := s.now()

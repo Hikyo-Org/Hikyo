@@ -238,6 +238,9 @@ type Identity struct {
 	// EnrolmentRequired mirrors the session flag (#760): whoami surfaces it so
 	// the SPA renders the enrolment gate a flagged session is confined to.
 	EnrolmentRequired bool
+	// InstanceAuthorityWithheld names why this session cannot use the
+	// instance-admin authority its principal holds (DEC-24), or "".
+	InstanceAuthorityWithheld string
 	// InstanceOperator is a disclosure-safe UI hint: the session can exercise the
 	// instance-config authority the operator-only reads (retention health, update
 	// status) require, the grant and its second factor. It is not an
@@ -1035,6 +1038,9 @@ func (s *Auth) Identity(ctx context.Context, presented string) (Identity, error)
 		// false hint is indistinguishable from a real "not an operator", and on
 		// PostgreSQL a failed statement aborts this transaction anyway, so
 		// swallowing it here would only move the failure to commit.
+		if out.InstanceAuthorityWithheld, err = az.InstanceAuthorityWithheld(ctx, id); err != nil {
+			return err
+		}
 		operator, err := az.HoldsInstanceCapability(ctx, id, authz.OpRetentionHealthRead)
 		if err != nil {
 			return err
@@ -1055,7 +1061,7 @@ func (s *Auth) Identity(ctx context.Context, presented string) (Identity, error)
 		// its report-delivery-status offer on this rather than probing the org
 		// membership listing, which is an audited read and, for a project-scope
 		// administrator, an audited denial. Same failure rule as above.
-		rows, err := az.GrantRowsForPrincipal(ctx, id.Principal)
+		rows, err := az.CallerGrantRows(ctx, id)
 		if err != nil {
 			return err
 		}

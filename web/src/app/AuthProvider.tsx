@@ -165,6 +165,8 @@ function identityVersion(identity: WhoAmI | null): string | null {
     identity.capabilities.delivery_report_grant.orgs.toSorted().join(','),
     // The enrolment gate lifting (or landing) re-routes the whole app (#785).
     String(identity.enrolment_required === true),
+    // A step-up that restores instance-admin authority must settle too.
+    String(identity.instance_authority_withheld ?? ''),
     ...identity.session.assurance.factors,
   ].join('\u001f');
 }
@@ -519,6 +521,7 @@ export function AuthProvider({ children, monitorRuntime = false }: { children: R
         principal: identity.principal,
         capabilities: current.identity.capabilities,
         enrolment_required: current.identity.enrolment_required,
+        instance_authority_withheld: current.identity.instance_authority_withheld,
       };
       const accepted = transferSensitiveState(transfer, current.queries, {
         sessionId: identity.session.id, principalId: identity.principal.id,

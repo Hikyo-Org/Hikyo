@@ -14,8 +14,8 @@ var reviewedWireExtras = wireExtras{
 		"http:POST /api/v1/orgs/{org}/email-invitations": {Events: []string{"EventMemberEmailInvitationDispatch", "EventMemberEmailInvitationMailResult"}},
 		"http:POST /api/v1/me/invitations/preview":       {Events: []string{"EventMemberEmailInvitationRefused"}},
 		"http:POST /api/v1/me/invitations/accept":        {Ops: []string{"OpEmailInvitationAccept"}, Events: []string{"EventMemberEmailInvitationRefused"}, NoPrimary: "Acceptance authorizes the INVITER, not the signed-in caller; OpenAPI has no single x-hikyo-operation."},
-		"http:POST /api/v1/auth/cli-login/redeem":        {Events: []string{"EventAuthLogin", "EventAuthSessionCreated"}},
-		"http:POST /api/v1/auth/cli-login/device/token":  {Events: []string{"EventAuthLogin", "EventAuthSessionCreated"}},
+		"http:POST /api/v1/auth/cli-login/redeem":        {Events: []string{"EventAuthLogin", "EventAuthSessionCreated", "EventAuthAdminPublicChannel"}},
+		"http:POST /api/v1/auth/cli-login/device/token":  {Events: []string{"EventAuthLogin", "EventAuthSessionCreated", "EventAuthAdminPublicChannel"}},
 
 		// Self-owned developer lifecycle resolves a human session without a tenant
 		// formula and records these events through RecordAuthEvent.
@@ -26,9 +26,9 @@ var reviewedWireExtras = wireExtras{
 		"http:POST /api/v1/orgs/{org}/rules/replace":         {Ops: []string{"OpRuleRevoke"}},
 		"http:POST /api/v1/auth/signup":                      {Events: []string{"EventRegistrationSignupAdmitted", "EventRegistrationSignupRefused", "EventRegistrationSignupExpired", "EventRegistrationMailIntent", "EventRegistrationMailOutcome"}},
 		"http:POST /api/v1/auth/signup/verify":               {Events: []string{"EventRegistrationSignupRefused", "EventRegistrationSignupCompleted", "EventOrgCreated", "EventGrantCreated", "EventGrantTemplateApplied"}},
-		"http:DELETE /api/v1/auth/identities/{id}":           {Events: []string{"EventIdentityUnlinked", "EventDeveloperCredentialRevoked", "EventAuthSessionCreated", "EventAuthThrottleCrossed"}},
-		"http:DELETE /api/v1/auth/totp":                      {Events: []string{"EventPersonalValueDeleted", "EventAuthFactorRemoved", "EventAuthSessionCreated", "EventAuthThrottleCrossed"}},
-		"http:DELETE /api/v1/auth/webauthn/credentials/{id}": {Events: []string{"EventPersonalValueDeleted", "EventAuthPasskeyRemoved", "EventAuthSessionCreated", "EventAuthThrottleCrossed"}},
+		"http:DELETE /api/v1/auth/identities/{id}":           {Events: []string{"EventIdentityUnlinked", "EventDeveloperCredentialRevoked", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
+		"http:DELETE /api/v1/auth/totp":                      {Events: []string{"EventPersonalValueDeleted", "EventAuthFactorRemoved", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
+		"http:DELETE /api/v1/auth/webauthn/credentials/{id}": {Events: []string{"EventPersonalValueDeleted", "EventAuthPasskeyRemoved", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
 		// The self-scoped revoke. A workspace session's death is a #71 event; an
 		// ordinary session's is a logout, already the trail's own vocabulary.
 		"http:DELETE /api/v1/me/sessions/{session}":                                                             {Events: []string{"EventAuthLogout", "EventRemoteWorkspaceSessionRevoked"}},
@@ -39,8 +39,8 @@ var reviewedWireExtras = wireExtras{
 		"http:GET /api/v1/auth/cli-reauth/transactions/{state}":                                                 {Events: []string{"EventAuthCLIReauthHandoff"}},
 		// A sign-up-intent login (#607) adds the registration outcomes and, for
 		// a landing, the org creation and template grants its authority writes.
-		"http:GET /api/v1/auth/oidc/{provider}/callback":       {Events: []string{"EventOIDCLogin", "EventOIDCRefused", "EventIdentityLinked", "EventCredentialEstablish", "EventAuthCredentialEstablished", "EventAuthAuthorityRefused", "EventAuthSessionCreated", "EventAuthReauthenticated", "EventAuthThrottleCrossed", "EventRegistrationSignupAdmitted", "EventRegistrationSignupRefused", "EventRegistrationSignupCompleted", "EventOrgCreated", "EventGrantCreated", "EventGrantTemplateApplied"}},
-		"http:GET /api/v1/auth/oauth2/{provider}/callback":     {Events: []string{"EventOAuth2Login", "EventOAuth2Refused", "EventIdentityLinked", "EventCredentialEstablish", "EventAuthCredentialEstablished", "EventAuthAuthorityRefused", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventRegistrationSignupAdmitted", "EventRegistrationSignupRefused", "EventRegistrationSignupCompleted", "EventOrgCreated", "EventGrantCreated", "EventGrantTemplateApplied"}},
+		"http:GET /api/v1/auth/oidc/{provider}/callback":       {Events: []string{"EventOIDCLogin", "EventOIDCRefused", "EventIdentityLinked", "EventCredentialEstablish", "EventAuthCredentialEstablished", "EventAuthAuthorityRefused", "EventAuthSessionCreated", "EventAuthReauthenticated", "EventAuthThrottleCrossed", "EventRegistrationSignupAdmitted", "EventRegistrationSignupRefused", "EventRegistrationSignupCompleted", "EventOrgCreated", "EventGrantCreated", "EventGrantTemplateApplied", "EventAuthAdminPublicChannel"}},
+		"http:GET /api/v1/auth/oauth2/{provider}/callback":     {Events: []string{"EventOAuth2Login", "EventOAuth2Refused", "EventIdentityLinked", "EventCredentialEstablish", "EventAuthCredentialEstablished", "EventAuthAuthorityRefused", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventRegistrationSignupAdmitted", "EventRegistrationSignupRefused", "EventRegistrationSignupCompleted", "EventOrgCreated", "EventGrantCreated", "EventGrantTemplateApplied", "EventAuthAdminPublicChannel"}},
 		"http:POST /api/v1/auth/pairing/start":                 {Events: []string{"EventRemotePairingStarted", "EventRemotePairingFailed"}},
 		"http:POST /api/v1/auth/pairing/finish":                {Events: []string{"EventRemotePairingFinished", "EventRemotePairingFailed", "EventRemoteCredentialMinted"}},
 		"http:GET /api/v1/auth/workspace/transactions/{state}": {Events: []string{"EventRemoteWorkspaceHandoffRead"}},
@@ -122,7 +122,7 @@ var reviewedWireExtras = wireExtras{
 		"http:POST /api/v1/auth/cli-reauth/start":                 {Events: []string{"EventAuthCLIReauthHandoff"}},
 		"http:POST /api/v1/auth/credential/establish":             {Events: []string{"EventAuthCredentialEstablished", "EventAuthAuthorityRefused", "EventPersonalValueDeleted"}},
 		"http:POST /api/v1/auth/identities/link":                  {Events: []string{"EventAuthThrottleCrossed"}},
-		"http:POST /api/v1/auth/local/login":                      {Events: []string{"EventAuthLogin", "EventAuthSessionCreated", "EventAuthThrottleCrossed"}},
+		"http:POST /api/v1/auth/local/login":                      {Events: []string{"EventAuthLogin", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
 		// Login-challenge finish endpoints (#760). A browser password login on an
 		// account with an enrolled factor mints no session; these present the factor
 		// against the single-use challenge and mint. Unauthenticated-class like the
@@ -130,8 +130,8 @@ var reviewedWireExtras = wireExtras{
 		// spent/expired challenge is exactly the case they must not distinguish. The
 		// mint discharges its audit obligation through the same login/session events
 		// as `local/login`; the webauthn finish also carries the clone event.
-		"http:POST /api/v1/auth/login/challenge/{challenge}/totp":            {Events: []string{"EventAuthLogin", "EventAuthSessionCreated", "EventAuthThrottleCrossed"}},
-		"http:POST /api/v1/auth/login/challenge/{challenge}/webauthn/finish": {Events: []string{"EventAuthLogin", "EventAuthSessionCreated", "EventPersonalValueDeleted", "EventAuthPasskeyCloned", "EventAuthThrottleCrossed"}},
+		"http:POST /api/v1/auth/login/challenge/{challenge}/totp":            {Events: []string{"EventAuthLogin", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
+		"http:POST /api/v1/auth/login/challenge/{challenge}/webauthn/finish": {Events: []string{"EventAuthLogin", "EventAuthSessionCreated", "EventPersonalValueDeleted", "EventAuthPasskeyCloned", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
 		"http:POST /api/v1/auth/logout":                                      {Events: []string{"EventAuthLogout"}},
 		// whoami resolves a session and reports it. It writes nothing and its
 		// result duplicates what the login event already recorded, so it is the
@@ -151,17 +151,17 @@ var reviewedWireExtras = wireExtras{
 		// The TOTP half of the disclosure ceremony (#58). Unauthenticated-class
 		// for the same reason as every other reauth leg: it authenticates a factor
 		// rather than acting on a tenant object, and its refusals are uniform.
-		"http:POST /api/v1/auth/reauth/totp":               {Events: []string{"EventAuthReauthenticated", "EventAuthThrottleCrossed"}},
-		"http:POST /api/v1/auth/recovery-codes/regenerate": {Events: []string{"EventAuthRecoveryCodesGenerated", "EventAuthSessionCreated", "EventAuthThrottleCrossed"}},
+		"http:POST /api/v1/auth/reauth/totp":               {Events: []string{"EventAuthReauthenticated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
+		"http:POST /api/v1/auth/recovery-codes/regenerate": {Events: []string{"EventAuthRecoveryCodesGenerated", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
 		"http:POST /api/v1/auth/recovery/begin":            {Events: []string{"EventPersonalValueDeleted", "EventAuthRecoveryCodeConsumed", "EventAuthAuthorityMinted", "EventAuthThrottleCrossed"}},
-		"http:POST /api/v1/auth/saml/{provider}/acs":       {Events: []string{"EventSAMLLogin", "EventSAMLReauth", "EventIdentityLinked", "EventAuthSessionCreated", "EventAuthThrottleCrossed"}},
+		"http:POST /api/v1/auth/saml/{provider}/acs":       {Events: []string{"EventSAMLLogin", "EventSAMLReauth", "EventIdentityLinked", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
 		// SAML SP (#72). Start and ACS are purpose-polymorphic identity-protocol
 		// endpoints: login is pre-auth, while link/reauth bind an existing session;
 		// enumeration uniformity is therefore their probe contract. Metadata is
 		// documentation-class public material under pre-auth admission. Provider
 		// administration is instance-config.
 		"http:POST /api/v1/auth/saml/{provider}/start": {Events: []string{"EventAuthThrottleCrossed"}},
-		"http:POST /api/v1/auth/totp/enrol/confirm":    {Events: []string{"EventAuthFactorEnrolled", "EventAuthSessionCreated", "EventAuthThrottleCrossed"}},
+		"http:POST /api/v1/auth/totp/enrol/confirm":    {Events: []string{"EventAuthFactorEnrolled", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
 		// Factor endpoints (#54). Unauthenticated-class like logout/whoami: they
 		// take a session but an unresolvable one is exactly the case they must not
 		// distinguish, so their probe contract is enumeration uniformity, not
@@ -179,10 +179,10 @@ var reviewedWireExtras = wireExtras{
 		// Each factor ceremony validates a proof under the per-account backoff, so
 		// a crossed threshold is an event it can emit, declared here so the
 		// audit-completeness contract covers it.
-		"http:PUT /api/v1/auth/password":               {Events: []string{"EventAuthPasswordChanged", "EventDeveloperCredentialRevoked", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventPersonalValueDeleted"}},
+		"http:PUT /api/v1/auth/password":               {Events: []string{"EventAuthPasswordChanged", "EventDeveloperCredentialRevoked", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventPersonalValueDeleted", "EventAuthAdminPublicChannel"}},
 		"http:POST /api/v1/auth/totp/enrol/start":      {Events: []string{"EventAuthThrottleCrossed"}},
-		"http:POST /api/v1/auth/totp/step-up":          {Events: []string{"EventAuthReauthenticated", "EventAuthThrottleCrossed"}},
-		"http:POST /api/v1/auth/webauthn/enrol/finish": {Events: []string{"EventAuthPasskeyAdded", "EventAuthSessionCreated"}},
+		"http:POST /api/v1/auth/totp/step-up":          {Events: []string{"EventAuthReauthenticated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
+		"http:POST /api/v1/auth/webauthn/enrol/finish": {Events: []string{"EventAuthPasskeyAdded", "EventAuthSessionCreated", "EventAuthAdminPublicChannel"}},
 		// WebAuthn / passkeys (#54). Enrolment, login, step-up, reauth, removal and
 		// the credential inventory. Login is fully pre-auth; the rest take a session
 		// but an unresolvable one is exactly the case they must not distinguish, so
@@ -199,15 +199,15 @@ var reviewedWireExtras = wireExtras{
 		// (reauthenticated) and can likewise detect a clone; removal removes the
 		// credential and reissues the session.
 		"http:POST /api/v1/auth/webauthn/enrol/start":    {Events: []string{"EventAuthThrottleCrossed"}},
-		"http:POST /api/v1/auth/webauthn/login/finish":   {Events: []string{"EventAuthLogin", "EventAuthSessionCreated", "EventPersonalValueDeleted", "EventAuthPasskeyCloned", "EventAuthThrottleCrossed"}},
-		"http:POST /api/v1/auth/webauthn/reauth/finish":  {Events: []string{"EventAuthReauthenticated", "EventPersonalValueDeleted", "EventAuthPasskeyCloned"}},
-		"http:POST /api/v1/auth/webauthn/step-up/finish": {Events: []string{"EventAuthReauthenticated", "EventPersonalValueDeleted", "EventAuthPasskeyCloned"}},
+		"http:POST /api/v1/auth/webauthn/login/finish":   {Events: []string{"EventAuthLogin", "EventAuthSessionCreated", "EventPersonalValueDeleted", "EventAuthPasskeyCloned", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
+		"http:POST /api/v1/auth/webauthn/reauth/finish":  {Events: []string{"EventAuthReauthenticated", "EventPersonalValueDeleted", "EventAuthPasskeyCloned", "EventAuthAdminPublicChannel"}},
+		"http:POST /api/v1/auth/webauthn/step-up/finish": {Events: []string{"EventAuthReauthenticated", "EventPersonalValueDeleted", "EventAuthPasskeyCloned", "EventAuthAdminPublicChannel"}},
 		"http:POST /api/v1/auth/workspace/approve":       {Events: []string{"EventRemoteHandoffFailed"}},
 		// Redeem carries two shapes, because a redemption is two acts: an
 		// establishment ISSUES a workspace session, while a step-up ELEVATES the one
 		// it was bound to and mints nothing; the trail records that as the ordinary
 		// reauthentication it is, on the session that was elevated.
-		"http:POST /api/v1/auth/workspace/redeem": {Events: []string{"EventRemoteWorkspaceSessionIssued", "EventAuthReauthenticated", "EventRemoteHandoffFailed"}},
+		"http:POST /api/v1/auth/workspace/redeem": {Events: []string{"EventRemoteWorkspaceSessionIssued", "EventAuthReauthenticated", "EventRemoteHandoffFailed", "EventAuthAdminPublicChannel"}},
 		// Multi-instance handoff (#71). These three carry the workspace tier's
 		// pre-authentication audit obligation, which no operation can carry for
 		// them: start and redeem authenticate nobody, and a handoff FAILURE
@@ -312,7 +312,7 @@ var reviewedWireExtras = wireExtras{
 		// same local-authority verb group and emits the reset issuance beside the mint.
 		// `hikyo admin grant` (#55 break-glass) joins the same local-authority verb
 		// group: a recovery grant issued on the host, with no network route.
-		"cli:admin": {Class: "ClassSystem", Events: []string{"EventAuthAuthorityMinted", "EventAuthCredentialResetIssued", "EventBreakGlassGrant", "EventPrivacySubjectCorrected", "EventPrivacySubjectExported", "EventPrivacySubjectRestricted", "EventPrivacySubjectReleased", "EventPrivacySubjectErased"}},
+		"cli:admin": {Class: "ClassSystem", Events: []string{"EventAuthAuthorityMinted", "EventAuthCredentialResetIssued", "EventBreakGlassGrant", "EventInstanceStepUpChanged", "EventPrivacySubjectCorrected", "EventPrivacySubjectExported", "EventPrivacySubjectRestricted", "EventPrivacySubjectReleased", "EventPrivacySubjectErased"}},
 		"job:converge": {Class: "ClassSystem", Ops: []string{"OpAdapterPush"}, Events: []string{
 			"EventAdapterPushIntent", "EventAdapterPushOutcome", "EventAdapterKeyDelivered", "EventAdapterAbort",
 		}},

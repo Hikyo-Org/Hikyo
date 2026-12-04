@@ -321,6 +321,88 @@ hikyo login https://hikyo.example.com --tls-mode system-ca --local --as alice
 
 Sessions are stored in the local Hikyo state directory with mode `0600`.
 
+## Instance-admin step-up
+
+Forged identity-provider tokens, SAML assertions and classical (ES256, RS256)
+passkeys must not yield control of the instance. While the step-up is
+`required`, a session may use instance-scoped grants only after Hikyo verified
+one of these in it:
+
+- an authenticator (TOTP) code, at sign-in or with `hikyo account factor step-up`;
+  each code is accepted once;
+- an ML-DSA-65 passkey. Enrolments made while the step-up is `required` offer
+  this algorithm first; a passkey your authenticator created with ES256, EdDSA
+  or RS256 does not count.
+
+Federated multi-factor claims never count. Until it steps up, a session keeps
+its organization, project and environment grants; instance grants are ignored,
+including where they would reach into a project. Refusals are audited as
+`grant.denied` with reason `instance-step-up`. Machine identities and local host
+commands are unaffected. Some actions still ask for their own reauthentication;
+passing one with an ES256 passkey does not satisfy this step-up.
+
+New instances require the step-up from their first administrator. Upgraded
+instances stay in `compat` and warn at startup. 180 days after the upgrade,
+`hikyo doctor` and the health diagnostics report them as degraded.
+
+```bash
+# On each instance administrator's own session
+hikyo account factor enrol-totp --output-file totp-uri.txt
+hikyo account factor confirm-totp
+# Confirming does not step the session up; wait for the next code
+hikyo account factor step-up
+# On the server host, once an administrator has an authenticator
+hikyo admin instance-step-up --mode required
+# The audited downgrade
+hikyo admin instance-step-up --mode compat
+```
+
+`required` is refused until an instance administrator has a confirmed
+authenticator.
+
+### Enrolment and recovery
+
+- **Password account without an authenticator:** sign in, enrol one under
+  Account & security (this is never blocked), then step up.
+- **Account with only single sign-on or passkeys:** while the step-up is
+  required, an instance administrator cannot create their first local
+  credential from a federated session, because a forged assertion could do the
+  same. Run `hikyo admin reset-credential --principal ID --output-file PATH` on
+  the host, set a password with that authority, sign in, and enrol an
+  authenticator. Enrol before granting an instance capability to avoid this.
+- **Lost authenticator:** use a recovery code
+  (`hikyo account recovery begin`), set a password, sign in and enrol again.
+- **Lost authenticator and recovery codes:** `reset-credential` and `compat` do
+  not remove an enrolled authenticator. Give another account that has one the
+  administrator grants with `hikyo admin grant` on the host. Keep recovery codes
+  or a second administrator so this does not happen with a single account.
+
+### Admin channels
+
+A TOTP code does not bind to the connection that carries it, so a source
+address or network range never makes an admin session safe. Hikyo recognises
+one channel that does: local host access, meaning the local CLI socket
+(`HIKYO_CLI_SOCKET`) or a direct loopback connection. WireGuard admin
+interfaces and ML-DSA-65 client certificates are not supported yet.
+
+Every other request, including a browser on a public web PKI certificate, is
+exception E-23:
+
+- By default (`HIKYO_ADMIN_PUBLIC_CHANNEL=allow`) it keeps instance authority
+  after the step-up. Each step-up there is audited as
+  `auth.admin_public_channel`, and diagnostics report the exception.
+- With `HIKYO_ADMIN_PUBLIC_CHANNEL=refuse` it gets no instance authority under
+  `required`. Refusals carry the audit reason `admin-channel`.
+
+This has a product consequence: with `refuse`, nobody administers the instance
+remotely. Use the server host, an SSH or `kubectl port-forward` tunnel to the
+loopback listener, or the CLI socket.
+
+A loopback connection from a proxy listed in `HIKYO_TRUSTED_PROXY_CIDRS`, or one
+carrying forwarding headers, is not local. List any reverse proxy on the same
+host there and have it send `X-Forwarded-For`: a proxy that does neither looks
+like a local client. Host `hikyo admin` commands always work.
+
 ## Account recovery
 
 Credential-establishment and recovery authorities are single-use, expiring,

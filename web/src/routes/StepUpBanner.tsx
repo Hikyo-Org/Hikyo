@@ -27,9 +27,15 @@ import { Button } from '../ui/Button.tsx';
  * disappears once the step-up lands. An account with no factor enrolled sees
  * nothing here; Account & security is where a factor is enrolled, and the
  * banner must not send people there pretending a code exists.
+ *
+ * An instance administrator whose authority the server withholds (DEC-24) sees
+ * it even with a second factor: a federated, password-and-ES256-passkey or
+ * passkey-only session still owes a factor hikyo verifies itself.
  */
 export function StepUpBanner({ session }: { session: WhoAmI }) {
-  const elevated = hasSecondFactor(session);
+  const withheld = session.instance_authority_withheld;
+  const adminStepUp = withheld === 'instance-step-up';
+  const elevated = hasSecondFactor(session) && withheld === undefined;
   const totp = useTotpStatus();
   const passkeys = usePasskeys();
   const stepUpTotp = useStepUpTotp();
@@ -41,7 +47,21 @@ export function StepUpBanner({ session }: { session: WhoAmI }) {
   }
   const hasTotp = totp.isSuccess && totp.data.confirmed;
   const hasPasskey = passkeys.isSuccess && passkeys.data.passkeys.length > 0 && passkeysAvailable();
-  if (!hasTotp && !hasPasskey) {
+  // An administrator with nothing to present is told where to enrol.
+  const enrol = adminStepUp && totp.isSuccess && !totp.data.confirmed;
+  if (withheld === 'admin-channel') {
+    return (
+      <section className="stepup" aria-labelledby="stepup-title">
+        <div className="stepup__text">
+          <h2 className="stepup__title" id="stepup-title">
+            Instance administration is not available over this connection
+          </h2>
+          <p className="stepup__lede">The operator limits it to local access on the server host.</p>
+        </div>
+      </section>
+    );
+  }
+  if (!hasTotp && !hasPasskey && !enrol) {
     return null;
   }
   const busy = stepUpTotp.isPending || stepUpPasskey.isPending;
@@ -61,11 +81,13 @@ export function StepUpBanner({ session }: { session: WhoAmI }) {
     <section className="stepup" aria-labelledby="stepup-title">
       <div className="stepup__text">
         <h2 className="stepup__title" id="stepup-title">
-          This session has no second factor
+          {adminStepUp ? 'Instance administration needs a step-up' : 'This session has no second factor'}
         </h2>
         <p className="stepup__lede">
-          Instance settings, grants and secret disclosure need a second factor presented in
-          this session. Present it here; nothing else about the session changes.
+          {adminStepUp
+            ? 'Present an authenticator code, or an ML-DSA passkey. Other passkeys and your identity provider do not count.'
+            : 'Instance settings, grants and secret disclosure need a second factor presented in this session. Present it here; nothing else about the session changes.'}
+          {enrol ? ' No authenticator is enrolled yet: enrol one under Account & security.' : null}
         </p>
       </div>
       <div className="stepup__controls">

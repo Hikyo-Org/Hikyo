@@ -640,6 +640,13 @@
   },
   {
     "engine": "postgres",
+    "name": "CountInstanceAdminsWithTOTP",
+    "annotation": "authn-resolution",
+    "hash": "a32c1189368b967f1624e0783ed517d0e8d7fd4098328900c4fef22d92e0f463",
+    "reason": "enforcement may only be switched on while an instance admin can step up"
+  },
+  {
+    "engine": "postgres",
     "name": "CountLiveMachineCredentials",
     "annotation": "authn-resolution",
     "hash": "26b1f388f751e68601c053d52e386f6ad45b35e4f6d63089a7b9d19918c8cb11"
@@ -1361,6 +1368,13 @@
     "name": "GetInstanceRegistrationPolicy",
     "annotation": "authn-resolution",
     "hash": "4d03873298192baa3f2482d9f7855c369141c604068525ebdd2c32c3ea18d799"
+  },
+  {
+    "engine": "postgres",
+    "name": "GetInstanceStepUp",
+    "annotation": "authn-resolution",
+    "hash": "9ce02d14600692c8e8fcbc1acbee2d26a3c2454fe4b4e8ac5c885bfbff9e4fa2",
+    "reason": "instance posture is read while resolving the session that may use instance authority"
   },
   {
     "engine": "postgres",
@@ -3715,6 +3729,13 @@
   },
   {
     "engine": "postgres",
+    "name": "SetInstanceStepUp",
+    "annotation": "authn-resolution",
+    "hash": "2d4fc8ef3a8330af04e312cfc9c966fdffd6d4e04d50987b708b1c0affe0c502",
+    "reason": "instance posture is written inside the proof-free local-host recovery verb"
+  },
+  {
+    "engine": "postgres",
     "name": "SetLastPruneSuccess",
     "annotation": "instance-scoped",
     "hash": "3b599545e7a9a08201f81a936d4fc5e367e48b10d92af38ffe32771bdcc54829"
@@ -4530,6 +4551,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "CountInstanceAdminsWithTOTP",
+    "annotation": "authn-resolution",
+    "hash": "a32c1189368b967f1624e0783ed517d0e8d7fd4098328900c4fef22d92e0f463",
+    "reason": "enforcement may only be switched on while an instance admin can step up"
+  },
+  {
+    "engine": "sqlite",
     "name": "CountLiveMachineCredentials",
     "annotation": "authn-resolution",
     "hash": "8394c31118092cac5340ec8281fb31acdb9b8bd4778c1ea070ecf1d072d4191d"
@@ -5251,6 +5279,13 @@
     "name": "GetInstanceRegistrationPolicy",
     "annotation": "authn-resolution",
     "hash": "4d03873298192baa3f2482d9f7855c369141c604068525ebdd2c32c3ea18d799"
+  },
+  {
+    "engine": "sqlite",
+    "name": "GetInstanceStepUp",
+    "annotation": "authn-resolution",
+    "hash": "9ce02d14600692c8e8fcbc1acbee2d26a3c2454fe4b4e8ac5c885bfbff9e4fa2",
+    "reason": "instance posture is read while resolving the session that may use instance authority"
   },
   {
     "engine": "sqlite",
@@ -7588,6 +7623,13 @@
     "name": "SetEscrowVerification",
     "annotation": "instance-scoped",
     "hash": "d15379edfb3528a14e2e932b4bedf0e6ad6628452b900ce2d7c055b9cca03e3d"
+  },
+  {
+    "engine": "sqlite",
+    "name": "SetInstanceStepUp",
+    "annotation": "authn-resolution",
+    "hash": "cf4d383a60dcb7a0666241a3550981f8323b64d52ed92791c9171223e6caa471",
+    "reason": "instance posture is written inside the proof-free local-host recovery verb"
   },
   {
     "engine": "sqlite",
