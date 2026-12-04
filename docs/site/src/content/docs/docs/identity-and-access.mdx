@@ -325,14 +325,20 @@ Sessions are stored in the local Hikyo state directory with mode `0600`.
 
 Forged identity-provider tokens, SAML assertions and classical (ES256, RS256)
 passkeys must not yield control of the instance. While the step-up is
-`required`, a session may use instance-scoped grants only after Hikyo verified
-one of these in it:
+`required`, a session may use instance-scoped grants only for two hours after
+Hikyo verified one of these in it:
 
 - an authenticator (TOTP) code, at sign-in or with `hikyo account factor step-up`;
   each code is accepted once;
-- an ML-DSA-65 passkey. Enrolments made while the step-up is `required` offer
-  this algorithm first; a passkey your authenticator created with ES256, EdDSA
-  or RS256 does not count.
+- an ML-DSA-65 passkey. Enrolment offers this algorithm first while the step-up
+  is `required` and last in `compat`, so you can enrol one before requiring it;
+  a passkey your authenticator created with ES256, EdDSA or RS256 does not
+  count.
+
+After two hours, step up again; the rest of the session is unaffected. A session
+derived from another one, such as a CLI login approved in the browser or a
+workspace session, never inherits the step-up: run `hikyo account factor
+step-up` in the CLI, or step up in that session.
 
 Federated multi-factor claims never count. Until it steps up, a session keeps
 its organization, project and environment grants; instance grants are ignored,
@@ -342,8 +348,9 @@ commands are unaffected. Some actions still ask for their own reauthentication;
 passing one with an ES256 passkey does not satisfy this step-up.
 
 New instances require the step-up from their first administrator. Upgraded
-instances stay in `compat` and warn at startup. 180 days after the upgrade,
-`hikyo doctor` and the health diagnostics report them as degraded.
+instances stay in `compat` and warn at startup. From 2027-06-02 (UTC),
+`hikyo doctor` and the health diagnostics report an instance still in `compat`
+as degraded. Changing the posture does not move that date.
 
 ```bash
 # On each instance administrator's own session
@@ -358,7 +365,7 @@ hikyo admin instance-step-up --mode compat
 ```
 
 `required` is refused until an instance administrator has a confirmed
-authenticator.
+authenticator or an ML-DSA-65 passkey.
 
 ### Enrolment and recovery
 
@@ -372,36 +379,48 @@ authenticator.
   authenticator. Enrol before granting an instance capability to avoid this.
 - **Lost authenticator:** use a recovery code
   (`hikyo account recovery begin`), set a password, sign in and enrol again.
-- **Lost authenticator and recovery codes:** `reset-credential` and `compat` do
-  not remove an enrolled authenticator. Give another account that has one the
-  administrator grants with `hikyo admin grant` on the host. Keep recovery codes
-  or a second administrator so this does not happen with a single account.
+- **Lost every factor:** on the server host, run
+  `hikyo admin reset-credential --principal ID --factors --output-file PATH`.
+  It removes the authenticator, every passkey and the recovery codes, advances
+  the account's credential generation, revokes its sessions and mints an
+  establishment authority. The event is audited as break-glass. Personal values
+  are deleted if the account no longer qualifies to hold them, as when you
+  remove the factor yourself. Then set a password, sign in and enrol again.
 
 ### Admin channels
 
 A TOTP code does not bind to the connection that carries it, so a source
-address or network range never makes an admin session safe. Hikyo recognises
-one channel that does: local host access, meaning the local CLI socket
-(`HIKYO_CLI_SOCKET`) or a direct loopback connection. WireGuard admin
-interfaces and ML-DSA-65 client certificates are not supported yet.
+address or network range never makes an admin session safe. By default Hikyo
+recognises one client-authenticating channel: the local CLI socket
+(`HIKYO_CLI_SOCKET`). WireGuard admin interfaces and ML-DSA-65 client
+certificates are not supported yet.
 
-Every other request, including a browser on a public web PKI certificate, is
-exception E-23:
+Every other request, including a browser on a public web PKI certificate and a
+direct loopback TCP connection, is exception E-23:
 
 - By default (`HIKYO_ADMIN_PUBLIC_CHANNEL=allow`) it keeps instance authority
-  after the step-up. Each step-up there is audited as
-  `auth.admin_public_channel`, and diagnostics report the exception.
-- With `HIKYO_ADMIN_PUBLIC_CHANNEL=refuse` it gets no instance authority under
-  `required`. Refusals carry the audit reason `admin-channel`.
+  after the step-up. While the step-up is `required`, Hikyo audits
+  `auth.admin_public_channel` at the step-up and when the authority is then
+  used, at most once an hour per session on each server process. Diagnostics
+  report the exception.
+- With `HIKYO_ADMIN_PUBLIC_CHANNEL=refuse` it gets no instance authority, in
+  `compat` too. A request that fails the authorization check for this reason is
+  audited with reason `admin-channel`. Listings and hints that only omit what
+  the session may not use record nothing.
 
-This has a product consequence: with `refuse`, nobody administers the instance
-remotely. Use the server host, an SSH or `kubectl port-forward` tunnel to the
-loopback listener, or the CLI socket.
+With `refuse`, nobody administers the instance remotely: use the CLI socket on
+the server host.
 
-A loopback connection from a proxy listed in `HIKYO_TRUSTED_PROXY_CIDRS`, or one
-carrying forwarding headers, is not local. List any reverse proxy on the same
-host there and have it send `X-Forwarded-For`: a proxy that does neither looks
-like a local client. Host `hikyo admin` commands always work.
+To also count direct loopback TCP as local, for example for a browser behind an
+SSH or `kubectl port-forward` tunnel, set `HIKYO_ADMIN_LOOPBACK_IS_HOST=true`.
+**Only do this when no reverse proxy runs on the same host or in the same
+network namespace.** A proxy there that sends no forwarding header, and is not
+listed in `HIKYO_TRUSTED_PROXY_CIDRS`, is indistinguishable from the operator,
+so every remote client behind it would count as local. A connection from a
+listed proxy, or one carrying forwarding headers, never counts. Diagnostics keep
+warning while the setting is on.
+
+Host `hikyo admin` commands always work.
 
 ## Account recovery
 
