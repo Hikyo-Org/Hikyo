@@ -34,6 +34,7 @@ type leftover struct {
 	// refusal, when set, is what Repair returns after it was asked.
 	refusal error
 	asked   []string
+	calls   int
 	changed []string
 }
 
@@ -76,6 +77,7 @@ func (l *leftover) check(t *testing.T, sequence int64, approve bool, repair bool
 	if repair {
 		peer.Repair = func(files []string, handOver func() ([]string, error)) error {
 			l.asked = files
+			l.calls++
 			if l.refusal != nil {
 				return l.refusal
 			}
@@ -141,9 +143,9 @@ func TestARepairHandsRootsFilesToTheServiceAndTheCheckRunsOnThem(t *testing.T) {
 			t.Errorf("%s was not handed over", path)
 		}
 	}
-	l.asked = nil
-	if err := l.check(t, 3, true, true); err != nil || l.asked != nil {
-		t.Fatalf("list 3 after the repair: %v, asked again about %v", err, l.asked)
+	l.calls = 0
+	if err := l.check(t, 3, true, true); err != nil || l.calls != 0 {
+		t.Fatalf("list 3 after the repair: %v, asked again %d times", err, l.calls)
 	}
 }
 
