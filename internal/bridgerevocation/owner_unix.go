@@ -80,8 +80,8 @@ func (p Peer) read(path string) ([]byte, error) {
 	if err := unix.Fstat(fd, &stat); err != nil {
 		return nil, err
 	}
-	if stat.Mode&unix.S_IFMT != unix.S_IFREG || int(stat.Uid) != p.UID || stat.Size > maxStateFile {
-		return nil, fmt.Errorf("%s must be a regular file of %s, at most %d bytes", path, p.Owner, maxStateFile)
+	if stat.Mode&unix.S_IFMT != unix.S_IFREG || int(stat.Uid) != p.UID {
+		return nil, fmt.Errorf("%s must be a regular file of %s", path, p.Owner)
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, maxStateFile+1))
 	if err == nil && len(raw) > maxStateFile {
