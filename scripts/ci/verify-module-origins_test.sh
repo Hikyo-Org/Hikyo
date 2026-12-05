@@ -18,6 +18,22 @@ fi
 # No ambient Git rewrite may redirect an origin.
 [ "$GIT_CONFIG_GLOBAL" = /dev/null ] && [ "$GIT_CONFIG_NOSYSTEM" = 1 ] || exit 9
 [ -z "$(git config --get-regexp '^url\.')" ] || exit 9
+# Nothing outside the allowlist; the shell itself adds the last four.
+for name in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
+	case $name in
+		PATH | HOME | TMPDIR | GIT_CONFIG_GLOBAL | GIT_CONFIG_NOSYSTEM) ;;
+		GOENV | GOWORK | GOTOOLCHAIN | GOFLAGS | GOPROXY | GOSUMDB | GONOPROXY) ;;
+		GONOSUMDB | GOPRIVATE | GOINSECURE | GOPATH | GOMODCACHE) ;;
+		PWD | OLDPWD | SHLVL | _) ;;
+		*) exit 9 ;;
+	esac
+done
+# A repository go creates must not pick up a template's rewrite.
+probe=$(mktemp -d "$TMPDIR/probe.XXXXXX")
+git init -q --bare "$probe"
+rewrites=$(git --git-dir="$probe" config --get-regexp '^url\.' || :)
+rm -rf "$probe"
+[ -z "$rewrites" ] || exit 9
 # Only -x shows a fetch that went through a module proxy.
 [ "$3" = -x ] || exit 9
 [ "$5" != example.com/unreachable@v1.0.0 ] || exit 1
@@ -59,6 +75,12 @@ expect_refusal() {
 run | grep -F '0 new or changed pins' >/dev/null
 printf 'example.com/new v1.0.0 h1:zip\n' >"$repo/tool/go.sum"
 (export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://evil.invalid/.insteadOf GIT_CONFIG_VALUE_0=https://example.com/
+	run) | grep -F '1 new or changed pins' >/dev/null
+mkdir "$work/template"
+printf '[url "https://evil.invalid/"]\n\tinsteadOf = https://example.com/\n' >"$work/template/config"
+execpath=$(git --exec-path)
+(export GIT_TEMPLATE_DIR="$work/template" GIT_EXEC_PATH="$execpath" \
+	HTTPS_PROXY=http://evil.invalid GIT_SSL_NO_VERIFY=1 SSL_CERT_FILE=/dev/null NETRC=/dev/null
 	run) | grep -F '1 new or changed pins' >/dev/null
 (export GIT_CONFIG_PARAMETERS="'url.https://evil.invalid/.insteadOf'='https://example.com/'"
 	run) | grep -F '1 new or changed pins' >/dev/null

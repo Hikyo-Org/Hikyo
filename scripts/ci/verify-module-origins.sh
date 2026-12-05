@@ -18,7 +18,7 @@ gobin=$(go env GOROOT)/bin/go
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/module-origins.XXXXXX")
 trap 'chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
-mkdir "$tmp/work" "$tmp/results"
+mkdir "$tmp/home" "$tmp/work" "$tmp/results"
 
 # Every go.sum record of a commit, never of the working tree, which an earlier
 # job step could have rewritten. Go accepts CRLF and an unterminated last line.
@@ -62,16 +62,12 @@ LC_ALL=C comm -13 "$tmp/base" "$tmp/head" >"$tmp/new"
 
 # Run from an empty directory with every ambient Go setting that could reroute
 # or skip the fetch overridden. The module cache starts empty.
-# Command-scope Git config (an insteadOf, say) outranks the null config files
-# below, so drop every variable that carries it.
-gitconfig=(-u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS)
-while IFS= read -r name; do
-	case "$name" in
-		GIT_CONFIG_KEY_* | GIT_CONFIG_VALUE_*) gitconfig+=(-u "$name") ;;
-	esac
-done < <(compgen -e)
+# An allowlisted environment, because Git and go take too many redirects from it
+# to list: command-scope config, GIT_TEMPLATE_DIR, GIT_EXEC_PATH, proxy and CA
+# variables.
 download() {
-	(cd "$tmp/work" && env "${gitconfig[@]}" \
+	(cd "$tmp/work" && env -i \
+		PATH="$PATH" HOME="$tmp/home" TMPDIR="${TMPDIR:-/tmp}" \
 		GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
 		GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=-modcacherw \
 		GOPROXY=direct GOSUMDB=off GONOPROXY= GONOSUMDB= GOPRIVATE= GOINSECURE= \

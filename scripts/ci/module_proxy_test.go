@@ -77,15 +77,48 @@ func TestPrefetchReleaseModules(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			stub := fmt.Sprintf("#!/bin/sh\n[ \"$3\" = -x ] || exit 9\necho '# get %s' >&2\n", tc.request)
+			trace := filepath.Join(dir, "targets")
+			modcache := filepath.Join(dir, "modcache")
+			// Records what each fetch targets, and refuses any variable outside
+			// the allowlist; the shell itself adds the last four.
+			stub := fmt.Sprintf(`#!/bin/sh
+[ "$3" = -x ] || exit 9
+for name in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
+	case $name in
+		PATH | HOME | TMPDIR | GIT_CONFIG_GLOBAL | GIT_CONFIG_NOSYSTEM) ;;
+		GOENV | GOWORK | GOTOOLCHAIN | GOFLAGS | GOPROXY | GOSUMDB | GONOPROXY) ;;
+		GONOSUMDB | GOPRIVATE | GOINSECURE | GOPATH | GOMODCACHE) ;;
+		GOOS | GOARCH | CGO_ENABLED | PWD | OLDPWD | SHLVL | _) ;;
+		*) echo "leaked $name" >&2; exit 9 ;;
+	esac
+done
+[ "$GOPROXY $GOSUMDB $GIT_CONFIG_GLOBAL" = 'direct off /dev/null' ] || exit 9
+echo "${GOOS-host}/${GOARCH-host} $GOMODCACHE" >>'%s'
+echo '# get %s' >&2
+`, trace, tc.request)
 			if err := os.WriteFile(filepath.Join(dir, "go"), []byte(stub), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			command := exec.CommandContext(t.Context(), "bash", script)
-			command.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			command.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"GOMODCACHE="+modcache, "GIT_TEMPLATE_DIR="+dir, "HTTPS_PROXY=http://evil.invalid", "GIT_SSL_NO_VERIFY=1")
 			output, err := command.CombinedOutput()
 			if (err == nil) != (tc.refusal == "") || !strings.Contains(string(output), tc.refusal) {
 				t.Fatalf("want refusal %q, got %v:\n%s", tc.refusal, err, output)
+			}
+			if tc.refusal != "" {
+				return
+			}
+			targets, err := os.ReadFile(trace)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want strings.Builder
+			for _, target := range []string{"linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64", "windows/arm64", "host/host"} {
+				want.WriteString(target + " " + modcache + "\n")
+			}
+			if string(targets) != want.String() {
+				t.Fatalf("fetched targets:\n%s\nwant:\n%s", targets, want.String())
 			}
 		})
 	}
