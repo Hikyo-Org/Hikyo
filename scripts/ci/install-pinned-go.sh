@@ -32,8 +32,8 @@ mkdir -p "$dest"
 tar -xzf "$dest/$archive" -C "$dest"
 [[ $(GOTOOLCHAIN=local "$dest/go/bin/go" env GOVERSION) == "$version" ]] || die "installed toolchain is not $version"
 
-export GOENV=off GOTOOLCHAIN=local GOSUMDB=off GOMODCACHE="$RUNNER_TEMP/modcache"
-PATH="$dest/go/bin:$PATH" GOPROXY=direct ./scripts/ci/prefetch-release-modules.sh
+export GOMODCACHE="$RUNNER_TEMP/modcache"
+PATH="$dest/go/bin:$PATH" ./scripts/ci/prefetch-release-modules.sh
 
 printf '%s\n' "$dest/go/bin" >>"$GITHUB_PATH"
 printf '%s\n' GOENV=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off \

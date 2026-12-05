@@ -266,9 +266,11 @@ Existing `go.sum` SHA-256 pins still hold. Two checks cover what they do not.
 [`verify-module-origins.sh`](../../scripts/ci/verify-module-origins.sh)
 `BASE_COMMIT` collects the lines that any tracked `go.sum` has and no `go.sum` at
 the base had. For each it runs `go mod download` from an empty directory with a
-fresh module cache, `GOPROXY=direct`, `GOSUMDB=off` and no ambient Git
-configuration, including command-scope `GIT_CONFIG_*` variables, and requires
-the origin's `h1:` hash to equal the pin. A mismatch, a malformed line, a
+fresh module cache, `GOPROXY=direct`, `GOSUMDB=off`, no Git global or system
+config and an allowlisted environment (`env -i`), so `GIT_*`, proxy and CA
+variables never reach `go` or Git, and requires the origin's `h1:` hash to equal
+the pin. A host that reaches the network only through `HTTPS_PROXY` therefore
+fails the check closed. A mismatch, a malformed line, a
 `go.sum` that is not a regular file (in the working tree or at either commit) or
 an origin that stays unreachable after three attempts fails the run.
 
@@ -325,8 +327,8 @@ go.dev's published checksum and the downloaded archive both match the pin. It th
 runs [`prefetch-release-modules.sh`](../../scripts/ci/prefetch-release-modules.sh),
 which fetches the modules of the release packages for every released platform into
 an empty `GOMODCACHE=$RUNNER_TEMP/modcache` with `GOPROXY=direct` and
-`GOSUMDB=off`, and refuses a `mod` origin the same way the module origin check
-does. Every later step runs with `GOPROXY=off`, so a module the prefetch missed
+`GOSUMDB=off` under the same allowlisted environment, and refuses a `mod` origin
+the same way the module origin check does. Every later step runs with `GOPROXY=off`, so a module the prefetch missed
 fails the build instead of being fetched unchecked. A new `go run` package or
 release platform in the rebuild must be added to the prefetch. `go.sum` and
 `-mod=readonly` still enforce the pins. A Go version bump must update the pin in
@@ -375,7 +377,8 @@ downloads that the frozen full-suite inventory fingerprints, so
 `frozenToolPins` in `scripts/ci/pinned_tool_reuse_workflow_test.go` locks their
 exact content. Bumping one of them is a reviewed coverage change: update its
 `frozenToolPins` entry in the same PR, keep the restored frozen steps and the
-baseline hashes unchanged, and confirm `go test ./scripts/ci` still passes.
+baseline hashes unchanged, and confirm `go test -timeout 40m ./scripts/ci` still
+passes.
 
 `scripts/ci/fetch-pinned-tool.sh <name> <output>` reads the pin beside itself,
 uses `${PINNED_TOOL_CACHE:-$HOME/.cache/hikyo-pinned-tools}/<name>/<sha256>` when
