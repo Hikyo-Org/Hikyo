@@ -190,7 +190,7 @@ apply-time revocation list (options (a) and (c) on
   with a message naming the files and the way out. **Owner decision 2026-11-27 on #1561
   (option A):** a verified list fetched online replaces unusable state whatever its age,
   provided its sequence is at or above a readable floor and, at the floor's sequence, its
-  digest is the floor's. Lists are signed only when something is revoked, so the endpoint
+  digest is the floor's. Lists are signed only at publication and on revocation, so the endpoint
   routinely serves an old list; refusing it would leave the operator a wait with no bound.
   A list that replaces the state may still be reported `stale`, and its revocations apply.
   Every other refusal stands: a bad signature, another root, an unreadable floor, a list

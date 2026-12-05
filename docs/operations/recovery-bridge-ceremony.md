@@ -320,8 +320,8 @@ Operator recovery for stored state: an installation keeps the last accepted list
 `HIKYO_UPGRADE_STATE_DIR/bridge-revocations-store.json` (one file, fsynced and replaced by one
 rename); `hikyo upgrade` and native security maintenance, which run as root, keep theirs in
 root's private folder (`/var/lib/hikyo-upgrader` by default) instead. Stored state that exists but does not verify refuses bridge routes under `off`, with an
-unreachable endpoint (a security rollback is never blocked); a verified list, whatever its age, not below this trust root's sequence floor (`bridge-revocations-floor.json`, one record per trust root, raised only by a list stored under that root; an unreadable file refuses), replaces it; at the floor's sequence it must be the list the floor records. Lists are signed only when something is
-revoked, so the list the endpoint serves is often old: it still replaces the state and is reported `stale`. The floor is enforced whenever it exists: a removed store, or a store behind the floor, is unusable too. When the
+unreachable endpoint (a security rollback is never blocked); a verified list, whatever its age, not below this trust root's sequence floor (`bridge-revocations-floor.json`, one record per trust root, raised only by a list stored under that root; an unreadable file refuses), replaces it; at the floor's sequence it must be the list the floor records. Lists are signed only at publication and on
+revocation, so the list the endpoint serves is often old: it still replaces the state and is reported `stale`. The floor is enforced whenever it exists: a removed store, or a store behind the floor, is unusable too. When the
 endpoint is unreachable, reach it again so the list it serves replaces the state. Otherwise stop the service and
 remove that file and the floor record as an explicit operator action, accepting that revocations known only to
 that state are lost and that, without the floor (it holds every trust root's floor), the next check accepts any validly signed list the endpoint
