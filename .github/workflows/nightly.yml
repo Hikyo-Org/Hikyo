@@ -346,6 +346,85 @@ jobs:
         if: ${{ always() && steps.ci-postgres.outcome == 'success' }}
         run: docker container rm --force hikyo-ci-postgres
 
+  # DEC-26 cross-runner evidence, advisory: no job needs this one, so a mismatch
+  # turns the run red without blocking publication. It reuses the publisher's
+  # compatibility declaration, which the binaries embed.
+  rebuild-verify:
+    needs: build-artifacts
+    if: github.ref == 'refs/heads/main' && needs.build-artifacts.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    # A cold direct-origin module fetch alone took 27 minutes locally.
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install the pinned Go toolchain and fetch modules from their origins
+        run: ./scripts/ci/install-pinned-go.sh "$RUNNER_TEMP/pinned-go"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Install Corepack and enable pnpm
+        run: ./scripts/ci/install-corepack.sh
+      - name: Build tested embedded WebUI
+        run: ./scripts/ci/build-spa.sh
+      - name: Embed mandatory production trust material
+        id: update-trust
+        run: |
+          test -s release/trust/root.json
+          recovery=$(jq -r '.recovery.public_key' release/trust/root.json)
+          {
+            printf 'root='
+            base64 <release/trust/root.json | tr -d '\n'
+            printf '\nrecovery='
+            base64 <"release/trust/$recovery" | tr -d '\n'
+            printf '\n'
+          } >>"$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build-artifacts.outputs.artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/publisher-inputs
+      - name: Take the publisher's compatibility declaration and artifact digests
+        id: compatibility
+        env:
+          EXPECTED_SHA256: ${{ needs.build-artifacts.outputs.compatibility_sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/publisher"
+          tar -xzf "$RUNNER_TEMP/publisher-inputs/nightly-inputs.tar.gz" -C "$RUNNER_TEMP/publisher"
+          declaration="$RUNNER_TEMP/publisher/nightly-context/upgrade-compatibility.json"
+          test "$(sha256sum "$declaration" | awk '{print $1}')" = "$EXPECTED_SHA256"
+          ./scripts/release/artifact-digests.sh "$RUNNER_TEMP/publisher/dist" built >"$RUNNER_TEMP/publisher-digests"
+          printf 'path=%s\nsha256=%s\n' "$declaration" "$EXPECTED_SHA256" >>"$GITHUB_OUTPUT"
+      - name: Rebuild the nightly archives and native packages
+        uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
+        env:
+          HIKYO_RELEASE_VERSION: ${{ needs.build-artifacts.outputs.version }}
+          HIKYO_RELEASE_COMMIT: ${{ needs.build-artifacts.outputs.commit }}
+          HIKYO_UPDATE_CHANNEL: nightly
+          HIKYO_UPDATE_TRUST_ROOT: ${{ steps.update-trust.outputs.root }}
+          HIKYO_UPDATE_RECOVERY_KEY: ${{ steps.update-trust.outputs.recovery }}
+          HIKYO_COMPATIBILITY_PATH: ${{ steps.compatibility.outputs.path }}
+          HIKYO_COMPATIBILITY_SHA256: ${{ steps.compatibility.outputs.sha256 }}
+        with:
+          distribution: goreleaser
+          version: v2.17.1
+          args: release --snapshot --clean --skip=publish
+      - name: Compare with the published build
+        run: |
+          set -euo pipefail
+          actual=$(./scripts/release/artifact-digests.sh dist built)
+          if ! diff "$RUNNER_TEMP/publisher-digests" <(printf '%s\n' "$actual"); then
+            echo '::error title=Nightly rebuild mismatch::The independent rebuild differs from the nightly build. See docs/development/ci.md.'
+            exit 1
+          fi
+
   apple-sign:
     environment: apple-signing
     needs: build-artifacts
