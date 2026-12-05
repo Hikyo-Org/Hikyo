@@ -21,13 +21,14 @@ import (
 func IsPQLeaf(cert *x509.Certificate) bool { return isMLDSA65(cert.PublicKey) }
 
 // PEMBlocks decodes every block of a bundle. pem.Decode silently skips a damaged
-// block, so a bundle with more BEGIN markers than decoded blocks is refused.
+// block, so a bundle with more BEGIN or END markers than decoded blocks is
+// refused; END catches a block whose BEGIN line itself is damaged.
 func PEMBlocks(raw []byte) ([]*pem.Block, error) {
 	var blocks []*pem.Block
 	for block, rest := pem.Decode(raw); block != nil; block, rest = pem.Decode(rest) {
 		blocks = append(blocks, block)
 	}
-	if len(blocks) != bytes.Count(raw, []byte("-----BEGIN ")) {
+	if len(blocks) != bytes.Count(raw, []byte("-----BEGIN ")) || len(blocks) != bytes.Count(raw, []byte("-----END ")) {
 		return nil, errors.New("contains a damaged PEM block")
 	}
 	return blocks, nil

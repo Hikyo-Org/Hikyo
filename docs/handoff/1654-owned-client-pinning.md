@@ -113,6 +113,13 @@ citations). Repaired: damaged PEM blocks are refused by the operator and by
 citations. The status condition (#1676) and the CLI reference (#1677) are
 tracked as issues.
 
+Round 3 of `a626f3b22`: FAIL (1 Important). A block whose BEGIN line was
+damaged (four dashes, or a tab) escaped the BEGIN count, so the operator dropped
+an ML-DSA root and fell back to classical trust. `PEMBlocks` now also requires
+the END marker count to match. New short-dash and tab cases fail without the
+fix and pass with it. This was the third round, so the maintainer decides
+whether to accept the PR.
+
 Local runs at `3643bd1c0`:
 
 - `go build ./...`, and `go vet` on the packages below plus `app`, `isolation`

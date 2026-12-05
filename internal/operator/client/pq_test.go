@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"crypto/tls"
 	"encoding/pem"
 	"net/http"
@@ -80,10 +81,16 @@ func TestOperatorRefusesAnAmbiguousBundle(t *testing.T) {
 func TestOperatorRefusesADamagedPEMBlock(t *testing.T) {
 	classical := tlstest.NewChain(t, tlstest.ECDSA, tlstest.ECDSA).AnchorPEM
 	damaged := []byte("-----BEGIN CERTIFICATE-----\n!!!!\n-----END CERTIFICATE-----\n")
+	pq := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65).AnchorPEM
+	// A damaged BEGIN line hides the whole ML-DSA root from pem.Decode and the BEGIN count.
+	shortDash := bytes.Replace(pq, []byte("-----BEGIN"), []byte("----BEGIN"), 1)
+	tab := bytes.Replace(pq, []byte("BEGIN "), []byte("BEGIN\t"), 1)
 	for name, bundle := range map[string][]byte{
-		"before":  slices.Concat(damaged, classical),
-		"between": slices.Concat(classical, damaged, classical),
-		"after":   slices.Concat(classical, damaged),
+		"before":           slices.Concat(damaged, classical),
+		"between":          slices.Concat(classical, damaged, classical),
+		"after":            slices.Concat(classical, damaged),
+		"short-dash BEGIN": slices.Concat(shortDash, classical),
+		"tab BEGIN":        slices.Concat(classical, tab),
 	} {
 		if _, err := NewClient("https://hikyo.example.com", bundle, "hikyo-operator/test"); err == nil {
 			t.Errorf("damaged block %s valid blocks: accepted", name)
