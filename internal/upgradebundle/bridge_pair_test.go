@@ -184,6 +184,60 @@ func TestAdmittedRouteSurvivesAnExpiredBridgeWithAnAbsentTarget(t *testing.T) {
 	}
 }
 
+// Two live bridges on one pair beyond the requested route are no duplicate for it: an ordinary
+// A to B plan neither fails nor consults the revocation list because of an X to Y pair, whether
+// X and Y are in the bundle (beyond the target) or not (no such source).
+func TestBridgePairsOutsideTheRouteDoNotBlockIt(t *testing.T) {
+	f := testfixture.New(t)
+	commit := strings.Repeat("a", 40)
+	m := releaseidentity.MigrationManifest{Engine: releaseidentity.SQLite, Entries: []releaseidentity.Migration{{Version: 1, SHA256: releaseidentity.Hash([]byte("x"))}}}
+	schema, _ := m.Digest()
+	release := func(sequence int, sources ...upgradecompat.SourceEdge) testfixture.SignedRelease {
+		version := fmt.Sprintf("1.%d.0", sequence)
+		return f.AddStable(t, version, int64(sequence), commit, testfixture.JSON(t, upgradecompat.Declaration{Schema: upgradecompat.Schema, Profile: releaseidentity.StableV1, Version: version, Sequence: uint64(sequence), Commit: commit, Engines: []upgradecompat.EngineDeclaration{{Migrations: m, SchemaSHA256: schema, Sources: append([]upgradecompat.SourceEdge{}, sources...)}}}))
+	}
+	a := release(1)
+	b := release(2, upgradecompat.SourceEdge{Source: releaseidentity.Source{Release: a.Identity}, Migrations: m, SchemaSHA256: schema, Mode: upgradecompat.Maintenance})
+	x, y := release(3), release(4)
+	policy := releaseidentity.Hash(f.Pinned.Root)
+	var materials []releasetrust.BridgeMaterial
+	for _, hours := range []time.Duration{24, 48} {
+		notAfter := time.Now().UTC().Truncate(time.Second).Add(hours * time.Hour)
+		materials = append(materials, f.AddBridge(t, releasetrust.BridgeStatement{Schema: releasetrust.BridgeSchemaV2, NotAfter: notAfter.Format(time.RFC3339), Source: x.Identity, Target: y.Identity, SourcePolicySHA256: policy, TargetPolicySHA256: policy, SourceMigrations: m, TargetMigrations: m, SourceSchemaSHA256: schema, TargetSchemaSHA256: schema, Mode: "maintenance"}))
+	}
+	snapshot := f.Snapshot(t)
+	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: m, SchemaSHA256: schema}
+	for name, releases := range map[string][]testfixture.SignedRelease{"beyond the target": {a, b, x, y}, "no such source": {a, b}} {
+		t.Run(name, func(t *testing.T) {
+			bundle := Bundle{snapshot: snapshot}
+			for _, material := range materials {
+				bridge, err := releasetrust.VerifyBridge(snapshot, material)
+				if err != nil {
+					t.Fatal(err)
+				}
+				bundle.bridges = append(bundle.bridges, bridge)
+			}
+			for _, signed := range releases {
+				verified, err := releasetrust.VerifyStable(snapshot, signed.Material)
+				if err != nil {
+					t.Fatal(err)
+				}
+				node, err := upgradecompat.Bind(verified, signed.Material.Compatibility)
+				if err != nil {
+					t.Fatal(err)
+				}
+				bundle.nodes = append(bundle.nodes, node)
+			}
+			lookups := 0
+			bundle = bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { lookups++; return nil, errors.New("status 404") })
+			plan, err := bundle.Plan(source, b.Identity)
+			if err != nil || len(plan.Steps()) != 1 || len(plan.BridgeDigests()) != 0 || lookups != 0 {
+				t.Fatalf("the ordinary A to B route: %v, %d revocation lookups", err, lookups)
+			}
+		})
+	}
+}
+
 // savedRoute is what an admission of plan leaves beside its record.
 func savedRoute(t *testing.T, plan upgradecompat.Plan) *upgradecompat.SavedRoute {
 	t.Helper()

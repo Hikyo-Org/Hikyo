@@ -292,11 +292,6 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 		if (!options.parallel && bridge.Expired(now)) || slices.Contains(revoked, bridge.Digest()) {
 			continue
 		}
-		pair := nodeKey(statement.SourceIdentity()) + ">" + nodeKey(releaseidentity.Source{Release: statement.Target}) + ":" + string(statement.SourceMigrations.Engine)
-		if seenBridgePairs[pair] && !options.parallel {
-			return Plan{}, ErrDuplicateBridgePair
-		}
-		seenBridgePairs[pair] = true
 		fromSource := statement.SourceIdentity()
 		if fromSource != source.Identity {
 			if _, present := byIdentity[statement.Source]; !present {
@@ -306,6 +301,13 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 		if statement.Target.Sequence > target.Sequence {
 			continue
 		}
+		// Only a pair this route could use is a duplicate for it: one beyond the target or from
+		// an absent source must not fail, or send to the revocation list, an unrelated plan.
+		pair := nodeKey(fromSource) + ">" + nodeKey(releaseidentity.Source{Release: statement.Target}) + ":" + string(statement.SourceMigrations.Engine)
+		if seenBridgePairs[pair] && !options.parallel {
+			return Plan{}, ErrDuplicateBridgePair
+		}
+		seenBridgePairs[pair] = true
 		to, authenticated := byIdentity[statement.Target]
 		if !authenticated {
 			// Matching reaches here with an expired bridge, which admission skipped. Without its
