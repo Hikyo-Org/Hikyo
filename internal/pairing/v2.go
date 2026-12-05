@@ -132,10 +132,11 @@ func Derive(code []byte, t Transcript, binding []byte) (Session, error) {
 func encode(fields ...string) ([]byte, error) {
 	var out []byte
 	for _, field := range fields {
-		if uint64(len(field)) > math.MaxUint32 {
+		size := uint64(len(field))
+		if size > math.MaxUint32 {
 			return nil, ErrInvalidProof
 		}
-		out = binary.BigEndian.AppendUint32(out, uint32(len(field)))
+		out = binary.BigEndian.AppendUint32(out, uint32(size))
 		out = append(out, field...)
 	}
 	return out, nil
