@@ -1,0 +1,56 @@
+# A pull_request_target run that fails to start has no jobs and posts no check,
+# so a policy or platform change can silently stop every trusted gate and the
+# on-merge back-merge (#1697). This reads the latest runs on its own schedule,
+# keeps one issue open while a workflow's latest such run failed to start or
+# cannot be read, and closes it once they all start again.
+name: report-startup-failures
+
+on:
+  schedule:
+    - cron: '29 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A manual run overlapping a scheduled one must not open a second issue.
+concurrency:
+  group: startup-report
+  cancel-in-progress: false
+
+jobs:
+  startup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The checker reads which workflows declare pull_request_target.
+          sparse-checkout: |
+            scripts/ci
+            .github/workflows
+      - name: Check that the latest pull_request_target runs started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/ci/check-workflow-startup.sh
+      - name: Open one issue while workflows fail to start
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          scripts/ci/alert-issue.sh open 'Workflow startup check failed'
+          "A pull_request_target run that fails to start has no jobs and posts no check, so trusted gates and the on-merge back-merge stop without a signal. The summary of the [failed check]($RUN_URL) lists each workflow that failed to start or could not be read; the run page of each shows the startup error."
+      - name: Close the issue once every workflow starts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          scripts/ci/alert-issue.sh close 'Workflow startup check failed'
+          "Every pull_request_target workflow's latest run started again ([check]($RUN_URL))."
