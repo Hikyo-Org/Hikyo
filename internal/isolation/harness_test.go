@@ -394,14 +394,22 @@ func execRawFromNextTx(t *testing.T, db *store.DB, stmt string) {
 	}
 	waits := pool.Stats().WaitCount
 	done := make(chan struct{})
+	// The statement and the wait for it to queue are bounded, so a write
+	// transaction that never ends fails the test instead of hanging it.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	go func() {
 		defer close(done)
-		if _, err := pool.ExecContext(context.Background(), stmt); err != nil {
+		defer cancel()
+		if _, err := pool.ExecContext(ctx, stmt); err != nil {
 			t.Errorf("raw exec %q: %v", stmt, err)
 		}
 	}()
 	t.Cleanup(func() { <-done })
+	deadline := time.Now().Add(10 * time.Second)
 	for pool.Stats().WaitCount == waits {
+		if time.Now().After(deadline) {
+			t.Fatalf("execRawFromNextTx: %q did not queue behind the open write transaction within 10s", stmt)
+		}
 		time.Sleep(100 * time.Microsecond)
 	}
 }
