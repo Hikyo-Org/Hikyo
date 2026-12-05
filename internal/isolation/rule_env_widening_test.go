@@ -1910,3 +1910,40 @@ func TestPruningKeepsDisabledRules(t *testing.T) {
 		}
 	})
 }
+
+// A Manage access rule's reach is a per-environment gain like Edit's (owner
+// decision, #1447): renaming the environment an all-except-prod Manage rule
+// excepts gives its holder delegation over that environment, so the rename
+// names the holder's manage-members gain and needs confirmation.
+func TestEnvironmentRenameConfirmsManageAccessGain(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		const renamer, holder = domain.PrincipalID("usr_mmrenamer"), domain.PrincipalID("usr_mmguard")
+		for _, p := range []domain.PrincipalID{renamer, holder} {
+			execRaw(t, db, "INSERT INTO principals (id, kind, created_at) VALUES ('"+string(p)+"', 'human', "+ts+")")
+		}
+		for _, c := range []string{"definitions-edit", "manage-members", "read", "edit", "publish"} {
+			execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_mmr_"+c+"', '"+string(renamer)+"', '"+c+"', 'org_a', NULL, NULL, "+ts+")")
+		}
+		if _, err := (&service.Rules{DB: db}).Create(ctx, service.LocalPrincipal(orgAdmin), service.RuleSpec{Target: holder, Capability: domain.CapManageMembers, Org: orgA,
+			Where: domain.Where{Projects: []domain.ProjectID{prjA1}, EnvMode: domain.AxisAll, EnvNames: []string{"prod"}, KeyMode: domain.AxisAll}}); err != nil {
+			t.Fatalf("all-except-prod Manage rule: %v", err)
+		}
+		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db), Auth: authWithWindow(db)}
+		prod := envScope(envProd)
+		var widening *service.EnvWideningError
+		if _, err := envs.RenameConfirming(ctx, service.LocalPrincipal(renamer), prod, "x", nil, nil); !errors.As(err, &widening) ||
+			!slices.Equal(widening.Principals, []domain.PrincipalID{holder}) ||
+			!slices.ContainsFunc(widening.Gains, func(g service.WideningGain) bool {
+				return g.Principal == holder && g.Capability == domain.CapManageMembers && slices.Contains(g.Envs, envProd)
+			}) {
+			t.Fatalf("unconfirmed rename out of a Manage rule's except = %v, want a refusal naming %s's manage-members gain over prod", err, holder)
+		}
+		if _, err := envs.RenameConfirming(ctx, service.LocalPrincipal(renamer), prod, "x", nil, []domain.PrincipalID{holder}); err != nil {
+			t.Fatalf("confirmed rename: %v", err)
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'rule.env_widening_confirmed' AND object_id = '"+string(envProd)+"'"); n != 1 {
+			t.Fatalf("rename confirmations = %d, want 1", n)
+		}
+	})
+}
