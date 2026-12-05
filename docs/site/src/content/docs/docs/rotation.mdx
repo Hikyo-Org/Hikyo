@@ -150,7 +150,7 @@ moves to `halted` with a named reason, a fixed word the API returns as `halt_rea
 - `retries_exhausted`: the retry window ran out before a run could publish or extend the credential.
 - `authority_lost`: the recorded person no longer holds the access the rotation needs, or one of its keys or its environment is gone.
 - `gate_failed`: a pre-publish gate refused: the environment became protected, a key changed or a draft appeared.
-- `incident_contained`: an incident that affects the recorded person (opened on the account, or on an org that selects it) halted it, and a release never resumes it.
+- `incident_contained`: an incident halted it (one opened on the recorded person's account, or an org incident that selects that person, which halts only its own org's rotations), and a release never resumes it.
 - `unknown`: the server halted the rotation without a reason it can name (a halt recorded before the reason was kept, for one).
 
 A halted rotation is not extended again. One extension already under way when the
@@ -189,9 +189,10 @@ rotation never silently schedules an outage. The expiry can still move once: a r
 that has already checked the rotation and is about to extend the credential still
 extends it, by 24 hours, and no further extension follows while the rotation stays
 paused, deleted or halted. The expiry named by `pause` or `delete` is then the one
-from before that extension. Right after the extension, `show` reports the new
-expiry for a paused rotation, and `list --include-disabled` reports it for a
-deleted one. A credential that was already in the keys before the first rotation
+from before that extension. Once the server records the extension, `show` reports
+the new expiry for a paused rotation, and `list --include-disabled` reports it for
+a deleted one; an extension the provider made but the server has not recorded does
+not change the expiry they report. A credential that was already in the keys before the first rotation
 ran is the operator's own and is never revoked by a rotation.
 
 ## Create and manage
@@ -451,26 +452,44 @@ has no hold column; its active rotations come back paused instead, and you resum
 them by hand (that pause advances the rotation's generation, unlike a hold). Its
 paused and halted rotations come back exactly as they were, **not held**, because
 there is nothing to hold them with; check them before you resume one. A contained
-authority principal is not a restore hold: an incident opened on the account (or on
-an org that selects it) lists its rotations and halts each one with
-`incident_contained`, active or paused (a rotation already halted keeps its own
-reason, and the incident confirms it as it is), and releasing the principal does not
-resume them. Five cases leave a rotation active, so do not read an incident as
-confirmation that every rotation of its members reached `halted`:
+authority principal is not a restore hold.
+
+Incident halting is pending: a running server does not run the incident owner
+functions yet. They are wired in with the incident operator surface, in a later
+release, so until then no incident halts a rotation. The rest of this section
+describes the halt as it will work; the `incident_contained` reason above is what the
+API reports for such a halt.
+
+An incident opened on the account (or on an org that selects it) lists its rotations
+and halts each one with `incident_contained`, active or paused (a rotation already
+halted keeps its own reason, and the incident confirms it as it is), and releasing the
+principal does not resume them. Six cases leave a rotation as it was (active or
+paused), so do not read an incident as confirmation that every rotation of its members
+reached `halted`:
 
 - A rotation a restore holds: the incident leaves its item open until the hold clears.
-- A halt that is blocked or unconfirmed: the item stays open and the rotation stays
-  active. A blocked item (the caller lacks the owner's capability) needs an operator
+- A halt that is blocked or unconfirmed: the item stays open and the rotation is
+  unchanged. A blocked item (the caller lacks the owner's capability) needs an operator
   who holds it to resume the incident. An unconfirmed item (an owner error) needs a
-  successful resume. A halt item cannot be attested.
+  successful resume, and says nothing about whether the rotation is active or paused.
+  A halt item cannot be attested.
+- A member that privacy restricted after the incident listed it: the owner leaves the
+  rotation unchanged and reports it not found, so the item stays open, and resuming
+  again does not clear it while the restriction stands. This is not an owner failure a
+  retry fixes. Pause or delete that rotation yourself, then close the incident with
+  residuals.
 - A truncated enumeration: when an org has more members than one pass can list, the
   unreached members' rotations are not halted. Hikyo records an open
   `enumeration_truncated` row for them instead (when a single source passes its item
   cap, or the read budget runs out while Hikyo checks the members left, one row at the
-  org covers the rest), and the rotations stay active. Opening
+  org covers the rest), and the rotations stay as they were. A rotation truncation row
+  can also name a member the incident did reach: when that member's own rotation
+  listing passes the source cap, or the read budget runs out on its page, Hikyo writes
+  the row for that member, on account and org incidents alike. Opening
   the incident again does not reach them (it lists with the same budget and order), and
-  the row cannot be resumed or attested. Pause or delete those rotations yourself,
-  then close the incident with residuals.
+  the row cannot be resumed or attested. Check every incident for rotation truncation
+  rows; pause or delete those rotations yourself, then close the incident with
+  residuals.
 - A rotation whose recorded authority has left the account's org (or lies outside an
   account incident's single org): the incident lists no item for it. When the account
   itself was contained, the executor halts the rotation by effect at its next gate,
@@ -484,8 +503,13 @@ confirmation that every rotation of its members reached `halted`:
   listed. Open an account incident for that account to reach it. That works only while
   the account is not contained: an account incident cannot be opened on one that is.
 
-Check the incident's items, not its status, before you rely on a halt. You resume a
-halted rotation yourself.
+Check the incident's items, not its status, before you rely on a halt, and then the
+rotation itself: the items record the outcome when the halt ran, not the rotation's
+state now. An org incident can record a member's rotation halt as `done` while it
+cannot contain that member (one with grants in another org too, say), and another
+authorized operator can then resume the rotation without the item changing. Read the
+incident's items for the recorded outcome and `hikyo rotation show` for the current
+state. You resume a halted rotation yourself.
 
 ## Monitoring
 

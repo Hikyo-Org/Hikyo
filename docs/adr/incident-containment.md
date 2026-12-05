@@ -534,9 +534,11 @@ remain to be delivered by the implementation.
 - **Self-containment stays refused.** The owner functions refuse containing the operator's
   own account. This keeps the lockout guard of O3. An override would need its own decision.
 - **An org incident that lists the operator hands off.** Such an incident yields a contain
-  item for the operator that is always refused, so it cannot close clean while the operator's
-  own rotations (halted by their independent items) stay halted. The operator hands the
-  incident to another responder.
+  item for the operator that the operator's own run always refuses. That account item stays
+  open, so the incident cannot close clean while it is, whatever state the operator's
+  rotations are in. Another authorized responder must handle that item for a clean close;
+  nothing requires a rotation to be resumed. The operator hands the incident to another
+  responder.
 - **An org incident halts its org's own rotation; the same person's rotation in another org
   is not touched** (2026-12-03). The owner was told that this departs from O2 and accepted
   it. The amendment above states the authority.
