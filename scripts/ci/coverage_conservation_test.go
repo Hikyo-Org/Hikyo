@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -87,6 +88,10 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if err := yaml.Unmarshal(raw, &workflow); err != nil {
 		return err
 	}
+	// Before any normalizer deletes a step: see requireModuleOriginsPlacement.
+	if err := requireModuleOriginsPlacement(workflow.Jobs["supply-chain-checks"]); err != nil {
+		return err
+	}
 	// The explicit dev caller propagates a source-authority boolean only. Keep
 	// the frozen full-suite inventory and all measurement steps unchanged.
 	floorWith, ok := workflow.Jobs["floor-bench"]["with"].(map[string]any)
@@ -152,6 +157,9 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 		return err
 	}
 	if err := normalizeGitOpsFixtureAddition(workflow.Jobs["supply-chain-checks"]); err != nil {
+		return err
+	}
+	if err := normalizeModuleOriginsAddition(workflow.Jobs["supply-chain-checks"]); err != nil {
 		return err
 	}
 	if err := normalizeWindowsVetAddition(workflow.Jobs["scan-xplat"]); err != nil {
@@ -801,6 +809,13 @@ func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
 		"skip upstream demo gate":      func(j map[string]map[string]any) { mutateDemoStep(j, "if", "false") },
 		"fail open upstream demo gate": func(j map[string]map[string]any) { mutateDemoStep(j, "continue-on-error", true) },
 		"remove demo browser tests":    func(j map[string]map[string]any) { mutateDemoStep(j, "run", "pnpm run build:demo\n") },
+		// Another normalizer deletes this fixture, so only the as-written order catches these.
+		"candidate fixture between setup-go and module origin check": func(j map[string]map[string]any) {
+			moveFixtureBeforeModuleOrigins(j, 0)
+		},
+		"candidate fixture before setup-go": func(j map[string]map[string]any) {
+			moveFixtureBeforeModuleOrigins(j, 1)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var workflow struct {
@@ -961,4 +976,14 @@ func mutateSerialCoreStep(j map[string]map[string]any, key string, value any) {
 			s[key] = value
 		}
 	}
+}
+
+// moveFixtureBeforeModuleOrigins moves the pinned-tool fixture to sit `back`
+// steps before the module origin check.
+func moveFixtureBeforeModuleOrigins(j map[string]map[string]any, back int) {
+	steps := j["supply-chain-checks"]["steps"].([]any)
+	fixture := slices.IndexFunc(steps, func(s any) bool { return s.(map[string]any)["name"] == "Pinned tool fetch fixture" })
+	moved := slices.Delete(slices.Clone(steps), fixture, fixture+1)
+	check := slices.IndexFunc(moved, func(s any) bool { return reflect.DeepEqual(s, moduleOriginsExpected) })
+	j["supply-chain-checks"]["steps"] = slices.Insert(moved, check-back, steps[fixture])
 }
