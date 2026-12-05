@@ -107,3 +107,29 @@ func TestPeerNamesAForeignLockFile(t *testing.T) {
 		t.Fatalf("a lock file of root: %v", err)
 	}
 }
+
+// Every file in the peer folder is opened relative to the descriptor folder() checked, never by
+// path: a swap between that check and a path open (mutant r05) has no seam a test can act at.
+func TestPeerOpensFilesOnlyThroughItsCheckedFolder(t *testing.T) {
+	src, err := os.ReadFile("owner_unix.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := string(src)
+	for _, call := range []string{"os.Open(", "os.OpenFile(", "os.ReadFile(", "os.Lstat(", "os.Stat("} {
+		if strings.Contains(code, call) {
+			t.Errorf("owner_unix.go calls %s, which resolves the path again", call)
+		}
+	}
+	if n := strings.Count(code, "unix.Open("); n != 1 {
+		t.Fatalf("owner_unix.go has %d unix.Open calls; only folder() may open by path", n)
+	}
+	start := strings.Index(code, "func (p Peer) folder() (int, error) {")
+	if start < 0 {
+		t.Fatal("folder() not found")
+	}
+	end := strings.Index(code[start+1:], "\nfunc ")
+	if end < 0 || !strings.Contains(code[start:start+1+end], "unix.Open(") {
+		t.Fatal("the one unix.Open call is not in folder()")
+	}
+}

@@ -554,11 +554,11 @@ Round 7 mutants (overlays at c90a7197c; bridgerevocation ones as root and on mac
 macOS): 21, 20 caught. Caught: b16 in its new form (the hand-over opening by path), the folder
 opened without `O_NOFOLLOW`, the folder's owner unchecked, `ownState` opening by path, paths not
 quoted, `chmod` in the read-only steps, links and pipes left out of the read-only steps, no
-answer returned as an error, the three parts of the startup rule, and w02 again. Survivor r05:
-`read` opening the file by path after its own folder check instead of openat on that folder.
-Only a folder swap between those two syscalls inside one call shows it, and no callback runs
-there, so no deterministic test reaches it; the read takes only regular files of the service
-user and changes nothing. Known limit, not a test gap of a seam.
+answer returned as an error, the three parts of the startup rule, and w02 again. r05 (`read` opening the file by path after
+its own folder check instead of openat on that folder) survived the behaviour tests: no callback
+runs between those two syscalls, and a deterministic swap needs a folder path production
+refuses. The code uses openat; `TestPeerOpensFilesOnlyThroughItsCheckedFolder` pins that
+`owner_unix.go` opens by path only in `folder()`, and catches r05 (round 8).
 
 Container (Debian with systemd, a real `hikyo` user with its own group, throwaway keys; red
 at f5c8366f9, green at b448bd1b8; later commits change tests and docs, apart from
