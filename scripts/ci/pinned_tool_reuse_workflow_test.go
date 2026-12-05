@@ -428,7 +428,7 @@ func TestPinnedToolReuseDrift(t *testing.T) {
 	}
 	// These are fetched only by lanes that forbid shared caches, so they have
 	// no restore step and must not be seeded.
-	for _, name := range []string{"kind-linux-arm64", "helm-linux-arm64"} {
+	for _, name := range []string{"kind-linux-arm64", "helm-linux-arm64", "go-linux-amd64"} {
 		if seeded[name] {
 			t.Errorf("%s is used only by lanes that forbid shared caches; do not seed it", name)
 		}
