@@ -74,6 +74,65 @@ func TestListenerSelectsTheChainPerClientHello(t *testing.T) {
 	}
 }
 
+// A client dialing an IP address sends no server name, so the local address
+// stands in for it (DEC-23).
+func TestListenerSelectsTheChainWithoutAServerName(t *testing.T) {
+	classical := tlstest.NewChain(t, tlstest.ECDSA, tlstest.ECDSA)
+	base, err := newManagedCertificate(string(classical.CertPEM), string(classical.KeyPEM), tlspolicy.ProfileStrict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		names []string
+		pq    bool
+	}{
+		"PQ chain names another host":  {[]string{"pq.localhost"}, false},
+		"PQ chain covers the local IP": {[]string{"127.0.0.1"}, true},
+	} {
+		pq := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65, tc.names...)
+		copied := *base
+		certificate, err := copied.withPQ(string(pq.CertPEM), string(pq.KeyPEM))
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr, _ := serveCertificate(t, certificate)
+		roots := x509.NewCertPool()
+		roots.AppendCertsFromPEM(classical.AnchorPEM)
+		roots.AppendCertsFromPEM(pq.AnchorPEM)
+		conn, err := (&tls.Dialer{Config: &tls.Config{RootCAs: roots}}).DialContext(t.Context(), "tcp", addr)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		state := conn.(*tls.Conn).ConnectionState()
+		_ = conn.Close()
+		want := classical.Leaf
+		if tc.pq {
+			want = pq.Leaf
+		}
+		if !state.PeerCertificates[0].Equal(want) {
+			t.Fatalf("%s: served the wrong chain", name)
+		}
+	}
+}
+
+func TestSharedCertificateNames(t *testing.T) {
+	leaf := func(names ...string) *x509.Certificate {
+		return tlstest.NewChain(t, tlstest.ECDSA, tlstest.ECDSA, names...).Leaf
+	}
+	for name, tc := range map[string]struct {
+		a, b *x509.Certificate
+		want []string
+	}{
+		"exact and address": {leaf("a.example", "127.0.0.1"), leaf("a.example", "127.0.0.1"), []string{"127.0.0.1", "a.example"}},
+		"wildcard covers":   {leaf("*.example"), leaf("pq.example"), []string{"pq.example"}},
+		"disjoint":          {leaf("a.example"), leaf("pq.example"), nil},
+	} {
+		if got := sharedNames(tc.a, tc.b); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: shared = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
 func TestListenerRefusesAnUnusablePostQuantumPair(t *testing.T) {
 	classical := tlstest.NewChain(t, tlstest.ECDSA, tlstest.ECDSA)
 	primary, err := newManagedCertificate(string(classical.CertPEM), string(classical.KeyPEM), tlspolicy.ProfileStrict)

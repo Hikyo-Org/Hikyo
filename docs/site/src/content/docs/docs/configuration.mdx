@@ -417,12 +417,16 @@ your ML-DSA-65 [private CA](/docs/private-pki/):
   share a 64 KiB limit. Controlled Helm rollouts do not manage this pair yet.
 
 For each connection the listener serves the ML-DSA-65 chain when the client uses
-TLS 1.3, offers ML-DSA-65 and asks for a name that chain covers (or sends no name,
-as when dialing an IP address). Every other client gets the primary chain.
+TLS 1.3, offers ML-DSA-65 and asks for a name that chain covers. A client that
+sends no name, as when dialing an IP address, gets it only if the chain covers
+the local address of the connection. Behind NAT or a TCP load balancer that is
+not the address the client dialed, so give such clients a DNS name. Every other
+client gets the primary chain. The server logs a warning when the two
+certificates share a name or address.
 
 **Give the ML-DSA chain its own DNS name unless every client of the shared name is
-ready.** Go clients offer ML-DSA by default. On a shared name, or an IP address,
-a CLI or paired instance that pins the primary key, and a Go client that only
+ready.** Go clients offer ML-DSA by default. On a shared name, or a shared IP
+address, a CLI or paired instance that pins the primary key, and a Go client that only
 trusts the public CAs, receive the ML-DSA chain and fail the handshake. This
 includes `compat` CLI entries that pin the primary key: delete and
 re-establish them against the ML-DSA chain.

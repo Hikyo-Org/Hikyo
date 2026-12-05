@@ -3,8 +3,12 @@ package app
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"log/slog"
+	"net"
+	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
@@ -49,7 +53,7 @@ func (c *managedCertificate) withPQ(certPEM, keyPEM string) (*managedCertificate
 // for a name the chain covers, classical otherwise. The name condition lets a
 // separate post-quantum name leave existing classical pins untouched.
 func (c *managedCertificate) certificateFor(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-	if c.pq != nil && hello.SupportsCertificate(c.pq) == nil {
+	if c.pq != nil && hello.SupportsCertificate(c.pq) == nil && (hello.ServerName != "" || coversLocalAddress(c.pq.Leaf, hello.Conn)) {
 		return c.pq, nil
 	}
 	return c.pair, nil
@@ -71,6 +75,38 @@ func newManagedCertificate(certPEM, keyPEM string, profile tlspolicy.Profile) (*
 		return nil, err
 	}
 	return &managedCertificate{pair: pair, notAfter: leaf.NotAfter.Unix(), profile: profile}, nil
+}
+
+// coversLocalAddress is the name condition for a ClientHello without a server
+// name, which SupportsCertificate does not check: Go clients send none when
+// dialing an IP address.
+// shortcut: behind NAT or a TCP load balancer the local address is not the one
+// the client dialed, so such a client gets the classical chain; give it a name.
+func coversLocalAddress(leaf *x509.Certificate, conn net.Conn) bool {
+	if leaf == nil || conn == nil {
+		return false
+	}
+	local, err := netip.ParseAddrPort(conn.LocalAddr().String())
+	return err == nil && leaf.VerifyHostname(local.Addr().WithZone("").Unmap().String()) == nil
+}
+
+// sharedNames lists the names and addresses of one leaf that the other also
+// covers, wildcards included.
+func sharedNames(a, b *x509.Certificate) []string {
+	var shared []string
+	for _, pair := range [2][2]*x509.Certificate{{a, b}, {b, a}} {
+		names := slices.Clone(pair[0].DNSNames)
+		for _, ip := range pair[0].IPAddresses {
+			names = append(names, ip.String())
+		}
+		for _, name := range names {
+			if pair[1].VerifyHostname(name) == nil || slices.Contains(pair[1].DNSNames, name) {
+				shared = append(shared, name)
+			}
+		}
+	}
+	slices.Sort(shared)
+	return slices.Compact(shared)
 }
 
 // tlsConfig is the one place the listener policy is applied. Compat keeps the
@@ -114,6 +150,12 @@ func (c *managedCertificate) logConfigured(log *slog.Logger) {
 	}
 	log.Info("native listener TLS policy", "hop", tlspolicy.HopNativeListener, "profile", c.profile, "evidence", "configured",
 		"authentication", c.authentication())
+	if c.pq != nil && c.pair != nil && c.pair.Leaf != nil && c.pq.Leaf != nil {
+		if shared := sharedNames(c.pair.Leaf, c.pq.Leaf); len(shared) > 0 {
+			log.Warn("the post-quantum and primary TLS certificates share names: clients of these names that offer ML-DSA-65 get the post-quantum chain, so primary-key pins and public-CA-only clients fail there",
+				"hop", tlspolicy.HopNativeListener, "names", shared)
+		}
+	}
 }
 
 // authentication describes what is configured, never what a client verified.
