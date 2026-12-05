@@ -482,13 +482,21 @@ expect_ok gt2
 tree=$gitdir/hikyo-gotest-tree
 # A push waits for a lock held by a live push. It runs its tests once the holder
 # releases the lock, or dies without releasing it.
-for release in 'rm -rf' ':'; do
-	holder=$(sh -c 'sleep 3 >/dev/null 2>&1 & echo $!')
+for end in release die; do
+	holder=$(sh -c 'sleep 600 >/dev/null 2>&1 & echo $!')
 	mkdir "$tree.lock"
 	echo "$holder $(uname -n)" >"$tree.lock/owner"
-	if [ "$release" != ':' ]; then
-		(sleep 1 && rm -rf "$tree.lock") &
-	fi
+	: >"$out"
+	# End the holder only once the push says it is waiting (bounded: 60s).
+	(
+		tries=0
+		until grep -F 'waiting up to' "$out" >/dev/null || [ "$tries" -ge 60 ]; do
+			sleep 1
+			tries=$((tries + 1))
+		done
+		[ "$end" = die ] || rm -rf "$tree.lock"
+		kill "$holder"
+	) &
 	before=$(count gotest)
 	expect_ok gt2
 	grep -F "another push (pid $holder) is running the Go tests" "$out" | grep -F 'waiting up to 3600s' >/dev/null || fail 'the push did not say it was waiting'
@@ -513,7 +521,7 @@ grep -F "rm -rf \"" "$out" | grep -F 'hikyo-gotest-tree.lock"' >/dev/null || fai
 dead=$(sh -c 'echo $$')
 # Another host's lock is never taken over, even with a dead-looking pid.
 echo "$dead elsewhere.invalid" >"$tree.lock/owner"
-expect_refused 'a push on host elsewhere.invalid' gt2
+expect_refused "a push (pid $dead) on host elsewhere.invalid" gt2
 # Two pushes seeing the same dead owner: while one takes over, the other refuses
 # and leaves the lock alone.
 echo "$dead $(uname -n)" >"$tree.lock/owner"

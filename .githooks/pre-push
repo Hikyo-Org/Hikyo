@@ -209,7 +209,7 @@ require_gotest() {
 		stale() {
 			owner=$(cat "$lock/owner" 2>/dev/null || :)
 			[ -n "$owner" ] || { reason="another push is taking the Go test lock $lock (no owner recorded yet)"; return 1; }
-			[ "${owner#* }" = "$host" ] || { reason="a push on host ${owner#* } holds the Go test lock $lock"; return 1; }
+			[ "${owner#* }" = "$host" ] || { reason="a push (pid ${owner%% *}) on host ${owner#* } holds the Go test lock $lock"; return 1; }
 			! kill -0 "${owner%% *}" 2>/dev/null || { reason="another push (pid ${owner%% *}) is running the Go tests, holding $lock"; return 1; }
 		}
 		# One attempt; on failure $reason says who is in the way.
