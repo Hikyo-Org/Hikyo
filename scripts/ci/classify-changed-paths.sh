@@ -56,6 +56,11 @@ else
 			;;
 		esac
 		case "$path" in
+		# No root lane builds the nested module, but its pins reach the released
+		# desktop app, so the queue still checks them against their origins.
+		desktop/go.mod | desktop/go.sum)
+			select_class module-pins
+			;;
 		# Only the nightly-desktop workflow builds this nested module; no root lane can.
 		desktop/*)
 			;;
