@@ -143,7 +143,9 @@ conditions.
 **What still needs a person.** A target that passed the final gate may have served, so going back
 would drop accepted writes and could return revoked credentials. It is fixed forward by
 withdrawal and a new release, or by a production operator's `restore run`, even when it crashed before any
-client reached it, because that cannot be told apart. A rollback that cannot finish and a source
+client reached it, because that cannot be told apart. A target that passes the final gate in the moment
+before the stop is briefly interrupted: nothing is restored and the same target is started again. It needs
+a person if it does not start, or if the coordinator is interrupted at a point that the design lists. A rollback that cannot finish and a source
 that does not boot after one stay pinned. ECS has no restore and stays pinned.
 
 The scratch drill records `authoritatively-no-credential-scope` only when no

@@ -19,6 +19,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -45,6 +46,7 @@ type kubernetesFixture struct {
 	// rollback one-shot, and updates records every Deployment write.
 	command           string
 	keepPods, failPod bool
+	pastGate          bool
 	updates           []*appsv1.Deployment
 	// inspectRow is what an `inspect` one-shot prints, behind logLine; nil fails the Pod.
 	inspectRow *Observation
@@ -178,7 +180,11 @@ func (f *kubernetesFixture) Logs(context.Context, string, string) ([]byte, error
 		return append([]byte(f.logLine), encoded(f.t, *f.inspectRow)...), nil
 	}
 	if f.command == "rollback" {
-		return encoded(f.t, RollbackReport{Format: RollbackReportFormat, Result: "restored", Reason: "test"}), nil
+		result := "restored"
+		if f.pastGate {
+			result = RollbackPastFinalGate
+		}
+		return encoded(f.t, RollbackReport{Format: RollbackReportFormat, Result: result, Reason: "test"}), nil
 	}
 	staged := f.current
 	staged.Ready = false
@@ -1505,11 +1511,45 @@ func TestKubernetesRollbackMarkerAnswersOnlyWhenNoRowCanBeRead(t *testing.T) {
 		t.Fatalf("a journal that began the rollback did not prove it: %t %v", proven, err)
 	}
 	f.failPod = false
-	served := fixtureObservation()
-	served.Identity = fixtureIdentity(2)
+	j, err := f.executor.journal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// At the journal's own target with no target running, an interrupted restart is finished; any other release stays pinned.
+	served, other := fixtureObservation(), fixtureObservation()
+	served.Identity, other.Identity = j.Target.Identity, fixtureIdentity(3)
+	zero, err := f.client.AppsV1().Deployments("hikyo").Get(t.Context(), "hikyo", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A target someone runs again is never handed to a rollback.
+	prepared, err := f.executor.preparedDeployment(j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, _ := f.executor.appliedSpecs(&prepared, j.Target)
+	running := zero.DeepCopy()
+	running.Spec = applied.Spec
+	if _, err := f.client.AppsV1().Deployments("hikyo").Update(t.Context(), running, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
 	f.inspectRow = &served
 	if proven, err := f.executor.NoFinalGate(t.Context(), fixtureObservation()); err != nil || proven {
-		t.Fatalf("the marker hid a target that served: %t %v", proven, err)
+		t.Fatalf("a running target was handed to a rollback: %t %v", proven, err)
+	}
+	back, err := f.client.AppsV1().Deployments("hikyo").Get(t.Context(), "hikyo", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	back.Spec = zero.Spec
+	if _, err := f.client.AppsV1().Deployments("hikyo").Update(t.Context(), back, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for row, want := range map[*Observation]bool{&served: true, &other: false} {
+		f.inspectRow = row
+		if proven, err := f.executor.NoFinalGate(t.Context(), fixtureObservation()); err != nil || proven != want {
+			t.Fatalf("%v: proven=%t err=%v", row.Identity, proven, err)
+		}
 	}
 }
 
@@ -1979,5 +2019,58 @@ func TestKubernetesRollbackRefusesWhatIsNotAStoppedOrFailingTarget(t *testing.T)
 				t.Fatalf("a refused rollback stopped or ran something: %d writes, one-shot %q", len(f.updates), f.command)
 			}
 		})
+	}
+}
+
+// The stop's conflict retry does not read the gate again, so the target can pass it there. It is scaled up
+// again instead of the source, also when the report's Pod cannot be deleted or the reply to the write is lost.
+func TestRollBackKubernetesStartsATargetPastItsFinalGateAgain(t *testing.T) {
+	f := newKubernetesFixture(t)
+	if _, err := f.executor.Prepare(t.Context(), f.target); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.executor.Apply(t.Context(), f.target); err != nil {
+		t.Fatal(err)
+	}
+	applied, err := f.client.AppsV1().Deployments("hikyo").Get(t.Context(), "hikyo", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.pastGate, f.conflicts, f.updates = true, 1, nil
+	marked, writes := false, 0
+	f.client.PrependReactor("delete", "pods", func(ktesting.Action) (bool, runtime.Object, error) {
+		if j, err := f.executor.journal(); err == nil && f.command == "rollback" {
+			marked = j.RollingBack
+		}
+		return f.command == "rollback", nil, errors.New("the delete failed")
+	})
+	f.client.PrependReactor("update", "deployments", func(action ktesting.Action) (bool, runtime.Object, error) {
+		update, ok := action.(ktesting.UpdateAction)
+		if !ok {
+			return false, nil, nil
+		}
+		d, ok := update.GetObject().(*appsv1.Deployment)
+		if !ok || *d.Spec.Replicas == 0 {
+			return false, nil, nil
+		}
+		writes++
+		if j, err := f.executor.journal(); err != nil || j.RollingBack {
+			t.Errorf("the target was started with the marker set: %v", err)
+		}
+		if err := f.client.Tracker().Update(action.GetResource(), d, action.GetNamespace()); err != nil {
+			t.Error(err)
+		}
+		return true, nil, errors.New("the reply was lost")
+	})
+	restored, err := f.executor.RollBack(t.Context())
+	if restored || !marked || writes != 1 || !errors.Is(err, ErrPastFinalGate) || !strings.Contains(err.Error(), "started again") {
+		t.Fatalf("restored=%t err=%v", restored, err)
+	}
+	current, err := f.client.AppsV1().Deployments("hikyo").Get(t.Context(), "hikyo", metav1.GetOptions{})
+	if err != nil || !apiequality.Semantic.DeepEqual(current.Spec, applied.Spec) {
+		t.Fatalf("the target was not written back: %+v %v", current.Spec, err)
+	}
+	if j, err := f.executor.journal(); err != nil || j.RollingBack {
+		t.Fatalf("the marker survived: %+v %v", j, err)
 	}
 }

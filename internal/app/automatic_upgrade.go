@@ -305,6 +305,10 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 			if readErr != nil || (currentJournal != nil && currentJournal.Phase != "complete") {
 				err = errors.Join(err, readErr, installer.PruneNightlyScratch(ctx))
 			} else {
+				if currentJournal != nil {
+					// A target started again completed its journal although the run failed.
+					keep = append(keep, currentJournal.Target)
+				}
 				err = errors.Join(err, installer.PruneNightlyCache(ctx, keep...))
 			}
 		}
@@ -512,7 +516,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 			return err
 		}
 		// This process is the target's own executable, the one that wrote the archive.
-		fmt.Fprintln(out, "The update did not complete; rolling the database back to the fenced snapshot.")
+		_, _ = fmt.Fprintln(out, "The update did not complete; checking whether the database must be rolled back to the fenced snapshot.")
 		served, snapshotRestored, rollbackErr := newNativeRollback(host, c, database, journalPath).run(ctx)
 		if !served {
 			return errors.Join(err, rollbackErr)
