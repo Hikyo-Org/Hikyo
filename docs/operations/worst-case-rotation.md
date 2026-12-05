@@ -58,15 +58,16 @@ Hikyo cannot enforce this on outbound hops. The
 below at `compat`, strict is not selectable for them, and no negotiated group has
 been qualified with a real provider
 ([external compatibility](../security/pqc/external-compatibility.md)). Treat each
-as classical until you hold your own capture of the real path, including any
-proxy.
+as classical unless you hold your own capture of the real path, including any
+proxy. A capture showing a hybrid group speaks to recorded traffic only; it does
+not meet the rule above.
 
 | Hop that would carry the rotated value | Status | What to do |
 | --- | --- | --- |
 | `github-actions` adapter | Payload is an X25519 sealed box whatever TLS negotiates. No compliant path exists, including pasting into GitHub's web UI | Do not put the value back in GitHub. If you must, record it as exposed again ([section 4](#4-github-actions-sealed-boxes)) |
 | `gitlab`, `forgejo`, `vault-kv` adapters | Peer group depends on the server build; unqualified. Server authenticity depends on its certificate | Reach your server through a WireGuard tunnel with a pre-shared key, or deliver out of band. An observed group alone does not qualify |
-| `aws-secrets-manager` adapter, including STS for its credentials | AWS documents hybrid groups for some non-FIPS endpoints only; not observed by Hikyo | Same |
-| `cloudflare` adapter | Unknown | Same |
+| `aws-secrets-manager` adapter, including STS for its credentials | AWS documents hybrid groups for some non-FIPS endpoints only; not observed by Hikyo. Server authenticity rests on its certificate | No path to the provider survives an active Tier A attacker. An observed hybrid group only stops later decryption of recorded traffic. Deliver out of band if the provider offers it; otherwise record the value as exposed again (E-07) |
+| `cloudflare` adapter | Unknown group. Server authenticity rests on its certificate | As for `aws-secrets-manager` |
 | Encrypted webhook, protocol 2 | The payload is sealed to the receiver's hybrid recipient key, so the value stays confidential even if the TLS leg is forged | Allowed if you verified that key out of band. Protocol 1 is not |
 | Mail relay (invitations, resets, notices carrying tokens) | Unqualified, and later relay hops are outside your control | Hand one-time tokens over out of band |
 | PostgreSQL (dynamic providers and rotations) and other issuer APIs | Server-controlled; unqualified | Change the credential on the issuer's own host, or reach it through a WireGuard tunnel with a pre-shared key |
