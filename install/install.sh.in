@@ -35,7 +35,7 @@ safe_public_key_name() {
 	# Public keys share the trust directory with pinned bootstrap files. Never
 	# let unauthenticated metadata select an executable or JSON document path.
 	case "$1" in
-		'' | *[!A-Za-z0-9._-]* | *..*) return 1 ;;
+		'' | *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]* | *..*) return 1 ;;
 		*.pub) return 0 ;;
 		*) return 1 ;;
 	esac

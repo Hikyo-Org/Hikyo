@@ -5,6 +5,13 @@ script_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
 # shellcheck disable=SC1091
 . "$script_dir/../lib/release.sh"
 
+# macOS /bin/sh (bash 3.2) lets a range such as [a-f] match uppercase letters
+# under a UTF-8 locale, so shape checks spell their classes out (#1688).
+locale_error=$(LC_ALL=en_US.UTF-8 /bin/sh -c '. "$1"; check_release_candidate_hash /nonexistent "$2"' \
+	sh "$script_dir/../lib/release.sh" \
+	BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB 2>&1) && exit 1
+printf '%s\n' "$locale_error" | grep -F 'candidate: invalid expected SHA-256' >/dev/null
+
 fixture_dir=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-manifest-fixture.XXXXXX")
 trap 'rm -rf "$fixture_dir"' EXIT HUP INT TERM
 dist="$fixture_dir/dist"
