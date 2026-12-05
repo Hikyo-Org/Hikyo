@@ -1015,7 +1015,14 @@ it needs the earlier release's verified archive in `/var/lib/hikyo-upgrader/down
 which `enroll` and every update keep until the operation finishes. A rollback never
 runs from a feed or network lookup. It writes only over the exact state the update
 produced: if the live row belongs to another backup or has passed the final gate at
-the target, it is refused and the operation stays pinned. The deadline reads that row before
+the target, it is refused and the operation stays pinned. If the target passes the final gate in the
+moment before the stop, nothing is restored: that target is started again, the run still reports an
+error, and the next run completes the update once the target is healthy. If the target does not start
+again, the operation stays pinned and a person must start it: on native run `sudo hikyo upgrade`, on Compose
+use the command above that selects the staged target (if the journal still says `rolling_back`, run `run --once`
+instead), and on Kubernetes set the Deployment back to the target
+image and one replica. Stop the coordinator's timer or CronJob before repairing an instance by hand:
+while `rolling_back` is set, each run past the timeout stops the workload and tries again. The deadline reads that row before
 it stops anything: a target `healthy` at another release is left running and pinned, and
 `status` reports that a person must decide. If the row cannot be read, a native host stops the
 target only while its journal shows no gate was crossed. Compose reads the row through a one-off
@@ -1024,7 +1031,8 @@ node that served it; the chart's coordinator Role already allows both. A rollbac
 stopped the target leaves a durable `rolling_back` marker in the deployment journal, so an interrupted
 rollback is finished on the next run even when no row can be read, as during a restore. Without the
 marker, Compose and Kubernetes stay pinned until the row can be read, and ECS stays pinned. A row at
-another installation or `healthy` at another release keeps the pin, marker or not. A rollback that restored the
+another installation or `healthy` at another release keeps the pin, marker or not, except that a marked rollback
+whose target is `healthy` and not running is finished by starting that target, never by a restore. A rollback that restored the
 snapshot reports `operation_rolled_back` and `run` exits non-zero under every policy, including `manual`
 and a stale feed. A restore that found the source untouched is not reported as a rollback; only the
 rollback one-shot's own report says `not-needed`, and `status` never does. Under a manual policy the
