@@ -27,6 +27,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/localsocket"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -319,6 +320,9 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 		if _, err := auth.BootstrapAdmin(ctx, "second", "Second", "terminal"); !errors.Is(err, service.ErrInstanceAlreadyBootstrapped) {
 			t.Fatalf("a second first-administrator was minted: %v", err)
 		}
+		// This flow administers with password sessions: compat, except around
+		// the factor lifecycle below.
+		setInstanceStepUp(t, db, false)
 
 		// A well-formed but unknown authority is refused uniformly.
 		bogus, _, err := crypto.NewArtifact(crypto.ArtifactBootstrap)
@@ -391,7 +395,13 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 		// The full factor lifecycle, so every factor audit event is emitted by
 		// code before the emitter check below reads the trail: recovery
 		// generate/consume, TOTP enrol/confirm, step-up, remove.
-		runFactorLifecycle(t, auth, ctx, "e2e-admin", password)
+		// Enforced over a public channel, so the TOTP step-up emits the E-23
+		// event; lifting enforcement afterwards emits the posture change.
+		setInstanceStepUp(t, db, true)
+		runFactorLifecycle(t, auth, localsocket.WithPublic(ctx, false), "e2e-admin", password)
+		if _, err := auth.SetInstanceStepUp(ctx, false); err != nil {
+			t.Fatal(err)
+		}
 
 		// The full OIDC lifecycle, so every OIDC audit event is emitted by code
 		// before the emitter check: provider config + read, link, federated

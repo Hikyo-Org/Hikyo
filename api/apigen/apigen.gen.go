@@ -13173,9 +13173,22 @@ type WhoAmI struct {
 	// recovery-code generation, `whoami`, and `logout` at the
 	// authorization chokepoint until a factor stands. Absent or false
 	// otherwise.
-	EnrolmentRequired *bool     `json:"enrolment_required,omitzero"`
-	Principal         Principal `json:"principal"`
-	Session           Session   `json:"session"`
+	EnrolmentRequired *bool `json:"enrolment_required,omitzero"`
+
+	// InstanceAuthorityWithheld Present when the principal holds instance-admin authority that this
+	// session cannot use. `instance-step-up`: present an authenticator
+	// code (or an ML-DSA passkey) in a step-up. `admin-channel`: the
+	// operator refuses instance authority to requests that are not local
+	// host access. Absent
+	// otherwise. In `compat` only `admin-channel` appears.
+	InstanceAuthorityWithheld *string `json:"instance_authority_withheld,omitzero"`
+
+	// InstanceStepUpPasskey Present and true when `instance_authority_withheld` is
+	// `instance-step-up` and the account holds a passkey (ML-DSA) whose
+	// step-up restores the authority.
+	InstanceStepUpPasskey *bool     `json:"instance_step_up_passkey,omitzero"`
+	Principal             Principal `json:"principal"`
+	Session               Session   `json:"session"`
 }
 
 // WideningGainer defines model for WideningGainer.

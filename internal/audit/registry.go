@@ -73,6 +73,8 @@ const (
 	// auth.session_created records the artifact minted and the assurance it
 	// carries — the record the chokepoint will consult on every later request.
 	EventAuthSessionCreated EventType = "auth.session_created"
+	// EventAuthAdminPublicChannel is DEC-24 exception E-23.
+	EventAuthAdminPublicChannel EventType = "auth.admin_public_channel"
 	// auth.credential_authority_minted records a credential-establishment
 	// authority coming into existence AND how it was delivered, because
 	// delivery mode is the security property: a token that reached a log
@@ -325,6 +327,10 @@ const (
 	// recovery.break_glass_grant records a grant issued under local host
 	// authority — the one authorization path not evaluated against a grant.
 	EventBreakGlassGrant EventType = "recovery.break_glass_grant"
+
+	// recovery.instance_step_up_changed records the DEC-24 posture changing
+	// under local host authority.
+	EventInstanceStepUpChanged EventType = "recovery.instance_step_up_changed"
 
 	// approval.* — the secret-change approval engine (#151). All tenant-trail,
 	// all SECURITY retention: who may commit a change to a sensitive scope, and
@@ -1125,6 +1131,9 @@ var registry = map[EventType]TypeSpec{
 			"operation":  {Kind: KindString, Required: true},
 			"formula":    {Kind: KindString, Required: true},
 			"resolution": {Kind: KindString, Required: true, Enum: []string{"resolvable", "unresolvable"}},
+			// Set when the caller holds the authority but this session owes a
+			// TOTP step-up before it may use instance-admin authority (DEC-24).
+			"reason": {Kind: KindString, Enum: []string{"instance-step-up", "admin-channel"}},
 			// Unresolvable denials only: the addressed identifiers as
 			// caller-asserted claims — no chain exists, so none is recorded.
 			"claimed_org":     {Kind: KindFreeText},
@@ -1200,6 +1209,16 @@ var registry = map[EventType]TypeSpec{
 				Enum: []string{"class-mismatch", "enrolment-required", "invalid-developer-credential"}},
 		},
 	},
+	EventAuthAdminPublicChannel: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailInstance: true},
+		Schema: Schema{
+			"session_id": {Kind: KindString, Required: true},
+			"exception":  {Kind: KindString, Required: true, Enum: []string{"E-23"}},
+		},
+	},
 	EventAuthSessionCreated: {
 		SchemaVersion: 1,
 		Retention:     RetentionSecurity,
@@ -1250,7 +1269,7 @@ var registry = map[EventType]TypeSpec{
 			// oracle the response deliberately is not. `purpose` is a claim
 			// refusal (#610): a recovery-issued authority, or an account that
 			// already holds a credential.
-			"cause": {Kind: KindString, Required: true, Enum: []string{"malformed", "unknown", "consumed", "expired", "epoch-superseded", "purpose", "linked-identity"}},
+			"cause": {Kind: KindString, Required: true, Enum: []string{"malformed", "unknown", "consumed", "expired", "epoch-superseded", "purpose", "linked-identity", "instance-step-up"}},
 		},
 	},
 	EventAuthThrottleCrossed: {
@@ -1621,6 +1640,7 @@ var registry = map[EventType]TypeSpec{
 			"authority_id":     {Kind: KindString}, // success only
 			"delivery":         {Kind: KindString}, // success only
 			"sessions_revoked": {Kind: KindBool},   // success only
+			"factors_cleared":  {Kind: KindBool},   // local-host --factors only
 			"cause":            {Kind: KindString}, // failures only, by class
 		},
 	},
@@ -2587,6 +2607,16 @@ var registry = map[EventType]TypeSpec{
 		},
 	},
 
+	EventInstanceStepUpChanged: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailInstance: true},
+		Schema: Schema{
+			"mode":      {Kind: KindString, Required: true, Enum: []string{"required", "compat"}},
+			"authority": {Kind: KindString, Required: true}, // local-host
+		},
+	},
 	// Break-glass grants (#55, permission-model ADR - Break-glass). Instance trail
 	// only: local host authority has no session, no tenant actor and, by the
 	// ADR's own words, no grant to be evaluated against.

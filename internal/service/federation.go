@@ -511,7 +511,7 @@ func (s *Federation) CreateBinding(ctx context.Context, actor Actor, scope domai
 		if err != nil {
 			return err
 		}
-		actorGrants, err := az.GrantRowsForPrincipal(ctx, caller.Principal)
+		actorGrants, err := az.CallerGrantRows(ctx, caller)
 		if err != nil {
 			return err
 		}

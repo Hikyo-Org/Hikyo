@@ -647,6 +647,13 @@
   },
   {
     "engine": "postgres",
+    "name": "CountInstanceAdminsWithTOTP",
+    "annotation": "authn-resolution",
+    "hash": "d239c32f134daada40772a1b9e4328891786176bed613ceb56222400c8f064c5",
+    "reason": "enforcement may only be switched on while an instance admin can step up"
+  },
+  {
+    "engine": "postgres",
     "name": "CountLiveMachineCredentials",
     "annotation": "authn-resolution",
     "hash": "26b1f388f751e68601c053d52e386f6ad45b35e4f6d63089a7b9d19918c8cb11"
@@ -959,6 +966,13 @@
     "name": "DeleteReauthWindowsForEnvironment",
     "annotation": "authn-resolution",
     "hash": "b9467726d5d8eaed94a629f6c4eb9cf55e7124e385876c361ec38981cf4c8edc"
+  },
+  {
+    "engine": "postgres",
+    "name": "DeleteRecoveryCodesForAccount",
+    "annotation": "authn-resolution",
+    "hash": "00157445cdd02e54f96d6bc8e81e539d61f47b4beaff3c9d31945242e7a86b68",
+    "reason": "The local-host factor reset removes the one recovery batch of the account it has locked."
   },
   {
     "engine": "postgres",
@@ -1371,6 +1385,13 @@
   },
   {
     "engine": "postgres",
+    "name": "GetInstanceStepUp",
+    "annotation": "authn-resolution",
+    "hash": "e51a3a7c81a832a485afe41efa61716f57b8137ef6f19d1a4621e84223df497d",
+    "reason": "instance posture is read while resolving the session that may use instance authority"
+  },
+  {
+    "engine": "postgres",
     "name": "GetLastPruneSuccess",
     "annotation": "instance-scoped",
     "hash": "c7b306eee3ac685784898bc2e65b0689770d9298de994b4ba77fdeb09ee609d0"
@@ -1646,13 +1667,13 @@
     "engine": "postgres",
     "name": "GetSessionByID",
     "annotation": "authn-resolution",
-    "hash": "4872e6ddf96138d802c36bf51c18435f715b1dbdbbc408ab41bd9800fd9fcab6"
+    "hash": "2990281500c4fcfae93efd0795a0c070f0e3e3e6109629294ce17018835b12cd"
   },
   {
     "engine": "postgres",
     "name": "GetSessionByVerifier",
     "annotation": "authn-resolution",
-    "hash": "13fb6148549fdc2965db4fac2d5611621f726922acb01b382adbbe9db1d7a516"
+    "hash": "d72687796bf1d0adc9c55e65be56acd441a8e2ff6e90d306ef67adb28a39b253"
   },
   {
     "engine": "postgres",
@@ -1953,7 +1974,7 @@
     "engine": "postgres",
     "name": "InsertSession",
     "annotation": "authn-resolution",
-    "hash": "cf377e8630114dcce04fcf9e97e3cf7ea4a439e9dd5ff7744ea5b2ccfaacbebf"
+    "hash": "87aa1b05badcb31540e0d3fb0d5321ba0cd3744292a675b9d4d0b54aa120396e"
   },
   {
     "engine": "postgres",
@@ -2153,6 +2174,13 @@
     "name": "ListIndefiniteCredentials",
     "annotation": "authn-resolution",
     "hash": "0e965340fc4e261c20ca40cc54750b1d5216df7226054ce6325e26cff54ea297"
+  },
+  {
+    "engine": "postgres",
+    "name": "ListInstanceAdminPasskeys",
+    "annotation": "authn-resolution",
+    "hash": "146dd15a3318cf028f98e0933eee7f0f21bca264ff42d5292d8f96cb4c3f2936",
+    "reason": "enforcement may only be switched on while an instance admin can step up"
   },
   {
     "engine": "postgres",
@@ -3708,6 +3736,13 @@
   },
   {
     "engine": "postgres",
+    "name": "SetInstanceStepUp",
+    "annotation": "authn-resolution",
+    "hash": "5fcb94d4e1a1e931e0aa9db9892222a882d899defc7da0401d7e581ef939a78e",
+    "reason": "instance posture is written inside the proof-free local-host recovery verb"
+  },
+  {
+    "engine": "postgres",
     "name": "SetLastPruneSuccess",
     "annotation": "instance-scoped",
     "hash": "3b599545e7a9a08201f81a936d4fc5e367e48b10d92af38ffe32771bdcc54829"
@@ -3761,6 +3796,13 @@
     "annotation": "authn-resolution",
     "hash": "ce84ba5299809dec9f1ccbefd780f220eb3957913ba631cea12ed5092e7d1f55",
     "reason": "OAuth2 identity configuration and callback artifacts are instance-wide authentication resolution; service guards bind their provider, purpose, epoch and initiator before mutation."
+  },
+  {
+    "engine": "postgres",
+    "name": "StampSessionStepUp",
+    "annotation": "authn-resolution",
+    "hash": "62b6097c63db70f6b8aecb936b66ecd6bf05b1f6971e51ea856a4e154aeb5ebd",
+    "reason": "A step-up ceremony stamps only the one session it has just authenticated; the clock decides which of that session's own grants count."
   },
   {
     "engine": "postgres",
@@ -4530,6 +4572,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "CountInstanceAdminsWithTOTP",
+    "annotation": "authn-resolution",
+    "hash": "d239c32f134daada40772a1b9e4328891786176bed613ceb56222400c8f064c5",
+    "reason": "enforcement may only be switched on while an instance admin can step up"
+  },
+  {
+    "engine": "sqlite",
     "name": "CountLiveMachineCredentials",
     "annotation": "authn-resolution",
     "hash": "8394c31118092cac5340ec8281fb31acdb9b8bd4778c1ea070ecf1d072d4191d"
@@ -4842,6 +4891,13 @@
     "name": "DeleteReauthWindowsForEnvironment",
     "annotation": "authn-resolution",
     "hash": "372ea6e9510bc1fdf82032650c82f4240acb6c502a068f091ed3673bf7f61ef6"
+  },
+  {
+    "engine": "sqlite",
+    "name": "DeleteRecoveryCodesForAccount",
+    "annotation": "authn-resolution",
+    "hash": "0e4c0ec2839fd6444bb0cdccb0fad2582bb99fb14a3137ffc51aebd8b107de27",
+    "reason": "The local-host factor reset removes the one recovery batch of the account it has locked."
   },
   {
     "engine": "sqlite",
@@ -5254,6 +5310,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "GetInstanceStepUp",
+    "annotation": "authn-resolution",
+    "hash": "e51a3a7c81a832a485afe41efa61716f57b8137ef6f19d1a4621e84223df497d",
+    "reason": "instance posture is read while resolving the session that may use instance authority"
+  },
+  {
+    "engine": "sqlite",
     "name": "GetLastPruneSuccess",
     "annotation": "instance-scoped",
     "hash": "c7b306eee3ac685784898bc2e65b0689770d9298de994b4ba77fdeb09ee609d0"
@@ -5529,13 +5592,13 @@
     "engine": "sqlite",
     "name": "GetSessionByID",
     "annotation": "authn-resolution",
-    "hash": "11d5a7ec27171b18794ed5728f00a07a104a3a6c6cfb4dfe3a5d7f19568c051a"
+    "hash": "cc1b9d67bc0a8ed51d4c6e4d8419048094be3584ac0d5d6ced6ba2ec20b53c29"
   },
   {
     "engine": "sqlite",
     "name": "GetSessionByVerifier",
     "annotation": "authn-resolution",
-    "hash": "563f992a79bcf5f7cee67579e5150da237ec4dc753c5038bb046bb4445defca3"
+    "hash": "a68e0841a0e34b9315ac0443ad355c24ba67ad5cb1886436ad3a07c8f64492be"
   },
   {
     "engine": "sqlite",
@@ -5836,7 +5899,7 @@
     "engine": "sqlite",
     "name": "InsertSession",
     "annotation": "authn-resolution",
-    "hash": "bc3e6bbf32f9a079513a9e5d7ceffa5db89386d91b457828c7b211bbf2c71358"
+    "hash": "4fd7f67d2be7a539e208becbde9bf3c720a4e3b09c1e7092b9b24b280fe63f79"
   },
   {
     "engine": "sqlite",
@@ -6036,6 +6099,13 @@
     "name": "ListIndefiniteCredentials",
     "annotation": "authn-resolution",
     "hash": "0e965340fc4e261c20ca40cc54750b1d5216df7226054ce6325e26cff54ea297"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListInstanceAdminPasskeys",
+    "annotation": "authn-resolution",
+    "hash": "146dd15a3318cf028f98e0933eee7f0f21bca264ff42d5292d8f96cb4c3f2936",
+    "reason": "enforcement may only be switched on while an instance admin can step up"
   },
   {
     "engine": "sqlite",
@@ -7577,6 +7647,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "SetInstanceStepUp",
+    "annotation": "authn-resolution",
+    "hash": "6939ed4253107c89b97a3fbd436049a9424c4e107b7d78d8f5c1262b9322fa6e",
+    "reason": "instance posture is written inside the proof-free local-host recovery verb"
+  },
+  {
+    "engine": "sqlite",
     "name": "SetLastPruneSuccess",
     "annotation": "instance-scoped",
     "hash": "1b78ff9bee6fb9fbe18c261cf61c3a9feec8a917136a2e3de35e863d404c7432"
@@ -7630,6 +7707,13 @@
     "annotation": "authn-resolution",
     "hash": "4c87ab07ff034dd049dc1fc8ff4f785a0e10da7be139b00d374062ef2991654e",
     "reason": "OAuth2 identity configuration and callback artifacts are instance-wide authentication resolution; service guards bind their provider, purpose, epoch and initiator before mutation."
+  },
+  {
+    "engine": "sqlite",
+    "name": "StampSessionStepUp",
+    "annotation": "authn-resolution",
+    "hash": "c483049f9d5507f7620121c314273d5a0ec6f0370c9bfa109ed5f37a25ba877c",
+    "reason": "A step-up ceremony stamps only the one session it has just authenticated; the clock decides which of that session's own grants count."
   },
   {
     "engine": "sqlite",

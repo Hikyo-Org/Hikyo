@@ -72,7 +72,7 @@ results and errors keep their existing formats.
 | --- | --- |
 | `server`, `migrate` | Serve Hikyo and manage schema state. |
 | `upgrade` | `sudo hikyo upgrade` performs the verified in-place upgrade on a Linux systemd host; on macOS and Windows, `hikyo upgrade` installs the newest verified CLI release; `upgrade operator rotate` rotates the deployment authority. |
-| `admin` | Bootstrap, break-glass account authority, instance-wide session revocation (`admin revoke-sessions --confirm`), privacy actions, and configuration recovery on the server host. |
+| `admin` | Bootstrap, break-glass account authority (`admin reset-credential --principal ID`, with `--factors` to also remove every second factor), instance-wide session revocation (`admin revoke-sessions --confirm`), privacy actions, the [instance-admin step-up](/docs/identity-and-access/#instance-admin-step-up) posture (`admin instance-step-up --mode required\|compat`), and configuration recovery on the server host. |
 | `backup`, `restore` | Export, reconstruct, inspect, drill, and reconcile an instance. |
 | `escrow` | Prove the separately held root escrow matches this instance. |
 | `operator`, `config-rollout` | The Kubernetes operator deployable and its in-cluster rollout authority stage. |

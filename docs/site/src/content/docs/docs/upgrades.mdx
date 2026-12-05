@@ -73,6 +73,24 @@ Other changes:
   the proxy to TLS 1.3. It needs three new backend certificate files; see
   [MCP](/docs/mcp/#docker-compose).
 
+## Instance-admin step-up upgrade notes
+
+Upgraded instances keep their previous behaviour (`compat`) and log a warning at
+startup. From 2027-06-02 (UTC), diagnostics report an instance still in `compat`
+as degraded. Enrol
+an authenticator on an administrator account, then run
+`hikyo admin instance-step-up --mode required` on the host. Read
+[instance-admin step-up](/docs/identity-and-access/#instance-admin-step-up)
+first if administrators sign in only through single sign-on or passkeys.
+
+Passkey enrolment now offers ML-DSA-65: first while the step-up is `required`,
+last in `compat`, where an authenticator that supports a classical algorithm
+still picks it.
+
+A direct loopback TCP connection no longer counts as local host access. If you
+set `HIKYO_ADMIN_PUBLIC_CHANNEL=refuse`, read
+[admin channels](/docs/identity-and-access/#admin-channels) before upgrading.
+
 ## MCP SDK upgrade notes
 
 The MCP server now uses Go SDK v1.9.0. Three things change for clients:

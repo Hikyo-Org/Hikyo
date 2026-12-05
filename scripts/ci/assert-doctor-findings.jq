@@ -2,8 +2,8 @@
 # measured server findings, not a replacement health response. $engine names
 # the deployment under test so remote PostgreSQL capacity cannot pass as local.
 def expected_codes:
-  ["adapter-targets", "argon2-floor", "backup-retention", "backup-rpo", "data-volume",
-   "database-durability", "pairing-protocol", "pin-expiry", "pki", "project-storage", "reencrypt",
+  ["adapter-targets", "admin-channel", "argon2-floor", "backup-retention", "backup-rpo", "data-volume",
+   "database-durability", "instance-step-up", "pairing-protocol", "pin-expiry", "pki", "project-storage", "reencrypt",
    "restore-drill", "retention-prune", "root-escrow", "root-rotation", "rotation"] | sort;
 
 (.status == (if $volume_severity == "error" then "error" else "warning" end)) and
@@ -16,6 +16,8 @@ all(.findings[];
   (if .code == "retention-prune" then (.severity == "ok" or .severity == "warn")
    elif .code == "backup-retention" or .code == "backup-rpo" or .code == "restore-drill" then .severity == "warn"
    elif .code == "root-escrow" then .severity == "warn"
+   # A fresh deployment accepts public web PKI (exception E-23).
+   elif .code == "admin-channel" then .severity == "warn"
    elif .code == "data-volume" then
      if $engine == "postgres" then .severity == "unknown" and $volume_severity == "unknown"
      elif $engine == "sqlite" then

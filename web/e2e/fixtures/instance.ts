@@ -842,6 +842,13 @@ async function startInstanceAt(
       '--output-file', authorityFile],
     { cwd: dir, env: adminEnv(instance), inheritEnv: profile !== 'security' },
   );
+  // The flows step up with the browser's virtual ES256 passkey, which a new
+  // install's instance-admin step-up (DEC-24) does not accept.
+  run(binary, ['admin', '--dev', 'instance-step-up', '--mode', 'compat'], {
+    cwd: dir,
+    env: adminEnv(instance),
+    inheritEnv: profile !== 'security',
+  });
   await waitForManagedRuntime(instance);
 
   return instance;

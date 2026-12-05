@@ -551,6 +551,10 @@ type txForwarded interface {
 	//hikyo:forward DeleteExternalIdentity
 	RemoveExternalIdentity(ctx context.Context, id string) error
 
+	// RemoveRecoveryCodes deletes an account's recovery batch.
+	//hikyo:forward DeleteRecoveryCodesForAccount
+	RemoveRecoveryCodes(ctx context.Context, accountID string) error
+
 	// RemoveTOTPForAccount deletes every TOTP row of an account.
 	//hikyo:forward DeleteTOTPForAccount
 	RemoveTOTPForAccount(ctx context.Context, accountID string) error

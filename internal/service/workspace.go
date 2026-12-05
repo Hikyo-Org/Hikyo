@@ -1231,6 +1231,10 @@ func (s *Workspace) RedeemHandoff(ctx context.Context, code, pkceVerifier, origi
 		idle := now.Add(remotefetch.WorkspaceSessionIdle)
 		absolute := now.Add(remotefetch.WorkspaceSessionAbsolute)
 		wire := audit.FromContext(ctx)
+		factors, err := derivedFactorsJSON(h.Factors)
+		if err != nil {
+			return err
+		}
 		if err := az.MintSession(ctx, authz.NewSession{
 			ID: sessionID, PrincipalID: h.PrincipalID, Verifier: verifier,
 			// The DATABASE artifact string, not the bearer-grammar type. The
@@ -1245,7 +1249,7 @@ func (s *Workspace) RedeemHandoff(ctx context.Context, code, pkceVerifier, origi
 			// what this did before — made every workspace session permanently
 			// single-factor and structurally unable to reach any MFA-mandatory
 			// operation, whatever ceremony the human had just performed.
-			Factors:         h.Factors,
+			Factors:         factors,
 			AuthenticatedAt: h.AuthenticatedAt, CeremonyID: h.ID, CreatedAt: now,
 			IdleExpiresAt: idle, AbsoluteExpiresAt: absolute,
 			SourceIP: wire.SourceIP, UserAgent: wire.UserAgent,
@@ -1391,7 +1395,11 @@ func (s *Workspace) elevate(
 	if err != nil {
 		return WorkspaceSession{}, err
 	}
-	if err := az.RotateSessionFactors(ctx, target.ID, verifier, h.Factors); err != nil {
+	derived, err := derivedFactorsJSON(h.Factors)
+	if err != nil {
+		return WorkspaceSession{}, err
+	}
+	if err := az.RotateSessionFactors(ctx, target.ID, verifier, derived); err != nil {
 		return WorkspaceSession{}, err
 	}
 	if err := az.OpenReauthWindow(ctx, authz.NewReauthWindow{

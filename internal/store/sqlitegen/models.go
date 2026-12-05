@@ -450,6 +450,7 @@ type AuthInstanceState struct {
 	UpdatedAt       string
 	RestoreEpoch    int64
 	ReactivatedAt   sql.NullString
+	InstanceStepUp  string
 }
 
 type AuthRefusalWindow struct {
@@ -1782,6 +1783,7 @@ type Session struct {
 	EnrolmentRequired int64
 	Oauth2ProviderID  sql.NullString
 	CliHandoffID      sql.NullString
+	SteppedUpAt       sql.NullString
 }
 
 type SingletonLease struct {

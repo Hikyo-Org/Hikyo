@@ -327,6 +327,112 @@ after 24 hours idle or 7 days in total. See
 session and developer delegation on an instance at once, run
 `hikyo admin revoke-sessions --confirm` on the server host.
 
+## Instance-admin step-up
+
+Forged identity-provider tokens, SAML assertions and classical (ES256, RS256)
+passkeys must not yield control of the instance. While the step-up is
+`required`, a session may use instance-scoped grants only for two hours after
+Hikyo verified one of these in it:
+
+- an authenticator (TOTP) code, at sign-in or with `hikyo account factor step-up`;
+  that command accepts only a TOTP code, and each code is accepted once;
+- an ML-DSA-65 passkey. Enrolment offers this algorithm first while the step-up
+  is `required` and last in `compat`, so you can enrol one before requiring it;
+  a passkey your authenticator created with ES256, EdDSA or RS256 does not
+  count.
+
+After two hours, step up again; the rest of the session is unaffected. A session
+derived from another one never inherits the step-up. In a CLI login approved in
+the browser, run `hikyo account factor step-up`. A workspace session cannot step
+up: administer the instance from a browser or CLI session on that instance.
+
+An administrator whose only qualifying factor is an ML-DSA-65 passkey cannot step
+up in the CLI. Sign in to the web UI with that passkey, or choose **Use a
+passkey** on the step-up banner there, or enrol an authenticator to administer
+from the CLI.
+
+Federated multi-factor claims never count. Until it steps up, a session keeps
+its organization, project and environment grants; instance grants are ignored,
+including where they would reach into a project. A request that fails the
+authorization check for this reason is audited as `grant.denied` with reason
+`instance-step-up`. Machine identities and local host commands are unaffected. Some actions still ask for their own reauthentication;
+passing one with an ES256 passkey does not satisfy this step-up.
+
+New instances require the step-up from their first administrator. Upgraded
+instances stay in `compat` and warn at startup. From 2027-06-02 (UTC),
+`hikyo doctor` and the health diagnostics report an instance still in `compat`
+as degraded. Changing the posture does not move that date.
+
+```bash
+# On each instance administrator's own session
+hikyo account factor enrol-totp --output-file totp-uri.txt
+hikyo account factor confirm-totp
+# Confirming does not step the session up; wait for the next code
+hikyo account factor step-up
+# On the server host, once an administrator has an authenticator
+hikyo admin instance-step-up --mode required
+# The audited downgrade
+hikyo admin instance-step-up --mode compat
+```
+
+`required` is refused until an instance administrator has a confirmed
+authenticator or an ML-DSA-65 passkey.
+
+### Enrolment and recovery
+
+- **Password account without an authenticator:** sign in, enrol one under
+  Account & security (this is never blocked), then step up.
+- **Account with only single sign-on or passkeys:** while the step-up is
+  required, an instance administrator cannot create their first local
+  credential from a federated session, because a forged assertion could do the
+  same. Run `hikyo admin reset-credential --principal ID --output-file PATH` on
+  the host, set a password with that authority, sign in, and enrol an
+  authenticator. Enrol before granting an instance capability to avoid this.
+- **Lost authenticator:** use a recovery code
+  (`hikyo account recovery begin`), set a password, sign in and enrol again.
+- **Lost every factor:** on the server host, run
+  `hikyo admin reset-credential --principal ID --factors --output-file PATH`.
+  It removes the authenticator, every passkey and the recovery codes, advances
+  the account's credential generation, revokes its sessions and mints an
+  establishment authority. The event is audited as break-glass. Personal values
+  are deleted if the account no longer qualifies to hold them, as when you
+  remove the factor yourself. Then set a password, sign in and enrol again.
+
+### Admin channels
+
+A TOTP code does not bind to the connection that carries it, so a source
+address or network range never makes an admin session safe. By default Hikyo
+recognises one client-authenticating channel: the local CLI socket
+(`HIKYO_CLI_SOCKET`). WireGuard admin interfaces and ML-DSA-65 client
+certificates are not supported yet.
+
+Every other request, including a browser on a public web PKI certificate and a
+direct loopback TCP connection, is exception E-23:
+
+- By default (`HIKYO_ADMIN_PUBLIC_CHANNEL=allow`) it keeps instance authority
+  after the step-up. While the step-up is `required`, Hikyo audits
+  `auth.admin_public_channel` at the step-up and when the authority is then
+  used, at most once an hour per session on each server process. Diagnostics
+  report the exception.
+- With `HIKYO_ADMIN_PUBLIC_CHANNEL=refuse` it gets no instance authority, in
+  `compat` too. A request that fails the authorization check for this reason is
+  audited with reason `admin-channel`. Listings and hints that only omit what
+  the session may not use record nothing.
+
+With `refuse`, nobody administers the instance remotely: use the CLI socket on
+the server host.
+
+To also count direct loopback TCP as local, for example for a browser behind an
+SSH or `kubectl port-forward` tunnel, set `HIKYO_ADMIN_LOOPBACK_IS_HOST=true`.
+**Only do this when no reverse proxy runs on the same host or in the same
+network namespace.** A proxy there that sends no forwarding header, and is not
+listed in `HIKYO_TRUSTED_PROXY_CIDRS`, is indistinguishable from the operator,
+so every remote client behind it would count as local. A connection from a
+listed proxy, or one carrying forwarding headers, never counts. Diagnostics keep
+warning while the setting is on.
+
+Host `hikyo admin` commands always work.
+
 ## Account recovery
 
 Credential-establishment and recovery authorities are single-use, expiring,

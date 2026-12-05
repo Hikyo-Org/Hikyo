@@ -38,6 +38,8 @@ Do not use `--dev` for real secret material or any non-loopback deployment.
 | `HIKYO_TLS_PQ_CERT_FILE`, `HIKYO_TLS_PQ_KEY_FILE` | Optional second, ML-DSA-65 pair; both or neither, and only with the primary pair. See [post-quantum server authentication](#post-quantum-server-authentication). |
 | `HIKYO_OPERATIONAL_LISTEN` | Separate operational bind; default `127.0.0.1:8081`. |
 | `HIKYO_TRUSTED_PROXY_CIDRS` | Alternative proxy mode for a non-loopback plaintext public listener. |
+| `HIKYO_ADMIN_PUBLIC_CHANNEL` | `allow` (default) or `refuse`: whether instance-admin authority is usable over anything but local host access. `refuse` applies in `compat` too. See [admin channels](/docs/identity-and-access/#admin-channels). |
+| `HIKYO_ADMIN_LOOPBACK_IS_HOST` | `false` (default) or `true`: also count direct loopback TCP as local host access, beside the CLI socket. Unsafe with a reverse proxy on the same host that sends no forwarding header: its remote clients then count as local. |
 | `HIKYO_ADAPTER_EGRESS_POLICY_FILE` | Optional startup-only adapter origin-to-CIDR exception policy, for any provider. |
 | `HIKYO_ADAPTER_AWS_WORKLOAD_IDENTITY` | `allow` lets AWS Secrets Manager adapters use this node's own AWS identity (`ambient`, `assume-role`, `web-identity`). Default `deny`: only static access keys are accepted. |
 | `HIKYO_DIRECTORY_PROXY` | Optional HTTPS forward proxy for outbound traffic to connected instances (directory-tier remotes and pairing). Must be an `https` URL naming a host; default is direct egress. Treated as a secret because the URL may carry credentials. The process environment's `HTTP_PROXY` is never consulted. A proxy that intercepts TLS breaks pairing and paired directory fetches; it must tunnel with `CONNECT`. |

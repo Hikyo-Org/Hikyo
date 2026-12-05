@@ -117,8 +117,15 @@ type Config struct {
 	TLSPQCertPEM      string
 	TLSPQKeyPEM       string
 	TrustedProxyCIDRs []string
-	AutoMigrate       bool
-	Store             Datastore
+	// RefusePublicAdmin is HIKYO_ADMIN_PUBLIC_CHANNEL=refuse: under the
+	// instance-admin step-up, only local host access may use instance authority.
+	RefusePublicAdmin bool
+	// LoopbackIsHost is HIKYO_ADMIN_LOOPBACK_IS_HOST=true: direct loopback TCP
+	// counts as host access. A proxy on the same host that adds no forwarding
+	// header is then indistinguishable from the operator.
+	LoopbackIsHost bool
+	AutoMigrate    bool
+	Store          Datastore
 
 	// DirectoryProxy is the OPTIONAL forward proxy the outbound directory
 	// client tunnels through, from HIKYO_DIRECTORY_PROXY. Empty is the default
@@ -322,6 +329,7 @@ const (
 // knownEnv is the closed set of HIKYO_* keys this build understands.
 var knownEnv = map[string]bool{
 	"HIKYO_AUDIT_ACCESS_RETAIN_DAYS":         true,
+	"HIKYO_ADMIN_LOOPBACK_IS_HOST":           true,
 	"HIKYO_AUDIT_SECURITY_RETAIN_DAYS":       true,
 	"HIKYO_DB":                               true,
 	"HIKYO_PG_STORAGE_KUBELET_URL":           true,
@@ -346,6 +354,7 @@ var knownEnv = map[string]bool{
 	"HIKYO_DEFAULT_KEYS_PER_PROJECT":         true,
 	"HIKYO_MCP_ALLOWED_ORIGINS":              true,
 	"HIKYO_TRUSTED_PROXY_CIDRS":              true,
+	"HIKYO_ADMIN_PUBLIC_CHANNEL":             true,
 	"HIKYO_ROOT_KEY_FILE":                    true,
 	"HIKYO_ROOT_KEY":                         true,
 	"HIKYO_RELEASE_TRUST":                    true,
@@ -692,6 +701,20 @@ func loadWithOptions(subcommand string, args []string, getenv func(string) strin
 		}
 		if cfg.OperationalListen == cfg.Listen {
 			return nil, nil, fmt.Errorf("operational listen %q must differ from public listen", cfg.OperationalListen)
+		}
+		switch raw := getenv("HIKYO_ADMIN_PUBLIC_CHANNEL"); raw {
+		case "", "allow":
+		case "refuse":
+			cfg.RefusePublicAdmin = true
+		default:
+			return nil, nil, fmt.Errorf("HIKYO_ADMIN_PUBLIC_CHANNEL: want allow or refuse, got %q", raw)
+		}
+		switch raw := getenv("HIKYO_ADMIN_LOOPBACK_IS_HOST"); raw {
+		case "", "false":
+		case "true":
+			cfg.LoopbackIsHost = true
+		default:
+			return nil, nil, fmt.Errorf("HIKYO_ADMIN_LOOPBACK_IS_HOST: want true or false, got %q", raw)
 		}
 		trustedProxyCIDRs, err := parseTrustedProxyCIDRs(getenv("HIKYO_TRUSTED_PROXY_CIDRS"))
 		if err != nil {

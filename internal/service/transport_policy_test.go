@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
+	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/runtimeconfig"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -29,7 +30,7 @@ func TestDiagnosticsReportListenerTLSProfile(t *testing.T) {
 	} {
 		s := &Retention{DB: fixture.DB, Now: func() time.Time { return tc.now }, Diagnostics: &Diagnostics{ListenerTLS: tc.profile}}
 		got := ""
-		for _, finding := range s.diagnosticHealth(store.OpsMetadata{}, time.Time{}, "", "").Findings {
+		for _, finding := range s.diagnosticHealth(store.OpsMetadata{}, time.Time{}, authz.InstanceStepUp{}, "", "").Findings {
 			if finding.Code == "listener-tls-profile" {
 				got = finding.Severity
 			}

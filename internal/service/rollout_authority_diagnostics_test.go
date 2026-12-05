@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/configrollout"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
@@ -22,7 +23,7 @@ func TestCompatRolloutAuthorityDegradedAfterDeadline(t *testing.T) {
 	} {
 		s := &Retention{DB: &store.DB{}, Now: func() time.Time { return c.now }, Diagnostics: &Diagnostics{CompatRolloutAuthority: c.compat}}
 		got := false
-		for _, finding := range s.diagnosticHealth(store.OpsMetadata{}, time.Time{}, "i", "n").Findings {
+		for _, finding := range s.diagnosticHealth(store.OpsMetadata{}, time.Time{}, authz.InstanceStepUp{}, "i", "n").Findings {
 			if finding.Code == "rollout-authority" {
 				got = finding.Severity == "warn"
 			}

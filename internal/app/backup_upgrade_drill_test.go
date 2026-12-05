@@ -349,8 +349,9 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// checks on the same table), 00099 (the all-projects rule mode, on the
 	// rules and rule_items tables the 00070 reversal drops whole) and 00100 (the
 	// install profile and TLS install default columns on instance_identity,
-	// dropped below, and pairing protocol v2: the used-code table, plus columns
-	// on a table the 00079 reversal drops whole) are on both engines.
+	// dropped below, pairing protocol v2: the used-code table, plus columns on a
+	// table the 00079 reversal drops whole, and the instance-admin step-up
+	// posture) are on both engines.
 	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100)
 	if len(current.Entries) != len(legacy.Entries)+len(versions) || !slices.Equal(current.Entries[:len(legacy.Entries)], legacy.Entries) {
 		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 100 only")
@@ -470,6 +471,8 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 		"SELECT COUNT(*) FROM pki_profiles",
 		"SELECT COUNT(*) FROM pki_profile_bindings",
 		"SELECT COUNT(*) FROM pki_certificates",
+		// 00100 (instance step-up): enforcement is a recorded security choice.
+		"SELECT COUNT(*) FROM auth_instance_state WHERE instance_step_up <> 'compat'",
 		// 00095 (OIDC lifecycle): no profile or sealed signing secret may be
 		// discarded by the reversal below.
 		"SELECT COUNT(*) FROM oidc_providers WHERE lifecycle_profile IS NOT NULL OR lifecycle_secret IS NOT NULL",
@@ -486,6 +489,9 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	}
 	// Reverse 00100: the legacy schema predates the install default.
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN tls_default_profile")
+	// Reverse 00100 only after proving enforcement was never recorded.
+	drillExec(t, db, "ALTER TABLE sessions DROP COLUMN stepped_up_at")
+	drillExec(t, db, "ALTER TABLE auth_instance_state DROP COLUMN instance_step_up")
 	// Reverse 00095 only after proving no lifecycle profile is configured. The
 	// secret's CHECK names the profile column, so it goes first.
 	drillExec(t, db, "ALTER TABLE oidc_providers DROP COLUMN lifecycle_secret")
