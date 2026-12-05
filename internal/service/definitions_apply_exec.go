@@ -738,16 +738,17 @@ func moveCensus(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p au
 // machines through the machine widening gate. A refusal rolls the plan back.
 func (s *Definitions) confirmWidenings(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity,
 	p authz.Proof, scope domain.Scope, res definitions.Resolution, moves []planMove, envs envChange, confirmed []domain.PrincipalID) error {
-	var union []WideningGain
+	var moved []WideningGain
 	for _, m := range moves {
 		// In the plan's union a move's gains name the moved key, so they stay
 		// apart from a gain over every key; its own refusal names the key.
-		gains := slices.Clone(m.gains)
-		for i := range gains {
-			gains[i].Keys = &WideningKeys{Project: scope.Project, Mode: domain.AxisOnly, Items: []domain.RuleKeyItem{{KeyID: m.id}}}
+		keys := &WideningKeys{Project: scope.Project, Mode: domain.AxisOnly, Items: []domain.RuleKeyItem{{KeyID: m.id}}}
+		for _, g := range m.gains {
+			g.Keys = keys
+			moved = append(moved, g)
 		}
-		union = mergeGains(union, gains)
 	}
+	union := mergeGains(nil, moved)
 	var changes []envChange
 	if envs.read {
 		after, err := az.RuleEnvRefs(ctx, scope.Org, scope.Project)

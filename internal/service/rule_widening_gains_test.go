@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -82,4 +83,32 @@ func sameKeys(x, y *WideningKeys) bool {
 		return x == y
 	}
 	return x.Project == y.Project && x.Mode == y.Mode && slices.Equal(x.Items, y.Items)
+}
+
+// mergeGains indexes its entries (#1447): a plan's moves give up to one gain
+// per key, so the union of thousands of moved-key gains merges in one pass,
+// each moved key its own entry, a repeated gain folded into its entry and a
+// project-wide gain kept apart from the environment gain beside it.
+func TestMergeGainsIndexesManyMovedKeys(t *testing.T) {
+	const alice = domain.PrincipalID("usr_alice")
+	const n = 5000
+	var gains []WideningGain
+	for i := range n {
+		keys := &WideningKeys{Project: "prj", Mode: domain.AxisOnly, Items: []domain.RuleKeyItem{{KeyID: fmt.Sprintf("key_%05d", i)}}}
+		gains = append(gains,
+			WideningGain{Principal: alice, Capability: domain.CapEdit, Envs: []domain.EnvID{"env_b"}, Keys: keys},
+			WideningGain{Principal: alice, Capability: domain.CapEdit, Envs: []domain.EnvID{"env_a"}, Keys: keys},
+			WideningGain{Principal: alice, Capability: domain.CapEdit, Keys: keys})
+	}
+	merged := mergeGains(nil, gains)
+	if len(merged) != 2*n {
+		t.Fatalf("merged %d entries, want %d: one project-wide and one environment entry per moved key", len(merged), 2*n)
+	}
+	// Project gains sort first, each run by selector.
+	for i := range n {
+		project, env := merged[i], merged[n+i]
+		if len(project.Envs) != 0 || !slices.Equal(env.Envs, []domain.EnvID{"env_a", "env_b"}) || project.Keys.selector() != env.Keys.selector() {
+			t.Fatalf("entries %d and %d = %+v, %+v", i, n+i, project, env)
+		}
+	}
 }

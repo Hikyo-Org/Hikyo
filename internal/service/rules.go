@@ -184,23 +184,27 @@ func gainedPrincipals(gains []WideningGain) []domain.PrincipalID {
 // keeping the order moveWidening produces.
 func mergeGains(a, b []WideningGain) []WideningGain {
 	// Each selector is encoded once per call, not per comparison: one can
-	// hold 500 items.
+	// hold 500 items. A project-wide gain (no environments) stays its own entry, so a merge
+	// with an environment gain does not hide the project scope. Entries are
+	// indexed, so a plan's many gains merge in linear time.
+	type entry struct {
+		principal   domain.PrincipalID
+		capability  domain.Capability
+		projectWide bool
+		sel         string
+	}
 	sels := make([]string, len(a), len(a)+len(b))
+	index := make(map[entry]int, len(a)+len(b))
 	for i := range a {
 		sels[i] = a[i].Keys.selector()
+		index[entry{a[i].Principal, a[i].Capability, len(a[i].Envs) == 0, sels[i]}] = i
 	}
 	for _, g := range b {
 		sel := g.Keys.selector()
-		// A project-wide gain (no environments) stays its own entry, so a
-		// merge with an environment gain does not hide the project scope.
-		i := -1
-		for j, x := range a {
-			if x.Principal == g.Principal && x.Capability == g.Capability && (len(x.Envs) == 0) == (len(g.Envs) == 0) && sels[j] == sel {
-				i = j
-				break
-			}
-		}
-		if i < 0 {
+		k := entry{g.Principal, g.Capability, len(g.Envs) == 0, sel}
+		i, ok := index[k]
+		if !ok {
+			index[k] = len(a)
 			a = append(a, WideningGain{Principal: g.Principal, Capability: g.Capability, Envs: slices.Clone(g.Envs), Keys: g.Keys})
 			sels = append(sels, sel)
 			continue
