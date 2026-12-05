@@ -34,6 +34,9 @@ import { Button } from '../ui/Button.tsx';
  */
 export function StepUpBanner({ session }: { session: WhoAmI }) {
   const withheld = session.instance_authority_withheld;
+  const refused = withheld === 'admin-channel';
+  // A refused channel withholds instance grants only; tenant MFA still steps up.
+  const offer = !(refused && hasSecondFactor(session));
   const adminStepUp = withheld === 'instance-step-up';
   const elevated = hasSecondFactor(session) && withheld === undefined;
   const totp = useTotpStatus();
@@ -45,9 +48,10 @@ export function StepUpBanner({ session }: { session: WhoAmI }) {
   if (elevated) {
     return null;
   }
-  const hasTotp = totp.isSuccess && totp.data.confirmed;
+  const hasTotp = offer && totp.isSuccess && totp.data.confirmed;
   // The admin step-up accepts only an ML-DSA passkey, which the server reports.
   const hasPasskey =
+    offer &&
     passkeys.isSuccess &&
     passkeys.data.passkeys.length > 0 &&
     passkeysAvailable() &&
@@ -55,19 +59,7 @@ export function StepUpBanner({ session }: { session: WhoAmI }) {
   // An administrator with nothing to present is told where to enrol.
   const enrol = adminStepUp && totp.isSuccess && !totp.data.confirmed && !hasPasskey;
   const federated = !session.session.assurance.method.startsWith('local-');
-  if (withheld === 'admin-channel') {
-    return (
-      <section className="stepup" aria-labelledby="stepup-title">
-        <div className="stepup__text">
-          <h2 className="stepup__title" id="stepup-title">
-            Instance administration is not available over this connection
-          </h2>
-          <p className="stepup__lede">The operator limits it to local access on the server host.</p>
-        </div>
-      </section>
-    );
-  }
-  if (!hasTotp && !hasPasskey && !enrol) {
+  if (!refused && !hasTotp && !hasPasskey && !enrol) {
     return null;
   }
   const busy = stepUpTotp.isPending || stepUpPasskey.isPending;
@@ -87,12 +79,21 @@ export function StepUpBanner({ session }: { session: WhoAmI }) {
     <section className="stepup" aria-labelledby="stepup-title">
       <div className="stepup__text">
         <h2 className="stepup__title" id="stepup-title">
-          {adminStepUp ? 'Instance administration needs a step-up' : 'This session has no second factor'}
+          {refused
+            ? 'Instance administration is not available over this connection'
+            : adminStepUp
+              ? 'Instance administration needs a step-up'
+              : 'This session has no second factor'}
         </h2>
         <p className="stepup__lede">
-          {adminStepUp
-            ? 'Present an authenticator code, or an ML-DSA passkey. Other passkeys and your identity provider do not count.'
-            : 'Instance settings, grants and secret disclosure need a second factor presented in this session. Present it here; nothing else about the session changes.'}
+          {refused
+            ? 'The operator limits it to local access on the server host.'
+            : adminStepUp
+              ? 'Present an authenticator code, or an ML-DSA passkey. Other passkeys and your identity provider do not count.'
+              : 'Instance settings, grants and secret disclosure need a second factor presented in this session. Present it here; nothing else about the session changes.'}
+          {refused && (hasTotp || hasPasskey)
+            ? ' Organization, project and environment actions that need a second factor still accept one here.'
+            : null}
           {enrol ? ' No authenticator is enrolled yet: enrol one under Account & security.' : null}
           {enrol && federated
             ? ' A federated session cannot create an administrator’s first credential: if this account has none, run hikyo admin reset-credential on the server host.'

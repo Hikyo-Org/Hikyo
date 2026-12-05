@@ -100,16 +100,38 @@ export const InstanceAdminStepUpMLDSAPasskey: Story = {
   },
 };
 
+// The channel refusal stays, and the tenant MFA step-up stays reachable.
 export const RefusedAdminChannel: Story = {
   args: { session: { ...passwordOnly, instance_authority_withheld: 'admin-channel' } },
   parameters: { app: { auth: true, responses: [totpConfirmed, noPasskeys] } },
   play: async ({ canvas }) => {
-    // Nothing in this branch waits on a query, so the first match can be the
-    // tree the app shell replaces once its identity settles.
+    await expect(await canvas.findByLabelText(/authenticator code/i)).toBeVisible();
+    await expect(
+      canvas.getByRole('heading', { name: /not available over this connection/i }),
+    ).toBeVisible();
+  },
+};
+
+export const RefusedAdminChannelWithSecondFactor: Story = {
+  args: {
+    session: {
+      ...passwordOnly,
+      instance_authority_withheld: 'admin-channel',
+      session: {
+        ...passwordOnly.session,
+        assurance: { ...passwordOnly.session.assurance, factors: ['password', 'totp'] },
+      },
+    },
+  },
+  parameters: { app: { auth: true, responses: [totpConfirmed, noPasskeys] } },
+  play: async ({ canvas }) => {
+    // Nothing here waits on a query, so the first match can be the tree the
+    // app shell replaces once its identity settles.
     await waitFor(() =>
       expect(
         canvas.getByRole('heading', { name: /not available over this connection/i }),
       ).toBeVisible(),
     );
+    await expect(canvas.queryByLabelText(/authenticator code/i)).toBeNull();
   },
 };
