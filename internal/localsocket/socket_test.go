@@ -10,17 +10,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/Hikyo-Org/hikyo/internal/testutil/socketdir"
 )
 
 func TestSameUserSocketRoundTripAndCustody(t *testing.T) {
-	directory, err := os.MkdirTemp("", "hks-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(directory) })
-	if err := os.Chmod(directory, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	directory := socketdir.New(t)
 	path := filepath.Join(directory, "hikyo.sock")
 	listener, err := Listen(path)
 	if err != nil {
@@ -211,11 +206,7 @@ func TestSocketRefusesHiddenReplaceableSymlinkHop(t *testing.T) {
 }
 
 func TestSocketClosePreservesReplacementPath(t *testing.T) {
-	directory, err := os.MkdirTemp("", "hks-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	directory := socketdir.New(t)
 	path := filepath.Join(directory, "hikyo.sock")
 	listener, err := Listen(path)
 	if err != nil {
@@ -237,11 +228,7 @@ func TestSocketClosePreservesReplacementPath(t *testing.T) {
 }
 
 func TestSocketRestartRecoversStaleSocketButPreservesLiveListener(t *testing.T) {
-	directory, err := os.MkdirTemp("", "hks-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	directory := socketdir.New(t)
 	path := filepath.Join(directory, "hikyo.sock")
 	stale, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
@@ -294,11 +281,7 @@ func TestSocketRestartRecoversStaleSocketButPreservesLiveListener(t *testing.T) 
 }
 
 func TestSocketStartupRefusesSymlinkLock(t *testing.T) {
-	directory, err := os.MkdirTemp("", "hks-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	directory := socketdir.New(t)
 	path := filepath.Join(directory, "hikyo.sock")
 	if err := os.Symlink(filepath.Join(directory, "elsewhere"), path+".lock"); err != nil {
 		t.Fatal(err)
@@ -309,11 +292,7 @@ func TestSocketStartupRefusesSymlinkLock(t *testing.T) {
 }
 
 func TestSocketRefusesWeakParentExistingPathAndWrongPeer(t *testing.T) {
-	directory, err := os.MkdirTemp("", "hks-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	directory := socketdir.New(t)
 	if err := os.Chmod(directory, 0o755); err != nil {
 		t.Fatal(err)
 	}

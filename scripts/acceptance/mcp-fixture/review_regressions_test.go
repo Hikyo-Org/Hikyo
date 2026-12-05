@@ -19,6 +19,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/testutil/socketdir"
 )
 
 func TestCodexConfigurationRoundTripsTOMLMetacharacters(t *testing.T) {
@@ -80,15 +81,7 @@ func TestWireReceiptCannotCombineInvocationsOrHideRecorderFailure(t *testing.T) 
 }
 
 func TestLiveSnapshotReportsFailureDespiteStalePersistedSuccess(t *testing.T) {
-	dir, err := os.MkdirTemp("", "m651-wire-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
-	dir, err = filepath.EvalSymlinks(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := socketdir.New(t)
 	w := &wireRecorder{directory: dir}
 	if err := writePrivate(filepath.Join(dir, "wire-receipt.json"), w.snapshot()); err != nil {
 		t.Fatal(err)
