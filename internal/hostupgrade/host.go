@@ -730,7 +730,9 @@ func (h *Host) ConfigureRuntime(ctx context.Context, e RuntimeEvidence) error {
 	}
 	keys := make([]string, 0, len(values))
 	for k := range values {
-		if strings.HasPrefix(k, "HIKYO_UPGRADE_") {
+		// The unit loads this file after hikyo.env, so a policy key here would pin the value
+		// seen now over every later edit of hikyo.env. Children get the policy from hikyo.env.
+		if strings.HasPrefix(k, "HIKYO_UPGRADE_") && !slices.Contains(config.UpgradePolicyVariables, k) {
 			keys = append(keys, k)
 		}
 	}
@@ -981,7 +983,10 @@ func (h *Host) runOperator(ctx context.Context, args []string, stdin io.Reader, 
 			return fmt.Errorf("%s: %w", runtimeEnv, err)
 		}
 		for k, v := range extra {
-			values[k] = v
+			// hikyo.env owns the policy; a copy an earlier build saved here is stale.
+			if !slices.Contains(config.UpgradePolicyVariables, k) {
+				values[k] = v
+			}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
