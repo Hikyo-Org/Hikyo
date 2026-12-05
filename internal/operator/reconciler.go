@@ -73,19 +73,30 @@ type HikyoSecretReconciler struct {
 	// now is injected in tests for deterministic expiry conditions.
 	now func() time.Time
 
-	// classicalWarned holds the instance URLs already reported as degraded.
+	// classicalWarned holds the instances (name and URL) reported as degraded.
 	classicalWarned sync.Map
 }
 
-// warnClassical logs, once per instance URL and process, that an instance is
-// authenticated classically (DEC-23). It keeps working; it is degraded.
-func (r *HikyoSecretReconciler) warnClassical(url string, dc deliveryClient) {
+// warnClassical logs that an instance is authenticated classically (DEC-23):
+// once per instance and URL in this process, and again if it was post-quantum in
+// between. It keeps working; it is degraded.
+// shortcut: a log line, not a status condition; add one when the operator gets
+// HikyoInstance status writes.
+func (r *HikyoSecretReconciler) warnClassical(instance, url string, dc deliveryClient) {
 	c, ok := dc.(interface{ PostQuantum() bool })
-	if !ok || c.PostQuantum() || r.Log == nil {
+	if !ok {
 		return
 	}
-	if _, seen := r.classicalWarned.LoadOrStore(url, true); !seen {
-		r.Log.Warn("degraded: HikyoInstance is authenticated by classical certificates; create an instance whose caBundle holds only ML-DSA-65 anchors", "url", url)
+	key := instance + " " + url
+	if c.PostQuantum() {
+		r.classicalWarned.Delete(key)
+		return
+	}
+	if r.Log == nil {
+		return
+	}
+	if _, seen := r.classicalWarned.LoadOrStore(key, true); !seen {
+		r.Log.Warn("degraded: HikyoInstance is authenticated by classical certificates; create an instance whose caBundle holds only ML-DSA-65 roots", "instance", instance, "url", url)
 	}
 }
 
@@ -301,7 +312,7 @@ func (r *HikyoSecretReconciler) reconcileActive(ctx context.Context, cr *hikyov1
 		r.setCond(cr, hikyov1.ConditionSynced, metav1.ConditionFalse, hikyov1.ReasonFetchFailed, err.Error())
 		return r.done(ctx, cr, ctrl.Result{}, err)
 	}
-	r.warnClassical(inst.Spec.URL, dc)
+	r.warnClassical(client.ObjectKeyFromObject(&inst).String(), inst.Spec.URL, dc)
 	resp, outcome, fetchErr := dc.Fetch(ctx, opclient.FetchRequest{
 		Org: string(cr.Spec.Scope.Org), Project: string(cr.Spec.Scope.Project), Environment: string(cr.Spec.Scope.Environment),
 		Cursor:           fetchCursor,

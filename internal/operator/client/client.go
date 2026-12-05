@@ -11,6 +11,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"crypto/mldsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json/v2"
@@ -120,31 +121,32 @@ func WithTLSProfile(profile tlspolicy.Profile) Option {
 	return func(o *clientOptions) { o.profile = profile }
 }
 
-// postQuantumAnchors returns the bundle's certificates when every one of them is
-// an ML-DSA-65 root, and nil for a bundle holding any other key, which keeps
-// classical verification. A certificate block that does not parse, or ML-DSA-65
-// certificates that are not all roots, are refused: either would otherwise drop
-// the requirement silently.
+// postQuantumAnchors returns the bundle's certificates when all of them are
+// ML-DSA-65 roots, and nil for a purely classical bundle, which keeps classical
+// verification. Everything else is refused, so the requirement cannot be dropped
+// silently: a PEM block that is not a parsable certificate, and any ML-DSA key
+// or signature beside anything but ML-DSA-65 roots.
 func postQuantumAnchors(bundle []byte) ([]*x509.Certificate, error) {
 	var certificates []*x509.Certificate
-	classical := false
+	postQuantum := false
 	for block, rest := pem.Decode(bundle); block != nil; block, rest = pem.Decode(rest) {
 		if block.Type != "CERTIFICATE" {
-			continue
+			return nil, errors.New("operator client: instance caBundle must contain only certificates")
 		}
 		certificate, err := x509.ParseCertificate(block.Bytes)
 		if err != nil {
 			return nil, fmt.Errorf("operator client: instance caBundle contains a malformed certificate: %w", err)
 		}
-		classical = classical || !tlspolicy.IsPQLeaf(certificate)
+		_, mldsaKey := certificate.PublicKey.(*mldsa.PublicKey)
+		postQuantum = postQuantum || mldsaKey || tlspolicy.SignatureIsPQ(certificate.SignatureAlgorithm)
 		certificates = append(certificates, certificate)
 	}
-	if classical || len(certificates) == 0 {
+	if !postQuantum {
 		return nil, nil
 	}
 	for _, certificate := range certificates {
 		if !certificate.IsCA || tlspolicy.CheckPQPath([]*x509.Certificate{certificate}) != nil {
-			return nil, errors.New("operator client: an ML-DSA-65 caBundle must contain only self-signed ML-DSA-65 root certificates")
+			return nil, errors.New("operator client: a caBundle with any ML-DSA certificate must contain only self-signed ML-DSA-65 root certificates")
 		}
 	}
 	return certificates, nil

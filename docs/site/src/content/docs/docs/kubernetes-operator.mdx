@@ -372,10 +372,14 @@ If `caBundle` contains only ML-DSA-65 root certificates, the operator requires
 the whole server chain to be ML-DSA-65 and refuses a classical one. Point `url`
 at a name the server's
 [ML-DSA-65 chain](/docs/configuration/#post-quantum-server-authentication)
-covers. A bundle with any classical certificate, or no bundle, keeps classical
-authentication, and the operator logs a `degraded` message once per instance URL.
-A malformed certificate block, or ML-DSA-65 certificates that are not all roots,
-are refused.
+covers. A purely classical bundle, or no bundle, keeps classical authentication,
+and the operator logs a `degraded` message once per `HikyoInstance`, and again if
+that name was post-quantum in between. This is a log line, not a status
+condition.
+
+The operator refuses a bundle that holds a PEM block other than a certificate, a
+malformed certificate, or any ML-DSA certificate beside anything but ML-DSA-65
+roots. Check existing bundles for private keys or other blocks before upgrading.
 
 ## Credentials and designation
 
