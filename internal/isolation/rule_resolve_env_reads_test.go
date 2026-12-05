@@ -95,7 +95,9 @@ func TestRuleResolveReadsOneProjectsEnvironments(t *testing.T) {
 			before[c] = statements(c)
 			// One read of the project's environments per answered principal
 			// whose rules are bound (authn bindRules), never a second for the
-			// same principal: two for read, three for manage-members here.
+			// same principal, and for manage-members one more per question
+			// to name the asked environment (authz accessQuestion.envRefs):
+			// two for read, three for manage-members here.
 			if slices.Contains(before[c], "ListRuleEnvRefsInOrg") || countOf(before[c], "ListRuleEnvRefsInProject") != projectReads[c] {
 				t.Errorf("%s: want %d reads of the project's environments and none of an organisation's: %v", c, projectReads[c], before[c])
 			}
