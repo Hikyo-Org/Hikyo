@@ -483,7 +483,12 @@ tree=$gitdir/hikyo-gotest-tree
 # A push waits for a lock held by a live push. It runs its tests once the holder
 # releases the lock, or dies without releasing it.
 for end in release die; do
-	holder=$(sh -c 'sleep 600 >/dev/null 2>&1 & echo $!')
+	# The holder's parent waits on it, so a killed holder is reaped even where
+	# PID 1 does not reap: a zombie would still answer kill -0.
+	: >"$root/holder"
+	sh -c 'sleep 600 & echo $! >"$1"; wait' sh "$root/holder" >/dev/null 2>&1 &
+	until [ -s "$root/holder" ]; do sleep 1; done
+	holder=$(cat "$root/holder")
 	mkdir "$tree.lock"
 	echo "$holder $(uname -n)" >"$tree.lock/owner"
 	: >"$out"

@@ -206,6 +206,7 @@ rm "$root/tool-fail-strict"
 run || fail 'passing run failed'
 grep -F 'golangci-lint-new: new code since main (./a)' "$out" >/dev/null || fail 'new-code label missing'
 grep -F 'golangci-lint-new: strict rules on whole packages (./a)' "$out" >/dev/null || fail 'strict label missing'
+[ "$(grep -c 'waits for any other golangci-lint run on this machine' "$out")" = 2 ] || fail 'each pass must announce the possible lock wait'
 [ "$(sed -n 1p "$calls" | grep -c -e '--new-from-merge-base')" = 1 ] || fail 'pass 1 lost --new-from-merge-base'
 [ "$(sed -n 2p "$calls" | grep -c -e '--new-from-merge-base')" = 0 ] || fail 'strict pass has --new-from-merge-base'
 

@@ -1035,6 +1035,35 @@ const chooseOption = async (select: HTMLSelectElement, value: string) => {
   });
 };
 
+it('lets Cancel abort the create dialog window lookup, and creates nothing', async () => {
+  const lookup = deferred<Response>();
+  let signal: AbortSignal | undefined;
+  const sent = actStub({ ...reads([]), [`GET ${windowPath}`]: (request) => {
+    signal = request.signal;
+    return lookup.promise;
+  } });
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    await click(buttonNamed(container, 'Create rotation'));
+    const selects = [...dialog().querySelectorAll('select')];
+    await chooseOption(selects[1]!, rotationKeys.items[0]!.id);
+    await chooseOption(selects[2]!, rotationKeys.items[1]!.id);
+    await click(buttonNamed(dialog(), 'Create rotation'));
+    expect(signal?.aborted).toBe(false);
+    expect(buttonNamed(dialog(), 'Cancel').disabled).toBe(false);
+    await click(buttonNamed(dialog(), 'Cancel'));
+    expect(signal?.aborted).toBe(true);
+    expect(document.querySelector('dialog')).toBeNull();
+    await act(async () => lookup.resolve(closedWindow()));
+    await settleTask();
+    expect(document.querySelector('[data-ceremony]')).toBeNull();
+    expect(acts(sent)).toEqual([]);
+  } finally {
+    await unmount();
+  }
+});
+
 it('keeps the create proposal fixed from submit until the act starts', async () => {
   const lookup = deferred<Response>();
   const sent = actStub({

@@ -513,6 +513,14 @@ function useActGuard(env: EnvironmentRef, environmentName: string, scope: string
   const [looking, setLooking] = useState(false);
   // From the moment the act is sent until it settles: the mutation reports itself pending only a task later.
   const [sending, setSending] = useState(false);
+  // Cancel unmounts the dialog while the lookup it aborts has yet to settle.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const run = (verb: ActVerb | 'create', keys: ReturnType<typeof ceremonyKeys>, act: (settled: () => void) => void) => {
     const send = () => {
       setSending(true);
@@ -529,7 +537,9 @@ function useActGuard(env: EnvironmentRef, environmentName: string, scope: string
         send,
         'The publish confirmation could not be started, so nothing was changed',
       )
-      .finally(() => setLooking(false));
+      .finally(() => {
+        if (mounted.current) setLooking(false);
+      });
   };
   const ceremony =
     guard.request === null ? null : (
