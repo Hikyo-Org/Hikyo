@@ -552,7 +552,7 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 		{"rul_psk", "usr_psk", domain.CapProjectSettings}, {"rul_mch", "mch_split", domain.CapRead},
 		{"rul_dupf", "usr_dupf", domain.CapRead}, {"rul_dupk", "usr_dupk", domain.CapRead}, {"rul_kemp", "usr_kemp", domain.CapRead},
 		{"rul_pemp", "usr_pemp", domain.CapRead}, {"rul_eemp", "usr_eemp", domain.CapRead}, {"rul_b501", "usr_b501", domain.CapRead},
-		{"rul_wide", "usr_wide", domain.CapRead}, {"rul_nemp", "usr_nemp", domain.CapRead},
+		{"rul_wide", "usr_wide", domain.CapRead},
 	} {
 		if n := db.count(`SELECT COUNT(*) FROM rules WHERE principal_id = '` + c.principal + `'`); n != 1 {
 			t.Errorf("%s holds %d rules after 00104, want its one faulted rule", c.principal, n)
@@ -716,6 +716,9 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 	for id, fault := range map[string]string{
 		"rul_gone":  "Disabled by the upgrade to environment names: it names an environment that no longer exists, so its reach cannot be kept exactly. It reaches no environment; revoke it and create it again.",
 		"rul_twice": "Disabled by the upgrade to environment names: it names one environment name twice in a project. It reaches no environment; revoke it and create it again.",
+		// Valid before the upgrade, it may have reached the empty-named
+		// environment by id, so it is not faulted as invalid.
+		"rul_nemp": "Disabled by the upgrade to environment names: it names an environment with an empty name, which no name can select, so its reach cannot be kept exactly. It reaches no environment; revoke it and create it again.",
 	} {
 		if got := db.text(`SELECT env_fault FROM rules WHERE id = '` + id + `' AND env_mode = 'only'`); got != fault {
 			t.Errorf("%s fault = %q, want %q", id, got, fault)
@@ -727,7 +730,7 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 			t.Errorf("%s has %d rule.disabled events, want 1", id, n)
 		}
 	}
-	for _, p := range []domain.PrincipalID{"usr_gone", "usr_twice"} {
+	for _, p := range []domain.PrincipalID{"usr_gone", "usr_twice", "usr_nemp"} {
 		if got := reached(p, domain.CapRead, nil); len(got) != 0 {
 			t.Errorf("disabled rule of %s reaches %v", p, got)
 		}

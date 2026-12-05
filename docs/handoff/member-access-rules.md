@@ -258,7 +258,8 @@ Branch `feat/1447-env-name-binding`. The decisions are recorded in the ADR's
   place. Others split
   into one rule per project that reached something, audited as `rule.split`
   with the old and new ids. Undecidable rules (an item naming a missing
-  environment, a project outside the rule, a repeated name, an all-projects
+  environment, an environment with an empty name, which no name selector
+  can carry, a project outside the rule, a repeated name, an all-projects
   rule holding environment items, or a whole-project capability such as
   `project-settings` holding environment items, which never validated and
   which a split would have made live, and any other rule over named projects

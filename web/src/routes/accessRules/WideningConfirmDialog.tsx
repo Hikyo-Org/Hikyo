@@ -79,7 +79,7 @@ export const ENV_DELETE_WIDENING_COPY: WideningCopy = {
  */
 export const DEFINITIONS_PLAN_WIDENING_COPY: WideningCopy = {
   ...ENV_WIDENING_COPY,
-  lede: 'Access rules select environments by name and keys by folder: the environments this plan creates, renames or deletes, and the keys it moves to another folder, now fall inside rules that did not reach them before.',
+  lede: 'Changes in this plan can give people new access through their rules, which select environments by name and keys by folder.',
   confirm: 'Apply and give access',
   busy: 'Applying…',
   undisclosed: 'Who gains is shown only to someone who manages access on this project; ask one of them to apply this plan.',

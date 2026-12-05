@@ -85,8 +85,7 @@ WHERE r.env_fault IS NULL
 -- either predicate runs too: more than 500 items (domain.MaxRuleItems,
 -- pinned with the capability lists by
 -- TestRuleEnvNamesMigrationShapeProjectList), a project named twice, an item
--- naming an empty project, environment or key id, an environment item
--- resolving to an empty name (no name selector can carry it), a key or folder named
+-- naming an empty project, environment or key id, a key or folder named
 -- twice in a project, a key or folder item outside the rule's projects,
 -- only-keys with no key item, Pin narrowed by keys, a whole-project
 -- permission narrowed by keys, and a machine's rule over more than one
@@ -100,7 +99,7 @@ WHERE r.env_fault IS NULL AND r.project_mode = 'only'
         ON b.rule_id = a.rule_id AND b.axis = 'project' AND b.project_id = a.project_id AND b.id <> a.id
       WHERE a.rule_id = r.id AND a.axis = 'project')
     OR EXISTS (SELECT 1 FROM rule_items AS z WHERE z.rule_id = r.id
-      AND (z.project_id = '' OR z.env_id = '' OR z.env_name = '' OR z.key_id = ''))
+      AND (z.project_id = '' OR z.env_id = '' OR z.key_id = ''))
     OR EXISTS (SELECT 1 FROM rule_items AS a JOIN rule_items AS b
         ON b.rule_id = a.rule_id AND b.axis = a.axis AND b.project_id = a.project_id AND b.id <> a.id
           AND ((a.axis = 'key' AND b.key_id = a.key_id) OR (a.axis = 'folder' AND b.folder_path = a.folder_path))
@@ -113,6 +112,13 @@ WHERE r.env_fault IS NULL AND r.project_mode = 'only'
       AND (r.key_mode = 'only' OR EXISTS (SELECT 1 FROM rule_items AS k WHERE k.rule_id = r.id AND k.axis IN ('key', 'folder'))))
     OR (EXISTS (SELECT 1 FROM principals AS m WHERE m.id = r.principal_id AND m.kind = 'machine')
       AND (SELECT COUNT(*) FROM rule_items AS p WHERE p.rule_id = r.id AND p.axis = 'project') > 1));
+
+-- An otherwise valid rule with an environment item whose environment has an
+-- empty name: it may have reached that environment by id, but no name
+-- selector can carry it, so its reach cannot be kept exactly.
+UPDATE rules AS r SET env_fault = 'Disabled by the upgrade to environment names: it names an environment with an empty name, which no name can select, so its reach cannot be kept exactly. It reaches no environment; revoke it and create it again.'
+WHERE r.env_fault IS NULL AND r.project_mode = 'only'
+  AND EXISTS (SELECT 1 FROM rule_items AS z WHERE z.rule_id = r.id AND z.axis = 'env' AND z.env_name = '');
 
 -- Inconsistent rules: some project of the rule holds an environment carrying
 -- one of the rule's names that is not one of its items there.
