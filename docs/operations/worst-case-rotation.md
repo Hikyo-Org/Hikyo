@@ -44,7 +44,8 @@ Do all rotation below from a client that satisfies the first two rows.
 **Rule: a hybrid (post-quantum) TLS group alone is not enough for a rotated
 secret.** Deliver it out of band; sealed so that only a receiver you have
 authenticated can open it (encrypted webhook protocol 2 or 3 to a hybrid
-recipient key you verified out of band); or over a hybrid connection whose server
+recipient key you verified out of band; under Tier B only protocol 3 counts,
+through its pre-shared key); or over a hybrid connection whose server
 is authenticated in a way that survives Tier A (an ML-DSA-65 private CA, a
 WireGuard tunnel with a pre-shared key, or a connection paired with
 [pairing protocol v2](../security/pqc/pairing-v2.md), whose mutual HMAC is bound
@@ -73,7 +74,8 @@ not meet the rule above.
 | `gitlab`, `forgejo`, `vault-kv` adapters | Peer group depends on the server build; unqualified. Server authenticity depends on its certificate | Reach your server through a WireGuard tunnel with a pre-shared key, or deliver out of band. An observed group alone does not qualify |
 | `aws-secrets-manager` adapter, including STS for its credentials | AWS documents hybrid groups for some non-FIPS endpoints only; not observed by Hikyo. Server authenticity rests on its certificate | No path to the provider survives an active Tier A attacker. An observed hybrid group only stops later decryption of recorded traffic. Deliver out of band if the provider offers it; otherwise record the value as exposed again (E-07) |
 | `cloudflare` adapter | Unknown group. Server authenticity rests on its certificate | As for `aws-secrets-manager` |
-| Encrypted webhook, protocol 2 or 3 | The payload is sealed to the receiver's hybrid recipient key, so the value stays confidential even if the TLS leg is forged | Allowed if you verified that key out of band. Protocol 1 is not |
+| Encrypted webhook, protocol 2 | The payload is sealed to the receiver's hybrid recipient key, so the value stays confidential even if the TLS leg is forged. Tier A only: no Tier B claim (E-24) | Allowed if you verified that key out of band. Protocol 1 is not |
+| Encrypted webhook, protocol 3 | An outer layer under the pre-shared key keeps the value confidential even if the TLS leg is forged, including under Tier B when that key was delivered as DEC-21 requires | Allowed if you verified the recipient key out of band. A Tier B claim also needs that delivery of the pre-shared key |
 | Mail relay (invitations, resets, notices carrying tokens) | Unqualified, and later relay hops are outside your control | Hand one-time tokens over out of band |
 | PostgreSQL (dynamic providers and rotations) and other issuer APIs | Server-controlled; unqualified | Change the credential on the issuer's own host, or reach it through a WireGuard tunnel with a pre-shared key |
 
@@ -148,6 +150,14 @@ it has both:
 - server authentication that survives Tier A: DEC-23 ML-DSA-65 trust or
   WireGuard with a pre-shared key, or for a paired remote the DEC-13 mutual HMAC
   of pairing protocol v2.
+
+**Under Tier B** hybrid protections are worthless, ML-DSA-65 server
+authentication included. Only a hop protected by a pre-shared key that was
+delivered out of band, as DEC-21 requires, closes the window: WireGuard with a
+pre-shared key, [pairing protocol v2](../security/pqc/pairing-v2.md) through its
+pairing code (only when every connection the code crossed also resists Tier B),
+and encrypted webhook protocol 3. Everything else stays exposed
+([E-24](../security/pqc/migration.md)).
 
 Strict TLS with a classical certificate does not close a hop: an attacker who
 forges the certificate terminates the connection and reads the traffic. Unless
