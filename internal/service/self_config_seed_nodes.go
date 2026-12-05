@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"maps"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
+	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
@@ -147,7 +149,7 @@ func (s *SelfConfig) prepareAdoptionSeed(ctx context.Context, actor *Actor) (sel
 			seed.ownerToken = ownerToken
 		}
 		if ownerToken != seed.ownerToken {
-			return selfConfigSeed{}, store.ErrSelfConfigSeedDisagreement
+			return selfConfigSeed{}, seedDisagreement(seed.values, envelope.OwnerValues)
 		}
 		nodes[input.NodeID] = envelope.Values
 		seed.nodeReferences = append(seed.nodeReferences, store.SelfConfigSeedReference{NodeID: input.NodeID, Fingerprint: input.Fingerprint})
@@ -166,6 +168,19 @@ func (s *SelfConfig) prepareAdoptionSeed(ctx context.Context, actor *Actor) (sel
 	}
 	seed.token, err = s.ownerSeedToken(seed.owner, seed.values)
 	return seed, err
+}
+
+// seedDisagreement names the one disagreement a correct install can produce: a
+// new install seeds strict only on the nodes that hold a certificate.
+func seedDisagreement(first, second map[string]string) error {
+	a, b := maps.Clone(first), maps.Clone(second)
+	delete(a, config.TLSProfileKey)
+	delete(b, config.TLSProfileKey)
+	if first[config.TLSProfileKey] == second[config.TLSProfileKey] || !maps.Equal(a, b) {
+		return store.ErrSelfConfigSeedDisagreement
+	}
+	const detail = "nodes disagree only on HIKYO_TLS_PROFILE, which on a new install means some nodes have a TLS certificate pair and others do not: give every node a certificate pair, or set the same HIKYO_TLS_PROFILE explicitly on every node (compat if any node serves plaintext), then restart the nodes"
+	return &detailErr{detail: detail, err: fmt.Errorf("%w: %w: %s", store.ErrSelfConfigSeedDisagreement, domain.ErrConflict, detail)}
 }
 
 // ownerSeedToken uses the same canonical envelope as prepareSeed. Owner values
