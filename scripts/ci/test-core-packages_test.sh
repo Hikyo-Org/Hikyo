@@ -49,6 +49,8 @@ elif [[ "$1" == test && "$2" == -count=1 ]]; then
     printf '%s\n' "$2" >>"$CORE_TEST_EXECUTED"
     [[ "$CORE_TEST_FAIL" != lint ]] || exit 96
   else
+    [[ "$1" == -timeout=20m ]] || exit 98
+    shift
     printf '%s\n' "$@" >>"$CORE_TEST_EXECUTED"
     [[ "$CORE_TEST_FAIL" != concurrent ]] || exit 93
   fi
