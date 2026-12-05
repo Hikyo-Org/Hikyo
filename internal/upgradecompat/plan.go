@@ -302,8 +302,20 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 		if statement.Target.Sequence > target.Sequence {
 			continue
 		}
-		// Only a pair this route could use is a duplicate for it: one beyond the target or from
-		// an absent source must not fail, or send to the revocation list, an unrelated plan.
+		// Every edge moves forward, so a bridge from a release behind the installed one is on no
+		// route from here. Matching keeps judging it: duplicates never fail there, and skipping
+		// would only drop that mode's refusals.
+		if !options.parallel && source.Identity.IsRelease() && fromSource.IsRelease() && fromSource.Release.Sequence < source.Identity.Release.Sequence {
+			continue
+		}
+		// A genesis bridge for another legacy schema is no edge from here, as an ordinary genesis
+		// edge is not, so its target binding is not this installation's concern.
+		if fromSource == source.Identity && !fromSource.IsRelease() && (!sameManifest(source.Migrations, statement.SourceMigrations) || source.SchemaSHA256 != statement.SourceSchemaSHA256) {
+			continue
+		}
+		// Only a pair this route could use is a duplicate for it, so the pair is registered after
+		// every skip above: one the route cannot use must not fail, or send to the list, an
+		// unrelated plan. The skips below are reached only when matching, where pairs never fail.
 		pair := nodeKey(fromSource) + ">" + nodeKey(releaseidentity.Source{Release: statement.Target}) + ":" + string(statement.SourceMigrations.Engine)
 		if seenBridgePairs[pair] && !options.parallel {
 			return Plan{}, ErrDuplicateBridgePair
@@ -325,9 +337,6 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 		}
 		if fromSource == source.Identity {
 			if !sameManifest(source.Migrations, statement.SourceMigrations) || source.SchemaSHA256 != statement.SourceSchemaSHA256 {
-				if !fromSource.IsRelease() {
-					continue // a genesis bridge for another legacy schema is no edge from here, as an ordinary genesis edge is not
-				}
 				return Plan{}, errors.New("bridge differs from inspected source migrations")
 			}
 			if from, authenticated := byIdentity[statement.Source]; authenticated {

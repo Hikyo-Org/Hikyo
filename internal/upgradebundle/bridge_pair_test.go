@@ -240,6 +240,59 @@ func TestBridgePairsOutsideTheRouteDoNotBlockIt(t *testing.T) {
 	}
 }
 
+// Two live bridges on a pair behind the installed release (A to B, installed B) can be on no
+// forward route from B, so an ordinary B to C plan neither fails nor consults the list for them.
+func TestBridgePairsBehindTheInstalledReleaseDoNotBlockARoute(t *testing.T) {
+	f := testfixture.New(t)
+	commit := strings.Repeat("a", 40)
+	m := releaseidentity.MigrationManifest{Engine: releaseidentity.SQLite, Entries: []releaseidentity.Migration{{Version: 1, SHA256: releaseidentity.Hash([]byte("x"))}}}
+	schema, _ := m.Digest()
+	release := func(sequence int, sources ...upgradecompat.SourceEdge) testfixture.SignedRelease {
+		version := fmt.Sprintf("1.%d.0", sequence)
+		return f.AddStable(t, version, int64(sequence), commit, testfixture.JSON(t, upgradecompat.Declaration{Schema: upgradecompat.Schema, Profile: releaseidentity.StableV1, Version: version, Sequence: uint64(sequence), Commit: commit, Engines: []upgradecompat.EngineDeclaration{{Migrations: m, SchemaSHA256: schema, Sources: append([]upgradecompat.SourceEdge{}, sources...)}}}))
+	}
+	a, b := release(1), release(2)
+	c := release(3, upgradecompat.SourceEdge{Source: releaseidentity.Source{Release: b.Identity}, Migrations: m, SchemaSHA256: schema, Mode: upgradecompat.Maintenance})
+	policy := releaseidentity.Hash(f.Pinned.Root)
+	var materials []releasetrust.BridgeMaterial
+	for _, hours := range []time.Duration{24, 48} {
+		notAfter := time.Now().UTC().Truncate(time.Second).Add(hours * time.Hour)
+		materials = append(materials, f.AddBridge(t, releasetrust.BridgeStatement{Schema: releasetrust.BridgeSchemaV2, NotAfter: notAfter.Format(time.RFC3339), Source: a.Identity, Target: b.Identity, SourcePolicySHA256: policy, TargetPolicySHA256: policy, SourceMigrations: m, TargetMigrations: m, SourceSchemaSHA256: schema, TargetSchemaSHA256: schema, Mode: "maintenance"}))
+	}
+	snapshot := f.Snapshot(t)
+	bundle := Bundle{snapshot: snapshot}
+	for _, material := range materials {
+		bridge, err := releasetrust.VerifyBridge(snapshot, material)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bundle.bridges = append(bundle.bridges, bridge)
+	}
+	for _, signed := range []testfixture.SignedRelease{a, b, c} {
+		verified, err := releasetrust.VerifyStable(snapshot, signed.Material)
+		if err != nil {
+			t.Fatal(err)
+		}
+		node, err := upgradecompat.Bind(verified, signed.Material.Compatibility)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bundle.nodes = append(bundle.nodes, node)
+	}
+	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: b.Identity}, Migrations: m, SchemaSHA256: schema}
+	lookups := 0
+	bundle = bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { lookups++; return nil, errors.New("status 404") })
+	plan, err := bundle.Plan(source, c.Identity)
+	if err != nil || len(plan.Steps()) != 1 || len(plan.BridgeDigests()) != 0 || lookups != 0 {
+		t.Fatalf("the ordinary B to C route: %v, %d revocation lookups", err, lookups)
+	}
+	// The same pair from A, where it is on the route, is still a duplicate.
+	fromA := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: m, SchemaSHA256: schema}
+	if _, err := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }).Plan(fromA, c.Identity); err == nil || !strings.Contains(err.Error(), "duplicate recovery bridge pair") {
+		t.Fatalf("two live bridges on a pair the route can use: %v", err)
+	}
+}
+
 // A fresh plan judges expiry after the revocation lookup, which can be slow: a bridge that
 // expires while the list is fetched is not routed, on the plain path and on the duplicate-pair
 // retry alike. An admitted route is not held to that rule and still resumes.
@@ -380,6 +433,16 @@ func TestAGenesisBridgeForAnotherSchemaIsNoEdge(t *testing.T) {
 		}
 		if rolled, err := matching.PlanRollback(source, target, plan.Digest(), saved); err != nil || rolled.Digest() != plan.Digest() {
 			t.Fatalf("rollback beside a bridge for another schema: %v", err)
+		}
+	}
+	// Fresh: two live bridges on the genesis pair, one per legacy schema, are no duplicate, and
+	// one for another schema is skipped before its target binding is judged.
+	misbound := statement(releasetrust.LegacyNightlyBridgeSchemaV2, other, live)
+	misbound.TargetSchemaSHA256 = other
+	for name, foreign := range map[string]releasetrust.BridgeStatement{"another schema": statement(releasetrust.LegacyNightlyBridgeSchemaV2, other, live), "another schema, misbound target": misbound} {
+		plan, err := bundle(statement(releasetrust.LegacyNightlyBridgeSchemaV2, schema, live), foreign).Plan(source, target)
+		if err != nil || len(plan.BridgeDigests()) != 1 {
+			t.Fatalf("a live bridge for this schema beside one for %s: %v", name, err)
 		}
 	}
 	// Fresh: a live bridge for another schema only, so no route, not a refused graph.
