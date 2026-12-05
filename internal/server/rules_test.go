@@ -60,13 +60,18 @@ func TestEnvironmentWideningRefusalBody(t *testing.T) {
 	}
 	named := hierarchyServer(t, &service.EnvWideningError{
 		EnvName: "prod", Count: 1, Principals: []domain.PrincipalID{testPrincipalID},
-		Gains: []service.WideningGain{{Principal: testPrincipalID, Name: "Carol", Capability: domain.CapRead, Envs: []domain.EnvID{testEnvID}}},
+		Gains: []service.WideningGain{{Principal: testPrincipalID, Name: "Carol", Capability: domain.CapRead, Envs: []domain.EnvID{testEnvID},
+			EnvNames: map[domain.EnvID]string{testEnvID: "prod"}}},
 	})
 	resp, raw = call(t, named, http.MethodPost, api.PathPrefix+"/orgs/"+testOrgID+"/projects/"+testProjectID+"/environments", "hik_1_cli_x", apigen.CreateEnvironmentRequest{Name: "prod"})
 	body = decodeError(t, raw)
 	if resp.StatusCode != http.StatusConflict || body.Error.Widening == nil || body.Error.Widening.Gainers == nil ||
 		(*body.Error.Widening.Gainers)[0].PrincipalId != testPrincipalID {
 		t.Fatalf("named environment refusal = %d %s", resp.StatusCode, raw)
+	}
+	// A created environment's id rolls back with the refusal: the gainer names it.
+	if names := (*body.Error.Widening.Gainers)[0].EnvironmentNames; names == nil || (*names)[testEnvID] != "prod" {
+		t.Fatalf("created environment refusal = %s, want environment_names naming prod", raw)
 	}
 	// A delete carries its confirmation as a query parameter and is refused
 	// the same way.

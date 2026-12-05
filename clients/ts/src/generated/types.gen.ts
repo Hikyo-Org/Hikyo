@@ -4909,11 +4909,21 @@ export type WideningGainer = {
      */
     environments: Array<Id>;
     /**
+     * The name of each environment in `environments` that the refused
+     * request creates, by id: that id rolls back with the refusal and
+     * matches no listed environment. Absent when it creates none.
+     *
+     */
+    environment_names?: {
+        [key: string]: string;
+    };
+    /**
      * Present when the gain reaches only the keys this selector names in
-     * the project, as for a rule narrowed to folders or keys; absent,
-     * every key (for a key folder move, the moved key). A principal
-     * gaining one environment over several selectors has one gainer per
-     * selector.
+     * the project, as for a rule narrowed to folders or keys, or for a
+     * definitions plan's key folder move, the moved key; absent, every
+     * key (in a key folder move's own refusal, the moved key). A
+     * principal gaining one environment over several selectors has one
+     * gainer per selector.
      *
      */
     keys?: RuleKeyAxis;

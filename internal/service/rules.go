@@ -95,6 +95,9 @@ type WideningGain struct {
 	// key folder move's own refusal the moved key, which it names already. In
 	// a definitions plan's refusal a move's gain selects the moved key.
 	Keys *WideningKeys
+	// EnvNames names each environment of Envs the refused request creates:
+	// its id rolls back with the refusal and matches no listed environment.
+	EnvNames map[domain.EnvID]string
 }
 
 // WideningKeys is a rule's key selector in Project: the keys a gain reaches.

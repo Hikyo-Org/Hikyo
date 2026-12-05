@@ -323,6 +323,13 @@ func wireWidening(count int, gains []service.WideningGain) *apigen.WideningRefus
 			PrincipalId: string(g.Principal), PrincipalName: optStr(g.Name),
 			Capability: apigen.RuleCapability(g.Capability), Environments: envs,
 		}
+		if len(g.EnvNames) > 0 {
+			names := make(map[string]string, len(g.EnvNames))
+			for id, name := range g.EnvNames {
+				names[string(id)] = name
+			}
+			gainer.EnvironmentNames = &names
+		}
 		if g.Keys != nil {
 			keys := apigen.RuleKeyAxis{Mode: apigen.RuleAxisMode(g.Keys.Mode), Items: make([]apigen.RuleKeyItem, 0, len(g.Keys.Items))}
 			for _, k := range g.Keys.Items {

@@ -3849,6 +3849,7 @@ export const zWideningGainer = z.object({
     principal_name: z.string().optional(),
     capability: zRuleCapability,
     environments: z.array(zId),
+    environment_names: z.record(z.string(), z.string()).optional(),
     keys: zRuleKeyAxis.optional()
 });
 

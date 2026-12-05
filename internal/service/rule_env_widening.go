@@ -362,10 +362,30 @@ type machineWidening struct {
 // refusal is the change's widening refusal: a delete names the environment
 // it deletes, a rename or create the name it gives.
 func (c envChange) refusal(ctx context.Context, az *authz.TxAuthorizer, caller domain.PrincipalID, gains []WideningGain) error {
+	if c.from == "" {
+		gains = nameCreated(gains, map[domain.EnvID]string{c.env: c.to})
+	}
 	if c.to == "" {
 		return envWideningError(ctx, az, caller, c.scope, &EnvWideningError{EnvName: c.from, Deleting: true}, gains)
 	}
 	return envWideningError(ctx, az, caller, c.scope, &EnvWideningError{EnvName: c.to}, gains)
+}
+
+// nameCreated sets on each gain the names of the environments it reaches that
+// the refused request creates (created, by id).
+func nameCreated(gains []WideningGain, created map[domain.EnvID]string) []WideningGain {
+	out := slices.Clone(gains)
+	for i := range out {
+		for _, env := range out[i].Envs {
+			if name, ok := created[env]; ok {
+				if out[i].EnvNames == nil {
+					out[i].EnvNames = map[domain.EnvID]string{}
+				}
+				out[i].EnvNames[env] = name
+			}
+		}
+	}
+	return out
 }
 
 // planWideningError refuses a definitions plan whose environment changes

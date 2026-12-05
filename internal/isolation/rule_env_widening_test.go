@@ -258,7 +258,13 @@ func TestEnvironmentNamesWidenRules(t *testing.T) {
 			// The all-except-prod rule does not gain the new prod, so only the
 			// only-prod rule's holder is named.
 			_, err := envs.CreateConfirming(ctx, service.LocalPrincipal(envMgr), project, "prod", nil, nil)
-			_ = refusedFor(t, err, envOnly)
+			// The new environment's id rolls back with the refusal, so the
+			// gain names it too.
+			for _, g := range refusedFor(t, err, envOnly).Gains {
+				if len(g.Envs) != 1 || g.EnvNames[g.Envs[0]] != "prod" {
+					t.Fatalf("create refusal gain %+v, want it naming the new environment prod", g)
+				}
+			}
 			_, err = envs.CreateConfirming(ctx, service.LocalPrincipal(envMgr), project, "prod", nil, []domain.PrincipalID{envOnly, envExcpt})
 			_ = refusedFor(t, err, envOnly)
 			// A caller who may not manage members may not confirm, and learns
@@ -1817,8 +1823,9 @@ func TestDefinitionsApplyMoveIntoCreatedEnvironmentWidens(t *testing.T) {
 		want := []domain.PrincipalID{mover}
 		var widening *service.MoveWideningError
 		if _, err := svc.Apply(ctx, service.LocalPrincipal(alice), f.scope(), plan.ID, service.ApplyOptions{}); !errors.As(err, &widening) ||
-			!slices.Equal(widening.Principals, want) || len(widening.Gains) != 1 || len(widening.Gains[0].Envs) != 1 {
-			t.Fatalf("unconfirmed create and move = %v, want a move refusal naming %v over the created environment", err, want)
+			!slices.Equal(widening.Principals, want) || len(widening.Gains) != 1 || len(widening.Gains[0].Envs) != 1 ||
+			widening.Gains[0].EnvNames[widening.Gains[0].Envs[0]] != "qa" {
+			t.Fatalf("unconfirmed create and move = %v, want a move refusal naming %v over the created environment qa", err, want)
 		}
 		if n := queryInt(t, db, "SELECT COUNT(*) FROM environments WHERE project_id = '"+string(f.project)+"' AND name = 'qa'"); n != 0 {
 			t.Fatalf("a refused apply wrote %d environments", n)

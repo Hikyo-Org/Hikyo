@@ -816,9 +816,16 @@ func (s *Definitions) confirmWidenings(ctx context.Context, r store.Repos, az *a
 		return nil
 	}
 	refuse := func() error {
+		created := map[domain.EnvID]string{}
+		for _, c := range changes {
+			if c.from == "" {
+				created[c.env] = c.to
+			}
+		}
+		union := nameCreated(union, created)
 		switch {
 		case len(moves) == 1 && len(envGains) == 0:
-			return moveWideningError(ctx, az, caller.Principal, scope, moves[0].id, moves[0].gains)
+			return moveWideningError(ctx, az, caller.Principal, scope, moves[0].id, nameCreated(moves[0].gains, created))
 		case len(moves) == 0 && causers == 1:
 			for _, c := range changes {
 				if len(c.gained) > 0 {
