@@ -388,7 +388,9 @@ peer or proxy that cannot negotiate hybrid TLS. Applying it through managed
 configuration, or setting it in the environment before adoption, records the
 audit event `transport.tls_profile_downgraded`. So does an Apply that removes the
 key where the install default is `compat`, or that removes a node's certificate
-(or the node configuration that held it) while the key is absent.
+(or the node configuration that held it) while the key is absent. The event's
+`cause` is `profile_selected`, `certificate_removed` or, where the previous
+certificate or policy cannot be read to prove it, `certificate_unproven`.
 
 Check every client of the native listener before relying on `strict`: a client
 without `X25519MLKEM768` fails the handshake. That includes curl built against

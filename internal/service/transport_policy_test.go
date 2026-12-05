@@ -2,6 +2,7 @@ package service
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/runtimeconfig"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
+	"github.com/Hikyo-Org/hikyo/internal/tlstest"
 )
 
 func TestDiagnosticsReportListenerTLSProfile(t *testing.T) {
@@ -114,6 +116,62 @@ func TestSelfConfigApplyAuditsTLSDowngrade(t *testing.T) {
 			if len(page.Events) != tc.want {
 				t.Fatalf("downgrade events = %d, want %d: %v", len(page.Events), tc.want, page.Events)
 			}
+			for _, event := range page.Events {
+				if !strings.Contains(event.RawPayload, `"cause":"profile_selected"`) {
+					t.Fatalf("downgrade payload = %s", event.RawPayload)
+				}
+			}
 		})
+	}
+}
+
+// The audit cause says what is known: a selected compat profile, a certificate
+// proven removed, or one that cannot be proven kept, including when the
+// previous policy cannot be read at all.
+func TestTLSDowngradeCause(t *testing.T) {
+	t.Parallel()
+	cfg := store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "tls-cause.db")}
+	s, _ := selfConfigFixtureConfig(t, cfg, map[string]string{"HIKYO_UPDATE_CHANNEL": "off"})
+	if _, err := s.DB.SQLiteWrite().ExecContext(t.Context(), "UPDATE instance_identity SET tls_default_profile = 'strict'"); err != nil {
+		t.Fatal(err)
+	}
+	cert, key, _ := tlstest.MintServerCert(t, "127.0.0.1")
+	bundle := func(profile string, node map[string]string) *runtimeconfig.Bundle {
+		t.Helper()
+		values := map[string]string{"HIKYO_UPDATE_CHANNEL": "off"}
+		if profile != "" {
+			values["HIKYO_TLS_PROFILE"] = profile
+		}
+		if node != nil {
+			raw, err := runtimeconfig.EncodeNodeOverrides(map[string]map[string]string{"local": node})
+			if err != nil {
+				t.Fatal(err)
+			}
+			values["HIKYO_NODE_OVERRIDES"] = raw
+		}
+		out, err := runtimeconfig.Prepare(values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	plain := selfConfigNodeSeedValues("8080", "256")
+	certified := selfConfigNodeSeedValues("8080", "256")
+	certified["HIKYO_TLS_CERT_PEM"], certified["HIKYO_TLS_KEY_PEM"] = string(cert), string(key)
+	for name, tc := range map[string]struct {
+		previous, candidate *runtimeconfig.Bundle
+		want                string
+	}{
+		"certificate removed":             {bundle("", certified), bundle("", plain), "certificate_removed"},
+		"node document removed":           {bundle("", certified), bundle("", nil), "certificate_unproven"},
+		"unreadable previous, unselected": {nil, bundle("", nil), "certificate_unproven"},
+		"unreadable previous, compat":     {nil, bundle("compat", nil), "profile_selected"},
+		"unreadable previous, strict":     {nil, bundle("strict", nil), ""},
+	} {
+		// A zero binding has no readable desired snapshot.
+		got, err := s.tlsDowngrade(t.Context(), store.SelfConfigBinding{}, tc.previous, tc.candidate)
+		if err != nil || got != tc.want {
+			t.Errorf("%s: cause %q, %v; want %q", name, got, err, tc.want)
+		}
 	}
 }

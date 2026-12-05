@@ -60,7 +60,12 @@ stay at `compat` (see the matrix in the handoff).
   principal (judged on effective profiles, so removing the key counts where the
   install default is `compat`, or where an Apply without the key may remove a
   node's certificate, including by removing or introducing the node document), or `source=environment` (system actor) at each boot of an
-  unadopted new install whose environment selects it. Host-authority recovery
+  unadopted new install whose environment selects it. `cause` says what is
+  known: `profile_selected` (the effective profile becomes or is selected
+  `compat`), `certificate_removed` (a declared node loses its certificate while
+  the key is absent) or `certificate_unproven` (the certificate cannot be proven
+  kept: the node document was removed or introduced, or the previous policy
+  could not be read). Host-authority recovery
   and deployment restore that select an older `compat` revision (E-21) do not
   emit it.
 - CLI trust entries: a new `https` entry is written `strict`
