@@ -1,0 +1,138 @@
+//go:build unix
+
+package bridgerevocation
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
+	"golang.org/x/sys/unix"
+)
+
+// A revocation folder of another user is refused before anything is created in it, with the
+// check off and with an unreachable endpoint alike.
+func TestARevocationFolderOfAnotherUserIsRefusedBeforeAnythingIsCreated(t *testing.T) {
+	previous := effectiveUID
+	effectiveUID = func() int { return os.Geteuid() + 1 }
+	t.Cleanup(func() { effectiveUID = previous })
+	snapshot := testfixture.New(t).Snapshot(t)
+	for _, checker := range []Checker{{Mode: Off}, {Mode: Online, Fetcher: listFetcher{err: ErrUnreachable}}} {
+		checker.Directory = t.TempDir()
+		_, err := checker.Check(t.Context(), snapshot)
+		entries, readErr := os.ReadDir(checker.Directory)
+		if err == nil || !strings.Contains(err.Error(), "belongs to user ID") || readErr != nil || len(entries) != 0 {
+			t.Errorf("%s: %v; the folder holds %v %v", checker.Mode, err, entries, readErr)
+		}
+	}
+}
+
+// The read after inspect does not follow a link either where the folder itself was swapped for
+// one, even to a folder of the service user, and reads nothing outside the folder.
+func TestPeerReadRefusesAFolderSwappedForALink(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(directory, storeFile), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "service")
+	if err := os.Symlink(directory, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (Peer{Directory: link, UID: os.Geteuid(), Owner: "hikyo:hikyo"}).read(filepath.Join(link, storeFile)); err == nil || !strings.Contains(err.Error(), "is not a folder owned by hikyo:hikyo") {
+		t.Errorf("read through a link in place of the folder: %v", err)
+	}
+	peer := Peer{Directory: directory, UID: os.Geteuid(), Owner: "hikyo:hikyo"}
+	if _, err := peer.read(filepath.Join(directory, storeFile)); err != nil {
+		t.Errorf("the folder itself: %v", err)
+	}
+	if _, err := peer.read(filepath.Join(t.TempDir(), storeFile)); err == nil {
+		t.Error("a file outside the folder was read")
+	}
+	if _, err := peer.read(filepath.Join(directory, floorFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a missing file is not os.ErrNotExist: %v", err)
+	}
+}
+
+// read refuses on its own what inspect refuses, for a file swapped in between the two.
+func TestPeerReadAloneRefusesALinkAPipeAForeignOrOversizedFile(t *testing.T) {
+	directory := t.TempDir()
+	path := func(name string) string { return filepath.Join(directory, name) }
+	if err := os.WriteFile(path("good"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path("oversized"), make([]byte, maxStateFile+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(path("good"), path("link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Mkfifo(path("pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	peer := Peer{Directory: directory, UID: os.Geteuid(), Owner: "hikyo:hikyo"}
+	if raw, err := peer.read(path("good")); err != nil || string(raw) != "{}" {
+		t.Fatalf("a good file: %q %v", raw, err)
+	}
+	for _, name := range []string{"oversized", "link", "pipe"} {
+		if _, err := peer.read(path(name)); err == nil {
+			t.Errorf("%s was read", name)
+		}
+	}
+	peer.UID++
+	if _, err := peer.read(path("good")); err == nil {
+		t.Error("a file of another user was read")
+	}
+}
+
+// As root: a lock file of another user in the service folder is named with the command that
+// hands it back. The lock is never read, so only inspect sees it.
+func TestPeerNamesAForeignLockFile(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root, to own a file in a folder of another user")
+	}
+	const service = 4242
+	directory := t.TempDir()
+	if err := os.Chown(directory, service, service); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(directory, lockFile)
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := Peer{Directory: directory, UID: service, Owner: "hikyo:hikyo"}.inspect()
+	if err == nil || !strings.Contains(err.Error(), "chown -h hikyo:hikyo '"+lock+"'") {
+		t.Fatalf("a lock file of root: %v", err)
+	}
+}
+
+// Every file in the peer folder is opened relative to the descriptor folder() checked, never by
+// path: a swap between that check and a path open (mutant r05) has no seam a test can act at.
+func TestPeerOpensFilesOnlyThroughItsCheckedFolder(t *testing.T) {
+	src, err := os.ReadFile("owner_unix.go")
+	if errors.Is(err, os.ErrNotExist) {
+		t.Skip("no source tree: a compiled test binary run as root (test-host-upgrade.sh); go test in the package checks it")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := string(src)
+	for _, call := range []string{"os.Open(", "os.OpenFile(", "os.ReadFile(", "os.Lstat(", "os.Stat("} {
+		if strings.Contains(code, call) {
+			t.Errorf("owner_unix.go calls %s, which resolves the path again", call)
+		}
+	}
+	if n := strings.Count(code, "unix.Open("); n != 1 {
+		t.Fatalf("owner_unix.go has %d unix.Open calls; only folder() may open by path", n)
+	}
+	start := strings.Index(code, "func (p Peer) folder() (int, error) {")
+	if start < 0 {
+		t.Fatal("folder() not found")
+	}
+	end := strings.Index(code[start+1:], "\nfunc ")
+	if end < 0 || !strings.Contains(code[start:start+1+end], "unix.Open(") {
+		t.Fatal("the one unix.Open call is not in folder()")
+	}
+}

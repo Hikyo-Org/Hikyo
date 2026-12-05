@@ -146,6 +146,37 @@ read-only alongside the separately pinned `operator.pub` and any required
 backup evidence. The assembler's staging/output directories use mode 0700 and
 files use mode 0600, so assign runtime ownership during provisioning.
 
+A recovery bridge (v1.0.0 to the `recovery-2` release, see the
+[bridge ceremony](recovery-bridge-ceremony.md)) is time-limited and revocable.
+Its statement carries a signed `not_after` at most 30 days out; after it the
+route is refused offline ("no authenticated upgrade route") and the bundle must
+be rebuilt from a re-signed bridge; an upgrade admitted before `not_after` still
+finishes after it, and a security rollback is never blocked by expiry or
+revocation. When a plan uses a bridge, the server also
+fetches the signed revocation list (default: the `trust` release assets in
+`Hikyo-Org/Hikyo`, or the mirror in
+`HIKYO_UPGRADE_REVOCATION_URL`) and remembers the highest sequence it saw in
+`HIKYO_UPGRADE_STATE_DIR`, which is required for bridge routes. `hikyo upgrade` and native
+security maintenance run as root and keep their own list and floor in root's private folder
+(the host's state directory, `/var/lib/hikyo-upgrader` by default) whatever that setting
+names; before they stop the service they also read the service's list and floor and refuse
+if the service's own check would refuse after the stop. The check refuses a folder its own
+user does not own, before it creates anything there. An unreachable
+endpoint falls back to `not_after` and logs a warning; a reachable but invalid answer
+refuses the route. `HIKYO_UPGRADE_REVOCATION_CHECK=off` really turns the check off: it skips the network, the
+stored list still applies, and for anything revoked since it is
+your explicit decision to rely on `not_after` alone (also logged as a warning). An upgrade source selected through self-configuration keeps this setting and `HIKYO_UPGRADE_REVOCATION_URL`. The list is stored in `HIKYO_UPGRADE_STATE_DIR` as `bridge-revocations-store.json`. If it exists but
+does not verify (a damaged file or a list signed by another key), is behind the sequence floor (a removed store, a crash between the two writes) or is bound to another trust root, bridge routes are refused, including
+under `off` and when the endpoint is unreachable, because the revocations it held
+are lost. If Hikyo has no permission to read the file, bridge routes are refused in every mode, even with a verified list at hand, because it never replaces a file it cannot read: the operator must hand `bridge-revocations-store.json`, `bridge-revocations-floor.json` and `.bridge-revocations.lock` back to the user that runs the check, without following links and without deleting them (that erases the floor): in the service folder, `chown -h hikyo:hikyo` on the three files, which Hikyo writes with mode 0600. Root's own files that a pre-release build left in the service folder are repaired before the stop: native security maintenance does it automatically, a manual `sudo hikyo upgrade` with a terminal asks whether to repair now or print these steps and stop, and without a terminal it prints the steps and stops. Only regular files of root with one link and the content of a list, a floor or an empty lock are repaired; any other file is named for inspection by hand. For the other cases the way out is: restore access so a verified list replaces it, whatever its age (lists are signed only when something
+is revoked, so an old list is normal and is only reported `stale`). It must not be below the
+trust root's floor in `bridge-revocations-floor.json`, which holds one record per trust root and which only a list stored under that root raises, and at the floor's
+sequence it must be the list the floor records. Otherwise, as an explicit operator action, stop the service and remove
+`bridge-revocations-store.json` and `bridge-revocations-floor.json`,
+accepting that revocations known only to that state are lost and that, without the floor (it holds every trust root's floor), the next check accepts any
+validly signed list the endpoint serves, even an older one (an old list is only reported `stale`). A security rollback is never blocked. `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` from the service environment file reach the upgrade child, so a proxy-only host can reach the endpoint. `hikyo upgrade` and a native security upgrade take the proxy for this check from that file only, and use none when the file names none. The environment of the caller has no effect on it. Ordinary upgrades never
+contact the endpoint.
+
 Fresh installation pins the configured operator public key before database
 mutation and binds the generated instance identity at bootstrap. An existing
 datastore with missing external installation custody refuses. Keep its private

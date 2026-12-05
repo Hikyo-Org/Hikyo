@@ -154,7 +154,6 @@ type nativeRollbackHost interface {
 	InstallBinary(context.Context, string, string) error
 	ConfigureRuntime(context.Context, hostupgrade.RuntimeEvidence) error
 	Maintenance() (bool, error)
-	RuntimeUID() int
 }
 
 // nativeRollback runs in the verified target's executable under the host upgrade lock.
