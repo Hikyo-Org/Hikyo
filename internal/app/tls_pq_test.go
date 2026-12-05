@@ -3,7 +3,9 @@ package app
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
@@ -129,6 +131,26 @@ func TestSharedCertificateNames(t *testing.T) {
 	} {
 		if got := sharedNames(tc.a, tc.b); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: shared = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+func TestListenerWarnsAboutSharedCertificateNames(t *testing.T) {
+	classical := tlstest.NewChain(t, tlstest.ECDSA, tlstest.ECDSA, "shared.example")
+	for name, shared := range map[string]bool{"shared.example": true, "pq.example": false} {
+		base, err := newManagedCertificate(string(classical.CertPEM), string(classical.KeyPEM), tlspolicy.ProfileStrict)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pq := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65, name)
+		certificate, err := base.withPQ(string(pq.CertPEM), string(pq.KeyPEM))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		certificate.logConfigured(slog.New(slog.NewTextHandler(&out, nil)))
+		if strings.Contains(out.String(), "share names") != shared {
+			t.Fatalf("%s: log = %s", name, out.String())
 		}
 	}
 }

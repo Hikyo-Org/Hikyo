@@ -178,7 +178,7 @@ func TestEstablishOwnedTrust(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := get(t, entry); err == nil || !strings.Contains(err.Error(), "refuses a classical SPKI pin") || requests.Load() != 0 {
+	if _, err := get(t, entry); err == nil || !strings.Contains(err.Error(), "refuses a classical SPKI pin") || !strings.Contains(err.Error(), `"tls_profile": "compat"`) || requests.Load() != 0 {
 		t.Fatalf("provisioned classical pin: %v, requests = %d", err, requests.Load())
 	}
 

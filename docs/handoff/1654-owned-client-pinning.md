@@ -69,7 +69,9 @@ review-derived and **pending owner confirmation**.
 - Without a server name the listener matches the ML-DSA chain against its local
   address. Behind NAT or a TCP load balancer a client dialing an IP address gets
   the classical chain, so `pq-ca` fails closed there.
-- The operator's `degraded` state is a log line, not a status condition.
+- The operator's `degraded` state is a log line, not a status condition: one
+  would need a new type in the closed condition set, which is also projected into
+  the delivery-target report sent to the server.
 - Controlled Helm rollout (`internal/configrollout`, `rollout-admission.yaml`)
   does not manage the PQ pair.
 - `HIKYO_NODE_OVERRIDES` is capped at 65536 bytes, which limits ML-DSA chains
@@ -95,12 +97,26 @@ Local macOS runs. Results for the first head (2026-12-04, before the #1671 merge
 - `internal/lint` complete at `f6a053276`: pass (453 s).
 - Full `internal/isolation` and `scripts/ci`: not completed locally.
 
-Hosted checks on `c0f8e79fd` passed, including golangci on new code.
+At the last read of `c0f8e79fd`, 11 hosted checks had passed, including golangci
+on new code, and `repository invariants` was still pending.
 
 Independent Opus review round 1 of `c0f8e79fd`: FAIL (3 Important, 6 Nit,
 1 pre-existing). I1, I2, I3 and N1 to N6 are addressed on this branch. The
-pre-existing P1 (`cli-reference.mdx` lacks the trust flags) is not. Results of
-the checks on the repaired head are in the pull request body.
+pre-existing P1 (`cli-reference.mdx` lacks the trust flags) is not.
+
+Local runs at `9166c6dfe` (repairs plus the #1671 merge), no failures:
+
+- `go build ./...`, and `go vet` on the packages below plus `isolation` and
+  `tlstest`: pass.
+- `cli`, `clienttrust`, `tlspolicy`, `operator/...`, `config`, `pki`,
+  `boundary`, `runtimeconfig`: pass.
+- `app` TLS subset: pass.
+- `isolation` subset (`TLS|CLISystemCA|Downgrade|Consumer`) on SQLite and
+  PostgreSQL 18.7: pass.
+- Not rerun locally: full `app`, full `isolation`, `lint`, `scripts/ci` and
+  golangci.
+- Added afterwards: tests for the shared-name warning and for the compat bundle
+  field in the refusal; they, `go vet` on `app` and `cli`, and doc status pass.
 
 ## Next steps
 
