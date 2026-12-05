@@ -85,3 +85,44 @@ it through a channel that does not rely on classical public-key authentication
 
 The verbatim sections above record what was presented. Later repairs live in
 the ADR and are marked there when they are review-derived.
+
+## Status at handoff, 2026-12-05
+
+Every pull request below is stacked on #1651 (this ADR), except #1675, which is
+stacked on #1671. Nothing is merged. Each pull request has had at most three
+independent Opus review rounds; findings from the final round were fixed
+directly where they were small. Under the convergence rule the maintainer now
+accepts each one or asks for another round.
+
+| Pull request | Workstream | Final round | Open for the maintainer |
+| --- | --- | --- | --- |
+| #1651 | ADR amendments | 3 rounds | Accept, or a fourth round; release trust wording listed from #1663 |
+| #1658 | Build inputs (#1655) | Pass | cel-go option (a) recommended; desktop pins; Apple signing after the reproducible rebuild; fail-closed module origins; advisory PR check; nightly advisory rebuild |
+| #1659 | Exposure rotation, DEC-22 (#1652) | 3 rounds | Accept, or a fourth round (recommended) |
+| #1662 | PKI root and rollout authority (#1133, #1131) | 3 rounds | Five decisions, including the kind rehearsal |
+| #1663 | Release trust (#1132) | 3 rounds | Decisions, plus two later CodeRabbit findings (oversized environment file, nightly post-quantum floor) for a small fourth round |
+| #1664 | Encrypted webhook protocol 3 (#1128) | Pass | Four decisions |
+| #1670 | Pairing v2 (#1130) | Fixed in `93bc701a1` | Accept; UI screenshots still needed |
+| #1671 | Strict TLS default (#1127) | Pass; wording fixed in `c0a22fd45` | Accept |
+| #1673 | Admin step-up (#1653) | Fixed in `bef04439c` | Accept |
+| #1675 | Owned-client pinning (#1654) | Fixed in `32328cf5a` | Accept; merge #1671 in again first |
+
+Follow-up issues: #1665 to #1669, #1676 (operator trust condition) and #1677
+(CLI reference trust flags).
+
+### Merge order notes
+
+- Migration `00100` is used by #1664, #1670, #1671 and #1673. Renumber in merge
+  order; #1664 first is suggested.
+- #1664 (`fresh_install`) and #1671 (`tls_default_profile`) each add an
+  install-state marker. Converge them on the second merge.
+- The DEC-05 date 2027-06-02 is a separate constant in #1662, #1664, #1670,
+  #1671 and #1673. Replace them with one shared constant when they meet.
+
+### Next steps
+
+1. Maintainer: accept each pull request or name the one that needs another round.
+2. Merge in the order above, renumbering migrations and folding the constants.
+3. Human-only: production SLH-DSA and ML-DSA keys, recovery custody, the
+   root-set fingerprint confirmation, the runbook rotations, and the kind
+   rehearsal unless waived.
