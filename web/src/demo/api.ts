@@ -19,6 +19,10 @@ function json(body: object, status = 200): Response {
 function refusal(status: number, detail: string): Response {
   return json({ error: { code: status === 400 ? 'bad_request' : status === 404 ? 'not_found' : status === 409 ? 'conflict' : 'forbidden', message: detail, detail } }, status);
 }
+// Mirrors schema.Presence.Covers on the server.
+function covers(rule: Key['presence']['required_in'], environmentId: string): boolean {
+  return rule.mode === 'all' || (rule.mode === 'explicit' && rule.environment_ids?.includes(environmentId) === true);
+}
 function list<T>(items: T[]) { return { items, count: items.length }; }
 function pending(draft: Draft) {
   return { version_id: draft.version_id, key_id: draft.key.id, name: draft.key.name, classification: draft.key.classification, operation: draft.operation, staged_from_revision: draft.staged_from_revision, created_at: draft.created_at };
@@ -183,6 +187,17 @@ export function createDemoFetch(role: DemoRole, options: Options = {}): typeof f
         request.signal.throwIfAborted();
         const selected = ownDrafts.filter((draft) => body.version_ids === undefined || body.version_ids.includes(draft.version_id));
         if (selected.length === 0 || body.version_ids?.some((id) => !selected.some((draft) => draft.version_id === id))) return refusal(409, 'The selected drafts have changed. Reload the pending changes.');
+        // Like the server, veto on the whole resolved environment (published cells overridden by the selection), first key by name.
+        for (const key of [...keys].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+          const draft = selected.find((candidate) => candidate.key.id === key.id);
+          const set = draft === undefined ? value(environment.id, key) !== undefined : draft.operation === 'set';
+          const rule = covers(key.presence.required_in, environment.id) && !set ? { name: 'required_in', state: 'absent' }
+            : covers(key.presence.forbidden_in, environment.id) && set ? { name: 'forbidden_in', state: 'set' } : undefined;
+          if (rule !== undefined) {
+            return json({ error: { code: 'bad_request', message: 'the request does not satisfy the API contract',
+              detail: `key "${key.name}" is \`${rule.name}\` environment ${environment.id} and resolves to ${rule.state}: publish is vetoed` } }, 400);
+          }
+        }
         const changed_keys: Revision['changed_keys'] = selected.map((draft) => ({ key_id: draft.key.id, name: draft.key.name, change: draft.operation === 'unset' ? 'removed' : value(environment.id, draft.key) === undefined ? 'added' : 'edited' }));
         const history: Revision = { revision: revision + 1, schema_revision: 1, published_by: principalIds[role], published_by_name: account.name, published_at: new Date().toISOString(),
           changed_keys, payload_present: true };
