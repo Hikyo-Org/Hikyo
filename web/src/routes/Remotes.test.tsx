@@ -311,7 +311,7 @@ describe('RemoteCard', () => {
       'Credential rejected',
     );
     expect(container.querySelector('.remote [role="alert"]')?.textContent).toContain(
-      'The pinned credential was rejected, or the remote could not prove the pairing. For a paired remote, first check that no proxy terminates TLS in front of it. Otherwise mint a new connection credential on production and replace it here.',
+      'The pinned credential was rejected, or the remote could not prove the pairing. For a paired remote, first check that no proxy terminates TLS in front of it. Otherwise mint a new connection credential on production and replace it here, or, for a paired remote, remove it and pair again.',
     );
   });
 
