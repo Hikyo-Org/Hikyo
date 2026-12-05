@@ -72,13 +72,12 @@ func (e *EnvWideningError) Widening() (count int, gains []WideningGain) { return
 
 // envWideningCaps are every rule capability an environment selector can
 // narrow (environment- and key-shaped), derived from the rule shapes so a new
-// one cannot be missed. Manage access (manage-members) is left out: delegation
-// compares environment names, so a rename or create never changes what it
-// delegates (owner decision, #1447); an Edit rule's gains are counted as Edit.
+// one cannot be missed; manage-members is tracked by its selector reach as
+// Edit, as in the move census.
 var envWideningCaps = func() []domain.Capability {
 	var out []domain.Capability
 	for _, c := range domain.RuleCapabilities() {
-		if shape, _ := domain.RuleShapeOf(c); shape != domain.ShapeProject && c != domain.CapManageMembers {
+		if shape, _ := domain.RuleShapeOf(c); shape != domain.ShapeProject {
 			out = append(out, c)
 		}
 	}
@@ -174,9 +173,12 @@ func (c envChange) gainAtoms() map[gainAtom]bool {
 			rule := cr.Rule
 			rule.Where = bound(rule.Where)
 			for _, cap := range envWideningCaps {
-				evaluated := rule
+				evaluated, capability := rule, cap
+				if cap == domain.CapManageMembers && rule.Capability == cap {
+					evaluated.Capability, capability = domain.CapEdit, domain.CapEdit
+				}
 				keys := ""
-				if cap != domain.CapRead && evaluated.Where.KeyNarrowedIn(c.scope.Project) {
+				if capability != domain.CapRead && evaluated.Where.KeyNarrowedIn(c.scope.Project) {
 					items := evaluated.Where.KeysIn(c.scope.Project)
 					if evaluated.Where.KeyMode == domain.AxisOnly && len(items) == 0 {
 						continue
@@ -184,11 +186,11 @@ func (c envChange) gainAtoms() map[gainAtom]bool {
 					keys = keySelector(evaluated.Where.KeyMode, items)
 					evaluated.Where.KeyMode, evaluated.Where.Keys = domain.AxisAll, nil
 				}
-				if evaluated.Reaches(cap, domain.LevelProject, c.scope, nil) {
+				if evaluated.Reaches(capability, domain.LevelProject, c.scope, nil) {
 					out[gainAtom{rule.Principal, cap, "", keys}] = true
 				}
 				s := domain.Scope{Org: c.scope.Org, Project: c.scope.Project, Env: c.env}
-				if !gone && evaluated.Reaches(cap, domain.LevelEnv, s, nil) {
+				if !gone && evaluated.Reaches(capability, domain.LevelEnv, s, nil) {
 					out[gainAtom{rule.Principal, cap, c.env, keys}] = true
 				}
 			}
