@@ -80,7 +80,9 @@ func (b Bundle) Plan(source upgradecompat.InstalledSource, target releaseidentit
 		if lookupErr != nil {
 			return upgradecompat.Plan{}, fmt.Errorf("recovery bridge revocation check: %w", lookupErr)
 		}
-		// The lookup can outlast a bridge's not_after; the recheck below judges that once.
+		// The lookup can outlast a bridge's not_after. Judging the retry after it lets a bridge
+		// that lapsed meanwhile leave its pair to the other one, which the recheck below cannot.
+		now = b.now()
 		plan, err = upgradecompat.PlanRouteAt(b.snapshot, source, target, b.nodes, b.bridges, now, revoked)
 	}
 	if err != nil || len(plan.BridgeDigests()) == 0 {

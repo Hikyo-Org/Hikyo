@@ -385,9 +385,22 @@ func TestABridgeThatExpiresDuringTheRevocationLookupIsNotRouted(t *testing.T) {
 		t.Fatalf("a bridge that expired during the lookup was routed: %v %v", plan.BridgeDigests(), err)
 	}
 	// Duplicate pair: the list revokes the later statement, and the other one expires meanwhile.
+	// The retry judges expiry after the lookup, so with a quick lookup the same list routes the
+	// expiring bridge and with a slow one nothing is left.
 	both := bundle(expiring, later)
-	if plan, err := slowLookup(both, releaseidentity.Hash(later.Statement)).Plan(source, c.Identity); err == nil || !strings.Contains(err.Error(), "expired during the revocation check") {
-		t.Fatalf("the duplicate-pair retry must refuse a bridge that expired during the lookup by that cause: %v %v", plan.BridgeDigests(), err)
+	quick := both.WithClock(func() time.Time { return notAfter.Add(-time.Second) }).WithBridgeRevocations(func() ([]releaseidentity.Digest, error) {
+		return []releaseidentity.Digest{releaseidentity.Hash(later.Statement)}, nil
+	})
+	if plan, err := quick.Plan(source, c.Identity); err != nil || len(plan.BridgeDigests()) != 1 || plan.BridgeDigests()[0] != releaseidentity.Hash(expiring.Statement) {
+		t.Fatalf("a quick lookup routes the bridge the list left: %v %v", plan.BridgeDigests(), err)
+	}
+	if plan, err := slowLookup(both, releaseidentity.Hash(later.Statement)).Plan(source, c.Identity); err == nil || err.Error() != "no authenticated upgrade route" {
+		t.Fatalf("the duplicate-pair retry must judge at the post-lookup clock and find no route: %v %v", plan.BridgeDigests(), err)
+	}
+	// Nothing revoked: the retry's own clock re-read, not the later main-path recheck, is what
+	// lets the bridge that lapsed during the lookup leave the pair to the other one.
+	if plan, err := slowLookup(both).Plan(source, c.Identity); err != nil || len(plan.BridgeDigests()) != 1 || plan.BridgeDigests()[0] != releaseidentity.Hash(later.Statement) {
+		t.Fatalf("the duplicate-pair retry must route the bridge that outlived the lookup: %v %v", plan.BridgeDigests(), err)
 	}
 }
 
