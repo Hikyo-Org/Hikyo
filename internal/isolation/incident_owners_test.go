@@ -1151,6 +1151,43 @@ func TestIncidentMachineCredentialOwnerBlocksWhenTheOrgGrantIsLost(t *testing.T)
 	})
 }
 
+// The project is deleted, with its service account and credentials, after the
+// machine credential owner's first read (on the Incidents clock's second call,
+// inside that read's transaction, so the delete shows from the next transaction
+// on). The revoke there is refused as not found, and the confirming read finds a
+// project that no longer resolves: like a credential absent from its project, it
+// is settled by the instance-wide check, so the item is confirmed, never blocked.
+// The only denial is the revoke's own; the owner's read records none.
+func TestIncidentMachineCredentialOwnerConfirmsWhenTheProjectIsDeleted(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		execRaw(t, db, `INSERT INTO projects (id, org_id, name, created_at) VALUES ('prj_it_gone', 'org_a', 'it-gone', `+ts+`)`)
+		execRaw(t, db, `INSERT INTO principals (id, kind, class, created_at) VALUES ('mch_it_gone', 'machine', 'workload', `+ts+`)`)
+		execRaw(t, db, `INSERT INTO service_accounts (id, principal_id, org_id, project_id, name, kind, created_at, created_by) VALUES ('sa_it_gone', 'mch_it_gone', 'org_a', 'prj_it_gone', 'it-gone-sa', 'workload', `+ts+`, 'usr_itarget')`)
+		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_it_gone', 'sa_it_gone', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-it-gone"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
+		inc := w.openOrg(t, incResponder)
+		var calls atomic.Int32
+		w.svc.Now = func() time.Time {
+			if calls.Add(1) == 2 {
+				execRaw(t, db, `DELETE FROM machine_credentials WHERE service_account_id='sa_it_gone'; DELETE FROM service_accounts WHERE id='sa_it_gone'; DELETE FROM projects WHERE id='prj_it_gone'`)
+			}
+			return time.Now()
+		}
+		denials := grantDenials(t, db)
+		res, err := w.callOwnerErr(t, incResponder, inc, domain.OwnerMachineCredential, domain.ObjectKindMachineCredential, "mcr_it_gone", "org_a/prj_it_gone")
+		if res != service.OwnerConfirmed || err != nil {
+			t.Errorf("a credential whose project was deleted = %v, %v; want confirmed", res, err)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM projects WHERE id='prj_it_gone'`); n != 0 {
+			t.Fatalf("the project was not deleted during the owner (clock calls %d)", calls.Load())
+		}
+		if n := grantDenials(t, db) - denials; n != 1 {
+			t.Errorf("grant.denied events = %d, want 1 (the revoke's own refusal at the deleted project)", n)
+		}
+	})
+}
+
 // loseGrantOn installs a trigger that deletes one org_a grant of the principal in
 // the same transaction as the named row change, so the grant is lost exactly
 // between an owner's mutation and its confirming read, on both engines and with no

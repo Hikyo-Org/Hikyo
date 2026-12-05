@@ -102,13 +102,30 @@ func (o *incidentOwners) machineCredentialRevoke(ctx context.Context, actor Acto
 // machineCredentialState finds the credential's service account in the project
 // and whether the credential is still live. An empty account id means no service
 // account of the instance holds it; one held anywhere else (another project, or
-// another org) is ErrNotFound. The reads run under the incident's org operation,
-// and the revoke's own operation is authorized first, so a lost revoke grant is
-// ErrUnauthorized (blocked), never a credential read as gone.
+// another org) is ErrNotFound. The reads run under the incident's org operation.
+// At a project that still resolves the revoke's own operation is authorized
+// first, so a lost revoke grant is ErrUnauthorized (blocked), never a credential
+// read as gone. A project deleted since the preflight holds no credential, so
+// only the instance-wide check settles the item, and the revoke is not
+// authorized at a scope that no longer exists.
 func (o *incidentOwners) machineCredentialState(ctx context.Context, actor Actor, scope domain.Scope, id string) (saID string, live bool, err error) {
 	err = tx.Read(ctx, o.s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
 		saID, live = "", false
 		if _, err := o.authorizeIncidentOrg(ctx, az, actor, scope.Org); err != nil {
+			return err
+		}
+		// Absent in this project. Gone from the instance, it holds no authority;
+		// held by any other account, it is outside the item and stays live.
+		absent := func() error {
+			elsewhere, err := az.MachineCredentialExistsInInstance(ctx, id)
+			if err == nil && elsewhere {
+				err = domain.ErrNotFound
+			}
+			return err
+		}
+		if _, err := az.ResolveChain(ctx, scope); errors.Is(err, domain.ErrNotFound) {
+			return absent()
+		} else if err != nil {
 			return err
 		}
 		if _, err := o.authorizeOwnerOp(ctx, az, actor, authz.OpCredentialRevoke, scope); err != nil {
@@ -120,13 +137,7 @@ func (o *incidentOwners) machineCredentialState(ctx context.Context, actor Actor
 		}
 		c, err := az.MachineCredentialInProject(ctx, scope, id)
 		if errors.Is(err, domain.ErrNotFound) {
-			// Absent in this project. Gone from the instance, it holds no authority;
-			// held by any other account, it is outside the item and stays live.
-			elsewhere, err := az.MachineCredentialExistsInInstance(ctx, id)
-			if err == nil && elsewhere {
-				err = domain.ErrNotFound
-			}
-			return err
+			return absent()
 		}
 		if err != nil {
 			return err
