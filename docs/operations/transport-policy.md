@@ -144,8 +144,12 @@ are pending owner confirmation). Operator guide:
   in the server audit trail, like the client profile downgrade.
 - Remotes paired under protocol v1, and remotes added with a static credential,
   keep their classical pins. A listener that serves the ML-DSA chain for the name
-  such a peer dials breaks that pin. Pairing protocol v2 (DEC-13) authenticates
-  with the pairing key instead.
+  such a peer dials breaks that pin.
+- Pairing protocol v2 (DEC-13) authenticates later connections with the pairing
+  key. Redemption still checks the invitation's pin, and the invitation pins the
+  chain the origin serves to Hikyo's own pairing client: the ML-DSA chain when it
+  covers the origin name. An invitation created before that chain was added fails
+  to redeem; create a new one.
 
 ## Reverse proxy in front of Hikyo
 

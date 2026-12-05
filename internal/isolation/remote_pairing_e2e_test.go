@@ -12,7 +12,9 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"log"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -35,6 +37,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
+	"github.com/Hikyo-Org/hikyo/internal/tlstest"
 )
 
 // This harness serves the real router, authorizer, datastore and directory.
@@ -1253,6 +1256,55 @@ func TestRemotePairingRestoreEpochSupportsHistoricalAbsentTables(t *testing.T) {
 			return err
 		}); err != nil {
 			t.Fatalf("pre-pairing schema restore epoch: %v", err)
+		}
+	})
+}
+
+// The serving listener holds two chains (DEC-23) and gives Hikyo's own client
+// the ML-DSA-65 one, for both the identity probe and the redemption.
+func TestRemotePairingDualChainListener(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		serving := newPairingInstance(t, db, nil)
+		classical := tlstest.NewChain(t, tlstest.ECDSA, tlstest.ECDSA, "localhost")
+		pq := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65, "localhost")
+		peer := httptest.NewUnstartedServer(serving.handler)
+		// httptest adds its own certificate, so the selector runs only with a
+		// server name: the origin below must be a name, not an address.
+		peer.TLS = &tls.Config{GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			if hello.SupportsCertificate(&pq.Pair) == nil {
+				return &pq.Pair, nil
+			}
+			return &classical.Pair, nil
+		}}
+		peer.Config.ErrorLog = log.New(io.Discard, "", 0)
+		peer.StartTLS()
+		t.Cleanup(peer.Close)
+		target, err := url.Parse(peer.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		origin := "https://" + net.JoinHostPort("localhost", target.Port())
+		serving.service.Origin = origin
+		serving.service.ResolveSPKIPin = func(ctx context.Context) (string, error) {
+			return serving.remotes.Fetch.PairingSPKIPin(ctx, origin, classical.Leaf, pq.Leaf)
+		}
+		if _, err := serving.remotes.Fetch.PairingSPKIPin(t.Context(), origin, classical.Leaf); err == nil {
+			t.Fatal("probe trusting only the classical leaf verified the ML-DSA-65 chain")
+		}
+		viewer := newPairingInstance(t, secondPairingDB(t, db.Engine()), nil)
+		prepared, err := viewer.service.Prepare(t.Context(), service.LocalPrincipal(root), service.PreparePairingRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		created := serving.invite(t, prepared.Phrase)
+		if created.Invite.SPKIPin != remotefetch.SPKIFingerprint(pq.Leaf) {
+			t.Fatal("invitation did not pin the ML-DSA-65 leaf")
+		}
+		if _, err := viewer.service.Pair(t.Context(), service.LocalPrincipal(root), service.PairRemoteRequest{Name: "dual-chain", RequesterState: prepared.RequesterState, InviteBundle: created.InviteBundle}); err != nil {
+			t.Fatalf("redeem against the dual-chain listener: %v", err)
+		}
+		if n := queryInt(t, viewer.db, "SELECT COUNT(*) FROM remotes"); n != 1 {
+			t.Fatal("pairing committed no remote card")
 		}
 	})
 }

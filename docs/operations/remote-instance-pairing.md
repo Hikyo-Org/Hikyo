@@ -73,22 +73,29 @@ do not accept a separate origin or fingerprint.
 
 Hikyo verifies the configured public endpoint's certificate chain and hostname
 over a bounded TLS connection and derives the fingerprint from the actual peer
-certificate. Its currently loaded native certificate can also anchor trust
-when valid for that hostname, supporting self-signed native HTTPS. This avoids
-assuming that an internal certificate identifies a TLS-terminating proxy.
-No HTTP request or pairing secret
+certificate. Its currently loaded native certificates (primary and ML-DSA-65)
+can also anchor trust when valid for that hostname, supporting self-signed native
+HTTPS. This avoids assuming that an internal certificate identifies a
+TLS-terminating proxy. No HTTP request or pairing secret
 is sent during discovery. A configured directory egress proxy is honored.
 Discovery runs only after an administrator creates an invitation; opening the
 panel, listing invitations, preparing a request, or starting Hikyo does not probe.
+
+Discovery and redemption are both made by Hikyo's own client, so a listener with
+an [ML-DSA-65 chain](../site/src/content/docs/docs/configuration.mdx) covering
+the origin name gives both that chain, and the invitation pins its key. An
+invitation created before the chain was added fails to redeem; create a new one.
 
 If the server cannot reach its own public endpoint to discover the certificate,
 set `HIKYO_PAIRING_SPKI_PIN` in instance settings through the existing
 configuration validation and Apply workflow. This optional setting is the trusted
 fingerprint of the external HTTPS endpoint, applies to new invitations, and takes
 precedence over automatic resolution. Remove it to resume discovery. It does not
-make a TLS-terminating proxy pairable. The fingerprint is checked when the
-invitation is redeemed; later v2 directory fetches are authenticated by the
-pairing key instead, so a changed certificate does not require pairing again.
+make a TLS-terminating proxy pairable. When an ML-DSA-65 chain covers the origin
+name, the fingerprint must be that of the ML-DSA-65 leaf. The fingerprint is
+checked when the invitation is redeemed; later v2 directory fetches are
+authenticated by the pairing key instead, so a changed certificate does not
+require pairing again.
 
 Upgrading an existing managed instance adds the optional fingerprint declaration
 without setting a value. Automatic discovery remains the default, and any
@@ -107,7 +114,8 @@ openssl x509 -in serving-certificate.pem -pubkey -noout |
 ```
 
 The result is a 44-character base64 fingerprint. Use the certificate deployed
-at the HTTPS endpoint the requester will reach.
+at the HTTPS endpoint the requester will reach: with an ML-DSA-65 chain covering
+that name, its leaf (this needs OpenSSL 3.5 or newer).
 
 Browser pairing state is held in memory and clears when the page is closed,
 the session changes, or preparation expires. Hidden disclosures can be shown

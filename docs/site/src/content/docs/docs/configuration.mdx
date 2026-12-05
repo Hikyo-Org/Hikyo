@@ -461,13 +461,16 @@ certificates share a name or address. It cannot see which names pinning clients
 dial, so disjoint certificates log nothing.
 
 **Give the ML-DSA chain its own DNS name unless every client that would receive it
-is ready.** Go clients offer ML-DSA by default. A CLI or paired instance that
-pins the primary key checks no names, so it receives the ML-DSA chain and fails
-the handshake on every name and address that chain covers, whether or not the
-primary certificate also covers it. A Go client that only trusts the public CAs
-fails the same way on a name or IP address the ML-DSA chain covers. This includes
-`compat` CLI entries that pin the primary key: delete and re-establish them
-against the ML-DSA chain.
+is ready.** Go clients offer ML-DSA by default. A CLI, or a remote paired under
+protocol v1 or added with a static credential, that pins the primary key checks
+no names, so it receives the ML-DSA chain and fails the handshake on every name
+and address that chain covers, whether or not the primary certificate also covers
+it. A Go client that only trusts the public CAs fails the same way on a name or IP
+address the ML-DSA chain covers. This includes `compat` CLI entries that pin the
+primary key: delete and re-establish them against the ML-DSA chain. A pairing
+invitation created after the chain is added pins the chain the origin serves to
+Hikyo's own client, which is the ML-DSA chain when it covers the origin name.
+Create a new invitation in place of one made earlier.
 
 Owned clients require the ML-DSA-65 chain, so forcing a connection down to the
 primary chain gains an attacker nothing:
@@ -479,8 +482,9 @@ primary chain gains an attacker nothing:
 - **Without an ML-DSA CA:** reach Hikyo over WireGuard with a pre-shared key.
   Hikyo does not configure or detect that tunnel.
 
-Browsers, `system-ca` clients and paired instances still authenticate the server
-classically.
+Browsers, `system-ca` clients, and remotes paired under protocol v1 or added with
+a static credential still authenticate the server classically. Remotes paired
+under protocol v2 authenticate each connection with the pairing key.
 
 ## Update notifications
 
