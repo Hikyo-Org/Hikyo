@@ -484,8 +484,18 @@ func TestEnvironmentNameWideningGatesMachines(t *testing.T) {
 			!slices.Equal(widening.Principals, confirm) {
 			t.Fatalf("unconfirmed delete widening a machine = %v, want a refusal naming it", err)
 		}
+		project := domain.Scope{Org: orgA, Project: prjA1}
+		if reachesProject(t, db, sa.Principal, project) {
+			t.Fatal("the machine reaches the project while qa is excepted")
+		}
 		if err := envs.DeleteConfirming(ctx, service.LocalPrincipal(identRevatr), qaScope, confirm); err != nil {
 			t.Fatalf("confirmed delete widening a machine without a window: %v", err)
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM environments WHERE id = '"+qa.ID+"'"); n != 0 {
+			t.Fatalf("a confirmed delete left qa: %d rows", n)
+		}
+		if !reachesProject(t, db, sa.Principal, project) {
+			t.Fatal("the machine does not reach the project after the confirmed delete")
 		}
 		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'rule.env_widening_confirmed' AND object_id = '"+qa.ID+"'"); n != 1 {
 			t.Fatalf("delete confirmations for the machine = %d, want 1", n)
@@ -562,6 +572,16 @@ func (m machineRace) rules(t *testing.T) int64 {
 	return queryInt(t, m.db, "SELECT COUNT(*) FROM rules WHERE principal_id = '"+string(m.machine)+"'")
 }
 
+// devName is the committed name of the raced environment.
+func (m machineRace) devName(t *testing.T) string {
+	t.Helper()
+	var name string
+	if err := m.db.PG().QueryRow(t.Context(), "SELECT name FROM environments WHERE id = $1", string(m.dev.Env)).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
 // failedClosed fails t unless exactly one side committed and the other was
 // refused by its own gate: the rename for want of confirmation, or the
 // create for want of reauthentication.
@@ -578,12 +598,18 @@ func (m machineRace) failedClosed(t *testing.T, created, renamed error) {
 		if n := m.rules(t); n != 1 || reachesEnv(t, m.db, m.machine, m.dev) {
 			t.Fatalf("after a refused rename the machine holds %d rules, or reaches dev", n)
 		}
+		if name := m.devName(t); name != "dev" {
+			t.Fatalf("after a refused rename the environment is named %q, want dev", name)
+		}
 	case renamed == nil:
 		if !errors.Is(created, service.ErrReauthRequired) {
 			t.Fatalf("create after the rename = %v, want ErrReauthRequired", created)
 		}
 		if n := m.rules(t); n != 0 || reachesEnv(t, m.db, m.machine, m.dev) {
 			t.Fatalf("after a refused create the machine holds %d rules, or reaches the renamed environment", n)
+		}
+		if name := m.devName(t); name != "staging" {
+			t.Fatalf("after a committed rename the environment is named %q, want staging", name)
 		}
 	default:
 		t.Fatalf("both refused: create %v, rename %v", created, renamed)
@@ -1038,8 +1064,8 @@ func TestDefinitionsApplyEnvironmentNameWidening(t *testing.T) {
 	})
 }
 
-// reachesProject reports whether p's rules, as the chokepoint reads them,
-// reach See at project level: every environment of it.
+// reachesProject reports whether p's rules, a person's or a machine's, as
+// the chokepoint reads them, reach See at project level: every environment.
 func reachesProject(t *testing.T, db *store.DB, p domain.PrincipalID, project domain.Scope) bool {
 	t.Helper()
 	resolver := authn.NewSQLite(db.SQLiteRead())
@@ -1050,6 +1076,11 @@ func reachesProject(t *testing.T, db *store.DB, p domain.PrincipalID, project do
 	if err != nil {
 		t.Fatal(err)
 	}
+	machine, err := resolver.MachineRules(t.Context(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules = append(rules, machine...)
 	return slices.ContainsFunc(rules, func(r domain.Rule) bool { return r.Reaches(domain.CapRead, domain.LevelProject, project, nil) })
 }
 
@@ -1624,14 +1655,20 @@ func TestDefinitionsApplyGatesEachMachineOnce(t *testing.T) {
 			!strings.Contains(err.Error(), "env_prod") || !errors.As(err, &detail) || strings.Contains(detail.SafeDetail(), "rename it") {
 			t.Fatalf("apply under a window over dev alone = %v, want ErrReauthRequired over env_prod", err)
 		}
-		// A single-decision window: a second validation over env_prod would
-		// be refused with ErrReauthWindowSpent, so the plan gates once.
+		// Single-decision windows over both environments, replacing the
+		// session's reusable one over dev: a second validation over either
+		// would be refused with ErrReauthWindowSpent, so the plan gates once,
+		// and an unconsumed window shows an environment the gate skipped.
+		execRaw(t, db, "DELETE FROM reauth_windows WHERE id = 'raw_"+string(identRevatr)+"_"+string(envA1)+"'")
+		openSingleDecisionWindow(t, db, identRevatr, "rw_plan_dev", envA1)
 		openSingleDecisionWindow(t, db, identRevatr, "rw_plan_prod", "env_prod")
 		if _, err := svc.Apply(ctx, windows, f.scope(), plan.ID, service.ApplyOptions{ConfirmWidening: []domain.PrincipalID{sa.Principal}}); err != nil {
 			t.Fatalf("confirmed apply widening a machine twice: %v", err)
 		}
-		if n := queryInt(t, db, "SELECT COUNT(*) FROM reauth_windows WHERE id = 'rw_plan_prod' AND consumed_at IS NOT NULL"); n != 1 {
-			t.Fatalf("the plan's decision over env_prod was consumed %d times, want 1", n)
+		for _, id := range []string{"rw_plan_dev", "rw_plan_prod"} {
+			if n := queryInt(t, db, "SELECT COUNT(*) FROM reauth_windows WHERE id = '"+id+"' AND consumed_at IS NOT NULL"); n != 1 {
+				t.Fatalf("the plan's decision %s was consumed %d times, want 1", id, n)
+			}
 		}
 		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'identity.grant_widened' AND object_id = '"+string(sa.Principal)+"'"); n != 1 {
 			t.Fatalf("identity.grant_widened rows for the machine = %d, want 1", n)
