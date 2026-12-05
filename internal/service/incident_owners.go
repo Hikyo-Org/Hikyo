@@ -240,6 +240,12 @@ func (s *Incidents) containAccount(ctx context.Context, w ownerRun, target domai
 		owning = domain.OrgID(org)
 	}
 	if _, err := authorizeIncidentOp(ctx, w.az, w.caller, owning); err != nil {
+		if owning != "" && errors.Is(err, domain.ErrNotFound) {
+			// The org is the one the footprint just read in this transaction, so the
+			// masked not found is a refusal: an account incident's account that moved
+			// to an org the operator does not hold is blocked, like one across orgs.
+			err = fmt.Errorf("%w: the account's org refused the incident", domain.ErrUnauthorized)
+		}
 		return OwnerUnconfirmed, err
 	}
 	if restricted {

@@ -211,6 +211,35 @@ func TestIncidentOwnerRefusesLastManager(t *testing.T) {
 	})
 }
 
+// An account incident whose account's footprint has moved, since the listing, to
+// one other org that the operator does not hold. The containment's authorization
+// at that org is refused with a masked not found, but the org is the one the
+// footprint just read, so the item is blocked, as for a footprint across several
+// orgs, never unknown. Nothing is written to the account.
+func TestIncidentAccountContainBlocksAFootprintMovedToAnotherOrg(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		v, err := w.svc.Open(t.Context(), w.as(incResponder), service.IncidentTarget{Kind: domain.IncidentScopeAccount, Principal: incTarget})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Incident.OrgID != orgA {
+			t.Fatalf("incident org = %q, want org_a", v.Incident.OrgID)
+		}
+		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id IN (SELECT id FROM grants WHERE principal_id='`+string(incTarget)+`')`)
+		execRaw(t, db, `DELETE FROM grants WHERE principal_id='`+string(incTarget)+`'`)
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_it_moved', '`+string(incTarget)+`', 'read', 'org_b', `+ts+`)`)
+		res, err := w.callOwnerErr(t, incResponder, v.Incident.ID, domain.OwnerAccountContain, domain.ObjectKindAccount, string(incTarget), "org_a")
+		if res != service.OwnerBlocked || err != nil {
+			t.Errorf("containing an account moved to another org = %v, %v; want blocked", res, err)
+		}
+		if s := w.containmentState(t, incTarget); s == "contained" {
+			t.Errorf("a refused containment contained the account")
+		}
+	})
+}
+
 // ---- rotation.halt (#1471) -------------------------------------------------
 
 type rotationIncident struct {
