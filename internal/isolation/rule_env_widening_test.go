@@ -13,6 +13,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/localsocket"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/authn"
@@ -1981,6 +1982,115 @@ func TestEnvironmentRenameConfirmsManageAccessGain(t *testing.T) {
 		}
 		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'rule.env_widening_confirmed' AND object_id = '"+string(envProd)+"'"); n != 1 {
 			t.Fatalf("rename confirmations = %d, want 1", n)
+		}
+	})
+}
+
+// stampStepUp starts the instance step-up window of session id now.
+func stampStepUp(t *testing.T, db *store.DB, id string) {
+	t.Helper()
+	if err := tx.Write(t.Context(), db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+		return az.StampSessionStepUp(ctx, id, time.Now().UTC())
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Confirming a widening is a check of the caller's own authority, so an
+// instance-scoped manage-members grant counts only in a stepped-up session
+// (DEC-24): before the step-up the renamer learns only the count and cannot
+// confirm, after it the refusal names the gainer and the confirmation lands.
+func TestEnvironmentRenameConfirmNeedsSteppedUpInstanceAuthority(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := localsocket.WithPublic(t.Context(), false)
+		setInstanceStepUp(t, db, true)
+		const renamer, holder = domain.PrincipalID("usr_surenamer"), domain.PrincipalID("usr_suguard")
+		for _, p := range []domain.PrincipalID{renamer, holder} {
+			execRaw(t, db, "INSERT INTO principals (id, kind, created_at) VALUES ('"+string(p)+"', 'human', "+ts+")")
+		}
+		for _, c := range []string{"definitions-edit", "read", "edit", "publish"} {
+			execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_sur_"+c+"', '"+string(renamer)+"', '"+c+"', 'org_a', NULL, NULL, "+ts+")")
+		}
+		// The renamer's only manage-members is instance-scoped.
+		execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_sur_mm', '"+string(renamer)+"', 'manage-members', NULL, NULL, NULL, "+ts+")")
+		if _, err := (&service.Rules{DB: db}).Create(ctx, service.LocalPrincipal(orgAdmin), service.RuleSpec{Target: holder, Capability: domain.CapManageMembers, Org: orgA,
+			Where: domain.Where{Projects: []domain.ProjectID{prjA1}, EnvMode: domain.AxisAll, EnvNames: []string{"prod"}, KeyMode: domain.AxisAll}}); err != nil {
+			t.Fatalf("all-except-prod Manage rule: %v", err)
+		}
+		const session = "ses_surenamer"
+		caller := service.Bearer(cliSessionFor(t, db, renamer, session))
+		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db), Auth: authWithWindow(db)}
+		prod := envScope(envProd)
+		confirmations := func() int64 {
+			return queryInt(t, db, "SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'rule.env_widening_confirmed' AND object_id = '"+string(envProd)+"'")
+		}
+		var widening *service.EnvWideningError
+		if _, err := envs.RenameConfirming(ctx, caller, prod, "x", nil, nil); !errors.As(err, &widening) || widening.Count != 1 || len(widening.Principals) != 0 || len(widening.Gains) != 0 {
+			t.Fatalf("rename before the step-up = %v, want a refusal giving only the count", err)
+		}
+		if _, err := envs.RenameConfirming(ctx, caller, prod, "x", nil, []domain.PrincipalID{holder}); !errors.As(err, &widening) {
+			t.Fatalf("confirmed rename before the step-up = %v, want the widening refusal", err)
+		}
+		if n := confirmations(); n != 0 {
+			t.Fatalf("confirmations before the step-up = %d, want 0", n)
+		}
+		stampStepUp(t, db, session)
+		if _, err := envs.RenameConfirming(ctx, caller, prod, "x", nil, nil); !errors.As(err, &widening) || !slices.Equal(widening.Principals, []domain.PrincipalID{holder}) {
+			t.Fatalf("rename after the step-up = %v, want a refusal naming %s", err, holder)
+		}
+		if _, err := envs.RenameConfirming(ctx, caller, prod, "x", nil, []domain.PrincipalID{holder}); err != nil {
+			t.Fatalf("confirmed rename after the step-up: %v", err)
+		}
+		if n := confirmations(); n != 1 {
+			t.Fatalf("confirmations after the step-up = %d, want 1", n)
+		}
+	})
+}
+
+// The machine widening gate's manage-identities conjunct is the caller's own
+// authority too: an instance-scoped manage-identities grant passes it only in
+// a stepped-up session (DEC-24).
+func TestEnvironmentNameWideningMachineGateNeedsSteppedUpInstanceAuthority(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		identityFixtures(t, db)
+		ctx := localsocket.WithPublic(t.Context(), false)
+		setInstanceStepUp(t, db, true)
+		execRaw(t, db, `UPDATE projects SET machine_reveal = TRUE WHERE id = 'prj_a1'`)
+		for _, c := range []string{"definitions-edit", "read", "edit", "publish"} {
+			execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_idr_"+c+"', 'usr_idrev', '"+c+"', 'org_a', 'prj_a1', NULL, "+ts+")")
+		}
+		execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_idr_reveal_prj', 'usr_idrev', 'reveal', 'org_a', 'prj_a1', NULL, "+ts+")")
+		sa, err := identitySvc(db).CreateServiceAccount(ctx, service.LocalPrincipal(identAdmin), prjScope(), "named-reader", domain.ClassAutomation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_named_reveal', '"+string(sa.Principal)+"', 'reveal', 'org_a', 'prj_a1', NULL, "+ts+")")
+		if _, err := (&service.Rules{DB: db, Auth: authWithWindow(db)}).Create(ctx, service.LocalPrincipal(identAdmin), service.RuleSpec{
+			Target: sa.Principal, Capability: domain.CapRead, Org: orgA,
+			Where: domain.Where{Projects: []domain.ProjectID{prjA1}, EnvMode: domain.AxisOnly, EnvNames: []string{"staging"}, KeyMode: domain.AxisAll}}); err != nil {
+			t.Fatalf("named rule: %v", err)
+		}
+		// The renamer's only manage-identities is instance-scoped.
+		execRaw(t, db, "UPDATE grants SET org_id = NULL, project_id = NULL WHERE id = 'g_idr_mi'")
+		var windowed []domain.EnvID
+		for _, id := range strings.Fields(queryStrings(t, db, "SELECT id || ' ' FROM environments WHERE project_id = 'prj_a1' ORDER BY id")) {
+			windowed = append(windowed, domain.EnvID(id))
+		}
+		windows := service.Bearer(sessionWithWindows(t, db, identRevatr, windowed...))
+		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db), Auth: authWithWindow(db)}
+		dev, confirm := envScope(envA1), []domain.PrincipalID{sa.Principal}
+		if _, err := envs.RenameConfirming(ctx, windows, dev, "staging", nil, confirm); !errors.Is(err, service.ErrDisclosureAuthority) {
+			t.Fatalf("rename widening a machine before the step-up = %v, want ErrDisclosureAuthority", err)
+		}
+		if reachesEnv(t, db, sa.Principal, dev) {
+			t.Fatal("a refused rename widened the machine")
+		}
+		stampStepUp(t, db, "ses_"+string(identRevatr))
+		if _, err := envs.RenameConfirming(ctx, windows, dev, "staging", nil, confirm); err != nil {
+			t.Fatalf("rename widening a machine after the step-up: %v", err)
+		}
+		if !reachesEnv(t, db, sa.Principal, dev) {
+			t.Fatal("the machine does not reach the renamed environment")
 		}
 	})
 }
