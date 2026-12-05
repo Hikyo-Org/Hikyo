@@ -303,6 +303,10 @@ diagnostics:
                                                  report health or JSON collection evidence
   hikyo update channel stable|nightly|off           choose local release track
   hikyo update check                                check the selected release track now
+      Releases rest on classical signatures only unless HIKYO_RELEASE_TRUST=strict
+      or a PQ root is pinned. Confirm a PQ root fingerprint or the SHA-256 of a
+      release-manifest.json in person, by voice, on print or over a
+      PQ-authenticated channel; online channels alone do not authenticate it.
 
 hierarchy:
   hikyo org list [--origin manual|registration] [-o table|json]

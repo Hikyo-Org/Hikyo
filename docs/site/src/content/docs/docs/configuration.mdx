@@ -387,6 +387,27 @@ release-source outage does not stop the server.
 `HIKYO_DEV_ADMISSION_PER_IP_PER_MINUTE` is for development only. A production
 server refuses to start when it is present.
 
+## Release trust
+
+These settings decide what Hikyo needs before it installs, updates to, or starts
+a release. They are bootstrap settings read from the local environment. Nothing
+downloaded, and no managed configuration, can set them.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `HIKYO_RELEASE_TRUST` | `compat` | `compat` accepts classically signed releases and logs a warning. `strict` also needs a post-quantum verification or an approved SHA-256. A pinned PQ root implies `strict` and refuses `compat`. |
+| `HIKYO_PQ_ROOT_FILE` | unset | Path to the PQ root document you pinned. Its three recovery public keys sit in the same directory. |
+| `HIKYO_PQ_ROOT_SHA256` | unset | Fingerprint of that file: the lowercase SHA-256 of the whole root document. Required together with the file. |
+| `HIKYO_PQ_EVIDENCE_DIR` | unset | Local directory holding PQ signature sets. Needs a pinned root. A path that is not a readable directory is refused. |
+| `HIKYO_RELEASE_APPROVED_SHA256` | unset | Comma-separated SHA-256 values of `release-manifest.json` files you approve while no PQ signature exists for them. At most 64. Needs `strict`. |
+
+Invalid or incomplete settings stop the server and every command that reads them.
+See [release trust during upgrades](/docs/upgrades/#release-trust) for how the
+checks work, what they do not cover, and how to confirm a fingerprint or digest.
+
+No production PQ root or PQ signer exists yet. Until one is announced, `strict`
+works only with approved digests.
+
 ## Backup policy
 
 | Variable | Meaning |

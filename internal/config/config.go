@@ -54,6 +54,17 @@ type PostgresStorage struct {
 	Node       string
 }
 
+// ReleaseTrustSettings are the release-trust variables as read, unvalidated:
+// config is a leaf, so callers convert to releasetrust.ReleaseTrustSettings
+// (the conversion breaks the build if the fields drift) and validate there.
+type ReleaseTrustSettings struct {
+	Mode           string // HIKYO_RELEASE_TRUST
+	PQRootFile     string // HIKYO_PQ_ROOT_FILE
+	PQRootSHA256   string // HIKYO_PQ_ROOT_SHA256
+	PQEvidenceDir  string // HIKYO_PQ_EVIDENCE_DIR
+	ApprovedSHA256 string // HIKYO_RELEASE_APPROVED_SHA256
+}
+
 // UpgradeConfiguration holds installation paths, public evidence and the
 // dedicated scratch database connection. Private custody keys stay in the vault.
 type UpgradeConfiguration struct {
@@ -76,6 +87,9 @@ type Config struct {
 	ManagedInputs     map[string]string
 	ManagedNodeInputs map[string]string
 	Upgrade           UpgradeConfiguration
+	// ReleaseTrust is the operator's local release-trust posture (DEC-14). It is
+	// bootstrap-only: nothing managed or downloaded may set a trust anchor.
+	ReleaseTrust ReleaseTrustSettings
 	// Applied upgrade selection is external bootstrap metadata, never user paths.
 	UpgradeSource         string
 	UpgradeMaterialDigest string
@@ -321,6 +335,11 @@ var knownEnv = map[string]bool{
 	"HIKYO_TRUSTED_PROXY_CIDRS":              true,
 	"HIKYO_ROOT_KEY_FILE":                    true,
 	"HIKYO_ROOT_KEY":                         true,
+	"HIKYO_RELEASE_TRUST":                    true,
+	"HIKYO_PQ_ROOT_FILE":                     true,
+	"HIKYO_PQ_ROOT_SHA256":                   true,
+	"HIKYO_PQ_EVIDENCE_DIR":                  true,
+	"HIKYO_RELEASE_APPROVED_SHA256":          true,
 	"HIKYO_UPGRADE_BUNDLE":                   true,
 	"HIKYO_UPGRADE_UNATTENDED":               true,
 	"HIKYO_UPGRADE_SCRATCH_POSTGRES_DSN":     true,
@@ -460,6 +479,13 @@ func loadWithOptions(subcommand string, args []string, getenv func(string) strin
 	}
 
 	cfg := &Config{
+		ReleaseTrust: ReleaseTrustSettings{
+			Mode:           getenv("HIKYO_RELEASE_TRUST"),
+			PQRootFile:     getenv("HIKYO_PQ_ROOT_FILE"),
+			PQRootSHA256:   getenv("HIKYO_PQ_ROOT_SHA256"),
+			PQEvidenceDir:  getenv("HIKYO_PQ_EVIDENCE_DIR"),
+			ApprovedSHA256: getenv("HIKYO_RELEASE_APPROVED_SHA256"),
+		},
 		Upgrade: UpgradeConfiguration{
 			Unattended:            *unattended,
 			ScratchPostgresDSN:    getenv("HIKYO_UPGRADE_SCRATCH_POSTGRES_DSN"),
