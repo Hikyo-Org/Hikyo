@@ -7,7 +7,9 @@ def expected_codes:
    "restore-drill", "retention-prune", "root-escrow", "root-rotation", "rotation"] | sort;
 
 (.status == (if $volume_severity == "error" then "error" else "warning" end)) and
-([.findings[].code] | sort == expected_codes) and
+# $listener is "tls" or "plaintext": listener-tls-profile is required exactly
+# where the native listener serves TLS.
+([.findings[].code] | sort == (expected_codes + (if $listener == "tls" then ["listener-tls-profile"] else [] end) | sort)) and
 all(.findings[];
   (.provider == "-") and
   (.message | type == "string" and length > 0) and

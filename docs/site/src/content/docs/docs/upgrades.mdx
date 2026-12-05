@@ -37,6 +37,32 @@ diagnostics report the instance as degraded. To move to strict, follow
 `docs/operations/config-rollout-authority.md` in the repository. See
 [Configuration rollouts](/docs/configuration-rollouts/).
 
+## TLS profile upgrade notes
+
+New installs now default to `strict` TLS (TLS 1.3 and `X25519MLKEM768`). An
+upgraded instance keeps `compat` and now logs a warning at each start.
+
+**Operator action, before 2027-06-02 (UTC):**
+
+1. Confirm every client and proxy of the listener supports TLS 1.3 with
+   `X25519MLKEM768`.
+2. Publish and Apply `HIKYO_TLS_PROFILE=strict` through
+   [managed configuration](/docs/managed-configuration/), or set it in the
+   environment on an instance that has not adopted managed configuration.
+3. Run `hikyo doctor` and check the `listener-tls-profile` finding.
+
+From that date the finding is `warn` and reads as degraded. Nothing is
+refused.
+
+Other changes:
+
+- A new CLI trust entry for an `https` origin is written `strict`. Established
+  entries do not change. If the origin sits behind a proxy without hybrid TLS,
+  establish it with `--tls-profile compat`.
+- The MCP Compose reference now uses TLS between the proxy and Hikyo and limits
+  the proxy to TLS 1.3. It needs three new backend certificate files; see
+  [MCP](/docs/mcp/#docker-compose).
+
 ## MCP SDK upgrade notes
 
 The MCP server now uses Go SDK v1.9.0. Three things change for clients:

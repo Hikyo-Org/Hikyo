@@ -2163,7 +2163,7 @@ var operationTable = map[Operation]opSpec{
 	OpSelfConfigApply: {
 		class: ClassTenant, level: domain.LevelEnv, formula: Formula{{Cap: domain.CapInstanceConfig, At: domain.LevelNone}, {Cap: domain.CapRead, At: domain.LevelEnv}, {Cap: domain.CapPublish, At: domain.LevelEnv}},
 		storeOps: map[StoreOp]bool{StoreSelfConfigBinding: true, StoreSelfConfigRollout: true, StoreSelfConfigPutRollout: true, StoreSelfConfigNextRolloutSequence: true, StoreSelfConfigJobs: true, StoreSelfConfigJob: true, StoreSelfConfigJobByIdempotencyKey: true, StoreSelfConfigNodes: true, StoreSelfConfigBeginJob: true, StoreSelfConfigCommitJob: true, StoreSelfConfigFinishJob: true, StoreSnapshotsAtRevision: true, StoreAuditTenantInsert: true},
-		events:   []audit.EventType{audit.EventSelfConfigDeploymentRestoreRequested, audit.EventSelfConfigApplyRequested, audit.EventSelfConfigTargetCommitted, audit.EventSelfConfigResumed},
+		events:   []audit.EventType{audit.EventSelfConfigDeploymentRestoreRequested, audit.EventSelfConfigApplyRequested, audit.EventSelfConfigTargetCommitted, audit.EventSelfConfigResumed, audit.EventTransportTLSDowngraded},
 	},
 	OpSelfConfigTest: {
 		class: ClassTenant, level: domain.LevelEnv, formula: Formula{{Cap: domain.CapInstanceConfig, At: domain.LevelNone}, {Cap: domain.CapRead, At: domain.LevelEnv}},
@@ -6057,6 +6057,8 @@ var systemSiteEvents = map[SystemSite][]audit.EventType{
 		audit.EventTransitKeyRotated, audit.EventTransitKeyDestroyed,
 		// Personal values deleted by the retention sweep (#1235).
 		audit.EventPersonalValueDeleted,
+		// A boot whose environment selects compat TLS over a strict install default (#1127).
+		audit.EventTransportTLSDowngraded,
 	},
 }
 

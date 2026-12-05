@@ -24,6 +24,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/localsocket"
 	"github.com/Hikyo-Org/hikyo/internal/securefile"
+	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
 // The local trust store (api-cli-surface ADR § Context model).
@@ -369,8 +370,41 @@ func CanonicalOrigin(raw string) (string, error) { return clienttrust.CanonicalO
 // SPKIFingerprint is base64(sha256(SubjectPublicKeyInfo)); see clienttrust.
 func SPKIFingerprint(cert *x509.Certificate) string { return clienttrust.SPKIFingerprint(cert) }
 
-func inspectTLSIdentity(parent context.Context, origin string, timeout time.Duration, trustMode TLSMode) (string, error) {
-	return clienttrust.InspectIdentity(parent, origin, timeout, trustMode)
+func inspectTLSIdentity(parent context.Context, origin string, timeout time.Duration, trustMode TLSMode, profile TLSProfile) (string, error) {
+	return clienttrust.InspectIdentity(parent, origin, timeout, trustMode, profile)
+}
+
+// newEntryProfile is the profile a trust entry is written with. An explicit
+// choice wins. An origin already established keeps what it records, so an
+// existing install is never flipped. A new HTTPS origin is written strict
+// (#1127, DEC-05 amended): the choice is persisted here, not inferred later.
+func newEntryProfile(store *TrustStore, entry TrustEntry) (TLSProfile, error) {
+	if entry.TLSProfile != "" || !strings.HasPrefix(entry.Origin, "https://") {
+		return entry.TLSProfile, nil
+	}
+	entries, err := store.Load()
+	if err != nil {
+		return "", err
+	}
+	if prior, ok := entries[entry.Name]; ok && sameOrigin(prior.Origin, entry.Origin) {
+		return prior.TLSProfile, nil
+	}
+	// Entries for one origin may disagree. Map order must not pick: the
+	// strictest recorded wins, then an explicit compat over an unrecorded one.
+	established, recorded := false, TLSProfile("")
+	for _, prior := range entries {
+		if !sameOrigin(prior.Origin, entry.Origin) {
+			continue
+		}
+		established = true
+		if prior.TLSProfile == TLSProfile(tlspolicy.ProfileStrict) || recorded == "" {
+			recorded = prior.TLSProfile
+		}
+	}
+	if established {
+		return recorded, nil
+	}
+	return TLSProfile(tlspolicy.ProfileStrict), nil
 }
 
 func shortPin(pin string) string { return clienttrust.ShortPin(pin) }

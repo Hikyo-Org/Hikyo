@@ -31,9 +31,54 @@ Strict also does not cover a proxy or ingress terminator in front of Hikyo, the
 database, provider adapters, mail, federation, the update check or pairing. Those
 stay at `compat` (see the matrix in the handoff).
 
+## Install default (DEC-05 amended, 2026-12-04)
+
+| Install | Default | Persisted as |
+| --- | --- | --- |
+| New: initialized by a build with this change | `strict` | `instance_identity.tls_default_profile`, written only by fresh initialization, which proves the datastore is empty |
+| Existing: any datastore that ran migration 00100 without being freshly initialized | `compat` | the column default |
+
+- Nothing is inferred at boot. An unset `HIKYO_TLS_PROFILE` takes the persisted
+  default, and only on a listener with a certificate. This holds for the
+  environment before adoption and for an absent managed value after it. A
+  plaintext listener (loopback or trusted proxy) has no profile; if such a new
+  install adopts managed configuration, the seed records no profile (adoption
+  also records the current configuration migration, so a later upgrade does not
+  write `compat` into it). Adding a certificate then yields `strict`.
+- A new install that adopts while holding a certificate records `strict`
+  explicitly. A node without a certificate pair can then neither join nor drop
+  its certificate while `strict` is applied: it refuses with `the managed
+  configuration selects strict, but this node has no TLS certificate pair`. Give
+  that node a certificate pair.
+- A `compat` TLS listener logs a warning at each activation. From 2027-06-02
+  UTC (`tlspolicy.CompatDegradedAfter`) `hikyo doctor` reports
+  `listener-tls-profile` with severity `warn` and a `Degraded:` message. The
+  date is fixed until a first release exists, then moves to that release plus
+  180 days. Nothing is refused.
+- Selecting `compat` below `strict` is audited as
+  `transport.tls_profile_downgraded`: `source=managed_apply` with the deciding
+  principal (judged on effective profiles, so removing the key counts where the
+  install default is `compat`, or where an Apply without the key may remove a
+  node's certificate, including by removing or introducing the node document), or `source=environment` (system actor) at each boot of an
+  unadopted new install whose environment selects it. `cause` says what is
+  known: `profile_selected` (the effective profile becomes or is selected
+  `compat`), `certificate_removed` (a declared node loses its certificate while
+  the key is absent) or `certificate_unproven` (the certificate cannot be proven
+  kept: the node document was removed or introduced, or the previous policy
+  could not be read and the candidate's effective profile is not `compat`).
+  Host-authority recovery
+  and deployment restore that select an older `compat` revision (E-21) do not
+  emit it.
+- CLI trust entries: a new `https` entry is written `strict`
+  (`--tls-profile compat` is the downgrade). An established entry, and a second
+  name for an established origin, keeps what it records. The downgrade is local
+  to the client and is not in the server audit trail.
+- The operator client still has no per-instance field, so its default is
+  unchanged.
+
 ## The two profiles
 
-| | `compat` (default) | `strict` (opt-in) |
+| | `compat` (existing installs) | `strict` (new installs) |
 | --- | --- | --- |
 | TLS versions | 1.2 and 1.3, exactly as before | 1.3 only |
 | Groups | Go's defaults, exactly as before | exactly `X25519MLKEM768` |
@@ -41,8 +86,7 @@ stay at `compat` (see the matrix in the handoff).
 | Classical-only or TLS 1.2 peer | served | refused during the handshake, before any request byte or credential |
 | Claim | none | handshake confidentiality on this hop |
 
-`compat` is today's behavior and the default for every install, new or
-upgraded. An upgrade records `compat` explicitly (migration 6) and never raises
+`compat` is the behavior existing installs keep. An upgrade records `compat` explicitly (migration 6) and never raises
 the floor silently. Strict does not depend on `GODEBUG` or Go's defaults: it sets
 the version bounds and the group list explicitly, so `GODEBUG=tlsmlkem=0` or a
 toolchain change cannot widen what a strict hop accepts.
@@ -57,7 +101,7 @@ environment value is not read for policy, so a stale or invalid value does not
 stop startup; Hikyo logs a warning (`HIKYO_TLS_PROFILE in the environment is
 ignored`) when it differs from the adopted profile, without echoing it.
 
-Precedence: **managed > bootstrap > default `compat`.** The environment variable
+Precedence: **managed > bootstrap > persisted install default.** The environment variable
 only seeds the managed configuration at first adoption. After adoption, the
 adopted managed value decides, and a process environment value, `GODEBUG` or a
 per-request flag cannot relax it. Changing it is a managed change: edit the key
@@ -77,6 +121,25 @@ certificate and accepts the value; the refusal happens when a node applies it.
 Applying a profile change closes existing public connections even if the
 certificate is unchanged, so a classical keep-alive cannot outlive strict. The
 upgrade maintenance listener uses the same certificate and profile.
+
+## Reverse proxy in front of Hikyo
+
+The proxy is a separate hop that Hikyo cannot enforce or observe. The reference
+`deploy/mcp/nginx.conf`:
+
+- client leg: `ssl_protocols TLSv1.3` and `ssl_ecdh_curve X25519MLKEM768`.
+  This needs nginx built against **OpenSSL 3.5 or newer**. A client without
+  ML-KEM is refused. The commented `X25519MLKEM768:X25519` line is the compat
+  opt-in for such clients; their bearer tokens then cross a classical exchange.
+- backend leg: TLS 1.3, `proxy_ssl_conf_command Groups X25519MLKEM768`,
+  certificate verified against the supplied backend CA with the name `hikyo`.
+  The CA file must hold the full chain: the trusted root and every intermediate
+  (`proxy_ssl_verify_depth 4`).
+  Hikyo runs it with `HIKYO_TLS_PROFILE=strict`.
+
+If you run your own proxy and cannot give the backend TLS, keep the backend on a
+loopback address reachable only from the proxy on the same host. A plaintext
+backend on a shared network is outside the claim.
 
 ## Clients that call Hikyo
 
@@ -143,7 +206,7 @@ ADR and needs its own amendment (see remaining work).
    can be strict; confirm every client of the listener is on a build whose TLS
    stack offers `X25519MLKEM768` (Go 1.24 and later does by default). A
    browser or tool that does not will be refused.
-2. Keep `compat`. Verify the new binary on every node. The offline upgrade gate
+2. On an existing install keep `compat` while you inventory. Verify the new binary on every node. The offline upgrade gate
    runs migration 6, which writes `HIKYO_TLS_PROFILE=compat` into a new desired
    configuration revision; a binary older than this change refuses that revision
    because it does not know the key, as it does for earlier migrated keys. Binary
@@ -168,7 +231,9 @@ ADR and needs its own amendment (see remaining work).
 | Message contains | Cause |
 | --- | --- |
 | `HIKYO_TLS_PROFILE: profile must be compat or strict` | Unknown or mis-cased value |
-| `strict ... requires a TLS certificate pair` | Strict selected where the listener would serve plaintext |
+| `strict ... requires a TLS certificate pair` | Strict selected in the environment where the listener would serve plaintext |
+| `nodes disagree only on HIKYO_TLS_PROFILE` | HA adoption where the nodes seed different profiles: they select different values, or only some nodes of a new install have a certificate pair. Set the same `HIKYO_TLS_PROFILE` explicitly on every node (`compat` if any node serves plaintext), or, if no node sets it, give every node a certificate pair, then restart the nodes |
+| `the managed configuration selects strict, but this node has no TLS certificate pair` | An adopted or applied `strict` on a node without a certificate pair, including an HA node joining. Give the node a certificate pair |
 | `tls: no key exchanges supported by both client and server` | A classical-only peer met a strict hop |
 | `tls: client offered only unsupported versions` | A TLS 1.2 only peer met a strict hop |
 | `... does not match the pin recorded` | The SPKI pin check, unchanged and still enforced under strict |

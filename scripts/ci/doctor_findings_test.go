@@ -28,8 +28,8 @@ func TestDeploymentDoctorFindingContract(t *testing.T) {
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Fatal("deployment doctor acceptance coverage requires jq:", err)
 	}
-	for _, deployment := range []struct{ engine, volume string }{
-		{"sqlite", "ok"}, {"sqlite", "warn"}, {"sqlite", "error"}, {"postgres", "unknown"},
+	for _, deployment := range []struct{ engine, volume, listener string }{
+		{"sqlite", "ok", "plaintext"}, {"sqlite", "warn", "plaintext"}, {"sqlite", "error", "plaintext"}, {"postgres", "unknown", "tls"},
 	} {
 		for _, tc := range []struct {
 			name, changeCode, severity string
@@ -41,6 +41,7 @@ func TestDeploymentDoctorFindingContract(t *testing.T) {
 			{name: "retention missing", changeCode: "backup-retention", omit: true},
 			{name: "retention duplicate", changeCode: "backup-retention", duplicate: true},
 			{name: "unrelated failure", changeCode: "adapter-targets", severity: "error"},
+			{name: "listener profile disagrees with the listener", changeCode: "listener-tls-profile"},
 		} {
 			t.Run(deployment.engine+"/"+deployment.volume+"/"+tc.name, func(t *testing.T) {
 				report := ciDoctorReport{Status: "warning"}
@@ -68,12 +69,16 @@ func TestDeploymentDoctorFindingContract(t *testing.T) {
 						report.Findings = append(report.Findings, finding)
 					}
 				}
+				// Present exactly on a TLS listener; the disagreeing case inverts that.
+				if (deployment.listener == "tls") != (tc.changeCode == "listener-tls-profile") {
+					report.Findings = append(report.Findings, ciDoctorFinding{Provider: "-", Code: "listener-tls-profile", Severity: "ok", Message: "measured fixture finding"})
+				}
 				raw, err := json.Marshal(report, jsonwire.Stable)
 				if err != nil {
 					t.Fatal(err)
 				}
 				cmd := exec.CommandContext(t.Context(), "jq", "-e", "--arg", "engine", deployment.engine,
-					"--arg", "volume_severity", deployment.volume, "-f", filepath.Join(repositoryRoot(t), "scripts/ci/assert-doctor-findings.jq"))
+					"--arg", "volume_severity", deployment.volume, "--arg", "listener", deployment.listener, "-f", filepath.Join(repositoryRoot(t), "scripts/ci/assert-doctor-findings.jq"))
 				cmd.Stdin = bytes.NewReader(raw)
 				output, err := cmd.CombinedOutput()
 				if (err == nil) != tc.allowed || strings.TrimSpace(string(output)) != strconv.FormatBool(tc.allowed) {

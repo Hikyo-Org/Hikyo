@@ -348,7 +348,8 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// checks on the empty cli_reauth_handoffs), 00098 (access reauth handoff
 	// checks on the same table), 00099 (the all-projects rule mode, on the
 	// rules and rule_items tables the 00070 reversal drops whole) and 00100 (the
-	// install profile columns on instance_identity, dropped below) are on both
+	// install profile and TLS install default columns on instance_identity,
+	// dropped below) are on both
 	// engines.
 	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100)
 	if len(current.Entries) != len(legacy.Entries)+len(versions) || !slices.Equal(current.Entries[:len(legacy.Entries)], legacy.Entries) {
@@ -482,6 +483,8 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 			t.Fatal("legacy drill fixture cannot discard policy, privacy, configuration, ceremony, adapter finding, contact email, issuer trust, parameter, registration, delivery-target, SSH certificate, PKI, temporary-access, file-target, member-access-rule or manual-pairing evidence", query, err)
 		}
 	}
+	// Reverse 00100: the legacy schema predates the install default.
+	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN tls_default_profile")
 	// Reverse 00095 only after proving no lifecycle profile is configured. The
 	// secret's CHECK names the profile column, so it goes first.
 	drillExec(t, db, "ALTER TABLE oidc_providers DROP COLUMN lifecycle_secret")

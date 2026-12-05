@@ -389,6 +389,52 @@ A session keeps the absolute expiry it was created with, so a changed default
 does not shorten sessions that already exist. To end them, run
 `hikyo admin revoke-sessions --confirm` on the server host.
 
+## TLS profile
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `HIKYO_TLS_PROFILE` | `strict` on a new install with a TLS certificate pair, `compat` on an existing install | Native listener key-exchange policy. `strict` requires TLS 1.3 and the hybrid `X25519MLKEM768` group. `compat` allows TLS 1.2 and classical groups. |
+
+The default is chosen once, when the datastore is first initialized, and stored
+with the instance. Upgrading never changes it. A listener without a certificate
+serves plaintext and has no profile. A new install that adopts managed
+configuration while plaintext records no profile, so it serves `strict` as soon
+as a node has a certificate. After adoption the
+[managed value](/docs/managed-configuration/) decides; where that value is
+absent, the stored install default applies.
+
+On a new install that selected `strict` (every new install with a certificate),
+a node without a certificate pair cannot join: it refuses to start with
+`the managed configuration selects strict, but this node has no TLS certificate pair`.
+Give the joining node its own certificate pair (`HIKYO_TLS_CERT_FILE` and
+`HIKYO_TLS_KEY_FILE` before it joins, or its entry in the managed node
+configuration).
+
+A TLS listener on `compat` logs a warning at every start. From 2027-06-02 (UTC)
+`hikyo doctor` reports `listener-tls-profile` as degraded (`warn`). Hikyo never
+refuses a connection or a start for it.
+
+Selecting `compat` on a new install is an explicit downgrade. Use it only for a
+peer or proxy that cannot negotiate hybrid TLS. Applying it through managed
+configuration, or setting it in the environment before adoption, records the
+audit event `transport.tls_profile_downgraded`. So does an Apply that removes the
+key where the install default is `compat`, or that removes a node's certificate
+(or the node configuration that held it) while the key is absent. The event's
+`cause` is `profile_selected`, `certificate_removed` or, where the previous
+certificate or policy cannot be read to prove it, `certificate_unproven`.
+
+Check every client of the native listener before relying on `strict`: a client
+without `X25519MLKEM768` fails the handshake. That includes curl built against
+OpenSSL older than 3.5, the LibreSSL curl shipped with macOS, and proxies or
+load balancers on the same libraries. `curl -v` should report
+`X25519MLKEM768` for a successful connection.
+
+`strict` protects the key exchange only. Certificate authentication stays
+classical. A proxy in front of Hikyo is a separate hop with its own settings.
+
+New CLI trust entries for an `https` origin are also written `strict`. See
+[contexts](/docs/contexts/).
+
 ## Update notifications
 
 | Variable | Default | Meaning |

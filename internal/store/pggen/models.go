@@ -826,11 +826,12 @@ type InstanceConnection struct {
 }
 
 type InstanceIdentity struct {
-	ID               int32
-	Identity         string
-	CreatedAt        pgtype.Timestamptz
-	FreshInstall     bool
-	InstallProfileAt pgtype.Timestamptz
+	ID                int32
+	Identity          string
+	CreatedAt         pgtype.Timestamptz
+	FreshInstall      bool
+	InstallProfileAt  pgtype.Timestamptz
+	TlsDefaultProfile string
 }
 
 type Key struct {

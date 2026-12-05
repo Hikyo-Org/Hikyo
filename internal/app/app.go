@@ -287,7 +287,41 @@ func openKeyed(ctx context.Context, cfg *config.Config, log *slog.Logger, sc sto
 		// until `rotate-root-key --finalize` completes it.
 		log.Warn("root key rotation is UNFINISHED: the master is dual-wrapped under the old and new roots; run `hikyo rotate-root-key --verify` then `--finalize` to complete it")
 	}
+	if err := applyTLSInstallDefault(ctx, cfg, db); err != nil {
+		return nil, nil, err
+	}
 	return db, kr, nil
+}
+
+// applyTLSInstallDefault gives an unset HIKYO_TLS_PROFILE the choice persisted
+// at initialization. A listener without a certificate serves plaintext and has
+// no profile to raise; an explicit value always wins here, and an adopted
+// managed value outranks both later.
+func applyTLSInstallDefault(ctx context.Context, cfg *config.Config, db *store.DB) error {
+	installDefault, err := db.Coordination().TLSInstallDefault(ctx)
+	if err != nil {
+		return fmt.Errorf("boot: TLS install default: %w", err)
+	}
+	cfg.TLSInstallDefault = installDefault
+	// The server's bootstrap load defers node settings, certificate file included.
+	hasCertificate := cfg.TLSCertFile != "" || cfg.TLSCertPEM != "" || cfg.ManagedNodeInputs["HIKYO_TLS_CERT_FILE"] != ""
+	if installDefault == config.TLSProfileStrict && hasCertificate && schema.Normalize(cfg.ManagedInputs[config.TLSProfileKey]) == "" {
+		cfg.TLSProfile = config.TLSProfileStrict
+	}
+	return nil
+}
+
+// auditEnvironmentTLSDowngrade records an unadopted install whose environment
+// selects compat over a strict install default, on a listener that serves TLS.
+func auditEnvironmentTLSDowngrade(ctx context.Context, cfg *config.Config, db *store.DB) error {
+	if cfg.TLSInstallDefault != config.TLSProfileStrict || cfg.TLSProfile != config.TLSProfileCompat || cfg.TLSCertPEM == "" {
+		return nil
+	}
+	generation, err := db.Coordination().CurrentSelfConfigGeneration(ctx)
+	if err != nil || generation.Managed {
+		return err
+	}
+	return service.RecordTLSDowngradeAtBoot(ctx, db)
 }
 
 func logDatastorePoolSizes(log *slog.Logger, db *store.DB) {
@@ -401,6 +435,9 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	certificate, err := newManagedCertificate(cfg.TLSCertPEM, cfg.TLSKeyPEM, tlspolicy.Profile(cfg.TLSProfile))
 	if err != nil {
 		return nil, err
+	}
+	if err := auditEnvironmentTLSDowngrade(ctx, cfg, db); err != nil {
+		return nil, fmt.Errorf("boot: TLS downgrade audit: %w", err)
 	}
 	certificate.observeTo(log)
 	diagnostics.Printf(ctx, 1, "Preparing public and operational listeners")

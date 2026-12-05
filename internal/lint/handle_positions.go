@@ -15,6 +15,7 @@ const mcpFixtureDirectory = "scripts/acceptance/mcp-fixture/"
 
 var driverFiles = map[string]bool{
 	"internal/store/migrate/authorization_pending_indexes_test.go": true, // exact historical-schema fixture measures complete query plans and unchanged row/uniqueness behavior
+	"internal/service/transport_policy_test.go":                    true, // one write-pool UPDATE records the fixture instance as a new or existing TLS install before adoption
 	"internal/service/advisory_benchmark_test.go":                  true, // signed-admitted benchmark seeds isolated session/grant fixtures and counts actual driver transactions
 
 	artifactHarnessRuntimeFile:                                   true, // blackbox fixture creates/drops its owned disposable PostgreSQL database only
@@ -147,6 +148,7 @@ var driverFiles = map[string]bool{
 	"internal/app/security_rollback_store_test.go":                       true, // raw database/sql handle seeds and inspects rows for rollback-to-fenced-snapshot refusal tests
 	"internal/app/self_config_deployment_test.go":                        true, // one write-pool UPDATE of self_config_binding simulates a changed binding for bootstrap-deployment proof tests
 	"internal/app/self_config_topology_repair_test.go":                   true, // one read on the restored Postgres pool asserts coordination rows survive source repair after HA restore
+	"internal/app/tls_install_default_test.go":                           true, // records a live fixture instance as predating the TLS install default and counts downgrade audit rows on the served node
 	"internal/app/unattended_integration_test.go":                        true, // raw SQLite handle runs statements against the live fixture database for packaged unattended enrollment and upgrade acceptance
 	"internal/app/unattended_scratch_test.go":                            true, // pgx connection plants unowned data in the scratch database to prove unattended scratch reuse preserves it
 	"internal/conformance/privacy_content_test.go":                       true, // per-scope read-only counts through PG()/SQLiteRead assert privacy-masked content is absent at rest

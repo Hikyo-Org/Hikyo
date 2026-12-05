@@ -23,6 +23,7 @@ const (
 	// one per server boot while the Ed25519-only rollout authority is in effect.
 	EventConfigRolloutAuthorityCompat         EventType = "config_rollout.authority_compat"
 	EventSelfConfigMigrated                   EventType = "self_config.migrated"
+	EventTransportTLSDowngraded               EventType = "transport.tls_profile_downgraded"
 	EventSelfConfigResumed                    EventType = "self_config.resumed"
 	EventSelfConfigTargetCommitted            EventType = "self_config.target_committed"
 	EventSelfConfigRecovered                  EventType = "self_config.recovered"
@@ -1047,6 +1048,11 @@ var registry = map[EventType]TypeSpec{
 	},
 	EventSelfConfigMigrated: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{
 		"migration_version": {Kind: KindInt, Required: true, NonNegative: true}, "owner_instance_id": {Kind: KindString, Required: true}, "revision": {Kind: KindInt, Required: true, NonNegative: true}, "generation": {Kind: KindInt, Required: true, NonNegative: true},
+	}},
+	// A selected, or possibly unprotected, transport profile below strict (#1127).
+	EventTransportTLSDowngraded: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true, TrailTenant: true}, Schema: Schema{
+		"owner_instance_id": {Kind: KindString, Required: true}, "source": {Kind: KindString, Required: true, Enum: []string{"environment", "managed_apply"}},
+		"cause": {Kind: KindString, Required: true, Enum: []string{"profile_selected", "certificate_removed", "certificate_unproven"}},
 	}},
 	EventSelfConfigRecovered: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true, OutcomeFailure: true}, Trails: map[Trail]bool{TrailTenant: true}, Schema: Schema{"owner_instance_id": {Kind: KindString, Required: true}, "revision": {Kind: KindInt, Required: true, NonNegative: true}, "generation": {Kind: KindInt, Required: true, NonNegative: true}}},
 	EventSelfConfigStatusRead: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true, OutcomeFailure: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{

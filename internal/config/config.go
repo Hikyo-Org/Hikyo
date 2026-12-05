@@ -189,12 +189,17 @@ type Config struct {
 	// runtimeconfig migration so an existing instance's posture is unchanged.
 	SecondFactor string
 	// TLSProfile is the native listener's transport key-exchange policy (#1127):
-	// "compat" is today's behavior and the default; "strict" requires TLS 1.3 and
+	// "compat" is the parse default and what existing installs keep; a new
+	// install's unset value is raised at boot (TLSInstallDefault). "strict" requires TLS 1.3 and
 	// the hybrid X25519MLKEM768 group (handshake confidentiality only, not
 	// post-quantum authentication). Owner-managed: an adopted value outranks the
 	// bootstrap environment, which only seeds it. Vocabulary is owned by
 	// tlspolicy.ParseProfile; config stays a leaf package and mirrors the names.
 	TLSProfile string
+	// TLSInstallDefault is read from the datastore at boot, never from the
+	// environment: the profile this install was initialized with. It decides
+	// what an unselected profile means on a listener with a certificate.
+	TLSInstallDefault string
 	// MaxKeysPerProject is shared owner policy, reloaded through managed config.
 	MaxKeysPerProject     int
 	DefaultKeysPerProject int
@@ -1467,12 +1472,14 @@ func loadAuditRetention(cfg *Config, getenv func(string) string) error {
 	return nil
 }
 
+var errStrictWithoutCertificate = errors.New("HIKYO_TLS_PROFILE=strict requires a TLS certificate pair; this listener would serve plaintext")
+
 // requireStrictTLS fails closed: a strict profile on a listener that serves
 // plaintext (trusted-proxy mode or loopback development) would claim a
 // protection no connection has. Compat is never refused.
 func requireStrictTLS(profile string, hasCertificate bool) error {
 	if profile == TLSProfileStrict && !hasCertificate {
-		return errors.New("HIKYO_TLS_PROFILE=strict requires a TLS certificate pair; this listener would serve plaintext")
+		return errStrictWithoutCertificate
 	}
 	return nil
 }

@@ -146,6 +146,9 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 	}
 	pairingConfigurationError, pairingSPKIPin := newPairingIdentity(cfg, certificate, fetcher)
 	diagnostics := &service.Diagnostics{Passwords: &kdf, CompatRolloutAuthority: compatRolloutAuthority(selfConfig.Deployment)}
+	if certificate != nil {
+		diagnostics.ListenerTLS = certificate.profile
+	}
 	var postgresStorage *storagehealth.Kubernetes
 	if cfg.Store.Engine == config.EngineSQLite {
 		diagnostics.Volume = func() (storagehealth.Capacity, error) { return storagehealth.Read(filepath.Dir(cfg.Store.Path)) }

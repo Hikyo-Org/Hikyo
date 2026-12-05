@@ -6,8 +6,10 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/configrollout"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
+	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 	"github.com/Hikyo-Org/hikyo/internal/storagehealth"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
 type DiagnosticFinding struct{ Code, Severity, Message string }
@@ -23,6 +25,8 @@ type Diagnostics struct {
 	// Protocol1Webhooks is set when this existing install still configures
 	// encrypted webhook protocol 1 targets (DEC-25).
 	Protocol1Webhooks *Protocol1Webhooks
+	// ListenerTLS is empty on a plaintext listener, which has no profile to judge.
+	ListenerTLS tlspolicy.Profile
 }
 
 // Protocol1Webhooks counts the deprecated targets and the instant from which
@@ -43,6 +47,10 @@ func (s *Retention) diagnosticHealth(meta store.OpsMetadata, instance, incarnati
 	h := DiagnosticHealth{Metadata: meta}
 	add := func(code, severity, message string) {
 		h.Findings = append(h.Findings, DiagnosticFinding{code, severity, message})
+	}
+	if s.Diagnostics != nil && s.Diagnostics.ListenerTLS != "" {
+		severity, message := diagnostics.ListenerTLS(s.Diagnostics.ListenerTLS, s.now())
+		add("listener-tls-profile", severity, message)
 	}
 	if s.Diagnostics != nil && s.Diagnostics.Volume != nil {
 		if capacity, err := s.Diagnostics.Volume(); err == nil {

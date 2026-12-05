@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
@@ -76,6 +77,10 @@ func (c *managedCertificate) observeTo(log *slog.Logger) {
 func (c *managedCertificate) logConfigured(log *slog.Logger) {
 	if c == nil || log == nil {
 		return
+	}
+	if c.profile != tlspolicy.ProfileStrict {
+		severity, message := diagnostics.ListenerTLS(c.profile, time.Now())
+		log.Warn(message, "hop", tlspolicy.HopNativeListener, "profile", c.profile, "degraded", severity != "ok")
 	}
 	log.Info("native listener TLS policy", "hop", tlspolicy.HopNativeListener, "profile", c.profile, "evidence", "configured",
 		"authentication", "classical certificate chain; reported separately")

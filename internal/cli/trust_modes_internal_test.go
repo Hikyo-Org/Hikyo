@@ -96,7 +96,7 @@ func TestProvisionedTrustModeAndRepositoryRefusals(t *testing.T) {
 		}
 	}
 	write(`{"name":"ci","origin":"https://secrets.invalid","tls_mode":"system-ca"}`)
-	entry, err := establishWithTLSMode(ios, state, "https://secrets.invalid", "", bundlePath, "", "")
+	entry, err := establishWithTLSMode(ios, state, "https://secrets.invalid", "", bundlePath, "", "", "")
 	if err != nil || entry.TLSMode != TLSModeSystemCA {
 		t.Fatalf("provisioned CA=%+v %v", entry, err)
 	}
@@ -119,14 +119,14 @@ func TestProvisionedTrustModeAndRepositoryRefusals(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			write(tc.raw)
 			fresh := &State{dir: t.TempDir()}
-			if _, err := establishWithTLSMode(ios, fresh, tc.target, "", bundlePath, "", tc.mode); err == nil {
+			if _, err := establishWithTLSMode(ios, fresh, tc.target, "", bundlePath, "", tc.mode, ""); err == nil {
 				t.Fatal("unsafe bundle accepted into a fresh store")
 			}
 			entries, err := fresh.Trust().Load()
 			if err != nil || len(entries) != 0 {
 				t.Fatalf("failed establishment recorded trust: entries=%v err=%v", entries, err)
 			}
-			if _, err := establishWithTLSMode(ios, state, tc.target, "", bundlePath, "", tc.mode); err == nil {
+			if _, err := establishWithTLSMode(ios, state, tc.target, "", bundlePath, "", tc.mode, ""); err == nil {
 				t.Fatal("unsafe bundle accepted into an existing store")
 			}
 			after, err := os.ReadFile(state.Trust().path())
@@ -158,7 +158,7 @@ func TestProvisionedTrustModeAndRepositoryRefusals(t *testing.T) {
 		t.Fatal("repository origin became trusted")
 	}
 	for _, target := range []string{"ci", "https://secrets.invalid"} {
-		if _, err := establishWithTLSMode(ios, state, target, "ci", "", "", TLSModeSPKI); err == nil {
+		if _, err := establishWithTLSMode(ios, state, target, "ci", "", "", TLSModeSPKI, ""); err == nil {
 			t.Fatal("flag changed established mode")
 		}
 	}
@@ -329,7 +329,7 @@ func TestSystemCATrustCertificateLifecycle(t *testing.T) {
 		ios := IO{TerminalSession: session, Stderr: io.Discard, Env: Env{Getenv: func(string) string { return "" }}}
 		// An invalid certificate must fail before recording trust or displaying a confirmation.
 		current.Store(leaf(false, true))
-		if _, err := establishWithTLSMode(ios, state, server.URL, "ci", "", "", TLSModeSystemCA); err == nil {
+		if _, err := establishWithTLSMode(ios, state, server.URL, "ci", "", "", TLSModeSystemCA, ""); err == nil {
 			t.Fatal("unverified CA origin recorded")
 		}
 		entries, err := state.Trust().Load()
@@ -340,7 +340,7 @@ func TestSystemCATrustCertificateLifecycle(t *testing.T) {
 			t.Fatal("invalid CA certificate reached confirmation")
 		}
 		current.Store(renewed)
-		established, err := establishWithTLSMode(ios, state, server.URL, "ci", "", "", TLSModeSystemCA)
+		established, err := establishWithTLSMode(ios, state, server.URL, "ci", "", "", TLSModeSystemCA, "")
 		if err != nil {
 			t.Fatal(err)
 		}
