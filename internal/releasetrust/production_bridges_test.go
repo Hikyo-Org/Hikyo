@@ -1,6 +1,7 @@
 package releasetrust_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
 )
 
 // The committed production trust tree lists the two legacy nightly bridges as
@@ -49,10 +51,38 @@ func TestProductionTrustTreeLoadsWithItsExpiryFreeLegacyBridgesInert(t *testing.
 		if err != nil {
 			t.Fatalf("catalogued bridge %s must verify so the bundle loads: %v", digest, err)
 		}
-		for _, at := range []time.Time{time.Unix(0, 0), time.Now(), time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)} {
-			if !bridge.Expired(at) || bridge.Statement().NotAfter != "" {
-				t.Fatalf("expiry-free bridge %s must be expired at %s", digest, at)
-			}
+		if err := legacyV1Inert(bridge); err != nil {
+			t.Fatalf("catalogued bridge %s: %v", digest, err)
 		}
+	}
+}
+
+// legacyV1Inert requires an expiry-free legacy v1 statement to be expired at any time. A v2
+// statement, which the ceremony adds to this tree, carries a signed not_after and is not inert.
+func legacyV1Inert(bridge releasetrust.VerifiedBridge) error {
+	if bridge.Statement().Schema != "hikyo.dev/legacy-nightly-bridge/v1" {
+		return nil
+	}
+	for _, at := range []time.Time{time.Unix(0, 0), time.Now(), time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)} {
+		if !bridge.Expired(at) || bridge.Statement().NotAfter != "" {
+			return fmt.Errorf("an expiry-free legacy v1 bridge must be expired at %s", at)
+		}
+	}
+	return nil
+}
+
+// The ceremony's trust pull request adds signed v2 statements to the production tree; the
+// inertness rule must accept them and still hold every legacy v1 statement to it.
+func TestProductionInertnessRuleAppliesToLegacyV1Only(t *testing.T) {
+	f := testfixture.New(t)
+	notAfter := time.Now().UTC().Add(24 * time.Hour).Truncate(time.Second).Format(time.RFC3339)
+	v2 := f.AddBridge(t, v2Statement(releasetrust.BridgeSchemaV2, notAfter))
+	snapshot := f.Snapshot(t)
+	bridge, err := releasetrust.VerifyBridge(snapshot, v2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := legacyV1Inert(bridge); err != nil {
+		t.Fatalf("a valid v2 statement in the production tree was refused: %v", err)
 	}
 }
