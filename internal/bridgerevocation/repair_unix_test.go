@@ -448,7 +448,7 @@ func readOnlySteps(t *testing.T, message, directory string, paths ...string) {
 	}
 	work := t.TempDir()
 	for _, command := range []string{list, stat} {
-		run := exec.Command("/bin/sh", "-c", command)
+		run := exec.CommandContext(t.Context(), "/bin/sh", "-c", command)
 		run.Dir = work
 		if out, err := run.CombinedOutput(); err != nil {
 			t.Errorf("%s: %v\n%s", command, err, out)
