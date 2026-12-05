@@ -111,6 +111,11 @@ func (a *TxAuthorizer) CallerGrantRows(ctx context.Context, caller Identity) ([]
 	if err != nil {
 		return nil, err
 	}
+	// Grant writes call this once per capability: skip the second full read
+	// when this session can withhold nothing.
+	if withholding(ctx, caller) == "" {
+		return rows, nil
+	}
 	grants, err := a.r.Grants(ctx, caller.Principal)
 	if err != nil {
 		return nil, err
