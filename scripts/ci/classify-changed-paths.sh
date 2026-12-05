@@ -122,7 +122,7 @@ else
 		scripts/ci/check_gitops_kind.py | scripts/deploy/* | install/gitops/*)
 			select_class gitops
 			;;
-		scripts/ci/chart-kind.sh | scripts/ci/chart-network-policy.sh | scripts/ci/chartfixture/* | scripts/ci/hybridget/* | scripts/ci/networkpolicyfixture/* | internal/isolation/network_policy_cleanup_test.go)
+		scripts/ci/chart-kind.sh | scripts/ci/chart-network-policy.sh | scripts/ci/chartfixture/* | scripts/ci/networkpolicyfixture/* | internal/isolation/network_policy_cleanup_test.go)
 			select_class chart-kind-script
 			;;
 		chart/*)
