@@ -44,6 +44,9 @@ abs() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$PWD" "$1" ;
 # guard_staging TRUST STAGING refuses a staging path that is, or holds, the trust tree.
 # A run clears STAGING first, so both are compared resolved (pwd -P): a trailing slash,
 # a relative spelling or a link cannot hide that they are the same folder.
+# shortcut: the staging name is the fixed OUT.partial so a retry clears an interrupted run's
+# leftovers, which means a run deletes whatever is at OUT.partial; switch to a mktemp name
+# beside OUT (and a separate leftover sweep) if OUT is ever chosen where that path matters.
 guard_staging() {
 	t=$(CDPATH='' cd -- "$1" && pwd -P) || fail "cannot resolve the trust tree $1"
 	p=$(CDPATH='' cd -- "$(dirname -- "$2")" 2>/dev/null && pwd -P) || return 0

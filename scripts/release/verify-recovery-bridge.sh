@@ -345,6 +345,8 @@ revocation-list)
 		# recovery key is not pinned here; check it against the release history if a rotation is ever followed by a drop.
 		if [ "$(jq -r '.trust_root_sha256' "$prior_list" 2>/dev/null)" = "$pinned_root" ]; then
 			check 'the previously published list signature verifies with the pinned recovery key' verify_blob "$prior_list" "$prior_dir/recovery-revocations.sigstore.json"
+		else
+			printf 'WARN the previously published list is bound to another root, so its signature was not checked; compare it with the trust release history\n'
 		fi
 	fi
 	# Only validated 64-hex words are split here (prior revoked entries above, --reauthorize at parsing).
