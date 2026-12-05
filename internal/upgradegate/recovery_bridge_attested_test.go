@@ -341,8 +341,10 @@ func TestExpiredBridgeAdmitsNoNewUpgradeAndPreparesNoBackup(t *testing.T) {
 // The startup check accepts an upgrade that was admitted before its bridge expired, as the gate
 // does, both unfinished and finished. It accepts nothing else: not before admission, not other
 // evidence, not a revoked bridge, not a bridge without the recovery signature, not another
-// engine's bridge and not a retired signer's. Which of the route's builds is running is not part
-// of this rule: the source build passes with the admitted evidence too.
+// engine's bridge and not a retired signer's. Which of the route's builds is running counts only
+// where the gate itself plans afresh: while the upgrade is unfinished the source build passes
+// with the admitted evidence too, but once it finished, another build than the applied one is a
+// new admission and the expired bridge no longer routes.
 func TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired(t *testing.T) {
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
@@ -434,6 +436,15 @@ func TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired(t *testi
 			if err := check(request, expired); err != nil {
 				t.Errorf("admitted and unfinished: %v", err)
 			}
+			// The source build, where the gate resumes the unfinished upgrade.
+			sourceBuild := func(at time.Time) error {
+				request := request
+				request.Clock = func() time.Time { return at }
+				return upgradegate.PreflightSignedGateProcessFixture(t, request, x.a.Material.Compatibility, x.ciphertextPath)
+			}
+			if err := sourceBuild(expired); err != nil {
+				t.Errorf("admitted and unfinished, the source build: %v", err)
+			}
 			// A replacement for the same pair was signed later. It is live together with the admitted bridge
 			// first, and alone after that. The admitted upgrade starts in both, as the gate finishes it, and
 			// revoking its own bridge still refuses it.
@@ -471,6 +482,13 @@ func TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired(t *testi
 			}
 			if err := check(request, expired); err != nil {
 				t.Errorf("admitted and finished: %v", err)
+			}
+			// Finished, another build than the applied one is where the gate plans afresh: a new
+			// admission, so the expired bridge no longer routes.
+			if err := sourceBuild(expired); err == nil {
+				t.Error("admitted and finished, the source build after the expiry was accepted")
+			} else {
+				t.Logf("admitted and finished, the source build after the expiry: %v", err)
 			}
 			// A configuration for an upgrade still to be prepared is a new admission: it plans again, so expiry counts.
 			request.Clock = func() time.Time { return expired }
