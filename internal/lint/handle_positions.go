@@ -50,7 +50,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/backup_drill_e2e_test.go":                true,
 	"internal/isolation/forgejo_e2e_test.go":                     true,
 	"internal/isolation/harness_test.go":                         true,
-	"internal/isolation/querycount_test.go":                      true,
+	"internal/isolation/querycount_test.go":                      true, // countedResolver opens read-only transactions through PG()/SQLiteRead to count the queries authorization issues
 	"internal/isolation/reencrypt_e2e_test.go":                   true,
 	"internal/isolation/remote_e2e_test.go":                      true,
 	"internal/isolation/retention_cli_e2e_test.go":               true,
@@ -178,11 +178,9 @@ var driverFiles = map[string]bool{
 	"internal/isolation/federated_signup_e2e_test.go":                    true, // a nil check on PG() selects the engine for the one-query-path assertion; no query is run on the handle
 	"internal/isolation/gitlab_e2e_test.go":                              true, // read-only target and job queries through PG()/SQLiteRead observe the real GitLab lifecycle
 	"internal/isolation/instance_audit_wire_test.go":                     true, // raw Postgres transactions at differing isolation prove instance-audit export commit order
-	"internal/isolation/member_access_rules_e2e_test.go":                 true, // read-only transactions through PG()/SQLiteRead compare the generated queries with the service for member access rules
 	"internal/isolation/oauth2_e2e_test.go":                              true, // reads the stored client_secret column to prove the provider secret is persisted sealed
 	"internal/isolation/offline_receipt_ha_test.go":                      true, // reads the SQLite write pool's WaitCount to prove replica rotation does not queue on the writer
 	"internal/isolation/pending_auth_proof_concurrency_test.go":          true, // reads the SQLite write pool's WaitCount to prove approval, redemption and login finish serialize with revocation
-	"internal/isolation/personal_owner_e2e_test.go":                      true, // read-only transactions through PG()/SQLiteRead compare the generated queries with the service for personal-owner list and delete
 	"internal/isolation/pki_generated_queries_test.go":                   true, // binds generated PKI queries to the raw pools to prove scope, binding membership and state CAS
 	"internal/isolation/pki_restore_crl_hold_test.go":                    true, // holds a raw Postgres maintenance transaction to prove a restore hold blocks fresh CRL signing
 	"internal/isolation/policy_member_footprint_test.go":                 true, // side raw Postgres transactions measure the member-footprint query against concurrent locks

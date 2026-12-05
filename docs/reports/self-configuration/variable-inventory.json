@@ -17,6 +17,22 @@
     "fileContentKey": "HIKYO_ADAPTER_EGRESS_POLICY_JSON"
   },
   {
+    "key": "HIKYO_ADMIN_LOOPBACK_IS_HOST",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
+  },
+  {
+    "key": "HIKYO_ADMIN_PUBLIC_CHANNEL",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
+  },
+  {
     "key": "HIKYO_ADMISSION_BUDGET_MIB",
     "audience": "server",
     "scope": "node",
@@ -575,6 +591,25 @@
     "secret": true,
     "import": "file-content",
     "fileContentKey": "HIKYO_TLS_KEY_PEM",
+    "referencedContentSecret": true
+  },
+  {
+    "key": "HIKYO_TLS_PQ_CERT_FILE",
+    "audience": "server",
+    "scope": "node",
+    "activation": "app-reload",
+    "secret": false,
+    "import": "file-content",
+    "fileContentKey": "HIKYO_TLS_PQ_CERT_PEM"
+  },
+  {
+    "key": "HIKYO_TLS_PQ_KEY_FILE",
+    "audience": "server",
+    "scope": "node",
+    "activation": "app-reload",
+    "secret": true,
+    "import": "file-content",
+    "fileContentKey": "HIKYO_TLS_PQ_KEY_PEM",
     "referencedContentSecret": true
   },
   {

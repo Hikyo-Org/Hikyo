@@ -1,6 +1,12 @@
 package config
 
-import "slices"
+import (
+	"encoding/json/jsontext"
+	"io"
+	"slices"
+
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+)
 
 // VariableAudience identifies the consumer of a recognized environment key.
 type VariableAudience string
@@ -66,6 +72,13 @@ type VariableDescriptor struct {
 	FileContentKey          string             `json:"fileContentKey,omitempty"`
 	ReferencedContentSecret bool               `json:"referencedContentSecret,omitzero"`
 	DevelopmentOnly         bool               `json:"developmentOnly,omitzero"`
+}
+
+// WriteVariableInventory writes the inventory in the form the
+// self-configuration report commits, so the generator and its freshness test
+// share one encoding.
+func WriteVariableInventory(w io.Writer) error {
+	return jsonwire.Encode(w, VariableInventory(), jsontext.WithIndent("  "))
 }
 
 // VariableInventory returns an independent, key-sorted copy of the complete
