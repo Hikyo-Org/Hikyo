@@ -33,7 +33,8 @@ sha256_of() {
 	else fail 'neither shasum nor sha256sum is installed'
 	fi
 	sum=${sum%% *}
-	case "$sum" in *[!0-9a-f]* | '') fail "no SHA-256 digest for $1" ;; esac
+	# Spelled out: bash 3.2 (macOS /bin/sh) matches a range such as a-f by locale collation.
+	case "$sum" in *[!0123456789abcdef]* | '') fail "no SHA-256 digest for $1" ;; esac
 	[ "${#sum}" -eq 64 ] || fail "no SHA-256 digest for $1"
 	printf '%s\n' "$sum"
 }
@@ -215,7 +216,7 @@ revocation_list() {
 	[ "$#" -ge 4 ] || fail 'usage: revocation-list KEY TRUST SEQUENCE OUT DIGEST...'
 	key=$1 trust=$2 sequence=$3 out=$4
 	shift 4
-	case "$sequence" in '' | *[!0-9]* | 0*) fail 'SEQUENCE must be a positive integer' ;; esac
+	case "$sequence" in '' | *[!0123456789]* | 0*) fail 'SEQUENCE must be a positive integer' ;; esac
 	[ ! -e "$out" ] || fail "$out already exists"
 	revoked=$(for digest in "$@"; do printf '%s\n' "$digest"; done | sort -u | jq -R . | jq -s .)
 	root_sha=$(sha256_of "$trust/root.json") || exit 1

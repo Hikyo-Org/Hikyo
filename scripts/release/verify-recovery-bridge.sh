@@ -4,7 +4,7 @@
 #   verify-recovery-bridge.sh unsigned   BASE_TRUST STATEMENTS SOURCE_PROOFS TARGET_PROOFS
 #   verify-recovery-bridge.sh proposal   BASE_TRUST NEW_TRUST  SOURCE_PROOFS TARGET_PROOFS
 #   verify-recovery-bridge.sh revocation PRIOR_TRUST NEW_TRUST DIGEST...
-#   verify-recovery-bridge.sh revocation-list TRUST LIST_DIR PRIOR_SEQUENCE ROOT_SHA256 RECOVERY_KEY_SHA256 PRIOR_LIST_DIR|none [--reauthorize DIGEST]...
+#   verify-recovery-bridge.sh revocation-list TRUST LIST_DIR PRIOR_SEQUENCE ROOT_SHA256 RECOVERY_KEY_SHA256 PRIOR_LIST_DIR|none [--reauthorize DIGEST]... [--prior-root SHA256 --prior-recovery-key FILE]
 #
 # BASE_TRUST is the committed trust tree before the ceremony, NEW_TRUST the
 # proposal. SOURCE_PROOFS and TARGET_PROOFS hold the published
@@ -41,13 +41,18 @@
 # be checked against a key or root the proposal itself supplies. PRIOR_LIST_DIR holds the
 # previously published recovery-revocations.json and its .sigstore.json and is always
 # given; `none` is accepted only with PRIOR_SEQUENCE 0 (no list was published). Its
-# sequence must be PRIOR_SEQUENCE and its revoked entries 64 lowercase hex. When it is
-# bound to the pinned root its recovery signature must verify; one bound to another root
-# (signed before a root rotation, under a key this verifier does not hold) is taken
-# unsigned. A digest it revokes that the new list drops reauthorizes that bridge, so the
-# verifier refuses the drop unless the digest's catalogued statement in TRUST, whose bytes
-# must hash to the digest, has expired, or --reauthorize DIGEST names it (owner approval;
-# repeatable; 64 lowercase hex). A digest with no catalogued statement, a statement whose
+# shape is checked like the new list's (no duplicate keys, exactly its fields and schema,
+# a trust_root_sha256 of 64 lowercase hex), its sequence must be PRIOR_SEQUENCE and its
+# revoked entries 64 lowercase hex. Without a pin it must be bound to the pinned root and its
+# recovery signature must verify with the pinned key. One bound to another root (signed
+# before a root rotation) is refused unless that root is pinned: --prior-root names its
+# SHA-256 and --prior-recovery-key its recovery public key, both from the pre-rotation
+# commit; the list must be bound to that root and its signature must verify with that key.
+# The pin must name another root than ROOT_SHA256 and is refused with `none` or when only
+# half is given. A digest it revokes that the new list drops
+# reauthorizes that bridge, so the verifier refuses the drop unless the digest's
+# catalogued statement in TRUST, whose bytes must hash to the digest, has expired, or
+# --reauthorize DIGEST names it (owner approval; repeatable; 64 lowercase hex). A digest with no catalogued statement, a statement whose
 # bytes do not hash to it, or no not_after counts as unexpired. `proposal` also lets a
 # lapsed bridge be replaced: a base bridge missing from the proposal must be replaced by
 # a new bridge for the same engine, source and target, and no new bridge may repeat the
@@ -68,12 +73,13 @@ check() { # DESCRIPTION COMMAND [ARGUMENT...]
 	if "$@" >/dev/null 2>&1; then ok "$description"; else fail "$description"; fi
 }
 equal() { [ "$1" = "$2" ]; }
-is_digest() { case $1 in *[!0-9a-f]*) return 1 ;; esac && [ "${#1}" -eq 64 ]; }
+# Classes are spelled out: bash 3.2 (macOS /bin/sh) matches a range such as a-f by locale collation.
+is_digest() { case $1 in *[!0123456789abcdef]*) return 1 ;; esac && [ "${#1}" -eq 64 ]; }
 usage() {
 	printf 'usage: %s unsigned|proposal|revocation|revocation-list ... (see the header)\n' "$0" >&2
 	exit 2
 }
-verify_blob() { "$COSIGN_BIN" verify-blob --insecure-ignore-tlog --key "$recovery_pub" --bundle "$2" "$1"; }
+verify_blob() { "$COSIGN_BIN" verify-blob --insecure-ignore-tlog --key "${3:-$recovery_pub}" --bundle "$2" "$1"; } # BLOB BUNDLE [KEY]
 finish() {
 	if [ "$failures" -ne 0 ]; then
 		printf '\n%s check(s) FAILED. Do not sign or merge.\n' "$failures"
@@ -289,7 +295,7 @@ revocation-list)
 	[ "$#" -ge 6 ] || usage
 	trust=$1 list_dir=$2 list=$2/recovery-revocations.json prior=$3 pinned_root=$4 pinned_key=$5 prior_dir=$6
 	shift 6
-	case "$prior" in '' | *[!0-9]*) usage ;; esac
+	case "$prior" in '' | *[!0123456789]*) usage ;; esac
 	# The published list is always named: leaving it out would skip the drop check silently.
 	case "$prior_dir" in
 	none)
@@ -299,12 +305,28 @@ revocation-list)
 	'' | --*) usage ;;
 	*) prior_list=$prior_dir/recovery-revocations.json ;;
 	esac
-	reauthorized=
+	reauthorized='' prior_pin_root='' prior_pin_key=''
 	while [ "$#" -gt 0 ]; do
-		{ [ "$1" = --reauthorize ] && [ "$#" -ge 2 ] && is_digest "$2"; } || usage
-		reauthorized="$reauthorized $2"
+		[ "$#" -ge 2 ] || usage
+		case "$1" in
+		--reauthorize)
+			is_digest "$2" || usage
+			reauthorized="$reauthorized $2"
+			;;
+		--prior-root)
+			{ [ -z "$prior_pin_root" ] && is_digest "$2"; } || usage
+			prior_pin_root=$2
+			;;
+		--prior-recovery-key)
+			{ [ -z "$prior_pin_key" ] && [ -f "$2" ] && [ -s "$2" ]; } || usage
+			prior_pin_key=$2
+			;;
+		*) usage ;;
+		esac
 		shift 2
 	done
+	# The prior-root pin is whole or absent, and only for a published list.
+	{ [ -z "$prior_pin_root" ] && [ -z "$prior_pin_key" ]; } || { [ -n "$prior_pin_root" ] && [ -n "$prior_pin_key" ] && [ -n "$prior_list" ]; } || usage
 	recovery_pub="$trust/$(jq -r '.recovery.public_key' "$trust/root.json")"
 	check 'the trust root is the committed one (ROOT_SHA256)' equal "$(sha256_of "$trust/root.json")" "$pinned_root"
 	check 'the recovery public key is the committed one (RECOVERY_KEY_SHA256)' equal "$(sha256_of "$recovery_pub")" "$pinned_key"
@@ -335,18 +357,24 @@ revocation-list)
 	check 'revoked digests are sorted, unique, 64 hex characters and at most 256' jq -e '(.revoked | length <= 256) and (.revoked == (.revoked | unique)) and all(.revoked[]; test("^[0-9a-f]{64}$"))' "$list"
 	dropped=
 	if [ -n "$prior_list" ]; then
+		check 'the previously published list has no duplicate keys' no_duplicate_keys "$prior_list"
+		check 'the previously published list has exactly the schema, sequence, issued_at, trust_root_sha256 and revoked fields and a trust_root_sha256 of 64 lowercase hex' jq -e '(keys == ["issued_at", "revoked", "schema", "sequence", "trust_root_sha256"]) and .schema == "hikyo.dev/recovery-revocations/v1" and (.trust_root_sha256 | type == "string" and test("^[0-9a-f]{64}$"))' "$prior_list"
 		if jq -e --argjson p "$prior" '.sequence == $p and (.revoked | type == "array") and all(.revoked[]; type == "string" and test("^[0-9a-f]{64}$"))' "$prior_list" >/dev/null 2>&1; then
 			ok 'the previously published list has sequence PRIOR_SEQUENCE and revoked digests of 64 lowercase hex'
 			dropped=$(jq -r --slurpfile new "$list" '.revoked - $new[0].revoked | .[]' "$prior_list" 2>/dev/null) || dropped=
 		else
 			fail 'the previously published list has sequence PRIOR_SEQUENCE and revoked digests of 64 lowercase hex'
 		fi
-		# shortcut: a published list bound to another root (signed before a rotation) is taken unsigned, as the old
-		# recovery key is not pinned here; check it against the release history if a rotation is ever followed by a drop.
-		if [ "$(jq -r '.trust_root_sha256' "$prior_list" 2>/dev/null)" = "$pinned_root" ]; then
+		# A list bound to another root is checked only against an explicit pin of that root and its key:
+		# taking it unsigned would let an edit of its revoked and trust_root_sha256 hide a drop.
+		prior_list_root=$(jq -r '.trust_root_sha256' "$prior_list" 2>/dev/null) || prior_list_root=
+		if [ -z "$prior_pin_root" ]; then
+			check 'the previously published list is bound to the pinned root (one under another root needs --prior-root and --prior-recovery-key)' equal "$prior_list_root" "$pinned_root"
 			check 'the previously published list signature verifies with the pinned recovery key' verify_blob "$prior_list" "$prior_dir/recovery-revocations.sigstore.json"
 		else
-			printf 'WARN the previously published list is bound to another root, so its signature was not checked; compare it with the trust release history\n'
+			check 'the --prior-root pin names another root than ROOT_SHA256' test "$prior_pin_root" != "$pinned_root"
+			check 'the previously published list is bound to --prior-root' equal "$prior_list_root" "$prior_pin_root"
+			check 'the previously published list signature verifies with --prior-recovery-key' verify_blob "$prior_list" "$prior_dir/recovery-revocations.sigstore.json" "$prior_pin_key"
 		fi
 	fi
 	# Only validated 64-hex words are split here (prior revoked entries above, --reauthorize at parsing).

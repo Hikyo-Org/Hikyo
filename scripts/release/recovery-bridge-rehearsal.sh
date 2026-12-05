@@ -451,6 +451,38 @@ jq --arg sha "$(sha256_of "$scratch/key/other/cosign.pub")" '.recovery.sha256 = 
 ISSUED_AT=$(date +%s) COSIGN_PASSWORD='' "$ceremony" revocation-list "$scratch/key/other/cosign.key" "$scratch/rerooted" 1 "$scratch/list-rerooted" "$first" >/dev/null
 expect_fail 'trust root is the committed one' 'a list checked against a tree whose root and recovery key were swapped' \
 	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/rerooted" "$scratch/list-rerooted" 0 "$pin_root" "$pin_key" none
+# list-rerooted also stands for a list published before a root rotation (the old root is
+# rerooted/root.json, its throwaway recovery key key/other). As the prior list it is refused
+# unless that root is pinned; anyone can rewrite its revoked and trust_root_sha256 and sign it.
+old_root=$(sha256_of "$scratch/rerooted/root.json")
+old_key=$scratch/key/other/cosign.pub
+expect_fail 'previously published list is bound to the pinned root' 'a published list bound to another root, without a prior-root pin' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first"
+# The published list with its revocation removed and its root edited or deleted, beside its
+# genuine signature: without a pin it is checked against the pinned root and key, never skipped.
+mkdir "$scratch/prior-forged"
+cp "$scratch/list1/recovery-revocations.sigstore.json" "$scratch/prior-forged/"
+jq '.revoked = [] | .trust_root_sha256 = "0000000000000000000000000000000000000000000000000000000000000000"' "$scratch/list1/recovery-revocations.json" >"$scratch/prior-forged/recovery-revocations.json"
+expect_fail 'previously published list is bound to the pinned root' 'a published list edited to drop its revocation and name another root' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/prior-forged"
+jq '.revoked = [] | del(.trust_root_sha256)' "$scratch/list1/recovery-revocations.json" >"$scratch/prior-forged/recovery-revocations.json"
+expect_fail 'previously published list has exactly the schema' 'a published list edited to drop its revocation and its root' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/prior-forged"
+rm -rf "$scratch/prior-forged"
+"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$old_root" --prior-recovery-key "$old_key" >/dev/null
+printf 'ok: the verifier accepts a published list under another root with that root and its key pinned\n'
+expect_fail 'signature verifies with --prior-recovery-key' 'a published list under another root, pinned with the wrong key' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$old_root" --prior-recovery-key "$scratch/base/recovery-rehearsal.pub"
+expect_fail 'bound to --prior-root' 'a published list under another root, pinned with the wrong root' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$pin_root" --prior-recovery-key "$old_key"
+expect_fail 'prior-root pin names another root' 'a prior-root pin of the pinned root itself' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list1" --reauthorize "$first" --prior-root "$pin_root" --prior-recovery-key "$scratch/base/recovery-rehearsal.pub"
+check_refused 'usage' 'half a prior-root pin' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$old_root"
+check_refused 'usage' 'a prior-root pin that is no digest' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "../$old_root" --prior-recovery-key "$old_key"
+check_refused 'usage' 'a prior-root pin without a published list' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list1" 0 "$pin_root" "$pin_key" none --prior-root "$old_root" --prior-recovery-key "$old_key"
 rm -rf "$scratch/rerooted" "$scratch/list-rerooted"
 # Same root, but the recovery key file itself swapped: only the key pin can refuse it.
 cp -R "$scratch/new" "$scratch/rekeyed"
@@ -483,6 +515,10 @@ check_refused 'PRIOR_LIST_DIR none is accepted only with PRIOR_SEQUENCE 0' 'a li
 	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" none
 check_refused 'usage' 'a --reauthorize that names no digest' \
 	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list1" --reauthorize "../$first"
+# bash 3.2 (macOS /bin/sh) matches a-f by collation under a UTF-8 locale (aAbB...eEf), so A to E
+# passed for hex there; F did not, so only a to e are raised.
+check_refused 'usage' 'an uppercase --reauthorize digest under a UTF-8 locale' \
+	env LC_ALL="$utf8" "$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list1" --reauthorize "$(printf '%s' "$first" | tr abcde ABCDE)"
 expect_fail 'reauthorize names a digest the new list drops' 'a --reauthorize naming a digest the new list does not drop' \
 	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list1" --reauthorize "$first" --reauthorize "$second"
 # A statement edited after cataloguing is not bound to its digest, so its not_after shows nothing:
