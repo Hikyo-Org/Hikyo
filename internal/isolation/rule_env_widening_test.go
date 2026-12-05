@@ -350,23 +350,42 @@ func TestEnvironmentNamesWidenRules(t *testing.T) {
 		})
 
 		t.Run("every_environment_shaped_capability_is_counted", func(t *testing.T) {
-			// Pin and manage-members (counted by its selector reach as Edit)
-			// gain through an only list like See does.
+			// Pin and Edit gain through an only list like See does. A Manage
+			// access rule gains no authority from a name match: delegation
+			// compares names, so a create or rename never changes it.
+			const envEdit = domain.PrincipalID("usr_envedit")
 			for _, held := range []struct {
-				p domain.PrincipalID
-				c domain.Capability
-			}{{envPin, domain.CapPin}, {envMM, domain.CapManageMembers}} {
+				p     domain.PrincipalID
+				c     domain.Capability
+				names []string
+			}{{envPin, domain.CapPin, []string{"pinned"}}, {envMM, domain.CapManageMembers, []string{"pinned", "staged"}}, {envEdit, domain.CapEdit, []string{"pinned", "staged"}}} {
 				execRaw(t, db, "INSERT INTO principals (id, kind, created_at) VALUES ('"+string(held.p)+"', 'human', "+ts+")")
 				if _, err := rules.Create(ctx, service.LocalPrincipal(orgAdmin), service.RuleSpec{Target: held.p, Capability: held.c, Org: orgA,
-					Where: domain.Where{Projects: []domain.ProjectID{prjA2}, EnvMode: domain.AxisOnly, EnvNames: []string{"pinned"}, KeyMode: domain.AxisAll}}); err != nil {
+					Where: domain.Where{Projects: []domain.ProjectID{prjA2}, EnvMode: domain.AxisOnly, EnvNames: held.names, KeyMode: domain.AxisAll}}); err != nil {
 					t.Fatalf("%s rule: %v", held.c, err)
 				}
 			}
 			project := domain.Scope{Org: orgA, Project: prjA2}
 			_, err := envs.CreateConfirming(ctx, service.LocalPrincipal(envMgr), project, "pinned", nil, nil)
-			_ = refusedFor(t, err, envMM, envPin)
-			if _, err := envs.CreateConfirming(ctx, service.LocalPrincipal(envMgr), project, "pinned", nil, []domain.PrincipalID{envPin, envMM}); err != nil {
+			_ = refusedFor(t, err, envEdit, envPin)
+			if _, err := envs.CreateConfirming(ctx, service.LocalPrincipal(envMgr), project, "pinned", nil, []domain.PrincipalID{envEdit, envMM, envPin}); err == nil {
+				t.Fatal("a confirmation naming the Manage access holder was accepted")
+			}
+			if _, err := envs.CreateConfirming(ctx, service.LocalPrincipal(envMgr), project, "pinned", nil, []domain.PrincipalID{envEdit, envPin}); err != nil {
 				t.Fatalf("confirmed create: %v", err)
+			}
+			spare, err := envs.CreateConfirming(ctx, service.LocalPrincipal(envMgr), project, "spare", nil, nil)
+			if err != nil {
+				t.Fatalf("create spare: %v", err)
+			}
+			spareScope := scopeEnv(orgA, prjA2, domain.EnvID(spare.ID))
+			_, err = envs.RenameConfirming(ctx, service.LocalPrincipal(envMgr), spareScope, "staged", nil, nil)
+			_ = refusedFor(t, err, envEdit)
+			if _, err := envs.RenameConfirming(ctx, service.LocalPrincipal(envMgr), spareScope, "staged", nil, []domain.PrincipalID{envEdit}); err != nil {
+				t.Fatalf("confirmed rename: %v", err)
+			}
+			if got := confirmed(t, domain.EnvID(spare.ID)); !slices.Equal(got, []string{"spare>staged@" + string(envEdit)}) {
+				t.Fatalf("rename confirmations = %v, want the Edit holder alone", got)
 			}
 		})
 
