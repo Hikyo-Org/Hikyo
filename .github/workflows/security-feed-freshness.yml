@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# A manual run overlapping a scheduled one must not open a second issue.
+concurrency:
+  group: security-feed-freshness
+  cancel-in-progress: false
+
 jobs:
   freshness:
     if: vars.HIKYO_SECURITY_FEED_ENABLED == 'true'
@@ -29,10 +34,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          title='Security feed is not fresh'
-          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq 'length')
-          if [ "$open" = 0 ]; then
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
-              --body "Installations stop trusting the feed when \`timestamp.json\` expires, and then apply no security update. See the [failed check]($RUN_URL) and the runbook section Keeping the feed alive."
-          fi
+        run: >-
+          scripts/ci/alert-issue.sh open 'Security feed is not fresh'
+          "Installations stop trusting the feed when \`timestamp.json\` expires, and then apply no security update. See the [failed check]($RUN_URL) and the runbook section Keeping the feed alive."
+      - name: Close the issue once the feed is fresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          scripts/ci/alert-issue.sh close 'Security feed is not fresh'
+          "The published feed is fresh again ([check]($RUN_URL))."
