@@ -621,16 +621,19 @@ Round 10b (logs, mutants and a per-item table in the lane's round10b folder). S6
 decision A: the prior-root pin closes the residual above, and the `WARN` path is gone. The
 prior list first gets the new list's shape checks. Without a pin it must be bound to the
 pinned root and verify with the pinned key. A list from before a root rotation needs
-`--prior-root`, `--prior-root-file` and `--prior-recovery-key`, the two files from the last
-pre-rotation commit. Round 12 binds the key to that root: the file must hash to
-`--prior-root` and the key to the file's `recovery.sha256`. Before that, a list under the old
-root with its revocation dropped and re-signed by another key passed when that key was
-pinned (the new rehearsal case was not refused at 5bd39435c). Hex and digit `case` classes in the
+`--prior-root` and a recovery key from the last pre-rotation commit (round 12 below adds
+`--prior-root-file`). Hex and digit `case` classes in the
 release scripts are spelled out, because bash 3.2 (macOS `/bin/sh`) under a UTF-8 locale
 matches A to E in `a-f`. S1 condition: matching mode already measures "behind" from the
 journaled original source. Every resume and rollback caller passes it, and the route digest
 binds it, so no fix was needed. A new upgradebundle test (A to B bridge, then B to C, live,
 lapsed and revoked) fails under a mutant that measures from the halted position.
+
+Round 12 (logs in the lane's round12 folder). The S6 pin binds the key to the old root: the
+verifier takes that `root.json` as `--prior-root-file`, which must hash to `--prior-root`, and
+the key must hash to the file's `recovery.sha256`. Before that, a list under the old root with
+its revocation dropped and re-signed by another key passed when that key was pinned (the new
+rehearsal case was not refused at 5bd39435c).
 
 ### Probe sources
 

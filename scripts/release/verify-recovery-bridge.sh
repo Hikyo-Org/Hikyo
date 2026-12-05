@@ -379,6 +379,7 @@ revocation-list)
 		else
 			check 'the --prior-root pin names another root than ROOT_SHA256' test "$prior_pin_root" != "$pinned_root"
 			check 'the --prior-root-file hashes to --prior-root' equal "$(sha256_of "$prior_pin_file")" "$prior_pin_root"
+			# Only v1 roots carry recovery.sha256 today; a v2 prior root is refused until it is added here.
 			check 'the --prior-root-file is a trust root with a recovery.sha256 of 64 lowercase hex' jq -e '.schema == "hikyo.dev/trust-root/v1" and (.recovery.sha256 | type == "string" and test("^[0-9a-f]{64}$"))' "$prior_pin_file"
 			check 'the --prior-recovery-key is the key --prior-root-file pins' equal "$(sha256_of "$prior_pin_key")" "$(jq -r '.recovery.sha256' "$prior_pin_file" 2>/dev/null)"
 			check 'the previously published list is bound to --prior-root' equal "$prior_list_root" "$prior_pin_root"

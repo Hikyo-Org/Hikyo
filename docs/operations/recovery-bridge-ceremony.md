@@ -435,7 +435,8 @@ directories, unusual file names, unreadable directories, duplicate JSON keys; an
 properly signed and catalogued statement with one wrong field (caught by the
 re-derivation alone); expired, missing, malformed, impossible, offset and over-30-day
 `not_after` values and a v1 downgrade; and the revocation list (bad signature, older
-sequence, another root, unsorted, edited after signing) plus the real checker's
+sequence, another root, unsorted, edited after signing, a list under an old root without a
+pin or with a wrong, partial or mismatched root file and key) plus the real checker's
 unreachable fallback, revocation, offline memory, rollback refusal and bad-signature
 refusal. The rehearsal also covers the production shape (two legacy
 bridges plus two new). It also checks that revoking a policy-listed bridge is

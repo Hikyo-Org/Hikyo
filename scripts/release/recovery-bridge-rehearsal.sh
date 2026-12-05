@@ -488,6 +488,14 @@ expect_fail 'is the key --prior-root-file pins' 'a published list under another 
 rm -rf "$scratch/prior-resigned"
 expect_fail 'hashes to --prior-root' 'a prior-root pin whose root file is another root' \
 	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$old_root" --prior-root-file "$scratch/new/root.json" --prior-recovery-key "$old_key"
+expect_fail 'is a trust root' 'a prior-root pin whose root file hashes right but is no trust root' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$(sha256_of "$scratch/list1/recovery-revocations.json")" --prior-root-file "$scratch/list1/recovery-revocations.json" --prior-recovery-key "$old_key"
+: >"$scratch/empty-pin"
+check_refused 'usage' 'a prior-root pin with an empty root file' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$old_root" --prior-root-file "$scratch/empty-pin" --prior-recovery-key "$old_key"
+rm -f "$scratch/empty-pin"
+check_refused 'usage' 'a prior-root pin with a repeated flag' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$old_root" --prior-root-file "$old_root_file" --prior-root-file "$old_root_file" --prior-recovery-key "$old_key"
 check_refused 'usage' 'a prior-root pin without its root file' \
 	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$old_root" --prior-recovery-key "$old_key"
 check_refused 'usage' 'half a prior-root pin' \
