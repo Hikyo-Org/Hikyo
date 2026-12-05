@@ -33,7 +33,7 @@ import {
   setOrgRetentionOp,
   setProjectRetentionOp,
 } from '@hikyo/operations';
-import { withWideningReauth } from './rules.ts';
+import { WIDENING_REAUTH_OPENING, WideningReauthFailure, withWideningReauth } from './rules.ts';
 import {
   zEnvironmentList,
   zEnvironmentSettings,
@@ -623,30 +623,12 @@ function invalidateEnvironmentTopology(
 }
 
 /**
- * A rename the server refused until the caller reauthenticates, whose passkey
- * ceremony over `environment` did not complete. The rename was not resent, so
- * nothing was renamed.
- */
-export class RenameReauthFailure extends Error {
-  override readonly cause: unknown;
-
-  constructor(
-    readonly environment: string,
-    cause: unknown,
-  ) {
-    super(`reauthentication over ${environment} did not complete`, { cause });
-    this.name = 'RenameReauthFailure';
-    this.cause = cause;
-  }
-}
-
-/**
  * Send a rename, running one passkey ceremony per environment the server
  * asks to reauthenticate over. A ceremony that does not complete throws
- * RenameReauthFailure, so its error is never read as the rename's own.
+ * WideningReauthFailure, so its error is never read as the rename's own.
  */
 export function renameWithReauth<T>(send: () => Promise<T>): Promise<T> {
-  return withWideningReauth(renameEnvironmentOp, send, (environment, error) => new RenameReauthFailure(environment, error));
+  return withWideningReauth(renameEnvironmentOp, send);
 }
 
 /**
@@ -777,11 +759,6 @@ type EnvironmentLifecycleRefusal = {
   readonly reauth?: { readonly operation: object; readonly text: string };
 };
 
-// The opening every machine reauthentication refusal shares. A create or
-// clone names the environment it would mint instead of an id to retry over,
-// and the 409's code is the generic conflict, so this is the stable marker.
-const REAUTH_REFUSAL = 'reauthenticate over the environments this operation makes reachable';
-
 const NEW_ENVIRONMENT_REAUTH =
   'A machine gains access to secrets in the new environment through its access rules, which needs you to confirm it is you over that environment, and it does not exist yet. Create it under a name that no access rule lists in its only list, then rename it to this one.';
 
@@ -797,7 +774,9 @@ function environmentLifecycleRefusalText(
       403: environmentLifecyclePermission(refusal.action),
       404: environmentLifecyclePermission(refusal.action),
       409: (error) =>
-        refusal.reauth !== undefined && error.operation === refusal.reauth.operation && (error.detail ?? '').startsWith(REAUTH_REFUSAL)
+        // A create or clone names the environment it would mint, not an id to retry
+        // over, and the 409's code is the generic conflict: match the shared opening.
+        refusal.reauth !== undefined && error.operation === refusal.reauth.operation && (error.detail ?? '').startsWith(WIDENING_REAUTH_OPENING)
           ? refusal.reauth.text
           : (error.detail ?? refusal.conflict),
       429: commonRefusalText.attempts,
@@ -827,8 +806,8 @@ export function createEnvironmentRefusalText(error: unknown): string {
  * rename before the ceremony, and it was not resent.
  */
 export function renameEnvironmentRefusalText(error: unknown): string {
-  if (error instanceof RenameReauthFailure) {
-    return error.cause instanceof Error && error.cause.name === 'NotAllowedError'
+  if (error instanceof WideningReauthFailure) {
+    return error.dismissed
       ? 'The passkey prompt was dismissed or timed out. The environment was not renamed.'
       : 'The passkey reauthentication could not be completed. The environment was not renamed.';
   }

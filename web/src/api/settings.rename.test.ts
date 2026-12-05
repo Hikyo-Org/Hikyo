@@ -2,7 +2,8 @@ import { renameEnvironmentOp } from '@hikyo/operations';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { ApiError } from './client.ts';
-import { RenameReauthFailure, renameEnvironmentRefusalText, renameWithReauth } from './settings.ts';
+import { WideningReauthFailure } from './rules.ts';
+import { renameEnvironmentRefusalText, renameWithReauth } from './settings.ts';
 
 const ceremony = vi.hoisted(() => vi.fn());
 vi.mock('./values.ts', () => ({ runPasskeyCeremony: ceremony }));
@@ -19,7 +20,7 @@ it('says a rename whose passkey prompt was dismissed was not renamed (#1447)', a
   ceremony.mockRejectedValue(cancelled);
   const send = vi.fn().mockRejectedValue(refusal);
   const error = await renameWithReauth(send).catch((cause: unknown) => cause);
-  expect(error).toBeInstanceOf(RenameReauthFailure);
+  expect(error).toBeInstanceOf(WideningReauthFailure);
   expect(error).toMatchObject({ environment: 'env_a', cause: cancelled });
   expect(send).toHaveBeenCalledOnce();
   expect(renameEnvironmentRefusalText(error)).toBe('The passkey prompt was dismissed or timed out. The environment was not renamed.');

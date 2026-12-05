@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 import { ALL, type Rule } from '../routes/accessRules/model.ts';
 import { ApiError } from './client.ts';
-import { removeRule, RuleReauthFailure, RuleSaveFailure, ruleFailureText, rulesListingText, saveRule, wideningEnvironment } from './rules.ts';
+import { removeRule, RuleSaveFailure, ruleFailureText, rulesListingText, saveRule, wideningEnvironment, WideningReauthFailure } from './rules.ts';
 
 const writes = vi.hoisted(() => ({ parsed: vi.fn(), ok: vi.fn(), ceremony: vi.fn() }));
 vi.mock('./client.ts', async (original) => ({
@@ -85,7 +85,7 @@ it('keeps the ceremony error when the reauthentication does not complete', async
   writes.parsed.mockRejectedValue(refusal);
   writes.ceremony.mockRejectedValue(cancelled);
   const error = await saveRule('org_a', null, before).catch((cause: unknown) => cause);
-  expect(error).toBeInstanceOf(RuleReauthFailure);
+  expect(error).toBeInstanceOf(WideningReauthFailure);
   expect(error).toMatchObject({ environment: 'env_a', cause: cancelled });
   expect(wideningEnvironment(refusal)).toBe('env_a');
   expect(writes.parsed).toHaveBeenCalledOnce();

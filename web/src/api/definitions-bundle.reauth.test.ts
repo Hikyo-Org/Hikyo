@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { applyBundle, bundleRefusalText, DefinitionsReauthFailure, type DefinitionsPlan } from './definitions-bundle.ts';
+import { applyBundle, bundleRefusalText, type DefinitionsPlan } from './definitions-bundle.ts';
+import { WideningReauthFailure } from './rules.ts';
 
 const ceremony = vi.hoisted(() => vi.fn());
 vi.mock('./values.ts', () => ({ runPasskeyCeremony: ceremony }));
@@ -64,8 +65,8 @@ it('says nothing was applied when the passkey prompt is dismissed, and does not 
     () => null,
     (cause: unknown) => cause,
   );
-  expect(error).toBeInstanceOf(DefinitionsReauthFailure);
-  expect(error instanceof DefinitionsReauthFailure ? [error.environment, error.cause] : []).toStrictEqual(['env_a', cancelled]);
+  expect(error).toBeInstanceOf(WideningReauthFailure);
+  expect(error instanceof WideningReauthFailure ? [error.environment, error.cause] : []).toStrictEqual(['env_a', cancelled]);
   expect(seen.filter((r) => r.method === 'POST')).toHaveLength(1);
   const text = bundleRefusalText(error, 'apply');
   expect(text).toBe('Applying this plan gives a machine plaintext it could not read before, which needs a passkey reauthentication. The passkey prompt was dismissed or timed out. Nothing was applied.');

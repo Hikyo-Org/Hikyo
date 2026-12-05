@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { continueInBrowserReason, dismissContinueInBrowser } from '../app/shell.ts';
 import { ApiError } from '../api/client.ts';
-import { DefinitionsReauthFailure } from '../api/definitions-bundle.ts';
+import { WideningReauthFailure } from '../api/rules.ts';
 import { GIT_DEFINITIONS_NOTICE } from '../api/definitions.ts';
 import { renderForm, settle } from '../testkit/renderForm.tsx';
 import { DefinitionsBundlePanel, LastApplyProvenance, monoCommands } from './DefinitionsBundlePanel.tsx';
@@ -182,7 +182,7 @@ describe('applying a plan that widens access', () => {
   });
 
   it('keeps the apply dialog open saying nothing was applied when the passkey reauthentication does not complete (#1447)', async () => {
-    mocks.apply.mockRejectedValueOnce(new DefinitionsReauthFailure('env_a', new DOMException('cancelled', 'NotAllowedError')));
+    mocks.apply.mockRejectedValueOnce(new WideningReauthFailure('env_a', new DOMException('cancelled', 'NotAllowedError')));
     const view = await applyOnce();
     const dialog = [...view.container.querySelectorAll('dialog[open]')].find(
       (node) => node.querySelector('.dialog__title')?.textContent === 'Apply definitions and publish',
@@ -194,7 +194,7 @@ describe('applying a plan that widens access', () => {
   });
 
   it('reopens the apply dialog without the last attempt failure (#1447)', async () => {
-    mocks.apply.mockRejectedValueOnce(new DefinitionsReauthFailure('env_a', new DOMException('cancelled', 'NotAllowedError')));
+    mocks.apply.mockRejectedValueOnce(new WideningReauthFailure('env_a', new DOMException('cancelled', 'NotAllowedError')));
     const view = await applyOnce();
     const applyDialog = () =>
       [...view.container.querySelectorAll('dialog[open]')].find(
@@ -212,7 +212,7 @@ describe('applying a plan that widens access', () => {
     const finding = { rule_id: 'aws-access-key', surface: 'value_write' as const, locator: 'app/API_KEY', acknowledgement: 'ack-token-1' };
     mocks.apply
       .mockRejectedValueOnce(new ApiError(422, 'scanner refused', undefined, undefined, [finding]))
-      .mockRejectedValueOnce(new DefinitionsReauthFailure('env_a', new DOMException('cancelled', 'NotAllowedError')));
+      .mockRejectedValueOnce(new WideningReauthFailure('env_a', new DOMException('cancelled', 'NotAllowedError')));
     const view = await applyOnce();
     const scan = [...view.container.querySelectorAll('dialog[open]')].find(
       (node) => node.querySelector('.dialog__title')?.textContent === 'Bundle scanning refused',

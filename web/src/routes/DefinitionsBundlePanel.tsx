@@ -5,7 +5,6 @@ import {
   applyBundle,
   bundleRefusalText,
   checkBundle,
-  DefinitionsReauthFailure,
   definitionsExportPath,
   planBundle,
   readDefinitionsFile,
@@ -13,6 +12,7 @@ import {
   type DefinitionsDiff,
   type DefinitionsPlan,
 } from '../api/definitions-bundle.ts';
+import { WideningReauthFailure } from '../api/rules.ts';
 import { ApiError, type RefusalFinding } from '../api/client.ts';
 import { GIT_DEFINITIONS_NOTICE, type DefinitionsSettings } from '../api/definitions.ts';
 import { useEnvironments } from '../api/settings.ts';
@@ -224,7 +224,7 @@ function BundleDialog({ org, project, settings, onClose }: Props & { onClose: ()
         if (tokens.length > 0) throw error;
         return;
       }
-      if (error instanceof DefinitionsReauthFailure && confirmWidening.length === 0) {
+      if (error instanceof WideningReauthFailure && confirmWidening.length === 0) {
         // Refused before the ceremony and not resent: the apply dialog stays open and says why.
         setFailure(bundleRefusalText(error, 'apply'));
         if (tokens.length > 0) throw error;
@@ -437,7 +437,7 @@ function BundleDialog({ org, project, settings, onClose }: Props & { onClose: ()
               ? null
               : (tokens) => (scan.action === 'plan' ? createPlan(tokens) : apply(tokens))
           }
-          overrideRefusal={(error) => (error instanceof DefinitionsReauthFailure ? bundleRefusalText(error, 'apply') : undefined)}
+          overrideRefusal={(error) => (error instanceof WideningReauthFailure ? bundleRefusalText(error, 'apply') : undefined)}
           onClose={() => setScan(null)}
         />
       )}
