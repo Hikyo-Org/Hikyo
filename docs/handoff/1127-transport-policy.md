@@ -325,5 +325,7 @@ Remaining:
 - Adoption on a new HA install with a certificate on only some nodes now names
   the `HIKYO_TLS_PROFILE` mismatch and both remedies.
 - `transport.tls_profile_downgraded` carries a `cause`; an unproven certificate
-  and an unreadable previous policy are audited as `certificate_unproven`.
+  and an unreadable previous policy are audited as `certificate_unproven`,
+  unless the candidate's effective profile is `compat`, which is
+  `profile_selected`.
 - Apply uses the origin review it checked instead of reading it a second time.

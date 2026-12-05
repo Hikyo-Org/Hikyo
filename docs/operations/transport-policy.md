@@ -65,7 +65,8 @@ stay at `compat` (see the matrix in the handoff).
   `compat`), `certificate_removed` (a declared node loses its certificate while
   the key is absent) or `certificate_unproven` (the certificate cannot be proven
   kept: the node document was removed or introduced, or the previous policy
-  could not be read). Host-authority recovery
+  could not be read and the candidate's effective profile is not `compat`).
+  Host-authority recovery
   and deployment restore that select an older `compat` revision (E-21) do not
   emit it.
 - CLI trust entries: a new `https` entry is written `strict`
