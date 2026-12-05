@@ -214,7 +214,11 @@ func TestInvariant06OperationRegistryCompleteness(t *testing.T) {
 		}
 		if viaOperation && viaSite {
 			for _, site := range systemRegistered[op] {
-				if (site != authz.SiteScheduler || !sharedSchedulerOps[op]) && !((site == authz.SiteEscrow || site == authz.SiteBoot) && op == authz.StoreAuditInstanceInsert) && !((site == authz.SiteSelfConfigRuntime || site == authz.SiteSelfConfigRecovery) && selfConfigSharedDoors[op]) && !(site == authz.SiteSelfConfigSeed && op == authz.StoreSelfConfigSeedInputs) {
+				allowed := (site == authz.SiteScheduler && sharedSchedulerOps[op]) ||
+					((site == authz.SiteEscrow || site == authz.SiteBoot) && op == authz.StoreAuditInstanceInsert) ||
+					((site == authz.SiteSelfConfigRuntime || site == authz.SiteSelfConfigRecovery) && selfConfigSharedDoors[op]) ||
+					(site == authz.SiteSelfConfigSeed && op == authz.StoreSelfConfigSeedInputs)
+				if !allowed {
 					t.Errorf("store method %q is registered both to an operation and to system site %q without a reviewed shared-door pin", method, site)
 				} else {
 					seenShared[op] = true
