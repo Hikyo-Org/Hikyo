@@ -617,6 +617,19 @@ list bound to another root is taken unsigned with a `WARN` line, so a list whose
 roots; an explicit prior-root pin would close it). Not run locally: the full batch and
 `scripts/ci/test-host-upgrade.sh`.
 
+Round 10b (logs, mutants and a per-item table in the lane's round10b folder). S6, owner
+decision A: the prior-root pin closes the residual above, and the `WARN` path is gone. The
+prior list first gets the new list's shape checks. Without a pin it must be bound to the
+pinned root and verify with the pinned key. A list from before a root rotation needs
+`--prior-root` and `--prior-recovery-key`, both from the last pre-rotation commit. The key
+file is not bound to that root, because the verifier never gets the old `root.json`; the
+signature and the operator's commit choice bind it. Hex and digit `case` classes in the
+release scripts are spelled out, because bash 3.2 (macOS `/bin/sh`) under a UTF-8 locale
+matches A to E in `a-f`. S1 condition: matching mode already measures "behind" from the
+journaled original source. Every resume and rollback caller passes it, and the route digest
+binds it, so no fix was needed. A new upgradebundle test (A to B bridge, then B to C, live,
+lapsed and revoked) fails under a mutant that measures from the halted position.
+
 ### Probe sources
 
 Each file was added to its package as `zz_probe_r18_test.go` through `go test -overlay`, so
