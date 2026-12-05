@@ -3,6 +3,7 @@ package app
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"slices"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
@@ -33,12 +34,12 @@ func TestListenerSelectsTheChainPerClientHello(t *testing.T) {
 		}
 		addr, _ := serveCertificate(t, certificate)
 		dial := func(cfg *tls.Config) (*x509.Certificate, error) {
-			conn, err := tls.Dial("tcp", addr, cfg)
+			conn, err := (&tls.Dialer{Config: cfg}).DialContext(t.Context(), "tcp", addr)
 			if err != nil {
 				return nil, err
 			}
-			defer conn.Close()
-			return conn.ConnectionState().PeerCertificates[0], nil
+			defer func() { _ = conn.Close() }()
+			return conn.(*tls.Conn).ConnectionState().PeerCertificates[0], nil
 		}
 		for name, tc := range map[string]struct {
 			cfg  *tls.Config
@@ -90,6 +91,9 @@ func TestListenerRefusesAnUnusablePostQuantumPair(t *testing.T) {
 		}
 	}
 	pq := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65)
+	if _, err := primary.withPQ(string(slices.Concat(pq.CertPEM, tlstest.Expired(t))), string(pq.KeyPEM)); err == nil {
+		t.Fatal("a post-quantum chain with an expired intermediate was accepted")
+	}
 	var plaintext *managedCertificate
 	if _, err := plaintext.withPQ(string(pq.CertPEM), string(pq.KeyPEM)); err == nil {
 		t.Fatal("a post-quantum pair without the primary pair must fail closed")

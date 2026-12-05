@@ -423,7 +423,9 @@ as when dialing an IP address). Every other client gets the primary chain.
 **Give the ML-DSA chain its own DNS name unless every client of the shared name is
 ready.** Go clients offer ML-DSA by default. On a shared name, or an IP address,
 a CLI or paired instance that pins the primary key, and a Go client that only
-trusts the public CAs, receive the ML-DSA chain and fail the handshake.
+trusts the public CAs, receive the ML-DSA chain and fail the handshake. This
+includes `compat` CLI entries that pin the primary key: delete and
+re-establish them against the ML-DSA chain.
 
 Owned clients require the ML-DSA-65 chain, so forcing a connection down to the
 primary chain gains an attacker nothing:

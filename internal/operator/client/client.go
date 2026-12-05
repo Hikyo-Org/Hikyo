@@ -14,6 +14,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json/v2"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -119,6 +120,36 @@ func WithTLSProfile(profile tlspolicy.Profile) Option {
 	return func(o *clientOptions) { o.profile = profile }
 }
 
+// postQuantumAnchors returns the bundle's certificates when every one of them is
+// an ML-DSA-65 root, and nil for a bundle holding any other key, which keeps
+// classical verification. A certificate block that does not parse, or ML-DSA-65
+// certificates that are not all roots, are refused: either would otherwise drop
+// the requirement silently.
+func postQuantumAnchors(bundle []byte) ([]*x509.Certificate, error) {
+	var certificates []*x509.Certificate
+	classical := false
+	for block, rest := pem.Decode(bundle); block != nil; block, rest = pem.Decode(rest) {
+		if block.Type != "CERTIFICATE" {
+			continue
+		}
+		certificate, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("operator client: instance caBundle contains a malformed certificate: %w", err)
+		}
+		classical = classical || !tlspolicy.IsPQLeaf(certificate)
+		certificates = append(certificates, certificate)
+	}
+	if classical || len(certificates) == 0 {
+		return nil, nil
+	}
+	for _, certificate := range certificates {
+		if !certificate.IsCA || tlspolicy.CheckPQPath([]*x509.Certificate{certificate}) != nil {
+			return nil, errors.New("operator client: an ML-DSA-65 caBundle must contain only self-signed ML-DSA-65 root certificates")
+		}
+	}
+	return certificates, nil
+}
+
 // NewClient builds a client for an instance. rawURL must be https (CEL enforces
 // it on the CRD; this refuses http defensively at the mechanism boundary too).
 // caBundlePEM is the instance's trust anchors, or nil for the host's system
@@ -148,7 +179,12 @@ func NewClient(rawURL string, caBundlePEM []byte, userAgent string, options ...O
 	}
 
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	var anchors []*x509.Certificate
 	if len(caBundlePEM) > 0 {
+		var err error
+		if anchors, err = postQuantumAnchors(caBundlePEM); err != nil {
+			return nil, err
+		}
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(caBundlePEM) {
 			return nil, errors.New("operator client: instance caBundle contains no valid PEM certificate")
@@ -166,13 +202,12 @@ func NewClient(rawURL string, caBundlePEM []byte, userAgent string, options ...O
 	// DEC-23: a caBundle made only of ML-DSA-65 anchors requires the whole
 	// verified path to be ML-DSA-65. The requirement comes from the recorded
 	// trust, never from what the server presents.
-	anchors, pqErr := tlspolicy.ParsePQAnchors(caBundlePEM)
-	if pqErr == nil {
+	if anchors != nil {
 		tlspolicy.RequirePQChain(tlsCfg, anchors)
 	}
 
 	return &Client{
-		pq:        pqErr == nil,
+		pq:        anchors != nil,
 		origin:    origin,
 		userAgent: userAgent,
 		http: &http.Client{

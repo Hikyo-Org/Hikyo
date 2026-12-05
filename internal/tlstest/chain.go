@@ -28,6 +28,23 @@ const (
 	ECDSA
 )
 
+// Expired returns the anchor as a PEM certificate whose validity has ended, to
+// append to a served chain as a stale intermediate.
+func Expired(t testing.TB) []byte {
+	t.Helper()
+	key, now := generateKey(t, MLDSA65), time.Now()
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(3), Subject: pkix.Name{CommonName: "expired fixture"},
+		NotBefore: now.Add(-2 * time.Hour), NotAfter: now.Add(-time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
 // Chain is an anchor and one server leaf it signed.
 type Chain struct {
 	AnchorPEM, CertPEM, KeyPEM []byte

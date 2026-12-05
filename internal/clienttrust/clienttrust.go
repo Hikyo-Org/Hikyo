@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -307,6 +308,30 @@ func ProbePQ(parent context.Context, origin string, timeout time.Duration, caPEM
 		return err
 	}
 	return conn.Close()
+}
+
+// SameAnchors reports whether two pq-ca bundles trust the same set of anchors,
+// whatever their PEM wrapping or order. Unparsable bundles must match exactly.
+func SameAnchors(a, b string) bool {
+	if a == b {
+		return true
+	}
+	left, errLeft := anchorSet(a)
+	right, errRight := anchorSet(b)
+	return errLeft == nil && errRight == nil && slices.Equal(left, right)
+}
+
+func anchorSet(caPEM string) ([]string, error) {
+	anchors, err := tlspolicy.ParsePQAnchors([]byte(caPEM))
+	if err != nil {
+		return nil, err
+	}
+	set := make([]string, 0, len(anchors))
+	for _, anchor := range anchors {
+		set = append(set, string(anchor.Raw))
+	}
+	slices.Sort(set)
+	return slices.Compact(set), nil
 }
 
 // AnchorFingerprints lists the anchors a human confirms for pq-ca trust.

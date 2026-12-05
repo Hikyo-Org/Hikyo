@@ -91,6 +91,9 @@ func ParsePQCertificatePEM(certPEM, keyPEM []byte, now time.Time) (*tls.Certific
 		if err != nil {
 			return nil, nil, fmt.Errorf("TLS certificate chain: %w", err)
 		}
+		if now.Before(cert.NotBefore) || !cert.NotAfter.After(now) {
+			return nil, nil, fmt.Errorf("post-quantum TLS chain: certificate %d is not currently valid", len(chain))
+		}
 		chain = append(chain, cert)
 	}
 	if !IsPQLeaf(leaf) || leaf.SignatureAlgorithm != x509.MLDSA65 {

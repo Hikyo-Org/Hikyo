@@ -51,6 +51,10 @@ review-derived and **pending owner confirmation**.
    `hikyo doctor` finding: doctor reports server state, and the server cannot see
    a client's pin. The CLI profile downgrade from #1671 is local the same way.
 
+6. DEC-23 fixes the chain selection by ClientHello, so an ML-DSA chain on a name
+   shared with `compat` classical pins breaks those pins; they must be
+   re-established, or the ML-DSA chain given its own name.
+
 ## Residuals
 
 - Paired remotes keep classical pins until the DEC-13 redesign. A PQ chain on the

@@ -278,7 +278,7 @@ func (c *Client) warnClassicalPin(resp *http.Response) {
 		return
 	}
 	c.warned = true
-	fmt.Fprintf(c.warn, "warning: degraded: instance %q is pinned to a classical certificate key, which does not authenticate the server against a post-quantum attacker. %s\n",
+	_, _ = fmt.Fprintf(c.warn, "warning: degraded: instance %q is pinned to a classical certificate key, which does not authenticate the server against a post-quantum attacker. %s\n",
 		c.Entry.Name, clienttrust.MigrationHint)
 }
 

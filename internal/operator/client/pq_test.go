@@ -2,6 +2,7 @@ package client
 
 import (
 	"crypto/tls"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -50,5 +51,18 @@ func TestOperatorPostQuantumBundle(t *testing.T) {
 				t.Fatalf("request delivered=%v, want %v (err=%v)", delivered, tc.ok, err)
 			}
 		})
+	}
+}
+
+// A bundle that could silently lose the ML-DSA-65 requirement is refused.
+func TestOperatorRefusesAnAmbiguousBundle(t *testing.T) {
+	pq := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65)
+	for name, bundle := range map[string][]byte{
+		"malformed block after a root": slices.Concat(pq.AnchorPEM, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("junk")})),
+		"ML-DSA leaf beside the root":  slices.Concat(pq.AnchorPEM, pq.CertPEM),
+	} {
+		if _, err := NewClient("https://hikyo.example.com", bundle, "hikyo-operator/test"); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
 	}
 }

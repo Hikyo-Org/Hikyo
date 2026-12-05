@@ -374,6 +374,8 @@ at a name the server's
 [ML-DSA-65 chain](/docs/configuration/#post-quantum-server-authentication)
 covers. A bundle with any classical certificate, or no bundle, keeps classical
 authentication, and the operator logs a `degraded` message once per instance URL.
+A malformed certificate block, or ML-DSA-65 certificates that are not all roots,
+are refused.
 
 ## Credentials and designation
 

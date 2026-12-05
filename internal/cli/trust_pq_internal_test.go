@@ -66,7 +66,11 @@ func TestPQCATrust(t *testing.T) {
 				origin, requests := pqServer(t, tc.served)
 				entry := TrustEntry{Name: "pq", Origin: origin, TLSMode: TLSModePQCA, CAPEM: string(tc.anchor), TLSProfile: TLSProfile(profile)}
 				_, err := get(t, entry)
-				if (err == nil) != tc.ok || (requests.Load() == 1) != tc.ok {
+				want := int32(0)
+				if tc.ok {
+					want = 1
+				}
+				if (err == nil) != tc.ok || requests.Load() != want {
 					t.Fatalf("err = %v, requests = %d, want accepted = %v", err, requests.Load(), tc.ok)
 				}
 			})
@@ -127,7 +131,11 @@ func TestSPKIPinAlgorithm(t *testing.T) {
 			for range 2 {
 				err = client.Do(t.Context(), http.MethodGet, "/x", nil, nil)
 			}
-			if (err == nil) != tc.ok || (requests.Load() == 2) != tc.ok {
+			want := int32(0)
+			if tc.ok {
+				want = 2
+			}
+			if (err == nil) != tc.ok || requests.Load() != want {
 				t.Fatalf("err = %v, requests = %d, want accepted = %v", err, requests.Load(), tc.ok)
 			}
 			if got := strings.Count(warnings.String(), "degraded"); got > 1 && !tc.degraded || (strings.Count(warnings.String(), "warning:") == 1) != tc.degraded {
@@ -198,4 +206,17 @@ func pqTrustIO(t *testing.T) (IO, *State) {
 		t.Fatal(err)
 	}
 	return ios, state
+}
+
+// Rewrapped or reordered anchors are the same trust; a different set is not.
+func TestSameAnchorsIgnoresEncoding(t *testing.T) {
+	a := string(tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65).AnchorPEM)
+	b := string(tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65).AnchorPEM)
+	entry := TrustEntry{Name: "a", CAPEM: a + b}
+	if err := requireSameCA(b+"\n"+a, entry); err != nil {
+		t.Fatalf("reordered anchors refused: %v", err)
+	}
+	if requireSameCA(a, entry) == nil {
+		t.Fatal("a different anchor set was accepted")
+	}
 }

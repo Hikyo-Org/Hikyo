@@ -239,7 +239,7 @@ func validateTrustEntry(name string, entry TrustEntry) error {
 }
 
 func samePolicy(a, b TrustEntry) bool {
-	return effectiveTLSMode(a) == effectiveTLSMode(b) && a.SPKIPin == b.SPKIPin && a.CAPEM == b.CAPEM && a.CLISocket == b.CLISocket && effectiveTLSProfile(a) == effectiveTLSProfile(b)
+	return effectiveTLSMode(a) == effectiveTLSMode(b) && a.SPKIPin == b.SPKIPin && clienttrust.SameAnchors(a.CAPEM, b.CAPEM) && a.CLISocket == b.CLISocket && effectiveTLSProfile(a) == effectiveTLSProfile(b)
 }
 
 // effectiveTLSProfile makes an omitted profile and an explicit compat equivalent.
@@ -324,7 +324,7 @@ func (s *TrustStore) Put(e TrustEntry) error {
 		}
 	}
 	if prior, ok := entries[e.Name]; ok {
-		if prior.Origin != e.Origin || effectiveTLSMode(prior) != effectiveTLSMode(e) || prior.SPKIPin != e.SPKIPin || prior.CAPEM != e.CAPEM || prior.CLISocket != e.CLISocket || effectiveTLSProfile(prior) != effectiveTLSProfile(e) {
+		if prior.Origin != e.Origin || effectiveTLSMode(prior) != effectiveTLSMode(e) || prior.SPKIPin != e.SPKIPin || !clienttrust.SameAnchors(prior.CAPEM, e.CAPEM) || prior.CLISocket != e.CLISocket || effectiveTLSProfile(prior) != effectiveTLSProfile(e) {
 			return failf(ExitRefused,
 				"instance %q is already established with a different identity\n"+
 					"  recorded: %s (mode %s, pin %s)\n"+
