@@ -578,6 +578,24 @@ root-only tests run in CI. The `hikyo upgrade` container cases still need the th
 fixture build and a local list server, as in `scripts/ci/test-host-upgrade-systemd.sh` plus a
 fixture; they ran locally only.
 
+Round 9, CodeRabbit C01 to C26 at 4c97e45ed (red and green logs and a per-item table in the
+lane's round9 folder). Behaviour fixes, each red first: the upgrade policy variables stay out
+of `runtime.env` and runOperator's overlay (C11); the production inertness rule applies to v1
+bridges only (C13); later automatic-discovery errors join the stored cause (C05); the peer
+refuses a service list or floor without owner read and write and a folder without owner write
+and search, before the stop, with read-only steps (C08, C10); bridge pairs outside the route
+no longer block it (C14); expiry is judged after the revocation lookup (C15); a genesis bridge
+for another schema or migration set is no edge (C18). Scripts, each with a rehearsal case red
+on the old script: the verifier refuses a legacy-signed stable endpoint (C25, #1680);
+`revocation-list` takes the published list and refuses dropping an unexpired digest without
+`--reauthorize` (C02); a staging path that is or holds TRUST is refused and revoke clears
+staging only after its checks (C24); revoking the last bridges leaves no empty `bridges/`
+(C26). Test-only and docs: C03, C04, C06, C07, C09, C12, C16, C17, C19 to C23, C01. Residuals:
+two genesis bridges on one target and engine with different source schemas still count as a
+duplicate pair in fresh planning (C18); the duplicate-retry clock re-read is covered by the
+main re-check (C15); staging keeps the fixed `OUT.partial` name so a retry still clears it
+(C24). Not run locally: the full batch and `scripts/ci/test-host-upgrade.sh`.
+
 ### Probe sources
 
 Each file was added to its package as `zz_probe_r18_test.go` through `go test -overlay`, so
