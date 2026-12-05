@@ -455,8 +455,8 @@ touched, a folder of a third user changes nothing) and
 `internal/app/revocation_repair_unix_test.go` (unattended repairs and logs, a terminal asks
 and yes or no decides, no terminal never repairs).
 
-Mutants of the repair, through overlays: 31 in total, all caught (29 in round 5, b16 and w02
-in round 6). The 21 in
+Mutants of the repair, through overlays: 31 in total, all caught at 7377e5426 (29 in round 5,
+b16 and w02 in round 6). Round 7 changed the code these ran against; its own mutants are below. The 21 in
 `bridgerevocation` ran as root in pinned Alpine, the 5 policy ones on macOS and the 5 wiring
 ones in the Linux container below. Six root mutants were caught only after tests were added
 (919e08996, 67641f9b2): a link in place of the folder, a pipe as the lock, an empty store, an
@@ -541,6 +541,24 @@ earlier file as an overlay, green at the commit, on macOS and as root in pinned 
   route for a healthy upgrade, not under maintenance, of another build than the one starting,
   where the gate plans afresh; the gate is unchanged (`TestAdmittedWithFollowsTheGatesOwnRules`).
 - Nit 4 (44363091f): the `applyConfiguration` comment names the manual upgrade too.
+- The peer read (71ef5175b): after repair and inspect, the read of the service's list and floor
+  still opened each file by its full path, so a folder swapped for a link in between was
+  followed (read only, and each file must be the service user's). It now opens the folder
+  through the same no-follow check and reads with openat (`TestPeerReadRefusesAFolderSwappedForALink`),
+  so "follows no link" holds for the whole peer check.
+- The startup check, by behaviour (c90a7197c): the source build passes after the expiry while
+  the upgrade is unfinished and is refused ("no authenticated upgrade route") once it finished;
+  with the old rule it was accepted. The test's comment had said the source build always passes.
+
+Round 7 mutants (overlays at c90a7197c; bridgerevocation ones as root and on macOS, the rest on
+macOS): 21, 20 caught. Caught: b16 in its new form (the hand-over opening by path), the folder
+opened without `O_NOFOLLOW`, the folder's owner unchecked, `ownState` opening by path, paths not
+quoted, `chmod` in the read-only steps, links and pipes left out of the read-only steps, no
+answer returned as an error, the three parts of the startup rule, and w02 again. Survivor r05:
+`read` opening the file by path after its own folder check instead of openat on that folder.
+Only a folder swap between those two syscalls inside one call shows it, and no callback runs
+there, so no deterministic test reaches it; the read takes only regular files of the service
+user and changes nothing. Known limit, not a test gap of a seam.
 
 Container (Debian with systemd, a real `hikyo` user with its own group, throwaway keys; red
 at f5c8366f9, green at b448bd1b8; later commits change tests and docs, apart from
