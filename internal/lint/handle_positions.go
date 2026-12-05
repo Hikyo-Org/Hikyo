@@ -75,6 +75,7 @@ var driverFiles = map[string]bool{
 	"internal/store/backup_upgrade.go":                           true,
 	"internal/store/coordination_test.go":                        true,
 	"internal/store/coordination_transactions.go":                true,
+	"internal/store/install_profile.go":                          true, // boot read of the singleton install state, before any request or proof exists (DEC-25)
 	"internal/store/keys_test.go":                                true,
 	"internal/store/migrate/adapter_migration_test.go":           true,
 	"internal/store/migrate/adapter_timestamp_migration_test.go": true,
@@ -224,6 +225,7 @@ var driverFiles = map[string]bool{
 	"internal/store/migrate/aws_adapter_migration_test.go":               true, // migration-fixture handle checks the AWS adapter migration, both engines
 	"internal/store/migrate/cli_reauth_access_handoff_migration_test.go": true, // migration-fixture handle seeds and reads handoff rows to prove the 00098 access constraints, both engines
 	"internal/store/migrate/cli_reauth_mint_handoff_migration_test.go":   true, // migration-fixture handle seeds and reads handoff rows to prove the 00097 mint constraints, both engines
+	"internal/store/migrate/install_profile_migration_test.go":           true, // migration-fixture handle seeds and reads the install profile to prove migration 00100, both engines
 	"internal/store/migrate/scim_users_account_index_test.go":            true, // migration-fixture handle fills 20000 rows to prove the SCIM users account index migration
 	"internal/store/migrate/social_signin_migration_test.go":             true, // migration-fixture handle checks the social sign-in migration and email-validity parity, both engines
 	"internal/store/migrate/transit_mldsa65_migration_test.go":           true, // migration-fixture handle seeds transit keys to prove the ML-DSA-65 migration, both engines

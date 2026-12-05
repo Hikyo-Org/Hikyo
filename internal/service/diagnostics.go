@@ -20,6 +20,16 @@ type Diagnostics struct {
 	// CompatRolloutAuthority is set when the installed rollout enrollment is the
 	// Ed25519-only compatibility authority.
 	CompatRolloutAuthority bool
+	// Protocol1Webhooks is set when this existing install still configures
+	// encrypted webhook protocol 1 targets (DEC-25).
+	Protocol1Webhooks *Protocol1Webhooks
+}
+
+// Protocol1Webhooks counts the deprecated targets and the instant from which
+// they are reported as degraded (DEC-05 amended).
+type Protocol1Webhooks struct {
+	Targets       int
+	DegradedAfter time.Time
 }
 
 type DiagnosticHealth struct {
@@ -104,6 +114,14 @@ func (s *Retention) diagnosticHealth(meta store.OpsMetadata, instance, incarnati
 	}
 	if s.Diagnostics != nil && s.Diagnostics.CompatRolloutAuthority && configrollout.CompatDegraded(s.now()) {
 		add("rollout-authority", "warn", "Degraded: configuration rollout still trusts the Ed25519-only compatibility authority past its "+configrollout.CompatDegradedFrom.Format(time.DateOnly)+" deadline; re-enroll the strict authority")
+	}
+	if s.Diagnostics != nil && s.Diagnostics.Protocol1Webhooks != nil {
+		legacy := s.Diagnostics.Protocol1Webhooks
+		severity, state := "warn", "deprecated; reported as degraded from "
+		if !s.now().Before(legacy.DegradedAfter) {
+			severity, state = "error", "degraded: the migration deadline passed on "
+		}
+		add("encrypted-webhook-protocol-1", severity, fmt.Sprintf("%d encrypted webhook targets use protocol 1, %s%s; move them to protocol 3", legacy.Targets, state, legacy.DegradedAfter.UTC().Format(time.DateOnly)))
 	}
 	return h
 }

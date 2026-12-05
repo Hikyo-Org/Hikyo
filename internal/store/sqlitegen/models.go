@@ -824,9 +824,11 @@ type InstanceConnection struct {
 }
 
 type InstanceIdentity struct {
-	ID        int64
-	Identity  string
-	CreatedAt string
+	ID               int64
+	Identity         string
+	CreatedAt        string
+	FreshInstall     int64
+	InstallProfileAt sql.NullString
 }
 
 type Key struct {
