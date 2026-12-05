@@ -112,6 +112,9 @@ func TestPeerNamesAForeignLockFile(t *testing.T) {
 // path: a swap between that check and a path open (mutant r05) has no seam a test can act at.
 func TestPeerOpensFilesOnlyThroughItsCheckedFolder(t *testing.T) {
 	src, err := os.ReadFile("owner_unix.go")
+	if errors.Is(err, os.ErrNotExist) {
+		t.Skip("no source tree: a compiled test binary run as root (test-host-upgrade.sh); go test in the package checks it")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
