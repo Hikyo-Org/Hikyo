@@ -18,6 +18,17 @@ import (
 // Production migration bytes remain embedded, immutable gate input.
 func migrateFixture(t *testing.T, cfg Config) error {
 	t.Helper()
+	return migrateFixtureTo(t, cfg, false)
+}
+
+// migrateCandidateFixture applies every embedded migration.
+func migrateCandidateFixture(t *testing.T, cfg Config) error {
+	t.Helper()
+	return migrateFixtureTo(t, cfg, true)
+}
+
+func migrateFixtureTo(t *testing.T, cfg Config, candidate bool) error {
+	t.Helper()
 	db, err := open(cfg, false)
 	if err != nil {
 		return err
@@ -39,6 +50,10 @@ func migrateFixture(t *testing.T, cfg Config) error {
 	}
 	provider, err := goose.NewProvider(dialect, db, files, opts...)
 	if err != nil {
+		return err
+	}
+	if candidate {
+		_, err = provider.Up(t.Context())
 		return err
 	}
 	// This helper models the immutable pre-gate installation, not whatever

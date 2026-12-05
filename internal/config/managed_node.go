@@ -2,7 +2,9 @@ package config
 
 import (
 	"bytes"
+	"crypto/mldsa"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"encoding/pem"
@@ -29,12 +31,13 @@ const MaxManagedNodeValueBytes = 65536
 var managedNodeKeys = []string{
 	"HIKYO_LISTEN", "HIKYO_OPERATIONAL_LISTEN", "HIKYO_PG_POOL_MAX", "HIKYO_ADMISSION_BUDGET_MIB", "HIKYO_BACKUP_DIR", "HIKYO_TRUSTED_PROXY_CIDRS",
 	"HIKYO_ADAPTER_AWS_WORKLOAD_IDENTITY",
-	ManagedNewRootSourceKey, "HIKYO_TLS_CERT_PEM", "HIKYO_TLS_KEY_PEM", "HIKYO_ADAPTER_EGRESS_POLICY_JSON", "HIKYO_OIDC_EGRESS_POLICY_JSON", "HIKYO_DYNAMIC_EGRESS_POLICY_JSON",
+	ManagedNewRootSourceKey, "HIKYO_TLS_CERT_PEM", "HIKYO_TLS_KEY_PEM", "HIKYO_TLS_PQ_CERT_PEM", "HIKYO_TLS_PQ_KEY_PEM", "HIKYO_ADAPTER_EGRESS_POLICY_JSON", "HIKYO_OIDC_EGRESS_POLICY_JSON", "HIKYO_DYNAMIC_EGRESS_POLICY_JSON",
 	"HIKYO_DEV_ADMISSION_PER_IP_PER_MINUTE", "HIKYO_DEV_SERVICE_BUDGETS_DISABLED", "HIKYO_DEV_ADAPTER_FAKE_PROVIDER",
 }
 
 var managedNodeFiles = []struct{ source, target string }{
 	{"HIKYO_TLS_CERT_FILE", "HIKYO_TLS_CERT_PEM"}, {"HIKYO_TLS_KEY_FILE", "HIKYO_TLS_KEY_PEM"},
+	{"HIKYO_TLS_PQ_CERT_FILE", "HIKYO_TLS_PQ_CERT_PEM"}, {"HIKYO_TLS_PQ_KEY_FILE", "HIKYO_TLS_PQ_KEY_PEM"},
 	{"HIKYO_ADAPTER_EGRESS_POLICY_FILE", "HIKYO_ADAPTER_EGRESS_POLICY_JSON"},
 	{"HIKYO_OIDC_EGRESS_POLICY_FILE", "HIKYO_OIDC_EGRESS_POLICY_JSON"},
 	{"HIKYO_DYNAMIC_EGRESS_POLICY_FILE", "HIKYO_DYNAMIC_EGRESS_POLICY_JSON"},
@@ -130,16 +133,22 @@ func (c *Config) SeedNodeValues() (map[string]string, error) {
 	if c.TLSKeyFile != "" {
 		sources["HIKYO_TLS_KEY_FILE"] = c.TLSKeyFile
 	}
+	if c.TLSPQCertFile != "" {
+		sources["HIKYO_TLS_PQ_CERT_FILE"] = c.TLSPQCertFile
+	}
+	if c.TLSPQKeyFile != "" {
+		sources["HIKYO_TLS_PQ_KEY_FILE"] = c.TLSPQKeyFile
+	}
 	for _, source := range managedNodeFiles {
 		if path := sources[source.source]; path != "" {
-			content, err := readManagedSeedFileMode(path, source.source == "HIKYO_TLS_KEY_FILE")
+			content, err := readManagedSeedFileMode(path, source.source == "HIKYO_TLS_KEY_FILE" || source.source == "HIKYO_TLS_PQ_KEY_FILE")
 			if err != nil {
 				return nil, fmt.Errorf("%s: cannot import a regular file of at most 65536 bytes", source.source)
 			}
 			values[source.target] = content
 		}
 	}
-	for key, content := range map[string]string{"HIKYO_TLS_CERT_PEM": c.TLSCertPEM, "HIKYO_TLS_KEY_PEM": c.TLSKeyPEM} {
+	for key, content := range map[string]string{"HIKYO_TLS_CERT_PEM": c.TLSCertPEM, "HIKYO_TLS_KEY_PEM": c.TLSKeyPEM, "HIKYO_TLS_PQ_CERT_PEM": c.TLSPQCertPEM, "HIKYO_TLS_PQ_KEY_PEM": c.TLSPQKeyPEM} {
 		if content != "" {
 			if _, present := values[key]; present {
 				return nil, errors.New("multiple managed TLS content sources")
@@ -278,6 +287,21 @@ func parseManagedNodeValues(base *Config, values map[string]string) (*Config, er
 	if err := validateManagedTLS(node.TLSCertPEM, node.TLSKeyPEM); err != nil {
 		return nil, err
 	}
+	node.TLSPQCertFile, node.TLSPQKeyFile = "", ""
+	node.TLSPQCertPEM, node.TLSPQKeyPEM = values["HIKYO_TLS_PQ_CERT_PEM"], values["HIKYO_TLS_PQ_KEY_PEM"]
+	if err := validateManagedTLS(node.TLSPQCertPEM, node.TLSPQKeyPEM); err != nil {
+		return nil, err
+	}
+	if node.TLSPQCertPEM != "" {
+		if node.TLSCertPEM == "" {
+			return nil, errors.New("managed post-quantum TLS pair requires the primary TLS pair")
+		}
+		// config is a leaf package: only the leaf algorithm is refused here. The
+		// listener walks the whole chain and its validity before activation.
+		if !mldsa65Leaf(node.TLSPQCertPEM) {
+			return nil, errors.New("managed post-quantum TLS requires an ML-DSA-65 server certificate")
+		}
+	}
 	node.AdapterEgressPolicy, err = parseManagedEgress(values["HIKYO_ADAPTER_EGRESS_POLICY_JSON"], "adapter")
 	if err != nil {
 		return nil, err
@@ -291,6 +315,19 @@ func parseManagedNodeValues(base *Config, values map[string]string) (*Config, er
 		return nil, err
 	}
 	return &node, nil
+}
+
+func mldsa65Leaf(certificate string) bool {
+	block, _ := pem.Decode([]byte(certificate))
+	if block == nil {
+		return false
+	}
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return false
+	}
+	key, ok := leaf.PublicKey.(*mldsa.PublicKey)
+	return ok && key.Parameters() == mldsa.MLDSA65()
 }
 
 func validateManagedTLS(cert, key string) error {

@@ -86,6 +86,9 @@ func preflightConfiguration(ctx context.Context, input ConfigurationPreflight, b
 	if err := verifyBuild(node); err != nil {
 		return refusal(err)
 	}
+	if err := admitRelease(request, bundle, node.Identity(), state.Applied, true); err != nil {
+		return refusal(err)
+	}
 	manifest, err := releaseidentity.BuildMigrationManifest(request.Migrations, request.MigrationDirectory, request.Store.Engine)
 	if err != nil {
 		return refusal(err)

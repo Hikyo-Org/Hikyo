@@ -94,7 +94,7 @@ func resolveSelectedUpgrade(ctx context.Context, cfg *config.Config, selectionDi
 // upgradeSourceRequest is the preflight's gate request. Its revocation hook is the real
 // checker, so a revoked bridge refuses the preflight as it refuses the gate.
 func upgradeSourceRequest(cfg *config.Config, pinned releasetrust.PinnedTrust, public []byte) upgradegate.Request {
-	return upgradegate.Request{Store: upgrade.Config{Engine: releaseidentity.Engine(cfg.Store.Engine), Path: cfg.Store.Path, DSN: cfg.Store.DSN}, Migrations: store.MigrationsFS, MigrationDirectory: "migrations/" + string(cfg.Store.Engine), BundleDirectory: cfg.Upgrade.BundleDirectory, StateDirectory: cfg.Upgrade.StateDirectory, InitialOperatorPublicKey: public, Pinned: pinned, LegacyWritersStopped: cfg.Upgrade.LegacyWritersStopped, BridgeRevocation: bridgeRevocation(cfg)}
+	return upgradegate.Request{Store: upgrade.Config{Engine: releaseidentity.Engine(cfg.Store.Engine), Path: cfg.Store.Path, DSN: cfg.Store.DSN}, Migrations: store.MigrationsFS, MigrationDirectory: "migrations/" + string(cfg.Store.Engine), BundleDirectory: cfg.Upgrade.BundleDirectory, StateDirectory: cfg.Upgrade.StateDirectory, InitialOperatorPublicKey: public, Pinned: pinned, LegacyWritersStopped: cfg.Upgrade.LegacyWritersStopped, BridgeRevocation: bridgeRevocation(cfg), ReleaseTrust: releasetrust.ReleaseTrustSettings(cfg.ReleaseTrust)}
 }
 
 // inspectUpgradeSource deliberately does not call upgradeRequest: that path

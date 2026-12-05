@@ -288,7 +288,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['WhoAmI']['properties']['enrolment_required']
+  - target: $['components']['schemas']['WhoAmI']['properties']['enrolment_required','instance_authority_withheld','instance_step_up_passkey']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -937,6 +937,10 @@ actions:
       x-omitempty: false
       x-omitzero: true
   - target: $['components']['schemas']['ScimMappingRequest']['properties']['project_id','environment_id']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['DirectoryListing']['properties']['pairing_proof']
     update:
       x-omitempty: false
       x-omitzero: true

@@ -25,6 +25,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/securefile"
 	"github.com/Hikyo-Org/hikyo/internal/securitymaintenance"
 	"github.com/Hikyo-Org/hikyo/internal/selfupdate"
@@ -224,7 +225,11 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	}
 	if previous != nil && previous.Phase == "rolling-back" {
 		return refetchNativeRollbackSource(ctx, c.StateDirectory, expected, func(ctx context.Context, identity releaseidentity.Identity) error {
-			installer, err := newSecurityImageInstaller(filepath.Join(c.StateDirectory, "downloads"), pinned)
+			trust, err := hostReleaseTrust(host)
+			if err != nil {
+				return err
+			}
+			installer, err := newSecurityImageInstaller(filepath.Join(c.StateDirectory, "downloads"), pinned, trust)
 			if err != nil {
 				return err
 			}
@@ -265,7 +270,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		}
 	}
 	cache := filepath.Join(c.StateDirectory, "downloads")
-	installer, err := newSecurityImageInstaller(cache, pinned)
+	installer, err := newSecurityImageInstaller(cache, pinned, releasetrust.ReleaseTrustSettings(cfg.ReleaseTrust))
 	if err != nil {
 		return err
 	}

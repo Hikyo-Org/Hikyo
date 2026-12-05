@@ -7,9 +7,14 @@ services:
     command:
       - sh
       - -ceu
-      - install -m 0400 -o 65532 -g 65532 /run/secrets/hikyo-root-key /staged/root-key
+      - >-
+        install -m 0400 -o 65532 -g 65532 /run/secrets/hikyo-root-key /staged/root-key;
+        install -m 0444 /run/secrets/backend-cert /staged/backend.crt;
+        install -m 0400 -o 65532 -g 65532 /run/secrets/backend-key /staged/backend.key
     secrets:
       - hikyo-root-key
+      - backend-cert
+      - backend-key
     volumes:
       - root-key-staged:/staged
     read_only: true
@@ -29,6 +34,7 @@ services:
     secrets:
       - tls-cert
       - tls-key
+      - backend-ca
     read_only: true
     tmpfs:
       - /var/cache/nginx
@@ -51,6 +57,10 @@ services:
     environment:
       HIKYO_DB: ${HIKYO_DB:?set through the deployment secret store}
       HIKYO_EXTERNAL_ORIGIN: ${HIKYO_EXTERNAL_ORIGIN:?set the canonical HTTPS origin}
+      # The proxy leg is TLS too. The certificate must name `hikyo`.
+      HIKYO_TLS_CERT_FILE: /run/hikyo-root-key/backend.crt
+      HIKYO_TLS_KEY_FILE: /run/hikyo-root-key/backend.key
+      HIKYO_TLS_PROFILE: strict
       HIKYO_MCP_ENABLED: "true"
       HIKYO_MCP_ALLOWED_ORIGINS: ""
       # Stage-and-validate write tools stay off in the reference deployment.
@@ -94,6 +104,12 @@ secrets:
     file: ${HIKYO_TLS_CERT_FILE:?set the public TLS certificate file}
   tls-key:
     file: ${HIKYO_TLS_KEY_FILE:?set the owner-only TLS key file}
+  backend-ca:
+    file: ${HIKYO_BACKEND_TLS_CA_FILE:?set the CA that signed the backend certificate}
+  backend-cert:
+    file: ${HIKYO_BACKEND_TLS_CERT_FILE:?set the backend certificate for the name hikyo}
+  backend-key:
+    file: ${HIKYO_BACKEND_TLS_KEY_FILE:?set the owner-only backend key file}
 
 networks:
   default:

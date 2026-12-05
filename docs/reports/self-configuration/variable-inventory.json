@@ -453,6 +453,30 @@
     "import": "external"
   },
   {
+    "key": "HIKYO_PQ_EVIDENCE_DIR",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
+  },
+  {
+    "key": "HIKYO_PQ_ROOT_FILE",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
+  },
+  {
+    "key": "HIKYO_PQ_ROOT_SHA256",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
+  },
+  {
     "key": "HIKYO_PROJECT",
     "audience": "client",
     "scope": "node",
@@ -467,6 +491,22 @@
     "activation": "app-reload",
     "secret": false,
     "import": "value"
+  },
+  {
+    "key": "HIKYO_RELEASE_APPROVED_SHA256",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
+  },
+  {
+    "key": "HIKYO_RELEASE_TRUST",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
   },
   {
     "key": "HIKYO_ROOT_KEY",

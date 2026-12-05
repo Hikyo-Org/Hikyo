@@ -22,7 +22,7 @@ const meta = {
   parameters: {
     ...topLayerDocs,
     app: { responses: [configurationResponse, { url: '/api/v1/instance/pairing-invites', method: 'POST', status: 201, body: { invite, invite_bundle: pairingSample.bundle } }] },
-    docs: { ...topLayerDocs.docs, description: { component: 'Administrator approval by manually entering a privately received phrase. Invitation copy and QR share only the invitation, never the phrase or local continuation.' } },
+    docs: { ...topLayerDocs.docs, description: { component: 'Administrator approval by manually entering a privately received pairing code. Invitation copy and QR share only the invitation, never the pairing code or local continuation.' } },
   },
 } satisfies Meta<typeof CreatePairingInviteForm>;
 export default meta;
@@ -37,7 +37,7 @@ export const InteractivePreview: Story = {
   },
   parameters: {
     app: { auth: true, identity: pairingIdentity, path: '/instance/remotes', routeTree: true, responses: interactiveFixture.responses },
-    docs: { description: { story: 'The real Remotes route and approval panel with sample API data. Enter a sample phrase and label. The instance supplies its configured HTTPS address and certificate fingerprint. Creation displays a sample invitation and its QR code. The preview performs no cryptography and makes no real remote connection. Workspace popup authentication is excluded.' } },
+    docs: { description: { story: 'The real Remotes route and approval panel with sample API data. Enter a sample pairing code and label. The instance supplies its configured HTTPS address and certificate fingerprint. Creation displays a sample invitation and its QR code. The preview performs no cryptography and makes no real remote connection. Workspace popup authentication is excluded.' } },
   },
   play: async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'Create pairing invitation' }));
@@ -47,7 +47,7 @@ export const InteractivePreview: Story = {
 
 export const ManualApproval: Story = {
   play: async ({ canvas }) => {
-    await userEvent.type(canvas.getByLabelText('Phrase received privately'), 'abacus abacus abacus abacus abacus abacus');
+    await userEvent.type(canvas.getByLabelText('Pairing code received privately'), '0123-4567-89AB-CDEF-GHJK-MNPQ-RSTV-WXYZ-0123-4567-89AB-CDEF-GHJK-MNPQ');
     await userEvent.type(canvas.getByLabelText('Invitation label'), invite.label);
     await expect(await canvas.findByText(invite.origin)).toBeVisible();
     await expect(canvas.queryByLabelText("This instance's HTTPS origin")).toBeNull();
@@ -69,7 +69,7 @@ export const PhoneApproval: Story = {
 export const OversizedInvitation: Story = {
   parameters: { app: { responses: [configurationResponse, { url: '/api/v1/instance/pairing-invites', method: 'POST', status: 201, body: { invite, invite_bundle: 'x'.repeat(2_001) } }] } },
   play: async ({ canvas }) => {
-    await userEvent.type(canvas.getByLabelText('Phrase received privately'), 'abacus abacus abacus abacus abacus abacus');
+    await userEvent.type(canvas.getByLabelText('Pairing code received privately'), '0123-4567-89AB-CDEF-GHJK-MNPQ-RSTV-WXYZ-0123-4567-89AB-CDEF-GHJK-MNPQ');
     await userEvent.type(canvas.getByLabelText('Invitation label'), invite.label);
     await expect(await canvas.findByText(invite.origin)).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Approve and create invitation' }));
@@ -108,13 +108,13 @@ export const ConfigurationReadFailed: Story = {
 export const CertificateDiscoveryFailed: Story = {
   parameters: { app: { responses: [configurationResponse, { url: '/api/v1/instance/pairing-invites', method: 'POST', status: 400, body: { error: { code: 'bad_request', message: 'Invalid request', detail: 'The public HTTPS certificate could not be verified. Ask the instance operator to check HTTPS or the advanced HIKYO_PAIRING_SPKI_PIN setting.' } } }] } },
   play: async ({ canvas }) => {
-    await userEvent.type(canvas.getByLabelText('Phrase received privately'), ' A4b ');
+    await userEvent.type(canvas.getByLabelText('Pairing code received privately'), ' A4b ');
     await userEvent.type(canvas.getByLabelText('Invitation label'), invite.label);
     await expect(await canvas.findByText(invite.origin)).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Approve and create invitation' }));
     await expect(await canvas.findByRole('alert')).toHaveTextContent('The public HTTPS certificate could not be verified.');
     await expect(canvas.getByLabelText('Invitation label')).toHaveValue(invite.label);
-    await expect(canvas.getByLabelText('Phrase received privately')).toBeEnabled();
+    await expect(canvas.getByLabelText('Pairing code received privately')).toBeEnabled();
     await expect(canvas.queryByLabelText("This instance's certificate fingerprint")).toBeNull();
   },
 };

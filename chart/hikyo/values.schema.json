@@ -351,6 +351,9 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "compat": {
+              "type": "boolean"
+            },
             "generation": {
               "type": "integer",
               "minimum": 0

@@ -55,9 +55,9 @@ func (a *TxAuthorizer) RegistrationAuthorityHolds(ctx context.Context, principal
 		if scope != (domain.Scope{}) {
 			return false, fmt.Errorf("authz: instance operation %q addressed with a tenant scope", op)
 		}
-		return a.principalInstanceHolds(ctx, principal, spec)
+		return a.principalInstanceHolds(ctx, Identity{Principal: principal}, spec)
 	case ClassTenant:
-		_, _, holds, err := a.principalFormulaEvaluation(ctx, principal, op, scope, nil)
+		_, _, holds, err := a.principalFormulaEvaluation(ctx, Identity{Principal: principal}, op, scope, nil)
 		return holds, err
 	default:
 		return false, fmt.Errorf("authz: operation %q is not a grant-evaluated operation", op)

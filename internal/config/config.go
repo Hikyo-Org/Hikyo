@@ -54,6 +54,17 @@ type PostgresStorage struct {
 	Node       string
 }
 
+// ReleaseTrustSettings are the release-trust variables as read, unvalidated:
+// config is a leaf, so callers convert to releasetrust.ReleaseTrustSettings
+// (the conversion breaks the build if the fields drift) and validate there.
+type ReleaseTrustSettings struct {
+	Mode           string // HIKYO_RELEASE_TRUST
+	PQRootFile     string // HIKYO_PQ_ROOT_FILE
+	PQRootSHA256   string // HIKYO_PQ_ROOT_SHA256
+	PQEvidenceDir  string // HIKYO_PQ_EVIDENCE_DIR
+	ApprovedSHA256 string // HIKYO_RELEASE_APPROVED_SHA256
+}
+
 // UpgradeConfiguration holds installation paths, public evidence and the
 // dedicated scratch database connection. Private custody keys stay in the vault.
 type UpgradeConfiguration struct {
@@ -102,6 +113,9 @@ type Config struct {
 	ManagedInputs     map[string]string
 	ManagedNodeInputs map[string]string
 	Upgrade           UpgradeConfiguration
+	// ReleaseTrust is the operator's local release-trust posture (DEC-14). It is
+	// bootstrap-only: nothing managed or downloaded may set a trust anchor.
+	ReleaseTrust ReleaseTrustSettings
 	// Applied upgrade selection is external bootstrap metadata, never user paths.
 	UpgradeSource         string
 	UpgradeMaterialDigest string
@@ -116,15 +130,28 @@ type Config struct {
 	SecurityMaintenanceStatusFile string
 	TLSCertFile                   string
 	TLSKeyFile                    string
+	TLSPQCertFile                 string
+	TLSPQKeyFile                  string
 	ConfigRolloutEnrollment       string
 	ConfigRolloutSigningKey       string
 	// TLS PEM contents are consumed only after managed node activation. Runtime
 	// callers must never reopen the original bootstrap file paths.
-	TLSCertPEM        string
-	TLSKeyPEM         string
+	TLSCertPEM string
+	TLSKeyPEM  string
+	// TLSPQCertPEM and TLSPQKeyPEM are the optional second listener pair, an
+	// ML-DSA-65 chain served to clients that offer that scheme (DEC-23).
+	TLSPQCertPEM      string
+	TLSPQKeyPEM       string
 	TrustedProxyCIDRs []string
-	AutoMigrate       bool
-	Store             Datastore
+	// RefusePublicAdmin is HIKYO_ADMIN_PUBLIC_CHANNEL=refuse: under the
+	// instance-admin step-up, only local host access may use instance authority.
+	RefusePublicAdmin bool
+	// LoopbackIsHost is HIKYO_ADMIN_LOOPBACK_IS_HOST=true: direct loopback TCP
+	// counts as host access. A proxy on the same host that adds no forwarding
+	// header is then indistinguishable from the operator.
+	LoopbackIsHost bool
+	AutoMigrate    bool
+	Store          Datastore
 
 	// DirectoryProxy is the OPTIONAL forward proxy the outbound directory
 	// client tunnels through, from HIKYO_DIRECTORY_PROXY. Empty is the default
@@ -207,12 +234,17 @@ type Config struct {
 	// runtimeconfig migration so an existing instance's posture is unchanged.
 	SecondFactor string
 	// TLSProfile is the native listener's transport key-exchange policy (#1127):
-	// "compat" is today's behavior and the default; "strict" requires TLS 1.3 and
+	// "compat" is the parse default and what existing installs keep; a new
+	// install's unset value is raised at boot (TLSInstallDefault). "strict" requires TLS 1.3 and
 	// the hybrid X25519MLKEM768 group (handshake confidentiality only, not
 	// post-quantum authentication). Owner-managed: an adopted value outranks the
 	// bootstrap environment, which only seeds it. Vocabulary is owned by
 	// tlspolicy.ParseProfile; config stays a leaf package and mirrors the names.
 	TLSProfile string
+	// TLSInstallDefault is read from the datastore at boot, never from the
+	// environment: the profile this install was initialized with. It decides
+	// what an unselected profile means on a listener with a certificate.
+	TLSInstallDefault string
 	// MaxKeysPerProject is shared owner policy, reloaded through managed config.
 	MaxKeysPerProject     int
 	DefaultKeysPerProject int
@@ -329,6 +361,7 @@ const (
 // knownEnv is the closed set of HIKYO_* keys this build understands.
 var knownEnv = map[string]bool{
 	"HIKYO_AUDIT_ACCESS_RETAIN_DAYS":         true,
+	"HIKYO_ADMIN_LOOPBACK_IS_HOST":           true,
 	"HIKYO_AUDIT_SECURITY_RETAIN_DAYS":       true,
 	"HIKYO_DB":                               true,
 	"HIKYO_PG_STORAGE_KUBELET_URL":           true,
@@ -341,6 +374,8 @@ var knownEnv = map[string]bool{
 	"HIKYO_CLI_SOCKET":                       true,
 	"HIKYO_TLS_CERT_FILE":                    true,
 	"HIKYO_TLS_KEY_FILE":                     true,
+	"HIKYO_TLS_PQ_CERT_FILE":                 true,
+	"HIKYO_TLS_PQ_KEY_FILE":                  true,
 	"HIKYO_SECURITY_MAINTENANCE_STATUS_FILE": true,
 	"HIKYO_TLS_PROFILE":                      true,
 	"HIKYO_EXTERNAL_ORIGIN":                  true,
@@ -351,8 +386,14 @@ var knownEnv = map[string]bool{
 	"HIKYO_DEFAULT_KEYS_PER_PROJECT":         true,
 	"HIKYO_MCP_ALLOWED_ORIGINS":              true,
 	"HIKYO_TRUSTED_PROXY_CIDRS":              true,
+	"HIKYO_ADMIN_PUBLIC_CHANNEL":             true,
 	"HIKYO_ROOT_KEY_FILE":                    true,
 	"HIKYO_ROOT_KEY":                         true,
+	"HIKYO_RELEASE_TRUST":                    true,
+	"HIKYO_PQ_ROOT_FILE":                     true,
+	"HIKYO_PQ_ROOT_SHA256":                   true,
+	"HIKYO_PQ_EVIDENCE_DIR":                  true,
+	"HIKYO_RELEASE_APPROVED_SHA256":          true,
 	"HIKYO_UPGRADE_BUNDLE":                   true,
 	"HIKYO_UPGRADE_UNATTENDED":               true,
 	"HIKYO_UPGRADE_SCRATCH_POSTGRES_DSN":     true,
@@ -508,6 +549,13 @@ func loadWithOptions(subcommand string, args []string, getenv func(string) strin
 	}
 
 	cfg := &Config{
+		ReleaseTrust: ReleaseTrustSettings{
+			Mode:           getenv("HIKYO_RELEASE_TRUST"),
+			PQRootFile:     getenv("HIKYO_PQ_ROOT_FILE"),
+			PQRootSHA256:   getenv("HIKYO_PQ_ROOT_SHA256"),
+			PQEvidenceDir:  getenv("HIKYO_PQ_EVIDENCE_DIR"),
+			ApprovedSHA256: getenv("HIKYO_RELEASE_APPROVED_SHA256"),
+		},
 		Upgrade: UpgradeConfiguration{
 			Unattended:            *unattended,
 			ScratchPostgresDSN:    getenv("HIKYO_UPGRADE_SCRATCH_POSTGRES_DSN"),
@@ -694,8 +742,29 @@ func loadWithOptions(subcommand string, args []string, getenv func(string) strin
 		if (cfg.TLSCertFile == "") != (cfg.TLSKeyFile == "") {
 			return nil, nil, fmt.Errorf("HIKYO_TLS_CERT_FILE and HIKYO_TLS_KEY_FILE must be configured together")
 		}
+		cfg.TLSPQCertFile, cfg.TLSPQKeyFile = getenv("HIKYO_TLS_PQ_CERT_FILE"), getenv("HIKYO_TLS_PQ_KEY_FILE")
+		if (cfg.TLSPQCertFile == "") != (cfg.TLSPQKeyFile == "") {
+			return nil, nil, fmt.Errorf("HIKYO_TLS_PQ_CERT_FILE and HIKYO_TLS_PQ_KEY_FILE must be configured together")
+		}
+		if cfg.TLSPQCertFile != "" && cfg.TLSCertFile == "" {
+			return nil, nil, fmt.Errorf("HIKYO_TLS_PQ_CERT_FILE is a second chain and requires the HIKYO_TLS_CERT_FILE pair")
+		}
 		if cfg.OperationalListen == cfg.Listen {
 			return nil, nil, fmt.Errorf("operational listen %q must differ from public listen", cfg.OperationalListen)
+		}
+		switch raw := getenv("HIKYO_ADMIN_PUBLIC_CHANNEL"); raw {
+		case "", "allow":
+		case "refuse":
+			cfg.RefusePublicAdmin = true
+		default:
+			return nil, nil, fmt.Errorf("HIKYO_ADMIN_PUBLIC_CHANNEL: want allow or refuse, got %q", raw)
+		}
+		switch raw := getenv("HIKYO_ADMIN_LOOPBACK_IS_HOST"); raw {
+		case "", "false":
+		case "true":
+			cfg.LoopbackIsHost = true
+		default:
+			return nil, nil, fmt.Errorf("HIKYO_ADMIN_LOOPBACK_IS_HOST: want true or false, got %q", raw)
 		}
 		trustedProxyCIDRs, err := parseTrustedProxyCIDRs(getenv("HIKYO_TRUSTED_PROXY_CIDRS"))
 		if err != nil {
@@ -1491,12 +1560,14 @@ func loadAuditRetention(cfg *Config, getenv func(string) string) error {
 	return nil
 }
 
+var errStrictWithoutCertificate = errors.New("HIKYO_TLS_PROFILE=strict requires a TLS certificate pair; this listener would serve plaintext")
+
 // requireStrictTLS fails closed: a strict profile on a listener that serves
 // plaintext (trusted-proxy mode or loopback development) would claim a
 // protection no connection has. Compat is never refused.
 func requireStrictTLS(profile string, hasCertificate bool) error {
 	if profile == TLSProfileStrict && !hasCertificate {
-		return errors.New("HIKYO_TLS_PROFILE=strict requires a TLS certificate pair; this listener would serve plaintext")
+		return errStrictWithoutCertificate
 	}
 	return nil
 }

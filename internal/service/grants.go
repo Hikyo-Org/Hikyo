@@ -299,7 +299,7 @@ func (s *Grants) grantOneWithInvalidation(
 		return zero, nil, err
 	}
 
-	grantorGrants, err := az.GrantRowsForPrincipal(ctx, grantor)
+	grantorGrants, err := az.CallerGrantRows(ctx, caller)
 	if err != nil {
 		return zero, nil, err
 	}
@@ -695,12 +695,13 @@ func checkTargetFootprint(ctx context.Context, az *authz.TxAuthorizer, actorGran
 // as creator): locking only the new names would let two writers take the same
 // rows in opposite orders. A stored entry's principal may be gone, since not
 // every roster has that foreign key.
-func checkNamedPrincipals(ctx context.Context, az *authz.TxAuthorizer, actor domain.PrincipalID, org domain.OrgID, named, kept []string) error {
+func checkNamedPrincipals(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, org domain.OrgID, named, kept []string) error {
 	if len(named) == 0 {
 		return nil
 	}
+	actor := caller.Principal
 	named = slices.Compact(slices.Sorted(slices.Values(slices.Concat(named, []string{string(actor)}))))
-	actorGrants, err := az.GrantRowsForPrincipal(ctx, actor)
+	actorGrants, err := az.CallerGrantRows(ctx, caller)
 	if err != nil {
 		return err
 	}

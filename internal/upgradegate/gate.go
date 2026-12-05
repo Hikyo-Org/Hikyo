@@ -76,6 +76,9 @@ type Request struct {
 	// Clock, when set, is the time new admissions are judged at (a bridge's
 	// not_after). It exists so tests cross the expiry without sleeping; nil is the wall clock.
 	Clock func() time.Time
+	// ReleaseTrust is the operator's local posture (DEC-14). The zero value
+	// keeps classical admission.
+	ReleaseTrust releasetrust.ReleaseTrustSettings
 }
 
 // bridgeRevocations is the lookup Bundle.Plan runs for routes that use a
@@ -165,6 +168,10 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 		return Result{}, err
 	}
 	if err := verifyBuild(node); err != nil {
+		return Result{}, err
+	}
+	// control is zero when the datastore has no enrolled release yet.
+	if err := admitRelease(request, bundle, node.Identity(), control.Applied, false); err != nil {
 		return Result{}, err
 	}
 	manifest, err := releaseidentity.BuildMigrationManifest(request.Migrations, request.MigrationDirectory, request.Store.Engine)

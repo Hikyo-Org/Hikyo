@@ -6842,7 +6842,7 @@ type CreateProjectRequest struct {
 	Name EntityName `json:"name"`
 }
 
-// CreateRemotePairingInviteRequest defines model for CreateRemotePairingInviteRequest.
+// CreateRemotePairingInviteRequest `phrase` carries the pairing code the requesting instance generated. A code opens one invitation.
 type CreateRemotePairingInviteRequest struct {
 	CredentialLifetimeSeconds int    `json:"credential_lifetime_seconds"`
 	InviteLifetimeSeconds     int    `json:"invite_lifetime_seconds"`
@@ -7674,10 +7674,15 @@ type DirectoryListing struct {
 	// Identity This instance's opaque, server-generated identity, minted with the
 	// schema and preserved by backup/restore — a restored instance IS the
 	// instance. Returned ONLY here, never pre-authentication.
-	Identity     string         `json:"identity"`
-	OrgCount     int            `json:"org_count"`
-	Orgs         []DirectoryOrg `json:"orgs"`
-	ProjectCount int            `json:"project_count"`
+	Identity string         `json:"identity"`
+	OrgCount int            `json:"org_count"`
+	Orgs     []DirectoryOrg `json:"orgs"`
+
+	// PairingProof Present only on answers to a protocol v2 paired request: this
+	// instance's proof of the pairing key over the connection's RFC 9266
+	// tls-exporter value. It proves the answerer and discloses nothing.
+	PairingProof *string `json:"pairing_proof,omitzero"`
+	ProjectCount int     `json:"project_count"`
 
 	// Version Display only. It never feeds a compatibility decision: a snapshot
 	// can race a downgrade or a restore, so the shell reads the pre-auth
@@ -10087,10 +10092,8 @@ type PkiProfileUpdateRequest struct {
 	RowVersion *int64 `json:"row_version,omitzero"`
 }
 
-// PrepareRemotePairingRequest Omit the body or both fields to generate six random words. Choose
-// either an explicit nonempty custom password/phrase, preserved exactly,
-// or a generated word count. Case and whitespace are significant.
-// Custom secrets are bounded to 4096 UTF-8 bytes by the service.
+// PrepareRemotePairingRequest Omit the body or send an empty object: protocol v2 generates a 256-bit
+// pairing code. The v1 choices `phrase` and `word_count` are refused.
 type PrepareRemotePairingRequest struct {
 	Phrase    *string `json:"phrase,omitzero"`
 	WordCount *int    `json:"word_count,omitzero"`
@@ -10337,6 +10340,13 @@ type RecoveryProofRequest struct {
 	Proof string `json:"proof"`
 }
 
+// RedeemRemotePairingRequest defines model for RedeemRemotePairingRequest.
+type RedeemRemotePairingRequest struct {
+	// ClientMac HMAC-SHA256, base64url without padding.
+	ClientMac        string `json:"client_mac"`
+	InviteCapability string `json:"invite_capability"`
+}
+
 // RedeemWorkspaceHandoffRequest defines model for RedeemWorkspaceHandoffRequest.
 type RedeemWorkspaceHandoffRequest struct {
 	Code         string `json:"code"`
@@ -10576,11 +10586,19 @@ type RemotePairingInviteList struct {
 	Origin string `json:"origin"`
 }
 
-// RemotePairingPrepared defines model for RemotePairingPrepared.
+// RemotePairingPrepared The generated pairing code is returned once, in `phrase`.
 type RemotePairingPrepared struct {
 	ExpiresAt      time.Time `json:"expires_at"`
 	Phrase         string    `json:"phrase"`
 	RequesterState string    `json:"requester_state"`
+}
+
+// RemotePairingRedeemed defines model for RemotePairingRedeemed.
+type RemotePairingRedeemed struct {
+	ConnectionId string `json:"connection_id"`
+
+	// ServerMac HMAC-SHA256, base64url without padding.
+	ServerMac string `json:"server_mac"`
 }
 
 // RemotePairingStarted defines model for RemotePairingStarted.
@@ -13155,9 +13173,22 @@ type WhoAmI struct {
 	// recovery-code generation, `whoami`, and `logout` at the
 	// authorization chokepoint until a factor stands. Absent or false
 	// otherwise.
-	EnrolmentRequired *bool     `json:"enrolment_required,omitzero"`
-	Principal         Principal `json:"principal"`
-	Session           Session   `json:"session"`
+	EnrolmentRequired *bool `json:"enrolment_required,omitzero"`
+
+	// InstanceAuthorityWithheld Present when the principal holds instance-admin authority that this
+	// session cannot use. `instance-step-up`: present an authenticator
+	// code (or an ML-DSA passkey) in a step-up. `admin-channel`: the
+	// operator refuses instance authority to requests that are not local
+	// host access. Absent
+	// otherwise. In `compat` only `admin-channel` appears.
+	InstanceAuthorityWithheld *string `json:"instance_authority_withheld,omitzero"`
+
+	// InstanceStepUpPasskey Present and true when `instance_authority_withheld` is
+	// `instance-step-up` and the account holds a passkey (ML-DSA) whose
+	// step-up restores the authority.
+	InstanceStepUpPasskey *bool     `json:"instance_step_up_passkey,omitzero"`
+	Principal             Principal `json:"principal"`
+	Session               Session   `json:"session"`
 }
 
 // WideningGainer defines model for WideningGainer.
@@ -14458,10 +14489,17 @@ type Oauth2StartJSONRequestBody = Oauth2StartRequest
 type OidcStartJSONRequestBody = OidcStartRequest
 
 // FinishRemotePairingJSONRequestBody defines body for FinishRemotePairing for application/json ContentType.
+//
+// Deprecated: this type has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 type FinishRemotePairingJSONRequestBody = FinishRemotePairingRequest
 
 // StartRemotePairingJSONRequestBody defines body for StartRemotePairing for application/json ContentType.
+//
+// Deprecated: this type has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 type StartRemotePairingJSONRequestBody = StartRemotePairingRequest
+
+// RedeemRemotePairingJSONRequestBody defines body for RedeemRemotePairing for application/json ContentType.
+type RedeemRemotePairingJSONRequestBody = RedeemRemotePairingRequest
 
 // SetPasswordJSONRequestBody defines body for SetPassword for application/json ContentType.
 type SetPasswordJSONRequestBody = SetPasswordRequest
@@ -16088,10 +16126,17 @@ type ServerInterface interface {
 	OidcStart(w http.ResponseWriter, r *http.Request, provider ProviderSlug)
 	// FinishRemotePairing finishRemotePairing.
 	// (POST /api/v1/auth/pairing/finish)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	FinishRemotePairing(w http.ResponseWriter, r *http.Request)
 	// StartRemotePairing startRemotePairing.
 	// (POST /api/v1/auth/pairing/start)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	StartRemotePairing(w http.ResponseWriter, r *http.Request)
+	// RedeemRemotePairing redeemRemotePairing.
+	// (POST /api/v1/auth/pairing/v2/redeem)
+	RedeemRemotePairing(w http.ResponseWriter, r *http.Request)
 	// SetPassword Set or change the caller's password; reissues the session.
 	// (PUT /api/v1/auth/password)
 	SetPassword(w http.ResponseWriter, r *http.Request)
@@ -17498,13 +17543,23 @@ func (_ Unimplemented) OidcStart(w http.ResponseWriter, r *http.Request, provide
 
 // FinishRemotePairing finishRemotePairing.
 // (POST /api/v1/auth/pairing/finish)
+//
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (_ Unimplemented) FinishRemotePairing(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
 // StartRemotePairing startRemotePairing.
 // (POST /api/v1/auth/pairing/start)
+//
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (_ Unimplemented) StartRemotePairing(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RedeemRemotePairing redeemRemotePairing.
+// (POST /api/v1/auth/pairing/v2/redeem)
+func (_ Unimplemented) RedeemRemotePairing(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -20675,6 +20730,20 @@ func (siw *ServerInterfaceWrapper) StartRemotePairing(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.StartRemotePairing(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RedeemRemotePairing operation middleware
+func (siw *ServerInterfaceWrapper) RedeemRemotePairing(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RedeemRemotePairing(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -36855,6 +36924,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/api/v1/auth/pairing/start", wrapper.StartRemotePairing)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/auth/pairing/v2/redeem", wrapper.RedeemRemotePairing)
+	})
+	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/api/v1/auth/password", wrapper.SetPassword)
 	})
 	r.Group(func(r chi.Router) {
@@ -41539,6 +41611,142 @@ func (response StartRemotePairing500JSONResponse) VisitStartRemotePairingRespons
 type StartRemotePairing503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
 func (response StartRemotePairing503JSONResponse) VisitStartRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairingRequestObject struct {
+	Body *RedeemRemotePairingJSONRequestBody
+}
+
+type RedeemRemotePairingResponseObject interface {
+	VisitRedeemRemotePairingResponse(w http.ResponseWriter) error
+}
+
+type RedeemRemotePairing201JSONResponse RemotePairingRedeemed
+
+func (response RedeemRemotePairing201JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RedeemRemotePairing400JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response RedeemRemotePairing401JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RedeemRemotePairing403JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RedeemRemotePairing404JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing409JSONResponse struct{ ConflictJSONResponse }
+
+func (response RedeemRemotePairing409JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response RedeemRemotePairing429JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing500JSONResponse struct{ InternalJSONResponse }
+
+func (response RedeemRemotePairing500JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response RedeemRemotePairing503JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -87932,10 +88140,17 @@ type StrictServerInterface interface {
 	OidcStart(ctx context.Context, request OidcStartRequestObject) (OidcStartResponseObject, error)
 	// FinishRemotePairing finishRemotePairing.
 	// (POST /api/v1/auth/pairing/finish)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	FinishRemotePairing(ctx context.Context, request FinishRemotePairingRequestObject) (FinishRemotePairingResponseObject, error)
 	// StartRemotePairing startRemotePairing.
 	// (POST /api/v1/auth/pairing/start)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	StartRemotePairing(ctx context.Context, request StartRemotePairingRequestObject) (StartRemotePairingResponseObject, error)
+	// RedeemRemotePairing redeemRemotePairing.
+	// (POST /api/v1/auth/pairing/v2/redeem)
+	RedeemRemotePairing(ctx context.Context, request RedeemRemotePairingRequestObject) (RedeemRemotePairingResponseObject, error)
 	// SetPassword Set or change the caller's password; reissues the session.
 	// (PUT /api/v1/auth/password)
 	SetPassword(ctx context.Context, request SetPasswordRequestObject) (SetPasswordResponseObject, error)
@@ -90105,6 +90320,37 @@ func (sh *strictHandler) StartRemotePairing(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(StartRemotePairingResponseObject); ok {
 		if err := validResponse.VisitStartRemotePairingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RedeemRemotePairing operation middleware
+func (sh *strictHandler) RedeemRemotePairing(w http.ResponseWriter, r *http.Request) {
+	var request RedeemRemotePairingRequestObject
+
+	var body RedeemRemotePairingJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RedeemRemotePairing(ctx, request.(RedeemRemotePairingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RedeemRemotePairing")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RedeemRemotePairingResponseObject); ok {
+		if err := validResponse.VisitRedeemRemotePairingResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

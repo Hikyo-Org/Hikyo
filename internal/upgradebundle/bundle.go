@@ -52,6 +52,17 @@ type Bundle struct {
 	releases       map[releaseidentity.Identity]releasetrust.VerifiedRelease
 	revocations    *revocationLookup
 	clock          func() time.Time // nil is the real clock; tests move it
+	material       releasetrust.SnapshotMaterial
+	manifests      map[releaseidentity.Digest][]byte
+}
+
+// Admission describes one bundled release to the operator's release trust.
+func (b Bundle) Admission(identity releaseidentity.Identity) (releasetrust.ReleaseAdmission, error) {
+	release, err := b.Release(identity)
+	if err != nil {
+		return releasetrust.ReleaseAdmission{}, err
+	}
+	return releasetrust.NewReleaseAdmission(b.snapshot, b.material, release, b.manifests[identity.ManifestSHA256]), nil
 }
 
 // MaterialDigest binds every loaded public document, including index and
@@ -292,14 +303,14 @@ func Load(ctx context.Context, directory string, pinned releasetrust.PinnedTrust
 	if !slices.Equal(indexedBridges, authorizedBridges) {
 		return Bundle{}, errors.New("offline index omits or substitutes current authorized bridge proofs")
 	}
-	bundle := Bundle{snapshot: snapshot, nodes: []upgradecompat.VerifiedNode{}, bridges: []releasetrust.VerifiedBridge{}, releases: map[releaseidentity.Identity]releasetrust.VerifiedRelease{}}
+	bundle := Bundle{snapshot: snapshot, nodes: []upgradecompat.VerifiedNode{}, bridges: []releasetrust.VerifiedBridge{}, releases: map[releaseidentity.Identity]releasetrust.VerifiedRelease{}, material: material, manifests: map[releaseidentity.Digest][]byte{}}
 	seen := map[releaseidentity.Digest]bool{}
 	for _, entry := range index.Releases {
 		if entry.ManifestSHA256.Validate() != nil || seen[entry.ManifestSHA256] {
 			return Bundle{}, errors.New("invalid or duplicate offline manifest identity")
 		}
 		seen[entry.ManifestSHA256] = true
-		release, compatibility, err := reader.release(snapshot, entry)
+		release, compatibility, manifest, err := reader.release(snapshot, entry)
 		if err != nil {
 			return Bundle{}, err
 		}
@@ -309,6 +320,7 @@ func Load(ctx context.Context, directory string, pinned releasetrust.PinnedTrust
 		}
 		bundle.nodes = append(bundle.nodes, node)
 		bundle.releases[release.Identity()] = release
+		bundle.manifests[entry.ManifestSHA256] = manifest
 	}
 	seen = map[releaseidentity.Digest]bool{}
 	for _, digest := range index.Bridges {

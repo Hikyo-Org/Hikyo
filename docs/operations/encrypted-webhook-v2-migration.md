@@ -10,6 +10,9 @@ owner instruction, not CLEAN. The protocol is
 Nothing here authorizes a production key change, a push to a live receiver, or
 retiring protocol 1. Follow the order: receiver first.
 
+Protocol 1 is deprecated, and a pre-shared key version exists:
+see the [protocol 3 guide](encrypted-webhook-v3-migration.md).
+
 ## What changes
 
 | | Protocol 1 (unchanged, default) | Protocol 2 (opt-in per target) |
