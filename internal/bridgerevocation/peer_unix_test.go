@@ -5,6 +5,7 @@ package bridgerevocation_test
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -46,17 +47,8 @@ func contents(t *testing.T, directory string) map[string][]byte {
 	return all
 }
 
-func sameContents(a, b map[string][]byte) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for name, raw := range a {
-		if !bytes.Equal(raw, b[name]) {
-			return false
-		}
-	}
-	return true
-}
+// sameContents also tells a renamed empty file apart: a missing name is not equal to empty bytes.
+func sameContents(a, b map[string][]byte) bool { return maps.EqualFunc(a, b, bytes.Equal) }
 
 // Root refuses where the service's own check would refuse, and only there. It reads the service's
 // folder and never writes it.
