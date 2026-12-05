@@ -458,26 +458,19 @@ func (o *incidentOwners) rotationHalt(ctx context.Context, actor Actor, item aut
 		if w.scope.Env == "" {
 			return OwnerUnconfirmed, domain.ErrInvalid
 		}
+		// The halt's formula is the incident's own credential-reset atom, which inTx
+		// has just authorized, so a not found here is an environment that no longer
+		// resolves (a rotation purged with it): it is settled like a missing rotation.
 		proof, err := w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationHalt, w.scope)
+		if errors.Is(err, domain.ErrNotFound) {
+			return w.rotationAbsent(ctx, item.ObjectID)
+		}
 		if err != nil {
 			return OwnerUnconfirmed, err
 		}
 		cur, err := w.r.Rotations().Get(ctx, proof, item.ObjectID)
 		if errors.Is(err, domain.ErrNotFound) {
-			// Gone from the instance, a rotation schedules nothing; placed anywhere
-			// else (another environment or org), it is outside the item and stays live.
-			orgProof, err := w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationsOrg, domain.Scope{Org: w.scope.Org})
-			if err != nil {
-				return OwnerUnconfirmed, err
-			}
-			elsewhere, err := w.r.Rotations().ExistsInInstance(ctx, orgProof, item.ObjectID)
-			if err == nil && elsewhere {
-				err = domain.ErrNotFound
-			}
-			if err != nil {
-				return OwnerUnconfirmed, err
-			}
-			return OwnerConfirmed, nil
+			return w.rotationAbsent(ctx, item.ObjectID)
 		}
 		if err != nil {
 			return OwnerUnconfirmed, err
@@ -529,4 +522,23 @@ func (o *incidentOwners) rotationHalt(ctx context.Context, actor Actor, item aut
 		}
 		return confirm(now.State == store.RotationStateHalted || now.State == store.RotationStateDisabled), nil
 	})
+}
+
+// rotationAbsent settles a rotation the item's placement does not hold. Gone from
+// the instance, it schedules nothing and is confirmed; placed anywhere else
+// (another environment or org), it is outside the item and stays live (not found).
+// A refusal or a failed lookup leaves the item unconfirmed.
+func (w ownerRun) rotationAbsent(ctx context.Context, id string) (IncidentOwnerResult, error) {
+	orgProof, err := w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationsOrg, domain.Scope{Org: w.scope.Org})
+	if err != nil {
+		return OwnerUnconfirmed, err
+	}
+	elsewhere, err := w.r.Rotations().ExistsInInstance(ctx, orgProof, id)
+	if err == nil && elsewhere {
+		err = domain.ErrNotFound
+	}
+	if err != nil {
+		return OwnerUnconfirmed, err
+	}
+	return OwnerConfirmed, nil
 }

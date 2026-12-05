@@ -1005,11 +1005,38 @@ func TestIncidentRotationHaltConfirmsOnlyWhenGoneFromTheInstance(t *testing.T) {
 	})
 }
 
+// A rotation purged with its environment leaves an item whose environment no
+// longer resolves, so the halt's own authorization there is refused as not found.
+// That item is settled by the same instance-wide check as a missing rotation: an
+// id gone from the instance is confirmed, while the live rotation named at that
+// environment is elsewhere, not found, and stays active.
+func TestIncidentRotationHaltConfirmsARotationWhoseEnvironmentIsGone(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		r := newRotationIncident(t, db)
+		w := r.w
+		acc, err := w.svc.Open(t.Context(), w.as(incResponder), service.IncidentTarget{Kind: domain.IncidentScopeAccount, Principal: alice})
+		if err != nil {
+			t.Fatal(err)
+		}
+		const gone = "org_a/prj_a1/env_gone"
+		res, err := w.callOwnerErr(t, incResponder, acc.Incident.ID, domain.OwnerRotationHalt, domain.ObjectKindRotation, "rot_purged", gone)
+		if res != service.OwnerConfirmed || err != nil {
+			t.Errorf("a purged rotation of a deleted environment = %v, %v; want confirmed", res, err)
+		}
+		w.ownerRefusedNotFound(t, incResponder, acc.Incident.ID, domain.OwnerRotationHalt, domain.ObjectKindRotation, r.rot.ID, gone)
+		if r.state(t) != store.RotationStateActive {
+			t.Fatalf("a rotation named at a deleted environment changed: %q", r.state(t))
+		}
+	})
+}
+
 // ---- owner refusals and re-reads --------------------------------------------
 
 // grantLossClock is a service clock that deletes one org grant of the principal on
-// its call number `at`. The call runs inside a transaction whose snapshot is
-// already taken, so the loss shows from the next transaction on.
+// its call number `at`. The delete commits at once on another connection, so it is
+// for a clock read outside any transaction or inside a read one: a read transaction
+// that has not queried yet sees the loss, one that has keeps its snapshot. Inside a
+// write transaction use grantLossClockFromNextTx.
 func grantLossClock(t *testing.T, db *store.DB, p domain.PrincipalID, capability string, at int32) func() time.Time {
 	var calls atomic.Int32
 	return func() time.Time {
