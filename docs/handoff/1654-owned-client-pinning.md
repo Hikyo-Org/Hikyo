@@ -71,7 +71,10 @@ review-derived and **pending owner confirmation**.
   the classical chain, so `pq-ca` fails closed there.
 - The operator's `degraded` state is a log line, not a status condition: one
   would need a new type in the closed condition set, which is also projected into
-  the delivery-target report sent to the server.
+  the delivery-target report sent to the server. Tracked in
+  [#1676](https://github.com/Hikyo-Org/Hikyo/issues/1676).
+- `cli-reference.mdx` does not document the trust flags. Tracked in
+  [#1677](https://github.com/Hikyo-Org/Hikyo/issues/1677).
 - Controlled Helm rollout (`internal/configrollout`, `rollout-admission.yaml`)
   does not manage the PQ pair.
 - `HIKYO_NODE_OVERRIDES` is capped at 65536 bytes, which limits ML-DSA chains
@@ -102,7 +105,13 @@ on new code, and `repository invariants` was still pending.
 
 Independent Opus review round 1 of `c0f8e79fd`: FAIL (3 Important, 6 Nit,
 1 pre-existing). I1, I2, I3 and N1 to N6 are addressed on this branch. The
-pre-existing P1 (`cli-reference.mdx` lacks the trust flags) is not.
+pre-existing P1 (`cli-reference.mdx` lacks the trust flags) is not (#1677).
+
+Round 2 of `30e59fe03`: FAIL (1 Important, 3 Nit, plus pre-existing stale
+citations). Repaired: damaged PEM blocks are refused by the operator and by
+`ParsePQAnchors`, the shared-name wording, the DEC-23 opening sentence and the
+citations. The status condition (#1676) and the CLI reference (#1677) are
+tracked as issues.
 
 Local runs at `9166c6dfe` (repairs plus the #1671 merge), no failures:
 
@@ -120,7 +129,7 @@ Local runs at `9166c6dfe` (repairs plus the #1671 merge), no failures:
 
 ## Next steps
 
-1. Independent review round 2.
+1. Independent review round 3, the final one.
 2. Hosted CI on the new head.
 3. Merge #1671 first; if it moves, merge its branch into this one.
 4. Owner confirmation of DEC-23 and the decisions above.

@@ -80,8 +80,7 @@ type HikyoSecretReconciler struct {
 // warnClassical logs that an instance is authenticated classically (DEC-23):
 // once per instance and URL in this process, and again if it was post-quantum in
 // between. It keeps working; it is degraded.
-// shortcut: a log line, not a status condition; add one when the operator gets
-// HikyoInstance status writes.
+// shortcut: a log line, not a status condition; #1676 tracks the condition.
 func (r *HikyoSecretReconciler) warnClassical(instance, url string, dc deliveryClient) {
 	c, ok := dc.(interface{ PostQuantum() bool })
 	if !ok {
