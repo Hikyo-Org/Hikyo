@@ -10,7 +10,10 @@ import { ToggleChip } from '../../ui/ToggleChip.tsx';
 import {
   availability,
   effective,
+  bindEnvNames,
   envChoices,
+  pickEnvs,
+  unmatchedEnvNames,
   folderChoices,
   hasWhere,
   keyChoices,
@@ -67,6 +70,7 @@ export function RuleEditorDialog({
   showReach = true,
   failure = null,
   machine,
+  topologyOnly = false,
   onSave,
   onRemove,
   onCancel,
@@ -81,13 +85,16 @@ export function RuleEditorDialog({
   machine?: MachineClass;
   showReach?: boolean;
   failure?: string | null;
+  /** Environment names are unknown: `world` lists environments by id, so none is offered as a choice. */
+  topologyOnly?: boolean;
   onSave: (rule: Rule) => void;
   onRemove?: (rule: Rule) => void;
   onCancel: () => void;
 }) {
   const [seed, setDraft] = useState(rule);
   // An all-projects draft follows the current project list (see overProjects).
-  const draft = overProjects(seed, projects);
+  // Environment items follow the rule's names over its projects (D3, #1447).
+  const draft = bindEnvNames(world, overProjects(seed, projects));
   const all = draft.projects === '*';
   const chosen = all ? projects : draft.projects;
   const eff = effective(draft, machine);
@@ -99,7 +106,10 @@ export function RuleEditorDialog({
   const allElsewhere = all && !allProjects;
   // With no project there is no list to send: the server refuses such a rule.
   const noProject = allProjects && projects.length === 0;
-  const valid = eff.length > 0 && where && whereRefusal === undefined && !allElsewhere && !(all && projects.length === 0);
+  // A rule the upgrade disabled lost its Where: saving it would grant over
+  // what is left, so it is read-only and can only be removed (ADR D3).
+  const faulted = rule.fault !== undefined;
+  const valid = !faulted && eff.length > 0 && where && whereRefusal === undefined && !allElsewhere && !(all && projects.length === 0);
   const dropped = draft.perms.filter((id) => machineRefusal(id, machine) === undefined && !availability(id, draft).ok);
   const editing = rule.source.kind === 'rule';
   const unreadable = chosen.filter((p) => projectById(world, p)?.keys === null);
@@ -136,7 +146,7 @@ export function RuleEditorDialog({
       }
     >
       {failure === null ? null : <Alert>{failure}</Alert>}
-      <fieldset className="access-editor__section">
+      <fieldset className="access-editor__section" disabled={faulted}>
         <legend className="eyebrow">Where</legend>
         <AxisBox
           title="Projects"
@@ -165,26 +175,44 @@ export function RuleEditorDialog({
         </AxisBox>
         {chosen.length > 0 ? (
           <>
-            {all ? (
-              <AxisBox title="Environments" hint="All projects covers every environment, including those of projects created later." />
-            ) : (
-              <AxisEditor<EnvItem>
-                title="Environments"
-                modes={machine === 'workload' ? ['only'] : undefined}
-                axis={draft.envs}
-                onChange={(envs) => setDraft({ ...draft, envs })}
-                choices={envChoices(world, chosen).map((c) => ({
-                  id: c.name,
-                  items: c.items,
-                  label: (
-                    <>
-                      {c.name}
-                      {c.protected ? <Lock word="protected" /> : null}
-                    </>
-                  ),
-                }))}
-              />
-            )}
+            <AxisEditor<EnvItem>
+              title="Environments"
+              hint="Environments match by name in every project the rule covers, including ones added later. All, except… leaves a name out; Only… covers just the names you tap."
+              modes={machine === 'workload' ? ['only'] : undefined}
+              axis={draft.envs}
+              onChange={(envs) => setDraft(pickEnvs(world, draft, envs))}
+              choices={(topologyOnly ? [] : envChoices(world, chosen)).map((c) => ({
+                id: c.name,
+                items: c.items,
+                label: (
+                  <>
+                    {c.name}
+                    {c.protected ? <Lock word="protected" /> : null}
+                  </>
+                ),
+              }))}
+            >
+              {unmatchedEnvNames(world, draft).length > 0 ? (
+                <>
+                  <p className="access-hint">
+                    {topologyOnly ? 'Names this rule selects; tap one to remove it:' : 'Also names, matching no environment yet; tap one to remove it:'}
+                  </p>
+                  <div className="access-picks">
+                    {unmatchedEnvNames(world, draft).map((name) => (
+                      <ToggleChip
+                        key={name}
+                        mono
+                        pressed
+                        mode={draft.envs.mode === 'all' ? 'exclude' : 'include'}
+                        onClick={() => setDraft({ ...draft, envs: { ...draft.envs, names: (draft.envs.names ?? []).filter((n) => n !== name) } })}
+                      >
+                        <bdi>{name}</bdi>
+                      </ToggleChip>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+            </AxisEditor>
             {machine !== undefined ? (
               <AxisBox title="Keys" hint="A machine rule covers every key of its environments: key limits are for people." />
             ) : (
@@ -220,7 +248,7 @@ export function RuleEditorDialog({
         ) : null}
       </fieldset>
 
-      <fieldset className="access-editor__section">
+      <fieldset className="access-editor__section" disabled={faulted}>
         <legend className="eyebrow">Permissions</legend>
         <div className="access-presets" role="group" aria-label="Presets">
           <span className="access-hint">Presets tick boxes:</span>
@@ -243,7 +271,11 @@ export function RuleEditorDialog({
 
       <section className="access-summary" aria-label="Saves as">
         <h3 className="eyebrow">Saves as</h3>
-        {valid ? (
+        {faulted ? (
+          <Alert tone="warn">
+            <bdi>{rule.fault}</bdi>
+          </Alert>
+        ) : valid ? (
           <RuleSummary world={world} rule={saved} reach={showReach} />
         ) : (
           <p className="access-summary__empty">{eff.length === 0 ? 'Tick at least one permission.' : !where ? 'Pick where this rule applies.' : whereRefusal}</p>
@@ -281,6 +313,7 @@ function AxisChip<T extends EnvItem | KeyItem>({ axis, items, onChange, children
 
 function AxisEditor<T extends EnvItem | KeyItem>({
   title,
+  hint,
   modes = ['all', 'only'],
   axis,
   choices,
@@ -288,6 +321,8 @@ function AxisEditor<T extends EnvItem | KeyItem>({
   children,
 }: {
   title: string;
+  /** Replaces the default hint on how picking reads. */
+  hint?: string;
   /** The ways this axis may be picked; one mode offers no choice. */
   modes?: readonly Axis<T>['mode'][];
   axis: Axis<T>;
@@ -300,9 +335,10 @@ function AxisEditor<T extends EnvItem | KeyItem>({
     <AxisBox
       title={title}
       hint={
-        modes.includes('all')
+        hint ??
+        (modes.includes('all')
           ? 'All, except… covers ones added later: tap to leave one out. Only… covers just what you tap.'
-          : 'Only… covers just what you tap: ones added later are not covered.'
+          : 'Only… covers just what you tap: ones added later are not covered.')
       }
       mode={
         modes.length > 1 ? (

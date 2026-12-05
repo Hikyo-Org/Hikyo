@@ -51,6 +51,12 @@ type Definitions struct {
 	// and `check` surfaces findings non-persisting. A nil ruleset is scanning-off
 	// (a pre-#74 test); a booted server always wires it.
 	Scan *scanning.Ruleset
+	// Auth is the reauthentication seam an environment rename, create or delete
+	// consumes when it makes plaintext newly reachable to a machine through its
+	// rules, by `reveal` or `reveal-history` (#1447). Nil refuses only such a
+	// plan, loudly; a machine gain without plaintext, such as `read`, needs the
+	// widening confirmation but no reauthentication.
+	Auth *Auth
 	Now  func() time.Time
 }
 
