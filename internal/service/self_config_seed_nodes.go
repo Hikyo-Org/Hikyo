@@ -170,8 +170,9 @@ func (s *SelfConfig) prepareAdoptionSeed(ctx context.Context, actor *Actor) (sel
 	return seed, err
 }
 
-// seedDisagreement names the one disagreement a correct install can produce: a
-// new install seeds strict only on the nodes that hold a certificate.
+// seedDisagreement names a disagreement on the TLS profile alone. Nodes may
+// select different profiles, and a new install seeds strict only on the nodes
+// that hold a certificate.
 func seedDisagreement(first, second map[string]string) error {
 	a, b := maps.Clone(first), maps.Clone(second)
 	delete(a, config.TLSProfileKey)
@@ -179,7 +180,7 @@ func seedDisagreement(first, second map[string]string) error {
 	if first[config.TLSProfileKey] == second[config.TLSProfileKey] || !maps.Equal(a, b) {
 		return store.ErrSelfConfigSeedDisagreement
 	}
-	const detail = "nodes disagree only on HIKYO_TLS_PROFILE, which on a new install means some nodes have a TLS certificate pair and others do not: give every node a certificate pair, or set the same HIKYO_TLS_PROFILE explicitly on every node (compat if any node serves plaintext), then restart the nodes"
+	const detail = "nodes disagree only on HIKYO_TLS_PROFILE, either because they select different profiles or because only some nodes of a new install have a TLS certificate pair: set the same HIKYO_TLS_PROFILE explicitly on every node (compat if any node serves plaintext), or, if no node sets it, give every node a certificate pair, then restart the nodes"
 	return &detailErr{detail: detail, err: fmt.Errorf("%w: %w: %s", store.ErrSelfConfigSeedDisagreement, domain.ErrConflict, detail)}
 }
 
