@@ -329,22 +329,27 @@ passkeys must not yield control of the instance. While the step-up is
 Hikyo verified one of these in it:
 
 - an authenticator (TOTP) code, at sign-in or with `hikyo account factor step-up`;
-  each code is accepted once;
+  that command accepts only a TOTP code, and each code is accepted once;
 - an ML-DSA-65 passkey. Enrolment offers this algorithm first while the step-up
   is `required` and last in `compat`, so you can enrol one before requiring it;
   a passkey your authenticator created with ES256, EdDSA or RS256 does not
   count.
 
 After two hours, step up again; the rest of the session is unaffected. A session
-derived from another one, such as a CLI login approved in the browser or a
-workspace session, never inherits the step-up: run `hikyo account factor
-step-up` in the CLI, or step up in that session.
+derived from another one never inherits the step-up. In a CLI login approved in
+the browser, run `hikyo account factor step-up`. A workspace session cannot step
+up: administer the instance from a browser or CLI session on that instance.
+
+An administrator whose only qualifying factor is an ML-DSA-65 passkey cannot step
+up in the CLI. Sign in to the web UI with that passkey, or choose **Use a
+passkey** on the step-up banner there, or enrol an authenticator to administer
+from the CLI.
 
 Federated multi-factor claims never count. Until it steps up, a session keeps
 its organization, project and environment grants; instance grants are ignored,
-including where they would reach into a project. Refusals are audited as
-`grant.denied` with reason `instance-step-up`. Machine identities and local host
-commands are unaffected. Some actions still ask for their own reauthentication;
+including where they would reach into a project. A request that fails the
+authorization check for this reason is audited as `grant.denied` with reason
+`instance-step-up`. Machine identities and local host commands are unaffected. Some actions still ask for their own reauthentication;
 passing one with an ES256 passkey does not satisfy this step-up.
 
 New instances require the step-up from their first administrator. Upgraded

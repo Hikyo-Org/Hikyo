@@ -75,7 +75,7 @@ from an ordinary grant.
 instance-step-up sets whether instance-admin authority needs a factor hikyo
 verifies itself (an authenticator code or an ML-DSA passkey) in the session.
 required is refused until an instance administrator has confirmed an
-authenticator. compat is the audited downgrade, and the way back in when every
+authenticator or an ML-DSA passkey. compat is the audited downgrade, and the way back in when every
 such factor is lost. It has no network route.
 
 Delivery follows the print triad. The value goes to the controlling terminal,
