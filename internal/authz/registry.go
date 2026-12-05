@@ -1740,8 +1740,9 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreAccessRequestCounts:    true,
 }
 
-// bootKeyringOps is boot's closed operation set. The tenant-isolation ADR
-// names it verbatim — "boot to its pragma/keyring checks" — so the keyring
+// bootKeyringOps is boot's closed operation set: the keyring surface the
+// tenant-isolation ADR names verbatim ("boot to its pragma/keyring checks"),
+// plus one instance audit insert for config_rollout.authority_compat. The keyring
 // reaches the store under a SystemProof minted at SiteBoot, not under an
 // ambient exemption. Widening this set reopens the ADR (invariant 11).
 var bootKeyringOps = map[StoreOp]bool{
@@ -1753,6 +1754,9 @@ var bootKeyringOps = map[StoreOp]bool{
 	StoreKeysInsertMaster:               true,
 	StoreKeysInsertTier3:                true,
 	StoreKeysInsertScopeGeneration:      true,
+	// The one boot audit row: config_rollout.authority_compat (tenant-isolation
+	// amendment 2026-12-04). systemSiteEvents confines it to that type.
+	StoreAuditInstanceInsert: true,
 }
 
 // Class is the probe classification (tenant-isolation ADR § enforcement
@@ -5942,7 +5946,8 @@ const (
 // SystemProof presented for any operation outside its site's set is rejected
 // fail-closed, exactly like an operation-mismatched ordinary proof. Boot
 // carries the keyring set the ADR names verbatim ("boot to its pragma/
-// keyring checks"); migration's DDL runs below the store-method surface,
+// keyring checks") plus the one config_rollout.authority_compat audit
+// insert; migration's DDL runs below the store-method surface,
 // and recovery reconciliation and break-glass arrive with #54/#55 — for
 // those three an empty set is the fail-closed default.
 var systemSites = map[SystemSite]map[StoreOp]bool{
@@ -6030,6 +6035,7 @@ var systemSiteEvents = map[SystemSite][]audit.EventType{
 	// Managed-data migration emits below the runtime store surface, under the
 	// exact SchemaApplied session fence. SiteMigration retains no runtime doors.
 	SiteMigration:          {audit.EventSelfConfigMigrated},
+	SiteBoot:               {audit.EventConfigRolloutAuthorityCompat},
 	SiteSelfConfigRecovery: {audit.EventSelfConfigRecovered},
 	SiteSelfConfigRuntime:  {audit.EventSelfConfigApplied, audit.EventSelfConfigRecoveryFenced, audit.EventSelfConfigTestCompleted},
 	SiteEscrow:             {audit.EventRootEscrowVerified},

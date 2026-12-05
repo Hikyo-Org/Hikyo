@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/configrollout"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/storagehealth"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -16,6 +17,9 @@ type DiagnosticFinding struct{ Code, Severity, Message string }
 type Diagnostics struct {
 	Passwords *crypto.PasswordParams
 	Volume    func() (storagehealth.Capacity, error)
+	// CompatRolloutAuthority is set when the installed rollout enrollment is the
+	// Ed25519-only compatibility authority.
+	CompatRolloutAuthority bool
 }
 
 type DiagnosticHealth struct {
@@ -97,6 +101,9 @@ func (s *Retention) diagnosticHealth(meta store.OpsMetadata, instance, incarnati
 		add("argon2-floor", "ok", fmt.Sprintf("Boot verified Argon2id memory=%d KiB, time=%d, parallelism=%d", p.MemoryKiB, p.Time, p.Parallelism))
 	} else {
 		add("argon2-floor", "unknown", "Boot-validated Argon2id policy is unavailable")
+	}
+	if s.Diagnostics != nil && s.Diagnostics.CompatRolloutAuthority && configrollout.CompatDegraded(s.now()) {
+		add("rollout-authority", "warn", "Degraded: configuration rollout still trusts the Ed25519-only compatibility authority past its "+configrollout.CompatDegradedFrom.Format(time.DateOnly)+" deadline; re-enroll the strict authority")
 	}
 	return h
 }

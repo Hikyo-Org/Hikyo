@@ -1,5 +1,7 @@
 # Hikyo tenant isolation — enforcement, layer by layer (ADR, locked 2026-08-02)
 
+> **Proposed declared amendment (2026-12-04, companion to [DEC-05 as amended](./post-quantum-migration.md#worst-case-amendments-2026-12-04); pending owner confirmation, operative when its implementing PR merges):** the existing `boot` system mint site gains exactly one door, the instance audit insert, confined to the one event type `config_rollout.authority_compat`. Boot writes it once while the Ed25519-only compatibility rollout authority is in effect, and refuses to serve if it cannot. No site is added and boot gains no other operation. The exact operation set stays pinned in CI.
+
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("installation" to instance, "organization" to organisation); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
 > **Partial supersession by the [hosted-service ADR](./hosted-service.md) (locked 2026-11-06; not operative until the matching implementation PR merges):** the rejection of per-request key release and the key documentation rule, for Sealed orgs, and "no per-org backup" for all deployments. See its supersession register.

@@ -361,6 +361,9 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 		return nil, fmt.Errorf("boot: deployment enrollment unavailable")
 	}
 	bootstrapAuth.SelfConfig = selfConfig
+	if err := reportCompatRolloutAuthority(ctx, log, db, selfConfig.Deployment); err != nil {
+		return nil, fmt.Errorf("boot: refusing to serve: audit compatibility rollout authority: %w", err)
+	}
 	bundle, err := selfConfig.ResolveRuntimeBundle(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("boot: self-configuration: %w", err)
