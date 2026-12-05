@@ -20,11 +20,28 @@ import (
 // pin, so a pin on such a leaf authenticates the peer.
 func IsPQLeaf(cert *x509.Certificate) bool { return isMLDSA65(cert.PublicKey) }
 
+// PEMBlocks decodes every block of a bundle. pem.Decode silently skips a damaged
+// block, so a bundle with more BEGIN markers than decoded blocks is refused.
+func PEMBlocks(raw []byte) ([]*pem.Block, error) {
+	var blocks []*pem.Block
+	for block, rest := pem.Decode(raw); block != nil; block, rest = pem.Decode(rest) {
+		blocks = append(blocks, block)
+	}
+	if len(blocks) != bytes.Count(raw, []byte("-----BEGIN ")) {
+		return nil, errors.New("contains a damaged PEM block")
+	}
+	return blocks, nil
+}
+
 // ParsePQAnchors parses a PEM bundle that admits only self-issued ML-DSA-65 CA
 // certificates, so no classical anchor can enter a post-quantum trust set.
 func ParsePQAnchors(raw []byte) ([]*x509.Certificate, error) {
+	blocks, err := PEMBlocks(raw)
+	if err != nil {
+		return nil, fmt.Errorf("CA bundle: %w", err)
+	}
 	var anchors []*x509.Certificate
-	for block, rest := pem.Decode(raw); block != nil; block, rest = pem.Decode(rest) {
+	for _, block := range blocks {
 		if block.Type != "CERTIFICATE" {
 			return nil, errors.New("CA bundle must contain only certificates")
 		}

@@ -15,7 +15,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json/v2"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -127,9 +126,13 @@ func WithTLSProfile(profile tlspolicy.Profile) Option {
 // silently: a PEM block that is not a parsable certificate, and any ML-DSA key
 // or signature beside anything but ML-DSA-65 roots.
 func postQuantumAnchors(bundle []byte) ([]*x509.Certificate, error) {
+	blocks, err := tlspolicy.PEMBlocks(bundle)
+	if err != nil {
+		return nil, fmt.Errorf("operator client: instance caBundle %w", err)
+	}
 	var certificates []*x509.Certificate
 	postQuantum := false
-	for block, rest := pem.Decode(bundle); block != nil; block, rest = pem.Decode(rest) {
+	for _, block := range blocks {
 		if block.Type != "CERTIFICATE" {
 			return nil, errors.New("operator client: instance caBundle must contain only certificates")
 		}

@@ -377,8 +377,8 @@ and the operator logs a `degraded` message once per `HikyoInstance`, and again i
 that name was post-quantum in between. This is a log line, not a status
 condition.
 
-The operator refuses a bundle that holds a PEM block other than a certificate, a
-malformed certificate, or any ML-DSA certificate beside anything but ML-DSA-65
+The operator refuses a bundle that holds a damaged PEM block, a PEM block other
+than a certificate, a malformed certificate, or any ML-DSA certificate beside anything but ML-DSA-65
 roots. Check existing bundles for private keys or other blocks before upgrading.
 
 ## Credentials and designation

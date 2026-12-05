@@ -74,3 +74,19 @@ func TestOperatorRefusesAnAmbiguousBundle(t *testing.T) {
 		}
 	}
 }
+
+// A damaged ML-DSA root beside a classical one must not leave the instance
+// classical: pem.Decode alone would skip it.
+func TestOperatorRefusesADamagedPEMBlock(t *testing.T) {
+	classical := tlstest.NewChain(t, tlstest.ECDSA, tlstest.ECDSA).AnchorPEM
+	damaged := []byte("-----BEGIN CERTIFICATE-----\n!!!!\n-----END CERTIFICATE-----\n")
+	for name, bundle := range map[string][]byte{
+		"before":  slices.Concat(damaged, classical),
+		"between": slices.Concat(classical, damaged, classical),
+		"after":   slices.Concat(classical, damaged),
+	} {
+		if _, err := NewClient("https://hikyo.example.com", bundle, "hikyo-operator/test"); err == nil {
+			t.Errorf("damaged block %s valid blocks: accepted", name)
+		}
+	}
+}
