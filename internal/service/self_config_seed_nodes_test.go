@@ -217,6 +217,7 @@ func TestSelfConfigNodeSeedHAMixedCertificatesNamesTheRemedy(t *testing.T) {
 		}
 	}
 	for _, node := range []*SelfConfig{s, peer} {
+		// The probe fails when HIKYO_ARGON2_TIME equals prepareFailure, and it is unset here.
 		node.Installer = &installerProbe{prepareFailure: "none", activateFailures: make(map[string]int)}
 		if err := node.LoadRuntime(t.Context()); err != nil {
 			t.Fatal(err)
