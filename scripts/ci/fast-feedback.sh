@@ -212,9 +212,9 @@ execute_check() {
 		# -diff reports and never writes. desktop/ replaces the root module with ../,
 		# so a root dependency bump leaves its go.mod or go.sum stale (#1599).
 		go-mod-tidy)
-			run go mod tidy -diff || fail 'root go.mod or go.sum is not tidy; run "go mod tidy" at the repository root and commit the result'
+			run go mod tidy -diff || fail 'root go.mod or go.sum is not tidy or could not be checked (see the error above); run "go mod tidy" at the repository root and commit the result'
 			if [ -f desktop/go.mod ]; then
-				run go -C desktop mod tidy -diff || fail 'desktop/go.mod or desktop/go.sum is not tidy; run "go mod tidy" in desktop/ and commit the result'
+				run go -C desktop mod tidy -diff || fail 'desktop/go.mod or desktop/go.sum is not tidy or could not be checked (see the error above); run "go mod tidy" in desktop/ and commit the result'
 			fi
 			;;
 		# desktop/ is its own module. Its darwin-only files compile only on macOS;

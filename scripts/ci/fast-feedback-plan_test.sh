@@ -72,7 +72,7 @@ expect '.go == false and .lanes.go.checks == [] and (.lanes.tooling.checks | map
 feedback_plan_select go tooling
 [ "${#go_packages[@]}" -eq 1 ] && [ "${go_packages[0]}" = ./scripts ]
 plan tooling go.mod
-expect '.go and .lanes.tooling.checks == [] and (.lanes.go.checks | map(.id)) == ["go-mod-verify", "go-mod-tidy"]'
+expect '.go and .lanes.tooling.checks == [] and (.lanes.go.checks | map(.id)) == ["go-mod-tidy", "go-mod-verify"]'
 plan all .github/workflows/check.yml
 expect '.workflows and (.lanes.tooling.checks | map(.id)) == ["actionlint"] and .lanes.tooling.prerequisites.go and .lanes.tooling.prerequisites.shellcheck and (.lanes.go.prerequisites.go | not)'
 plan all CONTRIBUTING.md
@@ -99,7 +99,7 @@ expect '.auditCollector and .releaseAdmission and (.lanes.tooling.checks | map(.
 plan all app/owner.go scripts/tool/owner.go "scripts/tool/line
 break.go" go.sum '-space name.sh' "line
 break.sh" .github/workflows/check.yml scripts/ci/release-admission/run_checks.py docs/site/a.md clients/ts/a.ts docs/operations/audit-collector.md desktop/probes/driven/main.go
-expect 'all(del(.lanes)[]; . == true) and (.lanes.go.checks | map(.id)) == ["go-format", "go-mod-verify", "go-compile", "go-mod-tidy", "desktop-compile"] and (.lanes.tooling.checks | map(.id)) == ["audit-collector", "release-admission", "go-format", "go-compile", "shellcheck", "actionlint", "docs"]'
+expect 'all(del(.lanes)[]; . == true) and (.lanes.go.checks | map(.id)) == ["go-format", "go-mod-tidy", "go-mod-verify", "go-compile", "desktop-compile"] and (.lanes.tooling.checks | map(.id)) == ["audit-collector", "release-admission", "go-format", "go-compile", "shellcheck", "actionlint", "docs"]'
 feedback_plan_select go tooling
 [ "${#go_files[@]}" -eq 2 ] && [ "${#go_packages[@]}" -eq 1 ] && [ "${#shell_files[@]}" -eq 2 ]
 [ "${go_files[1]}" = "./scripts/tool/line
@@ -146,7 +146,7 @@ for manifest in desktop/go.mod desktop/go.sum; do
 	expect '(.lanes.go.checks | map(.id)) == ["go-mod-tidy", "desktop-compile"] and .lanes.go.prerequisites.go'
 done
 plan all go.mod
-expect '(.lanes.go.checks | map(.id)) == ["go-mod-verify", "go-mod-tidy"] and (.lanes.tooling.checks | length) == 0'
+expect '(.lanes.go.checks | map(.id)) == ["go-mod-tidy", "go-mod-verify"] and (.lanes.tooling.checks | length) == 0'
 plan all app/owner.go
 expect '(.desktop | not) and (.lanes.go.checks | map(.id)) == ["go-format", "go-compile"]'
 # Without desktop/go.mod (main before the shell lands) the same paths select nothing for it.

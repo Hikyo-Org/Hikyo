@@ -108,10 +108,10 @@ feedback_plan_select() {
 				if [ "$release_admission" = true ]; then feedback_checks+=(release-admission); fi
 			fi
 			if [ "${#go_files[@]}" -gt 0 ]; then feedback_checks+=(go-format); fi
+			# First of the module checks, so a stale go.mod or go.sum is named instead of failing to load.
+			if [ "$mod_tidy" = true ] && [ "$scope" != tooling ]; then feedback_checks+=(go-mod-tidy); fi
 			if [ "$all_go" = true ] && [ "$scope" != tooling ]; then feedback_checks+=(go-mod-verify); fi
 			if [ "${#go_packages[@]}" -gt 0 ]; then feedback_checks+=(go-compile); fi
-			# Before desktop-compile, so a stale module is named instead of failing to load.
-			if [ "$mod_tidy" = true ] && [ "$scope" != tooling ]; then feedback_checks+=(go-mod-tidy); fi
 			if [ "$desktop" = true ] && [ "$scope" != tooling ]; then feedback_checks+=(desktop-compile); fi
 			# After the Go checks, so a compile error is reported before missing docs.
 			if [ "$scope" != tooling ] && [ "$docs_impact" = true ]; then feedback_checks+=(docs-impact); fi
