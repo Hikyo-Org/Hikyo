@@ -60,6 +60,12 @@ and recovery bridges need the rotated recovery-2 root" and points here. The expi
    unreachable falls back to the expiry, a bad answer refuses. Choose the window
    at the ceremony and log it. A lapsed bridge is re-signed with the steps under
    "Re-signing an expired bridge".
+5. **Both releases are workflow-signed.** The verifier derives one stable policy digest
+   for both ends, so it refuses a release whose `release-manifest.json` has a
+   `signing_key_id` other than `github-actions-stable`: "legacy-signed stable endpoints
+   are not supported by this verifier yet; see issue #1680"
+   ([#1680](https://github.com/Hikyo-Org/Hikyo/issues/1680)). v1.0.0 and v1.1.0 are both
+   workflow-signed.
 
 Also required: no other stable-policy or release/trust change is pending
 (`gh pr list -L 500 --state open` and `git log HEAD..origin/dev -- release/trust internal/releasetrust`

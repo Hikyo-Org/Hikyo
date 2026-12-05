@@ -165,6 +165,13 @@ cp -R "$proofs/rel110" "$scratch/fake110"
 jq '.version = "9.9.9"' "$proofs/rel110/release-manifest.json" >"$scratch/fake110/release-manifest.json"
 expect_fail 'metadata authorizes the target manifest' 'target proofs not authorized by the base metadata' \
 	"$script_dir/verify-recovery-bridge.sh" unsigned "$scratch/base" "$scratch/statements" "$proofs/rel100" "$scratch/fake110"
+# A legacy-signed stable endpoint has another policy digest, which this verifier does not
+# derive yet (#1680), so it refuses that release explicitly. The proofs stay read-only.
+cp -R "$proofs/rel100" "$scratch/legacy100"
+jq '.signing_key_id = "release-primary"' "$proofs/rel100/release-manifest.json" >"$scratch/legacy100/release-manifest.json"
+expect_fail 'legacy-signed stable endpoints are not supported by this verifier yet' 'a legacy-signed stable source release' \
+	"$script_dir/verify-recovery-bridge.sh" unsigned "$scratch/base" "$scratch/statements" "$scratch/legacy100" "$proofs/rel110"
+rm -rf "$scratch/legacy100"
 jq --arg d "$first" '.bridges = [$d]' "$scratch/base/stable-policy.json" >"$scratch/listed-base-policy.json"
 cp -R "$scratch/base" "$scratch/listed-base"
 cp "$scratch/listed-base-policy.json" "$scratch/listed-base/stable-policy.json"

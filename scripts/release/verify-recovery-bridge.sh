@@ -27,7 +27,9 @@
 # Statements are v2 and carry a signed not_after. The verifier checks it is canonical
 # UTC, in the future and at most 30 days away at the verification time (VERIFY_NOW,
 # epoch seconds, defaults to the current time), and compares everything else to the
-# derivation. `revocation-list` checks a signed revocation list (LIST_DIR holds
+# derivation. Both releases must be workflow-signed (signing_key_id
+# github-actions-stable): legacy-signed stable endpoints are not supported by this
+# verifier yet (https://github.com/Hikyo-Org/Hikyo/issues/1680). `revocation-list` checks a signed revocation list (LIST_DIR holds
 # recovery-revocations.json and recovery-revocations.sigstore.json): the recovery
 # signature, the binding to the root, the schema, a canonical issued_at that is not in
 # the future and not older than the newest catalogued bridge's not_after minus 30
@@ -76,6 +78,10 @@ load_releases() {
 	target_manifest=$(sha256_of "$target/release-manifest.json")
 	source_version=$(jq -r '.version' "$source/release-manifest.json")
 	target_version=$(jq -r '.version' "$target/release-manifest.json")
+	# A statement binds one stable policy digest for both ends, which holds only for
+	# workflow-signed releases; a legacy-signed endpoint has another digest (#1680).
+	check 'the source release is workflow-signed (legacy-signed stable endpoints are not supported by this verifier yet; see issue #1680)' jq -e '.signing_key_id == "github-actions-stable"' "$source/release-manifest.json"
+	check 'the target release is workflow-signed (legacy-signed stable endpoints are not supported by this verifier yet; see issue #1680)' jq -e '.signing_key_id == "github-actions-stable"' "$target/release-manifest.json"
 	check 'manifests bind their compatibility declarations (source)' jq -e --arg d "$(sha256_of "$source/upgrade-compatibility.json")" '[.artifacts[] | select(.kind == "upgrade-compatibility" and .sha256 == $d)] | length == 1' "$source/release-manifest.json"
 	check 'manifests bind their compatibility declarations (target)' jq -e --arg d "$(sha256_of "$target/upgrade-compatibility.json")" '[.artifacts[] | select(.kind == "upgrade-compatibility" and .sha256 == $d)] | length == 1' "$target/release-manifest.json"
 }
