@@ -177,7 +177,10 @@ Anyone who reads both the code and the invitation before redemption can pair in
 your place, so send them separately. If the pairing must also resist an attacker
 who can break ML-KEM or ML-DSA, hand the code over in person, by voice with
 someone you know, on printed media, or over an existing pre-shared-key channel.
-Any other delivery carries no such claim.
+The code also crosses each administrator's browser or CLI connection to their own
+instance, so those connections must resist the same attacker, for example by
+running over WireGuard with a pre-shared key. Otherwise the pairing carries no
+such claim.
 
 ## Re-pairing protocol v1 connections
 
@@ -205,9 +208,10 @@ passthrough before removing the working v1 remote.
 
 A redeemed invitation creates a normal directory connection entry, bound to a
 pairing key that both instances derived and neither transmitted. Revoking the
-connection also clears the serving instance's sealed copy of that key. Revoke that
-connection in the serving instance's connection credential panel, or with
-`remote-credential revoke`. Revoking an invitation after consumption does not
+connection also clears the serving instance's sealed copy of that key. The copy
+of an expired or restore-invalidated connection is cleared by the next invitation
+or paired directory request. Revoke that connection in the serving instance's
+connection credential panel, or with `remote-credential revoke`. Revoking an invitation after consumption does not
 revoke the connection it created. Removing a viewing-side remote deletes the local
 credential and key; it does not revoke serving-side authority.
 

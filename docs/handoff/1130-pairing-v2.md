@@ -60,6 +60,18 @@ diagnostics.
   (`protocol1DegradedAfter`); consolidate when merging.
 - Check results for this round are in the pull request body.
 
+## Review round 2
+
+- Tier B wording: "not transmitted" now covers only the exchange between the
+  instances; the claim also needs each administrator's connection to resist Tier B
+  (E-23, E-24 otherwise).
+- A code that already paired is refused before the redemption is sent. The claim
+  at commit time still decides a race.
+- The pairing-state prune clears sealed keys of expired and earlier-epoch
+  connections.
+- Tests added for the earlier-date choice and the 503 mapping; e2e peer cleanup,
+  recovery text and the qualification test path fixed.
+
 ## Next steps
 
 1. Review the pull request against `pairing-v2.md` and the amended DEC-13.

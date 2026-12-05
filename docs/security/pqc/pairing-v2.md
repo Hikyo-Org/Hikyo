@@ -119,9 +119,9 @@ creates the machine principal, directory grant and instance connection in the sa
 transaction. The requester compares `server_mac` in constant time before it stores
 anything. That is key confirmation in both directions, under distinct keys.
 
-**Nothing long-lived is transmitted during pairing.** Both sides derive the
-connection token (the `hik_1_ic_` artifact built from `T`) and `Kp`
-independently. The invitation capability is the only bearer value sent during
+**Nothing long-lived crosses the pairing exchange between the instances.** Both
+sides derive the connection token (the `hik_1_ic_` artifact built from `T`) and
+`Kp` independently. The invitation capability is the only bearer value sent during
 pairing, and it is spent by the request that carries it. Later directory requests
 do transmit the connection token, in `Authorization: DPoP`; `Kp` is never
 transmitted.
@@ -217,6 +217,9 @@ directory fetch whose answer lacks a valid response proof is recorded as
   earlier of the E-01 expiry and the DEC-05 limit (`pairing.V1DegradedFrom`). The
   requesting side logs the warning but has no diagnostics finding.
 - A revoked v2 connection's sealed `Kp` is cleared in the revoking transaction.
+  An expired connection, or one from an earlier credential epoch, has it cleared
+  by the next pairing-state prune (invitation creation or a paired directory
+  request).
 - DEC-05 (amended) counts 180 days from the first release containing this change.
   That date is not known before the release, so `pairing.V1Deadline` carries
   2027-06-02 (180 days from 2026-12-04), which can only be early. The first release
@@ -234,18 +237,24 @@ directory fetch whose answer lacks a valid response proof is recorded as
   connection, not the bytes.
 - **Tier A:** pairing authentication and request proofs hold. Transport
   confidentiality holds through ML-KEM-768.
-- **Tier B:** code authentication and the secrecy of the code and `Kp` hold because
-  neither is transmitted. There is no confidentiality claim for anything that
-  crosses the TLS channel. That includes the invitation capability and the
-  connection token, which each directory request sends in `Authorization: DPoP`,
-  so a recorded and broken channel exposes it (E-01). The token alone
-  authenticates nothing.
-  Per DEC-21 this Tier B claim also requires that the code reached the other
-  operator in person, by voice with a known maintainer, on printed media or over an
-  existing pre-shared-key channel. Any other delivery falls under E-24.
-- The code crosses each administrator's browser or CLI connection to their own
-  instance, and the out-of-band channel. Anyone who obtains both code and invitation
-  before redemption can pair in the requester's place.
+- **Tier B:** code authentication and the secrecy of the code and `Kp` hold only
+  under both conditions below. Neither value is transmitted in the exchange
+  between the two instances, and `Kp` is never transmitted at all. There is no
+  confidentiality claim for anything that crosses that TLS channel. That includes
+  the invitation capability and the connection token, which each directory request
+  sends in `Authorization: DPoP`, so a recorded and broken channel exposes it
+  (E-01). The token alone authenticates nothing.
+  1. Per DEC-21, the code reached the other operator in person, by voice with a
+     known maintainer, on printed media or over an existing pre-shared-key
+     channel.
+  2. The code also crosses each administrator's browser or CLI connection to
+     their own instance. Each of those connections must itself resist Tier B, for
+     example by running over WireGuard with a pre-shared key (DEC-23).
+  Otherwise the code's delivery carries no Tier B claim: a browser session on
+  public web PKI falls under E-23, and any other channel without a pre-shared key
+  falls under E-24. `Kp` is derived from the code, so it inherits that limit.
+- Anyone who obtains both code and invitation before redemption can pair in the
+  requester's place.
 - A compromised instance host or keyring exposes `Kp`.
 - v1 connections remain classical until re-paired (E-01).
 
