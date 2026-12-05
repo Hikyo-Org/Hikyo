@@ -138,9 +138,10 @@ const maxJournaledPaths = 20000
 // PlanRouteMatching validates a route that an earlier admission journaled by its
 // digest. It does not repeat the admission's search and compare: it accepts the
 // route only if some simple path from source to target, over edges that exist in
-// the authenticated graph (ordinary edges and every verified bridge, a bridge not
-// shadowing the ordinary edge on its pair), has that digest. Expiry never removes an
-// edge: not_after limits new admissions. The clock only lets an expired bridge whose
+// the authenticated graph, has that digest. Those are the ordinary edges and every
+// verified bridge, several on one pair included. A verified bridge, live, lapsed or
+// revoked, controls its pair: the ordinary edge there is not an edge, as in fresh
+// planning. Expiry never removes a bridge edge: not_after limits new admissions. The clock only lets an expired bridge whose
 // target is absent, which is no edge at all, be ignored. Bridges in revoked are not edges.
 // saved, when set, is the path to try first. A wrong one changes nothing: the same search follows.
 func PlanRouteMatching(snapshot releasetrust.Snapshot, source InstalledSource, target releaseidentity.Identity, nodes []VerifiedNode, bridges []releasetrust.VerifiedBridge, now time.Time, revoked []releaseidentity.Digest, want releaseidentity.Digest, saved *SavedRoute) (Plan, error) {
