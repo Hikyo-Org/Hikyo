@@ -262,9 +262,11 @@ For a confirmed compromise, revoke exposed authority promptly even if that inter
 service. For planned rotation, mint the replacement, deploy and test all consumers, then
 revoke the predecessor. Scheduled provider rotation belongs to
 [#148](https://github.com/Hikyo-Org/Hikyo/issues/148); this runbook is manual.
-Once the ledger ships, an incident on an account (or on an org that selects it) lists the
-account's scheduled rotations and halts each with `incident_contained`. A release never
-resumes them: resume each one yourself after the replacement credentials are in place.
+Once the ledger ships, an incident on an account lists the account's scheduled rotations
+and halts each with `incident_contained`. An incident on an org halts only the rotations
+in that org whose recorded authority is an account it selects; the same account's
+rotations in other orgs are not touched. A release never resumes them: resume each one
+yourself after the replacement credentials are in place.
 
 ## 6. Consumer adoption
 

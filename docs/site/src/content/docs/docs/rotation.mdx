@@ -460,10 +460,12 @@ release, so until then no incident halts a rotation. The rest of this section
 describes the halt as it will work; the `incident_contained` reason above is what the
 API reports for such a halt.
 
-An incident opened on the account (or on an org that selects it) lists its rotations
-and halts each one with `incident_contained`, active or paused (a rotation already
-halted keeps its own reason, and the incident confirms it as it is), and releasing the
-principal does not resume them. Six cases leave a rotation as it was (active or
+An incident opened on the account lists its rotations and halts each one with
+`incident_contained`, active or paused (a rotation already halted keeps its own reason,
+and the incident confirms it as it is), and releasing the principal does not resume
+them. An incident opened on an org halts only the rotations in that org whose recorded
+authority is an account it selects; the same account's rotations in other orgs are not
+touched. Six cases leave a rotation as it was (active or
 paused), so do not read an incident as confirmation that every rotation of its members
 reached `halted`:
 
