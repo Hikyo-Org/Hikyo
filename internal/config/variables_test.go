@@ -2,12 +2,9 @@ package config
 
 import (
 	"bytes"
-	"encoding/json/jsontext"
 	"os"
 	"slices"
 	"testing"
-
-	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
 func TestVariableInventoryCoversEveryRecognizedEnvironmentKey(t *testing.T) {
@@ -195,7 +192,7 @@ func TestVariableInventoryReportIsFresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	var want bytes.Buffer
-	if err := jsonwire.Encode(&want, VariableInventory(), jsontext.WithIndent("  ")); err != nil {
+	if err := WriteVariableInventory(&want); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(committed, want.Bytes()) {
