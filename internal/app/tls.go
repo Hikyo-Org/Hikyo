@@ -152,7 +152,7 @@ func (c *managedCertificate) logConfigured(log *slog.Logger) {
 		"authentication", c.authentication())
 	if c.pq != nil && c.pair != nil && c.pair.Leaf != nil && c.pq.Leaf != nil {
 		if shared := sharedNames(c.pair.Leaf, c.pq.Leaf); len(shared) > 0 {
-			log.Warn("the post-quantum and primary TLS certificates share names: clients of these names that offer ML-DSA-65 get the post-quantum chain, so primary-key pins and public-CA-only clients fail there",
+			log.Warn("the post-quantum and primary TLS certificates share names: clients that offer ML-DSA-65 get the post-quantum chain, so public-CA-only clients fail on the shared names, and primary-key pins, which check no names, fail on every name and address the post-quantum chain covers",
 				"hop", tlspolicy.HopNativeListener, "names", shared)
 		}
 	}
