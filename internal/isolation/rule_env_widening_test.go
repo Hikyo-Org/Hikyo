@@ -1502,7 +1502,20 @@ func TestDefinitionsApplyIndependentWidenings(t *testing.T) {
 					Keys: map[domain.ProjectID][]domain.RuleKeyItem{f.project: {folderItem("moved")}}}}); err != nil {
 				t.Fatalf("moved-folder rule: %v", err)
 			}
-			planRefused(t, f, renamed(t, f, true), mover, excepting)
+			plan := renamed(t, f, true)
+			// The mover's gains are over the moved key alone, named as such
+			// beside the rename's gains over every key.
+			var widening *service.EnvWideningError
+			if _, err := svc.Apply(ctx, service.LocalPrincipal(alice), f.scope(), plan.ID, service.ApplyOptions{}); !errors.As(err, &widening) {
+				t.Fatalf("unconfirmed apply = %v, want a plan refusal", err)
+			}
+			moved := []domain.RuleKeyItem{{KeyID: f.key}}
+			for _, g := range widening.Gains {
+				if g.Principal == mover && (g.Keys == nil || g.Keys.Mode != domain.AxisOnly || !slices.Equal(g.Keys.Items, moved)) {
+					t.Fatalf("mover gain %+v, want it over the moved key %s alone", g, f.key)
+				}
+			}
+			planRefused(t, f, plan, mover, excepting)
 		})
 	})
 }

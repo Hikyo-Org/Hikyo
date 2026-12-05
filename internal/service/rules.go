@@ -91,8 +91,9 @@ type WideningGain struct {
 	Name       string
 	Capability domain.Capability
 	Envs       []domain.EnvID
-	// Keys is the key selector the gain reaches; nil is every key, and for a
-	// key folder move the moved key, which the refusal names already.
+	// Keys is the key selector the gain reaches; nil is every key, and in a
+	// key folder move's own refusal the moved key, which it names already. In
+	// a definitions plan's refusal a move's gain selects the moved key.
 	Keys *WideningKeys
 }
 

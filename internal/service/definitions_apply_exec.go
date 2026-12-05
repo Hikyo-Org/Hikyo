@@ -740,7 +740,13 @@ func (s *Definitions) confirmWidenings(ctx context.Context, r store.Repos, az *a
 	p authz.Proof, scope domain.Scope, res definitions.Resolution, moves []planMove, envs envChange, confirmed []domain.PrincipalID) error {
 	var union []WideningGain
 	for _, m := range moves {
-		union = mergeGains(union, m.gains)
+		// In the plan's union a move's gains name the moved key, so they stay
+		// apart from a gain over every key; its own refusal names the key.
+		gains := slices.Clone(m.gains)
+		for i := range gains {
+			gains[i].Keys = &WideningKeys{Project: scope.Project, Mode: domain.AxisOnly, Items: []domain.RuleKeyItem{{KeyID: m.id}}}
+		}
+		union = mergeGains(union, gains)
 	}
 	var changes []envChange
 	if envs.read {
@@ -812,7 +818,7 @@ func (s *Definitions) confirmWidenings(ctx context.Context, r store.Repos, az *a
 	refuse := func() error {
 		switch {
 		case len(moves) == 1 && len(envGains) == 0:
-			return moveWideningError(ctx, az, caller.Principal, scope, moves[0].id, union)
+			return moveWideningError(ctx, az, caller.Principal, scope, moves[0].id, moves[0].gains)
 		case len(moves) == 0 && causers == 1:
 			for _, c := range changes {
 				if len(c.gained) > 0 {
