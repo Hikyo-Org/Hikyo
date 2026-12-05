@@ -34,15 +34,16 @@ jobs:
           set -euo pipefail
           # Keywords in HTML comments and code are quoted text, not a request. Only a
           # bare #N counts: owner/repo#N and URLs never follow the keyword directly.
-          # Inline code goes first, matched by equal backtick runs, so a ``` quoted
-          # inside it opens no fence. Any indented line counts as code, even a list
+          # Same-line code goes first, so a ``` quoted inside it opens no fence. Fences
+          # and spans close only on a run as long as their opener; a span may wrap lines
+          # but not paragraphs. Any indented line counts as code, even a list
           # continuation: that leaves an issue open rather than closing a quoted one.
           numbers=$(jq -rn '
             (env.PR_BODY // "")
             | gsub("(?<!`)(`+)(?!`)[^\\n]*?(?<!`)\\1(?!`)"; " code ")
             | gsub("<!--[\\s\\S]*?(-->|\\z)"; " ")
-            | gsub("```[\\s\\S]*?(```|\\z)"; " ")
-            | gsub("~~~[\\s\\S]*?(~~~|\\z)"; " ")
+            | gsub("(```+|~~~+)[\\s\\S]*?(\\1|\\z)"; " ")
+            | gsub("(?<!`)(`+)(?!`)(?:(?!\\n[ \\t\\r]*\\n)[\\s\\S])*?(?<!`)\\1(?!`)"; " code ")
             | gsub("(^|\\n)(    |\\t)[^\\n]*"; "\n")
             | [scan("(?i)\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:[ \\t]*:[ \\t]*|[ \\t]+)#([0-9]+)(?![\\w-])") | .[0] | tonumber]
             | unique[]')

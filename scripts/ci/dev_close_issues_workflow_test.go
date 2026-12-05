@@ -61,6 +61,11 @@ fi
 		{"quoted text is ignored", "<!-- Closes #1 -->\n```\nfixes #2\n```\n~~~\nfixes #3\n~~~\n`closes #4`\n<!-- closes #5", nil, false},
 		{"indented code is ignored", "    fixes #2\n\tfixes #3\ntext\n\n    closes #4\n   closes #1", []string{"1"}, false},
 		{"double backtick code is ignored", "``closes #4`` and `` a ` closes #6 `` closes #1", []string{"1"}, false},
+		{"a shorter fence does not close a longer one", "````\n```\ncloses #1\n```\n````\n~~~~\n~~~\ncloses #2\n~~~~\ncloses #3", []string{"3"}, false},
+		{"multiline inline code is ignored", "``a\ncloses #1\n`` and `b\r\ncloses #2` closes #3", []string{"3"}, false},
+		{"a stray backtick pairs with nothing past a blank line", "a ` b\n\ncloses #1\n\nc ` d", []string{"1"}, false},
+		// Known limit: an unclosed comment opener inside a fence hides the rest, leaving issues open.
+		{"known limit: comment opener inside a fence", "```\n<!--\n```\ncloses #1", nil, false},
 		{"a fence quoted in inline code opens none", "Quote ``a ``` b`` or `x ``` y`\nCloses #5", []string{"5"}, false},
 		{"closed issues and pull requests are left alone", "closes #20, closes #30, closes #1", []string{"1"}, false},
 		{"an unreadable issue fails the run after the others", "closes #40, closes #41", []string{"41"}, true},
