@@ -253,7 +253,9 @@ scripts/release/verify-recovery-bridge.sh revocation "$WORK/new-trust" "$WORK/re
 
 It bumps both sequences, removes the digests from the catalog and deletes their
 files. This binds instances and bundles that use the new snapshot, not an older
-bundle already in an operator's hands: use the revocation list for those.
+bundle already in an operator's hands: use the revocation list for those. Keep a revoked
+digest in every later list: dropping it before its bridge expires reauthorizes the bridge
+(see the verifier's `--reauthorize` below).
 
 ## Revocation list (apply-time)
 
@@ -278,10 +280,17 @@ or a fragment. Every bridge, the legacy
 nightly one included, carries a `not_after`:
 
 ```sh
+gh release download trust -R Hikyo-Org/Hikyo -p recovery-revocations.json -D "$WORK/published-list"   # skip for the first list
 scripts/release/recovery-bridge.sh revocation-list "$RECOVERY_KEY" "$WORK/new-trust" <SEQUENCE> "$WORK/list" <digest>...
-scripts/release/verify-recovery-bridge.sh revocation-list "$WORK/new-trust" "$WORK/list" <PRIOR> "$(shasum -a 256 release/trust/root.json | cut -d' ' -f1)" "$(shasum -a 256 release/trust/$(jq -r .recovery.public_key release/trust/root.json) | cut -d' ' -f1)"
+scripts/release/verify-recovery-bridge.sh revocation-list "$WORK/new-trust" "$WORK/list" <PRIOR> "$(shasum -a 256 release/trust/root.json | cut -d' ' -f1)" "$(shasum -a 256 release/trust/$(jq -r .recovery.public_key release/trust/root.json) | cut -d' ' -f1)" "$WORK/published-list" [--reauthorize <digest>]...
 scripts/release/recovery-bridge.sh check-revocations "$WORK/new-trust" "$WORK/state" "$WORK/list" <digest>...
 ```
+
+The verifier takes the published list (omit it only for the first list, `PRIOR` 0) and
+checks its sequence is `PRIOR`. A new list that drops a digest whose bridge has not expired
+reauthorizes that bridge, so the verifier refuses it unless `--reauthorize <digest>` names it,
+which needs owner approval. A digest whose catalogued statement has no `not_after`, or that
+has no catalogued statement, counts as not expired.
 
 The list is signed by the pinned recovery key and bound to the root, so a host
 compromise can withhold it but not forge or redirect it. The last two verifier

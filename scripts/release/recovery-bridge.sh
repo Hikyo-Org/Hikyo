@@ -188,7 +188,10 @@ revoke() {
 # 7 days as stale (it falls back to not_after, like an unreachable endpoint, and
 # the entries still apply). Sign a list when a bridge is published and whenever
 # something is revoked, never on a schedule: freshness buys no security.
-# Publish both files at the pinned endpoint.
+# Keep every digest the published list revokes (revoke above does not touch the
+# list): verify-recovery-bridge.sh revocation-list takes the published list and
+# refuses a drop of an unexpired bridge unless --reauthorize names it (owner
+# approval). Publish both files at the pinned endpoint.
 revocation_list() {
 	[ "$#" -ge 4 ] || fail 'usage: revocation-list KEY TRUST SEQUENCE OUT DIGEST...'
 	key=$1 trust=$2 sequence=$3 out=$4

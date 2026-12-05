@@ -373,6 +373,16 @@ pin_key=$(sha256_of "$scratch/base/recovery-rehearsal.pub")
 "$ceremony" revocation-list "$recovery_key" "$scratch/new" 2 "$scratch/list2" >/dev/null
 "$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list1" 0 "$pin_root" "$pin_key" >/dev/null
 printf 'ok: the verifier accepts the first list\n'
+# list2 drops the digest list1 revoked. While that bridge has not expired, dropping it
+# reauthorizes it, so the verifier needs the published list and the owner's --reauthorize.
+expect_fail 'reauthorizes a bridge that has not expired' 'a list that silently drops an unexpired revoked digest' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list1"
+expect_fail 'the previously published list has sequence' 'a previously published list at another sequence' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list2" --reauthorize "$first"
+"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list1" --reauthorize "$first" >/dev/null
+printf 'ok: the verifier accepts a dropped digest the owner reauthorizes explicitly\n'
+VERIFY_NOW=$(($(date +%s) + 31 * 86400)) "$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list1" >/dev/null
+printf 'ok: dropping the digest of an expired bridge needs no reauthorization\n'
 # With no hash tool the ceremony must refuse, not sign a list over an empty digest
 # (a failure inside jq's --arg "$(...)" would only exit that subshell).
 mkdir "$scratch/nohash"
@@ -380,8 +390,8 @@ for tool in jq sort dirname cat mkdir date; do ln -s "$(command -v "$tool")" "$s
 check_refused 'neither shasum nor sha256sum is installed' 'a list is not signed when no SHA-256 tool is available' \
 	env PATH="$scratch/nohash" /bin/sh "$ceremony" revocation-list "$recovery_key" "$scratch/new" 9 "$scratch/list-nohash" "$first"
 [ ! -e "$scratch/list-nohash" ] || { printf 'a list directory was left behind without a digest\n'; exit 1; }
-list_fails() { # PATTERN DESCRIPTION: the list in scratch/t must be refused by the targeted check
-	expect_fail "$1" "$2" "$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/t" "${3:-0}" "$pin_root" "$pin_key"
+list_fails() { # PATTERN DESCRIPTION [PRIOR PRIOR_LIST_DIR]: the list in scratch/t must be refused by the targeted check
+	expect_fail "$1" "$2" "$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/t" "${3:-0}" "$pin_root" "$pin_key" ${4:+"$4"}
 	rm -rf "$scratch/t"
 }
 mkdir "$scratch/t"
@@ -390,7 +400,7 @@ cp "$scratch/list1/recovery-revocations.json" "$scratch/t/"
 	--key "$scratch/key/other/cosign.key" --bundle "$scratch/t/recovery-revocations.sigstore.json" "$scratch/t/recovery-revocations.json" >/dev/null 2>&1 </dev/null
 list_fails 'list signature verifies' 'a list signed by a different key'
 cp -R "$scratch/list1" "$scratch/t"
-list_fails 'sequence is the prior sequence plus one' 'an older or equal list sequence' 1
+list_fails 'sequence is the prior sequence plus one' 'an older or equal list sequence' 1 "$scratch/list1"
 cp -R "$scratch/list1" "$scratch/t"
 jq '.trust_root_sha256 = "00000000000000000000000000000000000000000000000000000000000000cc"' "$scratch/list1/recovery-revocations.json" >"$scratch/t/recovery-revocations.json"
 "$COSIGN_BIN" sign-blob --yes --new-bundle-format=false --tlog-upload=false --use-signing-config=false \
@@ -404,7 +414,7 @@ mkdir "$scratch/t"
 jq '.revoked |= reverse' "$scratch/list-unsorted/recovery-revocations.json" >"$scratch/t/recovery-revocations.json"
 "$COSIGN_BIN" sign-blob --yes --new-bundle-format=false --tlog-upload=false --use-signing-config=false \
 	--key "$recovery_key" --bundle "$scratch/t/recovery-revocations.sigstore.json" "$scratch/t/recovery-revocations.json" >/dev/null 2>&1 </dev/null
-list_fails 'sorted, unique' 'a validly signed list that is not sorted' 2
+list_fails 'sorted, unique' 'a validly signed list that is not sorted' 2 "$scratch/list2"
 rm -rf "$scratch/list-unsorted"
 # sign_list DIR: re-sign the list in DIR with the recovery key (a signed edit).
 sign_list() {
