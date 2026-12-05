@@ -73,10 +73,8 @@ else
 			all_jobs
 			;;
 		# These documents are executable Go-test inputs owned by
-		# api/acceptance_ledger_test.go and internal/config/variables_test.go,
-		# not only site content.
-		docs/adr/mvp-boundary.md | docs/adr/saml-sp.md | docs/adr/scim-provisioning.md | docs/adr/secret-scanning.md | docs/release/acceptance-1.0.md | \
-			docs/reports/self-configuration/variable-inventory.json)
+		# api/acceptance_ledger_test.go, not only site content.
+		docs/adr/mvp-boundary.md | docs/adr/saml-sp.md | docs/adr/scim-provisioning.md | docs/adr/secret-scanning.md | docs/release/acceptance-1.0.md)
 			all_jobs
 			;;
 		# Dependency manifests and build/tool configuration can affect more than

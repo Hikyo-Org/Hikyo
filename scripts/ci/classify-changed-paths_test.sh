@@ -118,7 +118,6 @@ for dependency_or_config in \
 	'docs/adr/scim-provisioning.md' \
 	'docs/adr/secret-scanning.md' \
 	'docs/release/acceptance-1.0.md' \
-	'docs/reports/self-configuration/variable-inventory.json' \
 	'go.sum' \
 	'web/pnpm-lock.yaml' \
 	'web/pnpm-workspace.yaml' \
