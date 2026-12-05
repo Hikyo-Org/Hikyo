@@ -143,8 +143,8 @@ signed merge commits, in this order: `dev`, #1658, #1659, #1663, #1662, #1664,
   end protocol v1 earlier.
 - **Runbook:** the DEC-22 exposure window ends only for a hop with both hybrid
   confidentiality and server authentication that survives Tier A.
-- **ADR:** the choices the #1654 review added after the 2026-12-05 confirmation
-  are listed separately as pending.
+- **ADR:** the choices the #1654 review added were not in the list confirmed on
+  2026-12-05; they are listed separately as pending.
 - **Query pin:** the isolation run found `InstallProfile` and
   `CoordinationTransportPolicy` (new boot reads of the singleton
   `instance_identity` row) missing from the annotated-query pin, and the
