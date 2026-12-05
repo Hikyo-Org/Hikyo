@@ -72,6 +72,17 @@ func (q *Queries) ClaimRemotePairingReplay(ctx context.Context, arg ClaimRemoteP
 	return result.RowsAffected(), nil
 }
 
+const clearDeadRemotePairedKeys = `-- name: ClearDeadRemotePairedKeys :exec
+UPDATE remote_paired_connections SET pop_key_sealed=NULL WHERE pop_key_sealed IS NOT NULL AND connection_id IN (SELECT id FROM instance_connections WHERE (expires_at IS NOT NULL AND expires_at <= $1::timestamptz) OR credential_epoch<>(SELECT credential_epoch FROM auth_instance_state WHERE id=1))
+`
+
+// hikyo:reason A connection that expired or predates the credential epoch never authenticates again, so its sealed pairing key is destroyed.
+// hikyo:authn-resolution
+func (q *Queries) ClearDeadRemotePairedKeys(ctx context.Context, now pgtype.Timestamptz) error {
+	_, err := q.db.Exec(ctx, clearDeadRemotePairedKeys, now)
+	return err
+}
+
 const clearRemotePairedKey = `-- name: ClearRemotePairedKey :exec
 UPDATE remote_paired_connections SET pop_key_sealed=NULL WHERE connection_id=$1
 `
@@ -111,6 +122,19 @@ SELECT COUNT(*) FROM remote_pairing_invites WHERE revoked_at IS NULL AND consume
 // hikyo:authn-resolution
 func (q *Queries) CountLiveRemotePairingInvites(ctx context.Context, now pgtype.Timestamptz) (int64, error) {
 	row := q.db.QueryRow(ctx, countLiveRemotePairingInvites, now)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countRemotePairingCodeClaims = `-- name: CountRemotePairingCodeClaims :one
+SELECT COUNT(*) FROM remote_pairing_codes WHERE code_verifier=$1
+`
+
+// hikyo:reason An authorized requester refuses a code that already paired before spending a peer's invitation on it.
+// hikyo:authn-resolution
+func (q *Queries) CountRemotePairingCodeClaims(ctx context.Context, verifier []byte) (int64, error) {
+	row := q.db.QueryRow(ctx, countRemotePairingCodeClaims, verifier)
 	var count int64
 	err := row.Scan(&count)
 	return count, err

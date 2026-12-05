@@ -523,7 +523,13 @@ func TestRemotePairingTwoInstancesAndProofBoundDirectory(t *testing.T) {
 		if _, err := serving.workspace.ListConnections(t.Context(), service.Bearer(peer.token)); !errors.Is(err, domain.ErrUnauthenticated) {
 			t.Fatalf("paired token reached ordinary bearer authentication: %v", err)
 		}
-		if _, err := viewing.service.Pair(t.Context(), service.LocalPrincipal(root), service.PairRemoteRequest{Name: "second-use", RequesterState: prepared.RequesterState, InviteBundle: created.InviteBundle}); !errors.Is(err, service.ErrPairingRemoteRefused) {
+		secondUse := service.PairRemoteRequest{Name: "second-use", RequesterState: prepared.RequesterState, InviteBundle: created.InviteBundle}
+		if _, err := viewing.service.Pair(t.Context(), service.LocalPrincipal(root), secondUse); !errors.Is(err, service.ErrPairingCodeRetired) {
+			t.Fatalf("used code result: %v", err)
+		}
+		// A requester that lost its claim is still refused by the serving side.
+		execRaw(t, viewing.db, "DELETE FROM remote_pairing_codes")
+		if _, err := viewing.service.Pair(t.Context(), service.LocalPrincipal(root), secondUse); !errors.Is(err, service.ErrPairingRemoteRefused) {
 			t.Fatalf("consumed invitation result: %v", err)
 		}
 
@@ -985,23 +991,82 @@ func TestRemotePairingRequesterCodePairsOneRemote(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		pair := func(name string) error {
-			_, err := viewing.service.Pair(t.Context(), admin, service.PairRemoteRequest{Name: name, RequesterState: prepared.RequesterState, InviteBundle: serving.invite(t, prepared.Phrase).InviteBundle})
+		pair := func(name, bundle string) error {
+			_, err := viewing.service.Pair(t.Context(), admin, service.PairRemoteRequest{Name: name, RequesterState: prepared.RequesterState, InviteBundle: bundle})
 			return err
 		}
-		if err := pair("first"); err != nil {
+		// A second serving instance has no record of the code, so it invites.
+		reinvite := func() string {
+			execRaw(t, db, "DELETE FROM remote_pairing_codes")
+			return serving.invite(t, prepared.Phrase).InviteBundle
+		}
+		if err := pair("first", serving.invite(t, prepared.Phrase).InviteBundle); err != nil {
 			t.Fatalf("first pairing: %v", err)
 		}
 		if err := viewing.remotes.RemoveRemote(t.Context(), admin, "first"); err != nil {
 			t.Fatal(err)
 		}
-		// A second serving instance has no record of the code, so it invites.
-		execRaw(t, db, "DELETE FROM remote_pairing_codes")
-		if err := pair("second"); !errors.Is(err, service.ErrPairingCodeSpent) {
+		bundle := reinvite()
+		sent := serving.requests.Load()
+		if err := pair("second", bundle); !errors.Is(err, service.ErrPairingCodeRetired) {
 			t.Fatalf("second pairing under one code: %v", err)
 		}
+		if serving.requests.Load() != sent || queryInt(t, db, "SELECT COUNT(*) FROM remote_pairing_invites WHERE consumed_at IS NULL") != 1 {
+			t.Fatal("a used code reached the serving instance")
+		}
 		if n := queryInt(t, viewing.db, "SELECT COUNT(*) FROM remotes"); n != 0 {
-			t.Fatal("spent code committed a remote")
+			t.Fatal("used code committed a remote")
+		}
+
+		// A claim that lands while the redemption is in flight loses at commit.
+		prepared, err = viewing.service.Prepare(t.Context(), admin, service.PreparePairingRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, err := pairing.ParseCode(prepared.Phrase)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bundle = serving.invite(t, prepared.Phrase).InviteBundle
+		var raced atomic.Bool
+		inner := serving.handler
+		serving.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if raced.CompareAndSwap(false, true) {
+				if err := tx.Write(r.Context(), viewing.db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+					_, err := az.ClaimRemotePairingCode(ctx, crypto.ArtifactVerifier(string(code)))
+					return err
+				}); err != nil {
+					t.Error(err)
+				}
+			}
+			inner.ServeHTTP(w, r)
+		})
+		if err := pair("raced", bundle); !errors.Is(err, service.ErrPairingCodeSpent) {
+			t.Fatalf("raced pairing: %v", err)
+		}
+		if !raced.Load() || queryInt(t, viewing.db, "SELECT COUNT(*) FROM remotes") != 0 {
+			t.Fatal("a claim lost to a race committed a remote")
+		}
+	})
+}
+
+func TestRemotePairingPruneClearsDeadKeys(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		i := newPairingInstance(t, db, nil)
+		live, expired := i.enroll(t, i.service), i.enroll(t, i.service)
+		stale, indefinite := i.enroll(t, i.service), i.enroll(t, i.service)
+		execRaw(t, db, "UPDATE instance_connections SET expires_at='2000-01-01T00:00:00Z' WHERE id='"+expired.id+"'")
+		execRaw(t, db, "UPDATE instance_connections SET credential_epoch=credential_epoch+1 WHERE id='"+stale.id+"'")
+		execRaw(t, db, "UPDATE instance_connections SET lifetime='indefinite',expires_at=NULL WHERE id='"+indefinite.id+"'")
+		// Any invitation prunes pairing state.
+		i.invite(t, newPairingCode(t))
+		for name, want := range map[string]struct {
+			id      string
+			cleared int64
+		}{"live": {live.id, 0}, "expired": {expired.id, 1}, "stale epoch": {stale.id, 1}, "indefinite": {indefinite.id, 0}} {
+			if n := queryInt(t, db, "SELECT COUNT(*) FROM remote_paired_connections WHERE pop_key_sealed IS NULL AND connection_id='"+want.id+"'"); int64(n) != want.cleared {
+				t.Errorf("%s connection: cleared=%d, want %d", name, n, want.cleared)
+			}
 		}
 	})
 }

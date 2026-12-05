@@ -247,6 +247,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ClearDeadRemotePairedKeys",
+    "annotation": "authn-resolution",
+    "hash": "8dcb4bd744d048fb921f63386888aa9383dccadeee6e6e63f9359f5a7b833efb",
+    "reason": "A connection that expired or predates the credential epoch never authenticates again, so its sealed pairing key is destroyed."
+  },
+  {
+    "engine": "postgres",
     "name": "ClearPersonalSuspensionForOwner",
     "annotation": "authn-resolution",
     "hash": "c1d7f6cd5b19defe34822926e49f38d64a2329316f816e59e40344be56a806fe",
@@ -687,6 +694,13 @@
     "name": "CountRegistrationPolicyOrgs",
     "annotation": "authn-resolution",
     "hash": "018a36bad45e957cd9930702110b890a8a4f58b1aa03ddab29ea7ee7cf14665e"
+  },
+  {
+    "engine": "postgres",
+    "name": "CountRemotePairingCodeClaims",
+    "annotation": "authn-resolution",
+    "hash": "60997f04bbb1f9f2288d71b3e36decfa0152e387ca0668abaf9973f444f8d97c",
+    "reason": "An authorized requester refuses a code that already paired before spending a peer's invitation on it."
   },
   {
     "engine": "postgres",
@@ -4130,6 +4144,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "ClearDeadRemotePairedKeys",
+    "annotation": "authn-resolution",
+    "hash": "bad3e7eef6eb120de46bca5c39aadd4c2ec7a4561911e333ae03f3761d24689b",
+    "reason": "A connection that expired or predates the credential epoch never authenticates again, so its sealed pairing key is destroyed."
+  },
+  {
+    "engine": "sqlite",
     "name": "ClearPersonalSuspensionForOwner",
     "annotation": "authn-resolution",
     "hash": "c1d7f6cd5b19defe34822926e49f38d64a2329316f816e59e40344be56a806fe",
@@ -4542,6 +4563,13 @@
     "name": "CountRegistrationPolicyOrgs",
     "annotation": "authn-resolution",
     "hash": "9f2ae5d2c8f270d4788623e3012b1367fe79bbfcfcd9ed297619b9632c9d9bfe"
+  },
+  {
+    "engine": "sqlite",
+    "name": "CountRemotePairingCodeClaims",
+    "annotation": "authn-resolution",
+    "hash": "60997f04bbb1f9f2288d71b3e36decfa0152e387ca0668abaf9973f444f8d97c",
+    "reason": "An authorized requester refuses a code that already paired before spending a peer's invitation on it."
   },
   {
     "engine": "sqlite",

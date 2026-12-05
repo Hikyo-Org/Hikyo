@@ -165,6 +165,19 @@ func (r *Resolver) ClaimRemotePairingCode(ctx context.Context, verifier []byte) 
 	}
 	return n == 1, err
 }
+
+// RemotePairingCodeClaimed reports whether ClaimRemotePairingCode already
+// recorded this verifier.
+func (r *Resolver) RemotePairingCodeClaimed(ctx context.Context, verifier []byte) (bool, error) {
+	var n int64
+	var err error
+	if r.sq != nil {
+		n, err = r.sq.CountRemotePairingCodeClaims(ctx, verifier)
+	} else {
+		n, err = r.pg.CountRemotePairingCodeClaims(ctx, verifier)
+	}
+	return n > 0, err
+}
 func (r *Resolver) ClaimRemotePairingReplay(ctx context.Context, thumbprint string, v []byte, expires time.Time) (bool, error) {
 	var n int64
 	var err error
@@ -192,9 +205,15 @@ func (r *Resolver) PruneRemotePairingState(ctx context.Context, now time.Time) e
 		if err := r.sq.PruneRemotePairingReplays(ctx, encodeTime(now)); err != nil {
 			return err
 		}
+		if err := r.sq.ClearDeadRemotePairedKeys(ctx, encodeTime(now)); err != nil {
+			return err
+		}
 		return r.sq.PruneRemotePairingInvites(ctx, encodeTime(now))
 	}
 	if err := r.pg.PruneRemotePairingReplays(ctx, pgTimestamp(now)); err != nil {
+		return err
+	}
+	if err := r.pg.ClearDeadRemotePairedKeys(ctx, pgTimestamp(now)); err != nil {
 		return err
 	}
 	return r.pg.PruneRemotePairingInvites(ctx, pgTimestamp(now))

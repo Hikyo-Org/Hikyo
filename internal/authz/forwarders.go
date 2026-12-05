@@ -21,6 +21,7 @@ type txForwarded interface {
 	RevokeRemotePairingInvite(ctx context.Context, id string, now time.Time) (bool, error)
 	ConsumeRemotePairingInvite(ctx context.Context, id string, now time.Time, epoch int64) (bool, error)
 	ClaimRemotePairingCode(ctx context.Context, verifier []byte) (bool, error)
+	RemotePairingCodeClaimed(ctx context.Context, verifier []byte) (bool, error)
 	BindRemotePairedConnection(ctx context.Context, c RemotePairedConnection) error
 	RemotePairedConnectionByID(ctx context.Context, id string) (RemotePairedConnection, error)
 	ClaimRemotePairingReplay(ctx context.Context, thumbprint string, v []byte, expires time.Time) (bool, error)

@@ -48,6 +48,7 @@ var (
 	ErrPairingRemoteRefused error = &pairingRefusal{domain.ErrConflict, "The remote instance refused the pairing. The invitation is spent or the code differs. Prepare a new request."}
 	ErrPairingUnconfirmed   error = &pairingRefusal{domain.ErrConflict, "The remote instance could not confirm the pairing code. This instance stored no remote. Revoke any new connection on the serving instance, then prepare a new request."}
 	ErrPairingUnavailable   error = &pairingRefusal{domain.ErrConflict, "The remote instance is temporarily unavailable. Check the serving instance, then retry."}
+	ErrPairingCodeRetired   error = &pairingRefusal{domain.ErrConflict, "This pairing code already paired a remote here. Nothing was sent to the serving instance. Prepare a new request."}
 	ErrPairingCodeSpent     error = &pairingRefusal{domain.ErrConflict, "This pairing code already paired a remote here. This instance stored nothing new. Revoke the new connection on the serving instance, then prepare a new request."}
 )
 
@@ -575,6 +576,8 @@ func (s *RemotePairings) Pair(ctx context.Context, actor Actor, req PairRemoteRe
 		return RemoteView{}, ErrPairingInvalid
 	}
 	var capsule requesterCapsule
+	var code []byte
+	defer func() { crypto.Zero(code) }()
 	err = tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
 		caller, _, err := authorize(ctx, az, actor, authz.OpRemotePairingComplete, domain.Scope{}, now)
 		if err != nil {
@@ -605,6 +608,18 @@ func (s *RemotePairings) Pair(ctx context.Context, actor Actor, req PairRemoteRe
 		if capsule.Version != pairingProtocol || capsule.Principal != string(caller.Principal) || capsule.Epoch != epoch || !now.Before(capsule.ExpiresAt) {
 			return ErrPairingInvalid
 		}
+		if code, err = pairing.ParseCode(capsule.Code); err != nil {
+			return ErrPairingInvalid
+		}
+		// A used code is refused before it can spend the peer's invitation. The
+		// claim at commit time still decides a race.
+		claimed, err := az.RemotePairingCodeClaimed(ctx, crypto.ArtifactVerifier(string(code)))
+		if err != nil {
+			return err
+		}
+		if claimed {
+			return ErrPairingCodeRetired
+		}
 		return nil
 	})
 	if err != nil {
@@ -613,11 +628,6 @@ func (s *RemotePairings) Pair(ctx context.Context, actor Actor, req PairRemoteRe
 	if s.Remotes == nil || s.Remotes.Fetch == nil {
 		return RemoteView{}, errors.New("service: pairing outbound client is not wired")
 	}
-	code, err := pairing.ParseCode(capsule.Code)
-	if err != nil {
-		return RemoteView{}, ErrPairingInvalid
-	}
-	defer crypto.Zero(code)
 	if !s.now().Before(capsule.ExpiresAt) {
 		return RemoteView{}, ErrPairingInvalid
 	}

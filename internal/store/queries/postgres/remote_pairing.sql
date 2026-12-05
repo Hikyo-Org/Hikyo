@@ -86,6 +86,11 @@ UPDATE remote_pairing_invites SET pake_sealed=sqlc.arg(new_ct) WHERE id=sqlc.arg
 -- name: ClaimRemotePairingCode :execrows
 INSERT INTO remote_pairing_codes(code_verifier) VALUES(sqlc.arg(verifier)) ON CONFLICT DO NOTHING;
 
+-- hikyo:reason An authorized requester refuses a code that already paired before spending a peer's invitation on it.
+-- hikyo:authn-resolution
+-- name: CountRemotePairingCodeClaims :one
+SELECT COUNT(*) FROM remote_pairing_codes WHERE code_verifier=sqlc.arg(verifier);
+
 -- Reencrypt preserves every retained pairing secret across instance-DEK retirement.
 -- hikyo:reason Instance reencrypt authorization precedes this bounded ciphertext scan; the proof-gated repository verifies the exact transaction and operation.
 -- hikyo:authn-resolution
@@ -101,3 +106,8 @@ UPDATE remote_paired_connections SET pop_key_sealed=sqlc.arg(new_ct) WHERE conne
 -- hikyo:authn-resolution
 -- name: ClearRemotePairedKey :exec
 UPDATE remote_paired_connections SET pop_key_sealed=NULL WHERE connection_id=sqlc.arg(id);
+
+-- hikyo:reason A connection that expired or predates the credential epoch never authenticates again, so its sealed pairing key is destroyed.
+-- hikyo:authn-resolution
+-- name: ClearDeadRemotePairedKeys :exec
+UPDATE remote_paired_connections SET pop_key_sealed=NULL WHERE pop_key_sealed IS NOT NULL AND connection_id IN (SELECT id FROM instance_connections WHERE (expires_at IS NOT NULL AND expires_at <= sqlc.arg(now)::timestamptz) OR credential_epoch<>(SELECT credential_epoch FROM auth_instance_state WHERE id=1));

@@ -270,6 +270,7 @@
   "ReleaseGrantOrigin": "func(ctx context.Context, grantID string, p domain.PrincipalID, o Origin) (bool, error)",
   "ReleasePrincipalContainment": "func(ctx context.Context, p domain.PrincipalID) error",
   "RemotePairedConnectionByID": "func(ctx context.Context, id string) (RemotePairedConnection, error)",
+  "RemotePairingCodeClaimed": "func(ctx context.Context, verifier []byte) (bool, error)",
   "RemotePairingInviteByCapability": "func(ctx context.Context, v []byte) (RemotePairingInvite, error)",
   "RemoveExternalIdentity": "func(ctx context.Context, id string) error",
   "RemoveTOTPForAccount": "func(ctx context.Context, accountID string) error",

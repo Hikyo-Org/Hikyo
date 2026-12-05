@@ -1102,6 +1102,10 @@ func (a *TxAuthorizer) RemotePairedConnectionByID(ctx context.Context, id string
 	return a.r.RemotePairedConnectionByID(ctx, id)
 }
 
+func (a *TxAuthorizer) RemotePairingCodeClaimed(ctx context.Context, verifier []byte) (bool, error) {
+	return a.r.RemotePairingCodeClaimed(ctx, verifier)
+}
+
 func (a *TxAuthorizer) RemotePairingInviteByCapability(ctx context.Context, v []byte) (RemotePairingInvite, error) {
 	return a.r.RemotePairingInviteByCapability(ctx, v)
 }
