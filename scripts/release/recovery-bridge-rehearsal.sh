@@ -547,8 +547,10 @@ mkdir "$scratch/holder.partial"
 cp -R "$scratch/new" "$scratch/holder.partial/trust"
 check_refused 'is or holds the trust tree' 'revoke whose staging path holds the trust tree' \
 	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/holder.partial/trust" "$scratch/holder" "$first"
-diff -r "$scratch/new" "$scratch/stage.partial" >/dev/null && diff -r "$scratch/new" "$scratch/holder.partial/trust" >/dev/null ||
-	{ printf 'a refused run changed the trust tree\n'; exit 1; }
+if ! diff -r "$scratch/new" "$scratch/stage.partial" >/dev/null || ! diff -r "$scratch/new" "$scratch/holder.partial/trust" >/dev/null; then
+	printf 'a refused run changed the trust tree\n'
+	exit 1
+fi
 rm -rf "$scratch/stage.partial" "$scratch/holder.partial"
 # A refused digest leaves an existing staging folder alone; a retry still clears a leftover one.
 mkdir "$scratch/retry.partial"
@@ -557,12 +559,35 @@ check_refused 'a digest is not in the catalog' 'revoke of an uncatalogued digest
 	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/retry" "$(printf '%064d' 0)"
 test -e "$scratch/retry.partial/leftover" || { printf 'a refused revoke removed the staging folder\n'; exit 1; }
 "$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/retry" "$first" >/dev/null
-test ! -e "$scratch/retry/leftover" && test ! -e "$scratch/retry.partial" || { printf 'a retry kept the interrupted run\n'; exit 1; }
+if [ -e "$scratch/retry/leftover" ] || [ -e "$scratch/retry.partial" ]; then
+	printf 'a retry kept the interrupted run\n'
+	exit 1
+fi
 rm -rf "$scratch/retry"
 printf 'ok: the staging path never removes the trust tree, and a retry clears an interrupted run\n'
 "$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/revoked" "$first" "$second"
 "$script_dir/verify-recovery-bridge.sh" revocation "$scratch/new" "$scratch/revoked" "$first" "$second"
 jq -e --argjson n "$(jq '.bridges | length' "$scratch/base/catalog.json")" '(.bridges | length) == $n' "$scratch/revoked/catalog.json" >/dev/null
+# Revoking the last catalogued bridges leaves no empty bridges/ folder; the verifier still
+# refuses every empty directory. The tree here lists only the two new bridges.
+cp -R "$scratch/new" "$scratch/solo"
+for digest in $(jq -r '.bridges[]' "$scratch/base/catalog.json"); do rm -rf "$scratch/solo/bridges/$digest"; done
+jq '.bridges = []' "$scratch/new/stable-policy.json" >"$scratch/solo/stable-policy.json"
+jq --arg p "$(sha256_of "$scratch/solo/stable-policy.json")" --arg a "$first" --arg b "$second" \
+	'.bridges = ([$a, $b] | sort) | .stable_policy_sha256 = $p' "$scratch/new/catalog.json" >"$scratch/solo/catalog.json"
+for name in catalog stable-policy; do
+	"$COSIGN_BIN" sign-blob --yes --new-bundle-format=false --tlog-upload=false --use-signing-config=false \
+		--key "$scratch/key/cosign.key" --bundle "$scratch/solo/$name.sigstore.json" "$scratch/solo/$name.json" >/dev/null 2>&1 </dev/null
+done
+"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/solo" "$scratch/solo-revoked" "$first" "$second" >/dev/null
+if ! "$script_dir/verify-recovery-bridge.sh" revocation "$scratch/solo" "$scratch/solo-revoked" "$first" "$second" >"$scratch/expect.out" 2>&1; then
+	grep '^FAIL' "$scratch/expect.out"
+	printf 'NOT ACCEPTED: revoking the last catalogued bridges\n'
+	exit 1
+fi
+test ! -e "$scratch/solo-revoked/bridges" || { printf 'revoke left a bridges folder with no bridge\n'; exit 1; }
+rm -rf "$scratch/solo" "$scratch/solo-revoked"
+printf 'ok: revoking the last bridges is verified and leaves no empty bridges folder\n'
 
 # An existing bridge file may not change in a proposal: only new bridge directories.
 cp -R "$scratch/new" "$scratch/t"

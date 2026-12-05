@@ -183,6 +183,8 @@ revoke() {
 	rm -rf "$out"
 	cp -R "$trust" "$out"
 	for digest in "$@"; do rm -rf "${out:?}/bridges/$digest"; done
+	# Revoking the last bridges leaves no empty bridges/ folder, which the verifier refuses.
+	rmdir "$out/bridges" 2>/dev/null || :
 	recovery_id=$(jq -r '.recovery.id' "$trust/root.json")
 	jq --arg id "$recovery_id" '.sequence += 1 | .event.signed_by = $id | del(.source_commit, .release_tag)' "$trust/metadata.json" >"$out/metadata.json"
 	cosign_sign "$key" "$out/metadata.json" "$out/metadata.sigstore.json"
