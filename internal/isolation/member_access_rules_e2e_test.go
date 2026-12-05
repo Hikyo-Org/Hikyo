@@ -2,13 +2,10 @@ package isolation
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
@@ -16,8 +13,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/authn"
-	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
-	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
@@ -570,33 +565,17 @@ func runMemberAccessRules(t *testing.T, db *store.DB) {
 func countedAuthorizeKey(t *testing.T, db *store.DB, principal domain.PrincipalID, scope domain.Scope, key authz.KeyTarget, classes ...domain.PrincipalClass) (int, error) {
 	t.Helper()
 	ctx := t.Context()
-	count := 0
 	tok := authz.NewTxToken()
 	defer tok.Invalidate()
-	var r *authn.Resolver
-	if db.Engine() == store.EnginePostgres {
-		pgtx, err := db.PG().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = pgtx.Rollback(ctx) }()
-		var dbtx pggen.DBTX = countingPGTx{tx: pgtx, n: &count}
-		r = authn.NewPG(dbtx)
-	} else {
-		sqtx, err := db.SQLiteRead().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = sqtx.Rollback() }()
-		var dbtx sqlitegen.DBTX = countingSqliteTx{tx: sqtx, n: &count}
-		r = authn.NewSQLite(dbtx)
-	}
 	caller := authz.Identity{Principal: principal}
 	if len(classes) != 0 {
 		caller.Class = classes[0]
 	}
-	_, err := authz.NewTxAuthorizer(r, tok).AuthorizeKey(ctx, caller, authz.OpValueReveal, scope, key)
-	return count, err
+	var err error
+	n := countedResolver(t, ctx, db, func(r *authn.Resolver) {
+		_, err = authz.NewTxAuthorizer(r, tok).AuthorizeKey(ctx, caller, authz.OpValueReveal, scope, key)
+	})
+	return n, err
 }
 
 // runRuleAuditLifecycle drives every rule audit event once for the
