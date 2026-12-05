@@ -596,6 +596,26 @@ duplicate pair in fresh planning (C18); the duplicate-retry clock re-read is cov
 main re-check (C15); staging keeps the fixed `OUT.partial` name so a retry still clears it
 (C24). Not run locally: the full batch and `scripts/ci/test-host-upgrade.sh`.
 
+Round 10, review of 75fc8bc71 (S1 to S7, T1 to T3; logs, mutants and a per-item table in the
+lane's round10 folder). Planning: a bridge from a release behind the installed one is skipped
+in every mode before its pair is registered, because edges only move forward and resume and
+rollback match from the journaled source (S1). Skipping it only in fresh planning let a
+misbound behind bridge admit a route that resume then refused. A genesis bridge for another
+schema is skipped before the pair check, which closes the round-9 C18 residual (S2). The
+duplicate-pair retry no longer re-reads the clock; the main recheck refuses with its
+"expired during the revocation check" cause (T1). Peer: a service lock without owner read is
+refused (0640 and 0440 pass, S4), and the 0400 list or floor refusal no longer claims the file
+could not be replaced (T3). `revocation-list` verifier: a statement counts as expired, and
+sets the age floor, only when its bytes hash to its digest (S3). `PRIOR_LIST_DIR` is required,
+with `none` only at `PRIOR_SEQUENCE` 0 (S5). The prior list's signature is checked when it is
+bound to the pinned root (S6). Prior entries and `--reauthorize` arguments must be 64 hex
+(T2). Accepted residuals: staging keeps the fixed `OUT.partial` name, so a run deletes
+whatever is at that path (S7, a `shortcut:` comment in `recovery-bridge.sh`). A published
+list bound to another root is taken unsigned with a `WARN` line, so a list whose
+`trust_root_sha256` was also edited skips the signature check (S6, owner decision for rotated
+roots; an explicit prior-root pin would close it). Not run locally: the full batch and
+`scripts/ci/test-host-upgrade.sh`.
+
 ### Probe sources
 
 Each file was added to its package as `zz_probe_r18_test.go` through `go test -overlay`, so
