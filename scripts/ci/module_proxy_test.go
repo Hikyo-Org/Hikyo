@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -15,6 +16,8 @@ import (
 // The origin checks recognize a `mod` go-import tag only by the proxy requests
 // go logs under -x, so pin that behaviour against the real toolchain.
 func TestGoLogsModuleProxyRequests(t *testing.T) {
+	// The pattern both scripts grep for, narrowed to the fixture proxy.
+	logged := regexp.MustCompile(`(?m)^# get http://proxy\.example\.test/.*/@(v/|latest)`)
 	// Serves as the HTTP proxy for both the discovery page and the module proxy.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Host == "mod.example.test" && r.URL.Query().Get("go-get") == "1" {
@@ -26,21 +29,39 @@ func TestGoLogsModuleProxyRequests(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	defer server.Close()
-	dir := t.TempDir()
-	command := exec.CommandContext(t.Context(), "go", "mod", "download", "-x", "-json", "mod.example.test/m@v1.0.0")
-	command.Dir = dir
-	command.Env = append(os.Environ(),
-		"GOENV=off", "GOWORK=off", "GOFLAGS=", "GOPROXY=direct", "GOSUMDB=off", "GOPRIVATE=", "GONOPROXY=",
-		"GOINSECURE=mod.example.test", "GOMODCACHE="+filepath.Join(dir, "modcache"),
-		"HTTP_PROXY="+server.URL, "HTTPS_PROXY="+server.URL, "NO_PROXY=", "no_proxy=")
-	var stderr strings.Builder
-	command.Stderr = &stderr
-	if err := command.Run(); err == nil {
-		t.Fatal("download from an empty module proxy succeeded")
-	}
-	want := "# get http://proxy.example.test/mod.example.test/m/@v/v1.0.0.info"
-	if !strings.Contains(stderr.String(), want) {
-		t.Fatalf("go did not log %q:\n%s", want, stderr.String())
+	// The pin check downloads; the rebuild prefetch lists packages.
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"mod download", []string{"mod", "download", "-x", "-json", "mod.example.test/m@v1.0.0"}},
+		{"list deps", []string{"list", "-e", "-x", "-deps", "."}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, content := range map[string]string{
+				"go.mod":  "module example.test/main\n\ngo 1.24\n\nrequire mod.example.test/m v1.0.0\n",
+				"go.sum":  "mod.example.test/m v1.0.0 h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\nmod.example.test/m v1.0.0/go.mod h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n",
+				"main.go": "package main\n\nimport _ \"mod.example.test/m\"\n\nfunc main() {}\n",
+			} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			command := exec.CommandContext(t.Context(), "go", tc.args...)
+			command.Dir = dir
+			command.Env = append(os.Environ(),
+				"GOENV=off", "GOWORK=off", "GOTOOLCHAIN=local", "GOFLAGS=-modcacherw", "GOPROXY=direct", "GOSUMDB=off", "GOPRIVATE=", "GONOPROXY=",
+				"GOINSECURE=mod.example.test", "GOMODCACHE="+filepath.Join(dir, "modcache"),
+				"HTTP_PROXY="+server.URL, "HTTPS_PROXY="+server.URL, "NO_PROXY=", "no_proxy=")
+			var stderr strings.Builder
+			command.Stderr = &stderr
+			// The proxy serves nothing, so only the logged request matters.
+			_ = command.Run()
+			if !logged.MatchString(stderr.String()) {
+				t.Fatalf("go logged no module proxy request:\n%s", stderr.String())
+			}
+		})
 	}
 }
 
