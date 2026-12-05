@@ -4146,7 +4146,7 @@
     "engine": "sqlite",
     "name": "ClearDeadRemotePairedKeys",
     "annotation": "authn-resolution",
-    "hash": "bad3e7eef6eb120de46bca5c39aadd4c2ec7a4561911e333ae03f3761d24689b",
+    "hash": "676e943b064804b29770f1101019cda6143553612a67838a6c14b7a620394617",
     "reason": "A connection that expired or predates the credential epoch never authenticates again, so its sealed pairing key is destroyed."
   },
   {

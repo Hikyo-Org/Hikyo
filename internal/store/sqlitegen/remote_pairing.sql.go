@@ -72,7 +72,7 @@ func (q *Queries) ClaimRemotePairingReplay(ctx context.Context, arg ClaimRemoteP
 }
 
 const clearDeadRemotePairedKeys = `-- name: ClearDeadRemotePairedKeys :exec
-UPDATE remote_paired_connections SET pop_key_sealed=NULL WHERE pop_key_sealed IS NOT NULL AND connection_id IN (SELECT id FROM instance_connections WHERE (expires_at IS NOT NULL AND julianday(expires_at) <= julianday(CAST(?1 AS TEXT))) OR credential_epoch<>(SELECT credential_epoch FROM auth_instance_state WHERE id=1))
+UPDATE remote_paired_connections SET pop_key_sealed=NULL WHERE pop_key_sealed IS NOT NULL AND connection_id IN (SELECT id FROM instance_connections WHERE (expires_at IS NOT NULL AND expires_at<=CAST(?1 AS TEXT)) OR credential_epoch<>(SELECT credential_epoch FROM auth_instance_state WHERE id=1))
 `
 
 // hikyo:reason A connection that expired or predates the credential epoch never authenticates again, so its sealed pairing key is destroyed.

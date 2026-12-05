@@ -1055,7 +1055,12 @@ func TestRemotePairingPruneClearsDeadKeys(t *testing.T) {
 		i := newPairingInstance(t, db, nil)
 		live, expired := i.enroll(t, i.service), i.enroll(t, i.service)
 		stale, indefinite := i.enroll(t, i.service), i.enroll(t, i.service)
+		boundary := i.enroll(t, i.service)
 		execRaw(t, db, "UPDATE instance_connections SET expires_at='2000-01-01T00:00:00Z' WHERE id='"+expired.id+"'")
+		// Live for another 300 µs at the prune instant; millisecond rounding once cleared it early.
+		at := time.Now().UTC().Truncate(time.Millisecond).Add(100 * time.Microsecond)
+		execRaw(t, db, "UPDATE instance_connections SET expires_at='"+at.Add(300*time.Microsecond).Format("2006-01-02T15:04:05.000000Z")+"' WHERE id='"+boundary.id+"'")
+		i.service.Now = func() time.Time { return at }
 		execRaw(t, db, "UPDATE instance_connections SET credential_epoch=credential_epoch+1 WHERE id='"+stale.id+"'")
 		execRaw(t, db, "UPDATE instance_connections SET lifetime='indefinite',expires_at=NULL WHERE id='"+indefinite.id+"'")
 		// Any invitation prunes pairing state.
@@ -1063,7 +1068,7 @@ func TestRemotePairingPruneClearsDeadKeys(t *testing.T) {
 		for name, want := range map[string]struct {
 			id      string
 			cleared int64
-		}{"live": {live.id, 0}, "expired": {expired.id, 1}, "stale epoch": {stale.id, 1}, "indefinite": {indefinite.id, 0}} {
+		}{"live": {live.id, 0}, "expired": {expired.id, 1}, "stale epoch": {stale.id, 1}, "indefinite": {indefinite.id, 0}, "boundary": {boundary.id, 0}} {
 			if n := queryInt(t, db, "SELECT COUNT(*) FROM remote_paired_connections WHERE pop_key_sealed IS NULL AND connection_id='"+want.id+"'"); int64(n) != want.cleared {
 				t.Errorf("%s connection: cleared=%d, want %d", name, n, want.cleared)
 			}
