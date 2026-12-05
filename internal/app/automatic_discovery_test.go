@@ -323,4 +323,13 @@ func TestAutomaticResumeRefusesARevokedBridge(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "revoked") {
 		t.Fatalf("a resume through a revoked bridge must be refused as revoked: %v", err)
 	}
+	// A later discovery step that fails keeps the revocation cause beside its own.
+	f.fetched, f.forbidden = nil, map[releaseidentity.Identity]bool{f.identities[0]: true, f.identities[1]: true}
+	_, err = discoverAutomaticRoute(t.Context(), offConfig(state), f, f, target, f.trust.Pinned, f.inspection(0), releaseidentity.SQLite, previous)
+	if len(f.fetched) == 0 || !f.forbidden[f.fetched[len(f.fetched)-1]] {
+		t.Fatalf("the failing download was never reached: %v", f.fetched)
+	}
+	if err == nil || !strings.Contains(err.Error(), "recovery bridge revoked") || !strings.Contains(err.Error(), "unrelated historical payload unavailable") {
+		t.Fatalf("a later download failure hid the revocation: %v", err)
+	}
 }

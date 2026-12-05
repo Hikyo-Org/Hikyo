@@ -101,7 +101,8 @@ func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer aut
 	for {
 		result.Bundle, err = loadGuardedBundleWith(ctx, revocations, result.Directory, pinned, floor)
 		if err != nil {
-			return result, err
+			// A later step's failure keeps the earlier route refusal: a revoked bridge must still read as revoked.
+			return result, errors.Join(lastPlanError, err)
 		}
 		floor = result.Bundle.Snapshot().Floor()
 		var candidatePlan upgradecompat.Plan
@@ -138,7 +139,7 @@ func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer aut
 		}
 		references, err := result.Bundle.ReferencedReleases(engine)
 		if err != nil {
-			return result, err
+			return result, errors.Join(lastPlanError, err)
 		}
 		references = slices.DeleteFunc(references, func(identity releaseidentity.Identity) bool {
 			_, present := result.Executables[identity]
@@ -190,12 +191,12 @@ func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer aut
 			return result, errors.New("installed database does not match an authenticated release or legacy bridge")
 		}
 		if len(result.Executables) >= upgradecompat.MaxReleases {
-			return result, errors.New("automatic upgrade graph exceeds release bound")
+			return result, errors.Join(lastPlanError, errors.New("automatic upgrade graph exceeds release bound"))
 		}
 		identity := references[0]
 		prepared, err := prepareAutomaticRouteExecutable(ctx, installer, source, identity, allowStable)
 		if err != nil {
-			return result, err
+			return result, errors.Join(lastPlanError, err)
 		}
 		result.Executables[identity] = prepared
 		expandedDepth = depths[identity]
@@ -210,7 +211,7 @@ func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer aut
 		})
 		result.Directory, err = installer.AssembleNightlyRoute(ctx, target, evidence)
 		if err != nil {
-			return result, err
+			return result, errors.Join(lastPlanError, err)
 		}
 	}
 }
