@@ -320,6 +320,106 @@ func TestInstanceStepUpWindowAndDerivedSessions(t *testing.T) {
 	})
 }
 
+// A TOTP holder's derived sessions carry the `totp` factor across and still get
+// no instance authority: the step-up time, not the factor, grants it.
+func TestInstanceStepUpTOTPDerivedSessions(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := localsocket.Mark(t.Context())
+		auth := authService(t, db)
+		base := time.Now().UTC()
+		clk := base
+		auth.Now = func() time.Time { return clk }
+		const password = "correct horse battery staple derived"
+		boot, err := auth.BootstrapAdmin(ctx, "factor-admin", "Admin", "terminal")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := auth.EstablishCredential(ctx, boot.Authority, password); err != nil {
+			t.Fatal(err)
+		}
+		login, err := auth.LocalLogin(ctx, "factor-admin", password, service.ArtifactBrowser)
+		if err != nil {
+			t.Fatal(err)
+		}
+		uri, err := auth.EnrolTOTPStart(ctx, login.SessionToken, password)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clk = base.Add(30 * time.Second)
+		confirmed, err := auth.EnrolTOTPConfirm(ctx, login.SessionToken, totpCode(t, uri, clk))
+		if err != nil {
+			t.Fatal(err)
+		}
+		clk = base.Add(60 * time.Second)
+		browser, err := auth.StepUpTOTP(ctx, confirmed.SessionToken, totpCode(t, uri, clk))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := withheldFor(t, auth, ctx, browser.SessionToken); got != "" {
+			t.Fatalf("the stepped-up browser session: withheld %q", got)
+		}
+
+		cli := cliLoginFromBrowser(t, auth, browser)
+		if !slices.Contains(cli.Assurance.Factors, authz.FactorTOTP) {
+			t.Fatalf("the CLI session lost the totp factor: %v", cli.Assurance.Factors)
+		}
+		if got := withheldFor(t, auth, ctx, cli.SessionToken); got != authz.WithheldStepUp {
+			t.Fatalf("a derived CLI session: withheld %q", got)
+		}
+		if err := createOrg(ctx, db, cli.SessionToken, "derived-cli"); !errors.Is(err, domain.ErrUnauthorized) {
+			t.Fatalf("a derived CLI session used instance authority: %v", err)
+		}
+
+		ws := stepUpWorkspace(t, db)
+		if _, err := ws.AddOrigin(ctx, service.LocalPrincipal(root), stepUpOrigin); err != nil {
+			t.Fatal(err)
+		}
+		workspace := establishWorkspace(t, ws, browser.SessionToken)
+		if got := sessionFactors(t, db, workspace.SessionID); !strings.Contains(got, authz.FactorTOTP) {
+			t.Fatalf("the workspace session lost the totp factor: %s", got)
+		}
+		if err := createOrg(ctx, db, workspace.Value, "derived-workspace"); !errors.Is(err, domain.ErrUnauthorized) {
+			t.Fatalf("a workspace session used instance authority: %v", err)
+		}
+		// The control: the approving session still holds it.
+		if err := createOrg(ctx, db, browser.SessionToken, "approver"); err != nil {
+			t.Fatalf("the approving session was refused: %v", err)
+		}
+	})
+}
+
+// A use refused after the channel check records no E-23 event and starts no
+// suppression: the next use that passes is the one recorded.
+func TestInstanceStepUpRefusedUseIsNotRecorded(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		setInstanceStepUp(t, db, true)
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_e23_def', '`+string(nobody)+`', 'definitions-edit', NULL, NULL, NULL, `+ts+`)`)
+		ctx := localsocket.WithPublic(t.Context(), false)
+		caller := authz.Identity{Principal: nobody, Class: domain.ClassHuman, SessionID: "ses_" + t.Name(), SteppedUp: true}
+		scope := domain.Scope{Org: orgA, Project: prjA1, Env: envProd}
+		use := func(target authz.KeyTarget) error {
+			return tx.Write(ctx, db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+				_, err := az.AuthorizeKey(ctx, caller, authz.OpKeySchemaPublishEmpty, scope, target)
+				return err
+			})
+		}
+		// Schema-only publication admits a future key only; an existing one is
+		// refused after the grant and channel checks passed.
+		if err := use(authz.KeyByID("key_a1")); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("an existing key: %v", err)
+		}
+		if got := publicChannelEvents(t, db); got != 0 {
+			t.Fatalf("a refused use recorded %d E-23 events", got)
+		}
+		if err := use(authz.KeyToCreate("")); err != nil {
+			t.Fatal(err)
+		}
+		if got := publicChannelEvents(t, db); got != 1 {
+			t.Fatalf("E-23 events after the first passing use = %d, want 1", got)
+		}
+	})
+}
+
 // Clone detection ends every session of the principal, including one that only
 // stepped up with the cloned passkey and was not minted by it.
 func TestInstanceStepUpClonedPasskeyEndsSteppedUpSession(t *testing.T) {
@@ -377,6 +477,15 @@ func TestInstanceStepUpRefusesPublicChannelOverHTTP(t *testing.T) {
 		if stepUpDenials(t, db, authz.WithheldChannel) == 0 {
 			t.Fatal("the channel refusal was not audited")
 		}
+		if got := create("@", "socket", true, false); got != http.StatusCreated {
+			t.Fatalf("CLI socket = %d, want 201", got)
+		}
+		// Creating an organization grants its creator, which ended that session.
+		login, err := discoverableLogin(t, auth, ctx, pq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		token = login.SessionToken
 		if got := create("127.0.0.1:4000", "loopback-opt-in", false, true); got != http.StatusCreated {
 			t.Fatalf("opted-in loopback = %d, want 201", got)
 		}

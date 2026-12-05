@@ -333,9 +333,6 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 		a.captureDenial(ctx, principal, op, spec, resolutionResolvable, chain, domain.Scope{})
 		return nil, domain.ErrNotFound
 	}
-	if err := a.auditPublicInstanceUse(ctx, caller, spec.formula, chain, grants); err != nil {
-		return nil, err
-	}
 	if op == OpKeySchemaPublishEmpty && key.kind != keyToCreate {
 		a.captureDenial(ctx, principal, op, spec, resolutionResolvable, chain, domain.Scope{})
 		return nil, domain.ErrNotFound
@@ -419,6 +416,10 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 		// grant-class refusal (ErrUnauthorized), not the nonexistent mask.
 		a.captureDenial(ctx, principal, op, spec, resolutionResolvable, chain, domain.Scope{})
 		return nil, domain.ErrUnauthorized
+	}
+	// After the last refusal: only a use that passes is recorded as E-23.
+	if err := a.auditPublicInstanceUse(ctx, caller, spec.formula, chain, grants); err != nil {
+		return nil, err
 	}
 	return &proof{kind: kindTenant, op: op, chain: chain, tok: a.tok, owner: grantPrincipal, selfConfig: protected, key: bound, navigation: navigation}, nil
 }
