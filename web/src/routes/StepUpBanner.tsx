@@ -59,7 +59,9 @@ export function StepUpBanner({ session }: { session: WhoAmI }) {
   // An administrator with nothing to present is told where to enrol.
   const enrol = adminStepUp && totp.isSuccess && !totp.data.confirmed && !hasPasskey;
   const federated = !session.session.assurance.method.startsWith('local-');
-  if (!refused && !hasTotp && !hasPasskey && !enrol) {
+  // A failed lookup must not hide that instance authority is withheld.
+  const lookupFailed = adminStepUp && (totp.isError || passkeys.isError);
+  if (!refused && !hasTotp && !hasPasskey && !enrol && !lookupFailed) {
     return null;
   }
   const busy = stepUpTotp.isPending || stepUpPasskey.isPending;
@@ -133,6 +135,17 @@ export function StepUpBanner({ session }: { session: WhoAmI }) {
       </div>
       {failure !== null ? (
         <Alert>{failure}</Alert>
+      ) : null}
+      {lookupFailed ? (
+        <>
+          <Alert>Could not check which factors this account holds.</Alert>
+          <Button
+            type="button"
+            onClick={() => void Promise.all([totp.refetch(), passkeys.refetch()])}
+          >
+            Try again
+          </Button>
+        </>
       ) : null}
     </section>
   );

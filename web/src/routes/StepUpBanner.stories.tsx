@@ -135,3 +135,19 @@ export const RefusedAdminChannelWithSecondFactor: Story = {
     await expect(canvas.queryByLabelText(/authenticator code/i)).toBeNull();
   },
 };
+
+// A failed factor lookup keeps the notice and offers a retry, not a factor.
+export const InstanceAdminStepUpLookupFailed: Story = {
+  args: { session: { ...passwordOnly, instance_authority_withheld: 'instance-step-up' } },
+  parameters: {
+    app: {
+      auth: true,
+      responses: [{ url: totpConfirmed.url, status: 500, body: { error: { code: 'internal', message: 'Internal' } } }, noPasskeys],
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('button', { name: /try again/i })).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: /instance administration needs a step-up/i })).toBeVisible();
+    await expect(canvas.queryByLabelText(/authenticator code/i)).toBeNull();
+  },
+};
