@@ -16,8 +16,8 @@ const revealWindowSeconds = 900;
 function json(body: object, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 }
-function refusal(status: number, detail: string): Response {
-  return json({ error: { code: status === 400 ? 'bad_request' : status === 404 ? 'not_found' : status === 409 ? 'conflict' : 'forbidden', message: detail, detail } }, status);
+function refusal(status: number, detail: string, message = detail): Response {
+  return json({ error: { code: status === 400 ? 'bad_request' : status === 404 ? 'not_found' : status === 409 ? 'conflict' : 'forbidden', message, detail } }, status);
 }
 // Mirrors schema.Presence.Covers on the server.
 function covers(rule: Key['presence']['required_in'], environmentId: string): boolean {
@@ -185,30 +185,40 @@ export function createDemoFetch(role: DemoRole, options: Options = {}): typeof f
         if (role !== 'admin') return refusal(403, 'Only the demo admin can publish sample values.');
         const body = zPublishRequest.parse(await request.json());
         request.signal.throwIfAborted();
-        const selected = ownDrafts.filter((draft) => body.version_ids === undefined || body.version_ids.includes(draft.version_id));
+        // Like the server, one request publishes the selected drafts of every environment they belong to, atomically.
+        const selected = [...drafts.values()].filter((draft) => body.version_ids === undefined ? draft.environment_id === environment.id : body.version_ids.includes(draft.version_id));
         if (selected.length === 0 || body.version_ids?.some((id) => !selected.some((draft) => draft.version_id === id))) return refusal(409, 'The selected drafts have changed. Reload the pending changes.');
-        // Like the server, veto on the whole resolved environment (published cells overridden by the selection), first key by name.
-        for (const key of [...keys].sort((a, b) => (a.name < b.name ? -1 : 1))) {
-          const draft = selected.find((candidate) => candidate.key.id === key.id);
-          const set = draft === undefined ? value(environment.id, key) !== undefined : draft.operation === 'set';
-          const rule = covers(key.presence.required_in, environment.id) && !set ? { name: 'required_in', state: 'absent' }
-            : covers(key.presence.forbidden_in, environment.id) && set ? { name: 'forbidden_in', state: 'set' } : undefined;
-          if (rule !== undefined) {
-            return json({ error: { code: 'bad_request', message: 'the request does not satisfy the API contract',
-              detail: `key "${key.name}" is \`${rule.name}\` environment ${environment.id} and resolves to ${rule.state}: publish is vetoed` } }, 400);
+        // The server walks environments in ID order.
+        const targets = environments.filter((candidate) => selected.some((draft) => draft.environment_id === candidate.id)).sort((a, b) => (a.id < b.id ? -1 : 1));
+        // Veto on each whole resolved environment (published cells overridden by the selection), first key by name, before anything is written.
+        const byName = [...keys].sort((a, b) => (a.name < b.name ? -1 : 1));
+        for (const target of targets) {
+          for (const key of byName) {
+            const draft = selected.find((candidate) => candidate.environment_id === target.id && candidate.key.id === key.id);
+            const set = draft === undefined ? value(target.id, key) !== undefined : draft.operation === 'set';
+            const veto = covers(key.presence.required_in, target.id) && !set ? { rule: 'required_in', state: 'absent' }
+              : covers(key.presence.forbidden_in, target.id) && set ? { rule: 'forbidden_in', state: 'set' } : undefined;
+            if (veto !== undefined) {
+              return refusal(400, `key "${key.name}" is \`${veto.rule}\` environment ${target.id} and resolves to ${veto.state}: publish is vetoed`, 'the request does not satisfy the API contract');
+            }
           }
         }
-        const changed_keys: Revision['changed_keys'] = selected.map((draft) => ({ key_id: draft.key.id, name: draft.key.name, change: draft.operation === 'unset' ? 'removed' : value(environment.id, draft.key) === undefined ? 'added' : 'edited' }));
-        const history: Revision = { revision: revision + 1, schema_revision: 1, published_by: principalIds[role], published_by_name: account.name, published_at: new Date().toISOString(),
-          changed_keys, payload_present: true };
-        for (const draft of selected) {
-          published.set(`${environment.id}:${draft.key.id}`, draft.operation === 'unset' ? undefined : draft.value);
-          drafts.delete(`${environment.id}:${draft.key.id}`);
-        }
-        snapshots.set(`${environment.id}:${revision + 1}`, keys.filter((key) => value(environment.id, key) !== undefined));
-        revisions.set(environment.id, revision + 1);
-        histories.get(environment.id)?.unshift(history);
-        return json({ published: selected.map((draft) => draft.version_id), closed_in: [], environments: [{ environment_id: environment.id, revision: revision + 1, schema_revision: 1, change_token: `demo-${environment.id}-${revision + 1}`, changed_keys }] });
+        const results = targets.map((target) => {
+          const own = selected.filter((draft) => draft.environment_id === target.id);
+          const next = (revisions.get(target.id) ?? 1) + 1;
+          const changed_keys: Revision['changed_keys'] = own.map((draft) => ({ key_id: draft.key.id, name: draft.key.name, change: draft.operation === 'unset' ? 'removed' : value(target.id, draft.key) === undefined ? 'added' : 'edited' }));
+          const history: Revision = { revision: next, schema_revision: 1, published_by: principalIds[role], published_by_name: account.name, published_at: new Date().toISOString(),
+            changed_keys, payload_present: true };
+          for (const draft of own) {
+            published.set(`${target.id}:${draft.key.id}`, draft.operation === 'unset' ? undefined : draft.value);
+            drafts.delete(`${target.id}:${draft.key.id}`);
+          }
+          snapshots.set(`${target.id}:${next}`, keys.filter((key) => value(target.id, key) !== undefined));
+          revisions.set(target.id, next);
+          histories.get(target.id)?.unshift(history);
+          return { environment_id: target.id, revision: next, schema_revision: 1, change_token: `demo-${target.id}-${next}`, changed_keys };
+        });
+        return json({ published: selected.map((draft) => draft.version_id), closed_in: [], environments: results });
       }
       return refusal(404, 'This feature is not included in the browser demo.');
     } catch (error) {
