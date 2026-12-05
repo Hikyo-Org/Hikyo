@@ -685,7 +685,7 @@ it('keeps browsing controls usable in the read-only demo', async () => {
 type Sent = { readonly method: string; readonly path: string; readonly search: string; readonly body: unknown };
 
 /** Answers reads and acts by `METHOD path`; every request is recorded with its JSON body. */
-function actStub(routes: Readonly<Record<string, () => Response | Promise<Response>>>): Sent[] {
+function actStub(routes: Readonly<Record<string, (request: Request) => Response | Promise<Response>>>): Sent[] {
   const sent: Sent[] = [];
   vi.stubGlobal('fetch', vi.fn(async (...args: Parameters<typeof fetch>) => {
     const request = args[0] instanceof Request ? args[0] : new Request(args[0], args[1]);
@@ -694,7 +694,7 @@ function actStub(routes: Readonly<Record<string, () => Response | Promise<Respon
     sent.push({ method: request.method, path: url.pathname, search: url.search, body: rotationRequestBody(request.method, url.pathname, text) });
     const answer = routes[`${request.method} ${url.pathname}`];
     if (answer === undefined) throw new Error(`unexpected ${request.method} ${url.pathname}`);
-    return answer();
+    return answer(request);
   }));
   return sent;
 }
@@ -793,6 +793,7 @@ it('sends nothing when the rotation changes while the ceremony is open', async (
     expect(dialog().textContent).toContain('changed since you opened this, so nothing will be sent');
     await click(buttonNamed(document.body, 'Authorise'));
     expect(acts(sent)).toEqual([]);
+    expect(buttonNamed(dialog(), 'Cancel').disabled).toBe(false);
   } finally {
     await unmount();
   }
@@ -825,6 +826,58 @@ it('sends nothing when the ceremony is cancelled', async () => {
     await click(buttonNamed(document.body, 'Cancel ceremony'));
     expect(acts(sent)).toEqual([]);
     expect(document.querySelector('[data-ceremony]')).toBeNull();
+  } finally {
+    await unmount();
+  }
+});
+
+it('lets Cancel abort a window lookup that has not answered, and sends nothing', async () => {
+  const lookup = deferred<Response>();
+  let signal: AbortSignal | undefined;
+  const sent = actStub({ ...reads([haltedRotation()]), [`GET ${windowPath}`]: (request) => {
+    signal = request.signal;
+    return lookup.promise;
+  } });
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    await click(buttonNamed(container, 'Resume ANALYTICS_PASSWORD'));
+    await click(buttonNamed(dialog(), 'Resume'));
+    expect(signal?.aborted).toBe(false);
+    expect(buttonNamed(dialog(), 'Cancel').disabled).toBe(false);
+    await click(buttonNamed(dialog(), 'Cancel'));
+    expect(signal?.aborted).toBe(true);
+    expect(document.querySelector('dialog')).toBeNull();
+    await act(async () => lookup.resolve(closedWindow()));
+    await settleTask();
+    expect(document.querySelector('[data-ceremony]')).toBeNull();
+    expect(acts(sent)).toEqual([]);
+  } finally {
+    await unmount();
+  }
+});
+
+it('keeps submit and Cancel locked from the moment the act is sent until it settles', async () => {
+  const answer = deferred<Response>();
+  const sent = actStub({ ...reads(rotationList().items), [`POST ${rotationPath(ROTATION)}/pause`]: () => answer.promise });
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    await click(buttonNamed(container, 'Pause DATABASE_PASSWORD'));
+    const submit = buttonNamed(dialog(), 'Pause');
+    // A synchronous act: no task runs, so the mutation has not yet reported itself pending.
+    act(() => submit.click());
+    expect(submit.disabled).toBe(true);
+    expect(buttonNamed(dialog(), 'Cancel').disabled).toBe(true);
+    act(() => submit.click());
+    await settleTask();
+    expect(submit.disabled).toBe(true);
+    expect(buttonNamed(dialog(), 'Cancel').disabled).toBe(true);
+    expect(acts(sent)).toHaveLength(1);
+    await act(async () => answer.resolve(new Response(null, { status: 500 })));
+    await settleTask();
+    expect(submit.disabled).toBe(false);
+    expect(buttonNamed(dialog(), 'Cancel').disabled).toBe(false);
   } finally {
     await unmount();
   }
