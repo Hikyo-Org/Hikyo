@@ -113,6 +113,19 @@ citations). Repaired: damaged PEM blocks are refused by the operator and by
 citations. The status condition (#1676) and the CLI reference (#1677) are
 tracked as issues.
 
+Local runs at `3643bd1c0`:
+
+- `go build ./...`, and `go vet` on the packages below plus `app`, `isolation`
+  and `tlstest`: pass.
+- `operator/...`, `tlspolicy`, `cli`, `clienttrust`: pass.
+- `app` TLS subset: pass.
+- `isolation` subset (`TLS|CLISystemCA|Downgrade|Consumer`) on SQLite and
+  PostgreSQL 18.7, including both
+  `TestRequestRefusalCommitProxyPreservesTLSRequirement` subtests: pass.
+- Doc status: pass.
+- Not run locally: full `app`, full `isolation`, `lint`, `scripts/ci` and
+  golangci.
+
 Local runs at `9166c6dfe` (repairs plus the #1671 merge), no failures:
 
 - `go build ./...`, and `go vet` on the packages below plus `isolation` and
