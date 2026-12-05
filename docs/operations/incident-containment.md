@@ -265,8 +265,8 @@ revoke the predecessor. Scheduled provider rotation belongs to
 Once the ledger ships, an incident on an account lists the account's scheduled rotations
 and halts each with `incident_contained`. An incident on an org halts only the rotations
 in that org whose recorded authority is an account it selects; the same account's
-rotations in other orgs are not touched. A release never resumes them: resume each one
-yourself after the replacement credentials are in place.
+rotations in other orgs are not touched. A release never resumes a halted rotation: resume
+each one yourself after the replacement credentials are in place.
 
 ## 6. Consumer adoption
 
