@@ -360,8 +360,8 @@ func TestABridgeThatExpiresDuringTheRevocationLookupIsNotRouted(t *testing.T) {
 	}
 	// Duplicate pair: the list revokes the later statement, and the other one expires meanwhile.
 	both := bundle(expiring, later)
-	if plan, err := slowLookup(both, releaseidentity.Hash(later.Statement)).Plan(source, c.Identity); err == nil {
-		t.Fatalf("the duplicate-pair retry routed a bridge that expired during the lookup: %v", plan.BridgeDigests())
+	if plan, err := slowLookup(both, releaseidentity.Hash(later.Statement)).Plan(source, c.Identity); err == nil || !strings.Contains(err.Error(), "expired during the revocation check") {
+		t.Fatalf("the duplicate-pair retry must refuse a bridge that expired during the lookup by that cause: %v %v", plan.BridgeDigests(), err)
 	}
 }
 
