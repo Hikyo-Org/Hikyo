@@ -76,7 +76,10 @@ entries already recorded as `strict`, and every newly imported bundle that omits
 a bundle needs `"tls_profile": "compat"` until the server has an ML-DSA-65 key. Move to one of the two options above. To do that,
 delete the entry with `hikyo context delete --instance <name>` and establish it
 again. `--tls-profile compat` is the explicit downgrade. A `compat` entry with a
-classical pin keeps working and each command prints a `degraded` warning. The
+classical pin keeps working and each command prints a `degraded` warning. A
+`strict` `system-ca` entry whose server chain is classical keeps working and
+prints the same kind of warning until public certificate authorities issue
+ML-DSA-65 chains. The
 warning is local; the server cannot see or audit a client's pin.
 
 Older CLI releases refuse a trust store that contains a `pq-ca` entry.

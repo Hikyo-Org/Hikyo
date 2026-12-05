@@ -1039,6 +1039,10 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 		if err != nil {
 			return TrustEntry{}, failf(ExitRefused, "reading the CA file: %v", err)
 		}
+		// An empty file must not read as an omitted flag, which confirms nothing.
+		if _, err := tlspolicy.ParsePQAnchors(raw); err != nil {
+			return TrustEntry{}, failf(ExitRefused, "CA file %s: %v", caFile, err)
+		}
 		caPEM = string(raw)
 	}
 	store := st.Trust()
@@ -1194,12 +1198,14 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 }
 
 func validateTLSModeFlag(fs *flag.FlagSet, mode string) error {
-	var explicit bool
+	var explicit, emptyCA bool
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "tls-mode" {
-			explicit = true
-		}
+		explicit = explicit || f.Name == "tls-mode"
+		emptyCA = emptyCA || f.Name == "ca-file" && f.Value.String() == ""
 	})
+	if emptyCA {
+		return failf(ExitRefused, "--ca-file needs the path of a PEM file")
+	}
 	if explicit && !knownTLSMode(mode) {
 		return failf(ExitRefused, "TLS mode must be spki, system-ca or pq-ca, got %q", mode)
 	}

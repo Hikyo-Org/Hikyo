@@ -44,9 +44,12 @@ const (
 	ModePQCA = "pq-ca"
 )
 
-// MigrationHint tells an operator how to leave classical-only trust.
-const MigrationHint = "Serve an ML-DSA-65 certificate from the private CA (HIKYO_TLS_PQ_CERT_FILE) and establish with --tls-mode pq-ca --ca-file <anchor.pem>, " +
-	"or pin the ML-DSA-65 leaf with --tls-mode spki. --tls-profile compat is the explicit downgrade and stays degraded"
+// PQTrustHint tells an operator how to reach post-quantum authentication.
+const PQTrustHint = "Serve an ML-DSA-65 certificate from the private CA (HIKYO_TLS_PQ_CERT_FILE) and establish with --tls-mode pq-ca --ca-file <anchor.pem>, " +
+	"or pin the ML-DSA-65 leaf with --tls-mode spki"
+
+// MigrationHint adds the downgrade that keeps a classical pin working.
+const MigrationHint = PQTrustHint + `. --tls-profile compat, or "tls_profile": "compat" in a provisioned trust bundle, is the explicit downgrade and stays degraded`
 
 // FieldError is a refusal from a trust field's own UnmarshalJSON.
 type FieldError struct{ error }

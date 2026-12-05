@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -239,7 +241,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		return failf(ExitUnavailable, "%s %s: %v", method, path, err)
 	}
 	defer resp.Body.Close()
-	c.warnClassicalPin(resp)
+	c.warnClassicalTrust(resp)
 
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
@@ -266,20 +268,35 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 	return nil
 }
 
-// classicalPin reports a response authenticated only by a pin on a classical
-// key. Such an entry keeps working under compat but is degraded.
-func (c *Client) classicalPin(state *tls.ConnectionState) bool {
-	return state != nil && len(state.PeerCertificates) > 0 && effectiveTLSMode(c.Entry) == TLSModeSPKI &&
-		!tlspolicy.IsPQLeaf(state.PeerCertificates[0])
+// classicalTrust returns the warning for a response whose server was
+// authenticated only classically, or "". A classical SPKI pin keeps working
+// under compat; system-ca keeps working under strict. Both are degraded.
+func (c *Client) classicalTrust(state *tls.ConnectionState) string {
+	if state == nil || len(state.PeerCertificates) == 0 {
+		return ""
+	}
+	switch effectiveTLSMode(c.Entry) {
+	case TLSModeSPKI:
+		if !tlspolicy.IsPQLeaf(state.PeerCertificates[0]) {
+			return "is pinned to a classical certificate key, which does not authenticate the server against a post-quantum attacker. " + clienttrust.MigrationHint
+		}
+	case TLSModeSystemCA:
+		postQuantum := slices.ContainsFunc(state.VerifiedChains, func(chain []*x509.Certificate) bool { return tlspolicy.CheckPQPath(chain) == nil })
+		if effectiveTLSProfile(c.Entry) == string(tlspolicy.ProfileStrict) && !postQuantum {
+			return "trusts the system certificate authorities and the server chain is classical, which does not authenticate the server against a post-quantum attacker. " + clienttrust.PQTrustHint
+		}
+	}
+	return ""
 }
 
-func (c *Client) warnClassicalPin(resp *http.Response) {
-	if c.warn == nil || c.warned || !c.classicalPin(resp.TLS) {
+func (c *Client) warnClassicalTrust(resp *http.Response) {
+	if c.warn == nil || c.warned {
 		return
 	}
-	c.warned = true
-	_, _ = fmt.Fprintf(c.warn, "warning: degraded: instance %q is pinned to a classical certificate key, which does not authenticate the server against a post-quantum attacker. %s\n",
-		c.Entry.Name, clienttrust.MigrationHint)
+	if reason := c.classicalTrust(resp.TLS); reason != "" {
+		c.warned = true
+		_, _ = fmt.Fprintf(c.warn, "warning: degraded: instance %q %s\n", c.Entry.Name, reason)
+	}
 }
 
 // errorFromResponse maps the contract's closed error enum onto the closed

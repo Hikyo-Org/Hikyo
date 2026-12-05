@@ -2,6 +2,8 @@ package cli
 
 import (
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -52,8 +54,12 @@ func TestPQCATrust(t *testing.T) {
 		"other ml-dsa anchor":            {tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65), good.AnchorPEM, false},
 		"classical leaf under pq anchor": {},
 		"unselected parameter set (44)":  {},
+		"hostname mismatch":              {},
 	} {
 		switch name {
+		case "hostname mismatch":
+			elsewhere := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65, "elsewhere.example")
+			tc.served, tc.anchor = elsewhere, elsewhere.AnchorPEM
 		case "classical leaf under pq anchor":
 			mixed := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.ECDSA)
 			tc.served, tc.anchor = mixed, mixed.AnchorPEM
@@ -218,5 +224,59 @@ func TestSameAnchorsIgnoresEncoding(t *testing.T) {
 	}
 	if requireSameCA(a, entry) == nil {
 		t.Fatal("a different anchor set was accepted")
+	}
+}
+
+// DEC-23: strict system-ca trust keeps working on a classical chain, but each
+// command says that the server is authenticated only classically.
+func TestSystemCADegradedWarning(t *testing.T) {
+	pq := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65)
+	classical := tlstest.NewChain(t, tlstest.ECDSA, tlstest.ECDSA)
+	classicalRoot := tlstest.NewChain(t, tlstest.ECDSA, tlstest.MLDSA65)
+	state := func(chain tlstest.Chain) *tls.ConnectionState {
+		block, _ := pem.Decode(chain.AnchorPEM)
+		anchor, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &tls.ConnectionState{PeerCertificates: []*x509.Certificate{chain.Leaf}, VerifiedChains: [][]*x509.Certificate{{chain.Leaf, anchor}}}
+	}
+	for name, tc := range map[string]struct {
+		chain    tlstest.Chain
+		profile  tlspolicy.Profile
+		degraded bool
+	}{
+		"strict classical chain":             {classical, tlspolicy.ProfileStrict, true},
+		"strict ML-DSA leaf, classical root": {classicalRoot, tlspolicy.ProfileStrict, true},
+		"strict ML-DSA chain":                {pq, tlspolicy.ProfileStrict, false},
+		"compat classical chain":             {classical, tlspolicy.ProfileCompat, false},
+	} {
+		var warnings strings.Builder
+		client := &Client{Entry: TrustEntry{Name: "s", Origin: "https://hikyo.example", TLSMode: TLSModeSystemCA, TLSProfile: TLSProfile(tc.profile)}, warn: &warnings}
+		response := &http.Response{TLS: state(tc.chain)}
+		client.warnClassicalTrust(response)
+		client.warnClassicalTrust(response)
+		if got := strings.Count(warnings.String(), "warning: degraded"); (got == 1) != tc.degraded || got > 1 {
+			t.Errorf("%s: warnings = %q", name, warnings.String())
+		}
+	}
+}
+
+// An explicit --ca-file that names nothing confirms nothing, so it is refused.
+func TestEmptyCAFileIsRefused(t *testing.T) {
+	pq := tlstest.NewChain(t, tlstest.MLDSA65, tlstest.MLDSA65)
+	ios, state := pqTrustIO(t)
+	if err := state.Trust().Put(TrustEntry{Name: "e", Origin: "https://hikyo.example", TLSMode: TLSModePQCA, CAPEM: string(pq.AnchorPEM)}); err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(t.TempDir(), "empty.pem")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := establishWithTLSMode(ios, state, "e", "", "", "", TLSModePQCA, "", empty); err == nil {
+		t.Fatal("an empty CA file confirmed established trust")
+	}
+	if code := Run(t.Context(), ios, []string{"context", "create", "c", "--instance", "e", "--ca-file="}); code != ExitRefused {
+		t.Fatalf("empty --ca-file flag: exit = %d", code)
 	}
 }
