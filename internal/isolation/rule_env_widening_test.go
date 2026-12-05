@@ -2079,8 +2079,9 @@ func TestEnvironmentNameWideningMachineGateNeedsSteppedUpInstanceAuthority(t *te
 		windows := service.Bearer(sessionWithWindows(t, db, identRevatr, windowed...))
 		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db), Auth: authWithWindow(db)}
 		dev, confirm := envScope(envA1), []domain.PrincipalID{sa.Principal}
-		if _, err := envs.RenameConfirming(ctx, windows, dev, "staging", nil, confirm); !errors.Is(err, service.ErrDisclosureAuthority) {
-			t.Fatalf("rename widening a machine before the step-up = %v, want ErrDisclosureAuthority", err)
+		if _, err := envs.RenameConfirming(ctx, windows, dev, "staging", nil, confirm); !errors.Is(err, service.ErrDisclosureAuthority) ||
+			!strings.Contains(err.Error(), string(domain.CapManageIdentities)) {
+			t.Fatalf("rename widening a machine before the step-up = %v, want ErrDisclosureAuthority over manage-identities", err)
 		}
 		if reachesEnv(t, db, sa.Principal, dev) {
 			t.Fatal("a refused rename widened the machine")

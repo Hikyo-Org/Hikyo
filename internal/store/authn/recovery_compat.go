@@ -17,7 +17,7 @@ import (
 // containment condition (and checks the personal-owner fallback without it)
 // before schema89, which cannot hold a contained principal, and reads rules
 // without rules.project_mode (every rule project-bound) before schema99, and
-// drops every rule holding an environment item before schema102, where such an
+// drops every rule holding an environment item before schema104, where such an
 // item names one environment id rather than a name (fails closed).
 // These constructors add no login path and preserve restore reconciliation.
 func NewHistoricalRecoverySQLite(db sqlitegen.DBTX, version uint64) *Resolver {
