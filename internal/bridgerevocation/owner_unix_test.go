@@ -108,6 +108,33 @@ func TestPeerNamesAForeignLockFile(t *testing.T) {
 	}
 }
 
+// As root: in a folder the service user owns, read alone refuses a file of another user. The
+// folder check passes here, so only the file's own owner check can refuse it.
+func TestPeerReadRefusesAForeignFileInTheServicesOwnFolder(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root, to own a file in a folder of another user")
+	}
+	const service = 4242
+	directory := t.TempDir()
+	if err := os.Chown(directory, service, service); err != nil {
+		t.Fatal(err)
+	}
+	store := filepath.Join(directory, storeFile)
+	if err := os.WriteFile(store, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	peer := Peer{Directory: directory, UID: service, Owner: "hikyo:hikyo"}
+	if _, err := peer.read(store); err == nil || err.Error() != store+" must be a regular file of hikyo:hikyo" {
+		t.Fatalf("a store of root in the service's folder: %v", err)
+	}
+	if err := os.Chown(store, service, service); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := peer.read(store); err != nil || string(raw) != "{}" {
+		t.Fatalf("the same store of the service user: %q %v", raw, err)
+	}
+}
+
 // Every file in the peer folder is opened relative to the descriptor folder() checked, never by
 // path: a swap between that check and a path open (mutant r05) has no seam a test can act at.
 func TestPeerOpensFilesOnlyThroughItsCheckedFolder(t *testing.T) {
