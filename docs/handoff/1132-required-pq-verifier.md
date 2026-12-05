@@ -67,3 +67,15 @@ says no shipping path calls the verifiers, this one supersedes it.
   - (d) `install.sh`, self-update and the PQ floor do not serialize their writes
     (#1668).
   - The DEC-05 and DEC-14 ADR wording is left to the parent task.
+
+## CI and second review repairs on PR #1663
+
+- `internal/config` carries the release trust settings unparsed again as a leaf
+  package; `cmd/hikyo` validates them at load. `tool_paths` covers
+  `internal/filedurability`.
+- Without PQ evidence, an approved digest at the PQ-verified sequence admits only
+  the installed or running release (gate, self-update, `install.sh`, nightly
+  bridge). R-17 stays registered for two PQ-signed manifests at one sequence.
+- The nightly bridge checks the PQ floor under a pin and refuses an oversized
+  configuration or environment file. Coordinators refuse a release trust value
+  containing `$`.

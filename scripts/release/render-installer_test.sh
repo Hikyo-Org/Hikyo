@@ -342,7 +342,15 @@ export HIKYO_PQ_ROOT_SHA256=x
 if run_installer; then
 	printf 'installer fixture failed: approved digest went below the PQ floor\n' >&2; exit 1
 fi
-grep -F 'below the PQ-verified sequence' "$fixture_dir/install-error" >/dev/null
+grep -F 'in place of, the PQ-verified release' "$fixture_dir/install-error" >/dev/null
+# At the floor sequence only the release already installed there is approved.
+printf '{"release_sequence":4}\n' >"$HIKYO_STATE_DIR/release-trust-pq.json"
+if run_installer; then
+	printf 'installer fixture failed: approved digest replaced the PQ-verified release\n' >&2; exit 1
+fi
+grep -F 'in place of, the PQ-verified release' "$fixture_dir/install-error" >/dev/null
+printf '{"sequence":4,"manifest_sha256":"%s"}\n' "$older" >"$HIKYO_STATE_DIR/release-trust-installed.json"
+run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: reinstall at the PQ floor refused\n' >&2; exit 1; }
 unset HIKYO_RELEASE_APPROVED_SHA256 HIKYO_STATE_DIR HIKYO_PQ_ROOT_SHA256
 export HIKYO_RELEASE_TRUST=compat HIKYO_PQ_ROOT_SHA256=x
 if run_installer; then

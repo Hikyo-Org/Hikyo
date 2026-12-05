@@ -115,6 +115,20 @@ func TestStrictAdmissionRequiresPQEvidenceWhenAvailable(t *testing.T) {
 	if err := load(t, settings).Admit(a); err == nil {
 		t.Fatal("a digest overrode a failed PQ verification")
 	}
+	// Without evidence, a digest cannot put another release at the PQ-verified
+	// sequence; the release already running may still restart.
+	raw := []byte(`{"release_sequence":1,"name":"twin"}`)
+	twin := releasetrust.ReleaseAdmission{Mark: releasetrust.ReleaseMark{Sequence: 1, Manifest: releaseidentity.Hash(raw)}, ManifestRaw: raw, StatePath: state}
+	settings.PQEvidenceDir = ""
+	settings.ApprovedSHA256 += "," + string(twin.Mark.Manifest)
+	class(t, load(t, settings).Admit(twin), releasetrust.ErrPQRollback)
+	// Nor may it be staged, since recording an install cannot tell it apart.
+	twin.Preparation = true
+	class(t, load(t, settings).Admit(twin), releasetrust.ErrPQRollback)
+	a.Installed = a.Mark
+	if err := load(t, settings).Admit(a); err != nil {
+		t.Fatalf("restart of the running release refused: %v", err)
+	}
 }
 
 // A classically signed update that ships its own PQ root and a complete,

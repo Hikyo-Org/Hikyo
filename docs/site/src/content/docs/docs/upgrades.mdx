@@ -305,7 +305,10 @@ older releases signed with a maintainer key, and anything the shell installers
 handle, because they cannot verify PQ signatures. It never overrides a failed PQ
 verification and never lowers the sequence. A valid PQ signature does not lower it
 either: installing or starting a lower sequence, or a different release at the
-same sequence, is refused on both paths.
+sequence of the installed release, is refused on both paths. An approved digest
+also cannot put another release at the PQ-verified sequence; there it admits only
+the release already installed or running. The PQ record holds no manifest digest,
+so two PQ-signed releases that share a sequence are not told apart by it alone.
 
 With `strict` and no PQ signature set for a release, you approve it yourself:
 
@@ -373,7 +376,8 @@ has no values for these settings; set them on the container environment yourself
 and must be owned by root with mode 0600. A native or Compose coordinator refuses
 to prepare a release when its own environment sets any release trust variable, and
 Compose commands never inherit them: set them in the deployment's environment
-file. The coordinator does not copy the server's settings on ECS or Kubernetes:
+file. Write them there literally. A coordinator refuses a release trust value that
+contains `$`, because Compose would expand it and the coordinator would not. The coordinator does not copy the server's settings on ECS or Kubernetes:
 state them for both. Every `security-maintenance run` logs a warning while its posture
 is `compat` or cannot be read.
 
@@ -381,7 +385,9 @@ is `compat` or cannot be read.
 remembered in `release-trust-installed.json`. `install.sh` uses the CLI state
 directory (`HIKYO_STATE_DIR`, else `$XDG_STATE_HOME/hikyo`, else
 `~/.local/state/hikyo`) and, with a pinned root, also the PQ-verified sequence
-there. The bridge reads that directory and root's. `sudo hikyo upgrade` writes no
+there. The bridge reads that directory and root's, and under a pinned root the PQ
+record in each. The bridge refuses a deployment configuration or environment file
+over 1 MiB. `sudo hikyo upgrade` writes no
 such file, so a native host that was never installed or updated through those two
 has none; the startup gate still refuses to start below the release the database
 runs.

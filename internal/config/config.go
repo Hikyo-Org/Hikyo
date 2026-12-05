@@ -20,7 +20,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
@@ -55,6 +54,17 @@ type PostgresStorage struct {
 	Node       string
 }
 
+// ReleaseTrustSettings are the release-trust variables as read, unvalidated:
+// config is a leaf, so callers convert to releasetrust.ReleaseTrustSettings
+// (the conversion breaks the build if the fields drift) and validate there.
+type ReleaseTrustSettings struct {
+	Mode           string // HIKYO_RELEASE_TRUST
+	PQRootFile     string // HIKYO_PQ_ROOT_FILE
+	PQRootSHA256   string // HIKYO_PQ_ROOT_SHA256
+	PQEvidenceDir  string // HIKYO_PQ_EVIDENCE_DIR
+	ApprovedSHA256 string // HIKYO_RELEASE_APPROVED_SHA256
+}
+
 // UpgradeConfiguration holds installation paths, public evidence and the
 // dedicated scratch database connection. Private custody keys stay in the vault.
 type UpgradeConfiguration struct {
@@ -79,7 +89,7 @@ type Config struct {
 	Upgrade           UpgradeConfiguration
 	// ReleaseTrust is the operator's local release-trust posture (DEC-14). It is
 	// bootstrap-only: nothing managed or downloaded may set a trust anchor.
-	ReleaseTrust releasetrust.ReleaseTrustSettings
+	ReleaseTrust ReleaseTrustSettings
 	// Applied upgrade selection is external bootstrap metadata, never user paths.
 	UpgradeSource         string
 	UpgradeMaterialDigest string
@@ -468,13 +478,14 @@ func loadWithOptions(subcommand string, args []string, getenv func(string) strin
 		}
 	}
 
-	releaseTrust := releasetrust.ReleaseTrustSettingsFrom(getenv)
-	if err := releaseTrust.Validate(); err != nil {
-		return nil, nil, err
-	}
-
 	cfg := &Config{
-		ReleaseTrust: releaseTrust,
+		ReleaseTrust: ReleaseTrustSettings{
+			Mode:           getenv("HIKYO_RELEASE_TRUST"),
+			PQRootFile:     getenv("HIKYO_PQ_ROOT_FILE"),
+			PQRootSHA256:   getenv("HIKYO_PQ_ROOT_SHA256"),
+			PQEvidenceDir:  getenv("HIKYO_PQ_EVIDENCE_DIR"),
+			ApprovedSHA256: getenv("HIKYO_RELEASE_APPROVED_SHA256"),
+		},
 		Upgrade: UpgradeConfiguration{
 			Unattended:            *unattended,
 			ScratchPostgresDSN:    getenv("HIKYO_UPGRADE_SCRATCH_POSTGRES_DSN"),

@@ -547,6 +547,24 @@ class BootstrapBoundaries(unittest.TestCase):
             mark.write_text(json.dumps({'sequence': sequence, 'manifest_sha256': digest}))
             result = self.strict_gate({})
             self.assertEqual(result.returncode == 0, accepted, (sequence, result.stderr))
+        # The PQ floor counts only under a pin. At its own sequence only the
+        # release installed beside it is approved.
+        floor = mark.with_name('release-trust-pq.json')
+        for pinned, installed, sequence, accepted in ((True, None, 4, True), (True, None, 5, False), (True, 5, 5, True), (True, 4, 5, False), (True, 4, 6, False), (False, None, 6, True)):
+            mark.unlink(missing_ok=True)
+            if installed:
+                mark.write_text(json.dumps({'sequence': installed, 'manifest_sha256': approved}))
+            floor.write_text(json.dumps({'release_sequence': sequence}))
+            pin = 'HIKYO_PQ_ROOT_FILE=/p\nHIKYO_PQ_ROOT_SHA256=x\n' if pinned else ''
+            environment.write_text(pin + 'HIKYO_RELEASE_TRUST=strict\nHIKYO_RELEASE_APPROVED_SHA256=' + approved + '\n')
+            result = self.strict_gate({})
+            self.assertEqual(result.returncode == 0, accepted, (pinned, installed, sequence, result.stderr))
+        floor.write_text('{')
+        environment.write_text('HIKYO_PQ_ROOT_FILE=/p\nHIKYO_PQ_ROOT_SHA256=x\nHIKYO_RELEASE_APPROVED_SHA256=' + approved + '\n')
+        self.assertIn('unreadable PQ floor', self.strict_gate({}).stderr)
+        # A file too large to read whole is refused, never read as a weaker posture.
+        environment.write_text('#' * (1 << 20) + '\nHIKYO_RELEASE_TRUST=strict\n')
+        self.assertIn('file exceeds 1 MiB', self.strict_gate({}).stderr)
 
 unittest.main(argv=['bootstrap-tests'])
 PY

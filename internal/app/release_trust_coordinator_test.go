@@ -12,6 +12,10 @@ import (
 )
 
 func TestCoordinatorReleaseTrustIsNeverCompatFromAnUnreadEnvironment(t *testing.T) {
+	// Never read the host's own coordinator file.
+	previous := coordinatorEnvironmentFile
+	t.Cleanup(func() { coordinatorEnvironmentFile = previous })
+	coordinatorEnvironmentFile = filepath.Join(t.TempDir(), "absent.env")
 	file := filepath.Join(t.TempDir(), "install.env")
 	compose := SecurityMaintenanceConfiguration{Kind: "compose", Deployment: &securitydeployment.Config{Compose: &securitydeployment.ComposeConfig{EnvironmentFile: file}}}
 	empty := func(string) string { return "" }
@@ -23,6 +27,19 @@ func TestCoordinatorReleaseTrustIsNeverCompatFromAnUnreadEnvironment(t *testing.
 	}
 	if trust, err := coordinatorReleaseTrust(compose, empty); err != nil || !trust.Pinned() {
 		t.Fatalf("the deployment's pin was lost: %+v %v", trust, err)
+	}
+	// Compose expands "$" in this file; this reader does not.
+	if err := os.WriteFile(file+".expanded", []byte("HIKYO_SERVER_IMAGE=$OTHER\nHIKYO_PQ_ROOT_FILE=${HIKYO_CONFIG_DIR}/root.json\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fileReleaseTrust(file + ".expanded"); err == nil || !strings.Contains(err.Error(), "HIKYO_PQ_ROOT_FILE") {
+		t.Fatalf("an unexpanded substitution was accepted: %v", err)
+	}
+	if err := os.WriteFile(file+".literal", []byte("HIKYO_SERVER_IMAGE=$OTHER\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fileReleaseTrust(file + ".literal"); err != nil {
+		t.Fatalf("a literal dollar outside release trust was refused: %v", err)
 	}
 	set := func(key string) func(string) string {
 		return func(asked string) string {
@@ -37,9 +54,6 @@ func TestCoordinatorReleaseTrustIsNeverCompatFromAnUnreadEnvironment(t *testing.
 			t.Fatalf("%s in the coordinator's environment was accepted: %v", key, err)
 		}
 	}
-	previous := coordinatorEnvironmentFile
-	t.Cleanup(func() { coordinatorEnvironmentFile = previous })
-	coordinatorEnvironmentFile = filepath.Join(t.TempDir(), "absent.env")
 	ecs := SecurityMaintenanceConfiguration{Kind: "ecs"}
 	if _, err := coordinatorReleaseTrust(ecs, empty); err == nil {
 		t.Fatal("an unstated ECS posture passed for compat")

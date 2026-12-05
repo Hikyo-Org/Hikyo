@@ -1050,14 +1050,13 @@ func TestOIDCEgressPolicyIsExplicitAndOriginScoped(t *testing.T) {
 }
 
 func TestReleaseTrustSettings(t *testing.T) {
-	load := func(env map[string]string) (*Config, []string, error) {
-		return Load("server", nil, func(key string) string { return env[key] }, nil)
+	env := map[string]string{
+		"HIKYO_DB": "sqlite:hikyo.db", "HIKYO_RELEASE_TRUST": "mode", "HIKYO_PQ_ROOT_FILE": "file",
+		"HIKYO_PQ_ROOT_SHA256": "fingerprint", "HIKYO_PQ_EVIDENCE_DIR": "evidence", "HIKYO_RELEASE_APPROVED_SHA256": "approved",
 	}
-	cfg, _, err := load(map[string]string{"HIKYO_DB": "sqlite:hikyo.db", "HIKYO_RELEASE_TRUST": "strict"})
-	if err != nil || !cfg.ReleaseTrust.Strict() {
-		t.Fatalf("strict: %v", err)
-	}
-	if _, _, err := load(map[string]string{"HIKYO_DB": "sqlite:hikyo.db", "HIKYO_PQ_ROOT_FILE": "/etc/hikyo/pq-root.json"}); err == nil {
-		t.Fatal("a pin without a fingerprint loaded")
+	// config only carries the settings; the caller validates them.
+	cfg, _, err := Load("server", nil, func(key string) string { return env[key] }, nil)
+	if want := (ReleaseTrustSettings{Mode: "mode", PQRootFile: "file", PQRootSHA256: "fingerprint", PQEvidenceDir: "evidence", ApprovedSHA256: "approved"}); err != nil || cfg.ReleaseTrust != want {
+		t.Fatalf("release trust settings: %v", err)
 	}
 }

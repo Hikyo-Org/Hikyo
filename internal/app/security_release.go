@@ -103,6 +103,13 @@ func hostReleaseTrust(host interface{ Environment() map[string]string }) (releas
 	if len(environment) == 0 {
 		return releasetrust.ReleaseTrustSettings{}, errors.New("release trust: the managed server environment has not been read")
 	}
+	// Compose expands "$" in its environment file and this reader keeps it
+	// literal, so such a setting could mean two things.
+	for _, key := range releasetrust.ReleaseTrustKeys {
+		if strings.Contains(environment[key], "$") {
+			return releasetrust.ReleaseTrustSettings{}, fmt.Errorf("release trust: %s must be a literal value without \"$\"", key)
+		}
+	}
 	return releasetrust.ReleaseTrustSettingsFrom(func(key string) string { return environment[key] }), nil
 }
 

@@ -168,8 +168,15 @@ if [ "$strict" = 1 ]; then
 	fi
 	pq_floor="$state_dir/release-trust-pq.json"
 	if [ "$pq_pinned" = 1 ] && [ -e "$pq_floor" ]; then
-		jq -e --argjson sequence "$sequence" '(.release_sequence | type) == "number" and .release_sequence <= $sequence' "$pq_floor" >/dev/null \
-			|| fail 'strict release trust: a digest cannot approve a release below the PQ-verified sequence'
+		# The floor holds no manifest digest, so at its own sequence only the
+		# installed release (matched against the mark above) is approved.
+		refusal='strict release trust: a digest cannot approve a release below, or in place of, the PQ-verified release'
+		pq_sequence=$(jq -er '.release_sequence | select(type == "number")' "$pq_floor") || fail "$refusal"
+		if [ "$pq_sequence" -eq "$sequence" ] && [ -e "$installed_mark" ]; then
+			jq -e --argjson sequence "$sequence" '.sequence == $sequence' "$installed_mark" >/dev/null || fail "$refusal"
+		else
+			[ "$pq_sequence" -lt "$sequence" ] || fail "$refusal"
+		fi
 	fi
 fi
 if [ "$stable_verifiers" != '{}' ]; then

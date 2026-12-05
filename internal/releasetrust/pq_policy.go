@@ -256,8 +256,12 @@ func (p ReleasePolicy) Admit(a ReleaseAdmission) error {
 	if !p.approved[a.Mark.Manifest] {
 		return pqErr(ErrPQMissing, "no PQ signature set for release manifest "+string(a.Mark.Manifest)+"; confirm that SHA-256 through a second channel, then add it to HIKYO_RELEASE_APPROVED_SHA256")
 	}
-	if !a.Preparation && floor.above(a.Mark.Sequence) {
-		return pqErr(ErrPQRollback, "a digest cannot approve a release below the PQ-verified sequence")
+	// The floor holds no manifest digest, so at its own sequence only the
+	// release already running is known not to be a substitute. That holds for a
+	// preparation too: RecordInstall cannot tell the substitute apart later.
+	atFloor := floor.ReleaseSequence > 0 && a.Mark.Sequence == uint64(floor.ReleaseSequence)
+	if !a.Preparation && floor.above(a.Mark.Sequence) || atFloor && a.Mark != a.Installed {
+		return pqErr(ErrPQRollback, "a digest cannot approve a release below, or in place of, the PQ-verified release")
 	}
 	return nil
 }

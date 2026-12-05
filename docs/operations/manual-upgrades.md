@@ -235,7 +235,9 @@ if you return to `strict` after installing under `compat`, they still bound it.
 
 A refusal that says a release is below, or differs at the sequence of, the
 installed or PQ-verified release is a rollback. Approving a digest does not clear
-it.
+it. If it refuses a digest at the PQ-verified sequence for the release you
+verified before, restore that release's PQ signature set in the evidence
+directory.
 
 ## Fresh native installation
 

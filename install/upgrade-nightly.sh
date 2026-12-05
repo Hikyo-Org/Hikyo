@@ -63,6 +63,14 @@ import json, os, re, shlex, sys
 def fail(message):
     raise SystemExit('hikyo upgrade bootstrap: ' + message)
 
+def read_whole(path):
+    with open(path, 'rb') as source:
+        raw = source.read((1 << 20) + 1)
+    # A truncated read could drop a strict posture.
+    if len(raw) > 1 << 20:
+        fail('file exceeds 1 MiB: ' + path)
+    return raw
+
 config, environment, arguments = sys.argv[1], sys.argv[2], sys.argv[3:]
 named = declared = False
 for index, argument in enumerate(arguments):
@@ -70,8 +78,7 @@ for index, argument in enumerate(arguments):
     if flag in ('--config', '-config'):
         config, named = value if separator else ''.join(arguments[index + 1:index + 2]), True
 try:
-    with open(config, 'rb') as source:
-        environment = json.loads(source.read(1 << 20))['environment_file']
+    environment = json.loads(read_whole(config))['environment_file']
     declared = True
 except FileNotFoundError:
     if named:
@@ -79,8 +86,7 @@ except FileNotFoundError:
 except (OSError, ValueError, KeyError, TypeError):
     fail('cannot read the deployment configuration ' + config)
 try:
-    with open(environment, 'rb') as source:
-        lines = source.read(1 << 20).decode().split('\n')
+    lines = read_whole(environment).decode().split('\n')
 except FileNotFoundError:
     # hikyo upgrade refuses a declared file that is missing; never read it as compat.
     if declared:
@@ -562,8 +568,10 @@ with open(sys.argv[1], "rb") as source:
     sequence = json.load(source).get("release_sequence")
 if type(sequence) is not int or sequence < 1:
     sys.exit("hikyo upgrade bootstrap: release manifest has no valid release sequence")
-for path in sys.stdin.read().split("\n"):
-    if not path or not os.path.lexists(path):
+installed_here = set()
+paths = [path for path in sys.stdin.read().split("\n") if path]
+for path in paths:
+    if not os.path.lexists(path):
         continue
     try:
         with open(path, "rb") as source:
@@ -575,7 +583,24 @@ for path in sys.stdin.read().split("\n"):
         sys.exit("hikyo upgrade bootstrap: unreadable installed release " + path)
     if installed > sequence or installed == sequence and manifest != sys.argv[2]:
         sys.exit("hikyo upgrade bootstrap: strict release trust: a digest cannot approve a lower or equal release sequence (" + path + ")")
-' "$scratch/manifest.json" "$manifest_sha" || exit 1
+    if installed == sequence:
+        installed_here.add(os.path.dirname(path))
+# The PQ floor beside each mark counts under a pin. It holds no manifest digest,
+# so at its own sequence only the release installed there is approved.
+for path in paths if sys.argv[3] == "1" else []:
+    floor_path = os.path.join(os.path.dirname(path), "release-trust-pq.json")
+    if not os.path.lexists(floor_path):
+        continue
+    try:
+        with open(floor_path, "rb") as source:
+            floor = json.loads(source.read(65537))["release_sequence"]
+        if type(floor) is not int:
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        sys.exit("hikyo upgrade bootstrap: unreadable PQ floor " + floor_path)
+    if floor > sequence or floor == sequence and os.path.dirname(path) not in installed_here:
+        sys.exit("hikyo upgrade bootstrap: strict release trust: a digest cannot approve a release below, or in place of, the PQ-verified release (" + floor_path + ")")
+' "$scratch/manifest.json" "$manifest_sha" "$pq_pinned" || exit 1
 fi
 commit=$(python3 "$scratch/verify.py" commit "$scratch/manifest.json" "$tag")
 

@@ -321,9 +321,21 @@ func shouldCheckForUpdate(command string) bool {
 	return command != "update" && command != "scan" && slices.Contains(cli.Verbs, command)
 }
 
+// checkReleaseTrust refuses invalid release-trust settings at load, before any
+// command acts on the configuration: config is a leaf and cannot judge them.
+func checkReleaseTrust(cfg *config.Config, warnings []string, err error) (*config.Config, []string, error) {
+	if err == nil {
+		err = releasetrust.ReleaseTrustSettings(cfg.ReleaseTrust).Validate()
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return cfg, warnings, nil
+}
+
 func runServer(ctx context.Context, args []string) int {
 	loaded := diagnostics.Time(ctx, "load bootstrap configuration")
-	cfg, warnings, err := config.LoadBootstrap("server", args, os.Getenv, os.Environ())
+	cfg, warnings, err := checkReleaseTrust(config.LoadBootstrap("server", args, os.Getenv, os.Environ()))
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
 	}
@@ -337,7 +349,7 @@ func runServer(ctx context.Context, args []string) int {
 	for _, w := range warnings {
 		log.Warn(w)
 	}
-	if !cfg.Dev && !cfg.ReleaseTrust.Strict() {
+	if !cfg.Dev && !releasetrust.ReleaseTrustSettings(cfg.ReleaseTrust).Strict() {
 		log.Warn(releasetrust.CompatWarning)
 	}
 	window := app.NewUpgradeWindow()
@@ -487,7 +499,7 @@ func runOperator(ctx context.Context, name string, args []string,
 			return code
 		}
 	}
-	cfg, warnings, err := config.LoadBootstrap(name, configurationArgs, os.Getenv, os.Environ())
+	cfg, warnings, err := checkReleaseTrust(config.LoadBootstrap(name, configurationArgs, os.Getenv, os.Environ()))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "hikyo %s: %v\n", name, err)
 		return 2
@@ -566,7 +578,7 @@ func workdir() string {
 
 func runMigrate(ctx context.Context, args []string) int {
 	loaded := diagnostics.Time(ctx, "load bootstrap configuration")
-	cfg, warnings, err := config.Load("migrate", args, os.Getenv, os.Environ())
+	cfg, warnings, err := checkReleaseTrust(config.Load("migrate", args, os.Getenv, os.Environ()))
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
 	}
@@ -628,7 +640,7 @@ func runUpgradeOperator(ctx context.Context, args []string, channel updatecheck.
 		}
 		return 0
 	}
-	cfg, warnings, err := config.Load("upgrade", nil, os.Getenv, os.Environ())
+	cfg, warnings, err := checkReleaseTrust(config.Load("upgrade", nil, os.Getenv, os.Environ()))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hikyo upgrade:", err)
 		return 2
