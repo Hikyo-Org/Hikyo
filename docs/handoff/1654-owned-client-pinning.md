@@ -1,10 +1,10 @@
 # Owned-client post-quantum pinning and dual chains (#1654)
 
-Status: **implemented on the branch, not merged.** Independent review, hosted CI
-and owner confirmation of DEC-23 are outstanding.
+Status: **implemented, PR #1675 open, not merged.** Independent review, green
+hosted CI and owner confirmation of DEC-23 are outstanding.
 
 Branch `dunky13/owned-client-pq-pinning`, stacked on
-`dunky13/tls-strict-default-profile` (PR #1671, base commit `b36ea0f49`).
+`dunky13/tls-strict-default-profile` (PR #1671, merged in at `3b5c78b73`).
 Merge #1671 first. If it changes, merge its branch into this one with
 `git merge --signoff -S`; do not rebase.
 
@@ -50,7 +50,6 @@ review-derived and **pending owner confirmation**.
 5. Client degraded state is immediate, local and unaudited, and there is no
    `hikyo doctor` finding: doctor reports server state, and the server cannot see
    a client's pin. The CLI profile downgrade from #1671 is local the same way.
-
 6. DEC-23 fixes the chain selection by ClientHello, so an ML-DSA chain on a name
    shared with `compat` classical pins breaks those pins; they must be
    re-established, or the ML-DSA chain given its own name.
@@ -87,13 +86,20 @@ Local macOS runs, 2026-12-04, without `HIKYO_TEST_POSTGRES_DSN`:
 - `scripts/ci`: not completed locally.
 - PostgreSQL subtests: skipped (no DSN).
 - `check-doc-status.mjs --check`: pass.
-- `internal/lint` and golangci-lint: left to the pre-push gate; the pull request
-  records the result.
+- The runs above predate the #1671 merge and the review fixes.
+- `internal/lint` complete at `f6a053276`: pass (453 s).
+- golangci new-code ratchet at `f6a053276`: 3 findings, fixed in `cdcd23113`,
+  not rerun locally. The local hook only verifies signatures.
+- After the merge and review fixes: `cli`, `clienttrust`, `tlspolicy`,
+  `operator/...`, `config`, `pki`, `boundary`, `runtimeconfig`, TLS subsets of
+  `app` and `isolation`, build, vet and doc status: pass.
+- CodeRabbit's seven findings on the first head: addressed in `cdcd23113`;
+  threads not replied to.
 
 ## Next steps
 
 1. Independent Standards and Spec review.
-2. Hosted CI, including full `internal/isolation`, `scripts/ci` and PostgreSQL.
-3. Merge #1671 first (fixes were being prepared on
-   `dunky13/tls-strict-default-review-fixes`); merge its branch into this one.
+2. Hosted CI on the head, including full `internal/isolation`, `scripts/ci`,
+   PostgreSQL and golangci.
+3. Merge #1671 first; if it moves, merge its branch into this one.
 4. Owner confirmation of DEC-23 and the decisions above.
