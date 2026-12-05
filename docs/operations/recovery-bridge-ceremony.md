@@ -299,8 +299,8 @@ both files from it:
 ```sh
 PRIOR_ROOT=$(jq -r .trust_root_sha256 "$WORK/published-list/recovery-revocations.json")
 REV=$(git log --format=%H -- release/trust/root.json | while read -r c; do [ "$(git show "${c}:release/trust/root.json" | shasum -a 256 | cut -d' ' -f1)" = "$PRIOR_ROOT" ] && { echo "$c"; break; }; done)
-git show "${REV}:release/trust/root.json" >"$WORK/prior-root.json"
-git show "${REV}:release/trust/$(jq -r .recovery.public_key "$WORK/prior-root.json")" >"$WORK/prior-recovery.pub"
+git show "${REV:?no commit carries the trust_root_sha256 of the published list}:release/trust/root.json" >"$WORK/prior-root.json"
+git show "${REV:?no commit carries the trust_root_sha256 of the published list}:release/trust/$(jq -r .recovery.public_key "$WORK/prior-root.json")" >"$WORK/prior-recovery.pub"
 # then pass: --prior-root "$PRIOR_ROOT" --prior-root-file "$WORK/prior-root.json" --prior-recovery-key "$WORK/prior-recovery.pub"
 ```
 

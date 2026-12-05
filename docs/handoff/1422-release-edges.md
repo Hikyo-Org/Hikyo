@@ -627,8 +627,12 @@ recovery-bridge scripts are spelled out, because bash 3.2 (macOS `/bin/sh`) unde
 matches A to E in `a-f`. Other release scripts still use range classes (#1688). S1 condition: matching mode already measures "behind" from the
 journaled original source. Every resume and rollback caller passes it, and the route digest
 binds it, so no fix was needed. A new upgradebundle test (A to B bridge, then B to C, live,
-lapsed and revoked) fails under a mutant that measures from the halted position (the planner
-comparison in `internal/upgradecompat/plan.go`, `<` changed to `<=`).
+lapsed and revoked) fails under a mutant that measures from the halted position: an `-overlay`
+of `internal/upgradecompat/plan.go` that, in matching mode, measures "behind" from an injected
+installed sequence (B or C) instead of the journaled source. The resume and rollback assertions
+catch it. Changing that comparison from `<` to `<=` (round 12 review) instead drops the bridge
+at admission, so the test fails before its halted-route assertions. The round 10 S1 mutants were
+different again: no skip at all, and a skip in fresh plans only.
 
 Round 12 (logs in the lane's round12 folder). The S6 pin binds the key to the old root: the
 verifier takes that `root.json` as `--prior-root-file`, which must hash to `--prior-root`, and
