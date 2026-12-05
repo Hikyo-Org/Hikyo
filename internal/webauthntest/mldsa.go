@@ -30,14 +30,26 @@ func NewMLDSA(rpID, origin string) *Device {
 }
 
 const (
-	flagUserPresent  = 0x01
-	flagUserVerified = 0x04
-	flagAttested     = 0x40
+	flagUserPresent    = 0x01
+	flagUserVerified   = 0x04
+	flagBackupEligible = 0x08
+	flagBackupState    = 0x10
+	flagAttested       = 0x40
 )
 
 func (d *Device) authData(flags byte) []byte {
 	rpHash := sha256.Sum256([]byte(d.rp.ID))
-	return binary.BigEndian.AppendUint32(append(rpHash[:], flags|flagUserPresent|flagUserVerified), d.cred.Counter)
+	flags |= flagUserPresent
+	if !d.opts.UserNotVerified {
+		flags |= flagUserVerified
+	}
+	if d.opts.BackupEligible {
+		flags |= flagBackupEligible
+	}
+	if d.opts.BackupState {
+		flags |= flagBackupState
+	}
+	return binary.BigEndian.AppendUint32(append(rpHash[:], flags), d.cred.Counter)
 }
 
 func (d *Device) clientData(typ string, challenge []byte) ([]byte, error) {
@@ -58,7 +70,7 @@ func (d *Device) respond(response map[string]string, extensions map[string]any) 
 
 const credentialIDLength = 32
 
-func (d *Device) enrolMLDSA(att *vw.AttestationOptions) ([]byte, error) {
+func (d *Device) enrolMLDSA(att *vw.AttestationOptions, credProps bool) ([]byte, error) {
 	key, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
 		return nil, err
@@ -83,10 +95,14 @@ func (d *Device) enrolMLDSA(att *vw.AttestationOptions) ([]byte, error) {
 		return nil, err
 	}
 	d.enrolled = true
+	extensions := map[string]any{}
+	if credProps {
+		extensions["credProps"] = map[string]any{"rk": true}
+	}
 	return d.respond(map[string]string{
 		"clientDataJSON":    base64.RawURLEncoding.EncodeToString(client),
 		"attestationObject": base64.RawURLEncoding.EncodeToString(object),
-	}, map[string]any{"credProps": map[string]any{"rk": true}})
+	}, extensions)
 }
 
 func (d *Device) assertMLDSA(as *vw.AssertionOptions) ([]byte, error) {

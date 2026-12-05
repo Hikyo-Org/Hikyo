@@ -93,7 +93,7 @@ func (d *Device) Enrol(optionsJSON []byte) ([]byte, error) {
 		return nil, err
 	}
 	if d.pq != nil {
-		return d.enrolMLDSA(att)
+		return d.enrolMLDSA(att, requested.PublicKey.Extensions.CredProps)
 	}
 	d.opts.ClientExtensionResults = nil
 	if requested.PublicKey.Extensions.CredProps {
