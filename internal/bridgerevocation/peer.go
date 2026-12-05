@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 )
@@ -33,22 +34,25 @@ type Peer struct {
 const maxStateFile = 1 << 20
 
 func (p Peer) check(snapshot releasetrust.Snapshot, fresh releasetrust.VerifiedRevocations, result Result) (Result, error) {
+	var repaired []string
+	refuse := func(cause error) error { return p.refuse(repaired, cause) }
 	if p.Repair != nil {
-		if err := p.repair(); err != nil {
-			return Result{}, p.refuse(err)
+		var err error
+		if repaired, err = p.repair(); err != nil {
+			return Result{}, refuse(err)
 		}
 	}
 	if err := p.inspect(); err != nil {
-		return Result{}, p.refuse(err)
+		return Result{}, refuse(err)
 	}
 	st, err := Checker{Directory: p.Directory, read: p.read}.load(snapshot)
 	if err != nil {
-		return Result{}, p.refuse(err)
+		return Result{}, refuse(err)
 	}
 	if !fresh.Valid() {
 		// Without a fetched list the service applies what it stored, or refuses unusable state.
 		if st.unusable != nil {
-			return Result{}, p.refuse(st.unusable)
+			return Result{}, refuse(st.unusable)
 		}
 		if st.have {
 			result.Revoked = slices.Clone(result.Revoked)
@@ -63,19 +67,22 @@ func (p Peer) check(snapshot releasetrust.Snapshot, fresh releasetrust.VerifiedR
 	// The service fetches the same list and judges it as Check and persist do.
 	switch {
 	case errors.Is(st.unusable, errFloorUnreadable):
-		return Result{}, p.refuse(st.unusable)
+		return Result{}, refuse(st.unusable)
 	case st.unusable == nil && st.have && fresh.Sequence() < st.known.Sequence():
-		return Result{}, p.refuse(fmt.Errorf("revocation list rollback refused: it stored sequence %d, the served list is sequence %d", st.known.Sequence(), fresh.Sequence()))
+		return Result{}, refuse(fmt.Errorf("revocation list rollback refused: it stored sequence %d, the served list is sequence %d", st.known.Sequence(), fresh.Sequence()))
 	case st.unusable == nil && st.have && fresh.Sequence() == st.known.Sequence() && fresh.Digest() != st.known.Digest():
-		return Result{}, p.refuse(errors.New("revocation list equivocation refused"))
+		return Result{}, refuse(errors.New("revocation list equivocation refused"))
 	case st.unusable != nil && st.haveFloor && fresh.Sequence() < st.floor.Sequence:
-		return Result{}, p.refuse(fmt.Errorf("revocation list rollback refused: sequence %d is below its floor (sequence %d)", fresh.Sequence(), st.floor.Sequence))
+		return Result{}, refuse(fmt.Errorf("revocation list rollback refused: sequence %d is below its floor (sequence %d)", fresh.Sequence(), st.floor.Sequence))
 	case st.unusable != nil && st.haveFloor && fresh.Sequence() == st.floor.Sequence && fresh.Digest() != st.floor.Digest:
-		return Result{}, p.refuse(errors.New("revocation list equivocation refused"))
+		return Result{}, refuse(errors.New("revocation list equivocation refused"))
 	}
 	return result, nil
 }
 
-func (p Peer) refuse(cause error) error {
+func (p Peer) refuse(repaired []string, cause error) error {
+	if len(repaired) > 0 {
+		return fmt.Errorf("the service's own revocation check in %s would refuse after the service stops, so the upgrade stops here; it already handed %s to the service user (mode 0600) and changes nothing else: %w", p.Directory, strings.Join(repaired, ", "), cause)
+	}
 	return fmt.Errorf("the service's own revocation check in %s would refuse after the service stops, so the upgrade stops here and changes nothing: %w", p.Directory, cause)
 }

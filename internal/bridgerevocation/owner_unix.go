@@ -120,10 +120,10 @@ func shellWords(paths []string) string {
 
 // repair offers Repair this program's own state files in the peer folder (see ownState), in a
 // folder of the service user.
-func (p Peer) repair() error {
+func (p Peer) repair() ([]string, error) {
 	dir, err := p.folder()
 	if err != nil {
-		return nil // inspect refuses
+		return nil, nil // inspect refuses
 	}
 	defer func() { _ = unix.Close(dir) }()
 	var own []string
@@ -135,10 +135,10 @@ func (p Peer) repair() error {
 		}
 	}
 	if len(own) == 0 {
-		return nil
+		return nil, nil
 	}
-	return p.Repair(own, func() ([]string, error) {
-		var changed []string
+	var changed []string
+	err = p.Repair(own, func() ([]string, error) {
 		for _, path := range own {
 			if err := p.handOver(dir, path); err != nil {
 				return changed, err
@@ -147,6 +147,7 @@ func (p Peer) repair() error {
 		}
 		return changed, nil
 	})
+	return changed, err
 }
 
 // handOver gives one file to the service user through the descriptor ownState checked, so a

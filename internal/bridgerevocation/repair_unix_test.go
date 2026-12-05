@@ -236,6 +236,10 @@ func TestARepairTouchesOnlyRootsOwnRegularFiles(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "would refuse after the service stops") || !strings.Contains(err.Error(), l.path(planted)) || strings.Contains(err.Error(), "chown") {
 				t.Fatalf("accepted, or a command for the planted file: %v", err)
 			}
+			// Root's other files were handed over before the refusal, so it must not claim to change nothing.
+			if strings.Contains(err.Error(), "stops here and changes nothing") || !strings.Contains(err.Error(), "already handed") {
+				t.Errorf("the refusal hides the hand-over: %v", err)
+			}
 			for _, name := range stateFiles {
 				if name != planted && !handedOver(t, l.path(name)) {
 					t.Errorf("root's own %s was not handed over", name)
