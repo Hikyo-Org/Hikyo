@@ -319,6 +319,99 @@ func TestBridgePairsBehindTheInstalledReleaseDoNotBlockARoute(t *testing.T) {
 	}
 }
 
+// The behind-source skip measures from the journaled original source in matching mode, never
+// from the release the halted route has reached. A route A to B (bridge) to C halted at B or at
+// C resumes and rolls back from A, so the A to B bridge stays an edge there and keeps
+// controlling its pair when live, lapsed or revoked: a journaled digest through the ordinary
+// A to B edge it overrides is refused. The halt position is no planner input; every caller
+// passes the journaled source (the gate's RouteSource, the app's previous.Source, the rollback
+// journal's Source).
+func TestAHaltedRouteStillSeesTheBridgeBehindItsPosition(t *testing.T) {
+	f := testfixture.New(t)
+	commit := strings.Repeat("a", 40)
+	m := releaseidentity.MigrationManifest{Engine: releaseidentity.SQLite, Entries: []releaseidentity.Migration{{Version: 1, SHA256: releaseidentity.Hash([]byte("x"))}}}
+	schema, _ := m.Digest()
+	release := func(sequence int, sources ...upgradecompat.SourceEdge) testfixture.SignedRelease {
+		version := fmt.Sprintf("1.%d.0", sequence)
+		return f.AddStable(t, version, int64(sequence), commit, testfixture.JSON(t, upgradecompat.Declaration{Schema: upgradecompat.Schema, Profile: releaseidentity.StableV1, Version: version, Sequence: uint64(sequence), Commit: commit, Engines: []upgradecompat.EngineDeclaration{{Migrations: m, SchemaSHA256: schema, Sources: append([]upgradecompat.SourceEdge{}, sources...)}}}))
+	}
+	edge := func(from testfixture.SignedRelease) upgradecompat.SourceEdge {
+		return upgradecompat.SourceEdge{Source: releaseidentity.Source{Release: from.Identity}, Migrations: m, SchemaSHA256: schema, Mode: upgradecompat.Maintenance}
+	}
+	a := release(1)
+	b := release(2, edge(a))
+	c := release(3, edge(b))
+	notAfter, policy := time.Now().UTC().Truncate(time.Second).Add(24*time.Hour), releaseidentity.Hash(f.Pinned.Root)
+	// bundle holds exactly these bridges, under a snapshot whose catalog lists exactly them.
+	bundle := func(statements ...releasetrust.BridgeStatement) Bundle {
+		f.Catalog.Bridges = []releaseidentity.Digest{}
+		var materials []releasetrust.BridgeMaterial
+		for _, s := range statements {
+			materials = append(materials, f.AddBridge(t, s))
+		}
+		f.Catalog.Sequence++
+		snapshot := f.Snapshot(t)
+		result := Bundle{snapshot: snapshot}
+		for _, material := range materials {
+			bridge, err := releasetrust.VerifyBridge(snapshot, material)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result.bridges = append(result.bridges, bridge)
+		}
+		for _, signed := range []testfixture.SignedRelease{a, b, c} {
+			verified, err := releasetrust.VerifyStable(snapshot, signed.Material)
+			if err != nil {
+				t.Fatal(err)
+			}
+			node, err := upgradecompat.Bind(verified, signed.Material.Compatibility)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result.nodes = append(result.nodes, node)
+		}
+		return result
+	}
+	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: m, SchemaSHA256: schema}
+	none := func() ([]releaseidentity.Digest, error) { return nil, nil }
+	ordinary, err := bundle().WithBridgeRevocations(none).Plan(source, c.Identity)
+	if err != nil || len(ordinary.Steps()) != 2 || len(ordinary.BridgeDigests()) != 0 {
+		t.Fatalf("without the bridge A to B to C is ordinary, or this test does not reproduce the bypass: %v", err)
+	}
+	bridged := bundle(releasetrust.BridgeStatement{Schema: releasetrust.BridgeSchemaV2, NotAfter: notAfter.Format(time.RFC3339), Source: a.Identity, Target: b.Identity, SourcePolicySHA256: policy, TargetPolicySHA256: policy, SourceMigrations: m, TargetMigrations: m, SourceSchemaSHA256: schema, TargetSchemaSHA256: schema, Mode: "maintenance"})
+	at := func(now time.Time) Bundle { return bridged.WithClock(func() time.Time { return now }) }
+	admitted, err := at(notAfter.Add(-time.Hour)).WithBridgeRevocations(none).Plan(source, c.Identity)
+	if err != nil || len(admitted.Steps()) != 2 || len(admitted.BridgeDigests()) != 1 {
+		t.Fatalf("admission takes the A to B bridge, then B to C: %v %v", admitted.BridgeDigests(), err)
+	}
+	revokedList := func() ([]releaseidentity.Digest, error) { return admitted.BridgeDigests(), nil }
+	for name, variant := range map[string]Bundle{
+		"live":    at(notAfter.Add(-time.Hour)).WithBridgeRevocations(none),
+		"lapsed":  at(notAfter.Add(time.Hour)).WithBridgeRevocations(none),
+		"revoked": at(notAfter.Add(-time.Hour)).WithBridgeRevocations(revokedList),
+	} {
+		for _, saved := range []*upgradecompat.SavedRoute{nil, savedRoute(t, admitted)} {
+			resumed, err := variant.PlanAdmitted(source, c.Identity, admitted.Digest(), saved)
+			if name == "revoked" {
+				if err == nil || !strings.Contains(err.Error(), "recovery bridge revoked") {
+					t.Errorf("%s: resume over the revoked bridge must be refused as revoked: %v", name, err)
+				}
+			} else if err != nil || resumed.Digest() != admitted.Digest() {
+				t.Errorf("%s: resume must still see the A to B bridge: %v", name, err)
+			}
+			if rolled, err := variant.PlanRollback(source, c.Identity, admitted.Digest(), saved); err != nil || rolled.Digest() != admitted.Digest() {
+				t.Errorf("%s: rollback must still see the A to B bridge: %v", name, err)
+			}
+		}
+		if _, err := variant.PlanAdmitted(source, c.Identity, ordinary.Digest(), nil); !errors.Is(err, upgradecompat.ErrJournaledRoute) {
+			t.Errorf("%s: resume through the overridden ordinary A to B edge must be refused: %v", name, err)
+		}
+		if _, err := variant.PlanRollback(source, c.Identity, ordinary.Digest(), nil); !errors.Is(err, upgradecompat.ErrJournaledRoute) {
+			t.Errorf("%s: rollback through the overridden ordinary A to B edge must be refused: %v", name, err)
+		}
+	}
+}
+
 // A fresh plan judges expiry after the revocation lookup, which can be slow: a bridge that
 // expires while the list is fetched is not routed, on the plain path and on the duplicate-pair
 // retry alike. An admitted route is not held to that rule and still resumes.
