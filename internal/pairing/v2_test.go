@@ -156,3 +156,22 @@ func TestGenerateRequestProofRefusesUnverifiableJTI(t *testing.T) {
 		t.Fatalf("generated a proof the verifier refuses: %q", proof)
 	}
 }
+
+func TestV1DegradedFromIsTheEarlierDate(t *testing.T) {
+	deadline, expiry := V1Deadline, E01Expiry
+	t.Cleanup(func() { V1Deadline, E01Expiry = deadline, expiry })
+	e01 := time.Date(2027, time.May, 3, 0, 0, 0, 0, time.UTC)
+	dec05 := time.Date(2027, time.June, 2, 0, 0, 0, 0, time.UTC)
+	if got := V1DegradedFrom(); !got.Equal(e01) {
+		t.Fatalf("degraded from %s, want the E-01 expiry", got)
+	}
+	V1Deadline, E01Expiry = expiry, deadline
+	if got := V1DegradedFrom(); !got.Equal(e01) {
+		t.Fatalf("degraded from %s with the dates swapped", got)
+	}
+	// A renewal that moves E-01 past DEC-05 leaves DEC-05 as the earlier date.
+	V1Deadline, E01Expiry = deadline, deadline.AddDate(1, 0, 0)
+	if got := V1DegradedFrom(); !got.Equal(dec05) {
+		t.Fatalf("degraded from %s, want the DEC-05 limit", got)
+	}
+}

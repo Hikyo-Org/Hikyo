@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json/v2"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -78,5 +79,15 @@ func TestMalformedPairedDirectoryNeverFallsBackToBearer(t *testing.T) {
 	}
 	if hits.Load() != 0 {
 		t.Fatal("invalid paired state reached a peer as bearer material")
+	}
+}
+
+func TestPairingRedeemKeepsUnavailabilityApartFromRefusal(t *testing.T) {
+	peer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	defer peer.Close()
+	var out struct{}
+	err := testClient(t).PairingRedeem(t.Context(), peer.URL, SPKIFingerprint(peer.Certificate()), func([]byte) (any, error) { return struct{}{}, nil }, &out)
+	if !errors.Is(err, ErrPairingUnavailable) || errors.Is(err, ErrPairingRefused) {
+		t.Fatalf("503 redemption: %v", err)
 	}
 }
