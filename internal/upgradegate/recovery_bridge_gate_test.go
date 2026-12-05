@@ -95,6 +95,13 @@ func TestRecoveryBridgeRefusalsLeaveTheInstallationUnchanged(t *testing.T) {
 				}
 			}
 			request := Request{Store: cfg, BundleDirectory: writeBridgeBundle(t, f, []trustfixture.SignedRelease{a}, nil), Pinned: f.Pinned, Migrations: store.MigrationsFS, MigrationDirectory: "migrations/" + string(engine), Mode: Migrate, RootKey: bytes.Repeat([]byte{37}, crypto.KeySize)}
+			// An explicit no-op: the check is configured and nothing is revoked. It is
+			// installed before the source install, which succeeds on a bridge-free route.
+			lookups := 0
+			request.BridgeRevocation = func(context.Context, releasetrust.Snapshot) ([]releaseidentity.Digest, error) {
+				lookups++
+				return nil, nil
+			}
 			if _, err := run(t.Context(), request, a.Material.Compatibility, upgrade.Production, verifyFor(a.Identity)); err != nil {
 				t.Fatal(err)
 			}
@@ -106,12 +113,8 @@ func TestRecoveryBridgeRefusalsLeaveTheInstallationUnchanged(t *testing.T) {
 			if err != nil || wantControl.Applied.Release != a.Identity || wantControl.Maintenance {
 				t.Fatalf("source release must be installed and healthy: %+v %v", wantControl, err)
 			}
-
-			// An explicit no-op: the check is configured and nothing is revoked.
-			lookups := 0
-			request.BridgeRevocation = func(context.Context, releasetrust.Snapshot) ([]releaseidentity.Digest, error) {
-				lookups++
-				return nil, nil
+			if lookups != 0 {
+				t.Fatalf("a successful route without a bridge must not consult the revocation list (%d lookups)", lookups)
 			}
 
 			// The statement is the exact source and target the gate would route between.
