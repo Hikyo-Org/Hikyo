@@ -17,6 +17,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/securefile"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
@@ -142,7 +143,7 @@ func (f *enrollmentFixture) enrollment() nativeEnrollment {
 			return nil
 		},
 		RootKey: func(string) ([]byte, error) { return bytes.Clone(f.root), nil },
-		Release: func(context.Context, hostupgrade.Config) (nativeInstalledRelease, error) {
+		Release: func(context.Context, hostupgrade.Config, releasetrust.ReleaseTrustSettings) (nativeInstalledRelease, error) {
 			f.downloads++
 			if f.failRelease != nil {
 				return nativeInstalledRelease{}, f.failRelease

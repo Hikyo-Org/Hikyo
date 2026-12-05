@@ -3,10 +3,8 @@
 import * as z from 'zod';
 
 /**
- * Omit the body or both fields to generate six random words. Choose
- * either an explicit nonempty custom password/phrase, preserved exactly,
- * or a generated word count. Case and whitespace are significant.
- * Custom secrets are bounded to 4096 UTF-8 bytes by the service.
+ * Omit the body or send an empty object: protocol v2 generates a 256-bit
+ * pairing code. The v1 choices `phrase` and `word_count` are refused.
  *
  */
 export const zPrepareRemotePairingRequest = z.object({
@@ -14,12 +12,18 @@ export const zPrepareRemotePairingRequest = z.object({
     word_count: z.int().gte(1).lte(128).optional()
 });
 
+/**
+ * The generated pairing code is returned once, in `phrase`.
+ */
 export const zRemotePairingPrepared = z.object({
     phrase: z.string().min(1).max(4096),
     requester_state: z.string().min(1).max(65536),
     expires_at: z.iso.datetime()
 });
 
+/**
+ * `phrase` carries the pairing code the requesting instance generated. A code opens one invitation.
+ */
 export const zCreateRemotePairingInviteRequest = z.object({
     phrase: z.string().min(1).max(4096),
     label: z.string().min(1).max(200),
@@ -64,6 +68,16 @@ export const zFinishRemotePairingRequest = z.object({
     exchange: z.string().min(1).max(256),
     client_message: z.string().min(1).max(16384),
     proof: z.string().min(1).max(8192)
+});
+
+export const zRedeemRemotePairingRequest = z.object({
+    invite_capability: z.string().min(1).max(256),
+    client_mac: z.string().length(43)
+});
+
+export const zRemotePairingRedeemed = z.object({
+    connection_id: z.string().min(1).max(128),
+    server_mac: z.string().length(43)
 });
 
 export const zRemotePairingInviteList = z.object({
@@ -1714,7 +1728,9 @@ export const zWhoAmI = z.object({
     session: zSession,
     principal: zPrincipal,
     capabilities: zPrincipalCapabilities,
-    enrolment_required: z.boolean().optional()
+    enrolment_required: z.boolean().optional(),
+    instance_authority_withheld: z.string().optional(),
+    instance_step_up_passkey: z.boolean().optional()
 });
 
 export const zRecoveryCodesResult = z.object({
@@ -4763,7 +4779,8 @@ export const zDirectoryListing = z.object({
     version: z.string().max(64),
     orgs: z.array(zDirectoryOrg).max(1000),
     org_count: z.int().gte(0),
-    project_count: z.int().gte(0)
+    project_count: z.int().gte(0),
+    pairing_proof: z.string().max(64).optional()
 });
 
 /**
@@ -8443,6 +8460,13 @@ export const zFinishRemotePairingBody = zFinishRemotePairingRequest;
  * Pairing operation completed.
  */
 export const zFinishRemotePairingResponse = zRemotePairingFinished;
+
+export const zRedeemRemotePairingBody = zRedeemRemotePairingRequest;
+
+/**
+ * The invitation was redeemed.
+ */
+export const zRedeemRemotePairingResponse = zRemotePairingRedeemed;
 
 /**
  * The served listing.

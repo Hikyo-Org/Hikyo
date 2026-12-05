@@ -160,6 +160,20 @@ func TestCommandEnvOverridesTheInheritedEnvironment(t *testing.T) {
 	}
 }
 
+// Compose lets a shell variable, even an empty one, override --env-file.
+func TestCommandNeverInheritsReleaseTrust(t *testing.T) {
+	t.Setenv("HIKYO_RELEASE_TRUST", "")
+	t.Setenv("HIKYO_PQ_ROOT_SHA256", "inherited")
+	t.Setenv("HIKYO_RELEASE_TRUST_STATE", "kept")
+	script := `printf %s "${HIKYO_RELEASE_TRUST-unset} ${HIKYO_PQ_ROOT_SHA256-unset} ${HIKYO_RELEASE_TRUST_STATE-unset}"`
+	for _, added := range [][]string{nil, {"HIKYO_SERVER_IMAGE=probe"}} {
+		out, err := CommandRunner{}.Run(t.Context(), Command{Path: "/bin/sh", Args: []string{"-c", script}, Env: added})
+		if err != nil || string(out) != "unset unset kept" {
+			t.Fatalf("release trust reached the child: %q %v", out, err)
+		}
+	}
+}
+
 func TestComposeEnvironmentValuesCoverDotenvForms(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "install.env")
 	content := "# NOTE=comment\nexport A=plainvalue\nB=\"quoted value\"\nC=\nD=abc\nE=inline-value # note\nF: colon-value\nG=\"esc\\\"aped\"\nH=\"first\nsecond-line\"\nI=\"tab\\tcr\\rbell\\a\\b\\f\\vend\"\n"

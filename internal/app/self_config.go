@@ -97,9 +97,12 @@ func bootNodeConfiguration(cfg *config.Config, coordinator *service.SelfConfig, 
 		// transport profile is a security property that must not be weakened on
 		// this path: carry it so a node that cannot serve strict refuses to boot
 		// instead of serving the seed's compat.
-		adopted := owner[config.TLSProfileKey]
+		// An absent adopted profile is carried as absent, so the install
+		// default decides rather than the seed.
+		adopted, selected := owner[config.TLSProfileKey]
 		owner = baseline.OwnerValues()
-		if adopted != "" {
+		delete(owner, config.TLSProfileKey)
+		if selected {
 			owner[config.TLSProfileKey] = adopted
 		}
 		effective, err = config.ApplyManagedOwnerAndNodeValues(cfg, owner, node)

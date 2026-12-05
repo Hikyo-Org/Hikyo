@@ -387,6 +387,33 @@ A failed command's bounded, scrubbed stderr reaches the error and so the journal
 URL-embedded and long token-shaped values, but it is a filter rather than a proof,
 so keep journal access limited to administrators.
 
+### Release trust for the coordinator
+
+The coordinator applies [release trust](manual-upgrades.md#release-trust-gate) to
+every release it prepares. Where it reads the settings depends on the kind:
+
+- Native: the managed server's environment file.
+- Compose: the configured `environment_file`, `/etc/hikyo/install.env` here. The
+  shipped `compose.yaml` forwards the same values to the server container. With a
+  pinned root, mount its directory and the evidence directory into the container
+  read-only at the identical paths. Refresh `/etc/hikyo/compose.yaml` from this
+  recipe if you installed an earlier copy.
+- ECS and a Kubernetes coordinator on a separate host: its own environment. The
+  shipped unit loads `/etc/hikyo/security-maintenance.env`. The file must be owned
+  by root with mode 0600, or updates are refused. It is for these two
+  coordinators only: a native or Compose coordinator refuses to prepare a release
+  when its own environment sets any release trust variable, and Compose commands
+  never inherit them.
+  Updates are refused until `HIKYO_RELEASE_TRUST` is set there or a PQ root is
+  pinned; `compat` must be stated. Set the server's settings separately. When you
+  run `enroll`, `run` or the install script by hand, pass the same variables
+  through `sudo`.
+- In the cluster from the chart: the pod environment. The chart sets none, so it
+  runs `compat`.
+
+`security-maintenance run` logs a warning while the posture is `compat` or cannot
+be read.
+
 ## Direct singleton Kubernetes/PostgreSQL
 
 Keep the existing unattended enrollment, separate live/scratch PostgreSQL
@@ -599,6 +626,12 @@ A failure to copy is logged and never fails the run.
 
 ### On a separate host with a kubeconfig
 
+First state the coordinator's
+[release trust](#release-trust-for-the-coordinator) in
+`/etc/hikyo/security-maintenance.env`. Updates are refused without it, including
+on a coordinator enrolled before this requirement: add the file and refresh the
+installed unit.
+
 Keep a separate protected kubeconfig with a fixed context, namespace and Deployment
 and staging Pod name in the configuration. Do not put that
 kubeconfig/token in the server container. This mode has no CronJob to follow and no
@@ -684,6 +717,12 @@ warning when it kept an image other than the requested one, and
   application refuses and the next run prepares again.
 
 ## ECS/Fargate singleton/PostgreSQL
+
+Before anything else, state the coordinator's
+[release trust](#release-trust-for-the-coordinator) in
+`/etc/hikyo/security-maintenance.env`. Updates are refused without it, including
+on a coordinator enrolled before this requirement: add the file and refresh the
+installed unit.
 
 The [ECS configuration](../../install/security-maintenance/ecs.json.example)
 contains illustrative resource identifiers and a service-creation timestamp.

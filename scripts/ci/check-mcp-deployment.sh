@@ -25,8 +25,8 @@ command -v python3 >/dev/null 2>&1 || fail "python3 is required"
 python3 -c 'import yaml' >/dev/null 2>&1 || fail "python3 with PyYAML is required"
 command -v openssl >/dev/null 2>&1 || fail "openssl is required"
 
-touch "$tmp/root-key" "$tmp/tls-cert" "$tmp/tls-key"
-chmod 600 "$tmp/root-key" "$tmp/tls-key"
+touch "$tmp/root-key" "$tmp/tls-cert" "$tmp/tls-key" "$tmp/backend-cert" "$tmp/backend-key"
+chmod 600 "$tmp/root-key" "$tmp/tls-key" "$tmp/backend-key"
 chmod 644 "$tmp/tls-cert"
 export HIKYO_IMAGE='ghcr.io/hikyo-org/hikyo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 export HIKYO_DB='postgres://hikyo@database:5432/hikyo'
@@ -35,6 +35,9 @@ export HIKYO_COMPOSE_SUBNET='172.30.0.0/24'
 export HIKYO_ROOT_KEY_FILE="$tmp/root-key"
 export HIKYO_TLS_CERT_FILE="$tmp/tls-cert"
 export HIKYO_TLS_KEY_FILE="$tmp/tls-key"
+export HIKYO_BACKEND_TLS_CA_FILE="$tmp/backend-cert"
+export HIKYO_BACKEND_TLS_CERT_FILE="$tmp/backend-cert"
+export HIKYO_BACKEND_TLS_KEY_FILE="$tmp/backend-key"
 mkdir -p "$tmp/public/bundle" "$tmp/installation"
 chmod 700 "$tmp/installation"
 touch "$tmp/public/operator.pub" "$tmp/public/bundle/index.json"
@@ -118,6 +121,9 @@ want_environment = {
     "HIKYO_EXTERNAL_ORIGIN": "https://hikyo.example.com",
     "HIKYO_MCP_ALLOWED_ORIGINS": "",
     "HIKYO_MCP_ENABLED": "true",
+    "HIKYO_TLS_CERT_FILE": "/run/hikyo-root-key/backend.crt",
+    "HIKYO_TLS_KEY_FILE": "/run/hikyo-root-key/backend.key",
+    "HIKYO_TLS_PROFILE": "strict",
     "HIKYO_TRUSTED_PROXY_CIDRS": "172.30.0.0/24",
     "HIKYO_UPGRADE_BUNDLE": "/run/hikyo-upgrade/bundle",
     "HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY": "/run/hikyo-upgrade/operator.pub",
@@ -132,7 +138,10 @@ if environment != want_environment:
 if hikyo.get("stop_grace_period") != "30s":
     fail("Hikyo stop_grace_period must remain 30s")
 if root_key_stage.get("command") != [
-    "sh", "-ceu", "install -m 0400 -o 65532 -g 65532 /run/secrets/hikyo-root-key /staged/root-key",
+    "sh", "-ceu",
+    "install -m 0400 -o 65532 -g 65532 /run/secrets/hikyo-root-key /staged/root-key; "
+    "install -m 0444 /run/secrets/backend-cert /staged/backend.crt; "
+    "install -m 0400 -o 65532 -g 65532 /run/secrets/backend-key /staged/backend.key",
 ]:
     fail("root-key staging must install an owner-only file for the nonroot Hikyo process")
 if hikyo.get("depends_on", {}).get("root-key-stage", {}).get("condition") != "service_completed_successfully":
@@ -163,7 +172,14 @@ required = [
     r"(?m)^\s*listen 443 ssl;$",
     r"(?m)^\s*location ~ \^/mcp\(/codex\)\?\$ \{$",
     r"(?m)^\s*client_max_body_size 256k;$",
-    r"(?m)^\s*proxy_pass http://hikyo_backend;$",
+    r"(?m)^\s*ssl_protocols TLSv1\.3;$",
+    r"(?m)^\s*ssl_ecdh_curve X25519MLKEM768;$",
+    r"(?m)^\s*proxy_pass https://hikyo_backend;$",
+    r"(?m)^\s*proxy_ssl_protocols TLSv1\.3;$",
+    r"(?m)^\s*proxy_ssl_conf_command Groups X25519MLKEM768;$",
+    r"(?m)^\s*proxy_ssl_verify on;$",
+    r"(?m)^\s*proxy_ssl_verify_depth 4;$",
+    r"(?m)^\s*proxy_ssl_name hikyo;$",
     r"(?m)^\s*proxy_set_header Host \$host;$",
     r"(?m)^\s*proxy_set_header X-Forwarded-Host \$host;$",
     r"(?m)^\s*proxy_set_header X-Forwarded-Proto https;$",
@@ -180,7 +196,9 @@ if re.search(r"(?i)\b(ip_hash|sticky|session_affinity|proxy_cookie_path)\b", pro
     fail("proxy must not configure session stickiness")
 if re.search(r"(?m)^\s*(limit_except|deny)\b", proxy):
     fail("proxy must pass methods through so Hikyo owns the exact 405 response")
-if "proxy_pass http://hikyo_backend/" in proxy:
+if len(re.findall(r"(?m)^\s*ssl_ecdh_curve\b", proxy)) != 1:
+    fail("proxy must set exactly one client-leg curve list")
+if "proxy_pass https://hikyo_backend/" in proxy:
     fail("proxy_pass must preserve the exact /mcp path")
 PY
 
@@ -189,6 +207,8 @@ proxy_image=$(python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]
 docker volume create "$stage_volume" >/dev/null
 docker run --rm \
 	-v "$tmp/root-key:/run/secrets/hikyo-root-key:ro" \
+	-v "$tmp/backend-cert:/run/secrets/backend-cert:ro" \
+	-v "$tmp/backend-key:/run/secrets/backend-key:ro" \
 	-v "$stage_volume:/staged" \
 	"$stage_image" sh -ceu \
 	'install -m 0400 -o 65532 -g 65532 /run/secrets/hikyo-root-key /staged/root-key; test "$(stat -c "%a %u %g" /staged/root-key)" = "400 65532 65532"; cmp /run/secrets/hikyo-root-key /staged/root-key' \
@@ -201,6 +221,7 @@ docker run --rm --add-host hikyo:127.0.0.1 \
 	-v "$proxy:/etc/nginx/nginx.conf:ro" \
 	-v "$tmp/tls-cert:/run/secrets/tls-cert:ro" \
 	-v "$tmp/tls-key:/run/secrets/tls-key:ro" \
+	-v "$tmp/tls-cert:/run/secrets/backend-ca:ro" \
 	"$proxy_image" nginx -t >/dev/null
 
 printf 'MCP deployment check: digest-pinned Compose, init, and exact HTTPS proxy contract passed\n'

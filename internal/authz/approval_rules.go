@@ -34,7 +34,7 @@ func (a *TxAuthorizer) CallerHoldsApprovalKeys(ctx context.Context, caller Ident
 	if err != nil {
 		return false, err
 	}
-	grants, err := a.r.Grants(ctx, caller.Principal)
+	grants, err := a.callerGrants(ctx, caller)
 	if err != nil {
 		return false, err
 	}

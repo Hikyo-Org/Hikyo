@@ -2,7 +2,7 @@
 
 `check-config-rollout-kind.py` runs the actual server and executor from one
 candidate binary in a dedicated local, single-node Kubernetes 1.36 kind cluster.
-It requires Docker, kind, kubectl, Helm, OpenSSL, Python 3 and the repository Go
+It requires Docker, kind, kubectl, Helm, OpenSSL 3.5 or newer (for the ML-DSA-65 authority key), Python 3 and the repository Go
 version. Python uses only its standard library. No production credentials or
 resources participate.
 

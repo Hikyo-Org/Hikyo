@@ -537,7 +537,7 @@ func (s *Projects) Create(ctx context.Context, actor Actor, org domain.OrgID, na
 		if err != nil {
 			return err
 		}
-		if err := refuseProjectAboveAllProjectsRules(ctx, az, caller.Principal, org); err != nil {
+		if err := refuseProjectAboveAllProjectsRules(ctx, az, caller, org); err != nil {
 			return err
 		}
 		if err := r.Projects().Create(ctx, p, proj); err != nil {
@@ -656,7 +656,7 @@ func (s *Projects) Delete(ctx context.Context, actor Actor, scope domain.Scope) 
 		if err != nil {
 			return err
 		}
-		if err := refuseLastProjectUnderAllProjectsRules(ctx, az, caller.Principal, scope); err != nil {
+		if err := refuseLastProjectUnderAllProjectsRules(ctx, az, caller, scope); err != nil {
 			return err
 		}
 		if err := releaseProjectRules(ctx, r, az, p, caller.Principal, scope); err != nil {
@@ -688,7 +688,7 @@ var ErrLastProjectUnderAllProjectsRules = fmt.Errorf("%w: service: the organisat
 // the count. Rule ids are membership information (rule.list-org), so only a
 // caller who also manages the org's members, and can revoke them, is told
 // which rules block the deletion.
-func refuseLastProjectUnderAllProjectsRules(ctx context.Context, az *authz.TxAuthorizer, caller domain.PrincipalID, scope domain.Scope) error {
+func refuseLastProjectUnderAllProjectsRules(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope) error {
 	projects, err := az.LockOrgProjectsForDelete(ctx, scope.Org)
 	if err != nil {
 		return err
@@ -704,9 +704,9 @@ func refuseLastProjectUnderAllProjectsRules(ctx context.Context, az *authz.TxAut
 	for i, r := range rules {
 		ids[i] = r.ID
 	}
-	// Post-authorization (OpProjectDelete), so the raw grant rows only choose
-	// how much the refusal says.
-	rows, err := az.GrantRowsForPrincipal(ctx, caller)
+	// Post-authorization (OpProjectDelete), so the grant rows only choose how
+	// much the refusal says.
+	rows, err := az.CallerGrantRows(ctx, caller)
 	if err != nil {
 		return err
 	}
@@ -730,7 +730,7 @@ var ErrProjectAboveAllProjectsRules = fmt.Errorf("%w: service: another project w
 // write transactions are also SERIALIZABLE, which covers the inserted row.
 // Project creations in one org therefore serialize, an accepted cost for a
 // rare administrative write.
-func refuseProjectAboveAllProjectsRules(ctx context.Context, az *authz.TxAuthorizer, caller domain.PrincipalID, org domain.OrgID) error {
+func refuseProjectAboveAllProjectsRules(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, org domain.OrgID) error {
 	projects, err := az.LockOrgProjectsForDelete(ctx, org)
 	if err != nil {
 		return err
@@ -748,9 +748,9 @@ func refuseProjectAboveAllProjectsRules(ctx context.Context, az *authz.TxAuthori
 	if len(blocking) == 0 {
 		return nil
 	}
-	// Post-authorization (OpProjectCreate), so the raw grant rows only choose
-	// how much the refusal says.
-	rows, err := az.GrantRowsForPrincipal(ctx, caller)
+	// Post-authorization (OpProjectCreate), so the grant rows only choose how
+	// much the refusal says.
+	rows, err := az.CallerGrantRows(ctx, caller)
 	if err != nil {
 		return err
 	}

@@ -139,6 +139,9 @@ func (i *Installer) prepareNightly(ctx context.Context, status updatecheck.Statu
 	if (expected == nil && known.Release.Sequence > identity.Sequence) || (known.Release.Sequence == identity.Sequence && known.Release != identity) {
 		return errors.New("selfupdate: nightly rollback or equivocation refused")
 	}
+	if err := i.admitStaged(stage, snapshot, material, release); err != nil {
+		return err
+	}
 	if err := filedurability.SyncDirectory(stage); err != nil {
 		return err
 	}

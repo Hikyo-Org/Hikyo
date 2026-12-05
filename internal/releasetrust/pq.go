@@ -2,13 +2,13 @@ package releasetrust
 
 // PQ-capable trust form (#1132, DEC-02, DEC-03, DEC-07, DEC-14).
 //
-// This file holds readers and verifiers only. No install, update or startup
-// path calls it, no signer exists, and nothing requires a PQ signature: the v1
-// documents, their decode, `Snapshot.Digest()` and `SnapshotFloor` are
-// byte-identical to before. A reader that exists and is not required is the
-// whole goal. `parsePinnedKey` is deliberately not widened: its callers are
-// classical operator and primary-key surfaces (E-16), and ML-DSA is reachable
-// only through the new schema identifiers below.
+// This file holds readers and verifiers only; no signer exists. Install, update
+// and startup paths require them once the operator pins a PQ root (see
+// pq_policy.go). The v1 documents, their decode, `Snapshot.Digest()` and
+// `SnapshotFloor` are byte-identical to before. `parsePinnedKey` is deliberately
+// not widened: its callers are classical operator and primary-key surfaces
+// (E-16), and ML-DSA and SLH-DSA are reachable only through the schema
+// identifiers below.
 
 import (
 	"bytes"
@@ -29,6 +29,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/cloudflare/circl/sign/slhdsa"
 )
 
 const (
@@ -39,14 +40,20 @@ const (
 	PQKeysetSchema       = "hikyo.dev/pq-release-keys/v1"
 
 	// AlgorithmECDSAP256 is the existing P-256 recovery key; AlgorithmMLDSA65 is
-	// DEC-02. The set is closed: ML-DSA-44/87, SLH-DSA, RSA and Ed25519 are not
-	// accepted in the PQ-capable form.
-	AlgorithmECDSAP256 = "ecdsa-p256-sha256"
-	AlgorithmMLDSA65   = "mldsa65"
+	// DEC-02. AlgorithmSLHDSA128s (DEC-02 amended) is the long-lived root key: a
+	// member of the recovery set and of every release manifest set. Keysets
+	// cannot delegate it. The set is closed: ML-DSA-44/87,
+	// other SLH-DSA parameter sets, RSA and Ed25519 are not accepted.
+	AlgorithmECDSAP256  = "ecdsa-p256-sha256"
+	AlgorithmMLDSA65    = "mldsa65"
+	AlgorithmSLHDSA128s = "slh-dsa-sha2-128s"
 
 	mldsa65SignatureSize = 3309
-	pqSetMaxBytes        = 64 << 10
-	pqMaxSignatures      = 4
+	slhdsaSignatureSize  = 7856
+	// A full recovery set (all three algorithms) is about 15.4 KiB of JSON, so
+	// both bounds still hold with room to spare.
+	pqSetMaxBytes   = 64 << 10
+	pqMaxSignatures = 4
 )
 
 // Closed error classes (profiles.md, DEC-09). Detail text never carries key,
@@ -120,6 +127,28 @@ type pqKey struct {
 	id        string // "<algorithm>:" + hex SHA-256 over LP(domain) LP(algorithm) LP(SPKI DER)
 	ecdsa     *ecdsa.PublicKey
 	mldsa     *mldsa.PublicKey
+	slhdsa    *slhdsa.PublicKey
+}
+
+// slhdsaSPKIPrefix is the whole DER of a SubjectPublicKeyInfo for
+// id-slh-dsa-sha2-128s (RFC 9909) up to the 32-byte raw key: parameters are
+// absent and every length is fixed, so an exact prefix is the canonical form.
+// crypto/x509 does not parse this algorithm.
+var slhdsaSPKIPrefix = []byte{0x30, 0x30, 0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x14, 0x03, 0x21, 0x00}
+
+const slhdsaPublicKeySize = 32
+
+func parseSLHDSASPKI(der []byte) (*slhdsa.PublicKey, bool) {
+	raw, ok := bytes.CutPrefix(der, slhdsaSPKIPrefix)
+	if !ok || len(raw) != slhdsaPublicKeySize {
+		return nil, false
+	}
+	key := &slhdsa.PublicKey{ID: slhdsa.SHA2_128s}
+	return key, key.UnmarshalBinary(raw) == nil
+}
+
+func verifySLHDSA(key *slhdsa.PublicKey, message, signature, context []byte) bool {
+	return slhdsa.Verify(key, slhdsa.NewMessage(message), signature, context)
 }
 
 func lp(buf *bytes.Buffer, value []byte) {
@@ -147,28 +176,16 @@ func parsePQKey(algorithm string, publicKeyPEM []byte) (pqKey, error) {
 		!bytes.Equal(bytes.TrimSpace(publicKeyPEM), bytes.TrimSpace(pem.EncodeToMemory(block))) {
 		return pqKey{}, pqErr(ErrPQMalformed, "public key PEM")
 	}
-	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
-	if err != nil {
-		return pqKey{}, pqErr(ErrPQMalformed, "public key encoding")
-	}
 	key := pqKey{algorithm: algorithm}
-	switch public := parsed.(type) {
-	case *ecdsa.PublicKey:
-		if algorithm != AlgorithmECDSAP256 || public.Curve != elliptic.P256() {
+	canonical := block.Bytes
+	if algorithm == AlgorithmSLHDSA128s {
+		public, ok := parseSLHDSASPKI(block.Bytes)
+		if !ok {
 			return pqKey{}, pqErr(ErrPQScope, "key does not match its declared algorithm")
 		}
-		key.ecdsa = public
-	case *mldsa.PublicKey:
-		if algorithm != AlgorithmMLDSA65 || public.Parameters() != mldsa.MLDSA65() {
-			return pqKey{}, pqErr(ErrPQScope, "key does not match its declared algorithm")
-		}
-		key.mldsa = public
-	default:
-		return pqKey{}, pqErr(ErrPQUnsupported, "public key algorithm")
-	}
-	canonical, err := x509.MarshalPKIXPublicKey(parsed)
-	if err != nil || !bytes.Equal(canonical, block.Bytes) {
-		return pqKey{}, pqErr(ErrPQMalformed, "public key is not canonical")
+		key.slhdsa = public
+	} else if err := key.parseX509(block.Bytes); err != nil {
+		return pqKey{}, err
 	}
 	var input bytes.Buffer
 	lp(&input, []byte("hikyo/release-trust/key-id/v1"))
@@ -177,6 +194,33 @@ func parsePQKey(algorithm string, publicKeyPEM []byte) (pqKey, error) {
 	sum := sha256.Sum256(input.Bytes())
 	key.id = algorithm + ":" + hex.EncodeToString(sum[:])
 	return key, nil
+}
+
+// parseX509 fills an ECDSA P-256 or ML-DSA-65 key from canonical SPKI DER.
+func (key *pqKey) parseX509(der []byte) error {
+	parsed, err := x509.ParsePKIXPublicKey(der)
+	if err != nil {
+		return pqErr(ErrPQMalformed, "public key encoding")
+	}
+	switch public := parsed.(type) {
+	case *ecdsa.PublicKey:
+		if key.algorithm != AlgorithmECDSAP256 || public.Curve != elliptic.P256() {
+			return pqErr(ErrPQScope, "key does not match its declared algorithm")
+		}
+		key.ecdsa = public
+	case *mldsa.PublicKey:
+		if key.algorithm != AlgorithmMLDSA65 || public.Parameters() != mldsa.MLDSA65() {
+			return pqErr(ErrPQScope, "key does not match its declared algorithm")
+		}
+		key.mldsa = public
+	default:
+		return pqErr(ErrPQUnsupported, "public key algorithm")
+	}
+	canonical, err := x509.MarshalPKIXPublicKey(parsed)
+	if err != nil || !bytes.Equal(canonical, der) {
+		return pqErr(ErrPQMalformed, "public key is not canonical")
+	}
+	return nil
 }
 
 // pqRequired is one member of a verifier-held required set. The slice order is
@@ -262,7 +306,7 @@ func parsePQSet(raw []byte) (map[string]PQSignature, error) {
 	}
 	byAlgorithm := make(map[string]PQSignature, len(set.Signatures))
 	for _, signature := range set.Signatures {
-		if signature.Algorithm != AlgorithmECDSAP256 && signature.Algorithm != AlgorithmMLDSA65 {
+		if signature.Algorithm != AlgorithmECDSAP256 && signature.Algorithm != AlgorithmMLDSA65 && signature.Algorithm != AlgorithmSLHDSA128s {
 			return nil, pqErr(ErrPQUnsupported, "signature algorithm")
 		}
 		if _, dup := byAlgorithm[signature.Algorithm]; dup {
@@ -316,6 +360,13 @@ func verifyPQSet(pin PQPin, required []pqRequired, binding PQBinding, payload [s
 			if mldsa.Verify(member.key.mldsa, message, decoded, &mldsa.Options{Context: pqLabel(binding.Kind)}) != nil {
 				return pqErr(ErrPQSignature, member.algorithm)
 			}
+		case AlgorithmSLHDSA128s:
+			if len(decoded) != slhdsaSignatureSize {
+				return pqErr(ErrPQBound, "SLH-DSA-SHA2-128s signature size")
+			}
+			if !verifySLHDSA(member.key.slhdsa, message, decoded, []byte(pqLabel(binding.Kind))) {
+				return pqErr(ErrPQSignature, member.algorithm)
+			}
 		case AlgorithmECDSAP256:
 			if len(decoded) > 80 {
 				return pqErr(ErrPQBound, "ECDSA signature size")
@@ -324,6 +375,8 @@ func verifyPQSet(pin PQPin, required []pqRequired, binding PQBinding, payload [s
 			if !ecdsa.VerifyASN1(member.key.ecdsa, digest[:], decoded) {
 				return pqErr(ErrPQSignature, member.algorithm)
 			}
+		default:
+			return pqErr(ErrPQUnsupported, member.algorithm)
 		}
 	}
 	return nil

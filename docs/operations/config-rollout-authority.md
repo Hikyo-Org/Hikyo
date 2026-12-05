@@ -1,10 +1,12 @@
 # Configuration rollout authority: enrollment, rotation and retirement
 
 This runbook covers the authority that signs managed configuration rollout
-commands and the controller that trusts it. It adds an opt-in strict profile
-with ML-DSA-65 signatures. Existing enrollments are unchanged: without the
-`authority` object in the enrollment they keep one Ed25519 key and the v1
-command bytes, byte for byte.
+commands and the controller that trusts it. The chart enrolls the strict profile
+(Ed25519 and ML-DSA-65, both required) by default
+([DEC-28](../adr/post-quantum-migration.md#worst-case-amendments-2026-12-04)).
+An enrollment without the `authority` object keeps one Ed25519 key and the v1
+command bytes, byte for byte. That is the compatibility profile, and the chart
+renders it only when you declare it.
 
 What was checked, at the candidate named in the
 [handoff](../handoff/1131-rollout-trust.md): the controller, server and mailbox
@@ -48,7 +50,7 @@ required), with the trust anchor installed by you. Exceptions: E-11, E-14, E-15.
 
 | Profile | Enrollment `authority` | `authority.pub` and signer file | Command bytes |
 | --- | --- | --- | --- |
-| Compatibility (default) | absent | one Ed25519 key | unchanged v1 |
+| Compatibility (`rollout.authority.compat: true`) | absent | one Ed25519 key | unchanged v1 |
 | Strict, dual window | `required: [ed25519, mldsa65]` | both keys | v2, two signatures |
 | Strict, PQ-only | `required: [mldsa65]` | the ML-DSA-65 key only | v2, one signature |
 
@@ -67,6 +69,43 @@ Reproduce with:
 ```sh
 go test -run '^$' -bench BenchmarkSignAndVerify -benchmem ./internal/configrollout/
 ```
+
+## New enrollments and existing compatibility enrollments
+
+**A new enrollment** has no journal entry to carry across, so enroll strict from
+the start: generate both keys (OpenSSL 3.5 or newer). Create the Ed25519 pair
+with these commands and the ML-DSA-65 pair as in step 1 below:
+
+```sh
+umask 077
+openssl genpkey -algorithm ED25519 -out authority-ed25519.key
+openssl pkey -in authority-ed25519.key -pubout -out authority-ed25519.pub
+```
+
+Then follow steps 2 to 4 and set `rollout.authority.keyIDs`. `generation` and
+`required` already default to `1` and `[ed25519, mldsa65]`. Without `keyIDs` the
+chart refuses to render.
+
+**An existing Ed25519-only enrollment** must set this before the next
+`helm upgrade` or `helm template`, or the chart refuses to render:
+
+```yaml
+rollout:
+  authority:
+    compat: true
+```
+
+It renders the same enrollment as before. Nothing switches in band: the only way
+to strict is the re-enrollment below, run by an operator (DEC-20). While an
+enrollment stays on compatibility, the server and the controller log a warning at
+startup. Each server boot also writes one `config_rollout.authority_compat` event
+to the instance audit trail, with `owner_instance_id` and `enrollment_id`; the
+server refuses to start if it cannot write it. The controller has no datastore
+and only logs. DEC-05 (amended) allows 180 days from the first release containing this
+change. That date is not known yet, so the build carries **2027-06-02** (180 days
+from 2026-12-04), which can only be early. From that date instance
+diagnostics also report a `rollout-authority` finding with severity `warn`,
+marked degraded. Compatibility keeps working after that date.
 
 ## Read this first: what a re-enrollment cannot carry across
 
@@ -176,6 +215,7 @@ ROLLOUT="$FULLNAME-rollout"
        ...ML-DSA-65...
        -----END PUBLIC KEY-----
      authority:
+       compat: false
        generation: 1
        required: [ed25519, mldsa65]
        keyIDs: ["ed25519-sha256:<64 hex>", "mldsa65-sha256:<64 hex>"]
@@ -211,7 +251,7 @@ ROLLOUT="$FULLNAME-rollout"
    and decode it with `jq`. Expect exactly your namespace and the generation you
    set (`none` when the chart renders the compatibility profile). Checked on
    fixture renders with `--namespace ns --kube-version v1.36.1`, which printed
-   `ns` and `none` for the default profile and `ns` and `2` for generation 2:
+   `ns` and `none` for the compatibility profile and `ns` and `2` for generation 2:
 
    ```sh
    sed -n 's/^  enrollment\.json: //p' rollout-custody.yaml |
