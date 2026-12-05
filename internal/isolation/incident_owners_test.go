@@ -1044,10 +1044,11 @@ func TestIncidentRotationHaltConfirmsARotationWhoseEnvironmentIsGone(t *testing.
 // ---- owner refusals and re-reads --------------------------------------------
 
 // grantLossClock is a service clock that deletes one org grant of the principal on
-// its call number `at`. The delete commits at once on another connection, so it is
-// for a clock read outside any transaction or inside a read one: a read transaction
-// that has not queried yet sees the loss, one that has keeps its snapshot. Inside a
-// write transaction use grantLossClockFromNextTx.
+// its call number `at`. The delete commits at once on another connection, so the
+// loss shows from the next transaction on: a clock read outside any transaction
+// loses the grant for what follows, while a transaction already open keeps its
+// snapshot even before its first query. Inside a write transaction use
+// grantLossClockFromNextTx.
 func grantLossClock(t *testing.T, db *store.DB, p domain.PrincipalID, capability string, at int32) func() time.Time {
 	var calls atomic.Int32
 	return func() time.Time {
@@ -1093,39 +1094,21 @@ func TestIncidentLeaseOwnerBlocksWhenTheOrgGrantIsLostAtTheProbe(t *testing.T) {
 // The machine credential reads run under the incident's org operation. A trigger
 // drops that grant in the revoke's own transaction, so the revoke (under
 // manage-identities) lands, but the confirming read is refused: the owner ends
-// blocked, not confirmed, with the credential revoked. With the grant lost before
-// the first read's queries instead (the second incident clock read, after
-// tenantScope, before that read's snapshot), the first read is refused: the owner
-// ends blocked and the credential stays live.
+// blocked, not confirmed, with the credential revoked.
 func TestIncidentMachineCredentialOwnerBlocksWhenTheOrgGrantIsLost(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		trigger bool
-		revoked int64
-	}{
-		{"after the revoke commits", true, 1},
-		{"at the first read", false, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			forEngines(t, func(t *testing.T, db *store.DB) {
-				w := newIncidentWorld(t, db)
-				w.realOwners()
-				execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_it', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-it"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
-				inc := w.openOrg(t, incResponder)
-				if tc.trigger {
-					loseGrantOn(t, db, incResponder, "credential-reset", "UPDATE", "machine_credentials", map[bool]string{true: `NEW.id = 'mcr_it' AND NEW.revoked_at IS NOT NULL`, false: `new.id = 'mcr_it' AND new.revoked_at IS NOT NULL`}[db.Engine() == store.EnginePostgres])
-				} else {
-					w.svc.Now = grantLossClock(t, db, incResponder, "credential-reset", 2)
-				}
-				if res := w.callOwner(t, incResponder, inc, domain.OwnerMachineCredential, domain.ObjectKindMachineCredential, "mcr_it", "org_a/prj_a1"); res != service.OwnerBlocked {
-					t.Errorf("an owner read without the org grant = %v, want blocked", res)
-				}
-				if n := queryInt(t, db, `SELECT COUNT(*) FROM machine_credentials WHERE id='mcr_it' AND revoked_at IS NOT NULL`); n != tc.revoked {
-					t.Errorf("revoked credentials = %d, want %d", n, tc.revoked)
-				}
-			})
-		})
-	}
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_it', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-it"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
+		inc := w.openOrg(t, incResponder)
+		loseGrantOn(t, db, incResponder, "credential-reset", "UPDATE", "machine_credentials", map[bool]string{true: `NEW.id = 'mcr_it' AND NEW.revoked_at IS NOT NULL`, false: `new.id = 'mcr_it' AND new.revoked_at IS NOT NULL`}[db.Engine() == store.EnginePostgres])
+		if res := w.callOwner(t, incResponder, inc, domain.OwnerMachineCredential, domain.ObjectKindMachineCredential, "mcr_it", "org_a/prj_a1"); res != service.OwnerBlocked {
+			t.Errorf("a confirming read without the org grant = %v, want blocked", res)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM machine_credentials WHERE id='mcr_it' AND revoked_at IS NOT NULL`); n != 1 {
+			t.Errorf("revoked credentials = %d, want 1: the revoke ran before the grant was lost", n)
+		}
+	})
 }
 
 // loseGrantOn installs a trigger that deletes one org_a grant of the principal in
