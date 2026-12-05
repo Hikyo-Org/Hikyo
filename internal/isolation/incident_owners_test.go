@@ -1030,6 +1030,7 @@ func TestIncidentRotationHaltConfirmsARotationWhoseEnvironmentIsGone(t *testing.
 			t.Fatal(err)
 		}
 		const gone = "org_a/prj_a1/env_gone"
+		denials := grantDenials(t, db)
 		res, err := w.callOwnerErr(t, incResponder, acc.Incident.ID, domain.OwnerRotationHalt, domain.ObjectKindRotation, "rot_purged", gone)
 		if res != service.OwnerConfirmed || err != nil {
 			t.Errorf("a purged rotation of a deleted environment = %v, %v; want confirmed", res, err)
@@ -1037,6 +1038,45 @@ func TestIncidentRotationHaltConfirmsARotationWhoseEnvironmentIsGone(t *testing.
 		w.ownerRefusedNotFound(t, incResponder, acc.Incident.ID, domain.OwnerRotationHalt, domain.ObjectKindRotation, r.rot.ID, gone)
 		if r.state(t) != store.RotationStateActive {
 			t.Fatalf("a rotation named at a deleted environment changed: %q", r.state(t))
+		}
+		// The environment is resolved before the halt is authorized there, so a
+		// confirmed item carries no denial of the halt.
+		if n := grantDenials(t, db) - denials; n != 0 {
+			t.Errorf("settling a deleted environment recorded %d grant.denied events, want 0", n)
+		}
+	})
+}
+
+// grantDenials counts the grant.denied events on both audit trails.
+func grantDenials(t *testing.T, db *store.DB) int64 {
+	t.Helper()
+	return queryInt(t, db, `SELECT (SELECT COUNT(*) FROM audit_tenant_events WHERE type='grant.denied') + (SELECT COUNT(*) FROM audit_instance_events WHERE type='grant.denied')`)
+}
+
+// A rotation in the instance's protected self-config org. The halt is refused there
+// with the same masked not found as at a deleted environment, but the environment
+// resolves, so the refusal is a want of authority: the item is blocked and the
+// rotation stays active, never settled as absent. The account spans two orgs, so
+// the incident is the instance holder's, which the protected org does not refuse.
+func TestIncidentRotationHaltBlocksARotationInTheSelfConfigOrg(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		r := newRotationIncident(t, db)
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_rot_b', '`+string(alice)+`', 'read', 'org_b', `+ts+`)`)
+		v, err := r.w.svc.Open(t.Context(), r.w.as(incInstance), service.IncidentTarget{Kind: domain.IncidentScopeAccount, Principal: alice})
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := string(r.x.env)
+		execRaw(t, db, `INSERT INTO snapshots (id, org_id, project_id, environment_id, revision, schema_revision, published_by, published_at) `+
+			`SELECT 'snp_it_self_config', 'org_a', 'prj_a1', '`+env+`', COALESCE(MAX(revision), 0) + 1, 1, 'it-admin', `+ts+` FROM snapshots WHERE environment_id = '`+env+`'`)
+		execRaw(t, db, `INSERT INTO self_config_binding (id, owner_instance_id, adoption_key, adopted_by, org_id, project_id, environment_id, schema_version, generation, desired_revision, desired_snapshot_id, incarnation, created_at, updated_at) `+
+			`SELECT 1, 'it-owner', 'it-adoption', 'it-admin', org_id, project_id, environment_id, 1, 1, revision, id, 'it-incarnation', `+ts+`, `+ts+` FROM snapshots WHERE id = 'snp_it_self_config'`)
+		res, err := r.w.callOwnerErr(t, incInstance, v.Incident.ID, domain.OwnerRotationHalt, domain.ObjectKindRotation, r.rot.ID, r.scope())
+		if res != service.OwnerBlocked || err != nil {
+			t.Errorf("a rotation in the protected self-config org = %v, %v; want blocked", res, err)
+		}
+		if r.state(t) != store.RotationStateActive {
+			t.Errorf("a refused halt changed the rotation: %q", r.state(t))
 		}
 	})
 }

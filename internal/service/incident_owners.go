@@ -458,12 +458,19 @@ func (o *incidentOwners) rotationHalt(ctx context.Context, actor Actor, item aut
 		if w.scope.Env == "" {
 			return OwnerUnconfirmed, domain.ErrInvalid
 		}
-		// The halt's formula is the incident's own credential-reset atom, which inTx
-		// has just authorized, so a not found here is an environment that no longer
-		// resolves (a rotation purged with it): it is settled like a missing rotation.
+		// An environment that no longer resolves took its rotations with it, so the
+		// item is settled like a missing rotation. It is resolved before the halt is
+		// authorized, so settling it records no denial. At an environment that
+		// resolves, the authorizer's masked not found is a refusal (the protected
+		// self-config org refuses the halt to every operator), so the item is blocked.
+		if _, err := w.az.ResolveChain(ctx, w.scope); errors.Is(err, domain.ErrNotFound) {
+			return w.rotationAbsent(ctx, item.ObjectID)
+		} else if err != nil {
+			return OwnerUnconfirmed, err
+		}
 		proof, err := w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationHalt, w.scope)
 		if errors.Is(err, domain.ErrNotFound) {
-			return w.rotationAbsent(ctx, item.ObjectID)
+			return OwnerUnconfirmed, fmt.Errorf("%w: the halt was refused at an environment that exists", domain.ErrUnauthorized)
 		}
 		if err != nil {
 			return OwnerUnconfirmed, err
