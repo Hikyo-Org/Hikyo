@@ -34,6 +34,10 @@ type ConfigurationPreflight struct {
 // PreflightConfiguration checks a proposed source without opening runtime
 // stores, locks, pin copies or migrations. The serving process must already be
 // healthy on this exact binary. Execution repeats authority checks in Run.
+// One exception: when the route uses a recovery bridge, the online revocation
+// check can create .bridge-revocations.lock and persist the verified list and
+// floor, even if the proof is then refused. That is not migration state or
+// admission, and the floor stays durable.
 func PreflightConfiguration(ctx context.Context, input ConfigurationPreflight) (ConfigurationProof, error) {
 	raw, _, err := buildcompat.Current()
 	if err != nil {
