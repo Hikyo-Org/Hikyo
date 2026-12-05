@@ -24,8 +24,8 @@ type ReencryptRepo interface {
 	ListPairingInvitesForReencrypt(ctx context.Context, p authz.Proof, cursor string, limit int) ([]ReencryptInstanceRow, error)
 	ReencryptPairingInvites(ctx context.Context, p authz.Proof, id string, newCiphertext, oldCiphertext []byte) (bool, error)
 
-	ListPairingExchangesForReencrypt(ctx context.Context, p authz.Proof, cursor string, limit int) ([]ReencryptInstanceRow, error)
-	ReencryptPairingExchanges(ctx context.Context, p authz.Proof, id string, newCiphertext, oldCiphertext []byte) (bool, error)
+	ListPairedConnectionsForReencrypt(ctx context.Context, p authz.Proof, cursor string, limit int) ([]ReencryptInstanceRow, error)
+	ReencryptPairedConnections(ctx context.Context, p authz.Proof, id string, newCiphertext, oldCiphertext []byte) (bool, error)
 
 	ListSelfConfigSeedInputsForReencrypt(ctx context.Context, p authz.Proof, cursor string, limit int) ([]ReencryptInstanceRow, error)
 	ReencryptSelfConfigSeedInput(ctx context.Context, p authz.Proof, id string, newCiphertext, oldCiphertext []byte, dekVersion, rowVersion uint32) (bool, error)
@@ -730,50 +730,50 @@ func (r pgReencrypt) ReencryptPairingInvites(ctx context.Context, p authz.Proof,
 	return n == 1, err
 }
 
-func (r sqliteReencrypt) ListPairingExchangesForReencrypt(ctx context.Context, p authz.Proof, cursor string, limit int) ([]ReencryptInstanceRow, error) {
-	if _, err := authz.Verify(p, authz.StoreReencryptListPairingExchanges, r.tok); err != nil {
+func (r sqliteReencrypt) ListPairedConnectionsForReencrypt(ctx context.Context, p authz.Proof, cursor string, limit int) ([]ReencryptInstanceRow, error) {
+	if _, err := authz.Verify(p, authz.StoreReencryptListPairedConnections, r.tok); err != nil {
 		return nil, err
 	}
-	rows, err := r.q.ListPairingExchangesForReencrypt(ctx, sqlitegen.ListPairingExchangesForReencryptParams{Cursor: cursor, PageLimit: int64(limit)})
+	rows, err := r.q.ListPairedConnectionsForReencrypt(ctx, sqlitegen.ListPairedConnectionsForReencryptParams{Cursor: cursor, PageLimit: int64(limit)})
 	if err != nil {
 		return nil, err
 	}
 	out := make([]ReencryptInstanceRow, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, ReencryptInstanceRow{ID: row.ID, Ciphertext: row.StateSealed})
+		out = append(out, ReencryptInstanceRow{ID: row.ConnectionID, Ciphertext: row.PopKeySealed})
 	}
 	return out, nil
 }
-func (r sqliteReencrypt) ReencryptPairingExchanges(ctx context.Context, p authz.Proof, id string, newCiphertext, oldCiphertext []byte) (bool, error) {
-	if _, err := authz.Verify(p, authz.StoreReencryptPairingExchanges, r.tok); err != nil {
+func (r sqliteReencrypt) ReencryptPairedConnections(ctx context.Context, p authz.Proof, id string, newCiphertext, oldCiphertext []byte) (bool, error) {
+	if _, err := authz.Verify(p, authz.StoreReencryptPairedConnections, r.tok); err != nil {
 		return false, err
 	}
-	n, err := r.q.ReencryptPairingExchanges(ctx, sqlitegen.ReencryptPairingExchangesParams{NewCt: newCiphertext, OldCt: oldCiphertext, ID: id})
+	n, err := r.q.ReencryptPairedConnections(ctx, sqlitegen.ReencryptPairedConnectionsParams{NewCt: newCiphertext, OldCt: oldCiphertext, ID: id})
 	return n == 1, err
 }
 
-func (r pgReencrypt) ListPairingExchangesForReencrypt(ctx context.Context, p authz.Proof, cursor string, limit int) ([]ReencryptInstanceRow, error) {
-	if _, err := authz.Verify(p, authz.StoreReencryptListPairingExchanges, r.tok); err != nil {
+func (r pgReencrypt) ListPairedConnectionsForReencrypt(ctx context.Context, p authz.Proof, cursor string, limit int) ([]ReencryptInstanceRow, error) {
+	if _, err := authz.Verify(p, authz.StoreReencryptListPairedConnections, r.tok); err != nil {
 		return nil, err
 	}
 	checkedLimit, err := checkedPGInt32(int64(limit))
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.q.ListPairingExchangesForReencrypt(ctx, pggen.ListPairingExchangesForReencryptParams{Cursor: cursor, PageLimit: checkedLimit})
+	rows, err := r.q.ListPairedConnectionsForReencrypt(ctx, pggen.ListPairedConnectionsForReencryptParams{Cursor: cursor, PageLimit: checkedLimit})
 	if err != nil {
 		return nil, err
 	}
 	out := make([]ReencryptInstanceRow, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, ReencryptInstanceRow{ID: row.ID, Ciphertext: row.StateSealed})
+		out = append(out, ReencryptInstanceRow{ID: row.ConnectionID, Ciphertext: row.PopKeySealed})
 	}
 	return out, nil
 }
-func (r pgReencrypt) ReencryptPairingExchanges(ctx context.Context, p authz.Proof, id string, newCiphertext, oldCiphertext []byte) (bool, error) {
-	if _, err := authz.Verify(p, authz.StoreReencryptPairingExchanges, r.tok); err != nil {
+func (r pgReencrypt) ReencryptPairedConnections(ctx context.Context, p authz.Proof, id string, newCiphertext, oldCiphertext []byte) (bool, error) {
+	if _, err := authz.Verify(p, authz.StoreReencryptPairedConnections, r.tok); err != nil {
 		return false, err
 	}
-	n, err := r.q.ReencryptPairingExchanges(ctx, pggen.ReencryptPairingExchangesParams{NewCt: newCiphertext, OldCt: oldCiphertext, ID: id})
+	n, err := r.q.ReencryptPairedConnections(ctx, pggen.ReencryptPairedConnectionsParams{NewCt: newCiphertext, OldCt: oldCiphertext, ID: id})
 	return n == 1, err
 }

@@ -5,10 +5,8 @@ export type ClientOptions = {
 };
 
 /**
- * Omit the body or both fields to generate six random words. Choose
- * either an explicit nonempty custom password/phrase, preserved exactly,
- * or a generated word count. Case and whitespace are significant.
- * Custom secrets are bounded to 4096 UTF-8 bytes by the service.
+ * Omit the body or send an empty object: protocol v2 generates a 256-bit
+ * pairing code. The v1 choices `phrase` and `word_count` are refused.
  *
  */
 export type PrepareRemotePairingRequest = {
@@ -16,12 +14,18 @@ export type PrepareRemotePairingRequest = {
     word_count?: number;
 };
 
+/**
+ * The generated pairing code is returned once, in `phrase`.
+ */
 export type RemotePairingPrepared = {
     phrase: string;
     requester_state: string;
     expires_at: string;
 };
 
+/**
+ * `phrase` carries the pairing code the requesting instance generated. A code opens one invitation.
+ */
 export type CreateRemotePairingInviteRequest = {
     phrase: string;
     label: string;
@@ -72,6 +76,22 @@ export type RemotePairingFinished = {
     server_message: string;
     credential: string;
     connection: InstanceConnection;
+};
+
+export type RedeemRemotePairingRequest = {
+    invite_capability: string;
+    /**
+     * HMAC-SHA256, base64url without padding.
+     */
+    client_mac: string;
+};
+
+export type RemotePairingRedeemed = {
+    connection_id: string;
+    /**
+     * HMAC-SHA256, base64url without padding.
+     */
+    server_mac: string;
 };
 
 export type RemotePairingInviteList = {
@@ -1671,6 +1691,23 @@ export type WhoAmI = {
      *
      */
     enrolment_required?: boolean;
+    /**
+     * Present when the principal holds instance-admin authority that this
+     * session cannot use. `instance-step-up`: present an authenticator
+     * code (or an ML-DSA passkey) in a step-up. `admin-channel`: the
+     * operator refuses instance authority to requests that are not local
+     * host access. Absent
+     * otherwise. In `compat` only `admin-channel` appears.
+     *
+     */
+    instance_authority_withheld?: string;
+    /**
+     * Present and true when `instance_authority_withheld` is
+     * `instance-step-up` and the account holds a passkey (ML-DSA) whose
+     * step-up restores the authority.
+     *
+     */
+    instance_step_up_passkey?: boolean;
 };
 
 /**
@@ -6460,6 +6497,13 @@ export type DirectoryListing = {
     orgs: Array<DirectoryOrg>;
     org_count: number;
     project_count: number;
+    /**
+     * Present only on answers to a protocol v2 paired request: this
+     * instance's proof of the pairing key over the connection's RFC 9266
+     * tls-exporter value. It proves the answerer and discloses nothing.
+     *
+     */
+    pairing_proof?: string;
 };
 
 export type DirectoryOrg = {
@@ -26023,6 +26067,87 @@ export type FinishRemotePairingResponses = {
 };
 
 export type FinishRemotePairingResponse = FinishRemotePairingResponses[keyof FinishRemotePairingResponses];
+
+export type RedeemRemotePairingData = {
+    body: RedeemRemotePairingRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/pairing/v2/redeem';
+};
+
+export type RedeemRemotePairingErrors = {
+    /**
+     * The request does not satisfy this document. Decided before any tenant
+     * resolution, so `detail` leaks nothing about tenancy; it is the only
+     * error response permitted to carry one.
+     *
+     */
+    400: Error;
+    /**
+     * No usable authentication artifact was presented. Uniform: absent,
+     * malformed, unknown, expired, revoked and epoch-superseded artifacts
+     * are indistinguishable.
+     *
+     */
+    401: Error;
+    /**
+     * Either the principal does not hold the operation's formula at instance
+     * scope (instance-class operations have no tenant object whose
+     * nonexistence could be mimicked, so the probe contract there is grant
+     * refusal, not tenancy) or the principal DOES hold it and the acting
+     * session's assurance is inadequate for an MFA-mandatory operation.
+     *
+     * The second case is why two tenant-scoped operations (`renameOrg`,
+     * `deleteOrg`) declare this status: their formula atom `instance-config`
+     * is MFA-mandatory, and the refusal fires only AFTER the grant check
+     * succeeded. A caller who reaches it can already reach the object, so
+     * naming the step-up discloses nothing the uniform 404 was protecting,
+     * and hiding it would tell a capability holder the object is missing.
+     * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     */
+    403: Error;
+    /**
+     * The addressed object does not exist **or** the principal may not reach
+     * it: indistinguishable by design, byte-identical in status and body.
+     *
+     */
+    404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
+    /**
+     * The instance-wide admission budget or a per-source limit is
+     * exhausted. Uniform on every path, with no unbounded work performed.
+     *
+     */
+    429: Error;
+    /**
+     * An unexpected server fault. The cause is logged, never returned.
+     */
+    500: Error;
+    /**
+     * The owner is temporarily unable to serve this operation while configuration converges.
+     */
+    503: Error;
+};
+
+export type RedeemRemotePairingError = RedeemRemotePairingErrors[keyof RedeemRemotePairingErrors];
+
+export type RedeemRemotePairingResponses = {
+    /**
+     * The invitation was redeemed.
+     */
+    201: RemotePairingRedeemed;
+};
+
+export type RedeemRemotePairingResponse = RedeemRemotePairingResponses[keyof RedeemRemotePairingResponses];
 
 export type ServeDirectoryData = {
     body?: never;

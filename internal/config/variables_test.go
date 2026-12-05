@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"os"
 	"slices"
 	"testing"
 )
@@ -87,6 +89,8 @@ func TestVariableInventoryFileImportsMatchManagedSeedAliases(t *testing.T) {
 		"HIKYO_MAIL_CA_FILE":               "HIKYO_MAIL_CA_PEM",
 		"HIKYO_TLS_CERT_FILE":              "HIKYO_TLS_CERT_PEM",
 		"HIKYO_TLS_KEY_FILE":               "HIKYO_TLS_KEY_PEM",
+		"HIKYO_TLS_PQ_CERT_FILE":           "HIKYO_TLS_PQ_CERT_PEM",
+		"HIKYO_TLS_PQ_KEY_FILE":            "HIKYO_TLS_PQ_KEY_PEM",
 		"HIKYO_ADAPTER_EGRESS_POLICY_FILE": "HIKYO_ADAPTER_EGRESS_POLICY_JSON",
 		"HIKYO_OIDC_EGRESS_POLICY_FILE":    "HIKYO_OIDC_EGRESS_POLICY_JSON",
 		"HIKYO_DYNAMIC_EGRESS_POLICY_FILE": "HIKYO_DYNAMIC_EGRESS_POLICY_JSON",
@@ -177,5 +181,21 @@ func TestDevelopmentInventoryRequiresExistingDevelopmentContext(t *testing.T) {
 	}
 	if seen != 3 {
 		t.Fatalf("development-only controls = %d, want3", seen)
+	}
+}
+
+// The self-configuration report ships a generated copy of the inventory; a key
+// added to the parser must regenerate it (see scripts/self-config-inventory).
+func TestVariableInventoryReportIsFresh(t *testing.T) {
+	committed, err := os.ReadFile("../../docs/reports/self-configuration/variable-inventory.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want bytes.Buffer
+	if err := WriteVariableInventory(&want); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(committed, want.Bytes()) {
+		t.Fatal("docs/reports/self-configuration/variable-inventory.json is stale; run: go run ./scripts/self-config-inventory > docs/reports/self-configuration/variable-inventory.json")
 	}
 }

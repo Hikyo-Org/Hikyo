@@ -15,6 +15,7 @@ const mcpFixtureDirectory = "scripts/acceptance/mcp-fixture/"
 
 var driverFiles = map[string]bool{
 	"internal/store/migrate/authorization_pending_indexes_test.go": true, // exact historical-schema fixture measures complete query plans and unchanged row/uniqueness behavior
+	"internal/service/transport_policy_test.go":                    true, // one write-pool UPDATE records the fixture instance as a new or existing TLS install before adoption
 	"internal/service/advisory_benchmark_test.go":                  true, // signed-admitted benchmark seeds isolated session/grant fixtures and counts actual driver transactions
 
 	artifactHarnessRuntimeFile:                                   true, // blackbox fixture creates/drops its owned disposable PostgreSQL database only
@@ -49,7 +50,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/backup_drill_e2e_test.go":                true,
 	"internal/isolation/forgejo_e2e_test.go":                     true,
 	"internal/isolation/harness_test.go":                         true,
-	"internal/isolation/querycount_test.go":                      true,
+	"internal/isolation/querycount_test.go":                      true, // countedResolver opens read-only transactions through PG()/SQLiteRead to count the queries authorization issues
 	"internal/isolation/reencrypt_e2e_test.go":                   true,
 	"internal/isolation/remote_e2e_test.go":                      true,
 	"internal/isolation/retention_cli_e2e_test.go":               true,
@@ -75,6 +76,7 @@ var driverFiles = map[string]bool{
 	"internal/store/backup_upgrade.go":                           true,
 	"internal/store/coordination_test.go":                        true,
 	"internal/store/coordination_transactions.go":                true,
+	"internal/store/install_profile.go":                          true, // boot read of the singleton install state, before any request or proof exists (DEC-25)
 	"internal/store/keys_test.go":                                true,
 	"internal/store/migrate/adapter_migration_test.go":           true,
 	"internal/store/migrate/adapter_timestamp_migration_test.go": true,
@@ -146,6 +148,7 @@ var driverFiles = map[string]bool{
 	"internal/app/security_rollback_store_test.go":                       true, // raw database/sql handle seeds and inspects rows for rollback-to-fenced-snapshot refusal tests
 	"internal/app/self_config_deployment_test.go":                        true, // one write-pool UPDATE of self_config_binding simulates a changed binding for bootstrap-deployment proof tests
 	"internal/app/self_config_topology_repair_test.go":                   true, // one read on the restored Postgres pool asserts coordination rows survive source repair after HA restore
+	"internal/app/tls_install_default_test.go":                           true, // records a live fixture instance as predating the TLS install default and counts downgrade audit rows on the served node
 	"internal/app/unattended_integration_test.go":                        true, // raw SQLite handle runs statements against the live fixture database for packaged unattended enrollment and upgrade acceptance
 	"internal/app/unattended_scratch_test.go":                            true, // pgx connection plants unowned data in the scratch database to prove unattended scratch reuse preserves it
 	"internal/conformance/privacy_content_test.go":                       true, // per-scope read-only counts through PG()/SQLiteRead assert privacy-masked content is absent at rest
@@ -175,11 +178,9 @@ var driverFiles = map[string]bool{
 	"internal/isolation/federated_signup_e2e_test.go":                    true, // a nil check on PG() selects the engine for the one-query-path assertion; no query is run on the handle
 	"internal/isolation/gitlab_e2e_test.go":                              true, // read-only target and job queries through PG()/SQLiteRead observe the real GitLab lifecycle
 	"internal/isolation/instance_audit_wire_test.go":                     true, // raw Postgres transactions at differing isolation prove instance-audit export commit order
-	"internal/isolation/member_access_rules_e2e_test.go":                 true, // read-only transactions through PG()/SQLiteRead compare the generated queries with the service for member access rules
 	"internal/isolation/oauth2_e2e_test.go":                              true, // reads the stored client_secret column to prove the provider secret is persisted sealed
 	"internal/isolation/offline_receipt_ha_test.go":                      true, // reads the SQLite write pool's WaitCount to prove replica rotation does not queue on the writer
 	"internal/isolation/pending_auth_proof_concurrency_test.go":          true, // reads the SQLite write pool's WaitCount to prove approval, redemption and login finish serialize with revocation
-	"internal/isolation/personal_owner_e2e_test.go":                      true, // read-only transactions through PG()/SQLiteRead compare the generated queries with the service for personal-owner list and delete
 	"internal/isolation/pki_generated_queries_test.go":                   true, // binds generated PKI queries to the raw pools to prove scope, binding membership and state CAS
 	"internal/isolation/pki_restore_crl_hold_test.go":                    true, // holds a raw Postgres maintenance transaction to prove a restore hold blocks fresh CRL signing
 	"internal/isolation/policy_member_footprint_test.go":                 true, // side raw Postgres transactions measure the member-footprint query against concurrent locks
@@ -224,6 +225,7 @@ var driverFiles = map[string]bool{
 	"internal/store/migrate/aws_adapter_migration_test.go":               true, // migration-fixture handle checks the AWS adapter migration, both engines
 	"internal/store/migrate/cli_reauth_access_handoff_migration_test.go": true, // migration-fixture handle seeds and reads handoff rows to prove the 00098 access constraints, both engines
 	"internal/store/migrate/cli_reauth_mint_handoff_migration_test.go":   true, // migration-fixture handle seeds and reads handoff rows to prove the 00097 mint constraints, both engines
+	"internal/store/migrate/install_profile_migration_test.go":           true, // migration-fixture handle seeds and reads the install profile to prove migration 00100, both engines
 	"internal/store/migrate/scim_users_account_index_test.go":            true, // migration-fixture handle fills 20000 rows to prove the SCIM users account index migration
 	"internal/store/migrate/social_signin_migration_test.go":             true, // migration-fixture handle checks the social sign-in migration and email-validity parity, both engines
 	"internal/store/migrate/transit_mldsa65_migration_test.go":           true, // migration-fixture handle seeds transit keys to prove the ML-DSA-65 migration, both engines

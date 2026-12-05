@@ -1,5 +1,7 @@
 # Hikyo v1 operational & deployment spec (ADR, locked 2026-08-05)
 
+> **Declared amendment (2026-12-04, [post-quantum-migration.md](./post-quantum-migration.md) DEC-22, [#1652](https://github.com/Hikyo-Org/Hikyo/issues/1652), operative when its implementation PR merges):** § 3 session lifetimes shorten. Browser sessions are idle 24 h and absolute 7 d; CLI sessions are idle 7 d and absolute 30 d. The values are compiled in; the former "instance-config" scope was never implemented. Cross-provider review is SKIPPED by the 2026-11-02 owner instruction, not CLEAN.
+
 > **Declared amendment (owner decision 2026-12-03, set aside the whole refused upload and continue; operative when its implementation merges; cross-model review and reopening the originating ticket before merge were waived by the owner on 2026-12-03; cross-model review did not run and is not CLEAN, and [#32](https://github.com/Hikyo-Org/Hikyo/issues/32) was reopened when the change became public):** flush-before-fetch must settle every upload. It no longer requires every upload to be accepted. One upload holds at most 60 records. Throttling is waited out at most 60 s per upload, as amended in [api-cli-surface](./api-cli-surface.md); a longer throttle ends like any throttled fetch, which may serve offline (#806). An upload containing a receipt the server refuses is fsynced to `offline-records-kept`, warned about, and cleared from the pending files; the fetch then proceeds. If any record in it is dated less than 5 seconds before and at most 5 minutes after the server time, or the server time is unknown, the whole upload stays pending. A record of another service account stays pending and refuses the fetch, except on servers before this amendment, which cannot tell it apart from a refused receipt. One upload holds the records of one credential. Every other failure still counts as a failed fetch and leaves the records pending. Replaces the absolute ordering in section 6 for refused uploads only.
 
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("installation" to instance); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
@@ -122,8 +124,8 @@ No shipped profiles; one set of defaults. Bigger hardware buys headroom, not dif
 | Reveal absolute cap (activity cannot extend) | **4 h** | `project-settings`, overridable |
 | Auto-remask countdown | **30 s** | `project-settings`, overridable |
 | Protected-environment window cap | **0 — fixed** (per-disclosure ceremony; effective 0 ⇒ WebAuthn required, TOTP structurally cannot honour it, locked #16/#21) | fixed |
-| Browser session | **idle 7 d / absolute 30 d** | instance-config |
-| CLI session (distinct artifact, #16) | **idle 30 d / absolute 90 d** | instance-config |
+| Browser session | **idle 24 h / absolute 7 d** (amended 2026-12-04, DEC-22) | fixed |
+| CLI session (distinct artifact, #16) | **idle 7 d / absolute 30 d** (amended 2026-12-04, DEC-22) | fixed |
 
 Session lifetime is not a plaintext-exposure window — disclosure is independently gated by the reveal ceremony and assurance policy (locked #16). That is why CLI sessions may run longer than browser sessions.
 

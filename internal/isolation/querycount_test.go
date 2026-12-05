@@ -15,8 +15,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/authn"
-	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
-	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
@@ -74,34 +72,40 @@ func (c countingPGTx) QueryRow(ctx context.Context, q string, args ...interface{
 func countedAuthorize(t *testing.T, db *store.DB, principal domain.PrincipalID, scope domain.Scope, classes ...domain.PrincipalClass) (int, error) {
 	t.Helper()
 	ctx := t.Context()
-	count := 0
 	tok := authz.NewTxToken()
 	defer tok.Invalidate()
+	caller := authz.Identity{Principal: principal}
+	if len(classes) != 0 {
+		caller.Class = classes[0]
+	}
+	var err error
+	n := countedResolver(t, ctx, db, func(r *authn.Resolver) {
+		_, err = authz.NewTxAuthorizer(r, tok).Authorize(ctx, caller, authz.OpEnvRead, scope)
+	})
+	return n, err
+}
 
-	var r *authn.Resolver
+// countedResolver runs fn against a resolver over a fresh read-only
+// transaction and returns how many statements fn issued through it.
+func countedResolver(t *testing.T, ctx context.Context, db *store.DB, fn func(*authn.Resolver)) int {
+	t.Helper()
+	count := 0
 	if db.Engine() == store.EnginePostgres {
 		pgtx, err := db.PG().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = pgtx.Rollback(ctx) }()
-		var dbtx pggen.DBTX = countingPGTx{tx: pgtx, n: &count}
-		r = authn.NewPG(dbtx)
-	} else {
-		sqtx, err := db.SQLiteRead().BeginTx(ctx, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = sqtx.Rollback() }()
-		var dbtx sqlitegen.DBTX = countingSqliteTx{tx: sqtx, n: &count}
-		r = authn.NewSQLite(dbtx)
+		fn(authn.NewPG(countingPGTx{tx: pgtx, n: &count}))
+		return count
 	}
-	caller := authz.Identity{Principal: principal}
-	if len(classes) != 0 {
-		caller.Class = classes[0]
+	sqtx, err := db.SQLiteRead().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, err := authz.NewTxAuthorizer(r, tok).Authorize(ctx, caller, authz.OpEnvRead, scope)
-	return count, err
+	defer func() { _ = sqtx.Rollback() }()
+	fn(authn.NewSQLite(countingSqliteTx{tx: sqtx, n: &count}))
+	return count
 }
 
 // countedMachineAuth resolves a presented machine credential through the real
@@ -110,32 +114,17 @@ func countedAuthorize(t *testing.T, db *store.DB, principal domain.PrincipalID, 
 func countedMachineAuth(t *testing.T, db *store.DB, presented string) (int, authz.Identity) {
 	t.Helper()
 	ctx := t.Context()
-	count := 0
 	tok := authz.NewTxToken()
 	defer tok.Invalidate()
-	var r *authn.Resolver
-	if db.Engine() == store.EnginePostgres {
-		pgtx, err := db.PG().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = pgtx.Rollback(ctx) }()
-		var dbtx pggen.DBTX = countingPGTx{tx: pgtx, n: &count}
-		r = authn.NewPG(dbtx)
-	} else {
-		sqtx, err := db.SQLiteRead().BeginTx(ctx, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = sqtx.Rollback() }()
-		var dbtx sqlitegen.DBTX = countingSqliteTx{tx: sqtx, n: &count}
-		r = authn.NewSQLite(dbtx)
-	}
-	id, err := authz.NewTxAuthorizer(r, tok).AuthenticateCaller(ctx, presented, time.Now().UTC())
+	var id authz.Identity
+	var err error
+	n := countedResolver(t, ctx, db, func(r *authn.Resolver) {
+		id, err = authz.NewTxAuthorizer(r, tok).AuthenticateCaller(ctx, presented, time.Now().UTC())
+	})
 	if err != nil && !errors.Is(err, domain.ErrUnauthenticated) {
 		t.Fatalf("machine authentication: %v", err)
 	}
-	return count, id
+	return n, id
 }
 
 func runQueryCountChecks(t *testing.T, db *store.DB) {

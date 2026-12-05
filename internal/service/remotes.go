@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -51,6 +52,9 @@ type Remotes struct {
 	// freshness model exists to prevent.
 	Fetch *remotefetch.Client
 	Now   func() time.Time
+	// Log receives the one-time warning that a stored pairing still uses v1.
+	Log          *slog.Logger
+	legacyWarned sync.Once
 
 	// gate carries the three fan-out bounds that are not remotefetch.Config
 	// fields: the coalescing window and the two trigger-rate budgets. It is
@@ -410,6 +414,7 @@ func (s *Remotes) loadForFetch(ctx context.Context, actor Actor, now time.Time, 
 			if err != nil {
 				return err
 			}
+			s.warnLegacyPairing(e.ID, string(plain))
 			targets = append(targets, remotefetch.Target{
 				ID: e.ID, Origin: e.URL, Pin: e.SPKIPin, Credential: string(plain),
 			})
@@ -832,5 +837,13 @@ func viewOf(e store.Remote, sn store.RemoteSnapshot, now time.Time) (RemoteView,
 func remoteCredentialAAD(remoteID string) crypto.InstanceFieldAAD {
 	return crypto.InstanceFieldAAD{
 		OwnerTable: "remotes", OwnerRowID: remoteID, FieldTag: "credential",
+	}
+}
+
+func (s *Remotes) warnLegacyPairing(remoteID, credential string) {
+	if s.Log != nil && remotefetch.LegacyPairedCredential(credential) {
+		s.legacyWarned.Do(func() {
+			s.Log.Warn("a remote entry still uses pairing protocol v1, which is not post-quantum; pair it again", "remote_id", remoteID)
+		})
 	}
 }

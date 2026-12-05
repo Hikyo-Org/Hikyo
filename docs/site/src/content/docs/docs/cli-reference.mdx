@@ -72,7 +72,7 @@ results and errors keep their existing formats.
 | --- | --- |
 | `server`, `migrate` | Serve Hikyo and manage schema state. |
 | `upgrade` | `sudo hikyo upgrade` performs the verified in-place upgrade on a Linux systemd host; on macOS and Windows, `hikyo upgrade` installs the newest verified CLI release; `upgrade operator rotate` rotates the deployment authority. |
-| `admin` | Bootstrap, break-glass account authority, privacy actions, and configuration recovery on the server host. |
+| `admin` | Bootstrap, break-glass account authority (`admin reset-credential --principal ID`, with `--factors` to also remove every second factor), instance-wide session revocation (`admin revoke-sessions --confirm`), privacy actions, the [instance-admin step-up](/docs/identity-and-access/#instance-admin-step-up) posture (`admin instance-step-up --mode required\|compat`), and configuration recovery on the server host. |
 | `backup`, `restore` | Export, reconstruct, inspect, drill, and reconcile an instance. |
 | `escrow` | Prove the separately held root escrow matches this instance. |
 | `operator`, `config-rollout` | The Kubernetes operator deployable and its in-cluster rollout authority stage. |
@@ -89,7 +89,7 @@ results and errors keep their existing formats.
 | `context` | Store named targets and trusted instance references. |
 | `config` | Read and set a per-instance CLI setting. The one key is `reauth.method`. |
 | `doctor` | Report server-authoritative provider health. |
-| `update` | Select `stable`, `nightly`, or `off`, check for a newer release, and install it after confirmation. |
+| `update` | Select `stable`, `nightly`, or `off`, check for a newer release, and install it after confirmation. Honors the [release trust](/docs/configuration/#release-trust) settings. Confirm a PQ root fingerprint or approved digest offline or over a PQ-authenticated channel; online channels alone do not authenticate it. |
 
 Passwords and authorities are read from the controlling terminal. Sessions are
 stored locally and are never printed as a login receipt.
@@ -354,6 +354,14 @@ not spell out.
 - **Restores.** `instance-config apply` takes
   `--confirm-restored-credentials` (adopt refuses it) to confirm you reviewed the restored
   credentials and reconciled access grants after a restore.
+- **Instance-wide sign-out.** `hikyo admin revoke-sessions --confirm` runs on
+  the server host. It ends every browser, CLI and workspace session and every
+  developer delegation. It changes no password, factor or grant, and does not
+  touch machine, SCIM or remote-instance credentials.
+- **Backup rewrap.** `hikyo backup rewrap --from ARCHIVE (--identity-file PATH |
+  --passphrase-file PATH) --recipient <hybrid recipient> --out DIR` copies an
+  archive to hybrid recipients and leaves the original. See
+  [Backup and restore](/docs/backup-and-restore/#migrating-retained-archives-without-deleting-anything).
 - **Scanning.** `--config`, `--suppressions` and `--timeout` apply to every scan
   mode, including `--staged`, `--unstaged`, `--history` and `--range`.
 - **Listing.** `ssh-ca`, `ssh-profile` and `ssh-cert` `list` take no positional

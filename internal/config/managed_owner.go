@@ -139,6 +139,10 @@ func applyManagedOwnerValues(base *Config, values map[string]string, validateNod
 	if base.TLSCertPEM != "" && base.TLSKeyPEM != "" {
 		inputs["HIKYO_TLS_CERT_FILE"], inputs["HIKYO_TLS_KEY_FILE"] = "managed-content", "managed-content"
 	}
+	inputs["HIKYO_TLS_PQ_CERT_FILE"], inputs["HIKYO_TLS_PQ_KEY_FILE"] = base.TLSPQCertFile, base.TLSPQKeyFile
+	if base.TLSPQCertPEM != "" && base.TLSPQKeyPEM != "" {
+		inputs["HIKYO_TLS_PQ_CERT_FILE"], inputs["HIKYO_TLS_PQ_KEY_FILE"] = "managed-content", "managed-content"
+	}
 	origin := inputs["HIKYO_EXTERNAL_ORIGIN"]
 	// LoadBootstrap defers owner settings into ManagedInputs. A matching
 	// statement for the current hostname derivation remains explicit when the
@@ -163,6 +167,11 @@ func applyManagedOwnerValues(base *Config, values map[string]string, validateNod
 	if base.AdmissionBudgetMiB != 0 {
 		inputs["HIKYO_ADMISSION_BUDGET_MIB"] = strconv.Itoa(base.AdmissionBudgetMiB)
 	}
+	// An unselected profile means the persisted install default wherever there
+	// is a certificate to serve it with. A plaintext listener has no profile.
+	if _, selected := values[TLSProfileKey]; !selected && base.TLSInstallDefault == TLSProfileStrict && inputs["HIKYO_TLS_CERT_FILE"] != "" {
+		inputs[TLSProfileKey] = TLSProfileStrict
+	}
 	var args []string
 	if base.Dev {
 		args = []string{"--dev"}
@@ -179,6 +188,11 @@ func applyManagedOwnerValues(base *Config, values map[string]string, validateNod
 		}
 	}
 	parsed, _, err := loadWithOptions("server", args, func(key string) string { return inputs[key] }, nil, loadOptions{allowIPOrigin: !validateNode, parseOnly: !validateNode})
+	if errors.Is(err, errStrictWithoutCertificate) {
+		// The operator did not set an environment variable here: name the
+		// managed selection and what this node is missing.
+		return nil, errors.New("HIKYO_TLS_PROFILE: the managed configuration selects strict, but this node has no TLS certificate pair; give this node a certificate pair (HIKYO_TLS_CERT_FILE and HIKYO_TLS_KEY_FILE before it joins, or its entry in the managed node configuration)")
+	}
 	if err != nil {
 		return nil, managedOwnerRefusal(err, keys)
 	}

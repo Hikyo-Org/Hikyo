@@ -8,22 +8,27 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Hikyo-Org/hikyo/internal/buildcompat"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 )
 
 func freshHierarchyFixture(t *testing.T, cfg Config) State {
 	t.Helper()
 	empty := emptyManifest(cfg.Engine)
 	operation := operation(Source{Genesis: FreshGenesis}, empty)
-	manifest, err := PinnedLegacyManifest(cfg.Engine)
+	// A fresh install initializes on the candidate's own schema, not the legacy one.
+	_, declaration, err := buildcompat.Development()
 	if err != nil {
 		t.Fatal(err)
+	}
+	var manifest releaseidentity.MigrationManifest
+	for _, engine := range declaration.Engines {
+		if engine.Migrations.Engine == cfg.Engine {
+			manifest, operation.TargetSchemaDigest = engine.Migrations, engine.SchemaSHA256
+		}
 	}
 	operation.TargetMigrationDigest, err = manifest.Digest()
-	if err != nil {
-		t.Fatal(err)
-	}
-	operation.TargetSchemaDigest, err = PinnedLegacySchemaDigest(cfg.Engine)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +45,7 @@ func freshHierarchyFixture(t *testing.T, cfg Config) State {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := migrateFixture(t, cfg); err != nil {
+	if err := migrateCandidateFixture(t, cfg); err != nil {
 		t.Fatal(err)
 	}
 	err = WithLock(t.Context(), cfg, func(session *Session) error {
@@ -66,6 +71,16 @@ func TestFreshHierarchyIsAtomicAndCannotBeReinitialized(t *testing.T) {
 		}
 		defer crypto.Zero(root)
 		err = WithLock(t.Context(), cfg, func(session *Session) error {
+			installDefault := func(want string) error {
+				var profile string
+				if err := session.conn.QueryRowContext(t.Context(), "SELECT tls_default_profile FROM instance_identity WHERE id=1").Scan(&profile); err != nil {
+					return err
+				}
+				if profile != want {
+					return fmt.Errorf("TLS install default = %q, want %q", profile, want)
+				}
+				return nil
+			}
 			short := []byte{1, 2, 3}
 			if err := session.InitializeFreshHierarchy(t.Context(), state, short); !errors.Is(err, crypto.ErrRootKeyFormat) || !bytes.Equal(short, make([]byte, len(short))) {
 				return fmt.Errorf("invalid root refusal/zero: %v", err)
@@ -97,6 +112,9 @@ func TestFreshHierarchyIsAtomicAndCannotBeReinitialized(t *testing.T) {
 				return fmt.Errorf("atomic failure/zero: %v", err)
 			}
 			session.beforeCommit = nil
+			if err := installDefault("compat"); err != nil {
+				return err
+			}
 			for _, table := range []string{"master_keys", "tier3_keys"} {
 				var count int
 				if err := session.conn.QueryRowContext(t.Context(), "SELECT count(*) FROM "+table).Scan(&count); err != nil {
@@ -114,6 +132,9 @@ func TestFreshHierarchyIsAtomicAndCannotBeReinitialized(t *testing.T) {
 				return errors.New("failed initialization committed scope generations")
 			}
 			if err := session.InitializeFreshHierarchy(t.Context(), state, slices.Clone(root)); err != nil {
+				return err
+			}
+			if err := installDefault("strict"); err != nil {
 				return err
 			}
 			reader, err := session.CandidateKeys(t.Context(), state)

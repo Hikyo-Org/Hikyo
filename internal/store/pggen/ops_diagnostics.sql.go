@@ -17,6 +17,7 @@ SELECT escrow_verified_at, escrow_instance_id, escrow_incarnation, escrow_root_e
     (SELECT COALESCE(MAX(root_key_epoch),0) FROM master_keys WHERE state='active')::bigint AS root_epoch,
     (SELECT COUNT(*) FROM master_keys WHERE state='active')::bigint AS root_wrappers,
     (SELECT COUNT(*) FROM (SELECT purpose,org_id,project_id FROM tier3_keys WHERE state='retiring' GROUP BY purpose,org_id,project_id) AS retiring)::bigint AS retiring_scopes,
+    (SELECT COUNT(*) FROM remote_paired_connections AS p JOIN instance_connections AS c ON c.id=p.connection_id WHERE p.protocol=1 AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at > $1::timestamptz) AND c.credential_epoch=(SELECT credential_epoch FROM auth_instance_state WHERE id=1))::bigint AS pairing_v1_live,
     (SELECT COUNT(*) FROM revision_pins WHERE expires_at <= $1::timestamptz)::bigint AS pins_expired,
     (SELECT COUNT(*) FROM revision_pins WHERE expires_at > $1::timestamptz AND expires_at <= $2::timestamptz)::bigint AS pins_day,
     (SELECT COUNT(*) FROM revision_pins WHERE expires_at > $2::timestamptz AND expires_at <= $3::timestamptz)::bigint AS pins_week,
@@ -40,6 +41,7 @@ type GetOpsDiagnosticsRow struct {
 	RootEpoch              int64
 	RootWrappers           int64
 	RetiringScopes         int64
+	PairingV1Live          int64
 	PinsExpired            int64
 	PinsDay                int64
 	PinsWeek               int64
@@ -65,6 +67,7 @@ func (q *Queries) GetOpsDiagnostics(ctx context.Context, arg GetOpsDiagnosticsPa
 		&i.RootEpoch,
 		&i.RootWrappers,
 		&i.RetiringScopes,
+		&i.PairingV1Live,
 		&i.PinsExpired,
 		&i.PinsDay,
 		&i.PinsWeek,

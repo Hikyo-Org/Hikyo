@@ -390,7 +390,7 @@ func (e *Executor) observeCompose(ctx context.Context) (Observation, error) {
 }
 
 // NoFinalGate proves no gate was crossed unless the control row says the target is healthy at a
-// release other than the source, or belongs to another installation. Only when no row can be read
+// release other than the source, or belongs to another installation. A true answer permits RollBack. Only when no row can be read
 // does the rollback marker answer, and only while the journal is still applying: the target was stopped after the gate decision, the one-shot
 // re-checks rule 2 under its lock, and a crash while the database is absent leaves no row. The marker
 // vouches only for that stop: a target running again was started by a person, who may have taken it
@@ -432,7 +432,16 @@ func (e *Executor) NoFinalGate(ctx context.Context, source Observation) (bool, e
 	if row.Instance != source.Instance || row.Incarnation != source.Incarnation || row.RestoreEpoch != source.RestoreEpoch {
 		return false, fmt.Errorf("%w: the control row belongs to another installation", ErrConflict)
 	}
-	return !row.PastFinalGate(source.Identity), nil
+	if !row.PastFinalGate(source.Identity) {
+		return true, nil
+	}
+	// A rollback killed between its stop and its restart left the target down. Its one-shot reads this
+	// row again, restores nothing and starts the target; a target someone runs is left alone.
+	if j == nil || !j.RollingBack || j.Phase != "applying" || row.Identity != j.Target.Identity {
+		return false, nil
+	}
+	deployed, err := e.targetDeployed(ctx, j)
+	return err == nil && !deployed, err
 }
 
 // targetDeployed reports whether the workload may run the target, whatever its health. Compose fails
@@ -605,7 +614,8 @@ func (e *Executor) applyCompose(ctx context.Context, j *deploymentJournal) error
 // is authorized by the one-shot's report, because the target is gone and cannot
 // be observed; a failed one-shot starts it once the one-shot's container is proven
 // gone, and the source gate decides. A one-shot that cannot be proven gone may
-// still be restoring, so the source stays down and the outcome needs a person.
+// still be restoring, so the source stays down and the outcome needs a person. A
+// target past its final gate is started again instead: the source would refuse its row.
 func (e *Executor) rollBackCompose(ctx context.Context, j *deploymentJournal) (restored bool, err error) {
 	snapshot := filepath.Join(e.c.StateDirectory, "compose-prepared.json")
 	prepared, err := privateFile(snapshot)
@@ -680,10 +690,18 @@ func (e *Executor) rollBackCompose(ctx context.Context, j *deploymentJournal) (r
 			return false, errors.Join(oneShotErr, removeErr)
 		}
 	}
+	pastGate := errors.Is(oneShotErr, ErrPastFinalGate)
+	if pastGate {
+		up = e.composeArgs(snapshot, stagePath)
+		oneShotErr = errors.Join(oneShotErr, e.clearRollingBack(j))
+	}
 	up = append(up, "up", "--detach", "--no-deps", "--force-recreate", "--pull", "never", e.c.Compose.Service)
 	writeBack, cancel := e.writeBackContext(ctx)
 	defer cancel()
 	_, restoreErr := e.run(writeBack, e.c.Compose.Docker, up, nil)
+	if pastGate {
+		return false, pastGateOutcome(oneShotErr, restoreErr)
+	}
 	return restored, errors.Join(oneShotErr, restoreErr)
 }
 

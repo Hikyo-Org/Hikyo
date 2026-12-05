@@ -3,12 +3,15 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -42,6 +45,10 @@ type Client struct {
 	// lastStatus records the most recent response's 2xx status for DoStatus. A
 	// client serves one command at a time, so this needs no synchronization.
 	lastStatus int
+	// warn receives the one-time notice that this connection rests on a
+	// classical SPKI pin. Nil discards.
+	warn   io.Writer
+	warned bool
 	// machine is true when Bearer is a machine credential rather than a session.
 	machine bool
 	// Capability metadata is scoped to this command's origin-bound client.
@@ -135,7 +142,15 @@ func NewClient(entry TrustEntry, bearer string) (*Client, error) {
 				"trust entry %q names an https origin with no recorded certificate pin; re-establish it", entry.Name)
 		}
 
-		transport.TLSClientConfig = clienttrust.TLSConfig(entry.Origin, entry.TLSMode, entry.SPKIPin, entry.TLSProfile)
+		if entry.TLSMode == TLSModePQCA {
+			config, err := clienttrust.PQConfig(entry.CAPEM, entry.TLSProfile)
+			if err != nil {
+				return nil, failf(ExitRefused, "invalid trust entry %q: %v; re-establish it", entry.Name, err)
+			}
+			transport.TLSClientConfig = config
+		} else {
+			transport.TLSClientConfig = clienttrust.TLSConfig(entry.Origin, entry.TLSMode, entry.SPKIPin, entry.TLSProfile)
+		}
 	} else if !isLoopbackOrigin(entry.Origin) {
 		// http to anywhere but loopback would put the bearer on the wire in
 		// clear. There is no flag for this.
@@ -227,6 +242,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		return failf(ExitUnavailable, "%s %s: %v", method, path, err)
 	}
 	defer resp.Body.Close()
+	c.warnClassicalTrust(resp)
 
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
@@ -251,6 +267,37 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		return failf(ExitInternal, "the server's response did not match the contract: %v", err)
 	}
 	return nil
+}
+
+// classicalTrust returns the warning for a response whose server was
+// authenticated only classically, or "". A classical SPKI pin keeps working
+// under compat; system-ca keeps working under strict. Both are degraded.
+func (c *Client) classicalTrust(state *tls.ConnectionState) string {
+	if state == nil || len(state.PeerCertificates) == 0 {
+		return ""
+	}
+	switch effectiveTLSMode(c.Entry) {
+	case TLSModeSPKI:
+		if !tlspolicy.IsPQLeaf(state.PeerCertificates[0]) {
+			return "is pinned to a classical certificate key, which does not authenticate the server against a post-quantum attacker. " + clienttrust.MigrationHint
+		}
+	case TLSModeSystemCA:
+		postQuantum := slices.ContainsFunc(state.VerifiedChains, func(chain []*x509.Certificate) bool { return tlspolicy.CheckPQPath(chain) == nil })
+		if effectiveTLSProfile(c.Entry) == string(tlspolicy.ProfileStrict) && !postQuantum {
+			return "trusts the system certificate authorities and the server chain is classical, which does not authenticate the server against a post-quantum attacker. " + clienttrust.PQTrustHint
+		}
+	}
+	return ""
+}
+
+func (c *Client) warnClassicalTrust(resp *http.Response) {
+	if c.warn == nil || c.warned {
+		return
+	}
+	if reason := c.classicalTrust(resp.TLS); reason != "" {
+		c.warned = true
+		_, _ = fmt.Fprintf(c.warn, "warning: degraded: instance %q %s\n", c.Entry.Name, reason)
+	}
 }
 
 // errorFromResponse maps the contract's closed error enum onto the closed

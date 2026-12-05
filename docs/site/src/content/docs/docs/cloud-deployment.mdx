@@ -145,6 +145,9 @@ curl --fail http://127.0.0.1:8081/readyz
 curl --fail https://hikyo.example.com:8443/
 ```
 
+A new install serves the [strict TLS profile](/docs/configuration/#tls-profile):
+run this with a curl that supports `X25519MLKEM768` (OpenSSL 3.5 or newer).
+
 Never open port 8081 publicly. For standard HTTPS on port 443, use a separately
 configured reverse proxy and the exact trusted-proxy CIDRs described in
 [self-hosting](/docs/self-hosting/). Update `HIKYO_EXTERNAL_ORIGIN` to match the

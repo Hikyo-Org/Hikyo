@@ -4,9 +4,10 @@
 // state file so the protocol can be exercised end to end.
 //
 //	hikyo-receiver-example keygen [-protocol 1|2] -dir DIR
+//	hikyo-receiver-example psk-keygen -dir DIR
 //	hikyo-receiver-example sender-keygen -dir DIR
 //	hikyo-receiver-example pubkey -pem FILE
-//	hikyo-receiver-example fingerprint [-protocol 1|2] -origin URL -recipient AGE -ack-key KEY [-ack-key-mldsa65 KEY] -generation N
+//	hikyo-receiver-example fingerprint [-protocol 1|2|3] -origin URL -recipient AGE -ack-key KEY [-ack-key-mldsa65 KEY] -generation N
 //	hikyo-receiver-example serve -config FILE -listen ADDR -tls-cert FILE -tls-key FILE -state FILE
 package main
 
@@ -19,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -35,11 +37,13 @@ func main() {
 
 func run(args []string, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: hikyo-receiver-example keygen|sender-keygen|pubkey|fingerprint|serve [flags]")
+		return errors.New("usage: hikyo-receiver-example keygen|psk-keygen|sender-keygen|pubkey|fingerprint|serve [flags]")
 	}
 	switch args[0] {
 	case "keygen":
 		return keygen(args[1:], stdout)
+	case "psk-keygen":
+		return pskKeygen(args[1:], stdout)
 	case "sender-keygen":
 		return senderKeygen(args[1:], stdout)
 	case "pubkey":
@@ -57,10 +61,11 @@ func run(args []string, stdout io.Writer) error {
 // mode 0600 and prints only the public halves an instance admin pins. With
 // -protocol 2 the identity is an age hybrid identity and a second,
 // ML-DSA-65 acknowledgement key is written; no private key is ever printed.
+// Protocol 3 uses the same keys plus psk-keygen's pre-shared key.
 func keygen(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("keygen", flag.ContinueOnError)
 	dir := fs.String("dir", ".", "directory for the identity and acknowledgement key files")
-	protocol := fs.Int("protocol", 1, "protocol version: 1 (X25519, Ed25519) or 2 (hybrid, Ed25519 + ML-DSA-65)")
+	protocol := fs.Int("protocol", 1, "protocol version: 1 (X25519, Ed25519) or 2 (hybrid, Ed25519 + ML-DSA-65, also used by 3)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -100,6 +105,47 @@ func keygen(args []string, stdout io.Writer) error {
 	}
 	_, err = fmt.Fprintf(stdout, "recipient_key: %s\nack_key: %s\nack_key_mldsa65: %s\n", recipient, ackKey, pqKey)
 	return err
+}
+
+// pskKeygen writes a fresh 256-bit pre-shared key with mode 0600 and prints
+// only its id. The receiver operator hands the file to the Hikyo instance admin
+// over a confidential channel; both ends keep a copy.
+func pskKeygen(args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("psk-keygen", flag.ContinueOnError)
+	dir := fs.String("dir", ".", "directory for the psk.key file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	text, err := webhookenvelope.GeneratePSK()
+	if err != nil {
+		return err
+	}
+	psk, err := webhookenvelope.ParsePSK([]byte(text))
+	if err != nil {
+		return err
+	}
+	if err := writeSecret(filepath.Join(*dir, "psk.key"), []byte(text+"\n")); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "psk_id: %s\n", psk.ID())
+	return err
+}
+
+func readPSK(path string) (webhookenvelope.PSK, error) {
+	// The same custody as every other secret file here: not readable by others.
+	info, err := os.Stat(path)
+	if err != nil {
+		return webhookenvelope.PSK{}, fmt.Errorf("pre-shared key: %w", err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return webhookenvelope.PSK{}, fmt.Errorf("pre-shared key: %s is accessible to group or other; chmod 600", path)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return webhookenvelope.PSK{}, fmt.Errorf("pre-shared key: %w", err)
+	}
+	defer clear(raw)
+	return webhookenvelope.ParsePSK(raw)
 }
 
 // senderKeygen writes the Hikyo instance's ML-DSA-65 signing key with mode
@@ -175,11 +221,11 @@ func writeSecret(path string, raw []byte) error {
 // instance admin over an independent channel.
 func fingerprint(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("fingerprint", flag.ContinueOnError)
-	protocol := fs.Int("protocol", 1, "protocol version: 1 or 2")
+	protocol := fs.Int("protocol", 1, "protocol version: 1, 2 or 3")
 	origin := fs.String("origin", "", "exact https origin Hikyo will dial")
-	recipient := fs.String("recipient", "", "age recipient (age1... for protocol 1, age1pq1... for protocol 2)")
+	recipient := fs.String("recipient", "", "age recipient (age1... for protocol 1, age1pq1... for protocols 2 and 3)")
 	ack := fs.String("ack-key", "", "acknowledgement public key (ed25519:...)")
-	ackPQ := fs.String("ack-key-mldsa65", "", "protocol 2 only: ML-DSA-65 acknowledgement public key (mldsa65:...)")
+	ackPQ := fs.String("ack-key-mldsa65", "", "protocols 2 and 3: ML-DSA-65 acknowledgement public key (mldsa65:...)")
 	generation := fs.Int64("generation", 1, "trust-boundary generation")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -189,19 +235,22 @@ func fingerprint(args []string, stdout io.Writer) error {
 	switch *protocol {
 	case 1:
 		if *ackPQ != "" {
-			return errors.New("fingerprint: -ack-key-mldsa65 needs -protocol 2")
+			return errors.New("fingerprint: -ack-key-mldsa65 needs -protocol 2 or 3")
 		}
 		fp, err = webhookenvelope.Fingerprint(*origin, *recipient, *ack, *generation)
-	case 2:
-		var ed webhookenvelope.PublicKey
-		var pq webhookenvelope.MLDSAPublicKey
-		if ed, err = webhookenvelope.ParsePublicKey(*ack); err == nil {
-			if pq, err = webhookenvelope.ParseMLDSAPublicKey(*ackPQ); err == nil {
-				fp, err = webhookenvelope.FingerprintV2(*origin, *recipient, ed, pq, *generation)
-			}
+	case 2, 3:
+		ed, err1 := webhookenvelope.ParsePublicKey(*ack)
+		pq, err2 := webhookenvelope.ParseMLDSAPublicKey(*ackPQ)
+		if err = errors.Join(err1, err2); err != nil {
+			break
+		}
+		if *protocol == 2 {
+			fp, err = webhookenvelope.FingerprintV2(*origin, *recipient, ed, pq, *generation)
+		} else {
+			fp, err = webhookenvelope.FingerprintV3(*origin, *recipient, ed, pq, *generation)
 		}
 	default:
-		return errors.New("fingerprint: protocol must be 1 or 2")
+		return errors.New("fingerprint: protocol must be 1, 2 or 3")
 	}
 	if err != nil {
 		return err
@@ -222,7 +271,15 @@ type receiverFile struct {
 	// Ed25519 ack_key_file is the other half), and sender pairs.
 	HybridIdentityFile string `json:"hybrid_identity_file"`
 	AckKeyMLDSA65File  string `json:"ack_key_mldsa65_file"`
-	Senders            []struct {
+	// Protocol 3: the pre-shared key over the protocol 2 material, or two
+	// during a rotation (the retiring one with not_after). Protocols 1 and 2 are
+	// then refused unless allow_earlier_protocols keeps them open while senders migrate.
+	PreSharedKeys []struct {
+		File     string `json:"file"`
+		NotAfter string `json:"not_after,omitempty"`
+	} `json:"psks"`
+	AllowEarlierProtocols bool `json:"allow_earlier_protocols"`
+	Senders               []struct {
 		Key      string `json:"key"`
 		NotAfter string `json:"not_after,omitempty"`
 	} `json:"senders"`
@@ -300,6 +357,20 @@ func loadReceiver(path string) (encryptedreceiver.Config, error) {
 		}
 		cfg.HybridIdentity = strings.TrimSpace(string(identity))
 	}
+	for _, k := range file.PreSharedKeys {
+		psk, err := readPSK(resolve(k.File))
+		if err != nil {
+			return encryptedreceiver.Config{}, err
+		}
+		pinned := webhookenvelope.PinnedPSK{PSK: psk}
+		if k.NotAfter != "" {
+			if pinned.NotAfter, err = time.Parse(time.RFC3339, k.NotAfter); err != nil {
+				return encryptedreceiver.Config{}, fmt.Errorf("pre-shared key not_after: %w", err)
+			}
+		}
+		cfg.PreSharedKeys = append(cfg.PreSharedKeys, pinned)
+	}
+	cfg.AllowEarlierProtocols = file.AllowEarlierProtocols
 	for _, s := range file.SendersV2 {
 		ed, err1 := webhookenvelope.ParsePublicKey(s.Key)
 		pq, err2 := webhookenvelope.ParseMLDSAPublicKey(s.KeyMLDSA65)
@@ -357,6 +428,7 @@ func serve(args []string) error {
 	mux := http.NewServeMux()
 	mux.Handle(webhookenvelope.SyncPath, receiver)
 	mux.Handle(webhookenvelope.SyncPathV2, receiver)
+	mux.Handle(webhookenvelope.SyncPathV3, receiver)
 	server := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second}
 	return server.ListenAndServeTLS(*cert, *key)
 }

@@ -63,10 +63,11 @@ type operation struct {
 
 // operationRegistry is the complete linked route table: one POST per
 // protocol version. A client speaks exactly one of them and never retries a
-// failed version 2 request as version 1.
+// failed request as an earlier version.
 var operationRegistry = map[string]operation{
 	"deliver":    {Method: http.MethodPost, Path: webhookenvelope.SyncPath},
 	"deliver.v2": {Method: http.MethodPost, Path: webhookenvelope.SyncPathV2},
+	"deliver.v3": {Method: http.MethodPost, Path: webhookenvelope.SyncPathV3},
 }
 
 // ResponseError is a non-200 receiver answer. Bodies are never surfaced.
@@ -80,9 +81,10 @@ func (e *ResponseError) Error() string {
 type ClientConfig struct {
 	Origin string
 	AckKey webhookenvelope.PublicKey
-	// AckKeyMLDSA65 and Protocol 2 select the version 2 protocol, which
-	// requires both acknowledgement keys.
+	// Protocols 2 and 3 require both acknowledgement keys; protocol 3 also the
+	// pre-shared key that authenticates every acknowledgement.
 	AckKeyMLDSA65    webhookenvelope.MLDSAPublicKey
+	PSK              webhookenvelope.PSK
 	Protocol         int
 	AllowedCIDRs     []netip.Prefix
 	Timeout          time.Duration
@@ -98,6 +100,7 @@ type Client struct {
 	origin   string
 	ackKey   webhookenvelope.PublicKey
 	ackPQ    webhookenvelope.MLDSAPublicKey
+	psk      webhookenvelope.PSK
 	protocol int
 	maxBytes int64
 	http     *http.Client
@@ -122,11 +125,14 @@ func newClient(cfg ClientConfig, resolver netpolicy.Resolver, dialer netpolicy.D
 	if protocol == 0 {
 		protocol = 1
 	}
-	if protocol != 1 && protocol != 2 {
+	if protocol < 1 || protocol > 3 {
 		return nil, fmt.Errorf("encrypted-webhook: unsupported protocol %d", protocol)
 	}
-	if (protocol == 2) != (cfg.AckKeyMLDSA65.String() != "") {
-		return nil, errors.New("encrypted-webhook: protocol 2 requires, and protocol 1 refuses, the ML-DSA-65 acknowledgement key")
+	if (protocol >= 2) != (cfg.AckKeyMLDSA65.String() != "") {
+		return nil, errors.New("encrypted-webhook: protocols 2 and 3 require, and protocol 1 refuses, the ML-DSA-65 acknowledgement key")
+	}
+	if (protocol == 3) != cfg.PSK.Valid() {
+		return nil, errors.New("encrypted-webhook: protocol 3 requires, and earlier protocols refuse, a pre-shared key")
 	}
 	if cfg.Timeout <= 0 || cfg.Timeout > MaxTimeout || cfg.Timeout >= adapter.LeaseTime {
 		return nil, fmt.Errorf("encrypted-webhook: timeout must be in (0, %s]", MaxTimeout)
@@ -134,8 +140,8 @@ func newClient(cfg ClientConfig, resolver netpolicy.Resolver, dialer netpolicy.D
 	if cfg.MaxResponseBytes <= 0 || cfg.MaxResponseBytes > MaxResponseBytes {
 		return nil, fmt.Errorf("encrypted-webhook: max response bytes must be in (0, %d]", MaxResponseBytes)
 	}
-	if protocol == 2 && cfg.MaxResponseBytes < webhookenvelope.MinResponseBytesV2 {
-		return nil, fmt.Errorf("encrypted-webhook: protocol 2 needs max response bytes of at least %d", webhookenvelope.MinResponseBytesV2)
+	if minimum := minResponseBytes(protocol); cfg.MaxResponseBytes < minimum {
+		return nil, fmt.Errorf("encrypted-webhook: protocol %d needs max response bytes of at least %d", protocol, minimum)
 	}
 	publicDialer, err := netpolicy.NewPublicDialer(cfg.AllowedCIDRs, resolver, dialer)
 	if err != nil {
@@ -148,7 +154,7 @@ func newClient(cfg ClientConfig, resolver netpolicy.Resolver, dialer netpolicy.D
 		ForceAttemptHTTP2: true,
 	}
 	return &Client{
-		origin: origin, ackKey: cfg.AckKey, ackPQ: cfg.AckKeyMLDSA65, protocol: protocol, maxBytes: cfg.MaxResponseBytes,
+		origin: origin, ackKey: cfg.AckKey, ackPQ: cfg.AckKeyMLDSA65, psk: cfg.PSK, protocol: protocol, maxBytes: cfg.MaxResponseBytes,
 		http: &http.Client{
 			Transport: transport,
 			Timeout:   cfg.Timeout,
@@ -176,8 +182,11 @@ func CanonicalOrigin(raw string) (string, error) {
 //   - verified ack: returned, whatever its status.
 func (c *Client) Deliver(ctx context.Context, d Delivery) (webhookenvelope.Ack, error) {
 	op, contentType, ackType := operationRegistry["deliver"], webhookenvelope.ContentType, webhookenvelope.AckContentType
-	if c.protocol == 2 {
+	switch c.protocol {
+	case 2:
 		op, contentType, ackType = operationRegistry["deliver.v2"], webhookenvelope.ContentTypeV2, webhookenvelope.AckContentTypeV2
+	case 3:
+		op, contentType, ackType = operationRegistry["deliver.v3"], webhookenvelope.ContentTypeV3, webhookenvelope.AckContentTypeV3
 	}
 	req, err := http.NewRequestWithContext(ctx, op.Method, c.origin+op.Path, bytes.NewReader(d.Body))
 	if err != nil {
@@ -204,15 +213,18 @@ func (c *Client) Deliver(ctx context.Context, d Delivery) (webhookenvelope.Ack, 
 		return webhookenvelope.Ack{}, fmt.Errorf("%w: unexpected media type", ErrNoAck)
 	}
 	var ack webhookenvelope.Ack
-	if c.protocol == 2 {
+	switch c.protocol {
+	case 3:
+		ack, err = webhookenvelope.VerifyAckV3(raw, c.ackKey, c.ackPQ, c.psk, d.Digest, d.IdempotencyKey)
+	case 2:
 		ack, err = webhookenvelope.VerifyAckV2(raw, c.ackKey, c.ackPQ, d.Digest, d.IdempotencyKey)
-	} else {
+	default:
 		ack, err = webhookenvelope.VerifyAck(raw, c.ackKey, d.Digest, d.IdempotencyKey)
 	}
 	switch {
 	case err == nil:
 		return ack, nil
-	case errors.Is(err, webhookenvelope.ErrSignature), errors.Is(err, webhookenvelope.ErrUnknownKey), errors.Is(err, webhookenvelope.ErrAckMismatch):
+	case errors.Is(err, webhookenvelope.ErrSignature), errors.Is(err, webhookenvelope.ErrUnknownKey), errors.Is(err, webhookenvelope.ErrAckMismatch), errors.Is(err, webhookenvelope.ErrPSK):
 		return webhookenvelope.Ack{}, fmt.Errorf("%w: %w", adapter.ErrAckForged, err)
 	default:
 		return webhookenvelope.Ack{}, fmt.Errorf("%w: malformed acknowledgement", ErrNoAck)

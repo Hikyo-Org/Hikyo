@@ -1,8 +1,10 @@
 package config
 
 import (
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -32,14 +34,28 @@ func TestMaintenanceOperationalListenRetainsBootstrapDefault(t *testing.T) {
 	}
 }
 
+func managedNodeTestPQTLS(t *testing.T) (string, string) {
+	t.Helper()
+	key, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return managedNodeTestPair(t, key)
+}
+
 func managedNodeTestTLS(t *testing.T) (string, string) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return managedNodeTestPair(t, key)
+}
+
+func managedNodeTestPair(t *testing.T, key crypto.Signer) (string, string) {
+	t.Helper()
 	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "node.example"}, DNSNames: []string{"node.example"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-	certificate, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	certificate, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,8 +129,10 @@ func TestManagedOriginFollowsEffectiveNodeUnlessExplicit(t *testing.T) {
 
 func TestManagedNodeSeedImportsExactContentsOnceAndAppliesWithoutSourceFiles(t *testing.T) {
 	cert, key := managedNodeTestTLS(t)
+	pqCert, pqKey := managedNodeTestPQTLS(t)
 	contents := map[string]string{
 		"HIKYO_TLS_CERT_FILE": "\n" + cert, "HIKYO_TLS_KEY_FILE": key + "\n",
+		"HIKYO_TLS_PQ_CERT_FILE": pqCert, "HIKYO_TLS_PQ_KEY_FILE": pqKey,
 		"HIKYO_ADAPTER_EGRESS_POLICY_FILE": `{ "https://adapter.example": ["10.1.2.3/8"] }`,
 		"HIKYO_OIDC_EGRESS_POLICY_FILE":    `{ "https://identity.example": ["192.168.0.0/16"] }`,
 		"HIKYO_DYNAMIC_EGRESS_POLICY_FILE": `{ "postgres://operator@db.example/app": ["10.0.0.0/8"] }`,
@@ -168,6 +186,9 @@ func TestManagedNodeSeedImportsExactContentsOnceAndAppliesWithoutSourceFiles(t *
 	}
 	if effective.TLSCertFile != "" || effective.TLSKeyFile != "" || effective.TLSCertPEM != "\n"+cert || effective.TLSKeyPEM != key+"\n" {
 		t.Fatal("managed TLS did not retain exact content and clear source paths")
+	}
+	if effective.TLSPQCertFile != "" || effective.TLSPQKeyFile != "" || effective.TLSPQCertPEM != pqCert || effective.TLSPQKeyPEM != pqKey {
+		t.Fatal("managed post-quantum TLS pair was not retained")
 	}
 	if effective.AdapterEgressPolicy["https://adapter.example"][0].String() != "10.0.0.0/8" || effective.Store.DSN != cfg.Store.DSN || effective.Store.PostgresPoolMax != 7 {
 		t.Fatal("node policy or bootstrap engine/DSN changed")
@@ -344,21 +365,24 @@ func TestNodeSeedRecordsEmptyProxyPolicyAndKeepsUnequalHAIngressOutOfOwnerSeed(t
 
 func TestManagedNodeTLSImportRequiresPrivateKeyPermissions(t *testing.T) {
 	cert, key := managedNodeTestTLS(t)
-	certPath, keyPath := filepath.Join(t.TempDir(), "cert.pem"), filepath.Join(t.TempDir(), "key.pem")
-	if err := os.WriteFile(certPath, []byte(cert), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(keyPath, []byte(key), 0600); err != nil {
-		t.Fatal(err)
-	}
-	cfg := &Config{TLSCertFile: certPath, TLSKeyFile: keyPath}
-	for _, mode := range []os.FileMode{0400, 0600, 0644, 0660, 0700} {
-		if err := os.Chmod(keyPath, mode); err != nil {
+	pqCert, pqKey := managedNodeTestPQTLS(t)
+	write := func(content string) string {
+		path := filepath.Join(t.TempDir(), "file.pem")
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := cfg.SeedNodeValues()
-		if allowed := mode == 0400 || mode == 0600; allowed != (err == nil) {
-			t.Fatalf("TLS seed key mode %04o: %v", mode, err)
+		return path
+	}
+	cfg := &Config{TLSCertFile: write(cert), TLSKeyFile: write(key), TLSPQCertFile: write(pqCert), TLSPQKeyFile: write(pqKey)}
+	for _, keyPath := range []string{cfg.TLSKeyFile, cfg.TLSPQKeyFile} {
+		for _, mode := range []os.FileMode{0400, 0644, 0660, 0700, 0600} {
+			if err := os.Chmod(keyPath, mode); err != nil {
+				t.Fatal(err)
+			}
+			_, err := cfg.SeedNodeValues()
+			if allowed := mode == 0400 || mode == 0600; allowed != (err == nil) {
+				t.Fatalf("TLS seed key mode %04o: %v", mode, err)
+			}
 		}
 	}
 }
