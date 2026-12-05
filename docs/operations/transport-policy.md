@@ -125,9 +125,10 @@ DEC-23 (review-derived, pending owner confirmation). Operator guide:
 | CLI `pq-ca` (ML-DSA-65 roots) | requires a pure ML-DSA-65 chain | same |
 | CLI `spki`, ML-DSA-65 leaf key | accepted | accepted |
 | CLI `spki`, classical leaf key | refused before any request | served; `degraded` warning per command |
-| CLI `system-ca` | unchanged, classical | unchanged |
 | Operator, `caBundle` of only ML-DSA-65 roots | requires a pure ML-DSA-65 chain | same |
-| Operator, any other `caBundle` or system roots | unchanged, classical; `degraded` logged once per instance URL | same |
+| CLI `system-ca`, classical server chain | served; `degraded` warning per command (E-20 exception) | served |
+| Operator, purely classical `caBundle` or system roots | unchanged, classical; `degraded` logged once per instance (E-20 exception) | same |
+| Operator, mixed ML-DSA and classical bundle, or a non-certificate PEM block | refused | refused |
 
 - The listener selects between its two chains per ClientHello. Adding or removing
   the ML-DSA pair closes existing connections.
