@@ -56,6 +56,11 @@ else
 			;;
 		esac
 		case "$path" in
+		# No root lane builds the nested module, but its pins reach the released
+		# desktop app, so the queue still checks them against their origins.
+		desktop/go.mod | desktop/go.sum)
+			select_class module-pins
+			;;
 		# Only the nightly-desktop workflow builds this nested module; no root lane can.
 		desktop/*)
 			;;
@@ -124,7 +129,7 @@ else
 		scripts/ci/check_gitops_kind.py | scripts/deploy/* | install/gitops/*)
 			select_class gitops
 			;;
-		scripts/ci/chart-kind.sh | scripts/ci/chart-network-policy.sh | scripts/ci/chartfixture/* | scripts/ci/networkpolicyfixture/* | internal/isolation/network_policy_cleanup_test.go)
+		scripts/ci/chart-kind.sh | scripts/ci/chart-network-policy.sh | scripts/ci/chartfixture/* | scripts/ci/hybridget/* | scripts/ci/networkpolicyfixture/* | internal/isolation/network_policy_cleanup_test.go)
 			select_class chart-kind-script
 			;;
 		chart/*)
