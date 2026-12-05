@@ -159,6 +159,7 @@ expect_plan 'Flux template' '["k8s-e2e","lint","supply-chain-checks"]' 'install/
 expect_plan 'Argo CD template' '["k8s-e2e","lint","supply-chain-checks"]' 'install/gitops/argo-cd.yaml'
 expect_plan 'GitOps trust generator' '["k8s-e2e","lint","supply-chain-checks"]' 'scripts/deploy/render_gitops.py'
 expect_plan 'GitOps controller qualification' '["k8s-e2e","lint","supply-chain-checks"]' 'scripts/ci/check_gitops_kind.py'
+expect_plan 'chart strict TLS probe' '["k8s-e2e","lint"]' 'scripts/ci/hybridget/main.go'
 expect_plan 'chart network policy runner' '["k8s-e2e","lint"]' 'scripts/ci/chart-network-policy.sh'
 expect_plan 'chart synthetic network destination' '["k8s-e2e","lint"]' 'scripts/ci/networkpolicyfixture/main.go'
 expect_plan 'chart functional cleanup fixture' '["k8s-e2e","lint"]' 'internal/isolation/network_policy_cleanup_test.go'
