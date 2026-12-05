@@ -1225,19 +1225,26 @@ func TestIncidentTargetOwnerDoesNotConfirmATargetThePauseCannotReach(t *testing.
 }
 
 // A project delegation needs the project owner's own revoke: a responder with the
-// incident's credential-reset but no manage-identities is refused and the
-// delegation stays live.
+// incident's credential-reset but no manage-identities is refused, the item is
+// blocked (it needs another operator), and the delegation stays live. A project
+// that does not exist is refused the same way by the authorizer, but it is not a
+// missing grant: that item stays unknown, not found, and is never blocked.
 func TestIncidentDeveloperRevokeRefusesAProjectDelegationWithoutManageIdentities(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		w := newIncidentWorld(t, db)
 		w.realOwners()
 		inc := w.openOrg(t, incLimited)
-		res, err := w.svc.Owners[domain.OwnerDeveloperRevoke](t.Context(), w.as(incLimited), authz.IncidentItem{IncidentID: inc, OwnerFunction: domain.OwnerDeveloperRevoke, ObjectKind: domain.ObjectKindDeveloperCred, ObjectID: "devc_it", Scope: "org_a/prj_a1/env_a1"})
-		if res == service.OwnerConfirmed || err == nil {
-			t.Errorf("a project delegation without manage-identities = %v, %v; want refused", res, err)
+		res, err := w.callOwnerErr(t, incLimited, inc, domain.OwnerDeveloperRevoke, domain.ObjectKindDeveloperCred, "devc_it", "org_a/prj_a1/env_a1")
+		if res != service.OwnerBlocked || err != nil {
+			t.Errorf("a project delegation without manage-identities = %v, %v; want blocked", res, err)
 		}
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM developer_credentials WHERE id='devc_it' AND revoked_at IS NULL`); n != 1 {
 			t.Errorf("a refused owner revoked the project delegation")
+		}
+		full := w.openOrg(t, incResponder)
+		res, err = w.callOwnerErr(t, incResponder, full, domain.OwnerDeveloperRevoke, domain.ObjectKindDeveloperCred, "devc_it", "org_a/prj_gone/env_gone")
+		if res != service.OwnerUnconfirmed || !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("a delegation at a project that does not exist = %v, %v; want unknown, not found", res, err)
 		}
 	})
 }

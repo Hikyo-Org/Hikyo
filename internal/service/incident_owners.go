@@ -357,9 +357,10 @@ func (o *incidentOwners) developerRevoke(ctx context.Context, actor Actor, item 
 	return o.inTx(ctx, actor, item, domain.ObjectKindDeveloperCred, func(ctx context.Context, w ownerRun) (IncidentOwnerResult, error) {
 		var proof authz.Proof
 		if w.scope.Project != "" {
-			p, err := w.az.Authorize(ctx, w.caller, authz.OpDeveloperCredentialRevokeProject, domain.Scope{Org: w.scope.Org, Project: w.scope.Project})
+			project := domain.Scope{Org: w.scope.Org, Project: w.scope.Project}
+			p, err := w.az.Authorize(ctx, w.caller, authz.OpDeveloperCredentialRevokeProject, project)
 			if err != nil {
-				return OwnerUnconfirmed, err
+				return OwnerUnconfirmed, refusedAtLiveScope(ctx, w.az, project, err)
 			}
 			proof = p
 		}
@@ -392,6 +393,24 @@ func (o *incidentOwners) developerRevoke(ctx context.Context, actor Actor, item 
 		live, err := developerCredentialLive(ctx, w.az, w.scope.Org, authority, item.ObjectID, w.now)
 		return confirm(err == nil && !live), err
 	})
+}
+
+// refusedAtLiveScope tells an owner's refusal from a scope that is gone. The
+// authorizer answers both with the same masked not found. A scope that still
+// resolves in this transaction was refused for want of the capability, which is
+// ErrUnauthorized, so the item is blocked; one that does not resolve stays not
+// found, and the item unknown.
+func refusedAtLiveScope(ctx context.Context, az *authz.TxAuthorizer, scope domain.Scope, err error) error {
+	if !errors.Is(err, domain.ErrNotFound) {
+		return err
+	}
+	if _, rerr := az.ResolveChain(ctx, scope); rerr != nil {
+		if errors.Is(rerr, domain.ErrNotFound) {
+			return err
+		}
+		return rerr
+	}
+	return fmt.Errorf("%w: refused at a scope that exists", domain.ErrUnauthorized)
 }
 
 // developerCredentialLive is the confirming re-read: whether a live delegation of
