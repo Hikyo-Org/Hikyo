@@ -939,10 +939,13 @@ pairingTest.describe('manual remote pairing', () => {
       await expect(entry).toHaveCount(0);
     } finally {
       // A failure after pairing must not leave a second card for later flows.
-      if (!page.isClosed() && (await entry.count()) > 0) {
-        await entry.getByRole('button', { name: 'Remove', exact: true }).click();
+      try {
+        if (!page.isClosed() && (await entry.count()) > 0) {
+          await entry.getByRole('button', { name: 'Remove', exact: true }).click();
+        }
+      } finally {
+        peer.stop();
       }
-      peer.stop();
     }
   });
 });
