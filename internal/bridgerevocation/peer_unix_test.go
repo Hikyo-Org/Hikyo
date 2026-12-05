@@ -255,10 +255,25 @@ func TestRootRefusesModesTheServiceCouldNotUse(t *testing.T) {
 			if err := os.Chmod(path, mode); err != nil {
 				t.Fatal(err)
 			}
-			refused(file, "without owner read and write permission, so the service could not read or replace it: "+path, "ls -lnd -- '"+path+"'", "with mode 0600")
+			refused(file, "without owner read and write permission, so not as the service saves it (mode 0600, through a new file renamed in its folder): "+path, "ls -lnd -- '"+path+"'", "with mode 0600")
 		}
 		if err := os.Chmod(path, 0o600); err != nil {
 			t.Fatal(err)
+		}
+	}
+	lock := filepath.Join(service.Directory, ".bridge-revocations.lock")
+	for _, mode := range []os.FileMode{0, 0o200} {
+		if err := os.Chmod(lock, mode); err != nil {
+			t.Fatal(err)
+		}
+		refused(fmt.Sprintf("lock %o", mode), "a lock without owner read permission, so the service could not open it: "+lock, "ls -lnd -- '"+lock+"'")
+	}
+	for _, mode := range []os.FileMode{0o440, 0o640, 0o600} {
+		if err := os.Chmod(lock, mode); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := root.Check(t.Context(), snapshot); err != nil {
+			t.Fatalf("a lock of mode %o: %v", mode, err)
 		}
 	}
 	// Modes without owner read leave this test's user unable to open the folder; the root test covers them.

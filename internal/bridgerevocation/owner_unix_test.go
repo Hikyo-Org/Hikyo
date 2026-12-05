@@ -166,11 +166,37 @@ func TestPeerRefusesModesTheServiceUserCannotUse(t *testing.T) {
 			t.Fatal(err)
 		}
 		err := peer.inspect()
-		if err == nil || !strings.Contains(err.Error(), "without owner read and write permission, so the service could not read or replace it: "+store) || !strings.Contains(err.Error(), "ls -lnd -- '"+store+"'") || strings.Contains(err.Error(), "chmod") {
+		if err == nil || !strings.Contains(err.Error(), "without owner read and write permission, so not as the service saves it (mode 0600, through a new file renamed in its folder): "+store) || !strings.Contains(err.Error(), "ls -lnd -- '"+store+"'") || strings.Contains(err.Error(), "chmod") {
 			t.Fatalf("a store of mode %o: %v", mode, err)
 		}
 	}
 	if err := os.Chmod(store, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The service opens its lock for reading: a lock without owner read is refused, 0640 and 0440 pass.
+	serviceLock := filepath.Join(directory, lockFile)
+	if err := os.WriteFile(serviceLock, nil, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chown(serviceLock, service, service); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []os.FileMode{0, 0o200, 0o640, 0o440} {
+		if err := os.Chmod(serviceLock, mode); err != nil {
+			t.Fatal(err)
+		}
+		err := peer.inspect()
+		if mode&0o400 != 0 {
+			if err != nil {
+				t.Fatalf("a lock of mode %o: %v", mode, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), "a lock without owner read permission, so the service could not open it: "+serviceLock) || !strings.Contains(err.Error(), "ls -lnd -- '"+serviceLock+"'") || strings.Contains(err.Error(), "chmod") {
+			t.Fatalf("a lock of mode %o: %v", mode, err)
+		}
+	}
+	if err := os.Remove(serviceLock); err != nil {
 		t.Fatal(err)
 	}
 	// Root's own lock, which a repair would hand over, stays as it is in a folder the service cannot write.
