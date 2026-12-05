@@ -84,10 +84,8 @@ func TestNightlyAppleSigningGatesPublication(t *testing.T) {
 	for name, job := range workflow.Jobs {
 		for _, step := range job.Steps {
 			if strings.Contains(step.Uses, "goreleaser/goreleaser-action@") {
-				// rebuild-verify only compares digests (rebuild_verify_workflow_test.go).
-				if name == "build-artifacts" {
-					builds++
-				} else if name != "rebuild-verify" {
+				builds++
+				if name != "build-artifacts" {
 					t.Fatal("nightly binaries may only be built before Apple signing")
 				}
 			}

@@ -180,7 +180,7 @@ func invariantsWorkflowErrors(raw, ci []byte) []error {
 		},
 		{
 			Name: "Repository invariant tests",
-			Run:  "go test -count=1 -timeout=20m " + invariantsPackages,
+			Run:  "go test -count=1 " + invariantsPackages,
 		},
 		{
 			Name: "Lint driver tests",

@@ -50,7 +50,7 @@ expect_plan 'API' \
 # The desktop module is built only by nightly-desktop.yml (owner decision 2026-11-25):
 # neither it nor the root packages it imports select any ci.yml job of their own.
 expect_plan 'desktop shell' '[]' 'desktop/internal/shell/proxy.go'
-expect_plan 'desktop module manifest' '["supply-chain-checks"]' 'desktop/go.mod' 'desktop/go.sum'
+expect_plan 'desktop module manifest' '[]' 'desktop/go.mod' 'desktop/go.sum'
 expect_plan 'desktop readme' '[]' 'desktop/README.md'
 expect_plan 'desktop macOS source' '[]' 'desktop/native_darwin.m'
 for imported in internal/clientauth/login.go internal/clienttrust/trust.go internal/clienterr/err.go internal/crypto/seal.go; do

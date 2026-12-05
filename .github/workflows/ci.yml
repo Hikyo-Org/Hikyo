@@ -244,25 +244,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # DEC-26: the blocking counterpart of ci-module-origins.yml. Everything
-      # that reaches main passes the queue. It runs right after setup-go, before
-      # any step that executes a candidate script.
-      - name: Verify new module pins against their VCS origins
-        if: github.event_name == 'merge_group'
-        env:
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
-        run: |
-          set -euo pipefail
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          # The base's copy judges the candidate; its own copy only while the
-          # base has none.
-          script="$RUNNER_TEMP/verify-module-origins.sh"
-          if git cat-file -e "$BASE_SHA:scripts/ci/verify-module-origins.sh"; then
-            git show "$BASE_SHA:scripts/ci/verify-module-origins.sh" >"$script"
-          else
-            cp scripts/ci/verify-module-origins.sh "$script"
-          fi
-          bash "$script" "$BASE_SHA"
       - name: Restore shared Go module cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

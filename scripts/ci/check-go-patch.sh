@@ -57,7 +57,7 @@ diff -u -L a/go.mod -L b/go.mod go.mod "$work/go.mod" >"$proposal_dir/go.mod.pat
 	# shellcheck disable=SC2016
 	printf 'Replace `go %s` with `go %s` in go.mod.\n\n' "$current" "$latest"
 	printf 'Source: https://go.dev/dl/?mode=json\n\n'
-	printf 'This is the newest stable patch on the pinned major.minor line. Review and apply go.mod.patch, update scripts/ci/pinned-tools/go-linux-amd64.pin to the same version, then rerun validation and rebuild release binaries.\n\n'
+	printf 'This is the newest stable patch on the pinned major.minor line. Review and apply go.mod.patch, then rerun validation and rebuild release binaries.\n\n'
 	printf 'A Go patch can fix standard-library vulnerabilities, so govulncheck results may change with the compiler and standard library used to build each binary. Updating go.mod does not repair previously built artifacts.\n'
 } >"$proposal_dir/README.md"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

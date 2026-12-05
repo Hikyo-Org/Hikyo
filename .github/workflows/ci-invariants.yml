@@ -92,9 +92,8 @@ jobs:
       # exactly as the full suite does.
       - name: Prepare lint compiler cache
         run: go run ./scripts/ci/prepare-lint-cache
-      # scripts/ci took 639 s on a loaded host, past Go's 10 m package alarm.
       - name: Repository invariant tests
-        run: go test -count=1 -timeout=20m ./internal/boundary ./scripts/ci
+        run: go test -count=1 ./internal/boundary ./scripts/ci
       # Alone, as in test-core-packages.sh: the lint driver's cross-platform
       # compiler loads must not compete with other suites for CPU and memory.
       - name: Lint driver tests
