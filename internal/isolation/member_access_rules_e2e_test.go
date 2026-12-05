@@ -2,14 +2,11 @@ package isolation
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
@@ -17,8 +14,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/authn"
-	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
-	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
@@ -611,33 +606,16 @@ func runMemberAccessRules(t *testing.T, db *store.DB) {
 func countedAuthorizeKey(t *testing.T, db *store.DB, principal domain.PrincipalID, scope domain.Scope, key authz.KeyTarget, classes ...domain.PrincipalClass) ([]string, error) {
 	t.Helper()
 	ctx := t.Context()
-	count := 0
-	var names []string
 	tok := authz.NewTxToken()
 	defer tok.Invalidate()
-	var r *authn.Resolver
-	if db.Engine() == store.EnginePostgres {
-		pgtx, err := db.PG().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = pgtx.Rollback(ctx) }()
-		var dbtx pggen.DBTX = countingPGTx{tx: pgtx, n: &count, names: &names}
-		r = authn.NewPG(dbtx)
-	} else {
-		sqtx, err := db.SQLiteRead().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = sqtx.Rollback() }()
-		var dbtx sqlitegen.DBTX = countingSqliteTx{tx: sqtx, n: &count, names: &names}
-		r = authn.NewSQLite(dbtx)
-	}
 	caller := authz.Identity{Principal: principal}
 	if len(classes) != 0 {
 		caller.Class = classes[0]
 	}
-	_, err := authz.NewTxAuthorizer(r, tok).AuthorizeKey(ctx, caller, authz.OpValueReveal, scope, key)
+	var err error
+	names := countedStatements(t, ctx, db, func(r *authn.Resolver) {
+		_, err = authz.NewTxAuthorizer(r, tok).AuthorizeKey(ctx, caller, authz.OpValueReveal, scope, key)
+	})
 	return names, err
 }
 
@@ -720,23 +698,11 @@ func TestRuleCensusIsConfinedToItsProject(t *testing.T) {
 		f.create(t, orgAdmin, service.RuleSpec{Target: frank, Capability: domain.CapRead, Org: orgA, Where: w})
 
 		ctx := t.Context()
-		var r *authn.Resolver
-		if db.Engine() == store.EnginePostgres {
-			pgtx, err := db.PG().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = pgtx.Rollback(ctx) }()
-			r = authn.NewPG(pgtx)
-		} else {
-			sqtx, err := db.SQLiteRead().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = sqtx.Rollback() }()
-			r = authn.NewSQLite(sqtx)
-		}
-		census, err := r.RulesForProject(ctx, string(orgA), string(prjA1))
+		var census []authn.CensusRule
+		var err error
+		countedResolver(t, ctx, db, func(r *authn.Resolver) {
+			census, err = r.RulesForProject(ctx, string(orgA), string(prjA1))
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
