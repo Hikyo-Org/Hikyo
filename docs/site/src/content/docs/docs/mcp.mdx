@@ -101,8 +101,9 @@ their bearer token over a classical key exchange.
 
 Supply a backend certificate whose name is `hikyo`, its key, and a backend CA
 file (`HIKYO_BACKEND_TLS_CA_FILE`) holding the full chain that signed it: the
-trusted root and every intermediate. A certificate signed directly by the root
-needs only the root. An installation that already adopted managed configuration ignores
+trusted root and every intermediate (up to four, the proxy's
+`proxy_ssl_verify_depth`). A certificate signed directly by the root needs only
+the root. An installation that already adopted managed configuration ignores
 the certificate variables: publish and Apply the backend certificate for the
 node first, then switch the proxy.
 
