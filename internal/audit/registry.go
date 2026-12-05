@@ -809,7 +809,6 @@ const (
 	EventRemotePairingInviteCreated EventType = "remote.pairing_invite_created"
 	EventRemotePairingInvitesListed EventType = "remote.pairing_invites_listed"
 	EventRemotePairingInviteRevoked EventType = "remote.pairing_invite_revoked"
-	EventRemotePairingStarted       EventType = "remote.pairing_started"
 	EventRemotePairingFinished      EventType = "remote.pairing_finished"
 	EventRemotePairingFailed        EventType = "remote.pairing_failed"
 	EventRemoteAdded                EventType = "remote.added"
@@ -3310,7 +3309,6 @@ var registry = map[EventType]TypeSpec{
 	EventRemotePairingInviteCreated: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{"invite_id": {Kind: KindString}, "exchange_id": {Kind: KindString}, "row_count": {Kind: KindInt}}},
 	EventRemotePairingInvitesListed: {SchemaVersion: 1, Retention: RetentionAccess, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{"invite_id": {Kind: KindString}, "exchange_id": {Kind: KindString}, "row_count": {Kind: KindInt}}},
 	EventRemotePairingInviteRevoked: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{"invite_id": {Kind: KindString}, "exchange_id": {Kind: KindString}, "row_count": {Kind: KindInt}}},
-	EventRemotePairingStarted:       {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{"invite_id": {Kind: KindString}, "exchange_id": {Kind: KindString}, "row_count": {Kind: KindInt}}},
 	EventRemotePairingFinished:      {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{"invite_id": {Kind: KindString}, "exchange_id": {Kind: KindString}, "row_count": {Kind: KindInt}}},
 	EventRemotePairingFailed:        {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeFailure: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{"invite_id": {Kind: KindString}, "exchange_id": {Kind: KindString}, "row_count": {Kind: KindInt}}},
 	EventRemoteCredentialMinted: {

@@ -1325,16 +1325,12 @@ type RemotePairedConnection struct {
 	PublicJwk    string
 	Thumbprint   string
 	Origin       string
+	Protocol     int64
+	PopKeySealed []byte
 }
 
-type RemotePairingExchange struct {
-	ID              string
-	InviteID        string
-	StateSealed     []byte
-	CredentialEpoch int64
-	CreatedAt       pgtype.Timestamptz
-	ExpiresAt       pgtype.Timestamptz
-	ConsumedAt      pgtype.Timestamptz
+type RemotePairingCode struct {
+	CodeVerifier []byte
 }
 
 type RemotePairingInvite struct {
@@ -1344,7 +1340,6 @@ type RemotePairingInvite struct {
 	SpkiPin             string
 	CapabilityVerifier  []byte
 	PakeSealed          []byte
-	Attempts            int64
 	CredentialEpoch     int64
 	CreatedBy           string
 	CreatedAt           pgtype.Timestamptz

@@ -109,7 +109,7 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 	if err := authSvc.ConfigureWebAuthnRP(); err != nil {
 		return nil, fmt.Errorf("boot: refusing to serve: webauthn relying party: %w", err)
 	}
-	workspaceSvc := &service.Workspace{DB: db, Version: Version, Reauth: authSvc}
+	workspaceSvc := &service.Workspace{DB: db, Version: Version, Reauth: authSvc, Keyring: kr, Log: log}
 	if err := workspaceSvc.PrimeOriginAllowlist(ctx); err != nil {
 		return nil, fmt.Errorf("boot: refusing to serve: workspace origin allowlist: %w", err)
 	}
@@ -379,7 +379,7 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 		// foreign directory instance. Creating a pairing invitation can also
 		// explicitly probe this instance's configured public TLS identity;
 		// startup, listing and local preparation never trigger that probe.
-		Remotes:        &service.Remotes{DB: db, Keyring: kr, Fetch: fetcher},
+		Remotes:        &service.Remotes{DB: db, Keyring: kr, Fetch: fetcher, Log: log},
 		Workspace:      workspaceSvc,
 		Pairings:       &service.RemotePairings{DB: db, Keyring: kr, Remotes: &service.Remotes{DB: db, Keyring: kr, Fetch: fetcher}, Origin: cfg.ExternalOrigin, ResolveSPKIPin: pairingSPKIPin, ConfigurationError: pairingConfigurationError},
 		Admission:      limiter,

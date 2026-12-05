@@ -37,7 +37,7 @@ func TestOpsDiagnosticsAuthorityAndEscrowEpoch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(h.Diagnostics.Findings) != 7 {
+			if len(h.Diagnostics.Findings) != 8 {
 				t.Fatal("incomplete diagnostic checklist")
 			}
 			return h

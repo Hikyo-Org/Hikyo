@@ -22,7 +22,7 @@ func TestCompatRolloutAuthorityDegradedAfterDeadline(t *testing.T) {
 	} {
 		s := &Retention{DB: &store.DB{}, Now: func() time.Time { return c.now }, Diagnostics: &Diagnostics{CompatRolloutAuthority: c.compat}}
 		got := false
-		for _, finding := range s.diagnosticHealth(store.OpsMetadata{}, "i", "n").Findings {
+		for _, finding := range s.diagnosticHealth(store.OpsMetadata{}, time.Time{}, "i", "n").Findings {
 			if finding.Code == "rollout-authority" {
 				got = finding.Severity == "warn"
 			}

@@ -91,6 +91,26 @@ that cache tool schemas should reload them.
 
 See [MCP](/docs/mcp/).
 
+## Remote pairing protocol v2 upgrade notes
+
+Pairing a remote instance now uses a generated 256-bit pairing code and
+authenticates every later directory fetch with the stored pairing key, through
+proofs bound to that fetch's TLS connection. See
+[Pair remote instances](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/remote-instance-pairing.md).
+
+- Upgrade both instances before pairing. Pending invitations and preparations
+  from earlier releases are refused. Custom passwords and word phrases are gone,
+  including `--custom-secret` and `--words`.
+- The TLS connection must end on the serving Hikyo listener, with TLS 1.3 and
+  `X25519MLKEM768`. A TLS-terminating reverse proxy in front of the serving
+  instance, or a TLS-intercepting egress proxy, breaks v2 pairing and v2
+  directory fetches. TCP passthrough and HTTPS `CONNECT` proxies work.
+- Existing connections keep working and log a warning. Pair them again before
+  2027-05-03: from that date the serving instance's `hikyo doctor` reports
+  `pairing-protocol` as degraded while any remain. Remove the remote on the
+  viewing instance, pair again, then revoke the old connection on the serving
+  instance.
+
 ## Scheduled rotation upgrade notes
 
 A scheduled credential rotation that an earlier release only recorded now runs

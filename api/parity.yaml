@@ -603,3 +603,4 @@ operations:
   pairRemote: {webui: remotes}
   startRemotePairing: {exception: identity-protocol}
   finishRemotePairing: {exception: identity-protocol}
+  redeemRemotePairing: {exception: identity-protocol}

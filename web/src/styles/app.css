@@ -4722,7 +4722,7 @@ label.chk:has(input:disabled) {
   max-width: 100%;
 }
 
-/* A disclosed custom secret keeps every space and wraps even without spaces. */
+/* A disclosed pairing code wraps even where it has no spaces. */
 .remote-pairing__phrase {
   min-width: 0;
   max-width: 100%;

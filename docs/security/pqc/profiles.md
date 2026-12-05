@@ -165,7 +165,7 @@ is in [qualification](qualification.md#claim-statement-template).
 | Rollout (I23) | n/a | ML-DSA command signature; trust transition per DEC-20. The enrollment anchor arrives over classical cluster access, so no PQ claim covers how it got there (E-14) | #1131 |
 | Private PKI (I24) | n/a | ML-DSA issuer and leaf, PQ anchor (DEC-19) | #1133 |
 | Release and update (I26) | n/a | ML-DSA on trust documents and artifacts, all-required with the classical signature; **the claim is HOLD until #1132 closes every binary-replacement path** (E-11, E-15) | #1132 |
-| Pairing (I20) | HOLD | HOLD | #1130; E-01 |
+| Pairing (I20) | HOLD | HOLD | #1130; E-01 (v1); [v2](pairing-v2.md) not yet qualified |
 | SSH CA, GitHub payloads, IdP and authenticator signatures, source supply chain (I15, I18, I19, I25, I32) | None | Exception | #1134; [register](migration.md#exception-register) |
 | Import and evidence (I28, I29) | None: sources are read over their own TLS (kubeconfig, ambient OpenBao SDK settings; I30) or SOPS key sources (E-13) | None: a digest has no signer | Non-claims |
 | Storage, tokens, passwords (I01-I06) | Out of scope, unchanged | Out of scope | Symmetric retention |

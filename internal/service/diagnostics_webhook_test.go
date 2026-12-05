@@ -20,7 +20,7 @@ func TestDiagnosticHealthReportsProtocol1Webhooks(t *testing.T) {
 		s := &Retention{DB: &store.DB{}, Now: func() time.Time { return c.now },
 			Diagnostics: &Diagnostics{Protocol1Webhooks: &Protocol1Webhooks{Targets: 2, DegradedAfter: deadline}}}
 		var found []DiagnosticFinding
-		for _, f := range s.diagnosticHealth(store.OpsMetadata{}, "i", "r").Findings {
+		for _, f := range s.diagnosticHealth(store.OpsMetadata{}, time.Time{}, "i", "r").Findings {
 			if f.Code == "encrypted-webhook-protocol-1" {
 				found = append(found, f)
 			}

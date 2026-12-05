@@ -349,8 +349,8 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// checks on the same table), 00099 (the all-projects rule mode, on the
 	// rules and rule_items tables the 00070 reversal drops whole) and 00100 (the
 	// install profile and TLS install default columns on instance_identity,
-	// dropped below) are on both
-	// engines.
+	// dropped below, and pairing protocol v2: the used-code table, plus columns
+	// on a table the 00079 reversal drops whole) are on both engines.
 	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100)
 	if len(current.Entries) != len(legacy.Entries)+len(versions) || !slices.Equal(current.Entries[:len(legacy.Entries)], legacy.Entries) {
 		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 100 only")
@@ -389,10 +389,11 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 		"SELECT COUNT(*) FROM sessions WHERE cli_handoff_id IS NOT NULL",
 		// 00079: even expired or consumed pairing records are evidence and
 		// must not be silently removed to synthesize a legacy archive.
-		"SELECT COUNT(*) FROM remote_pairing_exchanges",
 		"SELECT COUNT(*) FROM remote_pairing_invites",
 		"SELECT COUNT(*) FROM remote_paired_connections",
 		"SELECT COUNT(*) FROM remote_pairing_replays",
+		// 00100: a remembered code is single-use evidence.
+		"SELECT COUNT(*) FROM remote_pairing_codes",
 		"SELECT COUNT(*) FROM developer_credentials",
 		"SELECT COUNT(*) FROM developer_credential_policy WHERE max_lifetime_seconds <> 28800",
 		"SELECT COUNT(*) FROM adapters",
@@ -523,8 +524,10 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	drillExec(t, db, "DROP INDEX adapter_conflicts_adoption_lookup")
 	// Reverse 00081 only after proving no reviewed AWS resource witness is discarded.
 	drillExec(t, db, "ALTER TABLE adapter_conflicts DROP COLUMN observed_provider_witness")
+	// Reverse 00100 only after the evidence check above.
+	drillExec(t, db, "DROP TABLE remote_pairing_codes")
 	// Reverse 00079 only after the evidence checks above; children first.
-	for _, table := range []string{"remote_pairing_exchanges", "remote_pairing_invites", "remote_paired_connections", "remote_pairing_replays"} {
+	for _, table := range []string{"remote_pairing_invites", "remote_paired_connections", "remote_pairing_replays"} {
 		drillExec(t, db, "DROP TABLE "+table)
 	}
 	// Reverse 00078 only after proving no override or policy revision is lost.

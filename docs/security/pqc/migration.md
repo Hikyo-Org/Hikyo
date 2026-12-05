@@ -165,6 +165,10 @@ Accepted as recommended on 2026-11-02. Owner: Marc Went. Not operative; see the
 
 ### Pairing and remote proofs (I20)
 
+Superseded for new pairings by the amended DEC-13 (2026-12-04):
+[pairing protocol v2](pairing-v2.md). The text below describes protocol v1, which
+now covers only connections paired earlier.
+
 2048-bit SRP and Ed25519 DPoP; no standards-backed maintained PQ PAKE in the
 pinned dependencies; `go-jose` was v4.1.6 at decision time (no ML-DSA); `dev`
 now pins v4.1.9, which has ML-DSA since v4.1.8 (Go 1.27 only), but Hikyo's key
@@ -320,7 +324,7 @@ pull request merges; until then the original row stands.
 
 | Exception | Change | Decision | Child |
 | --- | --- | --- | --- |
-| E-01 | Narrowed: new pairings use the pre-shared-code protocol bound to the TLS exporter, which removes the offline SRP dictionary attack and Ed25519 DPoP. Existing v1 connections stay under E-01 until re-paired or until the DEC-05 deadline | DEC-13 (amended) | #1130 |
+| E-01 | Narrowed: new pairings use the pre-shared-code protocol bound to the TLS exporter, which removes the offline SRP dictionary attack and Ed25519 DPoP. Existing v1 connections stay under E-01 until re-paired, until the E-01 expiry (2027-05-03) or until the DEC-05 deadline (2027-06-02 or later), whichever comes first. A renewal of E-01 follows DEC-10 | DEC-13 (amended) | #1130 |
 | E-02 | Unchanged until an OpenSSH-supported, specified ML-DSA algorithm is verified | DEC-28 | #1133, #1134 |
 | E-03 | Narrowed for Go modules and the toolchain: direct-origin checks and an independent rebuild. Sigstore, commit signing and platform signatures unchanged | DEC-26 | #1655 |
 | E-04 | Narrowed: identity-provider assertions no longer grant instance-admin authority alone | DEC-24 | #1653 |

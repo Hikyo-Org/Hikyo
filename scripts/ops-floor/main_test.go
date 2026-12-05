@@ -66,7 +66,7 @@ func TestDoctorEvidenceRequiresCompleteStates(t *testing.T) {
 			status = "error"
 		}
 		var findings []finding
-		for _, code := range []string{"retention-prune", "project-storage", "backup-rpo", "restore-drill", "adapter-targets", "data-volume", "root-escrow", "pin-expiry", "root-rotation", "reencrypt", "database-durability", "argon2-floor"} {
+		for _, code := range []string{"retention-prune", "project-storage", "backup-rpo", "restore-drill", "adapter-targets", "data-volume", "root-escrow", "pin-expiry", "root-rotation", "reencrypt", "database-durability", "argon2-floor", "pairing-protocol"} {
 			severity := "ok"
 			if expectedFindings[name].Code == code {
 				severity = expectedFindings[name].Severity

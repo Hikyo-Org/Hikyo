@@ -14,18 +14,14 @@ import (
 // Additions require review of the transaction authority boundary.
 type txForwarded interface {
 	UpdateRequestRefusals(ctx context.Context, sample *audit.RefusalSample) (int64, error)
-	ClaimRemotePairingAttempt(ctx context.Context, id string, now time.Time) (bool, error)
 	CreateRemotePairingInvite(ctx context.Context, i RemotePairingInvite) error
 	RemotePairingInviteByCapability(ctx context.Context, v []byte) (RemotePairingInvite, error)
-	RemotePairingInviteByID(ctx context.Context, id string) (RemotePairingInvite, error)
 	ListRemotePairingInvites(ctx context.Context) ([]RemotePairingInvite, error)
 	CountLiveRemotePairingInvites(ctx context.Context, now time.Time) (int64, error)
 	RevokeRemotePairingInvite(ctx context.Context, id string, now time.Time) (bool, error)
 	ConsumeRemotePairingInvite(ctx context.Context, id string, now time.Time, epoch int64) (bool, error)
-	CreateRemotePairingExchange(ctx context.Context, e RemotePairingExchange) error
-	RemotePairingExchangeByID(ctx context.Context, id string) (RemotePairingExchange, error)
-	CountLiveRemotePairingExchanges(ctx context.Context, id string, now time.Time) (int64, error)
-	ConsumeRemotePairingExchange(ctx context.Context, id string, now time.Time, epoch int64) (bool, error)
+	ClaimRemotePairingCode(ctx context.Context, verifier []byte) (bool, error)
+	RemotePairingCodeClaimed(ctx context.Context, verifier []byte) (bool, error)
 	BindRemotePairedConnection(ctx context.Context, c RemotePairedConnection) error
 	RemotePairedConnectionByID(ctx context.Context, id string) (RemotePairedConnection, error)
 	ClaimRemotePairingReplay(ctx context.Context, thumbprint string, v []byte, expires time.Time) (bool, error)

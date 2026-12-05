@@ -645,7 +645,7 @@ multi-instance:
   hikyo remote-credential create --label <peer> [--lifetime 720h | --indefinite]
       [--output-file PATH | --dangerously-print]
   hikyo remote-credential list|show|revoke [--id <connection-id>]
-  hikyo remote-pairing prepare [--custom-secret | --words N] [--output-file PATH | --dangerously-print]
+  hikyo remote-pairing prepare [--output-file PATH | --dangerously-print]
   hikyo remote-pairing accept <name> [--request-file PATH] [--invite-file PATH]
   hikyo remote-invite create --label <peer>
       [--lifetime 10m] [--credential-lifetime 720h] [--output-file PATH | --dangerously-print]

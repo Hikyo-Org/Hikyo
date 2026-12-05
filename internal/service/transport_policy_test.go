@@ -29,7 +29,7 @@ func TestDiagnosticsReportListenerTLSProfile(t *testing.T) {
 	} {
 		s := &Retention{DB: fixture.DB, Now: func() time.Time { return tc.now }, Diagnostics: &Diagnostics{ListenerTLS: tc.profile}}
 		got := ""
-		for _, finding := range s.diagnosticHealth(store.OpsMetadata{}, "", "").Findings {
+		for _, finding := range s.diagnosticHealth(store.OpsMetadata{}, time.Time{}, "", "").Findings {
 			if finding.Code == "listener-tls-profile" {
 				got = finding.Severity
 			}

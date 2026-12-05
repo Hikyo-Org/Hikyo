@@ -825,6 +825,9 @@ func (a *API) extractBearer(next http.Handler) http.Handler {
 		if value, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 			headerVal = strings.TrimSpace(value)
 		}
+		if r.URL.Path == pairingRedeemRoute {
+			r = r.WithContext(context.WithValue(r.Context(), pairingChannelContextKey{}, channelBinding(r)))
+		}
 		if value, ok := strings.CutPrefix(r.Header.Get("Authorization"), "DPoP "); ok {
 			if r.Method != http.MethodGet || r.URL.Path != "/api/v1/instance/directory" || len(r.Header.Values("Authorization")) != 1 || len(r.Header.Values("DPoP")) != 1 || strings.TrimSpace(r.Header.Get("DPoP")) == "" {
 				audit.NoteRefusal(r.Context(), audit.RefusalProof)
@@ -834,7 +837,7 @@ func (a *API) extractBearer(next http.Handler) http.Handler {
 				return
 			}
 			headerVal = strings.TrimSpace(value)
-			r = r.WithContext(context.WithValue(r.Context(), pairingProofContextKey{}, r.Header.Get("DPoP")))
+			r = r.WithContext(context.WithValue(r.Context(), pairingProofContextKey{}, &service.PairedRequest{Proof: r.Header.Get("DPoP"), Binding: channelBinding(r)}))
 		}
 		var cookieVal string
 		if c, err := r.Cookie(browserSessionCookie); err == nil {
