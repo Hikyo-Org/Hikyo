@@ -619,6 +619,9 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 	if n := db.count(`SELECT COUNT(*) FROM rule_items WHERE rule_id = 'rul_cons' AND axis = 'env' AND project_id IS NULL AND env_name = 'prod'`); n != 1 {
 		t.Errorf("rul_cons has %d rule-wide prod items, want 1", n)
 	}
+	if n := db.count(`SELECT COUNT(*) FROM rule_items WHERE rule_id = 'rul_cons' AND axis = 'env'`); n != 1 {
+		t.Errorf("rul_cons has %d environment items, want only the rule-wide prod item", n)
+	}
 	// Splits: originals gone, one rule per project that reached something.
 	splits := map[string]struct {
 		principal string
