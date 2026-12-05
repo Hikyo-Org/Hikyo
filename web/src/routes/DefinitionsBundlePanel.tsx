@@ -5,6 +5,7 @@ import {
   applyBundle,
   bundleRefusalText,
   checkBundle,
+  DefinitionsReauthFailure,
   definitionsExportPath,
   planBundle,
   readDefinitionsFile,
@@ -24,7 +25,7 @@ import { Dialog } from '../ui/Dialog.tsx';
 import { Sep } from '../ui/Sep.tsx';
 import { ConsequencesDialog } from './Sections.tsx';
 import { ScanBlockDialog } from './ScanBlockDialog.tsx';
-import { WideningConfirmDialog, type WideningRefusal } from './accessRules/WideningConfirmDialog.tsx';
+import { DEFINITIONS_PLAN_WIDENING_COPY, WideningConfirmDialog, type WideningRefusal } from './accessRules/WideningConfirmDialog.tsx';
 import { DownloadLink } from '../app/DownloadLink.tsx';
 
 type Props = { org: string; project: string; settings: DefinitionsSettings };
@@ -223,6 +224,12 @@ function BundleDialog({ org, project, settings, onClose }: Props & { onClose: ()
         if (tokens.length > 0) throw error;
         return;
       }
+      if (error instanceof DefinitionsReauthFailure && confirmWidening.length === 0) {
+        // Refused before the ceremony and not resent: the apply dialog stays open and says why.
+        setFailure(bundleRefusalText(error, 'apply'));
+        if (tokens.length > 0) throw error;
+        return;
+      }
       setConfirm(false);
       // Widening goes to its own confirmation, whichever apply met it (the
       // first, a scanner override, or a confirm the server refused again).
@@ -391,7 +398,7 @@ function BundleDialog({ org, project, settings, onClose }: Props & { onClose: ()
           confirmLabel="Apply and publish"
           busyLabel="Applying definitions…"
           busy={busy}
-          failure={null}
+          failure={failure}
           onCancel={() => setConfirm(false)}
           onConfirm={() => void apply()}
         >
@@ -427,6 +434,7 @@ function BundleDialog({ org, project, settings, onClose }: Props & { onClose: ()
               ? null
               : (tokens) => (scan.action === 'plan' ? createPlan(tokens) : apply(tokens))
           }
+          overrideRefusal={(error) => (error instanceof DefinitionsReauthFailure ? bundleRefusalText(error, 'apply') : undefined)}
           onClose={() => setScan(null)}
         />
       )}
@@ -440,7 +448,7 @@ function WideningConfirm({
   org,
   project,
   ...props
-}: Omit<Parameters<typeof WideningConfirmDialog>[0], 'change' | 'envName'> & {
+}: Omit<Parameters<typeof WideningConfirmDialog>[0], 'change' | 'envName' | 'copy'> & {
   org: string;
   project: string;
 }) {
@@ -449,6 +457,7 @@ function WideningConfirm({
     <WideningConfirmDialog
       {...props}
       change="Apply this definitions plan"
+      copy={DEFINITIONS_PLAN_WIDENING_COPY}
       envName={(id) => environments.data?.items.find((environment) => environment.id === id)?.name ?? id}
     />
   );

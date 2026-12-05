@@ -72,3 +72,63 @@ it('removes one unmatched name and keeps the others (#1447)', async () => {
   await act(async () => [...root.querySelectorAll('button')].find((b) => b.textContent === 'Save')?.click());
   expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ envs: expect.objectContaining({ mode: 'all', names: ['qa'] }) }));
 });
+
+const saveButton = (root: HTMLElement) => [...root.querySelectorAll('button')].find((b) => b.textContent === 'Save');
+
+it('offers only Remove for a rule the upgrade disabled: its Where was stripped, so a save would widen it (#1447)', async () => {
+  const onSave = vi.fn();
+  const onRemove = vi.fn();
+  const fault = 'Disabled by the upgrade to environment names: it names an environment that no longer exists. It reaches no environment; revoke it and create it again.';
+  const rule: Rule = {
+    ...newRule(IDS.chen),
+    perms: ['read'],
+    projects: [IDS.payments],
+    envs: { mode: 'all', names: [], items: [] },
+    source: { kind: 'rule', parts: [{ perm: 'read', id: 'rul_faulted' }], otherProjects: false },
+    fault,
+  };
+  const view = await renderForm(
+    <RuleEditorDialog world={makeWorld()} rule={rule} projects={[IDS.payments]} showReach={false} onSave={onSave} onRemove={onRemove} onCancel={vi.fn()} />,
+  );
+  unmount = view.unmount;
+  const root = view.container;
+  expect(root.textContent).toContain(fault);
+  expect(saveButton(root)?.disabled).toBe(true);
+  // Where and Permissions are read-only: no pick, preset or permission can change the draft.
+  const sections = [...root.querySelectorAll('fieldset.access-editor__section')];
+  expect(sections).toHaveLength(2);
+  expect(sections.every((s) => s instanceof HTMLFieldSetElement && s.disabled)).toBe(true);
+  await act(async () => saveButton(root)?.click());
+  expect(onSave).not.toHaveBeenCalled();
+  const remove = [...root.querySelectorAll('button')].find((b) => b.textContent === 'Remove rule');
+  expect(remove?.disabled).toBe(false);
+  await act(async () => remove?.click());
+  expect(onRemove).toHaveBeenCalledWith(rule);
+});
+
+it('offers no placeholder environment as a choice when names are unknown, and keeps the rule names removable (#1447)', async () => {
+  // Without See, the Members page lists the rule's environments by id as placeholder names.
+  const world = makeWorld();
+  const placeholders = {
+    ...world,
+    projects: [{ id: IDS.payments, name: IDS.payments, keys: null, envs: [{ id: IDS.payProd, name: IDS.payProd, protected: null }] }],
+  };
+  const onSave = vi.fn();
+  const rule: Rule = {
+    ...newRule(IDS.chen),
+    perms: ['read'],
+    projects: [IDS.payments],
+    envs: { mode: 'only', names: ['prod', 'staging'], items: [{ project: IDS.payments, environment: IDS.payProd }] },
+  };
+  const view = await renderForm(
+    <RuleEditorDialog world={placeholders} rule={rule} projects={[IDS.payments]} showReach={false} topologyOnly onSave={onSave} onCancel={vi.fn()} />,
+  );
+  unmount = view.unmount;
+  const root = view.container;
+  expect(button(root, IDS.payProd)).toBeUndefined();
+  expect(button(root, 'prod')).toBeDefined();
+  await act(async () => button(root, 'staging')?.click());
+  expect(button(root, 'staging')).toBeUndefined();
+  await act(async () => saveButton(root)?.click());
+  expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ envs: expect.objectContaining({ mode: 'only', names: ['prod'] }) }));
+});

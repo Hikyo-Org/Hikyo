@@ -16,6 +16,7 @@ import {
 } from '@hikyo/zod';
 import type { DefinitionsBundle, DefinitionsDiff } from '@hikyo/client';
 import { ApiError, parsed, transportRefusalText } from './client.ts';
+import { withWideningReauth } from './rules.ts';
 import { z } from 'zod';
 import { parseDocument } from 'yaml';
 import type { MatrixRef } from './keys.ts';
@@ -151,21 +152,50 @@ export async function applyBundle(
       'Git-managed project',
       'This project is now Git-managed. Apply from the repository with definitions plan / definitions apply.',
     );
-  return parsed(applyDefinitionsPlanOp, {
-    path: { ...ref, plan: plan.id },
-    ...transport,
-    signal,
-    body: {
-      digest: plan.digest,
-      allow_delete: allowDelete,
-      acknowledgements: [...acknowledgements],
-      // A plan whose key folder moves widen access through member access
-      // rules (ADR D9) is refused until resent naming exactly who gains.
-      ...(confirmWidening.length === 0 ? {} : { confirm_widening: [...confirmWidening] }),
-    },
-  });
+  // A plan that gives a machine newly reachable plaintext is refused once per
+  // such environment until the caller reauthenticates over it (#1447); each
+  // takes one passkey ceremony and the same plan is sent again.
+  return withWideningReauth(
+    applyDefinitionsPlanOp,
+    () =>
+      parsed(applyDefinitionsPlanOp, {
+        path: { ...ref, plan: plan.id },
+        ...transport,
+        signal,
+        body: {
+          digest: plan.digest,
+          allow_delete: allowDelete,
+          acknowledgements: [...acknowledgements],
+          // A plan whose key folder moves widen access through member access
+          // rules (ADR D9) is refused until resent naming exactly who gains.
+          ...(confirmWidening.length === 0 ? {} : { confirm_widening: [...confirmWidening] }),
+        },
+      }),
+    (environment, error) => new DefinitionsReauthFailure(environment, error),
+  );
+}
+
+/** An apply was refused until the caller reauthenticates, and the passkey ceremony over `environment` did not complete. Nothing was applied. */
+export class DefinitionsReauthFailure extends Error {
+  override readonly cause: unknown;
+
+  constructor(
+    readonly environment: string,
+    cause: unknown,
+  ) {
+    super(`reauthentication over ${environment} did not complete`, { cause });
+    this.name = 'DefinitionsReauthFailure';
+    this.cause = cause;
+  }
 }
 export function bundleRefusalText(error: unknown, phase: 'check' | 'apply' = 'check'): string {
+  // Certain, not uncertain: the server refused the plan before the ceremony, and it was not resent.
+  if (error instanceof DefinitionsReauthFailure) {
+    const why = 'Applying this plan gives a machine plaintext it could not read before, which needs a passkey reauthentication.';
+    return error.cause instanceof Error && error.cause.name === 'NotAllowedError'
+      ? `${why} The passkey prompt was dismissed or timed out. Nothing was applied.`
+      : `${why} The passkey reauthentication could not be completed. Nothing was applied.`;
+  }
   // A 4xx response is a definite refusal, including documented 400 details.
   // Keep its recovery guidance separate from uncertain transport/contract results.
   if (error instanceof ApiError && error.status >= 400 && error.status < 500) {

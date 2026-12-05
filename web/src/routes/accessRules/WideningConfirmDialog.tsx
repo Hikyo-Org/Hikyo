@@ -16,7 +16,8 @@ export function gainerLines(widening: WideningRefusal, envName: (id: string) => 
   const byPerson = new Map<string, { name: string | undefined; parts: string[] }>();
   for (const gain of widening.gainers ?? []) {
     const line = byPerson.get(gain.principal_id) ?? { name: gain.principal_name, parts: [] };
-    const scope = [...gain.environments.map(envName), ...(gain.keys === undefined ? [] : [keyScopeText(gain.keys)])].join(', ');
+    // An environment the change creates has no id the caller can look up: the refusal names it.
+    const scope = [...gain.environments.map((id) => gain.environment_names?.[id] ?? envName(id)), ...(gain.keys === undefined ? [] : [keyScopeText(gain.keys)])].join(', ');
     line.parts.push(scope === '' ? label(gain.capability) : `${label(gain.capability)} (${scope})`);
     byPerson.set(gain.principal_id, line);
   }
@@ -69,6 +70,20 @@ export const ENV_DELETE_WIDENING_COPY: WideningCopy = {
   confirm: 'Delete and give access',
   busy: 'Deleting…',
   keepHidden: 'To keep it from them, cancel and change their rules first.',
+};
+
+/**
+ * A definitions plan apply: its key moves widen rules that select keys by
+ * folder, and its environment creates, renames and deletes widen rules that
+ * select environments by name (#1447); one plan may do both.
+ */
+export const DEFINITIONS_PLAN_WIDENING_COPY: WideningCopy = {
+  ...ENV_WIDENING_COPY,
+  lede: 'Access rules select environments by name and keys by folder: the environments this plan creates, renames or deletes, and the keys it moves to another folder, now fall inside rules that did not reach them before.',
+  confirm: 'Apply and give access',
+  busy: 'Applying…',
+  undisclosed: 'Who gains is shown only to someone who manages access on this project; ask one of them to apply this plan.',
+  keepHidden: 'To keep it from them, cancel and change their rules first, or change the bundle and plan it again.',
 };
 
 /**

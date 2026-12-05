@@ -141,7 +141,9 @@ it('edits a disclosed rule using stable selector IDs when See and directory meta
     await act(async () => edit?.click());
     const dialog = view.container.querySelector('dialog');
     expect(dialog?.textContent).toContain(project);
-    expect(dialog?.textContent).toContain(environment);
+    // The environment id is a placeholder name: not offered as a choice; the rule's own name stays removable.
+    expect(dialog?.textContent).not.toContain(environment);
+    expect([...(dialog?.querySelectorAll('.toggle-chip__label') ?? [])].map((chip) => chip.textContent)).toContain('dev');
     expect(dialog?.textContent).toContain(keyID);
     const publish = [...(dialog?.querySelectorAll<HTMLLabelElement>('label') ?? [])].find((label) => label.textContent === 'Publish');
     if (publish === undefined) throw new Error('No Publish checkbox.');

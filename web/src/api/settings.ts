@@ -33,7 +33,7 @@ import {
   setOrgRetentionOp,
   setProjectRetentionOp,
 } from '@hikyo/operations';
-import { wideningEnvironment, withWideningReauth } from './rules.ts';
+import { withWideningReauth } from './rules.ts';
 import {
   zEnvironmentList,
   zEnvironmentSettings,
@@ -777,6 +777,11 @@ type EnvironmentLifecycleRefusal = {
   readonly reauth?: { readonly operation: object; readonly text: string };
 };
 
+// The opening every machine reauthentication refusal shares. A create or
+// clone names the environment it would mint instead of an id to retry over,
+// and the 409's code is the generic conflict, so this is the stable marker.
+const REAUTH_REFUSAL = 'reauthenticate over the environments this operation makes reachable';
+
 const NEW_ENVIRONMENT_REAUTH =
   'A machine gains access to secrets in the new environment through its access rules, which needs you to confirm it is you over that environment, and it does not exist yet. Create it under a name that no access rule lists in its only list, then rename it to this one.';
 
@@ -792,7 +797,7 @@ function environmentLifecycleRefusalText(
       403: environmentLifecyclePermission(refusal.action),
       404: environmentLifecyclePermission(refusal.action),
       409: (error) =>
-        refusal.reauth !== undefined && wideningEnvironment(error, refusal.reauth.operation) !== undefined
+        refusal.reauth !== undefined && error.operation === refusal.reauth.operation && (error.detail ?? '').startsWith(REAUTH_REFUSAL)
           ? refusal.reauth.text
           : (error.detail ?? refusal.conflict),
       429: commonRefusalText.attempts,

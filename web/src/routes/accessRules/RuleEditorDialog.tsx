@@ -70,6 +70,7 @@ export function RuleEditorDialog({
   showReach = true,
   failure = null,
   machine,
+  topologyOnly = false,
   onSave,
   onRemove,
   onCancel,
@@ -84,6 +85,8 @@ export function RuleEditorDialog({
   machine?: MachineClass;
   showReach?: boolean;
   failure?: string | null;
+  /** Environment names are unknown: `world` lists environments by id, so none is offered as a choice. */
+  topologyOnly?: boolean;
   onSave: (rule: Rule) => void;
   onRemove?: (rule: Rule) => void;
   onCancel: () => void;
@@ -103,7 +106,10 @@ export function RuleEditorDialog({
   const allElsewhere = all && !allProjects;
   // With no project there is no list to send: the server refuses such a rule.
   const noProject = allProjects && projects.length === 0;
-  const valid = eff.length > 0 && where && whereRefusal === undefined && !allElsewhere && !(all && projects.length === 0);
+  // A rule the upgrade disabled lost its Where: saving it would grant over
+  // what is left, so it is read-only and can only be removed (ADR D3).
+  const faulted = rule.fault !== undefined;
+  const valid = !faulted && eff.length > 0 && where && whereRefusal === undefined && !allElsewhere && !(all && projects.length === 0);
   const dropped = draft.perms.filter((id) => machineRefusal(id, machine) === undefined && !availability(id, draft).ok);
   const editing = rule.source.kind === 'rule';
   const unreadable = chosen.filter((p) => projectById(world, p)?.keys === null);
@@ -140,7 +146,7 @@ export function RuleEditorDialog({
       }
     >
       {failure === null ? null : <Alert>{failure}</Alert>}
-      <fieldset className="access-editor__section">
+      <fieldset className="access-editor__section" disabled={faulted}>
         <legend className="eyebrow">Where</legend>
         <AxisBox
           title="Projects"
@@ -175,7 +181,7 @@ export function RuleEditorDialog({
               modes={machine === 'workload' ? ['only'] : undefined}
               axis={draft.envs}
               onChange={(envs) => setDraft(pickEnvs(world, draft, envs))}
-              choices={envChoices(world, chosen).map((c) => ({
+              choices={(topologyOnly ? [] : envChoices(world, chosen)).map((c) => ({
                 id: c.name,
                 items: c.items,
                 label: (
@@ -188,7 +194,9 @@ export function RuleEditorDialog({
             >
               {unmatchedEnvNames(world, draft).length > 0 ? (
                 <>
-                  <p className="access-hint">Also names, matching no environment yet; tap one to remove it:</p>
+                  <p className="access-hint">
+                    {topologyOnly ? 'Names this rule selects; tap one to remove it:' : 'Also names, matching no environment yet; tap one to remove it:'}
+                  </p>
                   <div className="access-picks">
                     {unmatchedEnvNames(world, draft).map((name) => (
                       <ToggleChip
@@ -240,7 +248,7 @@ export function RuleEditorDialog({
         ) : null}
       </fieldset>
 
-      <fieldset className="access-editor__section">
+      <fieldset className="access-editor__section" disabled={faulted}>
         <legend className="eyebrow">Permissions</legend>
         <div className="access-presets" role="group" aria-label="Presets">
           <span className="access-hint">Presets tick boxes:</span>
@@ -263,7 +271,11 @@ export function RuleEditorDialog({
 
       <section className="access-summary" aria-label="Saves as">
         <h3 className="eyebrow">Saves as</h3>
-        {valid ? (
+        {faulted ? (
+          <Alert tone="warn">
+            <bdi>{rule.fault}</bdi>
+          </Alert>
+        ) : valid ? (
           <RuleSummary world={world} rule={saved} reach={showReach} />
         ) : (
           <p className="access-summary__empty">{eff.length === 0 ? 'Tick at least one permission.' : !where ? 'Pick where this rule applies.' : whereRefusal}</p>
