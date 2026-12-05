@@ -436,6 +436,20 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 			t.Fatalf("schema 99 recovery read id-bound environment rules of %s as %+v, %v; want none (fail closed)", p, got, err)
 		}
 	}
+	// Schemas 100 through 103 (from dev, before this upgrade) still name
+	// environments by id: recovery bound to 103 fails closed the same way.
+	if err := migrate.RunUpTo(ctx, db.cfg, 103); err != nil {
+		t.Fatal(err)
+	}
+	at103 := db.historical(103)
+	if got, err := at103.Rules(ctx, "usr_plain"); err != nil || len(got) != 1 {
+		t.Fatalf("schema 103 recovery of a rule without environment items = %+v, %v", got, err)
+	}
+	for _, p := range []domain.PrincipalID{"usr_cons", "usr_only", "usr_exc"} {
+		if got, err := at103.Rules(ctx, p); err != nil || len(got) != 0 {
+			t.Fatalf("schema 103 recovery read id-bound environment rules of %s as %+v, %v; want none (fail closed)", p, got, err)
+		}
+	}
 	if err := migrate.RunUpTo(ctx, db.cfg, 104); err != nil {
 		t.Fatal(err)
 	}
