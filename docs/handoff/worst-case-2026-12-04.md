@@ -94,6 +94,10 @@ independent Opus review rounds; findings from the final round were fixed
 directly where they were small. Under the convergence rule the maintainer now
 accepts each one or asks for another round.
 
+Later on 2026-12-05 the review-derived choices, including the release trust
+wording from #1663, were recorded as
+[owner-confirmed](../adr/post-quantum-migration.md#review-derived-choices-owner-confirmed-2026-12-05).
+
 | Pull request | Workstream | Final round | Open for the maintainer |
 | --- | --- | --- | --- |
 | #1651 | ADR amendments | 3 rounds | Accept, or a fourth round; release trust wording listed from #1663 |
