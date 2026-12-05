@@ -417,8 +417,14 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 		a.captureDenial(ctx, principal, op, spec, resolutionResolvable, chain, domain.Scope{})
 		return nil, domain.ErrUnauthorized
 	}
+	used := spec.formula
+	if protected {
+		// The self-config profile passed on instance authority, however the
+		// operation's own formula was met.
+		used = Formula{{Cap: domain.CapInstanceConfig, At: domain.LevelNone}}
+	}
 	// After the last refusal: only a use that passes is recorded as E-23.
-	if err := a.auditPublicInstanceUse(ctx, caller, spec.formula, chain, grants); err != nil {
+	if err := a.auditPublicInstanceUse(ctx, caller, used, chain, grants); err != nil {
 		return nil, err
 	}
 	return &proof{kind: kindTenant, op: op, chain: chain, tok: a.tok, owner: grantPrincipal, selfConfig: protected, key: bound, navigation: navigation}, nil

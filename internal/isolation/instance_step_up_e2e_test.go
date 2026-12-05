@@ -424,6 +424,33 @@ func TestInstanceStepUpRefusedUseIsNotRecorded(t *testing.T) {
 	})
 }
 
+// The protected self-config profile passes on instance-config even when the
+// operation's own formula is met by a tenant grant: that use is E-23 too.
+func TestInstanceStepUpProtectedProfileUseIsRecorded(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		setInstanceStepUp(t, db, true)
+		execRaw(t, db, `INSERT INTO snapshots (id, org_id, project_id, environment_id, revision, schema_revision, published_by, published_at)
+			VALUES ('snp_e23_self', '`+string(orgA)+`', '`+string(prjA1)+`', '`+string(envA1)+`', 1, 1, 'e23-admin', `+ts+`)`)
+		execRaw(t, db, `INSERT INTO self_config_binding (id, owner_instance_id, adoption_key, adopted_by, org_id, project_id, environment_id, schema_version, generation, desired_revision, desired_snapshot_id, incarnation, created_at, updated_at)
+			VALUES (1, 'e23-owner', 'e23-adoption', 'e23-admin', '`+string(orgA)+`', '`+string(prjA1)+`', '`+string(envA1)+`', 1, 1, 1, 'snp_e23_self', 'e23-incarnation', `+ts+`, `+ts+`)`)
+		principal := seedMatrixPrincipal(t, db, "e23/protected", []domain.Grant{
+			{Capability: domain.CapInstanceConfig},
+			{Capability: domain.CapRead, Scope: domain.Scope{Org: orgA}},
+		})
+		caller := authz.Identity{Principal: principal, Class: domain.ClassHuman, SessionID: "ses_" + t.Name(), SteppedUp: true,
+			Assurance: authz.Assurance{Factors: []string{"password", authz.FactorTOTP}}}
+		if err := tx.Write(localsocket.WithPublic(t.Context(), false), db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+			_, err := az.Authorize(ctx, caller, authz.OpEnvRead, domain.Scope{Org: orgA, Project: prjA1, Env: envA1})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got := publicChannelEvents(t, db); got != 1 {
+			t.Fatalf("E-23 events after a protected-profile read = %d, want 1", got)
+		}
+	})
+}
+
 // Clone detection ends every session of the principal, including one that only
 // stepped up with the cloned passkey and was not minted by it.
 func TestInstanceStepUpClonedPasskeyEndsSteppedUpSession(t *testing.T) {
