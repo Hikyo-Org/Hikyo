@@ -13,7 +13,8 @@ import (
 // Grant writes call CallerGrantRows once per granted capability, so it must
 // not reread the caller's grants when nothing can be withheld. A session on a
 // refused public channel, or without a required step-up, still loses its
-// instance-scope rows; without a required step-up nothing is withheld.
+// instance-scope rows. When step-up is not required, an unstepped session
+// keeps them.
 func TestCallerGrantRowsReadsWithheldPostureOnlyWhenNeeded(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		principal := seedMatrixPrincipal(t, db, "caller-grant-rows", []domain.Grant{
@@ -39,13 +40,13 @@ func TestCallerGrantRowsReadsWithheldPostureOnlyWhenNeeded(t *testing.T) {
 		} {
 			setInstanceStepUp(t, db, tc.stepUpRequired)
 			ctx := localsocket.WithPublic(t.Context(), tc.refusedChannel)
+			tok := authz.NewTxToken()
 			var rows []authz.GrantRow
 			var err error
 			n := countedResolver(t, ctx, db, func(r *authn.Resolver) {
-				tok := authz.NewTxToken()
-				defer tok.Invalidate()
 				rows, err = authz.NewTxAuthorizer(r, tok).CallerGrantRows(ctx, tc.caller)
 			})
+			tok.Invalidate()
 			if err != nil {
 				t.Fatalf("%s: %v", tc.name, err)
 			}
