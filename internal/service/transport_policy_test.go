@@ -17,7 +17,7 @@ import (
 
 func TestDiagnosticsReportListenerTLSProfile(t *testing.T) {
 	fixture, _ := selfConfigFixtureConfig(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "tls-diagnostics.db")}, nil)
-	before, after := tlspolicy.CompatDegradedAfter.Add(-time.Second), tlspolicy.CompatDegradedAfter
+	before, after := domain.PQCompatDegradedFrom.Add(-time.Second), domain.PQCompatDegradedFrom
 	for name, tc := range map[string]struct {
 		profile tlspolicy.Profile
 		now     time.Time

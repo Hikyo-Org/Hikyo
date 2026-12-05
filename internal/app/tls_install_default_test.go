@@ -10,8 +10,8 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/config"
+	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/runtimeconfig"
-	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
 // queryRow runs one statement through the served node's own write handle.
@@ -83,7 +83,7 @@ func TestInstallDefaultTLSProfile(t *testing.T) {
 	stop()
 
 	f.logs = &syncBuffer{}
-	degraded := !time.Now().Before(tlspolicy.CompatDegradedAfter)
+	degraded := !time.Now().Before(domain.PQCompatDegradedFrom)
 	srv, err = f.boot(t, "", true, unset)
 	if err != nil {
 		t.Fatalf("an existing install must never be refused: %v", err)

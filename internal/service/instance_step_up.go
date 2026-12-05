@@ -104,7 +104,7 @@ func (s *Auth) InstanceStepUpWarning(ctx context.Context) (string, error) {
 			return err
 		}
 		warning = "instance-admin step-up is in compat: run `hikyo admin instance-step-up --mode required`; diagnostics report this install as degraded from " +
-			authz.InstanceStepUpDegradedAfter.Format(time.DateOnly)
+			domain.PQCompatDegradedFrom.Format(time.DateOnly)
 		return nil
 	})
 	return warning, err

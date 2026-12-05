@@ -26,14 +26,6 @@ import (
 // InstanceStepUp is the persisted posture.
 type InstanceStepUp = authn.InstanceStepUp
 
-// InstanceStepUpDegradedAfter is DEC-05's grace period as a date: an install
-// still in compat from then on is reported as degraded. It is fixed, so no
-// posture change can restart the clock.
-//
-// shortcut: moves to the first-release date plus 180 days once that release is
-// cut (the same anchor as protocol1DegradedAfter in #1664).
-var InstanceStepUpDegradedAfter = time.Date(2027, time.June, 2, 0, 0, 0, 0, time.UTC)
-
 // InstanceStepUpWindow is how long one step-up carries instance authority:
 // like GitHub sudo mode, long enough for an administrative task, short enough
 // that a session taken later no longer holds it.

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/domain"
 )
 
 func TestCodeRoundTripAndRefusals(t *testing.T) {
@@ -161,7 +163,7 @@ func TestV1DegradedFromIsTheEarlierDate(t *testing.T) {
 	deadline, expiry := V1Deadline, E01Expiry
 	t.Cleanup(func() { V1Deadline, E01Expiry = deadline, expiry })
 	e01 := time.Date(2027, time.May, 3, 0, 0, 0, 0, time.UTC)
-	dec05 := time.Date(2027, time.June, 2, 0, 0, 0, 0, time.UTC)
+	dec05 := domain.PQCompatDegradedFrom
 	if got := V1DegradedFrom(); !got.Equal(e01) {
 		t.Fatalf("degraded from %s, want the E-01 expiry", got)
 	}

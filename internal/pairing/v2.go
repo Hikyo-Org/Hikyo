@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
+	"github.com/Hikyo-Org/hikyo/internal/domain"
 )
 
 // Label is the DEC-07 domain-separation label of pairing protocol v2.
@@ -40,13 +41,10 @@ const (
 // ErrChannel refuses any connection that cannot carry the v2 channel binding.
 var ErrChannel = errors.New("pairing: connection is not strict hybrid TLS")
 
-// shortcut: both dates are fixed in source; move V1Deadline when the first
-// release containing v2 ships and E01Expiry when E-01 is renewed.
+// shortcut: E01Expiry is fixed in source; move it when E-01 is renewed.
 var (
-	// V1Deadline is the DEC-05 (amended) limit for v1 connections: 180 days from
-	// the first release containing v2. No such release exists yet, so it counts
-	// from 2026-12-04, which can only be early.
-	V1Deadline = time.Date(2027, time.June, 2, 0, 0, 0, 0, time.UTC)
+	// V1Deadline is the DEC-05 (amended) limit for v1 connections.
+	V1Deadline = domain.PQCompatDegradedFrom
 	// E01Expiry is when exception E-01, which covers v1 connections, lapses.
 	E01Expiry = time.Date(2027, time.May, 3, 0, 0, 0, 0, time.UTC)
 )

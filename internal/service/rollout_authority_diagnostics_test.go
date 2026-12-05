@@ -5,12 +5,12 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
-	"github.com/Hikyo-Org/hikyo/internal/configrollout"
+	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
 
 func TestCompatRolloutAuthorityDegradedAfterDeadline(t *testing.T) {
-	deadline := configrollout.CompatDegradedFrom
+	deadline := domain.PQCompatDegradedFrom
 	for _, c := range []struct {
 		name   string
 		compat bool

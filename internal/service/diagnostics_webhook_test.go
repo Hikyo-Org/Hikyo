@@ -6,11 +6,12 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
+	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
 
 func TestDiagnosticHealthReportsProtocol1Webhooks(t *testing.T) {
-	deadline := time.Date(2027, 6, 2, 0, 0, 0, 0, time.UTC)
+	deadline := domain.PQCompatDegradedFrom
 	for _, c := range []struct {
 		now            time.Time
 		severity, text string

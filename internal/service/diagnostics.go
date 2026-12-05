@@ -8,6 +8,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/configrollout"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
+	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/pairing"
 	"github.com/Hikyo-Org/hikyo/internal/storagehealth"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -138,7 +139,7 @@ func (s *Retention) diagnosticHealth(meta store.OpsMetadata, censusAt time.Time,
 		add("argon2-floor", "unknown", "Boot-validated Argon2id policy is unavailable")
 	}
 	if s.Diagnostics != nil && s.Diagnostics.CompatRolloutAuthority && configrollout.CompatDegraded(s.now()) {
-		add("rollout-authority", "warn", "Degraded: configuration rollout still trusts the Ed25519-only compatibility authority past its "+configrollout.CompatDegradedFrom.Format(time.DateOnly)+" deadline; re-enroll the strict authority")
+		add("rollout-authority", "warn", "Degraded: configuration rollout still trusts the Ed25519-only compatibility authority past its "+domain.PQCompatDegradedFrom.Format(time.DateOnly)+" deadline; re-enroll the strict authority")
 	}
 	if s.Diagnostics != nil && s.Diagnostics.Protocol1Webhooks != nil {
 		legacy := s.Diagnostics.Protocol1Webhooks
@@ -151,10 +152,10 @@ func (s *Retention) diagnosticHealth(meta store.OpsMetadata, censusAt time.Time,
 	switch {
 	case stepUp.Required:
 		add("instance-step-up", "ok", "Instance-admin authority requires a factor hikyo verifies itself")
-	case s.now().Before(authz.InstanceStepUpDegradedAfter):
-		add("instance-step-up", "warn", "Instance-admin step-up is in compat: a forged identity-provider assertion or passkey can yield instance-admin authority. Enrol an authenticator, then run hikyo admin instance-step-up --mode required before "+authz.InstanceStepUpDegradedAfter.Format(time.DateOnly))
+	case s.now().Before(domain.PQCompatDegradedFrom):
+		add("instance-step-up", "warn", "Instance-admin step-up is in compat: a forged identity-provider assertion or passkey can yield instance-admin authority. Enrol an authenticator, then run hikyo admin instance-step-up --mode required before "+domain.PQCompatDegradedFrom.Format(time.DateOnly))
 	default:
-		add("instance-step-up", "error", "Degraded: instance-admin step-up is still in compat after "+authz.InstanceStepUpDegradedAfter.Format(time.DateOnly)+". Enrol an authenticator, then run hikyo admin instance-step-up --mode required")
+		add("instance-step-up", "error", "Degraded: instance-admin step-up is still in compat after "+domain.PQCompatDegradedFrom.Format(time.DateOnly)+". Enrol an authenticator, then run hikyo admin instance-step-up --mode required")
 	}
 	switch {
 	case s.Diagnostics == nil || !s.Diagnostics.RefusePublicAdmin:

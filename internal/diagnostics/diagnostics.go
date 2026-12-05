@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
@@ -116,8 +117,8 @@ func ListenerTLS(profile tlspolicy.Profile, now time.Time) (severity, message st
 	}
 	// Which place holds the setting depends on adoption, so name both.
 	const fix = "select HIKYO_TLS_PROFILE strict (in the managed configuration once adopted, in the server environment before)"
-	deadline := tlspolicy.CompatDegradedAfter.Format(time.DateOnly)
-	if now.Before(tlspolicy.CompatDegradedAfter) {
+	deadline := domain.PQCompatDegradedFrom.Format(time.DateOnly)
+	if now.Before(domain.PQCompatDegradedFrom) {
 		return "ok", "Native listener TLS profile is compat; " + fix + " before " + deadline + ", after which diagnostics report it as degraded"
 	}
 	return "warn", "Degraded: native listener TLS profile is still compat after the " + deadline + " deadline; " + fix + ". Connections are not refused"
