@@ -230,6 +230,9 @@ func TestNightlyOfflineBundleAuthenticatesActualClosedPayloadDirectory(t *testin
 			}
 			goodList, goodSignature := signedList()
 			revokedList, revokedSignature := signedList(bridgeDigest)
+			// Signed itself, so only the parse can refuse it, not the signature.
+			malformed := []byte("{")
+			malformedSignature := testfixture.Sign(t, fixture.RecoverySigner, malformed)
 			unreachable := func(cause error) scriptedFetcher {
 				return scriptedFetcher{err: fmt.Errorf("%w: %w", bridgerevocation.ErrUnreachable, cause)}
 			}
@@ -244,7 +247,7 @@ func TestNightlyOfflineBundleAuthenticatesActualClosedPayloadDirectory(t *testin
 				"valid list, nothing revoked":      {scriptedFetcher{list: goodList, signature: goodSignature}, ""},
 				"bridge revoked":                   {scriptedFetcher{list: revokedList, signature: revokedSignature}, "recovery bridge revoked"},
 				"present but badly signed":         {scriptedFetcher{list: goodList, signature: []byte("{}")}, "recovery bridge revocation check"},
-				"present but malformed":            {scriptedFetcher{list: []byte("{"), signature: goodSignature}, "recovery bridge revocation check"},
+				"present but malformed":            {scriptedFetcher{list: malformed, signature: malformedSignature}, "recovery bridge revocation check"},
 				"reachable, unusable answer (403)": {scriptedFetcher{err: errors.New("revocation endpoint answered status 403")}, "recovery bridge revocation check"},
 			}
 			for name, c := range cases {
