@@ -3,6 +3,7 @@ package isolation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -399,7 +400,7 @@ func TestInstanceStepUpRefusedUseIsNotRecorded(t *testing.T) {
 		setInstanceStepUp(t, db, true)
 		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_e23_def', '`+string(nobody)+`', 'definitions-edit', NULL, NULL, NULL, `+ts+`)`)
 		ctx := localsocket.WithPublic(t.Context(), false)
-		caller := authz.Identity{Principal: nobody, Class: domain.ClassHuman, SessionID: "ses_" + t.Name(), SteppedUp: true}
+		caller := authz.Identity{Principal: nobody, Class: domain.ClassHuman, SessionID: fmt.Sprintf("ses_%s_%d", t.Name(), time.Now().UnixNano()), SteppedUp: true}
 		scope := domain.Scope{Org: orgA, Project: prjA1, Env: envProd}
 		use := func(target authz.KeyTarget) error {
 			return tx.Write(ctx, db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
@@ -437,7 +438,7 @@ func TestInstanceStepUpProtectedProfileUseIsRecorded(t *testing.T) {
 			{Capability: domain.CapInstanceConfig},
 			{Capability: domain.CapRead, Scope: domain.Scope{Org: orgA}},
 		})
-		caller := authz.Identity{Principal: principal, Class: domain.ClassHuman, SessionID: "ses_" + t.Name(), SteppedUp: true,
+		caller := authz.Identity{Principal: principal, Class: domain.ClassHuman, SessionID: fmt.Sprintf("ses_%s_%d", t.Name(), time.Now().UnixNano()), SteppedUp: true,
 			Assurance: authz.Assurance{Factors: []string{"password", authz.FactorTOTP}}}
 		if err := tx.Write(localsocket.WithPublic(t.Context(), false), db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 			_, err := az.Authorize(ctx, caller, authz.OpEnvRead, domain.Scope{Org: orgA, Project: prjA1, Env: envA1})
