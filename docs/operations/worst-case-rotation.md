@@ -30,9 +30,9 @@ This runbook is planned rotation. If you have evidence of an actual intrusion, r
 | Channel | Close it by | Evidence |
 | --- | --- | --- |
 | Clients to Hikyo | Set the native listener to `HIKYO_TLS_PROFILE=strict` and give clients a `strict` trust entry, following [transport policy](./transport-policy.md). Strict protects confidentiality only | CLI `-vv` prints `TLS hop=cli-client ... group=X25519MLKEM768 ... evidence=observed` |
-| Server authenticity (DEC-23) | Server certificates are still classical, so strict TLS does not stop active impersonation. Reach Hikyo over WireGuard with a pre-shared key, or pin a private CA that issues ML-DSA certificates once your build and clients support it | Your own network configuration. Browsers on public web certificates remain a residual risk |
+| Server authenticity (DEC-23) | A classical server certificate does not stop active impersonation, even under strict TLS. Serve an [ML-DSA-65 chain](../site/src/content/docs/docs/configuration.mdx) and re-establish owned clients with [ML-DSA-65 trust](../site/src/content/docs/docs/contexts.mdx) (`--tls-mode pq-ca`), or reach Hikyo over WireGuard with a pre-shared key. Pair remotes again with [pairing protocol v2](./remote-instance-pairing.md#re-pairing-protocol-v1-connections) | `hikyo context show NAME`, or your own network configuration. Browsers on public web certificates remain a residual risk |
 | Proxies and ingress in front of Hikyo | Require TLS 1.3 with a hybrid group on every terminator and on the hop behind it | The terminator's own logs. Hikyo cannot observe them |
-| Encrypted webhook | Move every target off protocol 1: [protocol 2 migration](./encrypted-webhook-v2-migration.md). Retirement of protocol 1 and the pre-shared key protocol 3 are DEC-25 work, tracked separately | Target registry shows `"protocol": 2` and the receiver no longer serves `/hikyo/v1/sync` |
+| Encrypted webhook | Move every target off protocol 1: [protocol 2 migration](./encrypted-webhook-v2-migration.md), then [protocol 3](./encrypted-webhook-v3-migration.md) for the pre-shared key layer (DEC-25) | Target registry shows `"protocol": 2` or `3` and the receiver no longer serves `/hikyo/v1/sync` |
 | Backups | Switch the backup policy to hybrid recipients: [hybrid recipients](../site/src/content/docs/docs/backup-and-restore.mdx) | A scheduled archive drills with the hybrid identity |
 | Provider APIs (adapters, dynamic providers, mail, federation, database) | These hops stay at `compat`. Where the provider or database offers no hybrid group, the channel stays open: record it as a residual | Provider documentation or a packet capture |
 | GitHub Actions secrets | **Cannot be closed.** GitHub requires a libsodium sealed box (X25519). Every re-upload is recordable again | See [section 4](#4-github-actions-sealed-boxes) |
@@ -43,11 +43,16 @@ Do all rotation below from a client that satisfies the first two rows.
 
 **Rule: a hybrid (post-quantum) TLS group alone is not enough for a rotated
 secret.** Deliver it out of band; sealed so that only a receiver you have
-authenticated can open it (encrypted webhook protocol 2 to a hybrid recipient key
-you verified out of band); or over a hybrid connection whose server is
-authenticated in a way that survives Tier A (an ML-DSA-65 private CA, a WireGuard
-tunnel with a pre-shared key, or a paired connection under the new pairing
-protocol). A hybrid hop to a server with an ECDSA or RSA certificate does not
+authenticated can open it (encrypted webhook protocol 2 or 3 to a hybrid
+recipient key you verified out of band); or over a hybrid connection whose server
+is authenticated in a way that survives Tier A (an ML-DSA-65 private CA, a
+WireGuard tunnel with a pre-shared key, or a connection paired with
+[pairing protocol v2](../security/pqc/pairing-v2.md), whose mutual HMAC is bound
+to the TLS exporter, DEC-13). A paired connection carries directory metadata
+only, so it never delivers a value by itself. A connection paired under protocol
+v1 (a classical SPKI pin and Ed25519 proofs) does not qualify:
+[pair it again](./remote-instance-pairing.md#re-pairing-protocol-v1-connections).
+A hybrid hop to a server with an ECDSA or RSA certificate does not
 qualify: an attacker who forges the certificate terminates the connection and
 reads the value. A value pushed over such a hop, or a classical one, is exposed
 again to that attacker (exception E-07 in the
@@ -68,7 +73,7 @@ not meet the rule above.
 | `gitlab`, `forgejo`, `vault-kv` adapters | Peer group depends on the server build; unqualified. Server authenticity depends on its certificate | Reach your server through a WireGuard tunnel with a pre-shared key, or deliver out of band. An observed group alone does not qualify |
 | `aws-secrets-manager` adapter, including STS for its credentials | AWS documents hybrid groups for some non-FIPS endpoints only; not observed by Hikyo. Server authenticity rests on its certificate | No path to the provider survives an active Tier A attacker. An observed hybrid group only stops later decryption of recorded traffic. Deliver out of band if the provider offers it; otherwise record the value as exposed again (E-07) |
 | `cloudflare` adapter | Unknown group. Server authenticity rests on its certificate | As for `aws-secrets-manager` |
-| Encrypted webhook, protocol 2 | The payload is sealed to the receiver's hybrid recipient key, so the value stays confidential even if the TLS leg is forged | Allowed if you verified that key out of band. Protocol 1 is not |
+| Encrypted webhook, protocol 2 or 3 | The payload is sealed to the receiver's hybrid recipient key, so the value stays confidential even if the TLS leg is forged | Allowed if you verified that key out of band. Protocol 1 is not |
 | Mail relay (invitations, resets, notices carrying tokens) | Unqualified, and later relay hops are outside your control | Hand one-time tokens over out of band |
 | PostgreSQL (dynamic providers and rotations) and other issuer APIs | Server-controlled; unqualified | Change the credential on the issuer's own host, or reach it through a WireGuard tunnel with a pre-shared key |
 
@@ -136,27 +141,38 @@ original would have expired. A PostgreSQL archive drills against
 
 **Identify.** Hikyo does not record the negotiated group per request (the only
 observation is a server debug log line and the CLI `-vv` line), so past traffic
-cannot be sorted into hybrid and classical afterwards. Unless you can show a hop
-was strict for the whole period, every value entered, revealed, exported,
-imported or delivered before strict enforcement on every hop is exposed.
+cannot be sorted into hybrid and classical afterwards. A hop is closed only while
+it has both:
+
+- hybrid confidentiality (strict TLS, or WireGuard with a pre-shared key), and
+- server authentication that survives Tier A: DEC-23 ML-DSA-65 trust or
+  WireGuard with a pre-shared key, or for a paired remote the DEC-13 mutual HMAC
+  of pairing protocol v2.
+
+Strict TLS with a classical certificate does not close a hop: an attacker who
+forges the certificate terminates the connection and reads the traffic. Unless
+you can show a hop was closed for the whole period, every value entered,
+revealed, exported, imported or delivered before every hop was closed is exposed.
 
 Use the audit trail to order the work, not to exclude anything:
 
 ```sh
-hikyo audit query --org ORG --operation 'disclosure.*' --to STRICT_SINCE -o json
-hikyo audit query --org ORG --operation 'personal_value.*' --to STRICT_SINCE -o json
-hikyo audit query --org ORG --operation 'identity.delivery_fetched' --to STRICT_SINCE -o json
-hikyo audit query --org ORG --operation 'adapter.*' --to STRICT_SINCE -o json
+hikyo audit query --org ORG --operation 'disclosure.*' --to CLOSED_SINCE -o json
+hikyo audit query --org ORG --operation 'personal_value.*' --to CLOSED_SINCE -o json
+hikyo audit query --org ORG --operation 'identity.delivery_fetched' --to CLOSED_SINCE -o json
+hikyo audit query --org ORG --operation 'adapter.*' --to CLOSED_SINCE -o json
 ```
 
-`STRICT_SINCE` is an RFC3339 time. Follow `next_after_seq` until `exhausted`.
+`CLOSED_SINCE` is the RFC3339 time from which every hop had both properties. If a
+hop still lacks one, such as a browser on a classical certificate, the window has
+not ended: leave out `--to`. Follow `next_after_seq` until `exhausted`.
 Writes crossed the same channel. The key inventory
 (`hikyo values list --env ENV` per environment) lists only keys that are set now,
 so it is not an upper bound: a key cleared from Hikyo is absent from it but may
 still be valid at its issuer. Add the cleared keys from the audit trail:
 
 ```sh
-hikyo audit query --org ORG --operation 'value.*' --to STRICT_SINCE -o json
+hikyo audit query --org ORG --operation 'value.*' --to CLOSED_SINCE -o json
 ```
 
 The audit retention window is shorter than a recording adversary's memory, so
@@ -171,14 +187,14 @@ PKI private keys, and generated private keys or data keys the server returned.
 ## 3. Values delivered through encrypted webhook protocol 1
 
 **Identify.** In the file named by `HIKYO_ENCRYPTED_WEBHOOK_FILE`, every target
-without `"protocol": 2` speaks protocol 1. Include protocol 2 targets that were
-once protocol 1. `hikyo adapter list` and `hikyo adapter show ADAPTER` give the
+without `"protocol": 2` or `"protocol": 3` speaks protocol 1. Include protocol 2
+and 3 targets that were once protocol 1. `hikyo adapter list` and `hikyo adapter show ADAPTER` give the
 keys each target delivered; `hikyo audit query --org ORG --operation 'adapter.*'`
 gives the history.
 
-**Rotate.** Move the target to protocol 2 first, then rotate every value it ever
+**Rotate.** Move the target to protocol 2 or 3 first, then rotate every value it ever
 delivered ([section 7](#7-rotate-the-values-themselves)), then
-`hikyo adapter sync --target TARGET` (protocol 2 targets only, see
+`hikyo adapter sync --target TARGET` (protocol 2 and 3 targets only, see
 [0.1](#01-where-a-rotated-value-may-travel)). Replace the namespace binding credential
 too: it was in the same protocol 1 payloads. Change receiver and sender keys as
 the migration guide describes.

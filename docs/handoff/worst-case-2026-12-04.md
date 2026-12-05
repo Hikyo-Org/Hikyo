@@ -114,19 +114,34 @@ wording from #1663, were recorded as
 Follow-up issues: #1665 to #1669, #1676 (operator trust condition) and #1677
 (CLI reference trust flags).
 
-### Merge order notes
-
-- Migration `00100` is used by #1664, #1670, #1671 and #1673. Renumber in merge
-  order; #1664 first is suggested.
-- #1664 (`fresh_install`) and #1671 (`tls_default_profile`) each add an
-  install-state marker. Converge them on the second merge.
-- The DEC-05 date 2027-06-02 is a separate constant in #1662, #1664, #1670,
-  #1671 and #1673. Replace them with one shared constant when they meet.
-
 ### Next steps
 
-1. Maintainer: accept each pull request or name the one that needs another round.
-2. Merge in the order above, renumbering migrations and folding the constants.
+1. Maintainer: review and merge #1651 into `dev`. It now carries every child pull request.
+2. Maintainer: confirm the [#1654 review additions](../adr/post-quantum-migration.md#review-derived-choices-from-1654-pending-owner-confirmation) and the proposed amendment banners in the audit model and tenant isolation ADRs.
 3. Human-only: production SLH-DSA and ML-DSA keys, recovery custody, the
    root-set fingerprint confirmation, the runbook rotations, and the kind
    rehearsal unless waived.
+
+## Integration
+
+On 2026-12-05 the child pull requests were merged into the #1651 branch with
+signed merge commits, in this order: `dev`, #1658, #1659, #1663, #1662, #1664,
+#1671, #1675, #1670, #1673. #1675 was stacked on #1671 and is retargeted to the
+#1651 branch. The status table above predates this integration.
+
+- **Migrations:** `00100` `install_profile` (#1664), `00101`
+  `tls_install_profile` (#1671, the same file in #1675), `00102`
+  `remote_pairing_v2` (#1670), `00103` `instance_step_up` (#1673).
+- **Install-state markers: both kept.** `fresh_install` records that no root key
+  wrapper existed when migration `00100` ran. `tls_default_profile` is the TLS
+  policy default, raised to strict only when a fresh genesis initializes the
+  hierarchy. A datastore migrated by an older release and never initialized is
+  fresh for the first and keeps `compat` for the second, so one source of truth
+  would change behaviour. Neither migration writes the other's column.
+- **DEC-05 date:** one constant, `domain.PQCompatDegradedFrom`. Pairing keeps
+  its own variable `V1Deadline`, initialized from it, because the E-01 expiry can
+  end protocol v1 earlier.
+- **Runbook:** the DEC-22 exposure window ends only for a hop with both hybrid
+  confidentiality and server authentication that survives Tier A.
+- **ADR:** the choices the #1654 review added after the 2026-12-05 confirmation
+  are listed separately as pending.

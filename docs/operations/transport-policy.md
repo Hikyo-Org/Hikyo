@@ -35,7 +35,7 @@ stay at `compat` (see the matrix in the handoff).
 | Install | Default | Persisted as |
 | --- | --- | --- |
 | New: initialized by a build with this change | `strict` | `instance_identity.tls_default_profile`, written only by fresh initialization, which proves the datastore is empty |
-| Existing: any datastore that ran migration 00100 without being freshly initialized | `compat` | the column default |
+| Existing: any datastore that ran migration 00101 without being freshly initialized | `compat` | the column default |
 
 - Nothing is inferred at boot. An unset `HIKYO_TLS_PROFILE` takes the persisted
   default, and only on a listener with a certificate. This holds for the
@@ -123,7 +123,9 @@ upgrade maintenance listener uses the same certificate and profile.
 
 ## Owned-client authentication (#1654)
 
-DEC-23 (review-derived, pending owner confirmation). Operator guide:
+DEC-23 (owner-confirmed 2026-12-05; the
+[#1654 review additions](../adr/post-quantum-migration.md#review-derived-choices-from-1654-pending-owner-confirmation)
+are pending owner confirmation). Operator guide:
 [post-quantum server authentication](../site/src/content/docs/docs/configuration.mdx).
 
 | Client trust | Strict | Compat |
@@ -140,8 +142,10 @@ DEC-23 (review-derived, pending owner confirmation). Operator guide:
   the ML-DSA pair closes existing connections.
 - Client-side degraded state starts immediately, has no 180-day delay, and is not
   in the server audit trail, like the client profile downgrade.
-- Paired remotes keep their classical pins until the DEC-13 redesign. A listener
-  that serves the ML-DSA chain for the name a peer dials breaks that pin.
+- Remotes paired under protocol v1, and remotes added with a static credential,
+  keep their classical pins. A listener that serves the ML-DSA chain for the name
+  such a peer dials breaks that pin. Pairing protocol v2 (DEC-13) authenticates
+  with the pairing key instead.
 
 ## Reverse proxy in front of Hikyo
 

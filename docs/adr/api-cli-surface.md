@@ -2,7 +2,7 @@
 
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("holder secret" to holder key, "locked result" to key required); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
-> **Implementation note, 2026-12-04 ([#1654](https://github.com/hikyo-org/hikyo/issues/1654), applying DEC-23 of the [post-quantum migration ADR](./post-quantum-migration.md), which is review-derived and pending owner confirmation):** owned-client trust gains a third HTTPS mode, `tls_mode: "pq-ca"` with a `ca_pem` field of ML-DSA-65 root certificates (`--tls-mode pq-ca --ca-file`), and a `strict` entry refuses an SPKI pin on a classical key. Both extend the [#966 trust modes](#proposed-explicit-https-trust-amendment-966) and change no existing field. This note records the surface change; it does not approve #966 or DEC-23.
+> **Implementation note, 2026-12-04 ([#1654](https://github.com/hikyo-org/hikyo/issues/1654), applying DEC-23 of the [post-quantum migration ADR](./post-quantum-migration.md), owner-confirmed 2026-12-05 except the [#1654 review additions](./post-quantum-migration.md#review-derived-choices-from-1654-pending-owner-confirmation)):** owned-client trust gains a third HTTPS mode, `tls_mode: "pq-ca"` with a `ca_pem` field of ML-DSA-65 root certificates (`--tls-mode pq-ca --ca-file`), and a `strict` entry refuses an SPKI pin on a classical key. Both extend the [#966 trust modes](#proposed-explicit-https-trust-amendment-966) and change no existing field. This note records the surface change; it does not approve #966 or those additions.
 
 <a id="proxied-origin-trust-decision"></a>
 
