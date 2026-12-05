@@ -48,7 +48,7 @@ container=$(docker run --detach --rm \
 published=$(docker port "$container" 8080/tcp) || fail 'public port was not published'
 port=${published##*:}
 case "$port" in
-	'' | *[!0-9]*) fail "invalid published port: $published" ;;
+	'' | *[!0123456789]*) fail "invalid published port: $published" ;;
 esac
 origin=http://127.0.0.1:$port
 html=$work/index.html

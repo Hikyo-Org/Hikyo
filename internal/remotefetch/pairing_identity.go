@@ -42,13 +42,17 @@ func (c *Client) pairingSPKIPin(ctx context.Context, origin string, roots *x509.
 	if err != nil {
 		return "", err
 	}
+	host, err := ASCIIHost(u.Hostname())
+	if err != nil {
+		return "", err
+	}
 	ctx, cancel := context.WithTimeout(ctx, c.cfg.Deadline)
 	defer cancel()
 	port := u.Port()
 	if port == "" {
 		port = "443"
 	}
-	address := net.JoinHostPort(u.Hostname(), port)
+	address := net.JoinHostPort(host, port)
 	var conn net.Conn
 	if c.cfg.Proxy != nil {
 		conn, err = c.dialThroughProxy(ctx, address)
@@ -60,7 +64,7 @@ func (c *Client) pairingSPKIPin(ctx context.Context, origin string, roots *x509.
 		return "", err
 	}
 	defer conn.Close()
-	secure := tls.Client(conn, &tls.Config{MinVersion: tls.VersionTLS12, ServerName: u.Hostname(), RootCAs: roots})
+	secure := tls.Client(conn, &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host, RootCAs: roots})
 	if err := secure.HandshakeContext(ctx); err != nil {
 		return "", err
 	}

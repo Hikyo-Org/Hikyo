@@ -255,7 +255,7 @@ check_release_candidate_hash() (
 	record=$1
 	expected_sha=$2
 	case "$expected_sha" in
-		*[!0-9a-f]* | '')
+		*[!0123456789abcdef]* | '')
 			printf 'candidate: invalid expected SHA-256\n' >&2
 			return 1
 			;;
