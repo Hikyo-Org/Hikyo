@@ -1043,9 +1043,10 @@ var registry = map[EventType]TypeSpec{
 	EventSelfConfigMigrated: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{
 		"migration_version": {Kind: KindInt, Required: true, NonNegative: true}, "owner_instance_id": {Kind: KindString, Required: true}, "revision": {Kind: KindInt, Required: true, NonNegative: true}, "generation": {Kind: KindInt, Required: true, NonNegative: true},
 	}},
-	// An explicit selection of the compat transport profile below strict (#1127).
+	// A selected, or possibly unprotected, transport profile below strict (#1127).
 	EventTransportTLSDowngraded: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true, TrailTenant: true}, Schema: Schema{
 		"owner_instance_id": {Kind: KindString, Required: true}, "source": {Kind: KindString, Required: true, Enum: []string{"environment", "managed_apply"}},
+		"cause": {Kind: KindString, Required: true, Enum: []string{"profile_selected", "certificate_removed", "certificate_unproven"}},
 	}},
 	EventSelfConfigRecovered: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true, OutcomeFailure: true}, Trails: map[Trail]bool{TrailTenant: true}, Schema: Schema{"owner_instance_id": {Kind: KindString, Required: true}, "revision": {Kind: KindInt, Required: true, NonNegative: true}, "generation": {Kind: KindInt, Required: true, NonNegative: true}}},
 	EventSelfConfigStatusRead: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true, OutcomeFailure: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{

@@ -319,3 +319,11 @@ Remaining:
 - Merge-time work: migration number 00100 is also used by #1664, #1670 and #1673;
   this change and #1664 should converge on one install-state marker.
 - The scheduler audit writer moves to the boot audit site once #1662 lands.
+
+### Round-2 review fixes (2026-12-05)
+
+- Adoption on a new HA install with a certificate on only some nodes now names
+  the `HIKYO_TLS_PROFILE` mismatch and both remedies.
+- `transport.tls_profile_downgraded` carries a `cause`; an unproven certificate
+  and an unreadable previous policy are audited as `certificate_unproven`.
+- Apply uses the origin review it checked instead of reading it a second time.

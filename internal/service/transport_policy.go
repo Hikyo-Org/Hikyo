@@ -22,7 +22,7 @@ func RecordTLSDowngradeAtBoot(ctx context.Context, db *store.DB) error {
 		if err != nil {
 			return err
 		}
-		ev, err := newAuditEvent(ctx, audit.EventTransportTLSDowngraded, "", audit.Object{Type: "instance", ID: owner}, audit.OutcomeSuccess, "", audit.Payload{"owner_instance_id": owner, "source": "environment"})
+		ev, err := newAuditEvent(ctx, audit.EventTransportTLSDowngraded, "", audit.Object{Type: "instance", ID: owner}, audit.OutcomeSuccess, "", audit.Payload{"owner_instance_id": owner, "source": "environment", "cause": "profile_selected"})
 		if err != nil {
 			return err
 		}

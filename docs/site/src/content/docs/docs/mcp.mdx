@@ -105,7 +105,9 @@ trusted root and every intermediate (up to four, the proxy's
 `proxy_ssl_verify_depth`). A certificate signed directly by the root needs only
 the root. An installation that already adopted managed configuration ignores
 the certificate variables: publish and Apply the backend certificate for the
-node first, then switch the proxy.
+node first. Then set the managed `HIKYO_TLS_PROFILE` to `strict` and Apply it,
+because an existing adopted installation keeps `compat`, and only then switch
+the proxy.
 
 Its one-shot staging service copies the root key into an owner-only file for
 the image's nonroot process; Hikyo never consumes Compose's group-readable

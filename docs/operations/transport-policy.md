@@ -59,7 +59,12 @@ stay at `compat` (see the matrix in the handoff).
   principal (judged on effective profiles, so removing the key counts where the
   install default is `compat`, or where an Apply without the key may remove a
   node's certificate, including by removing or introducing the node document), or `source=environment` (system actor) at each boot of an
-  unadopted new install whose environment selects it. Host-authority recovery
+  unadopted new install whose environment selects it. `cause` says what is
+  known: `profile_selected` (the effective profile becomes or is selected
+  `compat`), `certificate_removed` (a declared node loses its certificate while
+  the key is absent) or `certificate_unproven` (the certificate cannot be proven
+  kept: the node document was removed or introduced, or the previous policy
+  could not be read). Host-authority recovery
   and deployment restore that select an older `compat` revision (E-21) do not
   emit it.
 - CLI trust entries: a new `https` entry is written `strict`
@@ -250,6 +255,7 @@ ADR and needs its own amendment (see remaining work).
 | `post-quantum TLS pair requires an ML-DSA-65 leaf` | `HIKYO_TLS_PQ_*` holds a classical or non-ML-DSA-65 certificate |
 | `HIKYO_TLS_PROFILE: profile must be compat or strict` | Unknown or mis-cased value |
 | `strict ... requires a TLS certificate pair` | Strict selected in the environment where the listener would serve plaintext |
+| `nodes disagree only on HIKYO_TLS_PROFILE` | HA adoption where the nodes seed different profiles: they select different values, or only some nodes of a new install have a certificate pair. Set the same `HIKYO_TLS_PROFILE` explicitly on every node (`compat` if any node serves plaintext), or, if no node sets it, give every node a certificate pair, then restart the nodes |
 | `the managed configuration selects strict, but this node has no TLS certificate pair` | An adopted or applied `strict` on a node without a certificate pair, including an HA node joining. Give the node a certificate pair |
 | `tls: no key exchanges supported by both client and server` | A classical-only peer met a strict hop |
 | `tls: client offered only unsupported versions` | A TLS 1.2 only peer met a strict hop |

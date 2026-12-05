@@ -146,7 +146,7 @@ func (c *managedCertificate) logConfigured(log *slog.Logger) {
 	}
 	if c.profile != tlspolicy.ProfileStrict {
 		severity, message := diagnostics.ListenerTLS(c.profile, time.Now())
-		log.Warn(message, "hop", tlspolicy.HopNativeListener, "profile", tlspolicy.ProfileCompat, "degraded", severity != "ok")
+		log.Warn(message, "hop", tlspolicy.HopNativeListener, "profile", c.profile, "degraded", severity != "ok")
 	}
 	log.Info("native listener TLS policy", "hop", tlspolicy.HopNativeListener, "profile", c.profile, "evidence", "configured",
 		"authentication", c.authentication())

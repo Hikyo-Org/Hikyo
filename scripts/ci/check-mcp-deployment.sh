@@ -178,6 +178,7 @@ required = [
     r"(?m)^\s*proxy_ssl_protocols TLSv1\.3;$",
     r"(?m)^\s*proxy_ssl_conf_command Groups X25519MLKEM768;$",
     r"(?m)^\s*proxy_ssl_verify on;$",
+    r"(?m)^\s*proxy_ssl_verify_depth 4;$",
     r"(?m)^\s*proxy_ssl_name hikyo;$",
     r"(?m)^\s*proxy_set_header Host \$host;$",
     r"(?m)^\s*proxy_set_header X-Forwarded-Host \$host;$",
