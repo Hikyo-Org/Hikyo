@@ -94,13 +94,13 @@ strict_status=0
 if [ "$#" -gt 0 ]; then
 	printf 'golangci-lint-new: new code since %s (%s)\n' "$base" "$*" >&2
 	if [ -f .golangci.yml ]; then
-		"$script_dir/run-go-tool.sh" golangci-lint run -j 2 --new-from-merge-base="$base" "$@" || new_status=$?
+		"$script_dir/run-go-tool.sh" golangci-lint run -j 2 --allow-serial-runners --new-from-merge-base="$base" "$@" || new_status=$?
 	else
-		"$script_dir/run-go-tool.sh" golangci-lint run -j 2 --config "$config" --new-from-merge-base="$base" "$@" || new_status=$?
+		"$script_dir/run-go-tool.sh" golangci-lint run -j 2 --allow-serial-runners --config "$config" --new-from-merge-base="$base" "$@" || new_status=$?
 	fi
 	if [ -f .golangci-strict.yml ]; then
 		printf 'golangci-lint-new: strict rules on whole packages (%s)\n' "$*" >&2
-		"$script_dir/run-go-tool.sh" golangci-lint run -j 2 --config .golangci-strict.yml "$@" || strict_status=$?
+		"$script_dir/run-go-tool.sh" golangci-lint run -j 2 --allow-serial-runners --config .golangci-strict.yml "$@" || strict_status=$?
 	else
 		printf 'golangci-lint-new: no .golangci-strict.yml in this tree; skipping the strict pass\n' >&2
 	fi
@@ -112,11 +112,11 @@ if [ "$desktop_lint" = true ] && [ -f desktop/go.mod ]; then
 	desktop_config=../.golangci.yml
 	[ -f .golangci.yml ] || desktop_config=$config
 	printf 'golangci-lint-new: linting new code since %s (desktop/...)\n' "$base" >&2
-	(cd desktop && "$script_dir/run-go-tool.sh" golangci-lint run -j 2 --config "$desktop_config" --new-from-merge-base="$base" ./...) || desktop_status=$?
+	(cd desktop && "$script_dir/run-go-tool.sh" golangci-lint run -j 2 --allow-serial-runners --config "$desktop_config" --new-from-merge-base="$base" ./...) || desktop_status=$?
 	if [ -f .golangci-strict.yml ]; then
 		printf 'golangci-lint-new: strict rules on the whole desktop module\n' >&2
 		desktop_strict=0
-		(cd desktop && "$script_dir/run-go-tool.sh" golangci-lint run -j 2 --config ../.golangci-strict.yml ./...) || desktop_strict=$?
+		(cd desktop && "$script_dir/run-go-tool.sh" golangci-lint run -j 2 --allow-serial-runners --config ../.golangci-strict.yml ./...) || desktop_strict=$?
 		[ "$desktop_status" -ne 0 ] || desktop_status=$desktop_strict
 	fi
 fi

@@ -5,7 +5,7 @@
 # The signature check, the suite and the ratchet are stubs in a throwaway repository.
 set -eu
 # The hook reads these opt-outs; a developer's exported values must not leak in.
-unset HIKYO_PREPUSH_STORYBOOK HIKYO_PREPUSH_GOLANGCI HIKYO_PREPUSH_GOTEST
+unset HIKYO_PREPUSH_STORYBOOK HIKYO_PREPUSH_GOLANGCI HIKYO_PREPUSH_GOTEST HIKYO_PREPUSH_GOTEST_WAIT
 
 hook=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)/.githooks/pre-push
 root=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-prepush-fixture.XXXXXX")
@@ -480,7 +480,32 @@ expect_ok gt2
 [ "$(tail -n 1 "$logs/gotest.log" | cut -d' ' -f3-)" = "$first_tree" ] || fail 'the go test worktree was not reused for the next push'
 [ "$(tail -n 1 "$logs/gotest.log" | cut -d' ' -f2)" = "$(git rev-parse gt2)" ] || fail 'the reused go test worktree is not at the pushed commit'
 tree=$gitdir/hikyo-gotest-tree
-# A lock held by a live push refuses; one left by a dead process is taken over.
+# A push waits for a lock held by a live push. It runs its tests once the holder
+# releases the lock, or dies without releasing it.
+for release in 'rm -rf' ':'; do
+	holder=$(sh -c 'sleep 3 >/dev/null 2>&1 & echo $!')
+	mkdir "$tree.lock"
+	echo "$holder $(uname -n)" >"$tree.lock/owner"
+	if [ "$release" != ':' ]; then
+		(sleep 1 && rm -rf "$tree.lock") &
+	fi
+	before=$(count gotest)
+	expect_ok gt2
+	grep -F "another push (pid $holder) is running the Go tests" "$out" | grep -F 'waiting up to 3600s' >/dev/null || fail 'the push did not say it was waiting'
+	expect_count gotest $((before + 1))
+	wait
+	[ ! -e "$tree.lock" ] || fail 'a lock was left behind'
+done
+# A wait that runs out refuses and names the holder.
+mkdir "$tree.lock"
+echo "$$ $(uname -n)" >"$tree.lock/owner"
+HIKYO_PREPUSH_GOTEST_WAIT=1
+export HIKYO_PREPUSH_GOTEST_WAIT
+expect_refused "another push (pid $$) is running the Go tests" gt2
+grep -F 'gave up after 1s' "$out" >/dev/null || fail 'the timed out wait did not say so'
+# The remaining refusals need no wait; one left by a dead process is taken over.
+HIKYO_PREPUSH_GOTEST_WAIT=0
+rm -rf "$tree.lock"
 mkdir "$tree.lock"
 echo "$$ $(uname -n)" >"$tree.lock/owner"
 expect_refused 'is running the Go tests' gt2
@@ -508,6 +533,9 @@ expect_refused 'no owner recorded yet' gt2
 rmdir "$tree.lock"
 expect_ok gt2
 [ ! -e "$tree.lock" ] || fail 'a lock was left behind'
+if (HIKYO_PREPUSH_GOTEST_WAIT=soon && push gt2); then fail 'invalid HIKYO_PREPUSH_GOTEST_WAIT accepted'; fi
+grep -F 'HIKYO_PREPUSH_GOTEST_WAIT must be whole seconds' "$out" >/dev/null || fail 'invalid wait message missing'
+unset HIKYO_PREPUSH_GOTEST_WAIT
 # A dirty kept tree, a pruned registration, a corrupted tree and a deleted tree
 # are all repaired, and the run is always at the pushed commit.
 kept_ok() { expect_ok gt2; [ "$(tail -n 1 "$logs/gotest.log" | cut -d' ' -f2)" = "$(git rev-parse gt2)" ] || fail "$1: not at the pushed commit"; }
