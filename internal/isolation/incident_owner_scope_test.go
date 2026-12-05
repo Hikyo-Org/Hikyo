@@ -131,6 +131,13 @@ func TestIncidentRotationHaltRefusesAProjectOrAdapterIncident(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// The enumeration lists no rotation item (nor a rotation truncation row);
+			// the direct call below checks the owner's own guard independently.
+			for key := range r.w.itemMap(t, incResponder, v.Incident.ID) {
+				if strings.HasPrefix(key, domain.OwnerRotationHalt+"|") {
+					t.Errorf("a %s incident lists %s", target.Kind, key)
+				}
+			}
 			res, err := r.w.svc.Owners[domain.OwnerRotationHalt](t.Context(), r.w.as(incResponder), authz.IncidentItem{IncidentID: v.Incident.ID, OwnerFunction: domain.OwnerRotationHalt, ObjectKind: domain.ObjectKindRotation, ObjectID: r.rot.ID, Scope: r.scope()})
 			if err == nil || res == service.OwnerConfirmed {
 				t.Errorf("a %s incident's rotation halt = %v, %v, want refused", target.Kind, res, err)

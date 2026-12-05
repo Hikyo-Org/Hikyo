@@ -158,7 +158,7 @@ func TestIncidentOrgReopenAddsAContainedMembersMissingRotation(t *testing.T) {
 		if got := r.w.itemMap(t, incResponder, id)["rotation.halt|rotation|rot_late"]; got != "done/" {
 			t.Errorf("late rotation item = %q, want done", got)
 		}
-		if got := rotationRow(t, db, "rot_late"); !strings.HasPrefix(got, "halted/incident_contained") {
+		if got := rotationRow(t, db, "rot_late"); !strings.HasPrefix(got, "halted/incident_contained/") {
 			t.Errorf("late rotation = %q, want halted", got)
 		}
 	})
@@ -334,7 +334,8 @@ func TestRotationResumeByAnotherOperatorRefusedWhileTheAuthorityIsContained(t *t
 					}
 				}
 				r.w.containMember(t, incResponder, alice)
-				want := map[bool]string{false: "paused/", true: "halted/incident_contained"}[halted]
+				// The row reads state/reason/generation: the prefix ends at the reason separator.
+				want := map[bool]string{false: "paused//", true: "halted/incident_contained/"}[halted]
 				if got := rotationRow(t, db, r.rot.ID); !strings.HasPrefix(got, want) {
 					t.Fatalf("rotation = %q, want %s", got, want)
 				}
