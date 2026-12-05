@@ -148,7 +148,8 @@ The proxy is a separate hop that Hikyo cannot enforce or observe. The reference
   opt-in for such clients; their bearer tokens then cross a classical exchange.
 - backend leg: TLS 1.3, `proxy_ssl_conf_command Groups X25519MLKEM768`,
   certificate verified against the supplied backend CA with the name `hikyo`.
-  The CA file must hold the full chain: the trusted root and every intermediate.
+  The CA file must hold the full chain: the trusted root and every intermediate
+  (`proxy_ssl_verify_depth 4`).
   Hikyo runs it with `HIKYO_TLS_PROFILE=strict`.
 
 If you run your own proxy and cannot give the backend TLS, keep the backend on a

@@ -191,3 +191,20 @@ func TestSeedOfANewInstallNeverPersistsThePlaintextFallback(t *testing.T) {
 		t.Fatalf("a certificate-bearing new install must seed strict: %v %q", err, seed[TLSProfileKey])
 	}
 }
+
+// A certificate from the managed node document counts like a certificate file.
+func TestUnselectedManagedProfileIsStrictWithANodeDocumentCertificate(t *testing.T) {
+	base, _, err := Load("server", []string{"--dev"}, env(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base.TLSInstallDefault = TLSProfileStrict
+	owner := base.ManagedOwnerValues()
+	delete(owner, TLSProfileKey)
+	node := managedNodeTestValues()
+	node["HIKYO_TLS_CERT_PEM"], node["HIKYO_TLS_KEY_PEM"] = managedNodeTestTLS(t)
+	effective, err := ApplyManagedOwnerAndNodeValues(base, owner, node)
+	if err != nil || effective.TLSProfile != TLSProfileStrict {
+		t.Fatalf("node document certificate: %v, profile %+v, want strict", err, effective)
+	}
+}
