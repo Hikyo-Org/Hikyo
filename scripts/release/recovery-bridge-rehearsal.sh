@@ -455,6 +455,7 @@ expect_fail 'trust root is the committed one' 'a list checked against a tree who
 # rerooted/root.json, its throwaway recovery key key/other). As the prior list it is refused
 # unless that root is pinned; anyone can rewrite its revoked and trust_root_sha256 and sign it.
 old_root=$(sha256_of "$scratch/rerooted/root.json")
+old_root_file=$scratch/rerooted/root.json
 old_key=$scratch/key/other/cosign.pub
 expect_fail 'previously published list is bound to the pinned root' 'a published list bound to another root, without a prior-root pin' \
 	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first"
@@ -469,20 +470,32 @@ jq '.revoked = [] | del(.trust_root_sha256)' "$scratch/list1/recovery-revocation
 expect_fail 'previously published list has exactly the schema' 'a published list edited to drop its revocation and its root' \
 	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/prior-forged"
 rm -rf "$scratch/prior-forged"
-"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$old_root" --prior-recovery-key "$old_key" >/dev/null
+"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$old_root" --prior-root-file "$old_root_file" --prior-recovery-key "$old_key" >/dev/null
 printf 'ok: the verifier accepts a published list under another root with that root and its key pinned\n'
 expect_fail 'signature verifies with --prior-recovery-key' 'a published list under another root, pinned with the wrong key' \
-	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$old_root" --prior-recovery-key "$scratch/base/recovery-rehearsal.pub"
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$old_root" --prior-root-file "$old_root_file" --prior-recovery-key "$scratch/base/recovery-rehearsal.pub"
 expect_fail 'bound to --prior-root' 'a published list under another root, pinned with the wrong root' \
-	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$pin_root" --prior-recovery-key "$old_key"
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$pin_root" --prior-root-file "$old_root_file" --prior-recovery-key "$old_key"
 expect_fail 'prior-root pin names another root' 'a prior-root pin of the pinned root itself' \
-	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list1" --reauthorize "$first" --prior-root "$pin_root" --prior-recovery-key "$scratch/base/recovery-rehearsal.pub"
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list1" --reauthorize "$first" --prior-root "$pin_root" --prior-root-file "$scratch/new/root.json" --prior-recovery-key "$scratch/base/recovery-rehearsal.pub"
+# The key is bound to the pinned root file: a list under the old root, its revocation
+# dropped and signed by another key, is refused even with that key pinned.
+mkdir "$scratch/prior-resigned"
+jq '.revoked = []' "$scratch/list-rerooted/recovery-revocations.json" >"$scratch/prior-resigned/recovery-revocations.json"
+sign_list "$scratch/prior-resigned"
+expect_fail 'is the key --prior-root-file pins' 'a published list under another root, re-signed and pinned with a key that root does not name' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/prior-resigned" --prior-root "$old_root" --prior-root-file "$old_root_file" --prior-recovery-key "$scratch/base/recovery-rehearsal.pub"
+rm -rf "$scratch/prior-resigned"
+expect_fail 'hashes to --prior-root' 'a prior-root pin whose root file is another root' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$old_root" --prior-root-file "$scratch/new/root.json" --prior-recovery-key "$old_key"
+check_refused 'usage' 'a prior-root pin without its root file' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$old_root" --prior-recovery-key "$old_key"
 check_refused 'usage' 'half a prior-root pin' \
 	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$old_root"
 check_refused 'usage' 'a prior-root pin that is no digest' \
-	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "../$old_root" --prior-recovery-key "$old_key"
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "../$old_root" --prior-root-file "$old_root_file" --prior-recovery-key "$old_key"
 check_refused 'usage' 'a prior-root pin without a published list' \
-	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list1" 0 "$pin_root" "$pin_key" none --prior-root "$old_root" --prior-recovery-key "$old_key"
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list1" 0 "$pin_root" "$pin_key" none --prior-root "$old_root" --prior-root-file "$old_root_file" --prior-recovery-key "$old_key"
 rm -rf "$scratch/rerooted" "$scratch/list-rerooted"
 # Same root, but the recovery key file itself swapped: only the key pin can refuse it.
 cp -R "$scratch/new" "$scratch/rekeyed"

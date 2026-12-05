@@ -282,7 +282,7 @@ nightly one included, carries a `not_after`:
 ```sh
 gh release download trust -R Hikyo-Org/Hikyo -p recovery-revocations.json -p recovery-revocations.sigstore.json -D "$WORK/published-list"   # skip for the first list
 scripts/release/recovery-bridge.sh revocation-list "$RECOVERY_KEY" "$WORK/new-trust" <SEQUENCE> "$WORK/list" <digest>...
-scripts/release/verify-recovery-bridge.sh revocation-list "$WORK/new-trust" "$WORK/list" <PRIOR> "$(shasum -a 256 release/trust/root.json | cut -d' ' -f1)" "$(shasum -a 256 release/trust/$(jq -r .recovery.public_key release/trust/root.json) | cut -d' ' -f1)" "$WORK/published-list" [--reauthorize <digest>]... [--prior-root <sha256> --prior-recovery-key <file>]   # none instead of "$WORK/published-list" for the first list; the pin only after a root rotation
+scripts/release/verify-recovery-bridge.sh revocation-list "$WORK/new-trust" "$WORK/list" <PRIOR> "$(shasum -a 256 release/trust/root.json | cut -d' ' -f1)" "$(shasum -a 256 release/trust/$(jq -r .recovery.public_key release/trust/root.json) | cut -d' ' -f1)" "$WORK/published-list" [--reauthorize <digest>]... [--prior-root <sha256> --prior-root-file <file> --prior-recovery-key <file>]   # none instead of "$WORK/published-list" for the first list; the pin only after a root rotation
 scripts/release/recovery-bridge.sh check-revocations "$WORK/new-trust" "$WORK/state" "$WORK/list" <digest>...
 ```
 
@@ -292,11 +292,13 @@ list has the same fields as a new list, a sequence of `PRIOR`, a `trust_root_sha
 lowercase hex and revoked digests of 64 lowercase hex. Without a pin it must be bound to the
 pinned root and its recovery signature must verify with the pinned key. A list published
 before a root rotation is bound to the old root and refused unless you pin that root: pass
-`--prior-root` with the SHA-256 of `root.json` at the last pre-rotation commit and
-`--prior-recovery-key` with the recovery public key that `root.json` names, both from that
-commit (`git show <rev>:release/trust/root.json`); the list must be bound to that root and
-its signature must verify with that key. The pin is refused for a list under the pinned root,
-with `none`, and when only one of the two is given. A new list
+`--prior-root` with the SHA-256 of `root.json` at the last pre-rotation commit,
+`--prior-root-file` with that `root.json` (`git show <rev>:release/trust/root.json`) and
+`--prior-recovery-key` with the recovery public key that `root.json` names, both files from
+that commit. The file must hash to `--prior-root` and the key to the file's
+`recovery.sha256`, so a key the old root does not name is refused; the list must be bound to
+that root and its signature must verify with that key. The pin is refused for a list under
+the pinned root, with `none`, and when any of the three is missing. A new list
 that drops a digest whose bridge has not expired reauthorizes that bridge, so the verifier
 refuses it unless `--reauthorize <digest>` names it, which needs owner approval; a
 `--reauthorize` that names a digest the new list does not drop is refused too. A digest
