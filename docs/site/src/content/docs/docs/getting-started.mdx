@@ -6,12 +6,19 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 
 Hikyo [%STABLE_VERSION% is released](https://github.com/Hikyo-Org/Hikyo/releases/tag/v%STABLE_VERSION%).
 For verified stable downloads, follow [installation](/docs/installation/).
-This guide builds from source to create a local, loopback-only evaluation instance.
+This guide creates a local, loopback-only evaluation instance from a source build
+or a release binary.
 
 At the end, you will have the Hikyo binary, an embedded browser UI, a local
 SQLite database, and one administrator account.
 
 ## Prerequisites
+
+To use a release binary, [install one](/docs/installation/), skip step 1, create
+an empty working directory, and type `hikyo` wherever this guide says
+`./bin/hikyo`. The guide describes `main`, so a published release can be behind it.
+
+To build from source, you need:
 
 - Go 1.27.4 or newer within the Go 1.27 line.
 - Node.js 26.12.1, matching the repository's `.nvmrc`.
