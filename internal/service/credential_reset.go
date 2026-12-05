@@ -134,9 +134,9 @@ func (s *Auth) ResetCredential(ctx context.Context, actor Actor, targetPrincipal
 			return nil
 		}
 		// Org-bounded (one org) → the org operation, satisfied by an org-scoped OR
-		// an inherited instance-scoped credential-reset grant. Multi-org or
-		// zero-grant (fail-closed) → the instance operation, reachable only by an
-		// instance-scope holder.
+		// an inherited instance-scoped credential-reset grant. Several orgs, or
+		// none, in the footprint (fail-closed) → the instance operation, reachable
+		// only by an instance-scope holder.
 		if orgCount == 1 {
 			if _, err := az.Authorize(ctx, caller, authz.OpCredentialReset, domain.Scope{Org: domain.OrgID(org)}); err != nil {
 				return err
