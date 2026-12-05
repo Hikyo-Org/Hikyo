@@ -4,6 +4,7 @@ package bridgerevocation_test
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -224,5 +225,69 @@ func TestRootRefusesAServiceFolderOfAnotherUser(t *testing.T) {
 	root.Peer.Directory = link
 	if _, err := root.Check(t.Context(), f.Snapshot(t)); err == nil || !strings.Contains(err.Error(), "is not a folder owned by hikyo:hikyo") {
 		t.Fatalf("a link to the folder: %v", err)
+	}
+}
+
+// Root refuses, before the service stops, a list or floor its owner cannot read and write and a
+// folder its owner cannot write and search: the service could not read or save its state there.
+// The usual modes pass, and the steps given only read.
+func TestRootRefusesModesTheServiceCouldNotUse(t *testing.T) {
+	f := testfixture.New(t)
+	snapshot := f.Snapshot(t)
+	fetcher := &scripted{}
+	service, root := peerPair(t, fetcher)
+	fetcher.list, fetcher.signature = signedList(t, f, 1)
+	if _, err := service.Check(t.Context(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(service.Directory, 0o700) })
+	before := contents(t, service.Directory)
+	if _, err := root.Check(t.Context(), snapshot); err != nil {
+		t.Fatalf("the usual 0600 files in a 0700 folder: %v", err)
+	}
+	refused := func(name string, want ...string) {
+		t.Helper()
+		_, err := root.Check(t.Context(), snapshot)
+		if err == nil || !strings.Contains(err.Error(), "would refuse after the service stops") || strings.Contains(err.Error(), "chmod") || strings.Contains(err.Error(), "chown") {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, w := range want {
+			if !strings.Contains(err.Error(), w) {
+				t.Fatalf("%s: %q is not in %v", name, w, err)
+			}
+		}
+	}
+	for _, file := range []string{"bridge-revocations-store.json", "bridge-revocations-floor.json"} {
+		path := filepath.Join(service.Directory, file)
+		for _, mode := range []os.FileMode{0o200, 0o400, 0} {
+			if err := os.Chmod(path, mode); err != nil {
+				t.Fatal(err)
+			}
+			refused(file, "without owner read and write permission, so the service could not read or replace it: "+path, "ls -lnd -- '"+path+"'", "with mode 0600")
+		}
+		if err := os.Chmod(path, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Modes without owner read leave this test's user unable to open the folder; the root test covers them.
+	for _, mode := range []os.FileMode{0o500, 0o600} {
+		if err := os.Chmod(service.Directory, mode); err != nil {
+			t.Fatal(err)
+		}
+		refused(fmt.Sprintf("folder %o", mode), service.Directory+" has no owner write and search permission", "ls -lnd -- '"+service.Directory+"'", "such as mode 0700")
+	}
+	for _, mode := range []os.FileMode{0o700, 0o750} {
+		if err := os.Chmod(service.Directory, mode); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := root.Check(t.Context(), snapshot); err != nil {
+			t.Fatalf("a folder of mode %o: %v", mode, err)
+		}
+	}
+	if err := os.Chmod(service.Directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if after := contents(t, service.Directory); !sameContents(before, after) {
+		t.Fatalf("root changed the service's folder: %q", after)
 	}
 }

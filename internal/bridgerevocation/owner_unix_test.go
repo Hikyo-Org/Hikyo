@@ -135,6 +135,83 @@ func TestPeerReadRefusesAForeignFileInTheServicesOwnFolder(t *testing.T) {
 	}
 }
 
+// As root, which can read any mode: a store or floor its owner cannot read and write, and a
+// folder its owner cannot write and search, are refused with read-only steps, and a repair
+// changes nothing in such a folder. The usual 0600 files in a 0700 folder pass.
+func TestPeerRefusesModesTheServiceUserCannotUse(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root, to see what a mode hides from the service user but not from root")
+	}
+	const service = 4242
+	directory := t.TempDir()
+	if err := os.Chown(directory, service, service); err != nil {
+		t.Fatal(err)
+	}
+	peer := Peer{Directory: directory, UID: service, Owner: "hikyo:hikyo"}
+	for _, name := range []string{storeFile, floorFile} {
+		path := filepath.Join(directory, name)
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chown(path, service, service); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := peer.inspect(); err != nil {
+		t.Fatalf("the usual files: %v", err)
+	}
+	store := filepath.Join(directory, storeFile)
+	for _, mode := range []os.FileMode{0, 0o200, 0o400} {
+		if err := os.Chmod(store, mode); err != nil {
+			t.Fatal(err)
+		}
+		err := peer.inspect()
+		if err == nil || !strings.Contains(err.Error(), "without owner read and write permission, so the service could not read or replace it: "+store) || !strings.Contains(err.Error(), "ls -lnd -- '"+store+"'") || strings.Contains(err.Error(), "chmod") {
+			t.Fatalf("a store of mode %o: %v", mode, err)
+		}
+	}
+	if err := os.Chmod(store, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Root's own lock, which a repair would hand over, stays as it is in a folder the service cannot write.
+	lock := filepath.Join(directory, lockFile)
+	if err := os.WriteFile(lock, nil, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(directory, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	peer.Repair = func(_ []string, handOver func() ([]string, error)) error { _, err := handOver(); return err }
+	changed, err := peer.repair()
+	if err != nil || len(changed) != 0 {
+		t.Fatalf("a repair in a folder the service cannot write: %v %v", changed, err)
+	}
+	for _, mode := range []os.FileMode{0o500, 0o100, 0o200, 0o600} {
+		if err := os.Chmod(directory, mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := peer.inspect(); err == nil || !strings.Contains(err.Error(), directory+" has no owner write and search permission") || strings.Contains(err.Error(), "chmod") {
+			t.Fatalf("a folder of mode %o: %v", mode, err)
+		}
+	}
+	if err := os.Chmod(directory, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	if err := peer.inspect(); err == nil || strings.Contains(err.Error(), "has no owner write and search permission") {
+		t.Fatalf("a folder of mode 0300 passes the folder check (root's lock is still refused): %v", err)
+	}
+	var stat unix.Stat_t
+	if err := unix.Lstat(lock, &stat); err != nil || stat.Uid != 0 || stat.Mode&0o777 != 0o640 {
+		t.Fatalf("the lock changed: %+v %v", stat, err)
+	}
+	if err := os.Chmod(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := peer.repair(); err != nil || len(changed) != 1 || peer.inspect() != nil {
+		t.Fatalf("a repair in the usual folder: %v %v", changed, err)
+	}
+}
+
 // Every file in the peer folder is opened relative to the descriptor folder() checked, never by
 // path: a swap between that check and a path open (mutant r05) has no seam a test can act at.
 func TestPeerOpensFilesOnlyThroughItsCheckedFolder(t *testing.T) {

@@ -51,6 +51,11 @@ func (p Peer) folder() (int, error) {
 		_ = unix.Close(fd)
 		return -1, fmt.Errorf("%s is not a folder owned by %s", p.Directory, p.Owner)
 	}
+	// The service saves its state by creating a file in this folder and renaming it there.
+	if stat.Mode&0o300 != 0o300 {
+		_ = unix.Close(fd)
+		return -1, fmt.Errorf("%s has no owner write and search permission, so the service could not save its revocation state there. It was left unchanged, and no command that changes it is given. To inspect it, read only: ls -lnd -- %s. A correct Hikyo revocation folder is a folder owned by %s that its owner can write and search, such as mode 0700", p.Directory, shellWords([]string{p.Directory}), p.Owner)
+	}
 	return fd, nil
 }
 
@@ -62,7 +67,7 @@ func (p Peer) inspect() error {
 		return err
 	}
 	defer func() { _ = unix.Close(dir) }()
-	var foreign, odd []string
+	var foreign, odd, locked []string
 	for _, name := range []string{storeFile, floorFile, lockFile} {
 		path := filepath.Join(p.Directory, name)
 		var stat unix.Stat_t
@@ -76,6 +81,8 @@ func (p Peer) inspect() error {
 			odd = append(odd, path)
 		case int(stat.Uid) != p.UID:
 			foreign = append(foreign, path)
+		case name != lockFile && stat.Mode&0o600 != 0o600:
+			locked = append(locked, path) // the service reads and rewrites its list and floor
 		}
 	}
 	var handable, byHand []string
@@ -97,8 +104,11 @@ func (p Peer) inspect() error {
 	if len(byHand) > 0 {
 		problems = append(problems, fmt.Sprintf("owned by another user than %s and not this program's own revocation state (another owner, more than one link, or content that is not a revocation file): %s", p.Owner, strings.Join(byHand, " ")))
 	}
+	if len(locked) > 0 {
+		problems = append(problems, fmt.Sprintf("without owner read and write permission, so the service could not read or replace it: %s", strings.Join(locked, " ")))
+	}
 	// Owner decision 2026-12-05: a file that is not root's own state gets read-only steps only.
-	if unknown := append(slices.Clip(odd), byHand...); len(unknown) > 0 {
+	if unknown := append(append(slices.Clip(odd), byHand...), locked...); len(unknown) > 0 {
 		files := shellWords(unknown)
 		problems = append(problems, fmt.Sprintf("these files were left unchanged, and no command that changes them is given. To inspect them, read only: 1. ls -lnd -- %s 2. stat -- %s. A correct Hikyo revocation file there is a regular file with one link (not a link, pipe or folder), owned by %s, with mode 0600", files, files, p.Owner))
 	}
