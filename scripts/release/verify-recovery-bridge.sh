@@ -4,7 +4,7 @@
 #   verify-recovery-bridge.sh unsigned   BASE_TRUST STATEMENTS SOURCE_PROOFS TARGET_PROOFS
 #   verify-recovery-bridge.sh proposal   BASE_TRUST NEW_TRUST  SOURCE_PROOFS TARGET_PROOFS
 #   verify-recovery-bridge.sh revocation PRIOR_TRUST NEW_TRUST DIGEST...
-#   verify-recovery-bridge.sh revocation-list TRUST LIST_DIR PRIOR_SEQUENCE ROOT_SHA256 RECOVERY_KEY_SHA256 [PRIOR_LIST_DIR] [--reauthorize DIGEST]...
+#   verify-recovery-bridge.sh revocation-list TRUST LIST_DIR PRIOR_SEQUENCE ROOT_SHA256 RECOVERY_KEY_SHA256 PRIOR_LIST_DIR|none [--reauthorize DIGEST]...
 #
 # BASE_TRUST is the committed trust tree before the ceremony, NEW_TRUST the
 # proposal. SOURCE_PROOFS and TARGET_PROOFS hold the published
@@ -39,12 +39,16 @@
 # RECOVERY_KEY_SHA256 pin the committed root.json and recovery public key (take them from
 # the base checkout, never from the proposal): TRUST must match both, so a list cannot
 # be checked against a key or root the proposal itself supplies. PRIOR_LIST_DIR holds the
-# previously published recovery-revocations.json and is required when PRIOR_SEQUENCE is
-# above 0; its sequence must be PRIOR_SEQUENCE (its signature is not checked, the root may
-# have rotated since). A digest it revokes that the new list drops reauthorizes that
-# bridge, so the verifier refuses the drop unless the digest's catalogued statement in
-# TRUST has expired or --reauthorize DIGEST names it (owner approval; repeatable). A
-# digest with no catalogued statement or no not_after counts as unexpired. `proposal` also lets a
+# previously published recovery-revocations.json and its .sigstore.json and is always
+# given; `none` is accepted only with PRIOR_SEQUENCE 0 (no list was published). Its
+# sequence must be PRIOR_SEQUENCE and its revoked entries 64 lowercase hex. When it is
+# bound to the pinned root its recovery signature must verify; one bound to another root
+# (signed before a root rotation, under a key this verifier does not hold) is taken
+# unsigned. A digest it revokes that the new list drops reauthorizes that bridge, so the
+# verifier refuses the drop unless the digest's catalogued statement in TRUST, whose bytes
+# must hash to the digest, has expired, or --reauthorize DIGEST names it (owner approval;
+# repeatable; 64 lowercase hex). A digest with no catalogued statement, a statement whose
+# bytes do not hash to it, or no not_after counts as unexpired. `proposal` also lets a
 # lapsed bridge be replaced: a base bridge missing from the proposal must be replaced by
 # a new bridge for the same engine, source and target, and no new bridge may repeat the
 # pair of a bridge that stays catalogued (one expired statement would otherwise break the
@@ -64,6 +68,7 @@ check() { # DESCRIPTION COMMAND [ARGUMENT...]
 	if "$@" >/dev/null 2>&1; then ok "$description"; else fail "$description"; fi
 }
 equal() { [ "$1" = "$2" ]; }
+is_digest() { case $1 in *[!0-9a-f]*) return 1 ;; esac && [ "${#1}" -eq 64 ]; }
 usage() {
 	printf 'usage: %s unsigned|proposal|revocation|revocation-list ... (see the header)\n' "$0" >&2
 	exit 2
@@ -281,19 +286,22 @@ revocation)
 	finish
 	;;
 revocation-list)
-	[ "$#" -ge 5 ] || usage
-	trust=$1 list_dir=$2 list=$2/recovery-revocations.json prior=$3 pinned_root=$4 pinned_key=$5
-	shift 5
+	[ "$#" -ge 6 ] || usage
+	trust=$1 list_dir=$2 list=$2/recovery-revocations.json prior=$3 pinned_root=$4 pinned_key=$5 prior_dir=$6
+	shift 6
 	case "$prior" in '' | *[!0-9]*) usage ;; esac
-	prior_list=
-	if [ "$prior" -gt 0 ]; then
-		{ [ "$#" -ge 1 ] && [ "${1#--}" = "$1" ]; } || usage
-		prior_list=$1/recovery-revocations.json
-		shift
-	fi
+	# The published list is always named: leaving it out would skip the drop check silently.
+	case "$prior_dir" in
+	none)
+		[ "$prior" -eq 0 ] || { printf 'PRIOR_LIST_DIR none is accepted only with PRIOR_SEQUENCE 0: list %s was published, so pass it\n' "$prior" >&2; exit 2; }
+		prior_list=
+		;;
+	'' | --*) usage ;;
+	*) prior_list=$prior_dir/recovery-revocations.json ;;
+	esac
 	reauthorized=
 	while [ "$#" -gt 0 ]; do
-		{ [ "$1" = --reauthorize ] && [ "$#" -ge 2 ]; } || usage
+		{ [ "$1" = --reauthorize ] && [ "$#" -ge 2 ] && is_digest "$2"; } || usage
 		reauthorized="$reauthorized $2"
 		shift 2
 	done
@@ -313,6 +321,9 @@ revocation-list)
 	for digest in $(jq -r '.bridges[]' "$trust/catalog.json"); do
 		statement="$trust/bridges/$digest/statement.json"
 		check "$digest: its statement is readable" test -s "$statement"
+		# An unbound statement must not lower the newest not_after, which would loosen the floor.
+		check "$digest: its statement hashes to its digest" equal "$(sha256_of "$statement" 2>/dev/null)" "$digest"
+		[ "$(sha256_of "$statement" 2>/dev/null)" = "$digest" ] || continue
 		not_after=$(jq -r 'select(.schema == "hikyo.dev/recovery-bridge/v2" or .schema == "hikyo.dev/legacy-nightly-bridge/v2") | .not_after' "$statement" 2>/dev/null) || not_after=
 		if [ -n "$not_after" ] && { [ -z "$newest" ] || [ "$(printf '%s\n%s\n' "$newest" "$not_after" | sort | tail -n 1)" = "$not_after" ]; }; then newest=$not_after; fi
 	done
@@ -324,12 +335,24 @@ revocation-list)
 	check 'revoked digests are sorted, unique, 64 hex characters and at most 256' jq -e '(.revoked | length <= 256) and (.revoked == (.revoked | unique)) and all(.revoked[]; test("^[0-9a-f]{64}$"))' "$list"
 	dropped=
 	if [ -n "$prior_list" ]; then
-		check 'the previously published list has sequence PRIOR_SEQUENCE and a revoked array' jq -e --argjson p "$prior" '.sequence == $p and (.revoked | type == "array")' "$prior_list"
-		dropped=$(jq -r --slurpfile new "$list" '.revoked - $new[0].revoked | .[]' "$prior_list" 2>/dev/null) || dropped=
+		if jq -e --argjson p "$prior" '.sequence == $p and (.revoked | type == "array") and all(.revoked[]; type == "string" and test("^[0-9a-f]{64}$"))' "$prior_list" >/dev/null 2>&1; then
+			ok 'the previously published list has sequence PRIOR_SEQUENCE and revoked digests of 64 lowercase hex'
+			dropped=$(jq -r --slurpfile new "$list" '.revoked - $new[0].revoked | .[]' "$prior_list" 2>/dev/null) || dropped=
+		else
+			fail 'the previously published list has sequence PRIOR_SEQUENCE and revoked digests of 64 lowercase hex'
+		fi
+		# shortcut: a published list bound to another root (signed before a rotation) is taken unsigned, as the old
+		# recovery key is not pinned here; check it against the release history if a rotation is ever followed by a drop.
+		if [ "$(jq -r '.trust_root_sha256' "$prior_list" 2>/dev/null)" = "$pinned_root" ]; then
+			check 'the previously published list signature verifies with the pinned recovery key' verify_blob "$prior_list" "$prior_dir/recovery-revocations.sigstore.json"
+		fi
 	fi
+	# Only validated 64-hex words are split here (prior revoked entries above, --reauthorize at parsing).
 	for digest in $dropped; do
-		# Only a catalogued statement can show the bridge expired; anything else counts as unexpired.
+		# Only a catalogued statement whose bytes hash to the digest can show the bridge expired;
+		# anything else counts as unexpired.
 		if jq -e --arg d "$digest" '.bridges | index($d)' "$trust/catalog.json" >/dev/null 2>&1 &&
+			[ "$(sha256_of "$trust/bridges/$digest/statement.json" 2>/dev/null)" = "$digest" ] &&
 			jq -e --argjson now "$now" '(.not_after | type == "string") and ((.not_after | fromdateiso8601) <= $now)' "$trust/bridges/$digest/statement.json" >/dev/null 2>&1; then
 			ok "$digest: dropped from the list; its bridge has expired"
 			continue
@@ -340,7 +363,7 @@ revocation-list)
 		esac
 	done
 	for digest in $reauthorized; do
-		check "$digest: --reauthorize names a digest the new list drops from the previously published list" equal "$(printf '%s\n' $dropped | grep -cx -- "$digest")" 1
+		check "$digest: --reauthorize names a digest the new list drops from the previously published list" equal "$(printf '%s\n' "$dropped" | grep -cx -- "$digest")" 1
 	done
 	finish
 	;;

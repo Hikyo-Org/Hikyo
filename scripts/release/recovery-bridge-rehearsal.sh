@@ -371,7 +371,7 @@ pin_root=$(sha256_of "$scratch/base/root.json")
 pin_key=$(sha256_of "$scratch/base/recovery-rehearsal.pub")
 "$ceremony" revocation-list "$recovery_key" "$scratch/new" 1 "$scratch/list1" "$first" >/dev/null
 "$ceremony" revocation-list "$recovery_key" "$scratch/new" 2 "$scratch/list2" >/dev/null
-"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list1" 0 "$pin_root" "$pin_key" >/dev/null
+"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list1" 0 "$pin_root" "$pin_key" none >/dev/null
 printf 'ok: the verifier accepts the first list\n'
 # list2 drops the digest list1 revoked. While that bridge has not expired, dropping it
 # reauthorizes it, so the verifier needs the published list and the owner's --reauthorize.
@@ -390,8 +390,8 @@ for tool in jq sort dirname cat mkdir date; do ln -s "$(command -v "$tool")" "$s
 check_refused 'neither shasum nor sha256sum is installed' 'a list is not signed when no SHA-256 tool is available' \
 	env PATH="$scratch/nohash" /bin/sh "$ceremony" revocation-list "$recovery_key" "$scratch/new" 9 "$scratch/list-nohash" "$first"
 [ ! -e "$scratch/list-nohash" ] || { printf 'a list directory was left behind without a digest\n'; exit 1; }
-list_fails() { # PATTERN DESCRIPTION [PRIOR PRIOR_LIST_DIR]: the list in scratch/t must be refused by the targeted check
-	expect_fail "$1" "$2" "$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/t" "${3:-0}" "$pin_root" "$pin_key" ${4:+"$4"}
+list_fails() { # PATTERN DESCRIPTION [PRIOR PRIOR_LIST_DIR (default none)]: the list in scratch/t must be refused by the targeted check
+	expect_fail "$1" "$2" "$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/t" "${3:-0}" "$pin_root" "$pin_key" "${4:-none}"
 	rm -rf "$scratch/t"
 }
 mkdir "$scratch/t"
@@ -450,20 +450,20 @@ cp "$scratch/key/other/cosign.pub" "$scratch/rerooted/$(jq -r '.recovery.public_
 jq --arg sha "$(sha256_of "$scratch/key/other/cosign.pub")" '.recovery.sha256 = $sha' "$scratch/new/root.json" >"$scratch/rerooted/root.json"
 ISSUED_AT=$(date +%s) COSIGN_PASSWORD='' "$ceremony" revocation-list "$scratch/key/other/cosign.key" "$scratch/rerooted" 1 "$scratch/list-rerooted" "$first" >/dev/null
 expect_fail 'trust root is the committed one' 'a list checked against a tree whose root and recovery key were swapped' \
-	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/rerooted" "$scratch/list-rerooted" 0 "$pin_root" "$pin_key"
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/rerooted" "$scratch/list-rerooted" 0 "$pin_root" "$pin_key" none
 rm -rf "$scratch/rerooted" "$scratch/list-rerooted"
 # Same root, but the recovery key file itself swapped: only the key pin can refuse it.
 cp -R "$scratch/new" "$scratch/rekeyed"
 cp "$scratch/key/other/cosign.pub" "$scratch/rekeyed/$(jq -r '.recovery.public_key' "$scratch/rekeyed/root.json")"
 expect_fail 'recovery public key is the committed one' 'a list checked against a swapped recovery key file under the committed root' \
-	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/rekeyed" "$scratch/list1" 0 "$pin_root" "$pin_key"
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/rekeyed" "$scratch/list1" 0 "$pin_root" "$pin_key" none
 rm -rf "$scratch/rekeyed"
 # A catalogued bridge whose statement.json is missing must fail the list check rather than
 # skip the age check and still print "All checks passed" (POSIX sh has no pipefail).
 cp -R "$scratch/new" "$scratch/nostatement"
 rm "$scratch/nostatement/bridges/$first/statement.json"
 expect_fail 'its statement is readable' 'a list checked against a tree with a catalogued bridge but no statement.json' \
-	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/nostatement" "$scratch/list1" 0 "$pin_root" "$pin_key"
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/nostatement" "$scratch/list1" 0 "$pin_root" "$pin_key" none
 rm -rf "$scratch/nostatement"
 # The ceremony tool resolves relative paths before it changes directory.
 mkdir "$scratch/state-relative"
@@ -478,6 +478,41 @@ ISSUED_AT=$(($(date +%s) - 8 * 86400)) "$ceremony" revocation-list "$recovery_ke
 mkdir "$scratch/t"
 cp "$scratch/list-old/recovery-revocations.json" "$scratch/list-old/recovery-revocations.sigstore.json" "$scratch/t/"
 list_fails 'not older than the newest catalogued bridge' 'a list issued eight days ago, before the bridge was authored'
+# The published list is always named; none only before the first list (PRIOR_SEQUENCE 0).
+check_refused 'PRIOR_LIST_DIR none is accepted only with PRIOR_SEQUENCE 0' 'a list after a published one, checked without the published list' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" none
+check_refused 'usage' 'a --reauthorize that names no digest' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list1" --reauthorize "../$first"
+expect_fail 'reauthorize names a digest the new list drops' 'a --reauthorize naming a digest the new list does not drop' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list1" --reauthorize "$first" --reauthorize "$second"
+# A statement edited after cataloguing is not bound to its digest, so its not_after shows nothing:
+# the dropped digest stays unexpired, and the age floor refuses rather than use it.
+cp -R "$scratch/new" "$scratch/edited"
+jq '.not_after = "2020-01-01T00:00:00Z"' "$scratch/new/bridges/$first/statement.json" >"$scratch/edited/bridges/$first/statement.json"
+expect_fail 'reauthorizes a bridge that has not expired' 'an unexpired revoked digest whose statement was edited to look expired' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/edited" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list1"
+for digest in $(jq -r '.bridges[]' "$scratch/edited/catalog.json"); do
+	edited=$scratch/edited/bridges/$digest/statement.json
+	if jq -e 'has("not_after")' "$edited" >/dev/null; then
+		jq '.not_after = "2020-01-01T00:00:00Z"' "$edited" >"$edited.tmp"
+		mv "$edited.tmp" "$edited"
+	fi
+done
+expect_fail 'its statement hashes to its digest' 'an eight-day-old list beside statements edited to lower the newest not_after' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/edited" "$scratch/list-old" 0 "$pin_root" "$pin_key" none
+rm -rf "$scratch/edited"
+# The published list under the pinned root must carry its signature: an edit that hides a
+# revocation, so the new list's drop goes unseen, is refused.
+mkdir "$scratch/prior-edited"
+jq '.revoked = []' "$scratch/list1/recovery-revocations.json" >"$scratch/prior-edited/recovery-revocations.json"
+cp "$scratch/list1/recovery-revocations.sigstore.json" "$scratch/prior-edited/"
+expect_fail 'previously published list signature verifies' 'a published list edited to hide the revocation the new list drops' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/prior-edited"
+jq '.revoked = ["not-a-digest"]' "$scratch/list1/recovery-revocations.json" >"$scratch/prior-edited/recovery-revocations.json"
+sign_list "$scratch/prior-edited"
+expect_fail 'revoked digests of 64 lowercase hex' 'a validly signed published list with an entry that is no digest' \
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/prior-edited"
+rm -rf "$scratch/prior-edited"
 # The real apply-time checker, run on the ceremony's own lists. With no network the
 # fallback is the bridge's signed expiry; a reachable list revokes; replays are refused.
 mkdir "$scratch/state"
