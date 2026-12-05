@@ -180,3 +180,45 @@ dev through #1651.
 The integration recheck also corrected the runbook. Pairing protocol v2 does
 not close a hop under Tier B, because its pairing code authenticates but
 encrypts nothing.
+
+### Landing, 2026-12-05
+
+Everything in the status table has landed. The table and its next steps above
+describe the state before this landing.
+
+| Pull request | Target | Result |
+| --- | --- | --- |
+| #1651, carrying #1659 to #1675 | `dev` | Merged as `27232e9d5` |
+| #1684, the #1658 CI definitions plus the hybridget path route from #1671 | `main` | Merged as `5b308ef07` through the merge queue |
+| #1689, the main-to-dev back-merge | `dev` | Merged as `3359e3737` |
+| #1690, the module origin step order check | `dev` | Merged as `44445835a` |
+| #1687, the mobile drawer test fix | `dev` | This pull request |
+
+- **Back-merge:** done by hand, because every `pull_request_target` run of
+  `nightly-promote` has failed at startup since 2026-12-03, so the automatic
+  back-merge never starts. Its scheduled runs still succeed. Until that is
+  fixed, a same-repository merge that gives `main` real commits `dev` lacks,
+  such as CI definitions or a hotfix, needs a manual back-merge. A clean
+  promotion needs none: its back-merge would add only a merge commit and fail
+  admission.
+- **Queue flake:** the first queue run of #1684 failed on the mobile drawer
+  test, which clicked the scrim at its centre under the open drawer. #1687
+  fixes the test on `dev`. `main` keeps the flaky test until the next
+  promotion.
+- **#1690:** CodeRabbit found on #1689 that the coverage inventory checked the
+  module origin step only after other normalizers had removed their own
+  additions. The step must now be fourth as written.
+
+### Remaining
+
+1. Human-only: production SLH-DSA and ML-DSA keys, recovery custody, the
+   root-set fingerprint confirmation, and the runbook rotations.
+2. Owner: confirm the
+   [#1654 review additions](../adr/post-quantum-migration.md#review-derived-choices-from-1654-pending-owner-confirmation)
+   and the proposed amendment banners in the audit model and tenant isolation
+   ADRs.
+3. The kind rehearsal from #1662 was treated as waived by the owner's "get them
+   merged"; run it if that was not the intent.
+4. #1670 still needs its UI screenshots for the remote connection pages.
+5. Fix the `nightly-promote` startup failure for `pull_request_target` runs.
+6. Follow-up issues: #1665 to #1669, #1676, #1677, #1681 and #1683.

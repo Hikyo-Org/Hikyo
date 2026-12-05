@@ -284,7 +284,17 @@ test.describe('app chrome', () => {
     await expect(toggle).toBeFocused();
 
     await toggle.click();
-    await page.locator('.nav-scrim').click();
+    // The scrim spans the viewport and the open drawer sits above its centre,
+    // so a default centre click races the slide-in. Click beside the drawer.
+    await expect(drawer).toHaveCSS('transform', 'none');
+    const box = await drawer.boundingBox();
+    const viewport = page.viewportSize();
+    if (box === null || viewport === null) throw new Error('The open drawer has no layout box');
+    const drawerRight = box.x + box.width;
+    expect(drawerRight).toBeLessThan(viewport.width);
+    await page.locator('.nav-scrim').click({
+      position: { x: (drawerRight + viewport.width) / 2, y: viewport.height / 2 },
+    });
     await expect(drawer).toBeHidden();
     await expect(toggle).toBeFocused();
   });
