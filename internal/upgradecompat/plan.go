@@ -303,9 +303,9 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 			continue
 		}
 		// Every edge moves forward, so a bridge from a release behind the installed one is on no
-		// route from here. Matching keeps judging it: duplicates never fail there, and skipping
-		// would only drop that mode's refusals.
-		if !options.parallel && source.Identity.IsRelease() && fromSource.IsRelease() && fromSource.Release.Sequence < source.Identity.Release.Sequence {
+		// route from here, in any mode: resume and rollback match from the journaled original
+		// source, so judging it there would refuse a route a fresh plan admitted.
+		if source.Identity.IsRelease() && fromSource.IsRelease() && fromSource.Release.Sequence < source.Identity.Release.Sequence {
 			continue
 		}
 		// A genesis bridge for another legacy schema is no edge from here, as an ordinary genesis

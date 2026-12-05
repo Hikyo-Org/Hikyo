@@ -242,6 +242,8 @@ func TestBridgePairsOutsideTheRouteDoNotBlockIt(t *testing.T) {
 
 // Two live bridges on a pair behind the installed release (A to B, installed B) can be on no
 // forward route from B, so an ordinary B to C plan neither fails nor consults the list for them.
+// A behind bridge whose target binding is wrong is skipped the same way in every mode, so the
+// B to C upgrade it admitted also resumes and rolls back.
 func TestBridgePairsBehindTheInstalledReleaseDoNotBlockARoute(t *testing.T) {
 	f := testfixture.New(t)
 	commit := strings.Repeat("a", 40)
@@ -254,42 +256,66 @@ func TestBridgePairsBehindTheInstalledReleaseDoNotBlockARoute(t *testing.T) {
 	a, b := release(1), release(2)
 	c := release(3, upgradecompat.SourceEdge{Source: releaseidentity.Source{Release: b.Identity}, Migrations: m, SchemaSHA256: schema, Mode: upgradecompat.Maintenance})
 	policy := releaseidentity.Hash(f.Pinned.Root)
-	var materials []releasetrust.BridgeMaterial
-	for _, hours := range []time.Duration{24, 48} {
+	statement := func(hours time.Duration) releasetrust.BridgeStatement {
 		notAfter := time.Now().UTC().Truncate(time.Second).Add(hours * time.Hour)
-		materials = append(materials, f.AddBridge(t, releasetrust.BridgeStatement{Schema: releasetrust.BridgeSchemaV2, NotAfter: notAfter.Format(time.RFC3339), Source: a.Identity, Target: b.Identity, SourcePolicySHA256: policy, TargetPolicySHA256: policy, SourceMigrations: m, TargetMigrations: m, SourceSchemaSHA256: schema, TargetSchemaSHA256: schema, Mode: "maintenance"}))
+		return releasetrust.BridgeStatement{Schema: releasetrust.BridgeSchemaV2, NotAfter: notAfter.Format(time.RFC3339), Source: a.Identity, Target: b.Identity, SourcePolicySHA256: policy, TargetPolicySHA256: policy, SourceMigrations: m, TargetMigrations: m, SourceSchemaSHA256: schema, TargetSchemaSHA256: schema, Mode: "maintenance"}
 	}
-	snapshot := f.Snapshot(t)
-	bundle := Bundle{snapshot: snapshot}
-	for _, material := range materials {
-		bridge, err := releasetrust.VerifyBridge(snapshot, material)
-		if err != nil {
-			t.Fatal(err)
+	// bundle holds exactly these bridges, under a snapshot whose catalog lists exactly them.
+	bundle := func(statements ...releasetrust.BridgeStatement) Bundle {
+		f.Catalog.Bridges = []releaseidentity.Digest{}
+		var materials []releasetrust.BridgeMaterial
+		for _, s := range statements {
+			materials = append(materials, f.AddBridge(t, s))
 		}
-		bundle.bridges = append(bundle.bridges, bridge)
-	}
-	for _, signed := range []testfixture.SignedRelease{a, b, c} {
-		verified, err := releasetrust.VerifyStable(snapshot, signed.Material)
-		if err != nil {
-			t.Fatal(err)
+		f.Catalog.Sequence++
+		snapshot := f.Snapshot(t)
+		result := Bundle{snapshot: snapshot}
+		for _, material := range materials {
+			bridge, err := releasetrust.VerifyBridge(snapshot, material)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result.bridges = append(result.bridges, bridge)
 		}
-		node, err := upgradecompat.Bind(verified, signed.Material.Compatibility)
-		if err != nil {
-			t.Fatal(err)
+		for _, signed := range []testfixture.SignedRelease{a, b, c} {
+			verified, err := releasetrust.VerifyStable(snapshot, signed.Material)
+			if err != nil {
+				t.Fatal(err)
+			}
+			node, err := upgradecompat.Bind(verified, signed.Material.Compatibility)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result.nodes = append(result.nodes, node)
 		}
-		bundle.nodes = append(bundle.nodes, node)
+		return result
 	}
 	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: b.Identity}, Migrations: m, SchemaSHA256: schema}
 	lookups := 0
-	bundle = bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { lookups++; return nil, errors.New("status 404") })
-	plan, err := bundle.Plan(source, c.Identity)
+	pair := bundle(statement(24), statement(48)).WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { lookups++; return nil, errors.New("status 404") })
+	plan, err := pair.Plan(source, c.Identity)
 	if err != nil || len(plan.Steps()) != 1 || len(plan.BridgeDigests()) != 0 || lookups != 0 {
 		t.Fatalf("the ordinary B to C route: %v, %d revocation lookups", err, lookups)
 	}
 	// The same pair from A, where it is on the route, is still a duplicate.
 	fromA := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: m, SchemaSHA256: schema}
-	if _, err := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }).Plan(fromA, c.Identity); err == nil || !strings.Contains(err.Error(), "duplicate recovery bridge pair") {
+	if _, err := pair.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }).Plan(fromA, c.Identity); err == nil || !strings.Contains(err.Error(), "duplicate recovery bridge pair") {
 		t.Fatalf("two live bridges on a pair the route can use: %v", err)
+	}
+	misbound := statement(24)
+	misbound.TargetSchemaSHA256 = releaseidentity.Hash([]byte("another catalog"))
+	behind := bundle(misbound).WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil })
+	admitted, err := behind.Plan(source, c.Identity)
+	if err != nil {
+		t.Fatalf("B to C beside a misbound bridge behind B: %v", err)
+	}
+	for _, saved := range []*upgradecompat.SavedRoute{nil, savedRoute(t, admitted)} {
+		if resumed, err := behind.PlanAdmitted(source, c.Identity, admitted.Digest(), saved); err != nil || resumed.Digest() != admitted.Digest() {
+			t.Fatalf("resume beside a misbound bridge behind B: %v", err)
+		}
+		if rolled, err := behind.PlanRollback(source, c.Identity, admitted.Digest(), saved); err != nil || rolled.Digest() != admitted.Digest() {
+			t.Fatalf("rollback beside a misbound bridge behind B: %v", err)
+		}
 	}
 }
 
@@ -440,10 +466,22 @@ func TestAGenesisBridgeForAnotherSchemaIsNoEdge(t *testing.T) {
 	misbound := statement(releasetrust.LegacyNightlyBridgeSchemaV2, other, live)
 	misbound.TargetSchemaSHA256 = other
 	for name, foreign := range map[string]releasetrust.BridgeStatement{"another schema": statement(releasetrust.LegacyNightlyBridgeSchemaV2, other, live), "another schema, misbound target": misbound} {
-		plan, err := bundle(statement(releasetrust.LegacyNightlyBridgeSchemaV2, schema, live), foreign).Plan(source, target)
+		beside := bundle(statement(releasetrust.LegacyNightlyBridgeSchemaV2, schema, live), foreign)
+		plan, err := beside.Plan(source, target)
 		if err != nil || len(plan.BridgeDigests()) != 1 {
 			t.Fatalf("a live bridge for this schema beside one for %s: %v", name, err)
 		}
+		for _, saved := range []*upgradecompat.SavedRoute{nil, savedRoute(t, plan)} {
+			if resumed, err := beside.PlanAdmitted(source, target, plan.Digest(), saved); err != nil || resumed.Digest() != plan.Digest() {
+				t.Fatalf("resume beside a bridge for %s: %v", name, err)
+			}
+			if rolled, err := beside.PlanRollback(source, target, plan.Digest(), saved); err != nil || rolled.Digest() != plan.Digest() {
+				t.Fatalf("rollback beside a bridge for %s: %v", name, err)
+			}
+		}
+	}
+	if _, err := bundle(misbound).Plan(source, target); err == nil || err.Error() != "no authenticated upgrade route" {
+		t.Fatalf("a lone misbound bridge for another schema is no edge, not a binding refusal: %v", err)
 	}
 	// Fresh: a live bridge for another schema only, so no route, not a refused graph.
 	if _, err := bundle(statement(releasetrust.LegacyNightlyBridgeSchemaV2, other, live)).Plan(source, target); err == nil || strings.Contains(err.Error(), "bridge differs from inspected source migrations") {
