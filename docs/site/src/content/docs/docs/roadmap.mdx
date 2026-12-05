@@ -38,7 +38,7 @@ onboarding, workload delivery and recovery operations. Start with
 | Certificates | SSH user certificates and private X.509 service certificates under bounded profiles | [SSH certificates](/docs/ssh-certificates/), [Private PKI](/docs/private-pki/) |
 | Cryptography | Software-custody transit encryption, signing and MACs; CLI, API and browser operations | [Transit](/docs/transit/) |
 | Repository scanning | Local files, staged/unstaged changes, Git history/ranges, JSON/SARIF and reviewed suppressions | [Repository scanning](/docs/repository-scanning/) |
-| Operations | SQLite/PostgreSQL, multi-node HA, backup/restore, signed upgrade gates, runtime configuration and enrolled singleton Kubernetes bootstrap rollouts; after 1.1, PostgreSQL 18 or later is required | [High availability](/docs/high-availability/), [Backup and restore](/docs/backup-and-restore/), [Configuration rollouts](/docs/configuration-rollouts/) |
+| Operations | SQLite/PostgreSQL, multi-node HA, backup/restore, signed upgrade gates, runtime configuration and enrolled singleton Kubernetes bootstrap rollouts; after 1.1, a PostgreSQL datastore must be version 18 or later | [High availability](/docs/high-availability/), [Backup and restore](/docs/backup-and-restore/), [Configuration rollouts](/docs/configuration-rollouts/) |
 
 Registration remains closed unless an administrator creates an applicable policy.
 Local email sign-up also needs configured mail delivery; provider sign-up needs
@@ -63,7 +63,7 @@ that every API operation already has a form.
 
 ## Next release
 
-Work for the next minor release is tracked in the
+Work for the next release is tracked in the
 [v1.2 milestone](https://github.com/Hikyo-Org/Hikyo/milestone/3). No date is set.
 1.2 items already on `main` are available in
 [nightlies](/docs/installation/#nightly-container-images) only, which are

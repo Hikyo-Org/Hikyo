@@ -1,6 +1,7 @@
 ---
 import PostHog from './posthog.astro';
 import PwaHead from './PwaHead.astro';
+import SocialCard from './SocialCard.astro';
 import { themeBootstrapScript } from '../lib/site';
 
 interface Props {
@@ -10,7 +11,6 @@ interface Props {
 
 const { title, description = 'Hikyo documentation' } = Astro.props;
 const pageUrl = new URL(Astro.url.pathname, Astro.site);
-const ogImage = new URL('/og-card.png', Astro.site);
 ---
 
 <!doctype html>
@@ -22,18 +22,13 @@ const ogImage = new URL('/og-card.png', Astro.site);
     <meta name="theme-color" content="#1b2225" />
     <meta property="og:type" content="article" />
     <meta property="og:site_name" content="Hikyo" />
-    <meta property="og:title" content={`${title} — Hikyo`} />
+    <meta property="og:title" content={`${title} | Hikyo`} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={pageUrl} />
-    <meta property="og:image" content={ogImage} />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Hikyo: production never borrows a development value" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content={ogImage} />
+    <SocialCard />
     <PwaHead />
     <link rel="canonical" href={pageUrl} />
-    <title>{title} — Hikyo</title>
+    <title>{title} | Hikyo</title>
     <script is:inline set:html={themeBootstrapScript}></script>
   </head>
   <body class="flex min-h-screen flex-col">

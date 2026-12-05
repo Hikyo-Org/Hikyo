@@ -13,9 +13,10 @@ These apply when upgrading from 1.1.x to a release that includes the PostgreSQL
 18 requirement and the stricter GitHub Actions federation bindings. Both are
 breaking changes.
 
-- Hikyo requires PostgreSQL 18 or later and refuses an older server before it
-  migrates, serves, restores or writes anything. SQLite instances are not
-  affected. Move PostgreSQL first, or restore into a new PostgreSQL 18 server.
+- When Hikyo's own datastore is PostgreSQL, it requires PostgreSQL 18 or later
+  and refuses an older server before it migrates, serves, restores or writes
+  anything. SQLite instances are not affected, and neither are the databases
+  Hikyo issues or rotates credentials for. Move PostgreSQL first, or restore into a new PostgreSQL 18 server.
   See [PostgreSQL boundary](/docs/self-hosting/#postgresql-boundary).
 - A new GitHub Actions binding must also pin `ref_protected`,
   `runner_environment` and `job_workflow_ref`, and every required pin must be a

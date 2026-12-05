@@ -1,30 +1,42 @@
 ---
 title: Getting started
-description: Build Hikyo from source and run a local evaluation instance with its embedded web UI.
+description: Install a release binary or build Hikyo from source, then run a local evaluation instance with its embedded web UI.
 editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs/docs/getting-started.mdx
 ---
 
 Hikyo [%STABLE_VERSION% is released](https://github.com/Hikyo-Org/Hikyo/releases/tag/v%STABLE_VERSION%).
 For verified stable downloads, follow [installation](/docs/installation/).
-This guide creates a local, loopback-only evaluation instance from a source build
-or a release binary.
+This guide creates a local, loopback-only evaluation instance from a release
+binary or a source build.
 
 At the end, you will have the Hikyo binary, an embedded browser UI, a local
 SQLite database, and one administrator account.
 
-## Prerequisites
+## 1. Get the binary
 
-To use a release binary, [install one](/docs/installation/), skip step 1, create
-an empty working directory, and type `hikyo` wherever this guide says
-`./bin/hikyo`. The guide describes `main`, so a published release can be behind it.
+Both options leave the binary at `./bin/hikyo`, the path the rest of this guide uses.
 
-To build from source, you need:
+### Option A: install a release binary
+
+[Install a release](/docs/installation/) with Homebrew, a Linux package or a
+verified archive, then link it into an empty working directory:
+
+```bash
+mkdir -p hikyo-eval/bin
+cd hikyo-eval
+ln -s "$(command -v hikyo)" bin/hikyo
+./bin/hikyo version
+```
+
+The guide describes `main`, so a published release can be behind it.
+
+### Option B: Build Hikyo from source
+
+You need:
 
 - Go 1.27.4 or newer within the Go 1.27 line.
 - Node.js 26.12.1, matching the repository's `.nvmrc`.
 - Corepack 0.35.0 with pnpm 12.21.0.
-
-## 1. Clone and build
 
 ```bash
 git clone https://github.com/Hikyo-Org/Hikyo.git
