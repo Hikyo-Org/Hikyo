@@ -211,10 +211,19 @@ func stateContent(name string, raw []byte) bool {
 	return false
 }
 
-// read opens a file of the peer folder without following a link or waiting on a pipe, and reads
-// it only if it is a regular file of the service user within the size limit.
+// read opens a file of the peer folder, through the folder opened without following a link, without
+// following a link or waiting on a pipe, and reads it only if it is a regular file of the service
+// user within the size limit.
 func (p Peer) read(path string) ([]byte, error) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if filepath.Dir(path) != filepath.Clean(p.Directory) {
+		return nil, fmt.Errorf("%s is not in the service's revocation folder %s", path, p.Directory)
+	}
+	dir, err := p.folder()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = unix.Close(dir) }()
+	fd, err := unix.Openat(dir, filepath.Base(path), unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}

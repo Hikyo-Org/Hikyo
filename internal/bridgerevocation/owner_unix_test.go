@@ -3,6 +3,7 @@
 package bridgerevocation
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +27,32 @@ func TestARevocationFolderOfAnotherUserIsRefusedBeforeAnythingIsCreated(t *testi
 		if err == nil || !strings.Contains(err.Error(), "belongs to user ID") || readErr != nil || len(entries) != 0 {
 			t.Errorf("%s: %v; the folder holds %v %v", checker.Mode, err, entries, readErr)
 		}
+	}
+}
+
+// The read after inspect does not follow a link either where the folder itself was swapped for
+// one, even to a folder of the service user, and reads nothing outside the folder.
+func TestPeerReadRefusesAFolderSwappedForALink(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(directory, storeFile), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "service")
+	if err := os.Symlink(directory, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (Peer{Directory: link, UID: os.Geteuid(), Owner: "hikyo:hikyo"}).read(filepath.Join(link, storeFile)); err == nil || !strings.Contains(err.Error(), "is not a folder owned by hikyo:hikyo") {
+		t.Errorf("read through a link in place of the folder: %v", err)
+	}
+	peer := Peer{Directory: directory, UID: os.Geteuid(), Owner: "hikyo:hikyo"}
+	if _, err := peer.read(filepath.Join(directory, storeFile)); err != nil {
+		t.Errorf("the folder itself: %v", err)
+	}
+	if _, err := peer.read(filepath.Join(t.TempDir(), storeFile)); err == nil {
+		t.Error("a file outside the folder was read")
+	}
+	if _, err := peer.read(filepath.Join(directory, floorFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a missing file is not os.ErrNotExist: %v", err)
 	}
 }
 
