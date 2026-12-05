@@ -61,7 +61,10 @@ yet.
 
 - Independent adversarial Standards and Spec review of the pull request.
 - Migration number 00100 may collide with a sibling branch; renumber at rebase
-  and regenerate `internal/buildcompat/development.json`.
+  and regenerate `internal/buildcompat/development.json`. Any edit to a
+  migration file, comments included, needs the same regeneration: a stale pin
+  fails every development-gate boot with "embedded migration bytes differ from
+  verified build" (this broke ops-floor at `9f4538503`).
 - No production receiver; the reference tool stays a test harness.
 - Rows E-24 and the profiles register were not edited.
 

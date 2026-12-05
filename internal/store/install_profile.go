@@ -33,7 +33,7 @@ func (d *DB) InstallProfile(ctx context.Context) (InstallProfile, error) {
 		if err != nil {
 			return InstallProfile{}, fmt.Errorf("store: install profile: %w", err)
 		}
-		defer tx.Rollback(ctx)
+		defer func() { _ = tx.Rollback(ctx) }()
 		row, err := pggen.New(tx).InstallProfile(ctx)
 		if err != nil {
 			return InstallProfile{}, fmt.Errorf("store: install profile: %w", err)
@@ -44,7 +44,7 @@ func (d *DB) InstallProfile(ctx context.Context) (InstallProfile, error) {
 		if err != nil {
 			return InstallProfile{}, fmt.Errorf("store: install profile: %w", err)
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 		row, err := sqlitegen.New(tx).InstallProfile(ctx)
 		if err != nil {
 			return InstallProfile{}, fmt.Errorf("store: install profile: %w", err)

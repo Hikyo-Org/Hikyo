@@ -56,10 +56,11 @@ the protocol 2 guide first, in the same maintenance.
    that target to `"protocol": 3`, add `"psk_file": "payments.psk"`, set the new
    `confirmed_fingerprint`, and restart. The destination id changes, so re-bind
    the Hikyo targets, exactly as for protocol 2 (spec 11.8 steps 3 and 4).
-6. When no sender uses an earlier protocol, remove `allow_earlier_protocols`,
-   reset the receiver's applied-values and idempotency state, and resynchronize
-   every sender (spec 11.8 step 6 and 11.10: entries written through an earlier
-   path are not repaired otherwise).
+6. When no sender uses an earlier protocol, remove `allow_earlier_protocols`
+   and restart the receiver: until the restart it still serves the earlier
+   protocols. Then reset the receiver's applied-values and idempotency state, and
+   resynchronize every sender (spec 11.8 step 6 and 11.10: entries written
+   through an earlier path are not repaired otherwise).
 
 ## Rotating the pre-shared key
 
@@ -84,10 +85,10 @@ the protocol 2 guide first, in the same maintenance.
 
 ## Rollback
 
-Restore the previous registry entry (protocol, fingerprint, no `psk_file`) and
-set `allow_earlier_protocols` on the receiver. This removes the pre-shared key
-hedge, and spec 11.8 step 5 applies to re-bound routes. Hikyo never makes this
-change by itself.
+Restore the previous registry entry (protocol, fingerprint, no `psk_file`), set
+`allow_earlier_protocols` on the receiver, and restart both. This removes the
+pre-shared key hedge, and spec 11.8 step 5 applies to re-bound routes. Hikyo
+never makes this change by itself.
 
 ## Protocol 1 retirement
 
