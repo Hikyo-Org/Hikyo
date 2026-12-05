@@ -142,7 +142,9 @@ func (w *throwawayTrust) bundle(t *testing.T, policy []byte, statements []recove
 	if err != nil {
 		return upgradebundle.Bundle{}, err
 	}
-	return upgradebundle.Load(t.Context(), out, pinned, releaseidentity.SnapshotFloor{})
+	bundle, err := upgradebundle.Load(t.Context(), out, pinned, releaseidentity.SnapshotFloor{})
+	// The fixture revokes nothing; without a lookup every bridge route is refused before its assertions.
+	return bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }), err
 }
 
 func installed(declaration upgradecompat.Declaration, release releasetrust.VerifiedRelease, engine releaseidentity.Engine) upgradecompat.InstalledSource {
@@ -230,8 +232,8 @@ func TestRealReleasesBridgeFailsClosed(t *testing.T) {
 		}
 		source := installed(declarations[0], releases[0], releaseidentity.SQLite)
 		source.SchemaSHA256 = releaseidentity.Hash([]byte("a different installed schema"))
-		if _, err := bundle.Plan(source, releases[1].Identity()); err == nil {
-			t.Fatal("planned a bridge for a database whose schema differs from the signed source")
+		if _, err := bundle.Plan(source, releases[1].Identity()); err == nil || !strings.Contains(err.Error(), "bridge differs from inspected source migrations") {
+			t.Fatalf("planned a bridge for a database whose schema differs from the signed source: %v", err)
 		}
 	})
 	t.Run("a policy that lists the bridges invalidates them", func(t *testing.T) {
