@@ -651,6 +651,15 @@ digest unchanged. It fails under the mutant that passes `current.Pending.Source`
 graph"). The same mutant on the recovery path changes nothing, because a recovery operation's
 `RouteSource` must equal its `Source` (`internal/store/upgrade/state.go`).
 
+Round 14 removes the S7 residual after CodeRabbit kept C24 open (owner decision A). `reauthorize`
+and `revoke` now stage in a run-unique `OUT.partial.XXXXXX` folder from `mktemp -d`, made only
+after the request is validated, and an `EXIT` trap removes only that folder when a run stops
+early. No fixed path is removed, so the `guard_staging` check and its `shortcut:` comment are
+gone: a fresh folder cannot be or hold the trust tree. The rehearsal keeps an unrelated folder,
+and a copy of the trust tree used as TRUST, at `OUT.partial`, and checks both are untouched
+after a successful `revoke` and `reauthorize`. It also checks that a refused run and a run whose
+signing fails leave no staging folder. Under the old fixed-path `rm` the rehearsal fails.
+
 ### Probe sources
 
 Each file was added to its package as `zz_probe_r18_test.go` through `go test -overlay`, so

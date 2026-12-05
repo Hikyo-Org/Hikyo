@@ -629,34 +629,33 @@ if "$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/refused
 	exit 1
 fi
 printf 'refused: revoking a bridge the stable policy lists\n'
-# The staging path (OUT.partial) is cleared before a run, so it must never be or hold TRUST.
+# Each run stages in its own OUT.partial.XXXXXX folder, so a folder already at OUT.partial
+# (an unrelated one, or even the trust tree itself) is never removed or changed, and a run
+# that stops early removes only its own staging folder.
 cp -R "$scratch/new" "$scratch/stage.partial"
-check_refused 'is or holds the trust tree' 'revoke whose staging path is the trust tree' \
-	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/stage.partial/" "$scratch/stage" "$first"
-check_refused 'is or holds the trust tree' 'reauthorize whose staging path is the trust tree' \
-	"$ceremony" reauthorize "$scratch/key/cosign.key" "$scratch/stage.partial" "$scratch/statements" "$scratch/stage"
-mkdir "$scratch/holder.partial"
-cp -R "$scratch/new" "$scratch/holder.partial/trust"
-check_refused 'is or holds the trust tree' 'revoke whose staging path holds the trust tree' \
-	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/holder.partial/trust" "$scratch/holder" "$first"
-if ! diff -r "$scratch/new" "$scratch/stage.partial" >/dev/null || ! diff -r "$scratch/new" "$scratch/holder.partial/trust" >/dev/null; then
-	printf 'a refused run changed the trust tree\n'
+: >"$scratch/stage.partial/unrelated"
+cp -R "$scratch/stage.partial" "$scratch/stage-before"
+"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/stage.partial/" "$scratch/stage" "$first" >/dev/null
+mkdir "$scratch/reauth.partial"
+: >"$scratch/reauth.partial/unrelated"
+"$ceremony" reauthorize "$scratch/key/cosign.key" "$scratch/base" "$scratch/statements" "$scratch/reauth" >/dev/null
+if ! diff -r "$scratch/stage-before" "$scratch/stage.partial" >/dev/null || ! test -e "$scratch/reauth.partial/unrelated"; then
+	printf 'a run removed or changed the folder at OUT.partial\n'
 	exit 1
 fi
-rm -rf "$scratch/stage.partial" "$scratch/holder.partial"
-# A refused digest leaves an existing staging folder alone; a retry still clears a leftover one.
-mkdir "$scratch/retry.partial"
-: >"$scratch/retry.partial/leftover"
+if ! diff -r "$scratch/new" "$scratch/reauth" >/dev/null; then
+	printf 'reauthorize beside an existing OUT.partial built a different tree\n'
+	exit 1
+fi
 check_refused 'a digest is not in the catalog' 'revoke of an uncatalogued digest' \
 	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/retry" "$(printf '%064d' 0)"
-test -e "$scratch/retry.partial/leftover" || { printf 'a refused revoke removed the staging folder\n'; exit 1; }
-"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/retry" "$first" >/dev/null
-if [ -e "$scratch/retry/leftover" ] || [ -e "$scratch/retry.partial" ]; then
-	printf 'a retry kept the interrupted run\n'
-	exit 1
-fi
-rm -rf "$scratch/retry"
-printf 'ok: the staging path never removes the trust tree, and a retry clears an interrupted run\n'
+check_refused 'reading key' 'revoke whose signing fails after staging' \
+	"$ceremony" revoke "$scratch/missing.key" "$scratch/new" "$scratch/retry" "$first"
+for leftover in "$scratch"/stage.partial.* "$scratch"/reauth.partial.* "$scratch"/retry.partial.* "$scratch/retry"; do
+	if [ -e "$leftover" ]; then printf 'a run left %s behind\n' "$leftover"; exit 1; fi
+done
+rm -rf "$scratch/stage" "$scratch/stage.partial" "$scratch/stage-before" "$scratch/reauth" "$scratch/reauth.partial"
+printf 'ok: a run never touches OUT.partial, and a run that stops early removes only its own staging folder\n'
 "$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/revoked" "$first" "$second"
 "$script_dir/verify-recovery-bridge.sh" revocation "$scratch/new" "$scratch/revoked" "$first" "$second"
 jq -e --argjson n "$(jq '.bridges | length' "$scratch/base/catalog.json")" '(.bridges | length) == $n' "$scratch/revoked/catalog.json" >/dev/null

@@ -169,8 +169,9 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    ```
 
 5. (Offline) Produce the recovery-shaped trust tree (new sequences, bridges listed,
-   policy untouched). It is built in `new-trust.partial` and renamed only when
-   both signatures succeed. Expect `new trust tree: ...`:
+   policy untouched). It is built in a new `new-trust.partial.XXXXXX` folder and
+   renamed only when both signatures succeed. Nothing else beside `new-trust` is
+   touched; a killed run's staging folder stays for you to remove. Expect `new trust tree: ...`:
 
    ```sh
    scripts/release/recovery-bridge.sh reauthorize "$RECOVERY_KEY" release/trust "$WORK/statements" "$WORK/new-trust"
