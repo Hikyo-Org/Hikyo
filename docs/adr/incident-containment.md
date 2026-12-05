@@ -311,6 +311,11 @@ Replacement stays with the existing owners, and the ledger orders and records it
   transaction begins after the commit sees the principal contained. A request already
   authorized before it may have delivered plaintext, and the ledger lists that as
   `out_of_scope` rather than implying it was fenced.
+- **Open-time permission clarification (2026-12-03):** a source permission the opener loses
+  after that source was read does not change the rows Open writes. Of the opener's
+  permissions, the transaction that writes the ledger checks only the authority to open
+  again. Resume checks incident authority again, and each owner must check its own
+  capability before acting. This records the existing rule; no decision changed.
 - A multi-principal batch locks principals in sorted order and checks the last-manager
   census once, after all locks are held.
 - A ledger resume is idempotent per item. A crash between an owner commit and the ledger
