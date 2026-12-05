@@ -80,6 +80,7 @@ func (b Bundle) Plan(source upgradecompat.InstalledSource, target releaseidentit
 		if lookupErr != nil {
 			return upgradecompat.Plan{}, fmt.Errorf("recovery bridge revocation check: %w", lookupErr)
 		}
+		now = b.now() // the lookup can outlast a bridge's not_after
 		plan, err = upgradecompat.PlanRouteAt(b.snapshot, source, target, b.nodes, b.bridges, now, revoked)
 	}
 	if err != nil || len(plan.BridgeDigests()) == 0 {
@@ -94,13 +95,23 @@ func (b Bundle) Plan(source upgradecompat.InstalledSource, target releaseidentit
 	if err != nil {
 		return upgradecompat.Plan{}, fmt.Errorf("recovery bridge revocation check: %w", err)
 	}
-	if !slices.ContainsFunc(plan.BridgeDigests(), func(d releaseidentity.Digest) bool { return slices.Contains(revoked, d) }) {
+	// Expiry is judged after the lookup, which can outlast a bridge's not_after.
+	now = b.now()
+	isRevoked := func(d releaseidentity.Digest) bool { return slices.Contains(revoked, d) }
+	expired := func(d releaseidentity.Digest) bool {
+		return slices.ContainsFunc(b.bridges, func(bridge releasetrust.VerifiedBridge) bool { return bridge.Digest() == d && bridge.Expired(now) })
+	}
+	if !slices.ContainsFunc(plan.BridgeDigests(), isRevoked) && !slices.ContainsFunc(plan.BridgeDigests(), expired) {
 		return plan, nil
 	}
-	// Route around the revoked bridges; with no other route the plan is refused.
+	// Route around the revoked and expired bridges; with no other route the plan is refused.
+	cause := "recovery bridge revoked"
+	if !slices.ContainsFunc(plan.BridgeDigests(), isRevoked) {
+		cause = "recovery bridge expired during the revocation check"
+	}
 	plan, err = upgradecompat.PlanRouteAt(b.snapshot, source, target, b.nodes, b.bridges, now, revoked)
 	if err != nil {
-		return upgradecompat.Plan{}, fmt.Errorf("recovery bridge revoked: %w", err)
+		return upgradecompat.Plan{}, fmt.Errorf("%s: %w", cause, err)
 	}
 	return plan, nil
 }

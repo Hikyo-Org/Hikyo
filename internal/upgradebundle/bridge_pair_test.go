@@ -238,6 +238,78 @@ func TestBridgePairsOutsideTheRouteDoNotBlockIt(t *testing.T) {
 	}
 }
 
+// A fresh plan judges expiry after the revocation lookup, which can be slow: a bridge that
+// expires while the list is fetched is not routed, on the plain path and on the duplicate-pair
+// retry alike. An admitted route is not held to that rule and still resumes.
+func TestABridgeThatExpiresDuringTheRevocationLookupIsNotRouted(t *testing.T) {
+	f := testfixture.New(t)
+	commit := strings.Repeat("a", 40)
+	m := releaseidentity.MigrationManifest{Engine: releaseidentity.SQLite, Entries: []releaseidentity.Migration{{Version: 1, SHA256: releaseidentity.Hash([]byte("x"))}}}
+	schema, _ := m.Digest()
+	release := func(sequence int) testfixture.SignedRelease {
+		version := fmt.Sprintf("1.%d.0", sequence)
+		return f.AddStable(t, version, int64(sequence), commit, testfixture.JSON(t, upgradecompat.Declaration{Schema: upgradecompat.Schema, Profile: releaseidentity.StableV1, Version: version, Sequence: uint64(sequence), Commit: commit, Engines: []upgradecompat.EngineDeclaration{{Migrations: m, SchemaSHA256: schema, Sources: []upgradecompat.SourceEdge{}}}}))
+	}
+	a, c := release(1), release(2)
+	notAfter, policy := time.Now().UTC().Truncate(time.Second).Add(24*time.Hour), releaseidentity.Hash(f.Pinned.Root)
+	statement := func(expiry time.Time) releasetrust.BridgeStatement {
+		return releasetrust.BridgeStatement{Schema: releasetrust.BridgeSchemaV2, NotAfter: expiry.Format(time.RFC3339), Source: a.Identity, Target: c.Identity, SourcePolicySHA256: policy, TargetPolicySHA256: policy, SourceMigrations: m, TargetMigrations: m, SourceSchemaSHA256: schema, TargetSchemaSHA256: schema, Mode: "maintenance"}
+	}
+	expiring, later := f.AddBridge(t, statement(notAfter)), f.AddBridge(t, statement(notAfter.Add(time.Hour)))
+	// bundle holds exactly these bridges, under a snapshot whose catalog lists exactly them.
+	bundle := func(materials ...releasetrust.BridgeMaterial) Bundle {
+		f.Catalog.Bridges = nil
+		for _, material := range materials {
+			f.Catalog.Bridges = append(f.Catalog.Bridges, releaseidentity.Hash(material.Statement))
+		}
+		f.Catalog.Sequence++
+		snapshot := f.Snapshot(t)
+		result := Bundle{snapshot: snapshot}
+		for _, signed := range []testfixture.SignedRelease{a, c} {
+			verified, err := releasetrust.VerifyStable(snapshot, signed.Material)
+			if err != nil {
+				t.Fatal(err)
+			}
+			node, err := upgradecompat.Bind(verified, signed.Material.Compatibility)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result.nodes = append(result.nodes, node)
+		}
+		for _, material := range materials {
+			bridge, err := releasetrust.VerifyBridge(snapshot, material)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result.bridges = append(result.bridges, bridge)
+		}
+		return result
+	}
+	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: m, SchemaSHA256: schema}
+	// The clock reads one second before not_after until the lookup runs, and not_after after it.
+	slowLookup := func(b Bundle, revoked ...releaseidentity.Digest) Bundle {
+		now := notAfter.Add(-time.Second)
+		return b.WithClock(func() time.Time { return now }).WithBridgeRevocations(func() ([]releaseidentity.Digest, error) {
+			now = notAfter
+			return revoked, nil
+		})
+	}
+	one := bundle(expiring)
+	if admitted, err := one.WithClock(func() time.Time { return notAfter.Add(-time.Second) }).WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }).Plan(source, c.Identity); err != nil {
+		t.Fatalf("a quick lookup before not_after routes the bridge: %v", err)
+	} else if _, err := slowLookup(one).PlanAdmitted(source, c.Identity, admitted.Digest(), nil); err != nil {
+		t.Fatalf("an admitted route resumes after its bridge expired: %v", err)
+	}
+	if plan, err := slowLookup(one).Plan(source, c.Identity); err == nil || !strings.Contains(err.Error(), "expired during the revocation check") {
+		t.Fatalf("a bridge that expired during the lookup was routed: %v %v", plan.BridgeDigests(), err)
+	}
+	// Duplicate pair: the list revokes the later statement, and the other one expires meanwhile.
+	both := bundle(expiring, later)
+	if plan, err := slowLookup(both, releaseidentity.Hash(later.Statement)).Plan(source, c.Identity); err == nil {
+		t.Fatalf("the duplicate-pair retry routed a bridge that expired during the lookup: %v", plan.BridgeDigests())
+	}
+}
+
 // savedRoute is what an admission of plan leaves beside its record.
 func savedRoute(t *testing.T, plan upgradecompat.Plan) *upgradecompat.SavedRoute {
 	t.Helper()
