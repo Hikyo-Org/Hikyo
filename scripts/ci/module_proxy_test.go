@@ -2,6 +2,7 @@ package ci_test
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,7 +18,9 @@ func TestGoLogsModuleProxyRequests(t *testing.T) {
 	// Serves as the HTTP proxy for both the discovery page and the module proxy.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Host == "mod.example.test" && r.URL.Query().Get("go-get") == "1" {
-			fmt.Fprint(w, `<meta name="go-import" content="mod.example.test/m mod http://proxy.example.test">`)
+			if _, err := io.WriteString(w, `<meta name="go-import" content="mod.example.test/m mod http://proxy.example.test">`); err != nil {
+				t.Error(err)
+			}
 			return
 		}
 		http.NotFound(w, r)
