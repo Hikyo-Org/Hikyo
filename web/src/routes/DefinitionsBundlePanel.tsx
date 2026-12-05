@@ -385,7 +385,10 @@ function BundleDialog({ org, project, settings, onClose }: Props & { onClose: ()
               variant="primary"
               type="button"
               disabled={busy || git || (plan.deletions_present && !allowDelete)}
-              onClick={() => setConfirm(true)}
+              onClick={() => {
+                setFailure(null);
+                setConfirm(true);
+              }}
             >
               Review and apply
             </Button>

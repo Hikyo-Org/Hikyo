@@ -193,6 +193,21 @@ describe('applying a plan that widens access', () => {
     await view.unmount();
   });
 
+  it('reopens the apply dialog without the last attempt failure (#1447)', async () => {
+    mocks.apply.mockRejectedValueOnce(new DefinitionsReauthFailure('env_a', new DOMException('cancelled', 'NotAllowedError')));
+    const view = await applyOnce();
+    const applyDialog = () =>
+      [...view.container.querySelectorAll('dialog[open]')].find(
+        (node) => node.querySelector('.dialog__title')?.textContent === 'Apply definitions and publish',
+      );
+    const open = applyDialog();
+    if (open === undefined) throw new Error('apply dialog missing');
+    await act(async () => buttonIn(open, 'Cancel').click());
+    await act(async () => buttonIn(view.container, 'Review and apply').click());
+    expect(applyDialog()?.textContent).not.toContain('Nothing was applied');
+    await view.unmount();
+  });
+
   it('says nothing was applied in the scanner dialog when an override apply meets an incomplete passkey reauthentication (#1447)', async () => {
     const finding = { rule_id: 'aws-access-key', surface: 'value_write' as const, locator: 'app/API_KEY', acknowledgement: 'ack-token-1' };
     mocks.apply
