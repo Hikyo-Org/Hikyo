@@ -358,6 +358,20 @@ before upgrading is seeded `optional`, so its sign-in posture is unchanged until
 an instance administrator opts in. See
 [account security](/docs/account-security/#second-factor-at-sign-in).
 
+## Session and credential lifetimes
+
+| Credential | Default | Override |
+| --- | --- | --- |
+| Browser session | 24 hours idle, 7 days absolute | None |
+| CLI session, including the desktop app | 7 days idle, 30 days absolute | None |
+| Developer delegation | 8 hours | Per-credential at mint |
+| Machine credential | 30 days | `--lifetime` at mint or rotation, capped by `hikyo instance-config credential-policy` |
+| SCIM provisioning credential | 90 days | `hikyo scim credential mint --indefinite` |
+
+A session keeps the absolute expiry it was created with, so a changed default
+does not shorten sessions that already exist. To end them, run
+`hikyo admin revoke-sessions --confirm` on the server host.
+
 ## Update notifications
 
 | Variable | Default | Meaning |

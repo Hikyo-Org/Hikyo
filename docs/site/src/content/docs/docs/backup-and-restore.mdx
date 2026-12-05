@@ -83,7 +83,19 @@ X25519 identity: archives already written for it stay readable only with it.
    them refuse (see below); plan to upgrade by the manual route.
 2. `hikyo backup keygen --hybrid --output-file ...` on the custody host. Store it
    apart from the root key and apart from the old X25519 identity.
-3. Keep the old identity. Existing archives are not rewritten and need it.
+3. Keep the old identity until every archive written for it is rewritten or
+   expired. Changing the policy does not rewrite existing archives. To rewrite
+   one, run `hikyo backup rewrap --from ARCHIVE --identity-file OLD_IDENTITY
+   --recipient <hybrid recipient> --out DIR` (use `--passphrase-file` for a
+   passphrase archive). It streams without writing plaintext to disk, writes
+   `NAME-hybrid.age` without ever overwriting a file, and leaves the original in
+   place. Rewriting a
+   passphrase-only archive makes it depend on public-key cryptography again, so
+   do it only if the passphrase is weak or exposed. Drill the new file before
+   you delete the old one. The new file has a
+   new digest, no upgrade receipt, and is not pruned by scheduled retention.
+   Rewriting is hygiene: it cannot protect a copy someone already holds. See the
+   [worst-case rotation runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/worst-case-rotation.md).
 4. Change the policy, then take a fresh recovery point. On an adopted
    (managed) install the stored policy decides scheduled exports and
    `sudo hikyo upgrade`; the environment seeds it only before adoption and

@@ -166,6 +166,9 @@ const (
 	// - Recovery), naming the issuer tier and whether it ran under network
 	// (credential-reset) or local host (break-glass) authority.
 	EventAuthCredentialResetIssued EventType = "auth.credential_reset_issued"
+	// auth.instance_sessions_revoked records the local-host act that ends every
+	// human session and developer delegation on the instance (DEC-22).
+	EventAuthInstanceSessionsRevoked EventType = "auth.instance_sessions_revoked"
 	// auth.effective_window_lowered records an environment's effective
 	// reauthentication window being lowered, the count of windows it invalidated,
 	// and the principals the transition strands (reveal holders there without a
@@ -1580,6 +1583,17 @@ var registry = map[EventType]TypeSpec{
 			"entity_id":   {Kind: KindString, Required: true},
 			"valid_until": {Kind: KindString, Required: true},
 			"threshold":   {Kind: KindString, Required: true},
+		},
+	},
+	EventAuthInstanceSessionsRevoked: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailInstance: true},
+		Schema: Schema{
+			"principals":                    {Kind: KindInt, Required: true},
+			"sessions_revoked":              {Kind: KindInt, Required: true},
+			"developer_credentials_revoked": {Kind: KindInt, Required: true},
 		},
 	},
 	EventAuthCredentialResetIssued: {

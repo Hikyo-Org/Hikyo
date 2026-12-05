@@ -733,6 +733,34 @@ func (r *Resolver) TouchSession(ctx context.Context, id string, seen, idleExpire
 	})
 }
 
+// HumanPrincipals names every human principal, in lock order, for the
+// local-host instance-wide session revocation.
+func (r *Resolver) HumanPrincipals(ctx context.Context) ([]domain.PrincipalID, error) {
+	var ids []string
+	var err error
+	if r.sq != nil {
+		ids, err = r.sq.ListHumanPrincipals(ctx)
+	} else {
+		ids, err = r.pg.ListHumanPrincipals(ctx)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("authn: list human principals: %w", err)
+	}
+	out := make([]domain.PrincipalID, len(ids))
+	for i, id := range ids {
+		out[i] = domain.PrincipalID(id)
+	}
+	return out, nil
+}
+
+// SessionCount counts every session row, expired ones included.
+func (r *Resolver) SessionCount(ctx context.Context) (int64, error) {
+	if r.sq != nil {
+		return r.sq.CountSessions(ctx)
+	}
+	return r.pg.CountSessions(ctx)
+}
+
 // DeleteSession is revocation: a delete in the request's own transaction,
 // which is the literal reading of the no-authorization-cache rule.
 func (r *Resolver) DeleteSession(ctx context.Context, id string) error {

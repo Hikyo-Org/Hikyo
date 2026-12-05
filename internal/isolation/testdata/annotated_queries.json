@@ -747,6 +747,13 @@
   },
   {
     "engine": "postgres",
+    "name": "CountSessions",
+    "annotation": "authn-resolution",
+    "hash": "01c7d0dfd4aac1cb0f317cd19ac897c3b0927d1b28cd801f01bdfb150d4b3f0a",
+    "reason": "Local-host instance-wide session revocation records how many sessions it ended; the count carries no identifier or verifier."
+  },
+  {
+    "engine": "postgres",
     "name": "CreateInstanceConnection",
     "annotation": "authn-resolution",
     "hash": "1a70e3a5c50e697cb5afe3ae663b4b1ec3f66c6e6abbe7e2cf29af6ac6bb6f55"
@@ -2126,6 +2133,13 @@
     "name": "ListGrantsWithOriginsForProject",
     "annotation": "authn-resolution",
     "hash": "85b576ea03efbb9e9f2ab9f05a018075477673f9adab162148901b6b7a3d6d28"
+  },
+  {
+    "engine": "postgres",
+    "name": "ListHumanPrincipals",
+    "annotation": "authn-resolution",
+    "hash": "12b7092c3c1633bbfe7c5e260b02b23f64ce8599e47eb8e08f12f79c528ced95",
+    "reason": "Local-host instance-wide session revocation names no target, so it must enumerate every human principal; no network route reaches it."
   },
   {
     "engine": "postgres",
@@ -4637,6 +4651,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "CountSessions",
+    "annotation": "authn-resolution",
+    "hash": "01c7d0dfd4aac1cb0f317cd19ac897c3b0927d1b28cd801f01bdfb150d4b3f0a",
+    "reason": "Local-host instance-wide session revocation records how many sessions it ended; the count carries no identifier or verifier."
+  },
+  {
+    "engine": "sqlite",
     "name": "CreateInstanceConnection",
     "annotation": "authn-resolution",
     "hash": "e49d2f4b341b030cfd4945dbf16b84da802d252cb05df3d91f039155632ba26a"
@@ -6016,6 +6037,13 @@
     "name": "ListGrantsWithOriginsForProject",
     "annotation": "authn-resolution",
     "hash": "f2b94d3c873361e972fa622d78e1ba9daddcd10c61a42605e6bb8bbc0518f7a1"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListHumanPrincipals",
+    "annotation": "authn-resolution",
+    "hash": "12b7092c3c1633bbfe7c5e260b02b23f64ce8599e47eb8e08f12f79c528ced95",
+    "reason": "Local-host instance-wide session revocation names no target, so it must enumerate every human principal; no network route reaches it."
   },
   {
     "engine": "sqlite",

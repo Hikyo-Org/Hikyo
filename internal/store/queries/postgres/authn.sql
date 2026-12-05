@@ -93,6 +93,16 @@ WHERE principal_id = $1 AND principal_id IN (SELECT principals.id FROM principal
 -- name: CountAccounts :one
 SELECT COUNT(*) FROM accounts;
 
+-- hikyo:reason Local-host instance-wide session revocation names no target, so it must enumerate every human principal; no network route reaches it.
+-- hikyo:authn-resolution
+-- name: ListHumanPrincipals :many
+SELECT id FROM principals WHERE kind = 'human' ORDER BY id;
+
+-- hikyo:reason Local-host instance-wide session revocation records how many sessions it ended; the count carries no identifier or verifier.
+-- hikyo:authn-resolution
+-- name: CountSessions :one
+SELECT COUNT(*) FROM sessions;
+
 -- Boot/configuration admission only; returns no identifiers or verifier bytes.
 -- hikyo:reason Boot admission counts incompatible verifiers without exposing credentials; no tenant authority is exercised.
 -- hikyo:authn-resolution
