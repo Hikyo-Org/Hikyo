@@ -1,8 +1,13 @@
 package config
 
 import (
+	"bytes"
+	"encoding/json/jsontext"
+	"os"
 	"slices"
 	"testing"
+
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
 func TestVariableInventoryCoversEveryRecognizedEnvironmentKey(t *testing.T) {
@@ -179,5 +184,21 @@ func TestDevelopmentInventoryRequiresExistingDevelopmentContext(t *testing.T) {
 	}
 	if seen != 3 {
 		t.Fatalf("development-only controls = %d, want3", seen)
+	}
+}
+
+// The self-configuration report ships a generated copy of the inventory; a key
+// added to the parser must regenerate it (see scripts/self-config-inventory).
+func TestVariableInventoryReportIsFresh(t *testing.T) {
+	committed, err := os.ReadFile("../../docs/reports/self-configuration/variable-inventory.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want bytes.Buffer
+	if err := jsonwire.Encode(&want, VariableInventory(), jsontext.WithIndent("  ")); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(committed, want.Bytes()) {
+		t.Fatal("docs/reports/self-configuration/variable-inventory.json is stale; run: go run ./scripts/self-config-inventory > docs/reports/self-configuration/variable-inventory.json")
 	}
 }
