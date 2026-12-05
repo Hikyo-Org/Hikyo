@@ -177,6 +177,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/containment_historical_test.go":                  true, // raw SQLite/pgx handles build pre-containment historical schemas to prove recovery before containment
 	"internal/isolation/federated_signup_e2e_test.go":                    true, // a nil check on PG() selects the engine for the one-query-path assertion; no query is run on the handle
 	"internal/isolation/gitlab_e2e_test.go":                              true, // read-only target and job queries through PG()/SQLiteRead observe the real GitLab lifecycle
+	"internal/isolation/incident_owner_rowlock_test.go":                  true, // TestIncidentOrgContainConfirmsARestrictedMemberWithoutItsRowLock only: holds a Postgres row lock on the member, runs the contain owner on its own pool and reads pg_blocking_pids to prove the owner never waits on that lock
 	"internal/isolation/instance_audit_wire_test.go":                     true, // raw Postgres transactions at differing isolation prove instance-audit export commit order
 	"internal/isolation/oauth2_e2e_test.go":                              true, // reads the stored client_secret column to prove the provider secret is persisted sealed
 	"internal/isolation/offline_receipt_ha_test.go":                      true, // reads the SQLite write pool's WaitCount to prove replica rotation does not queue on the writer
