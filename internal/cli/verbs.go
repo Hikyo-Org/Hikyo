@@ -241,9 +241,9 @@ func Usage(w io.Writer) {
 const usageText = `hikyo - environment and secret management
 
 authentication:
-  hikyo login <instance-url> [--device] [--provider KIND:SLUG] [--name REF] [--tls-mode spki|system-ca] [--tls-profile strict|compat]
+  hikyo login <instance-url> [--device] [--provider KIND:SLUG] [--name REF] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM] [--tls-profile strict|compat]
       [--trust-file PATH]
-  hikyo login <instance-url> --local --as USER [--name REF] [--socket PATH] [--tls-mode spki|system-ca]
+  hikyo login <instance-url> --local --as USER [--name REF] [--socket PATH] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM]
       [--tls-profile strict|compat] [--trust-file PATH]
                                                  terminal-native local login
       Use browser login (default) or --device for enrolled TOTP or passkeys.
@@ -265,7 +265,7 @@ accounts:
 
 contexts:
   hikyo context create <name> --instance <url|ref> [--org O] [--project P] [--env E]
-      [--socket PATH] [--tls-mode spki|system-ca] [--tls-profile strict|compat] [--trust-file PATH]
+      [--socket PATH] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM] [--tls-profile strict|compat] [--trust-file PATH]
                                                  authenticated local transport or provisioned trust
   hikyo context list [-o table|json]
   hikyo context show <name> [-o table|json]
@@ -279,10 +279,11 @@ contexts:
       handoff is refused, and account-security proofs (for example access registration set|delete)
       still ask for a code.
 
-  New HTTPS interactive trust requires --tls-mode spki or --tls-mode system-ca.
+  New HTTPS interactive trust requires --tls-mode pq-ca (with --ca-file), spki or system-ca.
   Existing stored or provisioned trust does not require the flag.
   A new HTTPS origin is strict (TLS 1.3, X25519MLKEM768) unless --tls-profile compat selects the downgrade.
   Another entry for an established origin keeps its profile; a provisioned bundle keeps what it states.
+  Strict refuses an SPKI pin on a classical key; pin an ML-DSA-65 leaf or use pq-ca.
   Any command that reauthenticates accepts --approve-in-browser to use the browser approval for the
   reauthentication windows of that one invocation.
 
@@ -919,7 +920,8 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 	name := fs.String("name", "", "local reference to record this instance under (default: its host)")
 	socket := fs.String("socket", "", "same-user local CLI socket for a loopback HTTP instance")
 	trustFile := fs.String("trust-file", "", "provisioned trust bundle (the CI path)")
-	tlsMode := fs.String("tls-mode", "", "HTTPS establishment verification: spki or system-ca (required for new HTTPS trust)")
+	tlsMode := fs.String("tls-mode", "", tlsModeFlagUsage)
+	caFile := fs.String("ca-file", "", caFileFlagUsage)
 	tlsProfile := fs.String("tls-profile", "", tlsProfileFlagUsage)
 	positional, err := parseInterspersed(fs, args)
 	if err != nil {
@@ -949,7 +951,7 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 	}
 	target := positional[0]
 
-	entry, err := establishWithTLSMode(ios, st, target, *name, *trustFile, *socket, *tlsMode, *tlsProfile)
+	entry, err := establishWithTLSMode(ios, st, target, *name, *trustFile, *socket, *tlsMode, *tlsProfile, *caFile)
 	if err != nil {
 		return err
 	}
@@ -958,6 +960,7 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
+	client.warn = ios.Stderr
 	meta, err := client.Meta(ctx)
 	if err != nil {
 		return err
@@ -1019,17 +1022,32 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 // establish records an instance in the trust store by one of the two
 // permitted acts, and only those two.
 func establish(ios IO, st *State, target, name, trustFile, socket string) (TrustEntry, error) {
-	return establishWithTLSMode(ios, st, target, name, trustFile, socket, "", "")
+	return establishWithTLSMode(ios, st, target, name, trustFile, socket, "", "", "")
 }
 
-func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tlsMode, tlsProfile string) (TrustEntry, error) {
+func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tlsMode, tlsProfile, caFile string) (TrustEntry, error) {
 	if tlsProfile != "" {
 		if _, err := tlspolicy.ParseProfile(tlsProfile); err != nil {
 			return TrustEntry{}, failf(ExitRefused, "%v", err)
 		}
 	}
-	if tlsMode != "" && tlsMode != TLSModeSPKI && tlsMode != TLSModeSystemCA {
+	if tlsMode != "" && !knownTLSMode(tlsMode) {
 		return TrustEntry{}, failf(ExitRefused, "unknown TLS verification mode %q", tlsMode)
+	}
+	var caPEM string
+	if caFile != "" {
+		if tlsMode != TLSModePQCA {
+			return TrustEntry{}, failf(ExitRefused, "--ca-file requires --tls-mode pq-ca")
+		}
+		raw, err := os.ReadFile(caFile)
+		if err != nil {
+			return TrustEntry{}, failf(ExitRefused, "reading the CA file: %v", err)
+		}
+		// An empty file must not read as an omitted flag, which confirms nothing.
+		if _, err := tlspolicy.ParsePQAnchors(raw); err != nil {
+			return TrustEntry{}, failf(ExitRefused, "CA file %s: %v", caFile, err)
+		}
+		caPEM = string(raw)
 	}
 	store := st.Trust()
 
@@ -1053,8 +1071,8 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 		if socket != "" && socket != bundle.CLISocket {
 			return TrustEntry{}, failf(ExitRefused, "the explicit local CLI socket does not match the provisioned trust bundle")
 		}
-		entry := TrustEntry{Name: cmp.Or(name, bundle.Name), Origin: origin, SPKIPin: bundle.SPKIPin, TLSMode: bundle.TLSMode, CLISocket: bundle.CLISocket, TLSProfile: bundle.TLSProfile}
-		if err := requireSameTLSMode(tlsMode, entry); err != nil {
+		entry := TrustEntry{Name: cmp.Or(name, bundle.Name), Origin: origin, SPKIPin: bundle.SPKIPin, CAPEM: bundle.CAPEM, TLSMode: bundle.TLSMode, CLISocket: bundle.CLISocket, TLSProfile: bundle.TLSProfile}
+		if err := cmp.Or(requireSameTLSMode(tlsMode, entry), requireSameCA(caPEM, entry)); err != nil {
 			return TrustEntry{}, err
 		}
 		if entry.TLSProfile == "" {
@@ -1099,7 +1117,7 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 			return TrustEntry{}, failf(ExitRefused, "the explicit local CLI socket does not match established instance %q", target)
 		}
 		if err == nil {
-			err = cmp.Or(requireSameTLSMode(tlsMode, entry), requireSameTLSProfile(tlsProfile, entry))
+			err = cmp.Or(requireSameTLSMode(tlsMode, entry), requireSameTLSProfile(tlsProfile, entry), requireSameCA(caPEM, entry))
 		}
 		return entry, err
 	}
@@ -1119,20 +1137,20 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 		if socket != "" && socket != entry.CLISocket {
 			return TrustEntry{}, failf(ExitRefused, "the explicit local CLI socket does not match the established instance")
 		}
-		if err := cmp.Or(requireSameTLSMode(tlsMode, entry), requireSameTLSProfile(tlsProfile, entry)); err != nil {
+		if err := cmp.Or(requireSameTLSMode(tlsMode, entry), requireSameTLSProfile(tlsProfile, entry), requireSameCA(caPEM, entry)); err != nil {
 			return TrustEntry{}, err
 		}
 		return entry, nil
 	}
 
 	if strings.HasPrefix(origin, "https://") && tlsMode == "" {
-		return TrustEntry{}, failf(ExitRefused, "new HTTPS trust requires an explicit verification choice: --tls-mode spki or --tls-mode system-ca; use login or context create to establish it")
+		return TrustEntry{}, failf(ExitRefused, "new HTTPS trust requires an explicit verification choice: --tls-mode pq-ca --ca-file <anchor.pem>, --tls-mode spki or --tls-mode system-ca; use login or context create to establish it")
 	}
 
 	// Interactive establishment. It REQUIRES a terminal and refuses non-TTY
 	// invocation outright: there is no silent trust-on-first-use, because the
 	// whole point is that a human looked at the fingerprint.
-	entry := TrustEntry{Name: originReference(origin, name), Origin: origin, TLSMode: TLSMode(tlsMode), CLISocket: socket, TLSProfile: TLSProfile(tlsProfile)}
+	entry := TrustEntry{Name: originReference(origin, name), Origin: origin, TLSMode: TLSMode(tlsMode), CAPEM: caPEM, CLISocket: socket, TLSProfile: TLSProfile(tlsProfile)}
 	if entry.TLSProfile, err = newEntryProfile(store, entry); err != nil {
 		return TrustEntry{}, err
 	}
@@ -1144,7 +1162,15 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 		return TrustEntry{}, failf(ExitRefused, "establishing an instance requires an interactive terminal so a human can confirm its trust mode and identity: %v", err)
 	}
 	var pin string
-	if strings.HasPrefix(origin, "https://") {
+	var anchors string
+	if entry.TLSMode == TLSModePQCA {
+		if err := clienttrust.ProbePQ(context.Background(), origin, 10*time.Second, entry.CAPEM, entry.TLSProfile); err != nil {
+			return TrustEntry{}, err
+		}
+		if anchors, err = clienttrust.AnchorFingerprints(entry.CAPEM); err != nil {
+			return TrustEntry{}, failf(ExitRefused, "%v", err)
+		}
+	} else if strings.HasPrefix(origin, "https://") {
 		pin, err = inspectTLSIdentity(context.Background(), origin, 10*time.Second, entry.TLSMode, entry.TLSProfile)
 		if err != nil {
 			return TrustEntry{}, err
@@ -1159,7 +1185,7 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 	if err := validateCredentialTransport(entry); err != nil {
 		return TrustEntry{}, failf(ExitRefused, "cannot establish %s: %v", origin, err)
 	}
-	prompt := clienttrust.FirstContactPrompt(origin, entry.TLSMode, pin, socket)
+	prompt := clienttrust.FirstContactPrompt(origin, entry.TLSMode, cmp.Or(anchors, pin), socket)
 	ok, err := session.Confirm(prompt)
 	if err != nil {
 		return TrustEntry{}, failf(ExitRefused,
@@ -1176,14 +1202,16 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 }
 
 func validateTLSModeFlag(fs *flag.FlagSet, mode string) error {
-	var explicit bool
+	var explicit, emptyCA bool
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "tls-mode" {
-			explicit = true
-		}
+		explicit = explicit || f.Name == "tls-mode"
+		emptyCA = emptyCA || f.Name == "ca-file" && f.Value.String() == ""
 	})
-	if explicit && mode != TLSModeSPKI && mode != TLSModeSystemCA {
-		return failf(ExitRefused, "TLS mode must be spki or system-ca, got %q", mode)
+	if emptyCA {
+		return failf(ExitRefused, "--ca-file needs the path of a PEM file")
+	}
+	if explicit && !knownTLSMode(mode) {
+		return failf(ExitRefused, "TLS mode must be spki, system-ca or pq-ca, got %q", mode)
 	}
 	return nil
 }
@@ -1192,6 +1220,23 @@ func validateTLSModeFlag(fs *flag.FlagSet, mode string) error {
 func requireSameTLSMode(requested string, entry TrustEntry) error {
 	if requested != "" && TLSMode(requested) != effectiveTLSMode(entry) {
 		return failf(ExitRefused, "TLS mode %q does not match established or provisioned mode %q; remove the entry deliberately and establish it again", requested, effectiveTLSMode(entry))
+	}
+	return nil
+}
+
+const (
+	tlsModeFlagUsage = "HTTPS establishment verification: pq-ca, spki or system-ca (required for new HTTPS trust)"
+	caFileFlagUsage  = "PEM bundle of ML-DSA-65 trust anchors for --tls-mode pq-ca"
+)
+
+func knownTLSMode(mode string) bool {
+	return mode == TLSModeSPKI || mode == TLSModeSystemCA || mode == TLSModePQCA
+}
+
+// An explicit --ca-file can confirm established anchors, never replace them.
+func requireSameCA(requested string, entry TrustEntry) error {
+	if requested != "" && !clienttrust.SameAnchors(requested, entry.CAPEM) {
+		return failf(ExitRefused, "--ca-file does not match the anchors established or provisioned for %q; remove the entry deliberately and establish it again", entry.Name)
 	}
 	return nil
 }
@@ -1431,6 +1476,7 @@ func runEstablishCredential(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
+	client.warn = ios.Stderr
 	meta, err := client.Meta(ctx)
 	if err != nil {
 		return err
@@ -1701,6 +1747,7 @@ func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 	if err != nil {
 		return err
 	}
+	client.warn = ios.Stderr
 	code, err := ios.readPassword(fmt.Sprintf("Recovery code for %s at %s: ", as, entry.Origin))
 	if err != nil {
 		return err
@@ -1768,7 +1815,8 @@ func runContext(_ context.Context, ios IO, args []string) error {
 		project := fs.String("project", "", "project")
 		environment := fs.String("env", "", "environment")
 		trustFile := fs.String("trust-file", "", "provisioned trust bundle")
-		tlsMode := fs.String("tls-mode", "", "HTTPS establishment verification: spki or system-ca (required for new HTTPS trust)")
+		tlsMode := fs.String("tls-mode", "", tlsModeFlagUsage)
+		caFile := fs.String("ca-file", "", caFileFlagUsage)
 		socket := fs.String("socket", "", "same-user local CLI socket for a loopback HTTP instance")
 		tlsProfile := fs.String("tls-profile", "", tlsProfileFlagUsage)
 		positional, err := parseInterspersed(fs, rest)
@@ -1782,7 +1830,7 @@ func runContext(_ context.Context, ios IO, args []string) error {
 		if name == "" || *instance == "" {
 			return failf(ExitUsage, "usage: hikyo context create <name> --instance <url|ref>")
 		}
-		entry, err := establishWithTLSMode(ios, st, *instance, "", *trustFile, *socket, *tlsMode, *tlsProfile)
+		entry, err := establishWithTLSMode(ios, st, *instance, "", *trustFile, *socket, *tlsMode, *tlsProfile, *caFile)
 		if err != nil {
 			return err
 		}
@@ -2202,7 +2250,7 @@ func authenticatedResolvedTarget(st *State, ios IO, flags commonFlags, resolved 
 		if err != nil {
 			return nil, nil, Resolved{}, err
 		}
-		client.machine = true
+		client.machine, client.warn = true, ios.Stderr
 		if echo := resolved.Echo(); echo != "" {
 			fmt.Fprintf(ios.Stderr, "target: %s [origin %s, artifact machine-credential]\n", echo, entry.Origin)
 		}
@@ -2218,6 +2266,7 @@ func authenticatedResolvedTarget(st *State, ios IO, flags commonFlags, resolved 
 	if err != nil {
 		return nil, nil, Resolved{}, err
 	}
+	client.warn = ios.Stderr
 	// The disclosure echo: the fully resolved target, to stderr, before
 	// acting — including which precedence level supplied each dimension.
 	if echo := resolved.Echo(); echo != "" {

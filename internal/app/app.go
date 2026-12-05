@@ -436,6 +436,9 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	if err != nil {
 		return nil, err
 	}
+	if certificate, err = certificate.withPQ(cfg.TLSPQCertPEM, cfg.TLSPQKeyPEM); err != nil {
+		return nil, err
+	}
 	if err := auditEnvironmentTLSDowngrade(ctx, cfg, db); err != nil {
 		return nil, fmt.Errorf("boot: TLS downgrade audit: %w", err)
 	}

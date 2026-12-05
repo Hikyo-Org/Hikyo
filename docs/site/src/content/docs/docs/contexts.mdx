@@ -51,6 +51,39 @@ a controlling terminal. Omitting the mode refuses before connecting. Existing
 stored and provisioned pins retain their behavior. Automation must receive a
 trust bundle through the credential's protected channel.
 
+## Authenticate the server with ML-DSA-65
+
+Classical certificates and pins do not authenticate a server against an attacker
+with a quantum computer. If the server has an
+[ML-DSA-65 chain](/docs/configuration/#post-quantum-server-authentication),
+establish trust with its root certificate:
+
+```bash
+hikyo context create production \
+  --instance https://pq.hikyo.example.com \
+  --tls-mode pq-ca --ca-file anchor.pem
+```
+
+Check the displayed anchor fingerprint against a copy you obtained separately.
+Every certificate, key and signature in the verified chain must be ML-DSA-65, and
+the hostname and validity checks apply. A provisioned bundle carries the same
+root as `"tls_mode": "pq-ca"` with `"ca_pem"`. `--tls-mode spki` also works when
+the server key itself is ML-DSA-65.
+
+**A `strict` entry refuses an SPKI pin on a classical key.** That includes
+entries already recorded as `strict`, and every newly imported bundle that omits
+`tls_profile`, for example on a CI runner that starts with empty CLI state. Such
+a bundle needs `"tls_profile": "compat"` until the server has an ML-DSA-65 key. Move to one of the two options above. To do that,
+delete the entry with `hikyo context delete --instance <name>` and establish it
+again. `--tls-profile compat` is the explicit downgrade. A `compat` entry with a
+classical pin keeps working and each command prints a `degraded` warning. A
+`strict` `system-ca` entry whose server chain is classical keeps working and
+prints the same kind of warning until public certificate authorities issue
+ML-DSA-65 chains. The
+warning is local; the server cannot see or audit a client's pin.
+
+Older CLI releases refuse a trust store that contains a `pq-ca` entry.
+
 ```bash
 hikyo context list
 hikyo context show production

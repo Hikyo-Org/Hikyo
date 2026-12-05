@@ -57,6 +57,9 @@ func (u *UpgradeWindow) Start(cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
+	if certificate, err = certificate.withPQ(cfg.TLSPQCertPEM, cfg.TLSPQKeyPEM); err != nil {
+		return err
+	}
 	public, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err

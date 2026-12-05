@@ -63,6 +63,9 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 	if err != nil {
 		return nil, fmt.Errorf("managed TLS certificate: %w", err)
 	}
+	if certificate, err = certificate.withPQ(cfg.TLSPQCertPEM, cfg.TLSPQKeyPEM); err != nil {
+		return nil, fmt.Errorf("managed post-quantum TLS certificate: %w", err)
+	}
 	db, kr, log, resources := owner.server.db, owner.server.keyring, owner.server.log, owner.resources
 	certificate.observeTo(log)
 	sc := storeConfig(cfg)

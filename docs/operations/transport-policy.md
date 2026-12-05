@@ -20,12 +20,11 @@ stores the key exchange today unable to decrypt the session later with a quantum
 computer, on the hops named below.
 
 Strict says **nothing about who the peer is.** Certificate authentication is
-reported separately and is classical: a classical certificate chain, or for pin
-based clients a leaf public-key pin that replaces chain and hostname checks. A
-hybrid group with a classical certificate is never post-quantum authentication,
-and no output of this feature says otherwise. A pin-based client gets
-confidentiality with no authenticity claim. Post-quantum certificate chains
-belong to #1133 and are not part of this change.
+reported separately. A hybrid group with a classical certificate is never
+post-quantum authentication, and no output says otherwise. Pin-based clients
+replace chain and hostname checks with a leaf public-key pin and get no
+authenticity claim. Since #1654 strict CLI entries also refuse a pin on a
+classical key; see [owned-client authentication](#owned-client-authentication-1654).
 
 Strict also does not cover a proxy or ingress terminator in front of Hikyo, the
 database, provider adapters, mail, federation, the update check or pairing. Those
@@ -122,6 +121,28 @@ Applying a profile change closes existing public connections even if the
 certificate is unchanged, so a classical keep-alive cannot outlive strict. The
 upgrade maintenance listener uses the same certificate and profile.
 
+## Owned-client authentication (#1654)
+
+DEC-23 (review-derived, pending owner confirmation). Operator guide:
+[post-quantum server authentication](../site/src/content/docs/docs/configuration.mdx).
+
+| Client trust | Strict | Compat |
+| --- | --- | --- |
+| CLI `pq-ca` (ML-DSA-65 roots) | requires a pure ML-DSA-65 chain | same |
+| CLI `spki`, ML-DSA-65 leaf key | accepted | accepted |
+| CLI `spki`, classical leaf key | refused before any request | served; `degraded` warning per command |
+| CLI `system-ca`, classical server chain | served; `degraded` warning per command (E-20 exception) | served |
+| Operator, `caBundle` of only ML-DSA-65 roots | requires a pure ML-DSA-65 chain | same |
+| Operator, purely classical `caBundle` or system roots | unchanged, classical; `degraded` logged once per instance (E-20 exception) | same |
+| Operator, mixed ML-DSA and classical bundle, or a non-certificate PEM block | refused | refused |
+
+- The listener selects between its two chains per ClientHello. Adding or removing
+  the ML-DSA pair closes existing connections.
+- Client-side degraded state starts immediately, has no 180-day delay, and is not
+  in the server audit trail, like the client profile downgrade.
+- Paired remotes keep their classical pins until the DEC-13 redesign. A listener
+  that serves the ML-DSA chain for the name a peer dials breaks that pin.
+
 ## Reverse proxy in front of Hikyo
 
 The proxy is a separate hop that Hikyo cannot enforce or observe. The reference
@@ -145,7 +166,7 @@ backend on a shared network is outside the claim.
 
 - **CLI.** The trust entry or provisioned bundle carries `"tls_profile":
   "strict"`. It is applied on top of the entry's trust mode (`system-ca` or
-  `spki`) and never replaces it. Changing an established entry's profile needs
+  `spki`; `pq-ca` since #1654) and never replaces it. Changing an established entry's profile needs
   deliberate re-establishment, like a changed pin. There is no interactive
   `--tls-profile` flag yet, so use a provisioned bundle. A CLI release since the system-CA
   trust change (the nightlies from 2026-10-19 and `v1.0.0`) decodes the trust
@@ -230,6 +251,9 @@ ADR and needs its own amendment (see remaining work).
 
 | Message contains | Cause |
 | --- | --- |
+| `the strict TLS profile refuses a classical SPKI pin` | CLI strict entry or inspection met a classical leaf key. Serve the ML-DSA-65 chain and re-establish, or downgrade to `compat` deliberately |
+| `server is not authenticated by an ML-DSA-65 chain` | `pq-ca` or operator ML-DSA trust met a chain containing a classical or weaker key or signature |
+| `post-quantum TLS pair requires an ML-DSA-65 leaf` | `HIKYO_TLS_PQ_*` holds a classical or non-ML-DSA-65 certificate |
 | `HIKYO_TLS_PROFILE: profile must be compat or strict` | Unknown or mis-cased value |
 | `strict ... requires a TLS certificate pair` | Strict selected in the environment where the listener would serve plaintext |
 | `nodes disagree only on HIKYO_TLS_PROFILE` | HA adoption where the nodes seed different profiles: they select different values, or only some nodes of a new install have a certificate pair. Set the same `HIKYO_TLS_PROFILE` explicitly on every node (`compat` if any node serves plaintext), or, if no node sets it, give every node a certificate pair, then restart the nodes |
