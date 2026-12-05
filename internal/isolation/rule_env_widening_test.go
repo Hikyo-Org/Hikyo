@@ -1778,3 +1778,50 @@ func TestDefinitionsApplySeveralMovesRefuseAsAPlan(t *testing.T) {
 		}
 	})
 }
+
+// A key move into an environment the same plan creates is a move gain
+// (ADR D9, #1447): the move census reads the environments after the plan, so
+// an all-except-dev rule over folder team gains qa on the moved key and the
+// plan needs the confirmation and records it. Creating qa alone gains nothing.
+func TestDefinitionsApplyMoveIntoCreatedEnvironmentWidens(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		f := seedDefinitionsProject(t, db, "movecreate", true)
+		execRaw(t, db, fmt.Sprintf("INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_alice_mm_movecreate', '%s', 'manage-members', 'org_a', '%s', NULL, %s)", alice, f.project, ts))
+		seedOrigins(t, db)
+		const mover = domain.PrincipalID("usr_movecreate")
+		execRaw(t, db, "INSERT INTO principals (id, kind, created_at) VALUES ('"+string(mover)+"', 'human', "+ts+")")
+		if _, err := (&service.Rules{DB: db}).Create(ctx, service.LocalPrincipal(orgAdmin), service.RuleSpec{Target: mover, Capability: domain.CapEdit, Org: orgA,
+			Where: domain.Where{Projects: []domain.ProjectID{f.project}, EnvMode: domain.AxisAll, EnvNames: []string{"dev"}, KeyMode: domain.AxisOnly,
+				Keys: map[domain.ProjectID][]domain.RuleKeyItem{f.project: {folderItem("team")}}}}); err != nil {
+			t.Fatalf("team rule: %v", err)
+		}
+		svc := definitionsService(t, db)
+		bundle := parseDefinitions(t, exportDefinitions(t, svc, f))
+		bundle.Environments = append(bundle.Environments, definitions.Environment{Name: "qa"})
+		bundle.Keys[0].FolderPath = "team"
+		plan := planDefinitions(t, svc, f, encodeDefinitions(t, bundle))
+		want := []domain.PrincipalID{mover}
+		var widening *service.MoveWideningError
+		if _, err := svc.Apply(ctx, service.LocalPrincipal(alice), f.scope(), plan.ID, service.ApplyOptions{}); !errors.As(err, &widening) ||
+			!slices.Equal(widening.Principals, want) || len(widening.Gains) != 1 || len(widening.Gains[0].Envs) != 1 {
+			t.Fatalf("unconfirmed create and move = %v, want a move refusal naming %v over the created environment", err, want)
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM environments WHERE project_id = '"+string(f.project)+"' AND name = 'qa'"); n != 0 {
+			t.Fatalf("a refused apply wrote %d environments", n)
+		}
+		if _, err := svc.Apply(ctx, service.LocalPrincipal(alice), f.scope(), plan.ID, service.ApplyOptions{ConfirmWidening: want}); err != nil {
+			t.Fatalf("confirmed apply: %v", err)
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'rule.move_widening_confirmed' AND object_id = '"+f.key+"'"); n != 1 {
+			t.Fatalf("move confirmations = %d, want 1", n)
+		}
+
+		// Creating an environment beside no move needs no confirmation.
+		bundle = parseDefinitions(t, exportDefinitions(t, svc, f))
+		bundle.Environments = append(bundle.Environments, definitions.Environment{Name: "uat"})
+		if _, err := svc.Apply(ctx, service.LocalPrincipal(alice), f.scope(), planDefinitions(t, svc, f, encodeDefinitions(t, bundle)).ID, service.ApplyOptions{}); err != nil {
+			t.Fatalf("create alone: %v", err)
+		}
+	})
+}

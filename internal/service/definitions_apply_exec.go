@@ -125,7 +125,7 @@ func (s *Definitions) Apply(ctx context.Context, actor Actor, scope domain.Scope
 			return err
 		}
 
-		moves, err := s.moveGains(ctx, r, az, p, scope, res)
+		moves, err := s.plannedMoves(ctx, r, az, p, scope, res)
 		if err != nil {
 			return err
 		}
@@ -138,6 +138,9 @@ func (s *Definitions) Apply(ctx context.Context, actor Actor, scope domain.Scope
 			}
 		}
 		if err := s.executeResolution(ctx, r, az, caller, p, scope, res, cur, compiledBundle, cur.SchemaRevision+1); err != nil {
+			return err
+		}
+		if moves, err = movedGains(ctx, r, az, p, scope, moves); err != nil {
 			return err
 		}
 		if err := s.confirmWidenings(ctx, r, az, caller, p, scope, res, moves, envs, opts.ConfirmWidening); err != nil {
@@ -649,16 +652,20 @@ func insertDefinitionEvent(ctx context.Context, r store.Repos, p authz.Proof, ca
 // planMove is one key folder move of a plan with what it gives people.
 type planMove struct {
 	id, from, to string
-	gains        []WideningGain
+	// held is what rules reached on the key in its old folder before the plan.
+	held  map[moveAtom]bool
+	gains []WideningGain
 }
 
-// moveGains is ADR D9 for the git flow: every key whose folder the plan
-// moves is checked for people it newly admits through their rules, before
-// the plan executes.
-func (s *Definitions) moveGains(ctx context.Context, r store.Repos, az *authz.TxAuthorizer,
+// plannedMoves reads, before the plan executes, every key whose folder the
+// plan moves with what rules reach on it in its old folder (ADR D9 for the
+// git flow); movedGains completes it once the plan has executed.
+func (s *Definitions) plannedMoves(ctx context.Context, r store.Repos, az *authz.TxAuthorizer,
 	p authz.Proof, scope domain.Scope, res definitions.Resolution) ([]planMove, error) {
 	var moves []planMove
+	var rules []domain.Rule
 	var envIDs []string
+	read := false
 	for _, upd := range res.KeyUpdates {
 		if !upd.MetaChanged {
 			continue
@@ -670,25 +677,58 @@ func (s *Definitions) moveGains(ctx context.Context, r store.Repos, az *authz.Tx
 		if before.FolderPath == upd.Desired.FolderPath {
 			continue
 		}
-		if envIDs == nil {
-			envs, err := r.Environments().List(ctx, p)
-			if err != nil {
+		if !read {
+			if rules, envIDs, err = moveCensus(ctx, r, az, p, scope); err != nil {
 				return nil, err
 			}
-			envIDs = []string{}
-			for _, e := range envs {
-				envIDs = append(envIDs, e.ID)
-			}
+			read = true
 		}
-		gains, err := moveWidening(ctx, az, scope, envIDs, upd.ID, before.FolderPath, upd.Desired.FolderPath)
-		if err != nil {
-			return nil, err
-		}
-		if len(gains) > 0 {
-			moves = append(moves, planMove{id: upd.ID, from: before.FolderPath, to: upd.Desired.FolderPath, gains: gains})
-		}
+		moves = append(moves, planMove{id: upd.ID, from: before.FolderPath, to: upd.Desired.FolderPath,
+			held: moveReach(rules, scope, envIDs, upd.ID, before.FolderPath)})
 	}
 	return moves, nil
+}
+
+// movedGains is, once the plan has executed, each move's gain: what rules
+// reach on the key in its new folder over the environments after the plan
+// (one the plan creates included), beyond what they reached in its old folder
+// before the plan or reach there after it. A gain the environment changes
+// give the key wherever it is is the environment census's. It keeps the
+// moves that gain.
+func movedGains(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, scope domain.Scope, moves []planMove) ([]planMove, error) {
+	if len(moves) == 0 {
+		return nil, nil
+	}
+	rules, envIDs, err := moveCensus(ctx, r, az, p, scope)
+	if err != nil {
+		return nil, err
+	}
+	var out []planMove
+	for _, m := range moves {
+		m.gains = moveGainsBeyond(moveReach(rules, scope, envIDs, m.id, m.to), m.held, moveReach(rules, scope, envIDs, m.id, m.from))
+		if len(m.gains) > 0 {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+// moveCensus reads the project's rules and environments for the move census
+// in the plan's transaction.
+func moveCensus(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, scope domain.Scope) ([]domain.Rule, []string, error) {
+	rules, err := az.RulesForProject(ctx, scope.Org, scope.Project)
+	if err != nil {
+		return nil, nil, err
+	}
+	envs, err := r.Environments().List(ctx, p)
+	if err != nil {
+		return nil, nil, err
+	}
+	envIDs := make([]string, 0, len(envs))
+	for _, e := range envs {
+		envIDs = append(envIDs, e.ID)
+	}
+	return rules, envIDs, nil
 }
 
 // confirmWidenings checks, once the plan has executed in its transaction,

@@ -1386,40 +1386,50 @@ func moveWidening(ctx context.Context, az *authz.TxAuthorizer, scope domain.Scop
 	if err != nil {
 		return nil, err
 	}
-	type atom struct {
-		principal  domain.PrincipalID
-		capability domain.Capability
-		env        domain.EnvID // "" for the project-wide atom
-	}
-	reach := func(folder string) map[atom]bool {
-		out := map[atom]bool{}
-		key := &domain.RuleKey{ID: keyID, Folder: folder}
-		for _, rule := range rules {
-			for _, c := range moveWideningCaps {
-				evaluated, capability := rule, c
-				if c == domain.CapManageMembers && rule.Capability == c {
-					// Ordinary operations cannot use management rules. The move
-					// census nevertheless tracks their selector reach as Edit,
-					// which shares exactly the same key/environment shape.
-					evaluated.Capability, capability = domain.CapEdit, domain.CapEdit
-				}
-				if evaluated.Reaches(capability, domain.LevelProject, domain.Scope{Org: scope.Org, Project: scope.Project}, key) {
-					out[atom{rule.Principal, c, ""}] = true
-				}
-				for _, env := range envIDs {
-					s := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(env)}
-					if evaluated.Reaches(capability, domain.LevelEnv, s, key) {
-						out[atom{rule.Principal, c, domain.EnvID(env)}] = true
-					}
+	return moveGainsBeyond(moveReach(rules, scope, envIDs, keyID, to), moveReach(rules, scope, envIDs, keyID, from)), nil
+}
+
+// moveAtom is one (principal, capability, environment) a key move census
+// reaches; env "" is the project-wide atom.
+type moveAtom struct {
+	principal  domain.PrincipalID
+	capability domain.Capability
+	env        domain.EnvID
+}
+
+// moveReach is what rules reach on keyID in folder, over the project and
+// envIDs.
+func moveReach(rules []domain.Rule, scope domain.Scope, envIDs []string, keyID, folder string) map[moveAtom]bool {
+	out := map[moveAtom]bool{}
+	key := &domain.RuleKey{ID: keyID, Folder: folder}
+	for _, rule := range rules {
+		for _, c := range moveWideningCaps {
+			evaluated, capability := rule, c
+			if c == domain.CapManageMembers && rule.Capability == c {
+				// Ordinary operations cannot use management rules. The move
+				// census nevertheless tracks their selector reach as Edit,
+				// which shares exactly the same key/environment shape.
+				evaluated.Capability, capability = domain.CapEdit, domain.CapEdit
+			}
+			if evaluated.Reaches(capability, domain.LevelProject, domain.Scope{Org: scope.Org, Project: scope.Project}, key) {
+				out[moveAtom{rule.Principal, c, ""}] = true
+			}
+			for _, env := range envIDs {
+				s := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(env)}
+				if evaluated.Reaches(capability, domain.LevelEnv, s, key) {
+					out[moveAtom{rule.Principal, c, domain.EnvID(env)}] = true
 				}
 			}
 		}
-		return out
 	}
-	before, after := reach(from), reach(to)
+	return out
+}
+
+// moveGainsBeyond is every atom of after that none of held reaches, as gains.
+func moveGainsBeyond(after map[moveAtom]bool, held ...map[moveAtom]bool) []WideningGain {
 	var gains []WideningGain
 	for a := range after {
-		if before[a] {
+		if slices.ContainsFunc(held, func(h map[moveAtom]bool) bool { return h[a] }) {
 			continue
 		}
 		g := WideningGain{Principal: a.principal, Capability: a.capability}
@@ -1428,7 +1438,7 @@ func moveWidening(ctx context.Context, az *authz.TxAuthorizer, scope domain.Scop
 		}
 		gains = append(gains, g)
 	}
-	return mergeGains(nil, gains), nil
+	return mergeGains(nil, gains)
 }
 
 // confirmMoveWidening refuses a widening move unless the confirmation names
