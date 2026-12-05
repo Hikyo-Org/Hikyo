@@ -15,9 +15,9 @@ case "$mode" in open | close) ;; *) printf 'alert-issue: unknown mode %s\n' "$mo
 
 listing=$(gh api --paginate --slurp "repos/$repo/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100")
 # The creator filter is applied again here, so the result never depends on the
-# server honouring it.
+# server honouring it. The bot is bound by its user id and type, as in reliability.yml.
 numbers=$(printf '%s\n' "$listing" | jq -er --arg title "$title" '
-	[.[][] | select(.pull_request == null and .user.login == "github-actions[bot]" and .title == $title) | .number]
+	[.[][] | select(.pull_request == null and .user.type == "Bot" and .user.id == 41898282 and .title == $title) | .number]
 	| map(tostring) | join(" ")
 ')
 

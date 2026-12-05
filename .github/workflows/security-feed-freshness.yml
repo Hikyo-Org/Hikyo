@@ -34,9 +34,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: >-
-          scripts/ci/alert-issue.sh open 'Security feed is not fresh'
-          "Installations stop trusting the feed when \`timestamp.json\` expires, and then apply no security update. See the [failed check]($RUN_URL) and the runbook section Keeping the feed alive."
+        run: |
+          title='Security feed is not fresh'
+          body="Installations stop trusting the feed when \`timestamp.json\` expires, and then apply no security update. See the [failed check]($RUN_URL) and the runbook section Keeping the feed alive."
+          if [ -x scripts/ci/alert-issue.sh ]; then
+            exec scripts/ci/alert-issue.sh open "$title" "$body"
+          fi
+          # The checkout failed, so the helper is missing: the same bot-owned, exact-title
+          # issue, inline. A failed listing stops the step; it must never read as "no issue".
+          listing=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100")
+          number=$(printf '%s' "$listing" | jq -r --arg title "$title" \
+            '[.[][] | select(.pull_request == null and .user.type == "Bot" and .user.id == 41898282 and .title == $title)][0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
       - name: Close the issue once the feed is fresh
         env:
           GH_TOKEN: ${{ github.token }}

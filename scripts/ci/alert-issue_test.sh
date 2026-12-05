@@ -47,10 +47,11 @@ title='Workflows fail to start'
 created="--repo Hikyo-Org/Hikyo --title $title --body body"
 bot='github-actions[bot]'
 
-# issue <number> <title> <login> [pr] -> one issue object
+# issue <number> <title> <login> [pr] -> one issue object, with the REST user id
+# and type of the workflow bot, another app's bot (login ending [bot]) or a person
 issue() {
 	jq -cn --argjson n "$1" --arg title "$2" --arg login "$3" --arg pr "${4:-}" \
-		'{number: $n, title: $title, user: {login: $login}} + (if $pr == "" then {} else {pull_request: {}} end)'
+		'{number: $n, title: $title, user: ({login: $login} + if $login == "github-actions[bot]" then {id: 41898282, type: "Bot"} elif ($login | endswith("[bot]")) then {id: 49699333, type: "Bot"} else {id: 5, type: "User"} end)} + (if $pr == "" then {} else {pull_request: {}} end)'
 }
 # run <mode> <pages-json> -> the writes, one per line
 run() {
@@ -65,6 +66,8 @@ run() {
 	fail "someone else's issue with the same title silenced the alert"
 [ "$(ALERT_IGNORE_CREATOR=1 run open "[[$(issue 5 "$title" someone)]]")" = "issue create $created;" ] ||
 	fail "someone else's issue silenced the alert when the API ignored the creator filter"
+[ "$(ALERT_IGNORE_CREATOR=1 run open "[[$(issue 5 "$title" 'dependabot[bot]')]]")" = "issue create $created;" ] ||
+	fail "another app's issue with the same title silenced the alert"
 [ "$(run open "[[$(issue 7 "$title" "$bot")]]")" = 'issue comment 7 --repo Hikyo-Org/Hikyo --body body;' ] ||
 	fail 'the open issue was not updated, or a second one was opened'
 [ "$(run open "[[$(issue 6 other "$bot")],[$(issue 7 "$title" "$bot")]]")" = 'issue comment 7 --repo Hikyo-Org/Hikyo --body body;' ] ||

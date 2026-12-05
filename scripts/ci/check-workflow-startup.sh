@@ -52,8 +52,11 @@ for file in $workflows; do
 	if listing=$(gh api "repos/$repo/actions/workflows/$file/runs?event=pull_request_target&per_page=1") &&
 		latest=$(printf '%s\n' "$listing" | jq -er '
 			if (.workflow_runs | type) != "array" then error("no workflow_runs") else . end
-			| (.workflow_runs[0] // {conclusion: "none"})
-			| "\(.conclusion) \(.html_url // "")"
+			| if .workflow_runs == [] then "none "
+			  # A run in progress has conclusion null; a run without the field, or not an object, is unreadable.
+			  elif .workflow_runs[0] | has("conclusion")
+			  then .workflow_runs[0] | "\(.conclusion) \(.html_url // "")"
+			  else error("unreadable run") end
 		'); then
 		case "$latest" in
 		'startup_failure '*) failed="$failed- $file ${latest#startup_failure }

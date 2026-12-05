@@ -4,7 +4,8 @@ set -eu
 # Fixture for check-workflow-startup.sh: a stub `gh` on PATH answers each
 # workflow's latest-run query from STARTUP_STUB, a space-separated list of
 # `file=conclusion` (`none` for no runs, `error` for a failed request,
-# `garbage` for an unreadable answer, `null` for a run in progress).
+# `garbage` for an unreadable answer, `null` for a run in progress, `empty`
+# for a run object without a conclusion, `scalar` for a run that is not an object).
 # Unlisted workflows are an API error.
 
 script_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
@@ -31,6 +32,8 @@ for pair in $STARTUP_STUB; do
 	none) printf '{"total_count":0,"workflow_runs":[]}\n' ;;
 	error) printf 'stub gh: HTTP 502\n' >&2; exit 1 ;;
 	garbage) printf '{"message":"Bad credentials"}\n' ;;
+	empty) printf '{"total_count":1,"workflow_runs":[{}]}\n' ;;
+	scalar) printf '{"total_count":1,"workflow_runs":[null]}\n' ;;
 	null) printf '{"total_count":1,"workflow_runs":[{"conclusion":null,"html_url":"https://example.invalid/%s"}]}\n' "$file" ;;
 	*) printf '{"total_count":1,"workflow_runs":[{"conclusion":"%s","html_url":"https://example.invalid/%s"}]}\n' "${pair#*=}" "$file" ;;
 	esac
@@ -85,6 +88,12 @@ fi
 case "$out" in *quiet.yaml*) ;; *) fail "the unassessed workflow was not named: $out" ;; esac
 if check 'busy.yml=success quiet.yaml=garbage inline.yml=success listed.yml=success scalar.yml=none commented.yml=none' >/dev/null 2>&1; then
 	fail 'an unreadable answer was accepted'
+fi
+if check 'busy.yml=success quiet.yaml=empty inline.yml=success listed.yml=success scalar.yml=none commented.yml=none' >/dev/null 2>&1; then
+	fail 'a run without a conclusion was accepted'
+fi
+if check 'busy.yml=success quiet.yaml=scalar inline.yml=success listed.yml=success scalar.yml=none commented.yml=none' >/dev/null 2>&1; then
+	fail 'a run that is not an object was accepted'
 fi
 if check 'busy.yml=success quiet.yaml=success inline.yml=success scalar.yml=none commented.yml=none' >/dev/null 2>&1; then
 	fail 'a workflow with no answer was accepted'
