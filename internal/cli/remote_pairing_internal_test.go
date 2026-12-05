@@ -37,7 +37,6 @@ func pairingTestIO(t *testing.T) IO {
 func TestRemotePairingReservesDisclosureBeforeAuthentication(t *testing.T) {
 	for _, args := range [][]string{
 		{"remote-pairing", "prepare"},
-		{"remote-pairing", "prepare", "--custom-secret"},
 		{"remote-invite", "create", "--label", "peer"},
 	} {
 		t.Run(strings.Join(args[:2], " "), func(t *testing.T) {
@@ -168,14 +167,15 @@ func TestPairingInviteListReportsExpiredAtDeadline(t *testing.T) {
 	}
 }
 
-func TestRemotePairingRefusesInvalidLengthOptionsBeforeInput(t *testing.T) {
+// The v1 choices are gone: a code is generated, never chosen or shortened.
+func TestRemotePairingRefusesRetiredPhraseFlags(t *testing.T) {
 	for _, args := range [][]string{
 		{"remote-pairing", "prepare", "--words", "0"},
 		{"remote-pairing", "prepare", "--words", "129"},
 		{"remote-pairing", "prepare", "--words", "5", "--custom-secret"},
 	} {
 		if got := Run(t.Context(), pairingTestIO(t), args); got != ExitUsage {
-			t.Fatalf("invalid preparation choices exit%d, want usage refusal", got)
+			t.Fatalf("retired preparation choice exit %d, want usage refusal", got)
 		}
 	}
 }

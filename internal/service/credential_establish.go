@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -14,6 +15,13 @@ import (
 )
 
 const CredentialEstablishLifetime = 5 * time.Minute
+
+// ErrInstanceAdminEstablish refuses an instance administrator's first local
+// credential minted from a federated session: under DEC-24 a forged assertion
+// would otherwise create the very factor the step-up trusts.
+var ErrInstanceAdminEstablish = fmt.Errorf(
+	"%w: service: an instance administrator cannot create a first local credential from a federated session; run `hikyo admin reset-credential` on the host",
+	domain.ErrUnauthorized)
 
 // verifyLocalCreationProof extends account-security proof only for the four
 // local-credential creation operations. Disclosure, links and removals never
@@ -55,6 +63,20 @@ func (s *Auth) checkEstablish(ctx context.Context, az *authz.TxAuthorizer, live 
 	}
 	if err != nil {
 		return err
+	}
+	enforced, err := az.InstanceStepUpEnforcedFor(ctx, live.Principal)
+	if err != nil {
+		return err
+	}
+	if enforced {
+		e, err := newAuditEvent(ctx, audit.EventAuthAuthorityRefused, live.Principal,
+			audit.Object{Type: "account", ID: accountID}, audit.OutcomeFailure, "",
+			audit.Payload{"cause": authz.WithheldStepUp})
+		if err != nil {
+			return err
+		}
+		az.CaptureAudit(audit.TrailInstance, domain.Scope{}, e)
+		return ErrInstanceAdminEstablish
 	}
 	return s.establishProviderLive(ctx, az, stamp, false)
 }

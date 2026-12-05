@@ -130,7 +130,7 @@ export function Remotes() {
 
         {remotes.isSuccess && remotes.data.items.length === 0 ? (
           <p role="status">
-            No remotes yet. Pair using a phrase below, or add one with its URL, certificate fingerprint and a
+            No remotes yet. Pair using a pairing code below, or add one with its URL, certificate fingerprint and a
             connection credential, which whoever runs that instance mints from the{' '}
             <strong>Connection credentials</strong> section of its own Remotes page.
           </p>

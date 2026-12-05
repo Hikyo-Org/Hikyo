@@ -305,3 +305,57 @@ for inventory in \
 	fi
 done
 printf 'installer fixture: publish failures leave no staged file; oversized and duplicate inventories refused\n'
+
+# Strict release trust (DEC-14): only an operator-supplied manifest digest
+# installs, and it never moves the remembered release sequence backwards.
+# Assignments before an earlier function call persist in POSIX sh.
+unset INSTALLER_CURL_FAIL INSTALLER_MV_FAIL INSTALLER_VERIFY_FAIL
+rm -rf "$install_dir" "$fixture_dir/state"
+jq -nc --arg name "$archive" '{release_sequence:5,artifacts:[{name:$name,kind:"binary",sha256:"0"}]}' >"$fixture_dir/release-manifest.json"
+approved=$(sha256_file "$fixture_dir/release-manifest.json")
+export HIKYO_RELEASE_TRUST=strict
+if run_installer; then
+	printf 'installer fixture failed: strict trust installed an unapproved release\n' >&2; exit 1
+fi
+grep -F 'set HIKYO_RELEASE_APPROVED_SHA256' "$fixture_dir/install-error" >/dev/null
+[ ! -e "$install_dir/hikyo" ] || { printf 'refused release was installed\n' >&2; exit 1; }
+export HIKYO_RELEASE_APPROVED_SHA256="$approved"
+run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: approved release refused\n' >&2; exit 1; }
+jq -nc --arg name "$archive" '{release_sequence:4,artifacts:[{name:$name,kind:"binary",sha256:"0"}]}' >"$fixture_dir/release-manifest.json"
+older=$(sha256_file "$fixture_dir/release-manifest.json")
+export HIKYO_RELEASE_APPROVED_SHA256="$older"
+if run_installer; then
+	printf 'installer fixture failed: approved digest rolled the release back\n' >&2; exit 1
+fi
+grep -F 'lower or equal release sequence' "$fixture_dir/install-error" >/dev/null
+# HIKYO_STATE_DIR wins, as in the CLI, and a pinned root keeps the PQ floor.
+export HIKYO_STATE_DIR="$fixture_dir/cli-state"
+mkdir -p "$HIKYO_STATE_DIR"
+printf '{"sequence":9,"manifest_sha256":"x"}\n' >"$HIKYO_STATE_DIR/release-trust-installed.json"
+if run_installer; then
+	printf 'installer fixture failed: the CLI state directory was ignored\n' >&2; exit 1
+fi
+grep -F 'lower or equal release sequence' "$fixture_dir/install-error" >/dev/null
+rm "$HIKYO_STATE_DIR/release-trust-installed.json"
+printf '{"release_sequence":6}\n' >"$HIKYO_STATE_DIR/release-trust-pq.json"
+export HIKYO_PQ_ROOT_SHA256=x
+if run_installer; then
+	printf 'installer fixture failed: approved digest went below the PQ floor\n' >&2; exit 1
+fi
+grep -F 'in place of, the PQ-verified release' "$fixture_dir/install-error" >/dev/null
+# At the floor sequence only the release already installed there is approved.
+printf '{"release_sequence":4}\n' >"$HIKYO_STATE_DIR/release-trust-pq.json"
+if run_installer; then
+	printf 'installer fixture failed: approved digest replaced the PQ-verified release\n' >&2; exit 1
+fi
+grep -F 'in place of, the PQ-verified release' "$fixture_dir/install-error" >/dev/null
+printf '{"sequence":4,"manifest_sha256":"%s"}\n' "$older" >"$HIKYO_STATE_DIR/release-trust-installed.json"
+run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: reinstall at the PQ floor refused\n' >&2; exit 1; }
+unset HIKYO_RELEASE_APPROVED_SHA256 HIKYO_STATE_DIR HIKYO_PQ_ROOT_SHA256
+export HIKYO_RELEASE_TRUST=compat HIKYO_PQ_ROOT_SHA256=x
+if run_installer; then
+	printf 'installer fixture failed: pinned root ran under compat\n' >&2; exit 1
+fi
+grep -F 'cannot run under HIKYO_RELEASE_TRUST=compat' "$fixture_dir/install-error" >/dev/null
+unset HIKYO_RELEASE_TRUST HIKYO_PQ_ROOT_SHA256
+printf 'installer fixture: strict release trust needs an approved digest and refuses rollback\n'

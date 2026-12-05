@@ -161,8 +161,8 @@ func (a *TxAuthorizer) ClaimFederatedAuthority(ctx context.Context, id, kind str
 	return a.r.ClaimFederatedAuthority(ctx, id, kind, at)
 }
 
-func (a *TxAuthorizer) ClaimRemotePairingAttempt(ctx context.Context, id string, now time.Time) (bool, error) {
-	return a.r.ClaimRemotePairingAttempt(ctx, id, now)
+func (a *TxAuthorizer) ClaimRemotePairingCode(ctx context.Context, verifier []byte) (bool, error) {
+	return a.r.ClaimRemotePairingCode(ctx, verifier)
 }
 
 func (a *TxAuthorizer) ClaimRemotePairingReplay(ctx context.Context, thumbprint string, v []byte, expires time.Time) (bool, error) {
@@ -245,10 +245,6 @@ func (a *TxAuthorizer) ConsumeRegistrationSignup(ctx context.Context, id string,
 	return a.r.ConsumeRegistrationSignup(ctx, id, verifier)
 }
 
-func (a *TxAuthorizer) ConsumeRemotePairingExchange(ctx context.Context, id string, now time.Time, epoch int64) (bool, error) {
-	return a.r.ConsumeRemotePairingExchange(ctx, id, now, epoch)
-}
-
 func (a *TxAuthorizer) ConsumeRemotePairingInvite(ctx context.Context, id string, now time.Time, epoch int64) (bool, error) {
 	return a.r.ConsumeRemotePairingInvite(ctx, id, now, epoch)
 }
@@ -301,10 +297,6 @@ func (a *TxAuthorizer) CountGrantsInOrg(ctx context.Context, org string) (int64,
 
 func (a *TxAuthorizer) CountLiveOrgEmailInvitations(ctx context.Context, org domain.OrgID, at time.Time) (int64, error) {
 	return a.r.CountLiveOrgEmailInvitations(ctx, org, at)
-}
-
-func (a *TxAuthorizer) CountLiveRemotePairingExchanges(ctx context.Context, id string, now time.Time) (int64, error) {
-	return a.r.CountLiveRemotePairingExchanges(ctx, id, now)
 }
 
 func (a *TxAuthorizer) CountLiveRemotePairingInvites(ctx context.Context, now time.Time) (int64, error) {
@@ -405,10 +397,6 @@ func (a *TxAuthorizer) CreateRegistrationPolicy(ctx context.Context, p Registrat
 // CreateRegistrationSignup inserts a pending local sign-up row.
 func (a *TxAuthorizer) CreateRegistrationSignup(ctx context.Context, n NewRegistrationSignup) error {
 	return a.r.CreateRegistrationSignup(ctx, n)
-}
-
-func (a *TxAuthorizer) CreateRemotePairingExchange(ctx context.Context, e RemotePairingExchange) error {
-	return a.r.CreateRemotePairingExchange(ctx, e)
 }
 
 func (a *TxAuthorizer) CreateRemotePairingInvite(ctx context.Context, i RemotePairingInvite) error {
@@ -709,6 +697,11 @@ func (a *TxAuthorizer) HoldRestoredPKIIssuers(ctx context.Context) error {
 
 func (a *TxAuthorizer) HoldRestoredRotations(ctx context.Context, now time.Time) error {
 	return a.r.HoldRestoredRotations(ctx, now)
+}
+
+// HumanPrincipals names every human principal in lock order.
+func (a *TxAuthorizer) HumanPrincipals(ctx context.Context) ([]domain.PrincipalID, error) {
+	return a.r.HumanPrincipals(ctx)
 }
 
 func (a *TxAuthorizer) IncidentByID(ctx context.Context, id string) (Incident, error) {
@@ -1145,21 +1138,22 @@ func (a *TxAuthorizer) RemotePairedConnectionByID(ctx context.Context, id string
 	return a.r.RemotePairedConnectionByID(ctx, id)
 }
 
-func (a *TxAuthorizer) RemotePairingExchangeByID(ctx context.Context, id string) (RemotePairingExchange, error) {
-	return a.r.RemotePairingExchangeByID(ctx, id)
+func (a *TxAuthorizer) RemotePairingCodeClaimed(ctx context.Context, verifier []byte) (bool, error) {
+	return a.r.RemotePairingCodeClaimed(ctx, verifier)
 }
 
 func (a *TxAuthorizer) RemotePairingInviteByCapability(ctx context.Context, v []byte) (RemotePairingInvite, error) {
 	return a.r.RemotePairingInviteByCapability(ctx, v)
 }
 
-func (a *TxAuthorizer) RemotePairingInviteByID(ctx context.Context, id string) (RemotePairingInvite, error) {
-	return a.r.RemotePairingInviteByID(ctx, id)
-}
-
 // RemoveExternalIdentity removes a link (unlink).
 func (a *TxAuthorizer) RemoveExternalIdentity(ctx context.Context, id string) error {
 	return a.r.DeleteExternalIdentity(ctx, id)
+}
+
+// RemoveRecoveryCodes deletes an account's recovery batch.
+func (a *TxAuthorizer) RemoveRecoveryCodes(ctx context.Context, accountID string) error {
+	return a.r.DeleteRecoveryCodesForAccount(ctx, accountID)
 }
 
 // RemoveTOTPForAccount deletes every TOTP row of an account.
@@ -1308,6 +1302,11 @@ func (a *TxAuthorizer) ServiceAccountsCreatedBy(ctx context.Context, creator dom
 
 func (a *TxAuthorizer) ServiceAccountsIn(ctx context.Context, scope domain.Scope) ([]ServiceAccount, error) {
 	return a.r.ServiceAccountsIn(ctx, scope)
+}
+
+// SessionCount counts every session row on the instance.
+func (a *TxAuthorizer) SessionCount(ctx context.Context) (int64, error) {
+	return a.r.SessionCount(ctx)
 }
 
 // SessionExistsInInstance reports whether a session id has a row, whichever

@@ -67,6 +67,9 @@ type Request struct {
 	RootKey                  []byte
 	StateDirectory           string
 	InitialOperatorPublicKey []byte
+	// ReleaseTrust is the operator's local posture (DEC-14). The zero value
+	// keeps classical admission.
+	ReleaseTrust releasetrust.ReleaseTrustSettings
 }
 
 // Result is operational evidence, not permission to open a datastore. F3's
@@ -140,6 +143,10 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 		return Result{}, err
 	}
 	if err := verifyBuild(node); err != nil {
+		return Result{}, err
+	}
+	// control is zero when the datastore has no enrolled release yet.
+	if err := admitRelease(request, bundle, node.Identity(), control.Applied, false); err != nil {
 		return Result{}, err
 	}
 	manifest, err := releaseidentity.BuildMigrationManifest(request.Migrations, request.MigrationDirectory, request.Store.Engine)

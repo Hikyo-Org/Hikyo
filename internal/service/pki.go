@@ -55,6 +55,12 @@ func (s *PKI) algorithmEnabled(algorithm pki.KeyAlgorithm) error {
 	return nil
 }
 
+// ErrPKIOfflineRoot refuses a post-quantum root inside Hikyo (DEC-19): the
+// ML-DSA root is operator-held and offline, so its private key never enters the
+// datastore. Intermediates reach Hikyo through a pending CSR and install, or
+// import.
+var ErrPKIOfflineRoot = fmt.Errorf("%w: an ML-DSA root stays offline; create an intermediate without a parent, sign its CSR with the offline root and install it", domain.ErrInvalid)
+
 // checkRotationAlgorithm keeps a named issuer on one side of the classical and
 // post-quantum line across versions. Profiles reference issuer names, so
 // letting rotation cross it would change the signature algorithm of every
@@ -670,6 +676,9 @@ func (s *PKI) createIssuerVersion(ctx context.Context, r store.Repos, proof auth
 	subject := pki.Subject{CommonName: req.CommonName, Organization: req.Organization}
 	switch kind {
 	case "root":
+		if pki.IsPQ(material.algorithm) {
+			return store.PKIIssuer{}, ErrPKIOfflineRoot
+		}
 		ttl := req.TTL
 		if ttl == 0 {
 			ttl = 10 * 365 * 24 * time.Hour
@@ -725,6 +734,9 @@ func (s *PKI) createIssuerVersion(ctx context.Context, r store.Repos, proof auth
 		cert, err := pki.VerifyCA(ders[0], material.key.Public(), chain, now)
 		if err != nil {
 			return store.PKIIssuer{}, pkiInvalid(err)
+		}
+		if pki.IsPQ(material.algorithm) && cert.CheckSignatureFrom(cert) == nil {
+			return store.PKIIssuer{}, ErrPKIOfflineRoot
 		}
 		row.Origin, row.CertificateDER, row.ChainPEM = "imported", ders[0], req.ChainPEM
 		row.Kind = "intermediate"

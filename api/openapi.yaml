@@ -10657,6 +10657,10 @@ paths:
       operationId: startRemotePairing
       tags: [instance]
       summary: startRemotePairing.
+      deprecated: true
+      description: |
+        Retired with pairing protocol v1. Always answers 409; redeem an
+        invitation with redeemRemotePairing instead.
       security: []
       x-hikyo-class: unauthenticated
       x-hikyo-artifacts: [none]
@@ -10696,6 +10700,10 @@ paths:
       operationId: finishRemotePairing
       tags: [instance]
       summary: finishRemotePairing.
+      deprecated: true
+      description: |
+        Retired with pairing protocol v1. Always answers 409; redeem an
+        invitation with redeemRemotePairing instead.
       security: []
       x-hikyo-class: unauthenticated
       x-hikyo-artifacts: [none]
@@ -10713,6 +10721,51 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RemotePairingFinished"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/pairing/v2/redeem:
+    post:
+      operationId: redeemRemotePairing
+      tags: [instance]
+      summary: redeemRemotePairing.
+      description: |
+        Pairing protocol v2. One request, made by the requesting instance on a
+        TLS 1.3 connection with X25519MLKEM768 that ends on this listener. Both
+        MACs are keyed from the out-of-band pairing code and cover that
+        connection's RFC 9266 tls-exporter value. The invitation is consumed
+        before the MAC is verified. Any other channel is refused with 409.
+      security: []
+      x-hikyo-class: unauthenticated
+      x-hikyo-artifacts: [none]
+      x-hikyo-min-revision: 22
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RedeemRemotePairingRequest"
+      responses:
+        "201":
+          description: The invitation was redeemed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemotePairingRedeemed"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -10753,6 +10806,12 @@ paths:
         Human holders of `instance-directory` reach it too: it is the same
         listing, and hiding it from the humans the atom exists for would be
         arbitrary.
+
+        A paired connection authenticates each request with
+        `Authorization: DPoP <token>` and a `DPoP` proof. A protocol v2 proof is
+        `v2.<jti>.<iat>.<mac>`, covering this connection's RFC 9266 tls-exporter
+        value, and a 200 answer to it carries `pairing_proof`, the instance's
+        proof over the same value.
       x-hikyo-class: instance
       x-hikyo-operation: remote.directory-serve
       x-hikyo-formula: [instance-directory@instance]
@@ -17297,10 +17356,8 @@ components:
       type: object
       additionalProperties: false
       description: |
-        Omit the body or both fields to generate six random words. Choose
-        either an explicit nonempty custom password/phrase, preserved exactly,
-        or a generated word count. Case and whitespace are significant.
-        Custom secrets are bounded to 4096 UTF-8 bytes by the service.
+        Omit the body or send an empty object: protocol v2 generates a 256-bit
+        pairing code. The v1 choices `phrase` and `word_count` are refused.
       not:
         required: [phrase, word_count]
       properties:
@@ -17314,6 +17371,7 @@ components:
           maximum: 128
 
     RemotePairingPrepared:
+      description: The generated pairing code is returned once, in `phrase`.
       type: object
       additionalProperties: false
       required: [phrase, requester_state, expires_at]
@@ -17331,6 +17389,7 @@ components:
           format: date-time
 
     CreateRemotePairingInviteRequest:
+      description: "`phrase` carries the pairing code the requesting instance generated. A code opens one invitation."
       type: object
       additionalProperties: false
       required: [phrase, label, invite_lifetime_seconds, credential_lifetime_seconds]
@@ -17480,6 +17539,36 @@ components:
           maxLength: 256
         connection:
           $ref: "#/components/schemas/InstanceConnection"
+
+    RedeemRemotePairingRequest:
+      type: object
+      additionalProperties: false
+      required: [invite_capability, client_mac]
+      properties:
+        invite_capability:
+          type: string
+          minLength: 1
+          maxLength: 256
+        client_mac:
+          type: string
+          minLength: 43
+          maxLength: 43
+          description: HMAC-SHA256, base64url without padding.
+
+    RemotePairingRedeemed:
+      type: object
+      additionalProperties: false
+      required: [connection_id, server_mac]
+      properties:
+        connection_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        server_mac:
+          type: string
+          minLength: 43
+          maxLength: 43
+          description: HMAC-SHA256, base64url without padding.
 
     RemotePairingInviteList:
       type: object
@@ -19461,6 +19550,24 @@ components:
             recovery-code generation, `whoami`, and `logout` at the
             authorization chokepoint until a factor stands. Absent or false
             otherwise.
+        instance_authority_withheld:
+          type: string
+          x-extensible-enum:
+            - instance-step-up
+            - admin-channel
+          description: |
+            Present when the principal holds instance-admin authority that this
+            session cannot use. `instance-step-up`: present an authenticator
+            code (or an ML-DSA passkey) in a step-up. `admin-channel`: the
+            operator refuses instance authority to requests that are not local
+            host access. Absent
+            otherwise. In `compat` only `admin-channel` appears.
+        instance_step_up_passkey:
+          type: boolean
+          description: |
+            Present and true when `instance_authority_withheld` is
+            `instance-step-up` and the account holds a passkey (ML-DSA) whose
+            step-up restores the authority.
 
     PrincipalCapabilities:
       type: object
@@ -26249,6 +26356,13 @@ components:
         project_count:
           type: integer
           minimum: 0
+        pairing_proof:
+          type: string
+          maxLength: 64
+          description: |
+            Present only on answers to a protocol v2 paired request: this
+            instance's proof of the pairing key over the connection's RFC 9266
+            tls-exporter value. It proves the answerer and discloses nothing.
 
     DirectoryOrg:
       type: object

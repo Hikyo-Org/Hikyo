@@ -127,6 +127,7 @@ source. A proxy or database terminator outside the process is outside any claim.
 | Browser, CLI or client to external ingress | I10 | Operator edge, outside process | compat, no claim | No | No | UNKNOWN |
 | Client to native Hikyo listener | I09 | Go, `managedCertificate` (TLS 1.2 floor in compat) | compat, strict opt-in | Yes | Yes (listener, real `Boot`) | UNKNOWN |
 | Edge to native TLS backend | I09, I10 | Same listener, edge owns the other leg | compat, strict opt-in | Yes (backend leg only) | Backend leg only; frontend leg cannot be inferred | UNKNOWN |
+| Desktop app to Hikyo | I11 | Go, `desktop/internal/shell` | compat | No | No | UNKNOWN |
 | Edge to plaintext backend (trusted proxy) | I10 | No TLS in process | compat, no claim | No (strict refused) | Refusal tested | n/a, not TLS |
 | Operational listener, local CLI socket | I09 | Plaintext local boundary | compat, no claim | No | CLI strict refused for socket entries | n/a, not TLS |
 | CLI to Hikyo HTTPS origin | I11 | Go, `cli.NewClient` | compat, strict opt-in | Yes (bundle) | Yes | UNKNOWN |
@@ -263,3 +264,69 @@ Hosted CI and the independent pre-merge reviews, then merge bottom-up under the
 2026-11-04 authorization. No release or deployment is authorized. The stale-node
 fence stays unbuilt, as the owner accepted, and the owner confirmed the proxy leg as built. The DEC-17 budgets
 are deferred until an amd64 baseline exists.
+
+## 2026-12-04: install default (DEC-05 amended, DEC-21)
+
+Result: new installs default to `strict`, existing installs keep `compat` with a
+warning and a degraded finding from 2027-06-02 UTC, downgrades are audited, and the MCP
+Compose reference uses TLS 1.3 on both legs. Behavior is described in
+[transport policy](../operations/transport-policy.md#install-default-dec-05-amended-2026-12-04).
+
+Client impact: a strict listener refuses clients without `X25519MLKEM768`,
+including the hosted runner's OpenSSL 3.0 curl. The kind chart jobs therefore
+fetch the UI document with `scripts/ci/hybridget`.
+
+Review pins updated for `InitializeFreshHierarchy` (writes the install default
+inside the proven-empty transaction) and the runtime `Catalogue` (description
+text).
+
+Hardcoded `tls.Config{MinVersion: TLS12}` audit:
+
+| Site | Hop | Result |
+| --- | --- | --- |
+| `internal/app/tls.go` | native listener | tlspolicy; persisted default |
+| `internal/clienttrust` `TLSConfig` | CLI to Hikyo | tlspolicy; new entries strict |
+| `internal/clienttrust` `InspectIdentity` | CLI first contact | rerouted through tlspolicy |
+| `desktop/internal/shell` | desktop app to Hikyo | passes `compat` explicitly; no persisted profile |
+| `internal/operator/client` | operator to Hikyo | tlspolicy option only; no CRD field |
+| `internal/remotefetch` (three sites) | pairing and its proxy | stays `compat` (hop table) |
+| `federationhttp`, `updatecheck`, `adapter/*`, `mail`, `dynamic/postgres`, `service/saml_providers`, `oidcfed` | third-party peers | stay `compat`; a source test forbids setting `CurvePreferences` outside `tlspolicy`, so Go's hybrid default is not removed |
+
+Remaining:
+
+1. Owner decision: how a new operator install defaults to `strict`. A CRD schema
+   default would also apply to stored objects, which is a silent flip. Options:
+   an optional `spec.tlsProfile` with new manifests setting it, or an admission
+   webhook that defaults on create.
+2. Owner decision: whether host-authority recovery to a `compat` revision should
+   emit the downgrade event (E-21).
+3. An install that has not adopted managed configuration and keeps
+   `HIKYO_TLS_PROFILE=compat` records the downgrade again at every start.
+4. Operator-to-Hikyo (I11) is not rerouted to a strict default until item 1 is
+   decided.
+5. The doctor finding covers the native listener only. CLI entries carry no
+   deadline.
+
+### Round-1 review fixes (2026-12-04)
+
+- An absent managed `HIKYO_TLS_PROFILE` resolves to the stored install default
+  at boot and Apply; the downgrade audit compares effective profiles.
+- A new plaintext install seeds no profile. Adoption now records the current
+  configuration migration version; before, the next upgrade would have written
+  the `compat` default into a seed without the key.
+- The compat cut-off is the fixed date 2027-06-02 UTC, matching #1664;
+  `tls_policy_since` was removed from the unmerged migration, now 00101.
+- Integration (2026-12-05): this migration is numbered 00101. Its marker and
+  #1664's record different facts and both stay; see the
+  [worst-case handoff](./worst-case-2026-12-04.md#integration).
+- The scheduler audit writer moves to the boot audit site once #1662 lands.
+
+### Round-2 review fixes (2026-12-05)
+
+- Adoption on a new HA install with a certificate on only some nodes now names
+  the `HIKYO_TLS_PROFILE` mismatch and both remedies.
+- `transport.tls_profile_downgraded` carries a `cause`; an unproven certificate
+  and an unreadable previous policy are audited as `certificate_unproven`,
+  unless the candidate's effective profile is `compat`, which is
+  `profile_selected`.
+- Apply uses the origin review it checked instead of reading it a second time.

@@ -525,17 +525,17 @@ docker exec "$doctor_node" cat /var/lib/hikyo-chart-state/operator-custody/chart
 go build -trimpath -o "$work/hikyo-cli" ./cmd/hikyo
 go run ./scripts/ci/chartdoctor --origin https://localhost:18080 --spki-pin "$chart_spki_pin" \
 	--private-dir "$doctor_private" --binary "$work/hikyo-cli"
-if ! jq -e --arg engine postgres --arg volume_severity unknown -f scripts/ci/assert-doctor-findings.jq "$doctor_private/doctor.json" >/dev/null; then
+if ! jq -e --arg engine postgres --arg volume_severity unknown --arg listener tls -f scripts/ci/assert-doctor-findings.jq "$doctor_private/doctor.json" >/dev/null; then
 	echo 'chart-kind: instance doctor did not report the complete measured finding set' >&2
 	jq '{status,findings:[.findings[]|{code,severity}]}' "$doctor_private/doctor.json" >&2
 	exit 1
 fi
 echo 'chart-kind: authenticated instance doctor reported the complete measured finding set'
 
-document_status=$(forwarded_get https://localhost:18080/ "$work/document.html" \
-	--cacert "$work/tls/ca.crt" --header 'Accept: text/html') || exit 1
-if [[ "$document_status" != 200 ]]; then
-	echo "chart-kind: UI document request returned $document_status" >&2
+# A fresh install serves strict TLS; the runner's curl cannot offer the hybrid group.
+if ! go run ./scripts/ci/hybridget --cacert "$work/tls/ca.crt" https://localhost:18080/ >"$work/document.html"; then
+	echo "chart-kind: UI document request failed" >&2
+	cat "$work/port-forward.log" >&2
 	exit 1
 fi
 document=$(<"$work/document.html")

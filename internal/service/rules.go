@@ -100,9 +100,9 @@ func (e *MoveWideningError) Widening() (count int, gains []WideningGain) { retur
 // moveWideningError builds the refusal for gains, naming the people only to a
 // caller holding legacy manage-members on the project. The grant read happens
 // only on this refusal path.
-func moveWideningError(ctx context.Context, az *authz.TxAuthorizer, caller domain.PrincipalID, scope domain.Scope,
+func moveWideningError(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope,
 	keyID string, gains []WideningGain) error {
-	rows, err := az.GrantRowsForPrincipal(ctx, caller)
+	rows, err := az.CallerGrantRows(ctx, caller)
 	if err != nil {
 		return err
 	}
@@ -126,8 +126,8 @@ func moveWideningError(ctx context.Context, az *authz.TxAuthorizer, caller domai
 // scope's project: only a holder of legacy manage-members on the project, the
 // same people the refusal names the gainers to. Anyone else learns only the
 // count and cannot confirm, even by resending ids learned elsewhere.
-func mayConfirmWidening(ctx context.Context, az *authz.TxAuthorizer, caller domain.PrincipalID, scope domain.Scope) (bool, error) {
-	rows, err := az.GrantRowsForPrincipal(ctx, caller)
+func mayConfirmWidening(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope) (bool, error) {
+	rows, err := az.CallerGrantRows(ctx, caller)
 	if err != nil {
 		return false, err
 	}
@@ -286,7 +286,7 @@ func (s *Rules) gateMachineRules(ctx context.Context, az *authz.TxAuthorizer, ca
 		return out, nil
 	}
 	target, org := added[0].Principal, added[0].Org
-	actorGrants, err := az.GrantRowsForPrincipal(ctx, caller.Principal)
+	actorGrants, err := az.CallerGrantRows(ctx, caller)
 	if err != nil {
 		return nil, err
 	}
@@ -435,7 +435,7 @@ func prepareRuleCreate(ctx context.Context, az *authz.TxAuthorizer, actor Actor,
 				folders, len(projects), n, domain.MaxRuleItems)}
 		}
 	}
-	grantorGrants, err := az.GrantRowsForPrincipal(ctx, caller.Principal)
+	grantorGrants, err := az.CallerGrantRows(ctx, caller)
 	if err != nil {
 		return preparedRule{}, err
 	}
@@ -807,7 +807,7 @@ func prepareRuleRevoke(ctx context.Context, az *authz.TxAuthorizer, actor Actor,
 		if all {
 			// Corrupt all-projects rows: only an org-scope manager cleans up.
 			var rows []authz.GrantRow
-			if rows, err = az.GrantRowsForPrincipal(ctx, caller.Principal); err != nil {
+			if rows, err = az.CallerGrantRows(ctx, caller); err != nil {
 				return
 			}
 			if !holds(rows, domain.CapManageMembers, domain.Scope{Org: org}) {
@@ -1133,7 +1133,7 @@ func moveWidening(ctx context.Context, az *authz.TxAuthorizer, scope domain.Scop
 
 // confirmMoveWidening refuses a widening move unless the confirmation names
 // exactly the gaining set, and records the confirmed set when it does.
-func confirmMoveWidening(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, actor domain.PrincipalID,
+func confirmMoveWidening(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, actor authz.Identity,
 	scope domain.Scope, keyID, from, to string, gains []WideningGain, confirmed []domain.PrincipalID) error {
 	gained := gainedPrincipals(gains)
 	if len(gained) == 0 {
@@ -1154,7 +1154,7 @@ func confirmMoveWidening(ctx context.Context, r store.Repos, az *authz.TxAuthori
 	for _, g := range gained {
 		names = append(names, string(g))
 	}
-	ev, err := domainEvent(ctx, audit.EventRuleMoveWideningConfirmed, actor, audit.Object{Type: "key", ID: keyID}, audit.Payload{
+	ev, err := domainEvent(ctx, audit.EventRuleMoveWideningConfirmed, actor.Principal, audit.Object{Type: "key", ID: keyID}, audit.Payload{
 		"key_id":      keyID,
 		"from_folder": audit.SanitizeFreeText(from),
 		"to_folder":   audit.SanitizeFreeText(to),

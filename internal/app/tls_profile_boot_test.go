@@ -86,12 +86,22 @@ func (f strictBootFixture) requireHybridOnly(t *testing.T, srv *Server) {
 // managed value and not only a bootstrap environment input.
 func (f strictBootFixture) adoptStrict(t *testing.T, extra map[string]string) {
 	t.Helper()
-	first, err := f.boot(t, "", true, extra)
+	bundle := f.adopt(t, true, extra, func(srv *Server) { f.requireHybridOnly(t, srv) })
+	if bundle.OwnerValues()[config.TLSProfileKey] != config.TLSProfileStrict {
+		t.Fatalf("adopted profile = %q, want strict", bundle.OwnerValues()[config.TLSProfileKey])
+	}
+}
+
+// adopt boots a node, adopts its seed, lets inspect look at the served node and
+// returns the adopted configuration.
+func (f strictBootFixture) adopt(t *testing.T, withCertificate bool, extra map[string]string, inspect func(*Server)) *runtimeconfig.Bundle {
+	t.Helper()
+	first, err := f.boot(t, "", withCertificate, extra)
 	if err != nil {
 		t.Fatal(err)
 	}
 	stop := serveUntilStopped(t, first)
-	f.requireHybridOnly(t, first)
+	defer stop()
 	adminCfg, _, err := config.Load("admin", []string{"--dev"}, func(key string) string {
 		if key == "HIKYO_DB" {
 			return "sqlite:" + filepath.Join(f.dir, "hikyo.db")
@@ -111,10 +121,8 @@ func (f strictBootFixture) adoptStrict(t *testing.T, extra map[string]string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bundle.OwnerValues()[config.TLSProfileKey] != config.TLSProfileStrict {
-		t.Fatalf("adopted profile = %q, want strict", bundle.OwnerValues()[config.TLSProfileKey])
-	}
-	stop()
+	inspect(first)
+	return bundle
 }
 
 // A node missing from the adopted node document falls back to the bootstrap seed
@@ -131,6 +139,9 @@ func TestRealBootKeepsAdoptedStrictWhenTheNodeIsMissingFromTheNodeDocument(t *te
 		if err == nil {
 			_ = srv.Close()
 			t.Fatal("a node that adopted strict booted without a certificate")
+		}
+		if !strings.Contains(err.Error(), "the managed configuration selects strict") {
+			t.Fatalf("the refusal must name the managed selection: %v", err)
 		}
 	})
 	t.Run("new node id with a certificate keeps strict", func(t *testing.T) {

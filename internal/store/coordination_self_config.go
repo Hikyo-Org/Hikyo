@@ -75,6 +75,22 @@ func (c *Coordination) SelfConfigSeedAttest(ctx context.Context, nodeID string, 
 	})
 }
 
+// TLSInstallDefault is the persisted TLS install default (#1127). Only fresh
+// initialization sets "strict"; a migrated database keeps "compat".
+func (c *Coordination) TLSInstallDefault(ctx context.Context) (string, error) {
+	var out string
+	err := c.transaction(ctx, true, func(q *coordinationTx) error {
+		var err error
+		if q.db.engine == EnginePostgres {
+			out, err = pggen.New(q.db.pool).CoordinationTransportPolicy(ctx)
+		} else {
+			out, err = sqlitegen.New(q.db.sqRead).CoordinationTransportPolicy(ctx)
+		}
+		return err
+	})
+	return out, err
+}
+
 var ErrSelfConfigSeedDisagreement = errors.New("store: admitted replicas have missing, stale or different self-configuration seeds")
 
 // currentTopology selects the last committed correspondence and latest

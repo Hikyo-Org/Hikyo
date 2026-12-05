@@ -254,6 +254,7 @@ func resolveMachineConfigTarget(st *State, ios IO, flags commonFlags, cfg *machi
 	if err != nil {
 		return nil, TrustEntry{}, Resolved{}, "", err
 	}
+	client.warn = ios.Stderr
 	if echo := resolved.Echo(); echo != "" {
 		kind := "machine-credential"
 		if developer {

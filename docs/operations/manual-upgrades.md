@@ -162,6 +162,83 @@ HA replica and local operator command against the same database must use the
 same installation authority, with working shared locks and file/directory
 durability. An ephemeral volume or unrelated per-pod directory is unsuitable.
 
+## Release trust gate
+
+Every production boot, `hikyo migrate` and `sudo hikyo upgrade` also applies the
+operator's release trust (DEC-14 amended). The default `compat` changes nothing
+except a startup warning. Settings, from the managed server environment:
+
+```sh
+# Digest gate: no PQ signer needed.
+HIKYO_RELEASE_TRUST=strict
+HIKYO_RELEASE_APPROVED_SHA256=<manifest SHA-256 of each release in the route, comma separated>
+
+# Pinned PQ root (implies strict). Root and its three public keys in one directory.
+HIKYO_PQ_ROOT_FILE=/etc/hikyo/pq/root.json
+HIKYO_PQ_ROOT_SHA256=<SHA-256 of the whole root.json>
+HIKYO_PQ_EVIDENCE_DIR=/etc/hikyo/pq/evidence
+```
+
+The evidence directory layout is:
+
+```text
+keyset.json
+keyset.sigset.json
+keys/<release public key file>
+snapshots/<metadata.json SHA-256>/metadata.sigset.json
+snapshots/<metadata.json SHA-256>/catalog.sigset.json
+snapshots/<metadata.json SHA-256>/stable-policy.sigset.json    # if the bundle has one
+snapshots/<metadata.json SHA-256>/nightly-policy.sigset.json   # if the bundle has one
+releases/<release-manifest.json SHA-256>.sigset.json
+```
+
+Before enabling `strict` on a running server, approve the digest of the release
+it runs now and keep it listed until you have upgraded past it; startup checks
+the running release, so the next restart is otherwise refused.
+
+Provide every file from your own copy. A release with a file under `releases/`
+must verify completely; a digest never overrides a failed verification. Digest
+approval is kept for releases without a PQ signature set (nightlies, keyed
+releases, and the shell installers, which cannot verify PQ signatures). On either
+path the sequence may never go down. A configured evidence directory that does not
+exist stops startup. Confirm the
+fingerprint and digests in person, by voice with a known maintainer, on printed
+media, or over an existing PQ-authenticated channel. Online channels alone do not
+authenticate them (E-11).
+
+The persisted PQ floor and the installed-release mark sit beside
+`release-trust.json` in the installation state directory. Do not delete or lower
+them. There is no supported way to move to a lower sequence under strict trust;
+database restore keeps following [failure and restore](#failure-and-restore).
+
+### Recover from a refused release
+
+A refusal for a release without a PQ signature set prints the SHA-256 of its
+`release-manifest.json`. You have two ways forward.
+
+1. Approve it. Confirm that SHA-256 through a second channel (DEC-14: in person,
+   by voice with a known maintainer, on printed media, or over an existing
+   PQ-authenticated channel). Do not trust the value only because the refusal
+   printed it. Append it to `HIKYO_RELEASE_APPROVED_SHA256` in the environment
+   the refusing process reads, then repeat the command or restart the service.
+2. Return to `compat`. Remove `HIKYO_RELEASE_TRUST` (or set it to `compat`) and
+   remove all of `HIKYO_PQ_ROOT_FILE`, `HIKYO_PQ_ROOT_SHA256`,
+   `HIKYO_PQ_EVIDENCE_DIR` and `HIKYO_RELEASE_APPROVED_SHA256`; a partial removal
+   is refused at startup. On an ECS or host-run Kubernetes coordinator, keep
+   `HIKYO_RELEASE_TRUST=compat` stated.
+
+Returning to `compat` means every release is accepted on classical signatures
+only, with no PQ check, no approved digest and no sequence bound from these
+settings. A quantum-capable attacker who can forge those signatures can then ship
+you a release. The remembered PQ floor and installed-release mark stay on disk, so
+if you return to `strict` after installing under `compat`, they still bound it.
+
+A refusal that says a release is below, or differs at the sequence of, the
+installed or PQ-verified release is a rollback. Approving a digest does not clear
+it. If it refuses a digest at the PQ-verified sequence for the release you
+verified before, restore that release's PQ signature set in the evidence
+directory.
+
 ## Fresh native installation
 
 This is the manual procedure: the operator key stays on separate custody and updates

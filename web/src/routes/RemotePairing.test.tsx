@@ -15,7 +15,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 const prepared = {
-  phrase: 'abacus abacus abacus abacus abacus abacus',
+  phrase: '0123-4567-89AB-CDEF-GHJK-MNPQ-RSTV-WXYZ-0123-4567-89AB-CDEF-GHJK-MNPQ',
   requester_state: 'opaque-local-continuation-fixture',
   expires_at: new Date(Date.now() + 3_600_000).toISOString(),
 };
@@ -54,7 +54,7 @@ it('prepares locally, preserves hidden continuation across blur, and never cache
   }));
   const view = await renderForm(<PairRemoteForm />);
   cleanups.push(view.unmount);
-  await click(view.container, 'Generate pairing phrase');
+  await click(view.container, 'Generate pairing code');
   expect(calls.map((request) => new URL(request.url).pathname)).toEqual(['/api/v1/instance/pairing-requests']);
   expect(await calls[0]?.text()).toBe('');
   expect(view.container.textContent).toContain(prepared.phrase);
@@ -62,7 +62,7 @@ it('prepares locally, preserves hidden continuation across blur, and never cache
   await act(async () => window.dispatchEvent(new Event('blur')));
   expect(view.container.textContent).not.toContain(prepared.phrase);
   expect(view.container.textContent).toContain('Your local continuation is still held');
-  await click(view.container, 'Reveal pairing phrase');
+  await click(view.container, 'Reveal pairing code');
   expect(view.container.textContent).toContain(prepared.phrase);
   expect(view.client.getMutationCache().getAll()).toEqual([]);
   expect(view.client.getQueryCache().getAll()).toEqual([]);
@@ -71,88 +71,10 @@ it('prepares locally, preserves hidden continuation across blur, and never cache
   expect(view.container.querySelector('#pair-remote-invitation')).toBeNull();
 });
 
-it.each([{ label: 'four characters', secret: 'Ab4!' }, { label: 'five characters with spaces', secret: ' A4b ' }])('prepares an exact custom secret without a strength minimum: $label', async ({ secret }) => {
-  let delivered = '';
-  vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
-    delivered = await request.text();
-    return Response.json({ ...prepared, phrase: secret }, { status: 201 });
-  }));
+it('offers no way to choose or shorten the pairing code', async () => {
   const view = await renderForm(<PairRemoteForm />);
   cleanups.push(view.unmount);
-  await act(async () => input(view.container, 'pairing-mode-custom').click());
-  await act(async () => typeInto(input(view.container, 'pairing-custom-secret'), secret));
-  expect(input(view.container, 'pairing-custom-secret').type).toBe('password');
-  await click(view.container, 'Prepare with my password or phrase');
-  expect(delivered).toBe(JSON.stringify({ phrase: secret }));
-  expect(view.container.querySelector('#pairing-custom-secret')).toBeNull();
-  expect(view.container.querySelector('[aria-label="Pairing phrase"]')?.textContent).toBe(secret);
-  expect(view.client.getMutationCache().getAll()).toEqual([]);
-  await act(async () => retireSensitiveOperations(view.client));
-  expect(input(view.container, 'pairing-custom-secret').value).toBe('');
-  expect(view.container.querySelector('[aria-label="Pairing phrase"]')).toBeNull();
-});
-
-it('clears custom input on mode changes and at dispatch before a pending preparation', async () => {
-  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
-  const view = await renderForm(<PairRemoteForm />);
-  cleanups.push(view.unmount);
-  await act(async () => input(view.container, 'pairing-mode-custom').click());
-  await act(async () => typeInto(input(view.container, 'pairing-custom-secret'), 'Ab4!'));
-  await act(async () => input(view.container, 'pairing-mode-generated').click());
-  await act(async () => input(view.container, 'pairing-mode-custom').click());
-  expect(input(view.container, 'pairing-custom-secret').value).toBe('');
-  await act(async () => typeInto(input(view.container, 'pairing-custom-secret'), ' A4b '));
-  await click(view.container, 'Prepare with my password or phrase');
-  expect(input(view.container, 'pairing-custom-secret').value).toBe('');
-  await act(async () => retireSensitiveOperations(view.client));
-  expect(input(view.container, 'pairing-custom-secret').value).toBe('');
-});
-
-it.each([1, 128])('sends the selected generated word count %i without a custom secret', async (wordCount) => {
-  let delivered = '';
-  vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
-    delivered = await request.text();
-    return Response.json(prepared, { status: 201 });
-  }));
-  const view = await renderForm(<PairRemoteForm />);
-  cleanups.push(view.unmount);
-  await act(async () => typeInto(input(view.container, 'pairing-word-count'), String(wordCount)));
-  await click(view.container, 'Generate pairing phrase');
-  expect(delivered).toBe(JSON.stringify({ word_count: wordCount }));
-});
-
-it('administrator submits custom case and surrounding spaces exactly as received', async () => {
-  let delivered = '';
-  vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
-    if (request.method === 'GET') return pairingConfiguration();
-    delivered = await request.text();
-    return Response.json({ invite, invite_bundle: pairingSample.bundle }, { status: 201 });
-  }));
-  const view = await renderForm(<CreatePairingInviteForm />);
-  cleanups.push(view.unmount);
-  await settleTask();
-  await act(async () => {
-    typeInto(input(view.container, 'invite-pairing-phrase'), ' A4b ');
-    typeInto(input(view.container, 'invite-pairing-label'), invite.label);
-  });
-  await submit(view.container);
-  expect(delivered).toContain('"phrase":" A4b "');
-});
-
-it.each(['requester', 'administrator'])('refuses multiline paste before native password input sanitation: %s', async (owner) => {
-  if (owner === 'administrator') vi.stubGlobal('fetch', vi.fn(async () => pairingConfiguration()));
-  const view = await renderForm(owner === 'requester' ? <PairRemoteForm /> : <CreatePairingInviteForm />);
-  cleanups.push(view.unmount);
-  if (owner === 'requester') await act(async () => input(view.container, 'pairing-mode-custom').click());
-  const field = input(view.container, owner === 'requester' ? 'pairing-custom-secret' : 'invite-pairing-phrase');
-  await act(async () => typeInto(field, 'Keep'));
-  const paste = new Event('paste', { bubbles: true, cancelable: true });
-  Object.defineProperty(paste, 'clipboardData', { value: { getData: () => 'ab\r\ncd' } });
-  await act(async () => field.dispatchEvent(paste));
-  expect(paste.defaultPrevented).toBe(true);
-  expect(field.value).toBe('Keep');
-  expect(view.container.textContent).toContain('This field accepts a single line');
-  expect(view.container.textContent).not.toContain('ab\r\ncd');
+  expect(view.container.querySelector('input')).toBeNull();
 });
 
 it('imports the invitation with only locally-held continuation and clears pasted input before response', async () => {
@@ -165,7 +87,7 @@ it('imports the invitation with only locally-held continuation and clears pasted
   }));
   const view = await renderForm(<PairRemoteForm />);
   cleanups.push(view.unmount);
-  await click(view.container, 'Generate pairing phrase');
+  await click(view.container, 'Generate pairing code');
   await act(async () => {
     typeInto(input(view.container, 'pair-remote-name'), 'Remote');
     typeInto(input(view.container, 'pair-remote-invitation'), pairingSample.bundle);
@@ -184,7 +106,7 @@ it('does not reveal a preparation that arrives after focus loss', async () => {
   vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { resolveResponse = resolve; })));
   const view = await renderForm(<PairRemoteForm />);
   cleanups.push(view.unmount);
-  await click(view.container, 'Generate pairing phrase');
+  await click(view.container, 'Generate pairing code');
   await act(async () => {
     window.dispatchEvent(new Event('blur'));
     resolveResponse?.(Response.json(prepared, { status: 201 }));
@@ -215,7 +137,7 @@ it('rejects a pending preparation after session retirement', async () => {
   vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { resolveResponse = resolve; })));
   const view = await renderForm(<PairRemoteForm />);
   cleanups.push(view.unmount);
-  await click(view.container, 'Generate pairing phrase');
+  await click(view.container, 'Generate pairing code');
   await act(async () => {
     retireSensitiveOperations(view.client);
     resolveResponse?.(Response.json(prepared, { status: 201 }));
@@ -261,7 +183,7 @@ it('expiry invalidates an in-flight pairing result on the still-mounted surface'
   expect(view.container.textContent).not.toContain('Remote paired.');
 });
 
-it('administrator creates an invitation from the phrase without caching either value', async () => {
+it('administrator creates an invitation from the pairing code without caching either value', async () => {
   let delivered = '';
   vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
     if (request.method === 'GET') return pairingConfiguration();
@@ -276,7 +198,7 @@ it('administrator creates an invitation from the phrase without caching either v
     typeInto(input(view.container, 'invite-pairing-label'), invite.label);
   });
   await submit(view.container);
-  expect(delivered).toContain('"phrase":"abacus abacus abacus abacus abacus abacus"');
+  expect(delivered).toContain('"phrase":"0123-4567-89AB-CDEF-GHJK-MNPQ-RSTV-WXYZ-0123-4567-89AB-CDEF-GHJK-MNPQ"');
   expect(delivered).toBe(JSON.stringify({ phrase: prepared.phrase, label: invite.label, invite_lifetime_seconds: 600, credential_lifetime_seconds: 2_592_000 }));
   expect(view.container.textContent).not.toContain(prepared.phrase);
   expect(view.container.querySelector('svg[aria-label="Pairing invitation QR code"]')).not.toBeNull();
@@ -286,7 +208,7 @@ it('administrator creates an invitation from the phrase without caching either v
   expect(view.client.getMutationCache().getAll()).toEqual([]);
 });
 
-it('loads a read-only instance destination without losing entered phrase or offering URL and pin inputs', async () => {
+it('loads a read-only instance destination without losing the entered code or offering URL and pin inputs', async () => {
   let resolveConfiguration: ((response: Response) => void) | undefined;
   vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { resolveConfiguration = resolve; })));
   const view = await renderForm(<CreatePairingInviteForm />);
@@ -323,7 +245,7 @@ it('blocks creation for missing HTTPS configuration and links to the canonical i
   expect(input(view.container, 'invite-pairing-phrase').value).toBe(' A4b ');
 });
 
-it('hides stale destination on configuration read failure and keeps the phrase through retry', async () => {
+it('hides stale destination on configuration read failure and keeps the code through retry', async () => {
   let unavailable = false;
   vi.stubGlobal('fetch', vi.fn(async () => unavailable
     ? Response.json({ error: { code: 'service_unavailable', message: 'Unavailable' } }, { status: 503 })
@@ -372,7 +294,7 @@ it('rejects malformed invitations locally and never sends a pairing request', as
   }));
   const view = await renderForm(<PairRemoteForm />);
   cleanups.push(view.unmount);
-  await click(view.container, 'Generate pairing phrase');
+  await click(view.container, 'Generate pairing code');
   await act(async () => {
     typeInto(input(view.container, 'pair-remote-name'), 'Remote');
     typeInto(input(view.container, 'pair-remote-invitation'), 'https://unrelated.example');

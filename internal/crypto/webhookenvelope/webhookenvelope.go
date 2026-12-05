@@ -620,6 +620,8 @@ type Opened struct {
 	Envelope Envelope
 	Payload  Payload
 	Digest   string
+	// PSKID is the pre-shared key a version 3 request used.
+	PSKID string
 }
 
 // Open verifies the signature against a pinned sender key, enforces the

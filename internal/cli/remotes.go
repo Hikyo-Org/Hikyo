@@ -13,6 +13,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
+	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
 // The multi-instance CLI families (#71, multi-instance ADR § Parity and the
@@ -165,7 +166,8 @@ func addRemote(ctx context.Context, ios IO, st *State, flags commonFlags, f Form
 	if !inspect {
 		return failf(ExitRefused, "hikyo remote add: TLS key inspection declined; nothing was contacted or stored")
 	}
-	pin, err := inspectTLSIdentity(ctx, origin, 10*time.Second, TLSModeSPKI)
+	// Pairing pins stay on the compat hop (profiles.md hop table).
+	pin, err := inspectTLSIdentity(ctx, origin, 10*time.Second, TLSModeSPKI, TLSProfile(tlspolicy.ProfileCompat))
 	if err != nil {
 		return failf(ExitRefused, "hikyo remote add: connecting to %s: %v", origin, err)
 	}

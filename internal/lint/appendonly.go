@@ -164,16 +164,14 @@ func checkNoSyncCommitDowngrade(src source, repoRoot string, exts []string) []st
 // the wording to human disposition.
 var ResolutionSurfaceWriters = map[string]bool{
 	// #1034 approved bounded singleton accounting, with atomic append-only seals.
-	"UpdateRequestRefusals":        true,
-	"ClaimRemotePairingAttempt":    true,
-	"CreateRemotePairingInvite":    true,
-	"RevokeRemotePairingInvite":    true,
-	"ConsumeRemotePairingInvite":   true,
-	"CreateRemotePairingExchange":  true,
-	"ConsumeRemotePairingExchange": true,
-	"BindRemotePairedConnection":   true,
-	"ClaimRemotePairingReplay":     true,
-	"PruneRemotePairingState":      true,
+	"UpdateRequestRefusals":      true,
+	"CreateRemotePairingInvite":  true,
+	"RevokeRemotePairingInvite":  true,
+	"ConsumeRemotePairingInvite": true,
+	"BindRemotePairedConnection": true,
+	"ClaimRemotePairingReplay":   true,
+	"ClaimRemotePairingCode":     true,
+	"PruneRemotePairingState":    true,
 
 	"CreateCLILogin": true, "ApproveCLILogin": true, "PollCLILogin": true, "ConsumeCLILogin": true, "PruneCLILogins": true,
 
@@ -250,6 +248,12 @@ var ResolutionSurfaceWriters = map[string]bool{
 	"UpdateRecoveryCodes":           true,
 	"RotateSessionFactors":          true,
 	"ConsumeOutstandingAuthorities": true,
+	// DEC-24: the instance posture decides which session factors count, which is
+	// resolution; only the local-host verb and bootstrap write it.
+	"SetInstanceStepUp":  true,
+	"StampSessionStepUp": true,
+	// The local-host factor reset (hikyo admin reset-credential --factors).
+	"DeleteRecoveryCodesForAccount": true,
 	// Login challenge (#760): the single-use authority that proves the password
 	// step passed before a session mints. Proof-free by design (no session
 	// exists yet) and part of how a caller authenticates, which is resolution.

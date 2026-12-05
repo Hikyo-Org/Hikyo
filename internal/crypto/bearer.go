@@ -137,10 +137,23 @@ func NewArtifact(t ArtifactType) (value string, verifier []byte, err error) {
 	if _, err := rand.Read(raw); err != nil {
 		return "", nil, fmt.Errorf("crypto: artifact body: %w", err)
 	}
-	body := base62(raw)
+	value, err = ArtifactFromBody(t, raw)
 	Zero(raw)
-	value = "hik_" + artifactFormatVersion + "_" + string(t) + "_" + body + checksum(body)
+	if err != nil {
+		return "", nil, err
+	}
 	return value, ArtifactVerifier(value), nil
+}
+
+// ArtifactFromBody spells a 256-bit body in the artifact grammar. It exists for
+// values both ends derive independently from a shared secret (pairing v2); every
+// other mint uses NewArtifact, which draws the body itself.
+func ArtifactFromBody(t ArtifactType, body []byte) (string, error) {
+	if len(body) != bodyBytes {
+		return "", fmt.Errorf("crypto: artifact body must be %d bytes", bodyBytes)
+	}
+	encoded := base62(body)
+	return "hik_" + artifactFormatVersion + "_" + string(t) + "_" + encoded + checksum(encoded), nil
 }
 
 // RandomBytes returns n cryptographically random bytes. It is the source for

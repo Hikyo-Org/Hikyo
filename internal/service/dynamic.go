@@ -626,7 +626,7 @@ func (s *Dynamic) MintLease(ctx context.Context, actor Actor, scope domain.Scope
 // consumeCeremony is set. A missing grant answers the uniform nonexistent
 // response so the surface is not an authority oracle.
 func (s *Dynamic) leaseDisclosureGate(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope, now time.Time, consumeCeremony bool) error {
-	grants, err := az.GrantRowsForPrincipal(ctx, caller.Principal)
+	grants, err := az.CallerGrantRows(ctx, caller)
 	if err != nil {
 		return err
 	}

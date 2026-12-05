@@ -32,6 +32,8 @@ type securityDeploymentDriver struct {
 	routes     map[releaseidentity.Identity]releaseidentity.Digest
 	sources    map[releaseidentity.Identity]securitymaintenance.Observation
 	timeout    time.Duration
+	// trust is read for each preparation, so a changed pin applies at once.
+	trust func() (releasetrust.ReleaseTrustSettings, error)
 }
 
 type securityDeploymentExecutor interface {
@@ -40,7 +42,7 @@ type securityDeploymentExecutor interface {
 	Apply(context.Context, securitydeployment.Target) error
 }
 
-func newSecurityDeploymentDriver(c securitydeployment.Config, cache string) (*securityDeploymentDriver, error) {
+func newSecurityDeploymentDriver(c securitydeployment.Config, cache string, trust func() (releasetrust.ReleaseTrustSettings, error)) (*securityDeploymentDriver, error) {
 	executor, err := securitydeployment.New(c)
 	if err != nil {
 		return nil, err
@@ -49,7 +51,7 @@ func newSecurityDeploymentDriver(c securitydeployment.Config, cache string) (*se
 	if timeout == 0 {
 		timeout = securitydeployment.DefaultTimeout
 	}
-	return &securityDeploymentDriver{executor: executor, cache: cache, repository: c.ImageRepository, prepared: map[releaseidentity.Identity]securitydeployment.Target{}, routes: map[releaseidentity.Identity]releaseidentity.Digest{}, sources: map[releaseidentity.Identity]securitymaintenance.Observation{}, timeout: timeout}, nil
+	return &securityDeploymentDriver{executor: executor, trust: trust, cache: cache, repository: c.ImageRepository, prepared: map[releaseidentity.Identity]securitydeployment.Target{}, routes: map[releaseidentity.Identity]releaseidentity.Digest{}, sources: map[releaseidentity.Identity]securitymaintenance.Observation{}, timeout: timeout}, nil
 }
 
 func maintenanceObservation(o securitydeployment.Observation) securitymaintenance.Observation {
@@ -192,7 +194,7 @@ func readBounded(path string, limit int64) ([]byte, error) {
 	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err == nil && int64(len(raw)) > limit {
-		err = errors.New("status exceeds its size bound")
+		err = errors.New("file exceeds its size bound")
 	}
 	return raw, err
 }
@@ -209,12 +211,20 @@ func signedSecurityImage(release releasetrust.VerifiedRelease, target securityma
 	return errors.New("security image digest is absent from independently signed release inventory")
 }
 
+func (d *securityDeploymentDriver) prepareRelease(ctx context.Context, identity releaseidentity.Identity, directory string) (preparedSecurityRelease, error) {
+	trust, err := d.trust()
+	if err != nil {
+		return preparedSecurityRelease{}, err
+	}
+	return prepareSecurityRelease(ctx, identity, directory, trust)
+}
+
 func (d *securityDeploymentDriver) Prepare(ctx context.Context, target securitymaintenance.Target) (securitymaintenance.Preparation, error) {
 	var result securitymaintenance.Preparation
 	if !strings.HasPrefix(target.Image, d.repository+"@sha256:") {
 		return result, errors.New("security feed cannot change the installed image repository")
 	}
-	prepared, err := prepareSecurityRelease(ctx, target.Identity, d.cache)
+	prepared, err := d.prepareRelease(ctx, target.Identity, d.cache)
 	if err != nil {
 		return result, err
 	}
@@ -250,7 +260,7 @@ func (d *securityDeploymentDriver) Apply(ctx context.Context, target securitymai
 	}
 	// Revalidate executable authorization immediately before workload mutation,
 	// independently of the separate bulletin/TUF freshness check.
-	prepared, err := prepareSecurityRelease(ctx, target.Identity, d.cache)
+	prepared, err := d.prepareRelease(ctx, target.Identity, d.cache)
 	if err != nil {
 		return errors.Join(securitymaintenance.ErrNotStarted, err)
 	}
