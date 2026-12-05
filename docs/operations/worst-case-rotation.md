@@ -41,10 +41,17 @@ Do all rotation below from a client that satisfies the first two rows.
 
 ### 0.1 Where a rotated value may travel
 
-**Rule: deliver a rotated secret only over a hop where you have observed a hybrid
-(post-quantum) TLS group, inside a hybrid envelope, or out of band.** A new value
-pushed over a classical provider or relay hop is exposed again (exception E-07 in
-the [exception register](../security/pqc/migration.md#prior-exposure)).
+**Rule: a hybrid (post-quantum) TLS group alone is not enough for a rotated
+secret.** Deliver it out of band; sealed so that only a receiver you have
+authenticated can open it (encrypted webhook protocol 2 to a hybrid recipient key
+you verified out of band); or over a hybrid connection whose server is
+authenticated in a way that survives Tier A (an ML-DSA-65 private CA, a WireGuard
+tunnel with a pre-shared key, or a paired connection under the new pairing
+protocol). A hybrid hop to a server with an ECDSA or RSA certificate does not
+qualify: an attacker who forges the certificate terminates the connection and
+reads the value. A value pushed over such a hop, or a classical one, is exposed
+again to that attacker (exception E-07 in the
+[exception register](../security/pqc/migration.md#prior-exposure)).
 
 Hikyo cannot enforce this on outbound hops. The
 [hop table](../security/pqc/profiles.md#hop-starting-profiles) starts every one
@@ -57,12 +64,12 @@ proxy.
 | Hop that would carry the rotated value | Status | What to do |
 | --- | --- | --- |
 | `github-actions` adapter | Payload is an X25519 sealed box whatever TLS negotiates. No compliant path exists, including pasting into GitHub's web UI | Do not put the value back in GitHub. If you must, record it as exposed again ([section 4](#4-github-actions-sealed-boxes)) |
-| `gitlab`, `forgejo`, `vault-kv` adapters | Peer group depends on the server build; unqualified | Observe the group on your server, or deliver out of band |
+| `gitlab`, `forgejo`, `vault-kv` adapters | Peer group depends on the server build; unqualified. Server authenticity depends on its certificate | Reach your server through a WireGuard tunnel with a pre-shared key, or deliver out of band. An observed group alone does not qualify |
 | `aws-secrets-manager` adapter, including STS for its credentials | AWS documents hybrid groups for some non-FIPS endpoints only; not observed by Hikyo | Same |
 | `cloudflare` adapter | Unknown | Same |
-| Encrypted webhook, protocol 2 | The payload envelope is itself hybrid, so the value stays confidential on an unqualified TLS leg | Allowed. Protocol 1 is not |
+| Encrypted webhook, protocol 2 | The payload is sealed to the receiver's hybrid recipient key, so the value stays confidential even if the TLS leg is forged | Allowed if you verified that key out of band. Protocol 1 is not |
 | Mail relay (invitations, resets, notices carrying tokens) | Unqualified, and later relay hops are outside your control | Hand one-time tokens over out of band |
-| PostgreSQL (dynamic providers and rotations) and other issuer APIs | Server-controlled; unqualified | Observe the group, or change the credential on the issuer's own host |
+| PostgreSQL (dynamic providers and rotations) and other issuer APIs | Server-controlled; unqualified | Change the credential on the issuer's own host, or reach it through a WireGuard tunnel with a pre-shared key |
 
 **Publishing pushes to adapters.** Before you publish rotated values, pause every
 target you have not cleared, and resume only a cleared one:
@@ -338,14 +345,15 @@ its issuer, then update Hikyo:
 
 | Credential | Inventory | Rotate in Hikyo |
 | --- | --- | --- |
-| SMTP password | I16 | Before adoption: `HIKYO_MAIL_PASSWORD_FILE`, then restart. After adoption the managed snapshot owns it: set the managed `HIKYO_MAIL_PASSWORD` value, publish the revision, then `hikyo instance-config apply --revision R --expected-generation G`, where R is the published revision and G the current generation from `hikyo instance-config status` ([managed configuration](/docs/managed-configuration/)) |
+| SMTP password | I16 | Before adoption: `HIKYO_MAIL_PASSWORD_FILE`, then restart. After adoption the managed snapshot owns it: set the managed `HIKYO_MAIL_PASSWORD` value, publish the revision, then `hikyo instance-config apply --revision R --expected-generation G`, where R is the published revision and G the current generation from `hikyo instance-config status` ([managed configuration](../site/src/content/docs/docs/managed-configuration.mdx)) |
 | OIDC client secrets and lifecycle secrets | I17 | `hikyo instance-config provider update NAME --kind oidc --client-secret-file PATH` (and `--lifecycle-secret-file PATH`) |
 | OAuth2 client secrets | I17 | `hikyo instance-config oauth2-provider update SLUG --client-secret-file PATH` |
 | PostgreSQL datastore credential | I12 | Change the role password, update the DSN, restart |
 | Vault and Kubernetes import tokens | I28, I30 | Revoke at the source, re-import with a new token |
 | SOPS files encrypted to age X25519 | I28 | Treat every value in them as exposed wherever the files live (for example in Git). Rotate the values, then re-encrypt the files to a hybrid recipient |
 
-A credential still used over a hop that step 0 left `compat` stays exposed after
+A credential still used over a hop that does not meet
+[0.1](#01-where-a-rotated-value-may-travel) stays exposed after
 rotation. Record it as residual. SAML service provider signing keys are classical by design:
 rotating one to another classical key does not survive Tier A, so record SAML
 federation as residual rather than rotating it for this purpose.
