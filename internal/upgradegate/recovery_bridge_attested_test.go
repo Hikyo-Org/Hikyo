@@ -37,7 +37,7 @@ type bridgedFixture struct {
 	cfg            upgrade.Config
 	request        upgradegate.Request
 	f              *trustfixture.Fixture
-	a, b           trustfixture.SignedRelease
+	a, b, c        trustfixture.SignedRelease
 	raw            []byte
 	receipt        []byte
 	drill          app.UpgradeDrillResult
@@ -50,6 +50,13 @@ type bridgedFixture struct {
 }
 
 func newBridgedFixture(t *testing.T, engine releaseidentity.Engine, notAfter time.Time) bridgedFixture {
+	t.Helper()
+	return newBridgedRouteFixture(t, engine, notAfter, false)
+}
+
+// newBridgedRouteFixture with onward also signs release c, an ordinary B to C
+// edge, and plans the operator's evidence for the route A to B (bridge) to C.
+func newBridgedRouteFixture(t *testing.T, engine releaseidentity.Engine, notAfter time.Time, onward bool) bridgedFixture {
 	t.Helper()
 	cfg := upgradegate.GateStoreForProcessTest(t, engine)
 	empty := releaseidentity.MigrationManifest{Engine: engine, Entries: []releaseidentity.Migration{}}
@@ -70,6 +77,11 @@ func newBridgedFixture(t *testing.T, engine releaseidentity.Engine, notAfter tim
 	genesis := releaseidentity.Source{Genesis: releaseidentity.FreshGenesisV1}
 	a := f.AddStable(t, "1.0.1", 1, strings.Repeat("a", 40), declare("1.0.1", 1, strings.Repeat("a", 40), []upgradecompat.SourceEdge{{Source: genesis, Migrations: empty.Clone(), SchemaSHA256: inspected.CatalogDigest, Mode: upgradecompat.Maintenance}}))
 	b := f.AddStable(t, "1.1.0", 2, strings.Repeat("b", 40), declare("1.1.0", 2, strings.Repeat("b", 40), []upgradecompat.SourceEdge{}))
+	releases, target, c := []trustfixture.SignedRelease{a, b}, b, trustfixture.SignedRelease{}
+	if onward {
+		c = f.AddStable(t, "1.2.0", 3, strings.Repeat("c", 40), declare("1.2.0", 3, strings.Repeat("c", 40), []upgradecompat.SourceEdge{{Source: releaseidentity.Source{Release: b.Identity}, Migrations: manifest.Clone(), SchemaSHA256: schema, Mode: upgradecompat.Maintenance}}))
+		releases, target = append(releases, c), c
+	}
 	root := bytes.Repeat([]byte{37}, crypto.KeySize)
 	stateDirectory := t.TempDir()
 	if err := os.Chmod(stateDirectory, 0o700); err != nil {
@@ -105,17 +117,17 @@ func newBridgedFixture(t *testing.T, engine releaseidentity.Engine, notAfter tim
 		NotAfter: notAfter.UTC().Truncate(time.Second).Format(time.RFC3339)})
 	f.Catalog.Bridges = append(f.Catalog.Bridges, releaseidentity.Hash(raw))
 	f.Catalog.Sequence++
-	request.BundleDirectory = upgradegate.WriteBridgeBundleForTest(t, f, []trustfixture.SignedRelease{a, b}, []releasetrust.BridgeMaterial{{Statement: raw, Signature: trustfixture.Sign(t, f.RecoverySigner, raw)}})
+	request.BundleDirectory = upgradegate.WriteBridgeBundleForTest(t, f, releases, []releasetrust.BridgeMaterial{{Statement: raw, Signature: trustfixture.Sign(t, f.RecoverySigner, raw)}})
 	bundle, err := upgradebundle.Load(t.Context(), request.BundleDirectory, f.Pinned, releaseidentity.SnapshotFloor{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }).Plan(upgradecompat.InstalledSource{Identity: booted.State.Applied, Migrations: manifest, SchemaSHA256: schema}, b.Identity)
+	plan, err := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }).Plan(upgradecompat.InstalledSource{Identity: booted.State.Applied, Migrations: manifest, SchemaSHA256: schema}, target.Identity)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if steps := plan.Steps(); len(steps) != 1 || steps[0].BridgeSHA256 != releaseidentity.Hash(raw) || !plan.RequiresOperatorAttestation() {
-		t.Fatalf("the route must be the one attested bridge step, got %+v", steps)
+	if steps := plan.Steps(); len(steps) != len(releases)-1 || steps[0].BridgeSHA256 != releaseidentity.Hash(raw) || !plan.RequiresOperatorAttestation() {
+		t.Fatalf("the route must start with the one attested bridge step, got %+v", steps)
 	}
 
 	// The operator's evidence: backup, restore drill and a signed attestation.
@@ -152,9 +164,9 @@ func newBridgedFixture(t *testing.T, engine releaseidentity.Engine, notAfter tim
 		t.Fatal(err)
 	}
 
-	request.Target, request.Operator, request.Ciphertext = b.Identity, operator, pinned
+	request.Target, request.Operator, request.Ciphertext = target.Identity, operator, pinned
 	request.BridgeRevocation = func(context.Context, releasetrust.Snapshot) ([]releaseidentity.Digest, error) { return nil, nil }
-	return bridgedFixture{cfg: cfg, request: request, f: f, a: a, b: b, raw: raw, receipt: receipt, drill: drill, ciphertextPath: exported.Path, before: before, operator: operator, pinned: pinned, manifest: manifest, schema: schema}
+	return bridgedFixture{cfg: cfg, request: request, f: f, a: a, b: b, c: c, raw: raw, receipt: receipt, drill: drill, ciphertextPath: exported.Path, before: before, operator: operator, pinned: pinned, manifest: manifest, schema: schema}
 }
 
 // TestRecoveryBridgeNeedsAttestationAndThenSucceeds is the positive control for
@@ -306,6 +318,37 @@ func TestInFlightBridgedUpgradeResumesAfterNotAfterButNotWhenRevoked(t *testing.
 			result, err := upgradegate.RunSignedGateProcessFixture(t, request, x.b.Material.Compatibility)
 			if err != nil || !result.Admission.Valid() || result.State.Maintenance || result.State.Applied.Release != x.b.Identity {
 				t.Fatalf("an upgrade admitted before not_after must finish after it: %v %+v", err, result.State.Applied)
+			}
+		})
+	}
+}
+
+// A route A to B (recovery bridge) to C halted past the bridge resumes from its
+// journaled route source A, not from B: re-planned from B the route would lose the
+// bridge hop and its digest would not match the journaled one.
+func TestBridgedRouteHaltedPastTheBridgeResumesFromItsRouteSource(t *testing.T) {
+	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
+		t.Run(string(engine), func(t *testing.T) {
+			x := newBridgedRouteFixture(t, engine, time.Now().Add(24*time.Hour), true)
+			request := x.request
+			request.Evidence = backupreceipt.EvidenceMaterial{Receipt: x.receipt, Attestation: x.drill.Attestation, Signature: trustfixture.Sign(t, x.f.PrimarySigner, x.drill.Attestation)}
+			// B's binary runs the bridge hop and hands over to C's.
+			if _, err := upgradegate.RunSignedGateProcessFixture(t, request, x.b.Material.Compatibility); !errors.Is(err, upgradegate.ErrNextBinary) {
+				t.Fatalf("hop 0 must reach B and wait for the next binary: %v", err)
+			}
+			if err := upgradegate.InterruptSignedGateFixtureAfterPrepare(t, request, x.c.Material.Compatibility); !errors.Is(err, upgradegate.ErrFixtureInterrupted) {
+				t.Fatalf("hop 1 must be prepared and then interrupted: %v", err)
+			}
+			halted, err := upgrade.InspectControl(t.Context(), x.cfg)
+			if err != nil || halted.Pending == nil || halted.Pending.Hop != 1 || halted.Pending.Phase != upgrade.Prepared || halted.Applied.Release != x.b.Identity || halted.Pending.RouteSource.Release != x.a.Identity {
+				t.Fatalf("the route must halt at B with hop 1 prepared: %+v %v", halted.Pending, err)
+			}
+			result, err := upgradegate.RunSignedGateProcessFixture(t, request, x.c.Material.Compatibility)
+			if err != nil || !result.Admission.Valid() || result.State.Maintenance || result.State.Applied.Release != x.c.Identity {
+				t.Fatalf("the halted route must resume to C: %v %+v", err, result.State.Applied)
+			}
+			if result.State.Pending == nil || result.State.Pending.RouteDigest != halted.Pending.RouteDigest {
+				t.Fatalf("the resume must keep the journaled route digest: %+v", result.State.Pending)
 			}
 		})
 	}

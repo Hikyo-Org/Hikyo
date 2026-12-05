@@ -627,7 +627,8 @@ recovery-bridge scripts are spelled out, because bash 3.2 (macOS `/bin/sh`) unde
 matches A to E in `a-f`. Other release scripts still use range classes (#1688). S1 condition: matching mode already measures "behind" from the
 journaled original source. Every resume and rollback caller passes it, and the route digest
 binds it, so no fix was needed. A new upgradebundle test (A to B bridge, then B to C, live,
-lapsed and revoked) fails under a mutant that measures from the halted position.
+lapsed and revoked) fails under a mutant that measures from the halted position (the planner
+comparison in `internal/upgradecompat/plan.go`, `<` changed to `<=`).
 
 Round 12 (logs in the lane's round12 folder). The S6 pin binds the key to the old root: the
 verifier takes that `root.json` as `--prior-root-file`, which must hash to `--prior-root`, and
@@ -637,6 +638,14 @@ rehearsal case was not refused at 5bd39435c). Accepted residual: the pin trusts 
 the operator picks; after a rotation caused by a compromised recovery key the old key's
 signature proves nothing, so the runbook also has the operator compare the published list with
 the `trust` release asset history.
+
+Round 13 adds the gate-level counterpart: `TestBridgedRouteHaltedPastTheBridgeResumesFromItsRouteSource`
+halts an A to B (bridge) to C route at hop 1 and resumes it to C with the journaled route
+digest unchanged. It fails under the mutant that passes `current.Pending.Source` instead of
+`current.Pending.RouteSource` to `routeSource` on the resume path of
+`internal/upgradegate/gate.go` ("journaled route is not a valid route in the authenticated
+graph"). The same mutant on the recovery path changes nothing, because a recovery operation's
+`RouteSource` must equal its `Source` (`internal/store/upgrade/state.go`).
 
 ### Probe sources
 
