@@ -623,8 +623,8 @@ prior list first gets the new list's shape checks. Without a pin it must be boun
 pinned root and verify with the pinned key. A list from before a root rotation needs
 `--prior-root` and a recovery key from the last pre-rotation commit (round 12 below adds
 `--prior-root-file`). Hex and digit `case` classes in the
-release scripts are spelled out, because bash 3.2 (macOS `/bin/sh`) under a UTF-8 locale
-matches A to E in `a-f`. S1 condition: matching mode already measures "behind" from the
+recovery-bridge scripts are spelled out, because bash 3.2 (macOS `/bin/sh`) under a UTF-8 locale
+matches A to E in `a-f`. Other release scripts still use range classes (#1688). S1 condition: matching mode already measures "behind" from the
 journaled original source. Every resume and rollback caller passes it, and the route digest
 binds it, so no fix was needed. A new upgradebundle test (A to B bridge, then B to C, live,
 lapsed and revoked) fails under a mutant that measures from the halted position.
@@ -633,7 +633,10 @@ Round 12 (logs in the lane's round12 folder). The S6 pin binds the key to the ol
 verifier takes that `root.json` as `--prior-root-file`, which must hash to `--prior-root`, and
 the key must hash to the file's `recovery.sha256`. Before that, a list under the old root with
 its revocation dropped and re-signed by another key passed when that key was pinned (the new
-rehearsal case was not refused at 5bd39435c).
+rehearsal case was not refused at 5bd39435c). Accepted residual: the pin trusts the commit
+the operator picks; after a rotation caused by a compromised recovery key the old key's
+signature proves nothing, so the runbook also has the operator compare the published list with
+the `trust` release asset history.
 
 ### Probe sources
 

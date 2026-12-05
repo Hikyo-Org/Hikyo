@@ -291,15 +291,27 @@ first list (`PRIOR` 0); with any other `PRIOR` it refuses `none`. It checks the 
 list has the same fields as a new list, a sequence of `PRIOR`, a `trust_root_sha256` of 64
 lowercase hex and revoked digests of 64 lowercase hex. Without a pin it must be bound to the
 pinned root and its recovery signature must verify with the pinned key. A list published
-before a root rotation is bound to the old root and refused unless you pin that root: pass
-`--prior-root` with the SHA-256 of `root.json` at the last pre-rotation commit,
-`--prior-root-file` with that `root.json` (`git show <rev>:release/trust/root.json`) and
-`--prior-recovery-key` with the recovery public key that `root.json` names, both files from
-that commit. The file must hash to `--prior-root` and the key to the file's
-`recovery.sha256`, so a key the old root does not name is refused; the list must be bound to
-that root and its signature must verify with that key. The pin is refused for a list under
-the pinned root, with `none`, and when any of the three is missing. A new list
-that drops a digest whose bridge has not expired reauthorizes that bridge, so the verifier
+before a root rotation is bound to the old root and refused unless you pin that root with
+`--prior-root`, `--prior-root-file` and `--prior-recovery-key`. `$REV` is the last commit
+whose `release/trust/root.json` hashes to the published list's `trust_root_sha256`; take
+both files from it:
+
+```sh
+PRIOR_ROOT=$(jq -r .trust_root_sha256 "$WORK/published-list/recovery-revocations.json")
+REV=$(git log --format=%H -- release/trust/root.json | while read -r c; do [ "$(git show "${c}:release/trust/root.json" | shasum -a 256 | cut -d' ' -f1)" = "$PRIOR_ROOT" ] && { echo "$c"; break; }; done)
+git show "${REV}:release/trust/root.json" >"$WORK/prior-root.json"
+git show "${REV}:release/trust/$(jq -r .recovery.public_key "$WORK/prior-root.json")" >"$WORK/prior-recovery.pub"
+# then pass: --prior-root "$PRIOR_ROOT" --prior-root-file "$WORK/prior-root.json" --prior-recovery-key "$WORK/prior-recovery.pub"
+```
+
+The file must hash to `--prior-root` and the key to the file's `recovery.sha256`, so a key
+the old root does not name is refused; the list must be bound to that root and its signature
+must verify with that key. The pin is refused for a list under the pinned root, with `none`,
+and when any of the three is missing. The pin trusts the commit you pick: after a rotation
+caused by a compromised recovery key, the old key's signature proves nothing, so also compare
+the published list with the history of the `trust` release asset before you pass the pin.
+
+A new list that drops a digest whose bridge has not expired reauthorizes that bridge, so the verifier
 refuses it unless `--reauthorize <digest>` names it, which needs owner approval; a
 `--reauthorize` that names a digest the new list does not drop is refused too. A digest
 counts as not expired when it has no catalogued statement, when its statement's bytes do not
