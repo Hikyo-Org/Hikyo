@@ -81,6 +81,7 @@ func TestNodeRuntimeMissingHANodeBootsOnlyAdministrativeRecovery(t *testing.T) {
 		_ = first.Close()
 		t.Fatal(err)
 	}
+	compatInstanceStepUp(t, first.owner.current.graph.auth)
 	if err := first.selfConfig.LoadRuntime(t.Context()); err != nil {
 		_ = first.Close()
 		t.Fatal(err)

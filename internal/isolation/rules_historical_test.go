@@ -101,7 +101,7 @@ func wantRule(t *testing.T, what, id string, rules []domain.Rule, err error) {
 }
 
 // The other side of the recovery boundaries: bound to the current source
-// schema (102, which names rule environments, #1447; 99 added
+// schema (104, which names rule environments, #1447; 99 added
 // rules.project_mode), the historical recovery resolver reads exactly what the
 // ordinary resolver reads, including an all-projects rule, which must stay
 // all-projects rather than be mapped to 'only'. A schema-99 archive is read in
@@ -125,22 +125,22 @@ func TestHistoricalRecoveryAtAllProjectsSchemaReadsAsCurrent(t *testing.T) {
 		execRaw(t, db, "INSERT INTO rules (id, principal_id, capability, org_id, project_mode, env_mode, key_mode, created_by, created_at) VALUES ('rul_hist_mch', 'mch_ap', 'read', 'org_ap', 'only', 'all', 'all', 'usr_apadmin', "+ts+")")
 		execRaw(t, db, "INSERT INTO rule_items (id, rule_id, org_id, axis, project_id) VALUES ('rit_hist_mch', 'rul_hist_mch', 'org_ap', 'project', '"+string(p1)+"')")
 
-		current, historical := authn.NewSQLite(db.SQLiteRead()), authn.NewHistoricalRecoverySQLite(db.SQLiteRead(), 102)
+		current, historical := authn.NewSQLite(db.SQLiteRead()), authn.NewHistoricalRecoverySQLite(db.SQLiteRead(), 104)
 		if db.Engine() == store.EnginePostgres {
-			current, historical = authn.NewPG(db.PG()), authn.NewHistoricalRecoveryPG(db.PG(), 102)
+			current, historical = authn.NewPG(db.PG()), authn.NewHistoricalRecoveryPG(db.PG(), 104)
 		}
 		same := func(what string, read func(*authn.Resolver) ([]domain.Rule, error), wantLen int) []domain.Rule {
 			t.Helper()
 			got, err := read(historical)
 			if err != nil {
-				t.Fatalf("historical %s at schema 102: %v", what, err)
+				t.Fatalf("historical %s at schema 104: %v", what, err)
 			}
 			want, err := read(current)
 			if err != nil {
 				t.Fatalf("current %s: %v", what, err)
 			}
 			if len(want) != wantLen || !reflectx.Equal(got, want) {
-				t.Fatalf("%s at schema 102 = %+v, want the current resolver's %d rules %+v", what, got, wantLen, want)
+				t.Fatalf("%s at schema 104 = %+v, want the current resolver's %d rules %+v", what, got, wantLen, want)
 			}
 			return got
 		}
@@ -149,7 +149,7 @@ func TestHistoricalRecoveryAtAllProjectsSchemaReadsAsCurrent(t *testing.T) {
 		// machine rule only one of the two resolvers returns.
 		gotCensus, err := historical.RulesForProject(ctx, string(orgAP), string(p1))
 		if err != nil {
-			t.Fatalf("historical project census at schema 102: %v", err)
+			t.Fatalf("historical project census at schema 104: %v", err)
 		}
 		wantCensus, err := current.RulesForProject(ctx, string(orgAP), string(p1))
 		if err != nil {
@@ -157,18 +157,18 @@ func TestHistoricalRecoveryAtAllProjectsSchemaReadsAsCurrent(t *testing.T) {
 		}
 		if len(wantCensus) != 3 || !reflectx.Equal(gotCensus, wantCensus) ||
 			!slices.ContainsFunc(gotCensus, func(c authn.CensusRule) bool { return c.Machine && c.Rule.ID == "rul_hist_mch" }) {
-			t.Fatalf("project census at schema 102 = %+v, want the current resolver's 3 rules with machine rul_hist_mch %+v", gotCensus, wantCensus)
+			t.Fatalf("project census at schema 104 = %+v, want the current resolver's 3 rules with machine rul_hist_mch %+v", gotCensus, wantCensus)
 		}
 		census := people(gotCensus)
 		same("machine rules", func(r *authn.Resolver) ([]domain.Rule, error) { return r.MachineRules(ctx, "mch_ap") }, 1)
 		for what, rules := range map[string][]domain.Rule{"rules": human, "project census": census} {
 			i := slices.IndexFunc(rules, func(r domain.Rule) bool { return r.ID == all.ID })
 			if i < 0 || !rules[i].Where.AllProjects || len(rules[i].Where.Keys[domain.AnyProject]) != 1 {
-				t.Fatalf("%s at schema 102: all-projects rule %s read as %+v, want all projects with its folder", what, all.ID, rules)
+				t.Fatalf("%s at schema 104: all-projects rule %s read as %+v, want all projects with its folder", what, all.ID, rules)
 			}
 			i = slices.IndexFunc(rules, func(r domain.Rule) bool { return r.ID == named.ID })
 			if i < 0 || rules[i].Where.EnvMode != domain.AxisOnly || !slices.Equal(rules[i].Where.EnvNames, []string{"qa"}) {
-				t.Fatalf("%s at schema 102: named rule %s read as %+v, want only qa", what, named.ID, rules)
+				t.Fatalf("%s at schema 104: named rule %s read as %+v, want only qa", what, named.ID, rules)
 			}
 		}
 	})

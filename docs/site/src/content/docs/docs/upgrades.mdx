@@ -7,6 +7,90 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
+## Shorter session lifetimes upgrade notes
+
+| Credential | Before | After |
+| --- | --- | --- |
+| Browser session (idle / absolute) | 7 days / 30 days | 24 hours / 7 days |
+| CLI session (idle / absolute) | 30 days / 90 days | 7 days / 30 days |
+| New SCIM provisioning credential | 365 days | 90 days |
+
+- Sessions that already exist keep their stored absolute expiry. The shorter
+  idle window applies from their next use. To end them all, run
+  `hikyo admin revoke-sessions --confirm` on the server host: everyone signs in
+  again and every developer delegation ends.
+- Unattended jobs that rely on a stored CLI session now need a sign-in at least
+  every 30 days. Use a [machine credential](/docs/machine-identities/) for
+  automation.
+- Existing SCIM credentials keep their expiry. Schedule rotation in your
+  identity provider before the 90 days of any newly minted one run out.
+
+## Configuration rollout authority upgrade notes
+
+This applies only to Helm installs with `rollout.enrolled: true`. The chart now
+enrolls the strict (Ed25519 plus ML-DSA-65) authority by default. If your
+enrollment has one Ed25519 key, set `rollout.authority.compat: true` before
+upgrading, otherwise the chart refuses to render. The rendered enrollment does
+not change. The server and controller log a warning, each server start records
+`config_rollout.authority_compat` in the instance audit trail, and from 2027-06-02
+diagnostics report the instance as degraded. To move to strict, follow
+`docs/operations/config-rollout-authority.md` in the repository. See
+[Configuration rollouts](/docs/configuration-rollouts/).
+
+## TLS profile upgrade notes
+
+New installs now default to `strict` TLS (TLS 1.3 and `X25519MLKEM768`). An
+upgraded instance keeps `compat` and now logs a warning at each start.
+
+**Operator action, before 2027-06-02 (UTC):**
+
+1. Confirm every client and proxy of the listener supports TLS 1.3 with
+   `X25519MLKEM768`.
+2. Publish and Apply `HIKYO_TLS_PROFILE=strict` through
+   [managed configuration](/docs/managed-configuration/), or set it in the
+   environment on an instance that has not adopted managed configuration.
+3. Run `hikyo doctor` and check the `listener-tls-profile` finding.
+
+From that date the finding is `warn` and reads as degraded. Nothing is
+refused.
+
+Other changes:
+
+- A new CLI trust entry for an `https` origin is written `strict`. Established
+  entries do not change. If the origin sits behind a proxy without hybrid TLS,
+  establish it with `--tls-profile compat`.
+- A `strict` entry refuses an SPKI pin on a classical key. Runners that import a
+  classical `spki_pin` bundle into empty CLI state must add
+  `"tls_profile": "compat"` to it, or move to
+  [ML-DSA-65 trust](/docs/contexts/#authenticate-the-server-with-ml-dsa-65).
+- A `strict` `system-ca` entry whose server chain is classical now prints a
+  `degraded` warning on standard error with each command.
+- The operator refuses a `caBundle` that holds a damaged PEM block, a malformed
+  certificate, a PEM block other than a certificate, or any ML-DSA certificate
+  beside anything but ML-DSA-65 roots, in classical bundles too.
+  Check existing `HikyoInstance` bundles before upgrading the operator.
+- The MCP Compose reference now uses TLS between the proxy and Hikyo and limits
+  the proxy to TLS 1.3. It needs three new backend certificate files; see
+  [MCP](/docs/mcp/#docker-compose).
+
+## Instance-admin step-up upgrade notes
+
+Upgraded instances keep their previous behaviour (`compat`) and log a warning at
+startup. From 2027-06-02 (UTC), diagnostics report an instance still in `compat`
+as degraded. Enrol
+an authenticator on an administrator account, then run
+`hikyo admin instance-step-up --mode required` on the host. Read
+[instance-admin step-up](/docs/identity-and-access/#instance-admin-step-up)
+first if administrators sign in only through single sign-on or passkeys.
+
+Passkey enrolment now offers ML-DSA-65: first while the step-up is `required`,
+last in `compat`, where an authenticator that supports a classical algorithm
+still picks it.
+
+A direct loopback TCP connection no longer counts as local host access. If you
+set `HIKYO_ADMIN_PUBLIC_CHANNEL=refuse`, read
+[admin channels](/docs/identity-and-access/#admin-channels) before upgrading.
+
 ## MCP SDK upgrade notes
 
 The MCP server now uses Go SDK v1.9.0. Three things change for clients:
@@ -24,6 +108,26 @@ published output schema now says `json_schema` is an object or a boolean. Client
 that cache tool schemas should reload them.
 
 See [MCP](/docs/mcp/).
+
+## Remote pairing protocol v2 upgrade notes
+
+Pairing a remote instance now uses a generated 256-bit pairing code and
+authenticates every later directory fetch with the stored pairing key, through
+proofs bound to that fetch's TLS connection. See
+[Pair remote instances](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/remote-instance-pairing.md).
+
+- Upgrade both instances before pairing. Pending invitations and preparations
+  from earlier releases are refused. Custom passwords and word phrases are gone,
+  including `--custom-secret` and `--words`.
+- The TLS connection must end on the serving Hikyo listener, with TLS 1.3 and
+  `X25519MLKEM768`. A TLS-terminating reverse proxy in front of the serving
+  instance, or a TLS-intercepting egress proxy, breaks v2 pairing and v2
+  directory fetches. TCP passthrough and HTTPS `CONNECT` proxies work.
+- Existing connections keep working and log a warning. Pair them again before
+  2027-05-03: from that date the serving instance's `hikyo doctor` reports
+  `pairing-protocol` as degraded while any remain. Remove the remote on the
+  viewing instance, pair again, then revoke the old connection on the serving
+  instance.
 
 ## Scheduled rotation upgrade notes
 
@@ -326,6 +430,119 @@ system package or is not writable by the current user, the replacement fails
 without changing it; use that installation's package or service procedure.
 `hikyo update check` bypasses the 24-hour refresh interval and performs the same
 confirmation flow immediately.
+
+## Release trust
+
+By default (`compat`), releases are accepted on their classical signatures. Those
+algorithms are not expected to survive a quantum attacker. You can require more.
+The settings are listed in [configuration](/docs/configuration/#release-trust).
+
+With a pinned PQ root, a release that has a PQ signature set in your evidence
+directory must verify under every pinned algorithm: ECDSA P-256, ML-DSA-65 and
+SLH-DSA-SHA2-128s on the root's own documents, and ML-DSA-65 plus SLH-DSA on the
+release manifest. A failed verification is final. An approved digest does not
+override it. A PQ anchor that arrives with an update is ignored; only the file you
+pinned is an anchor.
+
+Digest approval is kept for releases that have no PQ signature set: nightlies,
+older releases signed with a maintainer key, and anything the shell installers
+handle, because they cannot verify PQ signatures. It never overrides a failed PQ
+verification and never lowers the sequence. A valid PQ signature does not lower it
+either: installing or starting a lower sequence, or a different release at the
+sequence of the installed release, is refused on both paths. An approved digest
+also cannot put another release at the PQ-verified sequence; there it admits only
+the release already installed or running. The PQ record holds no manifest digest,
+so two PQ-signed releases that share a sequence are not told apart by it alone.
+
+With `strict` and no PQ signature set for a release, you approve it yourself:
+
+1. Obtain the SHA-256 of the release's `release-manifest.json` through a trusted
+   channel, as described below.
+2. Add it to `HIKYO_RELEASE_APPROVED_SHA256`. List every release the upgrade
+   route needs, including the installed release and every intermediate one,
+   because each of them is checked.
+3. Run the upgrade as usual.
+
+Before you enable `strict` on a running server, approve the digest of the release
+it runs now, and keep it listed until you have upgraded past it. Startup checks
+the running release too, so without that entry the next restart is refused.
+
+The manifest carries the release sequence number and the SHA-256 of every
+artifact, so your approval covers both. Downloaded archives are checked against
+those artifact digests. An approved digest never moves an installation to a lower
+sequence, or to a different release at the same sequence. Restarting the release
+you already run is allowed. Updates are never frozen: a new release only needs a
+new approval.
+
+Remove digests you have upgraded past from `HIKYO_RELEASE_APPROVED_SHA256`. The
+list holds at most 64, and while an old release stays approved, a host with no
+remembered release (see [below](#where-each-path-reads-the-settings)) can still
+be moved back to it by `install.sh` or the nightly bridge.
+
+Upgrading an ECS or host-run Kubernetes coordinator is a breaking change: it
+refuses updates until its posture is stated. Before the next run, create
+`/etc/hikyo/security-maintenance.env` (owned by root, mode 0600) with
+`HIKYO_RELEASE_TRUST=compat` or your strict settings, copy the current
+`hikyo-security-maintenance.service` over the installed unit, and run
+`sudo systemctl daemon-reload`. Do not set these variables there for a native or
+Compose coordinator.
+
+### Confirm a fingerprint or digest
+
+No online channel is unforgeable once classical public-key signatures can be
+forged. Publishing a fingerprint or digest takes at least two independently
+operated channels, but several online channels together still do not authenticate
+it. Confirm the PQ root fingerprint, and each approved digest, through a channel
+that does not rely on classical public-key authentication: in person, by voice
+with a maintainer you know, on printed media, or over a channel that is already
+authenticated with post-quantum algorithms. A pin you confirmed only online stays
+under the known trust-anchor bootstrap limit (exception E-11).
+
+### Where each path reads the settings
+
+| Path | Reads settings from | What it can check |
+| --- | --- | --- |
+| Server start and `hikyo migrate` | The process environment | PQ or approved digest |
+| `sudo hikyo upgrade` and the native security coordinator | The managed server's environment file | PQ or approved digest |
+| `hikyo update` | The CLI process environment | PQ or approved digest |
+| Compose security maintenance | The deployment's `environment_file` (`/etc/hikyo/install.env` in the shipped recipe) | PQ or approved digest |
+| ECS and host-run Kubernetes security maintenance | The coordinator's environment (`/etc/hikyo/security-maintenance.env`, root-owned, mode 0600, for the shipped unit). Updates are refused until it sets `HIKYO_RELEASE_TRUST` or pins a root. | PQ or approved digest |
+| In-cluster Kubernetes security maintenance | The coordinator pod's environment. The chart sets none, so it runs `compat`. | PQ or approved digest |
+| Security feed publishing | The process environment | PQ or approved digest |
+| `install.sh` | Variables set for the script | Approved digest only |
+| First-use nightly bridge script | The managed server's environment file plus variables passed through `sudo`; strict from either wins | Approved digest only |
+
+The two shell scripts cannot verify PQ signatures, so with a pinned root they
+still need the approved digest. Nightlies and older releases signed with a
+maintainer key have no PQ signer and are always approved by digest. The Helm chart
+has no values for these settings; set them on the container environment yourself.
+`/etc/hikyo/security-maintenance.env` is for ECS and host-run Kubernetes only,
+and must be owned by root with mode 0600. A native or Compose coordinator refuses
+to prepare a release when its own environment sets any release trust variable, and
+Compose commands never inherit them: set them in the deployment's environment
+file. Write them there literally. A coordinator refuses a release trust value that
+contains `$`, because Compose would expand it and the coordinator would not. The coordinator does not copy the server's settings on ECS or Kubernetes:
+state them for both. Every `security-maintenance run` logs a warning while its posture
+is `compat` or cannot be read.
+
+`install.sh` and the nightly bridge compare an approved digest with the releases
+remembered in `release-trust-installed.json`. `install.sh` uses the CLI state
+directory (`HIKYO_STATE_DIR`, else `$XDG_STATE_HOME/hikyo`, else
+`~/.local/state/hikyo`) and, with a pinned root, also the PQ-verified sequence
+there. The bridge reads that directory and root's, and under a pinned root the PQ
+record in each. The bridge refuses a deployment configuration or environment file
+over 1 MiB. `sudo hikyo upgrade` writes no
+such file, so a native host that was never installed or updated through those two
+has none; the startup gate still refuses to start below the release the database
+runs.
+
+Limits: startup checks that the running build belongs to the approved release
+manifest, but it does not hash the executable on disk again. Replacing an image or
+a binary by hand bypasses the install-time artifact check. A first-time `strict`
+installation has no remembered sequence, so the digest you approve sets the
+starting point. In digest mode your approval covers only the release manifest and
+the artifacts it lists. `metadata.json` and `catalog.json`, including release
+withdrawals, still rest on classical signatures only.
 
 ## Remote apply is disabled
 

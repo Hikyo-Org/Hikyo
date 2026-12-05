@@ -51,6 +51,9 @@ type Identity struct {
 	// no cookie and no assurance record (#16's propagation), which is also
 	// what exempts it from the MFA-mandatory check it could never satisfy.
 	SessionID string
+	// SteppedUp reports that the session presented a factor satisfying the
+	// instance-admin step-up within InstanceStepUpWindow (DEC-24).
+	SteppedUp bool
 	// ProviderID is the OIDC provider provenance carried by a federated session.
 	// It remains empty for local, SAML, machine, and workspace identities.
 	ProviderID       string
@@ -486,6 +489,7 @@ func (a *TxAuthorizer) authenticateResolvedSession(ctx context.Context, row auth
 			AuthenticatedAt: row.AuthenticatedAt,
 			CeremonyID:      row.CeremonyID,
 		},
+		SteppedUp:         steppedUp(row.SteppedUpAt, now),
 		CreatedAt:         row.CreatedAt,
 		LastSeenAt:        row.LastSeenAt,
 		IdleExpiresAt:     row.IdleExpiresAt,

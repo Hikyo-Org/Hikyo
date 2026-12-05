@@ -282,7 +282,7 @@ func runProviderUpdate(ctx context.Context, ios IO, args []string) error {
 		return failf(ExitUsage, "--lifecycle-secret-file needs a lifecycle profile")
 	}
 	lifecycleChange := lifecycleProfile.set || lifecycleSecretFile != ""
-	if !displayName.set && len(assuranceContexts) == 0 && !clearAssurance && !allowEmailNameID.set && !forceSignRequests.set && !enabled.set && !lifecycleChange {
+	if !displayName.set && len(assuranceContexts) == 0 && !clearAssurance && !allowEmailNameID.set && !forceSignRequests.set && !enabled.set && !lifecycleChange && clientSecretFile == "" {
 		return failf(ExitUsage, "provider update requires at least one changed field")
 	}
 	client, _, err := authenticatedClient(st, ios, flags)

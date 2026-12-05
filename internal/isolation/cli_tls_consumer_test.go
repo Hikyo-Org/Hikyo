@@ -299,7 +299,8 @@ hikyo_cli env list -o json`, "tls-consumer", helper, helperDir)
 	// An actual consumer must preserve legacy pins and require deliberate mode
 	// migration. Neither an omitted mode nor a changed key can enable CA trust.
 	run(cli.ExitOK, "context", "delete", "--instance", "ci")
-	legacy := cli.TrustBundle{Name: "ci", Origin: srv.URL, SPKIPin: cli.SPKIFingerprint(first.Leaf)}
+	// The leaf is classical, which only the compat profile admits (DEC-23).
+	legacy := cli.TrustBundle{Name: "ci", Origin: srv.URL, SPKIPin: cli.SPKIFingerprint(first.Leaf), TLSProfile: "compat"}
 	writeBundle(legacy)
 	run(cli.ExitOK, contextArgs...)
 	certificate.Store(first)

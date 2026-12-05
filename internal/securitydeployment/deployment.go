@@ -239,6 +239,10 @@ func Validate(c Config) error {
 // coordinator's own executable that the adapters apply to their host programs.
 func RequireInstalledExecutable(path string) error { return installedAuthority(path, true, false) }
 
+// RequirePrivateFile holds a coordinator input to the rule for the Compose
+// environment file: root-installed, mode 0600.
+func RequirePrivateFile(path string) error { return installedAuthority(path, false, true) }
+
 func New(c Config) (*Executor, error) {
 	if err := Validate(c); err != nil {
 		return nil, err

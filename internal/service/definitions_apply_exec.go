@@ -826,28 +826,28 @@ func (s *Definitions) confirmWidenings(ctx context.Context, r store.Repos, az *a
 		union := nameCreated(union, created)
 		switch {
 		case len(moves) == 1 && len(envGains) == 0:
-			return moveWideningError(ctx, az, caller.Principal, scope, moves[0].id, nameCreated(moves[0].gains, created))
+			return moveWideningError(ctx, az, caller, scope, moves[0].id, nameCreated(moves[0].gains, created))
 		case len(moves) == 0 && causers == 1:
 			for _, c := range changes {
 				if len(c.gained) > 0 {
-					return c.refusal(ctx, az, caller.Principal, union)
+					return c.refusal(ctx, az, caller, union)
 				}
 			}
 		}
-		return planWideningError(ctx, az, caller.Principal, scope, union)
+		return planWideningError(ctx, az, caller, scope, union)
 	}
 	want := slices.Clone(confirmed)
 	slices.Sort(want)
 	if !slices.Equal(slices.Compact(want), gainedPrincipals(union)) {
 		return refuse()
 	}
-	if ok, err := mayConfirmWidening(ctx, az, caller.Principal, scope); err != nil {
+	if ok, err := mayConfirmWidening(ctx, az, caller, scope); err != nil {
 		return err
 	} else if !ok {
 		return refuse()
 	}
 	for _, m := range moves {
-		if err := confirmMoveWidening(ctx, r, az, p, caller.Principal, scope, m.id, m.from, m.to, m.gains, gainedPrincipals(m.gains)); err != nil {
+		if err := confirmMoveWidening(ctx, r, az, p, caller, scope, m.id, m.from, m.to, m.gains, gainedPrincipals(m.gains)); err != nil {
 			return err
 		}
 	}

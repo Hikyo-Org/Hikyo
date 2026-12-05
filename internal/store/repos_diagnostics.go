@@ -19,7 +19,7 @@ func (r sqliteRetention) Diagnostics(ctx context.Context, p authz.Proof, now tim
 	if err != nil {
 		return OpsMetadata{}, err
 	}
-	out := OpsMetadata{EscrowInstanceID: row.EscrowInstanceID, EscrowIncarnation: row.EscrowIncarnation, EscrowRootEpoch: row.EscrowRootEpoch, RootEpoch: row.RootEpoch, RootWrappers: row.RootWrappers, RetiringScopes: row.RetiringScopes, PinsExpired: row.PinsExpired, PinsDay: row.PinsDay, PinsWeek: row.PinsWeek, PinsMonth: row.PinsMonth}
+	out := OpsMetadata{EscrowInstanceID: row.EscrowInstanceID, EscrowIncarnation: row.EscrowIncarnation, EscrowRootEpoch: row.EscrowRootEpoch, RootEpoch: row.RootEpoch, RootWrappers: row.RootWrappers, RetiringScopes: row.RetiringScopes, PinsExpired: row.PinsExpired, PinsDay: row.PinsDay, PinsWeek: row.PinsWeek, PinsMonth: row.PinsMonth, PairingV1Live: row.PairingV1Live}
 	if row.EscrowVerifiedAt.Valid {
 		out.EscrowVerifiedAt, err = parseTime("ops diagnostics", "escrow", row.EscrowVerifiedAt.String)
 		if err != nil {
@@ -55,7 +55,7 @@ func (r pgRetention) Diagnostics(ctx context.Context, p authz.Proof, now time.Ti
 	if err != nil {
 		return OpsMetadata{}, err
 	}
-	out := OpsMetadata{EscrowInstanceID: row.EscrowInstanceID, EscrowIncarnation: row.EscrowIncarnation, EscrowRootEpoch: row.EscrowRootEpoch, RootEpoch: row.RootEpoch, RootWrappers: row.RootWrappers, RetiringScopes: row.RetiringScopes, PinsExpired: row.PinsExpired, PinsDay: row.PinsDay, PinsWeek: row.PinsWeek, PinsMonth: row.PinsMonth}
+	out := OpsMetadata{EscrowInstanceID: row.EscrowInstanceID, EscrowIncarnation: row.EscrowIncarnation, EscrowRootEpoch: row.EscrowRootEpoch, RootEpoch: row.RootEpoch, RootWrappers: row.RootWrappers, RetiringScopes: row.RetiringScopes, PinsExpired: row.PinsExpired, PinsDay: row.PinsDay, PinsWeek: row.PinsWeek, PinsMonth: row.PinsMonth, PairingV1Live: row.PairingV1Live}
 	if row.EscrowVerifiedAt.Valid {
 		out.EscrowVerifiedAt = row.EscrowVerifiedAt.Time.UTC()
 	}

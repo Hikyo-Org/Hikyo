@@ -101,7 +101,9 @@ var SpecYAML []byte
 // Revision 21 also adds member access rules over all projects (#1446): the
 // `project_mode` of a rule's `where`. A create with `project_mode` `all` lists
 // exactly the organisation's current projects (owner decision R2).
-// Revision 22 binds a rule's environment selectors by name (#1447): the
+// Revision 22 adds pairing protocol v2: the single-request redemption of an
+// invitation and the response proof of a paired directory answer (#1130).
+// Revision 22 also binds a rule's environment selectors by name (#1447): the
 // `names` of a rule's environment axis, a rule's `fault`, the
 // `confirm_widening` of an environment create, clone and rename, and the
 // environment DELETE's `confirm_widening` query parameter with its 400 for a

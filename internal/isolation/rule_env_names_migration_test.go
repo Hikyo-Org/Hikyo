@@ -18,7 +18,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/testutil/reflectx"
 )
 
-// Migration 00102 (#1447, owner decision 2026-11-26 option (c)) moves
+// Migration 00104 (#1447, owner decision 2026-11-26 option (c)) moves
 // environment items from ids to names. Each rule must reach exactly what it
 // reached before: consistent rules convert in place, others split per project
 // (audited with the old and new ids), and undecidable ones fail closed.
@@ -62,7 +62,7 @@ func TestRuleEnvNamesMigrationPostgres(t *testing.T) {
 	testRuleEnvNamesMigration(t, envNamesMigrationDB(t, store.EnginePostgres))
 }
 
-// TestRuleEnvNamesMigrationShapeProjectList pins the Go constants 00102
+// TestRuleEnvNamesMigrationShapeProjectList pins the Go constants 00104
 // hard-codes on both engines: the whole-project capabilities
 // (domain.ShapeProject), the capabilities other than See that keys may not
 // narrow (domain.ShapeEnv), and domain.MaxRuleItems. A capability gaining a
@@ -89,21 +89,21 @@ func TestRuleEnvNamesMigrationShapeProjectList(t *testing.T) {
 		"AND NOT (r.key_mode = 'only' AND r.capability <> '" + string(domain.CapRead) + "' AND NOT EXISTS",
 	}
 	for _, engine := range []string{"postgres", "sqlite"} {
-		raw, err := store.MigrationsFS.ReadFile("migrations/" + engine + "/00102_rule_env_names.sql")
+		raw, err := store.MigrationsFS.ReadFile("migrations/" + engine + "/00104_rule_env_names.sql")
 		if err != nil {
 			t.Fatal(err)
 		}
 		sql := string(raw)
 		for _, c := range clauses {
 			if n := strings.Count(sql, c); n != 1 {
-				t.Errorf("%s 00102 holds %q %d times, want once", engine, c, n)
+				t.Errorf("%s 00104 holds %q %d times, want once", engine, c, n)
 			}
 		}
 		if got := capLists.FindAllString(sql, -1); len(got) != 4 {
-			t.Errorf("%s 00102 names capabilities %d times (%v), want the 4 in the clauses above", engine, len(got), got)
+			t.Errorf("%s 00104 names capabilities %d times (%v), want the 4 in the clauses above", engine, len(got), got)
 		}
 		if m := itemCap.FindAllStringSubmatch(sql, -1); len(m) != 1 || m[0][1] != fmt.Sprint(domain.MaxRuleItems) {
-			t.Errorf("%s 00102 item caps %v, want one of %d (domain.MaxRuleItems)", engine, m, domain.MaxRuleItems)
+			t.Errorf("%s 00104 item caps %v, want one of %d (domain.MaxRuleItems)", engine, m, domain.MaxRuleItems)
 		}
 	}
 }
@@ -310,7 +310,7 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 				item("rul_big_"+id, "rul_big", "env", project, id, ""))
 		}
 	}
-	// Fail closed: rules that did not validate before 00102 for a reason a
+	// Fail closed: rules that did not validate before 00104 for a reason a
 	// split lifts. Each names a/prod only (except or only), so it splits, and
 	// a part without the fault would validate and go live:
 	//   rul_dupp names a twice (two live a parts);
@@ -417,7 +417,7 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 	if n := db.count(`SELECT COUNT(*) FROM rule_items WHERE id = 'rul_gone_e1'`); n != 1 {
 		t.Fatalf("the gone-environment item was not seeded: %d", n)
 	}
-	// The 99/102 recovery boundary: bound to schema 99, recovery cannot read
+	// The 99/104 recovery boundary: bound to schema 99, recovery cannot read
 	// id-bound environment items as names, so those rules fail closed while
 	// a rule without environment items still reads.
 	stmts = rule("rul_plain", "usr_plain", "read", "only", "all", "all")
@@ -436,7 +436,7 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 			t.Fatalf("schema 99 recovery read id-bound environment rules of %s as %+v, %v; want none (fail closed)", p, got, err)
 		}
 	}
-	if err := migrate.RunUpTo(ctx, db.cfg, 102); err != nil {
+	if err := migrate.RunUpTo(ctx, db.cfg, 104); err != nil {
 		t.Fatal(err)
 	}
 
@@ -496,22 +496,22 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 		{"usr_fe", domain.CapEdit, &domain.RuleKey{ID: "key_svc", Folder: "svc/"}, []domain.EnvID{"env_a_prod"}, nil},
 	} {
 		if got := reached(c.principal, c.capability, c.key); !slices.Equal(got, c.want) {
-			t.Errorf("%s reaches %v after 00102, want %v as before", c.principal, got, c.want)
+			t.Errorf("%s reaches %v after 00104, want %v as before", c.principal, got, c.want)
 		}
 		if got := reachedProjects(c.principal, c.capability, c.key); !slices.Equal(got, c.projects) {
-			t.Errorf("%s reaches projects %v whole after 00102, want %v as before", c.principal, got, c.projects)
+			t.Errorf("%s reaches projects %v whole after 00104, want %v as before", c.principal, got, c.projects)
 		}
 	}
 
-	at102 := db.historical(102)
+	at104 := db.historical(104)
 	for _, p := range []domain.PrincipalID{"usr_plain", "usr_cons", "usr_only", "usr_exc", "usr_fr"} {
 		want, err := db.rules.Rules(ctx, p)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := at102.Rules(ctx, p)
+		got, err := at104.Rules(ctx, p)
 		if err != nil || len(want) == 0 || !reflectx.Equal(got, want) {
-			t.Errorf("schema 102 recovery of %s = %+v, %v; want the current resolver's %+v", p, got, err, want)
+			t.Errorf("schema 104 recovery of %s = %+v, %v; want the current resolver's %+v", p, got, err, want)
 		}
 	}
 
@@ -522,10 +522,10 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 	for _, e := range bigEnvs {
 		scope := domain.Scope{Org: "org_en", Project: e.Project, Env: e.ID}
 		if slices.ContainsFunc(bigRules, func(r domain.Rule) bool { return r.Reaches(domain.CapRead, domain.LevelEnv, scope, nil) }) {
-			t.Errorf("usr_big reaches %s after 00102; it reached nothing before", e.ID)
+			t.Errorf("usr_big reaches %s after 00104; it reached nothing before", e.ID)
 		}
 	}
-	// The rules that did not validate before 00102: one faulted row each,
+	// The rules that did not validate before 00104: one faulted row each,
 	// no split, audited, reaching nothing.
 	otherKey := &domain.RuleKey{ID: "key_other", Folder: "other/"}
 	const invalid = "Disabled by the upgrade to environment names: it did not form a valid rule before the upgrade, so it reached nothing. It reaches no environment; revoke it and create it again."
@@ -541,7 +541,7 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 		{"rul_wide", "usr_wide", domain.CapRead}, {"rul_nemp", "usr_nemp", domain.CapRead},
 	} {
 		if n := db.count(`SELECT COUNT(*) FROM rules WHERE principal_id = '` + c.principal + `'`); n != 1 {
-			t.Errorf("%s holds %d rules after 00102, want its one faulted rule", c.principal, n)
+			t.Errorf("%s holds %d rules after 00104, want its one faulted rule", c.principal, n)
 		}
 		if n := db.count(`SELECT COUNT(*) FROM rules WHERE id = '` + c.id + `' AND env_mode = 'only' AND env_fault = '` + invalid + `'`); n != 1 {
 			t.Errorf("%s is not faulted as invalid before the upgrade", c.id)
@@ -572,7 +572,7 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 			scope := domain.Scope{Org: "org_en", Project: e.Project, Env: e.ID}
 			for _, key := range []*domain.RuleKey{nil, otherKey} {
 				if slices.ContainsFunc(rules, func(r domain.Rule) bool { return r.Reaches(c.capability, domain.LevelEnv, scope, key) }) {
-					t.Errorf("%s reaches %s after 00102; it reached nothing before", c.id, e.ID)
+					t.Errorf("%s reaches %s after 00104; it reached nothing before", c.id, e.ID)
 				}
 			}
 		}
@@ -582,7 +582,7 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 		t.Errorf("usr_b500 holds %d live rules, want 1", n)
 	}
 	if got, want := reached("usr_b500", domain.CapRead, otherKey), []domain.EnvID{"env_a_prod", "env_b_prod"}; !slices.Equal(got, want) {
-		t.Errorf("usr_b500 reaches %v after 00102, want %v as before", got, want)
+		t.Errorf("usr_b500 reaches %v after 00104, want %v as before", got, want)
 	}
 	var wide struct {
 		EnvItems int      `json:"env_items"`
@@ -724,7 +724,7 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 		const fault = "Disabled by the upgrade to environment names: its permission needs whole projects but it names environments, so it reached nothing. It reaches no environment; revoke it and create it again."
 		principal := "usr_" + strings.TrimPrefix(id, "rul_")
 		if n := db.count(`SELECT COUNT(*) FROM rules WHERE principal_id = '` + principal + `'`); n != 1 {
-			t.Errorf("%s holds %d rules after 00102, want its one faulted rule", principal, n)
+			t.Errorf("%s holds %d rules after 00104, want its one faulted rule", principal, n)
 		}
 		if got := db.text(`SELECT env_fault FROM rules WHERE id = '` + id + `' AND env_mode = 'only'`); got != fault {
 			t.Errorf("%s fault = %q, want %q", id, got, fault)
@@ -792,9 +792,9 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 			t.Errorf("migration event %s %s: %v", row.typ, row.objectID, err)
 		}
 	}
-	// Nothing can match environments by id after 00102.
+	// Nothing can match environments by id after 00104.
 	if err := db.exec(`SELECT env_id FROM rule_items`); err == nil {
-		t.Error("rule_items.env_id survived 00102")
+		t.Error("rule_items.env_id survived 00104")
 	}
 }
 
@@ -884,7 +884,7 @@ func testRuleEnvNamesMigrationKeepsDelegatedRevoke(t *testing.T, cfg store.Confi
 		`INSERT INTO rule_items (id, rule_id, org_id, axis, project_id, env_id, key_id, folder_path) VALUES ('rli_rv_pb', 'rul_rvdiff', 'org_rv', 'project', 'prj_rvb', NULL, NULL, NULL)`,
 		`INSERT INTO rule_items (id, rule_id, org_id, axis, project_id, env_id, key_id, folder_path) VALUES ('rli_rv_ea', 'rul_rvdiff', 'org_rv', 'env', 'prj_rva', 'env_rva_dev', NULL, NULL)`,
 		`INSERT INTO rule_items (id, rule_id, org_id, axis, project_id, env_id, key_id, folder_path) VALUES ('rli_rv_eb', 'rul_rvdiff', 'org_rv', 'env', 'prj_rvb', 'env_rvb_prod', NULL, NULL)`,
-		// rul_rvorph names prod in rvb but no project: 00102 faults it and
+		// rul_rvorph names prod in rvb but no project: 00104 faults it and
 		// deletes its environment item, and it must still be revocable.
 		`INSERT INTO rules (id, principal_id, capability, org_id, project_mode, env_mode, key_mode, created_by, created_at) VALUES ('rul_rvorph', 'usr_rvtarget', 'read', 'org_rv', 'only', 'only', 'all', 'usr_rvmgr', ` + at + `)`,
 		`INSERT INTO rule_items (id, rule_id, org_id, axis, project_id, env_id, key_id, folder_path) VALUES ('rli_rv_ob', 'rul_rvorph', 'org_rv', 'env', 'prj_rvb', 'env_rvb_prod', NULL, NULL)`,
@@ -894,7 +894,7 @@ func testRuleEnvNamesMigrationKeepsDelegatedRevoke(t *testing.T, cfg store.Confi
 			t.Fatalf("seed %d %s: %v", i, stmt, err)
 		}
 	}
-	if err := migrate.RunUpTo(ctx, cfg, 102); err != nil {
+	if err := migrate.RunUpTo(ctx, cfg, 104); err != nil {
 		t.Fatal(err)
 	}
 	lit := func(col string) string {

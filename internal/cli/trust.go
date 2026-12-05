@@ -24,6 +24,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/localsocket"
 	"github.com/Hikyo-Org/hikyo/internal/securefile"
+	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
 // The local trust store (api-cli-surface ADR § Context model).
@@ -57,6 +58,7 @@ type (
 const (
 	TLSModeSPKI     = clienttrust.ModeSPKI
 	TLSModeSystemCA = clienttrust.ModeSystemCA
+	TLSModePQCA     = clienttrust.ModePQCA
 )
 
 // TrustEntry records the canonical origin and verification policy captured
@@ -78,6 +80,8 @@ type TrustEntry struct {
 	// identity-free TCP listener. Its directory and socket are euid-owned 0700
 	// and 0600, and both peers verify the other's kernel-reported UID.
 	CLISocket string `json:"cli_socket,omitempty"`
+	// CAPEM is the ML-DSA-65 anchor bundle of pq-ca trust (DEC-23).
+	CAPEM string `json:"ca_pem,omitempty"`
 	// TLSProfile selects the key-exchange policy for this HTTPS origin (#1127):
 	// omitted or "compat" is today's behavior; "strict" requires TLS 1.3 and the
 	// hybrid X25519MLKEM768 group and fails before the bearer leaves the process.
@@ -95,6 +99,7 @@ type TrustBundle struct {
 	Origin    string  `json:"origin"`
 	SPKIPin   string  `json:"spki_pin,omitempty"`
 	TLSMode   TLSMode `json:"tls_mode,omitempty"`
+	CAPEM     string  `json:"ca_pem,omitempty"`
 	CLISocket string  `json:"cli_socket,omitempty"`
 	// TLSProfile is carried into the entry unchanged; see TrustEntry.TLSProfile.
 	TLSProfile TLSProfile `json:"tls_profile,omitempty"`
@@ -207,7 +212,7 @@ func validateTrustEntry(name string, entry TrustEntry) error {
 		return err
 	}
 	if strings.HasPrefix(origin, "https://") {
-		if entry.TLSMode == TLSModeSystemCA {
+		if entry.TLSMode == TLSModeSystemCA || entry.TLSMode == TLSModePQCA {
 			return nil
 		}
 		if entry.CLISocket != "" {
@@ -234,7 +239,7 @@ func validateTrustEntry(name string, entry TrustEntry) error {
 }
 
 func samePolicy(a, b TrustEntry) bool {
-	return effectiveTLSMode(a) == effectiveTLSMode(b) && a.SPKIPin == b.SPKIPin && a.CLISocket == b.CLISocket && effectiveTLSProfile(a) == effectiveTLSProfile(b)
+	return effectiveTLSMode(a) == effectiveTLSMode(b) && a.SPKIPin == b.SPKIPin && clienttrust.SameAnchors(a.CAPEM, b.CAPEM) && a.CLISocket == b.CLISocket && effectiveTLSProfile(a) == effectiveTLSProfile(b)
 }
 
 // effectiveTLSProfile makes an omitted profile and an explicit compat equivalent.
@@ -248,7 +253,7 @@ func effectiveTLSMode(entry TrustEntry) TLSMode {
 }
 
 func validateTLSMode(entry TrustEntry) error {
-	return clienttrust.Policy{Origin: entry.Origin, Mode: entry.TLSMode, Profile: entry.TLSProfile, SPKIPin: entry.SPKIPin, CLISocket: entry.CLISocket}.Validate()
+	return clienttrust.Policy{Origin: entry.Origin, Mode: entry.TLSMode, Profile: entry.TLSProfile, SPKIPin: entry.SPKIPin, CAPEM: entry.CAPEM, CLISocket: entry.CLISocket}.Validate()
 }
 
 func validateCredentialTransport(entry TrustEntry) error {
@@ -319,7 +324,7 @@ func (s *TrustStore) Put(e TrustEntry) error {
 		}
 	}
 	if prior, ok := entries[e.Name]; ok {
-		if prior.Origin != e.Origin || effectiveTLSMode(prior) != effectiveTLSMode(e) || prior.SPKIPin != e.SPKIPin || prior.CLISocket != e.CLISocket || effectiveTLSProfile(prior) != effectiveTLSProfile(e) {
+		if prior.Origin != e.Origin || effectiveTLSMode(prior) != effectiveTLSMode(e) || prior.SPKIPin != e.SPKIPin || !clienttrust.SameAnchors(prior.CAPEM, e.CAPEM) || prior.CLISocket != e.CLISocket || effectiveTLSProfile(prior) != effectiveTLSProfile(e) {
 			return failf(ExitRefused,
 				"instance %q is already established with a different identity\n"+
 					"  recorded: %s (mode %s, pin %s)\n"+
@@ -369,8 +374,41 @@ func CanonicalOrigin(raw string) (string, error) { return clienttrust.CanonicalO
 // SPKIFingerprint is base64(sha256(SubjectPublicKeyInfo)); see clienttrust.
 func SPKIFingerprint(cert *x509.Certificate) string { return clienttrust.SPKIFingerprint(cert) }
 
-func inspectTLSIdentity(parent context.Context, origin string, timeout time.Duration, trustMode TLSMode) (string, error) {
-	return clienttrust.InspectIdentity(parent, origin, timeout, trustMode)
+func inspectTLSIdentity(parent context.Context, origin string, timeout time.Duration, trustMode TLSMode, profile TLSProfile) (string, error) {
+	return clienttrust.InspectIdentity(parent, origin, timeout, trustMode, profile)
+}
+
+// newEntryProfile is the profile a trust entry is written with. An explicit
+// choice wins. An origin already established keeps what it records, so an
+// existing install is never flipped. A new HTTPS origin is written strict
+// (#1127, DEC-05 amended): the choice is persisted here, not inferred later.
+func newEntryProfile(store *TrustStore, entry TrustEntry) (TLSProfile, error) {
+	if entry.TLSProfile != "" || !strings.HasPrefix(entry.Origin, "https://") {
+		return entry.TLSProfile, nil
+	}
+	entries, err := store.Load()
+	if err != nil {
+		return "", err
+	}
+	if prior, ok := entries[entry.Name]; ok && sameOrigin(prior.Origin, entry.Origin) {
+		return prior.TLSProfile, nil
+	}
+	// Entries for one origin may disagree. Map order must not pick: the
+	// strictest recorded wins, then an explicit compat over an unrecorded one.
+	established, recorded := false, TLSProfile("")
+	for _, prior := range entries {
+		if !sameOrigin(prior.Origin, entry.Origin) {
+			continue
+		}
+		established = true
+		if prior.TLSProfile == TLSProfile(tlspolicy.ProfileStrict) || recorded == "" {
+			recorded = prior.TLSProfile
+		}
+	}
+	if established {
+		return recorded, nil
+	}
+	return TLSProfile(tlspolicy.ProfileStrict), nil
 }
 
 func shortPin(pin string) string { return clienttrust.ShortPin(pin) }

@@ -23,7 +23,7 @@ it('decodes actual generated QR pixels with the portable decoder', async () => {
   expect(await decodeQrPixels(new Uint8ClampedArray(100 * 100 * 4).fill(255), 100, 100)).toBeNull();
 });
 
-it.each(['https://unrelated.example', 'not-an-invitation', 'a'.repeat(8_193), btoa('{"version":1}'), btoa(JSON.stringify({ version: 1, id: 'id', origin: 'http://unsafe.example', spki_pin: pairingSample.pin, capability: 'hik_1_hc_publicFixture', expires_at: '2099-01-01T00:00:00Z' }))])('rejects malformed or unrelated invitation input', (value) => {
+it.each(['https://unrelated.example', 'not-an-invitation', 'a'.repeat(8_193), btoa('{"version":2}'), btoa(JSON.stringify({ version: 2, id: 'id', origin: 'http://unsafe.example', spki_pin: pairingSample.pin, capability: 'hik_1_hc_publicFixture', expires_at: '2099-01-01T00:00:00Z' }))])('rejects malformed or unrelated invitation input', (value) => {
   expect(readPairingInvitation(value)).toBeNull();
 });
 

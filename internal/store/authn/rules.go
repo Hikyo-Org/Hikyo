@@ -62,7 +62,7 @@ type ruleRow struct {
 const ruleProjectAll = "all"
 
 // ruleAxisLegacyEnv is how a historical recovery reads an environment item
-// naming one environment id (source schemas before 102): an unknown axis, so
+// naming one environment id (source schemas before 104): an unknown axis, so
 // its rule is dropped (fails closed) rather than guessed by name.
 const ruleAxisLegacyEnv = "legacy-env"
 
@@ -771,7 +771,7 @@ type RuleLine struct {
 	Items         []StoredRuleItem
 	OtherProjects bool
 	// Fault is the manager-facing reason the upgrade to environment names
-	// disabled the rule (migration 00102); such a rule reaches nothing.
+	// disabled the rule (migration 00104); such a rule reaches nothing.
 	Fault string
 }
 

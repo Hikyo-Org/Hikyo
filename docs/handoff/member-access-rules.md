@@ -248,7 +248,7 @@ Branch `feat/1446-all-projects-rules`. The decision is recorded in the ADR's
 Branch `feat/1447-env-name-binding`. The decisions are recorded in the ADR's
 [Owner decisions, 2026-11-26](../adr/member-access-rules.md#owner-decisions-2026-11-26).
 
-- **Storage (migration 00102, both engines).** `rule_items.env_name` replaces
+- **Storage (migration 00104, both engines).** `rule_items.env_name` replaces
   `env_id`; name items carry no project. `rules.env_fault` holds the
   manager-facing reason of a rule the upgrade disabled. The id columns and
   every id-matching query are gone.
@@ -272,9 +272,9 @@ Branch `feat/1447-env-name-binding`. The decisions are recorded in the ADR's
   no environment and carry `env_fault`, audited as `rule.disabled` with the
   removed `env_mode`, `env_ids` and `env_names` (each the first 1,000 in
   byte order) and `env_items` (the full count). Every rejection is
-  tabulated under "00102 and pre-upgrade validity" below. Tests:
+  tabulated under "00104 and pre-upgrade validity" below. Tests:
   `TestRuleEnvNamesMigrationSQLite` and `TestRuleEnvNamesMigrationPostgres`,
-  including the 99/102 recovery boundary;
+  including the 99/104 recovery boundary;
   `TestRuleEnvNamesMigrationShapeProjectList` pins the migration's
   whole-project and pin capability lists to `domain`, and its item cap to
   `domain.MaxRuleItems`. A faulted rule
@@ -399,7 +399,7 @@ Branch `feat/1447-env-name-binding`. The decisions are recorded in the ADR's
   admits anything an exact check would refuse. The ADR sanctions both
   (owner, 2026-11-28; ADR "Names are stored and matched" and "Migration, option
   (c)").
-  - The upgrade's per-project split (00102) does not check the 1,000-rule
+  - The upgrade's per-project split (00104) does not check the 1,000-rule
     `MaxRulesPerOrg` cap, so an org can exceed it after the upgrade; new
     creates are refused until rules are removed.
   - A rule-authorized check binds names within the chain's project
@@ -412,13 +412,13 @@ Branch `feat/1447-env-name-binding`. The decisions are recorded in the ADR's
   (`TestRuleCreateRefusalDoesNotProbeEnvironmentIDs`). The missing-scope decoy
   runs the same per-project environment read a refusal does.
 
-### 00102 and pre-upgrade validity
+### 00104 and pre-upgrade validity
 
-A row that failed base validation reached nothing, so 00102 must not let a
+A row that failed base validation reached nothing, so 00104 must not let a
 split part or a converted row validate. Sources are at the merge base
 `2dd3f0c19`: `internal/domain/rule.go` (R) and `internal/store/authn/rules.go`
 (L). Fault clauses are in the `env_fault` statements of both engines'
-00102. "Holds" means the defect survives in every split part and in the
+00104. "Holds" means the defect survives in every split part and in the
 converted or unchanged row. Two facts carry most proofs:
 
 - Split parts copy `org_id`, `principal_id` and `capability`.
@@ -430,7 +430,7 @@ converted or unchanged row. Two facts carry most proofs:
 Seeds are in `testRuleEnvNamesMigration`. Every mutant failed on both
 engines with rc=1 and was restored.
 
-| Source | Rejection | 00102 disposition | Seed | Mutant |
+| Source | Rejection | 00104 disposition | Seed | Mutant |
 |---|---|---|---|---|
 | R:194 | org empty | Holds: copied to every part | none | n/a |
 | R:198 | capability not held on rules | Holds: copied; `ruleShapes` unchanged | none | n/a |

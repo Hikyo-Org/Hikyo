@@ -168,6 +168,11 @@ var cryptoPrimitiveImporters = map[string]bool{
 	// internal/crypto/backup imports no primitive of its own: the age
 	// container is the whole of its cryptography (#76), so it stays off this
 	// list and appears only on the age allowlist below.
+	// The encrypted-webhook version 3 pre-shared key layer (#1128, DEC-25):
+	// HKDF-SHA256, XChaCha20-Poly1305 and HMAC-SHA256 over a webhook message.
+	// It holds no envelope keys, and a receiver links this package without the
+	// rest of internal/crypto.
+	module + "/internal/crypto/webhookenvelope": true,
 }
 
 var cryptoPrimitivePrefixes = []string{

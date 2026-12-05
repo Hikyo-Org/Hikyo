@@ -1,4 +1,4 @@
-[
+        [
   {
     "engine": "postgres",
     "name": "AdapterHealthCounts",
@@ -143,7 +143,7 @@
     "engine": "postgres",
     "name": "BindRemotePairedConnection",
     "annotation": "authn-resolution",
-    "hash": "ae948c4073f10b4cb9e67880901e18b9035687eb1c8f3e11a3b156c5c6a5634c",
+    "hash": "45fafc0e9829fb896a57bc21750fc6ded007db6ece11ce69b2626be5344a223a",
     "reason": "Enrollment permanently marks this connection proof-bound; ordinary bearer resolution must reject it."
   },
   {
@@ -214,10 +214,10 @@
   },
   {
     "engine": "postgres",
-    "name": "ClaimRemotePairingAttempt",
+    "name": "ClaimRemotePairingCode",
     "annotation": "authn-resolution",
-    "hash": "791b9c8419061eb08cd51c34d7885c555ab3c76764da904987942233616341d9",
-    "reason": "Each valid capability admits at most eight expensive PAKE attempts across all nodes."
+    "hash": "48ef9cf6a079e1f4851a5995b83f056a46fca7aea631c85ea700872bcd7b35a0",
+    "reason": "A pairing code opens at most one invitation, ever; the verifier of a 256-bit random value is not reversible."
   },
   {
     "engine": "postgres",
@@ -247,10 +247,24 @@
   },
   {
     "engine": "postgres",
+    "name": "ClearDeadRemotePairedKeys",
+    "annotation": "authn-resolution",
+    "hash": "8dcb4bd744d048fb921f63386888aa9383dccadeee6e6e63f9359f5a7b833efb",
+    "reason": "A connection that expired or predates the credential epoch never authenticates again, so its sealed pairing key is destroyed."
+  },
+  {
+    "engine": "postgres",
     "name": "ClearPersonalSuspensionForOwner",
     "annotation": "authn-resolution",
     "hash": "c1d7f6cd5b19defe34822926e49f38d64a2329316f816e59e40344be56a806fe",
     "reason": "Release clears the retention suspension of the released principal's own personal values in the same transaction, so a clock started before containment cannot expire a value after release; it touches no ciphertext, leaves a privacy-restricted owner's clock running and clears nothing while the principal is contained."
+  },
+  {
+    "engine": "postgres",
+    "name": "ClearRemotePairedKey",
+    "annotation": "authn-resolution",
+    "hash": "e03bbf69fbaf5888ec16ad0c86e9adce0db3d0c78d7f4d41fe9500006a8118ef",
+    "reason": "Revocation destroys the sealed pairing key in the same transaction; a revoked connection never authenticates again."
   },
   {
     "engine": "postgres",
@@ -334,13 +348,6 @@
     "annotation": "authn-resolution",
     "hash": "fa06314989b112a991ef6fb1d21667a7d6c354fa07bdde2e1afc941c097e74a5",
     "reason": "A verified signup bearer is CAS-consumed by its row id and verifier inside the account-creation transaction."
-  },
-  {
-    "engine": "postgres",
-    "name": "ConsumeRemotePairingExchange",
-    "annotation": "authn-resolution",
-    "hash": "fcb239e1b5c70d96cc8d828dad3fb63e22c43d7995bde26adf570dd76ca263a6",
-    "reason": "Exchanges can be consumed once even when two nodes receive the same finish concurrently."
   },
   {
     "engine": "postgres",
@@ -571,6 +578,13 @@
   },
   {
     "engine": "postgres",
+    "name": "CoordinationTransportPolicy",
+    "annotation": "instance-scoped",
+    "hash": "8c4603acca1eb298be5f746597cc4a49f06a8100b0a0bf8c459cbf4fe223c67c",
+    "reason": "Instance-owned TLS install default (#1127). Boot read before any principal exists; singleton instance_identity row, no tenant data access."
+  },
+  {
+    "engine": "postgres",
     "name": "CoordinationUpsertNode",
     "annotation": "instance-scoped",
     "hash": "b6bc557dc401fe4db3b1b56726086f84500654f39e337e61c2f7db946ddca40f",
@@ -640,6 +654,13 @@
   },
   {
     "engine": "postgres",
+    "name": "CountInstanceAdminsWithTOTP",
+    "annotation": "authn-resolution",
+    "hash": "d239c32f134daada40772a1b9e4328891786176bed613ceb56222400c8f064c5",
+    "reason": "enforcement may only be switched on while an instance admin can step up"
+  },
+  {
+    "engine": "postgres",
     "name": "CountLiveMachineCredentials",
     "annotation": "authn-resolution",
     "hash": "26b1f388f751e68601c053d52e386f6ad45b35e4f6d63089a7b9d19918c8cb11"
@@ -656,13 +677,6 @@
     "annotation": "authn-resolution",
     "hash": "a0449a38adcbb325b3ac7daade83b25b5e27580aed21819b72f1d5460ecdc596",
     "reason": "The send charges the per-organisation pending cap after authorizing manage-members at that org."
-  },
-  {
-    "engine": "postgres",
-    "name": "CountLiveRemotePairingExchanges",
-    "annotation": "authn-resolution",
-    "hash": "23f6b6b0afefb41caa48a640f309546cc05c82f3de4bb804301aa7b87f4874fb",
-    "reason": "Bound outstanding PAKE sessions per invitation before expensive server state creation."
   },
   {
     "engine": "postgres",
@@ -694,6 +708,13 @@
     "name": "CountRegistrationPolicyOrgs",
     "annotation": "authn-resolution",
     "hash": "018a36bad45e957cd9930702110b890a8a4f58b1aa03ddab29ea7ee7cf14665e"
+  },
+  {
+    "engine": "postgres",
+    "name": "CountRemotePairingCodeClaims",
+    "annotation": "authn-resolution",
+    "hash": "60997f04bbb1f9f2288d71b3e36decfa0152e387ca0668abaf9973f444f8d97c",
+    "reason": "An authorized requester refuses a code that already paired before spending a peer's invitation on it."
   },
   {
     "engine": "postgres",
@@ -747,6 +768,13 @@
   },
   {
     "engine": "postgres",
+    "name": "CountSessions",
+    "annotation": "authn-resolution",
+    "hash": "01c7d0dfd4aac1cb0f317cd19ac897c3b0927d1b28cd801f01bdfb150d4b3f0a",
+    "reason": "Local-host instance-wide session revocation records how many sessions it ended; the count carries no identifier or verifier."
+  },
+  {
+    "engine": "postgres",
     "name": "CreateInstanceConnection",
     "annotation": "authn-resolution",
     "hash": "1a70e3a5c50e697cb5afe3ae663b4b1ec3f66c6e6abbe7e2cf29af6ac6bb6f55"
@@ -778,13 +806,6 @@
   },
   {
     "engine": "postgres",
-    "name": "CreateRemotePairingExchange",
-    "annotation": "authn-resolution",
-    "hash": "b027cde468768aab2b3dceca6103b89090f4b1614f203c63720c98eeb11b32fc",
-    "reason": "Persist sealed PAKE exchange state so continuation works across server nodes."
-  },
-  {
-    "engine": "postgres",
     "name": "CreateRemotePairingInvite",
     "annotation": "authn-resolution",
     "hash": "3ea6a262994e3c344b12ba18b75467cf6b922d0be53de7567369fb5d4b1718dc",
@@ -794,7 +815,7 @@
     "engine": "postgres",
     "name": "CreateSelfConfigBinding",
     "annotation": "instance-scoped",
-    "hash": "6ccb4d6febf6ae248c7435ada48fa40017af5c7c374da550a38d5592629de1f1"
+    "hash": "13446c2395e88fe2190872df9fb77842d8dc0a0b0e9a9b82095514e24e973ac4"
   },
   {
     "engine": "postgres",
@@ -952,6 +973,13 @@
     "name": "DeleteReauthWindowsForEnvironment",
     "annotation": "authn-resolution",
     "hash": "b9467726d5d8eaed94a629f6c4eb9cf55e7124e385876c361ec38981cf4c8edc"
+  },
+  {
+    "engine": "postgres",
+    "name": "DeleteRecoveryCodesForAccount",
+    "annotation": "authn-resolution",
+    "hash": "00157445cdd02e54f96d6bc8e81e539d61f47b4beaff3c9d31945242e7a86b68",
+    "reason": "The local-host factor reset removes the one recovery batch of the account it has locked."
   },
   {
     "engine": "postgres",
@@ -1364,6 +1392,13 @@
   },
   {
     "engine": "postgres",
+    "name": "GetInstanceStepUp",
+    "annotation": "authn-resolution",
+    "hash": "e51a3a7c81a832a485afe41efa61716f57b8137ef6f19d1a4621e84223df497d",
+    "reason": "instance posture is read while resolving the session that may use instance authority"
+  },
+  {
+    "engine": "postgres",
     "name": "GetLastPruneSuccess",
     "annotation": "instance-scoped",
     "hash": "c7b306eee3ac685784898bc2e65b0689770d9298de994b4ba77fdeb09ee609d0"
@@ -1424,7 +1459,7 @@
     "engine": "postgres",
     "name": "GetOpsDiagnostics",
     "annotation": "instance-scoped",
-    "hash": "a802e9ed5095b702172266766e4e06b874a5533c361ae6482cbd8fadcb9f44c3"
+    "hash": "e309719bf940b4b871dfa54070eb7a114a9b3cb8ff784cfbab581b23ac7464c2"
   },
   {
     "engine": "postgres",
@@ -1639,13 +1674,13 @@
     "engine": "postgres",
     "name": "GetSessionByID",
     "annotation": "authn-resolution",
-    "hash": "4872e6ddf96138d802c36bf51c18435f715b1dbdbbc408ab41bd9800fd9fcab6"
+    "hash": "2990281500c4fcfae93efd0795a0c070f0e3e3e6109629294ce17018835b12cd"
   },
   {
     "engine": "postgres",
     "name": "GetSessionByVerifier",
     "annotation": "authn-resolution",
-    "hash": "13fb6148549fdc2965db4fac2d5611621f726922acb01b382adbbe9db1d7a516"
+    "hash": "d72687796bf1d0adc9c55e65be56acd441a8e2ff6e90d306ef67adb28a39b253"
   },
   {
     "engine": "postgres",
@@ -1946,7 +1981,7 @@
     "engine": "postgres",
     "name": "InsertSession",
     "annotation": "authn-resolution",
-    "hash": "cf377e8630114dcce04fcf9e97e3cf7ea4a439e9dd5ff7744ea5b2ccfaacbebf"
+    "hash": "87aa1b05badcb31540e0d3fb0d5321ba0cd3744292a675b9d4d0b54aa120396e"
   },
   {
     "engine": "postgres",
@@ -1977,6 +2012,13 @@
     "name": "InsertWorkspaceOrigin",
     "annotation": "authn-resolution",
     "hash": "c04f8bff9bd76160c6fdc5fb9edecf0e99747d75c73e08c3b31ea872ab3a3474"
+  },
+  {
+    "engine": "postgres",
+    "name": "InstallProfile",
+    "annotation": "instance-scoped",
+    "hash": "45506244a237e372156f5b3ef1bf11c5a83111104e2a2fa97c1680fe93f1798c",
+    "reason": "Boot reads the singleton install state before it serves any request; the row names no tenant and carries only a new-install flag and its stamp."
   },
   {
     "engine": "postgres",
@@ -2129,6 +2171,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ListHumanPrincipals",
+    "annotation": "authn-resolution",
+    "hash": "12b7092c3c1633bbfe7c5e260b02b23f64ce8599e47eb8e08f12f79c528ced95",
+    "reason": "Local-host instance-wide session revocation names no target, so it must enumerate every human principal; no network route reaches it."
+  },
+  {
+    "engine": "postgres",
     "name": "ListIncidentItems",
     "annotation": "authn-resolution",
     "hash": "59cb1582e25c856191082f4fa1198a2745c5f7d6edcffc6ca0a3b62b6d9a9a18",
@@ -2139,6 +2188,13 @@
     "name": "ListIndefiniteCredentials",
     "annotation": "authn-resolution",
     "hash": "0e965340fc4e261c20ca40cc54750b1d5216df7226054ce6325e26cff54ea297"
+  },
+  {
+    "engine": "postgres",
+    "name": "ListInstanceAdminPasskeys",
+    "annotation": "authn-resolution",
+    "hash": "146dd15a3318cf028f98e0933eee7f0f21bca264ff42d5292d8f96cb4c3f2936",
+    "reason": "enforcement may only be switched on while an instance admin can step up"
   },
   {
     "engine": "postgres",
@@ -2263,9 +2319,9 @@
   },
   {
     "engine": "postgres",
-    "name": "ListPairingExchangesForReencrypt",
+    "name": "ListPairedConnectionsForReencrypt",
     "annotation": "authn-resolution",
-    "hash": "7b44a3c1f2f2d8db47df476c5f8a899513309b86a72b55e3bf627f0e84b05ff5",
+    "hash": "808ff0063529ea1c6e02f298e4a504a85dadba39b185bb8e4e0d66a869f3b405",
     "reason": "Instance reencrypt authorization precedes this bounded ciphertext scan; the proof-gated repository verifies the exact transaction and operation."
   },
   {
@@ -2343,7 +2399,7 @@
     "name": "ListRemotePairingInvites",
     "annotation": "authn-resolution",
     "hash": "874125882105fab9c9aed392536543949642f5e2a6540ea3b83054da1bfd2048",
-    "reason": "Authorized instance custody listing returns metadata through its caller, never capability or PAKE records."
+    "reason": "Authorized instance custody listing returns metadata through its caller, never capability or code records."
   },
   {
     "engine": "postgres",
@@ -3075,13 +3131,6 @@
   },
   {
     "engine": "postgres",
-    "name": "PruneRemotePairingExchanges",
-    "annotation": "authn-resolution",
-    "hash": "5bdd6037c85c73fdceba737adff805202f7d1134245f43404d707a8dd4e1995e",
-    "reason": "Remove expired exchange secrets in bounded control-plane lifecycle work."
-  },
-  {
-    "engine": "postgres",
     "name": "PruneRemotePairingInvites",
     "annotation": "authn-resolution",
     "hash": "6a5e5fec22d9ba06ec826dccdf2b0fc5a998433162e7b98a4534a28b8c0c9695",
@@ -3269,9 +3318,9 @@
   },
   {
     "engine": "postgres",
-    "name": "ReencryptPairingExchanges",
+    "name": "ReencryptPairedConnections",
     "annotation": "authn-resolution",
-    "hash": "99f56384c951eceba6e6e75c506b55158056746fc5e8f22eeaa0c9784dd0f71a",
+    "hash": "2307a488826a46668de574a4a30c2c1e7c541660b9f93ca753da01db157a4578",
     "reason": "Instance reencrypt authorization precedes ciphertext replacement guarded by the old blob; no pairing consent or credential authority is widened."
   },
   {
@@ -3340,30 +3389,16 @@
   },
   {
     "engine": "postgres",
-    "name": "RemotePairingExchangeByID",
-    "annotation": "authn-resolution",
-    "hash": "ec1966b5ae8a64b3bf1e00b64a31b2e34c0f8017599bb348ee23534de62cb57e",
-    "reason": "Resolve bounded exchange state before atomic invitation consumption."
-  },
-  {
-    "engine": "postgres",
     "name": "RemotePairingInviteByCapability",
     "annotation": "authn-resolution",
     "hash": "c9dc14d7b8078ce65e77a394d5060391eea81bbf2f130cf3e7de9fadf4da076a",
-    "reason": "Resolve the unguessable invitation capability before invoking PAKE."
-  },
-  {
-    "engine": "postgres",
-    "name": "RemotePairingInviteByID",
-    "annotation": "authn-resolution",
-    "hash": "f3fe60c681859909c437cd5818960c21744d45c95a1f422d02ff2cc31c244fb5",
-    "reason": "Exchange continuation resolves its recorded invitation inside the consuming transaction."
+    "reason": "Resolve the unguessable invitation capability before touching sealed state."
   },
   {
     "engine": "postgres",
     "name": "RemotePairingMaxCredentialEpoch",
     "annotation": "authn-resolution",
-    "hash": "c0a5b387bb7a3f4f24245ac7cbe517f2cf7e00942dd0c06268ccb6c05bccbb6a",
+    "hash": "0f5c4f3466dcfc2e63357471200bca35a6ca825e0d8f698224bd6560d9731e36",
     "reason": "A restored archive cannot choose an epoch that reactivates a future-stamped pairing artifact."
   },
   {
@@ -3744,6 +3779,13 @@
   },
   {
     "engine": "postgres",
+    "name": "SetInstanceStepUp",
+    "annotation": "authn-resolution",
+    "hash": "5fcb94d4e1a1e931e0aa9db9892222a882d899defc7da0401d7e581ef939a78e",
+    "reason": "instance posture is written inside the proof-free local-host recovery verb"
+  },
+  {
+    "engine": "postgres",
     "name": "SetLastPruneSuccess",
     "annotation": "instance-scoped",
     "hash": "3b599545e7a9a08201f81a936d4fc5e367e48b10d92af38ffe32771bdcc54829"
@@ -3797,6 +3839,13 @@
     "annotation": "authn-resolution",
     "hash": "ce84ba5299809dec9f1ccbefd780f220eb3957913ba631cea12ed5092e7d1f55",
     "reason": "OAuth2 identity configuration and callback artifacts are instance-wide authentication resolution; service guards bind their provider, purpose, epoch and initiator before mutation."
+  },
+  {
+    "engine": "postgres",
+    "name": "StampSessionStepUp",
+    "annotation": "authn-resolution",
+    "hash": "62b6097c63db70f6b8aecb936b66ecd6bf05b1f6971e51ea856a4e154aeb5ebd",
+    "reason": "A step-up ceremony stamps only the one session it has just authenticated; the clock decides which of that session's own grants count."
   },
   {
     "engine": "postgres",
@@ -4097,7 +4146,7 @@
     "engine": "sqlite",
     "name": "BindRemotePairedConnection",
     "annotation": "authn-resolution",
-    "hash": "ae948c4073f10b4cb9e67880901e18b9035687eb1c8f3e11a3b156c5c6a5634c",
+    "hash": "45fafc0e9829fb896a57bc21750fc6ded007db6ece11ce69b2626be5344a223a",
     "reason": "Enrollment permanently marks this connection proof-bound; ordinary bearer resolution must reject it."
   },
   {
@@ -4161,10 +4210,10 @@
   },
   {
     "engine": "sqlite",
-    "name": "ClaimRemotePairingAttempt",
+    "name": "ClaimRemotePairingCode",
     "annotation": "authn-resolution",
-    "hash": "791b9c8419061eb08cd51c34d7885c555ab3c76764da904987942233616341d9",
-    "reason": "Each valid capability admits at most eight expensive PAKE attempts across all nodes."
+    "hash": "48ef9cf6a079e1f4851a5995b83f056a46fca7aea631c85ea700872bcd7b35a0",
+    "reason": "A pairing code opens at most one invitation, ever; the verifier of a 256-bit random value is not reversible."
   },
   {
     "engine": "sqlite",
@@ -4194,10 +4243,24 @@
   },
   {
     "engine": "sqlite",
+    "name": "ClearDeadRemotePairedKeys",
+    "annotation": "authn-resolution",
+    "hash": "676e943b064804b29770f1101019cda6143553612a67838a6c14b7a620394617",
+    "reason": "A connection that expired or predates the credential epoch never authenticates again, so its sealed pairing key is destroyed."
+  },
+  {
+    "engine": "sqlite",
     "name": "ClearPersonalSuspensionForOwner",
     "annotation": "authn-resolution",
     "hash": "c1d7f6cd5b19defe34822926e49f38d64a2329316f816e59e40344be56a806fe",
     "reason": "Release clears the retention suspension of the released principal's own personal values in the same transaction, so a clock started before containment cannot expire a value after release; it touches no ciphertext, leaves a privacy-restricted owner's clock running and clears nothing while the principal is contained."
+  },
+  {
+    "engine": "sqlite",
+    "name": "ClearRemotePairedKey",
+    "annotation": "authn-resolution",
+    "hash": "e03bbf69fbaf5888ec16ad0c86e9adce0db3d0c78d7f4d41fe9500006a8118ef",
+    "reason": "Revocation destroys the sealed pairing key in the same transaction; a revoked connection never authenticates again."
   },
   {
     "engine": "sqlite",
@@ -4281,13 +4344,6 @@
     "annotation": "authn-resolution",
     "hash": "fe3b6b0081aeec032b0d163cfd12c2f231223e9d162857b4e570381a80b7512a",
     "reason": "A verified signup bearer is CAS-consumed by its row id and verifier inside the account-creation transaction."
-  },
-  {
-    "engine": "sqlite",
-    "name": "ConsumeRemotePairingExchange",
-    "annotation": "authn-resolution",
-    "hash": "fcb239e1b5c70d96cc8d828dad3fb63e22c43d7995bde26adf570dd76ca263a6",
-    "reason": "Exchanges can be consumed once even when two nodes receive the same finish concurrently."
   },
   {
     "engine": "sqlite",
@@ -4490,6 +4546,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "CoordinationTransportPolicy",
+    "annotation": "instance-scoped",
+    "hash": "8c4603acca1eb298be5f746597cc4a49f06a8100b0a0bf8c459cbf4fe223c67c",
+    "reason": "Instance-owned TLS install default (#1127). Boot read before any principal exists; singleton instance_identity row, no tenant data access."
+  },
+  {
+    "engine": "sqlite",
     "name": "CoordinationUpsertNode",
     "annotation": "instance-scoped",
     "hash": "a63fa2cd9d4207de38d34da6561b3486ab5b31102cbc9a672cec127cb38d5ec5",
@@ -4559,6 +4622,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "CountInstanceAdminsWithTOTP",
+    "annotation": "authn-resolution",
+    "hash": "d239c32f134daada40772a1b9e4328891786176bed613ceb56222400c8f064c5",
+    "reason": "enforcement may only be switched on while an instance admin can step up"
+  },
+  {
+    "engine": "sqlite",
     "name": "CountLiveMachineCredentials",
     "annotation": "authn-resolution",
     "hash": "8394c31118092cac5340ec8281fb31acdb9b8bd4778c1ea070ecf1d072d4191d"
@@ -4575,13 +4645,6 @@
     "annotation": "authn-resolution",
     "hash": "3336a6e7812bd3d822995a857404c83264fa4ea6e97e1552adf6ed39f6e8f162",
     "reason": "The send charges the per-organisation pending cap after authorizing manage-members at that org."
-  },
-  {
-    "engine": "sqlite",
-    "name": "CountLiveRemotePairingExchanges",
-    "annotation": "authn-resolution",
-    "hash": "23f6b6b0afefb41caa48a640f309546cc05c82f3de4bb804301aa7b87f4874fb",
-    "reason": "Bound outstanding PAKE sessions per invitation before expensive server state creation."
   },
   {
     "engine": "sqlite",
@@ -4613,6 +4676,13 @@
     "name": "CountRegistrationPolicyOrgs",
     "annotation": "authn-resolution",
     "hash": "9f2ae5d2c8f270d4788623e3012b1367fe79bbfcfcd9ed297619b9632c9d9bfe"
+  },
+  {
+    "engine": "sqlite",
+    "name": "CountRemotePairingCodeClaims",
+    "annotation": "authn-resolution",
+    "hash": "60997f04bbb1f9f2288d71b3e36decfa0152e387ca0668abaf9973f444f8d97c",
+    "reason": "An authorized requester refuses a code that already paired before spending a peer's invitation on it."
   },
   {
     "engine": "sqlite",
@@ -4666,6 +4736,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "CountSessions",
+    "annotation": "authn-resolution",
+    "hash": "01c7d0dfd4aac1cb0f317cd19ac897c3b0927d1b28cd801f01bdfb150d4b3f0a",
+    "reason": "Local-host instance-wide session revocation records how many sessions it ended; the count carries no identifier or verifier."
+  },
+  {
+    "engine": "sqlite",
     "name": "CreateInstanceConnection",
     "annotation": "authn-resolution",
     "hash": "e49d2f4b341b030cfd4945dbf16b84da802d252cb05df3d91f039155632ba26a"
@@ -4697,13 +4774,6 @@
   },
   {
     "engine": "sqlite",
-    "name": "CreateRemotePairingExchange",
-    "annotation": "authn-resolution",
-    "hash": "b027cde468768aab2b3dceca6103b89090f4b1614f203c63720c98eeb11b32fc",
-    "reason": "Persist sealed PAKE exchange state so continuation works across server nodes."
-  },
-  {
-    "engine": "sqlite",
     "name": "CreateRemotePairingInvite",
     "annotation": "authn-resolution",
     "hash": "3ea6a262994e3c344b12ba18b75467cf6b922d0be53de7567369fb5d4b1718dc",
@@ -4713,7 +4783,7 @@
     "engine": "sqlite",
     "name": "CreateSelfConfigBinding",
     "annotation": "instance-scoped",
-    "hash": "e394a77de0706af7a2f01bd8061fa08f1f04045124f155bbc4ac8bc657dee696"
+    "hash": "23c829ca93cb18a934c71224388680a920ffb909581e13cb2887ff86c4f0ff08"
   },
   {
     "engine": "sqlite",
@@ -4871,6 +4941,13 @@
     "name": "DeleteReauthWindowsForEnvironment",
     "annotation": "authn-resolution",
     "hash": "372ea6e9510bc1fdf82032650c82f4240acb6c502a068f091ed3673bf7f61ef6"
+  },
+  {
+    "engine": "sqlite",
+    "name": "DeleteRecoveryCodesForAccount",
+    "annotation": "authn-resolution",
+    "hash": "0e4c0ec2839fd6444bb0cdccb0fad2582bb99fb14a3137ffc51aebd8b107de27",
+    "reason": "The local-host factor reset removes the one recovery batch of the account it has locked."
   },
   {
     "engine": "sqlite",
@@ -5283,6 +5360,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "GetInstanceStepUp",
+    "annotation": "authn-resolution",
+    "hash": "e51a3a7c81a832a485afe41efa61716f57b8137ef6f19d1a4621e84223df497d",
+    "reason": "instance posture is read while resolving the session that may use instance authority"
+  },
+  {
+    "engine": "sqlite",
     "name": "GetLastPruneSuccess",
     "annotation": "instance-scoped",
     "hash": "c7b306eee3ac685784898bc2e65b0689770d9298de994b4ba77fdeb09ee609d0"
@@ -5343,7 +5427,7 @@
     "engine": "sqlite",
     "name": "GetOpsDiagnostics",
     "annotation": "instance-scoped",
-    "hash": "02e196d1a8a8e6e0deaba49cd10fe2169a6fd1d83eb44a2c69bd258413afc2f6"
+    "hash": "fb63eb5ab47a66f16a1e5fb3bad37c66a895ea25719354040c2751e2856af3e0"
   },
   {
     "engine": "sqlite",
@@ -5558,13 +5642,13 @@
     "engine": "sqlite",
     "name": "GetSessionByID",
     "annotation": "authn-resolution",
-    "hash": "11d5a7ec27171b18794ed5728f00a07a104a3a6c6cfb4dfe3a5d7f19568c051a"
+    "hash": "cc1b9d67bc0a8ed51d4c6e4d8419048094be3584ac0d5d6ced6ba2ec20b53c29"
   },
   {
     "engine": "sqlite",
     "name": "GetSessionByVerifier",
     "annotation": "authn-resolution",
-    "hash": "563f992a79bcf5f7cee67579e5150da237ec4dc753c5038bb046bb4445defca3"
+    "hash": "a68e0841a0e34b9315ac0443ad355c24ba67ad5cb1886436ad3a07c8f64492be"
   },
   {
     "engine": "sqlite",
@@ -5865,7 +5949,7 @@
     "engine": "sqlite",
     "name": "InsertSession",
     "annotation": "authn-resolution",
-    "hash": "bc3e6bbf32f9a079513a9e5d7ceffa5db89386d91b457828c7b211bbf2c71358"
+    "hash": "4fd7f67d2be7a539e208becbde9bf3c720a4e3b09c1e7092b9b24b280fe63f79"
   },
   {
     "engine": "sqlite",
@@ -5896,6 +5980,13 @@
     "name": "InsertWorkspaceOrigin",
     "annotation": "authn-resolution",
     "hash": "820b2d63246d3f2029703da50cc123722342a9b73b6c7352becab9ba3c27fd58"
+  },
+  {
+    "engine": "sqlite",
+    "name": "InstallProfile",
+    "annotation": "instance-scoped",
+    "hash": "45506244a237e372156f5b3ef1bf11c5a83111104e2a2fa97c1680fe93f1798c",
+    "reason": "Boot reads the singleton install state before it serves any request; the row names no tenant and carries only a new-install flag and its stamp."
   },
   {
     "engine": "sqlite",
@@ -6048,6 +6139,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "ListHumanPrincipals",
+    "annotation": "authn-resolution",
+    "hash": "12b7092c3c1633bbfe7c5e260b02b23f64ce8599e47eb8e08f12f79c528ced95",
+    "reason": "Local-host instance-wide session revocation names no target, so it must enumerate every human principal; no network route reaches it."
+  },
+  {
+    "engine": "sqlite",
     "name": "ListIncidentItems",
     "annotation": "authn-resolution",
     "hash": "59cb1582e25c856191082f4fa1198a2745c5f7d6edcffc6ca0a3b62b6d9a9a18",
@@ -6058,6 +6156,13 @@
     "name": "ListIndefiniteCredentials",
     "annotation": "authn-resolution",
     "hash": "0e965340fc4e261c20ca40cc54750b1d5216df7226054ce6325e26cff54ea297"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListInstanceAdminPasskeys",
+    "annotation": "authn-resolution",
+    "hash": "146dd15a3318cf028f98e0933eee7f0f21bca264ff42d5292d8f96cb4c3f2936",
+    "reason": "enforcement may only be switched on while an instance admin can step up"
   },
   {
     "engine": "sqlite",
@@ -6182,9 +6287,9 @@
   },
   {
     "engine": "sqlite",
-    "name": "ListPairingExchangesForReencrypt",
+    "name": "ListPairedConnectionsForReencrypt",
     "annotation": "authn-resolution",
-    "hash": "7b44a3c1f2f2d8db47df476c5f8a899513309b86a72b55e3bf627f0e84b05ff5",
+    "hash": "808ff0063529ea1c6e02f298e4a504a85dadba39b185bb8e4e0d66a869f3b405",
     "reason": "Instance reencrypt authorization precedes this bounded ciphertext scan; the proof-gated repository verifies the exact transaction and operation."
   },
   {
@@ -6262,7 +6367,7 @@
     "name": "ListRemotePairingInvites",
     "annotation": "authn-resolution",
     "hash": "874125882105fab9c9aed392536543949642f5e2a6540ea3b83054da1bfd2048",
-    "reason": "Authorized instance custody listing returns metadata through its caller, never capability or PAKE records."
+    "reason": "Authorized instance custody listing returns metadata through its caller, never capability or code records."
   },
   {
     "engine": "sqlite",
@@ -6994,13 +7099,6 @@
   },
   {
     "engine": "sqlite",
-    "name": "PruneRemotePairingExchanges",
-    "annotation": "authn-resolution",
-    "hash": "5bdd6037c85c73fdceba737adff805202f7d1134245f43404d707a8dd4e1995e",
-    "reason": "Remove expired exchange secrets in bounded control-plane lifecycle work."
-  },
-  {
-    "engine": "sqlite",
     "name": "PruneRemotePairingInvites",
     "annotation": "authn-resolution",
     "hash": "6a5e5fec22d9ba06ec826dccdf2b0fc5a998433162e7b98a4534a28b8c0c9695",
@@ -7188,9 +7286,9 @@
   },
   {
     "engine": "sqlite",
-    "name": "ReencryptPairingExchanges",
+    "name": "ReencryptPairedConnections",
     "annotation": "authn-resolution",
-    "hash": "99f56384c951eceba6e6e75c506b55158056746fc5e8f22eeaa0c9784dd0f71a",
+    "hash": "2307a488826a46668de574a4a30c2c1e7c541660b9f93ca753da01db157a4578",
     "reason": "Instance reencrypt authorization precedes ciphertext replacement guarded by the old blob; no pairing consent or credential authority is widened."
   },
   {
@@ -7259,30 +7357,16 @@
   },
   {
     "engine": "sqlite",
-    "name": "RemotePairingExchangeByID",
-    "annotation": "authn-resolution",
-    "hash": "ec1966b5ae8a64b3bf1e00b64a31b2e34c0f8017599bb348ee23534de62cb57e",
-    "reason": "Resolve bounded exchange state before atomic invitation consumption."
-  },
-  {
-    "engine": "sqlite",
     "name": "RemotePairingInviteByCapability",
     "annotation": "authn-resolution",
     "hash": "c9dc14d7b8078ce65e77a394d5060391eea81bbf2f130cf3e7de9fadf4da076a",
-    "reason": "Resolve the unguessable invitation capability before invoking PAKE."
-  },
-  {
-    "engine": "sqlite",
-    "name": "RemotePairingInviteByID",
-    "annotation": "authn-resolution",
-    "hash": "f3fe60c681859909c437cd5818960c21744d45c95a1f422d02ff2cc31c244fb5",
-    "reason": "Exchange continuation resolves its recorded invitation inside the consuming transaction."
+    "reason": "Resolve the unguessable invitation capability before touching sealed state."
   },
   {
     "engine": "sqlite",
     "name": "RemotePairingMaxCredentialEpoch",
     "annotation": "authn-resolution",
-    "hash": "c0a5b387bb7a3f4f24245ac7cbe517f2cf7e00942dd0c06268ccb6c05bccbb6a",
+    "hash": "0f5c4f3466dcfc2e63357471200bca35a6ca825e0d8f698224bd6560d9731e36",
     "reason": "A restored archive cannot choose an epoch that reactivates a future-stamped pairing artifact."
   },
   {
@@ -7649,6 +7733,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "SetInstanceStepUp",
+    "annotation": "authn-resolution",
+    "hash": "6939ed4253107c89b97a3fbd436049a9424c4e107b7d78d8f5c1262b9322fa6e",
+    "reason": "instance posture is written inside the proof-free local-host recovery verb"
+  },
+  {
+    "engine": "sqlite",
     "name": "SetLastPruneSuccess",
     "annotation": "instance-scoped",
     "hash": "1b78ff9bee6fb9fbe18c261cf61c3a9feec8a917136a2e3de35e863d404c7432"
@@ -7702,6 +7793,13 @@
     "annotation": "authn-resolution",
     "hash": "4c87ab07ff034dd049dc1fc8ff4f785a0e10da7be139b00d374062ef2991654e",
     "reason": "OAuth2 identity configuration and callback artifacts are instance-wide authentication resolution; service guards bind their provider, purpose, epoch and initiator before mutation."
+  },
+  {
+    "engine": "sqlite",
+    "name": "StampSessionStepUp",
+    "annotation": "authn-resolution",
+    "hash": "c483049f9d5507f7620121c314273d5a0ec6f0370c9bfa109ed5f37a25ba877c",
+    "reason": "A step-up ceremony stamps only the one session it has just authenticated; the clock decides which of that session's own grants count."
   },
   {
     "engine": "sqlite",

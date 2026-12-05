@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ClipboardEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 
 import { ApiError } from '../api/client.ts';
@@ -17,9 +17,7 @@ import { surfaceById } from '../app/navigation.ts';
 import { Alert } from '../ui/Alert.tsx';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
-import { ChoiceGroup } from '../ui/ChoiceGroup.tsx';
 import { Input } from '../ui/Input.tsx';
-import { Radio } from '../ui/Radio.tsx';
 import { QrCode } from '../ui/auth/QrCode.tsx';
 import { PanelForm } from './Sections.tsx';
 import { PairingQrImport } from './PairingQrImport.tsx';
@@ -31,9 +29,9 @@ export function RemotePairing() {
   return (
     <>
       <section className="card" aria-labelledby="pair-remote-title">
-        <h2 id="pair-remote-title">Pair with a password or phrase</h2>
+        <h2 id="pair-remote-title">Pair with a pairing code</h2>
         <p>
-          Generate a phrase or use your own password or phrase, then share it privately with the administrator of another instance.
+          Generate a single-use pairing code, then share it privately with the administrator of another instance.
           They create an invitation on their own instance and send it back to you.
         </p>
         <p>
@@ -50,11 +48,12 @@ export function RemotePairing() {
 }
 
 function pairingFailure(error: Error | null): string {
+  if (error instanceof ApiError && error.detail !== undefined) return error.detail;
   if (error instanceof ApiError && error.status === 403) {
     return 'Pairing was refused. Confirm your instance-config permission and that the invitation and local continuation are still valid. Ask for a new invitation if needed.';
   }
   if (error instanceof ApiError && error.status === 409) {
-    return 'Pairing was refused. Check that the invitation is unused, unrevoked and unexpired, and belongs to this phrase. Start again if the local continuation has expired.';
+    return 'Pairing was refused. Check that the invitation is unused, unrevoked and unexpired, and belongs to this pairing code. Start again if the local continuation has expired.';
   }
   return 'Pairing could not be completed. Check the invitation and try again. If it was already used, ask the administrator for a new invitation.';
 }
@@ -91,16 +90,6 @@ function usePairingExpiry(expiresAt: string | undefined, clear: () => void) {
   }, [expiresAt, clear]);
 }
 
-// A password input otherwise silently removes pasted CR/LF before onChange.
-function rejectMultilinePaste(event: ClipboardEvent<HTMLInputElement>, refuse: () => void) {
-  if (/[\r\n]/.test(event.clipboardData.getData('text/plain'))) {
-    event.preventDefault();
-    refuse();
-  }
-}
-
-const SINGLE_LINE_NOTICE = 'This field accepts a single line. Use a password or phrase without line breaks.';
-
 export function PairRemoteForm({ onClose }: { onClose?: () => void } = {}) {
   const prepare = usePrepareRemotePairing();
   const pair = usePairRemote();
@@ -108,9 +97,6 @@ export function PairRemoteForm({ onClose }: { onClose?: () => void } = {}) {
   const resetPair = pair.reset;
   const [prepared, setPrepared] = useSensitiveState<PreparedPairing | null>(null);
   const [bundle, setBundle] = useSensitiveState('');
-  const [customSecret, setCustomSecret] = useSensitiveState('');
-  const [secretMode, setSecretMode] = useState<'generated' | 'custom'>('generated');
-  const [wordCount, setWordCount] = useState('6');
   const [name, setName] = useState('');
   const [notice, setNotice] = useState('');
   const disclosure = usePairingDisclosure();
@@ -119,30 +105,23 @@ export function PairRemoteForm({ onClose }: { onClose?: () => void } = {}) {
     resetPair();
     setPrepared(null);
     setBundle('');
-    setCustomSecret('');
-    setNotice('The local continuation expired. Generate a new phrase and ask for a new invitation.');
-  }, [setPrepared, setBundle, setCustomSecret, resetPrepare, resetPair]);
+    setNotice('The local continuation expired. Generate a new pairing code and ask for a new invitation.');
+  }, [setPrepared, setBundle, resetPrepare, resetPair]);
   usePairingExpiry(prepared?.expires_at, clear);
 
   const invitation = readPairingInvitation(bundle.trim());
   const clearInvitation = useCallback(() => { setBundle(''); setNotice('This invitation expired. Ask the administrator for a new one.'); }, [setBundle]);
   usePairingExpiry(invitation?.expires_at, clearInvitation);
-  const generatedWords = Number(wordCount);
-  const invalidWords = !Number.isInteger(generatedWords) || generatedWords < 1 || generatedWords > 128;
   const generate = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (secretMode === 'custom' ? customSecret.length === 0 : invalidWords) return;
     setNotice('');
     pair.reset();
     const generation = disclosure.generation.current;
-    const input = secretMode === 'custom' ? { phrase: customSecret }
-      : generatedWords === 6 ? undefined : { word_count: generatedWords };
-    prepare.mutate(input, { onSuccess: (value) => {
+    prepare.mutate(undefined, { onSuccess: (value) => {
       setPrepared(value);
       setBundle('');
       if (generation === disclosure.generation.current) disclosure.reveal();
     } });
-    setCustomSecret('');
   };
   const handleImport = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -166,34 +145,24 @@ export function PairRemoteForm({ onClose }: { onClose?: () => void } = {}) {
       {notice === '' ? null : <p role="status">{notice}</p>}
       {prepared === null ? (
         <form className="form" aria-label="Prepare pairing" onSubmit={generate}>
-          <p className="field__hint">Choose a secret to share privately with the remote administrator. Preparing it contacts only this instance.</p>
-          <ChoiceGroup legend="Pairing secret">
-            <Radio id="pairing-mode-generated" name="pairing-secret-mode" label="Generate a phrase" checked={secretMode === 'generated'} disabled={prepare.isPending} onChange={() => { setSecretMode('generated'); setCustomSecret(''); prepare.reset(); }} />
-            <Radio id="pairing-mode-custom" name="pairing-secret-mode" label="Use my own password or phrase" checked={secretMode === 'custom'} disabled={prepare.isPending} onChange={() => { setSecretMode('custom'); setCustomSecret(''); prepare.reset(); }} />
-          </ChoiceGroup>
-          {secretMode === 'generated' ? (
-            <Input id="pairing-word-count" label="Generated words" type="number" min="1" max="128" step="1" required value={wordCount} disabled={prepare.isPending} onChange={(event) => setWordCount(event.target.value)} hint="Choose 1 to 128 words. The default is 6." />
-          ) : (
-            <Input id="pairing-custom-secret" label="Your password or phrase" type="password" required value={customSecret} disabled={prepare.isPending} onChange={(event) => { setCustomSecret(event.target.value); setNotice(''); }} onPaste={(event) => rejectMultilinePaste(event, () => setNotice(SINGLE_LINE_NOTICE))} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} hint="Case and spaces are kept exactly. Share the same text with the administrator." />
-          )}
-          <p className="field__hint">Longer secrets are harder to guess. With a short secret, keeping the invitation private matters more.</p>
-          <div className="actions"><Button type="submit" variant="primary" disabled={prepare.isPending || (secretMode === 'custom' ? customSecret.length === 0 : invalidWords)}>
-            {prepare.isPending ? 'Preparing…' : secretMode === 'custom' ? 'Prepare with my password or phrase' : 'Generate pairing phrase'}
+          <p className="field__hint">Preparing contacts only this instance and generates a code to share privately with the remote administrator.</p>
+          <div className="actions"><Button type="submit" variant="primary" disabled={prepare.isPending}>
+            {prepare.isPending ? 'Preparing…' : 'Generate pairing code'}
           </Button></div>
         </form>
       ) : (
         <>
           <section className="remote-pairing__section" aria-labelledby="remote-pairing-share-title">
             <div className="remote-pairing__copy">
-              <h3 id="remote-pairing-share-title">Share the phrase</h3>
-              <p className="field__hint">Send only this phrase to the administrator, through a private channel.</p>
+              <h3 id="remote-pairing-share-title">Share the pairing code</h3>
+              <p className="field__hint">Send only this code to the administrator, through a private channel.</p>
             </div>
-            {disclosure.shown ? <p className="mono remote-pairing__phrase" aria-label="Pairing phrase">{prepared.phrase}</p> : <p role="status">Pairing phrase hidden. Your local continuation is still held.</p>}
+            {disclosure.shown ? <p className="mono remote-pairing__phrase" aria-label="Pairing code">{prepared.phrase}</p> : <p role="status">Pairing code hidden. Your local continuation is still held.</p>}
             <div className="actions">
               <Button type="button" onClick={disclosure.shown ? disclosure.remask : disclosure.reveal}>
-                {disclosure.shown ? 'Hide pairing phrase' : 'Reveal pairing phrase'}
+                {disclosure.shown ? 'Hide pairing code' : 'Reveal pairing code'}
               </Button>
-              {disclosure.shown ? <Button type="button" onClick={async () => setNotice(await writeClipboard(prepared.phrase) === 'ok' ? 'Phrase copied. Clipboard managers may retain it; clear it after sharing.' : 'Clipboard access refused. Select and copy the phrase manually.')}>Copy phrase</Button> : null}
+              {disclosure.shown ? <Button type="button" onClick={async () => setNotice(await writeClipboard(prepared.phrase) === 'ok' ? 'Code copied. Clipboard managers may retain it; clear it after sharing.' : 'Clipboard access refused. Select and copy the code manually.')}>Copy code</Button> : null}
             </div>
             <p className="field__hint">Keep this panel open until you import the invitation. Closing it or signing out means starting again. Pairing expires {new Date(prepared.expires_at).toLocaleString()}.</p>
           </section>
@@ -205,7 +174,7 @@ export function PairRemoteForm({ onClose }: { onClose?: () => void } = {}) {
             <form className="form" aria-label="Import pairing invitation" onSubmit={(event) => handleImport(event)}>
               <Input id="pair-remote-name" label="Remote name" value={name} onChange={(event) => setName(event.target.value)} required autoComplete="off" />
               <PairingQrImport onDecoded={setBundle} revision={bundle} disabled={pair.isPending} />
-              <Input id="pair-remote-invitation" label="Invitation from the administrator" type="password" value={bundle} onChange={(event) => setBundle(event.target.value)} maxLength={MAX_INVITATION_LENGTH} required autoComplete="off" autoCapitalize="none" spellCheck={false} hint="Paste the complete invitation. Keep it separate from the phrase." />
+              <Input id="pair-remote-invitation" label="Invitation from the administrator" type="password" value={bundle} onChange={(event) => setBundle(event.target.value)} maxLength={MAX_INVITATION_LENGTH} required autoComplete="off" autoCapitalize="none" spellCheck={false} hint="Paste the complete invitation. Keep it separate from the pairing code." />
               {invitation !== null ? <section className="remote-pairing__review" aria-label="Invitation destination review">
                 <h3>Review the destination</h3>
                 <p className="remote-pairing__destination">Connect to <strong className="mono">{invitation.origin}</strong></p>
@@ -216,7 +185,7 @@ export function PairRemoteForm({ onClose }: { onClose?: () => void } = {}) {
               {pair.isError ? <Alert>{pairingFailure(pair.error)}</Alert> : null}
               <div className="actions actions--stack">
                 <Button type="submit" variant="primary" disabled={pair.isPending || name.trim() === '' || invitation === null}>{pair.isPending ? 'Connecting…' : 'Connect remote'}</Button>
-                <Button type="button" variant="quiet" disabled={pair.isPending} onClick={() => { prepare.reset(); pair.reset(); setPrepared(null); setBundle(''); setNotice('Pairing discarded. Generate a new phrase to start again.'); }}>Discard pairing</Button>
+                <Button type="button" variant="quiet" disabled={pair.isPending} onClick={() => { prepare.reset(); pair.reset(); setPrepared(null); setBundle(''); setNotice('Pairing discarded. Generate a new pairing code to start again.'); }}>Discard pairing</Button>
               </div>
             </form>
           </section>
@@ -240,7 +209,7 @@ export function PairingInvitations() {
   return (
     <section className="card" aria-labelledby="pairing-invites-title">
       <h2 id="pairing-invites-title">Pairing invitations</h2>
-      <p>Create an invitation here only after receiving a phrase privately from someone you approve. Invitations can be used once and expire automatically.</p>
+      <p>Create an invitation here only after receiving a pairing code privately from someone you approve. Invitations can be used once and expire automatically.</p>
       <PanelForm opener="Create pairing invitation" readOnlySafe={false}>
         {() => <CreatePairingInviteForm />}
       </PanelForm>
@@ -304,7 +273,7 @@ export function CreatePairingInviteForm() {
     <div className="remote-pairing">
       <div className="remote-pairing__copy">
         <h3>Send the invitation</h3>
-        <p className="field__hint">Send it back to the requester, separately from the phrase. It can be used once, before {new Date(created.invite.expires_at).toLocaleString()}.</p>
+        <p className="field__hint">Send it back to the requester, separately from the pairing code. It can be used once, before {new Date(created.invite.expires_at).toLocaleString()}.</p>
       </div>
       {disclosure.shown ? <>
         <Input label="Pairing invitation" value={created.invite_bundle} readOnly mono />
@@ -314,7 +283,7 @@ export function CreatePairingInviteForm() {
       </> : <p role="status">Invitation hidden. Reveal it again while this panel remains open.</p>}
       <div className="actions">
         <Button type="button" onClick={disclosure.shown ? disclosure.remask : disclosure.reveal}>{disclosure.shown ? 'Hide invitation' : 'Reveal invitation'}</Button>
-        {disclosure.shown ? <Button type="button" onClick={async () => setNotice(await writeClipboard(created.invite_bundle) === 'ok' ? 'Invitation copied. Send it separately from the phrase and clear your clipboard afterward.' : 'Clipboard access refused. Select and copy the invitation manually.')}>Copy invitation</Button> : null}
+        {disclosure.shown ? <Button type="button" onClick={async () => setNotice(await writeClipboard(created.invite_bundle) === 'ok' ? 'Invitation copied. Send it separately from the pairing code and clear your clipboard afterward.' : 'Clipboard access refused. Select and copy the invitation manually.')}>Copy invitation</Button> : null}
       </div>
       <p className="field__hint">Directory access ends {new Date(created.invite.credential_expires_at).toLocaleString()}. Opening a workspace still requires the requester's own sign-in.</p>
       {notice === '' ? null : <p role="status">{notice}</p>}
@@ -325,7 +294,7 @@ export function CreatePairingInviteForm() {
       {notice === '' ? null : <p role="status">{notice}</p>}
       {configurationPending ? <p role="status">Loading this instance's pairing address…</p> : configuration.isError ? (
         <Alert action={<Button type="button" variant="quiet" onClick={() => void configuration.refetch()}>Retry pairing configuration</Button>}>
-          The pairing address could not be read. Your phrase is still here.
+          The pairing address could not be read. Your pairing code is still here.
         </Alert>
       ) : origin === null ? (
         <Alert>
@@ -338,7 +307,7 @@ export function CreatePairingInviteForm() {
           <h3 id="remote-pairing-requester-title">Approve the requester</h3>
           <p className="field__hint">Only approve someone you recognise. They will be able to list this instance's organisations and projects.</p>
         </div>
-        <Input id="invite-pairing-phrase" label="Phrase received privately" type="password" value={phrase} onChange={(event) => { setPhrase(event.target.value); setNotice(''); }} onPaste={(event) => rejectMultilinePaste(event, () => setNotice(SINGLE_LINE_NOTICE))} required autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} hint="Keep the password or phrase exactly as received, including case and spaces." />
+        <Input id="invite-pairing-phrase" label="Pairing code received privately" type="password" value={phrase} onChange={(event) => { setPhrase(event.target.value); setNotice(''); }} required autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} hint="Paste the code the requester generated. A code opens one invitation." />
         <Input id="invite-pairing-label" label="Invitation label" value={label} onChange={(event) => setLabel(event.target.value)} required hint="Who or which instance you are approving." />
       </section>
       <section className="remote-pairing__section" aria-labelledby="remote-pairing-expiry-title">
@@ -346,7 +315,7 @@ export function CreatePairingInviteForm() {
         <Input id="invite-pairing-minutes" label="Invitation lifetime (minutes)" type="number" min="1" max="60" step="1" value={inviteMinutes} onChange={(event) => setInviteMinutes(event.target.value)} required />
         <Input id="invite-pairing-days" label="Directory access lifetime (days)" type="number" min="1" max="365" step="1" value={credentialDays} onChange={(event) => setCredentialDays(event.target.value)} required hint="The instance policy may shorten this. The invitation shows the approved expiry." />
       </section>
-      {create.isError ? <Alert>{create.error instanceof ApiError && create.error.detail !== undefined ? create.error.detail : pairingFailure(create.error)}</Alert> : null}
+      {create.isError ? <Alert>{pairingFailure(create.error)}</Alert> : null}
       <div className="actions"><Button type="submit" variant="primary" disabled={create.isPending || phrase.length === 0 || label.trim() === '' || origin === null}>{create.isPending ? 'Creating…' : 'Approve and create invitation'}</Button></div>
     </form>
   );

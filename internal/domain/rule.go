@@ -197,7 +197,7 @@ func AllProjectsExpansion(projects, folders, names int) int {
 
 // ListedItems bounds the selector size of a named-projects rule as a v1
 // response lists it, the same way: its projects, at most one environment item
-// per name in each project, and its key items. Migration 00102 faults any
+// per name in each project, and its key items. Migration 00104 faults any
 // named-projects rule that stores more than MaxRuleItems items, so no
 // named-projects rule it converts or splits goes over this bound. An
 // all-projects rule is bounded by AllProjectsExpansion instead.

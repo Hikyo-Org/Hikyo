@@ -413,10 +413,10 @@ func TestReconciledBoundsMatchOpsSpecValues(t *testing.T) {
 		{"domain.MinRevocationDelay", domain.MinRevocationDelay, 5 * time.Minute},
 		{"domain.MaxRevocationDelay", domain.MaxRevocationDelay, 7 * 24 * time.Hour},
 		{"service.BootstrapLifetime", service.BootstrapLifetime, 24 * time.Hour},
-		{"service.BrowserSessionIdle", service.BrowserSessionIdle, 7 * 24 * time.Hour},
-		{"service.BrowserSessionAbsolute", service.BrowserSessionAbsolute, 30 * 24 * time.Hour},
-		{"service.CLISessionIdle", service.CLISessionIdle, 30 * 24 * time.Hour},
-		{"service.CLISessionAbsolute", service.CLISessionAbsolute, 90 * 24 * time.Hour},
+		{"service.BrowserSessionIdle", service.BrowserSessionIdle, 24 * time.Hour},
+		{"service.BrowserSessionAbsolute", service.BrowserSessionAbsolute, 7 * 24 * time.Hour},
+		{"service.CLISessionIdle", service.CLISessionIdle, 7 * 24 * time.Hour},
+		{"service.CLISessionAbsolute", service.CLISessionAbsolute, 30 * 24 * time.Hour},
 	}
 	for _, p := range dpins {
 		if p.got != p.want {

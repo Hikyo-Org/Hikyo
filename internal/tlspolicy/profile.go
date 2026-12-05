@@ -11,13 +11,13 @@ import (
 // Strict is handshake confidentiality only: it requires TLS 1.3 and the hybrid
 // X25519MLKEM768 group so a recording adversary cannot later decrypt the
 // session. It says nothing about who the peer is. Certificate authentication is
-// reported separately and stays classical (a classical chain, or a leaf SPKI pin
-// that replaces chain verification) unless a separate check shows otherwise.
+// a separate decision: classical unless the hop applies RequirePQChain or pins
+// an ML-DSA-65 leaf (pq.go).
 type Profile string
 
 const (
-	// ProfileCompat is today's behavior, unchanged: TLS 1.2 minimum, Go's default
-	// groups, nothing claimed. It is the default and must not silently change.
+	// ProfileCompat is TLS 1.2 minimum, Go's default groups, nothing claimed.
+	// Existing installs keep it; new installs default to strict.
 	ProfileCompat Profile = "compat"
 	// ProfileStrict refuses anything weaker before a credential or application
 	// byte leaves the process.
@@ -120,9 +120,7 @@ func Observed(hop Hop, profile Profile, state tls.ConnectionState) Negotiation {
 
 // Observe reports each handshake that reaches verification to record, then runs
 // any VerifyConnection the config already had. It observes only; it refuses
-// nothing and performs no certificate authentication. Post-quantum
-// authentication (an ML-DSA chain check) is a separate decision owned by #1133
-// and is deliberately absent here.
+// nothing and performs no certificate authentication.
 func Observe(cfg *tls.Config, hop Hop, profile Profile, record func(Negotiation)) {
 	next := cfg.VerifyConnection
 	cfg.VerifyConnection = func(state tls.ConnectionState) error {

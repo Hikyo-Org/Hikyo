@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"math"
 	"path/filepath"
 	"strings"
 
@@ -302,8 +303,8 @@ func VerifyPQSnapshot(pin PQPin, snapshot Snapshot, material SnapshotMaterial, s
 	return keyset, next, nil
 }
 
-// VerifyPQRelease requires the maintainer-held ML-DSA signature over the exact
-// manifest bytes, bound to channel, version, sequence, source commit and policy.
+// VerifyPQRelease requires the maintainer-held ML-DSA signature AND the pinned
+// SLH-DSA root signature over the exact manifest bytes, bound to channel, version, sequence, source commit and policy.
 // Historical keyed releases and nightlies have no PQ signer (E-12, E-15) and are
 // refused here rather than reported as verified. The floor argument must be the
 // one VerifyPQSnapshot returned for this snapshot. On a refusal other than a
@@ -330,7 +331,10 @@ func VerifyPQRelease(pin PQPin, keyset VerifiedPQKeyset, snapshot Snapshot, rele
 	if releaseidentity.Hash(manifestRaw) != identity.ManifestSHA256 {
 		return floor, pqErr(ErrPQScope, "manifest bytes differ from the verified release")
 	}
-	signers, err := keyset.releaseSet(int64(identity.Sequence))
+	if identity.Sequence > math.MaxInt64 {
+		return floor, pqErr(ErrPQBound, "release sequence")
+	}
+	signers, err := keyset.manifestSet(pin, int64(identity.Sequence))
 	if err != nil {
 		return floor, err
 	}

@@ -30,7 +30,7 @@ func NewHistoricalRecoverySQLite(db sqlitegen.DBTX, version uint64) *Resolver {
 	r.historicalRecoveryBeforeEmailInvitations = version < 87
 	r.historicalRecoveryBeforeContainment = version < 89
 	r.historicalRecoveryBeforeAllProjects = version < 99
-	r.historicalRecoveryBeforeEnvNames = version < 102
+	r.historicalRecoveryBeforeEnvNames = version < 104
 	return r
 }
 
@@ -39,7 +39,7 @@ func NewHistoricalRecoverySQLite(db sqlitegen.DBTX, version uint64) *Resolver {
 // versions before 47 (privacy), 50 (profile), 64 (PKI retention), 66 (temporary
 // access), 70 (member access rules), 87 (email invitation erasure), 89
 // (containment-free grant, rule and personal-owner projections) and 99
-// (rules without project_mode) and 102 (environment items by id, whose rules
+// (rules without project_mode) and 104 (environment items by id, whose rules
 // are dropped) each use the corresponding historical behavior.
 func NewHistoricalRecoveryPG(db pggen.DBTX, version uint64) *Resolver {
 	r := NewPG(db)
@@ -51,7 +51,7 @@ func NewHistoricalRecoveryPG(db pggen.DBTX, version uint64) *Resolver {
 	r.historicalRecoveryBeforeEmailInvitations = version < 87
 	r.historicalRecoveryBeforeContainment = version < 89
 	r.historicalRecoveryBeforeAllProjects = version < 99
-	r.historicalRecoveryBeforeEnvNames = version < 102
+	r.historicalRecoveryBeforeEnvNames = version < 104
 	return r
 }
 func (r *Resolver) recoveryGrantsBeforePrivacy(ctx context.Context, p domain.PrincipalID) ([]domain.Grant, error) {

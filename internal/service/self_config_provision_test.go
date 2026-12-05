@@ -37,6 +37,7 @@ func unmanagedSelfConfigFixture(t *testing.T, cfg store.Config) (*SelfConfig, Ac
 	if err != nil {
 		t.Fatal(err)
 	}
+	compatInstanceStepUp(t, db)
 	s := &SelfConfig{DB: db, Keyring: kr, Auth: auth, NodeID: "local"}
 	auth.SelfConfig = s
 	return s, LocalPrincipal(boot.PrincipalID)

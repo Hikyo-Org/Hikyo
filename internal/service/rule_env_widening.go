@@ -240,12 +240,12 @@ func (c envChange) record(ctx context.Context, r store.Repos, az *authz.TxAuthor
 	slices.Sort(want)
 	want = slices.Compact(want)
 	if !slices.Equal(want, gained) {
-		return nil, c.refusal(ctx, az, caller.Principal, gains)
+		return nil, c.refusal(ctx, az, caller, gains)
 	}
-	if ok, err := mayConfirmWidening(ctx, az, caller.Principal, c.scope); err != nil {
+	if ok, err := mayConfirmWidening(ctx, az, caller, c.scope); err != nil {
 		return nil, err
 	} else if !ok {
-		return nil, c.refusal(ctx, az, caller.Principal, gains)
+		return nil, c.refusal(ctx, az, caller, gains)
 	}
 	names := make([]string, 0, len(gained))
 	for _, g := range gained {
@@ -289,7 +289,7 @@ func (c envChange) gateMachines(ctx context.Context, r store.Repos, az *authz.Tx
 			continue
 		}
 		if actorGrants == nil {
-			if actorGrants, err = az.GrantRowsForPrincipal(ctx, caller.Principal); err != nil {
+			if actorGrants, err = az.CallerGrantRows(ctx, caller); err != nil {
 				return err
 			}
 		}
@@ -361,7 +361,7 @@ type machineWidening struct {
 
 // refusal is the change's widening refusal: a delete names the environment
 // it deletes, a rename or create the name it gives.
-func (c envChange) refusal(ctx context.Context, az *authz.TxAuthorizer, caller domain.PrincipalID, gains []WideningGain) error {
+func (c envChange) refusal(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, gains []WideningGain) error {
 	if c.from == "" {
 		gains = nameCreated(gains, map[domain.EnvID]string{c.env: c.to})
 	}
@@ -390,13 +390,13 @@ func nameCreated(gains []WideningGain, created map[domain.EnvID]string) []Wideni
 
 // planWideningError refuses a definitions plan whose environment changes
 // widen access only together, naming no single change.
-func planWideningError(ctx context.Context, az *authz.TxAuthorizer, caller domain.PrincipalID, scope domain.Scope, gains []WideningGain) error {
+func planWideningError(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope, gains []WideningGain) error {
 	return envWideningError(ctx, az, caller, scope, &EnvWideningError{Plan: true}, gains)
 }
 
 // envWideningError builds the refusal, naming the gainers only to a caller
 // holding legacy manage-members on the project.
-func envWideningError(ctx context.Context, az *authz.TxAuthorizer, caller domain.PrincipalID, scope domain.Scope,
+func envWideningError(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope,
 	e *EnvWideningError, gains []WideningGain) error {
 	gained := gainedPrincipals(gains)
 	e.Count = len(gained)

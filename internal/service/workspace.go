@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"slices"
@@ -77,6 +78,27 @@ type Workspace struct {
 	// path and not the other.
 	Reauth *Auth
 	Now    func() time.Time
+	// Keyring unseals the pairing key of an inbound v2 connection; without it
+	// every v2 request is refused.
+	Keyring      *crypto.Keyring
+	Log          *slog.Logger
+	legacyWarned sync.Once
+}
+
+// judgePaired supplies what this node needs to judge a paired request.
+func (s *Workspace) judgePaired(request *PairedRequest) {
+	if s.Keyring != nil {
+		request.OpenKey = func(connectionID string, sealed []byte) ([]byte, error) {
+			return s.Keyring.ForInstance().OpenField(pairedKeyAAD(connectionID), sealed)
+		}
+	}
+	request.LegacyAccepted = func(connectionID string) {
+		if s.Log != nil {
+			s.legacyWarned.Do(func() {
+				s.Log.Warn("a remote instance still uses pairing protocol v1, which is not post-quantum; pair it again", "connection_id", connectionID)
+			})
+		}
+	}
 }
 
 func (s *Workspace) now() time.Time {
@@ -101,6 +123,9 @@ func (s *Workspace) now() time.Time {
 // operation and misreport it in the boundary check.
 func (s *Workspace) Serve(ctx context.Context, actor Actor) (remotefetch.Listing, error) {
 	now := s.now()
+	if actor.paired != nil {
+		s.judgePaired(actor.paired)
+	}
 	var out remotefetch.Listing
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, p, err := authorize(ctx, az, actor, authz.OpRemoteDirectoryServe, domain.Scope{}, now)
@@ -1206,6 +1231,10 @@ func (s *Workspace) RedeemHandoff(ctx context.Context, code, pkceVerifier, origi
 		idle := now.Add(remotefetch.WorkspaceSessionIdle)
 		absolute := now.Add(remotefetch.WorkspaceSessionAbsolute)
 		wire := audit.FromContext(ctx)
+		factors, err := derivedFactorsJSON(h.Factors)
+		if err != nil {
+			return err
+		}
 		if err := az.MintSession(ctx, authz.NewSession{
 			ID: sessionID, PrincipalID: h.PrincipalID, Verifier: verifier,
 			// The DATABASE artifact string, not the bearer-grammar type. The
@@ -1220,7 +1249,7 @@ func (s *Workspace) RedeemHandoff(ctx context.Context, code, pkceVerifier, origi
 			// what this did before — made every workspace session permanently
 			// single-factor and structurally unable to reach any MFA-mandatory
 			// operation, whatever ceremony the human had just performed.
-			Factors:         h.Factors,
+			Factors:         factors,
 			AuthenticatedAt: h.AuthenticatedAt, CeremonyID: h.ID, CreatedAt: now,
 			IdleExpiresAt: idle, AbsoluteExpiresAt: absolute,
 			SourceIP: wire.SourceIP, UserAgent: wire.UserAgent,
@@ -1366,7 +1395,11 @@ func (s *Workspace) elevate(
 	if err != nil {
 		return WorkspaceSession{}, err
 	}
-	if err := az.RotateSessionFactors(ctx, target.ID, verifier, h.Factors); err != nil {
+	derived, err := derivedFactorsJSON(h.Factors)
+	if err != nil {
+		return WorkspaceSession{}, err
+	}
+	if err := az.RotateSessionFactors(ctx, target.ID, verifier, derived); err != nil {
 		return WorkspaceSession{}, err
 	}
 	if err := az.OpenReauthWindow(ctx, authz.NewReauthWindow{

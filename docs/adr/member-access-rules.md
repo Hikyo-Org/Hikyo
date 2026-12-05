@@ -361,7 +361,7 @@ apply when the implementing pull request merges.
   an emptied list. A recreated environment of that name is a create, confirmed as above.
   Deleting an environment an *all, except* rule names fails closed: see the owner decision of
   2026-11-27, which replaces the limitation first disclosed here.
-- **Migration, option (c) (owner, 2026-11-26).** The upgrade (schema 102, both engines) keeps
+- **Migration, option (c) (owner, 2026-11-26).** The upgrade (schema 104, both engines) keeps
   the reach of every rule it converts or splits exactly, and fails closed on the rest, which can
   remove access. The owner chose option (c). Except where a line cites the owner, the implementer
   and the coordinating agent chose how it applies:
@@ -406,7 +406,7 @@ apply when the implementing pull request merges.
     the upgrade. A create, or a replacement that leaves the org above the cap, is refused until
     rules are removed, and no access changes (owner, 2026-11-28).
 
-  The id columns and the id-matching code are removed. A historical recovery below schema 102
+  The id columns and the id-matching code are removed. A historical recovery below schema 104
   drops id-bound environment rules rather than read them by name, which fails closed.
 - **API.** Additive under the v1.0.0 freeze, revision 22, with no schema `default:` on a new field:
   - `names` on the environment axis;

@@ -164,7 +164,7 @@ func (s *Auth) ResetCredential(ctx context.Context, actor Actor, targetPrincipal
 		// committed while the call waited for the lock has a contained_at at or
 		// before this instant, so the authority is never older than the containment
 		// it would be refused for. The earlier sample serves only the caller's resolution.
-		out, err = s.mintResetAuthority(ctx, az, caller.Principal, account, "credential-reset", "network", delivery, authorityID, verifier, s.now())
+		out, err = s.mintResetAuthority(ctx, az, caller.Principal, account, "credential-reset", "network", delivery, authorityID, verifier, s.now(), false)
 		return err
 	})
 	if err != nil {
@@ -213,6 +213,18 @@ func (s *Auth) stageResetRefusal(ctx context.Context, az *authz.TxAuthorizer, ac
 // predicate — including an instance-capability holder. There is deliberately NO
 // network route; the classification-totality invariant keeps it that way.
 func (s *Auth) BreakGlassResetCredential(ctx context.Context, targetPrincipal, delivery string) (ResetResult, error) {
+	return s.breakGlassReset(ctx, targetPrincipal, delivery, false)
+}
+
+// BreakGlassResetFactors is BreakGlassResetCredential that also removes every
+// second factor: the authenticator, the passkeys and the recovery batch
+// (`hikyo admin reset-credential --factors`). It is the way back for the sole
+// administrator who lost them all, and has no network route.
+func (s *Auth) BreakGlassResetFactors(ctx context.Context, targetPrincipal, delivery string) (ResetResult, error) {
+	return s.breakGlassReset(ctx, targetPrincipal, delivery, true)
+}
+
+func (s *Auth) breakGlassReset(ctx context.Context, targetPrincipal, delivery string, factors bool) (ResetResult, error) {
 	value, verifier, err := crypto.NewArtifact(crypto.ArtifactBootstrap)
 	if err != nil {
 		return ResetResult{}, err
@@ -239,7 +251,13 @@ func (s *Auth) BreakGlassResetCredential(ctx context.Context, targetPrincipal, d
 			return err
 		}
 		// Sampled under the target's row lock, inside this attempt (see ResetCredential).
-		out, err = s.mintResetAuthority(ctx, az, "", account, "break-glass", "local-host", delivery, authorityID, verifier, s.now())
+		now := s.now()
+		if factors {
+			if err := clearFactors(ctx, az, account, now); err != nil {
+				return err
+			}
+		}
+		out, err = s.mintResetAuthority(ctx, az, "", account, "break-glass", "local-host", delivery, authorityID, verifier, now, factors)
 		return err
 	})
 	if err != nil {
@@ -249,12 +267,33 @@ func (s *Auth) BreakGlassResetCredential(ctx context.Context, targetPrincipal, d
 	return out, nil
 }
 
+// clearFactors removes every second factor of an account. Losing the last one
+// purges personal values, exactly as removing it from a session does.
+func clearFactors(ctx context.Context, az *authz.TxAuthorizer, account authz.Account, now time.Time) error {
+	if err := az.RemoveTOTPForAccount(ctx, account.ID); err != nil {
+		return err
+	}
+	passkeys, err := az.WebAuthnCredentialsForAccount(ctx, account.ID)
+	if err != nil {
+		return err
+	}
+	for _, key := range passkeys {
+		if _, err := az.DeleteWebAuthnCredential(ctx, key.ID, account.ID); err != nil {
+			return err
+		}
+	}
+	if err := az.RemoveRecoveryCodes(ctx, account.ID); err != nil {
+		return err
+	}
+	return purgePersonalIfUnqualified(ctx, az, account, now)
+}
+
 // mintResetAuthority is the shared write both tiers run inside their own locked
 // transaction: sweep the target's outstanding authorities (B12), mint the new
 // one, advance the generation and revoke every session and developer delegation,
 // then audit revocation, issuance and mint with the acting operator. The verifier
 // is the caller-held value's hash; the value never touches this layer.
-func (s *Auth) mintResetAuthority(ctx context.Context, az *authz.TxAuthorizer, actor domain.PrincipalID, account authz.Account, issuedBy, authority, delivery, authorityID string, verifier []byte, now time.Time) (ResetResult, error) {
+func (s *Auth) mintResetAuthority(ctx context.Context, az *authz.TxAuthorizer, actor domain.PrincipalID, account authz.Account, issuedBy, authority, delivery, authorityID string, verifier []byte, now time.Time, factorsCleared bool) (ResetResult, error) {
 	epoch, err := az.CredentialEpoch(ctx)
 	if err != nil {
 		return ResetResult{}, err
@@ -302,13 +341,16 @@ func (s *Auth) mintResetAuthority(ctx context.Context, az *authz.TxAuthorizer, a
 	if err := az.RecordAuthEvent(ctx, minted); err != nil {
 		return ResetResult{}, err
 	}
+	payload := audit.Payload{
+		"target_principal": string(account.PrincipalID), "target_account": account.ID,
+		"authority_id": authorityID, "issued_by": issuedBy, "authority": authority,
+		"delivery": delivery, "sessions_revoked": true,
+	}
+	if factorsCleared {
+		payload["factors_cleared"] = true
+	}
 	e, err := newAuditEvent(ctx, audit.EventAuthCredentialResetIssued, actor,
-		audit.Object{Type: "account", ID: account.ID}, audit.OutcomeSuccess, "",
-		audit.Payload{
-			"target_principal": string(account.PrincipalID), "target_account": account.ID,
-			"authority_id": authorityID, "issued_by": issuedBy, "authority": authority,
-			"delivery": delivery, "sessions_revoked": true,
-		})
+		audit.Object{Type: "account", ID: account.ID}, audit.OutcomeSuccess, "", payload)
 	if err != nil {
 		return ResetResult{}, err
 	}

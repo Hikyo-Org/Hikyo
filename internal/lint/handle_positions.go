@@ -15,6 +15,7 @@ const mcpFixtureDirectory = "scripts/acceptance/mcp-fixture/"
 
 var driverFiles = map[string]bool{
 	"internal/store/migrate/authorization_pending_indexes_test.go": true, // exact historical-schema fixture measures complete query plans and unchanged row/uniqueness behavior
+	"internal/service/transport_policy_test.go":                    true, // one write-pool UPDATE records the fixture instance as a new or existing TLS install before adoption
 	"internal/service/advisory_benchmark_test.go":                  true, // signed-admitted benchmark seeds isolated session/grant fixtures and counts actual driver transactions
 
 	artifactHarnessRuntimeFile:                                   true, // blackbox fixture creates/drops its owned disposable PostgreSQL database only
@@ -75,6 +76,7 @@ var driverFiles = map[string]bool{
 	"internal/store/backup_upgrade.go":                           true,
 	"internal/store/coordination_test.go":                        true,
 	"internal/store/coordination_transactions.go":                true,
+	"internal/store/install_profile.go":                          true, // boot read of the singleton install state, before any request or proof exists (DEC-25)
 	"internal/store/keys_test.go":                                true,
 	"internal/store/migrate/adapter_migration_test.go":           true,
 	"internal/store/migrate/adapter_timestamp_migration_test.go": true,
@@ -146,6 +148,7 @@ var driverFiles = map[string]bool{
 	"internal/app/security_rollback_store_test.go":                       true, // raw database/sql handle seeds and inspects rows for rollback-to-fenced-snapshot refusal tests
 	"internal/app/self_config_deployment_test.go":                        true, // one write-pool UPDATE of self_config_binding simulates a changed binding for bootstrap-deployment proof tests
 	"internal/app/self_config_topology_repair_test.go":                   true, // one read on the restored Postgres pool asserts coordination rows survive source repair after HA restore
+	"internal/app/tls_install_default_test.go":                           true, // records a live fixture instance as predating the TLS install default and counts downgrade audit rows on the served node
 	"internal/app/unattended_integration_test.go":                        true, // raw SQLite handle runs statements against the live fixture database for packaged unattended enrollment and upgrade acceptance
 	"internal/app/unattended_scratch_test.go":                            true, // pgx connection plants unowned data in the scratch database to prove unattended scratch reuse preserves it
 	"internal/conformance/privacy_content_test.go":                       true, // per-scope read-only counts through PG()/SQLiteRead assert privacy-masked content is absent at rest
@@ -191,7 +194,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/rotation_executor_real_pg_test.go":               true, // pgx admin connections and read queries drive the executor against a real Postgres role lifecycle
 	"internal/isolation/rotation_summary_review_test.go":                 true, // binds generated rotation list/summary queries to the raw pools to prove owed-drop counts stay inside their chain
 	"internal/isolation/rotation_summary_test.go":                        true, // binds generated rotation summary queries to the raw pools to prove last-run bounds and owed-drop counts
-	"internal/isolation/rule_env_names_migration_test.go":                true, // raw SQLite/pgx handles build schema-101 archives and read migrated rows and audit events to prove migration 00102 keeps every rule's reach
+	"internal/isolation/rule_env_names_migration_test.go":                true, // raw SQLite/pgx handles build pre-00104 archives and read migrated rows and audit events to prove migration 00104 keeps every rule's reach
 	"internal/isolation/rule_env_widening_test.go":                       true, // read-only PG()/SQLiteRead resolvers read each principal's rules as the chokepoint does to prove name-bound reach after renames
 	"internal/isolation/rule_refusal_querywork_test.go":                  true, // read-only transactions through PG()/SQLiteRead measure the query work of rule-management refusals
 	"internal/isolation/rules_historical_test.go":                        true, // raw SQLite/pgx handles build a schema-98 archive to prove recovery reads rules before rules.project_mode
@@ -226,6 +229,7 @@ var driverFiles = map[string]bool{
 	"internal/store/migrate/aws_adapter_migration_test.go":               true, // migration-fixture handle checks the AWS adapter migration, both engines
 	"internal/store/migrate/cli_reauth_access_handoff_migration_test.go": true, // migration-fixture handle seeds and reads handoff rows to prove the 00098 access constraints, both engines
 	"internal/store/migrate/cli_reauth_mint_handoff_migration_test.go":   true, // migration-fixture handle seeds and reads handoff rows to prove the 00097 mint constraints, both engines
+	"internal/store/migrate/install_profile_migration_test.go":           true, // migration-fixture handle seeds and reads the install profile to prove migration 00100, both engines
 	"internal/store/migrate/scim_users_account_index_test.go":            true, // migration-fixture handle fills 20000 rows to prove the SCIM users account index migration
 	"internal/store/migrate/social_signin_migration_test.go":             true, // migration-fixture handle checks the social sign-in migration and email-validity parity, both engines
 	"internal/store/migrate/transit_mldsa65_migration_test.go":           true, // migration-fixture handle seeds transit keys to prove the ML-DSA-65 migration, both engines
