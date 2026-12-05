@@ -168,3 +168,15 @@ Run locally on macOS:
   sensitivity pin passes after review and re-pin.
 - Documentation status, site verification and relative links pass.
 - The full `internal/isolation` suite was not run locally; CI shards it.
+
+### Dev landing, 2026-12-05
+
+`ci-dev-required` refuses a dev PR that changes CI or publisher definitions.
+Only #1658 does, so it was reverted from this branch with the owner's approval.
+It lands on main as a separate CI-definition PR through the merge queue, and
+then reaches dev through a main-to-dev backmerge. Everything else merges into
+dev through #1651.
+
+The integration recheck also corrected the runbook. Pairing protocol v2 does
+not close a hop under Tier B, because its pairing code authenticates but
+encrypts nothing.

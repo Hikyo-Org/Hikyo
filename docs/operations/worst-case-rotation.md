@@ -154,10 +154,12 @@ it has both:
 **Under Tier B** hybrid protections are worthless, ML-DSA-65 server
 authentication included. Only a hop protected by a pre-shared key that was
 delivered out of band, as DEC-21 requires, closes the window: WireGuard with a
-pre-shared key, [pairing protocol v2](../security/pqc/pairing-v2.md) through its
-pairing code (only when every connection the code crossed also resists Tier B),
-and encrypted webhook protocol 3. Everything else stays exposed
-([E-24](../security/pqc/migration.md)).
+pre-shared key, and encrypted webhook protocol 3. Everything else stays exposed
+([E-24](../security/pqc/migration.md)). [Pairing protocol v2](../security/pqc/pairing-v2.md)
+does not close a hop under Tier B: its pairing code authenticates the connection
+but encrypts nothing, so values crossing a paired-remote connection stay exposed
+(E-01, E-24). It keeps only the pairing code and the key derived from it
+authenticated, and only when both DEC-21 delivery conditions hold.
 
 Strict TLS with a classical certificate does not close a hop: an attacker who
 forges the certificate terminates the connection and reads the traffic. Unless
