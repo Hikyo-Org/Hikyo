@@ -1069,7 +1069,12 @@ func TestRemotePairingPruneClearsDeadKeys(t *testing.T) {
 			id      string
 			cleared int64
 		}{"live": {live.id, 0}, "expired": {expired.id, 1}, "stale epoch": {stale.id, 1}, "indefinite": {indefinite.id, 0}, "boundary": {boundary.id, 0}} {
-			if n := queryInt(t, db, "SELECT COUNT(*) FROM remote_paired_connections WHERE pop_key_sealed IS NULL AND connection_id='"+want.id+"'"); int64(n) != want.cleared {
+			// The row must survive: a pruned row would also count as zero cleared.
+			row := "SELECT COUNT(*) FROM remote_paired_connections WHERE connection_id='" + want.id + "'"
+			if n := queryInt(t, db, row); n != 1 {
+				t.Errorf("%s connection: rows=%d, want 1", name, n)
+			}
+			if n := queryInt(t, db, row+" AND pop_key_sealed IS NULL"); int64(n) != want.cleared {
 				t.Errorf("%s connection: cleared=%d, want %d", name, n, want.cleared)
 			}
 		}
