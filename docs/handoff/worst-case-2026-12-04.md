@@ -197,7 +197,10 @@ describe the state before this landing.
 - **Back-merge:** done by hand, because every `pull_request_target` run of
   `nightly-promote` has failed at startup since 2026-12-03, so the automatic
   back-merge never starts. Its scheduled runs still succeed. Until that is
-  fixed, each same-repository merge into `main` needs a manual back-merge.
+  fixed, a same-repository merge that gives `main` real commits `dev` lacks,
+  such as CI definitions or a hotfix, needs a manual back-merge. A clean
+  promotion needs none: its back-merge would add only a merge commit and fail
+  admission.
 - **Queue flake:** the first queue run of #1684 failed on the mobile drawer
   test, which clicked the scrim at its centre under the open drawer. #1687
   fixes the test on `dev`. `main` keeps the flaky test until the next
@@ -211,7 +214,9 @@ describe the state before this landing.
 1. Human-only: production SLH-DSA and ML-DSA keys, recovery custody, the
    root-set fingerprint confirmation, and the runbook rotations.
 2. Owner: confirm the
-   [#1654 review additions](../adr/post-quantum-migration.md#review-derived-choices-from-1654-pending-owner-confirmation).
+   [#1654 review additions](../adr/post-quantum-migration.md#review-derived-choices-from-1654-pending-owner-confirmation)
+   and the proposed amendment banners in the audit model and tenant isolation
+   ADRs.
 3. The kind rehearsal from #1662 was treated as waived by the owner's "get them
    merged"; run it if that was not the intent.
 4. #1670 still needs its UI screenshots for the remote connection pages.
