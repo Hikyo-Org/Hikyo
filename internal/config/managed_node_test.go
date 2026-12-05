@@ -365,21 +365,24 @@ func TestNodeSeedRecordsEmptyProxyPolicyAndKeepsUnequalHAIngressOutOfOwnerSeed(t
 
 func TestManagedNodeTLSImportRequiresPrivateKeyPermissions(t *testing.T) {
 	cert, key := managedNodeTestTLS(t)
-	certPath, keyPath := filepath.Join(t.TempDir(), "cert.pem"), filepath.Join(t.TempDir(), "key.pem")
-	if err := os.WriteFile(certPath, []byte(cert), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(keyPath, []byte(key), 0600); err != nil {
-		t.Fatal(err)
-	}
-	cfg := &Config{TLSCertFile: certPath, TLSKeyFile: keyPath}
-	for _, mode := range []os.FileMode{0400, 0600, 0644, 0660, 0700} {
-		if err := os.Chmod(keyPath, mode); err != nil {
+	pqCert, pqKey := managedNodeTestPQTLS(t)
+	write := func(content string) string {
+		path := filepath.Join(t.TempDir(), "file.pem")
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := cfg.SeedNodeValues()
-		if allowed := mode == 0400 || mode == 0600; allowed != (err == nil) {
-			t.Fatalf("TLS seed key mode %04o: %v", mode, err)
+		return path
+	}
+	cfg := &Config{TLSCertFile: write(cert), TLSKeyFile: write(key), TLSPQCertFile: write(pqCert), TLSPQKeyFile: write(pqKey)}
+	for _, keyPath := range []string{cfg.TLSKeyFile, cfg.TLSPQKeyFile} {
+		for _, mode := range []os.FileMode{0400, 0644, 0660, 0700, 0600} {
+			if err := os.Chmod(keyPath, mode); err != nil {
+				t.Fatal(err)
+			}
+			_, err := cfg.SeedNodeValues()
+			if allowed := mode == 0400 || mode == 0600; allowed != (err == nil) {
+				t.Fatalf("TLS seed key mode %04o: %v", mode, err)
+			}
 		}
 	}
 }
