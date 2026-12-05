@@ -228,11 +228,16 @@ func runMemberAccessRules(t *testing.T, db *store.DB) {
 			"settings on some envs": {Target: gina, Capability: domain.CapProjectSettings, Org: orgA, Where: whereIn(domain.AxisOnly, map[domain.ProjectID][]domain.EnvID{prjA1: {envA1}}, domain.AxisAll)},
 			"manage-projects":       {Target: gina, Capability: domain.CapManageProjects, Org: orgA, Where: whereIn(domain.AxisAll, nil, domain.AxisAll)},
 			"empty only list":       {Target: gina, Capability: domain.CapEdit, Org: orgA, Where: whereIn(domain.AxisOnly, nil, domain.AxisAll)},
-			"foreign env":           {Target: gina, Capability: domain.CapEdit, Org: orgA, Where: whereIn(domain.AxisOnly, map[domain.ProjectID][]domain.EnvID{prjA1: {envB1}}, domain.AxisAll)},
 		} {
 			if _, err := f.rules.Create(t.Context(), service.LocalPrincipal(orgAdmin), spec); !errors.Is(err, domain.ErrInvalid) {
 				t.Errorf("%s: %v, want invalid", name, err)
 			}
+		}
+		// An id no environment of the project has, another org's included, is
+		// a stale item to a proved caller, as an unknown one is (#1447).
+		foreign := service.RuleSpec{Target: gina, Capability: domain.CapEdit, Org: orgA, Where: whereIn(domain.AxisOnly, map[domain.ProjectID][]domain.EnvID{prjA1: {envB1}}, domain.AxisAll)}
+		if _, err := f.rules.Create(t.Context(), service.LocalPrincipal(orgAdmin), foreign); !errors.Is(err, service.ErrRuleEnvItemsStale) {
+			t.Errorf("foreign env: %v, want the stale refusal", err)
 		}
 	})
 

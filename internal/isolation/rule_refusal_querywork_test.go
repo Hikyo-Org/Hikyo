@@ -2,6 +2,7 @@ package isolation
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
@@ -114,8 +115,16 @@ func TestRuleCreateRefusalDoesNotProbeEnvironmentIDs(t *testing.T) {
 				t.Fatalf("refused caller sending %s: %v, want the uniform not found", env, err)
 			}
 		}
-		if _, err := f.rules.Create(t.Context(), service.LocalPrincipal(orgAdmin), spec("env_no_such")); !errors.Is(err, domain.ErrInvalid) {
-			t.Fatalf("proved caller sending an unknown environment id: %v, want invalid", err)
+		// Proved, it hears the id is stale, as when it sits beside a known one
+		// (ADR: 409 naming it), not that the rule it would bind is malformed.
+		for _, envs := range [][]domain.EnvID{{"env_no_such"}, {envA1, "env_no_such"}} {
+			s := spec(envs[0])
+			s.Where.Envs[prjA1] = envs
+			var detail interface{ SafeDetail() string }
+			if _, err := f.rules.Create(t.Context(), service.LocalPrincipal(orgAdmin), s); !errors.Is(err, service.ErrRuleEnvItemsStale) ||
+				!errors.As(err, &detail) || !strings.Contains(detail.SafeDetail(), "env_no_such") {
+				t.Fatalf("proved caller sending environment ids %v: %v, want the stale refusal naming env_no_such", envs, err)
+			}
 		}
 		// A manager narrowed to dev answers an unknown id as it answers prod,
 		// which it does not manage: neither says whether the id exists.

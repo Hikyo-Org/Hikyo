@@ -596,8 +596,16 @@ func prepareRuleCreate(ctx context.Context, az *authz.TxAuthorizer, actor Actor,
 			return preparedRule{}, err
 		}
 	}
-	// The names the sent ids carry, now that the caller is proved: an id no
-	// environment has leaves an only list naming nothing.
+	// A client sending ids alone over listed projects, proved in each, hears
+	// first that one is stale (ADR: 409 naming it), even the only one sent,
+	// before the names the ids carry are validated: an id no environment has
+	// would otherwise leave an only list naming nothing, refused as invalid.
+	claimedFirst := !namesSent && !spec.Where.AllProjects
+	if claimedFirst {
+		if err := checkClaimedEnvs(rule.Where, projects, spec.Where.Envs, namesSent); err != nil {
+			return preparedRule{}, err
+		}
+	}
 	if err := rule.Validate(); err != nil {
 		return preparedRule{}, err
 	}
@@ -639,8 +647,10 @@ func prepareRuleCreate(ctx context.Context, az *authz.TxAuthorizer, actor Actor,
 	}
 	// Only after Manage access is proved in every covered project may the
 	// refusal name environments.
-	if err := checkClaimedEnvs(rule.Where, projects, spec.Where.Envs, namesSent); err != nil {
-		return preparedRule{}, err
+	if !claimedFirst {
+		if err := checkClaimedEnvs(rule.Where, projects, spec.Where.Envs, namesSent); err != nil {
+			return preparedRule{}, err
+		}
 	}
 	if !namesSent {
 		if err := checkHiddenExceptionsKept(ctx, az, caller, spec.Org, spec.Target, rule.Where, projects, refs); err != nil {
