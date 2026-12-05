@@ -325,7 +325,7 @@ func TestInstanceStepUpWindowAndDerivedSessions(t *testing.T) {
 func TestInstanceStepUpTOTPDerivedSessions(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		ctx := localsocket.Mark(t.Context())
-		auth := authService(t, db)
+		auth := webauthnAuthService(t, db)
 		base := time.Now().UTC()
 		clk := base
 		auth.Now = func() time.Time { return clk }
@@ -378,8 +378,12 @@ func TestInstanceStepUpTOTPDerivedSessions(t *testing.T) {
 		if got := sessionFactors(t, db, workspace.SessionID); !strings.Contains(got, authz.FactorTOTP) {
 			t.Fatalf("the workspace session lost the totp factor: %s", got)
 		}
-		if err := createOrg(ctx, db, workspace.Value, "derived-workspace"); !errors.Is(err, domain.ErrUnauthorized) {
+		denied := stepUpDenials(t, db, authz.WithheldStepUp)
+		if err := createOrg(browserCtx(ctx, stepUpOrigin), db, workspace.Value, "derived-workspace"); !errors.Is(err, domain.ErrUnauthorized) {
 			t.Fatalf("a workspace session used instance authority: %v", err)
+		}
+		if got := stepUpDenials(t, db, authz.WithheldStepUp); got != denied+1 {
+			t.Fatalf("workspace step-up refusals = %d, want %d", got, denied+1)
 		}
 		// The control: the approving session still holds it.
 		if err := createOrg(ctx, db, browser.SessionToken, "approver"); err != nil {
