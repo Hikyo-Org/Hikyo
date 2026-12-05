@@ -51,13 +51,11 @@ diagnostics.
 
 ## Review round 1
 
-- Migration 00100 now also drops the v1 exchanges table and the invitation
+- Migration 00102 now also drops the v1 exchanges table and the invitation
   `attempts` column. Revoking a connection clears its sealed pairing key.
 - One pairing code pairs at most one remote on the requesting side too.
-- Migration number 00100 collides with other open pull requests; renumber when
-  merging.
-- 2027-06-02 is also defined by #1662 (`CompatDegradedFrom`) and #1664
-  (`protocol1DegradedAfter`); consolidate when merging.
+- Integration (2026-12-05): the migration is numbered 00102, and 2027-06-02 is
+  defined once as `domain.PQCompatDegradedFrom`.
 - Check results for this round are in the pull request body.
 
 ## Review round 2

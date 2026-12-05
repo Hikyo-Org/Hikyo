@@ -4,6 +4,9 @@
 -- database with no root key wrapper when this runs has never been initialized.
 -- The stamp records when the install first ran these rules; deadlines are
 -- fixed dates, not counted from it.
+-- Not the same marker as tls_default_profile (00101): this records that no root
+-- key wrapper existed when this migration ran, however the instance is
+-- initialized afterwards.
 ALTER TABLE instance_identity ADD COLUMN fresh_install BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE instance_identity ADD COLUMN install_profile_at TIMESTAMPTZ;
 UPDATE instance_identity SET

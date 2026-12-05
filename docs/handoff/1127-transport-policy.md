@@ -315,9 +315,10 @@ Remaining:
   configuration migration version; before, the next upgrade would have written
   the `compat` default into a seed without the key.
 - The compat cut-off is the fixed date 2027-06-02 UTC, matching #1664;
-  `tls_policy_since` was removed from the unmerged migration 00100.
-- Merge-time work: migration number 00100 is also used by #1664, #1670 and #1673;
-  this change and #1664 should converge on one install-state marker.
+  `tls_policy_since` was removed from the unmerged migration, now 00101.
+- Integration (2026-12-05): this migration is numbered 00101. Its marker and
+  #1664's record different facts and both stay; see the
+  [worst-case handoff](./worst-case-2026-12-04.md#integration).
 - The scheduler audit writer moves to the boot audit site once #1662 lands.
 
 ### Round-2 review fixes (2026-12-05)

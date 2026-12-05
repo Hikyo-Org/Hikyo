@@ -13,7 +13,7 @@ boot, and report degraded from 2027-06-02 UTC. A step-up lasts two hours.
   unqualified session at the authorization chokepoint, including where they
   inherit into tenants. Service checks of the caller's own grants read
   `CallerGrantRows`.
-- Posture lives on `auth_instance_state` (migration 00100). The host verb
+- Posture lives on `auth_instance_state` (migration 00103). The host verb
   `hikyo admin instance-step-up --mode required|compat` changes it.
 - `sessions.stepped_up_at` records the ceremony that verified a qualifying
   factor; derived sessions never receive it, nor the `webauthn-mldsa` factor.
@@ -35,7 +35,8 @@ The browser end-to-end instance and the security artifact campaign step up with
 an ES256 passkey, so both downgrade to `compat` after `admin create`. The
 isolation harness does the same in `bootstrapAdmin`; the DEC-24 behaviour is
 covered by `internal/isolation/instance_step_up_e2e_test.go`.
-`internal/buildcompat/development.json` was regenerated for migration 00100
+`internal/buildcompat/development.json` was regenerated for this migration (numbered 00103 at
+integration)
 against PostgreSQL 18.
 
 Doctor reports two new findings, `instance-step-up` and `admin-channel`. A
@@ -74,8 +75,7 @@ See the evidence section of PR #1673, which is pinned to the pushed head.
   `docs/adr/human-auth.md`. The passkey ceremonies are unchanged, but under
   `required` the session also needs a qualifying step-up for instance
   authority.
-- Migration 00100 collides with open PRs #1662, #1664, #1670 and #1671; it is
-  renumbered by whichever merges later.
+- Integration (2026-12-05): the migration is numbered 00103.
 
 ## Not done
 

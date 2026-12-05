@@ -28,8 +28,7 @@ review-derived and **pending owner confirmation**.
   leaf; the full chain walk runs when the listener generation is built.
 - Docs: configuration, contexts, operator and managed configuration pages,
   transport policy, CLI trust operations, API/CLI ADR note.
-- No datastore migration. Open branches for #1664, #1670, #1671 and #1662 all
-  claim migration 00100; this change takes no number.
+- No datastore migration; this change takes no number.
 
 ## Owner decisions
 

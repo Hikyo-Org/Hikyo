@@ -113,7 +113,7 @@ var reencryptExemptBlobs = map[string]string{
 	"remote_pairing_replays.jti_verifier":        "SHA256 verifier of proof replay identifier, never decryptable",
 	"remote_pairing_codes.code_verifier":         "SHA256 verifier of a random 256-bit pairing code, never decryptable",
 	// shortcut: the scan does not follow DROP TABLE; delete this line once it does.
-	"remote_pairing_exchanges.state_sealed": "table dropped by migration 00100",
+	"remote_pairing_exchanges.state_sealed": "table dropped by migration 00102",
 	"org_email_invitations.token_verifier":  "SHA256 verifier of a random single-use invitation artifact, never decryptable",
 	// Chrome identity avatars: plaintext PNG/JPEG/WebP bytes served to any reader of the org or project, not secret.
 	"orgs.identity_image":     "public avatar image bytes (not secret, not enveloped)",
