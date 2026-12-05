@@ -273,7 +273,8 @@ recovery re-authorizes the snapshot in the legacy shape.
 `VerifySnapshot` accepts or refuses. It does not run these steps end to end.
 
 1. Write new `metadata.json` with `sequence` plus one,
-   `event.signed_by` set to `recovery-1`, and `source_commit` and `release_tag`
+   `event.signed_by` set to the trust root's `recovery.id` (`recovery-1` today,
+   `recovery-2` after the rotation), and `source_commit` and `release_tag`
    removed. Keeping either is refused (`legacy metadata carries delegated
    identity`). Keep every other field. Use an `event.type` the verifier accepts.
 2. Copy the new `nightly_policies` and `bridges` into `stable-policy.json` and
@@ -327,6 +328,11 @@ recovery-signed `hikyo.dev/legacy-nightly-bridge/v2` statement (with a `not_afte
 at most 30 days out; an expiry-free `v1` statement still loads and counts toward the inventory, but is always expired and never routes) for its engine,
 exact legacy schema/migrations, signed target identity and target policy digest.
 It also needs the installation's fresh backup/drill attestation.
+It routes only into a target build whose trust root pins `recovery-2`, signed by
+`recovery-2`: under a root that still pins `recovery-1` it verifies but never routes.
+Complete the
+[owner prerequisite](recovery-bridge-ceremony.md#owner-prerequisite-rotate-to-recovery-2)
+first.
 
 After downloading and verifying the first signed nightly, generate public
 proposals from its reviewed legacy schema candidates:
