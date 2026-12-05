@@ -106,7 +106,8 @@ WHERE r.env_fault IS NULL
 -- either predicate runs too: more than 500 items (domain.MaxRuleItems,
 -- pinned with the capability lists by
 -- TestRuleEnvNamesMigrationShapeProjectList), a project named twice, an item
--- naming an empty project, environment or key id, a key or folder named
+-- naming an empty project, environment or key id, an environment item
+-- resolving to an empty name (no name selector can carry it), a key or folder named
 -- twice in a project, a key or folder item outside the rule's projects,
 -- only-keys with no key item, Pin narrowed by keys, a whole-project
 -- permission narrowed by keys, and a machine's rule over more than one
@@ -120,7 +121,7 @@ WHERE r.env_fault IS NULL AND r.project_mode = 'only'
         ON b.rule_id = a.rule_id AND b.axis = 'project' AND b.project_id = a.project_id AND b.id <> a.id
       WHERE a.rule_id = r.id AND a.axis = 'project')
     OR EXISTS (SELECT 1 FROM rule_items AS z WHERE z.rule_id = r.id
-      AND (z.project_id = '' OR z.env_id = '' OR z.key_id = ''))
+      AND (z.project_id = '' OR z.env_id = '' OR z.env_name = '' OR z.key_id = ''))
     OR EXISTS (SELECT 1 FROM rule_items AS a JOIN rule_items AS b
         ON b.rule_id = a.rule_id AND b.axis = a.axis AND b.project_id = a.project_id AND b.id <> a.id
           AND ((a.axis = 'key' AND b.key_id = a.key_id) OR (a.axis = 'folder' AND b.folder_path = a.folder_path))

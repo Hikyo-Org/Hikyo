@@ -370,6 +370,12 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 	stmts = append(stmts, rule("rul_eemp", "usr_eemp", "read", "only", "all", "all")...)
 	stmts = append(stmts, item("rul_eemp_pb", "rul_eemp", "project", "prj_b", "", ""), item("rul_eemp_pf", "rul_eemp", "project", "prj_f", "", ""),
 		`INSERT INTO rule_items (id, rule_id, org_id, axis, project_id, env_id, key_id, folder_path) VALUES ('rul_eemp_e1', 'rul_eemp', 'org_en', 'env', 'prj_f', '', NULL, NULL)`)
+	// An environment with an empty name, selected by its id: no name carries it.
+	stmts = append(stmts, `INSERT INTO projects (id, org_id, name, created_at) VALUES ('prj_g', 'org_en', 'g', `+at+`)`,
+		`INSERT INTO environments (id, org_id, project_id, name, note, created_at, display_order) VALUES ('env_g_blank', 'org_en', 'prj_g', '', '', `+at+`, 0)`)
+	stmts = append(stmts, rule("rul_nemp", "usr_nemp", "read", "only", "only", "all")...)
+	stmts = append(stmts, item("rul_nemp_pb", "rul_nemp", "project", "prj_b", "", ""), item("rul_nemp_pg", "rul_nemp", "project", "prj_g", "", ""),
+		item("rul_nemp_e1", "rul_nemp", "env", "prj_b", "env_b_prod", ""), item("rul_nemp_e2", "rul_nemp", "env", "prj_g", "env_g_blank", ""))
 	// The item cap, counted as base Validate counts (projects, environment
 	// items by id, keys): rul_b500 holds 2 + 2 + 496 and stays live, rul_b501
 	// one folder more. Converted, rul_b501 would name prod once (500) and go
@@ -532,7 +538,7 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 		{"rul_psk", "usr_psk", domain.CapProjectSettings}, {"rul_mch", "mch_split", domain.CapRead},
 		{"rul_dupf", "usr_dupf", domain.CapRead}, {"rul_dupk", "usr_dupk", domain.CapRead}, {"rul_kemp", "usr_kemp", domain.CapRead},
 		{"rul_pemp", "usr_pemp", domain.CapRead}, {"rul_eemp", "usr_eemp", domain.CapRead}, {"rul_b501", "usr_b501", domain.CapRead},
-		{"rul_wide", "usr_wide", domain.CapRead},
+		{"rul_wide", "usr_wide", domain.CapRead}, {"rul_nemp", "usr_nemp", domain.CapRead},
 	} {
 		if n := db.count(`SELECT COUNT(*) FROM rules WHERE principal_id = '` + c.principal + `'`); n != 1 {
 			t.Errorf("%s holds %d rules after 00102, want its one faulted rule", c.principal, n)
@@ -597,6 +603,16 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 	if wide.EnvItems != 1001 || !slices.Equal(wide.EnvIDs, wantIDs) || !slices.Equal(wide.EnvNames, wantNames) {
 		t.Errorf("rul_wide rule.disabled = %d items, ids %v, names %v; want 1001, the first 1000 ids and names in byte order",
 			wide.EnvItems, wide.EnvIDs, wide.EnvNames)
+	}
+	// The empty-named environment's legacy id is audited with its rule.
+	var blank struct {
+		EnvIDs []string `json:"env_ids"`
+	}
+	if err := json.Unmarshal([]byte(db.text(`SELECT payload FROM audit_tenant_events WHERE type = 'rule.disabled' AND object_id = 'rul_nemp'`)), &blank); err != nil {
+		t.Fatalf("rul_nemp rule.disabled payload: %v", err)
+	}
+	if !slices.Contains(blank.EnvIDs, "prj_g/env_g_blank") {
+		t.Errorf("rul_nemp rule.disabled env_ids = %v, want the legacy id prj_g/env_g_blank", blank.EnvIDs)
 	}
 
 	// Consistent: converted in place to one rule-wide name item.
@@ -730,8 +746,8 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 			t.Errorf("disabled rule of %s reaches %v", principal, got)
 		}
 	}
-	if n := db.count(`SELECT COUNT(*) FROM audit_tenant_events WHERE type IN ('rule.split', 'rule.disabled')`); n != 25 {
-		t.Errorf("%d migration audit events, want 25", n)
+	if n := db.count(`SELECT COUNT(*) FROM audit_tenant_events WHERE type IN ('rule.split', 'rule.disabled')`); n != 26 {
+		t.Errorf("%d migration audit events, want 26", n)
 	}
 	// Each migration event reads back as the store reads it and passes the
 	// closed registry, like any event the application writes.
