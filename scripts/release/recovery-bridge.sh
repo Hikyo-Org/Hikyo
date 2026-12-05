@@ -41,6 +41,17 @@ sha256_of() {
 # go run subshells below leave (they cd to the repository root).
 abs() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$PWD" "$1" ;; esac; }
 
+# guard_staging TRUST STAGING refuses a staging path that is, or holds, the trust tree.
+# A run clears STAGING first, so both are compared resolved (pwd -P): a trailing slash,
+# a relative spelling or a link cannot hide that they are the same folder.
+guard_staging() {
+	t=$(CDPATH='' cd -- "$1" && pwd -P) || fail "cannot resolve the trust tree $1"
+	p=$(CDPATH='' cd -- "$(dirname -- "$2")" 2>/dev/null && pwd -P) || return 0
+	s=$p/$(basename -- "$2")
+	if [ -d "$s" ]; then s=$(CDPATH='' cd -- "$s" && pwd -P) || fail "cannot resolve the staging path $2"; fi
+	case "$t/" in "$s"/*) fail "the staging path $2 is or holds the trust tree $1" ;; esac
+}
+
 cosign_sign() { # KEY FILE BUNDLE
 	"$COSIGN_BIN" sign-blob --yes --new-bundle-format=false --tlog-upload=false \
 		--use-signing-config=false --key "$1" --bundle "$3" "$2" >/dev/null
@@ -110,6 +121,7 @@ reauthorize() {
 	jq -e --argjson replaced "$replaced" '(.bridges // []) as $listed | ($replaced - ($replaced - $listed)) | length == 0' "$trust/stable-policy.json" >/dev/null ||
 		fail 'a replaced digest is listed by the stable policy; that needs a policy rotation'
 	[ ! -e "$out" ] || fail "$out already exists"
+	guard_staging "$trust" "$out.partial"
 	# Build beside the target and rename, so a failed signing leaves no partial tree.
 	final=$out out=$out.partial
 	rm -rf "$out"
@@ -159,14 +171,16 @@ revoke() {
 	key=$1 trust=$2 out=$3
 	shift 3
 	[ ! -e "$out" ] || fail "$out already exists"
+	guard_staging "$trust" "$out.partial"
 	final=$out out=$out.partial
-	rm -rf "$out"
 	removed=$(for digest in "$@"; do printf '%s\n' "$digest"; done | jq -R . | jq -s .)
 	jq -e --argjson removed "$removed" '($removed - .bridges) | length == 0' "$trust/catalog.json" >/dev/null || fail 'a digest is not in the catalog'
 	# Only recovery-only bridges can be revoked here: a bridge the stable policy lists
 	# is part of the workflow-signed inventory and needs a policy rotation instead.
 	jq -e --argjson removed "$removed" '(.bridges // []) as $listed | ($removed - ($removed - $listed)) | length == 0' "$trust/stable-policy.json" >/dev/null ||
 		fail 'a digest is listed by the stable policy; revoking it needs a policy rotation'
+	# Clear an interrupted run's staging folder only once the request is known to be valid.
+	rm -rf "$out"
 	cp -R "$trust" "$out"
 	for digest in "$@"; do rm -rf "${out:?}/bridges/$digest"; done
 	recovery_id=$(jq -r '.recovery.id' "$trust/root.json")

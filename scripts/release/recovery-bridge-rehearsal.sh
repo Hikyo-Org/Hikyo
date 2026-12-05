@@ -537,6 +537,29 @@ if "$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/refused
 	exit 1
 fi
 printf 'refused: revoking a bridge the stable policy lists\n'
+# The staging path (OUT.partial) is cleared before a run, so it must never be or hold TRUST.
+cp -R "$scratch/new" "$scratch/stage.partial"
+check_refused 'is or holds the trust tree' 'revoke whose staging path is the trust tree' \
+	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/stage.partial/" "$scratch/stage" "$first"
+check_refused 'is or holds the trust tree' 'reauthorize whose staging path is the trust tree' \
+	"$ceremony" reauthorize "$scratch/key/cosign.key" "$scratch/stage.partial" "$scratch/statements" "$scratch/stage"
+mkdir "$scratch/holder.partial"
+cp -R "$scratch/new" "$scratch/holder.partial/trust"
+check_refused 'is or holds the trust tree' 'revoke whose staging path holds the trust tree' \
+	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/holder.partial/trust" "$scratch/holder" "$first"
+diff -r "$scratch/new" "$scratch/stage.partial" >/dev/null && diff -r "$scratch/new" "$scratch/holder.partial/trust" >/dev/null ||
+	{ printf 'a refused run changed the trust tree\n'; exit 1; }
+rm -rf "$scratch/stage.partial" "$scratch/holder.partial"
+# A refused digest leaves an existing staging folder alone; a retry still clears a leftover one.
+mkdir "$scratch/retry.partial"
+: >"$scratch/retry.partial/leftover"
+check_refused 'a digest is not in the catalog' 'revoke of an uncatalogued digest' \
+	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/retry" "$(printf '%064d' 0)"
+test -e "$scratch/retry.partial/leftover" || { printf 'a refused revoke removed the staging folder\n'; exit 1; }
+"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/retry" "$first" >/dev/null
+test ! -e "$scratch/retry/leftover" && test ! -e "$scratch/retry.partial" || { printf 'a retry kept the interrupted run\n'; exit 1; }
+rm -rf "$scratch/retry"
+printf 'ok: the staging path never removes the trust tree, and a retry clears an interrupted run\n'
 "$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/revoked" "$first" "$second"
 "$script_dir/verify-recovery-bridge.sh" revocation "$scratch/new" "$scratch/revoked" "$first" "$second"
 jq -e --argjson n "$(jq '.bridges | length' "$scratch/base/catalog.json")" '(.bridges | length) == $n' "$scratch/revoked/catalog.json" >/dev/null
