@@ -145,3 +145,26 @@ signed merge commits, in this order: `dev`, #1658, #1659, #1663, #1662, #1664,
   confidentiality and server authentication that survives Tier A.
 - **ADR:** the choices the #1654 review added after the 2026-12-05 confirmation
   are listed separately as pending.
+- **Query pin:** the isolation run found `InstallProfile` and
+  `CoordinationTransportPolicy` (new boot reads of the singleton
+  `instance_identity` row) missing from the annotated-query pin, and the
+  `CreateSelfConfigBinding` hash stale after it gained the `migration_version`
+  column. All were reviewed and the pin regenerated from the test's output.
+
+### Checks on the combined head, 2026-12-05
+
+Run locally on macOS:
+
+- `go build ./...`, `go vet ./...`, `internal/boundary`, `scripts/ci`, Go import
+  formatting and golangci-lint (new and strict) pass.
+- Isolation subsets (invariants, audit core, migrations and upgrades, install
+  profile, TLS, remotes, step-up, webhook, rollout, self-config) pass with
+  SQLite and PostgreSQL 18 after the query pin.
+- The affected Go tests pass. `internal/lint` needs `CGO_ENABLED=0` here: with
+  the local default its Windows vet context cannot find `windows.h`.
+- The development compatibility declaration is regenerated and checks clean
+  against PostgreSQL 18.
+- Web typecheck passes; 2573 of 2574 unit tests passed, and the one stale
+  sensitivity pin passes after review and re-pin.
+- Documentation status, site verification and relative links pass.
+- The full `internal/isolation` suite was not run locally; CI shards it.

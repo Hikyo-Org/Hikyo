@@ -578,6 +578,13 @@
   },
   {
     "engine": "postgres",
+    "name": "CoordinationTransportPolicy",
+    "annotation": "instance-scoped",
+    "hash": "8c4603acca1eb298be5f746597cc4a49f06a8100b0a0bf8c459cbf4fe223c67c",
+    "reason": "Instance-owned TLS install default (#1127). Boot read before any principal exists; singleton instance_identity row, no tenant data access."
+  },
+  {
+    "engine": "postgres",
     "name": "CoordinationUpsertNode",
     "annotation": "instance-scoped",
     "hash": "b6bc557dc401fe4db3b1b56726086f84500654f39e337e61c2f7db946ddca40f",
@@ -808,7 +815,7 @@
     "engine": "postgres",
     "name": "CreateSelfConfigBinding",
     "annotation": "instance-scoped",
-    "hash": "6ccb4d6febf6ae248c7435ada48fa40017af5c7c374da550a38d5592629de1f1"
+    "hash": "13446c2395e88fe2190872df9fb77842d8dc0a0b0e9a9b82095514e24e973ac4"
   },
   {
     "engine": "postgres",
@@ -2005,6 +2012,13 @@
     "name": "InsertWorkspaceOrigin",
     "annotation": "authn-resolution",
     "hash": "c04f8bff9bd76160c6fdc5fb9edecf0e99747d75c73e08c3b31ea872ab3a3474"
+  },
+  {
+    "engine": "postgres",
+    "name": "InstallProfile",
+    "annotation": "instance-scoped",
+    "hash": "45506244a237e372156f5b3ef1bf11c5a83111104e2a2fa97c1680fe93f1798c",
+    "reason": "Boot reads the singleton install state before it serves any request; the row names no tenant and carries only a new-install flag and its stamp."
   },
   {
     "engine": "postgres",
@@ -4503,6 +4517,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "CoordinationTransportPolicy",
+    "annotation": "instance-scoped",
+    "hash": "8c4603acca1eb298be5f746597cc4a49f06a8100b0a0bf8c459cbf4fe223c67c",
+    "reason": "Instance-owned TLS install default (#1127). Boot read before any principal exists; singleton instance_identity row, no tenant data access."
+  },
+  {
+    "engine": "sqlite",
     "name": "CoordinationUpsertNode",
     "annotation": "instance-scoped",
     "hash": "a63fa2cd9d4207de38d34da6561b3486ab5b31102cbc9a672cec127cb38d5ec5",
@@ -4733,7 +4754,7 @@
     "engine": "sqlite",
     "name": "CreateSelfConfigBinding",
     "annotation": "instance-scoped",
-    "hash": "e394a77de0706af7a2f01bd8061fa08f1f04045124f155bbc4ac8bc657dee696"
+    "hash": "23c829ca93cb18a934c71224388680a920ffb909581e13cb2887ff86c4f0ff08"
   },
   {
     "engine": "sqlite",
@@ -5930,6 +5951,13 @@
     "name": "InsertWorkspaceOrigin",
     "annotation": "authn-resolution",
     "hash": "820b2d63246d3f2029703da50cc123722342a9b73b6c7352becab9ba3c27fd58"
+  },
+  {
+    "engine": "sqlite",
+    "name": "InstallProfile",
+    "annotation": "instance-scoped",
+    "hash": "45506244a237e372156f5b3ef1bf11c5a83111104e2a2fa97c1680fe93f1798c",
+    "reason": "Boot reads the singleton install state before it serves any request; the row names no tenant and carries only a new-install flag and its stamp."
   },
   {
     "engine": "sqlite",
