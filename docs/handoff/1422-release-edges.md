@@ -602,8 +602,9 @@ in every mode before its pair is registered, because edges only move forward and
 rollback match from the journaled source (S1). Skipping it only in fresh planning let a
 misbound behind bridge admit a route that resume then refused. A genesis bridge for another
 schema is skipped before the pair check, which closes the round-9 C18 residual (S2). The
-duplicate-pair retry no longer re-reads the clock; the main recheck refuses with its
-"expired during the revocation check" cause (T1). Peer: a service lock without owner read is
+duplicate-pair retry keeps its clock re-read, which the main recheck does not cover: with two
+unrevoked bridges on a pair, one lapsing during the lookup, it routes the survivor. A test now
+asserts that and the retry's other outcomes (T1). Peer: a service lock without owner read is
 refused (0640 and 0440 pass, S4), and the 0400 list or floor refusal no longer claims the file
 could not be replaced (T3). `revocation-list` verifier: a statement counts as expired, and
 sets the age floor, only when its bytes hash to its digest (S3). `PRIOR_LIST_DIR` is required,
