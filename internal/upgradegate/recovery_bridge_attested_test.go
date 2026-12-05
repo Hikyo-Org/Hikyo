@@ -197,8 +197,8 @@ func TestRecoveryBridgeNeedsAttestationAndThenSucceeds(t *testing.T) {
 			}
 			unrevoked := request
 			unrevoked.BridgeRevocation = func(context.Context, releasetrust.Snapshot) ([]releaseidentity.Digest, error) { return nil, nil }
-			if err := upgradegate.PreflightSignedGateProcessFixture(t, unrevoked, b.Material.Compatibility, x.ciphertextPath); err != nil && strings.Contains(err.Error(), "recovery bridge") {
-				t.Fatalf("preflight control must plan the bridge route: %v", err)
+			if err := upgradegate.PreflightSignedGateProcessFixture(t, unrevoked, b.Material.Compatibility, x.ciphertextPath); err != nil {
+				t.Fatalf("preflight control must pass: %v", err)
 			}
 			// Endpoint unreachable and nothing revoked (the expiry fallback): the
 			// live bridge route runs to the target.
@@ -260,7 +260,7 @@ func TestInFlightBridgedUpgradeResumesAfterNotAfterButNotWhenRevoked(t *testing.
 			x.f.Catalog.Sequence++
 			replaced := request
 			replaced.BundleDirectory = upgradegate.WriteBridgeBundleForTest(t, x.f, []trustfixture.SignedRelease{x.a, x.b}, []releasetrust.BridgeMaterial{{Statement: replacement, Signature: trustfixture.Sign(t, x.f.RecoverySigner, replacement)}})
-			if _, err := upgradegate.RunSignedGateProcessFixture(t, replaced, x.b.Material.Compatibility); !errors.Is(err, upgrade.ErrConflict) {
+			if _, err := upgradegate.RunSignedGateProcessFixture(t, replaced, x.b.Material.Compatibility); !errors.Is(err, upgrade.ErrConflict) || !errors.Is(err, upgradecompat.ErrJournaledRoute) {
 				t.Fatalf("a resume over a different route must conflict: %v", err)
 			}
 			if after, err := upgrade.InspectControl(t.Context(), x.cfg); err != nil || !after.Equal(inFlight) {
@@ -272,7 +272,7 @@ func TestInFlightBridgedUpgradeResumesAfterNotAfterButNotWhenRevoked(t *testing.
 			replacedMaintenance := replaced
 			replacedMaintenance.Mode = upgradegate.MaintenanceConfiguration
 			replacedMaintenance.CheckConfiguration = func(context.Context, *upgrade.CandidateConfiguration, map[string]string) error { return nil }
-			if _, err := upgradegate.RunSignedGateProcessFixture(t, replacedMaintenance, x.b.Material.Compatibility); !errors.Is(err, upgrade.ErrConflict) {
+			if _, err := upgradegate.RunSignedGateProcessFixture(t, replacedMaintenance, x.b.Material.Compatibility); !errors.Is(err, upgrade.ErrConflict) || !errors.Is(err, upgradecompat.ErrJournaledRoute) {
 				t.Fatalf("maintenance over a different route must conflict: %v", err)
 			}
 
@@ -289,15 +289,16 @@ func TestInFlightBridgedUpgradeResumesAfterNotAfterButNotWhenRevoked(t *testing.
 			}
 
 			// The maintenance transport re-derives the admitted route the same way: an
-			// expired bridge still reaches the configuration check, a revoked one is a conflict.
+			// expired bridge gets past the route to the saved-configuration check (this fixture has
+			// none), a revoked one is a conflict.
 			maintenance := request
 			maintenance.Mode = upgradegate.MaintenanceConfiguration
 			maintenance.CheckConfiguration = func(context.Context, *upgrade.CandidateConfiguration, map[string]string) error { return nil }
-			if _, err := upgradegate.RunSignedGateProcessFixture(t, maintenance, x.b.Material.Compatibility); errors.Is(err, upgrade.ErrConflict) {
+			if _, err := upgradegate.RunSignedGateProcessFixture(t, maintenance, x.b.Material.Compatibility); err == nil || errors.Is(err, upgrade.ErrConflict) || !strings.Contains(err.Error(), "maintenance transport requires saved managed configuration") {
 				t.Fatalf("an expired but unrevoked admitted bridge must not conflict in maintenance: %v", err)
 			}
 			maintenance.BridgeRevocation = revoked.BridgeRevocation
-			if _, err := upgradegate.RunSignedGateProcessFixture(t, maintenance, x.b.Material.Compatibility); !errors.Is(err, upgrade.ErrConflict) {
+			if _, err := upgradegate.RunSignedGateProcessFixture(t, maintenance, x.b.Material.Compatibility); !errors.Is(err, upgrade.ErrConflict) || !strings.Contains(err.Error(), "recovery bridge revoked") {
 				t.Fatalf("a revoked admitted bridge must conflict in maintenance: %v", err)
 			}
 
