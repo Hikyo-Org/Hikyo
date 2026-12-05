@@ -21,7 +21,7 @@
     "api/pki.ts": "63966801e32602de9cec5141f3faa3415e9457db13f0d79a981832fff23a453f",
     "api/projectCapacity.ts": "8f0a71d3895948d7320870ea9abb7efacb1b65cc04c589863c8f993cb7a5569f",
     "api/remotePairing.ts": "565e72b3f2bffd689992b3c5116092f8802930206c9a944132443204e95b805d",
-    "api/remotes.ts": "7d5d47212d595dffd2a4526e593e4a29beaf6112165c8e0e1a7d79bd906df92b",
+    "api/remotes.ts": "67bf73349ed00dbdf50706edf5b4af890b1d3d3f3d90aed979721880bbc116ad",
     "api/revisionDiff.ts": "5dca7d0ddb63c8832d7507eb62ecc1ea7b49080a72a329ad38043e342017d21f",
     "api/rotations.ts": "4bbcf6b9b93f9295c62025b39ffa63d90d1e4df6328cad3a00ef9a7758f8209d",
     "api/rules.ts": "4c0f8e399b422e7722ab76b20dd56db4541ec044add9ae19fef43548f197fbbf",
