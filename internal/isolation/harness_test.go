@@ -374,6 +374,38 @@ func execRawErr(t *testing.T, db *store.DB, stmt string) error {
 	return err
 }
 
+// execRawFromNextTx runs stmt, called from inside a write transaction (a service
+// clock read there), so that it shows from the next transaction on and never in
+// this one. On PostgreSQL that transaction's snapshot is already taken (its
+// singleton-lease guard reads first), so a commit on another connection is
+// invisible to it. SQLite has one write connection, which that transaction holds:
+// the statement waits for it, and the pool hands the connection to the waiting
+// statement as the transaction ends, before any later transaction gets it.
+func execRawFromNextTx(t *testing.T, db *store.DB, stmt string) {
+	t.Helper()
+	if db.Engine() == store.EnginePostgres {
+		execRaw(t, db, stmt)
+		return
+	}
+	pool := db.SQLiteWrite()
+	if pool.Stats().InUse == 0 {
+		t.Errorf("execRawFromNextTx called outside a write transaction")
+		return
+	}
+	waits := pool.Stats().WaitCount
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, err := pool.ExecContext(context.Background(), stmt); err != nil {
+			t.Errorf("raw exec %q: %v", stmt, err)
+		}
+	}()
+	t.Cleanup(func() { <-done })
+	for pool.Stats().WaitCount == waits {
+		time.Sleep(100 * time.Microsecond)
+	}
+}
+
 // queryStrings concatenates a single-column text query's rows. It exists for the
 // mutation probes' content snapshot: comparing rendered content is what catches
 // an unauthorized write that commits and then answers ErrNotFound, which a row

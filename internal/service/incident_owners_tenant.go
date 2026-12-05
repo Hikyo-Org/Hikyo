@@ -83,7 +83,9 @@ func (o *incidentOwners) machineCredentialRevoke(ctx context.Context, actor Acto
 		return OwnerConfirmed, nil
 	}
 	if live {
-		if err := o.svc.Identities.RevokeCredential(ctx, actor, scope, saID, item.ObjectID); err != nil && !errors.Is(err, ErrNoSuchCredential) {
+		// The revoke masks a lost grant as not found, so its not found is settled by
+		// the confirming read, which takes the revoke's own operation.
+		if err := o.svc.Identities.RevokeCredential(ctx, actor, scope, saID, item.ObjectID); err != nil && !errors.Is(err, domain.ErrNotFound) {
 			if res, ok := ownerRefused(err); ok {
 				return res, nil
 			}
@@ -100,11 +102,16 @@ func (o *incidentOwners) machineCredentialRevoke(ctx context.Context, actor Acto
 // machineCredentialState finds the credential's service account in the project
 // and whether the credential is still live. An empty account id means no service
 // account of the instance holds it; one held anywhere else (another project, or
-// another org) is ErrNotFound. The reads run under the incident's org operation.
+// another org) is ErrNotFound. The reads run under the incident's org operation,
+// and the revoke's own operation is authorized first, so a lost revoke grant is
+// ErrUnauthorized (blocked), never a credential read as gone.
 func (o *incidentOwners) machineCredentialState(ctx context.Context, actor Actor, scope domain.Scope, id string) (saID string, live bool, err error) {
 	err = tx.Read(ctx, o.s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
 		saID, live = "", false
 		if _, err := o.authorizeIncidentOrg(ctx, az, actor, scope.Org); err != nil {
+			return err
+		}
+		if _, err := o.authorizeOwnerOp(ctx, az, actor, authz.OpCredentialRevoke, scope); err != nil {
 			return err
 		}
 		epoch, err := az.CredentialEpoch(ctx)
@@ -130,7 +137,10 @@ func (o *incidentOwners) machineCredentialState(ctx context.Context, actor Actor
 	return saID, live, err
 }
 
-// invitationRevoke deletes one pending email invitation of the org.
+// invitationRevoke deletes one pending email invitation of the org. The revoke
+// masks a lost grant as not found, so the re-read takes the revoke's own operation:
+// a lost grant ends blocked, and only an authorized re-read confirms an invitation
+// gone from the instance.
 func (o *incidentOwners) invitationRevoke(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
 	scope, blocked, err := o.tenantScope(ctx, actor, item, domain.ObjectKindEmailInvitation, authz.OpEmailInvitationRevoke)
 	if err != nil {
@@ -153,6 +163,9 @@ func (o *incidentOwners) invitationRevoke(ctx context.Context, actor Actor, item
 	err = tx.Read(ctx, o.s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
 		present = false
 		if _, err := o.authorizeIncidentOrg(ctx, az, actor, scope.Org); err != nil {
+			return err
+		}
+		if _, err := o.authorizeOwnerOp(ctx, az, actor, authz.OpEmailInvitationRevoke, scope); err != nil {
 			return err
 		}
 		_, err := az.OrgEmailInvitationInOrg(ctx, item.ObjectID, scope.Org)
@@ -198,7 +211,9 @@ func (o *incidentOwners) scimCredentialRevoke(ctx context.Context, actor Actor, 
 		return OwnerConfirmed, nil
 	}
 	if live {
-		if err := o.svc.SCIM.RevokeCredential(ctx, actor, scope.Org, binding, item.ObjectID); err != nil {
+		// The revoke masks a lost grant as not found, so its not found is settled by
+		// the confirming read, which takes the revoke's own operation.
+		if err := o.svc.SCIM.RevokeCredential(ctx, actor, scope.Org, binding, item.ObjectID); err != nil && !errors.Is(err, domain.ErrNotFound) {
 			if res, ok := ownerRefused(err); ok {
 				return res, nil
 			}
@@ -224,10 +239,7 @@ func (o *incidentOwners) scimCredentialState(ctx context.Context, actor Actor, o
 		if _, err := o.authorizeIncidentOrg(ctx, az, actor, org); err != nil {
 			return err
 		}
-		_, proof, err := authorize(ctx, az, actor, authz.OpSCIMCredentialRevoke, domain.Scope{Org: org}, o.s.now())
-		if errors.Is(err, domain.ErrNotFound) {
-			return fmt.Errorf("%w: authority over the SCIM credential was lost", domain.ErrUnauthorized)
-		}
+		proof, err := o.authorizeOwnerOp(ctx, az, actor, authz.OpSCIMCredentialRevoke, domain.Scope{Org: org})
 		if err != nil {
 			return err
 		}
@@ -399,9 +411,18 @@ func pauseTargetFlow(pause func() (paused bool, err error), absent func() (bool,
 // probe. The authorizer masks a refusal as not found; here it is ErrUnauthorized,
 // so the item ends blocked rather than read as absent.
 func (o *incidentOwners) authorizeIncidentOrg(ctx context.Context, az *authz.TxAuthorizer, actor Actor, org domain.OrgID) (authz.Proof, error) {
-	_, proof, err := authorize(ctx, az, actor, authz.OpIncidentOrg, domain.Scope{Org: org}, o.s.now())
+	return o.authorizeOwnerOp(ctx, az, actor, authz.OpIncidentOrg, domain.Scope{Org: org})
+}
+
+// authorizeOwnerOp authorizes an operation an owner's read takes: the incident's
+// org operation, or the owner service's own. The authorizer masks a refusal as not
+// found; here it is ErrUnauthorized, so the item ends blocked rather than read as
+// absent, as tenantScope's
+// preflight blocks the same refusal.
+func (o *incidentOwners) authorizeOwnerOp(ctx context.Context, az *authz.TxAuthorizer, actor Actor, op authz.Operation, scope domain.Scope) (authz.Proof, error) {
+	_, proof, err := authorize(ctx, az, actor, op, scope, o.s.now())
 	if errors.Is(err, domain.ErrNotFound) {
-		err = fmt.Errorf("%w: authority over the incident org was lost", domain.ErrUnauthorized)
+		err = fmt.Errorf("%w: authority for %s was lost", domain.ErrUnauthorized, op)
 	}
 	return proof, err
 }

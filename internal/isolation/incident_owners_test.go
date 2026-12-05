@@ -45,15 +45,21 @@ func (w *incidentWorld) resume(t *testing.T, actor domain.PrincipalID, id string
 // incident id and the object it names.
 func (w *incidentWorld) callOwner(t *testing.T, actor domain.PrincipalID, incident, owner, kind, id, scope string) service.IncidentOwnerResult {
 	t.Helper()
-	fn := w.svc.Owners[owner]
-	if fn == nil {
-		t.Fatalf("no owner registered for %s", owner)
-	}
-	res, err := fn(t.Context(), w.as(actor), authz.IncidentItem{IncidentID: incident, OwnerFunction: owner, ObjectKind: kind, ObjectID: id, Scope: scope})
+	res, err := w.callOwnerErr(t, actor, incident, owner, kind, id, scope)
 	if err != nil {
 		t.Fatalf("%s on %s: %v", owner, id, err)
 	}
 	return res
+}
+
+// callOwnerErr is callOwner returning the owner's error instead of failing on it.
+func (w *incidentWorld) callOwnerErr(t *testing.T, actor domain.PrincipalID, incident, owner, kind, id, scope string) (service.IncidentOwnerResult, error) {
+	t.Helper()
+	fn := w.svc.Owners[owner]
+	if fn == nil {
+		t.Fatalf("no owner registered for %s", owner)
+	}
+	return fn(t.Context(), w.as(actor), authz.IncidentItem{IncidentID: incident, OwnerFunction: owner, ObjectKind: kind, ObjectID: id, Scope: scope})
 }
 
 func (w *incidentWorld) openOrg(t *testing.T, actor domain.PrincipalID) string {
@@ -1016,6 +1022,19 @@ func grantLossClock(t *testing.T, db *store.DB, p domain.PrincipalID, capability
 	}
 }
 
+// grantLossClockFromNextTx is grantLossClock for a clock read inside a write
+// transaction: the grant is gone from the next transaction on (execRawFromNextTx).
+func grantLossClockFromNextTx(t *testing.T, db *store.DB, p domain.PrincipalID, capability string, at int32) func() time.Time {
+	var calls atomic.Int32
+	return func() time.Time {
+		if calls.Add(1) == at {
+			where := `principal_id='` + string(p) + `' AND capability='` + capability + `' AND org_id='org_a'`
+			execRawFromNextTx(t, db, `DELETE FROM grant_origins WHERE grant_id IN (SELECT id FROM grants WHERE `+where+`); DELETE FROM grants WHERE `+where)
+		}
+		return time.Now()
+	}
+}
+
 // The placement probe runs under the incident's org operation. With that grant lost
 // during the lease read (the Dynamic clock), the probe after it is refused and a
 // lease absent from its environment is blocked, never read as gone.
@@ -1113,6 +1132,74 @@ func TestIncidentInvitationOwnerBlocksWhenTheOrgGrantIsLost(t *testing.T) {
 		}
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM org_email_invitations WHERE id='ein_gl'`); n != 0 {
 			t.Errorf("the revoke did not land")
+		}
+	})
+}
+
+// The machine credential revoke runs under manage-identities at the project and
+// masks a refusal as not found. With that grant lost after the first read (on the
+// Identities clock, read before the revoke's own transaction), the revoke is
+// refused; the confirming read takes the same operation, so the item ends blocked,
+// never unknown, and the credential stays live.
+func TestIncidentMachineCredentialOwnerBlocksWhenTheRevokeGrantIsLost(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_rg', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-rg"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
+		w.svc.Owners = service.NewIncidentOwners(w.svc, service.IncidentOwnerServices{
+			Identities: &service.Identities{DB: db, Now: grantLossClock(t, db, incResponder, "manage-identities", 1)},
+		})
+		inc := w.openOrg(t, incResponder)
+		res, err := w.callOwnerErr(t, incResponder, inc, domain.OwnerMachineCredential, domain.ObjectKindMachineCredential, "mcr_rg", "org_a/prj_a1")
+		if res != service.OwnerBlocked || err != nil {
+			t.Errorf("a revoke refused for a lost manage-identities = %v, %v; want blocked", res, err)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM machine_credentials WHERE id='mcr_rg' AND revoked_at IS NULL`); n != 1 {
+			t.Errorf("a refused revoke changed the credential")
+		}
+	})
+}
+
+// The invitation revoke runs under manage-members and masks a refusal as not found.
+// With that grant lost after the owner's preflight (on the Incidents clock, read in
+// the preflight's transaction, so the loss shows from the next one), the revoke is
+// refused while the invitation still exists. The re-read takes the same operation,
+// so the item ends blocked, never unknown, and the invitation stays.
+func TestIncidentInvitationOwnerBlocksWhenTheRevokeGrantIsLost(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		execRaw(t, db, `INSERT INTO org_email_invitations (id, org_id, email, template, inviter_principal_id, account_id, token_verifier, credential_epoch, created_at, expires_at) VALUES ('ein_rg', 'org_a', 'inv-rg@example.test', 'viewer', 'usr_irsp', NULL, `+blobLit(db, []byte("verifier-ein-rg"))+`, 0, `+ts+`, '2099-01-01T00:00:00.000000Z')`)
+		inc := w.openOrg(t, incResponder)
+		w.svc.Now = grantLossClockFromNextTx(t, db, incResponder, "manage-members", 1)
+		res, err := w.callOwnerErr(t, incResponder, inc, domain.OwnerEmailInvitation, domain.ObjectKindEmailInvitation, "ein_rg", "org_a")
+		if res != service.OwnerBlocked || err != nil {
+			t.Errorf("a revoke refused for a lost manage-members = %v, %v; want blocked", res, err)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM org_email_invitations WHERE id='ein_rg'`); n != 1 {
+			t.Errorf("a refused revoke deleted the invitation")
+		}
+	})
+}
+
+// The SCIM credential revoke masks a refusal as not found. With manage-members lost
+// after the first read (on the Incidents clock, read in that read's transaction, so
+// the loss shows from the next one), the revoke is refused while the credential is
+// live. Its not found goes to the confirming read, which takes the SCIM revoke
+// operation, so the item ends blocked, never unknown, and the credential stays live.
+func TestIncidentSCIMOwnerBlocksWhenTheRevokeGrantIsLost(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		execRaw(t, db, `INSERT INTO scim_bindings(id,org_id,provider_kind,provider_id,provider_slug,provider_issuer,subject_source,connection_principal_id,created_at) VALUES ('sbn_rg','org_a','oidc','sbn_rg','sbn_rg','https://idp.example','externalId','mch_it',`+ts+`)`)
+		execRaw(t, db, `INSERT INTO scim_credentials (id, org_id, binding_id, principal_id, verifier, credential_epoch, created_at) VALUES ('scc_rg','org_a','sbn_rg','mch_it',`+blobLit(db, []byte("verifier-scc-rg"))+`, (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`)`)
+		inc := w.openOrg(t, incResponder)
+		w.svc.Now = grantLossClockFromNextTx(t, db, incResponder, "manage-members", 2)
+		res, err := w.callOwnerErr(t, incResponder, inc, domain.OwnerSCIMCredential, domain.ObjectKindSCIMCredential, "scc_rg", "org_a")
+		if res != service.OwnerBlocked || err != nil {
+			t.Errorf("a revoke refused for a lost manage-members = %v, %v; want blocked", res, err)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM scim_credentials WHERE id='scc_rg' AND revoked_at IS NULL`); n != 1 {
+			t.Errorf("a refused revoke changed the credential")
 		}
 	})
 }
