@@ -1,8 +1,10 @@
 package upgradebundle
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -307,6 +309,82 @@ func TestABridgeThatExpiresDuringTheRevocationLookupIsNotRouted(t *testing.T) {
 	both := bundle(expiring, later)
 	if plan, err := slowLookup(both, releaseidentity.Hash(later.Statement)).Plan(source, c.Identity); err == nil {
 		t.Fatalf("the duplicate-pair retry routed a bridge that expired during the lookup: %v", plan.BridgeDigests())
+	}
+}
+
+// A genesis-sourced bridge for another legacy schema is no edge from this installation, in
+// fresh planning and in matching alike, as an ordinary genesis edge for another schema is not.
+// It must not refuse the graph: a journaled route through the matching bridge resumes and
+// rolls back beside it, and without a matching bridge the plan simply has no route.
+func TestAGenesisBridgeForAnotherSchemaIsNoEdge(t *testing.T) {
+	m := releaseidentity.MigrationManifest{Engine: releaseidentity.SQLite, Entries: []releaseidentity.Migration{{Version: 1, SHA256: releaseidentity.Hash([]byte("actual SQL"))}}}
+	schema, other := releaseidentity.Hash([]byte("actual catalog")), releaseidentity.Hash([]byte("another legacy catalog"))
+	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Genesis: releaseidentity.LegacyGenesisV1}, Migrations: m, SchemaSHA256: schema}
+	declaration := upgradecompat.Declaration{Schema: upgradecompat.Schema, Profile: releaseidentity.NightlyV1, Version: "1.1.0-nightly.1", Sequence: 2, Commit: strings.Repeat("a", 40), Engines: []upgradecompat.EngineDeclaration{{Migrations: m, SchemaSHA256: schema, Sources: []upgradecompat.SourceEdge{}}}}
+	f, nightly, _ := testfixture.Nightly(t, testfixture.JSON(t, declaration), false)
+	payloads := map[string][]byte{}
+	for name, reader := range nightly.Artifacts {
+		raw, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payloads[name] = raw
+	}
+	node := func(snapshot releasetrust.Snapshot) upgradecompat.VerifiedNode {
+		for name, raw := range payloads {
+			nightly.Artifacts[name] = bytes.NewReader(raw)
+		}
+		release, err := releasetrust.VerifyNightly(snapshot, nightly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bound, err := upgradecompat.Bind(release, nightly.Compatibility)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bound
+	}
+	target := node(f.Snapshot(t)).Identity()
+	statement := func(schemaName string, sourceSchema releaseidentity.Digest, notAfter string) releasetrust.BridgeStatement {
+		return releasetrust.BridgeStatement{Schema: schemaName, NotAfter: notAfter, SourceGenesis: releaseidentity.LegacyGenesisV1, Target: target, TargetPolicySHA256: releaseidentity.Hash(nightly.Policy), SourceMigrations: m, TargetMigrations: m, SourceSchemaSHA256: sourceSchema, TargetSchemaSHA256: schema, Mode: "maintenance"}
+	}
+	live := time.Now().UTC().Add(24 * time.Hour).Truncate(time.Second).Format(time.RFC3339)
+	bundle := func(statements ...releasetrust.BridgeStatement) Bundle {
+		f.Catalog.Bridges = []releaseidentity.Digest{}
+		var materials []releasetrust.BridgeMaterial
+		for _, s := range statements {
+			materials = append(materials, f.AddBridge(t, s))
+		}
+		f.Catalog.Sequence++
+		snapshot := f.Snapshot(t)
+		result := Bundle{snapshot: snapshot, nodes: []upgradecompat.VerifiedNode{node(snapshot)}}
+		for _, material := range materials {
+			bridge, err := releasetrust.VerifyBridge(snapshot, material)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result.bridges = append(result.bridges, bridge)
+		}
+		return result.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil })
+	}
+	// Matching: the production shape, a live v2 bridge for this schema and an expiry-free v1
+	// statement on the same pair for another schema.
+	matching := bundle(statement(releasetrust.LegacyNightlyBridgeSchemaV2, schema, live), statement("hikyo.dev/legacy-nightly-bridge/v1", other, ""))
+	plan, err := matching.Plan(source, target)
+	if err != nil || len(plan.BridgeDigests()) != 1 {
+		t.Fatalf("a fresh plan through the bridge for this schema: %v", err)
+	}
+	for _, saved := range []*upgradecompat.SavedRoute{nil, savedRoute(t, plan)} {
+		if resumed, err := matching.PlanAdmitted(source, target, plan.Digest(), saved); err != nil || resumed.Digest() != plan.Digest() {
+			t.Fatalf("resume beside a bridge for another schema: %v", err)
+		}
+		if rolled, err := matching.PlanRollback(source, target, plan.Digest(), saved); err != nil || rolled.Digest() != plan.Digest() {
+			t.Fatalf("rollback beside a bridge for another schema: %v", err)
+		}
+	}
+	// Fresh: a live bridge for another schema only, so no route, not a refused graph.
+	if _, err := bundle(statement(releasetrust.LegacyNightlyBridgeSchemaV2, other, live)).Plan(source, target); err == nil || strings.Contains(err.Error(), "bridge differs from inspected source migrations") {
+		t.Fatalf("a live bridge for another legacy schema refused the graph instead of being no edge: %v", err)
 	}
 }
 

@@ -324,6 +324,9 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 		}
 		if fromSource == source.Identity {
 			if !sameManifest(source.Migrations, statement.SourceMigrations) || source.SchemaSHA256 != statement.SourceSchemaSHA256 {
+				if !fromSource.IsRelease() {
+					continue // a genesis bridge for another legacy schema is no edge from here, as an ordinary genesis edge is not
+				}
 				return Plan{}, errors.New("bridge differs from inspected source migrations")
 			}
 			if from, authenticated := byIdentity[statement.Source]; authenticated {
