@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-label="The Hikyo environment matrix">
+<title>The Hikyo environment matrix</title>
+<foreignObject width="100%" height="100%">
+<div xmlns="http://www.w3.org/1999/xhtml" class="root">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+.root{width:1200px;height:560px;font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;-webkit-font-smoothing:antialiased}
+
+.win{position:relative;height:100%;border:1px solid #3d444d;border-radius:16px;overflow:hidden;background:#0d1117;box-shadow:0 24px 60px #0009}
+.bar{display:flex;align-items:center;gap:10px;height:52px;padding:0 20px;border-bottom:1px solid #3d444d;background:#151b23}
+.bar i{width:13px;height:13px;border-radius:50%;background:#3d444d}
+.crumb{margin-left:18px;font-size:19px;color:#9198a1}.crumb b{color:#f0f6fc}
+.pub{margin-left:auto;font-size:17px;font-weight:600;padding:7px 14px;border-radius:8px;background:#fe8a4c;color:#1b0f08;animation:nudge 4s ease-in-out infinite}
+@keyframes nudge{0%,70%,100%{box-shadow:0 0 0 0 #fe8a4c00}80%{box-shadow:0 0 0 8px #fe8a4c33}}
+table{width:100%;border-collapse:collapse}
+th{font-size:17px;font-weight:600;text-transform:uppercase;letter-spacing:1px;color:#7d8590;text-align:left;padding:20px 22px 12px}
+td{padding:15px 22px;border-top:1px solid #3d444d;font-size:20px;color:#f0f6fc;vertical-align:middle}
+td.k{font:600 19px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}td.k small{display:block;margin-top:4px;font:500 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;color:#7d8590;text-transform:uppercase;letter-spacing:1px}
+.c{display:inline-flex;align-items:center;gap:10px}
+.dot{width:12px;height:12px;border-radius:50%;background:#3fb950}
+.set b{font:600 18px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;letter-spacing:2px;color:#9198a1}
+.ring{width:12px;height:12px;border-radius:50%;border:2px solid #6e7681}
+.absent{color:#7d8590;font-style:italic}
+.pulse{padding:6px 12px;margin:-6px -12px;border-radius:8px;animation:ping 3s ease-in-out infinite}
+@keyframes ping{0%,100%{background:transparent}50%{background:#7fd3d61f;box-shadow:0 0 0 2px #7fd3d6}}
+code{font:600 19px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;color:#7fd3d6}
+s{font:500 17px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;color:#7d8590}
+em{font:700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;font-style:normal;text-transform:uppercase;letter-spacing:1px;padding:3px 8px;border-radius:6px;background:#fe8a4c26;color:#fe8a4c}
+.note{position:absolute;left:290px;bottom:34px;font-size:18px;color:#9198a1}
+.note b{color:#7fd3d6}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<div class="win"><div class="bar"><i></i><i></i><i></i>
+<span class="crumb">acme / <b>payments-api</b> / matrix</span><span class="pub">Publish 1 draft</span></div>
+<table><tr><th>Key</th><th>development</th><th>staging</th><th>production</th></tr>
+<tr><td class="k">DATABASE_URL<small>secret</small></td><td><span class="c set"><i class="dot"></i><b>••••••••</b></span></td><td><span class="c set"><i class="dot"></i><b>••••••••</b></span></td><td><span class="c set"><i class="dot"></i><b>••••••••</b></span></td></tr>
+<tr><td class="k">LOG_LEVEL<small>config</small></td><td><span class="c val"><code>debug</code></span></td><td><span class="c val draft"><s>info</s> <code>warn</code><em>draft</em></span></td><td><span class="c val"><code>info</code></span></td></tr>
+<tr><td class="k">SENTRY_DSN<small>secret</small></td><td><span class="c absent pulse"><i class="ring"></i>absent</span></td><td><span class="c set"><i class="dot"></i><b>••••••••</b></span></td><td><span class="c set"><i class="dot"></i><b>••••••••</b></span></td></tr>
+<tr><td class="k">FEATURE_CHECKOUT_V2<small>config</small></td><td><span class="c val"><code>true</code></span></td><td><span class="c val"><code>true</code></span></td><td><span class="c absent"><i class="ring"></i>absent</span></td></tr>
+<tr><td class="k">STRIPE_API_KEY<small>secret</small></td><td><span class="c set"><i class="dot"></i><b>••••••••</b></span></td><td><span class="c set"><i class="dot"></i><b>••••••••</b></span></td><td><span class="c set"><i class="dot"></i><b>••••••••</b></span></td></tr>
+</table>
+<p class="note"><b>absent</b> is a value. Development never borrows staging's DSN.</p></div>
+</div>
+</foreignObject>
+</svg>
