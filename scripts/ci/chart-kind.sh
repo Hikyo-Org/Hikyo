@@ -525,7 +525,7 @@ docker exec "$doctor_node" cat /var/lib/hikyo-chart-state/operator-custody/chart
 go build -trimpath -o "$work/hikyo-cli" ./cmd/hikyo
 go run ./scripts/ci/chartdoctor --origin https://localhost:18080 --spki-pin "$chart_spki_pin" \
 	--private-dir "$doctor_private" --binary "$work/hikyo-cli"
-if ! jq -e --arg engine postgres --arg volume_severity unknown -f scripts/ci/assert-doctor-findings.jq "$doctor_private/doctor.json" >/dev/null; then
+if ! jq -e --arg engine postgres --arg volume_severity unknown --arg listener tls -f scripts/ci/assert-doctor-findings.jq "$doctor_private/doctor.json" >/dev/null; then
 	echo 'chart-kind: instance doctor did not report the complete measured finding set' >&2
 	jq '{status,findings:[.findings[]|{code,severity}]}' "$doctor_private/doctor.json" >&2
 	exit 1

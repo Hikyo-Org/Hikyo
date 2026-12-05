@@ -281,7 +281,8 @@ contexts:
 
   New HTTPS interactive trust requires --tls-mode pq-ca (with --ca-file), spki or system-ca.
   Existing stored or provisioned trust does not require the flag.
-  A new HTTPS entry is strict (TLS 1.3, X25519MLKEM768) unless --tls-profile compat selects the downgrade.
+  A new HTTPS origin is strict (TLS 1.3, X25519MLKEM768) unless --tls-profile compat selects the downgrade.
+  Another entry for an established origin keeps its profile; a provisioned bundle keeps what it states.
   Strict refuses an SPKI pin on a classical key; pin an ML-DSA-65 leaf or use pq-ca.
   Any command that reauthenticates accepts --approve-in-browser to use the browser approval for the
   reauthentication windows of that one invocation.
@@ -1224,7 +1225,7 @@ func knownTLSMode(mode string) bool {
 
 // An explicit --ca-file can confirm established anchors, never replace them.
 func requireSameCA(requested string, entry TrustEntry) error {
-	if requested != "" && requested != entry.CAPEM {
+	if requested != "" && !clienttrust.SameAnchors(requested, entry.CAPEM) {
 		return failf(ExitRefused, "--ca-file does not match the anchors established or provisioned for %q; remove the entry deliberately and establish it again", entry.Name)
 	}
 	return nil
@@ -1465,6 +1466,7 @@ func runEstablishCredential(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
+	client.warn = ios.Stderr
 	meta, err := client.Meta(ctx)
 	if err != nil {
 		return err
@@ -1735,6 +1737,7 @@ func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 	if err != nil {
 		return err
 	}
+	client.warn = ios.Stderr
 	code, err := ios.readPassword(fmt.Sprintf("Recovery code for %s at %s: ", as, entry.Origin))
 	if err != nil {
 		return err

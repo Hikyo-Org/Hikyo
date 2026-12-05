@@ -12,7 +12,7 @@ archive with a compatible binary, not running a down migration.
 New installs now default to `strict` TLS (TLS 1.3 and `X25519MLKEM768`). An
 upgraded instance keeps `compat` and now logs a warning at each start.
 
-**Operator action, within 180 days of the first start on this release:**
+**Operator action, before 2027-06-02 (UTC):**
 
 1. Confirm every client and proxy of the listener supports TLS 1.3 with
    `X25519MLKEM768`.
@@ -21,7 +21,7 @@ upgraded instance keeps `compat` and now logs a warning at each start.
    environment on an instance that has not adopted managed configuration.
 3. Run `hikyo doctor` and check the `listener-tls-profile` finding.
 
-After the deadline the finding is `warn` and reads as degraded. Nothing is
+From that date the finding is `warn` and reads as degraded. Nothing is
 refused.
 
 Other changes:

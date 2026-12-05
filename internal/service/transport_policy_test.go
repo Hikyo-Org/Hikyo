@@ -14,17 +14,18 @@ import (
 
 func TestDiagnosticsReportListenerTLSProfile(t *testing.T) {
 	fixture, _ := selfConfigFixtureConfig(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "tls-diagnostics.db")}, nil)
-	now := time.Now()
+	before, after := tlspolicy.CompatDegradedAfter.Add(-time.Second), tlspolicy.CompatDegradedAfter
 	for name, tc := range map[string]struct {
-		policy *ListenerTLSPolicy
-		want   string
+		profile tlspolicy.Profile
+		now     time.Time
+		want    string
 	}{
-		"plaintext":            {nil, ""},
-		"strict":               {&ListenerTLSPolicy{Profile: tlspolicy.ProfileStrict, Since: now.Add(-2 * tlspolicy.CompatDeadline)}, "ok"},
-		"compat in deadline":   {&ListenerTLSPolicy{Profile: tlspolicy.ProfileCompat, Since: now}, "ok"},
-		"compat past deadline": {&ListenerTLSPolicy{Profile: tlspolicy.ProfileCompat, Since: now.Add(-tlspolicy.CompatDeadline - time.Hour)}, "warn"},
+		"plaintext":             {"", after, ""},
+		"strict":                {tlspolicy.ProfileStrict, after, "ok"},
+		"compat before cut-off": {tlspolicy.ProfileCompat, before, "ok"},
+		"compat from cut-off":   {tlspolicy.ProfileCompat, after, "warn"},
 	} {
-		s := &Retention{DB: fixture.DB, Diagnostics: &Diagnostics{ListenerTLS: tc.policy}}
+		s := &Retention{DB: fixture.DB, Now: func() time.Time { return tc.now }, Diagnostics: &Diagnostics{ListenerTLS: tc.profile}}
 		got := ""
 		for _, finding := range s.diagnosticHealth(store.OpsMetadata{}, "", "").Findings {
 			if finding.Code == "listener-tls-profile" {
@@ -37,17 +38,31 @@ func TestDiagnosticsReportListenerTLSProfile(t *testing.T) {
 	}
 }
 
-// A managed apply that moves the listener from strict to compat is audited once;
-// an apply that leaves compat as compat is not a downgrade.
+// A managed apply that weakens the effective profile is audited once. An absent
+// key means the install default, so dropping it is a downgrade only where that
+// default is compat.
 func TestSelfConfigApplyAuditsTLSDowngrade(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		from string
-		want int
-	}{{"strict", 1}, {"compat", 0}} {
-		t.Run(tc.from, func(t *testing.T) {
+	for name, tc := range map[string]struct {
+		seeded, installDefault, key, value string
+		want                               int
+	}{
+		"strict to compat":                  {"strict", "compat", "HIKYO_TLS_PROFILE", "compat", 1},
+		"compat stays":                      {"compat", "compat", "HIKYO_ARGON2_TIME", "4", 0},
+		"strict to unset, existing install": {"strict", "compat", "HIKYO_TLS_PROFILE", "", 1},
+		"strict to unset, new install":      {"strict", "strict", "HIKYO_TLS_PROFILE", "", 0},
+		"unset to compat, new install":      {"", "strict", "HIKYO_TLS_PROFILE", "compat", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
 			cfg := store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "tls-downgrade.db")}
-			s, local := selfConfigFixtureConfig(t, cfg, map[string]string{"HIKYO_UPDATE_CHANNEL": "off", "HIKYO_TLS_PROFILE": tc.from, "HIKYO_ARGON2_TIME": "3"})
+			seed := map[string]string{"HIKYO_UPDATE_CHANNEL": "off", "HIKYO_ARGON2_TIME": "3"}
+			if tc.seeded != "" {
+				seed["HIKYO_TLS_PROFILE"] = tc.seeded
+			}
+			s, local := selfConfigFixtureConfig(t, cfg, seed)
+			if _, err := s.DB.SQLiteWrite().ExecContext(t.Context(), "UPDATE instance_identity SET tls_default_profile = ?", tc.installDefault); err != nil {
+				t.Fatal(err)
+			}
 			s.Installer = &installerProbe{activateFailures: make(map[string]int)}
 			t.Cleanup(func() {
 				if err := s.CloseRuntime(); err != nil {
@@ -64,11 +79,12 @@ func TestSelfConfigApplyAuditsTLSDowngrade(t *testing.T) {
 			}
 			scope := domain.Scope{Org: domain.OrgID(status.Binding.OrgID), Project: domain.ProjectID(status.Binding.ProjectID), Env: domain.EnvID(status.Binding.EnvironmentID)}
 			values := &Values{DB: s.DB, Keyring: s.Keyring, Auth: s.Auth}
-			key, value := "HIKYO_TLS_PROFILE", "compat"
-			if tc.from == "compat" {
-				key, value = "HIKYO_ARGON2_TIME", "4"
+			var draft StagedChange
+			if tc.value == "" {
+				draft, err = values.Unset(t.Context(), actor, scope, tc.key)
+			} else {
+				draft, err = values.Set(t.Context(), actor, scope, tc.key, tc.value, nil)
 			}
-			draft, err := values.Set(t.Context(), actor, scope, key, value, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -830,7 +830,6 @@ type InstanceIdentity struct {
 	Identity          string
 	CreatedAt         pgtype.Timestamptz
 	TlsDefaultProfile string
-	TlsPolicySince    pgtype.Timestamptz
 }
 
 type Key struct {

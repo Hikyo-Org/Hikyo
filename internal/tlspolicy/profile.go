@@ -25,10 +25,11 @@ const (
 	ProfileStrict Profile = "strict"
 )
 
-// CompatDeadline is how long a compat listener is only warned about, from the
-// persisted anchor, before diagnostics report it as degraded (DEC-05 amended,
-// matching DEC-10's exception expiry). It is never refused.
-const CompatDeadline = 180 * 24 * time.Hour
+// CompatDegradedAfter is the DEC-05 deadline for an existing install: from
+// then on diagnostics report a compat listener as degraded. It is never refused.
+//
+// shortcut: a fixed date; move it to the first release date plus 180 days.
+var CompatDegradedAfter = time.Date(2027, time.June, 2, 0, 0, 0, 0, time.UTC)
 
 // ParseProfile accepts exactly "compat" or "strict". Case, whitespace and the
 // empty string are refused so a typo in a security setting is visible; callers

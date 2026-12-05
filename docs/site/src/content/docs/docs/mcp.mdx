@@ -92,11 +92,17 @@ Use the executable fixture at `deploy/mcp/compose.yaml` with its exact
 `deploy/mcp/nginx.conf` reverse proxy. It pins the proxy image by digest,
 requires a digest-pinned Hikyo image, publishes only HTTPS publicly, preserves
 the exact `/mcp` and `/mcp/codex` routes and MCP headers, and configures no session affinity.
-Both legs are TLS 1.3. The proxy offers `X25519MLKEM768` first to clients and
-requires it towards Hikyo, which serves the backend leg with
-`HIKYO_TLS_PROFILE=strict`. This needs nginx built against OpenSSL 3.5 or newer.
-Supply a backend certificate whose name is `hikyo`, its key, and the CA that
-signed it. An installation that already adopted managed configuration ignores
+Both legs are TLS 1.3 with the hybrid `X25519MLKEM768` group only. Hikyo serves
+the backend leg with `HIKYO_TLS_PROFILE=strict`. This needs nginx built against
+OpenSSL 3.5 or newer. A client without ML-KEM fails the handshake. To accept
+such clients, replace the active `ssl_ecdh_curve` line in `deploy/mcp/nginx.conf`
+with the commented `X25519MLKEM768:X25519` compat line; those clients then send
+their bearer token over a classical key exchange.
+
+Supply a backend certificate whose name is `hikyo`, its key, and a backend CA
+file (`HIKYO_BACKEND_TLS_CA_FILE`) holding the full chain that signed it: the
+trusted root and every intermediate. A certificate signed directly by the root
+needs only the root. An installation that already adopted managed configuration ignores
 the certificate variables: publish and Apply the backend certificate for the
 node first, then switch the proxy.
 

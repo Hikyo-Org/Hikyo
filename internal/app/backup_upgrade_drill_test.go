@@ -483,7 +483,6 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 		}
 	}
 	// Reverse 00100: the legacy schema predates the install default.
-	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN tls_policy_since")
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN tls_default_profile")
 	// Reverse 00095 only after proving no lifecycle profile is configured. The
 	// secret's CHECK names the profile column, so it goes first.

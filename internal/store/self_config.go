@@ -18,9 +18,12 @@ type SelfConfigBinding struct {
 	SeedFingerprint string
 	SeedNodes       []SelfConfigSeedReference
 	// HostSeedDiscovery preserves closed-host discovery semantics until the final membership-locked check; never persisted.
-	HostSeedDiscovery                                  bool
-	OwnerInstanceID, OrgID, ProjectID, EnvironmentID   string
-	SchemaVersion, Generation, DesiredRevision         int64
+	HostSeedDiscovery                                bool
+	OwnerInstanceID, OrgID, ProjectID, EnvironmentID string
+	SchemaVersion, Generation, DesiredRevision       int64
+	// MigrationVersion is written at adoption only: the seed already reflects
+	// every release migration, so none may add a default to it later.
+	MigrationVersion                                   int64
 	DesiredSnapshotID, PreviousSnapshotID, Incarnation string
 	Suspended                                          bool
 	CreatedAt, UpdatedAt                               time.Time

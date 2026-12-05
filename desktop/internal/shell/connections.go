@@ -14,6 +14,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/clienterr"
 	"github.com/Hikyo-Org/hikyo/internal/clienttrust"
+	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
 // Errors the connection list reports beyond the shell route codes.
@@ -106,7 +107,7 @@ func (m *Manager) Add(ctx context.Context, req AddRequest) (string, error) {
 		return "", &shellErr{codeInvalid, "instances must use https"}
 	}
 	if !loopback {
-		fingerprint, err := clienttrust.InspectIdentity(ctx, origin, 15*time.Second, req.Mode, "")
+		fingerprint, err := clienttrust.InspectIdentity(ctx, origin, 15*time.Second, req.Mode, clienttrust.Profile(tlspolicy.ProfileCompat))
 		if err != nil {
 			return "", &shellErr{codeFailed, "the instance could not be reached or its certificate was refused"}
 		}

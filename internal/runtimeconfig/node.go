@@ -30,6 +30,28 @@ func (b *Bundle) NodeValues(nodeID string) (map[string]string, error) {
 	return maps.Clone(values), nil
 }
 
+// DropsCertificate reports whether a node may lose a TLS certificate going from
+// previous to this bundle. Without a node document a node takes its certificate
+// from its own bootstrap environment, which cannot be proven from here, so
+// removing the document that held one, or adding one without it, counts: a spare
+// audit event is recoverable. A node leaving a declared document does not.
+func (b *Bundle) DropsCertificate(previous *Bundle) bool {
+	for id, before := range previous.nodeValues {
+		after, declared := b.nodeValues[id]
+		if before["HIKYO_TLS_CERT_PEM"] != "" && (b.nodeValues == nil || declared && after["HIKYO_TLS_CERT_PEM"] == "") {
+			return true
+		}
+	}
+	if previous.nodeValues == nil {
+		for _, after := range b.nodeValues {
+			if after["HIKYO_TLS_CERT_PEM"] == "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // ValidateNodeMembership binds a candidate to the exact admitted participants.
 // Neither unknown candidate nodes nor omitted admitted nodes are acceptable.
 func (b *Bundle) ValidateNodeMembership(admittedNodeIDs []string) error {

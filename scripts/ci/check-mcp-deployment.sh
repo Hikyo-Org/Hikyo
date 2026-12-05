@@ -173,7 +173,7 @@ required = [
     r"(?m)^\s*location ~ \^/mcp\(/codex\)\?\$ \{$",
     r"(?m)^\s*client_max_body_size 256k;$",
     r"(?m)^\s*ssl_protocols TLSv1\.3;$",
-    r"(?m)^\s*ssl_ecdh_curve X25519MLKEM768:X25519;$",
+    r"(?m)^\s*ssl_ecdh_curve X25519MLKEM768;$",
     r"(?m)^\s*proxy_pass https://hikyo_backend;$",
     r"(?m)^\s*proxy_ssl_protocols TLSv1\.3;$",
     r"(?m)^\s*proxy_ssl_conf_command Groups X25519MLKEM768;$",
@@ -195,6 +195,8 @@ if re.search(r"(?i)\b(ip_hash|sticky|session_affinity|proxy_cookie_path)\b", pro
     fail("proxy must not configure session stickiness")
 if re.search(r"(?m)^\s*(limit_except|deny)\b", proxy):
     fail("proxy must pass methods through so Hikyo owns the exact 405 response")
+if len(re.findall(r"(?m)^\s*ssl_ecdh_curve\b", proxy)) != 1:
+    fail("proxy must set exactly one client-leg curve list")
 if "proxy_pass https://hikyo_backend/" in proxy:
     fail("proxy_pass must preserve the exact /mcp path")
 PY

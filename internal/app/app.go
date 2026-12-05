@@ -298,14 +298,14 @@ func openKeyed(ctx context.Context, cfg *config.Config, log *slog.Logger, sc sto
 // no profile to raise; an explicit value always wins here, and an adopted
 // managed value outranks both later.
 func applyTLSInstallDefault(ctx context.Context, cfg *config.Config, db *store.DB) error {
-	policy, err := db.Coordination().TransportPolicy(ctx)
+	installDefault, err := db.Coordination().TLSInstallDefault(ctx)
 	if err != nil {
 		return fmt.Errorf("boot: TLS install default: %w", err)
 	}
-	cfg.TLSInstallDefault, cfg.TLSPolicySince = policy.DefaultProfile, policy.Since
+	cfg.TLSInstallDefault = installDefault
 	// The server's bootstrap load defers node settings, certificate file included.
 	hasCertificate := cfg.TLSCertFile != "" || cfg.TLSCertPEM != "" || cfg.ManagedNodeInputs["HIKYO_TLS_CERT_FILE"] != ""
-	if policy.DefaultProfile == config.TLSProfileStrict && hasCertificate && schema.Normalize(cfg.ManagedInputs[config.TLSProfileKey]) == "" {
+	if installDefault == config.TLSProfileStrict && hasCertificate && schema.Normalize(cfg.ManagedInputs[config.TLSProfileKey]) == "" {
 		cfg.TLSProfile = config.TLSProfileStrict
 	}
 	return nil
@@ -439,7 +439,7 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	if err := auditEnvironmentTLSDowngrade(ctx, cfg, db); err != nil {
 		return nil, fmt.Errorf("boot: TLS downgrade audit: %w", err)
 	}
-	certificate.anchoredAt(cfg.TLSPolicySince).observeTo(log)
+	certificate.observeTo(log)
 	diagnostics.Printf(ctx, 1, "Preparing public and operational listeners")
 	listened := diagnostics.Time(ctx, "prepare server listeners")
 	endpoints, err := owner.prepareEndpoints(cfg, certificate)

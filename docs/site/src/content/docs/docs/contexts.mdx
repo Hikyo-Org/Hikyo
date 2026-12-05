@@ -37,7 +37,8 @@ hikyo context create production \
 A new HTTPS entry is written with the `strict` TLS profile: TLS 1.3 and the
 hybrid `X25519MLKEM768` group. Pass `--tls-profile compat` to `login` or
 `context create` only when the server or a proxy in front of it cannot
-negotiate that. A provisioned trust bundle selects it with
+negotiate that. Another entry for an established origin keeps that origin's
+profile. A provisioned trust bundle selects it with
 `"tls_profile": "compat"`. Established entries keep their profile; changing it
 means deleting and re-establishing the entry.
 
