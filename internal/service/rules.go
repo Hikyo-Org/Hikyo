@@ -1292,10 +1292,13 @@ func rulePayload(rule domain.Rule) audit.Payload {
 // that lost its last item reaches nothing). Pruning an item naming a deleted
 // object never changes what a rule reaches among objects that still exist,
 // and ids are never reused, so nothing left behind can match a new object.
+// A rule the upgrade to environment names disabled (#1447) was invalid
+// before: it keeps its fault for a manager to see, and is revoked only when
+// it covers no project any more, where no manager could list it.
 func pruneRules(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, actor domain.PrincipalID,
 	ids []string, gone func(authz.StoredRuleItem) bool) error {
 	for _, id := range ids {
-		stored, _, err := az.GetRule(ctx, id)
+		stored, validBefore, err := az.GetRule(ctx, id)
 		if errors.Is(err, domain.ErrNotFound) {
 			continue
 		}
@@ -1318,13 +1321,19 @@ func pruneRules(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p au
 			}
 		case err != nil:
 			return err
-		case !valid:
+		case !valid && (validBefore || coversNoProject(after)):
 			if err := revokeRule(ctx, r, az, p, actor, after, "emptied-by-deletion"); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// coversNoProject reports whether a stored rule names no project and is not
+// over all projects.
+func coversNoProject(stored authz.StoredRule) bool {
+	return !stored.Rule.Where.AllProjects && !slices.ContainsFunc(stored.Items, func(it authz.StoredRuleItem) bool { return it.Project != "" })
 }
 
 // releaseKeyRules prunes a key being deleted out of every rule naming it.

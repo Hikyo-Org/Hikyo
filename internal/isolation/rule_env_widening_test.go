@@ -1873,3 +1873,59 @@ func TestDefinitionsApplyMoveIntoCreatedEnvironmentWidens(t *testing.T) {
 		}
 	})
 }
+
+// Deleting a key or project a disabled rule names (#1447) prunes that item
+// and keeps the rule with its fault: the fault is not an emptied selector, so
+// the rule is not revoked and its holder's sessions survive. A disabled rule
+// left covering no project is revoked: no manager could list it any more.
+func TestPruningKeepsDisabledRules(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		const fault = "Disabled by the upgrade to environment names: it names one environment name twice in a project. It reaches no environment; revoke it and create it again."
+		execRaw(t, db, "INSERT INTO principals (id, kind, created_at) VALUES ('usr_disabled', 'human', "+ts+")")
+		execRaw(t, db, "INSERT INTO keys (id, org_id, project_id, name, folder_path, classification, description, deprecated, deprecation_note, declaration, required_mode, forbidden_mode, group_id, created_at) VALUES ('key_dis_tmp', 'org_a', 'prj_a1', 'DIS_TMP', '', 'config', '', FALSE, '', '{\"rule\":{\"type\":\"string\"}}', 'none', 'none', NULL, "+ts+")")
+		gone, lonely := seedDefinitionsProject(t, db, "disgone", false), seedDefinitionsProject(t, db, "dislonely", false)
+		for id, projects := range map[string][]domain.ProjectID{"rul_disabled": {prjA1, prjA2, gone.project}, "rul_lonely": {lonely.project}} {
+			execRaw(t, db, "INSERT INTO rules (id, principal_id, capability, org_id, project_mode, env_mode, key_mode, created_by, created_at, env_fault) VALUES ('"+id+"', 'usr_disabled', 'read', 'org_a', 'only', 'only', 'all', 'usr_orgadmin', "+ts+", '"+fault+"')")
+			for _, p := range projects {
+				execRaw(t, db, "INSERT INTO rule_items (id, rule_id, org_id, axis, project_id) VALUES ('"+id+"_"+string(p)+"', '"+id+"', 'org_a', 'project', '"+string(p)+"')")
+			}
+			execRaw(t, db, "INSERT INTO rule_items (id, rule_id, org_id, axis, env_name) VALUES ('"+id+"_e', '"+id+"', 'org_a', 'env', 'dev')")
+		}
+		execRaw(t, db, "INSERT INTO rule_items (id, rule_id, org_id, axis, project_id, key_id) VALUES ('rul_disabled_k', 'rul_disabled', 'org_a', 'key', 'prj_a1', 'key_dis_tmp')")
+		generation := queryInt(t, db, "SELECT session_generation FROM principals WHERE id = 'usr_disabled'")
+		kept := func(t *testing.T, after string) {
+			t.Helper()
+			if got := queryString(t, db, "SELECT COALESCE(env_fault, '') FROM rules WHERE id = 'rul_disabled'"); got != fault {
+				t.Fatalf("after %s the disabled rule's fault = %q, want it kept", after, got)
+			}
+			if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'rule.revoked' AND object_id = 'rul_disabled'"); n != 0 {
+				t.Fatalf("after %s rule.revoked for the disabled rule = %d, want 0", after, n)
+			}
+			if got := queryInt(t, db, "SELECT session_generation FROM principals WHERE id = 'usr_disabled'"); got != generation {
+				t.Fatalf("after %s the holder's session generation moved %d -> %d", after, generation, got)
+			}
+		}
+		if err := keySvc(t, db).Delete(ctx, service.LocalPrincipal(custodian), scopeProject(orgA, prjA1), "key_dis_tmp"); err != nil {
+			t.Fatalf("delete key: %v", err)
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM rule_items WHERE id = 'rul_disabled_k'"); n != 0 {
+			t.Fatal("the deleted key's item survived")
+		}
+		kept(t, "a key deletion")
+		projects := &service.Projects{DB: db}
+		if err := projects.Delete(ctx, service.LocalPrincipal(alice), gone.scope()); err != nil {
+			t.Fatalf("delete project: %v", err)
+		}
+		kept(t, "a project deletion")
+		if err := projects.Delete(ctx, service.LocalPrincipal(alice), lonely.scope()); err != nil {
+			t.Fatalf("delete the lonely project: %v", err)
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM rules WHERE id = 'rul_lonely'"); n != 0 {
+			t.Fatal("a disabled rule covering no project survived")
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'rule.revoked' AND object_id = 'rul_lonely'"); n != 1 {
+			t.Fatalf("rule.revoked for the disabled rule left covering no project = %d, want 1", n)
+		}
+	})
+}
