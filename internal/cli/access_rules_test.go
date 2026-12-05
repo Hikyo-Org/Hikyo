@@ -367,6 +367,8 @@ func TestWideningEnvReadsOnlyTheWideningRefusal(t *testing.T) {
 		serverConflict(t, apigen.ErrorCodeUnauthenticated, fmt.Sprintf(service.WideningReauthDetail, "env_a")),
 		// The text alone, with no structured detail, is not the refusal.
 		failf(ExitRefused, "conflict (%s)", fmt.Sprintf(service.WideningReauthDetail, "env_a")),
+		// A create or clone names an environment no window can cover yet.
+		serverConflict(t, apigen.ErrorCodeConflict, fmt.Sprintf(service.NewEnvironmentReauthDetail, "qa")),
 	} {
 		if got := wideningEnv(err); got != "" {
 			t.Errorf("wideningEnv(%v) = %q, want empty", err, got)

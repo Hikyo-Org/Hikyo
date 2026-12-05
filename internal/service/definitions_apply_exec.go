@@ -867,10 +867,14 @@ func (s *Definitions) confirmWidenings(ctx context.Context, r store.Repos, az *a
 	}
 	err := changes[0].gateMachines(ctx, r, az, p, s.Auth, caller, gainedPrincipals(envGains), s.now())
 	var reauth *envReauthErr
-	if errors.As(err, &reauth) && slices.ContainsFunc(changes, func(c envChange) bool { return c.from == "" && c.env == reauth.env }) {
-		// No session can hold a window over an environment the plan creates:
-		// the standalone create's guidance (hierarchy.go).
-		return &detailErr{detail: fmt.Sprintf(NewEnvironmentReauthDetail, reauth.env), err: err}
+	if errors.As(err, &reauth) {
+		for _, c := range changes {
+			if c.from == "" && c.env == reauth.env {
+				// No session can hold a window over an environment the plan
+				// creates: the standalone create's guidance (hierarchy.go).
+				return &detailErr{detail: fmt.Sprintf(NewEnvironmentReauthDetail, c.to), err: err}
+			}
+		}
 	}
 	return err
 }

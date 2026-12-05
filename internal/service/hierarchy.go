@@ -958,7 +958,7 @@ func (s *Environments) create(ctx context.Context, actor Actor, scope domain.Sco
 		if err := change.confirm(ctx, r, az, p, s.Auth, caller, confirm, s.now()); err != nil {
 			if errors.Is(err, ErrReauthRequired) {
 				// No session can hold a window over an environment minted here.
-				return &detailErr{detail: fmt.Sprintf(NewEnvironmentReauthDetail, created.ID), err: err}
+				return &detailErr{detail: fmt.Sprintf(NewEnvironmentReauthDetail, created.Name), err: err}
 			}
 			return err
 		}

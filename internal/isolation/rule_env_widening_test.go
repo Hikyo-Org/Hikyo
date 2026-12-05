@@ -19,6 +19,15 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
+// newEnvGuidance reports whether detail is the create and clone guidance
+// naming the environment name: never a retry over the id the refusal rolls
+// back (#1447).
+func newEnvGuidance(detail, name string) bool {
+	return strings.Contains(detail, "reauthenticate over the environments") && !strings.Contains(detail, "then retry") &&
+		strings.Contains(detail, fmt.Sprintf("the environment %q does not exist yet", name)) &&
+		strings.Contains(detail, "create it under a name no only list names, reauthenticate over it, then rename it")
+}
+
 // Environment selectors bind by name (#1447, member-access-rules ADR D3): an
 // environment renamed or created to a name changes what rules reach. A gain
 // (renamed out of an except, renamed or created into an only) needs a
@@ -427,11 +436,11 @@ func TestEnvironmentNameWideningGatesMachines(t *testing.T) {
 		// The refusal says how to get there; the CLI and the browser show it.
 		var detail interface{ SafeDetail() string }
 		if _, err := envs.CreateConfirming(ctx, windows, prjScope(), "staging", nil, confirm); !errors.Is(err, service.ErrReauthRequired) ||
-			!errors.As(err, &detail) || !strings.Contains(detail.SafeDetail(), "create it under a name no only list names, reauthenticate over it, then rename it") {
+			!errors.As(err, &detail) || !newEnvGuidance(detail.SafeDetail(), "staging") {
 			t.Fatalf("create widening a machine = %v, want ErrReauthRequired saying to rename", err)
 		}
 		if _, _, err := envs.CloneConfirming(ctx, windows, prjScope(), "staging", string(envA1), nil, confirm); !errors.Is(err, service.ErrReauthRequired) ||
-			!errors.As(err, &detail) || !strings.Contains(detail.SafeDetail(), "then rename it") {
+			!errors.As(err, &detail) || !newEnvGuidance(detail.SafeDetail(), "staging") {
 			t.Fatalf("clone widening a machine = %v, want ErrReauthRequired saying to rename", err)
 		}
 		if n := queryInt(t, db, "SELECT COUNT(*) FROM environments WHERE project_id = 'prj_a1' AND name = 'staging'"); n != 0 {
@@ -801,11 +810,11 @@ func TestEnvironmentNameWideningRefusesHistoricalPlaintextOnCreate(t *testing.T)
 		confirm := []domain.PrincipalID{sa.Principal}
 		var detail interface{ SafeDetail() string }
 		if _, err := envs.CreateConfirming(ctx, windows, prjScope(), "staging", nil, confirm); !errors.Is(err, service.ErrReauthRequired) ||
-			!errors.As(err, &detail) || !strings.Contains(detail.SafeDetail(), "then rename it") {
+			!errors.As(err, &detail) || !newEnvGuidance(detail.SafeDetail(), "staging") {
 			t.Fatalf("create giving a machine historical plaintext = %v, want ErrReauthRequired saying to rename", err)
 		}
 		if _, _, err := envs.CloneConfirming(ctx, windows, prjScope(), "staging", string(envA1), nil, confirm); !errors.Is(err, service.ErrReauthRequired) ||
-			!errors.As(err, &detail) || !strings.Contains(detail.SafeDetail(), "then rename it") {
+			!errors.As(err, &detail) || !newEnvGuidance(detail.SafeDetail(), "staging") {
 			t.Fatalf("clone giving a machine historical plaintext = %v, want ErrReauthRequired saying to rename", err)
 		}
 		if n := queryInt(t, db, "SELECT COUNT(*) FROM environments WHERE project_id = 'prj_a1' AND name = 'staging'"); n != 0 {
@@ -1600,7 +1609,7 @@ func TestDefinitionsApplyGatesEachMachineOnce(t *testing.T) {
 		created.Environments = append(created.Environments, definitions.Environment{Name: "qa"})
 		var detail interface{ SafeDetail() string }
 		if _, err := svc.Apply(ctx, windows, f.scope(), planDefinitions(t, svc, f, encodeDefinitions(t, created)).ID, service.ApplyOptions{ConfirmWidening: []domain.PrincipalID{sa.Principal}}); !errors.Is(err, service.ErrReauthRequired) ||
-			!errors.As(err, &detail) || !strings.Contains(detail.SafeDetail(), "create it under a name no only list names, reauthenticate over it, then rename it") {
+			!errors.As(err, &detail) || !newEnvGuidance(detail.SafeDetail(), "qa") {
 			t.Fatalf("plan creating a machine-reachable environment = %v, want ErrReauthRequired saying to rename", err)
 		}
 		bundle := parseDefinitions(t, exported)
