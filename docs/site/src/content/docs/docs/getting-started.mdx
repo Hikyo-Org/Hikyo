@@ -19,12 +19,15 @@ Both options leave the binary at `./bin/hikyo`, the path the rest of this guide 
 ### Option A: install a release binary
 
 [Install a release](/docs/installation/) with Homebrew, a Linux package or a
-verified archive, then link it into an empty working directory:
+verified archive, then place it in an empty working directory:
 
 ```bash
 mkdir -p hikyo-eval/bin
 cd hikyo-eval
+# Homebrew and Linux packages put hikyo on PATH:
 ln -s "$(command -v hikyo)" bin/hikyo
+# A verified archive does not; copy its extracted binary instead:
+# install -m 0755 /path/to/extracted/hikyo bin/hikyo
 ./bin/hikyo version
 ```
 
