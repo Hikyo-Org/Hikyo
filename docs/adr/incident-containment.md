@@ -2,7 +2,7 @@
 
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("installation" to instance); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
-> **Declared amendment (2026-11-23, [#1471](https://github.com/Hikyo-Org/Hikyo/issues/1471), owner decision B; operative upon the slice 3 implementation pull request merging):** scheduled rotations become an account-scope ledger object kind. A contained account's live rotations are listed by authority principal and halted with the dedicated halt word `incident_contained`, independently of the `account.contain` item. Org scope inherits through the accounts it selects, including one contained before the incident opened (owner answer of 2026-12-03), project and adapter scopes select no account and list no rotation, and release never resumes a halt. The normative text is the [amendment below](#amendment-scheduled-rotations-are-an-account-scope-object-kind-1471). Independent Standards and Spec review ran in rounds on the implementation pull request, which records each round and its repairs; cross-provider review did not run and is not CLEAN. Maintainer security review and the human merge gate remain required. Historical text below is preserved.
+> **Declared amendment (2026-11-23, [#1471](https://github.com/Hikyo-Org/Hikyo/issues/1471), owner decision B; operative when the slice 4 pull request ([#1549](https://github.com/Hikyo-Org/Hikyo/issues/1549)) wires the incident owner functions into the running server; slice 3 adds them, undispatched):** scheduled rotations become an account-scope ledger object kind. A contained account's live rotations are listed by authority principal and halted with the dedicated halt word `incident_contained`, independently of the `account.contain` item. Org scope inherits through the accounts it selects, including one contained before the incident opened (owner answer of 2026-12-03), project and adapter scopes select no account and list no rotation, and release never resumes a halt. The normative text is the [amendment below](#amendment-scheduled-rotations-are-an-account-scope-object-kind-1471). Independent Standards and Spec review ran in rounds on the implementation pull request, which records each round and its repairs; cross-provider review did not run and is not CLEAN. Maintainer security review and the human merge gate remain required. Historical text below is preserved.
 
 > **Status: accepted by the owner on 2026-11-12 as recommended, options O1 to O8 as listed in the [Decision record](#decision-record). Operative per scope only when the implementation pull requests merge.**
 > Accepting this ADR selects the options. It adds no command, capability or schema today,
@@ -389,7 +389,9 @@ incident until the operator closes it, and closing with open items requires an e
 ## Declared amendments
 
 Per the [oss-mechanics ADR](./oss-mechanics.md), each is recorded as a declared-amendment
-banner on the amended ADR, operative when the implementation pull request merges.
+banner on the amended ADR, operative when the implementation pull request merges. The
+scheduled-rotation amendment below is operative when slice 4 (#1549) wires the incident owner
+functions into the running server; slice 3 adds them, undispatched.
 
 - [human-auth](./human-auth.md): a contained account cannot sign in, which is a
   narrower form of the privacy restriction already accepted. The "local accounts can never
@@ -413,8 +415,9 @@ banner on the amended ADR, operative when the implementation pull request merges
 
 ## Amendment: scheduled rotations are an account-scope object kind (#1471)
 
-Declared amendment, owner decision of 2026-11-23 (option B), operative when the
-implementation pull request merges. [Credential rotation](../handoff/148-credential-rotation.md)
+Declared amendment, owner decision of 2026-11-23 (option B), operative when the slice 4
+pull request (#1549) wires the incident owner functions into the running server; slice 3
+adds them, undispatched. [Credential rotation](../handoff/148-credential-rotation.md)
 records an authority principal on each rotation. Containing that principal does not change
 the rotation itself: an active one stays scheduled until the executor next checks that
 principal (before a run starts, before it publishes, or before it extends a delivered
