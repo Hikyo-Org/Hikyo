@@ -442,8 +442,10 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 // Delegation compares complete selectors across projects and navigation
 // lists every project, so both keep the org-wide binding. It depends on the
 // operation alone, never on the chain, so a missing scope chooses the same.
+// A developer-credential mint reads its rules unscoped (authorizeTenant), so
+// its missing-scope decoy must too.
 func rulesWithinProject(op Operation, spec authorizationSpec, targetRule *domain.Rule) bool {
-	return spec.level >= domain.LevelProject && targetRule == nil && !ruleNavigationOperation(op)
+	return spec.level >= domain.LevelProject && targetRule == nil && !ruleNavigationOperation(op) && op != OpDeveloperCredentialMint
 }
 
 // missingScopeRefusalWork equalizes application-controlled query work with a
