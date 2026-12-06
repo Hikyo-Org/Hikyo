@@ -137,11 +137,11 @@ every template and must be granted explicitly, to yourself or anyone else:
 | `instance-directory` | the instance | Remotes: the directory of connected instances |
 
 Grant them in the browser under Members (organisation scope) and Instance
-members (instance scope), or from the CLI after `hikyo login`:
+members (instance scope), or from the CLI after `./bin/hikyo login`:
 
 ```bash
-hikyo access grant add --principal <your principal id> --capability audit-read --org <org id>
-hikyo access grant add --principal <your principal id> --capability instance-directory --instance-scope
+./bin/hikyo access grant add --principal <your principal id> --capability audit-read --org <org id>
+./bin/hikyo access grant add --principal <your principal id> --capability instance-directory --instance-scope
 ```
 
 Every grant to yourself ends your current session. Sign in again and present
