@@ -561,8 +561,7 @@ remain to be delivered by the implementation.
   the owner authorizes at the incident's own scope and answer only confirmed or not found.
   A tenant item whose project or environment no longer resolves when the owner runs is
   settled the same way, under the incident's org operation, for every tenant owner; only a
-  lost grant at a placement that still resolves leaves the item blocked. An item whose org
-  no longer resolves stays blocked, since the org operation cannot be authorized there.
+  lost grant at a placement that still resolves leaves the item blocked.
 - **A delegation id with no row stays unknown.** A developer delegation the item names but
   no row holds at the item's placement is not confirmed: the item stays open as unknown.
 
