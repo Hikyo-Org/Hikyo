@@ -723,6 +723,7 @@ export function Members({ scope }: { scope: MembersScope }) {
           world={world}
           rule={editing.draft}
           showReach={!selectorTopologyOnly}
+          topologyOnly={selectorTopologyOnly}
           projects={askable}
           allProjects={orgWide}
           busy={ruleMutations.save.isPending || ruleMutations.remove.isPending}
