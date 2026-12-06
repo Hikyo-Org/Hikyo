@@ -457,10 +457,16 @@ func TestIncidentRotationHaltNegativeControls(t *testing.T) {
 			t.Fatalf("a refused halt changed the rotation: %q", r.state(t))
 		}
 		execRaw(t, db, `UPDATE rotations SET authority_principal_id='`+string(alice)+`' WHERE id='`+r.rot.ID+`'`)
-		// A restore hold stays open: the rotation is not halted.
+		// A restore hold stays open: the rotation is not halted, and the held call
+		// writes nothing (state, generation and halt reason unchanged).
 		execRaw(t, db, `UPDATE rotations SET restore_hold=TRUE WHERE id='`+r.rot.ID+`'`)
+		row := `SELECT state || '|' || generation || '|' || COALESCE(halt_reason, '') FROM rotations WHERE id='` + r.rot.ID + `'`
+		held := queryString(t, db, row)
 		if res := run(incResponder, acc.Incident.ID); res == service.OwnerConfirmed {
 			t.Errorf("a restore-held rotation was confirmed")
+		}
+		if got := queryString(t, db, row); got != held {
+			t.Errorf("a restore-held rotation changed: %q, was %q", got, held)
 		}
 		execRaw(t, db, `UPDATE rotations SET restore_hold=FALSE WHERE id='`+r.rot.ID+`'`)
 		// A paused rotation is halted too, and a retry is idempotent.
@@ -609,10 +615,10 @@ func TestIncidentOwnerLease(t *testing.T) {
 		if res := call(incLimited, limited, "lse_it_01"); res != service.OwnerBlocked || state("lse_it_01") != "active" {
 			t.Fatalf("limited operator = %v state=%s, want blocked and untouched", res, state("lse_it_01"))
 		}
-		if res := call(incResponder, inc, "lse_it_01"); res == service.OwnerConfirmed || state("lse_it_01") != "revoking" {
+		if res := call(incResponder, inc, "lse_it_01"); res != service.OwnerUnconfirmed || state("lse_it_01") != "revoking" {
 			t.Fatalf("active lease = %v state=%s, want queued (unconfirmed, revoking)", res, state("lse_it_01"))
 		}
-		if res := call(incResponder, inc, "lse_it_01"); res == service.OwnerConfirmed || state("lse_it_01") != "revoking" {
+		if res := call(incResponder, inc, "lse_it_01"); res != service.OwnerUnconfirmed || state("lse_it_01") != "revoking" {
 			t.Errorf("retry = %v state=%s, want still revoking and not confirmed", res, state("lse_it_01"))
 		}
 		if res := call(incResponder, inc, "lse_it_02"); res != service.OwnerConfirmed {
@@ -739,7 +745,11 @@ func TestIncidentContainedAuthorityRotationHaltsAtTheExecutorGate(t *testing.T) 
 
 // The rotation listing spends the lookup budget: past it a member's rotations
 // are an open enumeration_truncated row, never silently dropped (#1471, S5). The
-// budget is raised until the member is reached but its rotation page is not.
+// budget is raised until the member is reached (her account item is listed) but
+// her rotation page is not (her open truncation row), in the same pass: the
+// unreached-member tail writes the same row for a member it never reached, so the
+// row alone does not show the page lookup ran out. Earlier budgets that stop
+// before her are covered by any open truncation row.
 func TestIncidentRotationListingIsBoundedByTheLookupBudget(t *testing.T) {
 	for name, open := range map[string]func(*testing.T) *store.DB{"sqlite": openSQLite, "postgres": openPostgres} {
 		t.Run(name, func(t *testing.T) {
@@ -752,11 +762,16 @@ func TestIncidentRotationListingIsBoundedByTheLookupBudget(t *testing.T) {
 					id := r.w.openOrg(t, incResponder)
 					got := r.w.itemMap(t, incResponder, id)
 					_, listed := got[r.key()]
-					_, truncated := got["rotation.halt|enumeration|"+string(alice)]
-					if listed && truncated {
+					_, reached := got["account.contain|account|"+string(alice)]
+					marker, marked := got["rotation.halt|enumeration|"+string(alice)]
+					truncated := marker == "unknown/enumeration_truncated"
+					if marked && !truncated {
+						t.Errorf("budget %d: truncation row = %q, want unknown/enumeration_truncated", budget, marker)
+					}
+					if listed && marked {
 						t.Errorf("rotation both listed and truncated: %v", got)
 					}
-					found = truncated
+					found = reached && truncated
 					if !listed && !truncated && !hasTruncatedRow(got) {
 						t.Errorf("budget %d dropped the rotation silently: %v", budget, got)
 					}
@@ -802,11 +817,19 @@ func TestIncidentOrgTruncationNamesEveryUnreachedMember(t *testing.T) {
 			if _, err := r.w.svc.Close(t.Context(), r.w.as(incResponder), id, true); err != nil {
 				t.Fatalf("budget %d: close: %v", budget, err)
 			}
-			_, scopeRow := got["rotation.halt|enumeration|"+string(orgA)]
+			// A truncation row counts only when it is open: unknown/enumeration_truncated.
+			open := func(key string) bool {
+				v, ok := got[key]
+				if ok && v != "unknown/enumeration_truncated" {
+					t.Errorf("budget %d: %s = %q, want unknown/enumeration_truncated", budget, key, v)
+				}
+				return ok && v == "unknown/enumeration_truncated"
+			}
+			scopeRow := open("rotation.halt|enumeration|" + string(orgA))
 			sawScopeRow = sawScopeRow || scopeRow
 			for _, p := range members {
 				_, listed := got["account.contain|account|"+string(p)]
-				_, truncated := got["rotation.halt|enumeration|"+string(p)]
+				truncated := open("rotation.halt|enumeration|" + string(p))
 				if !listed && !truncated {
 					if !scopeRow {
 						t.Errorf("budget %d: member %s neither listed nor marked truncated: %v", budget, p, got)
