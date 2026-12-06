@@ -1330,11 +1330,21 @@ func TestIncidentMachineCredentialOwnerBlocksWhenTheRevokeGrantIsLost(t *testing
 	})
 }
 
+// opDenials counts the grant.denied events of one operation on both audit trails.
+func opDenials(t *testing.T, db *store.DB, op authz.Operation) int64 {
+	t.Helper()
+	like := `type='grant.denied' AND CAST(payload AS TEXT) LIKE '%"` + string(op) + `"%'`
+	return queryInt(t, db, `SELECT (SELECT COUNT(*) FROM audit_tenant_events WHERE `+like+`) + (SELECT COUNT(*) FROM audit_instance_events WHERE `+like+`)`)
+}
+
 // The invitation revoke runs under manage-members and masks a refusal as not found.
 // With that grant lost after the owner's preflight (on the Incidents clock, read in
 // the preflight's transaction, so the loss shows from the next one), the revoke is
 // refused while the invitation still exists. The re-read takes the same operation,
-// so the item ends blocked, never unknown, and the invitation stays.
+// so the item ends blocked, never unknown, and the invitation stays. The preflight
+// probe records no denial, so exactly two denials of the revoke operation (the
+// revoke's own and the re-read's) show the revoke ran and was refused, rather than
+// a preflight that blocked first (none) or an owner that skipped the revoke (one).
 func TestIncidentInvitationOwnerBlocksWhenTheRevokeGrantIsLost(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		w := newIncidentWorld(t, db)
@@ -1342,9 +1352,13 @@ func TestIncidentInvitationOwnerBlocksWhenTheRevokeGrantIsLost(t *testing.T) {
 		execRaw(t, db, `INSERT INTO org_email_invitations (id, org_id, email, template, inviter_principal_id, account_id, token_verifier, credential_epoch, created_at, expires_at) VALUES ('ein_rg', 'org_a', 'inv-rg@example.test', 'viewer', 'usr_irsp', NULL, `+blobLit(db, []byte("verifier-ein-rg"))+`, 0, `+ts+`, '2099-01-01T00:00:00.000000Z')`)
 		inc := w.openOrg(t, incResponder)
 		w.svc.Now = grantLossClockFromNextTx(t, db, incResponder, "manage-members", 1)
+		denials := opDenials(t, db, authz.OpEmailInvitationRevoke)
 		res, err := w.callOwnerErr(t, incResponder, inc, domain.OwnerEmailInvitation, domain.ObjectKindEmailInvitation, "ein_rg", "org_a")
 		if res != service.OwnerBlocked || err != nil {
 			t.Errorf("a revoke refused for a lost manage-members = %v, %v; want blocked", res, err)
+		}
+		if n := opDenials(t, db, authz.OpEmailInvitationRevoke) - denials; n != 2 {
+			t.Errorf("%s denials = %d, want 2 (the revoke's and the re-read's)", authz.OpEmailInvitationRevoke, n)
 		}
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM org_email_invitations WHERE id='ein_rg'`); n != 1 {
 			t.Errorf("a refused revoke deleted the invitation")
@@ -1357,6 +1371,8 @@ func TestIncidentInvitationOwnerBlocksWhenTheRevokeGrantIsLost(t *testing.T) {
 // the loss shows from the next one), the revoke is refused while the credential is
 // live. Its not found goes to the confirming read, which takes the SCIM revoke
 // operation, so the item ends blocked, never unknown, and the credential stays live.
+// As for invitations, exactly two denials of the revoke operation (the revoke's and
+// the confirming read's) show the revoke ran: a first read that blocked records one.
 func TestIncidentSCIMOwnerBlocksWhenTheRevokeGrantIsLost(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		w := newIncidentWorld(t, db)
@@ -1365,9 +1381,13 @@ func TestIncidentSCIMOwnerBlocksWhenTheRevokeGrantIsLost(t *testing.T) {
 		execRaw(t, db, `INSERT INTO scim_credentials (id, org_id, binding_id, principal_id, verifier, credential_epoch, created_at) VALUES ('scc_rg','org_a','sbn_rg','mch_it',`+blobLit(db, []byte("verifier-scc-rg"))+`, (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`)`)
 		inc := w.openOrg(t, incResponder)
 		w.svc.Now = grantLossClockFromNextTx(t, db, incResponder, "manage-members", 2)
+		denials := opDenials(t, db, authz.OpSCIMCredentialRevoke)
 		res, err := w.callOwnerErr(t, incResponder, inc, domain.OwnerSCIMCredential, domain.ObjectKindSCIMCredential, "scc_rg", "org_a")
 		if res != service.OwnerBlocked || err != nil {
 			t.Errorf("a revoke refused for a lost manage-members = %v, %v; want blocked", res, err)
+		}
+		if n := opDenials(t, db, authz.OpSCIMCredentialRevoke) - denials; n != 2 {
+			t.Errorf("%s denials = %d, want 2 (the revoke's and the confirming read's)", authz.OpSCIMCredentialRevoke, n)
 		}
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM scim_credentials WHERE id='scc_rg' AND revoked_at IS NULL`); n != 1 {
 			t.Errorf("a refused revoke changed the credential")
