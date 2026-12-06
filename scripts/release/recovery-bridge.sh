@@ -241,7 +241,10 @@ revocation_list() {
 	revoked=$(for digest in "$@"; do printf '%s\n' "$digest"; done | sort -u | jq -R . | jq -s .)
 	root_sha=$(sha256_of "$trust/root.json") || exit 1
 	# Converted first, like the hashes: a failure inside --arg "$(...)" would sign issued_at "".
-	issued=$(jq -nr --argjson at "${ISSUED_AT:-$(date +%s)}" '$at | todate' 2>/dev/null) || fail 'ISSUED_AT must be a Unix epoch'
+	# jq would also take -5, 1.9 or 1e9 as a date: a Unix epoch here is whole digits only.
+	at=${ISSUED_AT:-$(date +%s)}
+	case "$at" in '' | *[!0123456789]*) fail 'ISSUED_AT must be a Unix epoch' ;; esac
+	issued=$(jq -nr --argjson at "$at" '$at | todate' 2>/dev/null) || fail 'ISSUED_AT must be a Unix epoch'
 	[ -n "$issued" ] || fail 'ISSUED_AT must be a Unix epoch'
 	mkdir -p "$out"
 	jq -n --argjson sequence "$sequence" --arg issued "$issued" --arg root "$root_sha" --argjson revoked "$revoked" \

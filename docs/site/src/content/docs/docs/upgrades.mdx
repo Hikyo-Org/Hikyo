@@ -632,7 +632,9 @@ The check refuses a folder that its own user does not own, before it creates any
 If the list is not published (404) or the endpoint is unreachable, or the list is older
 than the maximum age, the check falls back to the bridge's expiry and says so in the log. A list that is served
 but whose signature cannot be fetched refuses the bridge route, and so does a reply that
-began but is unusable; a timeout counts as unreachable.
+began but is unusable; a timeout counts as unreachable. A server that refuses the TLS handshake
+or presents a certificate that does not verify has answered, and the route is refused. A reset,
+EOF or timeout during the handshake counts as unreachable.
 A revoked bridge always refuses the bridge route. A stored list that Hikyo has no permission
 to read refuses every bridge route in every mode, even when a verified list was fetched:
 Hikyo does not replace a file it cannot read, so you must give the state files back to the
@@ -685,7 +687,8 @@ printed command is quoted for the shell.
 The same read-only steps refuse, before the stop, a list or floor in the service folder
 whose owner cannot read and write it, a lock there whose owner cannot read it (0640 and 0440
 are fine), anything but a regular file at `bridge-revocations-check.json`, where the service
-saves the outcome of its check, and a service folder whose owner cannot read, write and search it. A correct folder belongs to the service user, such as mode 0700.
+saves the outcome of its check (stricter than the service on purpose: only a folder there would
+make its save fail), and a service folder whose owner cannot read, write and search it. A correct folder belongs to the service user, such as mode 0700.
 Apart from a repair, this read can only refuse: it never makes root accept a list and
 never changes root's floor. It follows no link, does not wait on a pipe, reads only regular
 files of the service user up to 1 MiB, and checks each list's signature and trust root.

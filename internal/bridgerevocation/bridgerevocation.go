@@ -194,8 +194,10 @@ func (f HTTPFetcher) get(ctx context.Context, target string) ([]byte, error) {
 	response, err := f.Client.Do(request)
 	if err != nil {
 		// The caller gave up: that says nothing about the endpoint, so it is no fallback either.
-		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
-			return nil, fmt.Errorf("revocation check canceled: %w", err)
+		// Read it from the context, since a transport need not wrap context.Canceled; only the
+		// caller's deadline counts as the endpoint's silence.
+		if ctx.Err() != nil && !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, fmt.Errorf("revocation check canceled: %w", context.Cause(ctx))
 		}
 		if transportFailure(err) && !refused.Load() && (!answered.Load() || timedOut(err)) {
 			return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
@@ -236,6 +238,8 @@ func timedOut(err error) bool {
 // EPIPE is a peer RST seen on write (macOS reports a reset before the ClientHello that way). It
 // is the same reset as ECONNRESET, which an endpoint controller can force anyway, so
 // docs/adr/stable-workflow-signing.md (revocation list) treats it as unreachable, not an answer.
+// It knows Unix errno values only: on Windows a reset (WSAECONNRESET) does not match, so it
+// counts as an answer and fails closed.
 func silent(err error) bool {
 	return timedOut(err) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)
 }

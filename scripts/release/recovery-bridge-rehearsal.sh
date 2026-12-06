@@ -417,6 +417,11 @@ check_refused 'neither shasum nor sha256sum is installed' 'a list is not signed 
 # Nor over an ISSUED_AT that is no Unix epoch: the list would carry issued_at "".
 check_refused 'ISSUED_AT must be a Unix epoch' 'a list is not signed over an ISSUED_AT that is no epoch' \
 	env ISSUED_AT=invalid "$ceremony" revocation-list "$recovery_key" "$scratch/new" 9 "$scratch/list-badtime" "$first"
+# jq would take a negative, fractional or exponent epoch as a date: only whole digits are one.
+for at in -5 1.9 1e9; do
+	check_refused 'ISSUED_AT must be a Unix epoch' "a list is not signed over ISSUED_AT=$at" \
+		env ISSUED_AT="$at" "$ceremony" revocation-list "$recovery_key" "$scratch/new" 9 "$scratch/list-badtime" "$first"
+done
 [ ! -e "$scratch/list-badtime" ] || fail 'a list directory was left behind without an issued_at'
 list_fails() { # PATTERN DESCRIPTION [PRIOR PRIOR_LIST_DIR (default none)]: the list in scratch/t must be refused by the targeted check
 	expect_fail "$1" "$2" "$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/t" "${3:-0}" "$pin_root" "$pin_key" "${4:-none}"

@@ -47,7 +47,8 @@ and recovery bridges need the rotated recovery-2 root" and points here. The expi
    `recovery-2` in first, ship a release that pins it, and bridge into that
    release. `recovery-1` never signs the bridge. `RECOVERY_KEY` below is
    `recovery-2`.
-2. **The stable policy is not re-signed.** Each statement binds the stable policy
+2. **The stable policy is not re-signed during the bridge ceremony** (after the
+   prerequisite rotation, step 2, which comes first). Each statement binds the stable policy
    digest. A policy that listed the statements would change that digest, so the
    bridges live only in a recovery-signed catalog and the policy file and its
    signature stay byte-identical. Metadata and catalog are re-signed as
@@ -290,8 +291,10 @@ a route through an unexpired bridge plans with a logged warning and the signed
 `not_after` is the only limit. A list that is present but invalid (bad signature,
 malformed, wrong root, signature missing or not retrievable for any reason) still
 refuses, and so does a reply that began but is unusable, such as a malformed header; a
-timeout still counts as no answer. A mirror URL must be https without credentials, a query
-or a fragment. Every bridge, the legacy
+timeout still counts as no answer. A server that refuses the TLS handshake or presents a
+certificate that does not verify has answered, and the route is refused. A reset, EOF or timeout
+during the handshake counts as unreachable. A mirror URL must be an https URL with an asset path
+that does not end in `/`, without credentials, a query or a fragment. Every bridge, the legacy
 nightly one included, carries a `not_after`:
 
 ```sh
@@ -404,7 +407,7 @@ every bundle still loads, and no legacy-nightly route plans through them. The re
 not yet cover this path with a legacy statement; the generator and the verifier's age
 selector do. Agents never sign or publish; repository fixtures use throwaway keys. The
 expiry-free `legacy-nightly-bridge/v1` statements in the committed catalog stay unusable
-until the owner re-signs `v2` statements and rotates the policy. The revocation-list verifier counts these
+until the owner rotates the policy and then re-signs `v2` statements. The revocation-list verifier counts these
 statements' `not_after` toward its freshness bound, but it does not re-derive them
 (the generator and the signer's review do).
 

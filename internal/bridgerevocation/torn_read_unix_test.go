@@ -289,16 +289,14 @@ func TestPeerReadsATornPairAgainBeforeItRefuses(t *testing.T) {
 			files[sequence][name] = raw
 		}
 	}
-	previous := peerRead
-	t.Cleanup(func() { peerRead = previous })
 	for name, saved := range map[string]bool{"the save completes between the reads": true, "the pair stays torn": false} {
 		t.Run(name, func(t *testing.T) {
 			directory := t.TempDir()
 			place(t, filepath.Join(directory, storeFile), files[1][storeFile])
 			place(t, filepath.Join(directory, floorFile), files[2][floorFile])
 			floorReads := 0
-			peerRead = func(p Peer, path string) ([]byte, error) {
-				raw, err := previous(p, path)
+			read := func(p Peer, path string) ([]byte, error) {
+				raw, err := p.read(path)
 				if filepath.Base(path) == floorFile {
 					floorReads++
 					if floorReads == 1 && saved {
@@ -307,7 +305,7 @@ func TestPeerReadsATornPairAgainBeforeItRefuses(t *testing.T) {
 				}
 				return raw, err
 			}
-			peer := Peer{Directory: directory, UID: os.Geteuid(), Owner: "hikyo:hikyo"}
+			peer := Peer{Directory: directory, UID: os.Geteuid(), Owner: "hikyo:hikyo", readFile: read}
 			result, err := peer.check(snapshot, releasetrust.VerifiedRevocations{}, Result{Outcome: Unreachable})
 			if saved && err != nil {
 				t.Fatalf("a read during the service's save refused: %v", err)

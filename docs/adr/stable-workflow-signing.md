@@ -255,7 +255,7 @@ apply-time revocation list (options (a) and (c) on
   No command that changes or removes it is printed. The same read-only steps refuse, before
   the stop, a service list or floor whose owner cannot read and write it, a service lock
   whose owner cannot read it (0640 and 0440 pass), anything but a regular file at the check
-  record path, and a service folder whose owner cannot read, write and search it (a correct folder is the service user's,
+  record path (stricter than the service on purpose: only a folder there fails its save), and a service folder whose owner cannot read, write and search it (a correct folder is the service user's,
   such as mode 0700).
 
   > **Implementation note ([#1561](https://github.com/Hikyo-Org/Hikyo/pull/1561), not

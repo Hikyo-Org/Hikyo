@@ -97,8 +97,9 @@ func (p Peer) inspect() error {
 			locked = append(locked, path)
 		}
 	}
-	// The service also saves its check record here, by renaming a file over it, which a folder
-	// in its place refuses. Only its type matters: the record is never read back.
+	// The service also saves its check record here, by renaming a file over it. Only a folder in
+	// its place makes that rename fail, but root refuses anything but a regular file there (a
+	// symlink, FIFO, socket or folder) on purpose. Only the type matters: it is never read back.
 	var record unix.Stat_t
 	if err := unix.Fstatat(dir, checkFile, &record, unix.AT_SYMLINK_NOFOLLOW); err == nil && record.Mode&unix.S_IFMT != unix.S_IFREG {
 		odd = append(odd, filepath.Join(p.Directory, checkFile))

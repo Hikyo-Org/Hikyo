@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -571,5 +572,49 @@ func TestARefusedTLSHandshakeIsAnAnswer(t *testing.T) {
 	transport.TLSClientConfig.MinVersion = tls.VersionTLS13
 	if _, _, err := fetcher.Fetch(t.Context()); err == nil || errors.Is(err, bridgerevocation.ErrUnreachable) {
 		t.Fatalf("a refused handshake is an answer: %v", err)
+	}
+}
+
+// roundTripFunc stands in for the transport, so a test controls the error Do sees.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Cancellation is read from the caller's context, not from how the transport wrapped its
+// error: a cancel cause, or a transport error that does not wrap context.Canceled, is still
+// the caller giving up. Only the caller's deadline counts as the endpoint's silence.
+func TestCancellationIsReadFromTheContext(t *testing.T) {
+	stopped := errors.New("the operator stopped the check")
+	for name, c := range map[string]struct {
+		context     func() (context.Context, func())
+		want        error
+		unreachable bool
+	}{
+		"cancel cause": {context: func() (context.Context, func()) {
+			ctx, cancel := context.WithCancelCause(t.Context())
+			return ctx, func() { cancel(stopped) }
+		}, want: stopped},
+		"plain cancel": {context: func() (context.Context, func()) {
+			ctx, cancel := context.WithCancel(t.Context())
+			return ctx, cancel
+		}, want: context.Canceled},
+		"deadline": {context: func() (context.Context, func()) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Nanosecond)
+			return ctx, func() { <-ctx.Done(); cancel() }
+		}, want: bridgerevocation.ErrUnreachable, unreachable: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, stop := c.context()
+			fetcher := fetcherFor(t, "https://revocations.invalid/r", nil)
+			// The transport reports a plain EOF, wrapping neither the cause nor context.Canceled.
+			fetcher.Client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+				stop()
+				return nil, io.EOF
+			})
+			_, _, err := fetcher.Fetch(ctx)
+			if err == nil || errors.Is(err, bridgerevocation.ErrUnreachable) != c.unreachable || !errors.Is(err, c.want) {
+				t.Fatalf("got %v, want %v (unreachable %t)", err, c.want, c.unreachable)
+			}
+		})
 	}
 }
