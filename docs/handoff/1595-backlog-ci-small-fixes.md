@@ -11,9 +11,11 @@ Main-first hotfix on `hotfix/backlog-ci-small-fixes`.
 - #1393: the Windows `scan-xplat` leg runs the four named `internal/app` tests and
   requires each `--- PASS:` line. Only hosted CI can prove they pass on Windows.
 - Auto-closing issues on dev merges: #1704 adds `dev-close-issues.yml`, which
-  closes the open issues a merged dev PR names with a closing keyword. GitHub leaves
-  `closingIssuesReferences` empty for non-default bases, so it reads the keywords from
-  GitHub's own render of the PR body, outside code and comments.
+  closes the open issues a merged non-Dependabot dev PR names with a closing keyword
+  and a bare `#N`. GitHub leaves `closingIssuesReferences` empty for non-default
+  bases, so it reads the keywords from GitHub's own render of the PR body, outside
+  code and comments. Issues named only by Dependabot PRs, or as `owner/repo#N` or a
+  URL, need closing by hand.
 
 ## Dev follow-up
 
