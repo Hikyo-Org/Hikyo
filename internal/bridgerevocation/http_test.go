@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -320,12 +321,15 @@ func TestAbsentListFallsBackToTheStoredListAndItsFloor(t *testing.T) {
 	snapshot := f.Snapshot(t)
 	bridge := releaseidentity.Hash([]byte("bridge"))
 	list, signature := signedList(t, f, 5, bridge)
-	mode := "list"
+	// The test switches the mode while the server's handler goroutines read it.
+	var mode atomic.Value
+	mode.Store("list")
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		current := mode.Load()
 		switch {
-		case mode == "absent":
+		case current == "absent":
 			http.NotFound(w, r)
-		case mode == "invalid":
+		case current == "invalid":
 			_, _ = w.Write([]byte("{"))
 		case strings.HasSuffix(r.URL.Path, ".sigstore.json"):
 			_, _ = w.Write(signature)
@@ -338,12 +342,12 @@ func TestAbsentListFallsBackToTheStoredListAndItsFloor(t *testing.T) {
 	if result, err := checker.Check(t.Context(), snapshot); err != nil || result.Outcome != bridgerevocation.Checked || result.Sequence != 5 {
 		t.Fatalf("the list is applied and stored: %+v %v", result, err)
 	}
-	mode = "absent"
+	mode.Store("absent")
 	result, err := checker.Check(t.Context(), snapshot)
 	if err != nil || result.Outcome != bridgerevocation.Unreachable || result.Sequence != 5 || !bridgerevocation.Contains(result.Revoked, []releaseidentity.Digest{bridge}) {
 		t.Fatalf("an absent list falls back to the stored list and its floor: %+v %v", result, err)
 	}
-	mode = "invalid"
+	mode.Store("invalid")
 	if _, err := checker.Check(t.Context(), snapshot); err == nil {
 		t.Fatal("a present but invalid list must refuse, not fall back")
 	}
@@ -410,12 +414,13 @@ func TestAServedListWhoseSignatureCannotBeFetchedRefuses(t *testing.T) {
 		"timed out": func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() },
 	} {
 		t.Run(name, func(t *testing.T) {
-			broken := false
+			// The test sets it while the server's handler goroutines read it.
+			var broken atomic.Bool
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch {
 				case !strings.HasSuffix(r.URL.Path, ".sigstore.json"):
 					_, _ = w.Write(list)
-				case broken:
+				case broken.Load():
 					fail(w, r)
 				default:
 					_, _ = w.Write(signature)
@@ -427,7 +432,7 @@ func TestAServedListWhoseSignatureCannotBeFetchedRefuses(t *testing.T) {
 			if result, err := stored.Check(t.Context(), snapshot); err != nil || result.Outcome != bridgerevocation.Checked {
 				t.Fatalf("control: the signed list is applied and stored: %+v %v", result, err)
 			}
-			broken = true
+			broken.Store(true)
 			fetcher.Client.Timeout = 500 * time.Millisecond
 			empty := stored
 			empty.Directory = t.TempDir()
