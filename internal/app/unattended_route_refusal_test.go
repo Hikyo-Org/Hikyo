@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -208,7 +207,7 @@ func TestUnattendedPreparingJournalRefusesAnotherRouteBeforeTheGate(t *testing.T
 				}
 			}
 			now, err := upgrade.InspectControl(t.Context(), database)
-			if err != nil || !reflect.DeepEqual(now, control) {
+			if err != nil || !now.Equal(control) {
 				t.Errorf("the database control state moved: %+v -> %+v %v", control, now, err)
 			}
 		}
