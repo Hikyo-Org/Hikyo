@@ -34,15 +34,16 @@ jobs:
           set -euo pipefail
           # Keywords in HTML comments and code are quoted text, not a request, so the body
           # goes through GitHub's own Markdown renderer, which drops comments and wraps
-          # code in <pre>/<code> exactly as the PR page shows it. Only a bare #N counts:
-          # owner/repo#N and URLs never follow the keyword directly, and code becomes "."
-          # so no keyword reaches past it. Raw HTML may nest code, so the innermost
-          # elements go first; an opener left without its closer masks the rest.
+          # code in <pre>/<code> exactly as the PR page shows it; raw <tt>, <samp> and
+          # <kbd> look like code too. Code becomes "." so no keyword reaches past it.
+          # Raw HTML may nest code, so the innermost elements go first; an opener left
+          # without its closer masks the rest. Only a bare #N counts: owner/repo#N and
+          # URLs never follow the keyword directly.
           html=$(gh api markdown -f mode=markdown -f text="$PR_BODY")
           numbers=$(jq -rRs '
-            def mask: gsub("<(pre|code)[\\s>](?:(?!<(?:pre|code)[\\s>])[\\s\\S])*?</\\1>"; ".") as $m
+            def mask: gsub("<(pre|code|tt|samp|kbd)[\\s>](?:(?!<(?:pre|code|tt|samp|kbd)[\\s>])[\\s\\S])*?</\\1>"; ".") as $m
               | if $m != . then $m | mask
-                elif test("<(?:pre|code)[\\s>]") then sub("<(?:pre|code)[\\s>][\\s\\S]*"; ".")
+                elif test("<(?:pre|code|tt|samp|kbd)[\\s>]") then sub("<(?:pre|code|tt|samp|kbd)[\\s>][\\s\\S]*"; ".")
                 else . end;
             mask
             | gsub("<[^>]*>"; "")

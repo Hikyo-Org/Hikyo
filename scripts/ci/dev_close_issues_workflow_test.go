@@ -76,6 +76,7 @@ fi
 		{"closed issues and pull requests are left alone", "closes #20, closes #30, closes #1", "<p>closes #20, closes #30, closes #1</p>\n", []string{"1"}, false},
 		{"an unreadable issue fails the run after the others", "closes #40, closes #41", "<p>closes #40, closes #41</p>\n", []string{"41"}, true},
 		{"nested raw code is masked whole", "<pre>a<pre>b</pre>Closes #5</pre> closes #1\n\n<code>a<code>b</code>Closes #6</code> fixes #2", "<pre>a<pre>b</pre>Closes #5</pre> closes #1\n<p><code>a<code>b</code>Closes #6</code> fixes #2</p>\n", []string{"1", "2"}, false},
+		{"raw code-styled tags are masked", "<tt>Closes #19</tt> <samp>Closes #18</samp> <kbd>fixes #17</kbd> closes #3", "<p><tt>Closes #19</tt> <samp>Closes #18</samp> <kbd>fixes #17</kbd> closes #3</p>\n", []string{"3"}, false},
 		// GitHub balances its output; this synthetic render pins the fallback.
 		{"an unclosed code opener masks the rest", "x", "<p>x <code>open closes #7</p>\n", nil, false},
 		{"a failed close fails the run after the others", "closes #50, closes #51", "<p>closes #50, closes #51</p>\n", []string{"50", "51"}, true},
