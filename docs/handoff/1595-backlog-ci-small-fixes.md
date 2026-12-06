@@ -10,21 +10,18 @@ Main-first hotfix on `hotfix/backlog-ci-small-fixes`.
   Tidied main's stale `desktop/go.sum`.
 - #1393: the Windows `scan-xplat` leg runs the four named `internal/app` tests and
   requires each `--- PASS:` line. Only hosted CI can prove they pass on Windows.
+- Auto-closing issues on dev merges: #1704 adds `dev-close-issues.yml`, which
+  closes the open issues a merged dev PR names with a closing keyword. GitHub leaves
+  `closingIssuesReferences` empty for non-default bases, so it reads the keywords from
+  GitHub's own render of the PR body, outside code and comments.
 
 ## Dev follow-up
 
-`desktop/go.sum` is stale on dev too (checked at `89daae2a6`). The main-to-dev
-backmerge brings the check to dev, so tidy there: run `go -C desktop mod tidy` in a
-dev PR before the backmerge, or while resolving the backmerge. A backmerge from a
-branch other than `main` runs the check on its own head.
+Done: #1700 tidied `desktop/go.sum` on dev, so the main-to-dev backmerge brings the
+check to a tidy dev.
 
 ## Not done
 
-- Auto-closing issues on dev merges: GitHub leaves `closingIssuesReferences` empty
-  for pull requests into a non-default branch (0 of the last 100 merged dev PRs), so
-  the requested query cannot drive it. Needs an owner decision: parse the closing
-  keywords from the PR body, or leave it manual. A workflow would need
-  `pull_request_target` to write issues for fork PRs.
 - The `shim` job in `nightly-desktop.yml` now only reports `gone`; it can be removed
   with its report handling and tests.
 - The optional Dependabot auto-tidy from #1599.
