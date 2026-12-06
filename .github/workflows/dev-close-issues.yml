@@ -38,12 +38,13 @@ jobs:
           # and spans close only on a run as long as their opener; a span may wrap lines
           # but not paragraphs. Any indented line counts as code, even a list
           # continuation: that leaves an issue open rather than closing a quoted one.
+          # Masks become ".", never whitespace, so they cannot indent a line into code.
           numbers=$(jq -rn '
             (env.PR_BODY // "")
-            | gsub("(?<!`)(`+)(?!`)[^\\n]*?(?<!`)\\1(?!`)"; " code ")
-            | gsub("<!--[\\s\\S]*?(-->|\\z)"; " ")
-            | gsub("(```+|~~~+)[\\s\\S]*?(\\1|\\z)"; " ")
-            | gsub("(?<!`)(`+)(?!`)(?:(?!\\n[ \\t\\r]*\\n)[\\s\\S])*?(?<!`)\\1(?!`)"; " code ")
+            | gsub("(?<!`)(`+)(?!`)[^\\n]*?(?<!`)\\1(?!`)"; ".")
+            | gsub("<!--[\\s\\S]*?(-->|\\z)"; ".")
+            | gsub("(```+|~~~+)[\\s\\S]*?(\\1|\\z)"; ".")
+            | gsub("(?<!`)(`+)(?!`)(?:(?!\\n[ \\t\\r]*\\n)[\\s\\S])*?(?<!`)\\1(?!`)"; ".")
             | gsub("(^|\\n)(    |\\t)[^\\n]*"; "\n")
             | [scan("(?i)\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:[ \\t]*:[ \\t]*|[ \\t]+)#([0-9]+)(?![\\w-])") | .[0] | tonumber]
             | unique[]')
