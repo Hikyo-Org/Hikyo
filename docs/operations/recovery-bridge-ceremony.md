@@ -259,7 +259,8 @@ scripts/release/verify-recovery-bridge.sh revocation "$WORK/new-trust" "$WORK/re
 
 It bumps both sequences, removes the digests from the catalog and deletes their
 files. Like step 5, it builds in a new `revoked.partial.XXXXXX` folder and renames it
-only when both signatures succeed. This binds instances and bundles that use the new snapshot, not an older
+only when both signatures succeed, leaves a killed run's folder for you to remove,
+refuses the same trust trees and needs the same one-operator workspace. This binds instances and bundles that use the new snapshot, not an older
 bundle already in an operator's hands: use the revocation list for those. Keep a revoked
 digest in every later list: dropping it before its bridge expires reauthorizes the bridge
 (see the verifier's `--reauthorize` below).

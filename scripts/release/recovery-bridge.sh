@@ -144,7 +144,7 @@ reauthorize() {
 	jq -e --argjson replaced "$replaced" '($replaced - .bridges) | length == 0' "$trust/catalog.json" >/dev/null || fail 'a replaced digest is not in the catalog'
 	jq -e --argjson replaced "$replaced" '(.bridges // []) as $listed | ($replaced - ($replaced - $listed)) | length == 0' "$trust/stable-policy.json" >/dev/null ||
 		fail 'a replaced digest is listed by the stable policy; that needs a policy rotation'
-	[ ! -e "$out" ] || fail "$out already exists"
+	if [ -e "$out" ] || [ -L "$out" ]; then fail "$out already exists"; fi
 	guard_trust "$trust" "$out"
 	# Build beside the target and rename, so a failed signing leaves no partial tree.
 	stage "$out"
@@ -193,7 +193,7 @@ revoke() {
 	[ "$#" -ge 4 ] || fail 'usage: revoke KEY TRUST OUT DIGEST...'
 	key=$1 trust=$2 out=$3
 	shift 3
-	[ ! -e "$out" ] || fail "$out already exists"
+	if [ -e "$out" ] || [ -L "$out" ]; then fail "$out already exists"; fi
 	final=$out
 	removed=$(for digest in "$@"; do printf '%s\n' "$digest"; done | jq -R . | jq -s .)
 	jq -e --argjson removed "$removed" '($removed - .bridges) | length == 0' "$trust/catalog.json" >/dev/null || fail 'a digest is not in the catalog'
