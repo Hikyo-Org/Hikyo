@@ -436,6 +436,10 @@ after the release, with nothing on the rotation to show the incident.
   invitations and SCIM credentials it also holds when the org is deleted between the owner's
   first read and its confirming re-read; the incident's own checks record no denial then, but
   an owner service's revoke that reaches the deleted org still records its own refusal.
+  The rule reaches only items of an incident that can still be opened, in practice an
+  instance-scope account incident. An org-owned incident whose org was deleted cannot be
+  opened by anyone, an instance holder included: `incidentByID` authorizes at the incident's
+  stored org, so the caller gets not found. Such an incident stays open (#1714).
 - Scope matrix. Account scope lists the account's rotations. Org scope inherits through the
   accounts it selects: each selected member's rotations are listed within the same lookup
   budget, whether or not the member was already contained when the incident opened (owner
