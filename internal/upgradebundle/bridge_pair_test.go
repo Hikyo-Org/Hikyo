@@ -43,7 +43,7 @@ func TestRevokedBridgeAndItsReplacementCoexist(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return recoverybridge.Evidence{Release: verified, Declaration: declarations[i]}
+		return recoverybridge.Evidence{Release: verified, Compatibility: releases[i].Material.Compatibility}
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	var statements []recoverybridge.Statement

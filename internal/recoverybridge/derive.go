@@ -26,10 +26,11 @@ const Schema = releasetrust.BridgeSchemaV2
 // A later upgrade needs a re-sign ceremony, which is the point of the bound.
 const MaxWindow = releasetrust.MaxBridgeWindow
 
-// Evidence is one authenticated stable release and its parsed declaration.
+// Evidence is one authenticated stable release and its exact compatibility
+// declaration bytes, which Derive binds to the release identity before it reads them.
 type Evidence struct {
-	Release     releasetrust.VerifiedRelease
-	Declaration upgradecompat.Declaration
+	Release       releasetrust.VerifiedRelease
+	Compatibility []byte
 }
 
 // Statement is one unsigned per-engine statement and the digest the catalog and
@@ -56,23 +57,30 @@ func Derive(source, target Evidence, now, notAfter time.Time) ([]Statement, erro
 	if from.Profile != releaseidentity.StableV1 || to.Profile != releaseidentity.StableV1 || to.Sequence <= from.Sequence {
 		return nil, errors.New("bridge target must be a newer stable release than its source")
 	}
-	for _, e := range []Evidence{source, target} {
-		id := e.Release.Identity()
-		if e.Declaration.Profile != id.Profile || e.Declaration.Version != id.Version || e.Declaration.Sequence != id.Sequence || e.Declaration.Commit != id.Commit {
-			return nil, errors.New("compatibility declaration does not describe its authenticated release")
+	var declarations [2]upgradecompat.Declaration
+	for i, e := range []Evidence{source, target} {
+		// Bind checks the bytes against the release's compatibility digest and identity.
+		if _, err := upgradecompat.Bind(e.Release, e.Compatibility); err != nil {
+			return nil, fmt.Errorf("compatibility declaration does not describe its authenticated release: %w", err)
 		}
+		declaration, err := upgradecompat.Parse(e.Compatibility)
+		if err != nil {
+			return nil, err
+		}
+		declarations[i] = declaration
 	}
-	if len(source.Declaration.Engines) != len(target.Declaration.Engines) {
+	sourceDeclaration, targetDeclaration := declarations[0], declarations[1]
+	if len(sourceDeclaration.Engines) != len(targetDeclaration.Engines) {
 		return nil, errors.New("source and target declare different engines")
 	}
 	var out []Statement
-	for _, t := range target.Declaration.Engines {
+	for _, t := range targetDeclaration.Engines {
 		engine := t.Migrations.Engine
-		i := slices.IndexFunc(source.Declaration.Engines, func(e upgradecompat.EngineDeclaration) bool { return e.Migrations.Engine == engine })
+		i := slices.IndexFunc(sourceDeclaration.Engines, func(e upgradecompat.EngineDeclaration) bool { return e.Migrations.Engine == engine })
 		if i < 0 {
 			return nil, fmt.Errorf("source does not declare engine %s", engine)
 		}
-		s := source.Declaration.Engines[i]
+		s := sourceDeclaration.Engines[i]
 		if len(s.Migrations.Entries) >= len(t.Migrations.Entries) || !slices.Equal(s.Migrations.Entries, t.Migrations.Entries[:len(s.Migrations.Entries)]) {
 			return nil, fmt.Errorf("%s: source migrations are not a strict prefix of the target's", engine)
 		}

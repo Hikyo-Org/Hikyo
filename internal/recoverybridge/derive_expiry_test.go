@@ -14,10 +14,10 @@ import (
 func TestExpiredOrRevokedBridgeDropsOutOfThePlan(t *testing.T) {
 	f := testfixture.New(t)
 	a, da := release(t, f, 1, 2, "x", nil)
-	b, db := release(t, f, 2, 4, "x", nil)
+	b, _ := release(t, f, 2, 4, "x", nil)
 	snapshot := f.Snapshot(t)
 	now, expiry := window()
-	statements, err := recoverybridge.Derive(evidence(t, snapshot, a, da), evidence(t, snapshot, b, db), now, expiry)
+	statements, err := recoverybridge.Derive(evidence(t, snapshot, a), evidence(t, snapshot, b), now, expiry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,10 +70,10 @@ func TestExpiredOrRevokedBridgeDropsOutOfThePlan(t *testing.T) {
 
 func TestDeriveRefusesAnUnboundedOrPastExpiry(t *testing.T) {
 	f := testfixture.New(t)
-	a, da := release(t, f, 1, 2, "x", nil)
-	b, db := release(t, f, 2, 4, "x", nil)
+	a, _ := release(t, f, 1, 2, "x", nil)
+	b, _ := release(t, f, 2, 4, "x", nil)
 	snapshot := f.Snapshot(t)
-	from, to := evidence(t, snapshot, a, da), evidence(t, snapshot, b, db)
+	from, to := evidence(t, snapshot, a), evidence(t, snapshot, b)
 	now := time.Now().UTC().Truncate(time.Second)
 	for name, expiry := range map[string]time.Time{
 		"in the past":        now.Add(-time.Second),
@@ -99,11 +99,11 @@ func TestLapsedBridgeDoesNotBreakItsResignedReplacementOrUnrelatedPlans(t *testi
 	b, db := release(t, f, 2, 4, "x", nil)
 	snapshot := f.Snapshot(t)
 	now := time.Now().UTC().Truncate(time.Second)
-	lapsed, err := recoverybridge.Derive(evidence(t, snapshot, a, da), evidence(t, snapshot, b, db), now, now.Add(time.Hour))
+	lapsed, err := recoverybridge.Derive(evidence(t, snapshot, a), evidence(t, snapshot, b), now, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	fresh, err := recoverybridge.Derive(evidence(t, snapshot, a, da), evidence(t, snapshot, b, db), now, now.Add(20*24*time.Hour))
+	fresh, err := recoverybridge.Derive(evidence(t, snapshot, a), evidence(t, snapshot, b), now, now.Add(20*24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

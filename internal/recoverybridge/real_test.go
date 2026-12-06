@@ -109,15 +109,23 @@ func (w *throwawayTrust) tree(t *testing.T, policy []byte, catalogBridges []rele
 func (w *throwawayTrust) derived(t *testing.T) ([]recoverybridge.Statement, []upgradecompat.Declaration, []releasetrust.VerifiedRelease) {
 	t.Helper()
 	_, _, snapshotDir, keysDir := w.tree(t, w.policy, nil)
-	_, releases, declarations, err := upgradeassembly.LoadEvidence(t.Context(), w.f.Pinned, snapshotDir, keysDir, filepath.Join(w.evidence, "rel100"), filepath.Join(w.evidence, "rel110"))
+	_, releases, compatibility, err := upgradeassembly.LoadEvidence(t.Context(), w.f.Pinned, snapshotDir, keysDir, filepath.Join(w.evidence, "rel100"), filepath.Join(w.evidence, "rel110"))
 	if err != nil {
 		t.Fatalf("the real published releases must verify from the committed production policy and Sigstore root: %v", err)
+	}
+	var declarations []upgradecompat.Declaration
+	for _, raw := range compatibility {
+		declaration, err := upgradecompat.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		declarations = append(declarations, declaration)
 	}
 	if releases[0].PolicyDigest() != releaseidentity.Hash(w.policy) || releases[1].PolicyDigest() != releases[0].PolicyDigest() {
 		t.Fatal("both releases must share the stable policy digest")
 	}
 	now := time.Now().UTC().Truncate(time.Second)
-	statements, err := recoverybridge.Derive(recoverybridge.Evidence{Release: releases[0], Declaration: declarations[0]}, recoverybridge.Evidence{Release: releases[1], Declaration: declarations[1]}, now, now.Add(24*time.Hour))
+	statements, err := recoverybridge.Derive(recoverybridge.Evidence{Release: releases[0], Compatibility: compatibility[0]}, recoverybridge.Evidence{Release: releases[1], Compatibility: compatibility[1]}, now, now.Add(24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

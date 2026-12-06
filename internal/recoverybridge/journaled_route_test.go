@@ -37,10 +37,10 @@ func ordinaryEdge(from testfixture.SignedRelease, d upgradecompat.Declaration) u
 }
 
 // bridgesBetween signs sqlite bridge statements from a to b with the given validity.
-func bridgesBetween(t *testing.T, f *testfixture.Fixture, a, b testfixture.SignedRelease, da, db upgradecompat.Declaration, issued, expiry time.Time) recoverybridge.Statement {
+func bridgesBetween(t *testing.T, f *testfixture.Fixture, a, b testfixture.SignedRelease, issued, expiry time.Time) recoverybridge.Statement {
 	t.Helper()
 	snapshot := f.Snapshot(t)
-	statements, err := recoverybridge.Derive(evidence(t, snapshot, a, da), evidence(t, snapshot, b, db), issued, expiry)
+	statements, err := recoverybridge.Derive(evidence(t, snapshot, a), evidence(t, snapshot, b), issued, expiry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,8 +101,8 @@ func TestJournaledRouteSurvivesALapsedBridgeThatSortsFirst(t *testing.T) {
 	d, dd := release(t, f, 3, 4, "x", nil)
 	tt, _ := release(t, f, 4, 5, "x", map[releaseidentity.Engine][]upgradecompat.SourceEdge{releaseidentity.SQLite: {ordinaryEdge(c, dc), ordinaryEdge(d, dd)}})
 	base := time.Now().UTC().Truncate(time.Second)
-	x := bridgesBetween(t, f, a, c, da, dc, base.Add(-3*time.Hour), base.Add(-time.Hour))
-	y := bridgesBetween(t, f, a, d, da, dd, base, base.Add(10*24*time.Hour))
+	x := bridgesBetween(t, f, a, c, base.Add(-3*time.Hour), base.Add(-time.Hour))
+	y := bridgesBetween(t, f, a, d, base, base.Add(10*24*time.Hour))
 	ea := sqliteOf(da)
 	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: ea.Migrations, SchemaSHA256: ea.SchemaSHA256}
 	r := assemble(t, f, []testfixture.SignedRelease{a, c, d, tt}, []recoverybridge.Statement{x, y}, source, tt.Identity)
@@ -139,10 +139,10 @@ func TestJournaledRouteSurvivesALapsedBridgeThatSortsFirst(t *testing.T) {
 func TestALapsedOrRevokedBridgeKeepsControllingItsPair(t *testing.T) {
 	f := testfixture.New(t)
 	a, da := release(t, f, 1, 2, "x", nil)
-	c, dc := release(t, f, 2, 3, "x", map[releaseidentity.Engine][]upgradecompat.SourceEdge{releaseidentity.SQLite: {ordinaryEdge(a, da)}})
+	c, _ := release(t, f, 2, 3, "x", map[releaseidentity.Engine][]upgradecompat.SourceEdge{releaseidentity.SQLite: {ordinaryEdge(a, da)}})
 	base := time.Now().UTC().Truncate(time.Second)
-	lapsed := bridgesBetween(t, f, a, c, da, dc, base.Add(-3*time.Hour), base.Add(-time.Hour))
-	replacement := bridgesBetween(t, f, a, c, da, dc, base, base.Add(10*24*time.Hour))
+	lapsed := bridgesBetween(t, f, a, c, base.Add(-3*time.Hour), base.Add(-time.Hour))
+	replacement := bridgesBetween(t, f, a, c, base, base.Add(10*24*time.Hour))
 	ea := sqliteOf(da)
 	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: ea.Migrations, SchemaSHA256: ea.SchemaSHA256}
 	r := assemble(t, f, []testfixture.SignedRelease{a, c}, []recoverybridge.Statement{lapsed, replacement}, source, c.Identity)
@@ -176,9 +176,9 @@ func TestALapsedOrRevokedBridgeKeepsControllingItsPair(t *testing.T) {
 func TestJournaledRouteRefusesAnEmptyOrForeignDigest(t *testing.T) {
 	f := testfixture.New(t)
 	a, da := release(t, f, 1, 2, "x", nil)
-	c, dc := release(t, f, 2, 3, "x", nil)
+	c, _ := release(t, f, 2, 3, "x", nil)
 	base := time.Now().UTC().Truncate(time.Second)
-	x := bridgesBetween(t, f, a, c, da, dc, base, base.Add(10*24*time.Hour))
+	x := bridgesBetween(t, f, a, c, base, base.Add(10*24*time.Hour))
 	ea := sqliteOf(da)
 	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: ea.Migrations, SchemaSHA256: ea.SchemaSHA256}
 	r := assemble(t, f, []testfixture.SignedRelease{a, c}, []recoverybridge.Statement{x}, source, c.Identity)

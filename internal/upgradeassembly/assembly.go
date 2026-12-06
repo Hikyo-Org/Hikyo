@@ -232,25 +232,22 @@ func authenticateSnapshot(pinned releasetrust.PinnedTrust, floor releaseidentity
 
 // LoadEvidence authenticates a trust snapshot and two stable release proof
 // directories exactly as Assemble does, for tools that derive statements
-// from published evidence without assembling a bundle.
-func LoadEvidence(ctx context.Context, pinned releasetrust.PinnedTrust, snapshotDirectory, keysDirectory string, releases ...string) (releasetrust.Snapshot, []releasetrust.VerifiedRelease, []upgradecompat.Declaration, error) {
+// from published evidence without assembling a bundle. It returns each release's
+// exact compatibility declaration bytes; binding them is the consumer's job.
+func LoadEvidence(ctx context.Context, pinned releasetrust.PinnedTrust, snapshotDirectory, keysDirectory string, releases ...string) (releasetrust.Snapshot, []releasetrust.VerifiedRelease, [][]byte, error) {
 	snapshot, _, _, _, err := authenticateSnapshot(pinned, releaseidentity.SnapshotFloor{}, snapshotDirectory, keysDirectory, nil)
 	if err != nil {
 		return releasetrust.Snapshot{}, nil, nil, err
 	}
-	verified, declarations := []releasetrust.VerifiedRelease{}, []upgradecompat.Declaration{}
+	verified, compatibility := []releasetrust.VerifiedRelease{}, [][]byte{}
 	for _, directory := range releases {
 		release, files, err := readRelease(ctx, directory, snapshot)
 		if err != nil {
 			return releasetrust.Snapshot{}, nil, nil, err
 		}
-		declaration, err := upgradecompat.Parse(files["upgrade-compatibility.json"])
-		if err != nil {
-			return releasetrust.Snapshot{}, nil, nil, err
-		}
-		verified, declarations = append(verified, release), append(declarations, declaration)
+		verified, compatibility = append(verified, release), append(compatibility, files["upgrade-compatibility.json"])
 	}
-	return snapshot, verified, declarations, nil
+	return snapshot, verified, compatibility, nil
 }
 
 func writeDocument(directory, name string, raw []byte) error {

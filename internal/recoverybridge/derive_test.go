@@ -2,6 +2,7 @@ package recoverybridge_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,21 +56,21 @@ func release(t *testing.T, f *testfixture.Fixture, sequence, count int, salt str
 	return f.AddStable(t, d.Version, int64(sequence), commit, testfixture.JSON(t, d)), d
 }
 
-func evidence(t *testing.T, snapshot releasetrust.Snapshot, signed testfixture.SignedRelease, d upgradecompat.Declaration) recoverybridge.Evidence {
+func evidence(t *testing.T, snapshot releasetrust.Snapshot, signed testfixture.SignedRelease) recoverybridge.Evidence {
 	t.Helper()
 	verified, err := releasetrust.VerifyStable(snapshot, signed.Material)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return recoverybridge.Evidence{Release: verified, Declaration: d}
+	return recoverybridge.Evidence{Release: verified, Compatibility: signed.Material.Compatibility}
 }
 
 func TestDeriveBindsExactEvidenceAndRoutesOnBothEngines(t *testing.T) {
 	f := testfixture.New(t)
 	a, da := release(t, f, 1, 2, "x", nil)
-	b, db := release(t, f, 2, 4, "x", nil)
+	b, _ := release(t, f, 2, 4, "x", nil)
 	snapshot := f.Snapshot(t)
-	from, to := evidence(t, snapshot, a, da), evidence(t, snapshot, b, db)
+	from, to := evidence(t, snapshot, a), evidence(t, snapshot, b)
 	statements, err := derive(from, to)
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +145,7 @@ func TestBridgeThenOrdinaryEdgeIsTwoHops(t *testing.T) {
 	}
 	c, _ := release(t, f, 3, 5, "x", edges)
 	snapshot := f.Snapshot(t)
-	statements, err := derive(evidence(t, snapshot, a, da), evidence(t, snapshot, b, db))
+	statements, err := derive(evidence(t, snapshot, a), evidence(t, snapshot, b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,30 +188,31 @@ func TestBridgeThenOrdinaryEdgeIsTwoHops(t *testing.T) {
 
 func TestDeriveRefusesUnsoundPairs(t *testing.T) {
 	f := testfixture.New(t)
-	a, da := release(t, f, 1, 3, "x", nil)
+	a, _ := release(t, f, 1, 3, "x", nil)
 	b, db := release(t, f, 2, 5, "x", nil)
-	rewritten, drw := release(t, f, 3, 5, "y", nil) // same count, different migration hashes
-	same, dsame := release(t, f, 4, 3, "x", nil)    // a newer release with the very same migrations
+	rewritten, _ := release(t, f, 3, 5, "y", nil) // same count, different migration hashes
+	same, _ := release(t, f, 4, 3, "x", nil)      // a newer release with the very same migrations
+	single := db                                  // a signed release that declares one engine
+	single.Version, single.Sequence, single.Engines = "1.5.0", 5, db.Engines[:1]
+	signedSingle := f.AddStable(t, single.Version, 5, commit, testfixture.JSON(t, single))
 	other := testfixture.New(t)
-	foreign, dforeign := release(t, other, 2, 5, "x", nil)
+	foreign, _ := release(t, other, 2, 5, "x", nil)
 	snapshot := f.Snapshot(t)
-	from, to := evidence(t, snapshot, a, da), evidence(t, snapshot, b, db)
-	oneEngine := to
-	oneEngine.Declaration.Engines = oneEngine.Declaration.Engines[:1]
-	wrongVersion := to
-	wrongVersion.Declaration.Version = "9.9.9"
+	from, to := evidence(t, snapshot, a), evidence(t, snapshot, b)
+	wrongDeclaration := to
+	wrongDeclaration.Compatibility = same.Material.Compatibility
 	cases := map[string]struct {
 		from, to recoverybridge.Evidence
 		want     string
 	}{
 		"target not newer":           {to, from, "newer stable release"},
 		"same release":               {from, from, "newer stable release"},
-		"rewritten history":          {from, evidence(t, snapshot, rewritten, drw), "strict prefix"},
-		"no new migrations":          {from, evidence(t, snapshot, same, dsame), "strict prefix"},
-		"different engine sets":      {from, oneEngine, "different engines"},
-		"declaration of another":     {from, wrongVersion, "does not describe"},
-		"evidence from another root": {from, evidenceFrom(t, other, foreign, dforeign), "one trust snapshot"},
-		"unverified release":         {from, recoverybridge.Evidence{Declaration: db}, "verified releases"},
+		"rewritten history":          {from, evidence(t, snapshot, rewritten), "strict prefix"},
+		"no new migrations":          {from, evidence(t, snapshot, same), "strict prefix"},
+		"different engine sets":      {from, evidence(t, snapshot, signedSingle), "different engines"},
+		"declaration of another":     {from, wrongDeclaration, "compatibility artifact digest mismatch"},
+		"evidence from another root": {from, evidenceFrom(t, other, foreign), "one trust snapshot"},
+		"unverified release":         {from, recoverybridge.Evidence{Compatibility: b.Material.Compatibility}, "verified releases"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -221,7 +223,24 @@ func TestDeriveRefusesUnsoundPairs(t *testing.T) {
 	}
 }
 
-func evidenceFrom(t *testing.T, f *testfixture.Fixture, signed testfixture.SignedRelease, d upgradecompat.Declaration) recoverybridge.Evidence {
+func evidenceFrom(t *testing.T, f *testfixture.Fixture, signed testfixture.SignedRelease) recoverybridge.Evidence {
 	t.Helper()
-	return evidence(t, f.Snapshot(t), signed, d)
+	return evidence(t, f.Snapshot(t), signed)
+}
+
+// Derive copies migrations and schemas into the statement, so it must take them
+// only from the bytes the release identity binds, not from a declaration a caller altered.
+func TestDeriveRefusesADeclarationAlteredAfterParsing(t *testing.T) {
+	f := testfixture.New(t)
+	a, _ := release(t, f, 1, 2, "x", nil)
+	b, db := release(t, f, 2, 4, "x", nil)
+	snapshot := f.Snapshot(t)
+	changed := db
+	changed.Engines = slices.Clone(db.Engines)
+	changed.Engines[0].SchemaSHA256 = releaseidentity.Hash([]byte("another schema"))
+	altered := evidence(t, snapshot, b)
+	altered.Compatibility = testfixture.JSON(t, changed)
+	if statements, err := derive(evidence(t, snapshot, a), altered); err == nil || !strings.Contains(err.Error(), "compatibility artifact digest mismatch") {
+		t.Fatalf("an altered declaration was derived into %d statements: %v", len(statements), err)
+	}
 }

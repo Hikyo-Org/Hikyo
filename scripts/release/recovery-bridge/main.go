@@ -57,7 +57,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, releases, declarations, err := upgradeassembly.LoadEvidence(ctx, releasetrust.PinnedTrust{Root: rootRaw, RecoveryPublicKey: recoveryRaw}, snapshot, keys, source, target)
+	_, releases, compatibility, err := upgradeassembly.LoadEvidence(ctx, releasetrust.PinnedTrust{Root: rootRaw, RecoveryPublicKey: recoveryRaw}, snapshot, keys, source, target)
 	if err != nil {
 		return err
 	}
@@ -66,8 +66,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return errors.New("--not-after must be canonical UTC RFC 3339 (...Z)")
 	}
 	statements, err := recoverybridge.Derive(
-		recoverybridge.Evidence{Release: releases[0], Declaration: declarations[0]},
-		recoverybridge.Evidence{Release: releases[1], Declaration: declarations[1]}, time.Now(), expiry)
+		recoverybridge.Evidence{Release: releases[0], Compatibility: compatibility[0]},
+		recoverybridge.Evidence{Release: releases[1], Compatibility: compatibility[1]}, time.Now(), expiry)
 	if err != nil {
 		return err
 	}
