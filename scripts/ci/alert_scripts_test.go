@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -14,7 +15,7 @@ import (
 
 // The scheduled watchdogs run these scripts; their fixtures stub gh.
 func TestAlertScriptFixtures(t *testing.T) {
-	for _, fixture := range []string{"check-workflow-startup_test.sh", "alert-issue_test.sh"} {
+	for _, fixture := range []string{"check-workflow-startup_test.sh"} {
 		t.Run(fixture, func(t *testing.T) {
 			if output, err := exec.CommandContext(t.Context(), "sh", fixture).CombinedOutput(); err != nil {
 				t.Fatalf("%v\n%s", err, output)
@@ -82,93 +83,164 @@ func TestStartupWatchdogCoversEveryPullRequestTargetWorkflow(t *testing.T) {
 	}
 }
 
-// A failed checkout also fails the job, but leaves no scripts/ci: each step that
-// opens an alert must still open or update its issue without the shared helper.
-func TestAlertStepsReportWithoutCheckout(t *testing.T) {
-	root := repositoryRoot(t)
-	paths, err := filepath.Glob(filepath.Join(root, ".github/workflows/*.y*ml"))
+// alertWorkflows open their alert inline (the checkout providing scripts/ci may be
+// what failed) and close it with close-alert-issue.sh once the check passes.
+var alertWorkflows = []string{"security-feed-freshness.yml", "startup-report.yml"}
+
+type alertSteps struct{ open, closeTitle string }
+
+func readAlertSteps(t *testing.T, name string) alertSteps {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows", name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	titled := regexp.MustCompile(`(?m)^title='([^']+)'$`)
-	found := 0
-	for _, path := range paths {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(raw), "alert-issue.sh") {
-			continue
-		}
-		var workflow struct {
-			Jobs map[string]struct {
-				Steps []struct {
-					Name string `yaml:"name"`
-					Run  string `yaml:"run"`
-				} `yaml:"steps"`
-			} `yaml:"jobs"`
-		}
-		if err := yaml.Unmarshal(raw, &workflow); err != nil {
-			t.Fatalf("%s: %v", path, err)
-		}
-		opens := 0
-		for _, job := range workflow.Jobs {
-			for _, step := range job.Steps {
-				if !strings.Contains(step.Run, "alert-issue.sh open") && !strings.Contains(step.Run, "gh issue create") {
-					continue
+	var workflow struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Run string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &workflow); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	var steps alertSteps
+	closer := regexp.MustCompile(`^scripts/ci/close-alert-issue\.sh '([^']+)' `)
+	for _, job := range workflow.Jobs {
+		for _, step := range job.Steps {
+			if strings.Contains(step.Run, "gh issue create") {
+				if steps.open != "" {
+					t.Fatalf("%s has more than one step that opens an issue", name)
 				}
-				opens++
-				t.Run(filepath.Base(path)+"/"+step.Name, func(t *testing.T) {
-					title := titled.FindStringSubmatch(step.Run)
-					if title == nil {
-						t.Fatalf("the step names its issue in a title='...' line:\n%s", step.Run)
-					}
-					if log, err := runWatchdogAlertStep(t, step.Run, title[1], "none", false); err != nil || !strings.Contains(log, "gh issue create --repo Hikyo-Org/Hikyo --title "+title[1]+" --body ") {
-						t.Errorf("without a checkout and with no open issue, no issue was created (%v):\n%s", err, log)
-					}
-					if log, err := runWatchdogAlertStep(t, step.Run, title[1], "bot", false); err != nil || !strings.Contains(log, "gh issue comment 7 --repo Hikyo-Org/Hikyo --body ") || strings.Contains(log, "issue create") {
-						t.Errorf("without a checkout, the open bot issue was not updated (%v):\n%s", err, log)
-					}
-					if log, err := runWatchdogAlertStep(t, step.Run, title[1], "person", false); err != nil || !strings.Contains(log, "gh issue create ") || strings.Contains(log, "issue comment") {
-						t.Errorf("without a checkout, someone else's issue with the same title suppressed the alert (%v):\n%s", err, log)
-					}
-					if log, err := runWatchdogAlertStep(t, step.Run, title[1], "fail", false); err == nil || strings.Contains(log, "issue create") {
-						t.Errorf("without a checkout, a failed listing read as no issue:\n%s", log)
-					}
-					if log, err := runWatchdogAlertStep(t, step.Run, title[1], "none", true); err != nil || !strings.HasPrefix(log, "helper open "+title[1]+" ") || strings.Contains(log, "gh ") {
-						t.Errorf("with a checkout, the shared helper was not used (%v):\n%s", err, log)
-					}
-				})
+				steps.open = step.Run
+			}
+			if m := closer.FindStringSubmatch(step.Run); m != nil {
+				steps.closeTitle = m[1]
 			}
 		}
-		// A workflow that closes its alert through the helper must also open it.
-		if opens == 0 {
-			t.Errorf("%s uses alert-issue.sh but has no step that opens its issue", filepath.Base(path))
-		}
-		found += opens
 	}
-	if found == 0 {
-		t.Fatal("no workflow step opens an alert issue")
+	if steps.open == "" || steps.closeTitle == "" {
+		t.Fatalf("%s needs an inline open step and a close-alert-issue.sh step", name)
+	}
+	return steps
+}
+
+var alertLine = regexp.MustCompile(`(?m)^(title|body)=.*\n`)
+
+// One open implementation: the workflows' open steps differ only in title and body.
+func TestAlertOpenStepsAreIdentical(t *testing.T) {
+	first := alertLine.ReplaceAllString(readAlertSteps(t, alertWorkflows[0]).open, "")
+	for _, name := range alertWorkflows[1:] {
+		if other := alertLine.ReplaceAllString(readAlertSteps(t, name).open, ""); other != first {
+			t.Errorf("%s's open step differs from %s's beyond title and body:\n%s\n---\n%s", name, alertWorkflows[0], other, first)
+		}
 	}
 }
 
-// runWatchdogAlertStep runs a step's script as Actions does (bash -e) in a fresh
-// directory, with gh stubbed and, for a checkout, a stub helper. The listing is
-// none, an open bot issue #7 or a person's #8 with the title, or a failed request.
-// It returns the logged gh and helper calls.
-func runWatchdogAlertStep(t *testing.T, script, title, listing string, checkout bool) (string, error) {
+// Each case is a listing of open issues by page, and the writes the open step
+// and close-alert-issue.sh must make for the workflow's title. A person, another
+// app or a User with the bot's id cannot hold the alert; the server's creator
+// filter is ignored (ignoreCreator) where it would otherwise hide that.
+func TestAlertOpenAndClose(t *testing.T) {
+	const repo = "Hikyo-Org/Hikyo"
+	for _, name := range alertWorkflows {
+		steps := readAlertSteps(t, name)
+		title := regexp.MustCompile(`(?m)^title='([^']+)'$`).FindStringSubmatch(steps.open)
+		if title == nil {
+			t.Fatalf("%s: the open step names its issue in a title='...' line", name)
+		}
+		if steps.closeTitle != title[1] {
+			t.Fatalf("%s: the close step closes %q, but the open step opens %q", name, steps.closeTitle, title[1])
+		}
+		body := evalAlertBody(t, steps.open)
+		issue := func(number int, title, login string, id int, kind string, pr bool) string {
+			fields := `{"number":` + strconv.Itoa(number) + `,"title":` + strconv.Quote(title) +
+				`,"user":{"login":` + strconv.Quote(login) + `,"id":` + strconv.Itoa(id) + `,"type":"` + kind + `"}`
+			if pr {
+				fields += `,"pull_request":{}`
+			}
+			return fields + "}"
+		}
+		bot := func(number int, title string) string {
+			return issue(number, title, "github-actions[bot]", 41898282, "Bot", false)
+		}
+		created := []string{"issue create --repo " + repo + " --title " + title[1] + " --body " + body}
+		comment := func(n string) string { return "issue comment " + n + " --repo " + repo + " --body " + body }
+		closed := func(n string) string { return "issue close " + n + " --repo " + repo + " --comment recovered" }
+		for _, tc := range []struct {
+			name          string
+			pages         string
+			ignoreCreator bool
+			open, close   []string
+		}{
+			{"none open", `[[]]`, false, created, nil},
+			{"bot issue", `[[` + bot(7, title[1]) + `]]`, false, []string{comment("7")}, []string{closed("7")}},
+			{"bot issue with another title", `[[` + bot(7, title[1]+" (old)") + `]]`, false, created, nil},
+			{"person's issue", `[[` + issue(5, title[1], "someone", 5, "User", false) + `]]`, true, created, nil},
+			{"another app's issue", `[[` + issue(5, title[1], "dependabot[bot]", 49699333, "Bot", false) + `]]`, true, created, nil},
+			{"user with the bot's id", `[[` + issue(5, title[1], "impostor", 41898282, "User", false) + `]]`, true, created, nil},
+			{"bot pull request", `[[` + issue(7, title[1], "github-actions[bot]", 41898282, "Bot", true) + `]]`, false, created, nil},
+			{"bot issue on page 2", `[[` + bot(6, "other") + `],[` + bot(7, title[1]) + `]]`, false, []string{comment("7")}, []string{closed("7")}},
+			{"two bot issues", `[[` + bot(7, title[1]) + `,` + bot(9, title[1]) + `]]`, false, []string{comment("7"), comment("9")}, []string{closed("7"), closed("9")}},
+		} {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				if writes, err := runAlert(t, "bash", []string{"-e", "-c", steps.open}, tc.pages, tc.ignoreCreator); err != nil || !slices.Equal(writes, tc.open) {
+					t.Errorf("open step: %v\n got %q\nwant %q", err, writes, tc.open)
+				}
+				helper := filepath.Join(repositoryRoot(t), "scripts/ci/close-alert-issue.sh")
+				if writes, err := runAlert(t, "sh", []string{helper, title[1], "recovered"}, tc.pages, tc.ignoreCreator); err != nil || !slices.Equal(writes, tc.close) {
+					t.Errorf("close: %v\n got %q\nwant %q", err, writes, tc.close)
+				}
+			})
+		}
+		t.Run(name+"/failed listing", func(t *testing.T) {
+			if writes, err := runAlert(t, "bash", []string{"-e", "-c", steps.open}, "", false); err == nil || len(writes) > 0 {
+				t.Errorf("open step: a failed listing read as no issue (%v): %q", err, writes)
+			}
+			helper := filepath.Join(repositoryRoot(t), "scripts/ci/close-alert-issue.sh")
+			if writes, err := runAlert(t, "sh", []string{helper, title[1], "recovered"}, "", false); err == nil || len(writes) > 0 {
+				t.Errorf("close: a failed listing was accepted (%v): %q", err, writes)
+			}
+		})
+	}
+}
+
+// evalAlertBody returns the open step's body with RUN_URL set, and requires the
+// body to link the run.
+func evalAlertBody(t *testing.T, script string) string {
+	t.Helper()
+	line := regexp.MustCompile(`(?m)^body=.*$`).FindString(script)
+	command := exec.CommandContext(t.Context(), "bash", "-c", line+`; printf %s "$body"`)
+	command.Env = append(os.Environ(), "RUN_URL="+alertRunURL)
+	output, err := command.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(output)
+	if !strings.Contains(body, alertRunURL) {
+		t.Fatalf("the alert body does not link the failed run: %q", body)
+	}
+	return body
+}
+
+const alertRunURL = "https://github.com/Hikyo-Org/Hikyo/actions/runs/1"
+
+// runAlert runs one alert command in an empty directory (no checkout) with a
+// stub gh. The stub answers only the paginated open-issue listing, from pages,
+// applying the creator filter unless ignoreCreator; empty pages fail the listing.
+// It returns the writes, each as its space-joined arguments.
+func runAlert(t *testing.T, shell string, args []string, pages string, ignoreCreator bool) ([]string, error) {
 	t.Helper()
 	dir := t.TempDir()
-	calls := filepath.Join(dir, "calls.log")
 	bin := filepath.Join(dir, "bin")
 	stub := `#!/bin/sh
-printf 'gh %s\n' "$*" >>"$CALLS"
-[ "$1" = api ] || exit 0
-case $LISTING in
-none) echo '[[]]' ;;
-bot) jq -n --arg title "$TITLE" '[[{number: 7, title: $title, user: {login: "github-actions[bot]", id: 41898282, type: "Bot"}}]]' ;;
-person) jq -n --arg title "$TITLE" '[[{number: 8, title: $title, user: {login: "someone", id: 5, type: "User"}}]]' ;;
-*) echo 'gh: server error (HTTP 500)' >&2; exit 1 ;;
+case "$*" in
+'api --paginate --slurp repos/Hikyo-Org/Hikyo/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100')
+	[ -n "$PAGES" ] || { echo 'gh: server error (HTTP 500)' >&2; exit 1; }
+	if [ -n "$IGNORE_CREATOR" ]; then printf '%s\n' "$PAGES"; else printf '%s\n' "$PAGES" | jq -c 'map(map(select(.user.login == "github-actions[bot]")))'; fi ;;
+'issue create '* | 'issue comment '* | 'issue close '*) printf '%s\n' "$*" >>"$WRITES" ;;
+*) echo "unexpected gh call: $*" >&2; exit 2 ;;
 esac
 `
 	if err := os.MkdirAll(bin, 0o755); err != nil {
@@ -177,23 +249,26 @@ esac
 	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if checkout {
-		helper := filepath.Join(dir, "scripts/ci/alert-issue.sh")
-		if err := os.MkdirAll(filepath.Dir(helper), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(helper, []byte("#!/bin/sh\nprintf 'helper %s\\n' \"$*\" >>\"$CALLS\"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+	writes := filepath.Join(dir, "writes")
+	ignore := ""
+	if ignoreCreator {
+		ignore = "1"
 	}
-	command := exec.CommandContext(t.Context(), "bash", "-e", "-c", script)
+	command := exec.CommandContext(t.Context(), shell, args...)
 	command.Dir = dir
-	command.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "CALLS="+calls,
-		"LISTING="+listing, "TITLE="+title, "GITHUB_REPOSITORY=Hikyo-Org/Hikyo", "RUN_URL=https://example.invalid/run")
+	command.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "WRITES="+writes,
+		"PAGES="+pages, "IGNORE_CREATOR="+ignore, "GITHUB_REPOSITORY=Hikyo-Org/Hikyo", "RUN_URL="+alertRunURL)
 	output, err := command.CombinedOutput()
-	logged, readErr := os.ReadFile(calls)
+	if err != nil {
+		t.Logf("%s", output)
+	}
+	raw, readErr := os.ReadFile(writes)
 	if readErr != nil && !os.IsNotExist(readErr) {
 		t.Fatal(readErr)
 	}
-	return string(logged) + string(output), err
+	var lines []string
+	if len(raw) > 0 {
+		lines = strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	}
+	return lines, err
 }

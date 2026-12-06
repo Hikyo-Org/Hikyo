@@ -47,23 +47,25 @@ jobs:
         run: |
           title='Workflow startup check failed'
           body="A pull_request_target run that fails to start has no jobs and posts no check, so trusted gates and the on-merge back-merge stop without a signal. The summary of the [failed check]($RUN_URL) lists each workflow that failed to start or could not be read; the run page of each shows the startup error."
-          if [ -x scripts/ci/alert-issue.sh ]; then
-            exec scripts/ci/alert-issue.sh open "$title" "$body"
-          fi
-          # The checkout failed, so the helper is missing: the same bot-owned, exact-title
-          # issue, inline. A failed listing stops the step; it must never read as "no issue".
+          # One open issue per title, opened by this workflow's bot. The bot is bound by its
+          # user id and type, as in reliability.yml, so anyone else's issue with the same title
+          # neither silences the alert nor receives its updates. A failed listing stops the step:
+          # it must never read as "no issue". Runs without the checkout, which may have failed.
+          # The open steps of security-feed-freshness.yml and startup-report.yml are identical
+          # apart from title and body; TestAlertOpenSteps holds them to that.
           listing=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100")
-          number=$(printf '%s' "$listing" | jq -r --arg title "$title" \
-            '[.[][] | select(.pull_request == null and .user.type == "Bot" and .user.id == 41898282 and .title == $title)][0].number // empty')
-          if [ -n "$number" ]; then
-            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
-          else
+          numbers=$(printf '%s' "$listing" | jq -r --arg title "$title" \
+            '.[][] | select(.pull_request == null and .user.type == "Bot" and .user.id == 41898282 and .title == $title) | .number')
+          if [ -z "$numbers" ]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
           fi
+          for number in $numbers; do
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+          done
       - name: Close the issue once every workflow starts
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: >-
-          scripts/ci/alert-issue.sh close 'Workflow startup check failed'
+          scripts/ci/close-alert-issue.sh 'Workflow startup check failed'
           "Every pull_request_target workflow's latest run started again ([check]($RUN_URL))."

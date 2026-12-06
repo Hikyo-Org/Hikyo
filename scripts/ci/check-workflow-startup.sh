@@ -53,8 +53,9 @@ for file in $workflows; do
 		latest=$(printf '%s\n' "$listing" | jq -er '
 			if (.workflow_runs | type) != "array" then error("no workflow_runs") else . end
 			| if .workflow_runs == [] then "none "
-			  # A run in progress has conclusion null; a run without the field, or not an object, is unreadable.
-			  elif .workflow_runs[0] | has("conclusion")
+			  # A run in progress has conclusion null; a run that is not an object, or whose
+			  # conclusion is missing or neither a string nor null, is unreadable.
+			  elif .workflow_runs[0] | has("conclusion") and (.conclusion | type | . == "string" or . == "null")
 			  then .workflow_runs[0] | "\(.conclusion) \(.html_url // "")"
 			  else error("unreadable run") end
 		'); then

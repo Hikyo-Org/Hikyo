@@ -5,7 +5,8 @@ set -eu
 # workflow's latest-run query from STARTUP_STUB, a space-separated list of
 # `file=conclusion` (`none` for no runs, `error` for a failed request,
 # `garbage` for an unreadable answer, `null` for a run in progress, `empty`
-# for a run object without a conclusion, `scalar` for a run that is not an object).
+# for a run object without a conclusion, `scalar` for a run that is not an object,
+# `object` and `false` for a conclusion that is neither a string nor null).
 # Unlisted workflows are an API error.
 
 script_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
@@ -34,6 +35,8 @@ for pair in $STARTUP_STUB; do
 	garbage) printf '{"message":"Bad credentials"}\n' ;;
 	empty) printf '{"total_count":1,"workflow_runs":[{}]}\n' ;;
 	scalar) printf '{"total_count":1,"workflow_runs":[null]}\n' ;;
+	object) printf '{"total_count":1,"workflow_runs":[{"conclusion":{}}]}\n' ;;
+	false) printf '{"total_count":1,"workflow_runs":[{"conclusion":false}]}\n' ;;
 	null) printf '{"total_count":1,"workflow_runs":[{"conclusion":null,"html_url":"https://example.invalid/%s"}]}\n' "$file" ;;
 	*) printf '{"total_count":1,"workflow_runs":[{"conclusion":"%s","html_url":"https://example.invalid/%s"}]}\n' "${pair#*=}" "$file" ;;
 	esac
@@ -95,6 +98,11 @@ fi
 if check 'busy.yml=success quiet.yaml=scalar inline.yml=success listed.yml=success scalar.yml=none commented.yml=none' >/dev/null 2>&1; then
 	fail 'a run that is not an object was accepted'
 fi
+for odd in object false; do
+	if check "busy.yml=success quiet.yaml=$odd inline.yml=success listed.yml=success scalar.yml=none commented.yml=none" >/dev/null 2>&1; then
+		fail "a conclusion that is $odd was accepted"
+	fi
+done
 if check 'busy.yml=success quiet.yaml=success inline.yml=success scalar.yml=none commented.yml=none' >/dev/null 2>&1; then
 	fail 'a workflow with no answer was accepted'
 fi
