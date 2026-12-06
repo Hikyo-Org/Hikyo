@@ -692,11 +692,12 @@ check_refused 'must not contain a .. component' 'revoke into an OUT that reaches
 	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/host" "$scratch/nope/../host/out" "$first"
 check_refused 'must not contain a .. component' 'revoke from a TRUST given through ..' \
 	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new/../new" "$scratch/retry" "$first"
-# A CDPATH naming another folder with the same name must not change which TRUST the guard resolves.
+# A CDPATH naming another folder with the same name must not change which TRUST or which
+# folder of a relative OUT the guard resolves.
 mkdir -p "$scratch/cdother/host"
 # shellcheck disable=SC2016 # the inner shell expands its own arguments
 check_refused 'is inside the trust tree' 'revoke from a relative TRUST under a misleading CDPATH' \
-	sh -c 'cd "$1" && CDPATH="$1/cdother" exec "$2" revoke "$3" host "$1/host/out" "$4"' _ \
+	sh -c 'cd "$1" && CDPATH="$1/cdother" exec "$2" revoke "$3" host host/out "$4"' _ \
 	"$scratch" "$ceremony" "$scratch/key/cosign.key" "$first"
 # OUT appearing between the recheck and the rename (a fake mv creates it first): the tree
 # lands nested inside OUT, and the run fails loudly and names where it went.
