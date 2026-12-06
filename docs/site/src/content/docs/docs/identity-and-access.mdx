@@ -84,9 +84,10 @@ reaches the new environment because it does not except it gains nothing by
 name, so that create needs no confirmation and no workaround. Deleting the last environment carrying a name
 that an *all* rule excepts lets that rule reach the project as a whole, so it
 is refused the same way until confirmed (`hikyo env delete --confirm-widening`).
-Deleting one of several environments a rule excepts leaves its other
-exceptions in place, so that rule gains nothing; a rule whose only excepted
-environment was the deleted one still needs the confirmation. The rule keeps the name: an
+Deleting one of several environments a rule excepts in the same project leaves
+its other exceptions in that project in place, so that rule gains nothing; a
+rule whose only excepted environment in that project was the deleted one still
+needs the confirmation, whatever it excepts in other projects. The rule keeps the name: an
 environment created later with it is excepted again.
 
 `read` and `pin` cannot be narrowed by keys. `edit`, `publish`, `reveal`,

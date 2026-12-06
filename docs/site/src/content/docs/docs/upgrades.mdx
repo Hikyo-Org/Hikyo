@@ -171,7 +171,7 @@ After the upgrade, renaming, creating or cloning an environment can widen a
 rule and then needs confirmation. So can deleting an environment: it widens a
 rule only when it removes the project's last environment matching that rule's
 exception names, which before the upgrade widened the rule silently. Deleting
-one of several excepted environments widens nothing. Confirmation is needed
+one of several excepted environments in the same project widens nothing. Confirmation is needed
 only when principals gain access. Automation that deletes environments,
 including definitions applies, must pass `confirm_widening` when the refusal
 names who gains. See

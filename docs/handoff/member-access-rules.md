@@ -336,7 +336,7 @@ Branch `feat/1447-env-name-binding`. The decisions are recorded in the ADR's
 - **Deletion (owner decision 2026-11-27).** Deleting the last environment
   carrying a name an `all` rule excepts lets that rule reach the project as a
   whole; it already reached the remaining environments. Deleting one of
-  several excepted environments gains nothing. A delete that gains fails
+  several excepted environments in the same project gains nothing. A delete that gains fails
   closed: the service delete and a definitions apply delete are refused like a
   widening rename until `confirm_widening` names exactly the gainers, audited
   as `rule.env_widening_confirmed` with an empty `to_name`. The rule keeps the
