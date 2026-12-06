@@ -359,8 +359,9 @@ apply when the implementing pull request merges.
 - **Deleting an environment** no longer touches rules: a name stays the rule's. An *only* list
   whose environment is deleted keeps the name and reaches nothing there, where id binding revoked
   an emptied list. A recreated environment of that name is a create, confirmed as above.
-  Deleting an environment an *all, except* rule names fails closed: see the owner decision of
-  2026-11-27, which replaces the limitation first disclosed here.
+  Deleting an environment fails closed only when it removes the project's last environment an
+  *all, except* rule excepts: see the owner decision of 2026-11-27, which replaces the limitation
+  first disclosed here.
 - **Migration, option (c) (owner, 2026-11-26).** The upgrade (schema 104, both engines) keeps
   the reach of every rule it converts or splits exactly, and fails closed on the rest, which can
   remove access. The owner chose option (c). Except where a line cites the owner, the implementer
