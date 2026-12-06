@@ -63,6 +63,7 @@ fi
 		{"double backtick code is ignored", "``closes #4`` and `` a ` closes #6 `` closes #1", []string{"1"}, false},
 		{"masking adds no indentation", "   `label` closes #1\n   <!-- note --> closes #2", []string{"1", "2"}, false},
 		{"a shorter fence does not close a longer one", "````\n```\ncloses #1\n```\n````\n~~~~\n~~~\ncloses #2\n~~~~\ncloses #3", []string{"3"}, false},
+		{"a fence run in mid-line closes nothing", "```\necho \"```\"\ncloses #1\n> ```\ncloses #2", []string{"2"}, false},
 		{"multiline inline code is ignored", "``a\ncloses #1\n`` and `b\r\ncloses #2` closes #3", []string{"3"}, false},
 		{"a stray backtick pairs with nothing past a blank line", "a ` b\n\ncloses #1\n\nc ` d", []string{"1"}, false},
 		// Known limit: an unclosed comment opener inside a fence hides the rest, leaving issues open.
