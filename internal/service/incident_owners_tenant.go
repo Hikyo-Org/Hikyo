@@ -67,7 +67,18 @@ func (o *incidentOwners) machineCredentialRevoke(ctx context.Context, actor Acto
 		return OwnerUnconfirmed, err
 	}
 	if blocked {
-		return OwnerBlocked, nil
+		// The preflight does not hold the revoke at a project that no longer
+		// resolves. That project holds no credential, so the item is settled by the
+		// instance-wide check, as for a project deleted after the preflight; a lost
+		// grant at a live project stays blocked.
+		gone, err := o.machineCredentialAtGoneProject(ctx, actor, scope, item.ObjectID)
+		if err == nil && !gone {
+			return OwnerBlocked, nil
+		}
+		if res, ok := ownerRefused(err); ok {
+			return res, nil
+		}
+		return confirm(err == nil), err
 	}
 	if scope.Project == "" {
 		return OwnerUnconfirmed, domain.ErrInvalid
@@ -114,15 +125,7 @@ func (o *incidentOwners) machineCredentialState(ctx context.Context, actor Actor
 		if _, err := o.authorizeIncidentOrg(ctx, az, actor, scope.Org); err != nil {
 			return err
 		}
-		// Absent in this project. Gone from the instance, it holds no authority;
-		// held by any other account, it is outside the item and stays live.
-		absent := func() error {
-			elsewhere, err := az.MachineCredentialExistsInInstance(ctx, id)
-			if err == nil && elsewhere {
-				err = domain.ErrNotFound
-			}
-			return err
-		}
+		absent := func() error { return machineCredentialAbsent(ctx, az, id) }
 		if _, err := az.ResolveChain(ctx, scope); errors.Is(err, domain.ErrNotFound) {
 			return absent()
 		} else if err != nil {
@@ -146,6 +149,36 @@ func (o *incidentOwners) machineCredentialState(ctx context.Context, actor Actor
 		return nil
 	})
 	return saID, live, err
+}
+
+// machineCredentialAbsent settles a credential absent from its project. Gone from
+// the instance (nil), it holds no authority; held by any other account
+// (ErrNotFound), it is outside the item and stays live.
+func machineCredentialAbsent(ctx context.Context, az *authz.TxAuthorizer, id string) error {
+	elsewhere, err := az.MachineCredentialExistsInInstance(ctx, id)
+	if err == nil && elsewhere {
+		err = domain.ErrNotFound
+	}
+	return err
+}
+
+// machineCredentialAtGoneProject reports whether the item's project no longer
+// resolves and, if so, settles the credential by the instance-wide check under the
+// incident's org operation (machineCredentialAbsent). A project that resolves is
+// not gone, and nothing is authorized there.
+func (o *incidentOwners) machineCredentialAtGoneProject(ctx context.Context, actor Actor, scope domain.Scope, id string) (gone bool, err error) {
+	err = tx.Read(ctx, o.s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
+		gone = false
+		if _, err := az.ResolveChain(ctx, scope); !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
+		gone = true
+		if _, err := o.authorizeIncidentOrg(ctx, az, actor, scope.Org); err != nil {
+			return err
+		}
+		return machineCredentialAbsent(ctx, az, id)
+	})
+	return gone, err
 }
 
 // invitationRevoke deletes one pending email invitation of the org. The revoke

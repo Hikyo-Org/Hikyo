@@ -1240,6 +1240,47 @@ func TestIncidentMachineCredentialOwnerConfirmsWhenTheProjectIsDeleted(t *testin
 	})
 }
 
+// A project deleted before the owner runs: the preflight does not hold the revoke
+// at a project that no longer resolves, but that answers the same state as a
+// deletion after the preflight (above), so the instance-wide check settles it too
+// (CR 4815390465). A credential gone from the instance is confirmed; one whose
+// service account now sits in another project is held elsewhere and stays
+// unconfirmed (not found). Neither authorizes the revoke at the deleted project,
+// so neither records a denial. A lost grant at a live project stays blocked
+// (TestIncidentOwnerMachineCredential).
+func TestIncidentMachineCredentialOwnerSettlesAProjectDeletedBeforeThePreflight(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		delete  string
+		want    service.IncidentOwnerResult
+		wantErr error
+	}{
+		{"gone", `DELETE FROM machine_credentials WHERE service_account_id='sa_it_gone'; DELETE FROM service_accounts WHERE id='sa_it_gone'; DELETE FROM projects WHERE id='prj_it_gone'`, service.OwnerConfirmed, nil},
+		{"elsewhere", `UPDATE service_accounts SET project_id='prj_a1' WHERE id='sa_it_gone'; DELETE FROM projects WHERE id='prj_it_gone'`, service.OwnerUnconfirmed, domain.ErrNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			forEngines(t, func(t *testing.T, db *store.DB) {
+				w := newIncidentWorld(t, db)
+				w.realOwners()
+				execRaw(t, db, `INSERT INTO projects (id, org_id, name, created_at) VALUES ('prj_it_gone', 'org_a', 'it-gone', `+ts+`)`)
+				execRaw(t, db, `INSERT INTO principals (id, kind, class, created_at) VALUES ('mch_it_gone', 'machine', 'workload', `+ts+`)`)
+				execRaw(t, db, `INSERT INTO service_accounts (id, principal_id, org_id, project_id, name, kind, created_at, created_by) VALUES ('sa_it_gone', 'mch_it_gone', 'org_a', 'prj_it_gone', 'it-gone-sa', 'workload', `+ts+`, 'usr_itarget')`)
+				execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_it_gone', 'sa_it_gone', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-it-gone"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
+				inc := w.openOrg(t, incResponder)
+				execRaw(t, db, tc.delete)
+				denials := grantDenials(t, db)
+				res, err := w.callOwnerErr(t, incResponder, inc, domain.OwnerMachineCredential, domain.ObjectKindMachineCredential, "mcr_it_gone", "org_a/prj_it_gone")
+				if res != tc.want || !errors.Is(err, tc.wantErr) {
+					t.Errorf("a credential whose project was deleted before the preflight = %v, %v; want %v, %v", res, err, tc.want, tc.wantErr)
+				}
+				if n := grantDenials(t, db) - denials; n != 0 {
+					t.Errorf("grant.denied events = %d, want 0", n)
+				}
+			})
+		})
+	}
+}
+
 // loseGrantOn installs a trigger that deletes one org_a grant of the principal in
 // the same transaction as the named row change, so the grant is lost exactly
 // between an owner's mutation and its confirming read, on both engines and with no
