@@ -163,10 +163,28 @@ func (f HTTPFetcher) Fetch(ctx context.Context) ([]byte, []byte, error) {
 	// reason, that answer cannot be trusted. The cause is kept as text only, so that it never
 	// counts as ErrUnreachable.
 	signature, err := f.get(ctx, f.BaseURL+".sigstore.json")
+	if canceled := callerCanceled(ctx); canceled != nil {
+		return nil, nil, canceled
+	}
 	if err != nil {
 		return nil, nil, errors.New("the revocation list was served without its signature: " + err.Error())
 	}
 	return list, signature, nil
+}
+
+// callerCanceled reports the caller giving up, read from the context, since a transport need
+// not wrap context.Canceled. That says nothing about the endpoint, so it is never a fallback;
+// only the caller's deadline counts as the endpoint's silence. The error keeps both
+// context.Canceled and the cancel cause for errors.Is.
+func callerCanceled(ctx context.Context) error {
+	err := ctx.Err()
+	if err == nil || errors.Is(err, context.DeadlineExceeded) {
+		return nil
+	}
+	if cause := context.Cause(ctx); !errors.Is(cause, err) {
+		return fmt.Errorf("revocation check canceled: %w: %w", err, cause)
+	}
+	return fmt.Errorf("revocation check canceled: %w", err)
 }
 
 // errNotFound is a 404 for one asset; Fetch decides what it means.
@@ -193,11 +211,8 @@ func (f HTTPFetcher) get(ctx context.Context, target string) ([]byte, error) {
 	}
 	response, err := f.Client.Do(request)
 	if err != nil {
-		// The caller gave up: that says nothing about the endpoint, so it is no fallback either.
-		// Read it from the context, since a transport need not wrap context.Canceled; only the
-		// caller's deadline counts as the endpoint's silence.
-		if ctx.Err() != nil && !errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, fmt.Errorf("revocation check canceled: %w", context.Cause(ctx))
+		if canceled := callerCanceled(ctx); canceled != nil {
+			return nil, canceled
 		}
 		if transportFailure(err) && !refused.Load() && (!answered.Load() || timedOut(err)) {
 			return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
@@ -342,6 +357,11 @@ func (c Checker) check(ctx context.Context, snapshot releasetrust.Snapshot) (Res
 		return result, none, err
 	}
 	list, signature, err := c.Fetcher.Fetch(ctx)
+	// Before any classification: a cause may wrap ErrUnreachable, and the caller giving up is
+	// never the endpoint's silence.
+	if canceled := callerCanceled(ctx); canceled != nil {
+		return Result{}, none, canceled
+	}
 	if errors.Is(err, ErrUnreachable) {
 		result.Outcome = Unreachable
 		result, err := c.newest(snapshot, result, err)
