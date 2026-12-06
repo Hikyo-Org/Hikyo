@@ -661,6 +661,14 @@ and a copy of the trust tree used as TRUST, at `OUT.partial`, and checks both ar
 after a successful `revoke` and `reauthorize`. It also checks that a refused run and a run whose
 signing fails leave no staging folder. Under the old fixed-path `rm` the rehearsal fails.
 
+Round 15 closes three older gaps the C24 fix-check review found (owner decision A). Both
+commands now refuse a TRUST that holds a symlink (a `bridges` link let `revoke` delete outside
+the tree) and an OUT whose resolved folder lies inside TRUST (the copy picked up its own
+staging folder). Before the rename they recheck OUT, and after it they fail loudly if OUT
+appeared meanwhile and the tree landed nested inside it; `sh` has no portable no-replace
+rename, so the runbook states the single-operator limit. The rehearsal covers each case, the
+race through a cosign wrapper that creates OUT while the run signs.
+
 ### Probe sources
 
 Each file was added to its package as `zz_probe_r18_test.go` through `go test -overlay`, so

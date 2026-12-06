@@ -171,7 +171,12 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
 5. (Offline) Produce the recovery-shaped trust tree (new sequences, bridges listed,
    policy untouched). It is built in a new `new-trust.partial.XXXXXX` folder and
    renamed only when both signatures succeed. Nothing else beside `new-trust` is
-   touched; a killed run's staging folder stays for you to remove. Expect `new trust tree: ...`:
+   touched; a killed run's staging folder stays for you to remove. The run refuses a
+   trust tree that holds a symlink and a `new-trust` inside the trust tree. Run one
+   ceremony at a time on a workspace nobody else writes to: `sh` has no portable
+   rename that refuses an existing target, so the run rechecks `new-trust` just before
+   renaming and fails loudly if another process created it, but cannot close that last
+   gap. Expect `new trust tree: ...`:
 
    ```sh
    scripts/release/recovery-bridge.sh reauthorize "$RECOVERY_KEY" release/trust "$WORK/statements" "$WORK/new-trust"

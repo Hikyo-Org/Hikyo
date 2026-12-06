@@ -649,10 +649,50 @@ check_refused 'a digest is not in the catalog' 'revoke of an uncatalogued digest
 	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/retry" "$(printf '%064d' 0)"
 check_refused 'reading key' 'revoke whose signing fails after staging' \
 	"$ceremony" revoke "$scratch/missing.key" "$scratch/new" "$scratch/retry" "$first"
-for leftover in "$scratch"/stage.partial.* "$scratch"/reauth.partial.* "$scratch"/retry.partial.* "$scratch/retry"; do
+# A TRUST holding a symlink is refused before staging: with bridges/ a link to a folder
+# outside the tree, the old revoke deleted the revoked bridge from that folder.
+cp -R "$scratch/new" "$scratch/linked"
+mkdir "$scratch/outside"
+mv "$scratch/linked/bridges" "$scratch/outside/bridges"
+ln -s "$scratch/outside/bridges" "$scratch/linked/bridges"
+cp -R "$scratch/outside" "$scratch/outside-before"
+check_refused 'holds a symlink' 'revoke from a trust tree that holds a symlink' \
+	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/linked" "$scratch/retry" "$first"
+check_refused 'holds a symlink' 'reauthorize from a trust tree that holds a symlink' \
+	"$ceremony" reauthorize "$scratch/key/cosign.key" "$scratch/linked" "$scratch/statements" "$scratch/retry"
+diff -r "$scratch/outside-before" "$scratch/outside" >/dev/null || { printf 'a run changed files outside the trust tree\n'; exit 1; }
+# An OUT inside TRUST is refused, also through a symlinked path: the run would copy its own
+# staging folder into the new tree.
+cp -R "$scratch/new" "$scratch/host"
+cp -R "$scratch/base" "$scratch/host-base"
+ln -s "$scratch/host-base" "$scratch/alias"
+check_refused 'is inside the trust tree' 'revoke into a folder inside the trust tree' \
+	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/host" "$scratch/host/sub/out" "$first"
+check_refused 'is inside the trust tree' 'reauthorize into the trust tree through a symlinked path' \
+	"$ceremony" reauthorize "$scratch/key/cosign.key" "$scratch/host-base" "$scratch/statements" "$scratch/alias/out"
+if ! diff -r "$scratch/new" "$scratch/host" >/dev/null || ! diff -r "$scratch/base" "$scratch/host-base" >/dev/null; then
+	printf 'a refused run changed the trust tree it was pointed into\n'
+	exit 1
+fi
+# Another process creating OUT while the run signs: the recheck refuses before the rename,
+# so OUT stays as that process made it, with no staging folder nested in it.
+cat >"$scratch/racing-cosign" <<'RACE'
+#!/bin/sh
+"$REAL_COSIGN" "$@" || exit
+mkdir -p "$RACE_OUT"
+RACE
+chmod +x "$scratch/racing-cosign"
+check_refused 'appeared during the run; nothing was renamed' 'revoke whose OUT appears while it signs' \
+	env COSIGN_BIN="$scratch/racing-cosign" REAL_COSIGN="$COSIGN_BIN" RACE_OUT="$scratch/race" \
+	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/race" "$first"
+[ -z "$(ls -A "$scratch/race")" ] || { printf 'a raced run nested its tree in %s\n' "$scratch/race"; exit 1; }
+printf 'ok: a symlinked trust tree, an OUT inside it and a raced OUT are refused\n'
+for leftover in "$scratch"/stage.partial.* "$scratch"/reauth.partial.* "$scratch"/retry.partial.* "$scratch/retry" "$scratch"/race.partial.* "$scratch"/host/sub; do
 	if [ -e "$leftover" ]; then printf 'a run left %s behind\n' "$leftover"; exit 1; fi
 done
-rm -rf "$scratch/stage" "$scratch/stage.partial" "$scratch/stage-before" "$scratch/reauth" "$scratch/reauth.partial"
+rm -rf "$scratch/stage" "$scratch/stage.partial" "$scratch/stage-before" "$scratch/reauth" "$scratch/reauth.partial" \
+	"$scratch/linked" "$scratch/outside" "$scratch/outside-before" "$scratch/host" "$scratch/host-base" "$scratch/alias" \
+	"$scratch/racing-cosign" "$scratch/race"
 printf 'ok: a run never touches OUT.partial, and a run that stops early removes only its own staging folder\n'
 "$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/revoked" "$first" "$second"
 "$script_dir/verify-recovery-bridge.sh" revocation "$scratch/new" "$scratch/revoked" "$first" "$second"

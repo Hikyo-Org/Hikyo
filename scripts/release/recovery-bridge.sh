@@ -53,6 +53,29 @@ stage() {
 	trap 'exit 1' HUP INT TERM
 }
 
+# guard_trust TRUST OUT refuses a TRUST that holds a symlink (a copy or rm could follow it
+# out of the tree) and an OUT inside TRUST (the run would copy its own staging folder).
+# OUT need not exist yet, so its nearest existing ancestor is resolved instead.
+guard_trust() {
+	[ -d "$1" ] || fail "$1 is not a trust tree"
+	[ -z "$(find "$1/." -type l -print | head -n 1)" ] || fail "$1 holds a symlink; copy the trust tree without links"
+	resolved_trust=$(cd "$1" && pwd -P) || fail "cannot resolve $1"
+	parent=$(dirname -- "$2")
+	while [ ! -d "$parent" ]; do parent=$(dirname -- "$parent"); done
+	resolved_parent=$(cd "$parent" && pwd -P) || fail "cannot resolve the folder of $2"
+	case "$resolved_parent/" in "$resolved_trust/"*) fail "$2 is inside the trust tree $1" ;; esac
+}
+
+# publish FINAL renames the staged tree to FINAL. sh has no portable no-replace rename, so
+# FINAL is rechecked right before mv; if another process still creates FINAL in between,
+# mv nests the tree inside it, and that is refused loudly (a single-operator limit).
+publish() {
+	if [ -e "$1" ] || [ -L "$1" ]; then fail "$1 appeared during the run; nothing was renamed"; fi
+	mv "$staging" "$1"
+	nested=$1/$(basename "$staging")
+	[ ! -e "$nested" ] || fail "$1 appeared during the run; the new tree is at $nested, not $1"
+}
+
 cosign_sign() { # KEY FILE BUNDLE
 	"$COSIGN_BIN" sign-blob --yes --new-bundle-format=false --tlog-upload=false \
 		--use-signing-config=false --key "$1" --bundle "$3" "$2" >/dev/null
@@ -122,6 +145,7 @@ reauthorize() {
 	jq -e --argjson replaced "$replaced" '(.bridges // []) as $listed | ($replaced - ($replaced - $listed)) | length == 0' "$trust/stable-policy.json" >/dev/null ||
 		fail 'a replaced digest is listed by the stable policy; that needs a policy rotation'
 	[ ! -e "$out" ] || fail "$out already exists"
+	guard_trust "$trust" "$out"
 	# Build beside the target and rename, so a failed signing leaves no partial tree.
 	stage "$out"
 	final=$out out=$staging
@@ -158,7 +182,7 @@ reauthorize() {
 		'.sequence += 1 | .stable_metadata_sha256 = $metadata | .stable_policy_sha256 = $policy | .bridges = (((.bridges - $replaced) + $added) | unique)' \
 		"$trust/catalog.json" >"$out/catalog.json"
 	cosign_sign "$key" "$out/catalog.json" "$out/catalog.sigstore.json"
-	mv "$out" "$final"
+	publish "$final"
 	printf 'new trust tree: %s\n' "$final"
 }
 
@@ -177,6 +201,7 @@ revoke() {
 	# is part of the workflow-signed inventory and needs a policy rotation instead.
 	jq -e --argjson removed "$removed" '(.bridges // []) as $listed | ($removed - ($removed - $listed)) | length == 0' "$trust/stable-policy.json" >/dev/null ||
 		fail 'a digest is listed by the stable policy; revoking it needs a policy rotation'
+	guard_trust "$trust" "$final"
 	# Stage only once the request is known to be valid.
 	stage "$final"
 	out=$staging
@@ -191,7 +216,7 @@ revoke() {
 	jq --arg metadata "$metadata_sha" --argjson removed "$removed" \
 		'.sequence += 1 | .stable_metadata_sha256 = $metadata | .bridges -= $removed' "$trust/catalog.json" >"$out/catalog.json"
 	cosign_sign "$key" "$out/catalog.json" "$out/catalog.sigstore.json"
-	mv "$out" "$final"
+	publish "$final"
 	printf 'revoked; new trust tree: %s\n' "$final"
 }
 
