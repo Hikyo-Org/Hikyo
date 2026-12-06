@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { applyBundle, bundleRefusalText, type DefinitionsPlan } from './definitions-bundle.ts';
+import { ApiError } from './client.ts';
 import { WideningReauthFailure } from './rules.ts';
 
 const ceremony = vi.hoisted(() => vi.fn());
@@ -22,15 +23,16 @@ const plan: DefinitionsPlan = {
 const scope = { org: 'org-1', project: 'project-1' };
 const detail = 'reauthenticate over the environments this operation makes reachable, then retry (env_a)';
 
-/** GET is the governance recheck; the first apply meets the machine reauthentication gate. */
-function serve(): Request[] {
+/** GET is the governance recheck, answering sources in turn; the first apply meets the machine reauthentication gate. */
+function serve(sources: readonly string[] = ['db']): Request[] {
   const seen: Request[] = [];
   vi.stubGlobal('fetch', async (request: Request) => {
     seen.push(request);
     const posts = seen.filter((r) => r.method === 'POST').length;
+    const gets = seen.filter((r) => r.method === 'GET').length;
     const [status, body] =
       request.method === 'GET'
-        ? [200, { definitions_source: 'db' }]
+        ? [200, { definitions_source: sources[Math.min(gets, sources.length) - 1] }]
         : posts === 1
           ? [409, { error: { code: 'conflict', message: 'reauthentication required', detail } }]
           : [200, { revision: 3, published: ['prod'], plan_id: plan.id }];
@@ -71,4 +73,17 @@ it('says nothing was applied when the passkey prompt is dismissed, and does not 
   const text = bundleRefusalText(error, 'apply');
   expect(text).toBe('Applying this plan gives a machine plaintext it could not read before, which needs a passkey reauthentication. The passkey prompt was dismissed or timed out. Nothing was applied.');
   expect(text).not.toContain('uncertain');
+});
+
+it('refuses the resend when the project became Git-managed during the passkey ceremony (#1447)', async () => {
+  ceremony.mockResolvedValue(undefined);
+  const seen = serve(['db', 'git']);
+  const error = await applyBundle(scope, plan, false, {}, new AbortController().signal).then(
+    () => null,
+    (cause: unknown) => cause,
+  );
+  expect(error).toBeInstanceOf(ApiError);
+  expect(error instanceof ApiError ? [error.status, error.message] : []).toStrictEqual([409, 'Git-managed project']);
+  expect(ceremony).toHaveBeenCalledOnce();
+  expect(seen.map((r) => r.method)).toStrictEqual(['GET', 'POST', 'GET']);
 });

@@ -132,3 +132,35 @@ it('offers no placeholder environment as a choice when names are unknown, and ke
   await act(async () => saveButton(root)?.click());
   expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ envs: expect.objectContaining({ mode: 'only', names: ['prod'] }) }));
 });
+
+it('offers no Only… a manager without See could never complete, and says why (#1447)', async () => {
+  const world = makeWorld();
+  const placeholders = {
+    ...world,
+    projects: [{ id: IDS.payments, name: IDS.payments, keys: null, envs: [{ id: IDS.payProd, name: IDS.payProd, protected: null }] }],
+  };
+  const only = (root: HTMLElement) =>
+    [...root.querySelectorAll('input[type="radio"]')].find((r) => r instanceof HTMLInputElement && r.labels?.[0]?.textContent === 'Only…');
+  const render = async (rule: Rule) => {
+    await unmount?.();
+    const view = await renderForm(
+      <RuleEditorDialog world={placeholders} rule={rule} projects={[IDS.payments]} showReach={false} topologyOnly onSave={vi.fn()} onCancel={vi.fn()} />,
+    );
+    unmount = view.unmount;
+    return view.container;
+  };
+  const fresh = await render({ ...newRule(IDS.chen), perms: ['read'], projects: [IDS.payments] });
+  const blocked = only(fresh);
+  expect(blocked instanceof HTMLInputElement && blocked.disabled).toBe(true);
+  expect(fresh.textContent).toContain('needs See');
+  // A rule that names environments keeps Only… open: its names can be kept or removed.
+  const named = await render({
+    ...newRule(IDS.chen),
+    perms: ['read'],
+    projects: [IDS.payments],
+    envs: { mode: 'all', names: ['prod'], items: [{ project: IDS.payments, environment: IDS.payProd }] },
+  });
+  const open = only(named);
+  expect(open instanceof HTMLInputElement && !open.disabled).toBe(true);
+  expect(named.textContent).not.toContain('needs See');
+});

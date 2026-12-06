@@ -97,6 +97,9 @@ export function RuleEditorDialog({
   const draft = bindEnvNames(world, overProjects(seed, projects));
   const all = draft.projects === '*';
   const chosen = all ? projects : draft.projects;
+  // Without See no environment name is offered, so an Only… with no names of
+  // its own could never be saved (#1447).
+  const namesUnknown = topologyOnly && (draft.envs.names ?? []).length === 0;
   const eff = effective(draft, machine);
   const saved = { ...draft, perms: eff };
   const where = hasWhere(draft);
@@ -177,8 +180,13 @@ export function RuleEditorDialog({
           <>
             <AxisEditor<EnvItem>
               title="Environments"
-              hint="Environments match by name in every project the rule covers, including ones added later. All, except… leaves a name out; Only… covers just the names you tap."
+              hint={
+                namesUnknown
+                  ? 'Picking environments by name needs See on these projects, so Only… cannot be completed here. Ask someone with See to pick the environments.'
+                  : 'Environments match by name in every project the rule covers, including ones added later. All, except… leaves a name out; Only… covers just the names you tap.'
+              }
               modes={machine === 'workload' ? ['only'] : undefined}
+              onlyDisabled={namesUnknown && draft.envs.mode === 'all'}
               axis={draft.envs}
               onChange={(envs) => setDraft(pickEnvs(world, draft, envs))}
               choices={(topologyOnly ? [] : envChoices(world, chosen)).map((c) => ({
@@ -315,6 +323,7 @@ function AxisEditor<T extends EnvItem | KeyItem>({
   title,
   hint,
   modes = ['all', 'only'],
+  onlyDisabled = false,
   axis,
   choices,
   onChange,
@@ -325,6 +334,8 @@ function AxisEditor<T extends EnvItem | KeyItem>({
   hint?: string;
   /** The ways this axis may be picked; one mode offers no choice. */
   modes?: readonly Axis<T>['mode'][];
+  /** Only… is shown but cannot be picked: nothing could be tapped for it. */
+  onlyDisabled?: boolean;
   axis: Axis<T>;
   choices: readonly { id: string; items: readonly T[]; label: ReactNode }[];
   onChange: (axis: Axis<T>) => void;
@@ -344,7 +355,7 @@ function AxisEditor<T extends EnvItem | KeyItem>({
         modes.length > 1 ? (
           <ChoiceGroup legend="How to pick" layout="wrap">
             <Radio name={group} label="All, except…" checked={axis.mode === 'all'} onChange={() => onChange(setMode(axis, 'all'))} />
-            <Radio name={group} label="Only…" checked={axis.mode === 'only'} onChange={() => onChange(setMode(axis, 'only'))} />
+            <Radio name={group} label="Only…" checked={axis.mode === 'only'} disabled={onlyDisabled} onChange={() => onChange(setMode(axis, 'only'))} />
           </ChoiceGroup>
         ) : undefined
       }

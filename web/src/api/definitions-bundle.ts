@@ -139,39 +139,38 @@ export async function applyBundle(
   acknowledgements: readonly string[] = [],
   confirmWidening: readonly string[] = [],
 ) {
-  // Recheck policy after impact review. The server intentionally allows CLI
-  // apply in Git mode; the browser must preserve its read-only governance.
-  const settings = await parsed(getDefinitionsSettingsOp, {
-    path: ref,
-    ...transport,
-    signal,
-  });
-  if (settings.definitions_source !== 'db')
-    throw new ApiError(
-      409,
-      'Git-managed project',
-      'This project is now Git-managed. Apply from the repository with definitions plan / definitions apply.',
-    );
   // A plan that gives a machine newly reachable plaintext is refused once per
   // such environment until the caller reauthenticates over it (#1447); each
   // takes one passkey ceremony and the same plan is sent again.
-  return withWideningReauth(
-    applyDefinitionsPlanOp,
-    () =>
-      parsed(applyDefinitionsPlanOp, {
-        path: { ...ref, plan: plan.id },
-        ...transport,
-        signal,
-        body: {
-          digest: plan.digest,
-          allow_delete: allowDelete,
-          acknowledgements: [...acknowledgements],
-          // A plan whose key folder moves widen access through member access
-          // rules (ADR D9) is refused until resent naming exactly who gains.
-          ...(confirmWidening.length === 0 ? {} : { confirm_widening: [...confirmWidening] }),
-        },
-      }),
-  );
+  return withWideningReauth(applyDefinitionsPlanOp, async () => {
+    // Recheck policy after impact review, and before every resend: the mode
+    // can change during a passkey ceremony. The server intentionally allows
+    // CLI apply in Git mode; the browser must preserve its read-only governance.
+    const settings = await parsed(getDefinitionsSettingsOp, {
+      path: ref,
+      ...transport,
+      signal,
+    });
+    if (settings.definitions_source !== 'db')
+      throw new ApiError(
+        409,
+        'Git-managed project',
+        'This project is now Git-managed. Apply from the repository with definitions plan / definitions apply.',
+      );
+    return parsed(applyDefinitionsPlanOp, {
+      path: { ...ref, plan: plan.id },
+      ...transport,
+      signal,
+      body: {
+        digest: plan.digest,
+        allow_delete: allowDelete,
+        acknowledgements: [...acknowledgements],
+        // A plan whose key folder moves widen access through member access
+        // rules (ADR D9) is refused until resent naming exactly who gains.
+        ...(confirmWidening.length === 0 ? {} : { confirm_widening: [...confirmWidening] }),
+      },
+    });
+  });
 }
 
 export function bundleRefusalText(error: unknown, phase: 'check' | 'apply' = 'check'): string {
