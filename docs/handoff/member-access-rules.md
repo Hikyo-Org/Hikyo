@@ -387,9 +387,6 @@ Branch `feat/1447-env-name-binding`. The decisions are recorded in the ADR's
 - **Known limits, fail-closed by design.** Each of these asks for a
   confirmation, or refuses, where an exact check would not. Loosening any of
   them would admit something refused today, so they stay.
-  - A definitions plan that moves a key and deletes the environment the move
-    gave access in still asks to confirm that gain, though it never becomes
-    reachable.
   - A pre-revision-22 `all` create without names is refused while any of the
     principal's manageable `all` rules over the project excepts a name no
     environment carries, even when the new rule would not replace it.

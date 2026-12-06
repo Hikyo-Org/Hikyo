@@ -1901,6 +1901,52 @@ func TestDefinitionsApplyMoveIntoCreatedEnvironmentWidens(t *testing.T) {
 	})
 }
 
+// A key move gives access only in the environments that survive the plan
+// (#1447): moving a key into a folder a rule reaches only in dev needs
+// confirmation while dev stays, and none when the same plan deletes dev,
+// since that access never becomes reachable.
+func TestDefinitionsApplyMoveIntoDeletedEnvironmentGainsNothing(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		f := seedDefinitionsProject(t, db, "movedelete", true)
+		execRaw(t, db, fmt.Sprintf("INSERT INTO environments (id, org_id, project_id, name, note, created_at, display_order) VALUES ('env_def_movedelete_prod', 'org_a', '%s', 'prod', '', %s, 1)", f.project, ts))
+		execRaw(t, db, fmt.Sprintf("INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_alice_mm_movedelete', '%s', 'manage-members', 'org_a', '%s', NULL, %s)", alice, f.project, ts))
+		seedOrigins(t, db)
+		const mover = domain.PrincipalID("usr_movedelete")
+		execRaw(t, db, "INSERT INTO principals (id, kind, created_at) VALUES ('"+string(mover)+"', 'human', "+ts+")")
+		if _, err := (&service.Rules{DB: db}).Create(ctx, service.LocalPrincipal(orgAdmin), service.RuleSpec{Target: mover, Capability: domain.CapEdit, Org: orgA,
+			Where: domain.Where{Projects: []domain.ProjectID{f.project}, EnvMode: domain.AxisOnly, EnvNames: []string{"dev"}, KeyMode: domain.AxisOnly,
+				Keys: map[domain.ProjectID][]domain.RuleKeyItem{f.project: {folderItem("team")}}}}); err != nil {
+			t.Fatalf("team-in-dev rule: %v", err)
+		}
+		svc := definitionsService(t, db)
+		confirmations := func() int64 {
+			return queryInt(t, db, "SELECT COUNT(*) FROM audit_tenant_events WHERE type IN ('rule.move_widening_confirmed', 'rule.env_widening_confirmed')")
+		}
+
+		bundle := parseDefinitions(t, exportDefinitions(t, svc, f))
+		bundle.Keys[0].FolderPath = "team"
+		kept := planDefinitions(t, svc, f, encodeDefinitions(t, bundle))
+		var widening *service.MoveWideningError
+		if _, err := svc.Apply(ctx, service.LocalPrincipal(alice), f.scope(), kept.ID, service.ApplyOptions{}); !errors.As(err, &widening) ||
+			!slices.Equal(widening.Principals, []domain.PrincipalID{mover}) {
+			t.Fatalf("move with dev kept = %v, want a move refusal naming %s", err, mover)
+		}
+
+		bundle.Environments = slices.DeleteFunc(bundle.Environments, func(e definitions.Environment) bool { return e.Name == "dev" })
+		deleted := planDefinitions(t, svc, f, encodeDefinitions(t, bundle))
+		if _, err := svc.Apply(ctx, service.LocalPrincipal(alice), f.scope(), deleted.ID, service.ApplyOptions{AllowDelete: true}); err != nil {
+			t.Fatalf("move with dev deleted, unconfirmed: %v", err)
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM keys WHERE id = '"+f.key+"' AND folder_path = 'team'"); n != 1 {
+			t.Fatal("the applied plan did not move the key")
+		}
+		if n := confirmations(); n != 0 {
+			t.Fatalf("widening confirmations = %d, want 0", n)
+		}
+	})
+}
+
 // Deleting a key or project a disabled rule names (#1447) prunes that item
 // and keeps the rule with its fault: the fault is not an emptied selector, so
 // the rule is not revoked and its holder's sessions survive. A disabled rule
