@@ -7103,9 +7103,12 @@ type CredentialRotation struct {
 
 	// State `paused` is an operator or cascade pause (a deleted provider, a protected
 	// environment or an approval policy pauses the rotations it would break);
-	// `halted` is the executor's named stop (a failed authority or pre-publish
-	// gate, or an exhausted retry window); the rotation's `halt_reason` names
-	// which. Only a full resume authorization leaves either. `disabled` is the
+	// `halted` is a named stop by the executor (a failed authority or
+	// pre-publish gate, or an exhausted retry window) or by an incident's
+	// rotation halt, which stops an active or a paused rotation; the rotation's
+	// `halt_reason` names which. Incident halting is not yet performed by the
+	// server; no rotation is halted by an incident until the incident operator
+	// surface ships. Only a full resume authorization leaves either. `disabled` is the
 	// soft delete.
 	State CredentialRotationState `json:"state"`
 
@@ -7126,9 +7129,12 @@ type CredentialRotationList struct {
 
 // CredentialRotationState `paused` is an operator or cascade pause (a deleted provider, a protected
 // environment or an approval policy pauses the rotations it would break);
-// `halted` is the executor's named stop (a failed authority or pre-publish
-// gate, or an exhausted retry window); the rotation's `halt_reason` names
-// which. Only a full resume authorization leaves either. `disabled` is the
+// `halted` is a named stop by the executor (a failed authority or
+// pre-publish gate, or an exhausted retry window) or by an incident's
+// rotation halt, which stops an active or a paused rotation; the rotation's
+// `halt_reason` names which. Incident halting is not yet performed by the
+// server; no rotation is halted by an incident until the incident operator
+// surface ships. Only a full resume authorization leaves either. `disabled` is the
 // soft delete.
 type CredentialRotationState string
 
@@ -11192,8 +11198,14 @@ type RotateSSHCARequest struct {
 // credential is not extended. `authority_lost`: the recorded person no longer
 // holds the access the rotation needs, or one of its keys or its environment
 // is gone. `gate_failed`: a pre-publish gate refused, for example the
-// environment became protected, a key changed or a draft appeared. `unknown`: the stored reason is not one of the words the
-// server writes (a legacy or restored value). OPEN enum: a later release may
+// environment became protected, a key changed or a draft appeared.
+// `incident_contained`: an incident halted it, either one opened on the
+// recorded person's account or an org incident that selects that person, which
+// halts only a rotation in its own org. A release never resumes it. The
+// server does not yet perform incident halting, so no rotation carries this
+// reason until the incident operator surface ships. `unknown`: the stored reason is not one of
+// the words the server writes (a legacy or restored value). OPEN enum: a later
+// release may
 // add a word, so a client keeps an unrecognised one and says only that the
 // rotation is halted.
 type RotationHaltReason = string
