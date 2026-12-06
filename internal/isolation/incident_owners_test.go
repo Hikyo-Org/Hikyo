@@ -1454,3 +1454,59 @@ func TestIncidentSessionOwnerConfirmsOnlyWhenTheReReadDropsTheSession(t *testing
 		}
 	})
 }
+
+// session.revoke re-applies the account's current footprint, as account.contain
+// does (CR 4815390468). The account incident is opened on an org A-only account by
+// the org A responder; then the account gains an org B access grant. Ending its
+// session (and the delegation minted from it) now needs instance authority: the
+// org A responder is blocked and both stay live, the instance responder confirms.
+// An account holding an instance capability is blocked even for the instance
+// responder, and the unchanged single-org account still confirms.
+func TestIncidentSessionRevokeAppliesTheAccountsCurrentFootprint(t *testing.T) {
+	const orgBAccess = `INSERT INTO access_requests(id,org_id,project_id,environment_id,policy_id,policy_version,requester_principal_id,capabilities,duration_seconds,reason,state,created_at,review_expires_at,granted_at,expires_at) ` +
+		`VALUES ('ar_it_ses_b','org_b','prj_b1','env_b1','policy_fixture',1,'usr_itarget','["read"]',3600,'session footprint fixture','granted',` + ts + `,` + ts + `,` + ts + `,'2099-01-01T00:00:00.000000Z');` +
+		`INSERT INTO access_grants(id,principal_id,capability,org_id,project_id,env_id,request_id,created_at,expires_at) ` +
+		`VALUES ('ag_it_ses_b','usr_itarget','read','org_b','prj_b1','env_b1','ar_it_ses_b',` + ts + `,'2099-01-01T00:00:00.000000Z')`
+	const instanceCap = `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_it_ses_inst', 'usr_itarget', 'instance-config', NULL, ` + ts + `)`
+	for _, tc := range []struct {
+		name  string
+		grow  []string
+		actor domain.PrincipalID
+		want  service.IncidentOwnerResult
+	}{
+		{"single-org", nil, incResponder, service.OwnerConfirmed},
+		{"org-b-access/org-responder", strings.Split(orgBAccess, ";"), incResponder, service.OwnerBlocked},
+		{"org-b-access/instance-responder", strings.Split(orgBAccess, ";"), incInstance, service.OwnerConfirmed},
+		{"instance-capability", []string{instanceCap}, incInstance, service.OwnerBlocked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			forEngines(t, func(t *testing.T, db *store.DB) {
+				w := newIncidentWorld(t, db)
+				w.realOwners()
+				insertDeveloperCredential(t, db, "devc_it_ses", "devp_it_ses", string(incTarget), "org_a", "prj_a1", "env_a1", "2099-01-01T00:00:00.000000Z")
+				execRaw(t, db, `UPDATE developer_credentials SET parent_session_id='ses_it_1' WHERE id='devc_it_ses'`)
+				v := w.openAccount(t, incResponder)
+				if v.Incident.OrgID != orgA {
+					t.Fatalf("incident org = %q, want org_a", v.Incident.OrgID)
+				}
+				for _, q := range tc.grow {
+					execRaw(t, db, q)
+				}
+				res, err := w.callOwnerErr(t, tc.actor, v.Incident.ID, domain.OwnerSessionRevoke, domain.ObjectKindSession, "ses_it_1", "instance")
+				if res != tc.want || err != nil {
+					t.Fatalf("session.revoke = %v, %v; want %v", res, err, tc.want)
+				}
+				live := int64(1)
+				if tc.want == service.OwnerConfirmed {
+					live = 0
+				}
+				if n := queryInt(t, db, `SELECT COUNT(*) FROM sessions WHERE id='ses_it_1'`); n != live {
+					t.Errorf("sessions ses_it_1 = %d, want %d", n, live)
+				}
+				if n := queryInt(t, db, `SELECT COUNT(*) FROM developer_credentials WHERE id='devc_it_ses' AND revoked_at IS NULL`); n != live {
+					t.Errorf("live delegations minted from ses_it_1 = %d, want %d", n, live)
+				}
+			})
+		})
+	}
+}

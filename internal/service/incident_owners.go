@@ -222,31 +222,10 @@ func (s *Incidents) containAccount(ctx context.Context, w ownerRun, target domai
 		}
 		restricted = !selected
 	}
-	footprint, err := w.az.PrincipalFootprintOrgs(ctx, target)
-	if err != nil {
+	if blocked, err := w.accountAuthority(ctx, target); err != nil {
 		return OwnerUnconfirmed, err
-	}
-	grants, err := w.az.GrantsForResetTarget(ctx, target)
-	if err != nil {
-		return OwnerUnconfirmed, err
-	}
-	org, instanceCap, orgCount := classifyResetTarget(grants, footprint)
-	if instanceCap {
-		// An instance-capability target is contained host-local only (ADR O2, O3).
+	} else if blocked {
 		return OwnerBlocked, nil
-	}
-	owning := domain.OrgID("")
-	if orgCount == 1 {
-		owning = domain.OrgID(org)
-	}
-	if _, err := authorizeIncidentOp(ctx, w.az, w.caller, owning); err != nil {
-		if owning != "" && errors.Is(err, domain.ErrNotFound) {
-			// The org is the one the footprint just read in this transaction, so the
-			// masked not found is a refusal: an account incident's account that moved
-			// to an org the operator does not hold is blocked, like one across orgs.
-			err = fmt.Errorf("%w: the account's org refused the incident", domain.ErrUnauthorized)
-		}
-		return OwnerUnconfirmed, err
 	}
 	if restricted {
 		// Privacy restricted the member after the incident listed it. Nothing is
@@ -304,6 +283,42 @@ func (s *Incidents) containAccount(ctx context.Context, w ownerRun, target domai
 	return confirm(contained), err
 }
 
+// accountAuthority re-applies the reset reach of the account an item acts on,
+// from its footprint and grants read in this transaction, so an account whose
+// footprint changed since the incident was opened is judged as it is now (ADR
+// O2). An instance-capability account is blocked (host-local only, ADR O2, O3).
+// Otherwise the incident operation is authorized at the account's one owning
+// org, or at instance scope for a footprint of several orgs or none; a refusal
+// is an error, and ErrUnauthorized blocks the item.
+func (w ownerRun) accountAuthority(ctx context.Context, target domain.PrincipalID) (blocked bool, err error) {
+	footprint, err := w.az.PrincipalFootprintOrgs(ctx, target)
+	if err != nil {
+		return false, err
+	}
+	grants, err := w.az.GrantsForResetTarget(ctx, target)
+	if err != nil {
+		return false, err
+	}
+	org, instanceCap, orgCount := classifyResetTarget(grants, footprint)
+	if instanceCap {
+		return true, nil
+	}
+	owning := domain.OrgID("")
+	if orgCount == 1 {
+		owning = domain.OrgID(org)
+	}
+	if _, err := authorizeIncidentOp(ctx, w.az, w.caller, owning); err != nil {
+		if owning != "" && errors.Is(err, domain.ErrNotFound) {
+			// The org is the one the footprint just read in this transaction, so the
+			// masked not found is a refusal: an account incident's account that moved
+			// to an org the operator does not hold is blocked, like one across orgs.
+			err = fmt.Errorf("%w: the account's org refused the incident", domain.ErrUnauthorized)
+		}
+		return false, err
+	}
+	return false, nil
+}
+
 // ---- session.revoke and developer_credential.revoke ------------------------
 
 // sessionRevoke ends one session of the account an incident was opened on. The
@@ -311,13 +326,21 @@ func (s *Incidents) containAccount(ctx context.Context, w ownerRun, target domai
 // another person's session. A revocation this call makes finishes as the account
 // holder's own explicit revocation does, in the same transaction: the developer
 // delegations minted from the session end, and the session event is recorded
-// under the incident's correlation.
+// under the incident's correlation. Before any session read, the account's
+// current footprint is authorized as account.contain does (accountAuthority),
+// so an account that gained another org since the incident opened is blocked
+// for an operator without the wider authority.
 func (o *incidentOwners) sessionRevoke(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
 	return o.inTx(ctx, actor, item, domain.ObjectKindSession, func(ctx context.Context, w ownerRun) (IncidentOwnerResult, error) {
 		if w.inc.ScopeKind != domain.IncidentScopeAccount {
 			return OwnerUnconfirmed, domain.ErrInvalid
 		}
 		principal := domain.PrincipalID(w.inc.ScopeID)
+		if blocked, err := w.accountAuthority(ctx, principal); err != nil {
+			return OwnerUnconfirmed, err
+		} else if blocked {
+			return OwnerBlocked, nil
+		}
 		held, err := w.az.SessionsForPrincipal(ctx, principal)
 		if err != nil {
 			return OwnerUnconfirmed, err
