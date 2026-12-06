@@ -314,6 +314,11 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 	if len(route.Plan.Steps()) == 0 {
 		return nil
 	}
+	// As on the host path: a journal that names another route cannot carry this one through
+	// the gate. A "preparing" journal is planned afresh, so a replaced bridge differs here.
+	if previous != nil && previous.Phase != "complete" && previous.Route != route.Plan.Digest() {
+		return errors.New("unfinished upgrade route differs from current authenticated evidence")
+	}
 	if err := preflightUnattendedRoute(ctx, route); err != nil {
 		return err
 	}
