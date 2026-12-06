@@ -423,9 +423,15 @@ after the release, with nothing on the rotation to show the incident.
   stays open while a restore holds it. A blocked item (the caller
   lacks the capability) needs an operator who holds it, and an unconfirmed one needs a
   successful resume; neither can be attested. An item whose placement org no longer resolves
-  is confirmed when the rotation is gone from the instance only for a caller with the
-  instance rotation authority (instance-scope `credential-reset`); a caller without instance
-  authority still sees that item unconfirmed.
+  follows the deleted-org rule below.
+- **Deleted placement org** (owner decision B of the #1538 review, 2026-12-06). An item
+  whose placement org no longer resolves cannot be authorized at that org. A caller holding
+  instance-scope `credential-reset` settles it under the instance operation, authorized
+  before anything at the org, and records no denial: the item is confirmed when the object
+  is gone from the whole instance, and stays unconfirmed (not found) when the object is held
+  elsewhere. Any other caller sees the item blocked. The rule is the same for rotations and
+  for the tenant owners (machine credentials, email invitations, SCIM credentials, leases and
+  adapter targets).
 - Scope matrix. Account scope lists the account's rotations. Org scope inherits through the
   accounts it selects: each selected member's rotations are listed within the same lookup
   budget, whether or not the member was already contained when the incident opened (owner
@@ -561,7 +567,8 @@ remain to be delivered by the implementation.
   the owner authorizes at the incident's own scope and answer only confirmed or not found.
   A tenant item whose project or environment no longer resolves when the owner runs is
   settled the same way, under the incident's org operation, for every tenant owner; only a
-  lost grant at a placement that still resolves leaves the item blocked.
+  lost grant at a placement that still resolves leaves the item blocked. When the item's
+  org no longer resolves either, the deleted-org rule above applies.
 - **A delegation id with no row stays unknown.** A developer delegation the item names but
   no row holds at the item's placement is not confirmed: the item stays open as unknown.
 

@@ -1106,7 +1106,8 @@ func TestIncidentRotationHaltConfirmsARotationWhoseEnvironmentIsGone(t *testing.
 // from the instance is confirmed, and the live rotation named at that org is
 // elsewhere, not found, and stays active. A caller without the instance rotation
 // operation cannot reach an instance-scope incident (both take credential-reset at
-// instance scope), so the branch that keeps the org refusal is not driven here.
+// instance scope); its blocked outcome is the shared rule (absenceAuthorizer), driven
+// directly by the service test TestIncidentSettleGoneAtADeletedOrgTakesTheInstanceOperation.
 func TestIncidentRotationHaltConfirmsARotationWhoseOrgIsGone(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		r := newRotationIncident(t, db)
@@ -1379,14 +1380,28 @@ func TestIncidentLeaseAndTargetOwnersSettleAProjectDeletedBeforeThePreflight(t *
 }
 
 // A tenant item whose whole org no longer resolves, on an instance-scope account
-// incident. The owners settle a placement that no longer resolves only after
-// authorizing the incident's org operation at the item's org, which cannot be
-// authorized at an org that does not resolve, so every tenant owner leaves the item
-// blocked rather than confirming an id it holds no authority over.
-func TestIncidentTenantOwnersBlockAnItemWhoseOrgIsGone(t *testing.T) {
+// incident (owner decision B of the #1538 review). No org operation can be
+// authorized at a deleted org, so the owners settle the item under the instance
+// incident operation, authorized before anything at the org: the instance
+// responder confirms an id gone from the instance, sees an id held in another org
+// unconfirmed (not found) and untouched, and records no denial. A caller without
+// instance authority cannot load an instance-scope incident (both take
+// credential-reset at instance scope), so its blocked outcome is driven on the
+// shared settle path directly (TestIncidentSettleGoneAtADeletedOrgTakesTheInstanceOperation).
+func TestIncidentTenantOwnersSettleAnItemWhoseOrgIsGone(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		w := newIncidentWorld(t, db)
 		w.realOwners()
+		seedIncidentLeases(t, db)
+		epoch := `(SELECT credential_epoch FROM auth_instance_state WHERE id = 1)`
+		execRaw(t, db, `INSERT INTO principals (id, kind, class, created_at) VALUES ('mch_gone_b', 'machine', 'workload', `+ts+`)`)
+		execRaw(t, db, `INSERT INTO service_accounts (id, principal_id, org_id, project_id, name, kind, created_at, created_by) VALUES ('sa_gone_b', 'mch_gone_b', 'org_b', 'prj_b1', 'gone-sa', 'workload', `+ts+`, 'usr_itarget')`)
+		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_gone_b', 'sa_gone_b', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-gone-b"))+`, 'hk', 'indefinite', `+epoch+`, `+ts+`, 'usr_itarget')`)
+		execRaw(t, db, `INSERT INTO org_email_invitations (id, org_id, email, template, inviter_principal_id, account_id, token_verifier, credential_epoch, created_at, expires_at) VALUES ('ein_gone_b', 'org_b', 'gone-b@example.test', 'viewer', 'usr_irsp', NULL, `+blobLit(db, []byte("verifier-ein-gone-b"))+`, 0, `+ts+`, '2099-01-01T00:00:00.000000Z')`)
+		execRaw(t, db, `INSERT INTO scim_bindings(id,org_id,provider_kind,provider_id,provider_slug,provider_issuer,subject_source,connection_principal_id,created_at) VALUES ('sbn_gone_b','org_b','oidc','sbn_gone_b','sbn_gone_b','https://idp.example','externalId','mch_gone_b',`+ts+`)`)
+		execRaw(t, db, `INSERT INTO scim_credentials (id, org_id, binding_id, principal_id, verifier, credential_epoch, created_at) VALUES ('scc_gone_b','org_b','sbn_gone_b','mch_gone_b',`+blobLit(db, []byte("verifier-scc-gone-b"))+`, `+epoch+`, `+ts+`)`)
+		execRaw(t, db, `INSERT INTO adapters (id,org_id,project_id,provider,origin,authority_principal_id,state,created_at) VALUES ('adp_gone_b','org_b','prj_b1','forgejo','https://git-gone-b.example','usr_bob','active',`+ts+`)`)
+		execRaw(t, db, `INSERT INTO adapter_targets (id,org_id,project_id,environment_id,adapter_id,destination_kind,destination_owner,destination_name,destination_id,name_prefix,generation,state,sync_status,created_at) VALUES ('tgt_gone_b','org_b','prj_b1','env_b1','adp_gone_b','repository','acme','gone-b',43,'',1,'active','converged',`+ts+`)`)
 		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_it_gone_b', '`+string(incTarget)+`', 'read', 'org_b', `+ts+`)`)
 		v, err := w.svc.Open(t.Context(), w.as(incInstance), service.IncidentTarget{Kind: domain.IncidentScopeAccount, Principal: incTarget})
 		if err != nil {
@@ -1395,16 +1410,35 @@ func TestIncidentTenantOwnersBlockAnItemWhoseOrgIsGone(t *testing.T) {
 		if v.Incident.OrgID != "" {
 			t.Fatalf("incident org = %q, want an instance-scope incident", v.Incident.OrgID)
 		}
-		for _, c := range []struct{ owner, kind, id, scope string }{
-			{domain.OwnerLeaseRevoke, domain.ObjectKindLease, "lse_it_none", "org_it_gone/prj_it_gone/env_it_gone"},
-			{domain.OwnerAdapterTargetPause, domain.ObjectKindAdapterTarget, "tgt_it_none", "org_it_gone/prj_it_gone"},
-			{domain.OwnerMachineCredential, domain.ObjectKindMachineCredential, "mcr_it_none", "org_it_gone/prj_it_gone"},
-			{domain.OwnerEmailInvitation, domain.ObjectKindEmailInvitation, "inv_it_none", "org_it_gone"},
-			{domain.OwnerSCIMCredential, domain.ObjectKindSCIMCredential, "scc_it_none", "org_it_gone"},
+		denials := grantDenials(t, db)
+		for _, c := range []struct{ owner, kind, gone, elsewhere, scope string }{
+			{domain.OwnerLeaseRevoke, domain.ObjectKindLease, "lse_it_none", "lse_it_b1", "org_it_gone/prj_it_gone/env_it_gone"},
+			{domain.OwnerAdapterTargetPause, domain.ObjectKindAdapterTarget, "tgt_it_none", "tgt_gone_b", "org_it_gone/prj_it_gone"},
+			{domain.OwnerMachineCredential, domain.ObjectKindMachineCredential, "mcr_it_none", "mcr_gone_b", "org_it_gone/prj_it_gone"},
+			{domain.OwnerEmailInvitation, domain.ObjectKindEmailInvitation, "ein_it_none", "ein_gone_b", "org_it_gone"},
+			{domain.OwnerSCIMCredential, domain.ObjectKindSCIMCredential, "scc_it_none", "scc_gone_b", "org_it_gone"},
 		} {
-			res, err := w.callOwnerErr(t, incInstance, v.Incident.ID, c.owner, c.kind, c.id, c.scope)
-			if res != service.OwnerBlocked || err != nil {
-				t.Errorf("%s at a deleted org = %v, %v; want blocked", c.owner, res, err)
+			res, err := w.callOwnerErr(t, incInstance, v.Incident.ID, c.owner, c.kind, c.gone, c.scope)
+			if res != service.OwnerConfirmed || err != nil {
+				t.Errorf("%s of an id gone from the instance at a deleted org = %v, %v; want confirmed", c.owner, res, err)
+			}
+			res, err = w.callOwnerErr(t, incInstance, v.Incident.ID, c.owner, c.kind, c.elsewhere, c.scope)
+			if res != service.OwnerUnconfirmed || !errors.Is(err, domain.ErrNotFound) {
+				t.Errorf("%s of an id held in another org, named at a deleted org = %v, %v; want unconfirmed, not found", c.owner, res, err)
+			}
+		}
+		if n := grantDenials(t, db) - denials; n != 0 {
+			t.Errorf("settling items at a deleted org recorded %d grant.denied events, want 0", n)
+		}
+		for what, q := range map[string]string{
+			"lease":              `SELECT COUNT(*) FROM dynamic_leases WHERE id='lse_it_b1' AND state='active'`,
+			"target":             `SELECT COUNT(*) FROM adapter_targets WHERE id='tgt_gone_b' AND paused_at IS NULL`,
+			"machine credential": `SELECT COUNT(*) FROM machine_credentials WHERE id='mcr_gone_b' AND revoked_at IS NULL`,
+			"invitation":         `SELECT COUNT(*) FROM org_email_invitations WHERE id='ein_gone_b'`,
+			"SCIM credential":    `SELECT COUNT(*) FROM scim_credentials WHERE id='scc_gone_b' AND revoked_at IS NULL`,
+		} {
+			if queryInt(t, db, q) != 1 {
+				t.Errorf("the %s held in another org changed", what)
 			}
 		}
 	})

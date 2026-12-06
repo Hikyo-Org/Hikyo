@@ -209,6 +209,7 @@ var driverFiles = map[string]bool{
 	"internal/service/developer_credentials_test.go":                     true, // SQLite pool statements seed principals and observe credential rows for developer-credential mint, cap and revocation tests
 	"internal/service/email_invitation_dispatch_test.go":                 true, // reads dispatch outcome rows through PG()/SQLiteRead
 	"internal/service/incident_census_test.go":                           true, // SQLite write-pool statements seed rules of a gated target for the incident census
+	"internal/service/incident_owner_gone_test.go":                       true, // pool statements seed principals and grants on both engines and count grant.denied for the deleted-org incident rule
 	"internal/service/incident_unit_test.go":                             true, // one SQLite write-pool statement seeds the incident ownership unit fixture
 	"internal/service/rotation_preflight_test.go":                        true, // SQLite write-pool transactions seed rotation state for root-rotation preflight refusals
 	"internal/service/schema_fixture_boundary_test.go":                   true, // opens a raw SQLite handle on the prepared fixture copy to prove fixture writes stay in their copy

@@ -82,8 +82,7 @@ type instanceProbe func(context.Context, store.ReadRepos, *authz.TxAuthorizer, a
 // preflight. The placement holds nothing, so the item is settled as for an object
 // absent from a placement that still resolves (goneFromInstance): gone from the
 // instance is confirmed, and held anywhere else stays unconfirmed (not found). A
-// refusal of the incident's org operation, at an org that no longer resolves too,
-// stays blocked.
+// refusal of the operation the check takes (absenceAuthorizer) is blocked.
 func (o *incidentOwners) settleGone(ctx context.Context, actor Actor, org domain.OrgID, exists instanceProbe) (IncidentOwnerResult, error) {
 	err := o.goneFromInstance(ctx, actor, org, exists)
 	if res, ok := ownerRefused(err); ok {
@@ -442,11 +441,20 @@ func (o *incidentOwners) targetPause(ctx context.Context, actor Actor, item auth
 // goneFromInstance settles an object absent from the item's placement. Gone from
 // the instance, it holds nothing and the item is confirmed (nil); placed anywhere
 // else (another project or another org), it is outside the item and stays live
-// (ErrNotFound). The probe runs under the incident's own org operation, so a
-// refusal is ErrUnauthorized.
+// (ErrNotFound). The probe runs under the incident's org operation, or under the
+// instance incident operation at an org that no longer resolves (absenceAuthorizer), so
+// a refusal is ErrUnauthorized.
 func (o *incidentOwners) goneFromInstance(ctx context.Context, actor Actor, org domain.OrgID, exists instanceProbe) error {
 	return tx.Read(ctx, o.s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
-		proof, err := o.authorizeIncidentOrg(ctx, az, actor, org)
+		authorize, err := absenceAuthorizer(ctx, az, org,
+			func() (authz.Proof, error) {
+				return o.authorizeOwnerOp(ctx, az, actor, authz.OpIncidentInstance, domain.Scope{})
+			},
+			func() (authz.Proof, error) { return o.authorizeIncidentOrg(ctx, az, actor, org) })
+		if err != nil {
+			return err
+		}
+		proof, err := authorize()
 		if err != nil {
 			return err
 		}

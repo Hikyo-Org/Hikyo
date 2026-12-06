@@ -481,7 +481,7 @@ SELECT COUNT(*) FROM dynamic_leases WHERE id=?1
 
 // Incident confirmation: whether a lease id exists anywhere in the instance, so a
 // lease absent from the item's environment is confirmed only when it is gone.
-// hikyo:reason Incident lease confirmation reads only whether one lease id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned.
+// hikyo:reason Incident lease confirmation reads only whether one lease id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned.
 // hikyo:instance-scoped
 func (q *Queries) DynamicLeaseExistsInInstance(ctx context.Context, leaseID string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, dynamicLeaseExistsInInstance, leaseID)

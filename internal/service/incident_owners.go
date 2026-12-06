@@ -560,27 +560,44 @@ func (o *incidentOwners) rotationHalt(ctx context.Context, actor Actor, item aut
 	})
 }
 
+// absenceAuthorizer picks the authorization of the instance-wide existence check
+// for an object absent from its placement in org; the rotation owner and the tenant
+// owners all take this one rule (owner decision B of the #1538 review). At an org
+// that resolves the check takes the org operation (atOrg), for a responder entitled
+// there. At an org that no longer resolves no org operation can be authorized, so
+// the check takes the instance operation (atInstance) instead and nothing is
+// authorized at the org: a caller holding credential-reset at instance scope records
+// no denial, and any other caller is refused (ErrUnauthorized), which leaves the
+// item blocked.
+func absenceAuthorizer(ctx context.Context, az *authz.TxAuthorizer, org domain.OrgID, atInstance, atOrg func() (authz.Proof, error)) (func() (authz.Proof, error), error) {
+	if _, err := az.ResolveChain(ctx, domain.Scope{Org: org}); errors.Is(err, domain.ErrNotFound) {
+		return atInstance, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return atOrg, nil
+}
+
 // rotationAbsent settles a rotation the item's placement does not hold. Gone from
 // the instance, it schedules nothing and is confirmed; placed anywhere else
 // (another environment or org), it is outside the item and stays live (not found).
-// A refusal or a failed lookup leaves the item unconfirmed. The check runs under
-// the org rotation operation at the placement org; an org that no longer resolves
-// (an instance-scope account incident's item) grants no org proof, so the check
-// runs under the instance rotation operation instead. A caller refused that
-// operation leaves the item unconfirmed, with no org proof tried at an org that
-// does not exist; any other failure of that authorization is returned as it is.
+// The check is authorized as absenceAuthorizer picks, under the org rotation operation, or the
+// instance one at a placement org that no longer resolves. A refusal of the org
+// operation (masked as not found) or a failed lookup leaves the item unconfirmed;
+// a refusal of the instance operation is ErrUnauthorized, which inTx reports as
+// blocked.
 func (w ownerRun) rotationAbsent(ctx context.Context, id string) (IncidentOwnerResult, error) {
-	org := domain.Scope{Org: w.scope.Org}
-	var proof authz.Proof
-	var err error
-	if _, err = w.az.ResolveChain(ctx, org); errors.Is(err, domain.ErrNotFound) {
-		proof, err = w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationsInstance, domain.Scope{})
-		if errors.Is(err, domain.ErrUnauthorized) {
-			return OwnerUnconfirmed, nil
-		}
-	} else if err == nil {
-		proof, err = w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationsOrg, org)
+	authorize, err := absenceAuthorizer(ctx, w.az, w.scope.Org,
+		func() (authz.Proof, error) {
+			return w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationsInstance, domain.Scope{})
+		},
+		func() (authz.Proof, error) {
+			return w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationsOrg, domain.Scope{Org: w.scope.Org})
+		})
+	if err != nil {
+		return OwnerUnconfirmed, err
 	}
+	proof, err := authorize()
 	if err != nil {
 		return OwnerUnconfirmed, err
 	}

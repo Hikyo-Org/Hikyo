@@ -44,7 +44,9 @@ func (r adapterQueries) TargetExistsInInstance(ctx context.Context, p authz.Proo
 	if err != nil {
 		return false, err
 	}
-	if chain.Org == "" || chain.Project != "" || targetID == "" {
+	// An org proof, or an instance proof (empty chain) for a placement org that no
+	// longer resolves.
+	if chain.Project != "" || targetID == "" {
 		return false, ErrNotFound
 	}
 	return r.db.adapterStoreQueries().adapterTargetExistsInInstance(ctx, targetID)

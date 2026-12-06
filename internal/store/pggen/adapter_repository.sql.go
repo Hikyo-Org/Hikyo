@@ -2341,7 +2341,7 @@ SELECT COUNT(*) FROM adapter_targets WHERE id=$1
 
 // Incident confirmation: whether an adapter target id exists anywhere in the
 // instance, so a target absent from the item's project is confirmed only when it is gone.
-// hikyo:reason Incident target confirmation reads only whether one adapter target id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned.
+// hikyo:reason Incident target confirmation reads only whether one adapter target id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned.
 // hikyo:instance-scoped
 func (q *Queries) AdapterTargetExistsInInstance(ctx context.Context, targetID string) (int64, error) {
 	row := q.db.QueryRow(ctx, adapterTargetExistsInInstance, targetID)

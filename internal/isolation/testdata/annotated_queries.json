@@ -18,7 +18,7 @@
     "name": "AdapterTargetExistsInInstance",
     "annotation": "instance-scoped",
     "hash": "3217b8a1a0003bbd7dbff5ab61a4d5c120bab90e3a4e1a10d535bdd5d09cd26d",
-    "reason": "Incident target confirmation reads only whether one adapter target id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+    "reason": "Incident target confirmation reads only whether one adapter target id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "postgres",
@@ -1189,7 +1189,7 @@
     "name": "DynamicLeaseExistsInInstance",
     "annotation": "instance-scoped",
     "hash": "5c848efa5258a8af4b7468e32a938f0d008ade70c2cd7f0cd67c478f06824689",
-    "reason": "Incident lease confirmation reads only whether one lease id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+    "reason": "Incident lease confirmation reads only whether one lease id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "postgres",
@@ -4125,7 +4125,7 @@
     "name": "AdapterTargetExistsInInstance",
     "annotation": "instance-scoped",
     "hash": "3217b8a1a0003bbd7dbff5ab61a4d5c120bab90e3a4e1a10d535bdd5d09cd26d",
-    "reason": "Incident target confirmation reads only whether one adapter target id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+    "reason": "Incident target confirmation reads only whether one adapter target id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "sqlite",
@@ -5233,7 +5233,7 @@
     "name": "DynamicLeaseExistsInInstance",
     "annotation": "instance-scoped",
     "hash": "5c848efa5258a8af4b7468e32a938f0d008ade70c2cd7f0cd67c478f06824689",
-    "reason": "Incident lease confirmation reads only whether one lease id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+    "reason": "Incident lease confirmation reads only whether one lease id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "sqlite",

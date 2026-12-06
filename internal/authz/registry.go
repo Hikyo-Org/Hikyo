@@ -2457,6 +2457,9 @@ var operationTable = map[Operation]opSpec{
 	OpIncidentInstance: {
 		class:   ClassInstance,
 		formula: Formula{{Cap: domain.CapCredentialReset, At: domain.LevelNone}},
+		// The incident owners' existence checks at a placement org that no longer
+		// resolves (owner decision B of the #1538 review).
+		storeOps: map[StoreOp]bool{StoreDynamicLeaseExistsInInstance: true, StoreAdaptersTargetExistsInInstance: true},
 		events: []audit.EventType{
 			audit.EventIncidentOpened, audit.EventIncidentItemIntent, audit.EventIncidentItemOutcome, audit.EventIncidentClosed, audit.EventIncidentPrincipalContained,
 		},
