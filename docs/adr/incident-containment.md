@@ -422,7 +422,10 @@ after the release, with nothing on the rotation to show the incident.
   a selected account, and halts each one. An active or a paused rotation is halted, or
   stays open while a restore holds it. A blocked item (the caller
   lacks the capability) needs an operator who holds it, and an unconfirmed one needs a
-  successful resume; neither can be attested.
+  successful resume; neither can be attested. An item whose placement org no longer resolves
+  is confirmed when the rotation is gone from the instance only for a caller with the
+  instance rotation authority (instance-scope `credential-reset`); a caller without instance
+  authority still sees that item unconfirmed.
 - Scope matrix. Account scope lists the account's rotations. Org scope inherits through the
   accounts it selects: each selected member's rotations are listed within the same lookup
   budget, whether or not the member was already contained when the incident opened (owner

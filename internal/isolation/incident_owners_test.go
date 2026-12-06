@@ -1099,6 +1099,44 @@ func TestIncidentRotationHaltConfirmsARotationWhoseEnvironmentIsGone(t *testing.
 	})
 }
 
+// An instance-scope account incident's rotation item whose placement org no longer
+// resolves (CR 4815390471; an org that never existed reads the same as one
+// deleted). The org rotation operation has no org to authorize at, so the instance
+// responder settles the item under the instance rotation operation: an id gone
+// from the instance is confirmed, and the live rotation named at that org is
+// elsewhere, not found, and stays active. A caller without the instance rotation
+// operation cannot reach an instance-scope incident (both take credential-reset at
+// instance scope), so the branch that keeps the org refusal is not driven here.
+func TestIncidentRotationHaltConfirmsARotationWhoseOrgIsGone(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		r := newRotationIncident(t, db)
+		w := r.w
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_rot_b', '`+string(alice)+`', 'read', 'org_b', `+ts+`)`)
+		v, err := w.svc.Open(t.Context(), w.as(incInstance), service.IncidentTarget{Kind: domain.IncidentScopeAccount, Principal: alice})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Incident.OrgID != "" {
+			t.Fatalf("incident org = %q, want an instance-scope incident", v.Incident.OrgID)
+		}
+		const gone = "org_it_gone/prj_it_gone/env_it_gone"
+		denials := grantDenials(t, db)
+		res, err := w.callOwnerErr(t, incInstance, v.Incident.ID, domain.OwnerRotationHalt, domain.ObjectKindRotation, "rot_purged", gone)
+		if res != service.OwnerConfirmed || err != nil {
+			t.Errorf("a purged rotation of a deleted org = %v, %v; want confirmed", res, err)
+		}
+		// The org is resolved before anything is authorized at it, so the instance
+		// responder's confirmation records no denial.
+		if n := grantDenials(t, db) - denials; n != 0 {
+			t.Errorf("settling a deleted org recorded %d grant.denied events, want 0", n)
+		}
+		w.ownerRefusedNotFound(t, incInstance, v.Incident.ID, domain.OwnerRotationHalt, domain.ObjectKindRotation, r.rot.ID, gone)
+		if r.state(t) != store.RotationStateActive {
+			t.Fatalf("a rotation named at a deleted org changed: %q", r.state(t))
+		}
+	})
+}
+
 // grantDenials counts the grant.denied events on both audit trails.
 func grantDenials(t *testing.T, db *store.DB) int64 {
 	t.Helper()

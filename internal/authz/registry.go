@@ -2505,7 +2505,7 @@ var operationTable = map[Operation]opSpec{
 	OpIncidentRotationsInstance: {
 		class:    ClassInstance,
 		formula:  Formula{{Cap: domain.CapCredentialReset, At: domain.LevelNone}},
-		storeOps: map[StoreOp]bool{StoreRotationsListByAuthorityInInstance: true},
+		storeOps: map[StoreOp]bool{StoreRotationsListByAuthorityInInstance: true, StoreRotationsExistsInInstance: true},
 		events:   []audit.EventType{audit.EventIncidentOpened},
 	},
 	OpIncidentRotationHalt: {

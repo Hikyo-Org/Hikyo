@@ -218,7 +218,8 @@ type RotationReader interface {
 	ListByAuthorityInOrg(ctx context.Context, p authz.Proof, authority domain.PrincipalID, afterID string, limit int) ([]RotationAuthorityRef, error)
 	ListByAuthorityInInstance(ctx context.Context, p authz.Proof, authority domain.PrincipalID, afterID string, limit int) ([]RotationAuthorityRef, error)
 	// ExistsInInstance answers whether a rotation id exists anywhere in the
-	// instance; it takes an org proof only, the incident's authorization.
+	// instance; it takes the incident's org proof, or its instance proof when the
+	// item's placement org no longer resolves.
 	ExistsInInstance(ctx context.Context, p authz.Proof, rotationID string) (bool, error)
 	Get(ctx context.Context, p authz.Proof, rotationID string) (RotationRecord, error)
 	// Summarize fills, in place, each row's last run and owed-drop counts (the runs
@@ -565,7 +566,9 @@ func (r rotationQueries) ExistsInInstance(ctx context.Context, p authz.Proof, ro
 	if err != nil {
 		return false, err
 	}
-	if chain.Org == "" || chain.Project != "" || rotationID == "" {
+	// An org proof, or an instance proof (empty chain) for a placement org that no
+	// longer resolves.
+	if chain.Project != "" || rotationID == "" {
 		return false, ErrNotFound
 	}
 	return r.queries.existsInInstance(ctx, rotationID)
