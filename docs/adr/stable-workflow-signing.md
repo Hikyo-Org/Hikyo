@@ -152,7 +152,7 @@ apply-time revocation list (options (a) and (c) on
   reset or EOF before any response is no
   answer (unreachable) unless it is a TLS or certificate failure; each redirect starts over,
   and a proxy that refuses CONNECT is no answer. `HIKYO_UPGRADE_REVOCATION_CHECK=off` is the explicit
-  operator opt-out, and `HIKYO_UPGRADE_REVOCATION_URL` points at a mirror (https, without credentials, a query or a fragment).
+  operator opt-out, and `HIKYO_UPGRADE_REVOCATION_URL` points at a mirror (https with an asset path not ending in `/`, without credentials, a query or a fragment).
   The default endpoint is the two assets `recovery-revocations.json` and
   `recovery-revocations.sigstore.json` of the fixed `trust` release in
   `Hikyo-Org/Hikyo` (a stable GitHub release download URL). Publishing or

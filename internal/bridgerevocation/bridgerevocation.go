@@ -133,10 +133,11 @@ func ProxyFrom(httpProxy, httpsProxy, noProxy string) func(*http.Request) (*url.
 // NewHTTPFetcherWithProxy is NewHTTPFetcher with an explicit proxy resolver.
 func NewHTTPFetcherWithProxy(base string, proxy func(*http.Request) (*url.URL, error)) (HTTPFetcher, error) {
 	parsed, err := url.Parse(base)
-	// Fetch appends a suffix to the URL, which a query or fragment would swallow. The raw text
-	// is checked because a bare trailing "#" leaves no trace in the parsed URL.
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || strings.ContainsAny(base, "?#") {
-		return HTTPFetcher{}, errors.New("revocation endpoint must be an https URL without credentials, a query or a fragment")
+	// Fetch appends a suffix to the URL, which a query or fragment would swallow, and which
+	// without an asset path would land in the host name or port. The raw text is checked
+	// because a bare trailing "#" leaves no trace in the parsed URL.
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || strings.ContainsAny(base, "?#") || parsed.Path == "" || strings.HasSuffix(parsed.Path, "/") {
+		return HTTPFetcher{}, errors.New("revocation endpoint must be an https URL of an asset path (not ending in /) without credentials, a query or a fragment")
 	}
 	dialer := &net.Dialer{Timeout: connectTimeout}
 	client := &http.Client{
@@ -184,6 +185,10 @@ func (f HTTPFetcher) get(ctx context.Context, target string) ([]byte, error) {
 	}
 	response, err := f.Client.Do(request)
 	if err != nil {
+		// The caller gave up: that says nothing about the endpoint, so it is no fallback either.
+		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+			return nil, fmt.Errorf("revocation check canceled: %w", err)
+		}
 		if transportFailure(err) && (!answered.Load() || timedOut(err)) {
 			return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 		}

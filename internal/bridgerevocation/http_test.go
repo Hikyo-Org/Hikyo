@@ -2,6 +2,7 @@ package bridgerevocation_test
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -519,4 +520,38 @@ func TestAReplyThatBeganIsAnAnswerEvenWhenItIsUnusable(t *testing.T) {
 			t.Fatalf("a refused tunnel is no answer: %v", err)
 		}
 	})
+}
+
+// Fetch appends ".json" to the base: without an asset path that suffix lands in the host name
+// or the port, so a mistyped mirror would read as unreachable on every check.
+func TestABaseWithoutAnAssetPathIsRefused(t *testing.T) {
+	for _, bad := range []string{"https://revocations.example", "https://revocations.example:443", "https://revocations.example/", "https://revocations.example/r/"} {
+		if _, err := bridgerevocation.NewHTTPFetcher(bad); err == nil {
+			t.Errorf("%q must be refused", bad)
+		}
+	}
+}
+
+// The caller giving up is not the endpoint's silence: a canceled fetch is never unreachable.
+func TestACanceledFetchIsNotUnreachable(t *testing.T) {
+	asked := make(chan struct{}, 1)
+	hang := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-r.Context().Done()
+	}))
+	defer hang.Close()
+	before, cancelBefore := context.WithCancel(t.Context())
+	cancelBefore()
+	during, cancelDuring := context.WithCancel(t.Context())
+	defer cancelDuring()
+	go func() {
+		<-asked
+		cancelDuring()
+	}()
+	for name, ctx := range map[string]context.Context{"before the request": before, "while waiting for the reply": during} {
+		_, _, err := fetcherFor(t, hang.URL+"/r", hang).Fetch(ctx)
+		if err == nil || errors.Is(err, bridgerevocation.ErrUnreachable) || !errors.Is(err, context.Canceled) {
+			t.Errorf("canceled %s: %v", name, err)
+		}
+	}
 }

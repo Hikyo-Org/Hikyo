@@ -626,8 +626,8 @@ The check refuses a folder that its own user does not own, before it creates any
   self-configuration keeps this setting and the URL below; unset, they keep their defaults.
 - `HIKYO_UPGRADE_REVOCATION_URL` overrides the default
   `https://github.com/Hikyo-Org/Hikyo/releases/download/trust/recovery-revocations`
-  (the `.json` list and `.sigstore.json` signature are read from that base). It must be an https URL without credentials, a query
-  or a fragment.
+  (the `.json` list and `.sigstore.json` signature are read from that base). It must be an https URL with an asset path that does not end in `/`, without
+  credentials, a query or a fragment.
 
 If the list is not published (404) or the endpoint is unreachable, or the list is older
 than the maximum age, the check falls back to the bridge's expiry and says so in the log. A list that is served
