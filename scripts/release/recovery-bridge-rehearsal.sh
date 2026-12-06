@@ -25,7 +25,19 @@ trap 'chmod -R u+rwx "$scratch_root" 2>/dev/null; rm -rf "$scratch_root"' EXIT
 scratch="$scratch_root/${REHEARSAL_DIRECTORY:-a folder}"
 mkdir "$scratch"
 step() { printf '\n== %s\n' "$*"; }
-sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
+fail() { printf 'recovery-bridge-rehearsal: %s\n' "$*" >&2; exit 1; }
+# sha256_of FILE: as recovery-bridge.sh, it never prints an empty digest. Callers hash
+# into a variable first: a failure inside an argument's "$(...)" would not stop the run.
+sha256_of() {
+	if command -v shasum >/dev/null 2>&1; then sum=$(shasum -a 256 "$1") || fail "cannot hash $1"
+	elif command -v sha256sum >/dev/null 2>&1; then sum=$(sha256sum "$1") || fail "cannot hash $1"
+	else fail 'neither shasum nor sha256sum is installed'
+	fi
+	sum=${sum%% *}
+	case "$sum" in *[!0123456789abcdef]* | '') fail "no SHA-256 digest for $1" ;; esac
+	[ "${#sum}" -eq 64 ] || fail "no SHA-256 digest for $1"
+	printf '%s\n' "$sum"
+}
 
 proofs=${1:-}
 if [ -z "$proofs" ]; then
@@ -46,15 +58,18 @@ recovery_id=rehearsal-recovery
 cp "$scratch/key/cosign.pub" "$scratch/base/recovery-rehearsal.pub"
 primary_pub=$(jq -r '.bootstrap_primary.public_key' "$production/root.json")
 cp "$production/$primary_pub" "$production/stable-trusted-root.json" "$scratch/base/"
-jq --arg id "$recovery_id" --arg sha "$(sha256_of "$scratch/base/recovery-rehearsal.pub")" \
+recovery_sha=$(sha256_of "$scratch/base/recovery-rehearsal.pub")
+jq --arg id "$recovery_id" --arg sha "$recovery_sha" \
 	'.recovery = {id: $id, public_key: "recovery-rehearsal.pub", sha256: $sha}' "$production/root.json" >"$scratch/base/root.json"
-jq --arg id "$recovery_id" --arg sha "$(sha256_of "$scratch/base/recovery-rehearsal.pub")" \
+jq --arg id "$recovery_id" --arg sha "$recovery_sha" \
 	'.recovery = {id: $id, sha256: $sha} | .event.signed_by = $id | del(.source_commit, .release_tag)' "$production/metadata.json" >"$scratch/base/metadata.json"
 cp "$production/stable-policy.json" "$scratch/base/stable-policy.json"
 # Production shape: the catalog and the stable policy both list the two legacy
 # nightly bridges. Their statements are re-signed with the throwaway key (the real
 # signatures belong to the real recovery key), so the base tree stays loadable.
-jq --arg m "$(sha256_of "$scratch/base/metadata.json")" --arg p "$(sha256_of "$scratch/base/stable-policy.json")" \
+base_metadata_sha=$(sha256_of "$scratch/base/metadata.json")
+base_policy_sha=$(sha256_of "$scratch/base/stable-policy.json")
+jq --arg m "$base_metadata_sha" --arg p "$base_policy_sha" \
 	'.stable_metadata_sha256 = $m | .stable_policy_sha256 = $p' "$production/catalog.json" >"$scratch/base/catalog.json"
 mkdir "$scratch/base/bridges"
 for digest in $(jq -r '.bridges[]' "$scratch/base/catalog.json"); do
@@ -84,6 +99,14 @@ step '3. reauthorize: recovery-shaped metadata and catalog; the stable policy is
 
 step '4. independent verifier (jq, cosign and sha256 only)'
 "$script_dir/verify-recovery-bridge.sh" proposal "$scratch/base" "$scratch/new" "$proofs/rel100" "$proofs/rel110"
+
+step '4b. reauthorize keeps hidden files, so the verifier sees no dropped file'
+cp -R "$scratch/base" "$scratch/dotted"
+: >"$scratch/dotted/.DS_Store"
+"$ceremony" reauthorize "$scratch/key/cosign.key" "$scratch/dotted" "$scratch/statements" "$scratch/dotted-new" >/dev/null
+[ -f "$scratch/dotted-new/.DS_Store" ] || fail 'reauthorize dropped a hidden file of the trust tree'
+"$script_dir/verify-recovery-bridge.sh" proposal "$scratch/dotted" "$scratch/dotted-new" "$proofs/rel100" "$proofs/rel110" >/dev/null
+printf 'ok: a trust tree with a hidden file is reauthorized and verifies\n'
 
 step '5. the proposal is consumed by the same assembler operators use'
 "$ceremony" assemble "$scratch/new" "$scratch/bundle" "$proofs/rel100" "$proofs/rel110"
@@ -188,7 +211,8 @@ edit_t() {
 	mv "$scratch/t/$file.tmp" "$scratch/t/$file"
 }
 resign_t() {
-	jq --arg d "$(sha256_of "$scratch/t/metadata.json")" '.stable_metadata_sha256 = $d' "$scratch/t/catalog.json" >"$scratch/t/catalog.tmp"
+	t_metadata_sha=$(sha256_of "$scratch/t/metadata.json")
+	jq --arg d "$t_metadata_sha" '.stable_metadata_sha256 = $d' "$scratch/t/catalog.json" >"$scratch/t/catalog.tmp"
 	mv "$scratch/t/catalog.tmp" "$scratch/t/catalog.json"
 	for name in metadata catalog; do
 		"$COSIGN_BIN" sign-blob --yes --new-bundle-format=false --tlog-upload=false --use-signing-config=false \
@@ -390,6 +414,10 @@ for tool in jq sort dirname cat mkdir date; do ln -s "$(command -v "$tool")" "$s
 check_refused 'neither shasum nor sha256sum is installed' 'a list is not signed when no SHA-256 tool is available' \
 	env PATH="$scratch/nohash" /bin/sh "$ceremony" revocation-list "$recovery_key" "$scratch/new" 9 "$scratch/list-nohash" "$first"
 [ ! -e "$scratch/list-nohash" ] || { printf 'a list directory was left behind without a digest\n'; exit 1; }
+# Nor over an ISSUED_AT that is no Unix epoch: the list would carry issued_at "".
+check_refused 'ISSUED_AT must be a Unix epoch' 'a list is not signed over an ISSUED_AT that is no epoch' \
+	env ISSUED_AT=invalid "$ceremony" revocation-list "$recovery_key" "$scratch/new" 9 "$scratch/list-badtime" "$first"
+[ ! -e "$scratch/list-badtime" ] || fail 'a list directory was left behind without an issued_at'
 list_fails() { # PATTERN DESCRIPTION [PRIOR PRIOR_LIST_DIR (default none)]: the list in scratch/t must be refused by the targeted check
 	expect_fail "$1" "$2" "$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/t" "${3:-0}" "$pin_root" "$pin_key" "${4:-none}"
 	rm -rf "$scratch/t"
@@ -447,7 +475,8 @@ list_fails 'the list has no duplicate keys' 'a validly signed list that repeats 
 # The verifier takes its key and root from the committed pins, not from the tree it is handed.
 cp -R "$scratch/new" "$scratch/rerooted"
 cp "$scratch/key/other/cosign.pub" "$scratch/rerooted/$(jq -r '.recovery.public_key' "$scratch/rerooted/root.json")"
-jq --arg sha "$(sha256_of "$scratch/key/other/cosign.pub")" '.recovery.sha256 = $sha' "$scratch/new/root.json" >"$scratch/rerooted/root.json"
+other_key_sha=$(sha256_of "$scratch/key/other/cosign.pub")
+jq --arg sha "$other_key_sha" '.recovery.sha256 = $sha' "$scratch/new/root.json" >"$scratch/rerooted/root.json"
 ISSUED_AT=$(date +%s) COSIGN_PASSWORD='' "$ceremony" revocation-list "$scratch/key/other/cosign.key" "$scratch/rerooted" 1 "$scratch/list-rerooted" "$first" >/dev/null
 expect_fail 'trust root is the committed one' 'a list checked against a tree whose root and recovery key were swapped' \
 	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/rerooted" "$scratch/list-rerooted" 0 "$pin_root" "$pin_key" none
@@ -488,8 +517,9 @@ expect_fail 'is the key --prior-root-file pins' 'a published list under another 
 rm -rf "$scratch/prior-resigned"
 expect_fail 'hashes to --prior-root' 'a prior-root pin whose root file is another root' \
 	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$old_root" --prior-root-file "$scratch/new/root.json" --prior-recovery-key "$old_key"
+list1_sha=$(sha256_of "$scratch/list1/recovery-revocations.json")
 expect_fail 'is a trust root' 'a prior-root pin whose root file hashes right but is no trust root' \
-	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$(sha256_of "$scratch/list1/recovery-revocations.json")" --prior-root-file "$scratch/list1/recovery-revocations.json" --prior-recovery-key "$old_key"
+	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$list1_sha" --prior-root-file "$scratch/list1/recovery-revocations.json" --prior-recovery-key "$old_key"
 : >"$scratch/empty-pin"
 check_refused 'usage' 'a prior-root pin with an empty root file' \
 	"$script_dir/verify-recovery-bridge.sh" revocation-list "$scratch/new" "$scratch/list2" 1 "$pin_root" "$pin_key" "$scratch/list-rerooted" --reauthorize "$first" --prior-root "$old_root" --prior-root-file "$scratch/empty-pin" --prior-recovery-key "$old_key"
@@ -735,7 +765,8 @@ jq -e --argjson n "$(jq '.bridges | length' "$scratch/base/catalog.json")" '(.br
 cp -R "$scratch/new" "$scratch/solo"
 for digest in $(jq -r '.bridges[]' "$scratch/base/catalog.json"); do rm -rf "$scratch/solo/bridges/$digest"; done
 jq '.bridges = []' "$scratch/new/stable-policy.json" >"$scratch/solo/stable-policy.json"
-jq --arg p "$(sha256_of "$scratch/solo/stable-policy.json")" --arg a "$first" --arg b "$second" \
+solo_policy_sha=$(sha256_of "$scratch/solo/stable-policy.json")
+jq --arg p "$solo_policy_sha" --arg a "$first" --arg b "$second" \
 	'.bridges = ([$a, $b] | sort) | .stable_policy_sha256 = $p' "$scratch/new/catalog.json" >"$scratch/solo/catalog.json"
 for name in catalog stable-policy; do
 	"$COSIGN_BIN" sign-blob --yes --new-bundle-format=false --tlog-upload=false --use-signing-config=false \
@@ -769,7 +800,8 @@ rm -rf "$scratch/t"
 cp -R "$scratch/revoked" "$scratch/t"
 recovery_file=$(jq -r '.recovery.public_key' "$scratch/t/root.json")
 cp "$scratch/key/other/cosign.pub" "$scratch/t/$recovery_file"
-jq --arg sha "$(sha256_of "$scratch/t/$recovery_file")" '.recovery.sha256 = $sha' "$scratch/revoked/root.json" >"$scratch/t/root.json"
+t_recovery_sha=$(sha256_of "$scratch/t/$recovery_file")
+jq --arg sha "$t_recovery_sha" '.recovery.sha256 = $sha' "$scratch/revoked/root.json" >"$scratch/t/root.json"
 for name in metadata catalog; do
 	"$COSIGN_BIN" sign-blob --yes --new-bundle-format=false --tlog-upload=false --use-signing-config=false \
 		--key "$scratch/key/other/cosign.key" --bundle "$scratch/t/$name.sigstore.json" "$scratch/t/$name.json" >/dev/null 2>&1 </dev/null

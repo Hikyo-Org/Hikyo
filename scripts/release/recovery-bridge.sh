@@ -153,13 +153,9 @@ reauthorize() {
 	# Build beside the target and rename, so a failed signing leaves no partial tree.
 	stage "$out"
 	final=$out out=$staging
-	for path in "$trust"/*; do
-		name=$(basename "$path")
-		case "$name" in
-		metadata.json | metadata.sigstore.json | catalog.json | catalog.sigstore.json) ;;
-		*) cp -R "$trust/$name" "$out/$name" ;;
-		esac
-	done
+	# Everything, hidden files too (as revoke copies): the verifier refuses a dropped file.
+	cp -R "$trust/." "$out"
+	rm -f "$out/metadata.json" "$out/metadata.sigstore.json" "$out/catalog.json" "$out/catalog.sigstore.json"
 	mkdir -p "$out/bridges"
 	for digest in "$@"; do rm -rf "${out:?}/bridges/$digest"; done
 	recovery_id=$(jq -r '.recovery.id' "$trust/root.json")
@@ -244,8 +240,11 @@ revocation_list() {
 	[ ! -e "$out" ] || fail "$out already exists"
 	revoked=$(for digest in "$@"; do printf '%s\n' "$digest"; done | sort -u | jq -R . | jq -s .)
 	root_sha=$(sha256_of "$trust/root.json") || exit 1
+	# Converted first, like the hashes: a failure inside --arg "$(...)" would sign issued_at "".
+	issued=$(jq -nr --argjson at "${ISSUED_AT:-$(date +%s)}" '$at | todate' 2>/dev/null) || fail 'ISSUED_AT must be a Unix epoch'
+	[ -n "$issued" ] || fail 'ISSUED_AT must be a Unix epoch'
 	mkdir -p "$out"
-	jq -n --argjson sequence "$sequence" --arg issued "$(jq -nr --argjson at "${ISSUED_AT:-$(date +%s)}" '$at | todate')" --arg root "$root_sha" --argjson revoked "$revoked" \
+	jq -n --argjson sequence "$sequence" --arg issued "$issued" --arg root "$root_sha" --argjson revoked "$revoked" \
 		'{schema: "hikyo.dev/recovery-revocations/v1", sequence: $sequence, issued_at: $issued, trust_root_sha256: $root, revoked: ($revoked | map(select(. != "")))}' \
 		>"$out/recovery-revocations.json"
 	cosign_sign "$key" "$out/recovery-revocations.json" "$out/recovery-revocations.sigstore.json"
