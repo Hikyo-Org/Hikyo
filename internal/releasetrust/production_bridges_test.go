@@ -1,6 +1,7 @@
 package releasetrust_test
 
 import (
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,13 +29,26 @@ func TestProductionTrustTreeLoadsWithItsExpiryFreeLegacyBridgesInert(t *testing.
 		}
 		return raw
 	}
+	// The root names its keys: a key rotation renames the files, and this test follows it.
+	var root struct {
+		Primary struct {
+			ID        string `json:"id"`
+			PublicKey string `json:"public_key"`
+		} `json:"bootstrap_primary"`
+		Recovery struct {
+			PublicKey string `json:"public_key"`
+		} `json:"recovery"`
+	}
+	if err := json.Unmarshal(read("root.json"), &root); err != nil {
+		t.Fatal(err)
+	}
 	material := releasetrust.SnapshotMaterial{
-		PrimaryKeys: map[string][]byte{"primary-1": read("primary-1.pub")},
+		PrimaryKeys: map[string][]byte{root.Primary.ID: read(root.Primary.PublicKey)},
 		Metadata:    read("metadata.json"), MetadataSignature: read("metadata.sigstore.json"),
 		Catalog: read("catalog.json"), CatalogSignature: read("catalog.sigstore.json"),
 		StablePolicy: read("stable-policy.json"), StablePolicySignature: read("stable-policy.sigstore.json"), StableTrustedRoot: read("stable-trusted-root.json"),
 	}
-	snapshot, err := releasetrust.VerifySnapshot(releasetrust.PinnedTrust{Root: read("root.json"), RecoveryPublicKey: read("recovery-1.pub")}, material, releaseidentity.SnapshotFloor{})
+	snapshot, err := releasetrust.VerifySnapshot(releasetrust.PinnedTrust{Root: read("root.json"), RecoveryPublicKey: read(root.Recovery.PublicKey)}, material, releaseidentity.SnapshotFloor{})
 	if err != nil {
 		t.Fatalf("the committed production snapshot must load: %v", err)
 	}

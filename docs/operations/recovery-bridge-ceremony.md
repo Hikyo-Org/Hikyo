@@ -27,10 +27,16 @@ and recovery bridges need the rotated recovery-2 root" and points here. The expi
 
 1. Rotate the trust root to `recovery-2` (new offline or hardware key, new root, new
    catalog), and ship a release whose binary embeds that root.
-2. Sign the `legacy-nightly-bridge/v2` statements and the `recovery-bridge/v2` statements
+2. Rotate the stable policy so it no longer lists the expiry-free
+   `legacy-nightly-bridge/v1` digests (they leave the catalog with it). Do this before
+   step 3: each `recovery-bridge/v2` statement binds the stable policy digest of its
+   source and target releases, so a rotation after signing makes them no route and the
+   ceremony has to run again.
+3. Sign the `legacy-nightly-bridge/v2` statements and the `recovery-bridge/v2` statements
    with `recovery-2` (the steps below, with `RECOVERY_KEY` set to `recovery-2`).
-3. Publish the trust asset: the recovery-signed catalog, the bridge directories, and the
-   recovery-signed bridge revocation list (sequence 1, `recovery-revocations.json` and its
+4. Publish the trust asset: the recovery-signed catalog, the bridge directories, and the
+   recovery-signed bridge revocation list (sequence `SEQUENCE`: the published list's
+   sequence plus one, or 1 when none was published; `recovery-revocations.json` and its
    `.sigstore.json`) as assets of the `trust` release. Until it is published the check
    gets a 404 and every bridge is bounded only by its signed `not_after`.
 
@@ -391,7 +397,8 @@ way; the new statement is a new digest on the same pair, and the old one is drop
 from the catalog in the same step (a revoked or lapsed statement and its replacement
 may share a pair only while the revocation list names the old one). The committed `v1`
 digests are policy-listed, so they cannot be dropped without a policy rotation. Rotating
-the policy is an owner step (a tidy-up, not a merge or release blocker): until then the runtime
+the policy is an owner step (a tidy-up, not a merge or release blocker), done before any
+`recovery-bridge/v2` statement is signed (prerequisite step 2): until then the runtime
 loads the `v1` statements as verified but always expired, so they count in the inventory,
 every bundle still loads, and no legacy-nightly route plans through them. The rehearsal does
 not yet cover this path with a legacy statement; the generator and the verifier's age
