@@ -17,20 +17,35 @@ import (
 // object again. A service that answers not found is read again, since the
 // object may already be gone, which is the target state.
 
+// tenantPreflight is what tenantScope found at the item's placement.
+type tenantPreflight int
+
+const (
+	// tenantLive: the placement resolves and the caller holds the owner's capability.
+	tenantLive tenantPreflight = iota
+	// tenantBlocked: the placement resolves and the caller lacks the capability.
+	tenantBlocked
+	// tenantGone: the placement no longer resolves, so it holds nothing and the
+	// item is settled by settleGone.
+	tenantGone
+)
+
 // tenantScope parses an item's scope, authorizes the incident again and rejects
 // an item outside the incident's org. It also probes the owner's own capability,
 // so an operator without it gets blocked whatever way the owner's service words
-// its refusal. The owner services open their own transactions and cannot join
+// its refusal. The capability is probed only at a placement that resolves: one
+// that does not reads as not held, which is not a lost grant, so it is reported
+// as gone instead. The owner services open their own transactions and cannot join
 // this one: the incident binding is checked here, the owner's authorization again
 // inside the service, and a ledger row that moved or closed meanwhile is stale at
 // the ledger's transition.
-func (o *incidentOwners) tenantScope(ctx context.Context, actor Actor, item authz.IncidentItem, kind string, op authz.Operation) (scope domain.Scope, blocked bool, err error) {
+func (o *incidentOwners) tenantScope(ctx context.Context, actor Actor, item authz.IncidentItem, kind string, op authz.Operation) (scope domain.Scope, pre tenantPreflight, err error) {
 	if item.ObjectKind != kind {
-		return domain.Scope{}, false, domain.ErrInvalid
+		return domain.Scope{}, tenantLive, domain.ErrInvalid
 	}
 	scope, err = parseIncidentScope(item.Scope)
 	if err != nil {
-		return domain.Scope{}, false, err
+		return domain.Scope{}, tenantLive, err
 	}
 	err = tx.Write(ctx, o.s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		caller, inc, err := o.s.incidentByID(ctx, az, actor, item.IncidentID, o.s.now())
@@ -43,11 +58,38 @@ func (o *incidentOwners) tenantScope(ctx context.Context, actor Actor, item auth
 		if inc.OrgID != "" && scope.Org != inc.OrgID {
 			return domain.ErrNotFound
 		}
+		pre = tenantLive
+		if _, err := az.ResolveChain(ctx, scope); errors.Is(err, domain.ErrNotFound) {
+			pre = tenantGone
+			return nil
+		} else if err != nil {
+			return err
+		}
 		holds, err := az.CallerHolds(ctx, caller, op, scope)
-		blocked = err == nil && !holds
+		if err == nil && !holds {
+			pre = tenantBlocked
+		}
 		return err
 	})
-	return scope, blocked, err
+	return scope, pre, err
+}
+
+// instanceProbe reports whether an object exists anywhere in the instance. It
+// runs under the incident's org operation (the proof) in the probe's own read.
+type instanceProbe func(context.Context, store.ReadRepos, *authz.TxAuthorizer, authz.Proof) (bool, error)
+
+// settleGone settles an item whose placement no longer resolves, found so by the
+// preflight. The placement holds nothing, so the item is settled as for an object
+// absent from a placement that still resolves (goneFromInstance): gone from the
+// instance is confirmed, and held anywhere else stays unconfirmed (not found). A
+// refusal of the incident's org operation, at an org that no longer resolves too,
+// stays blocked.
+func (o *incidentOwners) settleGone(ctx context.Context, actor Actor, org domain.OrgID, exists instanceProbe) (IncidentOwnerResult, error) {
+	err := o.goneFromInstance(ctx, actor, org, exists)
+	if res, ok := ownerRefused(err); ok {
+		return res, nil
+	}
+	return confirm(err == nil), err
 }
 
 // ownerRefused maps an owner service's refusal for want of its capability to a
@@ -62,26 +104,20 @@ func ownerRefused(err error) (IncidentOwnerResult, bool) {
 // machineCredentialRevoke revokes one service-account credential. The item names
 // the credential; the service account is found by reading the project's.
 func (o *incidentOwners) machineCredentialRevoke(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
-	scope, blocked, err := o.tenantScope(ctx, actor, item, domain.ObjectKindMachineCredential, authz.OpCredentialRevoke)
+	scope, pre, err := o.tenantScope(ctx, actor, item, domain.ObjectKindMachineCredential, authz.OpCredentialRevoke)
 	if err != nil {
 		return OwnerUnconfirmed, err
 	}
-	if blocked {
-		// The preflight does not hold the revoke at a project that no longer
-		// resolves. That project holds no credential, so the item is settled by the
-		// instance-wide check, as for a project deleted after the preflight; a lost
-		// grant at a live project stays blocked.
-		gone, err := o.machineCredentialAtGoneProject(ctx, actor, scope, item.ObjectID)
-		if err == nil && !gone {
-			return OwnerBlocked, nil
-		}
-		if res, ok := ownerRefused(err); ok {
-			return res, nil
-		}
-		return confirm(err == nil), err
+	if pre == tenantBlocked {
+		return OwnerBlocked, nil
 	}
 	if scope.Project == "" {
 		return OwnerUnconfirmed, domain.ErrInvalid
+	}
+	if pre == tenantGone {
+		return o.settleGone(ctx, actor, scope.Org, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer, _ authz.Proof) (bool, error) {
+			return az.MachineCredentialExistsInInstance(ctx, item.ObjectID)
+		})
 	}
 	saID, live, err := o.machineCredentialState(ctx, actor, scope, item.ObjectID)
 	if err != nil {
@@ -162,39 +198,25 @@ func machineCredentialAbsent(ctx context.Context, az *authz.TxAuthorizer, id str
 	return err
 }
 
-// machineCredentialAtGoneProject reports whether the item's project no longer
-// resolves and, if so, settles the credential by the instance-wide check under the
-// incident's org operation (machineCredentialAbsent). A project that resolves is
-// not gone, and nothing is authorized there.
-func (o *incidentOwners) machineCredentialAtGoneProject(ctx context.Context, actor Actor, scope domain.Scope, id string) (gone bool, err error) {
-	err = tx.Read(ctx, o.s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
-		gone = false
-		if _, err := az.ResolveChain(ctx, scope); !errors.Is(err, domain.ErrNotFound) {
-			return err
-		}
-		gone = true
-		if _, err := o.authorizeIncidentOrg(ctx, az, actor, scope.Org); err != nil {
-			return err
-		}
-		return machineCredentialAbsent(ctx, az, id)
-	})
-	return gone, err
-}
-
 // invitationRevoke deletes one pending email invitation of the org. The revoke
 // masks a lost grant as not found, so the re-read takes the revoke's own operation:
 // a lost grant ends blocked, and only an authorized re-read confirms an invitation
 // gone from the instance.
 func (o *incidentOwners) invitationRevoke(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
-	scope, blocked, err := o.tenantScope(ctx, actor, item, domain.ObjectKindEmailInvitation, authz.OpEmailInvitationRevoke)
+	scope, pre, err := o.tenantScope(ctx, actor, item, domain.ObjectKindEmailInvitation, authz.OpEmailInvitationRevoke)
 	if err != nil {
 		return OwnerUnconfirmed, err
 	}
-	if blocked {
+	if pre == tenantBlocked {
 		return OwnerBlocked, nil
 	}
 	if scope.Org == "" || scope.Project != "" {
 		return OwnerUnconfirmed, domain.ErrInvalid
+	}
+	if pre == tenantGone {
+		return o.settleGone(ctx, actor, scope.Org, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer, _ authz.Proof) (bool, error) {
+			return az.OrgEmailInvitationExistsInInstance(ctx, item.ObjectID)
+		})
 	}
 	err = o.svc.Invites.Revoke(ctx, actor, scope.Org, item.ObjectID)
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
@@ -234,15 +256,20 @@ func (o *incidentOwners) invitationRevoke(ctx context.Context, actor Actor, item
 // scimCredentialRevoke revokes one SCIM bearer credential. The binding is read
 // from the credential itself, by id within the org.
 func (o *incidentOwners) scimCredentialRevoke(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
-	scope, blocked, err := o.tenantScope(ctx, actor, item, domain.ObjectKindSCIMCredential, authz.OpSCIMCredentialRevoke)
+	scope, pre, err := o.tenantScope(ctx, actor, item, domain.ObjectKindSCIMCredential, authz.OpSCIMCredentialRevoke)
 	if err != nil {
 		return OwnerUnconfirmed, err
 	}
-	if blocked {
+	if pre == tenantBlocked {
 		return OwnerBlocked, nil
 	}
 	if scope.Org == "" || scope.Project != "" {
 		return OwnerUnconfirmed, domain.ErrInvalid
+	}
+	if pre == tenantGone {
+		return o.settleGone(ctx, actor, scope.Org, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer, _ authz.Proof) (bool, error) {
+			return az.SCIMCredentialExistsInInstance(ctx, item.ObjectID)
+		})
 	}
 	binding, live, err := o.scimCredentialState(ctx, actor, scope.Org, item.ObjectID)
 	if err != nil {
@@ -309,23 +336,27 @@ func (o *incidentOwners) scimCredentialState(ctx context.Context, actor Actor, o
 // item is confirmed only when the lease itself reads revoked (or expired), and
 // stays open, pending or unknown, until then.
 func (o *incidentOwners) leaseRevoke(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
-	scope, blocked, err := o.tenantScope(ctx, actor, item, domain.ObjectKindLease, authz.OpLeaseRevoke)
+	scope, pre, err := o.tenantScope(ctx, actor, item, domain.ObjectKindLease, authz.OpLeaseRevoke)
 	if err != nil {
 		return OwnerUnconfirmed, err
 	}
-	if blocked {
+	if pre == tenantBlocked {
 		return OwnerBlocked, nil
 	}
 	if scope.Env == "" {
 		return OwnerUnconfirmed, domain.ErrInvalid
 	}
+	exists := func(ctx context.Context, r store.ReadRepos, _ *authz.TxAuthorizer, p authz.Proof) (bool, error) {
+		return r.Dynamic().LeaseExistsInInstance(ctx, p, item.ObjectID)
+	}
+	if pre == tenantGone {
+		return o.settleGone(ctx, actor, scope.Org, exists)
+	}
 	return revokeLeaseFlow(
 		func() (string, bool, error) {
 			state, absent, err := o.svc.Dynamic.LeaseStateIfAuthorized(ctx, actor, scope, item.ObjectID)
 			if err == nil && absent {
-				err = o.goneFromInstance(ctx, actor, scope.Org, func(ctx context.Context, r store.ReadRepos, p authz.Proof) (bool, error) {
-					return r.Dynamic().LeaseExistsInInstance(ctx, p, item.ObjectID)
-				})
+				err = o.goneFromInstance(ctx, actor, scope.Org, exists)
 			}
 			return state, absent, err
 		},
@@ -377,15 +408,21 @@ func leaseTerminal(state string) bool {
 // targetPause pauses one adapter target. The pause is reversible by the target's
 // own resume and touches no ledger, so it is the containment form for an adapter.
 func (o *incidentOwners) targetPause(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
-	scope, blocked, err := o.tenantScope(ctx, actor, item, domain.ObjectKindAdapterTarget, authz.OpAdapterConfigure)
+	scope, pre, err := o.tenantScope(ctx, actor, item, domain.ObjectKindAdapterTarget, authz.OpAdapterConfigure)
 	if err != nil {
 		return OwnerUnconfirmed, err
 	}
-	if blocked {
+	if pre == tenantBlocked {
 		return OwnerBlocked, nil
 	}
 	if scope.Project == "" || scope.Env != "" {
 		return OwnerUnconfirmed, domain.ErrInvalid
+	}
+	exists := func(ctx context.Context, r store.ReadRepos, _ *authz.TxAuthorizer, p authz.Proof) (bool, error) {
+		return r.Adapters().TargetExistsInInstance(ctx, p, item.ObjectID)
+	}
+	if pre == tenantGone {
+		return o.settleGone(ctx, actor, scope.Org, exists)
 	}
 	return pauseTargetFlow(
 		func() (bool, error) {
@@ -395,9 +432,7 @@ func (o *incidentOwners) targetPause(ctx context.Context, actor Actor, item auth
 		func() (bool, error) {
 			absent, err := o.svc.Adapters.TargetAbsentIfAuthorized(ctx, actor, scope, item.ObjectID)
 			if err == nil && absent {
-				err = o.goneFromInstance(ctx, actor, scope.Org, func(ctx context.Context, r store.ReadRepos, p authz.Proof) (bool, error) {
-					return r.Adapters().TargetExistsInInstance(ctx, p, item.ObjectID)
-				})
+				err = o.goneFromInstance(ctx, actor, scope.Org, exists)
 			}
 			return absent, err
 		},
@@ -409,13 +444,13 @@ func (o *incidentOwners) targetPause(ctx context.Context, actor Actor, item auth
 // else (another project or another org), it is outside the item and stays live
 // (ErrNotFound). The probe runs under the incident's own org operation, so a
 // refusal is ErrUnauthorized.
-func (o *incidentOwners) goneFromInstance(ctx context.Context, actor Actor, org domain.OrgID, exists func(context.Context, store.ReadRepos, authz.Proof) (bool, error)) error {
+func (o *incidentOwners) goneFromInstance(ctx context.Context, actor Actor, org domain.OrgID, exists instanceProbe) error {
 	return tx.Read(ctx, o.s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
 		proof, err := o.authorizeIncidentOrg(ctx, az, actor, org)
 		if err != nil {
 			return err
 		}
-		elsewhere, err := exists(ctx, r, proof)
+		elsewhere, err := exists(ctx, r, az, proof)
 		if err == nil && elsewhere {
 			err = domain.ErrNotFound
 		}

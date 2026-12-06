@@ -1319,6 +1319,97 @@ func TestIncidentMachineCredentialOwnerSettlesAProjectDeletedBeforeThePreflight(
 	}
 }
 
+// A lease and an adapter target whose project was deleted before the owner's
+// preflight. A placement that no longer resolves holds nothing, so the owners settle
+// the item by the instance-wide check under the incident's org operation, as for an
+// object deleted after the preflight: gone from the instance is confirmed, and an
+// object now placed in another project is held elsewhere and stays unconfirmed (not
+// found) and untouched. The org operation is held, so neither records a denial. A
+// lost grant at a live placement stays blocked (TestIncidentOwnerLease,
+// TestIncidentOwnerAdapterTargetPause).
+func TestIncidentLeaseAndTargetOwnersSettleAProjectDeletedBeforeThePreflight(t *testing.T) {
+	const dropPlacement = `DELETE FROM dynamic_providers WHERE id='dpr_it_gone'; DELETE FROM adapters WHERE id='adp_it_gone'; DELETE FROM environments WHERE id='env_it_gone'; DELETE FROM projects WHERE id='prj_it_gone'`
+	for _, tc := range []struct {
+		name    string
+		change  string
+		want    service.IncidentOwnerResult
+		wantErr error
+	}{
+		{"gone", `DELETE FROM dynamic_leases WHERE id='lse_it_gone'; DELETE FROM adapter_targets WHERE id='tgt_it_gone'; ` + dropPlacement, service.OwnerConfirmed, nil},
+		{"elsewhere", `UPDATE dynamic_leases SET project_id='prj_a1', environment_id='env_a1', provider_id='dpr_it_a1' WHERE id='lse_it_gone'; ` +
+			`UPDATE adapter_targets SET project_id='prj_a1', environment_id='env_a1', adapter_id='adp_it_a1' WHERE id='tgt_it_gone'; ` + dropPlacement, service.OwnerUnconfirmed, domain.ErrNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			forEngines(t, func(t *testing.T, db *store.DB) {
+				w := newIncidentWorld(t, db)
+				w.realOwners()
+				seedIncidentLeases(t, db)
+				execRaw(t, db, `INSERT INTO projects (id, org_id, name, created_at) VALUES ('prj_it_gone', 'org_a', 'it-gone', `+ts+`)`)
+				execRaw(t, db, `INSERT INTO environments (id, org_id, project_id, name, note, created_at, display_order) VALUES ('env_it_gone', 'org_a', 'prj_it_gone', 'prod', '', `+ts+`, 0)`)
+				execRaw(t, db, `INSERT INTO dynamic_providers (id,org_id,project_id,kind,origin,tls_mode,grant_role,authority_principal_id,state,created_at) VALUES ('dpr_it_gone','org_a','prj_it_gone','postgres','postgres://dpr_it_gone.example/db','verify-full','reader','usr_alice','active',`+ts+`)`)
+				execRaw(t, db, `INSERT INTO dynamic_leases (id,org_id,project_id,environment_id,provider_id,principal_id,principal_class,provider_handle,state,max_ttl_seconds,last_transition_at,next_attempt_at,created_at) VALUES ('lse_it_gone','org_a','prj_it_gone','env_it_gone','dpr_it_gone','mch_a1','automation','h_lse_it_gone','active',3600,`+ts+`,`+ts+`,`+ts+`)`)
+				execRaw(t, db, `INSERT INTO adapters (id,org_id,project_id,provider,origin,authority_principal_id,state,created_at) VALUES ('adp_it_gone','org_a','prj_it_gone','forgejo','https://git-gone.example','usr_alice','active',`+ts+`)`)
+				execRaw(t, db, `INSERT INTO adapters (id,org_id,project_id,provider,origin,authority_principal_id,state,created_at) VALUES ('adp_it_a1','org_a','prj_a1','forgejo','https://git-a1.example','usr_alice','active',`+ts+`)`)
+				execRaw(t, db, `INSERT INTO adapter_targets (id,org_id,project_id,environment_id,adapter_id,destination_kind,destination_owner,destination_name,destination_id,name_prefix,generation,state,sync_status,created_at) VALUES ('tgt_it_gone','org_a','prj_it_gone','env_it_gone','adp_it_gone','repository','acme','gone',42,'',1,'active','converged',`+ts+`)`)
+				inc := w.openOrg(t, incResponder)
+				execRaw(t, db, tc.change)
+				denials := grantDenials(t, db)
+				res, err := w.callOwnerErr(t, incResponder, inc, domain.OwnerLeaseRevoke, domain.ObjectKindLease, "lse_it_gone", "org_a/prj_it_gone/env_it_gone")
+				if res != tc.want || !errors.Is(err, tc.wantErr) {
+					t.Errorf("a lease whose project was deleted before the preflight = %v, %v; want %v, %v", res, err, tc.want, tc.wantErr)
+				}
+				res, err = w.callOwnerErr(t, incResponder, inc, domain.OwnerAdapterTargetPause, domain.ObjectKindAdapterTarget, "tgt_it_gone", "org_a/prj_it_gone")
+				if res != tc.want || !errors.Is(err, tc.wantErr) {
+					t.Errorf("a target whose project was deleted before the preflight = %v, %v; want %v, %v", res, err, tc.want, tc.wantErr)
+				}
+				if n := grantDenials(t, db) - denials; n != 0 {
+					t.Errorf("grant.denied events = %d, want 0", n)
+				}
+				if tc.name == "elsewhere" {
+					if got := queryString(t, db, `SELECT state FROM dynamic_leases WHERE id='lse_it_gone'`); got != "active" {
+						t.Errorf("a lease held elsewhere changed: %s", got)
+					}
+					if n := queryInt(t, db, `SELECT COUNT(*) FROM adapter_targets WHERE id='tgt_it_gone' AND paused_at IS NULL`); n != 1 {
+						t.Errorf("a target held elsewhere was paused")
+					}
+				}
+			})
+		})
+	}
+}
+
+// A tenant item whose whole org no longer resolves, on an instance-scope account
+// incident. The owners settle a placement that no longer resolves only after
+// authorizing the incident's org operation at the item's org, which cannot be
+// authorized at an org that does not resolve, so every tenant owner leaves the item
+// blocked rather than confirming an id it holds no authority over.
+func TestIncidentTenantOwnersBlockAnItemWhoseOrgIsGone(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_it_gone_b', '`+string(incTarget)+`', 'read', 'org_b', `+ts+`)`)
+		v, err := w.svc.Open(t.Context(), w.as(incInstance), service.IncidentTarget{Kind: domain.IncidentScopeAccount, Principal: incTarget})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Incident.OrgID != "" {
+			t.Fatalf("incident org = %q, want an instance-scope incident", v.Incident.OrgID)
+		}
+		for _, c := range []struct{ owner, kind, id, scope string }{
+			{domain.OwnerLeaseRevoke, domain.ObjectKindLease, "lse_it_none", "org_it_gone/prj_it_gone/env_it_gone"},
+			{domain.OwnerAdapterTargetPause, domain.ObjectKindAdapterTarget, "tgt_it_none", "org_it_gone/prj_it_gone"},
+			{domain.OwnerMachineCredential, domain.ObjectKindMachineCredential, "mcr_it_none", "org_it_gone/prj_it_gone"},
+			{domain.OwnerEmailInvitation, domain.ObjectKindEmailInvitation, "inv_it_none", "org_it_gone"},
+			{domain.OwnerSCIMCredential, domain.ObjectKindSCIMCredential, "scc_it_none", "org_it_gone"},
+		} {
+			res, err := w.callOwnerErr(t, incInstance, v.Incident.ID, c.owner, c.kind, c.id, c.scope)
+			if res != service.OwnerBlocked || err != nil {
+				t.Errorf("%s at a deleted org = %v, %v; want blocked", c.owner, res, err)
+			}
+		}
+	})
+}
+
 // loseGrantOn installs a trigger that deletes one org_a grant of the principal in
 // the same transaction as the named row change, so the grant is lost exactly
 // between an owner's mutation and its confirming read, on both engines and with no
