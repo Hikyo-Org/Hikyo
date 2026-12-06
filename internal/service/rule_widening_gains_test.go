@@ -107,7 +107,8 @@ func TestMergeGainsIndexesManyMovedKeys(t *testing.T) {
 	// Project gains sort first, each run by selector.
 	for i := range n {
 		project, env := merged[i], merged[n+i]
-		if len(project.Envs) != 0 || !slices.Equal(env.Envs, []domain.EnvID{"env_a", "env_b"}) || project.Keys.selector() != env.Keys.selector() {
+		want := (&WideningKeys{Project: "prj", Mode: domain.AxisOnly, Items: []domain.RuleKeyItem{{KeyID: fmt.Sprintf("key_%05d", i)}}}).selector()
+		if len(project.Envs) != 0 || !slices.Equal(env.Envs, []domain.EnvID{"env_a", "env_b"}) || project.Keys.selector() != want || env.Keys.selector() != want {
 			t.Fatalf("entries %d and %d = %+v, %+v", i, n+i, project, env)
 		}
 	}

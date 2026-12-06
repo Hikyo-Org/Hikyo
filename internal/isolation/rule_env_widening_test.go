@@ -270,10 +270,9 @@ func TestEnvironmentNamesWidenRules(t *testing.T) {
 			_, err := envs.CreateConfirming(ctx, service.LocalPrincipal(envMgr), project, "prod", nil, nil)
 			// The new environment's id rolls back with the refusal, so the
 			// gain names it too.
-			for _, g := range refusedFor(t, err, envOnly).Gains {
-				if len(g.Envs) != 1 || g.EnvNames[g.Envs[0]] != "prod" {
-					t.Fatalf("create refusal gain %+v, want it naming the new environment prod", g)
-				}
+			if gains := refusedFor(t, err, envOnly).Gains; len(gains) != 1 || gains[0].Principal != envOnly || gains[0].Capability != domain.CapRead ||
+				len(gains[0].Envs) != 1 || gains[0].EnvNames[gains[0].Envs[0]] != "prod" {
+				t.Fatalf("create refusal gains %+v, want one read gain for %s naming the new environment prod", gains, envOnly)
 			}
 			_, err = envs.CreateConfirming(ctx, service.LocalPrincipal(envMgr), project, "prod", nil, []domain.PrincipalID{envOnly, envExcpt})
 			_ = refusedFor(t, err, envOnly)
@@ -1557,10 +1556,19 @@ func TestDefinitionsApplyIndependentWidenings(t *testing.T) {
 				t.Fatalf("unconfirmed apply = %v, want a plan refusal", err)
 			}
 			moved := []domain.RuleKeyItem{{KeyID: f.key}}
+			movers := 0
 			for _, g := range widening.Gains {
-				if g.Principal == mover && (g.Keys == nil || g.Keys.Mode != domain.AxisOnly || !slices.Equal(g.Keys.Items, moved)) {
+				if g.Principal != mover {
+					continue
+				}
+				movers++
+				if g.Keys == nil || g.Keys.Mode != domain.AxisOnly || !slices.Equal(g.Keys.Items, moved) {
 					t.Fatalf("mover gain %+v, want it over the moved key %s alone", g, f.key)
 				}
+			}
+			// One over the project and one over its environments.
+			if movers != 2 {
+				t.Fatalf("plan refusal gains %+v: %d for %s, want 2", widening.Gains, movers, mover)
 			}
 			planRefused(t, f, plan, mover, excepting)
 		})
@@ -2028,8 +2036,8 @@ func TestEnvironmentRenameConfirmNeedsSteppedUpInstanceAuthority(t *testing.T) {
 		if _, err := envs.RenameConfirming(ctx, caller, prod, "x", nil, nil); !errors.As(err, &widening) || widening.Count != 1 || len(widening.Principals) != 0 || len(widening.Gains) != 0 {
 			t.Fatalf("rename before the step-up = %v, want a refusal giving only the count", err)
 		}
-		if _, err := envs.RenameConfirming(ctx, caller, prod, "x", nil, []domain.PrincipalID{holder}); !errors.As(err, &widening) {
-			t.Fatalf("confirmed rename before the step-up = %v, want the widening refusal", err)
+		if _, err := envs.RenameConfirming(ctx, caller, prod, "x", nil, []domain.PrincipalID{holder}); !errors.As(err, &widening) || widening.Count != 1 || len(widening.Principals) != 0 || len(widening.Gains) != 0 {
+			t.Fatalf("confirmed rename before the step-up = %v, want a refusal giving only the count", err)
 		}
 		if n := confirmations(); n != 0 {
 			t.Fatalf("confirmations before the step-up = %d, want 0", n)

@@ -234,5 +234,9 @@ func TestRuleWireWideningNamesKeySelector(t *testing.T) {
 			*edit.Keys.Items[0].Folder != folder || edit.Keys.Items[0].Key != nil {
 			t.Fatalf("edit gainer = %s, want the new environment over folder db only", raw)
 		}
+		// Its id rolled back, so the refusal names it for the confirmation.
+		if edit.EnvironmentNames == nil || (*edit.EnvironmentNames)[string(edit.Environments[0])] != "qa" {
+			t.Fatalf("edit gainer = %s, want its environment named qa", raw)
+		}
 	})
 }

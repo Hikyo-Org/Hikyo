@@ -168,8 +168,16 @@ func envNamesMigrationPostgres(t *testing.T) envMigrationDB {
 	return envMigrationDB{
 		cfg:  cfg,
 		exec: func(s string) error { _, err := conn.Exec(ctx, s); return err },
+		// The scratch database is this role's own, so it drops the item's
+		// environment key rather than needing session_replication_role,
+		// which a role that may only create databases cannot set. Migration
+		// 104 drops env_id, and the key with it.
 		unchecked: func(s string) error {
-			_, err := conn.Exec(ctx, "BEGIN; SET LOCAL session_replication_role = replica; "+s+"; COMMIT")
+			_, err := conn.Exec(ctx, `DO $$ DECLARE c text; BEGIN
+				SELECT conname INTO STRICT c FROM pg_constraint
+				WHERE conrelid = 'rule_items'::regclass AND confrelid = 'environments'::regclass AND contype = 'f';
+				EXECUTE format('ALTER TABLE rule_items DROP CONSTRAINT %I', c);
+			END $$; `+s)
 			return err
 		},
 		count: func(s string) int {
@@ -966,12 +974,18 @@ func testRuleEnvNamesMigrationKeepsDelegatedRevoke(t *testing.T, cfg store.Confi
 	if err := svc.Revoke(ctx, service.LocalPrincipal("usr_rvadmin"), "org_rv", "rul_rvorph"); err != nil {
 		t.Fatalf("revoke the faulted rul_rvorph by the manager of its project: %v (migrated rows %q)", err, migrated)
 	}
+	if ruleCount(t, db, "rul_rvorph") != 0 {
+		t.Fatal("a successful revoke left the faulted rul_rvorph")
+	}
 	for _, id := range ids {
 		if id == "rul_rvorph" {
 			continue
 		}
 		if err := svc.Revoke(ctx, service.LocalPrincipal("usr_rvmgr"), "org_rv", id); err != nil {
 			t.Fatalf("revoke migrated rule %s by the manager of its environments: %v (migrated rows %q)", id, err, migrated)
+		}
+		if ruleCount(t, db, id) != 0 {
+			t.Fatalf("a successful revoke left migrated rule %s", id)
 		}
 	}
 }

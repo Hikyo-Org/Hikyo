@@ -427,7 +427,7 @@ describe('reach and saving', () => {
     expect(reach(world, disabled, 'read', PAY, PROD, undefined)).toEqual({ hit: false });
     expect(state(world, IDS.chen, 'read', PROD)).toBe('no');
     const prod = { value: 'prod', label: 'prod', scope: { kind: 'environment', org: IDS.org, project: PAY, environment: PROD }, level: 'environment', group: '', isProtected: null } as const;
-    expect(ruleHolders(world, 'read', prod)).not.toContain(IDS.chen);
+    expect(ruleHolders(world, 'read', prod)).toEqual([]);
     expect(reachOf(world, disabled)).toMatchObject({ environments: 0, keys: 0, secrets: 0, protectedEnvs: 0, grows: null });
     // The same rule working reaches every environment.
     const { fault: _, ...working } = disabled;
