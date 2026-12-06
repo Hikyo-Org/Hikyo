@@ -103,7 +103,7 @@ func composeRenderLocked(ctx context.Context, ios IO, stack *composeStack, lock 
 		return false, stack, failf(runtimeExit(err), "compose render: recover: %v", err)
 	}
 	// 2. Flush-before-fetch.
-	if err := stack.flushOffline(ctx); err != nil {
+	if err := stack.flushOffline(ctx, ios); err != nil {
 		moved, offlineErr := stack.renderOffline(ctx, ios, lock, keys, snapshotBinding, err)
 		return moved, stack, offlineErr
 	}

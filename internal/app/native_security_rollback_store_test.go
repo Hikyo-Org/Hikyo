@@ -1,6 +1,8 @@
 package app
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/securitydeployment"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
@@ -101,7 +104,7 @@ func TestNativeRollbackRefusesAnythingButTheSnapshotsOwnRows(t *testing.T) {
 	}{
 		{name: "row of another backup", basis: func(b *upgrade.RollbackBasis) { b.BackupID = string(releaseidentity.Hash([]byte("another backup"))) }},
 		{name: "past the final gate: healthy at the target", mutate: func(f *rollbackFixture, s *upgrade.State) {
-			s.Maintenance, s.Pending.Phase, s.Applied = false, upgrade.Healthy, upgrade.Source{Release: s.Pending.Target}
+			crossGate(s)
 		}},
 		{name: "another instance", basis: func(b *upgrade.RollbackBasis) { b.Instance = "another-instance" }},
 		{name: "another restore epoch", basis: func(b *upgrade.RollbackBasis) { b.RestoreEpoch++ }},
@@ -125,6 +128,110 @@ func TestNativeRollbackRefusesAnythingButTheSnapshotsOwnRows(t *testing.T) {
 				t.Fatalf("a refusal replaced the database: %q", ids)
 			}
 		})
+	}
+}
+
+// crossGate makes the live row the target's own, healthy and past its final gate.
+func crossGate(s *upgrade.State) {
+	s.Maintenance, s.Pending.Phase, s.Applied = false, upgrade.Healthy, upgrade.Source{Release: s.Pending.Target}
+}
+
+// The one-shot says so whatever the journal got to write, and only for this journal's own target.
+func TestRollbackSecurityImageReportsATargetPastItsFinalGate(t *testing.T) {
+	for _, test := range []struct {
+		phase      string
+		journal    func(*automaticJournal)
+		row        func(*upgrade.State)
+		pastGate   bool
+		manifest   releaseidentity.Digest
+		unreadable bool
+	}{
+		{phase: "complete", row: crossGate, pastGate: true},
+		{phase: "hop-healthy", row: crossGate, pastGate: true},
+		{phase: "schema-applied", row: crossGate, pastGate: true},
+		{phase: "write-intent", row: crossGate, pastGate: true},
+		// Health failed or a restore is under way: this is not a target that can simply start again.
+		{phase: "restore-required", row: crossGate},
+		{phase: "rolling-back", row: crossGate},
+		{phase: "schema-applied"},
+		{phase: "complete"},
+		{phase: "schema-applied", row: crossGate, journal: func(j *automaticJournal) { j.Instance = "another-instance" }},
+		{phase: "schema-applied", row: crossGate, journal: func(j *automaticJournal) { j.Route = releaseidentity.Hash([]byte("another route")) }},
+		{phase: "complete", row: crossGate, manifest: releaseidentity.Hash([]byte("another manifest"))},
+		// Unread, a complete journal is not proof that there is nothing to undo.
+		{phase: "complete", row: crossGate, unreadable: true},
+	} {
+		t.Run(test.phase, func(t *testing.T) {
+			f := newRollbackFixture(t, store.EngineSQLite)
+			f.moveOn(t, test.row)
+			manifest, err := f.plan.SourceManifest(f.cfg.Engine)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg := &config.Config{AutoMigrate: true, Store: config.Datastore{Engine: config.Engine(f.cfg.Engine), Path: f.cfg.Path}}
+			cfg.Upgrade.Unattended, cfg.Upgrade.StateDirectory = true, t.TempDir()
+			directory := filepath.Join(cfg.Upgrade.StateDirectory, "unattended")
+			if err := os.Mkdir(directory, 0700); err != nil {
+				t.Fatal(err)
+			}
+			journal := &automaticJournal{Format: containerJournalFormat, Phase: test.phase, Target: f.plan.Target(), Instance: f.basis.Instance, Route: f.plan.Digest(),
+				Source:  upgradecompat.InstalledSource{Identity: f.plan.Source(), Migrations: manifest, SchemaSHA256: f.plan.SourceSchemaDigest()},
+				Runtime: hostupgrade.RuntimeEvidence{BundleDirectory: directory}}
+			if test.phase == "rolling-back" {
+				journal.RollbackDatabase = "database"
+			}
+			if test.journal != nil {
+				test.journal(journal)
+			}
+			path := filepath.Join(directory, "operation.json")
+			if err := writeAutomaticJournal(path, journal); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.unreadable {
+				cfg.Store.Path = filepath.Join(t.TempDir(), "absent.db")
+			}
+			report, err := rollbackSecurityImage(t.Context(), cfg, cmp.Or(test.manifest, f.plan.Target().ManifestSHA256))
+			if test.unreadable && (err == nil || report.Result != "") {
+				t.Fatalf("an unread row was reported as %+v", report)
+			}
+			if (report.Result == securitydeployment.RollbackPastFinalGate) != test.pastGate || (test.pastGate && err != nil) {
+				t.Fatalf("report=%+v err=%v", report, err)
+			}
+			after, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(before, after) || orgIDs(t, f.cfg) != "org_after,org_drill," {
+				t.Fatalf("the report changed the journal or the data: %v", err)
+			}
+		})
+	}
+}
+
+func TestPassedFinalGateNeedsEveryCondition(t *testing.T) {
+	f := newRollbackFixture(t, store.EngineSQLite)
+	f.moveOn(t, crossGate)
+	journal := &automaticJournal{Target: f.plan.Target(), Instance: f.basis.Instance, Route: f.plan.Digest()}
+	for name, change := range map[string]func(*upgrade.State){
+		"":              func(*upgrade.State) {},
+		"no operation":  func(s *upgrade.State) { s.Pending = nil },
+		"invalidated":   func(s *upgrade.State) { s.Pending.Invalidated = true },
+		"not healthy":   func(s *upgrade.State) { s.Pending.Phase = upgrade.BackupPreparing },
+		"maintenance":   func(s *upgrade.State) { s.Maintenance = true },
+		"recovery":      func(s *upgrade.State) { s.Pending.Kind = "recovery" },
+		"another route": func(s *upgrade.State) { s.Pending.RouteDigest = releaseidentity.Hash([]byte("x")) },
+		"instance":      func(s *upgrade.State) { s.InstanceID = "another" },
+		"release":       func(s *upgrade.State) { s.Applied = f.plan.Source() },
+	} {
+		state, err := upgrade.InspectControl(t.Context(), f.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change(&state)
+		if got := journal.passedFinalGate(state); got != (name == "") {
+			t.Fatalf("%q: passed=%t", name, got)
+		}
 	}
 }
 

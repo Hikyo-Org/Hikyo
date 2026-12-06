@@ -48,10 +48,14 @@ func newPairingIdentity(cfg *config.Config, certificate *managedCertificate, fet
 			return override, nil
 		}
 		u, _ := url.Parse(origin) // canonical HTTPS origin checked above
+		host, err := remotefetch.ASCIIHost(u.Hostname())
+		if err != nil {
+			return "", service.ErrPairingTLSConfiguration
+		}
 		now := time.Now()
 		var trusted []*x509.Certificate
 		for _, leaf := range nativeLeaves {
-			if !now.Before(leaf.NotBefore) && now.Before(leaf.NotAfter) && leaf.VerifyHostname(u.Hostname()) == nil {
+			if !now.Before(leaf.NotBefore) && now.Before(leaf.NotAfter) && leaf.VerifyHostname(host) == nil {
 				trusted = append(trusted, leaf)
 			}
 		}

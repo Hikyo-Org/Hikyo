@@ -192,7 +192,10 @@ executed successfully. Use `--instance-scope` for that scope.
 These ceremonies each need `--yes` to proceed:
 
 - `hikyo rotate-token-key --yes` creates a new token key; clients need one full
-  fetch and there is no restart wave.
+  fetch and there is no restart wave. Offline audit records that clients have not
+  uploaded yet will be refused. Current clients keep them locally and continue;
+  older clients cannot fetch until upgraded. If you can, let clients reconnect
+  first.
 - `hikyo rotate-scanning-key --yes` creates a new scanning key and drops every
   dismissal.
 - `hikyo rotate-master-key --yes` creates a new master key and re-wraps every
@@ -348,6 +351,15 @@ not spell out.
 - **Temporary access.** `access request emergency` defaults `--duration` to 1h,
   capped by the policy's `--max-duration`. See
   [Identity and access](/docs/identity-and-access/#temporary-access).
+- **Access rules.** `access rule add` selects environments by name with the
+  repeatable `--only-env-name` or `--except-env-name`, matched in every project
+  the rule covers, including with `--all-projects`. `--only-env` and
+  `--except-env` take environment ids, whose names become the rule's; the two
+  spellings do not mix. `access rule list` shows a name as `name:N` and a rule
+  the upgrade disabled as `disabled: <reason>`. `env create`, `env rename`
+  and `env delete` take `--confirm-widening <principal>`, repeated, to confirm
+  a change that gives those principals access through their rules. See
+  [Identity and access](/docs/identity-and-access/#access-rules).
 - **Restores.** `instance-config apply` takes
   `--confirm-restored-credentials` (adopt refuses it) to confirm you reviewed the restored
   credentials and reconciled access grants after a restore.
@@ -494,7 +506,9 @@ The CLI exits `7` and prints the value on stderr, for example
 
 Machine `values export` reads are idempotent, so the CLI re-sends a throttled
 one after the advertised wait, at most twice and never waiting more than 60
-seconds in total. A longer wait is reported at once instead of slept.
+seconds in total. A longer wait is reported at once instead of slept. Uploads of
+offline audit records in `run`, `compose` and `file-sync` follow the same rule,
+with the 60 seconds counted per upload of at most 60 records.
 
 Paths that verify a presented credential with expensive work (password login,
 recovery, and OIDC federation tokens presented by CI jobs and workloads) share

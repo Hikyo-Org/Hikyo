@@ -7,18 +7,15 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Hikyo-Org/hikyo/internal/testutil/socketdir"
 )
 
 func TestUnixControlRefusesSubmissionAndPreservesHistoricalOutcomes(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "hikyo-updater-test-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	dir := socketdir.New(t)
 	socket := filepath.Join(dir, "updater.sock")
 	journal := &Journal{Path: filepath.Join(dir, "state.json")}
 	control := &ControlServer{Journal: journal}

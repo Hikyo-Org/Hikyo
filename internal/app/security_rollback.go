@@ -60,6 +60,19 @@ func rollbackSecurityImage(ctx context.Context, cfg *config.Config, expected rel
 	if journal != nil && journal.Format != containerJournalFormat {
 		return report, errors.New("a container rollback refuses a journal of another deployment kind")
 	}
+	if journal != nil && journal.Target.ManifestSHA256 == expected && journal.restartsPastFinalGate() {
+		// Before the journal's own answer: a target that finished in the moment before the stop says
+		// "complete", and the source would refuse its row. Unread, "complete" is not proof of nothing to undo;
+		// the other phases read the row again below.
+		state, err := upgrade.InspectControl(ctx, securityDatabase(cfg))
+		if err != nil && journal.Phase == "complete" {
+			return report, err
+		}
+		if err == nil && journal.passedFinalGate(state) {
+			report.Result, report.Reason = securitydeployment.RollbackPastFinalGate, "the target passed its final gate before it was stopped; nothing was restored"
+			return report, nil
+		}
+	}
 	if journal != nil && journal.Phase == "preparing" && journal.Aborted == rolledBackAborted {
 		if journal.Target.ManifestSHA256 != expected {
 			return report, errors.New("journaled target differs from the selected manifest")
@@ -120,6 +133,22 @@ type securityRollbackRun struct {
 	// beforeRelease runs, once the live database is the fenced source, just before the
 	// journal is rewritten to a state the source accepts. Native reinstalls the source here.
 	beforeRelease func(context.Context) error
+}
+
+// passedFinalGate is whether the row is this journal's own target past its final gate: it may have served.
+func (j *automaticJournal) passedFinalGate(state upgrade.State) bool {
+	return state.Pending != nil && !state.Pending.Invalidated && state.Pending.Phase == upgrade.Healthy && !state.Maintenance &&
+		state.Pending.Kind == upgrade.UpgradeOperation && state.Pending.RouteDigest == j.Route && state.InstanceID == j.Instance && state.Applied == (releaseidentity.Source{Release: j.Target})
+}
+
+// restartsPastFinalGate is whether the target boots again from this journal. At "restore-required" its
+// health had failed and it refuses; the earlier phases are before any write.
+func (j *automaticJournal) restartsPastFinalGate() bool {
+	switch j.Phase {
+	case "write-intent", "schema-applied", "hop-healthy", "complete":
+		return true
+	}
+	return false
 }
 
 // namesBackup is whether the journal still points at the evidence and ciphertext a rollback restores from.

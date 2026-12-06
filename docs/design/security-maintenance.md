@@ -309,7 +309,7 @@ return to the snapshot's, which the source's own boot requires; floors retained 
    if it is unavailable. The journal moves to `rolling-back`, recording the database identity, only
    after a readable row passed rule 2 in this run. A run that cannot read the row changes nothing
    and stays pinned. A crash resumes the rollback, and a target that restarts refuses at
-   `rolling-back`. The command does nothing when the journal is absent or still at `preparing`. An untouched source under a
+   `rolling-back`. The command does nothing when the journal is absent or still at `preparing`, and only reports when the target has passed the final gate. An untouched source under a
    later journal phase restores nothing but leaves through the same exit: it deletes the attestation and
    rewrites the journal to `preparing` with `aborted` set.
 3. It restores and verifies, deletes the attestation and its signature, then rewrites the journal
@@ -321,7 +321,8 @@ return to the snapshot's, which the source's own boot requires; floors retained 
    lift a fence exists.
 4. If the one-shot cannot start or fails, the owner still writes the source back. The source image's
    gate is the authority: if the journal is past `preparing` it refuses, and the instance stays
-   pinned, as a protection gap with the exact command.
+   pinned, as a protection gap with the exact command. The exception is a one-shot that reports
+   `past-final-gate`: the owner writes the target back, as described below.
 
 **Restoring live.** SQLite: the archive's database is staged beside the live file. Holding only the
 lock file, with no connection open, the live file, then its `-wal` and `-shm`, are removed in that
@@ -359,14 +360,31 @@ durable `rolling_back` marker to the deployment journal once the target is prove
 one-shot starts. They read the row first: Compose through a one-off container of the installed image, Kubernetes through a short stage Pod
 of the source image on the journaled node (it reads with `inspect --control-row` and is deleted by its
 UID), and they prove no gate was crossed unless the row is `healthy` at another release or belongs to another
-installation. A row that cannot be read proves it only under the marker, which is what a crash while the
+installation. The one exception, finishing an interrupted restart, is described below. A row that cannot be read proves it only under the marker, which is what a crash while the
 database is absent leaves, only while the journal is still `applying`, and only while the workload does not run
 the target, whatever reference started it (Kubernetes compares the Pods' runtime image IDs by digest; Compose
 refuses unless every live container's image resolves through its RepoDigests to the journaled source, as
 observation resolves it, since its reference may be a tag and its image ID differs between storage drivers): the marker vouches for
 the stop it recorded, and a target running again was started by a person who may have taken it through the
-gate. Otherwise it stays pinned, and so does ECS, which has no rollback. A target that crosses the gate between the read and the stop is stopped,
-and rule 2 then refuses the restore with the target down. That race is accepted and marked in the code.
+gate. Otherwise it stays pinned, and so does ECS, which has no rollback.
+
+A target can still cross the gate between that read and the stop. Nothing is restored: the stopped target is
+started again instead of the source, which would refuse its row. On Compose and Kubernetes the one-shot
+reports `past-final-gate` when the row is `healthy` without `maintenance` at the journal's own target and
+instance. The owner withdraws the `rolling_back` marker and writes the target back, and does so even if the marker
+cannot be saved, because the service would otherwise stay down and the one-shot reads the row again. Native reads the same row
+after its stop, starts the verified target binary, and completes the host journal. The operation stays pinned
+for that run, and the next run completes it once the target is observed healthy. On Compose and Kubernetes a
+coordinator killed between saving the marker and withdrawing it is finished by a later run: the marker is still set, the row is
+`healthy` at the journal's own target and no target runs, so the one-shot runs again, restores nothing and
+the target starts. A target that does not start again, whose row cannot be read, or whose journal says
+`restore-required` stays pinned for a person, and so does a failure after the stop but before the marker is saved, a kill after it is withdrawn, or, on native, a
+stop of the coordinator before the host journal is complete, which kills the target's own rollback process;
+a kill can do the same.
+A target stopped just after it became healthy is not recorded as `restore-required`, and a `complete`
+journal whose row cannot be read is an error, not `not-needed`. The interruption itself is accepted and
+marked in the code.
+
 A restore that stops nothing, because the source is serving untouched, releases the pin without
 counting as a disruption.
 
@@ -416,6 +434,7 @@ minutes.
 | Rollback cannot finish, such as a lost archive or a full disk | Pinned, protection gap, exact command. **Down until someone acts** |
 | Source does not boot after a good restore | Pinned with `maintenance` set. **Down until someone acts** |
 | Target passed the final gate and then fails or misbehaves, even if it never served | **No automatic rollback.** It may have served, and going back could drop accepted writes and return revoked credentials. Fixed forward: withdraw it and publish a fix, or an operator's `restore run`. Staged rollout limits how many installations take it |
+| Target passed the final gate in the moment before the deadline's stop | Nothing is restored. The target is started again, and the next run completes the update. A target that does not start again stays pinned |
 | Legacy-genesis archive, which has no control row | Pinned. The recipes do not create these |
 | ECS | Stays pinned. ECS has no restore and is not advertised until real AWS acceptance |
 

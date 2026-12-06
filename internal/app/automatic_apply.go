@@ -129,14 +129,14 @@ func applyAutomaticRoute(ctx context.Context, host automaticApplyHost, database 
 		final := index == len(steps)-1
 		fmt.Fprintf(out, "5/5 Checking Hikyo %s (%d/%d).\n", step.Target.Version, index+1, len(steps))
 		if err := host.StartCandidate(ctx, string(prepared.BinarySHA256), final, 45*time.Second); err != nil {
-			return recordAutomaticHealthFailure(host, database, route.Plan, journal, journalPath, index, err)
+			return recordAutomaticHealthFailure(ctx, host, database, route.Plan, journal, journalPath, index, err)
 		}
 		state, err := database.Control(ctx)
 		if err != nil {
-			return recordAutomaticHealthFailure(host, database, route.Plan, journal, journalPath, index, err)
+			return recordAutomaticHealthFailure(ctx, host, database, route.Plan, journal, journalPath, index, err)
 		}
 		if err := validateAutomaticHealthy(state, journal, route.Plan, index); err != nil {
-			return recordAutomaticHealthFailure(host, database, route.Plan, journal, journalPath, index, err)
+			return recordAutomaticHealthFailure(ctx, host, database, route.Plan, journal, journalPath, index, err)
 		}
 		journal.Phase, journal.Hop = "hop-healthy", index+1
 		if err := writeAutomaticJournal(journalPath, journal); err != nil {
@@ -285,10 +285,18 @@ func (s automaticStore) RequireRestore(ctx context.Context, expected upgrade.Sta
 	})
 }
 
-func recordAutomaticHealthFailure(host automaticApplyHost, database automaticInspection, plan upgradecompat.Plan, journal *automaticJournal, journalPath string, index int, cause error) error {
+func recordAutomaticHealthFailure(run context.Context, host automaticApplyHost, database automaticInspection, plan upgradecompat.Plan, journal *automaticJournal, journalPath string, index int, cause error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
+	// Read before the stop, which can take a while; a health check that ran out of time is a verdict.
+	stopped := run.Err() != nil && (errors.Is(cause, context.Canceled) || !errors.Is(cause, context.DeadlineExceeded))
 	stopErr := host.FenceAndStop(ctx)
+	if stopped {
+		// Not judged: a target already admitted healthy is not a failed one.
+		if state, err := database.Control(ctx); err == nil && validateAutomaticHealthy(state, journal, plan, index) == nil {
+			return errors.Join(errors.New("the run was stopped after the candidate became healthy"), cause, stopErr)
+		}
+	}
 	journal.Phase, journal.Hop = "restore-required", index
 	journalErr := writeAutomaticJournal(journalPath, journal)
 	state, stateErr := database.Control(ctx)

@@ -50,7 +50,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/backup_drill_e2e_test.go":                true,
 	"internal/isolation/forgejo_e2e_test.go":                     true,
 	"internal/isolation/harness_test.go":                         true,
-	"internal/isolation/querycount_test.go":                      true,
+	"internal/isolation/querycount_test.go":                      true, // countedResolver opens read-only transactions through PG()/SQLiteRead to count the queries authorization issues
 	"internal/isolation/reencrypt_e2e_test.go":                   true,
 	"internal/isolation/remote_e2e_test.go":                      true,
 	"internal/isolation/retention_cli_e2e_test.go":               true,
@@ -179,11 +179,9 @@ var driverFiles = map[string]bool{
 	"internal/isolation/gitlab_e2e_test.go":                              true, // read-only target and job queries through PG()/SQLiteRead observe the real GitLab lifecycle
 	"internal/isolation/incident_owner_rowlock_test.go":                  true, // TestIncidentOrgContainConfirmsARestrictedMemberWithoutItsRowLock only: holds a Postgres row lock on the member, runs the contain owner on its own pool and reads pg_blocking_pids to prove the owner never waits on that lock
 	"internal/isolation/instance_audit_wire_test.go":                     true, // raw Postgres transactions at differing isolation prove instance-audit export commit order
-	"internal/isolation/member_access_rules_e2e_test.go":                 true, // read-only transactions through PG()/SQLiteRead compare the generated queries with the service for member access rules
 	"internal/isolation/oauth2_e2e_test.go":                              true, // reads the stored client_secret column to prove the provider secret is persisted sealed
 	"internal/isolation/offline_receipt_ha_test.go":                      true, // reads the SQLite write pool's WaitCount to prove replica rotation does not queue on the writer
 	"internal/isolation/pending_auth_proof_concurrency_test.go":          true, // reads the SQLite write pool's WaitCount to prove approval, redemption and login finish serialize with revocation
-	"internal/isolation/personal_owner_e2e_test.go":                      true, // read-only transactions through PG()/SQLiteRead compare the generated queries with the service for personal-owner list and delete
 	"internal/isolation/pki_generated_queries_test.go":                   true, // binds generated PKI queries to the raw pools to prove scope, binding membership and state CAS
 	"internal/isolation/pki_restore_crl_hold_test.go":                    true, // holds a raw Postgres maintenance transaction to prove a restore hold blocks fresh CRL signing
 	"internal/isolation/policy_member_footprint_test.go":                 true, // side raw Postgres transactions measure the member-footprint query against concurrent locks
@@ -195,6 +193,8 @@ var driverFiles = map[string]bool{
 	"internal/isolation/rotation_executor_real_pg_test.go":               true, // pgx admin connections and read queries drive the executor against a real Postgres role lifecycle
 	"internal/isolation/rotation_summary_review_test.go":                 true, // binds generated rotation list/summary queries to the raw pools to prove owed-drop counts stay inside their chain
 	"internal/isolation/rotation_summary_test.go":                        true, // binds generated rotation summary queries to the raw pools to prove last-run bounds and owed-drop counts
+	"internal/isolation/rule_env_names_migration_test.go":                true, // raw SQLite/pgx handles build pre-00104 archives and read migrated rows and audit events to prove migration 00104 keeps every rule's reach
+	"internal/isolation/rule_env_widening_test.go":                       true, // read-only PG()/SQLiteRead resolvers read each principal's rules as the chokepoint does to prove name-bound reach after renames
 	"internal/isolation/rule_refusal_querywork_test.go":                  true, // read-only transactions through PG()/SQLiteRead measure the query work of rule-management refusals
 	"internal/isolation/rules_historical_test.go":                        true, // raw SQLite/pgx handles build a schema-98 archive to prove recovery reads rules before rules.project_mode
 	"internal/isolation/scim_page_bound_test.go":                         true, // pins Postgres pool connections and a nil-checked PG() to measure SCIM page materialization bounds

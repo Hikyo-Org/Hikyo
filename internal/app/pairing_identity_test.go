@@ -120,9 +120,13 @@ func TestPairingIdentityPinsTheChainADualChainListenerServes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &config.Config{ExternalOrigin: "https://" + net.JoinHostPort("localhost", port), ExternalOriginExplicit: true}
-	_, resolve := newPairingIdentity(cfg, certificate, client)
-	if pin, err := resolve(t.Context()); err != nil || pin != remotefetch.SPKIFingerprint(pq.Leaf) {
-		t.Fatalf("resolver did not pin the served ML-DSA-65 leaf: %v", err)
+	// "\uff4cocalhost" is a fullwidth spelling whose ASCII form is localhost: the
+	// probe must send, verify and anchor the name redemption sends.
+	for _, host := range []string{"localhost", "\uff4cocalhost"} {
+		cfg := &config.Config{ExternalOrigin: "https://" + net.JoinHostPort(host, port), ExternalOriginExplicit: true}
+		_, resolve := newPairingIdentity(cfg, certificate, client)
+		if pin, err := resolve(t.Context()); err != nil || pin != remotefetch.SPKIFingerprint(pq.Leaf) {
+			t.Fatalf("resolver did not pin the ML-DSA-65 leaf served for %q: %v", host, err)
+		}
 	}
 }

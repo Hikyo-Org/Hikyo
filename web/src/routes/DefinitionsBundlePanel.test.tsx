@@ -6,10 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { continueInBrowserReason, dismissContinueInBrowser } from '../app/shell.ts';
 import { ApiError } from '../api/client.ts';
+import { WideningReauthFailure } from '../api/rules.ts';
 import { GIT_DEFINITIONS_NOTICE } from '../api/definitions.ts';
 import { renderForm, settle } from '../testkit/renderForm.tsx';
 import { DefinitionsBundlePanel, LastApplyProvenance, monoCommands } from './DefinitionsBundlePanel.tsx';
-import type { WideningRefusal } from './accessRules/KeyMoveConfirmDialog.tsx';
+import type { WideningRefusal } from './accessRules/WideningConfirmDialog.tsx';
 
 const mocks = vi.hoisted(() => ({ apply: vi.fn() }));
 
@@ -87,7 +88,7 @@ describe('the Git-mode bundle notice', () => {
   });
 });
 
-describe('applying a plan whose folder moves widen access', () => {
+describe('applying a plan that widens access', () => {
   const gainer = 'prn_123e4567-e89b-12d3-a456-42661417000a';
   const refusal = (widening: WideningRefusal) =>
     new ApiError(409, 'widens access', undefined, undefined, [], widening);
@@ -99,7 +100,7 @@ describe('applying a plan whose folder moves widen access', () => {
   }
   function wideningDialog(container: HTMLElement): HTMLElement {
     const found = [...container.querySelectorAll('dialog[open]')].find(
-      (node) => node.querySelector('.dialog__title')?.textContent === 'This move gives people new access',
+      (node) => node.querySelector('.dialog__title')?.textContent === 'This gives people and machines new access',
     );
     if (!(found instanceof HTMLElement)) throw new Error('widening confirmation missing');
     return found;
@@ -169,7 +170,7 @@ describe('applying a plan whose folder moves widen access', () => {
     // The refusal is the confirmation, not an inline error.
     expect(view.container.querySelector('.definitions-bundle__body [role="alert"]')).toBeNull();
 
-    await act(async () => buttonIn(dialog, 'Move and give access').click());
+    await act(async () => buttonIn(dialog, 'Apply and give access').click());
     await settle();
     expect(mocks.apply).toHaveBeenCalledTimes(2);
     // Same plan, same deletion consent, same (no) acknowledgements, plus the gainers.
@@ -180,11 +181,71 @@ describe('applying a plan whose folder moves widen access', () => {
     await view.unmount();
   });
 
+  it('keeps the apply dialog open saying nothing was applied when the passkey reauthentication does not complete (#1447)', async () => {
+    mocks.apply.mockRejectedValueOnce(new WideningReauthFailure('env_a', new DOMException('cancelled', 'NotAllowedError')));
+    const view = await applyOnce();
+    const dialog = [...view.container.querySelectorAll('dialog[open]')].find(
+      (node) => node.querySelector('.dialog__title')?.textContent === 'Apply definitions and publish',
+    );
+    expect(dialog?.textContent).toContain('The passkey prompt was dismissed or timed out. Nothing was applied.');
+    expect(view.container.textContent).not.toContain('uncertain');
+    expect(mocks.apply).toHaveBeenCalledTimes(1);
+    await view.unmount();
+  });
+
+  it('reopens the apply dialog without the last attempt failure (#1447)', async () => {
+    mocks.apply.mockRejectedValueOnce(new WideningReauthFailure('env_a', new DOMException('cancelled', 'NotAllowedError')));
+    const view = await applyOnce();
+    const applyDialog = () =>
+      [...view.container.querySelectorAll('dialog[open]')].find(
+        (node) => node.querySelector('.dialog__title')?.textContent === 'Apply definitions and publish',
+      );
+    const open = applyDialog();
+    if (open === undefined) throw new Error('apply dialog missing');
+    await act(async () => buttonIn(open, 'Cancel').click());
+    await act(async () => buttonIn(view.container, 'Review and apply').click());
+    expect(applyDialog()?.textContent).not.toContain('Nothing was applied');
+    await view.unmount();
+  });
+
+  it('says nothing was applied in the scanner dialog when an override apply meets an incomplete passkey reauthentication (#1447)', async () => {
+    const finding = { rule_id: 'aws-access-key', surface: 'value_write' as const, locator: 'app/API_KEY', acknowledgement: 'ack-token-1' };
+    mocks.apply
+      .mockRejectedValueOnce(new ApiError(422, 'scanner refused', undefined, undefined, [finding]))
+      .mockRejectedValueOnce(new WideningReauthFailure('env_a', new DOMException('cancelled', 'NotAllowedError')));
+    const view = await applyOnce();
+    const scan = [...view.container.querySelectorAll('dialog[open]')].find(
+      (node) => node.querySelector('.dialog__title')?.textContent === 'Bundle scanning refused',
+    );
+    if (scan === undefined) throw new Error('scanner dialog missing');
+    await act(async () => buttonIn(scan, 'Acknowledge and continue').click());
+    await settle();
+    expect(mocks.apply.mock.calls[1]?.[5]).toEqual(['ack-token-1']);
+    expect(scan.textContent).toContain('The passkey prompt was dismissed or timed out. Nothing was applied.');
+    expect(scan.textContent).not.toContain('The override was refused');
+    await view.unmount();
+  });
+
+  it('names an environment the plan creates by the name the refusal carries, not its id (#1447)', async () => {
+    const created = 'env_123e4567-e89b-12d3-a456-42661417000c';
+    mocks.apply.mockRejectedValueOnce(
+      refusal({
+        count: 1,
+        gainers: [{ principal_id: gainer, principal_name: 'Dana Ruiz', capability: 'reveal', environments: [created], environment_names: { [created]: 'preview' } }],
+      }),
+    );
+    const view = await applyOnce();
+    const dialog = wideningDialog(view.container);
+    expect(dialog.textContent).toMatch(/Dana Ruiz ID ending …\S{6}: Reveal \(preview\)/);
+    expect(dialog.textContent).not.toContain(created);
+    await view.unmount();
+  });
+
   it('offers no confirm when the refusal carries only a count', async () => {
     mocks.apply.mockRejectedValueOnce(refusal({ count: 3 }));
     const view = await applyOnce();
     const dialog = wideningDialog(view.container);
-    expect(dialog.textContent).toContain('Gains access: 3 people');
+    expect(dialog.textContent).toContain('Gains access: 3 people and machines');
     expect([...dialog.querySelectorAll('button')].map((node) => node.textContent)).toEqual(['Cancel']);
     await act(async () => buttonIn(dialog, 'Cancel').click());
     expect(view.container.querySelector('dialog[open] .access-diff')).toBeNull();
