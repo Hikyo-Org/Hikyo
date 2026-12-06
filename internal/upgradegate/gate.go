@@ -67,9 +67,30 @@ type Request struct {
 	RootKey                  []byte
 	StateDirectory           string
 	InitialOperatorPublicKey []byte
+	// BridgeRevocation returns the recovery bridge statements a verified
+	// revocation list withdrew, or an error that refuses every bridge route.
+	// It is called at most once per run, and only for a route that uses a
+	// bridge. A nil hook refuses bridge routes; callers with nothing to check
+	// pass an explicit no-op.
+	BridgeRevocation func(context.Context, releasetrust.Snapshot) ([]releaseidentity.Digest, error)
+	// Clock, when set, is the time new admissions are judged at (a bridge's
+	// not_after). It exists so tests cross the expiry without sleeping; nil is the wall clock.
+	Clock func() time.Time
 	// ReleaseTrust is the operator's local posture (DEC-14). The zero value
 	// keeps classical admission.
 	ReleaseTrust releasetrust.ReleaseTrustSettings
+}
+
+// bridgeRevocations is the lookup Bundle.Plan runs for routes that use a
+// recovery bridge. Without a configured lookup a bridge route is refused: a
+// missing check is never a silent skip.
+func (r Request) bridgeRevocations(ctx context.Context, snapshot releasetrust.Snapshot) func() ([]releaseidentity.Digest, error) {
+	return func() ([]releaseidentity.Digest, error) {
+		if r.BridgeRevocation == nil {
+			return nil, errors.New("no revocation check is configured")
+		}
+		return r.BridgeRevocation(ctx, snapshot)
+	}
 }
 
 // Result is operational evidence, not permission to open a datastore. F3's
@@ -137,6 +158,10 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 	bundle, err := upgradebundle.Load(ctx, request.BundleDirectory, request.Pinned, floor)
 	if err != nil {
 		return Result{}, err
+	}
+	bundle = bundle.WithBridgeRevocations(request.bridgeRevocations(ctx, bundle.Snapshot()))
+	if request.Clock != nil {
+		bundle = bundle.WithClock(request.Clock)
 	}
 	node, err := bundle.MatchBuild(build)
 	if err != nil {
@@ -217,6 +242,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 				return err
 			}
 			operation := operationFor(plan, 0, 1, incarnation, backup, acceptance)
+			request.saveRoute(ctx, plan)
 			current, err = session.Bootstrap(ctx, source.Migrations, operation, domain)
 			if err != nil {
 				return err
@@ -300,6 +326,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			if plan.Steps()[0].Target != node.Identity() {
 				return ErrNextBinary
 			}
+			request.saveRoute(ctx, plan)
 			current, err = session.PrepareAfterRestore(ctx, current, operationFor(plan, 0, current.Generation+1, incarnation, backup, acceptance))
 			if err != nil {
 				return err
@@ -314,11 +341,14 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			if err != nil {
 				return err
 			}
-			plan, err := bundle.Plan(source, desiredTarget(request, node))
+			plan, err := bundle.PlanAdmitted(source, desiredTarget(request, node), current.Pending.RouteDigest, request.savedRoute(ctx))
+			if errors.Is(err, upgradecompat.ErrJournaledRoute) {
+				return fmt.Errorf("%w: %w", upgrade.ErrConflict, err)
+			}
 			if err != nil {
 				return err
 			}
-			if len(plan.Steps()) != 0 || plan.Digest() != current.Pending.RouteDigest {
+			if len(plan.Steps()) != 0 {
 				return upgrade.ErrConflict
 			}
 			return executeRecovery(ctx, session, request, node, current, root, &result)
@@ -359,6 +389,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			if err != nil {
 				return err
 			}
+			request.saveRoute(ctx, plan)
 			current, err = session.Prepare(ctx, current, operationFor(plan, 0, current.Generation+1, incarnation, backup, acceptance))
 			if err != nil {
 				return err
@@ -371,11 +402,14 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 		if err != nil {
 			return err
 		}
-		plan, err := bundle.Plan(source, desiredTarget(request, node))
+		plan, err := bundle.PlanAdmitted(source, desiredTarget(request, node), current.Pending.RouteDigest, request.savedRoute(ctx))
+		if errors.Is(err, upgradecompat.ErrJournaledRoute) {
+			return fmt.Errorf("%w: %w", upgrade.ErrConflict, err)
+		}
 		if err != nil {
 			return err
 		}
-		if plan.Digest() != current.Pending.RouteDigest || int64(len(plan.Steps())) != current.Pending.RouteLength {
+		if int64(len(plan.Steps())) != current.Pending.RouteLength {
 			return upgrade.ErrConflict
 		}
 		if current.Pending.Phase == upgrade.Healthy {

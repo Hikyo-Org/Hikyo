@@ -89,6 +89,262 @@ the existing operator login avoids a new stored PAT or a second GitHub App. The
 helper checks the live setting before mutation and verifies the public release's
 immutable status afterward; it does not alter repository settings.
 
+## Recovery bridges (#1422)
+
+**Owner decisions 2026-11-24 on #1422.** Existing v1.0.0 installations have no
+ordinary edge to v1.1.0, so the owner chose a recovery-signed bridge per engine
+(option B), signed with a rotated `recovery-2` (R2), with signed expiry and an
+apply-time revocation list (options (a) and (c) on
+[#1422](https://github.com/Hikyo-Org/Hikyo/issues/1422)). Custody and review:
+
+- **R2:** a new offline or hardware key `recovery-2` is rotated in first and a
+  release that pins it ships. The bridge target is that release, and only
+  `recovery-2` signs the bridge. The `recovery-1` exception is not extended to
+  bridges, and the verifier enforces it: under a root that pins `recovery-1` every routable
+  bridge (`recovery-bridge/v2` and `legacy-nightly-bridge/v2`) verifies and counts, so
+  bundles load and a security rollback is unaffected, but it never routes a new
+  admission or resumes one, and the refusal names the owner prerequisite in the runbook (rotate to
+  `recovery-2`, sign with it, publish). The inert expiry-free
+  `legacy-nightly-bridge/v1` statements load, always expired. The owner holds the key alone and every signing is witnessed and logged
+  ([ceremony runbook](../operations/recovery-bridge-ceremony.md), #1560).
+  Solo custody ends before 1.2: signing (the key holder, offline) and publishing
+  the trust asset and merging the trust pull request (a second person without the
+  key) must be separate people by then.
+- An independent verifier (`scripts/release/verify-recovery-bridge.sh`, jq,
+  cosign and sha256 only, no shared code with the authoring tool) re-derives every
+  statement field from the published declarations and compares bytes and digests.
+  It is the merge gate for the trust pull request.
+- **Signed expiry (a).** A bridge statement is
+  `hikyo.dev/recovery-bridge/v2` with a required canonical-UTC `not_after`, at most
+  30 days after signing. The gate compares it with the host clock at plan time,
+  offline and without a grace period. An expired bridge drops out of route
+  planning, not out of snapshot loading, so ordinary routes and the complete
+  bridge inventory check are unaffected. The runtime never routes an
+  expiry-free statement: the recovery v1 form is refused, and the legacy nightly bridge v1
+  form verifies as an always-expired bridge (see the legacy nightly bridge decision below).
+  Admission also rejects a `not_after` more than 30 days plus one hour of clock skew
+  ahead of the host clock, so the bound holds at runtime and not only where it is signed. A lapsed bridge is replaced by authoring
+  and signing a new statement with `recovery-2` and removing the old digest from
+  the catalog in the same step (the re-sign path in the runbook; the verifier
+  refuses a new bridge whose engine, source and target pair is still catalogued).
+- **Revocation list (c).** Before a plan that uses a bridge is applied, the gate
+  fetches the list (schema `hikyo.dev/recovery-revocations/v1`): a sequenced list of revoked
+  statement digests, signed by the pinned recovery key and bound to the pinned
+  root, so the endpoint is only a transport. Once an installation has stored a list, its persisted
+  sequence floor refuses a lower sequence and a different list at the same
+  sequence. On an installation that has stored nothing (every v1.0.0 install
+  at its first bridge apply) the floor cannot tell a replay, so each list also
+  carries a signed `issued_at`: a list older than 7 days is `stale`, never
+  `checked`, and falls back to the signed expiry like an unreachable endpoint
+  (its entries still apply). The list is signed when a bridge is published and
+  whenever something is revoked, never on a schedule: the offline recovery key
+  is not exercised weekly because freshness buys no security (an endpoint
+  controller can force the unreachable path anyway, and stale entries still
+  apply). The residual is an endpoint that replays an older validly signed list
+  to such an installation, delaying a newer revocation until `not_after`. The
+  verifier refuses a future-dated list and one older than the newest bridge it
+  covers. If the endpoint is unreachable (DNS, dial or timeout, HTTP
+  502, 503 or 504), the check falls back to the signed expiry and the last
+  verified list, and records that locally. A reachable but invalid answer (other
+  status, a body cut short, oversized body, bad signature, wrong root, older
+  sequence, a redirect, certificate error) fails closed. So does a reply that began but is
+  unusable (not HTTP, a malformed header, cut off in the headers), unless it timed out. A
+  reset or EOF before any response is no
+  answer (unreachable) unless it is a TLS or certificate failure; each redirect starts over,
+  and a proxy that refuses CONNECT is no answer. `HIKYO_UPGRADE_REVOCATION_CHECK=off` is the explicit
+  operator opt-out, and `HIKYO_UPGRADE_REVOCATION_URL` points at a mirror (https, without credentials, a query or a fragment).
+  The default endpoint is the two assets `recovery-revocations.json` and
+  `recovery-revocations.sigstore.json` of the fixed `trust` release in
+  `Hikyo-Org/Hikyo` (a stable GitHub release download URL). Publishing or
+  replacing those assets is part of the owner's signing step; agents never
+  publish them. GitHub serves release assets by redirect, so the fetcher follows
+  at most two redirects, each to https on `github.com`,
+  `objects.githubusercontent.com` or `release-assets.githubusercontent.com`; any
+  other redirect is a reachable but invalid answer. A 404 for the list asset
+  (nothing published yet) is no answer, like an unreachable endpoint: the route plans, a
+  warning is logged, and the signed `not_after` is the limit; a 404 at the end of a
+  redirect is judged the same way. A list that is
+  present without its signature (a 404, any other error or no answer for the
+  `.sigstore.json` asset), badly signed, malformed or bound to another root fails closed. Once a list is stored, an absent
+  list falls back to the stored list and its sequence floor. The signature, not the
+  host, is the authority. A 429 or any other unlisted status stays a reachable but
+  invalid answer and fails closed.
+  The fetcher honors the proxy environment (`HTTPS_PROXY`, `NO_PROXY`): unlike the
+  fleet clients, which use only an explicit proxy setting, it sends no credentials,
+  a proxy-only host would otherwise see the endpoint as unreachable and fall back
+  to `not_after`, and whatever a proxy returns is still verified against the pinned
+  recovery key. `hikyo upgrade` and a native security upgrade take the proxy from the
+  host's `hikyo.env` only, or use none (owner decision 2026-12-03, replacing the earlier
+  rule that the command line uses its own process's proxy), so the caller's environment
+  can neither redirect nor block their check. Programs without a host file keep their own
+  process's proxy, as before: the gate, the startup check, the evidence commands, the
+  unattended container upgrade and container image staging (owner decision 2026-12-04,
+  R1 option A).
+  **Stored state.** The accepted list and its signature are stored as one file
+  (`bridge-revocations-store.json`, written by fsync, one rename and a directory
+  fsync), so a crash cannot leave a list beside
+  another list's signature. Losing known
+  revocations must never widen admission, so stored state that exists but does not
+  verify (a damaged file, a list signed by another
+  key) is unusable: bridge routes refuse under `off` and when the endpoint is unreachable,
+  with a message naming the files and the way out. **Owner decision 2026-11-27 on #1561
+  (option A):** a verified list fetched online replaces unusable state whatever its age,
+  provided its sequence is at or above a readable floor and, at the floor's sequence, its
+  digest is the floor's. Lists are signed only at publication and on revocation, so the endpoint
+  routinely serves an old list; refusing it would leave the operator a wait with no bound.
+  A list that replaces the state may still be reported `stale`, and its revocations apply.
+  Every other refusal stands: a bad signature, another root, an unreadable floor, a list
+  below the floor and another digest at the floor's sequence. The decision is made under
+  the persistence lock, from the state read there. Accepting a list of any age is safe only
+  because each trust root keeps its own floor. Two binaries pinning different roots can
+  share one state directory (a security rollback across a root rotation, then a bridge
+  upgrade): a root-A run stores its own list over root B's, and with one shared floor it
+  also rebound the floor to A, so B then treated the state as a first run and accepted an
+  old B list that drops a revocation B had stored (review of 255cbbd18). With a floor per
+  root, the A run raises only A's record; B's record stays, so B refuses (off, unreachable,
+  or a list below B's floor) until it fetches a list at or above its own floor. The operator
+  may instead remove both files, losing the revocations only they held and every root's
+  floor. The replacing list's sequence must be at or above
+  the high-water floor (`bridge-revocations-floor.json`: one record per trust root, each the
+  highest sequence and its digest, raised only when a list is stored under that root, under
+  the lock, never lowered and kept apart from the outcome log; a different list at the
+  floor's sequence is equivocation). A root with no floor record is on its first run under
+  that root, and an unreadable or malformed file refuses. A list that is
+  correctly signed by the current recovery key but bound to another (older) root was never
+  issued for this root, so it is unusable too (neither its revocations nor their absence can
+  be applied) until a verified list for this root replaces it. This root's floor is enforced
+  whenever it exists: a removed store, a store behind the floor (a crash
+  between the two writes) and a list that differs from the floor at its sequence are
+  unusable. The persistence lock is an operating system file lock, not a lock file.
+  Replacement is automatic: the next online check whose endpoint serves a verified list at
+  or above this root's floor replaces the state. Operator action is needed only when the
+  check is off, the endpoint is unreachable or the floor is unreadable: turn the check on,
+  restore access, or stop the service and remove the named files (including the floor
+  record), accepting that revocations known only to that list and every root's floor are
+  lost. A security rollback is never blocked.
+  **Root's own folder (owner decision 2026-12-04, Q10 answers 1, 2 and 4).** `hikyo upgrade`
+  runs as root and its child programs as the service user, so one shared folder either
+  leaves root's files unreadable to the children after the service has stopped, or lets
+  the service user plant links and pipes and delete the floor that root relies on. Root
+  therefore always keeps its revocation state in its private folder, the host's state
+  directory, in both halves of a native upgrade; the check has its own folder setting
+  and leaves the general `HIKYO_UPGRADE_STATE_DIR` alone. The children and the server
+  keep theirs in the service folder. A bridge must pass both checks, and no floor is
+  copied from one to the other. Root starts fresh there: no list or floor is imported.
+  Before the stop root reads the service's store and floor and refuses if the service's
+  own check would refuse after it. That read can only refuse: it never makes root accept
+  and never changes root's floor. It follows no link, never waits on a pipe, takes only
+  regular files owned by the service user within a size limit, and checks each list's
+  signature and trust root. The revocation code refuses a folder its own user does not
+  own, before creating anything. First runs behave as before (answer 4).
+  Root's files that a pre-release build left in the service folder are repaired as the
+  owner's answer 3 decides: "Both: if unattended upgrades are active, repair automatically;
+  otherwise ask the user whether they want automatic repair or a step-by-step guide to
+  repair." The owner chose option A for which path is unattended: native security
+  maintenance (`--maintenance-source`) repairs automatically, a manual `hikyo upgrade` with
+  a terminal asks whether to repair now or print the steps and stop, and without a terminal
+  it prints the steps and stops. It never repairs silently. The repair runs at the same point
+  before the stop, follows no link, hands files only to the service user with mode 0600,
+  deletes and lowers no floor, and logs the files it changed; the check before the stop then
+  runs on the repaired files. No answer at the question (end of input, a read error) counts as
+  no.
+  A file the repair may not touch, because it is not root's own state, is refused and named
+  with read-only steps only, as the owner decided on 2026-12-05 ("Read-only steps"): inspection
+  commands for that exact path, quoted for the shell (`ls -lnd` and `stat`), and what a correct
+  Hikyo file looks like (a regular file with one link, owned by the service user, mode 0600).
+  No command that changes or removes it is printed. The same read-only steps refuse, before
+  the stop, a service list or floor whose owner cannot read and write it, a service lock
+  whose owner cannot read it (0640 and 0440 pass), and a service folder whose owner cannot write and search it (a correct folder is the service user's,
+  such as mode 0700).
+
+  > **Implementation note ([#1561](https://github.com/Hikyo-Org/Hikyo/pull/1561), not
+  > owner-locked):** these choices are the implementer's, open to the reviewer and the owner.
+  > Only root's own state is repaired: a regular file of root with one link whose content is
+  > an empty lock or a store or floor that parses strictly, checked and changed through one
+  > open descriptor, because the service user names the files in its folder. The folder is
+  > opened once without following a link and every file is opened relative to it, so a folder
+  > swapped for a link is not followed either. The printed steps give only `chown -h` (no
+  > `chmod`, which follows links), so a file keeps the mode root gave it; root writes its store
+  > and floor with mode 0600. The empty lock may keep mode 0640, which the service can use;
+  > answering `y` at the question sets 0600.
+- **Admission time (F3).** A bridge's `not_after` and its revocation limit what
+  may be *admitted*, not what an admitted upgrade may finish. Every site that
+  holds the route digest of an admitted upgrade (gate resume, recovery resume,
+  maintenance configuration, automatic resume, and the startup check for the
+  evidence the upgrade was admitted with) does not plan again. Admission also saves
+  the ordered steps in an unauthenticated file. The site follows those steps over
+  the authenticated graph and accepts them only if their route digest equals the
+  digest in the control row, the journal or the signed attestation. The file only
+  says which path to try. A missing or wrong file falls back to the bounded search
+  for a path with that digest. Expiry is ignored; a revoked, retired or `v1` bridge
+  refuses a forward resume. A security rollback follows the route the same way, with
+  none of these checks. The control row and the journal keep their formats, because
+  older programs read them strictly.
+  When the file cannot be written, the coordinator refuses before anything changes.
+  The gate warns and continues: the service has already stopped, and the search
+  remains. A file that cannot be used is a warning, and then the search.
+  New admissions (backup preparation, bootstrap, export, drill, automatic route
+  discovery, and the startup check for evidence that is not the admitted one) check
+  expiry and revocation. If a revoked bridge and its re-signed replacement share a
+  pair, the list picks the live one (without the list that pair is a catalog error).
+  The startup check is wider than before in one way: it does not ask again whether
+  the bridge had expired when the evidence was issued (owner, 2026-12-03, Q6). The
+  gate accepted that evidence at admission. One exception: for a healthy upgrade, not under
+  maintenance, of another build than the one starting, the gate plans afresh, so the
+  startup check plans afresh too and checks expiry; it refuses once the bridge has expired.
+  Expiry is ignored only by startup checks that follow the admitted route.
+- **Legacy nightly bridge (owner decision, #1561).** The legacy nightly bridge carries
+  a signed `not_after` like every other bridge, at most 30 days after signing, so
+  expiry bounds it. Its schema is `hikyo.dev/legacy-nightly-bridge/v2`, which
+  requires a canonical UTC `not_after`; the expiry-free `.../v1` form verifies as an
+  always-expired bridge, because the catalog and every bundle list it and must load.
+  Migration path: the two `v1` statements in the committed catalog stay
+  until the owner re-signs `v2` statements offline at the ceremony and replaces
+  their digests in a new catalog; until then the runtime plans no legacy-nightly
+  route through them. The owner chooses `not_after` when signing
+  (`scripts/release/nightly legacy-bridges --not-after`); agents never sign or
+  publish one, and repository fixtures use throwaway keys only. With expiry in
+  place the revocation check treats a missing list (404) as no answer: the route
+  plans with a warning and expiry is the limit. An expired bridge is refused whatever
+  the list says, a present but invalid list refuses, and a revoked entry blocks a
+  forward resume while a security rollback is never blocked.
+  `HIKYO_UPGRADE_REVOCATION_CHECK=off` stays as the explicit operator opt-out; a
+  usable stored list still applies. Repository fixtures do not use it: they point
+  `HIKYO_UPGRADE_REVOCATION_URL` at an unresolvable host, so the unreachable path is
+  what they exercise. The native security maintenance service reads the policy from
+  the host's `hikyo.env` (it loads no `EnvironmentFile`), so `off` or a mirror URL
+  set there is honored at discovery too.
+  The two committed `v1` digests are policy-listed, so they cannot leave the catalog
+  without a policy rotation, an owner tidy-up and not a merge blocker; the runtime loads
+  `v1` as expired, so they stay inert and cannot admit a route, whatever they once allowed.
+  Ordinary upgrades never contact the endpoint. The snapshot revocation
+  (`recovery-bridge.sh revoke`, which drops the bridge from the catalog and never
+  re-signs the policy) remains and binds instances whose floor advanced.
+  A rehearsal with a throwaway key and a test root precedes the real ceremony,
+  and no other stable-policy change may be pending.
+
+**Constraints found while building it.**
+
+- Verifiers accept a recovery signature only from the key pinned in the running
+  binary's root. The shipped v1.1.0 pins `recovery-1`, so a `recovery-2` bridge
+  into it is refused. Hence R2: rotate first, ship the pinning release, and
+  bridge into that release.
+- Residual limits, accepted by the owner: an instance that never reaches the
+  endpoint is bounded by the 30-day expiry, not recalled sooner; the check record
+  is local and unsigned; the list endpoint is a GitHub release asset that only the
+  owner publishes; revocation does not recall bundles already distributed, but a
+  distributed bundle's bridge stops planning at `not_after` and when listed.
+- Each statement binds the stable policy digest. Listing the statements in the
+  policy changes that digest, so the policy is never re-signed. The bridges are
+  authorized by a recovery-shaped metadata and catalog (next sequences, no
+  workflow identity). The fixed policy is therefore an input of the statements.
+- A workflow-signed catalog must equal the policy's bridge list, so
+  `stable prepare` withdraws recovery-only bridges: the route lasts until the next
+  stable release. It refuses when the policy lists a bridge the catalog dropped
+  (restoring it would undo a revocation), and `revoke` refuses policy-listed
+  digests: both need a policy rotation. Until it ships, `install.sh` can report "trust rollback
+  refused" for new stable installs.
+
 ## Accepted limitations and alternatives
 
 Keyless signing removes recurring custody of a long-lived release signing key.

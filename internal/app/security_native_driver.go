@@ -28,9 +28,27 @@ import (
 )
 
 type nativeSecurityHost interface {
+	revocationHost
+	CheckRunning(context.Context, string) error
+}
+
+// revocationHost is the part of the host the revocation check reads. *hostupgrade.Host satisfies it.
+type revocationHost interface {
 	Config() hostupgrade.Config
 	Environment() map[string]string
-	CheckRunning(context.Context, string) error
+	RuntimeUID() int
+	RuntimeGID() int
+}
+
+// hostRevocationState is the revocation check of `hikyo upgrade` and the native security service,
+// both halves. Root keeps its list and floor in the host's private folder, whatever hikyo.env
+// names, and reads the service's folder before the service stops (owner, 2026-12-04). The proxy
+// comes from the host file, or there is none.
+func hostRevocationState(upgrade *config.UpgradeConfiguration, host revocationHost) {
+	c := host.Config()
+	upgrade.RevocationDirectory = c.StateDirectory
+	upgrade.RevocationPeer = &config.RevocationPeer{Directory: c.InstallationDirectory, UID: host.RuntimeUID(), GID: host.RuntimeGID(), Owner: c.User + ":" + c.Group}
+	upgrade.RevocationProxy = nativeProxySettings(host.Environment())
 }
 
 // nativeSourceEvidenceCommand seeds the release archive of the installed version.
@@ -493,11 +511,39 @@ func (d *nativeSecurityDriver) Prepare(ctx context.Context, target securitymaint
 	return result, nil
 }
 
+// nativeSecurityRevocationGuard carries the operator's revocation policy. The host has
+// no config.Config, and the maintenance service loads no EnvironmentFile, so the policy
+// comes from the host's own environment (hikyo.env), never the process environment.
+func nativeSecurityRevocationGuard(host nativeSecurityHost) *config.Config {
+	environment := host.Environment()
+	cfg := &config.Config{Upgrade: config.UpgradeConfiguration{
+		RevocationCheck: environment["HIKYO_UPGRADE_REVOCATION_CHECK"],
+		RevocationURL:   environment["HIKYO_UPGRADE_REVOCATION_URL"],
+	}}
+	hostRevocationState(&cfg.Upgrade, host)
+	// The native security service runs unattended.
+	cfg.Upgrade.RevocationPeer.Repair = serviceFileRepair(true, nil, cfg.Upgrade.RevocationPeer.Owner)
+	return cfg
+}
+
+// nativeProxySettings reads the proxy variables out of the host environment, upper or lower
+// case. A non-nil result, even an empty one, means "use only the host's proxy settings".
+func nativeProxySettings(environment map[string]string) *config.ProxySettings {
+	pick := func(name string) string {
+		if value := environment[name]; value != "" {
+			return value
+		}
+		return environment[strings.ToLower(name)]
+	}
+	return &config.ProxySettings{HTTP: pick("HTTP_PROXY"), HTTPS: pick("HTTPS_PROXY"), None: pick("NO_PROXY")}
+}
+
 func stageNativeSecurityRoute(ctx context.Context, prepared preparedSecurityRelease, installation nativeSecurityInstallation) (automaticRoute, error) {
 	if prepared.Installer == nil || prepared.Source == nil {
 		return automaticRoute{}, errors.New("native security route requires independent release preparation")
 	}
-	route, err := discoverReleaseRoute(ctx, unattendedRouteInstaller{prepared.Installer}, prepared.Source, prepared.Target, prepared.Pinned,
+	guard := nativeSecurityRevocationGuard(installation.Host)
+	route, err := discoverReleaseRoute(ctx, guard, unattendedRouteInstaller{prepared.Installer}, prepared.Source, prepared.Target, prepared.Pinned,
 		installation.Inspection, installation.Database.Engine, nil, true)
 	if err != nil {
 		return route, err

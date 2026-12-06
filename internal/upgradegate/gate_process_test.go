@@ -40,6 +40,7 @@ type gateProcessConfig struct {
 	CiphertextPath    string
 	OperatorPublicKey []byte
 	OperatorInstance  string
+	StateDirectory    string
 }
 
 func TestGateCrashChild(t *testing.T) {
@@ -60,6 +61,7 @@ func TestGateCrashChild(t *testing.T) {
 		request.RootKey = cfg.Root
 	}
 	request.Target, request.Evidence = cfg.Target, cfg.Evidence
+	request.StateDirectory, request.InitialOperatorPublicKey = cfg.StateDirectory, cfg.OperatorPublicKey
 	if cfg.CiphertextPath != "" {
 		request.Ciphertext, err = backupreceipt.PinCiphertext(t.Context(), cfg.CiphertextPath, filepath.Dir(path))
 		if err != nil {
@@ -113,6 +115,7 @@ func killGateAtBoundary(t *testing.T, request Request, claim []byte, boundary du
 	marker := filepath.Join(dir, "boundary")
 	cfg := gateProcessConfig{Store: request.Store, Directory: request.BundleDirectory, Pinned: request.Pinned, Claim: claim, Identity: node.Identity(), Boundary: boundary, Marker: marker}
 	cfg.Root, cfg.Target, cfg.Evidence = request.RootKey, request.Target, request.Evidence
+	cfg.StateDirectory, cfg.OperatorPublicKey = request.StateDirectory, request.InitialOperatorPublicKey
 	if request.Ciphertext != nil {
 		cfg.CiphertextPath = filepath.Join(dir, "ciphertext.age")
 		in, err := request.Ciphertext.Open()
@@ -129,7 +132,6 @@ func killGateAtBoundary(t *testing.T, request Request, claim []byte, boundary du
 			t.Fatal(err)
 		}
 		cfg.OperatorInstance = request.Operator.InstanceID()
-		cfg.OperatorPublicKey = request.InitialOperatorPublicKey
 	}
 
 	raw, err := json.Marshal(cfg, jsonwire.Stable)
@@ -260,6 +262,80 @@ func RunSignedGateProcessFixture(t *testing.T, request Request, claim []byte) (R
 		return nil
 	})
 }
+
+// ErrFixtureInterrupted is returned by InterruptSignedGateFixtureAfterPrepare.
+var ErrFixtureInterrupted = errors.New("fixture interrupted the gate after its operation was prepared")
+
+// InterruptSignedGateFixtureAfterPrepare runs the gate and abandons it right after
+// the operation is durably Prepared: the in-flight upgrade a crash would leave.
+func InterruptSignedGateFixtureAfterPrepare(t *testing.T, request Request, claim []byte) (err error) {
+	t.Helper()
+	bundle, err := upgradebundle.Load(t.Context(), request.BundleDirectory, request.Pinned, releaseidentity.SnapshotFloor{})
+	if err != nil {
+		return err
+	}
+	node, err := bundle.MatchBuild(claim)
+	if err != nil {
+		return err
+	}
+	request.afterBoundary = func(point durableBoundary) {
+		if point == boundaryPrepared {
+			panic(ErrFixtureInterrupted)
+		}
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			if recoveredError, ok := recovered.(error); !ok || !errors.Is(recoveredError, ErrFixtureInterrupted) {
+				panic(recovered)
+			}
+			err = ErrFixtureInterrupted
+		}
+	}()
+	_, err = run(t.Context(), request, claim, upgrade.Production, func(actual upgradecompat.VerifiedNode) error {
+		if !actual.Valid() || actual.Identity() != node.Identity() {
+			return errors.New("fixture executable differs from signed release")
+		}
+		return nil
+	})
+	return err
+}
+
+// PreflightSignedGateProcessFixture runs the startup configuration preflight (the
+// path the serving process takes) for the build the claim names.
+func PreflightSignedGateProcessFixture(t *testing.T, request Request, claim []byte, ciphertext string) error {
+	t.Helper()
+	return preflightSignedGateProcessFixture(t, request, claim, ciphertext, false)
+}
+
+// PreflightApplySignedGateProcessFixture checks a configuration for an upgrade that is still to be prepared.
+func PreflightApplySignedGateProcessFixture(t *testing.T, request Request, claim []byte, ciphertext string) error {
+	t.Helper()
+	return preflightSignedGateProcessFixture(t, request, claim, ciphertext, true)
+}
+
+func preflightSignedGateProcessFixture(t *testing.T, request Request, claim []byte, ciphertext string, preparing bool) error {
+	t.Helper()
+	bundle, err := upgradebundle.Load(t.Context(), request.BundleDirectory, request.Pinned, releaseidentity.SnapshotFloor{})
+	if err != nil {
+		return err
+	}
+	node, err := bundle.MatchBuild(claim)
+	if err != nil {
+		return err
+	}
+	custody, err := InspectCustodyDirectory(request.StateDirectory)
+	if err != nil {
+		return err
+	}
+	_, err = preflightConfiguration(t.Context(), ConfigurationPreflight{Request: request, InstalledCustody: custody, CiphertextPath: ciphertext}, claim, func(actual upgradecompat.VerifiedNode) error {
+		if !actual.Valid() || actual.Identity() != node.Identity() {
+			return errors.New("fixture executable differs from signed release")
+		}
+		return nil
+	}, preparing)
+	return err
+}
+
 func KillSignedGateProcessFixture(t *testing.T, request Request, claim []byte, point string) {
 	t.Helper()
 	boundaries := map[string]durableBoundary{"prepared": boundaryPrepared, "write-started": boundaryWriteStarted, "sql-complete": boundarySQLComplete, "schema-applied": boundarySchemaApplied, "healthy": boundaryHealthy}
