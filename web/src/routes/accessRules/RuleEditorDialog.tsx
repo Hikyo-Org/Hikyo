@@ -97,9 +97,11 @@ export function RuleEditorDialog({
   const draft = bindEnvNames(world, overProjects(seed, projects));
   const all = draft.projects === '*';
   const chosen = all ? projects : draft.projects;
-  // Without See no environment name is offered, so an Only… with no names of
-  // its own could never be saved (#1447).
-  const namesUnknown = topologyOnly && (draft.envs.names ?? []).length === 0;
+  // Without See no environment name is offered (#1447). Switching to Only…
+  // starts with no names, so it is closed from All, except…, and an Only…
+  // left with no names of its own could never be saved: both say why.
+  const onlyClosed = topologyOnly && draft.envs.mode === 'all';
+  const namesUnknown = onlyClosed || (topologyOnly && (draft.envs.names ?? []).length === 0);
   const eff = effective(draft, machine);
   const saved = { ...draft, perms: eff };
   const where = hasWhere(draft);
@@ -186,7 +188,7 @@ export function RuleEditorDialog({
                   : 'Environments match by name in every project the rule covers, including ones added later. All, except… leaves a name out; Only… covers just the names you tap.'
               }
               modes={machine === 'workload' ? ['only'] : undefined}
-              onlyDisabled={namesUnknown && draft.envs.mode === 'all'}
+              onlyDisabled={onlyClosed}
               axis={draft.envs}
               onChange={(envs) => setDraft(pickEnvs(world, draft, envs))}
               choices={(topologyOnly ? [] : envChoices(world, chosen)).map((c) => ({
@@ -299,13 +301,13 @@ export function RuleEditorDialog({
   );
 }
 
-function AxisBox({ title, hint, mode, children }: { title: string; hint: string; mode?: ReactNode; children?: ReactNode }) {
+function AxisBox({ title, hint, hintId, mode, children }: { title: string; hint: string; hintId?: string; mode?: ReactNode; children?: ReactNode }) {
   const headingId = useId();
   return (
     <div className="access-axis" role="group" aria-labelledby={headingId}>
       <h3 id={headingId}>{title}</h3>
       {mode}
-      <p className="access-hint">{hint}</p>
+      <p id={hintId} className="access-hint">{hint}</p>
       {children}
     </div>
   );
@@ -342,9 +344,11 @@ function AxisEditor<T extends EnvItem | KeyItem>({
   children?: ReactNode;
 }) {
   const group = useId();
+  const hintId = useId();
   return (
     <AxisBox
       title={title}
+      hintId={hintId}
       hint={
         hint ??
         (modes.includes('all')
@@ -355,7 +359,7 @@ function AxisEditor<T extends EnvItem | KeyItem>({
         modes.length > 1 ? (
           <ChoiceGroup legend="How to pick" layout="wrap">
             <Radio name={group} label="All, except…" checked={axis.mode === 'all'} onChange={() => onChange(setMode(axis, 'all'))} />
-            <Radio name={group} label="Only…" checked={axis.mode === 'only'} disabled={onlyDisabled} onChange={() => onChange(setMode(axis, 'only'))} />
+            <Radio name={group} label="Only…" checked={axis.mode === 'only'} disabled={onlyDisabled} aria-describedby={onlyDisabled ? hintId : undefined} onChange={() => onChange(setMode(axis, 'only'))} />
           </ChoiceGroup>
         ) : undefined
       }

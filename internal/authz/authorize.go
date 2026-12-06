@@ -442,10 +442,8 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 // Delegation compares complete selectors across projects and navigation
 // lists every project, so both keep the org-wide binding. It depends on the
 // operation alone, never on the chain, so a missing scope chooses the same.
-// A developer-credential mint reads its rules unscoped (authorizeTenant), so
-// its missing-scope decoy must too.
 func rulesWithinProject(op Operation, spec authorizationSpec, targetRule *domain.Rule) bool {
-	return spec.level >= domain.LevelProject && targetRule == nil && !ruleNavigationOperation(op) && op != OpDeveloperCredentialMint
+	return spec.level >= domain.LevelProject && targetRule == nil && !ruleNavigationOperation(op)
 }
 
 // missingScopeRefusalWork equalizes application-controlled query work with a
@@ -457,7 +455,13 @@ func (a *TxAuthorizer) missingScopeRefusalWork(ctx context.Context, caller Ident
 	if _, err := a.callerGrants(ctx, caller); err != nil {
 		return err
 	}
-	if rulesApply(caller) && (ruleSatisfiable(spec.formula) || targetRule != nil || ruleNavigationOperation(op)) {
+	if op == OpDeveloperCredentialMint && caller.Class != domain.ClassDeveloper {
+		// A refused mint reads the caller's rules unscoped, whatever its
+		// class (authorizeTenant), and reads no other rules.
+		if _, err := a.r.Rules(ctx, caller.Principal); err != nil {
+			return err
+		}
+	} else if rulesApply(caller) && (ruleSatisfiable(spec.formula) || targetRule != nil || ruleNavigationOperation(op)) {
 		// The same read as the refused path's: within the decoy project
 		// when that path would bind within the chain's, which holds no
 		// environment, so the statements match and nothing is learned.

@@ -149,18 +149,19 @@ it('offers no Only… a manager without See could never complete, and says why (
     unmount = view.unmount;
     return view.container;
   };
-  const fresh = await render({ ...newRule(IDS.chen), perms: ['read'], projects: [IDS.payments] });
-  const blocked = only(fresh);
-  expect(blocked instanceof HTMLInputElement && blocked.disabled).toBe(true);
-  expect(fresh.textContent).toContain('needs See');
-  // A rule that names environments keeps Only… open: its names can be kept or removed.
-  const named = await render({
-    ...newRule(IDS.chen),
-    perms: ['read'],
-    projects: [IDS.payments],
-    envs: { mode: 'all', names: ['prod'], items: [{ project: IDS.payments, environment: IDS.payProd }] },
-  });
+  const base = { ...newRule(IDS.chen), perms: ['read'], projects: [IDS.payments] } satisfies Rule;
+  // Switching to Only… starts with no names, which cannot be picked without
+  // See, so it is closed from All, except… whatever that names.
+  for (const names of [[], ['prod']]) {
+    const root = await render({ ...base, envs: { mode: 'all', names, items: [] } });
+    const radio = only(root);
+    expect(radio instanceof HTMLInputElement && radio.disabled).toBe(true);
+    const described = radio instanceof HTMLInputElement ? radio.getAttribute('aria-describedby') : null;
+    expect(described === null ? null : root.querySelector(`[id="${described}"]`)?.textContent).toContain('needs See');
+  }
+  // An Only… rule keeps its names, removable, and can leave for All, except….
+  const named = await render({ ...base, envs: { mode: 'only', names: ['prod'], items: [{ project: IDS.payments, environment: IDS.payProd }] } });
   const open = only(named);
-  expect(open instanceof HTMLInputElement && !open.disabled).toBe(true);
+  expect(open instanceof HTMLInputElement && !open.disabled && open.checked).toBe(true);
   expect(named.textContent).not.toContain('needs See');
 });
