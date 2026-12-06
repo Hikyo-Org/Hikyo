@@ -45,6 +45,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          set -euo pipefail
           title='Workflow startup check failed'
           body="A pull_request_target run that fails to start has no jobs and posts no check, so trusted gates and the on-merge back-merge stop without a signal. The summary of the [failed check]($RUN_URL) lists each workflow that failed to start or could not be read; the run page of each shows the startup error."
           # One open issue per title, opened by this workflow's bot. The bot is bound by its
@@ -52,7 +53,7 @@ jobs:
           # neither silences the alert nor receives its updates. A failed listing stops the step:
           # it must never read as "no issue". Runs without the checkout, which may have failed.
           # The open steps of security-feed-freshness.yml and startup-report.yml are identical
-          # apart from title and body; TestAlertOpenSteps holds them to that.
+          # apart from title and body; TestAlertOpenStepsAreIdentical holds them to that.
           listing=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100")
           numbers=$(printf '%s' "$listing" | jq -r --arg title "$title" \
             '.[][] | select(.pull_request == null and .user.type == "Bot" and .user.id == 41898282 and .title == $title) | .number')

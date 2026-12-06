@@ -35,6 +35,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          set -euo pipefail
           title='Security feed is not fresh'
           body="Installations stop trusting the feed when \`timestamp.json\` expires, and then apply no security update. See the [failed check]($RUN_URL) and the runbook section Keeping the feed alive."
           # One open issue per title, opened by this workflow's bot. The bot is bound by its
@@ -42,7 +43,7 @@ jobs:
           # neither silences the alert nor receives its updates. A failed listing stops the step:
           # it must never read as "no issue". Runs without the checkout, which may have failed.
           # The open steps of security-feed-freshness.yml and startup-report.yml are identical
-          # apart from title and body; TestAlertOpenSteps holds them to that.
+          # apart from title and body; TestAlertOpenStepsAreIdentical holds them to that.
           listing=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100")
           numbers=$(printf '%s' "$listing" | jq -r --arg title "$title" \
             '.[][] | select(.pull_request == null and .user.type == "Bot" and .user.id == 41898282 and .title == $title) | .number')
