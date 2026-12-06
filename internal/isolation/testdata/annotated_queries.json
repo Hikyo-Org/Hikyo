@@ -3568,7 +3568,7 @@
     "name": "RotationExistsInInstance",
     "annotation": "instance-scoped",
     "hash": "11055ff9c3d1fc9d2866288b0e17494257a0d3013cc5cefb0293beca81c85f36",
-    "reason": "Incident rotation confirmation reads only whether one rotation id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+    "reason": "Incident rotation confirmation reads only whether one rotation id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "postgres",
@@ -7598,7 +7598,7 @@
     "name": "RotationExistsInInstance",
     "annotation": "instance-scoped",
     "hash": "11055ff9c3d1fc9d2866288b0e17494257a0d3013cc5cefb0293beca81c85f36",
-    "reason": "Incident rotation confirmation reads only whether one rotation id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+    "reason": "Incident rotation confirmation reads only whether one rotation id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "sqlite",
