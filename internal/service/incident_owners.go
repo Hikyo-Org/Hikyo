@@ -565,23 +565,24 @@ func (o *incidentOwners) rotationHalt(ctx context.Context, actor Actor, item aut
 // (another environment or org), it is outside the item and stays live (not found).
 // A refusal or a failed lookup leaves the item unconfirmed. The check runs under
 // the org rotation operation at the placement org; an org that no longer resolves
-// (an instance-scope account incident's item) grants no org proof, so a caller
-// holding the instance rotation operation checks under that instead, and any other
-// caller keeps the org refusal (unconfirmed).
+// (an instance-scope account incident's item) grants no org proof, so the check
+// runs under the instance rotation operation instead. A caller refused that
+// operation leaves the item unconfirmed, with no org proof tried at an org that
+// does not exist; any other failure of that authorization is returned as it is.
 func (w ownerRun) rotationAbsent(ctx context.Context, id string) (IncidentOwnerResult, error) {
 	org := domain.Scope{Org: w.scope.Org}
 	var proof authz.Proof
-	if _, err := w.az.ResolveChain(ctx, org); errors.Is(err, domain.ErrNotFound) {
-		proof, _ = w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationsInstance, domain.Scope{})
-	} else if err != nil {
-		return OwnerUnconfirmed, err
-	}
-	if proof == nil {
-		p, err := w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationsOrg, org)
-		if err != nil {
-			return OwnerUnconfirmed, err
+	var err error
+	if _, err = w.az.ResolveChain(ctx, org); errors.Is(err, domain.ErrNotFound) {
+		proof, err = w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationsInstance, domain.Scope{})
+		if errors.Is(err, domain.ErrUnauthorized) {
+			return OwnerUnconfirmed, nil
 		}
-		proof = p
+	} else if err == nil {
+		proof, err = w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationsOrg, org)
+	}
+	if err != nil {
+		return OwnerUnconfirmed, err
 	}
 	elsewhere, err := w.r.Rotations().ExistsInInstance(ctx, proof, id)
 	if err == nil && elsewhere {
