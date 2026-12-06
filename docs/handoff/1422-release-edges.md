@@ -652,8 +652,9 @@ graph"). The same mutant on the recovery path changes nothing, because a recover
 `RouteSource` must equal its `Source` (`internal/store/upgrade/state.go`).
 
 Round 14 removes the S7 residual after CodeRabbit kept C24 open (owner decision A). `reauthorize`
-and `revoke` now stage in a run-unique `OUT.partial.XXXXXX` folder from `mktemp -d`, made only
-after the request is validated, and an `EXIT` trap removes only that folder when a run stops
+and `revoke` now stage in a run-unique `OUT.partial.XXXXXX` folder from `mktemp -d`, made after
+the arguments and catalog checks (`reauthorize` still checks each statement's digest and
+signature after staging), and an `EXIT` trap removes only that folder when a run stops
 early. No fixed path is removed, so the `guard_staging` check and its `shortcut:` comment are
 gone: a fresh folder cannot be or hold the trust tree. The rehearsal keeps an unrelated folder,
 and a copy of the trust tree used as TRUST, at `OUT.partial`, and checks both are untouched
