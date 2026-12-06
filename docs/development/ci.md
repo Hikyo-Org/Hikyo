@@ -67,7 +67,7 @@ requires the existing custody secret configuration.
 
 ## The complete workflow map
 
-The source contains 47 YAML workflow files. GitHub's sidebar also contains
+The source contains 48 YAML workflow files. GitHub's sidebar also contains
 provider-generated and historical entries; deleting YAML does not erase history.
 
 | Responsibility | Files | Why they remain separate |
@@ -78,6 +78,7 @@ provider-generated and historical entries; deleting YAML does not erase history.
 | Retired checks | `ci-check-retirement.yml` | Trusted asynchronous cleanup of authenticated unfinished synthetic records, with the existing writer leases and live-role checks. Never grants merge proof. |
 | Superseded runs | `ci-run-retirement.yml` | Bounded asynchronous cancellation of authenticated obsolete merge-group runs. Preserves active PR/group/default-branch roles and verifies terminal readback. |
 | Security feed freshness | `security-feed-freshness.yml` | Reads what installations read, on its own schedule and credentials, because the publisher cannot be trusted to report its own staleness. Inert until `HIKYO_SECURITY_FEED_ENABLED` is `true`. |
+| Dev issue closing | `dev-close-issues.yml` | After a merge into dev, closes the open issues the PR body names with a closing keyword and a bare `#N` (GitHub does this only for the default branch). Keywords in code or HTML comments and Dependabot PRs are ignored. `pull_request_target` with no checkout; the only write is `issues`. |
 | Reporting | `dco-report.yml`, `fuzz-report.yml`, `startup-report.yml` | Write-capable reports execute trusted code separately from PR validation. `fuzz-report.yml` also keeps the one issue open while dev is red. `startup-report.yml` keeps one issue open while a workflow's latest `pull_request_target` run failed to start or cannot be read, which otherwise posts no check, and closes it once they all start again. Alert issues count only those `github-actions[bot]` opened, because anyone can open an issue with the same title. |
 | Queue diagnostics | `ci-queue-report.yml` | Mirror merge-group progress onto the PR head (title shows failures and progress; the summary links the run). Neither grants merge authority. |
 | Performance | `benchmark-control.yml`, `pr-benchmark.yml`, `codspeed.yml`, `matrix-performance.yml`, `floor-bench.yml` | Budget control, PR measurement, main measurement, browser measurement, and native floor enforcement retain distinct trust/hardware contracts. |
@@ -189,9 +190,9 @@ dispatch on main:
    it. A later green night closes the issue with a comment, but only from the newest
    nightly run on main: a re-run of an older run reuses its attempt's results and must not
    close an issue a newer red night keeps open (one `gh run list` read per closing issue).
-   A `shim` job (no checkout, API reads only) checks whether the desktop-removal shim
-   in `ci.yml` is dead: once neither head's job registry lists `desktop`, the shim and
-   its migration tests are dead code (tracked in #1595). The report keeps that in its
+   A `shim` job (no checkout, API reads only) checks whether the former desktop-removal
+   shim in `ci.yml` is dead. The shim was removed (#1595), so on a main head without it
+   the job reports `gone`, which is healthy. While a shim was present, the report kept its
    own issue, `ci: desktop-removal shim check (#1595)` (label
    `ci-desktop-removal-shim`), opened, with the actual state in its body, when the shim is dead or its check cannot
    read a file, and closed once it is healthy. The desktop issue follows only the two legs, so
@@ -213,11 +214,9 @@ root packages it imports select only their own domains. A root `go.mod` or `go.s
 still select the full plan. Fast feedback keeps `desktop/` out of the root compile
 (`go-compile`) and compiles it with its own `desktop-compile` check, `go -C desktop
 test -c`, only where `desktop/go.mod` exists; that Ubuntu check stays on the PR
-admission path. The frozen conservation baseline is exact again: `desktop` is not a
+admission path. A change to either module's `go.mod` or `go.sum` also selects
+`go-mod-tidy`, which runs `go mod tidy -diff` at the root and in `desktop/` (#1599). The frozen conservation baseline is exact again: `desktop` is not a
 domain.
-
-Until the main-to-dev backmerge lands this change, `ci.yml`'s `ci-required` step adapts
-a protected base that still registers `desktop` (see the comment there).
 
 Every merge group selects all domains from the trusted
 [job registry](../../scripts/ci/ci-job-registry.json), using the immutable current
