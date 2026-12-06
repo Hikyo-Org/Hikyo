@@ -14,7 +14,7 @@ export function precacheHeadroomWarnings(manifest, ceiling = precacheCeilingByte
   const limit = Math.floor(ceiling * 0.9);
   return manifest
     .filter(({ size }) => size > limit)
-    .map(({ url, size }) => `${url} is ${size} bytes, over 90% (${limit} bytes) of the ${ceiling}-byte precache ceiling in scripts/build-pwa.mjs`);
+    .map(({ url, size }) => `${url} is ${size} bytes, over 90% (${limit} bytes) of the ${ceiling}-byte precache ceiling in scripts/build-pwa.mjs; shrink the file or raise the ceiling as a deliberate decision`);
 }
 
 export async function buildPwa(distUrl, graph) {
