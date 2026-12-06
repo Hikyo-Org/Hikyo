@@ -138,7 +138,11 @@ func TestUnattendedPreparingJournalRefusesAnotherRouteBeforeTheGate(t *testing.T
 
 	run := func(t *testing.T, directory string, route upgradecompat.Plan) (func(t *testing.T), error) {
 		t.Helper()
-		state := t.TempDir()
+		// Custody refuses a symlinked ancestor, and macOS temp dirs sit under /var -> /private/var.
+		state, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
 		unattended := filepath.Join(state, "unattended")
 		if err := os.Mkdir(unattended, 0o700); err != nil {
 			t.Fatal(err)
