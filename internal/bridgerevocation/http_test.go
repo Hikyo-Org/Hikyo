@@ -555,3 +555,21 @@ func TestACanceledFetchIsNotUnreachable(t *testing.T) {
 		}
 	}
 }
+
+// A server that refuses the TLS handshake (here with a protocol version alert) answered,
+// wrongly: that fails closed, like a certificate failure.
+func TestARefusedTLSHandshakeIsAnAnswer(t *testing.T) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("{}")) }))
+	server.TLS = &tls.Config{MaxVersion: tls.VersionTLS12}
+	server.StartTLS()
+	defer server.Close()
+	fetcher := fetcherFor(t, server.URL+"/r", server)
+	transport, ok := fetcher.Client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatal("the production client must use an *http.Transport")
+	}
+	transport.TLSClientConfig.MinVersion = tls.VersionTLS13
+	if _, _, err := fetcher.Fetch(t.Context()); err == nil || errors.Is(err, bridgerevocation.ErrUnreachable) {
+		t.Fatalf("a refused handshake is an answer: %v", err)
+	}
+}

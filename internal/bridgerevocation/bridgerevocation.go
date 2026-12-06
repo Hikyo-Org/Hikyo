@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"encoding/json/v2"
@@ -172,12 +173,19 @@ func (f HTTPFetcher) Fetch(ctx context.Context) ([]byte, []byte, error) {
 var errNotFound = errors.New("revocation endpoint has no such asset")
 
 func (f HTTPFetcher) get(ctx context.Context, target string) ([]byte, error) {
-	// answered: a reply to the current request began to arrive. Every redirect takes a
-	// connection of its own and starts over; a proxy's reply to CONNECT does not count.
-	var answered atomic.Bool
+	// answered: a reply to the current request began to arrive. refused: the server failed the
+	// TLS handshake other than by silence (an alert, or a reply the client could not accept),
+	// which is an answer too. Every redirect takes a connection of its own and starts over; a
+	// proxy's reply to CONNECT does not count.
+	var answered, refused atomic.Bool
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-		GetConn:              func(string) { answered.Store(false) },
+		GetConn:              func(string) { answered.Store(false); refused.Store(false) },
 		GotFirstResponseByte: func() { answered.Store(true) },
+		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+			if err != nil && !silent(err) {
+				refused.Store(true)
+			}
+		},
 	})
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
@@ -189,7 +197,7 @@ func (f HTTPFetcher) get(ctx context.Context, target string) ([]byte, error) {
 		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
 			return nil, fmt.Errorf("revocation check canceled: %w", err)
 		}
-		if transportFailure(err) && (!answered.Load() || timedOut(err)) {
+		if transportFailure(err) && !refused.Load() && (!answered.Load() || timedOut(err)) {
 			return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 		}
 		return nil, fmt.Errorf("revocation endpoint answered unusably: %w", err)
@@ -222,6 +230,14 @@ func (f HTTPFetcher) get(ctx context.Context, target string) ([]byte, error) {
 func timedOut(err error) bool {
 	var network net.Error
 	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &network) && network.Timeout())
+}
+
+// silent is a handshake failure without a reply: a timeout, or the connection closed or reset.
+// EPIPE is a peer RST seen on write (macOS reports a reset before the ClientHello that way). It
+// is the same reset as ECONNRESET, which an endpoint controller can force anyway, so
+// docs/adr/stable-workflow-signing.md (revocation list) treats it as unreachable, not an answer.
+func silent(err error) bool {
+	return timedOut(err) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)
 }
 
 // transportFailure is true for name resolution, dialing, resets, EOF and timeouts: the
