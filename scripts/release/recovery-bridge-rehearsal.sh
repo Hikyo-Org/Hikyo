@@ -686,13 +686,39 @@ check_refused 'appeared during the run; nothing was renamed' 'revoke whose OUT a
 	env COSIGN_BIN="$scratch/racing-cosign" REAL_COSIGN="$COSIGN_BIN" RACE_OUT="$scratch/race" \
 	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/race" "$first"
 [ -z "$(ls -A "$scratch/race")" ] || { printf 'a raced run nested its tree in %s\n' "$scratch/race"; exit 1; }
-printf 'ok: a symlinked trust tree, an OUT inside it and a raced OUT are refused\n'
-for leftover in "$scratch"/stage.partial.* "$scratch"/reauth.partial.* "$scratch"/retry.partial.* "$scratch/retry" "$scratch"/race.partial.* "$scratch"/host/sub; do
+# A .. in OUT would let mkdir -p walk past the folder the guard resolved, into TRUST; a ..
+# in TRUST is refused the same way.
+check_refused 'must not contain a .. component' 'revoke into an OUT that reaches TRUST through ..' \
+	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/host" "$scratch/nope/../host/out" "$first"
+check_refused 'must not contain a .. component' 'revoke from a TRUST given through ..' \
+	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new/../new" "$scratch/retry" "$first"
+# A CDPATH naming another folder with the same name must not change which TRUST the guard resolves.
+mkdir -p "$scratch/cdother/host"
+# shellcheck disable=SC2016 # the inner shell expands its own arguments
+check_refused 'is inside the trust tree' 'revoke from a relative TRUST under a misleading CDPATH' \
+	sh -c 'cd "$1" && CDPATH="$1/cdother" exec "$2" revoke "$3" host "$1/host/out" "$4"' _ \
+	"$scratch" "$ceremony" "$scratch/key/cosign.key" "$first"
+# OUT appearing between the recheck and the rename (a fake mv creates it first): the tree
+# lands nested inside OUT, and the run fails loudly and names where it went.
+mkdir "$scratch/fakebin"
+cat >"$scratch/fakebin/mv" <<'MV'
+#!/bin/sh
+mkdir -p "$RACE_OUT"
+exec /bin/mv "$@"
+MV
+chmod +x "$scratch/fakebin/mv"
+check_refused 'the new tree is at' 'revoke whose OUT appears between the recheck and the rename' \
+	env PATH="$scratch/fakebin:$PATH" RACE_OUT="$scratch/race2" \
+	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/race2" "$first"
+[ -n "$(find "$scratch/race2" -mindepth 2 -maxdepth 2 -name catalog.sigstore.json)" ] ||
+	{ printf 'the nested tree the run reported is missing\n'; exit 1; }
+printf 'ok: a symlinked trust tree, an OUT inside it a .. path, a misleading CDPATH and a raced OUT are refused\n'
+for leftover in "$scratch"/stage.partial.* "$scratch"/reauth.partial.* "$scratch"/retry.partial.* "$scratch/retry" "$scratch"/race.partial.* "$scratch"/host/sub "$scratch"/host/out "$scratch"/host/out.partial.* "$scratch"/nope; do
 	if [ -e "$leftover" ]; then printf 'a run left %s behind\n' "$leftover"; exit 1; fi
 done
 rm -rf "$scratch/stage" "$scratch/stage.partial" "$scratch/stage-before" "$scratch/reauth" "$scratch/reauth.partial" \
 	"$scratch/linked" "$scratch/outside" "$scratch/outside-before" "$scratch/host" "$scratch/host-base" "$scratch/alias" \
-	"$scratch/racing-cosign" "$scratch/race"
+	"$scratch/racing-cosign" "$scratch/race" "$scratch/cdother" "$scratch/fakebin" "$scratch/race2"
 printf 'ok: a run never touches OUT.partial, and a run that stops early removes only its own staging folder\n'
 "$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/revoked" "$first" "$second"
 "$script_dir/verify-recovery-bridge.sh" revocation "$scratch/new" "$scratch/revoked" "$first" "$second"

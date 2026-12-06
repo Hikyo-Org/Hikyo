@@ -55,14 +55,18 @@ stage() {
 
 # guard_trust TRUST OUT refuses a TRUST that holds a symlink (a copy or rm could follow it
 # out of the tree) and an OUT inside TRUST (the run would copy its own staging folder).
-# OUT need not exist yet, so its nearest existing ancestor is resolved instead.
+# OUT need not exist yet, so its nearest existing ancestor is resolved instead; a `..` in
+# either path is refused, because mkdir -p would walk it past that ancestor.
 guard_trust() {
+	for checked in "$1" "$2"; do
+		case "/$checked/" in */../*) fail "$checked must not contain a .. component" ;; esac
+	done
 	[ -d "$1" ] || fail "$1 is not a trust tree"
 	[ -z "$(find "$1/." -type l -print | head -n 1)" ] || fail "$1 holds a symlink; copy the trust tree without links"
-	resolved_trust=$(cd "$1" && pwd -P) || fail "cannot resolve $1"
+	resolved_trust=$(CDPATH='' cd -- "$1" && pwd -P) || fail "cannot resolve $1"
 	parent=$(dirname -- "$2")
 	while [ ! -d "$parent" ]; do parent=$(dirname -- "$parent"); done
-	resolved_parent=$(cd "$parent" && pwd -P) || fail "cannot resolve the folder of $2"
+	resolved_parent=$(CDPATH='' cd -- "$parent" && pwd -P) || fail "cannot resolve the folder of $2"
 	case "$resolved_parent/" in "$resolved_trust/"*) fail "$2 is inside the trust tree $1" ;; esac
 }
 
