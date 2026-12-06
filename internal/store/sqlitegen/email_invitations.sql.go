@@ -178,7 +178,7 @@ SELECT COUNT(*) FROM org_email_invitations WHERE id = ?1
 
 // Incident confirmation: whether an invitation id exists anywhere in the instance, so
 // one absent from the item is confirmed only when it is gone.
-// hikyo:reason Incident revoke confirmation reads only whether one invitation id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned.
+// hikyo:reason Incident revoke confirmation reads only whether one invitation id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned.
 // hikyo:authn-resolution
 func (q *Queries) OrgEmailInvitationExistsInInstance(ctx context.Context, id string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, orgEmailInvitationExistsInInstance, id)

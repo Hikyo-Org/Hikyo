@@ -89,7 +89,7 @@ FROM scim_credentials WHERE org_id = $1 AND id = $2;
 
 -- Incident confirmation: whether a SCIM credential id exists anywhere in the instance, so
 -- one absent from the item is confirmed only when it is gone.
--- hikyo:reason Incident revoke confirmation reads only whether one SCIM credential id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned.
+-- hikyo:reason Incident revoke confirmation reads only whether one SCIM credential id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned.
 -- hikyo:authn-resolution
 -- name: SCIMCredentialExistsInInstance :one
 SELECT COUNT(*) FROM scim_credentials WHERE id = sqlc.arg(id);

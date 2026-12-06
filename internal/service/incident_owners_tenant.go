@@ -75,7 +75,9 @@ func (o *incidentOwners) tenantScope(ctx context.Context, actor Actor, item auth
 }
 
 // instanceProbe reports whether an object exists anywhere in the instance. It
-// runs under the incident's org operation (the proof) in the probe's own read.
+// runs in the probe's own read after the incident operation incidentAbsence
+// picks (the proof): the instance operation at an org that no longer resolves,
+// the org operation otherwise.
 type instanceProbe func(context.Context, store.ReadRepos, *authz.TxAuthorizer, authz.Proof) (bool, error)
 
 // settleGone settles an item whose placement no longer resolves, found so by the

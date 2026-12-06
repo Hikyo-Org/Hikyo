@@ -2707,7 +2707,7 @@
     "name": "MachineCredentialExistsInInstance",
     "annotation": "authn-resolution",
     "hash": "d3cd2b7447a3917f5a7320c7a89a89854d4ddb87ad32381a184e0dc339e873f7",
-    "reason": "Incident revoke confirmation reads only whether one credential id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+    "reason": "Incident revoke confirmation reads only whether one credential id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "postgres",
@@ -2756,7 +2756,7 @@
     "name": "OrgEmailInvitationExistsInInstance",
     "annotation": "authn-resolution",
     "hash": "0746cece69b2a07118160eb9455145c835b8d3f6156183a1de53ea582e48388a",
-    "reason": "Incident revoke confirmation reads only whether one invitation id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+    "reason": "Incident revoke confirmation reads only whether one invitation id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "postgres",
@@ -3757,7 +3757,7 @@
     "name": "SCIMCredentialExistsInInstance",
     "annotation": "authn-resolution",
     "hash": "cded7976530b5b96dbad1c2f1814a2c5361cd586aabbdb726b7960c65198735a",
-    "reason": "Incident revoke confirmation reads only whether one SCIM credential id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+    "reason": "Incident revoke confirmation reads only whether one SCIM credential id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "postgres",
@@ -6751,7 +6751,7 @@
     "name": "MachineCredentialExistsInInstance",
     "annotation": "authn-resolution",
     "hash": "d3cd2b7447a3917f5a7320c7a89a89854d4ddb87ad32381a184e0dc339e873f7",
-    "reason": "Incident revoke confirmation reads only whether one credential id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+    "reason": "Incident revoke confirmation reads only whether one credential id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "sqlite",
@@ -6800,7 +6800,7 @@
     "name": "OrgEmailInvitationExistsInInstance",
     "annotation": "authn-resolution",
     "hash": "0746cece69b2a07118160eb9455145c835b8d3f6156183a1de53ea582e48388a",
-    "reason": "Incident revoke confirmation reads only whether one invitation id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+    "reason": "Incident revoke confirmation reads only whether one invitation id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "sqlite",
@@ -7787,7 +7787,7 @@
     "name": "SCIMCredentialExistsInInstance",
     "annotation": "authn-resolution",
     "hash": "cded7976530b5b96dbad1c2f1814a2c5361cd586aabbdb726b7960c65198735a",
-    "reason": "Incident revoke confirmation reads only whether one SCIM credential id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+    "reason": "Incident revoke confirmation reads only whether one SCIM credential id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "sqlite",

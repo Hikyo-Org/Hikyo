@@ -796,7 +796,7 @@ SELECT COUNT(*) FROM machine_credentials WHERE id = $1
 
 // Whether a credential id exists anywhere in the instance, so incident
 // confirmation tells one deleted apart from one held by any other service account.
-// hikyo:reason Incident revoke confirmation reads only whether one credential id exists in the instance behind the org credential-reset operation of the incident; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned.
+// hikyo:reason Incident revoke confirmation reads only whether one credential id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned.
 // hikyo:authn-resolution
 func (q *Queries) MachineCredentialExistsInInstance(ctx context.Context, id string) (int64, error) {
 	row := q.db.QueryRow(ctx, machineCredentialExistsInInstance, id)
