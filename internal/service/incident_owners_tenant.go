@@ -148,16 +148,17 @@ func (o *incidentOwners) machineCredentialRevoke(ctx context.Context, actor Acto
 // machineCredentialState finds the credential's service account in the project
 // and whether the credential is still live. An empty account id means no service
 // account of the instance holds it; one held anywhere else (another project, or
-// another org) is ErrNotFound. The reads run under the incident's org operation.
-// At a project that still resolves the revoke's own operation is authorized
-// first, so a lost revoke grant is ErrUnauthorized (blocked), never a credential
-// read as gone. A project deleted since the preflight holds no credential, so
-// only the instance-wide check settles the item, and the revoke is not
-// authorized at a scope that no longer exists.
+// another org) is ErrNotFound. The reads run under the incident operation the
+// deleted-org rule picks (authorizeAbsence). At a project that still resolves the
+// revoke's own operation is authorized first, so a lost revoke grant is
+// ErrUnauthorized (blocked), never a credential read as gone. A project or org
+// deleted since the preflight holds no credential, so only the instance-wide
+// check settles the item, and the revoke is not authorized at a scope that no
+// longer exists.
 func (o *incidentOwners) machineCredentialState(ctx context.Context, actor Actor, scope domain.Scope, id string) (saID string, live bool, err error) {
 	err = tx.Read(ctx, o.s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
 		saID, live = "", false
-		if _, err := o.authorizeIncidentOrg(ctx, az, actor, scope.Org); err != nil {
+		if err := o.authorizeAbsence(ctx, az, actor, scope.Org); err != nil {
 			return err
 		}
 		absent := func() error { return machineCredentialAbsent(ctx, az, id) }
@@ -227,7 +228,22 @@ func (o *incidentOwners) invitationRevoke(ctx context.Context, actor Actor, item
 	var present bool
 	err = tx.Read(ctx, o.s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
 		present = false
-		if _, err := o.authorizeIncidentOrg(ctx, az, actor, scope.Org); err != nil {
+		if err := o.authorizeAbsence(ctx, az, actor, scope.Org); err != nil {
+			return err
+		}
+		// Absent from the org (or the org deleted since the preflight). Gone from the
+		// instance, it admits no one; held by another org, it is outside the item and
+		// stays live.
+		absent := func() error {
+			elsewhere, err := az.OrgEmailInvitationExistsInInstance(ctx, item.ObjectID)
+			if err == nil && elsewhere {
+				err = domain.ErrNotFound
+			}
+			return err
+		}
+		if _, err := az.ResolveChain(ctx, scope); errors.Is(err, domain.ErrNotFound) {
+			return absent()
+		} else if err != nil {
 			return err
 		}
 		if _, err := o.authorizeOwnerOp(ctx, az, actor, authz.OpEmailInvitationRevoke, scope); err != nil {
@@ -238,13 +254,7 @@ func (o *incidentOwners) invitationRevoke(ctx context.Context, actor Actor, item
 		if !errors.Is(err, domain.ErrNotFound) {
 			return err
 		}
-		// Absent from the org. Gone from the instance, it admits no one; held by
-		// another org, it is outside the item and stays live.
-		elsewhere, err := az.OrgEmailInvitationExistsInInstance(ctx, item.ObjectID)
-		if err == nil && elsewhere {
-			err = domain.ErrNotFound
-		}
-		return err
+		return absent()
 	})
 	if res, ok := ownerRefused(err); ok {
 		return res, nil
@@ -300,13 +310,27 @@ func (o *incidentOwners) scimCredentialRevoke(ctx context.Context, actor Actor, 
 // scimCredentialState reads the one credential the item names, by id within the
 // org, under the owner's own operation: its binding and whether it is live. An
 // empty binding means the instance holds no such credential; one held by another
-// org is ErrNotFound. The instance-wide probe runs under the incident's org
-// operation, authorized first as for machine credentials. The read writes no
-// audit row and refreshes no binding state.
+// org is ErrNotFound. The instance-wide probe runs under the incident operation
+// the deleted-org rule picks (authorizeAbsence), authorized first as for machine
+// credentials; an org deleted since the preflight holds no credential, so only
+// that probe settles the item. The read writes no audit row and refreshes no
+// binding state.
 func (o *incidentOwners) scimCredentialState(ctx context.Context, actor Actor, org domain.OrgID, id string) (binding string, live bool, err error) {
 	err = tx.Write(ctx, o.s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		binding, live = "", false
-		if _, err := o.authorizeIncidentOrg(ctx, az, actor, org); err != nil {
+		if err := o.authorizeAbsence(ctx, az, actor, org); err != nil {
+			return err
+		}
+		absent := func() error {
+			elsewhere, err := az.SCIMCredentialExistsInInstance(ctx, id)
+			if err == nil && elsewhere {
+				err = domain.ErrNotFound
+			}
+			return err
+		}
+		if _, err := az.ResolveChain(ctx, domain.Scope{Org: org}); errors.Is(err, domain.ErrNotFound) {
+			return absent()
+		} else if err != nil {
 			return err
 		}
 		proof, err := o.authorizeOwnerOp(ctx, az, actor, authz.OpSCIMCredentialRevoke, domain.Scope{Org: org})
@@ -315,11 +339,7 @@ func (o *incidentOwners) scimCredentialState(ctx context.Context, actor Actor, o
 		}
 		c, err := r.SCIM().CredentialInOrg(ctx, proof, id)
 		if errors.Is(err, domain.ErrNotFound) {
-			elsewhere, err := az.SCIMCredentialExistsInInstance(ctx, id)
-			if err == nil && elsewhere {
-				err = domain.ErrNotFound
-			}
-			return err
+			return absent()
 		}
 		if err != nil {
 			return err
@@ -446,11 +466,7 @@ func (o *incidentOwners) targetPause(ctx context.Context, actor Actor, item auth
 // a refusal is ErrUnauthorized.
 func (o *incidentOwners) goneFromInstance(ctx context.Context, actor Actor, org domain.OrgID, exists instanceProbe) error {
 	return tx.Read(ctx, o.s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
-		authorize, err := absenceAuthorizer(ctx, az, org,
-			func() (authz.Proof, error) {
-				return o.authorizeOwnerOp(ctx, az, actor, authz.OpIncidentInstance, domain.Scope{})
-			},
-			func() (authz.Proof, error) { return o.authorizeIncidentOrg(ctx, az, actor, org) })
+		authorize, err := o.incidentAbsence(ctx, az, actor, org)
 		if err != nil {
 			return err
 		}
@@ -492,6 +508,27 @@ func pauseTargetFlow(pause func() (paused bool, err error), absent func() (bool,
 		return OwnerUnconfirmed, err
 	}
 	return confirm(paused), nil
+}
+
+// incidentAbsence picks the incident operation an owner's existence check at org
+// takes under the deleted-org rule (absenceAuthorizer): the org operation at an
+// org that resolves, the instance operation at one that no longer does.
+func (o *incidentOwners) incidentAbsence(ctx context.Context, az *authz.TxAuthorizer, actor Actor, org domain.OrgID) (func() (authz.Proof, error), error) {
+	return absenceAuthorizer(ctx, az, org,
+		func() (authz.Proof, error) {
+			return o.authorizeOwnerOp(ctx, az, actor, authz.OpIncidentInstance, domain.Scope{})
+		},
+		func() (authz.Proof, error) { return o.authorizeIncidentOrg(ctx, az, actor, org) })
+}
+
+// authorizeAbsence authorizes that operation for an owner read whose checks
+// take no proof. A refusal is ErrUnauthorized, so the item ends blocked.
+func (o *incidentOwners) authorizeAbsence(ctx context.Context, az *authz.TxAuthorizer, actor Actor, org domain.OrgID) error {
+	authorize, err := o.incidentAbsence(ctx, az, actor, org)
+	if err == nil {
+		_, err = authorize()
+	}
+	return err
 }
 
 // authorizeIncidentOrg authorizes the incident's org operation for an owner's own

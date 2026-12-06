@@ -423,7 +423,8 @@ after the release, with nothing on the rotation to show the incident.
   stays open while a restore holds it. A blocked item (the caller
   lacks the capability) needs an operator who holds it, and an unconfirmed one needs a
   successful resume; neither can be attested. An item whose placement org no longer resolves
-  follows the deleted-org rule below.
+  follows the deleted-org rule below, so for a caller without instance-scope
+  `credential-reset` it is blocked, not unconfirmed.
 - **Deleted placement org** (owner decision B of the #1538 review, 2026-12-06). An item
   whose placement org no longer resolves cannot be authorized at that org. A caller holding
   instance-scope `credential-reset` settles it under the instance operation, authorized
@@ -431,7 +432,10 @@ after the release, with nothing on the rotation to show the incident.
   is gone from the whole instance, and stays unconfirmed (not found) when the object is held
   elsewhere. Any other caller sees the item blocked. The rule is the same for rotations and
   for the tenant owners (machine credentials, email invitations, SCIM credentials, leases and
-  adapter targets).
+  adapter targets) when the org is gone before the owner runs. For machine credentials, email
+  invitations and SCIM credentials it also holds when the org is deleted between the owner's
+  first read and its confirming re-read; the incident's own checks record no denial then, but
+  an owner service's revoke that reaches the deleted org still records its own refusal.
 - Scope matrix. Account scope lists the account's rotations. Org scope inherits through the
   accounts it selects: each selected member's rotations are listed within the same lookup
   budget, whether or not the member was already contained when the incident opened (owner

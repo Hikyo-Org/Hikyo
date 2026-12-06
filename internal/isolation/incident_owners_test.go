@@ -1444,6 +1444,125 @@ func TestIncidentTenantOwnersSettleAnItemWhoseOrgIsGone(t *testing.T) {
 	})
 }
 
+// The item's org is deleted between the preflight and the confirming re-read: a
+// trigger wipes org_it_del in the revoke's own transaction, so the revoke runs at
+// a live org and the re-read finds an org that no longer resolves. The re-read
+// follows the deleted-org rule (absenceAuthorizer) for the machine credential,
+// email invitation and SCIM credential owners: a caller holding credential-reset
+// at instance scope confirms an object gone from the instance and sees one moved
+// to another org unconfirmed (not found), recording no grant.denied; a caller
+// entitled only at the deleted org is blocked.
+func TestIncidentTenantOwnersSettleAnOrgDeletedBeforeTheReRead(t *testing.T) {
+	const wipe = `DELETE FROM machine_credentials WHERE service_account_id IN (SELECT id FROM service_accounts WHERE org_id='org_it_del');
+		DELETE FROM service_accounts WHERE org_id='org_it_del';
+		DELETE FROM scim_credentials WHERE org_id='org_it_del';
+		DELETE FROM scim_attention WHERE org_id='org_it_del';
+		DELETE FROM scim_bindings WHERE org_id='org_it_del';
+		DELETE FROM org_email_invitations WHERE org_id='org_it_del';
+		DELETE FROM grant_origins WHERE grant_id IN (SELECT id FROM grants WHERE org_id='org_it_del');
+		DELETE FROM grants WHERE org_id='org_it_del';
+		DELETE FROM projects WHERE org_id='org_it_del';
+		DELETE FROM orgs WHERE id='org_it_del';`
+	owners := []struct {
+		name, owner, kind, id, scope, event, table, when, elsewhere, moved string
+	}{
+		{"machine-credential", domain.OwnerMachineCredential, domain.ObjectKindMachineCredential, "mcr_it_del", "org_it_del/prj_it_del",
+			"UPDATE", "machine_credentials", `NEW.id = 'mcr_it_del' AND NEW.revoked_at IS NOT NULL`,
+			`UPDATE service_accounts SET org_id='org_b', project_id='prj_b1' WHERE id='sa_it_del';`,
+			`SELECT COUNT(*) FROM machine_credentials c JOIN service_accounts a ON a.id = c.service_account_id WHERE c.id='mcr_it_del' AND a.org_id='org_b'`},
+		{"invitation", domain.OwnerEmailInvitation, domain.ObjectKindEmailInvitation, "ein_it_del", "org_it_del",
+			"DELETE", "org_email_invitations", `OLD.id = 'ein_it_del' AND OLD.org_id = 'org_it_del'`,
+			`INSERT INTO org_email_invitations (id, org_id, email, template, inviter_principal_id, account_id, token_verifier, credential_epoch, created_at, expires_at) VALUES ('ein_it_del', 'org_b', 'it-del-b@example.test', 'viewer', 'usr_irsp', NULL, OLD.token_verifier, 0, ` + ts + `, '2099-01-01T00:00:00.000000Z');`,
+			`SELECT COUNT(*) FROM org_email_invitations WHERE id='ein_it_del' AND org_id='org_b'`},
+		{"scim-credential", domain.OwnerSCIMCredential, domain.ObjectKindSCIMCredential, "scc_it_del", "org_it_del",
+			"UPDATE", "scim_credentials", `NEW.id = 'scc_it_del' AND NEW.org_id = 'org_it_del' AND NEW.revoked_at IS NOT NULL`,
+			`UPDATE scim_credentials SET org_id='org_b', binding_id='sbn_it_del_b' WHERE id='scc_it_del';`,
+			`SELECT COUNT(*) FROM scim_credentials WHERE id='scc_it_del' AND org_id='org_b'`},
+	}
+	for _, o := range owners {
+		for _, tc := range []struct {
+			name      string
+			caller    domain.PrincipalID
+			elsewhere bool
+			want      service.IncidentOwnerResult
+			wantErr   error
+		}{
+			{"instance-gone", incInstance, false, service.OwnerConfirmed, nil},
+			{"instance-elsewhere", incInstance, true, service.OwnerUnconfirmed, domain.ErrNotFound},
+			{"org-caller", incResponder, false, service.OwnerBlocked, nil},
+		} {
+			t.Run(o.name+"/"+tc.name, func(t *testing.T) {
+				forEngines(t, func(t *testing.T, db *store.DB) {
+					w := newIncidentWorld(t, db)
+					w.realOwners()
+					epoch := `(SELECT credential_epoch FROM auth_instance_state WHERE id = 1)`
+					for _, q := range []string{
+						`INSERT INTO orgs (id, name, active, metadata, created_at) VALUES ('org_it_del', 'it-del', TRUE, '{}', ` + ts + `)`,
+						`INSERT INTO projects (id, org_id, name, created_at) VALUES ('prj_it_del', 'org_it_del', 'it-del', ` + ts + `)`,
+						`INSERT INTO principals (id, kind, class, created_at) VALUES ('mch_it_del', 'machine', 'workload', ` + ts + `)`,
+						`INSERT INTO service_accounts (id, principal_id, org_id, project_id, name, kind, created_at, created_by) VALUES ('sa_it_del', 'mch_it_del', 'org_it_del', 'prj_it_del', 'it-del-sa', 'workload', ` + ts + `, 'usr_itarget')`,
+						`INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_it_del', 'sa_it_del', 'hikyo-token', ` + blobLit(db, []byte("verifier-mcr-it-del")) + `, 'hk', 'indefinite', ` + epoch + `, ` + ts + `, 'usr_itarget')`,
+						`INSERT INTO org_email_invitations (id, org_id, email, template, inviter_principal_id, account_id, token_verifier, credential_epoch, created_at, expires_at) VALUES ('ein_it_del', 'org_it_del', 'it-del@example.test', 'viewer', 'usr_irsp', NULL, ` + blobLit(db, []byte("verifier-ein-it-del")) + `, 0, ` + ts + `, '2099-01-01T00:00:00.000000Z')`,
+						`INSERT INTO scim_bindings (id, org_id, provider_kind, provider_id, provider_slug, provider_issuer, subject_source, connection_principal_id, created_at) VALUES ('sbn_it_del', 'org_it_del', 'oidc', 'sbn_it_del', 'sbn_it_del', 'https://idp.example', 'externalId', 'mch_it_del', ` + ts + `)`,
+						`INSERT INTO scim_bindings (id, org_id, provider_kind, provider_id, provider_slug, provider_issuer, subject_source, connection_principal_id, created_at) VALUES ('sbn_it_del_b', 'org_b', 'oidc', 'sbn_it_del_b', 'sbn_it_del_b', 'https://idp.example', 'externalId', 'mch_it_del', ` + ts + `)`,
+						`INSERT INTO scim_credentials (id, org_id, binding_id, principal_id, verifier, credential_epoch, created_at) VALUES ('scc_it_del', 'org_it_del', 'sbn_it_del', 'mch_it_del', ` + blobLit(db, []byte("verifier-scc-it-del")) + `, ` + epoch + `, ` + ts + `)`,
+					} {
+						execRaw(t, db, q)
+					}
+					for i, g := range []struct {
+						p   domain.PrincipalID
+						cap string
+					}{
+						{incResponder, "credential-reset"}, {incResponder, "manage-identities"}, {incResponder, "manage-members"}, {incResponder, "read"},
+						{incInstance, "manage-identities"}, {incInstance, "manage-members"},
+					} {
+						execRaw(t, db, fmt.Sprintf(`INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_it_del_%02d', '%s', '%s', 'org_it_del', %s)`, i, g.p, g.cap, ts))
+					}
+					// A second org in the target's footprint makes its account incident instance-scope.
+					execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_it_del_tb', '`+string(incTarget)+`', 'read', 'org_b', `+ts+`)`)
+					var incident string
+					if tc.caller == incInstance {
+						v := w.openAccount(t, incInstance)
+						if v.Incident.OrgID != "" {
+							t.Fatalf("incident org = %q, want an instance-scope incident", v.Incident.OrgID)
+						}
+						incident = v.Incident.ID
+					} else {
+						v, err := w.svc.Open(t.Context(), w.as(incResponder), service.IncidentTarget{Kind: domain.IncidentScopeOrg, Scope: domain.Scope{Org: "org_it_del"}})
+						if err != nil {
+							t.Fatalf("open org incident: %v", err)
+						}
+						incident = v.Incident.ID
+					}
+					body := wipe
+					if tc.elsewhere {
+						body = o.elsewhere + wipe
+					}
+					onRowChange(t, db, "delete_org_it_del", o.event, o.table, o.when, body)
+					denials := grantDenials(t, db)
+					res, err := w.callOwnerErr(t, tc.caller, incident, o.owner, o.kind, o.id, o.scope)
+					if n := queryInt(t, db, `SELECT COUNT(*) FROM orgs WHERE id='org_it_del'`); n != 0 {
+						t.Fatalf("the org was not deleted in the revoke's transaction (owner %v, %v)", res, err)
+					}
+					if res != tc.want || !errors.Is(err, tc.wantErr) {
+						t.Errorf("%s at an org deleted before the re-read = %v, %v; want %v, %v", o.owner, res, err, tc.want, tc.wantErr)
+					}
+					if tc.caller == incInstance {
+						if n := grantDenials(t, db) - denials; n != 0 {
+							t.Errorf("an instance caller recorded %d grant.denied events, want 0", n)
+						}
+					} else {
+						t.Logf("org caller: %d grant.denied events", grantDenials(t, db)-denials)
+					}
+					if tc.elsewhere && queryInt(t, db, o.moved) != 1 {
+						t.Errorf("the object moved to org_b is missing")
+					}
+				})
+			})
+		}
+	}
+}
+
 // loseGrantOn installs a trigger that deletes one org_a grant of the principal in
 // the same transaction as the named row change, so the grant is lost exactly
 // between an owner's mutation and its confirming read, on both engines and with no
@@ -1451,17 +1570,23 @@ func TestIncidentTenantOwnersSettleAnItemWhoseOrgIsGone(t *testing.T) {
 func loseGrantOn(t *testing.T, db *store.DB, p domain.PrincipalID, capability, event, table, when string) {
 	t.Helper()
 	where := `principal_id='` + string(p) + `' AND capability='` + capability + `' AND org_id='org_a'`
-	drop := `DELETE FROM grant_origins WHERE grant_id IN (SELECT id FROM grants WHERE ` + where + `); DELETE FROM grants WHERE ` + where + `;`
+	onRowChange(t, db, "lose_org_grant", event, table, when, `DELETE FROM grant_origins WHERE grant_id IN (SELECT id FROM grants WHERE `+where+`); DELETE FROM grants WHERE `+where+`;`)
+}
+
+// onRowChange installs a trigger named name that runs body (statements ending in
+// ";") in the same transaction as the named row change.
+func onRowChange(t *testing.T, db *store.DB, name, event, table, when, body string) {
+	t.Helper()
 	if db.Engine() == store.EnginePostgres {
 		ret := "NEW"
 		if event == "DELETE" {
 			ret = "OLD"
 		}
-		execRaw(t, db, `CREATE FUNCTION lose_org_grant() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN `+drop+` RETURN `+ret+`; END $$`)
-		execRaw(t, db, `CREATE TRIGGER lose_org_grant AFTER `+event+` ON `+table+` FOR EACH ROW WHEN (`+when+`) EXECUTE FUNCTION lose_org_grant()`)
+		execRaw(t, db, `CREATE FUNCTION `+name+`() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN `+body+` RETURN `+ret+`; END $$`)
+		execRaw(t, db, `CREATE TRIGGER `+name+` AFTER `+event+` ON `+table+` FOR EACH ROW WHEN (`+when+`) EXECUTE FUNCTION `+name+`()`)
 		return
 	}
-	execRaw(t, db, `CREATE TRIGGER lose_org_grant AFTER `+event+` ON `+table+` WHEN `+when+` BEGIN `+drop+` END`)
+	execRaw(t, db, `CREATE TRIGGER `+name+` AFTER `+event+` ON `+table+` WHEN `+when+` BEGIN `+body+` END`)
 }
 
 // The SCIM credential reads run under the incident's org operation and the SCIM
