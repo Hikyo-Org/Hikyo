@@ -669,6 +669,14 @@ appeared meanwhile and the tree landed nested inside it; `sh` has no portable no
 rename, so the runbook states the single-operator limit. The rehearsal covers each case, the
 race through a cosign wrapper that creates OUT while the run signs.
 
+Round 16 closes the gaps the fix-check of Round 15 found (owner decision A). A `..` in TRUST or
+OUT is refused, because `mkdir -p` could walk it past the folder the guard resolved, into
+TRUST. Both `cd` calls in the guard ignore CDPATH, so a relative path resolves where the copy
+reads it. A dangling link at OUT is refused up front instead of blamed on a race. The
+rehearsal adds a `..` case for each path, relative paths under a misleading CDPATH, a
+dangling OUT, and a fake `mv` that creates OUT just before the rename, so the nested-tree
+failure is pinned on its own.
+
 ### Probe sources
 
 Each file was added to its package as `zz_probe_r18_test.go` through `go test -overlay`, so

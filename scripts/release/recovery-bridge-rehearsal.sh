@@ -704,7 +704,7 @@ mkdir "$scratch/fakebin"
 cat >"$scratch/fakebin/mv" <<'MV'
 #!/bin/sh
 mkdir -p "$RACE_OUT"
-exec /bin/mv "$@"
+PATH=${PATH#*:} exec mv "$@"
 MV
 chmod +x "$scratch/fakebin/mv"
 check_refused 'the new tree is at' 'revoke whose OUT appears between the recheck and the rename' \
@@ -712,13 +712,19 @@ check_refused 'the new tree is at' 'revoke whose OUT appears between the recheck
 	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/race2" "$first"
 [ -n "$(find "$scratch/race2" -mindepth 2 -maxdepth 2 -name catalog.sigstore.json)" ] ||
 	{ printf 'the nested tree the run reported is missing\n'; exit 1; }
-printf 'ok: a symlinked trust tree, an OUT inside it a .. path, a misleading CDPATH and a raced OUT are refused\n'
+# A dangling link at OUT already exists: it is refused up front, not blamed on a race.
+ln -s "$scratch/nowhere" "$scratch/dangling"
+check_refused 'already exists' 'revoke into a dangling link' \
+	"$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/dangling" "$first"
+check_refused 'already exists' 'reauthorize into a dangling link' \
+	"$ceremony" reauthorize "$scratch/key/cosign.key" "$scratch/base" "$scratch/statements" "$scratch/dangling"
+printf 'ok: a symlinked trust tree, an OUT inside it, a .. path, a dangling OUT, a misleading CDPATH and a raced OUT are refused\n'
 for leftover in "$scratch"/stage.partial.* "$scratch"/reauth.partial.* "$scratch"/retry.partial.* "$scratch/retry" "$scratch"/race.partial.* "$scratch"/host/sub "$scratch"/host/out "$scratch"/host/out.partial.* "$scratch"/nope; do
 	if [ -e "$leftover" ]; then printf 'a run left %s behind\n' "$leftover"; exit 1; fi
 done
 rm -rf "$scratch/stage" "$scratch/stage.partial" "$scratch/stage-before" "$scratch/reauth" "$scratch/reauth.partial" \
 	"$scratch/linked" "$scratch/outside" "$scratch/outside-before" "$scratch/host" "$scratch/host-base" "$scratch/alias" \
-	"$scratch/racing-cosign" "$scratch/race" "$scratch/cdother" "$scratch/fakebin" "$scratch/race2"
+	"$scratch/racing-cosign" "$scratch/race" "$scratch/cdother" "$scratch/fakebin" "$scratch/race2" "$scratch/dangling"
 printf 'ok: a run never touches OUT.partial, and a run that stops early removes only its own staging folder\n'
 "$ceremony" revoke "$scratch/key/cosign.key" "$scratch/new" "$scratch/revoked" "$first" "$second"
 "$script_dir/verify-recovery-bridge.sh" revocation "$scratch/new" "$scratch/revoked" "$first" "$second"

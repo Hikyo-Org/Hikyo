@@ -172,7 +172,8 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    policy untouched). It is built in a new `new-trust.partial.XXXXXX` folder and
    renamed only when both signatures succeed. Nothing else beside `new-trust` is
    touched; a killed run's staging folder stays for you to remove. The run refuses a
-   trust tree that holds a symlink and a `new-trust` inside the trust tree. Run one
+   trust tree that holds a symlink, a `new-trust` inside the trust tree and a `..` in
+   either path. Run one
    ceremony at a time on a workspace nobody else writes to: `sh` has no portable
    rename that refuses an existing target, so the run rechecks `new-trust` just before
    renaming and fails loudly if another process created it, but cannot close that last
@@ -260,7 +261,7 @@ scripts/release/verify-recovery-bridge.sh revocation "$WORK/new-trust" "$WORK/re
 It bumps both sequences, removes the digests from the catalog and deletes their
 files. Like step 5, it builds in a new `revoked.partial.XXXXXX` folder and renames it
 only when both signatures succeed, leaves a killed run's folder for you to remove,
-refuses the same trust trees and needs the same one-operator workspace. This binds instances and bundles that use the new snapshot, not an older
+refuses the same paths and needs the same one-operator workspace. This binds instances and bundles that use the new snapshot, not an older
 bundle already in an operator's hands: use the revocation list for those. Keep a revoked
 digest in every later list: dropping it before its bridge expires reauthorizes the bridge
 (see the verifier's `--reauthorize` below).
