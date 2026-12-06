@@ -189,9 +189,9 @@ dispatch on main:
    it. A later green night closes the issue with a comment, but only from the newest
    nightly run on main: a re-run of an older run reuses its attempt's results and must not
    close an issue a newer red night keeps open (one `gh run list` read per closing issue).
-   A `shim` job (no checkout, API reads only) checks whether the desktop-removal shim
-   in `ci.yml` is dead: once neither head's job registry lists `desktop`, the shim and
-   its migration tests are dead code (tracked in #1595). The report keeps that in its
+   A `shim` job (no checkout, API reads only) checks whether the former desktop-removal
+   shim in `ci.yml` is dead. The shim was removed (#1595), so on a main head without it
+   the job reports `gone`, which is healthy. While a shim was present, the report kept its
    own issue, `ci: desktop-removal shim check (#1595)` (label
    `ci-desktop-removal-shim`), opened, with the actual state in its body, when the shim is dead or its check cannot
    read a file, and closed once it is healthy. The desktop issue follows only the two legs, so
@@ -213,11 +213,9 @@ root packages it imports select only their own domains. A root `go.mod` or `go.s
 still select the full plan. Fast feedback keeps `desktop/` out of the root compile
 (`go-compile`) and compiles it with its own `desktop-compile` check, `go -C desktop
 test -c`, only where `desktop/go.mod` exists; that Ubuntu check stays on the PR
-admission path. The frozen conservation baseline is exact again: `desktop` is not a
+admission path. A change to either module's `go.mod` or `go.sum` also selects
+`go-mod-tidy`, which runs `go mod tidy -diff` at the root and in `desktop/` (#1599). The frozen conservation baseline is exact again: `desktop` is not a
 domain.
-
-Until the main-to-dev backmerge lands this change, `ci.yml`'s `ci-required` step adapts
-a protected base that still registers `desktop` (see the comment there).
 
 Every merge group selects all domains from the trusted
 [job registry](../../scripts/ci/ci-job-registry.json), using the immutable current

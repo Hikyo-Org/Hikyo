@@ -69,14 +69,26 @@ if [ "$1" = env ]; then
 fi
 case "$1" in
 	# The nested desktop module (api/openapi.yaml feeds it) is compiled from inside it.
-	-C) [ "$2" = desktop ] && [ "$3" = test ] || exit 34; printf 'desktop-compile\n' >>"$FIXTURE_WORK/checks" ;;
+	-C)
+		[ "$2" = desktop ] || exit 34
+		case "$3 ${4:-} ${5:-}" in
+			'mod tidy -diff') [ "${FIXTURE_FAILURE:-}" != desktop-tidy ] || exit 36 ;;
+			test\ *) printf 'desktop-compile\n' >>"$FIXTURE_WORK/checks"; [ "${FIXTURE_FAILURE:-}" != desktop-compile ] || exit 35 ;;
+			*) exit 34 ;;
+		esac
+		;;
 	test) printf 'go-compile\n' >>"$FIXTURE_WORK/checks" ;;
-	mod) printf 'go-mod-verify\n' >>"$FIXTURE_WORK/checks" ;;
+	mod)
+		case "$2 ${3:-}" in
+			'verify ') printf 'go-mod-verify\n' >>"$FIXTURE_WORK/checks" ;;
+			'tidy -diff') printf 'go-mod-tidy\n' >>"$FIXTURE_WORK/checks"; [ "${FIXTURE_FAILURE:-}" != root-tidy ] || exit 37 ;;
+			*) exit 34 ;;
+		esac
+		;;
 	*) exit 34 ;;
 esac
 printf 'go %s\n' "$*" >>"$FIXTURE_WORK/commands"
 [ "${FIXTURE_FAILURE:-}" != compile ] || exit 31
-[ "${FIXTURE_FAILURE:-}" != desktop-compile ] || [ "$1" != -C ] || exit 35
 STUB
 cat >"$work/bin/pnpm" <<'STUB'
 #!/usr/bin/env bash
@@ -156,7 +168,7 @@ run_lane --lane=go --go-scope=tooling >"$work/tooling"
 assert_planned_checks tooling
 run_lane --lane=frontend >"$work/frontend"
 assert_planned_checks frontend
-diff -u <(printf '%s\n' 'go mod verify' 'go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null ./.' | sort) "$work/application"
+diff -u <(printf '%s\n' 'go mod tidy -diff' 'go mod verify' 'go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null ./.' | sort) "$work/application"
 diff -u <(printf '%s\n' 'actionlint' 'docs' 'go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null ./scripts/tooling' 'shellcheck' | sort) "$work/tooling"
 compile_prefix='go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null '
 sed -n "s|^$compile_prefix||p" "$work/scope-all" | tr ' ' '\n' | sort >"$work/all-owners"
@@ -226,4 +238,14 @@ grep -Fxq 'desktop-compile' "$work/checks"
 grep -Fxq 'go -C desktop test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null ./...' "$work/desktop"
 # A desktop compile failure alone refuses the lane.
 FIXTURE_FAILURE=desktop-compile refuse --lane=go --go-scope=application
+# A manifest change checks both modules are tidy; either stale one names its fix.
+printf '// tidy selection\n' >>desktop/go.mod
+commit_fixture
+run_lane --lane=go --go-scope=application >"$work/tidy"
+grep -Fxq 'go-mod-tidy' "$work/checks"
+grep -Fxq 'go -C desktop mod tidy -diff' "$work/tidy"
+FIXTURE_FAILURE=root-tidy refuse --lane=go --go-scope=application
+grep -F 'run "go mod tidy" at the repository root' "$work/output" >/dev/null
+FIXTURE_FAILURE=desktop-tidy refuse --lane=go --go-scope=application
+grep -F 'run "go mod tidy" in desktop/' "$work/output" >/dev/null
 printf 'fast-feedback lane fixtures: complete lane/scope unions, ownership, invalid selections and independent failure refusal passed\n'

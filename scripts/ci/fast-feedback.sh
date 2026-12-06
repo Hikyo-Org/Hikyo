@@ -139,7 +139,8 @@ run() {
 			return "$status"
 		fi
 	else
-		"$@"
+		# set -e is off inside a "run ... || fail" caller, so return explicitly.
+		"$@" || return
 	fi
 	printf 'fast-feedback: completed in %ss\n' "$((SECONDS - check_started))"
 }
@@ -207,6 +208,14 @@ execute_check() {
 			# duplicate package basenames. No test/init/TestMain executes. Omit
 			# DWARF and dependency vet; full validation still runs go vet ./...
 			run go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null "${go_packages[@]}"
+			;;
+		# -diff reports and never writes. desktop/ replaces the root module with ../,
+		# so a root dependency bump leaves its go.mod or go.sum stale (#1599).
+		go-mod-tidy)
+			run go mod tidy -diff || fail 'root go.mod or go.sum is not tidy or could not be checked (see the error above); run "go mod tidy" at the repository root and commit the result'
+			if [ -f desktop/go.mod ]; then
+				run go -C desktop mod tidy -diff || fail 'desktop/go.mod or desktop/go.sum is not tidy or could not be checked (see the error above); run "go mod tidy" in desktop/ and commit the result'
+			fi
 			;;
 		# desktop/ is its own module. Its darwin-only files compile only on macOS;
 		# elsewhere this covers the shared shell logic and the stub main.
