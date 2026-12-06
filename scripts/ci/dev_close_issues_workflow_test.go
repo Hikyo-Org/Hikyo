@@ -36,11 +36,12 @@ func TestDevCloseIssuesWorkflowBoundary(t *testing.T) {
 
 func TestDevCloseIssuesScript(t *testing.T) {
 	run, _ := stepsOf(asMap(jobsOf(readYAMLMap(t, "dev-close-issues.yml"))["close"]))[0]["run"].(string)
-	// #20 is closed, #30 is a pull request and #40 cannot be read. The markdown
+	// #20 is closed, #30 is a pull request, #40 cannot be read and #50 cannot be closed. The markdown
 	// call records the text it was sent and answers with GitHub's recorded render.
 	const stub = `#!/usr/bin/env bash
 if [ "$1 $2 $3 $4 $5" = "api markdown -f mode=markdown -f" ]; then
 	printf '%s' "${6#text=}" >"$GH_TEXT"
+	[ "$GH_HTML" != fail ] || exit 1
 	printf '%s' "$GH_HTML"
 elif [ "$1" = api ]; then
 	case "$2" in
@@ -52,6 +53,7 @@ elif [ "$1" = api ]; then
 	jq -r "$4" <<<"$json"
 else
 	printf '%s\n' "$*" >>"$GH_LOG"
+	[ "$3" != 50 ] || exit 1
 fi
 `
 	for _, tc := range []struct {
@@ -73,6 +75,11 @@ fi
 		{"a blockquoted keyword counts", "> closes #6", "<blockquote>\n<p>closes #6</p>\n</blockquote>\n", []string{"6"}, false},
 		{"closed issues and pull requests are left alone", "closes #20, closes #30, closes #1", "<p>closes #20, closes #30, closes #1</p>\n", []string{"1"}, false},
 		{"an unreadable issue fails the run after the others", "closes #40, closes #41", "<p>closes #40, closes #41</p>\n", []string{"41"}, true},
+		{"nested raw code is masked whole", "<pre>a<pre>b</pre>Closes #5</pre> closes #1\n\n<code>a<code>b</code>Closes #6</code> fixes #2", "<pre>a<pre>b</pre>Closes #5</pre> closes #1\n<p><code>a<code>b</code>Closes #6</code> fixes #2</p>\n", []string{"1", "2"}, false},
+		// GitHub balances its output; this synthetic render pins the fallback.
+		{"an unclosed code opener masks the rest", "x", "<p>x <code>open closes #7</p>\n", nil, false},
+		{"a failed close fails the run after the others", "closes #50, closes #51", "<p>closes #50, closes #51</p>\n", []string{"50", "51"}, true},
+		{"a failed render fails the run", "closes #1", "fail", nil, true},
 		{"empty body", "", "", nil, false},
 		{"body is data", "closes #1 $(touch pwned) `touch pwned`\n\"; touch pwned <b>x</b>", "<p>closes #1 $(touch pwned) <code>touch pwned</code>\n\"; touch pwned <b>x</b></p>\n", []string{"1"}, false},
 	} {

@@ -36,10 +36,15 @@ jobs:
           # goes through GitHub's own Markdown renderer, which drops comments and wraps
           # code in <pre>/<code> exactly as the PR page shows it. Only a bare #N counts:
           # owner/repo#N and URLs never follow the keyword directly, and code becomes "."
-          # so no keyword reaches past it.
+          # so no keyword reaches past it. Raw HTML may nest code, so the innermost
+          # elements go first; an opener left without its closer masks the rest.
           html=$(gh api markdown -f mode=markdown -f text="$PR_BODY")
           numbers=$(jq -rRs '
-            gsub("<pre[\\s>][\\s\\S]*?</pre>|<code[\\s>][\\s\\S]*?</code>"; ".")
+            def mask: gsub("<(pre|code)[\\s>](?:(?!<(?:pre|code)[\\s>])[\\s\\S])*?</\\1>"; ".") as $m
+              | if $m != . then $m | mask
+                elif test("<(?:pre|code)[\\s>]") then sub("<(?:pre|code)[\\s>][\\s\\S]*"; ".")
+                else . end;
+            mask
             | gsub("<[^>]*>"; "")
             | [scan("(?i)\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:[ \\t]*:[ \\t]*|[ \\t]+)#([0-9]+)(?![\\w-])") | .[0] | tonumber]
             | unique[]' <<<"$html")
