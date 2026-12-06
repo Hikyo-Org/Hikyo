@@ -485,9 +485,12 @@ reached `halted`:
   `enumeration_truncated` row for them instead (when a single source passes its item
   cap, or the read budget runs out while Hikyo checks the members left, one row at the
   org covers the rest), and the rotations stay as they were. A rotation truncation row
-  can also name a member the incident did reach: when that member's own rotation
-  listing passes the source cap, or the read budget runs out on its page, Hikyo writes
-  the row for that member, on account and org incidents alike. Opening
+  can also name a member the incident did reach: when the read budget runs out on that
+  member's rotation page, Hikyo writes the row for that member, on account and org
+  incidents alike. When a member's rotation listing passes the source cap instead, the
+  row is written at the incident's own scope (the org on an org incident, the account
+  on an account incident) and covers the rest of that member's rotations and those of
+  every member listed after it. Opening
   the incident again does not reach them (it lists with the same budget and order), and
   the row cannot be resumed or attested. Check every incident for rotation truncation
   rows; pause or delete those rotations yourself, then close the incident with
