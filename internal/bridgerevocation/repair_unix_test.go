@@ -179,6 +179,22 @@ func TestWithoutARepairRootsFilesStayAndTheStepsArePrinted(t *testing.T) {
 	}
 }
 
+// A root file that also lacks the mode the service uses is not repaired by chown alone, which
+// would leave a second refusal: the steps point at the hand-over, which sets owner and mode.
+func TestARootFileWithAnotherModeGetsTheHandOverNotChownAlone(t *testing.T) {
+	l := newLeftover(t, 1)
+	store := l.path(stateFiles[0])
+	if err := os.Chmod(store, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	err := l.check(t, 1, false, false)
+	chown := "1. chown -h hikyo:hikyo '" + l.path(stateFiles[1]) + "' '" + l.path(stateFiles[2]) + "' 2. run hikyo upgrade again"
+	handOver := "owned by another user than hikyo:hikyo and without the mode the service saves (0600): " + store + ". To repair, run hikyo upgrade again from a terminal and answer yes when it offers to hand them to hikyo:hikyo with mode 0600"
+	if err == nil || !strings.Contains(err.Error(), chown) || !strings.Contains(err.Error(), handOver) {
+		t.Fatalf("%v", err)
+	}
+}
+
 // Only root's own state is repaired: regular files with one link and the content their name
 // requires. A planted link, a pipe, a file of a third user, a second link to a file, another
 // root file renamed to a state name and a lock with content are left alone, the check refuses,

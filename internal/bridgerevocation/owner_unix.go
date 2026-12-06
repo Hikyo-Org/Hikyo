@@ -51,10 +51,11 @@ func (p Peer) folder() (int, error) {
 		_ = unix.Close(fd)
 		return -1, fmt.Errorf("%s is not a folder owned by %s", p.Directory, p.Owner)
 	}
-	// The service saves its state by creating a file in this folder and renaming it there.
-	if stat.Mode&0o300 != 0o300 {
+	// The service saves its state by creating a file in this folder, renaming it there and
+	// opening the folder to read, to sync the rename.
+	if stat.Mode&0o700 != 0o700 {
 		_ = unix.Close(fd)
-		return -1, fmt.Errorf("%s has no owner write and search permission, so the service could not save its revocation state there. It was left unchanged, and no command that changes it is given. To inspect it, read only: ls -lnd -- %s. A correct Hikyo revocation folder is a folder owned by %s that its owner can write and search, such as mode 0700", p.Directory, shellWords([]string{p.Directory}), p.Owner)
+		return -1, fmt.Errorf("%s has no owner read, write and search permission, so the service could not save its revocation state there. It was left unchanged, and no command that changes it is given. To inspect it, read only: ls -lnd -- %s. A correct Hikyo revocation folder is a folder owned by %s that its owner can read, write and search, such as mode 0700", p.Directory, shellWords([]string{p.Directory}), p.Owner)
 	}
 	return fd, nil
 }
@@ -67,7 +68,7 @@ func (p Peer) inspect() error {
 		return err
 	}
 	defer func() { _ = unix.Close(dir) }()
-	var foreign, odd, locked, unreadable []string
+	var foreign, misModed, odd, locked, unreadable []string
 	for _, name := range []string{storeFile, floorFile, lockFile} {
 		path := filepath.Join(p.Directory, name)
 		var stat unix.Stat_t
@@ -76,25 +77,49 @@ func (p Peer) inspect() error {
 		} else if err != nil {
 			return err
 		}
+		// flock opens the lock for reading (0640 and 0440 do); the service reads its list and
+		// floor and saves them as 0600.
+		usable := stat.Mode&0o600 == 0o600
+		if name == lockFile {
+			usable = stat.Mode&0o400 != 0
+		}
 		switch {
 		case stat.Mode&unix.S_IFMT != unix.S_IFREG:
 			odd = append(odd, path)
 		case int(stat.Uid) != p.UID:
 			foreign = append(foreign, path)
-		case name == lockFile && stat.Mode&0o400 == 0:
-			unreadable = append(unreadable, path) // flock opens the lock for reading; 0640 and 0440 do
-		case name != lockFile && stat.Mode&0o600 != 0o600:
-			locked = append(locked, path) // the service reads its list and floor and saves them as 0600
+			if !usable {
+				misModed = append(misModed, path)
+			}
+		case name == lockFile && !usable:
+			unreadable = append(unreadable, path)
+		case !usable:
+			locked = append(locked, path)
 		}
 	}
-	var handable, byHand []string
+	// The service also saves its check record here, by renaming a file over it, which a folder
+	// in its place refuses. Only its type matters: the record is never read back.
+	var record unix.Stat_t
+	if err := unix.Fstatat(dir, checkFile, &record, unix.AT_SYMLINK_NOFOLLOW); err == nil && record.Mode&unix.S_IFMT != unix.S_IFREG {
+		odd = append(odd, filepath.Join(p.Directory, checkFile))
+	} else if err != nil && !errors.Is(err, unix.ENOENT) {
+		return err
+	}
+	// Root's own files: chown alone repairs one whose mode the service can use. One that also
+	// needs a mode gets the hand-over, which sets both through one descriptor.
+	var handable, handOver, byHand []string
 	for _, path := range foreign {
-		if file, err := ownState(dir, path); err == nil {
-			_ = file.Close()
-			handable = append(handable, path)
-		} else {
+		file, err := ownState(dir, path)
+		switch {
+		case err != nil:
 			byHand = append(byHand, path)
+			continue
+		case slices.Contains(misModed, path):
+			handOver = append(handOver, path)
+		default:
+			handable = append(handable, path)
 		}
+		_ = file.Close()
 	}
 	var problems []string
 	if len(odd) > 0 {
@@ -102,6 +127,9 @@ func (p Peer) inspect() error {
 	}
 	if len(handable) > 0 {
 		problems = append(problems, fmt.Sprintf("owned by another user than %s: %s. To repair, as root: 1. chown -h %s %s 2. run hikyo upgrade again", p.Owner, strings.Join(handable, " "), p.Owner, shellWords(handable)))
+	}
+	if len(handOver) > 0 {
+		problems = append(problems, fmt.Sprintf("owned by another user than %s and without the mode the service saves (0600): %s. To repair, run hikyo upgrade again from a terminal and answer yes when it offers to hand them to %s with mode 0600", p.Owner, strings.Join(handOver, " "), p.Owner))
 	}
 	if len(byHand) > 0 {
 		problems = append(problems, fmt.Sprintf("owned by another user than %s and not this program's own revocation state (another owner, more than one link, or content that is not a revocation file): %s", p.Owner, strings.Join(byHand, " ")))

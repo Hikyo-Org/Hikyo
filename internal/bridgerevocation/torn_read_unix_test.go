@@ -264,3 +264,57 @@ func TestAFailedFloorWriteLeavesTheStoreUnchanged(t *testing.T) {
 		t.Fatalf("a failed floor rename must refuse and leave the store at list 1: %+v %v (store read: %v)", a.result, a.err, err)
 	}
 }
+
+// The service raises its floor before it stores the list, so root's read of the service's
+// folder can fall between the two writes. That one read must not refuse: root reads again,
+// and only a torn pair that stays (a crash between the writes) is refused.
+func TestPeerReadsATornPairAgainBeforeItRefuses(t *testing.T) {
+	f := testfixture.New(t)
+	snapshot := f.Snapshot(t)
+	clock := func() time.Time { return tornNow }
+	files := map[int64]map[string][]byte{}
+	for _, sequence := range []int64{1, 2} {
+		raw := testfixture.JSON(t, releasetrust.RevocationList{Schema: releasetrust.RevocationSchema, Sequence: sequence, IssuedAt: tornNow.Add(-time.Hour).Format(time.RFC3339), TrustRootSHA256: releaseidentity.Hash(f.Pinned.Root)})
+		directory := t.TempDir()
+		accept := Checker{Mode: Online, Directory: directory, Now: clock, Fetcher: listFetcher{list: raw, signature: testfixture.Sign(t, f.RecoverySigner, raw)}}
+		if _, err := accept.Check(t.Context(), snapshot); err != nil {
+			t.Fatal(err)
+		}
+		files[sequence] = map[string][]byte{}
+		for _, name := range []string{storeFile, floorFile} {
+			raw, err := os.ReadFile(filepath.Join(directory, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			files[sequence][name] = raw
+		}
+	}
+	previous := peerRead
+	t.Cleanup(func() { peerRead = previous })
+	for name, saved := range map[string]bool{"the save completes between the reads": true, "the pair stays torn": false} {
+		t.Run(name, func(t *testing.T) {
+			directory := t.TempDir()
+			place(t, filepath.Join(directory, storeFile), files[1][storeFile])
+			place(t, filepath.Join(directory, floorFile), files[2][floorFile])
+			floorReads := 0
+			peerRead = func(p Peer, path string) ([]byte, error) {
+				raw, err := previous(p, path)
+				if filepath.Base(path) == floorFile {
+					floorReads++
+					if floorReads == 1 && saved {
+						place(t, filepath.Join(directory, storeFile), files[2][storeFile])
+					}
+				}
+				return raw, err
+			}
+			peer := Peer{Directory: directory, UID: os.Geteuid(), Owner: "hikyo:hikyo"}
+			result, err := peer.check(snapshot, releasetrust.VerifiedRevocations{}, Result{Outcome: Unreachable})
+			if saved && err != nil {
+				t.Fatalf("a read during the service's save refused: %v", err)
+			}
+			if !saved && (err == nil || !strings.Contains(err.Error(), "would refuse after the service stops")) {
+				t.Fatalf("a torn pair that stays must be refused: %+v %v", result, err)
+			}
+		})
+	}
+}

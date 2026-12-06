@@ -136,7 +136,7 @@ func TestPeerReadRefusesAForeignFileInTheServicesOwnFolder(t *testing.T) {
 }
 
 // As root, which can read any mode: a store or floor its owner cannot read and write, and a
-// folder its owner cannot write and search, are refused with read-only steps, and a repair
+// folder its owner cannot read, write and search, are refused with read-only steps, and a repair
 // changes nothing in such a folder. The usual 0600 files in a 0700 folder pass.
 func TestPeerRefusesModesTheServiceUserCannotUse(t *testing.T) {
 	if os.Geteuid() != 0 {
@@ -204,6 +204,9 @@ func TestPeerRefusesModesTheServiceUserCannotUse(t *testing.T) {
 	if err := os.WriteFile(lock, nil, 0o640); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(lock, 0o640); err != nil { // the umask can narrow the mode WriteFile gives
+		t.Fatal(err)
+	}
 	if err := os.Chmod(directory, 0o500); err != nil {
 		t.Fatal(err)
 	}
@@ -212,19 +215,14 @@ func TestPeerRefusesModesTheServiceUserCannotUse(t *testing.T) {
 	if err != nil || len(changed) != 0 {
 		t.Fatalf("a repair in a folder the service cannot write: %v %v", changed, err)
 	}
-	for _, mode := range []os.FileMode{0o500, 0o100, 0o200, 0o600} {
+	// The service opens its folder to read when it syncs a save, so 0300 is refused too.
+	for _, mode := range []os.FileMode{0o300, 0o500, 0o100, 0o200, 0o600} {
 		if err := os.Chmod(directory, mode); err != nil {
 			t.Fatal(err)
 		}
-		if err := peer.inspect(); err == nil || !strings.Contains(err.Error(), directory+" has no owner write and search permission") || strings.Contains(err.Error(), "chmod") {
+		if err := peer.inspect(); err == nil || !strings.Contains(err.Error(), directory+" has no owner read, write and search permission") || strings.Contains(err.Error(), "chmod") {
 			t.Fatalf("a folder of mode %o: %v", mode, err)
 		}
-	}
-	if err := os.Chmod(directory, 0o300); err != nil {
-		t.Fatal(err)
-	}
-	if err := peer.inspect(); err == nil || strings.Contains(err.Error(), "has no owner write and search permission") {
-		t.Fatalf("a folder of mode 0300 passes the folder check (root's lock is still refused): %v", err)
 	}
 	var stat unix.Stat_t
 	if err := unix.Lstat(lock, &stat); err != nil || stat.Uid != 0 || stat.Mode&0o777 != 0o640 {

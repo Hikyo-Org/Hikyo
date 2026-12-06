@@ -254,7 +254,8 @@ apply-time revocation list (options (a) and (c) on
   Hikyo file looks like (a regular file with one link, owned by the service user, mode 0600).
   No command that changes or removes it is printed. The same read-only steps refuse, before
   the stop, a service list or floor whose owner cannot read and write it, a service lock
-  whose owner cannot read it (0640 and 0440 pass), and a service folder whose owner cannot write and search it (a correct folder is the service user's,
+  whose owner cannot read it (0640 and 0440 pass), anything but a regular file at the check
+  record path, and a service folder whose owner cannot read, write and search it (a correct folder is the service user's,
   such as mode 0700).
 
   > **Implementation note ([#1561](https://github.com/Hikyo-Org/Hikyo/pull/1561), not
@@ -265,7 +266,8 @@ apply-time revocation list (options (a) and (c) on
   > opened once without following a link and every file is opened relative to it, so a folder
   > swapped for a link is not followed either. The printed steps give only `chown -h` (no
   > `chmod`, which follows links), so a file keeps the mode root gave it; root writes its store
-  > and floor with mode 0600. The empty lock may keep mode 0640, which the service can use;
+  > and floor with mode 0600. A file of root whose mode the service cannot use gets no
+  > command; the steps point at the question, which sets owner and mode together. The empty lock may keep mode 0640, which the service can use;
   > answering `y` at the question sets 0600.
 - **Admission time (F3).** A bridge's `not_after` and its revocation limit what
   may be *admitted*, not what an admitted upgrade may finish. Every site that

@@ -29,6 +29,9 @@ type Peer struct {
 	Repair func(files []string, handOver func() ([]string, error)) error
 }
 
+// peerRead is Peer.read; a test replaces it to act between two reads.
+var peerRead = Peer.read
+
 // maxStateFile bounds what is read from the peer folder: a stored list and its signature
 // are each at most maxBody.
 const maxStateFile = 1 << 20
@@ -45,7 +48,15 @@ func (p Peer) check(snapshot releasetrust.Snapshot, fresh releasetrust.VerifiedR
 	if err := p.inspect(); err != nil {
 		return Result{}, refuse(err)
 	}
-	st, err := Checker{Directory: p.Directory, read: p.read}.load(snapshot)
+	read := func(path string) ([]byte, error) { return peerRead(p, path) }
+	load := Checker{Directory: p.Directory, read: read}.load
+	st, err := load(snapshot)
+	// The service raises its floor before it stores the list, and this read takes no lock, so
+	// it can fall between the two writes. Read once more: only a second unusable read is the
+	// service's state.
+	if err == nil && st.unusable != nil {
+		st, err = load(snapshot)
+	}
 	if err != nil {
 		return Result{}, refuse(err)
 	}

@@ -673,7 +673,10 @@ following a link, gives each file to the service user with mode 0600 through tha
 file, deletes nothing and logs the files it changed. The check before the stop then runs on the
 repaired files. Any other file that the service user cannot use is named and left
 unchanged; root's own files repaired in the same run stay repaired, and the log names them.
-The printed steps give a `chown -h` command only for root's own state files. Any other file,
+The printed steps give a `chown -h` command only for root's own state files whose mode the
+service can already use. One whose mode it cannot use, such as a list of mode 0400, gets no
+command: run `hikyo upgrade` again from a terminal and answer `y`, which sets the owner and
+mode 0600 together. Any other file,
 such as a link, a pipe, a file of a third user or a file with a second link, gets read-only
 steps only: `ls -lnd` and `stat` for that exact path, and what a correct file looks like (a
 regular file with one link, owned by the service user, mode 0600). Hikyo prints no command
@@ -681,7 +684,8 @@ that changes or removes it; decide yourself what it is before you touch it. Ever
 printed command is quoted for the shell.
 The same read-only steps refuse, before the stop, a list or floor in the service folder
 whose owner cannot read and write it, a lock there whose owner cannot read it (0640 and 0440
-are fine), and a service folder whose owner cannot write and search it. A correct folder belongs to the service user, such as mode 0700.
+are fine), anything but a regular file at `bridge-revocations-check.json`, where the service
+saves the outcome of its check, and a service folder whose owner cannot read, write and search it. A correct folder belongs to the service user, such as mode 0700.
 Apart from a repair, this read can only refuse: it never makes root accept a list and
 never changes root's floor. It follows no link, does not wait on a pipe, reads only regular
 files of the service user up to 1 MiB, and checks each list's signature and trust root.

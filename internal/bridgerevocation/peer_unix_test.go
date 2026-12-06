@@ -158,6 +158,12 @@ func TestRootReadsNoLinkNoPipeAndNoOversizedFileInTheServicesFolder(t *testing.T
 		"floor directory": func(directory string) error {
 			return os.Mkdir(filepath.Join(directory, "bridge-revocations-floor.json"), 0o700)
 		},
+		"check record directory": func(directory string) error {
+			if err := os.Remove(filepath.Join(directory, "bridge-revocations-check.json")); err != nil {
+				return err
+			}
+			return os.Mkdir(filepath.Join(directory, "bridge-revocations-check.json"), 0o700)
+		},
 		"oversized store": func(directory string) error {
 			return os.WriteFile(filepath.Join(directory, "bridge-revocations-store.json"), bytes.Repeat([]byte(" "), 1<<20+1), 0o600)
 		},
@@ -221,7 +227,7 @@ func TestRootRefusesAServiceFolderOfAnotherUser(t *testing.T) {
 }
 
 // Root refuses, before the service stops, a list or floor its owner cannot read and write and a
-// folder its owner cannot write and search: the service could not read or save its state there.
+// folder its owner cannot read, write and search: the service could not read or save its state there.
 // The usual modes pass, and the steps given only read.
 func TestRootRefusesModesTheServiceCouldNotUse(t *testing.T) {
 	f := testfixture.New(t)
@@ -281,7 +287,7 @@ func TestRootRefusesModesTheServiceCouldNotUse(t *testing.T) {
 		if err := os.Chmod(service.Directory, mode); err != nil {
 			t.Fatal(err)
 		}
-		refused(fmt.Sprintf("folder %o", mode), service.Directory+" has no owner write and search permission", "ls -lnd -- '"+service.Directory+"'", "such as mode 0700")
+		refused(fmt.Sprintf("folder %o", mode), service.Directory+" has no owner read, write and search permission", "ls -lnd -- '"+service.Directory+"'", "such as mode 0700")
 	}
 	for _, mode := range []os.FileMode{0o700, 0o750} {
 		if err := os.Chmod(service.Directory, mode); err != nil {
