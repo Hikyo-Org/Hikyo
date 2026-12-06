@@ -430,6 +430,18 @@ func TestAutomaticResumeKeepsTheJournaledRouteAfterNotAfter(t *testing.T) {
 	if err != nil || result.Plan.Digest() != previous.Route {
 		t.Fatalf("an upgrade admitted before not_after must resume after it: %v", err)
 	}
+	// A "preparing" journal is written before any gate admitted its route, so discovery is a
+	// new admission: after not_after the bridge is no route, and it refuses while the service
+	// still runs.
+	preparing := *previous
+	preparing.Phase = "preparing"
+	if result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, &preparing, true); err == nil || result.Plan.Valid() {
+		t.Fatalf("a preparing journal must not carry an expired bridge into the upgrade: %v", err)
+	}
+	preparing.Target.Version = "9.9.9"
+	if _, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, &preparing, true); err == nil || !strings.Contains(err.Error(), "pins a different exact target") {
+		t.Fatalf("a preparing journal still pins its target: %v", err)
+	}
 	previous.Route = releaseidentity.Hash([]byte("another route"))
 	if _, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, previous, true); err == nil {
 		t.Fatalf("a resume whose recomputed route differs from the journaled one must be refused: %v", err)

@@ -495,6 +495,19 @@ func TestABridgeThatExpiresDuringTheRevocationLookupIsNotRouted(t *testing.T) {
 	if plan, err := slowLookup(both).Plan(source, c.Identity); err != nil || len(plan.BridgeDigests()) != 1 || plan.BridgeDigests()[0] != releaseidentity.Hash(later.Statement) {
 		t.Fatalf("the duplicate-pair retry must route the bridge that outlived the lookup: %v %v", plan.BridgeDigests(), err)
 	}
+	// A statement signed past the window is no bridge until its not_after comes within it. When
+	// that happens during the lookup, the pair is ambiguous at the final clock and is refused,
+	// though the first search saw one live bridge.
+	start := notAfter.Add(-12 * time.Hour)
+	far := f.AddBridge(t, statement(start.Add(releasetrust.MaxBridgeWindow+releasetrust.BridgeWindowSkew+time.Second)))
+	now := start
+	ambiguous := bundle(expiring, far).WithClock(func() time.Time { return now }).WithBridgeRevocations(func() ([]releaseidentity.Digest, error) {
+		now = start.Add(2 * time.Second)
+		return nil, nil
+	})
+	if plan, err := ambiguous.Plan(source, c.Identity); !errors.Is(err, upgradecompat.ErrDuplicateBridgePair) {
+		t.Fatalf("a pair that became ambiguous during the lookup must be refused: %v %v", plan.BridgeDigests(), err)
+	}
 }
 
 // A genesis-sourced bridge for another legacy schema is no edge from this installation, in

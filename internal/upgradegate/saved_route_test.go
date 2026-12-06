@@ -138,7 +138,7 @@ func TestGateResumesAlongTheRouteItSaved(t *testing.T) {
 				t.Fatal(err)
 			}
 			// Past the route: this unfinished source has no saved configuration to transport.
-			if _, err := invoke(maintenance, nil); err == nil || strings.Contains(err.Error(), "route") {
+			if _, err := invoke(maintenance, nil); err == nil || !strings.Contains(err.Error(), "maintenance transport requires saved managed configuration") {
 				t.Errorf("maintenance configuration: %v", err)
 			}
 			result, err := invoke(request, nil)

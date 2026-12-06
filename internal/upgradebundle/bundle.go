@@ -114,12 +114,14 @@ func (b Bundle) Plan(source upgradecompat.InstalledSource, target releaseidentit
 	expired := func(d releaseidentity.Digest) bool {
 		return slices.ContainsFunc(b.bridges, func(bridge releasetrust.VerifiedBridge) bool { return bridge.Digest() == d && bridge.Expired(now) })
 	}
-	if !slices.ContainsFunc(plan.BridgeDigests(), isRevoked) && !slices.ContainsFunc(plan.BridgeDigests(), expired) {
-		return plan, nil
-	}
-	// Route around the revoked and expired bridges; with no other route the plan is refused.
-	cause := "recovery bridge revoked"
-	if !slices.ContainsFunc(plan.BridgeDigests(), isRevoked) {
+	// Search the whole graph again at this clock with the list: it routes around revoked and
+	// expired bridges, and refuses a pair that a bridge entering its window made ambiguous
+	// meanwhile. With no route left the plan is refused.
+	cause := "recovery bridge route changed during the revocation check"
+	switch {
+	case slices.ContainsFunc(plan.BridgeDigests(), isRevoked):
+		cause = "recovery bridge revoked"
+	case slices.ContainsFunc(plan.BridgeDigests(), expired):
 		cause = "recovery bridge expired during the revocation check"
 	}
 	plan, err = upgradecompat.PlanRouteAt(b.snapshot, source, target, b.nodes, b.bridges, now, revoked)

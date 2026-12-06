@@ -86,12 +86,15 @@ func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer aut
 	} else if !errors.Is(err, upgrade.ErrAbsent) {
 		return result, err
 	}
-	resume := previous != nil && previous.Phase != "complete"
+	unfinished := previous != nil && previous.Phase != "complete"
+	if unfinished && previous.Target != target.Identity {
+		return result, errors.New("unfinished upgrade pins a different exact target")
+	}
+	// A "preparing" journal is written before any gate admitted its route: like
+	// RunAutomaticUpgrade, discovery treats it as a new admission, which checks expiry.
+	resume := unfinished && previous.Phase != "preparing"
 	preferred := control.Applied
 	if resume {
-		if previous.Target != target.Identity {
-			return result, errors.New("unfinished upgrade pins a different exact target")
-		}
 		preferred = previous.Source.Identity
 	}
 	var lastPlanError error

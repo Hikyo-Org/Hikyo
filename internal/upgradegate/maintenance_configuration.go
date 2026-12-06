@@ -23,11 +23,10 @@ func inspectMaintenanceConfiguration(ctx context.Context, session *upgrade.Sessi
 		}
 		sourceIdentity, routeDigest = current.Applied, current.Pending.Preparation.RouteDigest
 	}
-	source, err := routeSource(bundle, sourceIdentity, request.Store.Engine)
-	if err != nil {
-		return Result{}, err
-	}
-	if _, err := bundle.PlanAdmitted(source, node.Identity(), routeDigest, request.savedRoute(ctx)); err != nil {
+	if _, err := planJournaled(bundle, sourceIdentity, request.Store.Engine, node.Identity(), routeDigest, request.savedRoute(ctx)); err != nil {
+		if errors.Is(err, errRouteSourceAbsent) {
+			return Result{}, err
+		}
 		return Result{}, fmt.Errorf("%w: %w", upgrade.ErrConflict, err)
 	}
 	keys, err := session.MaintenanceConfigurationKeys(ctx, current)

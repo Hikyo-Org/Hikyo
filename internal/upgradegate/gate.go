@@ -337,11 +337,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			return ErrRestoreRequired
 		}
 		if current.Pending.Kind == upgrade.RecoveryOperation && current.Pending.Phase != upgrade.Healthy {
-			source, err := routeSource(bundle, current.Pending.RouteSource, request.Store.Engine)
-			if err != nil {
-				return err
-			}
-			plan, err := bundle.PlanAdmitted(source, desiredTarget(request, node), current.Pending.RouteDigest, request.savedRoute(ctx))
+			plan, err := planJournaled(bundle, current.Pending.RouteSource, request.Store.Engine, desiredTarget(request, node), current.Pending.RouteDigest, request.savedRoute(ctx))
 			if errors.Is(err, upgradecompat.ErrJournaledRoute) {
 				return fmt.Errorf("%w: %w", upgrade.ErrConflict, err)
 			}
@@ -398,11 +394,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 		}
 		// Resume derives the original complete route from authenticated source
 		// declarations; current post-write schema is checked against this hop.
-		source, err := routeSource(bundle, current.Pending.RouteSource, request.Store.Engine)
-		if err != nil {
-			return err
-		}
-		plan, err := bundle.PlanAdmitted(source, desiredTarget(request, node), current.Pending.RouteDigest, request.savedRoute(ctx))
+		plan, err := planJournaled(bundle, current.Pending.RouteSource, request.Store.Engine, desiredTarget(request, node), current.Pending.RouteDigest, request.savedRoute(ctx))
 		if errors.Is(err, upgradecompat.ErrJournaledRoute) {
 			return fmt.Errorf("%w: %w", upgrade.ErrConflict, err)
 		}
@@ -460,13 +452,39 @@ func inspectSource(ctx context.Context, cfg upgrade.Config, bundle upgradebundle
 	return observed, matched, nil
 }
 
-func routeSource(bundle upgradebundle.Bundle, identity releaseidentity.Source, engine releaseidentity.Engine) (upgradecompat.InstalledSource, error) {
+// errRouteSourceAbsent: no authenticated source has the journaled identity.
+var errRouteSourceAbsent = errors.New("original route source absent from authenticated bundle")
+
+// planJournaled re-derives an admitted route from its journaled source identity and digest.
+// Authenticated sources can share an identity and differ in schema or migrations, so each one
+// is tried: only the journaled route's own source reproduces its digest. The revocation lookup
+// runs once per run, so the extra tries are cheap.
+func planJournaled(bundle upgradebundle.Bundle, identity releaseidentity.Source, engine releaseidentity.Engine, target releaseidentity.Identity, digest releaseidentity.Digest, saved *upgradecompat.SavedRoute) (upgradecompat.Plan, error) {
+	var plan upgradecompat.Plan
+	var refusals []error
+	found := false
 	for _, candidate := range bundle.Sources(engine) {
-		if candidate.Identity == identity {
-			return candidate, nil
+		if candidate.Identity != identity {
+			continue
 		}
+		admitted, err := bundle.PlanAdmitted(candidate, target, digest, saved)
+		if err != nil {
+			refusals = append(refusals, err)
+			continue
+		}
+		if found {
+			return upgradecompat.Plan{}, fmt.Errorf("%w: more than one authenticated source reproduces it", upgradecompat.ErrJournaledRoute)
+		}
+		plan, found = admitted, true
 	}
-	return upgradecompat.InstalledSource{}, errors.New("original route source absent from authenticated bundle")
+	if found {
+		return plan, nil
+	}
+	if len(refusals) == 0 {
+		return upgradecompat.Plan{}, errRouteSourceAbsent
+	}
+	// Every cause is kept: a revoked bridge must still read as revoked.
+	return upgradecompat.Plan{}, errors.Join(refusals...)
 }
 
 func operationFor(plan upgradecompat.Plan, hop, generation int64, incarnation upgrade.Incarnation, backup string, acceptance upgrade.Acceptance) upgrade.Operation {

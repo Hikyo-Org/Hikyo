@@ -313,6 +313,13 @@ func PreflightApplySignedGateProcessFixture(t *testing.T, request Request, claim
 	return preflightSignedGateProcessFixture(t, request, claim, ciphertext, true)
 }
 
+// PreflightSignedGateProcessFixtureForNode is PreflightSignedGateProcessFixture for a build
+// whose identity the test already knows: only the preflight loads the bundle under test.
+func PreflightSignedGateProcessFixtureForNode(t *testing.T, request Request, claim []byte, ciphertext string, identity releaseidentity.Identity) error {
+	t.Helper()
+	return preflightNodeFixture(t, request, claim, ciphertext, identity, false)
+}
+
 func preflightSignedGateProcessFixture(t *testing.T, request Request, claim []byte, ciphertext string, preparing bool) error {
 	t.Helper()
 	bundle, err := upgradebundle.Load(t.Context(), request.BundleDirectory, request.Pinned, releaseidentity.SnapshotFloor{})
@@ -323,12 +330,17 @@ func preflightSignedGateProcessFixture(t *testing.T, request Request, claim []by
 	if err != nil {
 		return err
 	}
+	return preflightNodeFixture(t, request, claim, ciphertext, node.Identity(), preparing)
+}
+
+func preflightNodeFixture(t *testing.T, request Request, claim []byte, ciphertext string, identity releaseidentity.Identity, preparing bool) error {
+	t.Helper()
 	custody, err := InspectCustodyDirectory(request.StateDirectory)
 	if err != nil {
 		return err
 	}
 	_, err = preflightConfiguration(t.Context(), ConfigurationPreflight{Request: request, InstalledCustody: custody, CiphertextPath: ciphertext}, claim, func(actual upgradecompat.VerifiedNode) error {
-		if !actual.Valid() || actual.Identity() != node.Identity() {
+		if !actual.Valid() || actual.Identity() != identity {
 			return errors.New("fixture executable differs from signed release")
 		}
 		return nil

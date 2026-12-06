@@ -446,11 +446,25 @@ func TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired(t *testi
 				refusedAfterExpiry(state+", other evidence", "no authenticated upgrade route", other)
 				badOperator := request
 				badOperator.Evidence.Signature = trustfixture.Sign(t, x.f.RecoverySigner, x.drill.Attestation)
-				refusedAfterExpiry(state+", evidence not signed by the operator", "", badOperator)
-				// The bridge itself: not signed by the recovery key.
+				refusedAfterExpiry(state+", evidence not signed by the operator", "no authenticated upgrade route", badOperator)
+				if err := check(badOperator, live); err == nil || !strings.Contains(err.Error(), "upgrade attestation operator signature refused") {
+					t.Errorf("%s, evidence not signed by the operator, live: %v", state, err)
+				}
+				// The bridge itself: not signed by the recovery key. The fixture names the build
+				// without loading this bundle, so the refusal is the preflight's own.
 				unsigned := request
 				unsigned.BundleDirectory = upgradegate.WriteBridgeBundleForTest(t, x.f, []trustfixture.SignedRelease{x.a, x.b}, []releasetrust.BridgeMaterial{{Statement: x.raw, Signature: trustfixture.Sign(t, x.f.PrimarySigner, x.raw)}})
-				refusedAfterExpiry(state+", unsigned bridge", "", unsigned)
+				for _, at := range []time.Time{live, expired} {
+					unsigned.Clock = func() time.Time { return at }
+					if err := upgradegate.PreflightSignedGateProcessFixtureForNode(t, unsigned, x.b.Material.Compatibility, x.ciphertextPath, x.b.Identity); err == nil || !strings.Contains(err.Error(), "signature verification failed") {
+						t.Errorf("%s, unsigned bridge at %s: %v", state, at, err)
+					}
+				}
+				control := request
+				control.Clock = func() time.Time { return live }
+				if err := upgradegate.PreflightSignedGateProcessFixtureForNode(t, control, x.b.Material.Compatibility, x.ciphertextPath, x.b.Identity); err != nil {
+					t.Errorf("%s, recovery-signed bridge without the fixture load: %v", state, err)
+				}
 				// A properly signed and catalogued bridge for the other engine instead of this one.
 				var bridge releasetrust.BridgeStatement
 				if err := json.Unmarshal(x.raw, &bridge); err != nil {

@@ -120,6 +120,9 @@ func TestAuthenticatedBackupPreparationPinsFinalTargetAndRefusesMissingProof(t *
 				if _, err := invoke(request, 1); err == nil {
 					t.Fatal("another signed target replaced pinned route")
 				}
+				if saved := ReadSavedRoute(t.Context(), filepath.Join(stateDirectory, "upgrade-route.json")); saved == nil || saved.Route != frozen.State.Pending.Preparation.RouteDigest {
+					t.Fatalf("a refused preparation for another target replaced the frozen route's saved hint: %+v", saved)
+				}
 				readSource("frozen source")
 				if managed {
 					unchanged()
