@@ -212,7 +212,7 @@ Before you request review, run the checks for what you touched:
   from the root:
 
   ```sh
-  grep -qx "PyYAML==$(python3 -c 'import importlib.metadata as m; print(m.version("PyYAML"))' 2>/dev/null)" scripts/ci/release-admission/requirements.txt ||
+  grep -qx "PyYAML==$(python3 -c 'import yaml, importlib.metadata as m; print(m.version("PyYAML"))' 2>/dev/null)" scripts/ci/release-admission/requirements.txt ||
     echo 'PyYAML missing or not the pinned version'
   ```
 

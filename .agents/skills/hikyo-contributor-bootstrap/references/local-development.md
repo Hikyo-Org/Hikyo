@@ -17,7 +17,7 @@ the `python3` first on `PATH` to import PyYAML, pinned in
 other version. Verify the installed version against the pin from the root:
 
 ```sh
-grep -qx "PyYAML==$(python3 -c 'import importlib.metadata as m; print(m.version("PyYAML"))' 2>/dev/null)" scripts/ci/release-admission/requirements.txt || echo 'PyYAML missing or not the pinned version: python3 -m venv ~/.venvs/hikyo && ~/.venvs/hikyo/bin/python -m pip install -r scripts/ci/release-admission/requirements.txt, then put ~/.venvs/hikyo/bin first on PATH'
+grep -qx "PyYAML==$(python3 -c 'import yaml, importlib.metadata as m; print(m.version("PyYAML"))' 2>/dev/null)" scripts/ci/release-admission/requirements.txt || echo 'PyYAML missing or not the pinned version: python3 -m venv ~/.venvs/hikyo && ~/.venvs/hikyo/bin/python -m pip install -r scripts/ci/release-admission/requirements.txt, then put ~/.venvs/hikyo/bin first on PATH'
 ```
 
 Ask before creating the environment or changing `PATH`; do not install into a
