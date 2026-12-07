@@ -94,3 +94,21 @@ A retired word is a word that Hikyo's own copy no longer uses for that meaning. 
 | **Security advisory page** | The public page that lists every incident. | None |
 | **Personal slot** | One personal value in a Sealed org, encrypted so that only its owner's member key for that org opens it. | None |
 | **Key lost** | The notice shown when a personal value was deleted because none of the owner's current keys can open it. | None |
+
+## Settled terms (day-to-day use of a Sealed org)
+
+The owner settled these on 2026-12-07 in [#1619](https://github.com/Hikyo-Org/Hikyo/issues/1619).
+
+| Term | Meaning | Retired words |
+|---|---|---|
+| **Member key** | A person's own key for one org. | None |
+| **Enrolled device** | A CLI installation, desktop app or browser that holds a copy of a person's member keys. | None |
+| **Key agent** | The local process that keeps a person's unlocked member keys during the unlock window. | None |
+| **Unlock window** | The time during which an unlocked member key is used without another prompt. | None |
+| **Unlock required** | The kind of key required in which the key is on this device but not unlocked. | "locked" |
+| **Protection status** | The one status of an environment, shown the same way everywhere. | "protection state" |
+| **Key holders only** | The protection status of an environment that only people and files can open. | None |
+| **Unattended** | The protection status of an environment that the instance can also open, with no person present. | None |
+| **Schema pending** | The state of an environment that still uses the old schema while a newer one waits for one of its key holders. | None |
+| **Pairing code** | The short code a new device shows so that an enrolled device can find it and approve it. | None |
+| **Check code** | The code both devices show while a member key is copied, which the person compares before continuing. | "short authentication code" in user copy |
