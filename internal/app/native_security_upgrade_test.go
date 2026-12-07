@@ -49,7 +49,7 @@ func TestNativeSecurityIdentityFlagsRefuseAmbiguousInputBeforeHostAccess(t *test
 		"unbounded identity":    {"--release-identity", strings.Repeat(" ", 4097)},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := RunAutomaticUpgrade(t.Context(), args, io.Discard, nil)
+			err := RunAutomaticUpgrade(t.Context(), args, io.Discard, nil, nil)
 			if err == nil || !strings.Contains(err.Error(), "--release-identity") {
 				t.Fatalf("did not refuse the flag input before reaching host operations: %v", err)
 			}
@@ -232,7 +232,7 @@ func TestNativeSecurityPolicyFlagsRequireExactRelease(t *testing.T) {
 		"null source":               {[]string{"--release-identity", raw, "--maintenance-source", `null`}, "--maintenance-source requires"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := RunAutomaticUpgrade(t.Context(), tc.args, io.Discard, nil)
+			err := RunAutomaticUpgrade(t.Context(), tc.args, io.Discard, nil, nil)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatal("policy flag reached host operations without valid exact authorization", err)
 			}
