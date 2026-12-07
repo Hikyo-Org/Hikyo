@@ -3,12 +3,13 @@ package hostupgrade
 import (
 	"context"
 	"errors"
-	"github.com/Hikyo-Org/hikyo/internal/config"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/Hikyo-Org/hikyo/internal/config"
 )
 
 func TestConfigRejectsAuthorityAndEndpointInjection(t *testing.T) {
