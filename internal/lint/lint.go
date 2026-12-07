@@ -42,18 +42,22 @@ var Contexts = []BuildContext{
 
 // Env is the explicit environment for a build-system query under the context.
 // GOFLAGS is cleared so the ambient shell cannot change file selection, and
-// GOOS is pinned when the context names one.
+// GOOS is pinned when the context names one. A context that names a GOOS also
+// turns cgo off: Go does that for a cross build by default, but a toolchain
+// built with a fixed C compiler (Nix, for one) keeps it on and then needs that
+// target's C headers.
 func (c BuildContext) Env() []string {
-	env := make([]string, 0, len(os.Environ())+2)
+	env := make([]string, 0, len(os.Environ())+3)
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "GOFLAGS=") || strings.HasPrefix(kv, "GOOS=") {
+		if strings.HasPrefix(kv, "GOFLAGS=") || strings.HasPrefix(kv, "GOOS=") ||
+			(c.GOOS != "" && strings.HasPrefix(kv, "CGO_ENABLED=")) {
 			continue
 		}
 		env = append(env, kv)
 	}
 	env = append(env, "GOFLAGS=")
 	if c.GOOS != "" {
-		env = append(env, "GOOS="+c.GOOS)
+		env = append(env, "GOOS="+c.GOOS, "CGO_ENABLED=0")
 	}
 	return env
 }
