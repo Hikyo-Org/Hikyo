@@ -418,6 +418,9 @@ func TestContextEnvClearsAmbientGOFLAGS(t *testing.T) {
 		if ctx.GOOS != "" && (!slices.Contains(env, "CGO_ENABLED=0") || slices.Contains(env, "CGO_ENABLED=1")) {
 			t.Fatalf("%s env does not turn cgo off: %v", ctx.Name, env)
 		}
+		if ctx.GOOS == "" && !slices.Contains(env, "CGO_ENABLED=1") {
+			t.Fatalf("%s env drops the ambient CGO_ENABLED: %v", ctx.Name, env)
+		}
 	}
 }
 
