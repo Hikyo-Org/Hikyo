@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"encoding/json/v2"
+
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
