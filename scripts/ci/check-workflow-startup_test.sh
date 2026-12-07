@@ -117,6 +117,27 @@ mkdir "$work/unreadable" && cp "$work/workflows/busy.yml" "$work/unreadable/" &&
 if check 'busy.yml=success' "$work/unreadable" >/dev/null 2>&1; then
 	fail 'a workflow file that could not be read was skipped'
 fi
+# Flow collections split across lines, next to a block-mapped workflow.
+mkdir "$work/flow"
+printf 'on: [push,\n  pull_request_target]\n' >"$work/flow/flowseq.yml"
+printf 'on: {push: {},\n  pull_request_target: {types: [opened]}}\n' >"$work/flow/flowmap.yml"
+cp "$work/workflows/busy.yml" "$work/flow/"
+[ "$("$checker" --list "$work/flow" | sort | tr '\n' ' ')" = 'busy.yml flowmap.yml flowseq.yml ' ] ||
+	fail "multi-line flow triggers were not listed exactly: $("$checker" --list "$work/flow" | tr '\n' ' ')"
+check 'busy.yml=success flowseq.yml=success flowmap.yml=none' "$work/flow" >/dev/null ||
+	fail 'healthy flow-triggered workflows were reported'
+for broken in flowseq.yml flowmap.yml; do
+	if out=$(check "$broken=startup_failure busy.yml=success flowseq.yml=success flowmap.yml=success" "$work/flow" 2>&1); then
+		fail "a multi-line flow-triggered workflow that failed was accepted: $broken"
+	fi
+	case "$out" in *"$broken https://example.invalid/$broken"*) ;; *) fail "the failing $broken was not named: $out" ;; esac
+	case "$out" in *busy.yml*) fail "the healthy workflow was named: $out" ;; esac
+done
+mkdir "$work/unparsable" && cp "$work/workflows/busy.yml" "$work/unparsable/"
+printf 'on: [push,\n' >"$work/unparsable/broken.yml"
+if check 'busy.yml=success broken.yml=success' "$work/unparsable" >/dev/null 2>&1; then
+	fail 'a workflow file that could not be parsed was skipped'
+fi
 if check '' "$work/none" >/dev/null 2>&1; then
 	fail 'a directory without pull_request_target workflows was accepted'
 fi

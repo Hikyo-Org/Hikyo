@@ -6,8 +6,8 @@ set -eu
 # reports it (#1697). Asks for each workflow that names the trigger
 # separately, so a quiet workflow that fails alone is still seen, and fails
 # closed on any workflow it cannot assess. A workflow with no runs has not
-# failed. TestStartupWatchdogCoversEveryPullRequestTargetWorkflow keeps the
-# match a superset of the triggers GitHub parses.
+# failed. TestStartupWatchdogCoversEveryPullRequestTargetWorkflow holds the
+# list equal to the workflows whose parsed `on` names the trigger.
 # shortcut: only the latest run counts, so while main and dev hold different
 # copies of a workflow a failure on one base can be masked by a pass on the
 # other; read per base branch if that ever matters.
@@ -20,29 +20,34 @@ if [ "${1:-}" = --list ]; then
 fi
 dir=${1:-.github/workflows}
 
-workflows=''
-for path in "$dir"/*.yml "$dir"/*.yaml; do
-	[ -e "$path" ] || continue
-	# The event as a mapping key, a list item or scalar under `on:`, or inside a
-	# flow collection on the `on:` line, each optionally followed by a comment.
-	rc=0
-	grep -qE "^[[:space:]]*(-[[:space:]]*)?[\"']?pull_request_target[\"']?[[:space:]]*(:.*)?([[:space:]]+#.*)?\$|^[\"']?on[\"']?[[:space:]]*:.*[^A-Za-z0-9_]pull_request_target([^A-Za-z0-9_]|\$)" "$path" || rc=$?
-	case "$rc" in
-	0) workflows="$workflows${path##*/}
-" ;;
-	1) ;;
-	*)
-		printf 'check-workflow-startup: cannot read %s\n' "$path" >&2
-		exit 2
-		;;
-	esac
-done
+python3 -c 'import yaml' 2>/dev/null || {
+	printf 'check-workflow-startup: python3 with PyYAML is required\n' >&2
+	exit 2
+}
+# A YAML parser, not a line match, so flow collections split across lines are
+# read the way GitHub reads them. A file that cannot be read or parsed fails closed.
+# shellcheck disable=SC2016 # Python source, not shell.
+workflows=$(python3 -c '
+import glob, os, sys, yaml
+for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yml")) + glob.glob(os.path.join(sys.argv[1], "*.yaml"))):
+    try:
+        with open(path) as f:
+            doc = yaml.safe_load(f)
+    except (OSError, yaml.YAMLError) as e:
+        sys.exit("check-workflow-startup: cannot read %s: %s" % (path, e))
+    if not isinstance(doc, dict):
+        sys.exit("check-workflow-startup: %s is not a workflow mapping" % path)
+    # YAML 1.1 reads a bare `on` key as the boolean true.
+    on = doc.get(True, doc.get("on"))
+    if on == "pull_request_target" or isinstance(on, (list, dict)) and "pull_request_target" in on:
+        print(os.path.basename(path))
+' "$dir") || exit 2
 if [ -z "$workflows" ]; then
 	printf 'check-workflow-startup: no pull_request_target workflow found in %s\n' "$dir" >&2
 	exit 2
 fi
 if "$list"; then
-	printf '%s' "$workflows"
+	printf '%s\n' "$workflows"
 	exit 0
 fi
 

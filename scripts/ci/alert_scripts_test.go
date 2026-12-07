@@ -38,7 +38,7 @@ func TestStartupWatchdogCoversEveryPullRequestTargetWorkflow(t *testing.T) {
 	if err != nil || len(paths) == 0 {
 		t.Fatal("no workflows found")
 	}
-	triggered := 0
+	var triggered []string
 	for _, path := range paths {
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -73,13 +73,15 @@ func TestStartupWatchdogCoversEveryPullRequestTargetWorkflow(t *testing.T) {
 		if !slices.Contains(events, "pull_request_target") {
 			continue
 		}
-		triggered++
-		if !slices.Contains(listed, filepath.Base(path)) {
-			t.Errorf("%s triggers on pull_request_target but check-workflow-startup.sh does not watch it", filepath.Base(path))
-		}
+		triggered = append(triggered, filepath.Base(path))
 	}
-	if triggered == 0 {
+	if len(triggered) == 0 {
 		t.Fatal("no workflow triggers on pull_request_target, so the watchdog has nothing to watch")
+	}
+	slices.Sort(listed)
+	slices.Sort(triggered)
+	if !slices.Equal(listed, triggered) {
+		t.Errorf("check-workflow-startup.sh watches %v, but the workflows triggering on pull_request_target are %v", listed, triggered)
 	}
 }
 
