@@ -11,6 +11,17 @@ Node selection can change npm's global tool location.
 On macOS, the `scripts/ci` Go tests need bash 4.1 or newer first on `PATH`
 (`brew install bash`); the stock 3.2 makes the package refuse to start.
 
+The `scripts/ci` tests, the chart checks and release admission also need
+the `python3` first on `PATH` to import PyYAML, pinned in
+`scripts/ci/release-admission/requirements.txt`. Verify it from the root:
+
+```sh
+python3 -c 'import yaml' || echo 'PyYAML missing: python3 -m venv ~/.venvs/hikyo && ~/.venvs/hikyo/bin/python -m pip install -r scripts/ci/release-admission/requirements.txt, then put ~/.venvs/hikyo/bin first on PATH'
+```
+
+Ask before creating the environment or changing `PATH`; do not install into a
+system or Homebrew Python.
+
 `fnm` is mandatory for the current `scripts/dev/preflight.sh`, even with the
 correct Node already installed. Install it using the platform's supported
 installer when that preflight is needed. With fnm available, from the root:

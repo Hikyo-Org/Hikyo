@@ -205,6 +205,13 @@ Before you request review, run the checks for what you touched:
   Write such guards as `[[ ... ]] || exit 1` so they fail closed on any bash.
   The package can run past Go's default 10 minute alarm on a loaded host, so run
   it with `go test -timeout 40m ./scripts/ci`.
+- Python 3 with PyYAML, pinned in `scripts/ci/release-admission/requirements.txt`:
+  the `scripts/ci` tests (through `check-workflow-startup.sh`), the chart checks
+  and release admission parse YAML with it, through the `python3` first on
+  `PATH`. If `python3 -c 'import yaml'` fails, create a virtual environment with
+  `python3 -m venv ~/.venvs/hikyo`, install the pin with
+  `~/.venvs/hikyo/bin/python -m pip install -r scripts/ci/release-admission/requirements.txt`
+  and put `~/.venvs/hikyo/bin` first on `PATH`.
 - `web/` changes: `node --run typecheck` and `node --run test` in `web/`. Also
   run the affected Playwright flow specs (`web/e2e/flows/*.spec.ts`, see the
   browser flow tests below) and list them in the PR Evidence. The pre-push hook
