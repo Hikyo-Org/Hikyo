@@ -2,7 +2,7 @@
 
 This file gives each Hikyo term one meaning. Use these terms in specs, ADRs, UI copy and documentation.
 
-The owner settled round 1 on 2026-11-19 and rounds 2 and 3 on 2026-11-27, and round 4 on 2026-12-03, in [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334).
+The owner settled round 1 on 2026-11-19 and rounds 2 and 3 on 2026-11-27, and round 4 on 2026-12-03, in [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334). The terms for day-to-day use of a Sealed org were settled on 2026-12-07 in [#1619](https://github.com/Hikyo-Org/Hikyo/issues/1619).
 
 A retired word is a word that Hikyo's own copy no longer uses for that meaning. Locked ADRs and shipped code can still contain retired words. Read them with the meaning that this glossary gives. Shipped identifiers follow these terms. A renamed identifier keeps its old name as a deprecated alias until v2.
 
@@ -68,7 +68,7 @@ A retired word is a word that Hikyo's own copy no longer uses for that meaning. 
 | **Floor** | The oldest state a server or client still accepts; anything older is refused as a rollback. | None |
 | **Org checkpoint** | The signed per-org record that commits to all of an org's security state and environment records. | "org head" |
 | **Environment record** | The per-environment entry an org checkpoint commits to: key version, key holders, slots, values and rotation due. | "state record" |
-| **Rotation due** | The environment state, after a key holder leaves, in which nothing new is encrypted under the old key until a key holder rotates it. | None |
+| **Rotation due** | The environment state in which nothing new is encrypted under the old key until a key holder rotates it. It follows a key holder leaving, a leaked or lost key, an incident or a restore. | None |
 | **Restore epoch** | A signed record that starts a new timeline after a restore, so older checkpoints are refused. | None |
 | **Genesis entry** | The first evidence-store entry for an org, written before its first change. | None |
 | **Evidence store** | The off-instance write-once store that holds audit copies, chain heads and floors. | "off-host store" |
@@ -89,7 +89,7 @@ A retired word is a word that Hikyo's own copy no longer uses for that meaning. 
 | **Required durability** | No change counts as saved until a second zone has it. | None |
 | **Security contact** | A person the org names to receive breach notices. | None |
 | **Incident class** | The type of incident. It decides which steps an org must take. | None |
-| **Guided rotation** | The step-by-step flow for replacing keys and values after an incident. | "rotate-everything flow" |
+| **Guided rotation** | The step-by-step flow for replacing keys and values after an incident, a key holder leaving, a leaked or lost key, or a restore. | "rotate-everything flow" |
 | **Exposure report** | What an org's admins see about their own exposure. | None |
 | **Security advisory page** | The public page that lists every incident. | None |
 | **Personal slot** | One personal value in a Sealed org, encrypted so that only its owner's member key for that org opens it. | None |
@@ -102,12 +102,12 @@ The owner settled these on 2026-12-07 in [#1619](https://github.com/Hikyo-Org/Hi
 | Term | Meaning | Retired words |
 |---|---|---|
 | **Member key** | A person's own key for one org. | None |
-| **Enrolled device** | A CLI installation, desktop app or browser that holds a copy of a person's member keys. | None |
+| **Enrolled device** | A copy of the CLI on one machine, a desktop app or a browser that holds a copy of a person's member keys. | None |
 | **Key agent** | The local process that keeps a person's unlocked member keys during the unlock window. | None |
 | **Unlock window** | The time during which an unlocked member key is used without another prompt. | None |
-| **Unlock required** | The kind of key required in which the key is on this device but not unlocked. | "locked" |
+| **Unlock required** | The key required cause in which the member key is on this device but not unlocked. | "locked" |
 | **Protection status** | The one status of an environment, shown the same way everywhere. | "protection state" |
-| **Key holders only** | The protection status of an environment that only people and files can open. | None |
+| **Key holders only** | The protection status of an environment that its key holders can open but the instance cannot. | None |
 | **Unattended** | The protection status of an environment that the instance can also open, with no person present. | None |
 | **Schema pending** | The state of an environment that still uses the old schema while a newer one waits for one of its key holders. | None |
 | **Pairing code** | The short code a new device shows so that an enrolled device can find it and approve it. | None |
