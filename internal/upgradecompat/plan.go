@@ -1,9 +1,13 @@
 package upgradecompat
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"hash"
 	"slices"
 	"time"
 
@@ -418,53 +422,131 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 
 func makePlan(snapshot releasetrust.Snapshot, source InstalledSource, target releaseidentity.Identity, steps []Step) (Plan, error) {
 	source.Migrations = source.Migrations.Clone()
-	// The route digest binds exact route authority, not unrelated later
-	// metadata changes. Pre-apply still revalidates against the current snapshot.
-	raw, err := json.Marshal(struct {
-		Schema string                   `json:"schema"`
-		Source InstalledSource          `json:"source"`
-		Target releaseidentity.Identity `json:"target"`
-		Steps  []Step                   `json:"steps"`
-	}{"hikyo.dev/upgrade-route/v1", source, target, steps}, jsonwire.Stable)
+	raw, err := routeJSON(source, target, steps)
 	if err != nil {
 		return Plan{}, err
 	}
 	return Plan{state: &planState{source: source, target: target, steps: steps, digest: releaseidentity.Hash(raw), snapshot: snapshot.Digest()}}, nil
 }
 
+// routeJSON is the encoding a route digest hashes. It binds exact route authority, not
+// unrelated later metadata changes. Pre-apply still revalidates against the current snapshot.
+func routeJSON(source InstalledSource, target releaseidentity.Identity, steps []Step) ([]byte, error) {
+	source.Migrations = source.Migrations.Clone()
+	return json.Marshal(struct {
+		Schema string                   `json:"schema"`
+		Source InstalledSource          `json:"source"`
+		Target releaseidentity.Identity `json:"target"`
+		Steps  []Step                   `json:"steps"`
+	}{"hikyo.dev/upgrade-route/v1", source, target, steps}, jsonwire.Stable)
+}
+
 // matchJournaled walks every simple path (at most MaxHops long, at most
 // maxJournaledPaths examined) and returns the one whose route digest is want.
 func matchJournaled(snapshot releasetrust.Snapshot, source InstalledSource, target releaseidentity.Identity, adjacency map[string][]Step, want releaseidentity.Digest) (Plan, error) {
+	plan, _, err := searchJournaled(snapshot, source, target, adjacency, want)
+	return plan, err
+}
+
+// journaledWork counts what a journaled search did, so tests can bound it.
+type journaledWork struct {
+	expanded  int // edges followed to a release that is not the target
+	encodings int // steps encoded
+}
+
+// searchJournaled is matchJournaled with its work counted. Each candidate's digest is hashed
+// from the route's fixed prefix and each step's encoding, made once per edge, and every hash
+// state is shared by the paths below it, so no path is re-marshaled. Only releases that can
+// still reach the target are entered: the paths examined, and their order, stay the same.
+// A match is rebuilt by makePlan and must reproduce want, so the shortcut can only miss.
+func searchJournaled(snapshot releasetrust.Snapshot, source InstalledSource, target releaseidentity.Identity, adjacency map[string][]Step, want releaseidentity.Digest) (Plan, journaledWork, error) {
+	var work journaledWork
+	prefix, err := routePrefix(source, target)
+	if err != nil {
+		return Plan{}, work, err
+	}
+	reaches := reachesTarget(adjacency, target)
+	encoded := map[string][][]byte{}
+	encode := func(key string, index int) ([]byte, error) {
+		if encoded[key] == nil {
+			encoded[key] = make([][]byte, len(adjacency[key]))
+		}
+		if encoded[key][index] == nil {
+			raw, err := json.Marshal(adjacency[key][index], jsonwire.Stable)
+			if err != nil {
+				return nil, err
+			}
+			work.encodings++
+			encoded[key][index] = raw
+		}
+		return encoded[key][index], nil
+	}
+	// extend returns a copy of state with the step written after it.
+	extend := func(state hash.Cloner, first bool, step []byte, closing bool) (hash.Cloner, error) {
+		next, err := state.Clone()
+		if err != nil {
+			return nil, err
+		}
+		if !first {
+			next.Write([]byte{','})
+		}
+		next.Write(step)
+		if closing {
+			next.Write([]byte("]}"))
+		}
+		return next, nil
+	}
+	start, ok := sha256.New().(hash.Cloner)
+	if !ok {
+		return Plan{}, work, errors.New("route digest hash cannot be cloned")
+	}
+	start.Write(prefix)
 	examined := 0
 	visited := map[string]bool{nodeKey(source.Identity): true}
 	var found Plan
-	var walk func(at releaseidentity.Source, steps []Step) error
-	walk = func(at releaseidentity.Source, steps []Step) error {
+	var walk func(at releaseidentity.Source, steps []Step, state hash.Cloner) error
+	walk = func(at releaseidentity.Source, steps []Step, state hash.Cloner) error {
 		if len(steps) >= MaxHops {
 			return nil
 		}
-		for _, step := range adjacency[nodeKey(at)] {
+		key := nodeKey(at)
+		for index, step := range adjacency[key] {
 			next := releaseidentity.Source{Release: step.Target}
-			path := append(slices.Clone(steps), step)
+			if step.Target != target && (visited[nodeKey(next)] || !reaches[nodeKey(next)]) {
+				continue
+			}
+			raw, err := encode(key, index)
+			if err != nil {
+				return err
+			}
 			if step.Target == target {
 				if examined++; examined > maxJournaledPaths {
 					return errors.New("journaled route search exceeds its path bound")
 				}
-				plan, err := makePlan(snapshot, source, target, path)
+				final, err := extend(state, len(steps) == 0, raw, true)
 				if err != nil {
 					return err
 				}
-				if plan.Digest() == want {
-					found = plan
-					return nil
+				if releaseidentity.Digest(hex.EncodeToString(final.Sum(nil))) != want {
+					continue
 				}
-				continue
+				plan, err := makePlan(snapshot, source, target, append(slices.Clone(steps), step))
+				if err != nil {
+					return err
+				}
+				if plan.Digest() != want {
+					return errors.New("journaled route digest differs from its plan")
+				}
+				found = plan
+				return nil
 			}
-			if visited[nodeKey(next)] {
-				continue
+			work.expanded++
+			below, err := extend(state, len(steps) == 0, raw, false)
+			if err != nil {
+				return err
 			}
 			visited[nodeKey(next)] = true
-			err := walk(next, path)
+			err = walk(next, append(slices.Clone(steps), step), below)
 			visited[nodeKey(next)] = false
 			if err != nil || found.Valid() {
 				return err
@@ -472,11 +554,48 @@ func matchJournaled(snapshot releasetrust.Snapshot, source InstalledSource, targ
 		}
 		return nil
 	}
-	if err := walk(source.Identity, []Step{}); err != nil {
-		return Plan{}, err
+	if err := walk(source.Identity, []Step{}, start); err != nil {
+		return Plan{}, work, err
 	}
 	if !found.Valid() {
-		return Plan{}, ErrJournaledRoute
+		return Plan{}, work, ErrJournaledRoute
 	}
-	return found, nil
+	return found, work, nil
+}
+
+// routePrefix is the route encoding makePlan hashes, up to and including the steps' "[".
+func routePrefix(source InstalledSource, target releaseidentity.Identity) ([]byte, error) {
+	empty, err := routeJSON(source, target, []Step{})
+	if err != nil {
+		return nil, err
+	}
+	prefix, ok := bytes.CutSuffix(empty, []byte("]}"))
+	if !ok || !bytes.HasSuffix(prefix, []byte(`"steps":[`)) {
+		return nil, errors.New("route encoding does not end with its steps")
+	}
+	return prefix, nil
+}
+
+// reachesTarget is the set of releases with a path to target over adjacency.
+func reachesTarget(adjacency map[string][]Step, target releaseidentity.Identity) map[string]bool {
+	into := map[string][]string{}
+	for key, steps := range adjacency {
+		for _, step := range steps {
+			to := nodeKey(releaseidentity.Source{Release: step.Target})
+			into[to] = append(into[to], key)
+		}
+	}
+	reaches := map[string]bool{nodeKey(releaseidentity.Source{Release: target}): true}
+	queue := []string{nodeKey(releaseidentity.Source{Release: target})}
+	for len(queue) > 0 {
+		at := queue[0]
+		queue = queue[1:]
+		for _, from := range into[at] {
+			if !reaches[from] {
+				reaches[from] = true
+				queue = append(queue, from)
+			}
+		}
+	}
+	return reaches
 }
