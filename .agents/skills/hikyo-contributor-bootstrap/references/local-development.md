@@ -13,10 +13,11 @@ On macOS, the `scripts/ci` Go tests need bash 4.1 or newer first on `PATH`
 
 The `scripts/ci` tests, the chart checks and release admission also need
 the `python3` first on `PATH` to import PyYAML, pinned in
-`scripts/ci/release-admission/requirements.txt`. Verify it from the root:
+`scripts/ci/release-admission/requirements.txt`; release admission refuses any
+other version. Verify the installed version against the pin from the root:
 
 ```sh
-python3 -c 'import yaml' || echo 'PyYAML missing: python3 -m venv ~/.venvs/hikyo && ~/.venvs/hikyo/bin/python -m pip install -r scripts/ci/release-admission/requirements.txt, then put ~/.venvs/hikyo/bin first on PATH'
+grep -qx "PyYAML==$(python3 -c 'import importlib.metadata as m; print(m.version("PyYAML"))' 2>/dev/null)" scripts/ci/release-admission/requirements.txt || echo 'PyYAML missing or not the pinned version: python3 -m venv ~/.venvs/hikyo && ~/.venvs/hikyo/bin/python -m pip install -r scripts/ci/release-admission/requirements.txt, then put ~/.venvs/hikyo/bin first on PATH'
 ```
 
 Ask before creating the environment or changing `PATH`; do not install into a

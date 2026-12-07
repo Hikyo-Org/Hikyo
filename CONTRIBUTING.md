@@ -208,7 +208,15 @@ Before you request review, run the checks for what you touched:
 - Python 3 with PyYAML, pinned in `scripts/ci/release-admission/requirements.txt`:
   the `scripts/ci` tests (through `check-workflow-startup.sh`), the chart checks
   and release admission parse YAML with it, through the `python3` first on
-  `PATH`. If `python3 -c 'import yaml'` fails, create a virtual environment with
+  `PATH`; release admission refuses any other version than the pin. Check it
+  from the root:
+
+  ```sh
+  grep -qx "PyYAML==$(python3 -c 'import importlib.metadata as m; print(m.version("PyYAML"))' 2>/dev/null)" scripts/ci/release-admission/requirements.txt ||
+    echo 'PyYAML missing or not the pinned version'
+  ```
+
+  If it prints, create a virtual environment with
   `python3 -m venv ~/.venvs/hikyo`, install the pin with
   `~/.venvs/hikyo/bin/python -m pip install -r scripts/ci/release-admission/requirements.txt`
   and put `~/.venvs/hikyo/bin` first on `PATH`.
