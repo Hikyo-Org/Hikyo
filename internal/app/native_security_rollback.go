@@ -163,7 +163,7 @@ type nativeRollback struct {
 	host        nativeRollbackHost
 	database    upgrade.Config
 	journalPath string
-	// verifySource authenticates the source release from the local signed cache.
+	// verifySource authenticates the source release, or a target to start again, from the local signed cache.
 	verifySource func(context.Context, nativeSecurityInstallation, upgrade.State) (preparedSecurityRelease, error)
 	openCustody  func(instance string) (*upgradecustody.Vault, error)
 }
@@ -177,7 +177,8 @@ var nativeRollbackPhases = map[string]bool{"proved": true, "write-intent": true,
 // the host fence lifted. It leaves the journal removed by its caller, and returns
 // served only once the source is serving; snapshotRestored is whether a snapshot was
 // put back rather than a source found untouched. Any doubt returns an error with the
-// service stopped and the journal pinned.
+// service stopped and the journal pinned; a target past its gate that started again returns
+// an error with the target serving and the journal complete.
 func (r nativeRollback) run(ctx context.Context) (served, snapshotRestored bool, err error) {
 	c := r.host.Config()
 	journal, err := readAutomaticJournal(r.journalPath)
@@ -197,8 +198,22 @@ func (r nativeRollback) run(ctx context.Context) (served, snapshotRestored bool,
 	if !journal.namesBackup() {
 		return false, false, errors.New("journal names no backup to restore")
 	}
-	if err := r.host.FenceAndStop(ctx); err != nil {
+	// Detached, with the restart below: a cancelled run must not leave a live target down.
+	// shortcut: a handed-off child is killed with its parent's context, so the target then waits for `sudo hikyo upgrade`; upgrade if the handoff forwards a signal and waits.
+	stop, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+	defer cancelStop()
+	if err := r.host.FenceAndStop(stop); err != nil {
 		return false, false, err
+	}
+	if journal.restartsPastFinalGate() {
+		detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+		defer cancel()
+		if state, err := upgrade.InspectControl(detached, r.database); err == nil && journal.passedFinalGate(state) {
+			if err := r.restartTarget(detached, c, journal, state); err != nil {
+				return false, false, errors.Join(errors.New("the target passed its final gate before it was stopped and did not start again; a person must start it with sudo hikyo upgrade"), err)
+			}
+			return false, false, errors.Join(errors.New("the target passed its final gate before it was stopped; nothing was restored, it was started again and the next run completes the update"), removeNativeSourceRecord(c.StateDirectory))
+		}
 	}
 	vault, err := r.openCustody(journal.Instance)
 	if err != nil {
@@ -245,6 +260,45 @@ func (r nativeRollback) run(ctx context.Context) (served, snapshotRestored bool,
 		return false, false, errors.Join(err, markErr)
 	}
 	return true, report.Result == "restored", errors.Join(err, markErr)
+}
+
+// restartTarget starts a target again that passed its final gate in the moment before the stop, and finishes
+// its journal as the update would have. The caller removes the source record. Any failure leaves the service fenced and the journal as it was.
+func (r nativeRollback) restartTarget(ctx context.Context, c hostupgrade.Config, journal *automaticJournal, state upgrade.State) (err error) {
+	target, err := r.verifySource(ctx, nativeSecurityInstallation{Host: r.host, Database: r.database, SourceBundle: journal.Runtime.BundleDirectory, SourceCache: filepath.Join(c.StateDirectory, "downloads")}, state)
+	if err != nil {
+		return fmt.Errorf("the target that passed its final gate could not be verified: %w", err)
+	}
+	if target.Target.Identity != journal.Target {
+		return errors.New("the authenticated target binary differs from the journaled one")
+	}
+	completed := false
+	defer func() {
+		if err != nil && !completed {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+			defer cancel()
+			err = errors.Join(err, r.host.FenceAndStop(cleanup))
+		}
+	}()
+	if err := r.host.ConfigureRuntime(ctx, nativeRestartEvidence(journal.Runtime, "")); err != nil {
+		return err
+	}
+	if err := r.host.StartCandidate(ctx, string(target.Target.BinarySHA256), true, 45*time.Second); err != nil {
+		return err
+	}
+	if after, err := upgrade.InspectControl(ctx, r.database); err != nil || !journal.passedFinalGate(after) {
+		return errors.Join(err, errors.New("the restarted target is not the one that passed its final gate"))
+	}
+	if err := r.host.Complete(ctx); err != nil {
+		return err
+	}
+	done := *journal
+	done.Phase = "complete"
+	if err := writeAutomaticJournal(r.journalPath, &done); err != nil {
+		return err
+	}
+	completed = true
+	return nil
 }
 
 // reinstallSource puts the exact source binary and its runtime evidence back. It is

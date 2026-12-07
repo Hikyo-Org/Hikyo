@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../../api/client.ts';
 import type { ServiceAccount } from '../../api/identities.ts';
-import { RuleReauthFailure, RuleSaveFailure } from '../../api/rules.ts';
+import { RuleSaveFailure, WideningReauthFailure } from '../../api/rules.ts';
 import { renderForm } from '../../testkit/renderForm.tsx';
 import { IDS, makeWorld } from '../accessRules/fixture.ts';
 import { MachineRules } from './MachineRules.tsx';
@@ -58,7 +58,7 @@ async function saveFailing(root: HTMLElement, error: unknown) {
 
 it('says the reauthentication did not complete, with the ceremony cause, in the dialog', async () => {
   const root = await mount('automation');
-  await saveFailing(root, new RuleReauthFailure(IDS.payProd, new DOMException('cancelled', 'NotAllowedError')));
+  await saveFailing(root, new WideningReauthFailure(IDS.payProd, new DOMException('cancelled', 'NotAllowedError')));
   const text = root.querySelector('[role="alert"]')?.textContent ?? '';
   expect(text).toContain('newly reaches plaintext in prod');
   expect(text).toContain('The passkey prompt was dismissed or timed out.');
@@ -68,7 +68,7 @@ it('says the reauthentication did not complete, with the ceremony cause, in the 
 
 it('does not speak of codes when the passkey ceremony request is refused', async () => {
   const root = await mount('automation');
-  await saveFailing(root, new RuleReauthFailure(IDS.payProd, new ApiError(401, 'request failed with 401', 'unauthorized')));
+  await saveFailing(root, new WideningReauthFailure(IDS.payProd, new ApiError(401, 'request failed with 401', 'unauthorized')));
   const text = root.querySelector('[role="alert"]')?.textContent ?? '';
   expect(text).toContain('The passkey reauthentication was refused (server error 401).');
   expect(text).not.toContain('code');

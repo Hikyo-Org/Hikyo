@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/securitymaintenance"
+	"github.com/Hikyo-Org/hikyo/internal/selfupdate"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecustody"
@@ -675,5 +677,134 @@ func TestUpgradeAtARollingBackJournalOnlyFetchesTheSourceRelease(t *testing.T) {
 	}
 	if err := refetchNativeRollbackSource(t.Context(), directory, &source, fetch, io.Discard); err == nil || len(fetched) != 1 {
 		t.Fatalf("err=%v fetched=%v", err, fetched)
+	}
+}
+
+// gateHost records what a native rollback does to the service; failStart and failComplete refuse those steps.
+type gateHost struct {
+	*rollbackDriverHost
+	calls                   []string
+	evidence                hostupgrade.RuntimeEvidence
+	failStart, failComplete error
+	onComplete              func()
+}
+
+func (h *gateHost) FenceAndStop(ctx context.Context) error {
+	h.calls = append(h.calls, "stop")
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return h.rollbackDriverHost.FenceAndStop(ctx)
+}
+func (h *gateHost) ConfigureRuntime(_ context.Context, e hostupgrade.RuntimeEvidence) error {
+	h.calls, h.evidence = append(h.calls, "configure"), e
+	return nil
+}
+func (h *gateHost) StartCandidate(_ context.Context, digest string, final bool, _ time.Duration) error {
+	if digest != string(releaseidentity.Hash([]byte("target binary"))) || !final {
+		return errors.New("another binary was started")
+	}
+	h.calls = append(h.calls, "start")
+	return h.failStart
+}
+func (h *gateHost) Complete(ctx context.Context) error {
+	h.calls = append(h.calls, "complete")
+	if h.failComplete != nil {
+		return h.failComplete
+	}
+	if h.onComplete != nil {
+		h.onComplete()
+	}
+	return h.rollbackDriverHost.Complete(ctx)
+}
+
+// A native target past its final gate is started again and its journal finished; when that fails the service
+// stays stopped with the journal as it was. A failed health check is never started again.
+func TestNativeRollbackStartsATargetPastItsFinalGateAgain(t *testing.T) {
+	failed := errors.New("refused")
+	for _, test := range []struct {
+		name, phase                                        string
+		failStart, failComplete                            error
+		wrongBinary, notPast, fixed, cancelled, keepRecord bool
+		calls                                              []string
+	}{
+		{name: "started again", phase: "hop-healthy", fixed: true, calls: []string{"stop", "configure", "start", "complete"}},
+		{name: "journal lagging the row", phase: "schema-applied", fixed: true, calls: []string{"stop", "configure", "start", "complete"}},
+		{name: "run cancelled before the stop", phase: "hop-healthy", fixed: true, cancelled: true, calls: []string{"stop", "configure", "start", "complete"}},
+		{name: "record not removable", phase: "hop-healthy", fixed: true, keepRecord: true, calls: []string{"stop", "configure", "start", "complete"}},
+		{name: "does not start", phase: "hop-healthy", failStart: failed, calls: []string{"stop", "configure", "start", "stop"}},
+		{name: "fence not lifted", phase: "hop-healthy", failComplete: failed, calls: []string{"stop", "configure", "start", "complete", "stop"}},
+		{name: "another binary", phase: "hop-healthy", wrongBinary: true, calls: []string{"stop"}},
+		{name: "health check failed", phase: "restore-required", notPast: true, calls: []string{"stop"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := nativeFixture(t)
+			f.moveOn(t, crossGate)
+			driver, directory := rollbackDriver(t, "", false, false)
+			manifest, err := f.plan.SourceManifest(f.cfg.Engine)
+			if err != nil {
+				t.Fatal(err)
+			}
+			journal := &automaticJournal{Format: hostJournalFormat, Phase: test.phase, Target: f.plan.Target(), Instance: f.basis.Instance, Route: f.plan.Digest(), Hop: 1,
+				Source:  upgradecompat.InstalledSource{Identity: f.plan.Source(), Migrations: manifest, SchemaSHA256: f.plan.SourceSchemaDigest()},
+				Runtime: hostupgrade.RuntimeEvidence{EvidenceDirectory: directory, CiphertextPath: filepath.Join(directory, "backup.age"), BundleDirectory: directory, OperatorPublicKey: "key"}}
+			path := filepath.Join(directory, "operation.json")
+			record := nativeSourceRecord{Format: nativeSourceRecordFormat, Instance: journal.Instance, Target: journal.Target, Route: journal.Route, Source: f.plan.Source().Release,
+				BinarySHA256: releaseidentity.Hash([]byte("source binary")), Runtime: hostupgrade.RuntimeEvidence{BundleDirectory: directory, OperatorPublicKey: "key"}}
+			if err := errors.Join(writeAutomaticJournal(path, journal), writeNativeSourceRecord(directory, record)); err != nil {
+				t.Fatal(err)
+			}
+			host := &gateHost{rollbackDriverHost: &rollbackDriverHost{nativeDriverHost: driver.host}, failStart: test.failStart, failComplete: test.failComplete}
+			custody := errors.New("custody opened")
+			rollback := nativeRollback{host: host, database: f.cfg, journalPath: path,
+				openCustody: func(string) (*upgradecustody.Vault, error) { return nil, custody },
+				verifySource: func(context.Context, nativeSecurityInstallation, upgrade.State) (preparedSecurityRelease, error) {
+					target := selfupdate.PreparedNightly{Identity: journal.Target, BinarySHA256: releaseidentity.Hash([]byte("target binary"))}
+					if test.wrongBinary {
+						target.Identity = f.plan.Source().Release
+					}
+					return preparedSecurityRelease{Target: target}, nil
+				}}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if test.cancelled {
+				cancel()
+			}
+			if test.keepRecord {
+				host.onComplete = func() {
+					// A non-empty directory cannot be removed, also by root.
+					if err := errors.Join(os.Remove(nativeSourceRecordPath(directory)), os.MkdirAll(filepath.Join(nativeSourceRecordPath(directory), "x"), 0700)); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+			served, restored, err := rollback.run(ctx)
+			if test.fixed && (err == nil || !strings.Contains(err.Error(), "started again") || strings.Contains(err.Error(), "not empty") != test.keepRecord) {
+				t.Fatalf("outcome %v", err)
+			}
+			// Never "served": that would report the source as running.
+			if served || restored || err == nil || strings.Contains(err.Error(), "did not start again") == (test.notPast || test.fixed) || errors.Is(err, custody) != test.notPast || errors.Is(err, securitymaintenance.ErrNotStarted) {
+				t.Fatalf("served=%t restored=%t err=%v", served, restored, err)
+			}
+			if !slices.Equal(host.calls, test.calls) || host.maintenance == test.fixed {
+				t.Fatalf("calls=%v fenced=%t", host.calls, host.maintenance)
+			}
+			after, err := readAutomaticJournal(path)
+			if test.keepRecord {
+				if err := os.RemoveAll(nativeSourceRecordPath(directory)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			kept, recordErr := readNativeSourceRecord(directory)
+			if err != nil || recordErr != nil || (after.Phase == "complete") != test.fixed || (kept == nil) != test.fixed || (!test.fixed && after.Phase != test.phase) {
+				t.Fatalf("journal=%+v record=%+v %v %v", after, kept, err, recordErr)
+			}
+			if test.fixed && (host.evidence.EvidenceDirectory != "" || host.evidence.CiphertextPath != "" || host.evidence.BundleDirectory != directory) {
+				t.Fatalf("restart evidence = %+v", host.evidence)
+			}
+			if ids := orgIDs(t, f.cfg); ids != "org_after,org_drill," {
+				t.Fatalf("data = %q", ids)
+			}
+		})
 	}
 }

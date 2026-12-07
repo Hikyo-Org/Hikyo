@@ -55,14 +55,14 @@ type Client struct {
 	// It contains no authorization state; grants are still checked server-side.
 	meta       *apigen.Meta
 	metaOrigin string
-	// sleep waits out a Retry-After between throttled reads. Nil is the real
+	// sleep waits out a Retry-After between throttled requests. Nil is the real
 	// clock; tests substitute one that records the wait instead of sleeping.
 	sleep func(ctx context.Context, d time.Duration) error
 }
 
-// The bounded retry of a throttled idempotent read (#806).
+// The bounded retry of a throttled idempotent request (#806).
 const (
-	// maxThrottledRetries is how many times one read is re-sent after the
+	// maxThrottledRetries is how many times one request is re-sent after the
 	// server throttled it.
 	maxThrottledRetries = 2
 	// maxThrottledWait is the ceiling on the total time spent honouring
@@ -86,10 +86,11 @@ func rateLimited(message string, header http.Header) error {
 	return &Error{Code: ExitRateLimited, Err: e}
 }
 
-// retryThrottled runs an idempotent read and, while the server throttles it
+// retryThrottled runs an idempotent request and, while the server throttles it
 // with a usable Retry-After, waits that long and re-sends, at most
 // maxThrottledRetries times and never past maxThrottledWait in total. Each
-// wait is announced on stderr. It must wrap reads only: a re-sent write could
+// wait is announced on stderr. It must wrap reads, or writes the server
+// deduplicates (offline records, by record id): any other re-sent write could
 // apply twice.
 func (c *Client) retryThrottled(ctx context.Context, stderr io.Writer, read func() error) error {
 	var waited time.Duration
@@ -347,7 +348,10 @@ func errorFromResponse(status int, header http.Header, payload []byte) error {
 		apigen.ErrorCodeConflict, apigen.ErrorCodeLimitExceeded,
 		// A vocabulary or size refusal is the same: the server answered.
 		apigen.ErrorCodeUnprocessable, apigen.ErrorCodePayloadTooLarge:
-		refusal := &Error{Code: ExitRefused, Err: fmt.Errorf("%s", message)}
+		refusal := &Error{Code: ExitRefused, Err: fmt.Errorf("%s", message), Status: status}
+		if at, err := http.ParseTime(header.Get("Date")); err == nil {
+			refusal.ServerTime = at
+		}
 		if body.Error.Detail != nil {
 			refusal.Detail = *body.Error.Detail
 		}

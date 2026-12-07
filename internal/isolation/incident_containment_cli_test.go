@@ -110,7 +110,7 @@ func TestManualIncidentContainmentCLI(t *testing.T) {
 			t.Fatalf("rule inventory: %+v, %v", ruleList, err)
 		}
 		run("access", "rule", "remove", rule.ID, "--org", e.org)
-		// A zero-grant target is no longer org-bounded. The final network
+		// A target with an empty footprint is no longer org-bounded. The final network
 		// reset requires the existing instance holder, not a widened org grant.
 		if status, _ := e.callAs(t, orgOperator, http.MethodPost, "/api/v1/accounts/"+string(e.admin)+"/credential-reset", nil); status != http.StatusUnauthorized {
 			t.Fatalf("org-only reset holder reached a fully swept target: HTTP %d", status)
