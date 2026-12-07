@@ -366,6 +366,8 @@ func TestReconciledBoundsMatchOpsSpecValues(t *testing.T) {
 		{"service.BudgetMachineFetchInstancePerMin", service.BudgetMachineFetchInstancePerMin, 1000},
 		{"service.BudgetDefaultRatePerMin", service.BudgetDefaultRatePerMin, 60},
 		{"service.BudgetDefaultOrgConcurrency", service.BudgetDefaultOrgConcurrency, 8},
+		// ops-spec banner 2026-12-07: bulk writes charge one unit per started 1 000 cells.
+		{"service.BudgetBulkWriteCellsPerCharge", service.BudgetBulkWriteCellsPerCharge, 1000},
 		{"service.BudgetSchemaRevisionPerHour", service.BudgetSchemaRevisionPerHour, 60},
 		// ops-spec banner 2026-09-03: the instance-wide signup budget (#606).
 		{"service.BudgetSignupPerHour", service.BudgetSignupPerHour, 20},
