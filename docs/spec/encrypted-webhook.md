@@ -513,13 +513,13 @@ already recorded are exposed to a recording adversary.
   tickets: #1128, #1135.
 - **Two-pass string decode (cost, not a bypass).** Each string in a body is
   decoded by the member-set walk and again by the struct decode, bounded by
-  the 1,529,176 byte body cap; see the scope note in 11.5. No concurrency cap
-  exists in the reference receiver. Owning ticket: #1128 for the receiver
-  guidance; a production receiver owns its own admission control. The
-  reference receiver parses version 1 with the same member-set walk, so a
-  version 1 body over 256 names is refused before any is decoded into a
-  structure, and its strings are decoded twice under the 1,463,637 byte
-  version 1 body cap.
+  the 1,529,176 byte body cap; see the scope note in 11.5. The reference
+  receiver parses version 1 with the same member-set walk, so a version 1
+  body over 256 names is refused before any is decoded into a structure, and
+  its strings are decoded twice under the 1,463,637 byte version 1 body cap.
+  No concurrency cap exists in the reference receiver. Owning ticket: #1128
+  for the receiver guidance; a production receiver owns its own admission
+  control.
 - **The probe proves the acknowledgement keys, not the recipient.** A verified
   acknowledgement proves the responder holds both acknowledgement keys. It
   contains nothing derived from the plaintext, so it does not prove the
