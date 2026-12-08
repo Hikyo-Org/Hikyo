@@ -239,7 +239,7 @@ func TestSupplyChainSelectionScript(t *testing.T) {
 		t.Helper()
 		dir := t.TempDir()
 		repoGit := func(args ...string) {
-			full := append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)
+			full := append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "diff.renames=true"}, args...)
 			if out, err := exec.CommandContext(context.Background(), "git", full...).CombinedOutput(); err != nil {
 				t.Fatalf("git %v: %v\n%s", args, err, out)
 			}
@@ -270,6 +270,8 @@ func TestSupplyChainSelectionScript(t *testing.T) {
 		repoGit("commit", "-q", "--allow-empty", "-m", "change")
 		cmd := exec.CommandContext(context.Background(), "sh", "-s")
 		cmd.Dir = dir
+		// Pinned for the selector's own git: a user's global diff.renames=false must not hide a missing --no-renames.
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=diff.renames", "GIT_CONFIG_VALUE_0=true")
 		cmd.Stdin = strings.NewReader(string(script))
 		return cmd.CombinedOutput()
 	}
