@@ -847,7 +847,8 @@ configuration publish and Apply flow.
 Use `federation-issuer update --id <issuer-id> --jwks discovery
 --refuse-audience <default-audience> --ca-bundle-file cluster-ca.pem` to replace
 the CA bundle. Omitting the bundle preserves current discovery trust;
-`--clear-ca-bundle` restores system roots. Changing or clearing trust forces a
-fresh discovery/JWKS fetch before that configuration authenticates tokens.
+`--clear-ca-bundle` restores system roots. Any update to an issuer drops its
+cached keys. In discovery mode it then needs a fresh discovery/JWKS fetch before
+it authenticates tokens, so tokens are refused while the issuer is unreachable.
 Switching to static mode clears the CA bundle, and `--ca-bundle-file` is refused
 with `--jwks static`. Static JWKS remains the offline option.

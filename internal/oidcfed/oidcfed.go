@@ -107,8 +107,9 @@ const (
 	// document comes from a configured issuer, but "configured" is not
 	// "trusted to be small".
 	maxJWKSBytes = jwkssource.MaxJWKSBytes
-	// maxTrackedIssuers bounds the cache. Issuers are operator-configured, not
-	// attacker-chosen, so this is a sanity ceiling rather than a defence.
+	// maxTrackedIssuers bounds the cache, counting entries left behind by edits.
+	// Issuers are operator-configured, not attacker-chosen, so this is a sanity
+	// ceiling rather than a defence.
 	maxTrackedIssuers = 64
 )
 
@@ -187,6 +188,9 @@ type Issuer struct {
 	Type        domain.IssuerType
 	KeySource   jwkssource.KeySource
 	CABundlePEM string
+	// UpdatedAt is the row's last edit, zero before the first. Cached keys belong
+	// to one (ID, UpdatedAt) and are never reused after an edit or a recreate.
+	UpdatedAt time.Time
 	// RefusedAudiences are the issuer's default audiences. A token carrying
 	// ANY of them is refused even when it also carries the bound one: a token
 	// minted for the Kubernetes API server that happens to list Hikyo too is
@@ -268,18 +272,18 @@ type entry struct {
 	// `Cache.mu` is never held at the same time.
 	mu sync.Mutex
 
-	// admitted and inflight are the ONLY fields eviction may read, and both are
+	// lastUsed and inflight are the ONLY fields eviction may read, and both are
 	// safe for it to read while another goroutine holds `mu`.
 	//
-	// `admitted` is written once, before this entry is published into the map, and
-	// never again — so reading it under `Cache.mu` alone is not a race. The first
+	// `lastUsed` is read and written only under `Cache.mu`, so reading it there is
+	// not a race, and eviction takes the least recently used entry. The first
 	// cut evicted by `fetchedAt`, which IS mutated under `mu`: that was a data
 	// race, and worse than a race, because an in-flight entry has a zero
 	// `fetchedAt`, looked like the oldest, and was therefore the FIRST thing
 	// eviction chose — so its replacement started a duplicate concurrent fetch for
 	// the same issuer and the singleflight this whole design exists for was
 	// defeated exactly when it mattered.
-	admitted time.Time
+	lastUsed time.Time
 	// inflight counts the goroutines that hold or are about to hold `mu`. It is
 	// incremented under `Cache.mu` inside entryFor, so an entry cannot be created,
 	// handed out and then evicted before its user is counted. Eviction skips any
@@ -993,7 +997,13 @@ func (c *Cache) keysFor(ctx context.Context, iss Issuer, kid string, now time.Ti
 	// deadlock-free: `Cache.mu` may be taken while no `entry.mu` is held, and
 	// `entry.mu` is never taken while `Cache.mu` is held. entryFor is the only
 	// place that touches the map, and it returns before any entry lock is taken.
-	e := c.entryFor(fmt.Sprintf("%s\x00%x", iss.Issuer, sha256.Sum256([]byte(iss.CABundlePEM))))
+	//
+	// The row's ID and last edit are in the key, not only the settings' content:
+	// an edit that restores earlier settings must not revive the keys cached under
+	// them. Any edit, even one to refused audiences only, needs a successful fetch
+	// before this issuer's tokens validate again.
+	e := c.entryFor(fmt.Sprintf("%s\x00%s\x00%d\x00%x",
+		iss.Issuer, iss.ID, iss.UpdatedAt.UnixMicro(), sha256.Sum256([]byte(iss.CABundlePEM))))
 	defer e.inflight.Add(-1)
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -1100,7 +1110,7 @@ func (c *Cache) keysFor(ctx context.Context, iss Issuer, kid string, now time.Ti
 // It holds `mu` for map access only, never across a fetch, and it is the ONLY
 // function that touches the map.
 //
-// Eviction reads `admitted` (written once, before publication) and `inflight`
+// Eviction reads `lastUsed` (guarded by `Cache.mu`) and `inflight`
 // (atomic), and NEVER `fetchedAt`. An entry with a live user is skipped, so
 // eviction cannot replace an entry mid-fetch and turn one fetch into two. If every
 // candidate is busy nothing is evicted and the map briefly exceeds the ceiling:
@@ -1116,6 +1126,7 @@ func (c *Cache) entryFor(issuer string) *entry {
 	}
 	if e, ok := c.entries[issuer]; ok {
 		e.inflight.Add(1)
+		e.lastUsed = c.now()
 		return e
 	}
 	if len(c.entries) >= maxTrackedIssuers {
@@ -1125,15 +1136,15 @@ func (c *Cache) entryFor(issuer string) *entry {
 			if v.inflight.Load() != 0 {
 				continue
 			}
-			if oldest == "" || v.admitted.Before(oldestAt) {
-				oldest, oldestAt = k, v.admitted
+			if oldest == "" || v.lastUsed.Before(oldestAt) {
+				oldest, oldestAt = k, v.lastUsed
 			}
 		}
 		if oldest != "" {
 			delete(c.entries, oldest)
 		}
 	}
-	e := &entry{admitted: c.now()}
+	e := &entry{lastUsed: c.now()}
 	e.inflight.Add(1)
 	c.entries[issuer] = e
 	return e
@@ -1153,7 +1164,9 @@ func (c *Cache) fetch(ctx context.Context, iss Issuer, now time.Time) (*entry, e
 	if err := requireHTTPS(iss.Issuer); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	// Detached from the caller: the result is shared, so an unauthenticated caller
+	// that hangs up must not fail the fetch and start the backoff for everyone.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
 	defer cancel()
 	client, err := c.guardedClient(iss.CABundlePEM)
 	if err != nil {

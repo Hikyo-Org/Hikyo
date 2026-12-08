@@ -1,12 +1,14 @@
 package oidcfed
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"math/big"
 	"net/netip"
 	"strings"
@@ -60,6 +62,60 @@ func TestIssuerCABundleTrustAndCacheIsolation(t *testing.T) {
 	untrusted.CABundlePEM = otherCA(t)
 	if _, _, err := cache.keysFor(t.Context(), untrusted, "test-key-1", time.Now()); err == nil {
 		t.Fatal("changed bundle reused previously trusted cache")
+	}
+}
+
+func TestCachedKeysBelongToOneIssuerRow(t *testing.T) {
+	p, iss := issuerCA(t)
+	iss.ID = "fis_one"
+	cache := &Cache{}
+	now := time.Now()
+	if _, _, err := cache.keysFor(t.Context(), iss, "test-key-1", now); err != nil {
+		t.Fatal(err)
+	}
+	p.SetOffline(true)
+	if _, _, err := cache.keysFor(t.Context(), iss, "test-key-1", now); err != nil {
+		t.Fatalf("unchanged row lost its cached keys: %v", err)
+	}
+	edited, editedAgain, recreated := iss, iss, iss
+	edited.UpdatedAt = now
+	editedAgain.UpdatedAt = now.Add(time.Microsecond)
+	recreated.ID = "fis_two"
+	p.SetOffline(false)
+	if _, _, err := cache.keysFor(t.Context(), edited, "test-key-1", now); err != nil {
+		t.Fatal(err)
+	}
+	p.SetOffline(true)
+	for name, changed := range map[string]Issuer{"edited again": editedAgain, "recreated": recreated} {
+		if _, _, err := cache.keysFor(t.Context(), changed, "test-key-1", now); !errors.Is(err, ErrKeysUnavailable) {
+			t.Errorf("%s row: %v, want ErrKeysUnavailable", name, err)
+		}
+	}
+}
+
+func TestCallerHangingUpDoesNotFailSharedFetch(t *testing.T) {
+	_, iss := issuerCA(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := (&Cache{}).keysFor(ctx, iss, "test-key-1", time.Now()); err != nil {
+		t.Fatalf("a cancelled caller failed the shared fetch: %v", err)
+	}
+}
+
+func TestEvictionKeepsRecentlyUsedEntries(t *testing.T) {
+	now := time.Unix(0, 0)
+	c := &Cache{Nowf: func() time.Time { return now }}
+	live := c.entryFor("live")
+	live.inflight.Add(-1)
+	for i := range maxTrackedIssuers * 2 {
+		now = now.Add(time.Second)
+		c.entryFor(fmt.Sprintf("left behind %d", i)).inflight.Add(-1)
+		now = now.Add(time.Second)
+		again := c.entryFor("live")
+		again.inflight.Add(-1)
+		if again != live {
+			t.Fatal("an entry in use was evicted before entries nobody uses")
+		}
 	}
 }
 
