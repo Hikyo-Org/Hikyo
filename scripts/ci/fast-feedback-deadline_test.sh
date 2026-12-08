@@ -243,7 +243,7 @@ for bad in '' 0 -1 abc 1000000; do
 	grep -F 'invalid setup reserve' "$work/output"
 	[ ! -s "$probe_out" ]
 done
-FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 300)) bash "$script_dir/feedback-budget.sh" --probe 60 >"$work/output" 2>&1 && exit 1
+env -u GITHUB_OUTPUT FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 300)) bash "$script_dir/feedback-budget.sh" --probe 60 >"$work/output" 2>&1 && exit 1
 grep -F 'missing GITHUB_OUTPUT' "$work/output"
 GITHUB_OUTPUT=$probe_out FAST_FEEDBACK_DEADLINE=malformed bash "$script_dir/feedback-budget.sh" --probe 60 >"$work/output" 2>&1 && exit 1
 grep -F 'invalid FAST_FEEDBACK_DEADLINE' "$work/output"
