@@ -231,7 +231,7 @@ type SyncRequest struct {
 	// tokens can replay an unknown outcome without writing twice.
 	JobID string
 	// Source pins the exact source scope and revision this job converges.
-	// Providers that carry provenance on the wire (sealed-webhook) require it.
+	// Providers that carry provenance on the wire (encrypted-webhook) require it.
 	Source Source
 }
 
@@ -432,34 +432,34 @@ func ValidateGitLabManifest(prefix string, entries []ManifestEntry, values bool)
 	return nil
 }
 
-// SealedWebhookValueLimit bounds one plaintext value. Each value is sealed
+// EncryptedWebhookValueLimit bounds one plaintext value. Each value is encrypted
 // into its own envelope, far under the protocol's ciphertext bound.
-const SealedWebhookValueLimit = 256 << 10
+const EncryptedWebhookValueLimit = 256 << 10
 
-// ValidateSealedWebhookManifest applies the sealed receiver protocol's name
+// ValidateEncryptedWebhookManifest applies the receiver protocol's name
 // and value contract. Values travel as JSON strings inside the ciphertext,
 // so they must be valid UTF-8 to be delivered byte-exactly.
-func ValidateSealedWebhookManifest(prefix string, entries []ManifestEntry, values bool) error {
+func ValidateEncryptedWebhookManifest(prefix string, entries []ManifestEntry, values bool) error {
 	seen := make(map[string]struct{}, len(entries))
 	for _, entry := range entries {
 		name := prefix + entry.CanonicalName
 		switch {
 		case entry.Classification != SecretClassification && entry.Classification != ConfigClassification:
-			return fmt.Errorf("sealed-webhook: %s: unknown classification %q", entry.CanonicalName, entry.Classification)
+			return fmt.Errorf("encrypted-webhook: %s: unknown classification %q", entry.CanonicalName, entry.Classification)
 		case name == prefix+SentinelName:
-			return fmt.Errorf("sealed-webhook: %s: effective name is reserved for the management sentinel", entry.CanonicalName)
+			return fmt.Errorf("encrypted-webhook: %s: effective name is reserved for the management sentinel", entry.CanonicalName)
 		case len(name) > 256:
-			return fmt.Errorf("sealed-webhook: %s: effective name exceeds the protocol's 256-byte limit", entry.CanonicalName)
+			return fmt.Errorf("encrypted-webhook: %s: effective name exceeds the protocol's 256-byte limit", entry.CanonicalName)
 		case !effectiveName.MatchString(name):
-			return fmt.Errorf("sealed-webhook: %s: effective name %q is not uppercase identifier syntax", entry.CanonicalName, name)
-		case values && len(entry.Value) > SealedWebhookValueLimit:
-			return fmt.Errorf("sealed-webhook: %s: value exceeds the %d-byte limit", entry.CanonicalName, SealedWebhookValueLimit)
+			return fmt.Errorf("encrypted-webhook: %s: effective name %q is not uppercase identifier syntax", entry.CanonicalName, name)
+		case values && len(entry.Value) > EncryptedWebhookValueLimit:
+			return fmt.Errorf("encrypted-webhook: %s: value exceeds the %d-byte limit", entry.CanonicalName, EncryptedWebhookValueLimit)
 		case values && !utf8.ValidString(entry.Value):
-			return fmt.Errorf("sealed-webhook: %s: non-UTF-8 values cannot be delivered byte-exactly", entry.CanonicalName)
+			return fmt.Errorf("encrypted-webhook: %s: non-UTF-8 values cannot be delivered byte-exactly", entry.CanonicalName)
 		}
 		normalized := strings.ToUpper(name)
 		if _, ok := seen[normalized]; ok {
-			return fmt.Errorf("sealed-webhook: %s: effective name %q collides case-insensitively", entry.CanonicalName, name)
+			return fmt.Errorf("encrypted-webhook: %s: effective name %q collides case-insensitively", entry.CanonicalName, name)
 		}
 		seen[normalized] = struct{}{}
 	}
@@ -524,8 +524,8 @@ func ValidateProviderManifest(provider, prefix string, entries []ManifestEntry, 
 		return ValidateManifest(prefix, entries)
 	case AWSSecretsManagerProvider:
 		return fmt.Errorf("adapter: %s validation requires the target destination", provider)
-	case SealedWebhookProvider:
-		return ValidateSealedWebhookManifest(prefix, entries, values)
+	case EncryptedWebhookProvider:
+		return ValidateEncryptedWebhookManifest(prefix, entries, values)
 	case VaultKVProvider:
 		return ValidateVaultKVManifest(prefix, entries, values)
 	case CloudflareProvider:
@@ -586,10 +586,14 @@ func ConsumptionForTarget(provider string, destination Destination, prefix strin
 }
 
 // WorkflowForProvider validates names and renders provider wiring: Cloudflare
-// bindings, an empty string for sealed-webhook, or workflow mappings otherwise.
+// bindings, an empty string for encrypted-webhook, or workflow mappings otherwise.
 // Prefixing is provider wiring; applications continue to receive canonical
 // names in every environment. Manifest validation errors propagate.
 func WorkflowForProvider(provider, prefix string, entries []ManifestEntry) (string, error) {
+	// Aliases must take the same branch as their canonical id.
+	if kind, err := ParseProvider(provider); err == nil {
+		provider = string(kind)
+	}
 	if provider == string(VaultKVProvider) {
 		return "", fmt.Errorf("vault-kv: workflow mapping requires mount and path; use VaultKVMapping")
 	}
@@ -599,7 +603,7 @@ func WorkflowForProvider(provider, prefix string, entries []ManifestEntry) (stri
 	if provider == string(GitLabProvider) {
 		return renderGitLabJob(prefix, entries), nil
 	}
-	if provider == string(SealedWebhookProvider) {
+	if provider == string(EncryptedWebhookProvider) {
 		// A receiver consumes names directly; there is no CI workflow to wire.
 		return "", nil
 	}

@@ -63,9 +63,11 @@ func TestAppleSigningGatesFinalReleaseBytes(t *testing.T) {
 	}
 	for name, expected := range map[string][]string{
 		"build-artifacts":    {"validation", "docs", "floor-bench"},
-		"apple-sign":         {"build-artifacts"},
+		"apple-sign":         {"build-artifacts", "rebuild-verify"},
 		"apple-notarize":     {"build-artifacts", "apple-sign"},
-		"build-signed-draft": {"validation", "docs", "floor-bench", "build-artifacts", "apple-sign", "apple-notarize"},
+		"rebuild-verify":     {"build-artifacts"},
+		"desktop-draft":      {"rebuild-verify"},
+		"build-signed-draft": {"validation", "docs", "floor-bench", "build-artifacts", "rebuild-verify", "apple-sign", "apple-notarize"},
 	} {
 		needs, err := workflowNeeds(workflow.Jobs[name].Needs)
 		if err != nil {
@@ -91,12 +93,22 @@ func TestAppleSigningGatesFinalReleaseBytes(t *testing.T) {
 		for _, step := range job.Steps {
 			if strings.Contains(step.Uses, "goreleaser/goreleaser-action@") {
 				builds++
-				if name != "build-artifacts" {
+				// rebuild-verify only compares digests (rebuild_verify_workflow_test.go).
+				if name != "build-artifacts" && name != "rebuild-verify" {
 					t.Fatal("release bytes rebuilt after Apple signing")
 				}
 			}
 			for key, value := range step.Env {
 				if strings.HasPrefix(key, "APPLE_") && strings.Contains(value, "secrets.") {
+					if name == "desktop-app" {
+						// The desktop job is one macOS job, so its credentials stay
+						// step-scoped and pinned to exact commands in
+						// desktop_release_workflow_test.go.
+						if desktopCredentialSteps[step.Name] != step.Run {
+							t.Fatal("desktop credentials escaped their step")
+						}
+						continue
+					}
 					owner := "apple-sign"
 					if key == "APPLE_NOTARY_KEY_P8" {
 						owner = "apple-notarize"
@@ -125,7 +137,7 @@ func TestAppleSigningGatesFinalReleaseBytes(t *testing.T) {
 			}
 		}
 	}
-	if builds != 1 || appleSteps != 1 || notarySteps != 1 {
+	if builds != 2 || appleSteps != 1 || notarySteps != 1 {
 		t.Fatal("release requires one build and separate mandatory Apple signing and notarization stages")
 	}
 	if workflow.Jobs["build-artifacts"].Outputs["non_darwin_sha256"] != "${{ steps.input-digests.outputs.non_darwin_sha256 }}" {

@@ -1,11 +1,11 @@
 ---
-title: Compliance operator procedures
+title: Compliance procedures
 description: Handle privacy requests, preserve evidence, review access and respond to personal-data breaches.
 editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs/docs/compliance-operations.mdx
 ---
 
 Assign named owners to these procedures before processing real personal data.
-Adapt them to your organization's responsibilities and installed Hikyo version.
+Adapt them to your organisation's responsibilities and installed Hikyo version.
 Review the [control boundaries](/docs/compliance/#controls-and-limits) against
 your installed version.
 
@@ -17,13 +17,13 @@ your installed version.
 4. Use the [identity workflows](/docs/privacy/#identity-workflows) and approved content lifecycle operations, then document coverage. SCIM deprovisioning alone is not proof of erasure; inspect residual data and external copies.
 5. Respond and record evidence, exceptions and follow-up. The ordinary response deadline is one month; a permitted extension requires timely notice and reasons.
 
-A full instance backup is not a safe subject-access export. A self-service UI is
-not necessary for every workflow, but the operator must be able to fulfil the
+A complete instance backup is not a safe subject-access export. A self-service UI is
+not necessary for every workflow, but you must be able to fulfil the
 applicable right. See [EDPB rights guidance](https://www.edpb.europa.eu/sme/be-compliant/respect-individuals-rights_en).
 
 ## Access review and evidence
 
-Review human and machine access at an organization-chosen cadence and after
+Review human and machine access at an organisation-chosen cadence and after
 personnel changes. Include instance administrators, database operators, identity
 provider administrators, backup custodians, service accounts and downstream targets.
 Record reviewer, scope, findings and evidence that corrections were completed.
@@ -41,7 +41,7 @@ version and explicit unassessed controls to the existing findings. Ordinary doct
 output remains available without the flag. Error findings still produce exit code
 4 after output. The report is a collection record, not a signed attestation.
 
-Store it in a restricted evidence destination alongside operator identity and
+Store it in a restricted evidence destination alongside the identity of the person who ran `doctor` and
 remediation records. It excludes session credentials and configuration dumps, but
 server origins and provider metadata can still be sensitive.
 Doctor covers operational findings documented in the
@@ -58,20 +58,20 @@ Alert on missed collection, failed exports and backup/restore findings.
 
 Follow the [recurring restore drill](/docs/backup-and-restore/#6-recurring-restore-drill).
 Record archive identity, recovery result and timing, key-custody verification,
-operator decisions, privacy reconciliation and cleanup. Include externally managed
+decisions made, privacy reconciliation and cleanup. Include externally managed
 copies and failed scratch targets in the evidence. A successful technical restore
 alone does not prove that deleted personal data will stay deleted.
 
 ## Personal-data breach response
 
-1. Record when the organization became aware, affected systems and incident owner. Contain access and preserve protected evidence.
+1. Record when the organisation became aware, affected systems and incident owner. Contain access and preserve protected evidence.
 2. Assess personal-data exposure and risks to people, including unavailable or altered data. Record the assessment even if notification is unnecessary.
 3. If acting as processor, notify the controller without undue delay. If acting as controller, notify the authority within 72 hours of awareness where required; information can be supplied in phases.
 4. Notify affected people without undue delay where high risk requires it, subject to applicable exceptions. Keep a record of recipients, decisions and communications.
 5. Recover safely, verify credential and data remediation, and record corrective actions and their owners.
 
 The [vulnerability-reporting policy](/security/) is a route to the software
-maintainer, not your organization's breach-notification procedure. Its response
+maintainer, not your organisation's breach-notification procedure. Its response
 targets do not replace GDPR deadlines. Follow [EDPB breach guidance](https://www.edpb.europa.eu/sme/assess-the-risks/data-breaches_en).
 
 ## Evidence register template
@@ -79,10 +79,10 @@ targets do not replace GDPR deadlines. Follow [EDPB breach guidance](https://www
 | Control | Owner | Evidence and review |
 | --- | --- | --- |
 | Access | Named security owner | Membership/grant review, privileged access and completed revocations |
-| Recovery | Named operator | Backup health, restore result, escrow verification and cleanup |
+| Recovery | Named production operator | Backup health, restore result, escrow verification and cleanup |
 | Privacy | Named privacy owner | Inventory, retention decisions, requests and processor/copy register |
 | Incidents | Named incident owner | Assessment, notification decisions, exercise and corrective actions |
-| Changes and vulnerabilities | Named maintainer/operator | Reviewed release, CI evidence, installed version and remediation decisions |
+| Changes and vulnerabilities | Named maintainer or production operator | Reviewed release, CI evidence, installed version and remediation decisions |
 
 Store evidence with restricted access and justified retention. Do not attach
 production secrets, full archives or unredacted personal data to public issues.
@@ -93,7 +93,7 @@ Open **Instance settings → Audit → Open instance audit**. This trail include
 login failures and instance security changes; tenant audit views do not include
 those events. Inspect an event for its actor class, principal, credential,
 source IP, user agent, origin and correlation. An absent actor or source is
-shown explicitly, rather than attributed to the viewing operator.
+shown explicitly, rather than attributed to the person viewing it.
 
 An interactive human with instance `audit-read` and a second factor can also
 run `hikyo audit query --instance NAME --instance-scope -o json` or
@@ -107,3 +107,48 @@ Project automation is restricted to its owning project subtree. It cannot
 become an instance-wide collector by selecting a different route. A routine
 encrypted backup remains the supported broader off-box copy; do not replace
 it with a project credential granted authority outside its project.
+
+## Rejected authentication and early refusals
+
+Invalid, unknown, expired or revoked session and machine credentials, conflicting
+cookie and bearer credentials, malformed DPoP proofs, CSRF mismatches and
+admission refusals (per-source, per-account backoff and per-session limits, and
+discovery throttles) keep the same uniform response. Hikyo also counts them in a bounded summary event, `auth.request_refused`, on the
+instance security trail. Failed passwords, developer credentials, federation and
+SCIM binding mismatches keep their own events and are not counted a second time;
+authenticated denials stay `grant.denied`.
+
+Read the summaries with the instance audit view or the `hikyo audit query` and
+`hikyo audit export` commands shown above, adding `--operation auth.request_refused`.
+They are instance events with the same access requirements as the rest of that
+trail; tenant audit views do not include them.
+
+- A summary covers a 60-second datastore-time window and appears shortly after
+  the window closes, not instantly.
+- Each window yields at most five summaries, one per stage: `artifact`,
+  `credential-conflict`, `proof`, `csrf` and `admission`. Each carries the
+  `count` of updates committed to the window, plus an `unsampled_count` for
+  requests beyond the shared limit of 32 samples per window. The first 32
+  samples of a window win, so an early flood can crowd out a later source.
+- A sample holds the canonical source IP, a server-generated request id and the
+  matched operation name, or `unmatched`. It never holds a credential, proof,
+  password, attempted username, request body, raw path or query, or user-agent text.
+- The request id matches the `X-Hikyo-Request-ID` response header, so a replay of
+  a revoked token can be tied to its sample. Under a flood a given request may
+  have no sample.
+- Counts are attempts, not people, tokens or accounts. A summary does not say why
+  a credential was refused, and no account is locked out by it.
+- If recording fails or exceeds its 100 ms deadline, the refusal response is
+  unchanged and the failure shows in `hikyo_auth_refusal_accounting_failures_total`.
+  Hikyo does not claim lossless recording during a datastore outage. Alert on
+  that counter, on `hikyo_auth_refusal_accounting_healthy` being `0`, and on a
+  pending window older than about 65 seconds (datastore time, so check clock
+  health when reading the age). The series are listed in the
+  [metrics reference](/docs/configuration/#operational-metrics).
+
+An empty result is not evidence that no attempts happened: a window is published
+only after it ends, and while recording is pending, failing or unmonitored nothing
+distinguishes quiet from blind. Check the health series first.
+
+Source addresses come from the configured trusted-proxy policy only. Forwarded
+headers from other peers are ignored.

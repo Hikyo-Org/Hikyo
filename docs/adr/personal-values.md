@@ -1,5 +1,9 @@
 # Hikyo personal values: one shared environment, one value per developer (ADR, accepted 2026-11-06)
 
+> **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("holder counts" to counts of members with a value, "crypto-shred" to shred, "instance operator" to production operator); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
+
+> **Declared amendment (2026-11-12, [#1039](https://github.com/Hikyo-Org/Hikyo/issues/1039), owner-accepted in the [incident-containment ADR](./incident-containment.md) (O8), operative when its implementation pull request merges; cross-provider review did not run and is not CLEAN):** A contained owner still holds the personal-value retention predicate. The 14-day deletion clock is paused while the owner is contained: it is cleared, not started, no personal value is deleted, and a release restarts the clock fresh instead of expiring values retroactively. Privacy restriction keeps its own behavior. Historical text below is preserved.
+
 > **Status: accepted and operative.** The owner took decisions O1 to O4 below on 2026-11-03 and O5 to O8 on 2026-11-06,
 > and accepted the remaining details with the implementation in the same PR (#1167, issue #1235). The
 > [implementation handoff](../handoff/1235-personal-values-implementation.md) maps every
@@ -26,7 +30,7 @@ scale, and the matrix is the smallest reason why:
 ## Owner decisions
 
 - **O1. Shape.** One shared environment plus per-developer values. Developers are never matrix columns.
-- **O2. Encryption.** Values are encrypted by the server, so the instance operator can technically read them. The owner
+- **O2. Encryption.** Values are encrypted by the server, so the production operator can technically read them. The owner
   rejected encrypting on the developer's machine in order to keep one complete experience on either surface.
 - **O3. One complete surface.** A person who chooses the browser never has to switch to the CLI to manage personal
   values, and the reverse.
@@ -158,14 +162,14 @@ local `DATABASE_URL` could silently become the shared one.
 ### Encryption
 
 Sealed under the project DEK with a new envelope kind, **`personal_value` (kind byte 9)**. Its AAD is `org_id`, `project_id`,
-`env_id`, `key_id` and `owner_principal_id`. The rows join project DEK rotation, reencrypt coverage and crypto-shred on project
+`env_id`, `key_id` and `owner_principal_id`. The rows join project DEK rotation, reencrypt coverage and shred on project
 delete. The encryption ADR's statement that the server must be able to decrypt is unchanged.
 
 ### What this guarantee is
 
 Protected: viewing a personal value through any product surface, API or CLI, by an org or project administrator.
 
-Not protected. The product must say so where values are entered: "Hikyo does not show this to administrators. Your instance
+Not protected. The product must say so where values are entered: "Hikyo does not show this to administrators. Your production
 operator could read it, and anyone who can change shared values here could capture it once your program runs. If someone gave you your
 password, authenticator or recovery codes, replace them, regenerate your recovery codes and check your linked identities first."
 
@@ -180,7 +184,7 @@ password, authenticator or recovery codes, replace them, regenerate your recover
   recovery code still works weeks later: consuming it deletes the values and locks the developer out, and if the same administrator
   hands over the replacement, the values the developer re-enters are exposed again. A developer should enrol their own factor, replace
   anything handed to them, regenerate their recovery codes, and check linked identities before entering a value.
-- **The instance operator**, a running-server compromise, or a root key combined with a database or backup copy. The
+- **The production operator**, a running-server compromise, or a root key combined with a database or backup copy. The
   [threat model](./threat-model.md) already trusts these.
 - **An identity provider administrator** who can authenticate as the developer, and a **holder of instance `instance-config`**, who
   can confirm new signing certificates or endpoints for an existing provider ([saml-sp.md](./saml-sp.md)) and so authenticate as a
@@ -219,7 +223,7 @@ exception class is added.
 | Delete my value, dismiss a notice | Same page | `hikyo personal set KEY --clear` |
 | See who holds a value | Matrix side panel, Members | `hikyo personal members KEY` |
 | Delete someone's value | Same panel | `hikyo personal set KEY --clear --member NAME` |
-| Holder counts per key | Matrix marks | `hikyo personal counts` |
+| Counts of members with a value, per key | Matrix marks | `hikyo personal counts` |
 | Offboarding report | Members | `hikyo personal offboarding-report NAME` |
 
 Spellings belong to [api-cli-spellings.md](../spec/api-cli-spellings.md). Three things are outside this rule, and all predate this

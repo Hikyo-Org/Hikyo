@@ -3,7 +3,7 @@ package mcpserver
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"reflect"
 	"time"
@@ -99,12 +99,12 @@ type (
 	acknowledgementsInput []string
 
 	changeInput struct {
-		OrgID         string               `json:"org_id" jsonschema:"required,the organization immutable id"`
+		OrgID         string               `json:"org_id" jsonschema:"required,the organisation immutable id"`
 		ProjectID     string               `json:"project_id" jsonschema:"required,the project immutable id"`
 		EnvironmentID string               `json:"environment_id" jsonschema:"required,the environment immutable id"`
 		KeyName       string               `json:"key_name" jsonschema:"required,the declared key name"`
 		Operation     changeOperationInput `json:"operation" jsonschema:"required,set proposes a value; unset proposes a clear"`
-		Value         valueInput           `json:"value,omitempty" jsonschema:"the proposed plaintext for set; omitted for unset"`
+		Value         valueInput           `json:"value,omitzero" jsonschema:"the proposed plaintext for set; omitted for unset"`
 	}
 	stageInput struct {
 		changeInput

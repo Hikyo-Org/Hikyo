@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -154,7 +153,7 @@ func TestRegistryRowsAreDeterministicAndImmutable(t *testing.T) {
 	if rows[0].ServiceOperation != "service.Keys.List" || rows[0].AuthorizationOperation != "key.list" ||
 		rows[0].AuditDisposition != AuditDispositionNone || !rows[0].ReadOnly ||
 		rows[0].ResultBytes != MaxStructuredContentBytes || rows[0].SecretPolicy != SecretPolicyNoSecretMaterial ||
-		!json.Valid(rows[0].InputSchema) || !json.Valid(rows[0].OutputSchema) {
+		!rows[0].InputSchema.IsValid() || !rows[0].OutputSchema.IsValid() {
 		t.Fatalf("incomplete registry projection: %#v", rows[0])
 	}
 	rows[0].Formula[0] = "mutated"
@@ -187,6 +186,35 @@ func TestEncodedToolResultBoundFailsClosed(t *testing.T) {
 	}
 }
 
+// mismatchedOutput says object to the schema generator but encodes as a number.
+type mismatchedOutput struct{}
+
+func (mismatchedOutput) MarshalJSON() ([]byte, error) { return []byte("5"), nil }
+
+// The owner accepted -32603 here with SDK v1.9.0 (mcp-server ADR); v1.8.0 sent 0.
+func TestOutputSchemaMismatchIsAnInternalError(t *testing.T) {
+	registry := NewRegistry()
+	if err := Register(registry, ToolSpec{
+		Name: "mismatch", Description: "Return output its schema refuses.", ServiceOperation: "service.Keys.List",
+		Contract: testContract(t, "mismatch"), AuditDisposition: AuditDispositionNone, SecretPolicy: SecretPolicyNoSecretMaterial,
+	}, func(context.Context, Bearer, echoInput) (mismatchedOutput, error) {
+		return mismatchedOutput{}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h := testHandler(t, registry)
+	modern := request(http.MethodPost, "https://hikyo.example.com/mcp", "tools/call", "mismatch", modernBody(1, "tools/call", "mismatch", `{"value":"x"}`))
+	codex := codexRequest(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mismatch","arguments":{"value":"x"}}}`)
+	for _, req := range []*http.Request{modern, codex} {
+		path := req.URL.Path
+		req.Header.Set("Authorization", "Bearer token")
+		rec := serve(t, h, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"code":-32603`) || strings.Contains(rec.Body.String(), `"result"`) {
+			t.Errorf("%s mismatched output = %d %q, want 200 -32603 without a result", path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func TestAdapterHasNoStoreSQLOrCryptoImports(t *testing.T) {
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -215,7 +243,7 @@ func TestOfficialSDKIsPinnedExactly(t *testing.T) {
 	}
 	for _, dependency := range info.Deps {
 		if dependency.Path == "github.com/modelcontextprotocol/go-sdk" {
-			if dependency.Version != "v1.8.0" || dependency.Replace != nil {
+			if dependency.Version != "v1.9.0" || dependency.Replace != nil {
 				t.Fatalf("SDK dependency = %s replacement %#v", dependency.Version, dependency.Replace)
 			}
 			return

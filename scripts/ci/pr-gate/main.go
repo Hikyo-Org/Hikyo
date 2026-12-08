@@ -9,7 +9,8 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
@@ -25,6 +26,19 @@ import (
 	"unicode/utf8"
 
 	"github.com/Hikyo-Org/hikyo/scripts/ci/checksuites"
+)
+
+// stableJSON reproduces encoding/json (v1) output bytes. The publisher is built
+// from a sparse checkout of scripts/ci, so it cannot import internal/jsonwire and
+// keeps its own copy of those options; internal/lint fails when the two option
+// lists differ.
+var stableJSON = json.JoinOptions(
+	json.Deterministic(true),
+	json.FormatNilSliceAsNull(true),
+	json.FormatNilMapAsNull(true),
+	jsontext.EscapeForHTML(true),
+	jsontext.EscapeForJS(true),
+	jsontext.PreserveRawStrings(true),
 )
 
 const externalPrefix = "hikyo-pr-gate:v2:"
@@ -78,7 +92,7 @@ func (p *pull) UnmarshalJSON(data []byte) error {
 	type plain pull
 	var raw struct {
 		plain
-		Stack json.RawMessage `json:"stack"`
+		Stack jsontext.Value `json:"stack"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
@@ -221,7 +235,7 @@ func decodeBinding(value string) (binding, error) {
 		if err := decode(data, &old); err != nil {
 			return b, err
 		}
-		canonical, _ := json.Marshal(old)
+		canonical, _ := json.Marshal(old, stableJSON)
 		if legacyExternalPrefix+base64.RawURLEncoding.EncodeToString(canonical) != value || old.BaseRef == "" || !shaPattern.MatchString(old.Head) || !shaPattern.MatchString(old.Base) {
 			return b, errors.New("noncanonical legacy controller check binding")
 		}
@@ -267,23 +281,23 @@ func truncatedLegacyBinding(value string, repoID int64, head string) bool {
 		return false
 	}
 	data, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(value, legacyExternalPrefix))
-	if err != nil || json.Valid(data) {
+	if err != nil || jsontext.Value(data).IsValid() {
 		return false
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
+	dec := jsontext.NewDecoder(bytes.NewReader(data))
 	var identity struct {
 		Repo int64
 		PR   int
 		Head string
 	}
-	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
+	if token, err := dec.ReadToken(); err != nil || token.Kind() != '{' {
 		return false
 	}
 	for _, member := range []struct {
 		name  string
 		value any
 	}{{"repo", &identity.Repo}, {"pr", &identity.PR}, {"head", &identity.Head}} {
-		if token, err := dec.Token(); err != nil || token != member.name || dec.Decode(member.value) != nil {
+		if token, err := dec.ReadToken(); err != nil || token.Kind() != '"' || token.String() != member.name || json.UnmarshalDecode(dec, member.value) != nil {
 			return false
 		}
 	}
@@ -307,14 +321,14 @@ func truncatedLegacyBinding(value string, repoID int64, head string) bool {
 		tail = tail[len(literal):]
 		if field == "base_ref" || field == "base" {
 			var text string
-			d := json.NewDecoder(bytes.NewReader(tail))
-			if err := d.Decode(&text); err != nil {
+			d := jsontext.NewDecoder(bytes.NewReader(tail))
+			if err := json.UnmarshalDecode(d, &text); err != nil {
 				if !(errors.Is(err, io.ErrUnexpectedEOF) || (errors.Is(err, io.EOF) && len(tail) == 0)) || !canonicalStringPrefix(tail) {
 					return false
 				}
 				return field == "base_ref" || len(tail) == 0 || (len(tail) <= 41 && strings.Trim(string(tail[1:]), "0123456789abcdef") == "")
 			}
-			canonical, _ := json.Marshal(text)
+			canonical, _ := json.Marshal(text, stableJSON)
 			if text == "" || (field == "base" && !shaPattern.MatchString(text)) || !bytes.HasPrefix(tail, canonical) {
 				return false
 			}
@@ -467,13 +481,17 @@ func (e *githubReadError) Error() string {
 
 func (e *githubReadError) Unwrap() error { return e.cause }
 
+// errRateLimited matches, through errors.Is, a *githubReadError whose rateLimited flag is set.
+var errRateLimited = errors.New("github api rate limited")
+
+func (e *githubReadError) Is(target error) bool { return target == errRateLimited && e.rateLimited }
+
 func decode(data []byte, result any) error {
-	d := json.NewDecoder(bytes.NewReader(data))
-	if err := d.Decode(result); err != nil {
+	d := jsontext.NewDecoder(bytes.NewReader(data))
+	if err := json.UnmarshalDecode(d, result); err != nil {
 		return fmt.Errorf("invalid GitHub JSON: %w", err)
 	}
-	var trailing any
-	if err := d.Decode(&trailing); err != io.EOF {
+	if _, err := d.ReadValue(); !errors.Is(err, io.EOF) {
 		return errors.New("GitHub response contains extra JSON or malformed trailing data")
 	}
 	return nil
@@ -591,7 +609,7 @@ func (a retryingAPI) awaitRateLimitReset(ctx context.Context, failure *githubRea
 	}
 	fmt.Fprintf(os.Stderr, "trusted PR gate: GitHub API rate limit exhausted; waiting %s for the reset at %s\n", wait.Round(time.Second), reset.UTC().Format(time.RFC3339))
 	if err := readRetryWait(ctx, wait); err != nil {
-		return &githubReadError{path: failure.path, cause: err}
+		return &githubReadError{path: failure.path, cause: err, rateLimited: true}
 	}
 	return nil
 }
@@ -621,7 +639,7 @@ func (a retryingAPI) read(ctx context.Context, path string, result any) error {
 		}
 		fmt.Fprintf(os.Stderr, "trusted PR gate: retrying GitHub read (attempt %d of %d): %v\n", attempt+2, len(readRetryBackoff)+1, err)
 		if waitErr := readRetryWait(ctx, delay); waitErr != nil {
-			return &githubReadError{path: path, cause: waitErr}
+			return &githubReadError{path: path, cause: waitErr, rateLimited: rateLimitedFailure(err)}
 		}
 	}
 }
@@ -654,7 +672,7 @@ func (ghAPI) read(ctx context.Context, path string, result any) error {
 		// Preserve bounded server diagnostics without exposing partial data.
 		if strings.HasPrefix(path, "graphql:") {
 			var response struct {
-				Errors []json.RawMessage `json:"errors"`
+				Errors []jsontext.Value `json:"errors"`
 			}
 			if decode(data, &response) == nil && len(response.Errors) > 0 {
 				return fmt.Errorf("%w: %w", graphQLDiagnostic(response.Errors), &githubReadError{path: path, cause: err, rejected: true, rateLimited: graphQLRateLimited(response.Errors)})
@@ -688,7 +706,7 @@ func (ghAPI) read(ctx context.Context, path string, result any) error {
 // GraphQL limit. A primary limit answers HTTP 200 with an errors entry (the docs say
 // 200 but name no type; GitHub sends type RATE_LIMITED), and a secondary limit is
 // 200 or 403 with a message naming the rate limit. Only the flag is kept.
-func graphQLRateLimited(raw []json.RawMessage) bool {
+func graphQLRateLimited(raw []jsontext.Value) bool {
 	for _, entry := range raw {
 		var e struct {
 			Type    string `json:"type"`
@@ -702,7 +720,7 @@ func graphQLRateLimited(raw []json.RawMessage) bool {
 }
 
 func (ghAPI) write(ctx context.Context, method, path string, payload, result any) error {
-	data, err := json.Marshal(payload)
+	data, err := json.Marshal(payload, stableJSON)
 	if err != nil {
 		return err
 	}
@@ -1383,7 +1401,10 @@ func main() {
 			var targets retirementTargets
 			targets, err = c.discoverRetirements(ctx, os.Getenv("GITHUB_EVENT_NAME"), e)
 			if err == nil {
-				err = json.NewEncoder(c.output).Encode(targets)
+				var b []byte
+				if b, err = json.Marshal(targets, stableJSON); err == nil {
+					_, err = c.output.Write(append(b, '\n'))
+				}
 			}
 		} else if *retire {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)

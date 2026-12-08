@@ -22,12 +22,20 @@ unchanged.
   in an HA topology (a managed service, or Patroni, or similar) is the
   operator's responsibility, exactly as for a single node. SQLite is
   single-writer and is refused under HA at boot.
+- **The HA switch.** Set `HIKYO_HA=true` on every node; the Helm chart does this
+  when `ha.enabled` is set. Anything other than a boolean refuses startup, and
+  an unset or `false` value keeps the node single-node. It is a deployment
+  input, changed through the deployment or a
+  [configuration rollout](/docs/configuration-rollouts/), not through
+  `instance-config apply`. On an enrolled singleton, `topology.ha` in the managed
+  `HIKYO_BOOTSTRAP_SOURCES` value drives that rollout; `HIKYO_HA` itself is not a
+  managed key. A rollout refuses `false` while more than one replica runs.
 - **Stable, unique node identities.** Each node sets `HIKYO_NODE_ID`. The Helm
   chart derives it from the pod name.
 - **One shared root-key authority.** Every node mounts the same root key
   (`rootKey.existingSecret`). A development auto-generated root key is per-node
   and is refused under HA. A node whose root-key fingerprint disagrees with the
-  installation refuses to serve.
+  instance refuses to serve.
 
 Any of these missing or inconsistent is a boot refusal, never a silent
 single-node fallback.
@@ -78,7 +86,7 @@ authority. Another node then acquires the lease and continues.
   is not interrupted by a leader change; only the singleton work pauses for the
   RTO.
 
-Installation-wide security state is shared across nodes: pre-authentication
+Instance-wide security state is shared across nodes: pre-authentication
 rate limits (per source IP, per account, per issuer) live in the datastore, so
 hopping between nodes cannot bypass a limit or a backoff. The per-node
 concurrency limit on password verification stays local to each node, because it
@@ -124,7 +132,7 @@ rolling root-key rotation.
 `/metrics` exposes three label-free gauges:
 
 - `hikyo_ha_is_leader` (1 on the node holding the scheduler lease),
-- `hikyo_ha_nodes_seen` (live nodes in the installation),
+- `hikyo_ha_nodes_seen` (live nodes in the instance),
 - `hikyo_ha_lease_age_seconds` (age of the current lease, sampled per tick).
 
 ## Known bounds

@@ -6,7 +6,7 @@ owner=$(CDPATH='' cd -- "$script_dir/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-feedback-lanes.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/repo" "$work/bin" "$work/tools/scripts/ci" "$work/tools/docs/site/scripts"
-cp "$script_dir/feedback-plan.sh" "$work/tools/scripts/ci/"
+cp "$script_dir/feedback-plan.sh" "$script_dir/check-docs-impact.sh" "$work/tools/scripts/ci/"
 cp "$owner/docs/site/scripts/prepare-content.mjs" "$work/tools/docs/site/scripts/"
 cd "$work/repo"
 git init -q
@@ -23,12 +23,12 @@ commit_fixture() {
 	fi
 	git update-ref HEAD "$revision"
 }
-for path in SECURITY.md SUPPORT.md GOVERNANCE.md TRADEMARK.md CONTRIBUTING.md LICENSE docs/status/README.md docs/release/signing.md docs/release/online-signing.md docs/release/apple-signing.md docs/release/legacy-offline-signing.md install/upgrade-nightly.sh; do
+for path in SECURITY.md SUPPORT.md GOVERNANCE.md TRADEMARK.md CONTRIBUTING.md LICENSE internal/cli/testdata/help.txt docs/status/README.md docs/release/signing.md docs/release/online-signing.md docs/release/apple-signing.md docs/release/legacy-offline-signing.md install/upgrade-nightly.sh; do
 	mkdir -p "$(dirname "$path")"
 	cp "$owner/$path" "$path"
 done
 cp "$owner/.nvmrc" .nvmrc
-printf '{"packageManager":"pnpm@11.24.0"}\n' >package.json
+printf '{"packageManager":"pnpm@12.21.0"}\n' >package.json
 printf 'module fixture.invalid/lanes\n\ngo 1.27.2\n' >go.mod
 commit_fixture
 FAST_FEEDBACK_BASE=$(git rev-parse HEAD)
@@ -69,9 +69,22 @@ if [ "$1" = env ]; then
 fi
 case "$1" in
 	# The nested desktop module (api/openapi.yaml feeds it) is compiled from inside it.
-	-C) [ "$2" = desktop ] && [ "$3" = test ] || exit 34; printf 'desktop-compile\n' >>"$FIXTURE_WORK/checks" ;;
+	-C)
+		[ "$2" = desktop ] || exit 34
+		case "$3 ${4:-} ${5:-}" in
+			'mod tidy -diff') [ "${FIXTURE_FAILURE:-}" != desktop-tidy ] || exit 36 ;;
+			test\ *) printf 'desktop-compile\n' >>"$FIXTURE_WORK/checks"; [ "${FIXTURE_FAILURE:-}" != desktop-compile ] || exit 35 ;;
+			*) exit 34 ;;
+		esac
+		;;
 	test) printf 'go-compile\n' >>"$FIXTURE_WORK/checks" ;;
-	mod) printf 'go-mod-verify\n' >>"$FIXTURE_WORK/checks" ;;
+	mod)
+		case "$2 ${3:-}" in
+			'verify ') printf 'go-mod-verify\n' >>"$FIXTURE_WORK/checks" ;;
+			'tidy -diff') printf 'go-mod-tidy\n' >>"$FIXTURE_WORK/checks"; [ "${FIXTURE_FAILURE:-}" != root-tidy ] || exit 37 ;;
+			*) exit 34 ;;
+		esac
+		;;
 	*) exit 34 ;;
 esac
 printf 'go %s\n' "$*" >>"$FIXTURE_WORK/commands"
@@ -82,7 +95,7 @@ cat >"$work/bin/pnpm" <<'STUB'
 set -eu
 if [ "$1" = --version ]; then
 	[ "${FIXTURE_FAILURE:-}" != pnpm-version ] || { printf '0.0.0\n'; exit; }
-	printf '11.24.0\n'
+	printf '12.21.0\n'
 	[ "${FIXTURE_FAILURE:-}" != pnpm-status ] || exit 38
 	exit
 fi
@@ -155,7 +168,7 @@ run_lane --lane=go --go-scope=tooling >"$work/tooling"
 assert_planned_checks tooling
 run_lane --lane=frontend >"$work/frontend"
 assert_planned_checks frontend
-diff -u <(printf '%s\n' 'go mod verify' 'go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null ./.' | sort) "$work/application"
+diff -u <(printf '%s\n' 'go mod tidy -diff' 'go mod verify' 'go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null ./.' | sort) "$work/application"
 diff -u <(printf '%s\n' 'actionlint' 'docs' 'go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null ./scripts/tooling' 'shellcheck' | sort) "$work/tooling"
 compile_prefix='go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null '
 sed -n "s|^$compile_prefix||p" "$work/scope-all" | tr ' ' '\n' | sort >"$work/all-owners"
@@ -202,4 +215,37 @@ commit_fixture
 run_lane --lane=frontend >/dev/null
 refuse --lane=go
 refuse
+# A contract change without user docs fails the application scope until a
+# commit carries the opt-out trailer.
+printf 'package lanes\n' >fixture.go
+mkdir -p api
+printf 'openapi: 3.1.0\n' >api/openapi.yaml
+commit_fixture
+refuse --lane=go --go-scope=application
+grep -F 'docs-impact: a user-visible surface changed' "$work/output" >/dev/null
+git add .
+git -c commit.gpgsign=false commit -q --allow-empty -m 'chore: fixture' -m 'Docs-Impact: none - fixture contract'
+run_lane --lane=go --go-scope=application >/dev/null
+grep -F 'docs-impact: opted out' "$work/output" >/dev/null
+# Last, because every earlier case assumes no desktop module: once it exists, the
+# go lane compiles it from inside with exactly the production command.
+mkdir -p desktop
+printf 'module fixture.invalid/lanes/desktop\n\ngo 1.27.2\n' >desktop/go.mod
+commit_fixture
+bash "$script_dir/fast-feedback.sh" --plan | jq -e '.lanes.go.checks | map(.id) | index("desktop-compile") != null' >/dev/null
+run_lane --lane=go --go-scope=application >"$work/desktop"
+grep -Fxq 'desktop-compile' "$work/checks"
+grep -Fxq 'go -C desktop test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null ./...' "$work/desktop"
+# A desktop compile failure alone refuses the lane.
+FIXTURE_FAILURE=desktop-compile refuse --lane=go --go-scope=application
+# A manifest change checks both modules are tidy; either stale one names its fix.
+printf '// tidy selection\n' >>desktop/go.mod
+commit_fixture
+run_lane --lane=go --go-scope=application >"$work/tidy"
+grep -Fxq 'go-mod-tidy' "$work/checks"
+grep -Fxq 'go -C desktop mod tidy -diff' "$work/tidy"
+FIXTURE_FAILURE=root-tidy refuse --lane=go --go-scope=application
+grep -F 'run "go mod tidy" at the repository root' "$work/output" >/dev/null
+FIXTURE_FAILURE=desktop-tidy refuse --lane=go --go-scope=application
+grep -F 'run "go mod tidy" in desktop/' "$work/output" >/dev/null
 printf 'fast-feedback lane fixtures: complete lane/scope unions, ownership, invalid selections and independent failure refusal passed\n'

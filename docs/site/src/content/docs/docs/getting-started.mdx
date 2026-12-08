@@ -15,7 +15,7 @@ SQLite database, and one administrator account.
 
 - Go 1.27.4 or newer within the Go 1.27 line.
 - Node.js 26.12.1, matching the repository's `.nvmrc`.
-- Corepack 0.35.0 with pnpm 11.24.0.
+- Corepack 0.35.0 with pnpm 12.21.0.
 
 ## 1. Clone and build
 
@@ -24,7 +24,7 @@ git clone https://github.com/Hikyo-Org/Hikyo.git
 cd Hikyo
 npm install --global --ignore-scripts corepack@0.35.0
 corepack enable
-corepack install --global pnpm@11.24.0
+corepack install --global pnpm@12.21.0
 pnpm --dir clients/ts install --frozen-lockfile
 pnpm --dir web install --frozen-lockfile
 pnpm --dir web build
@@ -104,7 +104,7 @@ or a pipe. Delete `hikyo-admin-authority` after the command succeeds, then open
 
 ## 4. What the first administrator does not hold yet
 
-The first administrator holds the `operator` template at instance scope and,
+The first administrator holds the `instance-admin` template (the v1 API names it `operator`) at instance scope and,
 once the instance has adopted its own configuration, the `admin` template on
 the `Hikyo` organisation it creates. Two capabilities are deliberately outside
 every template and must be granted explicitly, to yourself or anyone else:

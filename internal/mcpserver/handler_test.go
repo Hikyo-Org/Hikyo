@@ -6,7 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 )
 
@@ -78,7 +79,7 @@ func modernBody(id int, method, name, arguments string) []byte {
 }
 
 func strconvQuote(value string) string {
-	b, _ := json.Marshal(value)
+	b, _ := json.Marshal(value, jsonwire.Stable)
 	return string(b)
 }
 
@@ -771,6 +772,88 @@ func TestBase64SentinelMcpNameIsDecodedBeforeComparison(t *testing.T) {
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":-32020`) {
 			t.Fatalf("Mcp-Name %q = %d %q, want 400 -32020", bad, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+// A tool name can itself look like an encoded header. It must be decoded once,
+// so the answer is "unknown tool" and never the tool hidden inside the name.
+func TestEncodedLookingToolNameIsDecodedOnce(t *testing.T) {
+	encode := func(s string) string { return "=?base64?" + base64.StdEncoding.EncodeToString([]byte(s)) + "?=" }
+	for _, name := range []string{encode("echo"), encode(encode("echo")), "=?base64?***?="} {
+		registry, seen := testRegistry(t, "echo")
+		h := testHandler(t, registry)
+		modern := request(http.MethodPost, "https://hikyo.example.com/mcp", "tools/call", encode(name), modernBody(1, "tools/call", name, `{"value":"no"}`))
+		codex := codexRequest(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":` + strconvQuote(name) + `,"arguments":{"value":"no"}}}`)
+		for _, req := range []*http.Request{modern, codex} {
+			path := req.URL.Path
+			req.Header.Set("Authorization", "Bearer token")
+			rec := serve(t, h, req)
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":-32602`) || !strings.Contains(rec.Body.String(), "unknown tool") {
+				t.Errorf("%s name %q = %d %q, want 400 -32602 unknown tool", path, name, rec.Code, rec.Body.String())
+			}
+			if len(seen) != 0 {
+				t.Fatalf("%s name %q ran a tool", path, name)
+			}
+		}
+	}
+}
+
+func TestEmptyToolNameIsRefusedAfterTheBearerCheck(t *testing.T) {
+	registry, _ := testRegistry(t, "echo")
+	h := testHandler(t, registry)
+	for _, header := range []string{"", "=?base64??="} {
+		for bearer, want := range map[string]int{"": http.StatusUnauthorized, "Bearer token": http.StatusBadRequest} {
+			req := request(http.MethodPost, "https://hikyo.example.com/mcp", "tools/call", "", modernBody(1, "tools/call", "", `{}`))
+			req.Header.Set("Mcp-Name", header)
+			if bearer != "" {
+				req.Header.Set("Authorization", bearer)
+			}
+			rec := serve(t, h, req)
+			if rec.Code != want || (want == http.StatusBadRequest && !strings.Contains(rec.Body.String(), `"code":-32020`)) {
+				t.Errorf("Mcp-Name %q bearer %q = %d %q, want %d", header, bearer, rec.Code, rec.Body.String(), want)
+			}
+		}
+	}
+}
+
+func TestEmptyNameRefusalAppliesOnlyToToolCalls(t *testing.T) {
+	registry, seen := testRegistry(t, "echo")
+	h := testHandler(t, registry)
+	for _, method := range []string{"server/discover", "tools/list"} {
+		body := modernBody(1, method, "", "")
+		for _, sent := range [][]byte{body, bytes.Replace(body, []byte(`"params":{`), []byte(`"params":{"name":"",`), 1)} {
+			rec := serve(t, h, request(http.MethodPost, "https://hikyo.example.com/mcp", method, "", sent))
+			if rec.Code != http.StatusOK {
+				t.Errorf("%s without a name = %d %q", method, rec.Code, rec.Body.String())
+			}
+		}
+	}
+	if rec := serve(t, h, codexRequest(`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`)); rec.Code != http.StatusOK {
+		t.Errorf("codex tools/list = %d %q", rec.Code, rec.Body.String())
+	}
+	call := request(http.MethodPost, "https://hikyo.example.com/mcp", "tools/call", "echo", modernBody(1, "tools/call", "echo", `{"value":"ok"}`))
+	call.Header.Set("Authorization", "Bearer token")
+	if rec := serve(t, h, call); rec.Code != http.StatusOK {
+		t.Errorf("named call = %d %q", rec.Code, rec.Body.String())
+	}
+	<-seen
+}
+
+func TestNotificationStillRequiresMethodHeader(t *testing.T) {
+	req := request(http.MethodPost, "https://hikyo.example.com/mcp", "tools/list", "", bytes.Replace(modernBody(1, "tools/list", "", ""), []byte(`"id":1,`), nil, 1))
+	req.Header.Del("Mcp-Method")
+	rec := serve(t, testHandler(t, nil), req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":-32020`) ||
+		!strings.Contains(rec.Body.String(), "protocol mirror headers do not match request") {
+		t.Fatalf("notification without Mcp-Method = %d %q, want 400 -32020", rec.Code, rec.Body.String())
+	}
+}
+
+func TestInitializeIsRefusedBeforeTheSDK(t *testing.T) {
+	req := request(http.MethodPost, "https://hikyo.example.com/mcp", "initialize", "", modernBody(1, "initialize", "", ""))
+	rec := serve(t, testHandler(t, nil), req)
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":-32601`) {
+		t.Fatalf("initialize = %d %q, want 404 -32601", rec.Code, rec.Body.String())
 	}
 }
 

@@ -50,7 +50,7 @@ expect_plan 'API' \
 # The desktop module is built only by nightly-desktop.yml (owner decision 2026-11-25):
 # neither it nor the root packages it imports select any ci.yml job of their own.
 expect_plan 'desktop shell' '[]' 'desktop/internal/shell/proxy.go'
-expect_plan 'desktop module manifest' '[]' 'desktop/go.mod' 'desktop/go.sum'
+expect_plan 'desktop module manifest' '["supply-chain-checks"]' 'desktop/go.mod' 'desktop/go.sum'
 expect_plan 'desktop readme' '[]' 'desktop/README.md'
 expect_plan 'desktop macOS source' '[]' 'desktop/native_darwin.m'
 for imported in internal/clientauth/login.go internal/clienttrust/trust.go internal/clienterr/err.go internal/crypto/seal.go; do
@@ -118,6 +118,7 @@ for dependency_or_config in \
 	'docs/adr/scim-provisioning.md' \
 	'docs/adr/secret-scanning.md' \
 	'docs/release/acceptance-1.0.md' \
+	'docs/reports/self-configuration/variable-inventory.json' \
 	'go.sum' \
 	'web/pnpm-lock.yaml' \
 	'web/pnpm-workspace.yaml' \
@@ -163,6 +164,7 @@ expect_plan 'Flux template' '["k8s-e2e","lint","supply-chain-checks"]' 'install/
 expect_plan 'Argo CD template' '["k8s-e2e","lint","supply-chain-checks"]' 'install/gitops/argo-cd.yaml'
 expect_plan 'GitOps trust generator' '["k8s-e2e","lint","supply-chain-checks"]' 'scripts/deploy/render_gitops.py'
 expect_plan 'GitOps controller qualification' '["k8s-e2e","lint","supply-chain-checks"]' 'scripts/ci/check_gitops_kind.py'
+expect_plan 'chart strict TLS probe' '["k8s-e2e","lint","supply-chain-checks"]' 'scripts/ci/hybridget/main.go'
 expect_plan 'chart network policy runner' '["k8s-e2e","lint","supply-chain-checks"]' 'scripts/ci/chart-network-policy.sh'
 expect_plan 'chart synthetic network destination' '["k8s-e2e","lint","supply-chain-checks"]' 'scripts/ci/networkpolicyfixture/main.go'
 expect_plan 'chart functional cleanup fixture' '["k8s-e2e","lint","supply-chain-checks"]' 'internal/isolation/network_policy_cleanup_test.go'

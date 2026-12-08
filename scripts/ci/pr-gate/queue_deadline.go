@@ -148,23 +148,9 @@ func (q *queueController) pendingText(number int) outcome {
 }
 
 // rateLimitedFailure reports a failure that ended on an exhausted GitHub API window,
-// including a reset the job's budget could not wait out. Reconcile joins its work error
-// before its block error, and errors.As stops at the first *githubReadError whatever its
-// flag, so every branch of a joined or wrapped error is walked: any rate-limited branch counts.
-func rateLimitedFailure(err error) bool {
-	var failure *githubReadError
-	if errors.As(err, &failure) && failure.rateLimited {
-		return true
-	}
-	if many, ok := err.(interface{ Unwrap() []error }); ok {
-		for _, part := range many.Unwrap() {
-			if rateLimitedFailure(part) {
-				return true
-			}
-		}
-	}
-	return false
-}
+// including a reset the job's budget could not wait out. errors.Is visits every branch of
+// wrappers and joins, so any rate-limited *githubReadError in the tree counts.
+func rateLimitedFailure(err error) bool { return errors.Is(err, errRateLimited) }
 
 func (q *queueController) rateLimitedText(number int) outcome {
 	return pending(unfinished + " GitHub's API rate limit stopped this run, which says nothing about the PR; the record stays blocking until a later run reassesses it. " + q.reassessedBy(number))
@@ -214,8 +200,11 @@ func (q *queueController) refuseAdmission(ctx context.Context, t *admissionTrace
 	if t.FeedbackRead && ((r == nil) != (t.Run == nil) || r != nil && !sameSourceEvent(*r, *t.Run)) {
 		return errors.New("useful feedback attempt moved during admission failure publication")
 	}
-	own, err := q.ownedChecks(ctx, p)
-	if err != nil {
+	// This scan also publishes a fresh owned pending barrier if the listing or
+	// identity check fails before a later read does. Its recovery side effect is
+	// required even though the final publication independently repeats the
+	// ownership scan.
+	if _, err := q.ownedChecks(ctx, p); err != nil {
 		return err
 	}
 	final, err := q.readPR(ctx, p.Number)
@@ -239,7 +228,7 @@ func (q *queueController) refuseAdmission(ctx context.Context, t *admissionTrace
 	if (finalRun == nil) != (r == nil) || finalRun != nil && !sameSourceEvent(*finalRun, *r) {
 		return errors.New("feedback attempt moved in the admission publication reserve")
 	}
-	own, err = q.ownedChecks(ctx, final)
+	own, err := q.ownedChecks(ctx, final)
 	if err != nil {
 		return err
 	}

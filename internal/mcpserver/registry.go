@@ -2,7 +2,8 @@ package mcpserver
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"reflect"
@@ -17,6 +18,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 )
 
@@ -98,8 +100,8 @@ type ToolSpec struct {
 // RegistryRow is the immutable, reviewable projection used by closure tests.
 type RegistryRow struct {
 	Name                   string
-	InputSchema            json.RawMessage
-	OutputSchema           json.RawMessage
+	InputSchema            jsontext.Value
+	OutputSchema           jsontext.Value
 	ServiceOperation       string
 	AuthorizationOperation string
 	Formula                []string
@@ -137,6 +139,16 @@ func inputSchemaOptions() *jsonschema.ForOptions {
 			Type: "integer", Minimum: jsonschema.Ptr(float64(PageSizeMin)), Maximum: jsonschema.Ptr(float64(PageSizeMax)),
 		},
 		reflect.TypeFor[cursorInput](): {Type: "string", MaxLength: jsonschema.Ptr(CursorMaxBytes)},
+	}}
+}
+
+// outputSchemaOptions describes output types the generator cannot infer. Raw JSON
+// is a byte slice, so it would be advertised as a list of integers. The only raw
+// JSON in an output is a key's json_schema, which the schema package restricts to
+// an object or a boolean.
+func outputSchemaOptions() *jsonschema.ForOptions {
+	return &jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{
+		reflect.TypeFor[jsontext.Value](): {Types: []string{"object", "boolean"}},
 	}}
 }
 
@@ -212,15 +224,15 @@ func registerWithOptions[In, Out any](registry *Registry, spec ToolSpec, schemaO
 	if err != nil {
 		return fmt.Errorf("mcpserver: tool %q input schema: %w", spec.Name, err)
 	}
-	outputSchema, err := jsonschema.For[Out](nil)
+	outputSchema, err := jsonschema.For[Out](outputSchemaOptions())
 	if err != nil {
 		return fmt.Errorf("mcpserver: tool %q output schema: %w", spec.Name, err)
 	}
-	inputSchemaJSON, err := json.Marshal(inputSchema)
+	inputSchemaJSON, err := json.Marshal(inputSchema, jsonwire.Stable)
 	if err != nil {
 		return fmt.Errorf("mcpserver: tool %q input schema encoding: %w", spec.Name, err)
 	}
-	outputSchemaJSON, err := json.Marshal(outputSchema)
+	outputSchemaJSON, err := json.Marshal(outputSchema, jsonwire.Stable)
 	if err != nil {
 		return fmt.Errorf("mcpserver: tool %q output schema encoding: %w", spec.Name, err)
 	}
@@ -252,7 +264,7 @@ func registerWithOptions[In, Out any](registry *Registry, spec ToolSpec, schemaO
 			destructive := !policy.ReadOnly
 			mcp.AddTool(server, &mcp.Tool{
 				Name: spec.Name, Title: spec.Title, Description: spec.Description,
-				InputSchema: json.RawMessage(inputSchemaJSON), OutputSchema: json.RawMessage(outputSchemaJSON),
+				InputSchema: jsontext.Value(inputSchemaJSON), OutputSchema: jsontext.Value(outputSchemaJSON),
 				Annotations: &mcp.ToolAnnotations{
 					ReadOnlyHint: policy.ReadOnly, IdempotentHint: policy.ReadOnly,
 					DestructiveHint: &destructive, OpenWorldHint: &closedWorld,
@@ -280,7 +292,7 @@ func registerWithOptions[In, Out any](registry *Registry, spec ToolSpec, schemaO
 					}
 					return nil, zero, errors.New(SafeOperationError)
 				}
-				encoded, err := json.Marshal(output)
+				encoded, err := json.Marshal(output, jsonwire.Stable)
 				if err != nil || len(encoded) > MaxStructuredContentBytes {
 					var zero Out
 					return nil, zero, errors.New(SafeOperationError)

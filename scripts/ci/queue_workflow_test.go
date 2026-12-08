@@ -3,7 +3,7 @@ package ci_test
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"os/exec"
@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
 type queueWorkflowContract struct {
@@ -248,9 +250,9 @@ func queueTrustedSetup(j queueWorkflowJob, checkoutIndex, setupIndex int, budget
 	return nil
 }
 func queueBootstrapContract(run string, targeted bool) error {
-	want := "b65da5c7971f66b56f2419ec20bc1df63649a44e1abe1bebd6ac1140e2c8f48a"
+	want := "c81d2b31da7464d77b3131f62a0946d3b1335c5162832ebbd36f9f0b3b202b12"
 	if targeted {
-		want = "d4175b7fbdbea0ce5b38ba354819907e207ae408b63f18120a5a185d4a2541e5"
+		want = "d315ca6e54520b9885f322eef26db52aef041cd0db855907008143f4d0321d80"
 	}
 	if fmt.Sprintf("%x", sha256.Sum256([]byte(run))) != want {
 		return fmt.Errorf("current-attempt exacthead clock bootstrap changed")
@@ -667,7 +669,7 @@ func TestQueuePublisherBootstrapAuthenticatesSetupClock(t *testing.T) {
 				if response == nil {
 					response = map[string]any{"total_count": 1, "jobs": []any{j}}
 				}
-				body, err := json.Marshal(response)
+				body, err := json.Marshal(response, jsonwire.Stable)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -839,7 +841,7 @@ func TestQueuePublisherClockReadRetriesOnce(t *testing.T) {
 		if file == "ci-dev-gate.yml" {
 			response = []any{page} // Its read is --paginate --slurp.
 		}
-		good, err := json.Marshal(response)
+		good, err := json.Marshal(response, jsonwire.Stable)
 		if err != nil {
 			t.Fatal(err)
 		}

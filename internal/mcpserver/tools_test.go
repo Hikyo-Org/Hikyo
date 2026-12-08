@@ -3,7 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +14,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 )
@@ -169,7 +170,6 @@ func TestEnvironmentToolPagesThroughCursor(t *testing.T) {
 		}
 		next, ok := structured["next_cursor"].(string)
 		if !ok || next == "" {
-			cursor = ""
 			break
 		}
 		cursor = next
@@ -242,6 +242,35 @@ func TestPageSizeOutOfRangeIsRejected(t *testing.T) {
 	}
 }
 
+// JSON Schema counts 1.0 and 1e0 as integers, and the advertised schema says
+// integer, so every spelling of a whole number must work.
+func TestPageSizeAcceptsEveryWholeNumberSpelling(t *testing.T) {
+	h := toolHandler(t, envServices(env("a"), env("b")))
+	for _, size := range []string{"1", "1.0", "1e0", "10e-1"} {
+		args := `{"org_id":"org_a","project_id":"prj_a","page_size":` + size + `}`
+		page := structuredContent(t, callTool(t, h, ToolListEnvironments, args))
+		if items, ok := page["environments"].([]any); !ok || len(items) != 1 || page["next_cursor"] == nil {
+			t.Fatalf("page_size %s = %v, want one item and a cursor", size, page)
+		}
+	}
+	for _, size := range []string{"1.5", "0.0", "1.01e2", "9007199254740993", "null", `"1"`} {
+		args := `{"org_id":"org_a","project_id":"prj_a","page_size":` + size + `}`
+		if body := bodyString(t, h, ToolListEnvironments, args); !strings.Contains(body, `"isError":true`) {
+			t.Fatalf("page_size %s response = %q, want a refusal", size, body)
+		}
+	}
+}
+
+// The advertised schema refuses these first; this covers the decoder itself.
+func TestPageSizeDecoderRefusesFractionsAndHugeNumbers(t *testing.T) {
+	for _, size := range []string{"1.5", "1e300", "-1e300"} {
+		var input pageSizeInput
+		if err := input.UnmarshalJSON([]byte(size)); !errors.Is(err, ErrInvalidArgument) || input.set {
+			t.Errorf("page_size %s = %+v, %v, want ErrInvalidArgument", size, input, err)
+		}
+	}
+}
+
 func TestSharedAdmissionLimitUsesUniformHTTP429(t *testing.T) {
 	services := envServices(env("a"))
 	services.Admission = fakeAdmission{err: fmt.Errorf("shared coordinator: %w", admission.ErrOverloaded)}
@@ -302,7 +331,7 @@ func TestInspectDropsSecretPlaintext(t *testing.T) {
 	}
 	h := toolHandler(t, services)
 	response := callTool(t, h, ToolInspectConfiguration, `{"org_id":"org_a","project_id":"prj_a","environment_id":"env_a"}`)
-	raw, _ := json.Marshal(response)
+	raw, _ := json.Marshal(response, jsonwire.Stable)
 	if strings.Contains(string(raw), "CANARY-SECRET-PLAINTEXT") {
 		t.Fatalf("secret plaintext leaked into inspect result: %s", raw)
 	}
@@ -425,7 +454,7 @@ func TestTraversalByteLimitCountsExactStructuredContent(t *testing.T) {
 			break
 		}
 		structured := structuredContent(t, decode(t, body))
-		encoded, err := json.Marshal(structured)
+		encoded, err := json.Marshal(structured, jsonwire.Stable)
 		if err != nil {
 			t.Fatal(err)
 		}

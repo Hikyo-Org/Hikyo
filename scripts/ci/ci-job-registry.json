@@ -80,6 +80,7 @@
       "release-snapshot",
       "supply-chain-checks"
     ],
+    "module-pins": ["supply-chain-checks"],
     "release": ["lint", "release-snapshot", "supply-chain-checks"],
     "release-policy": [
       "docs",

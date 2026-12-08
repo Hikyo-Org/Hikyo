@@ -204,7 +204,7 @@ func TestDevIgnoresMetadataRunWithSkippedSupplyChainJobs(t *testing.T) {
 
 func TestSplitSupplyChainJobsLeavesLanesAlone(t *testing.T) {
 	all := []job{{Name: "feedback (go)"}, {Name: supplyChainSelectName}, {Name: "feedback (tooling)"}, {Name: supplyChainFixturesName}, {Name: "other"}}
-	lanes, supply := splitSupplyChainJobs(all)
+	lanes, supply := splitSupplyChainJobs(all, "")
 	if len(lanes) != 3 || len(supply) != 2 || supply[0].Name != supplyChainSelectName || supply[1].Name != supplyChainFixturesName {
 		t.Fatalf("lanes=%v supply=%v", lanes, supply)
 	}

@@ -1,3 +1,4 @@
+import { isAppMode } from '../app/shell.ts';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
@@ -594,7 +595,7 @@ export function CredentialForm({
   };
   return (
     <form className="adapters__form" onSubmit={submit} aria-label="Replace credential">
-      <p className="field__hint">Write-only: entered once, sealed, never read back. No job is queued.</p>
+      <p className="field__hint">Write-only: entered once, encrypted, never read back. No job is queued.</p>
       {aws ? (
         <AwsAccessFields value={access} onChange={setAccess} />
       ) : (
@@ -1151,8 +1152,8 @@ function CreateAdapterForm({
           autoComplete="new-password"
           hint={
             provider === 'vault-kv'
-              ? 'Write-only. A token, or JSON {"method":"approle","role_id":…,"secret_id":…} with optional ca_pem and spki_sha256. Sealed on save and never shown again.'
-              : 'Write-only. It is sealed on save and never shown again.'
+              ? 'Write-only. A token, or JSON {"method":"approle","role_id":…,"secret_id":…} with optional ca_pem and spki_sha256. Encrypted on save and never shown again.'
+              : 'Write-only. It is encrypted on save and never shown again.'
           }
         />}
       </div>
@@ -2063,7 +2064,8 @@ function AdapterCeremony({
       if (policy.sliding.length > 0) {
         await runAdapterTOTPCeremony(ask.operation, [...ask.environmentIds], code.trim());
       }
-      for (const environment of policy.passkey) {
+      // One browser hop covers the whole set in the desktop app.
+      for (const environment of isAppMode() ? policy.passkey.slice(0, 1) : policy.passkey) {
         await runAdapterPasskeyCeremony({ operation: ask.operation, environmentId: environment, environmentIds: [...ask.environmentIds] });
       }
       ask.resolve();

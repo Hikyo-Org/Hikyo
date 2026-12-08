@@ -20,10 +20,10 @@ All three decided on 2026-11-25.
    opens or updates one tracking issue, `ci: nightly desktop validation failing`; the
    next green night closes it. A desktop-only PR now gets an empty plan. Main's leg runs
    on Linux and covers only the boundary check until promotion brings the module to
-   main. Until the main to dev backmerge lets both branches drop `desktop` from the job
-   registry, a shim in `ci-required` tolerates the missing job; removing it is tracked
-   in #1595, and the nightly reports when it is dead in its own tracking issue, apart
-   from the desktop one.
+   main. Until the main to dev backmerge let both branches drop `desktop` from the job
+   registry, a shim in `ci-required` tolerated the missing job; it has since been
+   removed (#1595). The nightly reported when it was dead in its own tracking issue,
+   apart from the desktop one.
    - *Why:* the `macos-15` job was never acquired in 5 of 21 `ci-dev` attempts (24%).
      GitHub cancelled each after 15 to 46 minutes. Run 45653285809 needed a third
      attempt, so dev stayed red. When a runner was acquired it started within 8
@@ -56,10 +56,8 @@ All three decided on 2026-11-25.
 CI policy files must match between main and dev for source proof, so each cut lands
 on main first (`hotfix/` branch) and reaches dev through the main-to-dev backmerge.
 Until that backmerge merges, dev's policy bytes differ from main's and dev source
-proof, and with it `nightly-promote`, cannot pass. The `ci-required` gate carries a
-removal shim for cut 1 that adapts only a base which still registers `desktop`;
-delete it with its `TestDesktopRemovalTrustedBaseMigration` cases once the protected
-base registry lacks desktop.
+proof, and with it `nightly-promote`, cannot pass. The removal shim `ci-required`
+carried for cut 1 was deleted once neither branch registered `desktop` (#1595).
 
 ## Review record
 

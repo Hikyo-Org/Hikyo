@@ -451,6 +451,7 @@ func (s *Adapters) Create(ctx context.Context, actor Actor, scope domain.Scope, 
 	if err != nil {
 		return AdapterView{}, err
 	}
+	request.Provider = string(provider) // store the v1 wire id even when the input used the current name
 	if scope.Project == "" || scope.Env != "" || request.Origin == "" || len(request.Credential) == 0 || request.Target.EnvironmentID == "" {
 		return AdapterView{}, fmt.Errorf("%w: adapter create requires project scope, credential, and first target", domain.ErrInvalid)
 	}
@@ -712,7 +713,7 @@ func (s *Adapters) AddTarget(ctx context.Context, actor Actor, scope domain.Scop
 	var out store.AdapterTarget
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		now := store.CanonTime(s.now())
-		caller, p, err := authorize(ctx, az, actor, authz.OpAdapterConfigure, scope, now)
+		_, p, err := authorize(ctx, az, actor, authz.OpAdapterConfigure, scope, now)
 		if err != nil {
 			return err
 		}
@@ -724,7 +725,7 @@ func (s *Adapters) AddTarget(ctx context.Context, actor Actor, scope domain.Scop
 		// or causing a serialization retry. Recheck live authority after that
 		// wait, without consuming the already staged consent again.
 		now = store.CanonTime(s.now())
-		caller, p, err = authorize(ctx, az, actor, authz.OpAdapterConfigure, scope, now)
+		caller, p, err := authorize(ctx, az, actor, authz.OpAdapterConfigure, scope, now)
 		if err != nil {
 			return err
 		}
@@ -847,13 +848,12 @@ func (s *Adapters) ApplyTargetMutation(ctx context.Context, actor Actor, scope d
 	if err != nil {
 		return nil, err
 	}
-	release := func() {}
 	var rateCharged bool
 	if !preparedMove {
 		if keepRemote {
 			return nil, fmt.Errorf("%w: keep_remote applies only to a destination move", domain.ErrInvalid)
 		}
-		release, err = s.Budget.acquire(budgetAdapter, budgetKeys{Org: scope.Org})
+		release, err := s.Budget.acquire(budgetAdapter, budgetKeys{Org: scope.Org})
 		if err != nil {
 			return nil, err
 		}
@@ -1949,11 +1949,11 @@ func (s *Adapters) Adopt(ctx context.Context, actor Actor, scope domain.Scope, r
 			if err != nil {
 				return err
 			}
-			if target.Provider == string(adapter.SealedWebhookProvider) {
+			if target.Provider == string(adapter.EncryptedWebhookProvider) {
 				// The sealed protocol carries no adopt intent: a receiver never
 				// transfers an unowned name to a route, so adoption could only
 				// loop on conflict. The receiver releases the name instead.
-				return fmt.Errorf("%w: sealed-webhook conflicts resolve by releasing the name on the receiver or renaming, not adoption", domain.ErrInvalid)
+				return fmt.Errorf("%w: encrypted-webhook conflicts resolve by releasing the name on the receiver or renaming, not adoption", domain.ErrInvalid)
 			}
 			if target.Generation != request.ExpectedGeneration || target.RepositoryID != request.ExpectedRepositoryID || target.DestinationID != request.ExpectedDestinationID {
 				return fmt.Errorf("%w: adoption target no longer matches the selected artifact", domain.ErrConflict)

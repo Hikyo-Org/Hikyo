@@ -2,7 +2,7 @@ package mcpserver
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"math"
 	"strconv"
@@ -12,6 +12,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/Hikyo-Org/hikyo/internal/service"
@@ -112,26 +113,31 @@ type (
 	cursorInput string
 
 	projectInput struct {
-		OrgID     string        `json:"org_id" jsonschema:"required,the organization immutable id"`
+		OrgID     string        `json:"org_id" jsonschema:"required,the organisation immutable id"`
 		ProjectID string        `json:"project_id" jsonschema:"required,the project immutable id"`
-		PageSize  pageSizeInput `json:"page_size,omitempty" jsonschema:"page size, 1 to 100, default 25"`
+		PageSize  pageSizeInput `json:"page_size,omitzero" jsonschema:"page size, 1 to 100, default 25"`
 		Cursor    cursorInput   `json:"cursor,omitempty" jsonschema:"opaque continuation from a previous page"`
 	}
 	envInput struct {
-		OrgID         string        `json:"org_id" jsonschema:"required,the organization immutable id"`
+		OrgID         string        `json:"org_id" jsonschema:"required,the organisation immutable id"`
 		ProjectID     string        `json:"project_id" jsonschema:"required,the project immutable id"`
 		EnvironmentID string        `json:"environment_id" jsonschema:"required,the environment immutable id"`
-		PageSize      pageSizeInput `json:"page_size,omitempty" jsonschema:"page size, 1 to 100, default 25"`
+		PageSize      pageSizeInput `json:"page_size,omitzero" jsonschema:"page size, 1 to 100, default 25"`
 		Cursor        cursorInput   `json:"cursor,omitempty" jsonschema:"opaque continuation from a previous page"`
 	}
 )
 
 func (p *pageSizeInput) UnmarshalJSON(data []byte) error {
-	var value int
+	// The advertised schema is a JSON Schema integer, which includes 25.0 and
+	// 1e1. The SDK passes numbers on as the client spelled them.
+	var value float64
 	if err := json.Unmarshal(data, &value); err != nil {
 		return err
 	}
-	p.value = value
+	if value != math.Trunc(value) || value < math.MinInt32 || value > math.MaxInt32 {
+		return ErrInvalidArgument
+	}
+	p.value = int(value)
 	p.set = true
 	return nil
 }
@@ -457,7 +463,7 @@ func registerListRevisions(registry *Registry, services ProductionServices) erro
 }
 
 func encodedSize(value any) (int, error) {
-	encoded, err := json.Marshal(value)
+	encoded, err := json.Marshal(value, jsonwire.Stable)
 	return len(encoded), err
 }
 

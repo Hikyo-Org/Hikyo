@@ -139,7 +139,8 @@ run() {
 			return "$status"
 		fi
 	else
-		"$@"
+		# set -e is off inside a "run ... || fail" caller, so return explicitly.
+		"$@" || return
 	fi
 	printf 'fast-feedback: completed in %ss\n' "$((SECONDS - check_started))"
 }
@@ -192,6 +193,7 @@ prepare_prerequisite() {
 execute_check() {
 	case "$1" in
 		audit-collector) run python3 -I -B -m unittest discover -s scripts/ops/audit-collector -p 'test_*.py' ;;
+		docs-impact) run sh "$feedback_tooling_dir/check-docs-impact.sh" "$comparison" "$head" "$work/changed" ;;
 		release-admission) run python3 -B scripts/ci/release-admission/run_checks.py --unit ;;
 		go-format)
 			gofmt="$(go env GOROOT)/bin/gofmt"
@@ -206,6 +208,14 @@ execute_check() {
 			# duplicate package basenames. No test/init/TestMain executes. Omit
 			# DWARF and dependency vet; full validation still runs go vet ./...
 			run go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null "${go_packages[@]}"
+			;;
+		# -diff reports and never writes. desktop/ replaces the root module with ../,
+		# so a root dependency bump leaves its go.mod or go.sum stale (#1599).
+		go-mod-tidy)
+			run go mod tidy -diff || fail 'root go.mod or go.sum is not tidy or could not be checked (see the error above); run "go mod tidy" at the repository root and commit the result'
+			if [ -f desktop/go.mod ]; then
+				run go -C desktop mod tidy -diff || fail 'desktop/go.mod or desktop/go.sum is not tidy or could not be checked (see the error above); run "go mod tidy" in desktop/ and commit the result'
+			fi
 			;;
 		# desktop/ is its own module. Its darwin-only files compile only on macOS;
 		# elsewhere this covers the shared shell logic and the stub main.
@@ -223,7 +233,7 @@ execute_check() {
 			;;
 		docs)
 			# An older source checkout may have a generation-only checker.
-			docs_checker="${FAST_FEEDBACK_TOOLS_DIR:-$repo_root/scripts/ci}/../../docs/site/scripts/prepare-content.mjs"
+			docs_checker="$feedback_tooling_dir/../../docs/site/scripts/prepare-content.mjs"
 			run node "$docs_checker" --check --source-root "$repo_root"
 			;;
 		client-typecheck) run pnpm --dir clients/ts run typecheck ;;

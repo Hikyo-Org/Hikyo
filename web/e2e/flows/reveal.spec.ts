@@ -260,7 +260,7 @@ test.describe('reveal ceremonies', () => {
     // Copy WITHOUT display: the cell is still masked when the copy is asked
     // for, and the ceremony runs anyway.
     await expect(page.getByLabel(`${secret} is masked`)).toBeVisible();
-    await page.getByRole('button', { name: `Copy ${secret} (audited disclosure)` }).click();
+    await page.getByRole('button', { name: `Copy ${secret} (audited if still secret)` }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Use a passkey' }).click();
 
     const notice = page.getByRole('status').filter({ hasText: 'recorded as a disclosure' });
@@ -537,7 +537,7 @@ test.describe('reveal ceremonies', () => {
     // deliberately not purpose-scoped.
     const trailBefore = countDisclosureEvents();
     const secret = seed.secrets[0] ?? '';
-    await page.getByRole('button', { name: `Copy ${secret} (audited disclosure)` }).click();
+    await page.getByRole('button', { name: `Copy ${secret} (audited if still secret)` }).click();
     const copyDialog = page.getByRole('dialog');
     await expect(copyDialog).toBeVisible();
     // Told the truth about what it is, while signing the route it takes.
@@ -859,7 +859,7 @@ test.describe('personal values', () => {
     await page.goto(`${MATRIX_PATH}/keys/${keyID}`);
     await page.getByRole('tab', { name: 'development' }).click();
     const holders = page.getByRole('list', { name: `Personal values for ${key}` });
-    await expect(holders).toContainText('holds a value');
+    await expect(holders).toContainText('has a value');
     await holders.getByRole('button', { name: /^Delete the personal value of / }).click();
     const confirm = page.getByRole('dialog', { name: /^Delete the personal value of / });
     await expect(confirm).toContainText('leaves them a notice');

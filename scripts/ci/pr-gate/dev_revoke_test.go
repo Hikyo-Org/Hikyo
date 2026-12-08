@@ -572,12 +572,14 @@ func (a *countingAPI) write(ctx context.Context, method, path string, payload, r
 }
 
 // attempt3PassRequests is what scripts/ci/queue_hourly_spend_test.go pins as the attempt-3 bypass.
-const attempt3PassRequests = 88
+const attempt3PassRequests = 96
 
-// The worst pass a final-attempt bypass can spend: the confirmation never catches up. It costs 88 on
-// every attempt (83 reads, 5 writes): the pass 39 reads + 2 writes, the confirmation listing 12 reads,
-// the fail-closed POST with the fail-safe re-list and re-POST (queue_refresh.go) 6 + 2, and the
-// admission-reserve refusal phase (withAdmissionBudget, refuseAdmission) 26 + 1.
+// The worst pass a final-attempt bypass can spend: the confirmation never catches up. It costs 96 on
+// every attempt (91 reads, 5 writes on dev; main counts 83 reads, because dev also lists the ci-feedback-retarget
+// source, 2 reads in each of 4 feedback listings): the pass 43 reads + 2 writes (39 + 2 on main, each including the base supply-chain list read of a skipped fixtures job), the
+// confirmation listing 12 reads, the fail-closed POST with the fail-safe re-list and re-POST
+// (queue_refresh.go) 6 + 2, and the admission-reserve refusal phase (withAdmissionBudget,
+// refuseAdmission) 30 reads + 1 write (26 + 1 on main).
 func TestDevAttempt3UnconfirmedPassCostIsPinnedForTheSizing(t *testing.T) {
 	t.Setenv("GITHUB_REF", "refs/heads/main")
 	t.Setenv("GITHUB_RUN_ATTEMPT", "3")

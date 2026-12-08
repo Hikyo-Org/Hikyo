@@ -216,7 +216,10 @@ if [ -s "$unrelated_paths" ]; then
 	esac
 	write_body "$unrelated_paths" "$issue_body" "$intro"
 	issue_jq="map(select(.title == \"$title\"))[0].number // empty"
-	issue_number=$("$GH_BIN" issue list --state open --search "$title in:title" \
+	# Only an issue this workflow opened may receive its findings: the repository is
+	# public, and anyone could open one with the same title. gh applies --author
+	# for an app only through search, so keep --search beside it.
+	issue_number=$("$GH_BIN" issue list --state open --author app/github-actions --search "$title in:title" \
 		--json number,title --jq "$issue_jq")
 	if [ -n "$issue_number" ]; then
 		"$GH_BIN" issue comment "$issue_number" --body-file "$issue_body"

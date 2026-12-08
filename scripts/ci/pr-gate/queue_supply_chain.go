@@ -23,9 +23,11 @@ const (
 
 // splitSupplyChainJobs separates the two supply-chain jobs from the lane jobs so
 // the lane and ignored-metadata logic judges only the jobs it was written for.
-func splitSupplyChainJobs(all []job) (lanes []job, supply []job) {
+// prefix is the feedback source's job-name prefix: the retarget workflow calls
+// ci-feedback.yml, so its jobs read "retarget / select supply-chain fixtures".
+func splitSupplyChainJobs(all []job, prefix string) (lanes []job, supply []job) {
 	for _, j := range all {
-		if j.Name == supplyChainSelectName || j.Name == supplyChainFixturesName {
+		if j.Name == prefix+supplyChainSelectName || j.Name == prefix+supplyChainFixturesName {
 			supply = append(supply, j)
 		} else {
 			lanes = append(lanes, j)
@@ -53,13 +55,13 @@ func ignoredSupplyChain(supply []job) error {
 // a skip counts only because the selection job succeeded and chose nothing: a
 // skipped fixtures job under a failed, cancelled or missing selection is a
 // failure. It returns whether the run must be treated as failed.
-func judgeSupplyChain(supply []job, head string) (failed, fixturesSkipped bool, err error) {
+func judgeSupplyChain(supply []job, head, prefix string) (failed, fixturesSkipped bool, err error) {
 	var selection, fixtures []job
 	for _, j := range supply {
 		if j.HeadSHA != head {
 			return false, false, errors.New("feedback job source mismatch")
 		}
-		if j.Name == supplyChainSelectName {
+		if j.Name == prefix+supplyChainSelectName {
 			selection = append(selection, j)
 		} else {
 			fixtures = append(fixtures, j)
