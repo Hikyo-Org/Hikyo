@@ -332,6 +332,41 @@ func (q *Queries) ListFileTargetKeyIDs(ctx context.Context, arg ListFileTargetKe
 	return items, nil
 }
 
+const listFileTargetProjectKeys = `-- name: ListFileTargetProjectKeys :many
+SELECT target_id, key_id FROM file_target_keys
+WHERE org_id = $1 AND project_id = $2
+`
+
+type ListFileTargetProjectKeysParams struct {
+	ChainOrgID     string
+	ChainProjectID string
+}
+
+type ListFileTargetProjectKeysRow struct {
+	TargetID string
+	KeyID    string
+}
+
+func (q *Queries) ListFileTargetProjectKeys(ctx context.Context, arg ListFileTargetProjectKeysParams) ([]ListFileTargetProjectKeysRow, error) {
+	rows, err := q.db.Query(ctx, listFileTargetProjectKeys, arg.ChainOrgID, arg.ChainProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFileTargetProjectKeysRow
+	for rows.Next() {
+		var i ListFileTargetProjectKeysRow
+		if err := rows.Scan(&i.TargetID, &i.KeyID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFileTargets = `-- name: ListFileTargets :many
 SELECT id, environment_id, name, service_account_id, principal_id, generation,
        authority_principal_id, created_at, updated_at, report_state, report_revision,

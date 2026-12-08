@@ -155,20 +155,17 @@ func (r sqliteApprovals) CoveringPolicy(ctx context.Context, p authz.Proof, envI
 	if err != nil {
 		return ApprovalPolicy{}, false, err
 	}
-	for _, env := range []string{envID, ""} {
-		row, err := r.q.GetApprovalPolicyForEnvironment(ctx, sqlitegen.GetApprovalPolicyForEnvironmentParams{
-			OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: env, Enabled: 1,
-		})
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return ApprovalPolicy{}, false, err
-		}
-		policy, cErr := policyFromSqlite(row)
-		return policy, cErr == nil, cErr
+	row, err := r.q.GetApprovalPolicyForEnvironment(ctx, sqlitegen.GetApprovalPolicyForEnvironmentParams{
+		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: envID, Enabled: 1,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return ApprovalPolicy{}, false, nil
 	}
-	return ApprovalPolicy{}, false, nil
+	if err != nil {
+		return ApprovalPolicy{}, false, err
+	}
+	policy, cErr := policyFromSqlite(row)
+	return policy, cErr == nil, cErr
 }
 
 func (r sqliteApprovals) ListPolicies(ctx context.Context, p authz.Proof) ([]ApprovalPolicy, error) {
@@ -632,19 +629,16 @@ func (r pgApprovals) CoveringPolicy(ctx context.Context, p authz.Proof, envID st
 	if err != nil {
 		return ApprovalPolicy{}, false, err
 	}
-	for _, env := range []string{envID, ""} {
-		row, err := r.q.GetApprovalPolicyForEnvironment(ctx, pggen.GetApprovalPolicyForEnvironmentParams{
-			ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), EnvironmentID: env, Enabled: true,
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return ApprovalPolicy{}, false, err
-		}
-		return policyFromPg(row), true, nil
+	row, err := r.q.GetApprovalPolicyForEnvironment(ctx, pggen.GetApprovalPolicyForEnvironmentParams{
+		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), EnvironmentID: envID, Enabled: true,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ApprovalPolicy{}, false, nil
 	}
-	return ApprovalPolicy{}, false, nil
+	if err != nil {
+		return ApprovalPolicy{}, false, err
+	}
+	return policyFromPg(row), true, nil
 }
 
 func (r pgApprovals) ListPolicies(ctx context.Context, p authz.Proof) ([]ApprovalPolicy, error) {

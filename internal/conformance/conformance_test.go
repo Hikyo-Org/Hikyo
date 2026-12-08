@@ -96,6 +96,9 @@ var corpus = []scenario{
 	{"presence_rules_and_environment_cascade", scenarioPresenceRules},
 	{"key_groups_declaration_side", scenarioKeyGroups},
 	{"group_membership_rebuilds_publish_index", scenarioGroupMembershipRebuildsPublishIndex},
+	{"covering_policy_precedence", scenarioCoveringPolicy},
+	{"environment_keyset_page", scenarioEnvironmentPage},
+	{"file_target_key_selections", scenarioFileTargetKeys},
 	{"concurrent_writes_all_succeed", scenarioConcurrent},
 }
 

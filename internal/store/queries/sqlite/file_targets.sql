@@ -48,6 +48,10 @@ SELECT id, name, classification FROM keys
 WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
 ORDER BY name, id;
 
+-- name: ListFileTargetProjectKeys :many
+SELECT target_id, key_id FROM file_target_keys
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id);
+
 -- name: InsertFileTargetKey :exec
 INSERT INTO file_target_keys (org_id, project_id, environment_id, target_id, key_id)
 VALUES (sqlc.arg(chain_org_id), sqlc.arg(chain_project_id), sqlc.arg(environment_id),

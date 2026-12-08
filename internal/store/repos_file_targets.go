@@ -200,33 +200,41 @@ func (r sqliteFileTargets) KeysForTargets(ctx context.Context, p authz.Proof, id
 
 // keysForTargets accepts only the chain verified by the public read methods.
 func (r sqliteFileTargets) keysForTargets(ctx context.Context, chain domain.Scope, ids []string) (map[string][]FileTargetKey, error) {
-	rows, err := r.q.ListFileTargetCatalogue(ctx, sqlitegen.ListFileTargetCatalogueParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project)})
+	catalogue, err := r.q.ListFileTargetCatalogue(ctx, sqlitegen.ListFileTargetCatalogueParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project)})
 	if err != nil {
 		return nil, err
 	}
-	catalogue := make(map[string]FileTargetKey, len(rows))
-	for _, row := range rows {
-		catalogue[row.ID] = FileTargetKey{KeyID: row.ID, Name: row.Name, Classification: row.Classification}
-	}
-	out := make(map[string][]FileTargetKey, len(ids))
-	for _, id := range ids {
-		selected, err := r.q.ListFileTargetKeyIDs(ctx, sqlitegen.ListFileTargetKeyIDsParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), TargetID: id})
+	selected := map[string][]string{} // key id -> target ids
+	if len(ids) == 1 {                // the delivery path: stay on the one target's rows
+		keyIDs, err := r.q.ListFileTargetKeyIDs(ctx, sqlitegen.ListFileTargetKeyIDsParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), TargetID: ids[0]})
 		if err != nil {
 			return nil, err
 		}
-		keys := make([]FileTargetKey, 0, len(selected))
-		for _, keyID := range selected {
-			if key, ok := catalogue[keyID]; ok {
-				keys = append(keys, key)
+		for _, keyID := range keyIDs {
+			selected[keyID] = ids
+		}
+	} else {
+		rows, err := r.q.ListFileTargetProjectKeys(ctx, sqlitegen.ListFileTargetProjectKeysParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project)})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			selected[row.KeyID] = append(selected[row.KeyID], row.TargetID)
+		}
+	}
+	out := make(map[string][]FileTargetKey, len(ids))
+	for _, id := range ids {
+		out[id] = []FileTargetKey{}
+	}
+	// Byte order, which PostgreSQL collations do not give (DBB sorts before DB_A).
+	// Names are unique per project, so the name alone is a total order.
+	slices.SortFunc(catalogue, func(a, b sqlitegen.ListFileTargetCatalogueRow) int { return strings.Compare(a.Name, b.Name) })
+	for _, key := range catalogue {
+		for _, id := range selected[key.ID] {
+			if keys, wanted := out[id]; wanted {
+				out[id] = append(keys, FileTargetKey{KeyID: key.ID, Name: key.Name, Classification: key.Classification})
 			}
 		}
-		slices.SortFunc(keys, func(a, b FileTargetKey) int {
-			if c := strings.Compare(a.Name, b.Name); c != 0 {
-				return c
-			}
-			return strings.Compare(a.KeyID, b.KeyID)
-		})
-		out[id] = keys
 	}
 	return out, nil
 }
@@ -393,33 +401,41 @@ func (r pgFileTargets) KeysForTargets(ctx context.Context, p authz.Proof, ids []
 
 // keysForTargets accepts only the chain verified by the public read methods.
 func (r pgFileTargets) keysForTargets(ctx context.Context, chain domain.Scope, ids []string) (map[string][]FileTargetKey, error) {
-	rows, err := r.q.ListFileTargetCatalogue(ctx, pggen.ListFileTargetCatalogueParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project)})
+	catalogue, err := r.q.ListFileTargetCatalogue(ctx, pggen.ListFileTargetCatalogueParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project)})
 	if err != nil {
 		return nil, err
 	}
-	catalogue := make(map[string]FileTargetKey, len(rows))
-	for _, row := range rows {
-		catalogue[row.ID] = FileTargetKey{KeyID: row.ID, Name: row.Name, Classification: row.Classification}
-	}
-	out := make(map[string][]FileTargetKey, len(ids))
-	for _, id := range ids {
-		selected, err := r.q.ListFileTargetKeyIDs(ctx, pggen.ListFileTargetKeyIDsParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), TargetID: id})
+	selected := map[string][]string{} // key id -> target ids
+	if len(ids) == 1 {                // the delivery path: stay on the one target's rows
+		keyIDs, err := r.q.ListFileTargetKeyIDs(ctx, pggen.ListFileTargetKeyIDsParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), TargetID: ids[0]})
 		if err != nil {
 			return nil, err
 		}
-		keys := make([]FileTargetKey, 0, len(selected))
-		for _, keyID := range selected {
-			if key, ok := catalogue[keyID]; ok {
-				keys = append(keys, key)
+		for _, keyID := range keyIDs {
+			selected[keyID] = ids
+		}
+	} else {
+		rows, err := r.q.ListFileTargetProjectKeys(ctx, pggen.ListFileTargetProjectKeysParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project)})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			selected[row.KeyID] = append(selected[row.KeyID], row.TargetID)
+		}
+	}
+	out := make(map[string][]FileTargetKey, len(ids))
+	for _, id := range ids {
+		out[id] = []FileTargetKey{}
+	}
+	// Byte order, which PostgreSQL collations do not give (DBB sorts before DB_A).
+	// Names are unique per project, so the name alone is a total order.
+	slices.SortFunc(catalogue, func(a, b pggen.ListFileTargetCatalogueRow) int { return strings.Compare(a.Name, b.Name) })
+	for _, key := range catalogue {
+		for _, id := range selected[key.ID] {
+			if keys, wanted := out[id]; wanted {
+				out[id] = append(keys, FileTargetKey{KeyID: key.ID, Name: key.Name, Classification: key.Classification})
 			}
 		}
-		slices.SortFunc(keys, func(a, b FileTargetKey) int {
-			if c := strings.Compare(a.Name, b.Name); c != 0 {
-				return c
-			}
-			return strings.Compare(a.KeyID, b.KeyID)
-		})
-		out[id] = keys
 	}
 	return out, nil
 }
