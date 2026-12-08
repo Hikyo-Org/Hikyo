@@ -98,7 +98,7 @@ func TestExecuteEnforcesStepTimeout(t *testing.T) {
 	}
 }
 
-func TestRunnableSkipsCachePreparationByName(t *testing.T) {
+func TestRunnableSkipsRestorePreparationByName(t *testing.T) {
 	got, err := runnable([]step{
 		{Name: "Select runner cache ABI", Run: "./scripts/ci/export-runner-cache-abi.sh"},
 		{Name: "Reserve disk for shared Go cache restore", Run: "./scripts/ci/prepare-go-cache-disk.sh", Timeout: 3},

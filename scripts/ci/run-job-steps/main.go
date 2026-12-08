@@ -26,10 +26,10 @@ import (
 // event. That binding does not exist for a pull request replay.
 const validateRevisionStep = "Validate the immutable caller revision"
 
-// cachePreparationSteps only prepare the shared Go cache restores, which a PR
+// restorePreparationSteps only prepare the shared Go cache restores, which a PR
 // replay does not perform, so they are skipped by name rather than run for
 // nothing.
-var cachePreparationSteps = map[string]bool{
+var restorePreparationSteps = map[string]bool{
 	"Select runner cache ABI":                  true,
 	"Reserve disk for shared Go cache restore": true,
 }
@@ -58,7 +58,7 @@ type step struct {
 func runnable(steps []step) ([]step, error) {
 	var out []step
 	for _, s := range steps {
-		if s.Run == "" || s.Name == validateRevisionStep || cachePreparationSteps[s.Name] {
+		if s.Run == "" || s.Name == validateRevisionStep || restorePreparationSteps[s.Name] {
 			continue
 		}
 		// The replay runs the pull_request lane, where GitHub skips this step too.
