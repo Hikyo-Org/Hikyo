@@ -10,12 +10,15 @@ import (
 
 func TestRunnableRefusesWhatAReplayCannotHonor(t *testing.T) {
 	for name, s := range map[string]step{
-		"expression":        {Name: "x", Run: "echo ${{ inputs.revision }}"},
-		"env expression":    {Name: "x", Run: "true", Env: map[string]string{"A": "${{ github.sha }}"}},
-		"condition":         {Name: "x", Run: "true", If: "false"},
-		"fail open":         {Name: "x", Run: "true", ContinueOnError: true},
-		"working dir":       {Name: "x", Run: "true", WorkingDir: "sub"},
-		"unsupported shell": {Name: "x", Run: "true", Shell: "pwsh"},
+		"expression":          {Name: "x", Run: "echo ${{ inputs.revision }}"},
+		"env expression":      {Name: "x", Run: "true", Env: map[string]string{"A": "${{ github.sha }}"}},
+		"condition":           {Name: "x", Run: "true", If: "false"},
+		"wider merge_group":   {Name: "x", Run: "true", If: "github.event_name == 'merge_group' || true"},
+		"wrapped merge_group": {Name: "x", Run: "true", If: "${{ github.event_name == 'merge_group' }}"},
+		"other event":         {Name: "x", Run: "true", If: "github.event_name == 'pull_request'"},
+		"fail open":           {Name: "x", Run: "true", ContinueOnError: true},
+		"working dir":         {Name: "x", Run: "true", WorkingDir: "sub"},
+		"unsupported shell":   {Name: "x", Run: "true", Shell: "pwsh"},
 	} {
 		if _, err := runnable([]step{s}); err == nil {
 			t.Errorf("%s: replay accepted a step it cannot honor", name)
@@ -25,6 +28,7 @@ func TestRunnableRefusesWhatAReplayCannotHonor(t *testing.T) {
 		{Name: validateRevisionStep, Run: "echo ${{ inputs.revision }}"},
 		{Name: "checkout", Uses: "actions/checkout@v1"},
 		{Name: "keep", Run: "true"},
+		{Name: "queue only", Run: "echo ${{ github.event.merge_group.base_sha }}", If: "github.event_name == 'merge_group'"},
 	})
 	if err != nil || len(got) != 1 || got[0].Name != "keep" {
 		t.Fatalf("got %v, %v; want only the run step", got, err)

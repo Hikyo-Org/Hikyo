@@ -34,6 +34,10 @@ var cachePreparationSteps = map[string]bool{
 	"Reserve disk for shared Go cache restore": true,
 }
 
+// mergeGroupOnly is the one condition the replay decides, matched as written,
+// unwrapped; every other form, `${{ }}`-wrapped included, is refused.
+const mergeGroupOnly = "github.event_name == 'merge_group'"
+
 // stepTimeoutUnit scales timeout-minutes; tests shrink it.
 var stepTimeoutUnit = time.Minute
 
@@ -55,6 +59,10 @@ func runnable(steps []step) ([]step, error) {
 	var out []step
 	for _, s := range steps {
 		if s.Run == "" || s.Name == validateRevisionStep || cachePreparationSteps[s.Name] {
+			continue
+		}
+		// The replay runs the pull_request lane, where GitHub skips this step too.
+		if s.If == mergeGroupOnly {
 			continue
 		}
 		if s.If != "" || s.WorkingDir != "" || s.ContinueOnError != nil {
