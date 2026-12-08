@@ -211,5 +211,12 @@ func scenarioFileTargetKeys(t *testing.T, db *store.DB) {
 		if !slices.Equal(got, want[target.Name]) {
 			t.Fatalf("target %s keys = %v, want %v", target.Name, got, want[target.Name])
 		}
+		single, err := targets.Get(t.Context(), actor, scope, target.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(single.Keys, target.Keys) {
+			t.Fatalf("target %s single read keys = %v, want %v", target.Name, single.Keys, target.Keys)
+		}
 	}
 }

@@ -205,16 +205,9 @@ func (r sqliteFileTargets) keysForTargets(ctx context.Context, chain domain.Scop
 		return nil, err
 	}
 	selected := map[string][]string{} // key id -> target ids
-	if len(ids) == 1 {                // the delivery path: stay on the one target's rows
-		keyIDs, err := r.q.ListFileTargetKeyIDs(ctx, sqlitegen.ListFileTargetKeyIDsParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), TargetID: ids[0]})
-		if err != nil {
-			return nil, err
-		}
-		for _, keyID := range keyIDs {
-			selected[keyID] = ids
-		}
-	} else {
-		rows, err := r.q.ListFileTargetProjectKeys(ctx, sqlitegen.ListFileTargetProjectKeysParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project)})
+	// Bounded batches on the primary key, as SecretValueOccurrenceIDsIn does.
+	for batch := range slices.Chunk(ids, secretOccurrenceBatchSize) {
+		rows, err := r.q.ListFileTargetKeysIn(ctx, sqlitegen.ListFileTargetKeysInParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), TargetIds: batch})
 		if err != nil {
 			return nil, err
 		}
@@ -231,9 +224,7 @@ func (r sqliteFileTargets) keysForTargets(ctx context.Context, chain domain.Scop
 	slices.SortFunc(catalogue, func(a, b sqlitegen.ListFileTargetCatalogueRow) int { return strings.Compare(a.Name, b.Name) })
 	for _, key := range catalogue {
 		for _, id := range selected[key.ID] {
-			if keys, wanted := out[id]; wanted {
-				out[id] = append(keys, FileTargetKey{KeyID: key.ID, Name: key.Name, Classification: key.Classification})
-			}
+			out[id] = append(out[id], FileTargetKey{KeyID: key.ID, Name: key.Name, Classification: key.Classification})
 		}
 	}
 	return out, nil
@@ -406,16 +397,9 @@ func (r pgFileTargets) keysForTargets(ctx context.Context, chain domain.Scope, i
 		return nil, err
 	}
 	selected := map[string][]string{} // key id -> target ids
-	if len(ids) == 1 {                // the delivery path: stay on the one target's rows
-		keyIDs, err := r.q.ListFileTargetKeyIDs(ctx, pggen.ListFileTargetKeyIDsParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), TargetID: ids[0]})
-		if err != nil {
-			return nil, err
-		}
-		for _, keyID := range keyIDs {
-			selected[keyID] = ids
-		}
-	} else {
-		rows, err := r.q.ListFileTargetProjectKeys(ctx, pggen.ListFileTargetProjectKeysParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project)})
+	// Bounded batches on the primary key, as SecretValueOccurrenceIDsIn does.
+	for batch := range slices.Chunk(ids, secretOccurrenceBatchSize) {
+		rows, err := r.q.ListFileTargetKeysIn(ctx, pggen.ListFileTargetKeysInParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), TargetIds: batch})
 		if err != nil {
 			return nil, err
 		}
@@ -432,9 +416,7 @@ func (r pgFileTargets) keysForTargets(ctx context.Context, chain domain.Scope, i
 	slices.SortFunc(catalogue, func(a, b pggen.ListFileTargetCatalogueRow) int { return strings.Compare(a.Name, b.Name) })
 	for _, key := range catalogue {
 		for _, id := range selected[key.ID] {
-			if keys, wanted := out[id]; wanted {
-				out[id] = append(keys, FileTargetKey{KeyID: key.ID, Name: key.Name, Classification: key.Classification})
-			}
+			out[id] = append(out[id], FileTargetKey{KeyID: key.ID, Name: key.Name, Classification: key.Classification})
 		}
 	}
 	return out, nil

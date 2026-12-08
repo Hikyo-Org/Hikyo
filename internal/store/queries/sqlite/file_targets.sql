@@ -34,12 +34,6 @@ FROM file_targets
 WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
 ORDER BY environment_id, name, id;
 
--- name: ListFileTargetKeyIDs :many
-SELECT key_id FROM file_target_keys
-WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
-  AND target_id = sqlc.arg(target_id)
-ORDER BY key_id;
-
 -- The selection's names and classifications come from the project catalogue,
 -- read whole and filtered in Go: a JOIN is not a shape the predicate analyzer
 -- can prove, and a catalogue is small.
@@ -48,9 +42,10 @@ SELECT id, name, classification FROM keys
 WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
 ORDER BY name, id;
 
--- name: ListFileTargetProjectKeys :many
+-- name: ListFileTargetKeysIn :many
 SELECT target_id, key_id FROM file_target_keys
-WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id);
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
+  AND target_id IN (sqlc.slice('target_ids'));
 
 -- name: InsertFileTargetKey :exec
 INSERT INTO file_target_keys (org_id, project_id, environment_id, target_id, key_id)
