@@ -164,6 +164,10 @@ func runIncident(ctx context.Context, ios IO, args []string) error {
 		if err := client.Do(ctx, http.MethodPost, incidentBase+"/"+id+"/items/"+item+"/attest", nil, nil); err != nil {
 			return err
 		}
+		if f == FormatJSON {
+			// The route answers with no body; a JSON caller still gets one parseable value.
+			return Render(ios.Stdout, f, Table{JSON: incidentAttestAck{Incident: flags.positional(), Item: flags.positionals[1], Outcome: apigen.IncidentItemOutcomeAttested}})
+		}
 		_, err := fmt.Fprintf(ios.Stdout, "attested %s: recorded as stated by you, not confirmed by its owner\n", flags.positionals[1])
 		return err
 	case "close":
@@ -314,7 +318,18 @@ func incidentItemTable(list apigen.IncidentItemList) Table {
 		if it.ObjectState != nil {
 			rotation = *it.ObjectState
 		}
-		rows = append(rows, []string{it.Id, it.ObjectKind + ":" + it.ObjectId, incidentItemState(it), reason, rotation})
+		attestable := "no"
+		if it.Attestable {
+			attestable = "yes"
+		}
+		rows = append(rows, []string{it.Id, it.ObjectKind + ":" + it.ObjectId, incidentItemState(it), reason, rotation, it.OwnerFunction, attestable})
 	}
-	return Table{Columns: []string{"ID", "OBJECT", "STATE", "REASON", "ROTATION"}, Rows: rows, JSON: list}
+	return Table{Columns: []string{"ID", "OBJECT", "STATE", "REASON", "ROTATION", "OWNER", "ATTESTABLE"}, Rows: rows, JSON: list}
+}
+
+// incidentAttestAck is attest's -o json output.
+type incidentAttestAck struct {
+	Incident string                     `json:"incident"`
+	Item     string                     `json:"item"`
+	Outcome  apigen.IncidentItemOutcome `json:"outcome"`
 }

@@ -378,8 +378,11 @@ not exist: run `hikyo account factor step-up` and retry.
   the scope leaves behind, as items, and performs nothing. Opening a scope that
   already has an open incident adds only the missing objects.
 - `hikyo incident show <incident>` and `hikyo incident items <incident>` read the
-  ledger. An item its owner refused reads apart from one that has not yet run, and a
-  rotation shows its own state as the server read it just now.
+  ledger. The `items` table has the columns `ID`, `OBJECT`, `STATE`, `REASON`,
+  `ROTATION`, `OWNER` (the owner function that acts on the item) and `ATTESTABLE`
+  (`yes` or `no`); `-o json` carries the same fields as `owner_function` and
+  `attestable`. An item its owner refused reads apart from one that has not yet run,
+  and a rotation shows its own state as the server read it just now.
 - `hikyo incident resume <incident> --yes` does the work. It lists the open items and
   stops unless you pass `--yes`, then asks for your authenticator code (or your
   password if you have no authenticator) and runs each open item through its owner
@@ -407,7 +410,7 @@ not exist: run `hikyo account factor step-up` and retry.
   was dealt with outside this system. It is a statement, not a confirmation. Only an
   item whose outcome Hikyo cannot observe can be attested: an upstream secret, a
   consumer's adoption, an external identity, or an item whose reason is
-  `upstream_not_observable`. The item list marks these `attestable`, and the web offers
+  `upstream_not_observable`. The item list marks these `yes` under `ATTESTABLE`, and the web offers
   Attest only on them. The server refuses any other item with a conflict, including a
   blocked item, an enumeration marker, and work Hikyo observes itself, such as a
   session, a developer credential, an account containment or a rotation halt: have the

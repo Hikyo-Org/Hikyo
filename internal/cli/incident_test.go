@@ -87,6 +87,32 @@ func TestIncidentItemTableSeparatesRefusedFromNotYetRun(t *testing.T) {
 	}
 }
 
+// The default table shows which owner function acts on an item and whether it can
+// be attested, so an operator does not need -o json to find the attestable items.
+func TestIncidentItemTableShowsOwnerAndAttestable(t *testing.T) {
+	t.Parallel()
+	table := incidentItemTable(apigen.IncidentItemList{Items: []apigen.IncidentItem{
+		{Id: "itm_a", OwnerFunction: "adapter_upstream", ObjectKind: "upstream", ObjectId: "up_a", Outcome: apigen.IncidentItemOutcomePending, Attestable: true},
+		{Id: "itm_b", OwnerFunction: "session_revocation", ObjectKind: "session", ObjectId: "ses_b", Outcome: apigen.IncidentItemOutcomePending},
+	}})
+	col := map[string]int{}
+	for i, c := range table.Columns {
+		col[c] = i
+	}
+	owner, okOwner := col["OWNER"]
+	att, okAtt := col["ATTESTABLE"]
+	if !okOwner || !okAtt {
+		t.Fatalf("columns = %v, want OWNER and ATTESTABLE", table.Columns)
+	}
+	got := []string{table.Rows[0][owner], table.Rows[0][att], table.Rows[1][owner], table.Rows[1][att]}
+	want := []string{"adapter_upstream", "yes", "session_revocation", "no"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("owner/attestable cells = %v, want %v", got, want)
+		}
+	}
+}
+
 // Resume confirms exactly the items listed, whatever their order.
 func TestIncidentResumeRequestCarriesTheDigestOfTheListedItems(t *testing.T) {
 	t.Parallel()

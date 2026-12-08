@@ -54,12 +54,22 @@ hikyo incident show INCIDENT
 hikyo incident items INCIDENT [--open] [--limit N] [--after ITEM]
 ```
 
-`show` prints the incident and its counts. `items` lists each item with its
-owner function, the object it acts on and its outcome: `pending`, `unknown`,
-`blocked`, `done`, `attested` or `out_of_scope`. An item its owner refused is
-shown as refused, apart from one that has not run yet. A rotation item shows the
-rotation's state as the server read it just now. When more items follow,
-`items` prints the `--after` value to continue with.
+`show` prints the incident and its counts. `items` prints a table with these
+columns:
+
+- `ID`: the item.
+- `OBJECT`: the object it acts on, as `kind:id`.
+- `STATE`: its outcome: `pending` (shown as `not yet run`), `unknown`,
+  `blocked`, `done`, `attested` or `out_of_scope`. An item its owner refused is
+  shown as `refused`, apart from one that has not run yet.
+- `REASON`: why it is in that state, or `-`.
+- `ROTATION`: for a rotation item, the rotation's state as the server read it
+  just now, or `-`.
+- `OWNER`: the owner function that acts on it.
+- `ATTESTABLE`: `yes` if you can attest it, otherwise `no`.
+
+With `-o json` the same fields appear as `owner_function` and `attestable`.
+When more items follow, `items` prints the `--after` value to continue with.
 
 ## Resume
 
@@ -103,10 +113,11 @@ An attestation is your statement that an open item was dealt with outside
 Hikyo, such as an upstream credential revoked at its provider or a consumer that
 adopted a new value. It is a statement, not a confirmation, and it records who
 made it. Only an item whose outcome Hikyo cannot observe can be attested: the
-item list marks it `attestable`, and the web offers **Attest** only there. Any
+item list shows `yes` under `ATTESTABLE`, and the web offers **Attest** only there. Any
 other item, including a blocked item and an enumeration marker, is refused with
 a conflict; have its owner resolve it or resume it. The account an incident was
-opened on cannot attest that incident's items.
+opened on cannot attest that incident's items. With `-o json`, `attest` prints
+`{"incident": …, "item": …, "outcome": "attested"}`.
 
 ## Close
 
