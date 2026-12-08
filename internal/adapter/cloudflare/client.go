@@ -178,21 +178,13 @@ func newClient(cfg ClientConfig, resolver netpolicy.Resolver, dialer netpolicy.D
 	if cfg.Deadline <= 0 || cfg.Deadline >= adapter.LeaseTime {
 		return nil, errors.New("cloudflare: request deadline must be positive and shorter than the provider-write lease")
 	}
-	publicDialer, err := netpolicy.NewPublicDialer(cfg.AllowedCIDRs, resolver, dialer)
+	httpClient, err := adapter.EgressHTTPClient("cloudflare", cfg.AllowedCIDRs, resolver, dialer, &tls.Config{MinVersion: tls.VersionTLS12}, cfg.Deadline, false)
 	if err != nil {
-		return nil, fmt.Errorf("cloudflare: egress policy: %w", err)
-	}
-	transport := &http.Transport{
-		Proxy:           nil,
-		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
-		DialContext:     publicDialer.DialContext,
+		return nil, err
 	}
 	return &Client{
 		origin: origin, token: cfg.Credential, now: func() time.Time { return time.Now().UTC() },
-		http: &http.Client{
-			Transport: transport, Timeout: cfg.Deadline,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("cloudflare: redirects are refused") },
-		},
+		http: httpClient,
 	}, nil
 }
 
@@ -210,12 +202,6 @@ type ResponseError struct{ Status int }
 func (e *ResponseError) Error() string {
 	return "cloudflare: provider refused request with status " + strconv.Itoa(e.Status)
 }
-
-type rateLimitError struct{ at time.Time }
-
-func (e *rateLimitError) Error() string      { return adapter.ErrRateLimited.Error() }
-func (e *rateLimitError) Unwrap() error      { return adapter.ErrRateLimited }
-func (e *rateLimitError) RetryAt() time.Time { return e.at }
 
 // retryDeadline reads Retry-After as nonnegative seconds capped at
 // adapter.RetryCap, or as an HTTP date. An absent or invalid header falls back
@@ -272,7 +258,7 @@ func (c *Client) do(ctx context.Context, op operation, path string, body any) (e
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
 		clear(raw)
-		return envelope{}, &rateLimitError{at: retryDeadline(resp.Header, c.now())}
+		return envelope{}, &adapter.RateLimitError{At: retryDeadline(resp.Header, c.now())}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		clear(raw)

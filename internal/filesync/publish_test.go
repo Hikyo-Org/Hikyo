@@ -133,13 +133,8 @@ func TestPublishCreatesLinkedGeneration(t *testing.T) {
 	if err != nil || st.Target != testTarget || st.Stamp != res.Stamp || !slices.Equal(st.Files, []string{"a.env", "b.json"}) {
 		t.Fatalf("state = %+v, %v", st, err)
 	}
-	ok, err := d.Verify(f.plan(file("a.env", "A=1\n"), file("b.json", "{}\n")))
-	if err != nil || !ok {
-		t.Fatalf("verify = %v %v", ok, err)
-	}
-	ok, err = d.Verify(f.plan(file("a.env", "A=2\n"), file("b.json", "{}\n")))
-	if err != nil || ok {
-		t.Fatalf("verify of different content = %v %v", ok, err)
+	if _, ok, err := d.Intact(f.keys, testTarget, f.pol, []string{"a.env", "b.json"}); err != nil || !ok {
+		t.Fatalf("intact = %v %v", ok, err)
 	}
 }
 

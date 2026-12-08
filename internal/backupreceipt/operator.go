@@ -138,7 +138,6 @@ type KeyTransition struct {
 func (t KeyTransition) Valid() bool                    { return t.valid }
 func (t KeyTransition) RequiresLocalRecovery() bool    { return t.statement.Mode == LocalBreakGlass }
 func (t KeyTransition) Digest() releaseidentity.Digest { return t.digest }
-func (t KeyTransition) NextOperator() PinnedOperator   { return t.next }
 
 // RotationSource separates the ledger's restore authority from the strongest
 // actual credential stamp, which can legitimately advance on ordinary rotation.

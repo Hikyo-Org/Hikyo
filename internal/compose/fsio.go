@@ -58,10 +58,3 @@ func atomicWriteEnv(path string, data []byte) error {
 		return nil
 	})
 }
-
-// atomicWrite is securefile.WriteAtomic: temp file in the same directory,
-// fsynced, renamed over path (the atomic commit), directory fsynced so the
-// rename is durable. perm is applied explicitly.
-func atomicWrite(path string, data []byte, perm os.FileMode) error {
-	return securefile.WriteAtomic(path, data, perm)
-}

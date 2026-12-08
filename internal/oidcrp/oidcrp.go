@@ -22,9 +22,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Hikyo-Org/hikyo/internal/federationhttp"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
+
+	"github.com/Hikyo-Org/hikyo/internal/federationhttp"
 )
 
 // allowedAlgs is the signature-algorithm allowlist. `none` is never in it, and
@@ -80,15 +81,6 @@ type Provider struct {
 	client       *http.Client
 	tokenClient  *http.Client
 	subjectTypes []string
-}
-
-// Discover reconstructs a provider via go-oidc NewProvider, which re-asserts
-// the byte-exact issuer against the discovery document (A20): every refresh
-// rebuilds from the document, never patches a cached endpoint set. The issuer
-// passed here is the byte-exact string; NewProvider returns IssuerMismatchError
-// when the document disagrees.
-func Discover(ctx context.Context, issuer string) (*Provider, error) {
-	return DiscoverWithPolicy(ctx, issuer, federationhttp.Policy{})
 }
 
 // DiscoverWithPolicy discovers an issuer, binding every network leg to the

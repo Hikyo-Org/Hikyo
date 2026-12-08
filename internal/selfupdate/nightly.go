@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/gofrs/flock"
+
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 	"github.com/Hikyo-Org/hikyo/internal/filedurability"
@@ -15,8 +17,8 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
+	"github.com/Hikyo-Org/hikyo/internal/upgradeassembly"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
-	"github.com/gofrs/flock"
 )
 
 // StagedNightly reports a verified manual-upgrade download on Linux, never
@@ -156,7 +158,7 @@ func (i *Installer) prepareNightly(ctx context.Context, status updatecheck.Statu
 		}
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return statErr
-	} else if err := publishNightlyDirectory(stage, destination); err != nil {
+	} else if err := upgradeassembly.PublishDirectory(stage, destination); err != nil {
 		return err
 	}
 	if err := filedurability.SyncDirectory(i.config.StateDir); err != nil {

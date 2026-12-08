@@ -154,9 +154,6 @@ func (d *Destination) Close() error {
 	return errors.Join(unlockDirectory(d.lock), genErr, d.root.Close())
 }
 
-// Dir is the destination path.
-func (d *Destination) Dir() string { return d.dir }
-
 // GenerationStamp is the keyed stamp over one complete publication: the
 // target, the policy and every (name, content) pair. Keyed, never a bare
 // digest, because it is a function of secret plaintext (compose ADR).
@@ -227,26 +224,6 @@ func (d *Destination) Current() (State, error) {
 	st.Stamp = stamp
 	st.Files, err = d.generationFiles(gen)
 	return st, err
-}
-
-// Verify reports whether every configured name resolves, through this
-// client's own link, to the current generation's file with the given content,
-// mode and ownership. It is the "destination intact" test that decides whether
-// a stored cursor may be presented.
-func (d *Destination) Verify(plan Plan) (bool, error) {
-	st, err := d.Current()
-	if err != nil || st.Generation == "" || st.Target != plan.Target {
-		return false, err
-	}
-	if !slices.Equal(st.Files, sortedNames(plan.Files)) {
-		return false, nil
-	}
-	for _, f := range plan.Files {
-		if ok, err := d.linkIsOurs(f.Name); err != nil || !ok {
-			return false, err
-		}
-	}
-	return d.generationMatches(st.Generation, plan)
 }
 
 // Intact re-derives the current generation's keyed stamp from the bytes on

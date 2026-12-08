@@ -22,6 +22,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sigstore/sigstore/pkg/signature"
+	"github.com/theupdateframework/go-tuf/v2/metadata"
+
 	"github.com/Hikyo-Org/hikyo/internal/backupreceipt"
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	hikyocrypto "github.com/Hikyo-Org/hikyo/internal/crypto"
@@ -40,8 +43,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
-	"github.com/sigstore/sigstore/pkg/signature"
-	"github.com/theupdateframework/go-tuf/v2/metadata"
 )
 
 // This composes the production TUF repository and maintenance engine with the
@@ -96,7 +97,7 @@ func TestSecurityMaintenanceAuthenticatedFeedAppliesPackagedRoute(t *testing.T) 
 			driver.route.Plan, driver.route.Instance = securityPlan, actual.InstanceID
 			feed, repository, catalog := securityProcessFeed(t, securityPlan.Target(), first)
 			stateDirectory := filepath.Join(securityIntegrationTemp(t), "coordinator")
-			state, err := securitymaintenance.NewStore(stateDirectory)
+			state, err := securitymaintenance.NewStoreOnVolume(stateDirectory, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -136,7 +137,7 @@ func TestSecurityMaintenanceAuthenticatedFeedAppliesPackagedRoute(t *testing.T) 
 				}
 				// Reopen the durable checker state as after coordinator death. The
 				// next scheduled check must not retry or restart the old executable.
-				reopened, readErr := securitymaintenance.NewStore(stateDirectory)
+				reopened, readErr := securitymaintenance.NewStoreOnVolume(stateDirectory, "")
 				if readErr != nil {
 					t.Fatal(readErr)
 				}

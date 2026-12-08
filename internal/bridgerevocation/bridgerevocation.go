@@ -29,12 +29,13 @@ import (
 
 	"encoding/json/v2"
 
+	"github.com/gofrs/flock"
+	"golang.org/x/net/http/httpproxy"
+
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
-	"github.com/gofrs/flock"
-	"golang.org/x/net/http/httpproxy"
 )
 
 // DefaultURL is the pinned list location: the two assets (".json" and
@@ -114,14 +115,6 @@ type Fetcher interface {
 type HTTPFetcher struct {
 	BaseURL string
 	Client  *http.Client
-}
-
-// NewHTTPFetcher refuses anything but an https URL and follows redirects only to
-// GitHub's release asset hosts. It honors the proxy environment (HTTPS_PROXY): the
-// request carries no credentials, a proxy-only host would otherwise see the endpoint as
-// unreachable, and the signed content, not the path, is the authority.
-func NewHTTPFetcher(base string) (HTTPFetcher, error) {
-	return NewHTTPFetcherWithProxy(base, http.ProxyFromEnvironment)
 }
 
 // ProxyFrom resolves a proxy the way net/http does for the process environment, from the
@@ -427,13 +420,6 @@ func (c Checker) newest(snapshot releasetrust.Snapshot, result Result, unreachab
 		result.Sequence, result.Revoked = st.known.Sequence(), st.known.Revoked()
 	}
 	return result, c.record(result)
-}
-
-// Revoked adapts Check to the gate's hook: the revoked digests, or the error
-// that refuses the bridge.
-func (c Checker) Revoked(ctx context.Context, snapshot releasetrust.Snapshot) ([]releaseidentity.Digest, error) {
-	result, err := c.Check(ctx, snapshot)
-	return result.Revoked, err
 }
 
 // ErrUnusableState marks stored revocation state that cannot be relied on: it exists but
@@ -781,19 +767,6 @@ func writeAtomic(path string, raw []byte) error {
 	}
 	defer func() { _ = directory.Close() }()
 	return directory.Sync()
-}
-
-// LastCheck returns the recorded outcome of the previous check, for logs.
-func LastCheck(directory string) (Outcome, int64, string, error) {
-	raw, err := os.ReadFile(filepath.Join(directory, checkFile))
-	if err != nil {
-		return "", 0, "", err
-	}
-	var record checkRecord
-	if err := definitions.DecodeStrict(raw, &record); err != nil {
-		return "", 0, "", err
-	}
-	return record.Outcome, record.Sequence, record.At, nil
 }
 
 // Contains reports whether any used bridge digest is revoked.

@@ -182,7 +182,7 @@ func automaticProcessRoute(t *testing.T, source upgradeDrillFixture) (automaticR
 		}
 		automaticProcessPut(t, filepath.Join(payloads, "release-manifest.json"), material.Manifest)
 		automaticProcessPut(t, filepath.Join(payloads, "release-manifest.sigstore.json"), material.Bundle)
-		release, err := upgradebundle.CopyNightlyRelease(t.Context(), payloads, filepath.Join(directory, "releases"), f.Snapshot(t))
+		release, err := upgradebundle.CopyNightlyPlatformRelease(t.Context(), payloads, filepath.Join(directory, "releases"), f.Snapshot(t), "")
 		if err != nil {
 			t.Fatal(err)
 		}

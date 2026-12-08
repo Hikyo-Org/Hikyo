@@ -9,13 +9,14 @@ import (
 	"encoding/json/v2"
 	"time"
 
-	"github.com/Hikyo-Org/hikyo/internal/domain"
-	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes"
+
+	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
 const commandKey = "command.json"
@@ -170,13 +171,6 @@ func SignCommand(ctx context.Context, signer crypto.Signer, command Command) (Si
 		return SignedCommand{}, ErrUnavailable
 	}
 	return SignedCommand{Command: command, Signature: sig}, nil
-}
-
-// VerifySignedCommand authenticates a persisted command against enrollment.
-// TTL is enforced at first acceptance; fresh submits need fresh source proofs.
-// It holds only an Ed25519 key, so it accepts only the compatibility profile.
-func VerifySignedCommand(signed SignedCommand, e Enrollment, public ed25519.PublicKey) bool {
-	return verifyCommand(signed, e, PublicKeys{Ed25519: public})
 }
 
 // VerifySignedCommandKeys authenticates a persisted command under the

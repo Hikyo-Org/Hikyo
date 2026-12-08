@@ -27,12 +27,6 @@ type Controller struct {
 	now        func() time.Time
 }
 
-// NewController builds a compatibility-profile controller from one Ed25519 key.
-// An enrollment carrying an Authority needs NewControllerKeys.
-func NewController(client kubernetes.Interface, e Enrollment, public ed25519.PublicKey) (*Controller, error) {
-	return NewControllerKeys(client, e, PublicKeys{Ed25519: public})
-}
-
 // NewControllerKeys refuses keys that are not exactly the enrolled ones, so a
 // swapped or extra key never becomes acceptable.
 func NewControllerKeys(client kubernetes.Interface, e Enrollment, keys PublicKeys) (*Controller, error) {

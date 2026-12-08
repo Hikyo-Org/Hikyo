@@ -13,13 +13,14 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Hikyo-Org/hikyo/internal/filedurability"
-	"github.com/Hikyo-Org/hikyo/internal/securefile"
 	"github.com/gofrs/flock"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 	"github.com/theupdateframework/go-tuf/v2/metadata/trustedmetadata"
+
+	"github.com/Hikyo-Org/hikyo/internal/filedurability"
+	"github.com/Hikyo-Org/hikyo/internal/securefile"
 )
 
 // RoleKeys contains public authorization only. Private keys remain with their
@@ -425,17 +426,6 @@ func validateRoot(root *metadata.Metadata[metadata.RootType]) error {
 		}
 	}
 	return nil
-}
-
-func (p *Publication) Files() map[string][]byte {
-	if p == nil {
-		return nil
-	}
-	files := make(map[string][]byte, len(p.files))
-	for name, raw := range p.files {
-		files[name] = slices.Clone(raw)
-	}
-	return files
 }
 
 // Write stages immutable targets and versioned metadata before atomically

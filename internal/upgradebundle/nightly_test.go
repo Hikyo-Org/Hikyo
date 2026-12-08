@@ -73,7 +73,7 @@ func TestNightlyOfflineBundleAuthenticatesActualClosedPayloadDirectory(t *testin
 				if err := os.RemoveAll(filepath.Join(directory, "releases")); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := CopyNightlyRelease(t.Context(), flat, filepath.Join(directory, "releases"), snapshot); err != nil {
+				if _, err := CopyNightlyPlatformRelease(t.Context(), flat, filepath.Join(directory, "releases"), snapshot, ""); err != nil {
 					t.Fatal(err)
 				}
 				for name := range nightly.Artifacts {
@@ -254,7 +254,8 @@ func TestNightlyOfflineBundleAuthenticatesActualClosedPayloadDirectory(t *testin
 			for name, c := range cases {
 				lookup := func() ([]releaseidentity.Digest, error) {
 					checker := bridgerevocation.Checker{Mode: bridgerevocation.Online, Fetcher: c.fetcher, Directory: t.TempDir()}
-					return checker.Revoked(t.Context(), bundle.Snapshot())
+					result, err := checker.Check(t.Context(), bundle.Snapshot())
+					return result.Revoked, err
 				}
 				_, err := bundle.WithBridgeRevocations(lookup).Plan(source, node.Identity())
 				if (c.want == "") != (err == nil) || (c.want != "" && !strings.Contains(err.Error(), c.want)) {
@@ -264,7 +265,8 @@ func TestNightlyOfflineBundleAuthenticatesActualClosedPayloadDirectory(t *testin
 			// With the list absent, expiry is the only limit: past not_after there is no route.
 			expired := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) {
 				checker := bridgerevocation.Checker{Mode: bridgerevocation.Online, Fetcher: unreachable(errors.New("status 404")), Directory: t.TempDir()}
-				return checker.Revoked(t.Context(), bundle.Snapshot())
+				result, err := checker.Check(t.Context(), bundle.Snapshot())
+				return result.Revoked, err
 			}).WithClock(func() time.Time { return time.Now().Add(48 * time.Hour) })
 			if _, err := expired.Plan(source, node.Identity()); err == nil || !strings.Contains(err.Error(), "no authenticated upgrade route") {
 				t.Fatalf("an expired legacy bridge must have no route even with the list absent: %v", err)

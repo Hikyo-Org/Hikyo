@@ -141,14 +141,6 @@ func (p Policy) windowEnd(now time.Time) time.Time {
 	return start.Add(time.Duration(p.WindowDurationMinutes) * time.Minute)
 }
 
-// Select chooses the newest nonwithdrawn target covering every applicable
-// advisory at the configured severity, or failing that the one fixing the most,
-// because a remaining unfixed advisory must not hold back a critical fix.
-// Artifact and route verification remain mandatory in the driver.
-func Select(c Catalog, installed releaseidentity.Identity, platform string, p Policy, now time.Time) (Decision, error) {
-	return selectForDelivery(c, installed, "", platform, p, now, false)
-}
-
 func selectForDelivery(c Catalog, installed releaseidentity.Identity, instance, platform string, p Policy, now time.Time, image bool) (Decision, error) {
 	var decision Decision
 	if err := c.Validate(now); err != nil {

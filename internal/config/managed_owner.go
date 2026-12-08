@@ -83,16 +83,6 @@ func ApplyManagedOwnerValues(base *Config, values map[string]string) (*Config, e
 	return applyManagedOwnerValues(base, values, true)
 }
 
-// ValidateManagedOwnerValues checks syntax and cross-owner dependencies without
-// claiming a node can activate the configuration. Listener trust, development
-// origin permission and backup destination checks require ApplyManagedOwnerValues
-// with the actual node. Cryptographic policy and capacity checks belong to their
-// owning runtime components; config remains a parsing-only leaf package.
-func ValidateManagedOwnerValues(values map[string]string) error {
-	_, err := applyManagedOwnerValues(&Config{}, values, false)
-	return err
-}
-
 // ManagedOwnerPolicy contains parsed inputs for the runtime cryptographic policy
 // validators. It has no bootstrap context and cannot construct an application.
 type ManagedOwnerPolicy struct {
