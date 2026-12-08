@@ -58,11 +58,56 @@
 
 ## Quick start
 
-> [!TIP]
-> To install a published release instead, follow the
-> [installation guide](https://hikyo.app/docs/installation/).
+### Try a published release
 
-Build and run a local evaluation server. Requires Go 1.27.4+, Node.js 26.12.1
+On macOS, install the latest stable release with Homebrew:
+
+```bash
+brew install --cask hikyo-org/tap/hikyo
+```
+
+Homebrew checks the download against the cask's SHA-256, not against Hikyo's
+signing root. On Linux and Windows, or when you need that guarantee, use the
+[stable downloads and verification](https://hikyo.app/docs/installation/#stable-downloads).
+
+Start a local evaluation server on macOS or Linux:
+
+```bash
+mkdir -m 700 .hikyo-runtime
+hikyo server --dev --cli-socket "$PWD/.hikyo-runtime/hikyo.sock"
+```
+
+In another terminal, from the same directory, create the first administrator.
+`hikyo account establish-credential` asks you to record trust in the local
+socket, then for the printed single-use authority and a new password of at least
+12 characters:
+
+```bash
+hikyo admin --dev create --username admin --output-file ./hikyo-admin-authority
+cat ./hikyo-admin-authority
+hikyo account establish-credential --instance http://localhost:8080 --as admin \
+  --socket "$PWD/.hikyo-runtime/hikyo.sock"
+rm ./hikyo-admin-authority
+```
+
+Sign in at <http://localhost:8080/login>, or log in from the CLI over the same-user socket:
+
+```bash
+hikyo login http://localhost:8080 --local --as admin \
+  --socket "$PWD/.hikyo-runtime/hikyo.sock"
+```
+
+Then continue with [Getting started](https://hikyo.app/docs/getting-started/) and
+[Your first project](https://hikyo.app/docs/first-project/).
+
+> [!NOTE]
+> `--dev` is loopback-only and creates `hikyo-dev.db` plus a permission-`0600`
+> root key in the current directory. WebAuthn needs a hostname origin, so use
+> `localhost`, not an IP.
+
+### Build from source
+
+Requires Go 1.27.4+, Node.js 26.12.1
 ([`.nvmrc`](./.nvmrc)), Corepack 0.35.0 and pnpm 12.21.0.
 
 ```bash
@@ -75,36 +120,12 @@ pnpm --dir clients/ts install --frozen-lockfile
 pnpm --dir web install --frozen-lockfile
 pnpm --dir web build
 go build -tags ui -o ./bin/hikyo ./cmd/hikyo
-
-mkdir -m 700 .hikyo-runtime
-./bin/hikyo server --dev --cli-socket "$PWD/.hikyo-runtime/hikyo.sock"
 ```
 
-In another terminal, from the same directory, create the first administrator.
-Paste the printed single-use authority at the prompt and choose a password:
-
-```bash
-./bin/hikyo admin --dev create --username admin --output-file ./hikyo-admin-authority
-cat ./hikyo-admin-authority
-./bin/hikyo account establish-credential --instance http://localhost:8080 --as admin \
-  --socket "$PWD/.hikyo-runtime/hikyo.sock"
-rm ./hikyo-admin-authority
-```
-
-Sign in at <http://localhost:8080/login>, or log in from the CLI over the same-user socket:
-
-```bash
-./bin/hikyo login http://localhost:8080 --local --as admin \
-  --socket "$PWD/.hikyo-runtime/hikyo.sock"
-```
-
-Then continue with [Getting started](https://hikyo.app/docs/getting-started/) and
-[Your first project](https://hikyo.app/docs/first-project/).
+Then run the evaluation commands above with `./bin/hikyo` in place of `hikyo`.
 
 > [!NOTE]
-> `--dev` is loopback-only and creates `hikyo-dev.db` plus a permission-`0600`
-> root key in the current directory. Without `-tags ui`, `go build` produces an
-> API-only binary. WebAuthn needs a hostname origin, so use `localhost`, not an IP.
+> Without `-tags ui`, `go build` produces an API-only binary.
 
 ## Run in production
 

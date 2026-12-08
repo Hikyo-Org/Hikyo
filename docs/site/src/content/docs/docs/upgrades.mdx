@@ -7,6 +7,27 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
+## PostgreSQL 18 and GitHub federation upgrade notes
+
+These apply when upgrading from 1.1.x to a release that includes the PostgreSQL
+18 requirement and the stricter GitHub Actions federation bindings. Both are
+breaking changes.
+
+- When Hikyo's own datastore is PostgreSQL, it requires PostgreSQL 18 or later
+  and refuses an older server before it migrates, serves, restores or writes
+  anything. SQLite instances are not affected, and neither are the databases
+  Hikyo issues or rotates credentials for. Move PostgreSQL first, or restore into a new PostgreSQL 18 server.
+  See [PostgreSQL boundary](/docs/self-hosting/#postgresql-boundary).
+- A new GitHub Actions binding must also pin `ref_protected`,
+  `runner_environment` and `job_workflow_ref`, and every required pin must be a
+  JSON string. Update scripts that create bindings.
+- GitHub bindings created with the web GitHub preset before this change pinned
+  repository ids as numbers and never matched a real token. Recreate them as
+  replacements.
+- Existing bindings are not re-checked. Replace a working binding that lacks the
+  three new pins to narrow which runs receive its credentials. See
+  [OIDC federation](/docs/machine-identities/#oidc-federation).
+
 ## Shorter session lifetimes upgrade notes
 
 | Credential | Before | After |
