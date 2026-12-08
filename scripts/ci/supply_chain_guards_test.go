@@ -459,3 +459,30 @@ func TestSupplyChainTextOnlySourcesDoNotWidenTheTrigger(t *testing.T) {
 		}
 	}
 }
+
+// A script that points script_dir at a fixture (ceremony_test.sh does) stops
+// naming real files through it until it assigns its own directory again, and a
+// dirname with a trailing path maps to that path, not to the bare directory.
+func TestSupplyChainDerivationFollowsReassignmentAndSuffixes(t *testing.T) {
+	run := map[string]string{"Fixture": "./tools/run.sh"}
+	repo := newSupplyChainRepo(map[string]string{
+		"tools/run.sh": "script_dir=$(CDPATH='' cd -- \"$(dirname \"$0\")\" && pwd)\n" +
+			"cp \"$script_dir/a.sh\" x\n" +
+			"script_dir=$fixture_dir/repo/scripts/release\n" +
+			"cat >\"$script_dir/gone.sh\" <<'SH'\nSH\n" +
+			"script_dir=$(dirname \"$0\")\n" +
+			"\"$script_dir/b.sh\"\n" +
+			"libs=$(dirname \"$0\")/../lib\n\"$libs/c.sh\"\n" +
+			"helper=$(dirname \"$0\")/a.sh\n\"$helper/gone.sh\"\n",
+		"tools/a.sh": "", "tools/b.sh": "", "lib/c.sh": "",
+	})
+	inputs, err := supplyChainInputs(repo, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"tools/a.sh", "tools/b.sh", "lib/c.sh"} {
+		if _, ok := inputs[want]; !ok {
+			t.Errorf("derivation dropped %s: %v", want, inputs)
+		}
+	}
+}

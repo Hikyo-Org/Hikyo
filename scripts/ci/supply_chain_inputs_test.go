@@ -111,8 +111,8 @@ var (
 	// `var=...` at the start of a line, and a `$var/path` or `${var}/path` reference.
 	supplyChainAssign = regexp.MustCompile(`(?m)^\s*(?:local\s+|export\s+|readonly\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$`)
 	supplyChainVarRef = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?/([A-Za-z0-9_.@/+-]+)`)
-	// The script's own directory, optionally climbed with /.. segments.
-	supplyChainSelfDir = regexp.MustCompile(`\$\(dirname (?:-- )?"\$(?:0|\{BASH_SOURCE\[0\]\})"\)((?:/\.\.)*)|\$\{(?:0|BASH_SOURCE\[0\])%/\*\}((?:/\.\.)*)`)
+	// The script's own directory plus an optional relative path (/.. climbs).
+	supplyChainSelfDir = regexp.MustCompile(`\$\(dirname (?:-- )?"\$(?:0|\{BASH_SOURCE\[0\]\})"\)((?:/[A-Za-z0-9_.@+-]+)*)|\$\{(?:0|BASH_SOURCE\[0\])%/\*\}((?:/[A-Za-z0-9_.@+-]+)*)`)
 	// An earlier directory variable climbed with /.. segments.
 	supplyChainVarDir = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?((?:/\.\.)*)["\s]`)
 	// A whole value that is an earlier directory variable plus a relative path.
@@ -178,27 +178,47 @@ func pyRefs(file, content string) (refs []string) {
 	return refs
 }
 
-// scriptDirs maps each variable a script assigns to its own directory or to the
-// repository root (git rev-parse --show-toplevel) to that directory.
-func scriptDirs(file, content string) map[string]string {
-	dirs := map[string]string{}
-	for _, m := range supplyChainAssign.FindAllStringSubmatch(content, -1) {
-		name, rhs := m[1], m[2]+" "
-		if g := supplyChainSelfDir.FindStringSubmatch(rhs); g != nil {
-			dirs[name] = path.Join(path.Dir(file), g[1]+g[2])
-		} else if strings.Contains(rhs, "git rev-parse --show-toplevel") {
-			dirs[name] = "."
-		} else if g := supplyChainVarJoin.FindStringSubmatch(rhs); g != nil {
-			if base, ok := dirs[g[1]]; ok {
-				dirs[name] = path.Join(base, g[2])
-			}
-		} else if g := supplyChainVarDir.FindStringSubmatch(rhs); g != nil && strings.Contains(rhs, "pwd") {
-			if base, ok := dirs[g[1]]; ok {
-				dirs[name] = path.Join(base, g[2])
+// scriptDirs follows each assignment of a variable in order: to the script's own
+// directory or the repository root (git rev-parse --show-toplevel), or to
+// something else, which stops it resolving until a later self-directory
+// assignment. The returned lookup gives the directory at a byte offset.
+func (r supplyChainRepo) scriptDirs(file, content string) func(name string, at int) (string, bool) {
+	type event struct {
+		at  int
+		dir string // "" once reassigned to something that is not a directory of the repository
+	}
+	events := map[string][]event{}
+	lookup := func(name string, at int) (string, bool) {
+		var dir string
+		for _, e := range events[name] {
+			if e.at < at {
+				dir = e.dir
 			}
 		}
+		return dir, dir != ""
 	}
-	return dirs
+	for _, loc := range supplyChainAssign.FindAllStringSubmatchIndex(content, -1) {
+		name, rhs := content[loc[2]:loc[3]], content[loc[4]:loc[5]]+" "
+		dir := ""
+		if g := supplyChainSelfDir.FindStringSubmatch(rhs); g != nil {
+			dir = path.Join(path.Dir(file), g[1]+g[2])
+		} else if strings.Contains(rhs, "git rev-parse --show-toplevel") {
+			dir = "."
+		} else if g := supplyChainVarJoin.FindStringSubmatch(rhs); g != nil {
+			if base, ok := lookup(g[1], loc[0]); ok {
+				dir = path.Join(base, g[2])
+			}
+		} else if g := supplyChainVarDir.FindStringSubmatch(rhs); g != nil && strings.Contains(rhs, "pwd") {
+			if base, ok := lookup(g[1], loc[0]); ok {
+				dir = path.Join(base, g[2])
+			}
+		}
+		if _, isFile := r.files[dir]; isFile {
+			dir = "" // a trailing file path (x=$(dirname "$0")/x.sh) is not a directory
+		}
+		events[name] = append(events[name], event{loc[0], dir})
+	}
+	return lookup
 }
 
 // varRefs returns the tracked paths a code file names through its own directory
@@ -217,10 +237,11 @@ func (r supplyChainRepo) varRefs(file, content string) ([]string, error) {
 		}
 		return refs, nil
 	}
-	dirs := scriptDirs(file, content)
+	dirOf := r.scriptDirs(file, content)
 	var refs []string
-	for _, m := range supplyChainVarRef.FindAllStringSubmatch(content, -1) {
-		base, ok := dirs[m[1]]
+	for _, loc := range supplyChainVarRef.FindAllStringSubmatchIndex(content, -1) {
+		m := []string{content[loc[0]:loc[1]], content[loc[2]:loc[3]], content[loc[4]:loc[5]]}
+		base, ok := dirOf(m[1], loc[0])
 		if !ok {
 			continue
 		}
