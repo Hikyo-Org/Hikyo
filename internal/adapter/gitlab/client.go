@@ -263,11 +263,8 @@ func (c *Client) rateDeadline(status int, header http.Header, now time.Time) (ti
 	defer c.rateMu.Unlock()
 	if raw := header.Get("Retry-After"); raw != "" {
 		c.rateTries = 0
-		if seconds, err := strconv.Atoi(raw); err == nil && seconds >= 0 {
-			return now.Add(time.Duration(min(seconds, int(adapter.RetryCap/time.Second))) * time.Second), true
-		}
-		if at, err := http.ParseTime(raw); err == nil {
-			return at.UTC(), true
+		if at, ok := adapter.RetryAfter(raw, now); ok {
+			return at, true
 		}
 	}
 	if seconds, err := strconv.ParseInt(header.Get("RateLimit-Reset"), 10, 64); err == nil && seconds > 0 {

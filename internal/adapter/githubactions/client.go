@@ -348,11 +348,8 @@ func (c *Client) rateDeadline(status int, header http.Header, now time.Time) (ti
 	}
 	if raw := header.Get("Retry-After"); raw != "" {
 		c.resetHeaderlessRateAttempts()
-		if seconds, err := strconv.Atoi(raw); err == nil && seconds >= 0 {
-			return now.Add(time.Duration(seconds) * time.Second), true
-		}
-		if at, err := http.ParseTime(raw); err == nil {
-			return at.UTC(), true
+		if at, ok := adapter.RetryAfter(raw, now); ok {
+			return at, true
 		}
 	}
 	if header.Get("X-Ratelimit-Remaining") == "0" {
