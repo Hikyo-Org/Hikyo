@@ -263,8 +263,10 @@ fourth (the headroom delete, below), which is what makes survival independent of
    * Cap: only the deletes that run under the 100-a-run cap are credited against the deficit. A deficit they
      leave uncovered (protected entries, or more victims than the cap) is a `::warning::` with its bytes on
      stderr, never a failure.
-   * **Where it runs.** `actions: write` never sits in a job that runs repository code (a security review
-     finding on the first version, which put the step in the seed jobs next to `go run` and `go test`).
+   * **Where it runs.** `actions: write` never sits in a job that builds, tests or runs PR code (a security
+     review finding on the first version, which put the step in the seed jobs next to `go run` and `go test`).
+     The only repository files a write-capable job runs are `scripts/ci/export-runner-cache-abi.sh` and
+     `scripts/ci/cache-prune.sh`, from its checkout of trusted main.
      The race and lint seed workflows each get a `headroom` job before `seed` (`needs: headroom`):
      `contents: read` plus `actions: write`, a checkout of the immutable main commit without
      credentials, the runner ABI step and the script, nothing else; `seed` keeps the read-only token and
@@ -272,8 +274,8 @@ fourth (the headroom delete, below), which is what makes survival independent of
      waits on its success. It makes one script call: for the race,
      feedback and module lanes together (race; two calls would each judge their own save against room the
      other still needs, and overshoot together by up to the smaller one), or for the lint driver lane (lint, with
-     `HEADROOM_SKIP_KEY` set to the exact key the seed is about to look up: on an exact main hit no save follows and
-     the script deletes nothing). The lint seed saves under the generation (ISO week) its headroom job selected and
+     `HEADROOM_SKIP_KEY` set to the exact key the seed is about to look up: on an exact main hit no save follows, so the
+     script frees no extra room for it; it still deletes the superseded and idle entries, as the hourly prune does). The lint seed saves under the generation (ISO week) its headroom job selected and
      published as a job output; it computes its own only when that output is empty, so a week rollover between the
      two jobs cannot split them, and an empty output never fails or skips the seed. The weekly `ci-main`
      writers are jobs of `ci.yml`, which runs pull-request code, so none of them can hold the token;
@@ -320,8 +322,11 @@ fourth (the headroom delete, below), which is what makes survival independent of
      conservative extra deletion (the model includes it). The stores' keys carry the Node ABI, which needs
      Node and so repository tooling the job must not run, so the second step's skip keys end in the
      lockfile hash and leave the ABI as a star (the script matches one `*` as a start and an end, and skips
-     only when every key hits a main entry). Residual: a Node ABI bump alone, with no lockfile change, is
-     not seen by that skip and sizes the stores (conservative, 0.41 GB). The model asserts that a lockfile
+     only when every key hits a main entry). The star is safe because the ABI cannot change while the hash stays
+     the same: its Node part is fixed by `.nvmrc` (an exact version) and its pnpm part by `web/package.json`'s
+     `packageManager` (`install-corepack.sh` installs that version, refuses mismatched pins and checks
+     `pnpm --version`), and both files are in the hash. If that ever broke, the star would match the old-ABI
+     entries and the save would go unsized, not conservatively sized; `TestCIMainHeadroomWorkflow` pins the hash inputs. The model asserts that a lockfile
      change on the same day as go.sum loses no newest seed at either limit (sampled by default, every minute in the full sweep).
    * Margin 0.25 GB = 250,000,000 bytes (budget 9,750,000,000 bytes, decimal). It is about 18 MB below the
      largest single CodeQL overlay (0.268 GB), so it does not by itself cover one concurrent overlay save when
@@ -331,9 +336,10 @@ fourth (the headroom delete, below), which is what makes survival independent of
    * Incoming size: the sum, over the lanes named, of the size of the newest main entry of that lane
      (compressed archive bytes, which is what the new generation will be about the size of). `du` is not
      used: the headroom job has no build cache, and `du` of the uncompressed tree overestimates the
-     archive by about 2 to 3 times, which would delete live entries every day. A lane with no entry
-     contributes nothing, because a lane with no main entry has already been evicted and the room is
-     there. A lane prefix names the lane without the runner image or the ABI (`go-race-v2-<os>-<arch>-`):
+     archive by about 2 to 3 times, which would delete live entries every day. A lane with no main entry
+     contributes nothing and no warning: its next save is not reserved, and the room its eviction freed may
+     already be taken by other saves, so the stated headroom does not cover that lane's recovery (an estimate
+     and a warning are tracked in #1730). A lane prefix names the lane without the runner image or the ABI (`go-race-v2-<os>-<arch>-`):
      a prefix that named the image (`...-ubuntu26-`) would match no entry on the first run after an image
      bump, whose entries carry the old image, so the lane would look empty and the save would be sized as
      nothing; the exact-key skip, which must match, keeps the image. A test runs the script on entries of
