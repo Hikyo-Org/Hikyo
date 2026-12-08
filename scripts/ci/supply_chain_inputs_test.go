@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -114,6 +115,65 @@ var (
 	supplyChainVarJoin = regexp.MustCompile(`^"?\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?((?:/[A-Za-z0-9_.@+-]+)*)"?\s*$`)
 )
 
+var (
+	// Path(__file__)[.resolve()] followed by .parent, .parents[N] or .with_name("x"),
+	// then joined string literals with `/` or .joinpath(...).
+	pyBase    = `Path\(__file__\)(?:\.resolve\(\))?(?:\.parents\[(\d+)\]|(\.parent\b)|\.with_name\(\s*["']([^"']+)["']\s*\))`
+	pyJoin    = `((?:\s*/\s*["'][^"']+["'])*)(?:\.joinpath\(([^)]*)\))?`
+	pyExpr    = regexp.MustCompile(pyBase + pyJoin)
+	pyAssign  = regexp.MustCompile(`(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*` + pyBase + pyJoin)
+	pyLiteral = regexp.MustCompile(`["']([^"']+)["']`)
+)
+
+// pyResolve evaluates one pyBase+pyJoin match (groups from i) for a file to a
+// path and whether it names a directory (no with_name) and has a join.
+func pyResolve(file string, m []string, i int) (p string, joined bool) {
+	switch {
+	case m[i+2] != "":
+		p = path.Join(path.Dir(file), m[i+2])
+	case m[i+1] != "":
+		p = path.Dir(file)
+	default:
+		n, _ := strconv.Atoi(m[i])
+		p = path.Dir(file)
+		for ; n > 0; n-- {
+			p = path.Dir(p)
+		}
+	}
+	for _, lit := range pyLiteral.FindAllStringSubmatch(m[i+3]+m[i+4], -1) {
+		p, joined = path.Join(p, lit[1]), true
+	}
+	return p, joined || m[i+2] != ""
+}
+
+// pyRefs returns the paths a Python file names relative to __file__, directly
+// or through a variable assigned from such an expression.
+func pyRefs(file, content string) (refs []string) {
+	vars := map[string]string{}
+	for _, m := range pyAssign.FindAllStringSubmatch(content, -1) {
+		if m[4] == "" { // with_name names a file, not a directory
+			p, _ := pyResolve(file, m, 2)
+			vars[m[1]] = p
+		}
+	}
+	for _, m := range pyExpr.FindAllStringSubmatch(content, -1) {
+		if p, joined := pyResolve(file, m, 1); joined {
+			refs = append(refs, p)
+		}
+	}
+	for name, base := range vars {
+		use := regexp.MustCompile(`\b` + name + `((?:\s*/\s*["'][^"']+["'])+)`)
+		for _, m := range use.FindAllStringSubmatch(content, -1) {
+			p := base
+			for _, lit := range pyLiteral.FindAllStringSubmatch(m[1], -1) {
+				p = path.Join(p, lit[1])
+			}
+			refs = append(refs, p)
+		}
+	}
+	return refs
+}
+
 // scriptDirs maps each variable a script assigns to its own directory or to the
 // repository root (git rev-parse --show-toplevel) to that directory.
 func scriptDirs(file, content string) map[string]string {
@@ -142,6 +202,17 @@ func scriptDirs(file, content string) map[string]string {
 // names a code file is an error, not a skip; variables the script does not
 // assign that way (temporary and fixture directories) are not references.
 func (r supplyChainRepo) varRefs(file, content string) ([]string, error) {
+	if path.Ext(file) == ".py" {
+		var refs []string
+		for _, p := range pyRefs(file, content) {
+			if _, ok := r.files[p]; ok || r.isDir(p) {
+				refs = append(refs, p)
+			} else if isCode(p) {
+				return nil, fmt.Errorf("%s names %s relative to __file__, which resolves to no tracked file", file, p)
+			}
+		}
+		return refs, nil
+	}
 	dirs := scriptDirs(file, content)
 	var refs []string
 	for _, m := range supplyChainVarRef.FindAllStringSubmatch(content, -1) {

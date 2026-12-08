@@ -405,3 +405,38 @@ func TestSupplyChainDerivationResolvesSelfDirVariables(t *testing.T) {
 		t.Errorf("a variable the script does not assign to its own directory is not a file reference: %v", err)
 	}
 }
+
+// A consumed Python file names repository files relative to __file__; those are
+// inputs too, and an unresolvable code reference fails like it does in shell.
+func TestSupplyChainDerivationResolvesPythonSelfDirReferences(t *testing.T) {
+	run := map[string]string{"Fixture": "python3 -m unittest discover -s tools/suite"}
+	repo := newSupplyChainRepo(map[string]string{
+		"tools/suite/test_a.py": "from pathlib import Path\n" +
+			"ROOT = Path(__file__).parents[1]\n" +
+			"a = ROOT / \"check.py\"\n" +
+			"b = Path(__file__).with_name(\"sibling.py\")\n" +
+			"c = Path(__file__).resolve().parent.joinpath(\"data\", \"d.sh\")\n" +
+			"d = Path(__file__).resolve().parents[2] / 'cfg' / 'e.sh'\n" +
+			"text = Path(__file__).read_bytes()\n",
+		"tools/check.py": "", "tools/suite/sibling.py": "", "tools/suite/data/d.sh": "", "cfg/e.sh": "",
+	})
+	inputs, err := supplyChainInputs(repo, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"tools/check.py", "tools/suite/sibling.py", "tools/suite/data/d.sh", "cfg/e.sh"} {
+		if _, ok := inputs[want]; !ok {
+			t.Errorf("derivation dropped %s: %v", want, inputs)
+		}
+	}
+	if _, ok := inputs["tools"]; ok {
+		t.Errorf("a bare directory expression became an input: %v", inputs)
+	}
+	missing := newSupplyChainRepo(map[string]string{
+		"tools/suite/test_a.py": "ROOT = Path(__file__).parents[1]\nx = ROOT / \"gone.py\"\n",
+	})
+	_, err = supplyChainInputs(missing, run)
+	if err == nil || !strings.Contains(err.Error(), "tools/suite/test_a.py") || !strings.Contains(err.Error(), "gone.py") {
+		t.Errorf("an unresolvable Python reference must fail naming file and path, got %v", err)
+	}
+}

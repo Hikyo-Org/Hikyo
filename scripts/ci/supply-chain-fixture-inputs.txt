@@ -120,6 +120,7 @@ scripts/ci/check-codeql-default-setup_test.sh
 scripts/ci/check-commit-signatures.sh
 scripts/ci/check-commit-signatures_test.sh
 scripts/ci/check-config-rollout-chart.py
+scripts/ci/check-config-rollout-kind.py
 scripts/ci/check-dco.sh
 scripts/ci/check-dco_test.sh
 scripts/ci/check-desktop-deps.sh
