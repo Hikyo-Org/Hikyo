@@ -221,15 +221,8 @@ func (e *rateLimitError) RetryAt() time.Time { return e.at }
 // adapter.RetryCap, or as an HTTP date. An absent or invalid header falls back
 // to five minutes from now; HTTP dates are returned without clamping.
 func retryDeadline(header http.Header, now time.Time) time.Time {
-	if raw := header.Get("Retry-After"); raw != "" {
-		if seconds, err := strconv.Atoi(raw); err == nil && seconds >= 0 {
-			// Clamp before converting: a huge value would overflow Duration
-			// and land in the past. The outbox caps the deadline again.
-			return now.Add(time.Duration(min(seconds, int(adapter.RetryCap/time.Second))) * time.Second)
-		}
-		if at, err := http.ParseTime(raw); err == nil {
-			return at.UTC()
-		}
+	if at, ok := adapter.RetryAfter(header.Get("Retry-After"), now); ok {
+		return at
 	}
 	return now.Add(defaultRateBackoff)
 }
