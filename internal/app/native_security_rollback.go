@@ -265,7 +265,7 @@ func (r nativeRollback) run(ctx context.Context) (served, snapshotRestored bool,
 // restartTarget starts a target again that passed its final gate in the moment before the stop, and finishes
 // its journal as the update would have. The caller removes the source record. Any failure leaves the service fenced and the journal as it was.
 func (r nativeRollback) restartTarget(ctx context.Context, c hostupgrade.Config, journal *automaticJournal, state upgrade.State) (err error) {
-	target, err := r.verifySource(ctx, nativeSecurityInstallation{Host: r.host, Database: r.database, SourceBundle: journal.Runtime.BundleDirectory, SourceCache: filepath.Join(c.StateDirectory, "downloads")}, state)
+	target, err := r.verifySource(ctx, nativeSecurityInstallation{Host: r.host, Database: r.database, SourceBundle: journal.Runtime.BundleDirectory, SourceCache: downloadCache(c.StateDirectory)}, state)
 	if err != nil {
 		return fmt.Errorf("the target that passed its final gate could not be verified: %w", err)
 	}
@@ -308,7 +308,7 @@ func (r nativeRollback) reinstallSource(ctx context.Context, c hostupgrade.Confi
 	if err != nil {
 		return err
 	}
-	source, err := r.verifySource(ctx, nativeSecurityInstallation{Host: r.host, Database: r.database, SourceBundle: record.Runtime.BundleDirectory, SourceCache: filepath.Join(c.StateDirectory, "downloads")}, state)
+	source, err := r.verifySource(ctx, nativeSecurityInstallation{Host: r.host, Database: r.database, SourceBundle: record.Runtime.BundleDirectory, SourceCache: downloadCache(c.StateDirectory)}, state)
 	if err != nil {
 		return err
 	}
@@ -352,7 +352,7 @@ func runNativeSecurityRollback(ctx context.Context, host *hostupgrade.Host, c ho
 	if err != nil {
 		return err
 	}
-	cache := filepath.Join(c.StateDirectory, "downloads")
+	cache := downloadCache(c.StateDirectory)
 	trust, err := hostReleaseTrust(host)
 	if err != nil {
 		return err

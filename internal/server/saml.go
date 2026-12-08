@@ -11,24 +11,18 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/api/apigen"
-	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 )
 
 const samlInitiatorCookieTTL = 10 * time.Minute
 
 type samlStartResponse struct {
-	body   apigen.SamlStartResult
-	cookie *http.Cookie
+	body    apigen.SamlStartResult
+	cookies []*http.Cookie
 }
 
 func (r samlStartResponse) VisitSamlStartResponse(w http.ResponseWriter) error {
-	if r.cookie != nil {
-		writeHTTPOnlyCookie(w, r.cookie)
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	return jsonwire.Encode(w, r.body)
+	return writeJSONWithCookies(w, r.cookies, http.StatusOK, r.body)
 }
 
 func (a *API) SamlStart(ctx context.Context, req apigen.SamlStartRequestObject) (apigen.SamlStartResponseObject, error) {
@@ -67,11 +61,11 @@ func (a *API) SamlStart(ctx context.Context, req apigen.SamlStartRequestObject) 
 	path := samlACSPath(string(req.Provider))
 	return samlStartResponse{
 		body: apigen.SamlStartResult{RedirectUrl: result.RedirectURL},
-		cookie: &http.Cookie{
+		cookies: []*http.Cookie{{
 			Name: samlBindingCookieName(string(req.Provider), relayState), Value: result.InitiatorCookie,
 			Path: path, Secure: true, HttpOnly: true, SameSite: http.SameSiteNoneMode,
 			MaxAge: int(samlInitiatorCookieTTL.Seconds()), Expires: time.Now().Add(samlInitiatorCookieTTL),
-		},
+		}},
 	}, nil
 }
 

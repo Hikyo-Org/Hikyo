@@ -12,7 +12,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
-	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 )
 
@@ -83,12 +82,7 @@ type oidcStartResponse struct {
 }
 
 func (r oidcStartResponse) VisitOidcStartResponse(w http.ResponseWriter) error {
-	for _, cookie := range r.cookies {
-		writeHTTPOnlyCookie(w, cookie)
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	return jsonwire.Encode(w, r.body)
+	return writeJSONWithCookies(w, r.cookies, http.StatusOK, r.body)
 }
 
 // OidcStart forwards the purpose, login intent and optional sign-up org to the
@@ -256,17 +250,12 @@ func validOIDCPurpose(purpose string) bool {
 }
 
 type oidcLinkStartResponse struct {
-	body   apigen.OidcStartResult
-	cookie *http.Cookie
+	body    apigen.OidcStartResult
+	cookies []*http.Cookie
 }
 
 func (r oidcLinkStartResponse) VisitLinkIdentityResponse(w http.ResponseWriter) error {
-	if r.cookie != nil {
-		writeHTTPOnlyCookie(w, r.cookie)
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	return jsonwire.Encode(w, r.body)
+	return writeJSONWithCookies(w, r.cookies, http.StatusOK, r.body)
 }
 
 func (a *API) ListIdentities(ctx context.Context, _ apigen.ListIdentitiesRequestObject) (apigen.ListIdentitiesResponseObject, error) {
@@ -309,7 +298,7 @@ func (a *API) LinkIdentity(ctx context.Context, req apigen.LinkIdentityRequestOb
 	}
 	response := oidcLinkStartResponse{body: apigen.OidcStartResult{AuthorizationUrl: result.AuthURL}}
 	if browser {
-		response.cookie = oidcBrowserMarker(result.State, result.Purpose)
+		response.cookies = []*http.Cookie{oidcBrowserMarker(result.State, result.Purpose)}
 	}
 	return response, nil
 }

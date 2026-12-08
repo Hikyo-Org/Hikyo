@@ -73,7 +73,7 @@ func (f *coordinatorFollower) afterRun(ctx context.Context, c SecurityMaintenanc
 	if runtime.GOOS != "linux" || c.Kind == "native" || c.inCluster() && c.Deployment.Kubernetes.CronJob == "" {
 		return
 	}
-	if err := f.follow(ctx, c.downloadCache(), state); err != nil {
+	if err := f.follow(ctx, downloadCache(c.StateDirectory), state); err != nil {
 		slog.Warn("security maintenance coordinator executable was not moved to the running release; retrying on the next run", "err", err)
 	}
 }

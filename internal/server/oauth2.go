@@ -7,7 +7,6 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/admission"
-	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 )
 
@@ -17,12 +16,7 @@ type oauth2StartResponse struct {
 }
 
 func (r oauth2StartResponse) VisitOauth2StartResponse(w http.ResponseWriter) error {
-	for _, cookie := range r.cookies {
-		writeHTTPOnlyCookie(w, cookie)
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	return jsonwire.Encode(w, r.body)
+	return writeJSONWithCookies(w, r.cookies, http.StatusOK, r.body)
 }
 
 // Oauth2Start forwards the purpose, login intent and optional sign-up org to the

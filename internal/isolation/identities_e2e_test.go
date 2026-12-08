@@ -1187,7 +1187,11 @@ func runIdentityLifecycle(t *testing.T, db *store.DB) {
 		api.PathPrefix+"/orgs/org_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fee/"+
 			"projects/prj_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fdd/"+
 			"environments/env_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fcc/settings", nil).WithContext(ctx)
-	validated, err := api.ValidateRequest(request)
+	matched, err := api.MatchRequest(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validated, err := matched.Validate()
 	if err != nil {
 		t.Fatalf("getEnvironmentSettings did not validate through the embedded contract: %v", err)
 	}
