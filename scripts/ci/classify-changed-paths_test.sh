@@ -160,6 +160,17 @@ expect_plan 'derate data the floor fixture reads' '["docs","floor-bench","supply
 expect_plan 'API parity registry the parity fixture reads' \
 	'["client","compose-demo","freeze-guard","generated","headline-guarantee","release-snapshot","supply-chain-checks","test","web-go"]' \
 	'api/parity.yaml'
+expect_plan 'runbook the unattended chart fixture reads (docs fast path ends)' '["docs","supply-chain-checks"]' 'docs/operations/security-maintenance.md'
+expect_plan 'desktop plist the app build fixture reads' '["supply-chain-checks"]' 'desktop/build/darwin/Info.plist'
+expect_plan 'desktop entitlements the app build fixture reads' '["supply-chain-checks"]' 'desktop/build/darwin/entitlements.plist'
+expect_plan 'web e2e instance fixture the artifact-reuse fixture reads' '["release-snapshot","supply-chain-checks","web","web-go"]' 'web/e2e/fixtures/instance.ts'
+expect_plan 'web e2e mail fixture the artifact-reuse fixture reads' '["release-snapshot","supply-chain-checks","web","web-go"]' 'web/e2e/fixtures/mail.ts'
+expect_plan 'API freeze fixture base the freeze script reads' \
+	'["client","compose-demo","freeze-guard","generated","headline-guarantee","release-snapshot","supply-chain-checks","test","web-go"]' \
+	'api/testdata/freeze/delete-deprecated-endpoint-fails/base.yaml'
+expect_plan 'API freeze fixture revision the freeze script reads' \
+	'["client","compose-demo","freeze-guard","generated","headline-guarantee","release-snapshot","supply-chain-checks","test","web-go"]' \
+	'api/testdata/freeze/delete-deprecated-endpoint-fails/revised.yaml'
 expect_plan 'Flux template' '["k8s-e2e","lint","supply-chain-checks"]' 'install/gitops/flux.yaml'
 expect_plan 'Argo CD template' '["k8s-e2e","lint","supply-chain-checks"]' 'install/gitops/argo-cd.yaml'
 expect_plan 'GitOps trust generator' '["k8s-e2e","lint","supply-chain-checks"]' 'scripts/deploy/render_gitops.py'
