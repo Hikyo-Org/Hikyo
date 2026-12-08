@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -96,9 +97,7 @@ func (s *Auth) BootstrapAdmin(ctx context.Context, username, displayName, delive
 	if username == "" {
 		return BootstrapResult{}, errors.New("a username is required")
 	}
-	if displayName == "" {
-		displayName = username
-	}
+	displayName = cmp.Or(displayName, username)
 	if hasDirectionControl(username) || hasDirectionControl(displayName) {
 		return BootstrapResult{}, errors.New("a username or display name must not contain text direction controls")
 	}

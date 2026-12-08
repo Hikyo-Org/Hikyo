@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -319,11 +320,7 @@ func lockTargetAndManagers(ctx context.Context, az *authz.TxAuthorizer, target d
 			need[h] = true
 		}
 	}
-	set := make([]domain.PrincipalID, 0, len(need))
-	for p := range need {
-		set = append(set, p)
-	}
-	slices.Sort(set)
+	set := slices.Sorted(maps.Keys(need))
 	gone := map[domain.PrincipalID]bool{}
 	for _, p := range set {
 		// A holder whose principal row went away holds nothing (as in

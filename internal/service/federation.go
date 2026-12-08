@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json/jsontext"
@@ -507,7 +508,7 @@ func (s *Federation) CreateBinding(ctx context.Context, actor Actor, scope domai
 
 		// The whole-post-state disclosure conjunct, per authority class, and
 		// the reauthentication conjunct over the same set.
-		reach, err := s.postStateReach(ctx, az, scope, sa)
+		reach, err := postStateReach(ctx, az, scope, sa)
 		if err != nil {
 			return err
 		}
@@ -559,8 +560,8 @@ func (s *Federation) CreateBinding(ctx context.Context, actor Actor, scope domai
 			"lifetime":                    string(lifetime),
 			"clamped":                     clamped,
 			"replaces":                    replaced,
-			"reveal_environments":         envStrings(current),
-			"reveal_history_environments": envStrings(historical),
+			"reveal_environments":         strs(current),
+			"reveal_history_environments": strs(historical),
 		}
 		if lifetime == domain.LifetimeFinite {
 			payload["expires_at"] = expires.Format(time.RFC3339)
@@ -866,9 +867,7 @@ func issuerPolicyMoved(before, current authz.FederationIssuer) bool {
 // token age, audience) are reported individually, because nothing decoy-shaped
 // is involved in producing them.
 func (s *Federation) RecordBindingRefusal(ctx context.Context, issuer, cause string) error {
-	if cause == "" {
-		cause = causeFedUnbound
-	}
+	cause = cmp.Or(cause, causeFedUnbound)
 	return s.recordRefusal(ctx, issuer, cause)
 }
 
@@ -1148,21 +1147,6 @@ func pinnedClaimNames(pins []ClaimPin) []string {
 	}
 	slices.Sort(out)
 	return out
-}
-
-// postStateReach mirrors the bearer mint's computation: a binding changes no
-// grants, so the post-state IS the current state — which is exactly why the ADR
-// phrases the conjunct over the post-state rather than over what the mint adds.
-func (s *Federation) postStateReach(ctx context.Context, az *authz.TxAuthorizer, scope domain.Scope, sa authz.ServiceAccount) (authz.Reachable, error) {
-	envs, err := az.EnvironmentsInProject(ctx, scope)
-	if err != nil {
-		return authz.Reachable{}, err
-	}
-	grants, err := machineAuthority(ctx, az, sa.PrincipalID, sa.Kind, scope, envs)
-	if err != nil {
-		return authz.Reachable{}, err
-	}
-	return authz.ReachableFrom(scope, envs, grants), nil
 }
 
 func issuerEvent(ctx context.Context, actor domain.PrincipalID, id, issuer, change string, req IssuerRequest) (audit.Event, error) {

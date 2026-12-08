@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -298,17 +299,6 @@ func transitVersion(m store.TransitVersionMaterial) transit.Version {
 	return transit.Version{Sealed: m.Sealed, ExternalRef: m.ExternalRef, PublicKey: m.PublicKey}
 }
 
-// preflight authorizes op for scope in a bare read transaction before any key
-// material is created outside a transaction: a caller the formula refuses
-// never makes the keyring mint a project DEK or a provider mint material. The
-// real transaction re-authorizes; nothing but the refusal crosses over.
-func (s *Transit) preflight(ctx context.Context, actor Actor, op authz.Operation, scope domain.Scope) error {
-	return tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
-		_, _, err := authorize(ctx, az, actor, op, scope, s.now())
-		return err
-	})
-}
-
 // createVersion makes material for one new version at the key's custody
 // provider. The returned cleanup destroys external material when the
 // transaction that should record it does not commit. Cleanup is best effort
@@ -369,9 +359,7 @@ func (s *Transit) CreateKey(ctx context.Context, actor Actor, scope domain.Scope
 	if err != nil {
 		return TransitKeyView{}, invalidTransit("algorithm must be one of %v", audit.TransitAlgorithmValues)
 	}
-	if req.Custody == "" {
-		req.Custody = string(transit.CustodySoftware)
-	}
+	req.Custody = cmp.Or(req.Custody, string(transit.CustodySoftware))
 	custody, err := transit.ParseCustodyKind(req.Custody)
 	if err != nil {
 		return TransitKeyView{}, invalidTransit("custody must be software or external")
@@ -400,7 +388,7 @@ func (s *Transit) CreateKey(ctx context.Context, actor Actor, scope domain.Scope
 	if err != nil {
 		return TransitKeyView{}, err
 	}
-	if err := s.preflight(ctx, actor, authz.OpTransitKeyCreate, scope); err != nil {
+	if err := preflightAuthorize(ctx, s.DB, actor, authz.OpTransitKeyCreate, scope, s.now); err != nil {
 		return TransitKeyView{}, err
 	}
 	keyID, err := newID("tk")

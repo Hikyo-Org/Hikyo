@@ -9,7 +9,6 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
-	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -211,16 +210,9 @@ func (s *Auth) LoginChallengeTOTP(ctx context.Context, challengeID, code string)
 	defer release()
 
 	// Phase 2 — verify the code against the sealed seed, outside any transaction.
-	seed, err := s.Keyring.ForInstance().OpenField(totpSeedAAD(confirmed.ID), confirmed.Seed)
+	step, err := s.verifyTOTP(ctx, account, confirmed.ID, confirmed.Seed, code)
 	if err != nil {
-		s.logFault(ctx, "opening a TOTP seed failed", err, account.ID)
-		return LoginResult{}, domain.ErrUnauthenticated
-	}
-	step, ok := crypto.ValidateTOTP(seed, code, s.now(), crypto.TOTPSkewSteps)
-	crypto.Zero(seed)
-	if !ok {
-		s.recordFactorFailure(ctx, account.PrincipalID, account.ID)
-		return LoginResult{}, domain.ErrUnauthenticated
+		return LoginResult{}, err
 	}
 	s.Admission.RecordSuccess(account.ID)
 

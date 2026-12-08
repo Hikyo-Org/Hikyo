@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -387,8 +388,8 @@ func scimGrantPayload(
 			groups[key.Group] = true
 		}
 	}
-	p["origin_mapping_row"] = joinSorted(rows)
-	p["origin_group"] = joinSorted(groups)
+	p["origin_mapping_row"] = strings.Join(slices.Sorted(maps.Keys(rows)), ",")
+	p["origin_group"] = strings.Join(slices.Sorted(maps.Keys(groups)), ",")
 	return p
 }
 
@@ -402,18 +403,6 @@ func hasManualOrigin(origins []authz.Origin) bool {
 		}
 	}
 	return false
-}
-
-func joinSorted(set map[string]bool) string {
-	out := slices.Sorted(maps.Keys(set))
-	joined := ""
-	for i, s := range out {
-		if i > 0 {
-			joined += ","
-		}
-		joined += s
-	}
-	return joined
 }
 
 // cureLockoutRetentions is the deterministic-release half of §2.4: the moment a
