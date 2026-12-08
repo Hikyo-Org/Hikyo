@@ -618,7 +618,12 @@ func runUpgradeOperator(ctx context.Context, args []string, channel updatecheck.
 			}
 			return terminal.ReadPassword(prompt)
 		}
-		err := app.RunAutomaticUpgrade(ctx, args, os.Stdout, readPassword)
+		// Without a terminal nothing is asked: the upgrade prints the steps and stops.
+		var confirm func(string) (bool, error)
+		if terminalErr == nil {
+			confirm = terminal.ConfirmEnumerated
+		}
+		err := app.RunAutomaticUpgrade(ctx, args, os.Stdout, readPassword, confirm)
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}

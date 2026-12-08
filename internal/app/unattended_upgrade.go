@@ -293,6 +293,7 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 		}
 		return errors.Join(fmt.Errorf("%w: %s", ErrPreparationAborted, previous.Aborted), maintenanceErr)
 	}
+	previous.readSavedRoute(ctx, journalPath)
 	var route automaticRoute
 	if concrete, ok := installer.(*selfupdate.Installer); ok {
 		var staged bool
@@ -301,10 +302,10 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 			return err
 		}
 		if !staged {
-			route, err = discoverReleaseRoute(ctx, unattendedRouteInstaller{installer}, source, target, pinned, automaticStore{database}, database.Engine, previous, true)
+			route, err = discoverReleaseRoute(ctx, cfg, unattendedRouteInstaller{installer}, source, target, pinned, automaticStore{database}, database.Engine, previous, true)
 		}
 	} else {
-		route, err = discoverReleaseRoute(ctx, unattendedRouteInstaller{installer}, source, target, pinned, automaticStore{database}, database.Engine, previous, true)
+		route, err = discoverReleaseRoute(ctx, cfg, unattendedRouteInstaller{installer}, source, target, pinned, automaticStore{database}, database.Engine, previous, true)
 	}
 	if err != nil {
 		return err
@@ -312,6 +313,11 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 	cfg.Upgrade.BundleDirectory = route.Directory
 	if len(route.Plan.Steps()) == 0 {
 		return nil
+	}
+	// As on the host path: a journal that names another route cannot carry this one through
+	// the gate. A "preparing" journal is planned afresh, so a replaced bridge differs here.
+	if previous != nil && previous.Phase != "complete" && previous.Route != route.Plan.Digest() {
+		return errors.New("unfinished upgrade route differs from current authenticated evidence")
 	}
 	if err := preflightUnattendedRoute(ctx, route); err != nil {
 		return err
@@ -332,6 +338,9 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 	if journal == nil || journal.Phase == "complete" {
 		manifest, err := route.Plan.SourceManifest(database.Engine)
 		if err != nil {
+			return err
+		}
+		if err := saveOperationRoute(journalPath, route.Plan); err != nil {
 			return err
 		}
 		// The record must exist before the journal that names the completed run's backup is replaced.

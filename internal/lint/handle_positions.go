@@ -177,6 +177,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/containment_historical_test.go":                  true, // raw SQLite/pgx handles build pre-containment historical schemas to prove recovery before containment
 	"internal/isolation/federated_signup_e2e_test.go":                    true, // a nil check on PG() selects the engine for the one-query-path assertion; no query is run on the handle
 	"internal/isolation/gitlab_e2e_test.go":                              true, // read-only target and job queries through PG()/SQLiteRead observe the real GitLab lifecycle
+	"internal/isolation/incident_owner_rowlock_test.go":                  true, // TestIncidentOrgContainConfirmsARestrictedMemberWithoutItsRowLock only: holds a Postgres row lock on the member, runs the contain owner on its own pool and reads pg_blocking_pids to prove the owner never waits on that lock
 	"internal/isolation/instance_audit_wire_test.go":                     true, // raw Postgres transactions at differing isolation prove instance-audit export commit order
 	"internal/isolation/oauth2_e2e_test.go":                              true, // reads the stored client_secret column to prove the provider secret is persisted sealed
 	"internal/isolation/offline_receipt_ha_test.go":                      true, // reads the SQLite write pool's WaitCount to prove replica rotation does not queue on the writer
@@ -192,6 +193,8 @@ var driverFiles = map[string]bool{
 	"internal/isolation/rotation_executor_real_pg_test.go":               true, // pgx admin connections and read queries drive the executor against a real Postgres role lifecycle
 	"internal/isolation/rotation_summary_review_test.go":                 true, // binds generated rotation list/summary queries to the raw pools to prove owed-drop counts stay inside their chain
 	"internal/isolation/rotation_summary_test.go":                        true, // binds generated rotation summary queries to the raw pools to prove last-run bounds and owed-drop counts
+	"internal/isolation/rule_env_names_migration_test.go":                true, // raw SQLite/pgx handles build pre-00104 archives and read migrated rows and audit events to prove migration 00104 keeps every rule's reach
+	"internal/isolation/rule_env_widening_test.go":                       true, // read-only PG()/SQLiteRead resolvers read each principal's rules as the chokepoint does to prove name-bound reach after renames
 	"internal/isolation/rule_refusal_querywork_test.go":                  true, // read-only transactions through PG()/SQLiteRead measure the query work of rule-management refusals
 	"internal/isolation/rules_historical_test.go":                        true, // raw SQLite/pgx handles build a schema-98 archive to prove recovery reads rules before rules.project_mode
 	"internal/isolation/scim_page_bound_test.go":                         true, // pins Postgres pool connections and a nil-checked PG() to measure SCIM page materialization bounds
@@ -206,6 +209,7 @@ var driverFiles = map[string]bool{
 	"internal/service/developer_credentials_test.go":                     true, // SQLite pool statements seed principals and observe credential rows for developer-credential mint, cap and revocation tests
 	"internal/service/email_invitation_dispatch_test.go":                 true, // reads dispatch outcome rows through PG()/SQLiteRead
 	"internal/service/incident_census_test.go":                           true, // SQLite write-pool statements seed rules of a gated target for the incident census
+	"internal/service/incident_owner_gone_test.go":                       true, // pool statements seed principals and grants on both engines and count grant.denied for the deleted-org incident rule
 	"internal/service/incident_unit_test.go":                             true, // one SQLite write-pool statement seeds the incident ownership unit fixture
 	"internal/service/rotation_preflight_test.go":                        true, // SQLite write-pool transactions seed rotation state for root-rotation preflight refusals
 	"internal/service/schema_fixture_boundary_test.go":                   true, // opens a raw SQLite handle on the prepared fixture copy to prove fixture writes stay in their copy

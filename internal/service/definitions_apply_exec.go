@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -124,10 +125,25 @@ func (s *Definitions) Apply(ctx context.Context, actor Actor, scope domain.Scope
 			return err
 		}
 
-		if err := s.confirmMoves(ctx, r, az, caller, p, scope, res, opts.ConfirmWidening); err != nil {
+		moves, err := s.plannedMoves(ctx, r, az, p, scope, res)
+		if err != nil {
 			return err
 		}
+		// Rules select environments by name (#1447): read who the plan's
+		// environment renames, creates and deletes reach before they are written.
+		var envs envChange
+		if len(res.EnvCreates)+len(res.EnvRenames)+len(res.EnvDeletes) > 0 {
+			if envs, err = readEnvChange(ctx, az, scope, "", "", ""); err != nil {
+				return err
+			}
+		}
 		if err := s.executeResolution(ctx, r, az, caller, p, scope, res, cur, compiledBundle, cur.SchemaRevision+1); err != nil {
+			return err
+		}
+		if moves, err = movedGains(ctx, r, az, p, scope, moves); err != nil {
+			return err
+		}
+		if err := s.confirmWidenings(ctx, r, az, caller, p, scope, res, moves, envs, opts.ConfirmWidening); err != nil {
 			return err
 		}
 		// § 151 schema-revision rate: charged only for a non-empty plan (the
@@ -633,69 +649,235 @@ func insertDefinitionEvent(ctx context.Context, r store.Repos, p authz.Proof, ca
 	return r.Audit().InsertTenant(ctx, p, event)
 }
 
-// confirmMoves is ADR D9 for the git flow: every key whose folder the plan
-// moves is checked for people it newly admits through their rules. The
-// confirmation must name exactly the union across all moved keys; each moved
-// key that widens is then audited with its own set.
-func (s *Definitions) confirmMoves(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity,
-	p authz.Proof, scope domain.Scope, res definitions.Resolution, confirmed []domain.PrincipalID) error {
-	type move struct {
-		id, from, to string
-		gains        []WideningGain
-	}
-	var moves []move
-	var union []WideningGain
+// planMove is one key folder move of a plan with what it gives people.
+type planMove struct {
+	id, from, to string
+	// held is what rules reached on the key in its old folder before the plan.
+	held  map[moveAtom]bool
+	gains []WideningGain
+}
+
+// plannedMoves reads, before the plan executes, every key whose folder the
+// plan moves with what rules reach on it in its old folder (ADR D9 for the
+// git flow); movedGains completes it once the plan has executed.
+func (s *Definitions) plannedMoves(ctx context.Context, r store.Repos, az *authz.TxAuthorizer,
+	p authz.Proof, scope domain.Scope, res definitions.Resolution) ([]planMove, error) {
+	var moves []planMove
+	var rules []domain.Rule
 	var envIDs []string
+	read := false
 	for _, upd := range res.KeyUpdates {
 		if !upd.MetaChanged {
 			continue
 		}
 		before, err := r.Catalogue().Get(ctx, p, upd.ID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if before.FolderPath == upd.Desired.FolderPath {
 			continue
 		}
-		if envIDs == nil {
-			envs, err := r.Environments().List(ctx, p)
-			if err != nil {
-				return err
+		if !read {
+			if rules, envIDs, err = moveCensus(ctx, r, az, p, scope); err != nil {
+				return nil, err
 			}
-			envIDs = []string{}
-			for _, e := range envs {
-				envIDs = append(envIDs, e.ID)
-			}
+			read = true
 		}
-		gains, err := moveWidening(ctx, az, scope, envIDs, upd.ID, before.FolderPath, upd.Desired.FolderPath)
+		moves = append(moves, planMove{id: upd.ID, from: before.FolderPath, to: upd.Desired.FolderPath,
+			held: moveReach(rules, scope, envIDs, upd.ID, before.FolderPath)})
+	}
+	return moves, nil
+}
+
+// movedGains is, once the plan has executed, each move's gain: what rules
+// reach on the key in its new folder over the environments after the plan
+// (one the plan creates included), beyond what they reached in its old folder
+// before the plan or reach there after it. A gain the environment changes
+// give the key wherever it is is the environment census's. It keeps the
+// moves that gain.
+func movedGains(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, scope domain.Scope, moves []planMove) ([]planMove, error) {
+	if len(moves) == 0 {
+		return nil, nil
+	}
+	rules, envIDs, err := moveCensus(ctx, r, az, p, scope)
+	if err != nil {
+		return nil, err
+	}
+	var out []planMove
+	for _, m := range moves {
+		m.gains = moveGainsBeyond(moveReach(rules, scope, envIDs, m.id, m.to), m.held, moveReach(rules, scope, envIDs, m.id, m.from))
+		if len(m.gains) > 0 {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+// moveCensus reads the project's rules and environments for the move census
+// in the plan's transaction.
+func moveCensus(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, scope domain.Scope) ([]domain.Rule, []string, error) {
+	rules, err := az.RulesForProject(ctx, scope.Org, scope.Project)
+	if err != nil {
+		return nil, nil, err
+	}
+	envs, err := r.Environments().List(ctx, p)
+	if err != nil {
+		return nil, nil, err
+	}
+	envIDs := make([]string, 0, len(envs))
+	for _, e := range envs {
+		envIDs = append(envIDs, e.ID)
+	}
+	return rules, envIDs, nil
+}
+
+// confirmWidenings checks, once the plan has executed in its transaction,
+// one confirmation against the union of what its key folder moves (D9) and
+// its environment renames, creates and deletes (#1447) give principals
+// through their rules, then audits the changes that cause it and sends gaining
+// machines through the machine widening gate. A refusal rolls the plan back.
+func (s *Definitions) confirmWidenings(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity,
+	p authz.Proof, scope domain.Scope, res definitions.Resolution, moves []planMove, envs envChange, confirmed []domain.PrincipalID) error {
+	var moved []WideningGain
+	for _, m := range moves {
+		// In the plan's union a move's gains name the moved key, so they stay
+		// apart from a gain over every key; its own refusal names the key.
+		keys := &WideningKeys{Project: scope.Project, Mode: domain.AxisOnly, Items: []domain.RuleKeyItem{{KeyID: m.id}}}
+		for _, g := range m.gains {
+			g.Keys = keys
+			moved = append(moved, g)
+		}
+	}
+	union := mergeGains(nil, moved)
+	var changes []envChange
+	if envs.read {
+		after, err := az.RuleEnvRefs(ctx, scope.Org, scope.Project)
 		if err != nil {
 			return err
 		}
-		if len(gains) == 0 {
-			continue
+		for _, rn := range res.EnvRenames {
+			changes = append(changes, envs.with(after, domain.EnvID(rn.ID), rn.From, rn.To))
 		}
-		moves = append(moves, move{id: upd.ID, from: before.FolderPath, to: upd.Desired.FolderPath, gains: gains})
-		union = mergeGains(union, gains)
+		for _, del := range res.EnvDeletes {
+			changes = append(changes, envs.with(after, domain.EnvID(del.ID), del.Name, ""))
+		}
+		for _, name := range res.EnvCreates {
+			for _, e := range after {
+				if e.Name == name {
+					changes = append(changes, envs.with(after, e.ID, "", name))
+				}
+			}
+		}
 	}
+	// Every change is evaluated against the whole plan's environments, so a
+	// project-wide gain shows on a harmless change beside the one that causes
+	// it. Each change keeps only the gains it causes on its own; a gain no
+	// single change causes is recorded once, on one change (a delete first).
+	all, owns := map[gainAtom]bool{}, make([]map[gainAtom]bool, len(changes))
+	for i := range changes {
+		solo := changes[i]
+		solo.afterRefs = nil
+		alone := solo.gainAtoms()
+		owns[i] = map[gainAtom]bool{}
+		for a := range changes[i].gainAtoms() {
+			all[a] = true
+			if alone[a] {
+				owns[i][a] = true
+			}
+		}
+	}
+	residual := map[gainAtom]bool{}
+	for a := range all {
+		if !slices.ContainsFunc(owns, func(own map[gainAtom]bool) bool { return own[a] }) {
+			residual[a] = true
+		}
+	}
+	causers := 0
+	for i := range owns {
+		if len(owns[i]) > 0 {
+			causers++
+		}
+	}
+	if len(residual) > 0 {
+		carrier := 0
+		for i, c := range changes {
+			if c.to == "" && changes[carrier].to != "" {
+				carrier = i
+			}
+		}
+		maps.Copy(owns[carrier], residual)
+		causers = 0 // no single change explains the plan's gains
+	}
+	for i := range changes {
+		changes[i].gained = gainsOf(scope.Project, owns[i])
+	}
+	envGains := gainsOf(scope.Project, all)
+	union = mergeGains(union, envGains)
 	if len(union) == 0 {
 		return nil
+	}
+	refuse := func() error {
+		created := map[domain.EnvID]string{}
+		for _, c := range changes {
+			if c.from == "" {
+				created[c.env] = c.to
+			}
+		}
+		union := nameCreated(union, created)
+		switch {
+		case len(moves) == 1 && len(envGains) == 0:
+			return moveWideningError(ctx, az, caller, scope, moves[0].id, nameCreated(moves[0].gains, created))
+		case len(moves) == 0 && causers == 1:
+			for _, c := range changes {
+				if len(c.gained) > 0 {
+					return c.refusal(ctx, az, caller, union)
+				}
+			}
+		}
+		return planWideningError(ctx, az, caller, scope, union)
 	}
 	want := slices.Clone(confirmed)
 	slices.Sort(want)
 	if !slices.Equal(slices.Compact(want), gainedPrincipals(union)) {
-		return moveWideningError(ctx, az, caller, scope, moves[0].id, union)
+		return refuse()
 	}
 	if ok, err := mayConfirmWidening(ctx, az, caller, scope); err != nil {
 		return err
 	} else if !ok {
-		return moveWideningError(ctx, az, caller, scope, moves[0].id, union)
+		return refuse()
 	}
 	for _, m := range moves {
 		if err := confirmMoveWidening(ctx, r, az, p, caller, scope, m.id, m.from, m.to, m.gains, gainedPrincipals(m.gains)); err != nil {
 			return err
 		}
 	}
-	return nil
+	for _, c := range changes {
+		if len(c.gained) == 0 {
+			continue
+		}
+		if _, err := c.record(ctx, r, az, p, caller, gainedPrincipals(c.gained)); err != nil {
+			return err
+		}
+	}
+	// Every change compares the environments before the plan with those
+	// after it, so the machine gate runs once, not once per change: twice
+	// would spend a single-decision reauthentication window and audit the
+	// machine's widening twice.
+	if len(envGains) == 0 {
+		return nil
+	}
+	err := changes[0].gateMachines(ctx, r, az, p, s.Auth, caller, gainedPrincipals(envGains), s.now())
+	var reauth *envReauthErr
+	if errors.As(err, &reauth) {
+		for _, c := range changes {
+			if c.from == "" && c.env == reauth.env {
+				// No session can hold a window over an environment the plan
+				// creates: the standalone create's guidance (hierarchy.go).
+				return &detailErr{detail: fmt.Sprintf(NewEnvironmentReauthDetail, c.to), err: err}
+			}
+		}
+	}
+	return err
 }
 
 // deleteEnvironment authorizes an env-scoped OpEnvDelete and cascades the

@@ -99,7 +99,14 @@ Apply cannot change volumes, mounts, subpaths, the operator key or the image.
 After enrollment, edit `upgrade_source` in `HIKYO_BOOTSTRAP_SOURCES`, preserving
 its other selections, and publish. Prepare checks the actual installed state,
 release trust, bundle, operator custody and supplied evidence without creating
-locks, ciphertext copies, migration state or admission authority. Exact fresh
+locks, ciphertext copies, migration state or admission authority. One exception:
+when the route uses a recovery bridge, the revocation check, with
+`HIKYO_UPGRADE_REVOCATION_CHECK` `online` or `off`, can create
+`.bridge-revocations.lock`, restore a missing floor from the stored list and
+write its outcome to `bridge-revocations-check.json`. Only `online` fetches and
+saves a new verified list and its floor. This can happen even if Prepare then
+refuses the evidence. These are not migration state or admission, and the floor
+is kept. Exact fresh
 admin MFA authorizes the resulting plan. The executor replaces all seven
 literal startup values together, including cleared optional values.
 

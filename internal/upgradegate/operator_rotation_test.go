@@ -70,6 +70,13 @@ func rotationRequest(t *testing.T, request Request, state upgrade.State, prior, 
 	}
 	return OperatorRotationRequest{Store: request.Store, StateDirectory: request.StateDirectory, NewPublicKey: next.PrimaryPublic, Statement: raw, Signature: trustfixture.Sign(t, signer, raw)}
 }
+
+// RotateSignedGateFixtureOperator replaces the fixture's operator key, which invalidates the finished operation.
+func RotateSignedGateFixtureOperator(t *testing.T, request Request, state upgrade.State, prior, next *trustfixture.Fixture) (upgrade.State, error) {
+	t.Helper()
+	return RotateOperator(t.Context(), rotationRequest(t, request, state, prior, next, backupreceipt.PriorKeyRotation))
+}
+
 func TestOperatorInstallationPinPersistsWithoutBackupEvidence(t *testing.T) {
 	req, _, restart, state, prior, next := operatorRotationFixture(t, releaseidentity.SQLite)
 	if err := restart(); err != nil {

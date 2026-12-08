@@ -49,6 +49,12 @@ func prepareUnattendedRoute(ctx context.Context, session *upgrade.Session, reque
 		if err := checkUpgradeableConfiguration(ctx, keys, request.RootKey, request.CheckConfiguration); err != nil {
 			return Result{}, err
 		}
+		// A source frozen for another intent keeps its saved route: FenceBackup refuses this
+		// request anyway, and the hint must stay the frozen route's.
+		if current.Pending.Phase == upgrade.BackupPreparing && (current.Pending.Preparation == nil || *current.Pending.Preparation != intent) {
+			return Result{}, upgrade.ErrConflict
+		}
+		request.saveRoute(ctx, plan)
 		state, err := session.FenceBackup(ctx, current, intent)
 		return Result{State: state, SchemaOnly: true}, err
 	}
@@ -59,6 +65,7 @@ func prepareUnattendedRoute(ctx context.Context, session *upgrade.Session, reque
 	if err != nil {
 		return Result{}, err
 	}
+	request.saveRoute(ctx, plan)
 	state, err := session.Prepare(ctx, current, operationFor(plan, 0, current.Generation+1, incarnation, backup, acceptance))
 	return Result{State: state, SchemaOnly: true}, err
 }

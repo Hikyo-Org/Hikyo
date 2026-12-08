@@ -187,20 +187,24 @@ func (c *Client) sendPaired(req *http.Request, stored pairedCredential) (*http.R
 	return resp, release, nil
 }
 
+// ASCIIHost is the form in which pairing dials a host, sends it as SNI and
+// verifies it. As the pinned transport does, only an internationalized name is
+// converted; ASCII names and IP literals pass unchanged.
+func ASCIIHost(host string) (string, error) {
+	if !strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII }) {
+		return host, nil
+	}
+	return idna.Lookup.ToASCII(host)
+}
+
 // channelBound sends one request on a strict TLS connection it owns. The
 // request depends on that connection's exporter value, so build runs after the
 // handshake and the pooled transport cannot be used. The returned function
 // releases the connection.
 func (c *Client) channelBound(ctx context.Context, target *url.URL, config *tls.Config, bodyCap int64, build func(binding []byte) (*http.Request, error)) (*http.Response, func(), error) {
-	host := target.Hostname()
-	// As the pinned transport does, an internationalized name is dialed and
-	// sent as SNI in its ASCII form. ASCII names and IP literals pass unchanged.
-	if strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII }) {
-		ascii, err := idna.Lookup.ToASCII(host)
-		if err != nil {
-			return nil, nil, fmt.Errorf("remotefetch: pairing transport failed: %w", err)
-		}
-		host = ascii
+	host, err := ASCIIHost(target.Hostname())
+	if err != nil {
+		return nil, nil, fmt.Errorf("remotefetch: pairing transport failed: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.cfg.Deadline)
 	port := target.Port()

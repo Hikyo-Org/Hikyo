@@ -110,12 +110,18 @@ func TestAuthenticatedBackupPreparationPinsFinalTargetAndRefusesMissingProof(t *
 				if frozen.Admission.Valid() || !frozen.SchemaOnly || frozen.State.Applied != booted.State.Applied || frozen.State.Pending.Phase != upgrade.BackupPreparing || frozen.State.Pending.Preparation.Target != fixture.Target {
 					t.Fatal("fence lost exact source/target binding")
 				}
+				if saved := ReadSavedRoute(t.Context(), filepath.Join(stateDirectory, "upgrade-route.json")); saved == nil || saved.Route != frozen.State.Pending.Preparation.RouteDigest || len(saved.Steps) != 2 {
+					t.Fatalf("the fence saved another route: %+v", saved)
+				}
 				again, err := invoke(request, 2)
 				if err != nil || !sameOperatorState(again.State, frozen.State) {
 					t.Fatalf("exact retry changed fence: %v", err)
 				}
 				if _, err := invoke(request, 1); err == nil {
 					t.Fatal("another signed target replaced pinned route")
+				}
+				if saved := ReadSavedRoute(t.Context(), filepath.Join(stateDirectory, "upgrade-route.json")); saved == nil || saved.Route != frozen.State.Pending.Preparation.RouteDigest {
+					t.Fatalf("a refused preparation for another target replaced the frozen route's saved hint: %+v", saved)
 				}
 				readSource("frozen source")
 				if managed {
