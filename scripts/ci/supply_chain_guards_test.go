@@ -227,6 +227,12 @@ func TestSupplyChainSelectionScript(t *testing.T) {
 		write := func(files map[string]string) {
 			for name, content := range files {
 				full := filepath.Join(dir, name)
+				if content == "" { // an empty value removes the file, so a change can be a rename
+					if err := os.Remove(full); err != nil && !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
+					continue
+				}
 				if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
 					t.Fatal(err)
 				}
@@ -252,6 +258,7 @@ func TestSupplyChainSelectionScript(t *testing.T) {
 		want   string
 	}{
 		"listed file":                 {map[string]string{"hooks/pre-push": "2"}, "run=true"},
+		"listed file renamed away":    {map[string]string{"hooks/pre-push": "", "elsewhere.txt": "1"}, "run=true"},
 		"file under listed directory": {map[string]string{"fixtures/deep/new.sh": "2"}, "run=true"},
 		"unlisted file":               {map[string]string{"unrelated.txt": "2"}, "run=false"},
 		"another job changed":         {map[string]string{workflow: strings.Replace(job("./fixtures/a.sh"), "run: other", "run: changed", 1)}, "run=false"},

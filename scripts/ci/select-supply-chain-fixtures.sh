@@ -32,7 +32,7 @@ job_block() {
 entries=$(git show "$base:$list")
 [ -n "$entries" ] || { echo 'supply-chain fixture input list is empty' >&2; exit 1; }
 
-changed=$(git diff --name-only "$base" "$head")
+changed=$(git diff --name-only --no-renames "$base" "$head")
 selected=false
 while IFS= read -r path; do
 	[ -n "$path" ] || continue
