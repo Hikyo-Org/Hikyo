@@ -28,8 +28,9 @@ import (
 // Inputs are derived from the job itself, not listed: the repository paths each
 // `run:` step names (scripts, directories, requirements), then, through every
 // shell, Python or hook file reached that way, every tracked file it names,
-// resolved from the repository root or from its own directory
-// (`$(dirname "$0")/..`). Only code files (.sh, .py, .bash, hooks) are read for
+// resolved from the repository root, from its own directory
+// (`$(dirname "$0")/..`) or through a variable it assigns to that directory
+// (`$script_dir/x`, `$repo_root/x`). Only code files (.sh, .py, .bash, hooks) are read for
 // further names, so a data file is an input but not a source of more. The one
 // exclusion is supplyChainSampleSources: the classifier fixture's sample paths.
 
@@ -86,6 +87,10 @@ var supplyChainSampleSources = map[string]bool{
 var supplyChainCoveredByDocsJob = map[string]bool{
 	"README.md": true, "CONTRIBUTING.md": true, "GOVERNANCE.md": true, "SECURITY.md": true,
 	"SUPPORT.md": true, "TRADEMARK.md": true, "LICENSE": true,
+	// check-oss-policy_test.sh copies these; verify-docs.sh runs that test.
+	"docs/adr/oss-mechanics.md": true, "docs/adr/system-architecture.md": true,
+	"docs/site/public/.well-known/security.txt":        true,
+	"docs/site/src/content/docs/docs/installation.mdx": true, "docs/site/src/content/docs/docs/meta.json": true,
 }
 
 // supplyChainGoDomain reports whether an input is Go code the feedback lanes
@@ -96,6 +101,64 @@ func supplyChainGoDomain(p string) bool {
 }
 
 var supplyChainToken = regexp.MustCompile(`[A-Za-z0-9_.@/+-]+`)
+
+var (
+	// `var=...` at the start of a line, and a `$var/path` or `${var}/path` reference.
+	supplyChainAssign = regexp.MustCompile(`(?m)^\s*(?:local\s+|export\s+|readonly\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$`)
+	supplyChainVarRef = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?/([A-Za-z0-9_.@/+-]+)`)
+	// The script's own directory, optionally climbed with /.. segments.
+	supplyChainSelfDir = regexp.MustCompile(`\$\(dirname (?:-- )?"\$(?:0|\{BASH_SOURCE\[0\]\})"\)((?:/\.\.)*)|\$\{(?:0|BASH_SOURCE\[0\])%/\*\}((?:/\.\.)*)`)
+	// An earlier directory variable climbed with /.. segments.
+	supplyChainVarDir = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?((?:/\.\.)*)["\s]`)
+	// A whole value that is an earlier directory variable plus a relative path.
+	supplyChainVarJoin = regexp.MustCompile(`^"?\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?((?:/[A-Za-z0-9_.@+-]+)*)"?\s*$`)
+)
+
+// scriptDirs maps each variable a script assigns to its own directory or to the
+// repository root (git rev-parse --show-toplevel) to that directory.
+func scriptDirs(file, content string) map[string]string {
+	dirs := map[string]string{}
+	for _, m := range supplyChainAssign.FindAllStringSubmatch(content, -1) {
+		name, rhs := m[1], m[2]+" "
+		if g := supplyChainSelfDir.FindStringSubmatch(rhs); g != nil {
+			dirs[name] = path.Join(path.Dir(file), g[1]+g[2])
+		} else if strings.Contains(rhs, "git rev-parse --show-toplevel") {
+			dirs[name] = "."
+		} else if g := supplyChainVarJoin.FindStringSubmatch(rhs); g != nil {
+			if base, ok := dirs[g[1]]; ok {
+				dirs[name] = path.Join(base, g[2])
+			}
+		} else if g := supplyChainVarDir.FindStringSubmatch(rhs); g != nil && strings.Contains(rhs, "pwd") {
+			if base, ok := dirs[g[1]]; ok {
+				dirs[name] = path.Join(base, g[2])
+			}
+		}
+	}
+	return dirs
+}
+
+// varRefs returns the tracked paths a code file names through its own directory
+// variables. A reference through one that no tracked path satisfies and that
+// names a code file is an error, not a skip; variables the script does not
+// assign that way (temporary and fixture directories) are not references.
+func (r supplyChainRepo) varRefs(file, content string) ([]string, error) {
+	dirs := scriptDirs(file, content)
+	var refs []string
+	for _, m := range supplyChainVarRef.FindAllStringSubmatch(content, -1) {
+		base, ok := dirs[m[1]]
+		if !ok {
+			continue
+		}
+		rest := strings.TrimRight(m[2], ".,:;")
+		p := path.Join(base, rest)
+		if _, ok := r.files[p]; ok || r.isDir(p) {
+			refs = append(refs, p)
+		} else if isCode(p) {
+			return nil, fmt.Errorf("%s names %s, which resolves to no tracked file (%s)", file, m[0], p)
+		}
+	}
+	return refs, nil
+}
 
 type supplyChainRepo struct {
 	files map[string]string // tracked path -> content ("" for non-code)
@@ -206,6 +269,15 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 					continue
 				}
 				add(q, code)
+			}
+			refs, err := r.varRefs(code, r.files[code])
+			if err != nil {
+				return nil, err
+			}
+			for _, q := range refs {
+				if !r.isDir(q) && (isCode(q) || !supplyChainSampleSources[code]) {
+					add(q, code)
+				}
 			}
 		}
 	}

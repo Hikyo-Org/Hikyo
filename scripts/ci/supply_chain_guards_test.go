@@ -366,3 +366,40 @@ func TestSupplyChainPinnedToolsDirectoryIsListed(t *testing.T) {
 		t.Error("a pin file outside the pinned-tools directory must fail the guard")
 	}
 }
+
+// A script that assigns a variable to its own directory (or the repository
+// root) names files through it; those must be inputs, and an unresolvable
+// reference through such a variable must fail instead of being dropped.
+func TestSupplyChainDerivationResolvesSelfDirVariables(t *testing.T) {
+	run := map[string]string{"Fixture": "./tools/run.sh"}
+	repo := newSupplyChainRepo(map[string]string{
+		"tools/run.sh": "#!/usr/bin/env bash\n" +
+			"script_dir=$(CDPATH='' cd -- \"$(dirname \"$0\")\" && pwd)\n" +
+			"root=$(CDPATH='' cd -- \"$script_dir/..\" && pwd)\n" +
+			"here=$(dirname \"${BASH_SOURCE[0]}\")\n" +
+			"top=$(git rev-parse --show-toplevel)\n" +
+			"\"$script_dir/helper.sh\"\n${script_dir}/../lib/x.sh\n\"$root/lib/y.sh\"\n\"$here/z.py\"\n\"$top/cfg/w.sh\"\n" +
+			"src=$root/lib\n\"$src/y.sh\"\n\"$tmp/scratch.sh\"\n",
+		"tools/helper.sh": "", "lib/x.sh": "", "lib/y.sh": "", "tools/z.py": "", "cfg/w.sh": "",
+	})
+	inputs, err := supplyChainInputs(repo, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"tools/helper.sh", "lib/x.sh", "lib/y.sh", "tools/z.py", "cfg/w.sh"} {
+		if _, ok := inputs[want]; !ok {
+			t.Errorf("derivation dropped %s: %v", want, inputs)
+		}
+	}
+	missing := newSupplyChainRepo(map[string]string{
+		"tools/run.sh": "script_dir=$(dirname \"$0\")\n\"$script_dir/gone.sh\"\n",
+	})
+	_, err = supplyChainInputs(missing, run)
+	if err == nil || !strings.Contains(err.Error(), "tools/run.sh") || !strings.Contains(err.Error(), "$script_dir/gone.sh") {
+		t.Errorf("an unresolvable self-directory reference must fail naming file and token, got %v", err)
+	}
+	foreign := newSupplyChainRepo(map[string]string{"tools/run.sh": "\"$script_dir/gone.sh\"\n"})
+	if _, err := supplyChainInputs(foreign, run); err != nil {
+		t.Errorf("a variable the script does not assign to its own directory is not a file reference: %v", err)
+	}
+}
