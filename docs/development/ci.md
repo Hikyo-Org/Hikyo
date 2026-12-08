@@ -277,7 +277,7 @@ fourth (the headroom delete, below), which is what makes survival independent of
      other still needs, and overshoot together by up to the smaller one), or for the lint driver lane (lint, with
      `HEADROOM_SKIP_KEY` set to the exact key the seed is about to look up: on an exact main hit the script frees no extra room
      for a save. No save follows only if the seed's later lookup hits too: an eviction between the listing and that
-     lookup makes it miss, and the seed then saves without reserved room; it still deletes the superseded and idle entries, as the hourly prune does). The lint seed saves under the generation (ISO week) its headroom job selected and
+     lookup makes it miss, as does an image rollout that runs the two jobs on different runner images, and the seed then saves without reserved room, a lost reservation rather than a correctness break; it still deletes the superseded and idle entries, as the hourly prune does). The lint seed saves under the generation (ISO week) its headroom job selected and
      published as a job output; it computes its own only when that output is empty, so a week rollover between the
      two jobs cannot split them, and an empty output never fails or skips the seed. The weekly `ci-main`
      writers are jobs of `ci.yml`, which runs pull-request code, so none of them can hold the token;
