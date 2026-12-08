@@ -157,6 +157,20 @@ func supplyChainStepInput(r supplyChainRepo, p string) bool {
 	return isFile
 }
 
+// supplyChainFilesOf returns the tracked files an input stands for: the file itself, or every file under a directory.
+func supplyChainFilesOf(r supplyChainRepo, p string) []string {
+	if _, ok := r.files[p]; ok {
+		return []string{p}
+	}
+	var files []string
+	for f := range r.files {
+		if strings.HasPrefix(f, p+"/") {
+			files = append(files, f)
+		}
+	}
+	return files
+}
+
 // supplyChainInputs returns every derived input path and the step that led to it.
 func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]string, error) {
 	inputs := map[string]string{}
@@ -182,17 +196,7 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 	for len(queue) > 0 {
 		p := queue[0]
 		queue = queue[1:]
-		var codes []string
-		if _, ok := r.files[p]; ok {
-			codes = []string{p}
-		} else {
-			for f := range r.files {
-				if strings.HasPrefix(f, p+"/") {
-					codes = append(codes, f)
-				}
-			}
-		}
-		for _, code := range codes {
+		for _, code := range supplyChainFilesOf(r, p) {
 			if !isCode(code) {
 				continue
 			}

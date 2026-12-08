@@ -317,9 +317,12 @@ func supplyChainPinMisses(entries []string, runs map[string]string, repo supplyC
 			mentioned = "step " + name
 		}
 	}
+	// The same code files the derivation scans: an input file, or the code files under an input directory.
 	for p := range inputs {
-		if strings.Contains(repo.files[p], "fetch-pinned-tool.sh") {
-			mentioned = p
+		for _, f := range supplyChainFilesOf(repo, p) {
+			if isCode(f) && strings.Contains(repo.files[f], "fetch-pinned-tool.sh") {
+				mentioned = f
+			}
 		}
 	}
 	listed := false
@@ -352,6 +355,11 @@ func TestSupplyChainPinnedToolsDirectoryIsListed(t *testing.T) {
 	}
 	if len(supplyChainPinMisses(without, runs, repo, inputs)) == 0 {
 		t.Error("dropping the pinned-tools entry must fail the guard")
+	}
+	// Only a script under a directory input mentions the helper; the helper itself is not scanned.
+	nested := newSupplyChainRepo(map[string]string{"tools/run.sh": "#!/usr/bin/env bash\n\"$x\"/fetch-pinned-tool.sh helm out\n"})
+	if len(supplyChainPinMisses(without, nil, nested, map[string]string{"tools": "step"})) == 0 {
+		t.Error("a mention in a code file under a directory input must fail the guard without the pinned-tools entry")
 	}
 	stray := newSupplyChainRepo(map[string]string{"scripts/ci/other/x.pin": ""})
 	if len(supplyChainPinMisses(entries, nil, stray, nil)) == 0 {
