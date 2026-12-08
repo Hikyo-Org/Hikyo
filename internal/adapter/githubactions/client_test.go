@@ -430,7 +430,7 @@ func TestRateLimitDecisionTreeCarriesRetryDeadline(t *testing.T) {
 
 func TestPermissionHeaderKeeps403OutOfRateBranch(t *testing.T) {
 	client, err := NewTestClient("https://api.github.com", "github_pat_fine", &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-		return response(http.StatusForbidden, `{}`, http.Header{"X-Accepted-GitHub-Permissions": []string{"administration=write"}}), nil
+		return response(http.StatusForbidden, `{}`, http.Header{"X-Accepted-Github-Permissions": []string{"administration=write"}}), nil
 	})})
 	if err != nil {
 		t.Fatal(err)

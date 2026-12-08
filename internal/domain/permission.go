@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"maps"
 	"slices"
 )
 
@@ -90,12 +91,7 @@ var templates = map[Template]templateSpec{
 
 // Templates returns the closed template name set, sorted.
 func Templates() []Template {
-	out := make([]Template, 0, len(templates))
-	for t := range templates {
-		out = append(out, t)
-	}
-	slices.Sort(out)
-	return out
+	return slices.Sorted(maps.Keys(templates))
 }
 
 // ErrNoSuchTemplate names an unknown template; ErrTemplateScope names a
@@ -287,12 +283,7 @@ func MachineMayHoldRevealHistoryByPin(c PrincipalClass) bool {
 
 // MachineClasses returns the closed machine class set, sorted.
 func MachineClasses() []PrincipalClass {
-	out := make([]PrincipalClass, 0, len(machineAllowlists))
-	for c := range machineAllowlists {
-		out = append(out, c)
-	}
-	slices.Sort(out)
-	return out
+	return slices.Sorted(maps.Keys(machineAllowlists))
 }
 
 // IsMachineClass reports whether c is one of the machine classes.

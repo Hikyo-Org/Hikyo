@@ -116,7 +116,7 @@ func (e *removedPinExecutor) IdentityPinned() (bool, error) { return e.present, 
 
 // The runbook recovers a replaced Deployment by removing the pin and running enroll.
 func TestSecurityEnrollRecordsAPinTheOperatorRemoved(t *testing.T) {
-	store, err := securitymaintenance.NewStore(filepath.Join(t.TempDir(), "state"))
+	store, err := securitymaintenance.NewStoreOnVolume(filepath.Join(t.TempDir(), "state"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func (e *conflictingPinExecutor) PinIdentity(context.Context) error {
 // while the coordinator holds its lock. Once enrolled it must not need either.
 func TestSecurityEnrollHookSucceedsForAnEnrolledInstallationWithoutPinningOrTheLock(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), "state")
-	store, err := securitymaintenance.NewStore(directory)
+	store, err := securitymaintenance.NewStoreOnVolume(directory, "")
 	if err != nil {
 		t.Fatal(err)
 	}

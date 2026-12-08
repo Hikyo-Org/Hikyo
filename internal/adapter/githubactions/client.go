@@ -252,7 +252,7 @@ func (c *Client) CredentialExpiresAt() time.Time {
 }
 
 func (c *Client) captureCredentialExpiry(header http.Header) {
-	raw := headerValue(header, "GitHub-Authentication-Token-Expiration")
+	raw := header.Get("GitHub-Authentication-Token-Expiration")
 	if raw == "" {
 		return
 	}
@@ -305,20 +305,13 @@ func newClient(cfg ClientConfig, resolver netpolicy.Resolver, dialer netpolicy.D
 	if cfg.Deadline <= 0 || cfg.Deadline >= adapter.LeaseTime {
 		return nil, errors.New("github-actions: request deadline must be positive and shorter than the provider-write lease")
 	}
-	publicDialer, err := netpolicy.NewPublicDialer(cfg.AllowedCIDRs, resolver, dialer)
+	httpClient, err := adapter.EgressHTTPClient("github-actions", cfg.AllowedCIDRs, resolver, dialer, &tls.Config{MinVersion: tls.VersionTLS12}, cfg.Deadline, false)
 	if err != nil {
-		return nil, fmt.Errorf("github-actions: egress policy: %w", err)
-	}
-	transport := &http.Transport{
-		Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
-		DialContext: publicDialer.DialContext,
+		return nil, err
 	}
 	now := func() time.Time { return time.Now().UTC() }
 	state, releaseState := acquireCredentialState(cfg.Credential, now)
-	return &Client{origin: origin, token: cfg.Credential, now: now, pacer: state.pacer, credentialState: state, releaseCredentialState: releaseState, http: &http.Client{
-		Transport: transport, Timeout: cfg.Deadline,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("github-actions: redirects are refused") },
-	}}, nil
+	return &Client{origin: origin, token: cfg.Credential, now: now, pacer: state.pacer, credentialState: state, releaseCredentialState: releaseState, http: httpClient}, nil
 }
 
 func canonicalOrigin(raw string) (string, error) {
@@ -331,19 +324,13 @@ func (e *ResponseError) Error() string {
 	return "github-actions: provider refused request with status " + strconv.Itoa(e.Status)
 }
 
-type rateLimitError struct{ at time.Time }
-
-func (e *rateLimitError) Error() string      { return adapter.ErrRateLimited.Error() }
-func (e *rateLimitError) Unwrap() error      { return adapter.ErrRateLimited }
-func (e *rateLimitError) RetryAt() time.Time { return e.at }
-
 func (c *Client) rateDeadline(status int, header http.Header, now time.Time) (time.Time, bool) {
 	if status != http.StatusForbidden && status != http.StatusTooManyRequests {
 		return time.Time{}, false
 	}
 	// GitHub uses this header on fine-grained permission refusals. It is an
 	// authorization failure, not a secondary-rate signal, even though both are 403.
-	if status == http.StatusForbidden && headerValue(header, "X-Accepted-GitHub-Permissions") != "" {
+	if status == http.StatusForbidden && header.Get("X-Accepted-GitHub-Permissions") != "" {
 		return time.Time{}, false
 	}
 	if raw := header.Get("Retry-After"); raw != "" {
@@ -376,15 +363,6 @@ func (c *Client) resetHeaderlessRateAttempts() {
 	c.credentialState.rateMu.Lock()
 	c.credentialState.headerlessRateAttempts = 0
 	c.credentialState.rateMu.Unlock()
-}
-
-func headerValue(header http.Header, name string) string {
-	for key, values := range header {
-		if strings.EqualFold(key, name) && len(values) != 0 {
-			return values[0]
-		}
-	}
-	return ""
 }
 
 func (c *Client) do(ctx context.Context, op operation, path string, body any, out any) (int, error) {
@@ -425,7 +403,7 @@ func (c *Client) do(ctx context.Context, op operation, path string, body any, ou
 		return resp.StatusCode, errors.New("github-actions: provider response exceeded 1 MiB")
 	}
 	if at, ok := c.rateDeadline(resp.StatusCode, resp.Header, c.now()); ok {
-		return resp.StatusCode, &rateLimitError{at: at}
+		return resp.StatusCode, &adapter.RateLimitError{At: at}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		responseErr := &ResponseError{Status: resp.StatusCode}

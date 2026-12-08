@@ -102,26 +102,15 @@ func newClient(cfg ClientConfig, resolver netpolicy.Resolver, dialer netpolicy.D
 	if cfg.Deadline >= adapter.LeaseTime {
 		return nil, errors.New("forgejo: request deadline must be shorter than the provider-write lease")
 	}
-	publicDialer, err := netpolicy.NewPublicDialer(cfg.AllowedCIDRs, resolver, dialer)
+	httpClient, err := adapter.EgressHTTPClient("forgejo", cfg.AllowedCIDRs, resolver, dialer, &tls.Config{MinVersion: tls.VersionTLS12}, cfg.Deadline, false)
 	if err != nil {
-		return nil, fmt.Errorf("forgejo: egress policy: %w", err)
-	}
-	transport := &http.Transport{
-		Proxy:           nil,
-		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
-		DialContext:     publicDialer.DialContext,
+		return nil, err
 	}
 	return &Client{
 		origin:   origin,
 		token:    cfg.Credential,
 		deadline: cfg.Deadline,
-		http: &http.Client{
-			Transport: transport,
-			Timeout:   cfg.Deadline,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return errors.New("forgejo: redirects are refused")
-			},
-		},
+		http:     httpClient,
 	}, nil
 }
 

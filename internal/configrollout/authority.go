@@ -20,6 +20,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 )
 
 // Rollout authority trust state (pqc-auth/1, DEC-02, DEC-03, DEC-07, DEC-20).
@@ -133,11 +134,7 @@ func KeyID(algorithm string, public []byte) string {
 
 func validKeyID(algorithm, id string) bool {
 	hexDigest, ok := strings.CutPrefix(id, algorithm+"-sha256:")
-	if !ok || len(hexDigest) != 64 {
-		return false
-	}
-	raw, err := hex.DecodeString(hexDigest)
-	return err == nil && len(raw) == sha256.Size && hex.EncodeToString(raw) == hexDigest
+	return ok && releaseidentity.Digest(hexDigest).Validate() == nil
 }
 
 // KeyIDs returns the ids of the keys held, keyed by algorithm.

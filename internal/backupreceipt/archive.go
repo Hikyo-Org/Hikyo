@@ -51,12 +51,6 @@ func (a *AuthenticatedArchive) PlanDigest() releaseidentity.Digest {
 	}
 	return a.planDigest
 }
-func (a *AuthenticatedArchive) ReceiptDigest() releaseidentity.Digest {
-	if !a.Valid() {
-		return ""
-	}
-	return a.receiptDigest
-}
 func (a *AuthenticatedArchive) Open() (io.ReadSeeker, error) {
 	if !a.Valid() {
 		return nil, errors.New("authenticated upgrade archive unavailable")

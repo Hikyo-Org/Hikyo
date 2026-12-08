@@ -152,10 +152,7 @@ func BuildRenderPlan(in RenderInput) (RenderPlan, error) {
 		for _, name := range refused {
 			plan.Refusals = append(plan.Refusals, RenderRefusal{Target: target.Name, Key: name, Kind: RenderRefusalLoaderControl})
 		}
-		content, encodingRefusals, err := EncodeRaw(rows)
-		if err != nil {
-			return RenderPlan{}, fmt.Errorf("compose: render target %s: %w", target.Name, err)
-		}
+		content, encodingRefusals := EncodeRaw(rows)
 		for _, refusal := range encodingRefusals {
 			plan.Refusals = append(plan.Refusals, RenderRefusal{
 				Target: target.Name, Key: refusal.Key, Kind: RenderRefusalEncoding, Reason: refusal.Reason,

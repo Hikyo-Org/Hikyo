@@ -39,7 +39,7 @@ func readMember(root *os.Root, name string) ([]byte, error) {
 	if !releaseidentity.SafeName(name) {
 		return nil, errors.New("unsafe input member")
 	}
-	file, err := openDocument(root, name)
+	file, err := OpenDocument(root, name)
 	if err != nil {
 		return nil, err
 	}

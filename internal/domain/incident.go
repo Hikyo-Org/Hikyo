@@ -1,5 +1,7 @@
 package domain
 
+import "slices"
+
 // Incident ledger vocabulary (incident-containment ADR, O5 option B). Every
 // value here is a closed set. The ledger stores no free text and no string an
 // attacker can choose, so a field that is not one of these constants or a
@@ -175,17 +177,8 @@ var IncidentObjectKinds = []string{
 }
 
 // ValidOwnerFunction and ValidObjectKind report membership in the closed sets.
-func ValidOwnerFunction(f string) bool { return inList(IncidentOwnerFunctions, f) }
-func ValidObjectKind(k string) bool    { return inList(IncidentObjectKinds, k) }
-
-func inList(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
+func ValidOwnerFunction(f string) bool { return slices.Contains(IncidentOwnerFunctions, f) }
+func ValidObjectKind(k string) bool    { return slices.Contains(IncidentObjectKinds, k) }
 
 // Valid reports whether r is a known reason.
 func (r ItemReason) Valid() bool {

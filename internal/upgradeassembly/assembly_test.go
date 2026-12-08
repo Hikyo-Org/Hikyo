@@ -19,7 +19,7 @@ func TestPublicationNeverReplacesAnOutput(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(stage, "sentinel"), []byte("preserve"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := publishDirectory(stage, output); err == nil {
+	if err := PublishDirectory(stage, output); err == nil {
 		t.Fatal("replaced existing directory")
 	}
 	if _, err := os.Stat(filepath.Join(stage, "sentinel")); err != nil {

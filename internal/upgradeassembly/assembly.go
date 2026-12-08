@@ -170,7 +170,7 @@ func Assemble(ctx context.Context, o Options) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := publishDirectory(stage, output); err != nil {
+	if err := PublishDirectory(stage, output); err != nil {
 		return err
 	}
 	ancestry, err := filedurability.DirectoryAncestry(parent)

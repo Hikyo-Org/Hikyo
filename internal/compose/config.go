@@ -35,6 +35,7 @@
 package compose
 
 import (
+	"bytes"
 	"fmt"
 	"net"
 	"net/url"
@@ -120,13 +121,13 @@ func ParseConfig(data []byte) (*Config, error) {
 	if err := yaml.Unmarshal(data, &root); err != nil {
 		return nil, fmt.Errorf("hikyo-compose.yaml: %w", err)
 	}
-	if k := findForbiddenKey(&root); k != "" {
+	if k := FindForbiddenKey(&root); k != "" {
 		return nil, fmt.Errorf("hikyo-compose.yaml: %q is not allowed here — this file holds no credential; "+
 			"pass the token via --token-file or HIKYO_TOKEN", k)
 	}
 
 	var c Config
-	dec := yaml.NewDecoder(strings.NewReader(string(data)))
+	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&c); err != nil {
 		return nil, fmt.Errorf("hikyo-compose.yaml: %w", err)
@@ -141,7 +142,7 @@ func (c *Config) validate() error {
 	if c.Version != 1 {
 		return fmt.Errorf("hikyo-compose.yaml: `version` must be 1, got %d", c.Version)
 	}
-	if err := validateOrigin(c.Instance); err != nil {
+	if err := ValidateOrigin(c.Instance); err != nil {
 		return fmt.Errorf("hikyo-compose.yaml: `instance` %w", err)
 	}
 	for field, v := range map[string]string{"org": c.Org, "project": c.Project, "environment": c.Environment} {
@@ -212,9 +213,9 @@ func (c *Config) TargetNames() []string {
 	return names
 }
 
-// validateOrigin requires an https origin, or a loopback http origin for local
+// ValidateOrigin requires an https origin, or a loopback http origin for local
 // development. It must be a bare origin: no path, query, fragment, or userinfo.
-func validateOrigin(raw string) error {
+func ValidateOrigin(raw string) error {
 	if strings.TrimSpace(raw) == "" {
 		return fmt.Errorf("is required")
 	}
@@ -251,13 +252,13 @@ func isLoopbackHost(host string) bool {
 	return false
 }
 
-// findForbiddenKey walks the YAML node tree and returns the first
+// FindForbiddenKey walks the YAML node tree and returns the first
 // credential-bearing key name it finds (at any depth), or "".
-func findForbiddenKey(n *yaml.Node) string {
+func FindForbiddenKey(n *yaml.Node) string {
 	switch n.Kind {
 	case yaml.DocumentNode:
 		for _, c := range n.Content {
-			if k := findForbiddenKey(c); k != "" {
+			if k := FindForbiddenKey(c); k != "" {
 				return k
 			}
 		}
@@ -267,13 +268,13 @@ func findForbiddenKey(n *yaml.Node) string {
 			if _, bad := forbiddenKeys[key.Value]; bad {
 				return key.Value
 			}
-			if k := findForbiddenKey(n.Content[i+1]); k != "" {
+			if k := FindForbiddenKey(n.Content[i+1]); k != "" {
 				return k
 			}
 		}
 	case yaml.SequenceNode:
 		for _, c := range n.Content {
-			if k := findForbiddenKey(c); k != "" {
+			if k := FindForbiddenKey(c); k != "" {
 				return k
 			}
 		}

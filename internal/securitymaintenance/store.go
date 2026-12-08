@@ -9,12 +9,13 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/gofrs/flock"
+
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/localsocket"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/securefile"
-	"github.com/gofrs/flock"
 )
 
 type Store struct {
@@ -24,8 +25,6 @@ type Store struct {
 }
 
 var ErrStateUnavailable = errors.New("maintenance state is unavailable; preserve existing recovery evidence")
-
-func NewStore(directory string) (*Store, error) { return NewStoreOnVolume(directory, "") }
 
 // NewStoreOnVolume is NewStore for a directory inside a mounted volume whose root
 // the platform may leave group-writable (a Kubernetes fsGroup); see localsocket.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/securefile"
 )
 
 // Conditional-fetch cursor state (compose-integration ADR § "Cursor rules").
@@ -123,7 +124,7 @@ func SaveCursor(stateDir string, c CursorState) error {
 	if err != nil {
 		return fmt.Errorf("compose: marshal cursor: %w", err)
 	}
-	if err := atomicWrite(filepath.Join(stateDir, cursorFile), data, 0o600); err != nil {
+	if err := securefile.WriteAtomic(filepath.Join(stateDir, cursorFile), data, 0o600); err != nil {
 		return fmt.Errorf("compose: write cursor: %w", err)
 	}
 	return nil

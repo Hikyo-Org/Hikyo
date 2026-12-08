@@ -154,17 +154,13 @@ func newClient(cfg ClientConfig, resolver netpolicy.Resolver, dialer netpolicy.D
 	if err != nil {
 		return nil, err
 	}
-	publicDialer, err := netpolicy.NewPublicDialer(cfg.AllowedCIDRs, resolver, dialer)
+	httpClient, err := adapter.EgressHTTPClient("gitlab", cfg.AllowedCIDRs, resolver, dialer, tlsConfig, cfg.Deadline, false)
 	if err != nil {
-		return nil, fmt.Errorf("gitlab: egress policy: %w", err)
+		return nil, err
 	}
-	transport := &http.Transport{Proxy: nil, TLSClientConfig: tlsConfig, DialContext: publicDialer.DialContext}
 	return &Client{
 		origin: origin, token: cfg.Credential, now: func() time.Time { return time.Now().UTC() },
-		http: &http.Client{
-			Transport: transport, Timeout: cfg.Deadline,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("gitlab: redirects are refused") },
-		},
+		http: httpClient,
 	}, nil
 }
 
@@ -237,12 +233,6 @@ func (e *ResponseError) Error() string {
 	}
 	return "gitlab: provider refused request with status " + strconv.Itoa(e.Status)
 }
-
-type rateLimitError struct{ at time.Time }
-
-func (e *rateLimitError) Error() string      { return adapter.ErrRateLimited.Error() }
-func (e *rateLimitError) Unwrap() error      { return adapter.ErrRateLimited }
-func (e *rateLimitError) RetryAt() time.Time { return e.at }
 
 func IsStatus(err error, status int) bool {
 	var response *ResponseError
@@ -331,7 +321,7 @@ func (c *Client) do(ctx context.Context, op operation, path string, body any, ou
 		return resp.StatusCode, errors.New("gitlab: provider response exceeded 1 MiB")
 	}
 	if at, ok := c.rateDeadline(resp.StatusCode, resp.Header, c.now()); ok {
-		return resp.StatusCode, &rateLimitError{at: at}
+		return resp.StatusCode, &adapter.RateLimitError{At: at}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		responseErr := &ResponseError{Status: resp.StatusCode}

@@ -797,7 +797,7 @@ func loadWithOptions(subcommand string, args []string, getenv func(string) strin
 			}
 			cfg.PairingSPKIPin = raw
 		}
-		policy, err := loadAdapterEgressPolicy(getenv("HIKYO_ADAPTER_EGRESS_POLICY_FILE"))
+		policy, err := loadOriginEgressPolicy(getenv("HIKYO_ADAPTER_EGRESS_POLICY_FILE"), "HIKYO_ADAPTER_EGRESS_POLICY_FILE")
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1147,10 +1147,6 @@ func parseAWSWorkloadIdentity(raw string) (bool, error) {
 	}
 }
 
-func loadAdapterEgressPolicy(path string) (map[string][]netip.Prefix, error) {
-	return loadOriginEgressPolicy(path, "HIKYO_ADAPTER_EGRESS_POLICY_FILE")
-}
-
 func loadOriginEgressPolicy(path, setting string) (map[string][]netip.Prefix, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, nil
@@ -1173,14 +1169,23 @@ func parseOriginEgressPolicy(raw []byte, setting string) (map[string][]netip.Pre
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || origin != "https://"+u.Host {
 			return nil, fmt.Errorf("%s: origin %q is not an exact canonical HTTPS origin", setting, origin)
 		}
-		out[origin] = nil // Retain empty entries for subsequent origin validation.
-		for _, rawCIDR := range cidrs {
-			prefix, err := netip.ParsePrefix(rawCIDR)
-			if err != nil {
-				return nil, fmt.Errorf("%s: origin %q has invalid CIDR %q", setting, origin, rawCIDR)
-			}
-			out[origin] = append(out[origin], prefix.Masked())
+		// An empty list stays as an entry for subsequent origin validation.
+		if out[origin], err = parsePrefixes(setting, origin, cidrs); err != nil {
+			return nil, err
 		}
+	}
+	return out, nil
+}
+
+// parsePrefixes returns the masked CIDRs of one origin, nil when there are none.
+func parsePrefixes(setting, origin string, cidrs []string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, rawCIDR := range cidrs {
+		prefix, err := netip.ParsePrefix(rawCIDR)
+		if err != nil {
+			return nil, fmt.Errorf("%s: origin %q has invalid CIDR %q", setting, origin, rawCIDR)
+		}
+		out = append(out, prefix.Masked())
 	}
 	return out, nil
 }
@@ -1216,13 +1221,8 @@ func parseDynamicEgressPolicy(raw []byte) (map[string][]netip.Prefix, error) {
 		if _, hasPassword := u.User.Password(); hasPassword {
 			return nil, fmt.Errorf("HIKYO_DYNAMIC_EGRESS_POLICY_FILE: origin %q must not embed a password", origin)
 		}
-		out[origin] = nil
-		for _, rawCIDR := range cidrs {
-			prefix, err := netip.ParsePrefix(rawCIDR)
-			if err != nil {
-				return nil, fmt.Errorf("HIKYO_DYNAMIC_EGRESS_POLICY_FILE: origin %q has invalid CIDR %q", origin, rawCIDR)
-			}
-			out[origin] = append(out[origin], prefix.Masked())
+		if out[origin], err = parsePrefixes("HIKYO_DYNAMIC_EGRESS_POLICY_FILE", origin, cidrs); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil

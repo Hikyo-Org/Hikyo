@@ -79,7 +79,7 @@ func TestStartupCheckRefusesAnAdmittedRouteThroughAV1Bridge(t *testing.T) {
 	put("release-manifest.json", nightly.Manifest)
 	put("release-manifest.sigstore.json", nightly.Bundle)
 	releases := t.TempDir()
-	release, err := upgradebundle.CopyNightlyRelease(t.Context(), flat, releases, f.Snapshot(t))
+	release, err := upgradebundle.CopyNightlyPlatformRelease(t.Context(), flat, releases, f.Snapshot(t), "")
 	if err != nil {
 		t.Fatal(err)
 	}
