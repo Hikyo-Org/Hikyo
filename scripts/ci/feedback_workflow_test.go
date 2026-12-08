@@ -18,7 +18,7 @@ import (
 // The reader's cache family comes from the PR's base branch, which the PR author cannot pick
 // without targeting that branch, and its entry from the lane's own Go scope.
 const (
-	feedbackCacheABIPrefix     = "go-feedback-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-"
+	feedbackReuseABIPrefix     = "go-feedback-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-"
 	feedbackReaderFamilyOnly   = "${{ github.event.pull_request.base.ref == 'dev' && 'dev' || 'main' }}-"
 	feedbackReaderFamily       = feedbackReaderFamilyOnly + "${{ fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].goScope }}-"
 	feedbackCLIReaderCondition = "fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].prerequisites.go && fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].goScope == 'application'"
@@ -139,8 +139,8 @@ func requireFeedbackWorkflow(raw []byte) error {
 				step.If == feedbackCLIReaderGate &&
 				!step.Continue && reflect.DeepEqual(step.With, map[string]string{
 				"path":         ".ci-cache/go-feedback-compact",
-				"key":          feedbackCacheABIPrefix + feedbackReaderFamilyOnly + "cli-${{ hashFiles('feedback-tools/go.mod', 'feedback-tools/go.sum', 'feedback-tools/scripts/ci/go-tool-modules.txt') }}-${{ env.FAST_FEEDBACK_BASE }}",
-				"restore-keys": feedbackCacheABIPrefix + feedbackReaderFamilyOnly + "cli-",
+				"key":          feedbackReuseABIPrefix + feedbackReaderFamilyOnly + "cli-${{ hashFiles('feedback-tools/go.mod', 'feedback-tools/go.sum', 'feedback-tools/scripts/ci/go-tool-modules.txt') }}-${{ env.FAST_FEEDBACK_BASE }}",
+				"restore-keys": feedbackReuseABIPrefix + feedbackReaderFamilyOnly + "cli-",
 			})
 		}
 		if step.Name == "Restore bounded feedback Go cache" {
@@ -149,8 +149,8 @@ func requireFeedbackWorkflow(raw []byte) error {
 				step.If == feedbackPrerequisiteCondition("go") &&
 				!step.Continue && reflect.DeepEqual(step.With, map[string]string{
 				"path":         ".ci-cache/go-feedback-compact",
-				"key":          feedbackCacheABIPrefix + feedbackReaderFamily + "${{ hashFiles('feedback-tools/go.mod', 'feedback-tools/go.sum', 'feedback-tools/scripts/ci/go-tool-modules.txt') }}-${{ env.FAST_FEEDBACK_BASE }}",
-				"restore-keys": feedbackCacheABIPrefix + feedbackReaderFamily,
+				"key":          feedbackReuseABIPrefix + feedbackReaderFamily + "${{ hashFiles('feedback-tools/go.mod', 'feedback-tools/go.sum', 'feedback-tools/scripts/ci/go-tool-modules.txt') }}-${{ env.FAST_FEEDBACK_BASE }}",
+				"restore-keys": feedbackReuseABIPrefix + feedbackReaderFamily,
 			})
 		}
 

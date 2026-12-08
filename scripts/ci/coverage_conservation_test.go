@@ -16,14 +16,14 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
-// moduleDownloadCachePath is all of the Go module cache that the Actions entries archive: the
+// moduleDownloadReusePath is all of the Go module cache that the Actions entries archive: the
 // extracted tree is rebuilt from it on first use, which makes the entry about 44% smaller.
-const moduleDownloadCachePath = "~/go/pkg/mod/cache/download"
+const moduleDownloadReusePath = "~/go/pkg/mod/cache/download"
 
-// populateModuleCacheInline is the frozen run text of test_core's "Populate shared Go module cache"
+// populateModuleReuseInline is the frozen run text of test_core's "Populate shared Go module cache"
 // step. It moved into scripts/ci/populate-go-module-cache.sh so the two go-mod-v2 writers share it;
 // the normaliser below requires the reviewed one-line call and restores this text for hashing.
-const populateModuleCacheInline = "go mod download\ntool_module_dir=\"$RUNNER_TEMP/go-tool-modules\"\nmkdir -p \"$tool_module_dir\"\ncd \"$tool_module_dir\"\ngo mod init ci-tools\nwhile IFS= read -r module; do\n  go mod edit -require=\"$module\"\ndone < \"$GITHUB_WORKSPACE/scripts/ci/go-tool-modules.txt\"\ngo mod download all\n"
+const populateModuleReuseInline = "go mod download\ntool_module_dir=\"$RUNNER_TEMP/go-tool-modules\"\nmkdir -p \"$tool_module_dir\"\ncd \"$tool_module_dir\"\ngo mod init ci-tools\nwhile IFS= read -r module; do\n  go mod edit -require=\"$module\"\ndone < \"$GITHUB_WORKSPACE/scripts/ci/go-tool-modules.txt\"\ngo mod download all\n"
 
 type coverageBaseline struct {
 	Version int               `json:"inventory_version"`
@@ -291,7 +291,7 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 			switch with["path"] {
 			case "~/go/pkg/mod":
 				return fmt.Errorf("%s archives the whole module tree; only the download cache is archived", name)
-			case moduleDownloadCachePath:
+			case moduleDownloadReusePath:
 				with["path"] = "~/go/pkg/mod"
 			}
 		}
@@ -307,7 +307,7 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 			if !reflect.DeepEqual(step, map[string]any{"name": "Populate shared Go module cache", "run": "./scripts/ci/populate-go-module-cache.sh"}) {
 				return fmt.Errorf("test_core must populate the module cache with exactly the shared script, unconditionally")
 			}
-			step["run"] = populateModuleCacheInline
+			step["run"] = populateModuleReuseInline
 		}
 		if populate != 1 {
 			return fmt.Errorf("test_core must have exactly one module cache populate step, got %d", populate)
@@ -656,7 +656,7 @@ func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
 		},
 		"module cache archives the whole tree": func(j map[string]map[string]any) {
 			for _, step := range j["supply-chain-checks"]["steps"].([]any) {
-				if with, _ := step.(map[string]any)["with"].(map[string]any); with["path"] == moduleDownloadCachePath {
+				if with, _ := step.(map[string]any)["with"].(map[string]any); with["path"] == moduleDownloadReusePath {
 					with["path"] = "~/go/pkg/mod"
 				}
 			}

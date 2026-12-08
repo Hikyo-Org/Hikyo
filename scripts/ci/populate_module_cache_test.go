@@ -11,7 +11,7 @@ import (
 
 // The two trusted writers of go-mod-v2 must save the same contents, so both populate the cache with
 // the one script instead of private copies that can drift.
-func TestModuleCachePopulationIsOneScript(t *testing.T) {
+func TestModuleReusePopulationIsOneScript(t *testing.T) {
 	const (
 		call     = "./scripts/ci/populate-go-module-cache.sh"
 		name     = "Populate shared Go module cache"
@@ -38,7 +38,7 @@ func TestModuleCachePopulationIsOneScript(t *testing.T) {
 				}
 				uses, _ := step["uses"].(string)
 				with, _ := step["with"].(map[string]any)
-				if strings.HasPrefix(uses, saveName) && with["path"] == moduleDownloadCachePath {
+				if strings.HasPrefix(uses, saveName) && with["path"] == moduleDownloadReusePath {
 					savers++
 					if !populated {
 						t.Errorf("%s job %s saves the module cache without the %q step before it in the same job", file, jobName, name)
@@ -54,7 +54,7 @@ func TestModuleCachePopulationIsOneScript(t *testing.T) {
 
 // Run the script with a fake go to see exactly what it asks for: the repository's modules, then each
 // pinned tool module added to a scratch module and everything downloaded.
-func TestModuleCachePopulationScriptDownloadsModulesAndPinnedTools(t *testing.T) {
+func TestModuleReusePopulationScriptDownloadsModulesAndPinnedTools(t *testing.T) {
 	repo := repositoryRoot(t)
 	bin, temp := t.TempDir(), t.TempDir()
 	log := filepath.Join(t.TempDir(), "calls")

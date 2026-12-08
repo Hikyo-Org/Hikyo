@@ -34,13 +34,13 @@ import (
 //   - a quiet weekend: nothing is touched after Friday 20:30 except what a schedule saves.
 
 type modelEntry struct {
-	apiCacheEntry
+	apiReuseEntry
 	created, accessed time.Time
 	seed              string
 	busy              bool
 }
 
-type cacheModel struct {
+type reuseModel struct {
 	t       *testing.T
 	limit   int64
 	program string
@@ -70,25 +70,25 @@ type cacheModel struct {
 
 type modelListing struct {
 	ListedAt string          `json:"listed_at"`
-	Caches   []apiCacheEntry `json:"actions_caches"`
+	Caches   []apiReuseEntry `json:"actions_caches"`
 }
 
-func (m *cacheModel) total() (sum int64) {
+func (m *reuseModel) total() (sum int64) {
 	for _, e := range m.entries {
 		sum += e.Size
 	}
 	return sum
 }
 
-func (m *cacheModel) add(key, ref string, size int64, seed string, busy bool) *modelEntry {
+func (m *reuseModel) add(key, ref string, size int64, seed string, busy bool) *modelEntry {
 	m.nextID++
-	e := &modelEntry{apiCacheEntry: apiCacheEntry{ID: m.nextID, Ref: ref, Key: key, Size: size}, created: m.now, accessed: m.now, seed: seed, busy: busy}
+	e := &modelEntry{apiReuseEntry: apiReuseEntry{ID: m.nextID, Ref: ref, Key: key, Size: size}, created: m.now, accessed: m.now, seed: seed, busy: busy}
 	m.entries = append(m.entries, e)
 	return e
 }
 
 // settle records the peak, then evicts least recently accessed first until the total fits.
-func (m *cacheModel) settle() {
+func (m *reuseModel) settle() {
 	if total := m.total(); total > m.peak {
 		m.peak = total
 	}
@@ -115,7 +115,7 @@ func (m *cacheModel) settle() {
 
 // newestSeed reports whether the entry belongs to its family's newest set; an older set is the one
 // the seed's own prune is about to delete, so losing it costs nothing.
-func (m *cacheModel) newestSeed(victim *modelEntry) bool {
+func (m *reuseModel) newestSeed(victim *modelEntry) bool {
 	for _, e := range m.entries {
 		if e.seed == victim.seed && e.created.After(victim.created) {
 			return false
@@ -125,13 +125,13 @@ func (m *cacheModel) newestSeed(victim *modelEntry) bool {
 }
 
 // prune applies the workflow's jq to the simulated listing.
-func (m *cacheModel) prune() { m.selectVictims("") }
+func (m *reuseModel) prune() { m.selectVictims("") }
 
 // headroom is the step a seed writer runs right before its save: the prune's jq with the lanes of what it
 // is about to save, which frees room for it as well.
-func (m *cacheModel) headroom(prefixes string) { m.selectVictims(prefixes) }
+func (m *reuseModel) headroom(prefixes string) { m.selectVictims(prefixes) }
 
-func (m *cacheModel) selectVictims(prefixes string) {
+func (m *reuseModel) selectVictims(prefixes string) {
 	gone := m.victims(prefixes)
 	for _, e := range m.entries {
 		if gone[e.ID] && e.seed != "" && m.newestSeed(e) {
@@ -161,10 +161,10 @@ func (m *cacheModel) selectVictims(prefixes string) {
 var victimMemo sync.Map
 
 // victims runs the script's jq over the simulated listing and returns the ids it would delete.
-func (m *cacheModel) victims(prefixes string) map[int]bool {
-	page := make([]apiCacheEntry, 0, len(m.entries))
+func (m *reuseModel) victims(prefixes string) map[int]bool {
+	page := make([]apiReuseEntry, 0, len(m.entries))
 	for _, e := range m.entries {
-		c := e.apiCacheEntry
+		c := e.apiReuseEntry
 		c.Created = e.created.UTC().Format(time.RFC3339Nano)
 		c.Accessed = e.accessed.UTC().Format(time.RFC3339Nano)
 		page = append(page, c)
@@ -205,7 +205,7 @@ func (m *cacheModel) victims(prefixes string) map[int]bool {
 
 // replaceSeed saves a new feedback set and then drops the family's older one, as the seed's own
 // prune job does right after the save.
-func (m *cacheModel) replaceSeed(family string, sizes [3]int64) {
+func (m *reuseModel) replaceSeed(family string, sizes [3]int64) {
 	var old []*modelEntry
 	for _, e := range m.entries {
 		if e.seed == family {
@@ -236,7 +236,7 @@ func (m *cacheModel) replaceSeed(family string, sizes [3]int64) {
 // bumpLag is how long before the hour mark the busy entries' last access falls: a restore during the hour.
 const bumpLag = 25 * time.Minute
 
-func (m *cacheModel) bump() {
+func (m *reuseModel) bump() {
 	h := m.now.Hour()
 	// A restore never moves an access time back: an entry touched since the lag mark keeps it.
 	touch := func(e *modelEntry) {
@@ -265,7 +265,7 @@ type modelEvent struct {
 	run func()
 }
 
-func (m *cacheModel) play(events []modelEvent) {
+func (m *reuseModel) play(events []modelEvent) {
 	sort.SliceStable(events, func(i, j int) bool { return events[i].at.Before(events[j].at) })
 	for _, ev := range events {
 		m.eventTimes = append(m.eventTimes, ev.at)
@@ -278,7 +278,7 @@ func (m *cacheModel) play(events []modelEvent) {
 
 // touchLiveSeeds is a weekday feedback run restoring every seed it reads at the model's now (when seedsLive holds),
 // except the family named skip; a sparse or ordinary seed is not restored on every event.
-func (m *cacheModel) touchLiveSeeds(skip string) {
+func (m *reuseModel) touchLiveSeeds(skip string) {
 	if !m.seedsLive {
 		return
 	}
@@ -320,9 +320,9 @@ type modelOpts struct {
 	mutate func(string) string
 }
 
-// newCacheModel loads the listing, applies the prune once and the by-hand deletion of the unfamilied
+// newReuseModel loads the listing, applies the prune once and the by-hand deletion of the unfamilied
 // seeds, and adds what the listing does not hold.
-func newCacheModel(t *testing.T, o modelOpts) (*cacheModel, []apiCacheEntry, time.Time) {
+func newReuseModel(t *testing.T, o modelOpts) (*reuseModel, []apiReuseEntry, time.Time) {
 	t.Helper()
 	repo := repositoryRoot(t)
 	raw, err := os.ReadFile(filepath.Join(repo, "scripts/ci/cache-prune.sh"))
@@ -345,7 +345,7 @@ func newCacheModel(t *testing.T, o modelOpts) (*cacheModel, []apiCacheEntry, tim
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := &cacheModel{t: t, program: program, now: listedAt, nextID: 1 << 20, limit: o.limit, seedsLive: !o.quiet, ordinary: o.ordinary, rate: o.rate}
+	m := &reuseModel{t: t, program: program, now: listedAt, nextID: 1 << 20, limit: o.limit, seedsLive: !o.quiet, ordinary: o.ordinary, rate: o.rate}
 	for _, c := range listing.Caches {
 		created, err := time.Parse(time.RFC3339Nano, c.Created)
 		if err != nil {
@@ -360,9 +360,9 @@ func newCacheModel(t *testing.T, o modelOpts) (*cacheModel, []apiCacheEntry, tim
 				c.Size = int64(float64(c.Size) * scale)
 			}
 		}
-		m.entries = append(m.entries, &modelEntry{apiCacheEntry: c, created: created, accessed: accessed, busy: !o.quiet && listedAt.Sub(accessed) <= 90*time.Minute})
+		m.entries = append(m.entries, &modelEntry{apiReuseEntry: c, created: created, accessed: accessed, busy: !o.quiet && listedAt.Sub(accessed) <= 90*time.Minute})
 	}
-	before := append([]apiCacheEntry(nil), listing.Caches...)
+	before := append([]apiReuseEntry(nil), listing.Caches...)
 	m.prune()
 	kept := m.entries[:0]
 	for _, e := range m.entries {
@@ -389,7 +389,7 @@ func newCacheModel(t *testing.T, o modelOpts) (*cacheModel, []apiCacheEntry, tim
 
 // requireDemand pins the documented figure: the bytes the live entries, the seeds and the pnpm
 // stores need once the prune has run, before GitHub evicts anything.
-func (m *cacheModel) requireDemand(t *testing.T, wantGB float64) {
+func (m *reuseModel) requireDemand(t *testing.T, wantGB float64) {
 	t.Helper()
 	if got := float64(m.demand) / 1e9; got < wantGB-0.011 || got > wantGB+0.011 {
 		t.Fatalf("demand after the prune is %.2f GB, documented %.2f GB", got, wantGB)
@@ -398,14 +398,14 @@ func (m *cacheModel) requireDemand(t *testing.T, wantGB float64) {
 
 // requirePeak pins the documented peak: the most bytes the repository holds at any moment of the
 // replay, before GitHub evicts for it.
-func (m *cacheModel) requirePeak(t *testing.T, wantGB float64) {
+func (m *reuseModel) requirePeak(t *testing.T, wantGB float64) {
 	t.Helper()
 	if got := float64(m.peak) / 1e9; got < wantGB-0.011 || got > wantGB+0.011 {
 		t.Fatalf("peak is %.2f GB, documented %.2f GB", got, wantGB)
 	}
 }
 
-func (m *cacheModel) report(name string) string {
+func (m *reuseModel) report(name string) string {
 	return fmt.Sprintf("%s (limit %.2f GB): demand after the prune %.2f GB (margin %+.2f), start %.2f, low point %.2f, peak %.2f (margin %+.2f), evicted %d live entries %v, freed by headroom %d, seeds lost %v",
 		name, float64(m.limit)/1e9, float64(m.demand)/1e9, float64(m.limit-m.demand)/1e9, float64(m.start)/1e9, float64(m.low)/1e9, float64(m.peak)/1e9, float64(m.limit-m.peak)/1e9, len(m.evicted), m.evicted, len(m.freed), m.seedLost)
 }
@@ -487,7 +487,7 @@ var (
 )
 
 // afterWriter runs the prune two minutes after a writer saved, when the plan has that trigger.
-func (p plan) afterWriter(m *cacheModel, at time.Time) []modelEvent {
+func (p plan) afterWriter(m *reuseModel, at time.Time) []modelEvent {
 	if !p.writerPrune {
 		return nil
 	}
@@ -497,11 +497,11 @@ func (p plan) afterWriter(m *cacheModel, at time.Time) []modelEvent {
 // weekday replays 24 hours from the listing: the measured per-push CodeQL churn (the listing's overlay
 // entries, one day later), the main seed saved at its observed run end (runTimes), the dev seed refreshed
 // (assumed to land just after it) or else saved by a dev push at 09:10, and the prune every hour at :47.
-func weekday(t *testing.T, p plan, limit int64) *cacheModel { return weekdayWith(t, p, limit, nil) }
+func weekday(t *testing.T, p plan, limit int64) *reuseModel { return weekdayWith(t, p, limit, nil) }
 
 // weekdayWith is weekday plus the events of the day's own saves.
-func weekdayWith(t *testing.T, p plan, limit int64, extra func(*cacheModel) []modelEvent) *cacheModel {
-	m, before, listedAt := newCacheModel(t, modelOpts{scales: p.scales, limit: limit, ordinary: p.ordinary, rate: p.rate, mutate: p.mutate})
+func weekdayWith(t *testing.T, p plan, limit int64, extra func(*reuseModel) []modelEvent) *reuseModel {
+	m, before, listedAt := newReuseModel(t, modelOpts{scales: p.scales, limit: limit, ordinary: p.ordinary, rate: p.rate, mutate: p.mutate})
 	m.low, m.peak = 0, 0
 	start, end := listedAt, listedAt.Add(24*time.Hour)
 	m.now = start
@@ -543,7 +543,7 @@ var hash64 = regexp.MustCompile(`[0-9a-f]{64}`)
 // go.sum change does: the same lane with a new content hash, next to the old entry until the prune.
 
 // generation is the main entries whose key starts with prefix, the ones a save of the next one replaces.
-func (m *cacheModel) generation(prefix string) []*modelEntry {
+func (m *reuseModel) generation(prefix string) []*modelEntry {
 	var old []*modelEntry
 	for _, e := range m.entries {
 		if strings.HasPrefix(e.Key, prefix) && e.Ref == "refs/heads/main" {
@@ -558,7 +558,7 @@ func (m *cacheModel) generation(prefix string) []*modelEntry {
 
 // addNext saves the next generation of old (read before any headroom deleted them, as the writer's own
 // compile produced the new one regardless of what the cache still holds).
-func (m *cacheModel) addNext(old []*modelEntry, busy bool) {
+func (m *reuseModel) addNext(old []*modelEntry, busy bool) {
 	for _, e := range old {
 		m.add(hash64.ReplaceAllString(e.Key, strings.Repeat("f", 64)), e.Ref, e.Size, "", busy)
 	}
@@ -566,7 +566,7 @@ func (m *cacheModel) addNext(old []*modelEntry, busy bool) {
 
 // touch marks every entry whose key starts with prefix as restored now, as a run that restores the
 // old generation before it saves the new one does.
-func (m *cacheModel) touch(prefix string) {
+func (m *reuseModel) touch(prefix string) {
 	for _, e := range m.entries {
 		if strings.HasPrefix(e.Key, prefix) {
 			e.accessed = m.now
@@ -578,8 +578,8 @@ func (m *cacheModel) touch(prefix string) {
 // them rotates at its next save: the daily race seed (which also saves go-mod-v2 on a miss), the daily
 // go-feedback-v1 save and the lint driver seed, each next to its old generation until the prune two
 // minutes later. When two saves land in the same minute the prune cannot run between them.
-func rotationDay(t *testing.T, p plan, limit int64) *cacheModel {
-	return weekdayWith(t, p, limit, func(m *cacheModel) []modelEvent {
+func rotationDay(t *testing.T, p plan, limit int64) *reuseModel {
+	return weekdayWith(t, p, limit, func(m *reuseModel) []modelEvent {
 		day := func(hm [2]int) time.Time { return p.times.at(26, hm) }
 		// The lint seed's headroom job starts with its run, which lasted 2 to 11 minutes on the observed days
 		// (the model takes 11). Behind the race run in the shared concurrency group it cannot start before that
@@ -632,8 +632,8 @@ func rotationDay(t *testing.T, p plan, limit int64) *cacheModel {
 // in the pull_request workflows, so no actions: write can be granted to them: the headroom is the separate
 // workflow ci-main-headroom.yml, before the saves (45 minutes ahead on the Sunday cron, or started by the
 // request of a manual run, plan.requested).
-func ciMainWeekday(t *testing.T, p plan, limit int64) *cacheModel {
-	return weekdayWith(t, p, limit, func(m *cacheModel) []modelEvent {
+func ciMainWeekday(t *testing.T, p plan, limit int64) *reuseModel {
+	return weekdayWith(t, p, limit, func(m *reuseModel) []modelEvent {
 		save := p.times.at(26, p.times.ciMain)
 		last := save
 		if p.requested {
@@ -647,7 +647,7 @@ func ciMainWeekday(t *testing.T, p plan, limit int64) *cacheModel {
 // lanes and saves the next one, about 3.3 GB at once. With the headroom workflow (ci-main-headroom.yml) the room is made
 // at the start of the run, about 45 minutes before the saves of ci.yml's jobs; the new generation is what the
 // writers compile whatever the cache still holds, so it is read before the job deletes anything.
-func ciMainSaves(p plan, m *cacheModel, save time.Time, busy bool) []modelEvent {
+func ciMainSaves(p plan, m *reuseModel, save time.Time, busy bool) []modelEvent {
 	prefixes := strings.Fields(modelCIMainGoLanes)
 	if p.pnpm {
 		prefixes = append(prefixes, strings.Fields(modelCIMainPnpmLanes)...)
@@ -719,8 +719,8 @@ var ciMainOffsets = map[string]time.Duration{
 // sundayGoSum is the weekly ci-main run after a go.sum change landed since the daily seeds
 // ran: it restores the old generation of the module, test, lint, generated, k8s-e2e and fuzz entries
 // and saves the new one of each, about 3.3 GB at once, on a quiet weekend.
-func sundayGoSum(t *testing.T, p plan, limit int64) *cacheModel {
-	m, _, _ := newCacheModel(t, modelOpts{quiet: true, scales: p.scales, limit: limit, ordinary: p.ordinary, rate: p.rate, mutate: p.mutate})
+func sundayGoSum(t *testing.T, p plan, limit int64) *reuseModel {
+	m, _, _ := newReuseModel(t, modelOpts{quiet: true, scales: p.scales, limit: limit, ordinary: p.ordinary, rate: p.rate, mutate: p.mutate})
 	friday := time.Date(2026, 11, 27, 20, 30, 0, 0, time.UTC)
 	for _, e := range m.entries {
 		e.accessed, e.created = friday, friday
@@ -758,8 +758,8 @@ func sundayGoSum(t *testing.T, p plan, limit int64) *cacheModel {
 // the lint run's end. The old week's entry was looked up when that run started, two minutes earlier,
 // fresher than every seed that nothing refreshed; the main seed is saved at its run's end and the dev
 // seed was last restored on Friday unless the daily refresh runs.
-func monday(t *testing.T, p plan, limit int64) *cacheModel {
-	m, _, _ := newCacheModel(t, modelOpts{quiet: true, scales: p.scales, limit: limit, ordinary: p.ordinary, rate: p.rate, mutate: p.mutate})
+func monday(t *testing.T, p plan, limit int64) *reuseModel {
+	m, _, _ := newReuseModel(t, modelOpts{quiet: true, scales: p.scales, limit: limit, ordinary: p.ordinary, rate: p.rate, mutate: p.mutate})
 	friday := time.Date(2026, 11, 27, 20, 30, 0, 0, time.UTC)
 	start := time.Date(2026, 11, 30, 11, 0, 0, 0, time.UTC)
 	save := p.times.at(30, p.times.lint)
@@ -796,8 +796,8 @@ func monday(t *testing.T, p plan, limit int64) *cacheModel {
 
 // sunday replays Sunday 20:00 to 02:00: the weekly fuzz entries (0.44 GB) are saved on top of a quiet
 // weekend.
-func sunday(t *testing.T, p plan, limit int64) *cacheModel {
-	m, before, _ := newCacheModel(t, modelOpts{quiet: true, scales: p.scales, limit: limit, ordinary: p.ordinary, rate: p.rate, mutate: p.mutate})
+func sunday(t *testing.T, p plan, limit int64) *reuseModel {
+	m, before, _ := newReuseModel(t, modelOpts{quiet: true, scales: p.scales, limit: limit, ordinary: p.ordinary, rate: p.rate, mutate: p.mutate})
 	friday := time.Date(2026, 11, 27, 20, 30, 0, 0, time.UTC)
 	start := time.Date(2026, 11, 29, 20, 0, 0, 0, time.UTC)
 	for _, e := range m.entries {
@@ -870,7 +870,7 @@ func followAt(p plan, minute int) plan {
 // samples nearly every minute (the cost of a replay is the prune's jq), so they are left to the coarse samples
 // and to the full sweep. Moved and fixed events are told apart from the model's own event times in two
 // replays a few minutes apart.
-func sweepMinutes(t *testing.T, p plan, limit int64, from, to, step int, at func(plan, int) plan, run func(*testing.T, plan, int64) *cacheModel) []int {
+func sweepMinutes(t *testing.T, p plan, limit int64, from, to, step int, at func(plan, int) plan, run func(*testing.T, plan, int64) *reuseModel) []int {
 	t.Helper()
 	var minutes []int
 	if step <= 1 {
@@ -945,7 +945,7 @@ type seedSweep struct {
 
 // sweepSeeds replays a scenario for every step-th minute from..to (minutes after 00:00 UTC), with at(p,
 // minute) placing the saves, and collects the minutes at which a newest seed was lost.
-func sweepSeeds(t *testing.T, p plan, limit int64, from, to, step int, at func(plan, int) plan, run func(*testing.T, plan, int64) *cacheModel) seedSweep {
+func sweepSeeds(t *testing.T, p plan, limit int64, from, to, step int, at func(plan, int) plan, run func(*testing.T, plan, int64) *reuseModel) seedSweep {
 	t.Helper()
 	var out seedSweep
 	for _, minute := range sweepMinutes(t, p, limit, from, to, step, at, run) {
@@ -960,10 +960,10 @@ func sweepSeeds(t *testing.T, p plan, limit int64, from, to, step int, at func(p
 	return out
 }
 
-func TestCacheBudgetModel(t *testing.T) {
+func TestReuseBudgetModel(t *testing.T) {
 	scenarios := []struct {
 		name string
-		run  func(*testing.T, plan, int64) *cacheModel
+		run  func(*testing.T, plan, int64) *reuseModel
 	}{{"weekday", weekday}, {"monday rollover", monday}, {"sunday fuzz rollover", sunday}}
 
 	// Before: the budget does not fit. The demand alone is over 10 GB; a weekday evicts live entries,
@@ -1029,7 +1029,7 @@ func TestCacheBudgetModel(t *testing.T) {
 		days := []struct {
 			name string
 			p    plan
-			run  func(*testing.T, plan, int64) *cacheModel
+			run  func(*testing.T, plan, int64) *reuseModel
 			peak [2]float64
 			live [2]int
 		}{
@@ -1352,7 +1352,7 @@ func TestCacheBudgetModel(t *testing.T) {
 		if a.peak >= b.peak || len(a.evicted) >= len(b.evicted) {
 			t.Fatalf("the prune after a writer no longer helps on a weekday (%.2f against %.2f GB); update the budget section of docs/development/ci.md", float64(a.peak)/1e9, float64(b.peak)/1e9)
 		}
-		for _, run := range []func(*testing.T, plan, int64) *cacheModel{monday, sunday} {
+		for _, run := range []func(*testing.T, plan, int64) *reuseModel{monday, sunday} {
 			a, b := run(t, planAdopted, gb), run(t, without(func(p *plan) { p.writerPrune = false }), gb)
 			if a.peak != b.peak || len(a.evicted) != len(b.evicted) {
 				t.Fatal("the prune after a writer now changes Monday or Sunday, update the budget section of docs/development/ci.md")
@@ -1362,7 +1362,7 @@ func TestCacheBudgetModel(t *testing.T) {
 }
 
 // The lanes the model's headroom steps name, one entry per script invocation in the order of the workflow's steps, which
-// TestCacheModelNamesTheWorkflowLanes ties to the workflows': a lane dropped from a workflow's step must fail the model,
+// TestReuseModelNamesTheWorkflowLanes ties to the workflows': a lane dropped from a workflow's step must fail the model,
 // a lane dropped from the model here must fail it too (the daily go-feedback-v1 save lands between the headroom job and
 // the seed's save), and one call over two lanes is not two calls (a call judges its own save against the room).
 const (
@@ -1373,7 +1373,7 @@ const (
 	modelCIMainPnpmLanes = "pnpm-store-v2-"
 )
 
-func TestCacheModelNamesTheWorkflowLanes(t *testing.T) {
+func TestReuseModelNamesTheWorkflowLanes(t *testing.T) {
 	templates := regexp.MustCompile(`\$\{\{[^}]*\}\}-`)
 	for file, want := range map[string][]string{
 		"ci-race-cache.yml": {modelRaceLanes},

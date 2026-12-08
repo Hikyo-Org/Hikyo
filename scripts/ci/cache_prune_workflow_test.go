@@ -26,22 +26,22 @@ import (
 // API pages, so what it deletes is checked by what it deletes.
 
 const (
-	cachePruneWorkflow = ".github/workflows/ci-cache-prune.yml"
-	cachePruneStep     = "Delete superseded and idle pull request caches"
-	cachePruneGuard    = "(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)) && github.ref == 'refs/heads/main'"
+	reusePruneWorkflow = ".github/workflows/ci-cache-prune.yml"
+	reusePruneStep     = "Delete superseded and idle pull request caches"
+	reusePruneGuard    = "(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)) && github.ref == 'refs/heads/main'"
 )
 
-// cachePruneWriters are the workflows whose completion on main triggers a prune: the writers of the
+// reusePruneWriters are the workflows whose completion on main triggers a prune: the writers of the
 // listed families that either run PR code (ci-main reuses ci.yml) or are not ours to edit (CodeQL).
 // The race and lint seeds are not here: they call the prune themselves right after their save (workflow_call).
-var cachePruneWriters = []any{"CodeQL", "ci-main", "cache-seed-tools", "cache-seed-feedback"}
+var reusePruneWriters = []any{"CodeQL", "ci-main", "cache-seed-tools", "cache-seed-feedback"}
 
-func requireCachePruneWorkflow(workflow map[string]any) (string, error) {
+func requireReusePruneWorkflow(workflow map[string]any) (string, error) {
 	if !reflect.DeepEqual(workflow["on"], map[string]any{
 		"workflow_dispatch": nil,
 		"workflow_call":     nil,
 		"schedule":          []any{map[string]any{"cron": "47 * * * *"}},
-		"workflow_run":      map[string]any{"workflows": cachePruneWriters, "types": []any{"completed"}, "branches": []any{"main"}},
+		"workflow_run":      map[string]any{"workflows": reusePruneWriters, "types": []any{"completed"}, "branches": []any{"main"}},
 	}) {
 		return "", fmt.Errorf("the prune runs only on a schedule, by hand or after a named cache writer finished, never on a pull request or a push")
 	}
@@ -56,7 +56,7 @@ func requireCachePruneWorkflow(workflow map[string]any) (string, error) {
 		return "", fmt.Errorf("the workflow is one prune job")
 	}
 	job, _ := jobs["prune"].(map[string]any)
-	if job == nil || job["if"] != cachePruneGuard {
+	if job == nil || job["if"] != reusePruneGuard {
 		return "", fmt.Errorf("prune must run only from a schedule or a manual run on main")
 	}
 	if !reflect.DeepEqual(job["concurrency"], map[string]any{"group": "ci-cache-prune-${{ github.workflow }}", "cancel-in-progress": false}) {
@@ -79,13 +79,13 @@ func requireCachePruneWorkflow(workflow map[string]any) (string, error) {
 	}
 	step, _ := steps[0].(map[string]any)
 	run, _ := step["run"].(string)
-	if step["name"] != cachePruneStep || run == "" || step["uses"] != nil || step["working-directory"] != nil || step["shell"] != nil || step["continue-on-error"] != nil || step["env"] != nil || step["if"] != nil {
+	if step["name"] != reusePruneStep || run == "" || step["uses"] != nil || step["working-directory"] != nil || step["shell"] != nil || step["continue-on-error"] != nil || step["env"] != nil || step["if"] != nil {
 		return "", fmt.Errorf("prune must run one inline script with nothing from the repository")
 	}
 	return run, nil
 }
 
-type apiCacheEntry struct {
+type apiReuseEntry struct {
 	ID       int    `json:"id"`
 	Ref      string `json:"ref"`
 	Key      string `json:"key"`
@@ -94,17 +94,17 @@ type apiCacheEntry struct {
 	Size     int64  `json:"size_in_bytes"`
 }
 
-var cachePruneNow = time.Date(2026, 11, 25, 19, 10, 0, 0, time.UTC)
+var reusePruneNow = time.Date(2026, 11, 25, 19, 10, 0, 0, time.UTC)
 
-// runCachePrune serves the pages as the cache listing and records deletes. The fake date is fixed so
+// runReusePrune serves the pages as the cache listing and records deletes. The fake date is fixed so
 // idle times are exact.
-func runCachePrune(script string, pages [][]apiCacheEntry, missing, broken string, extraEnv ...string) (deleted []int, listed []string, err error) {
-	deleted, listed, _, err = runCachePruneOut(script, pages, missing, broken, extraEnv...)
+func runReusePrune(script string, pages [][]apiReuseEntry, missing, broken string, extraEnv ...string) (deleted []int, listed []string, err error) {
+	deleted, listed, _, err = runReusePruneOut(script, pages, missing, broken, extraEnv...)
 	return deleted, listed, err
 }
 
-// runCachePruneOut is runCachePrune that also returns what the script printed, warnings included.
-func runCachePruneOut(script string, pages [][]apiCacheEntry, missing, broken string, extraEnv ...string) (deleted []int, listed []string, output string, err error) {
+// runReusePruneOut is runReusePrune that also returns what the script printed, warnings included.
+func runReusePruneOut(script string, pages [][]apiReuseEntry, missing, broken string, extraEnv ...string) (deleted []int, listed []string, output string, err error) {
 	dir, err := os.MkdirTemp("", "cache-prune-test")
 	if err != nil {
 		return nil, nil, "", err
@@ -152,7 +152,7 @@ printf '%s\n' "$id" >>"$FAKE_DIR/deleted"
 		}
 	}
 	cmd.Env = append(inherited, "PATH="+dir+":"+os.Getenv("PATH"), "FAKE_DIR="+dir, "FAKE_MISSING="+missing, "FAKE_BROKEN="+broken,
-		"FAKE_NOW="+strconv.FormatInt(cachePruneNow.Unix(), 10), "RUNNER_TEMP="+dir, "GH_TOKEN=t", "GH_REPO=o/r")
+		"FAKE_NOW="+strconv.FormatInt(reusePruneNow.Unix(), 10), "RUNNER_TEMP="+dir, "GH_TOKEN=t", "GH_REPO=o/r")
 	cmd.Env = append(cmd.Env, extraEnv...)
 	out, runErr := cmd.CombinedOutput()
 	if raw, readErr := os.ReadFile(filepath.Join(dir, "deleted")); readErr == nil {
@@ -173,17 +173,17 @@ printf '%s\n' "$id" >>"$FAKE_DIR/deleted"
 	return deleted, listed, string(out), nil
 }
 
-func cachePrunePages() [][]apiCacheEntry {
+func reusePrunePages() [][]apiReuseEntry {
 	h := func(c string, n int) string { return strings.Repeat(c, n) }
 	const (
 		main = "refs/heads/main"
 		dev  = "refs/heads/dev"
 	)
-	e := func(id int, ref, key, created, accessed string) apiCacheEntry {
-		return apiCacheEntry{ID: id, Ref: ref, Key: key, Created: created, Accessed: accessed, Size: 1 << 20}
+	e := func(id int, ref, key, created, accessed string) apiReuseEntry {
+		return apiReuseEntry{ID: id, Ref: ref, Key: key, Created: created, Accessed: accessed, Size: 1 << 20}
 	}
 	const live = "2026-11-25T18:50:06.706511Z"
-	first := []apiCacheEntry{
+	first := []apiReuseEntry{
 		e(1, main, "go-lintdriver-v2-Linux-X64-ubuntu26-"+h("a", 64)+"-2026-W48", "2026-11-24T14:57:00.1Z", live),
 		e(2, main, "go-lintdriver-v2-Linux-X64-ubuntu26-"+h("a", 64)+"-2026-W47", "2026-11-17T14:57:00.1Z", "2026-11-23T09:00:00Z"),
 		e(3, main, "go-mod-v2-Linux-"+h("a", 64), "2026-11-15T19:40:11.2Z", "2026-11-22T09:00:00Z"),
@@ -192,7 +192,7 @@ func cachePrunePages() [][]apiCacheEntry {
 		e(6, main, "codeql-overlay-base-database-1-433570c23e836bda-go-2.27.6-"+h("a", 40)+"-111-1", "2026-11-25T10:23:00.3Z", "2026-11-25T11:36:00Z"),
 		// The listing is paged: the newest of the stem above arrives on the second page.
 	}
-	second := []apiCacheEntry{
+	second := []apiReuseEntry{
 		e(7, main, "codeql-overlay-base-database-1-433570c23e836bda-go-2.27.6-"+h("b", 40)+"-222-1", "2026-11-25T14:34:34.579064Z", "2026-11-25T14:34:34.579064Z"),
 		// Seeds are owned by the seed's own prune job: never listed here, so the older sets stay.
 		e(8, main, "go-feedback-v2-Linux-X64-ubuntu26-main-application-"+h("c", 64)+"-"+h("d", 64)+"-"+h("e", 40), "2026-11-24T03:40:00Z", "2026-11-25T12:00:00Z"),
@@ -232,11 +232,11 @@ func cachePrunePages() [][]apiCacheEntry {
 		e(30, main, "go-generated-v2-Linux-X64-ubuntu26-"+h("a", 64)+"-2026-W47", "2026-11-10T08:00:00Z", live),
 		e(31, main, "go-generated-v2-Linux-X64-ubuntu26-"+h("b", 64)+"-2026-W47", "2026-11-22T08:00:00Z", "2026-11-12T08:00:00Z"),
 	}
-	return [][]apiCacheEntry{first, second}
+	return [][]apiReuseEntry{first, second}
 }
 
-func requireCachePruneBehavior(script string) error {
-	deleted, calls, err := runCachePrune(script, cachePrunePages(), "", "")
+func requireReusePruneBehavior(script string) error {
+	deleted, calls, err := runReusePrune(script, reusePrunePages(), "", "")
 	if err != nil {
 		return err
 	}
@@ -251,23 +251,23 @@ func requireCachePruneBehavior(script string) error {
 		return fmt.Errorf("api calls %v: want one paged listing and one delete each", calls)
 	}
 	// An entry that is already gone is success; any other failure is not.
-	got, _, err := runCachePrune(script, cachePrunePages(), "3", "")
+	got, _, err := runReusePrune(script, reusePrunePages(), "3", "")
 	if err != nil {
 		return fmt.Errorf("a 404 on delete must count as deleted and the rest still go: %w", err)
 	}
 	if len(got) != 9 {
 		return fmt.Errorf("a 404 on delete must count as deleted and the rest still go: %v", got)
 	}
-	if _, _, err := runCachePrune(script, cachePrunePages(), "", "3"); err == nil {
+	if _, _, err := runReusePrune(script, reusePrunePages(), "", "3"); err == nil {
 		return fmt.Errorf("a failed delete must fail the job")
 	}
 	// One run deletes at most 100 entries, so the API budget per run is bounded.
-	var many []apiCacheEntry
+	var many []apiReuseEntry
 	for i := 0; i < 131; i++ {
-		many = append(many, apiCacheEntry{ID: 1000 + i, Ref: "refs/heads/main", Key: fmt.Sprintf("go-mod-v2-Linux-%064x", i),
+		many = append(many, apiReuseEntry{ID: 1000 + i, Ref: "refs/heads/main", Key: fmt.Sprintf("go-mod-v2-Linux-%064x", i),
 			Created: fmt.Sprintf("2026-10-01T00:%02d:%02dZ", i/60, i%60), Accessed: "2026-11-25T18:00:00Z"})
 	}
-	got, _, err = runCachePrune(script, [][]apiCacheEntry{many}, "", "")
+	got, _, err = runReusePrune(script, [][]apiReuseEntry{many}, "", "")
 	if err != nil {
 		return fmt.Errorf("one run must delete at most 100 entries: %w", err)
 	}
@@ -277,8 +277,8 @@ func requireCachePruneBehavior(script string) error {
 	return nil
 }
 
-func TestCachePruneDeletesDeadEntriesOnly(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), cachePruneWorkflow))
+func TestReusePruneDeletesDeadEntriesOnly(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), reusePruneWorkflow))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,11 +286,11 @@ func TestCachePruneDeletesDeadEntriesOnly(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &workflow); err != nil {
 		t.Fatal(err)
 	}
-	script, err := requireCachePruneWorkflow(workflow)
+	script, err := requireReusePruneWorkflow(workflow)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := requireCachePruneBehavior(script); err != nil {
+	if err := requireReusePruneBehavior(script); err != nil {
 		t.Fatal(err)
 	}
 
@@ -317,15 +317,15 @@ func TestCachePruneDeletesDeadEntriesOnly(t *testing.T) {
 			w["on"].(map[string]any)["workflow_run"].(map[string]any)["types"] = []any{"requested"}
 		},
 		"guard accepts any triggering branch": func(w map[string]any) {
-			job(w)["if"] = strings.Replace(cachePruneGuard, " && github.event.workflow_run.head_branch == 'main'", "", 1)
+			job(w)["if"] = strings.Replace(reusePruneGuard, " && github.event.workflow_run.head_branch == 'main'", "", 1)
 		},
 		"guard accepts a fork": func(w map[string]any) {
-			job(w)["if"] = strings.Replace(cachePruneGuard, " && github.event.workflow_run.head_repository.full_name == github.repository", "", 1)
+			job(w)["if"] = strings.Replace(reusePruneGuard, " && github.event.workflow_run.head_repository.full_name == github.repository", "", 1)
 		},
 		"guard accepts any ref": func(w map[string]any) { job(w)["if"] = "github.event_name == 'schedule'" },
-		"guard accepts a pull":  func(w map[string]any) { job(w)["if"] = cachePruneGuard + " || github.event_name == 'pull_request'" },
+		"guard accepts a pull":  func(w map[string]any) { job(w)["if"] = reusePruneGuard + " || github.event_name == 'pull_request'" },
 		"guard accepts dev": func(w map[string]any) {
-			job(w)["if"] = strings.Replace(cachePruneGuard, "refs/heads/main", "refs/heads/dev", 1)
+			job(w)["if"] = strings.Replace(reusePruneGuard, "refs/heads/main", "refs/heads/dev", 1)
 		},
 		"widened permissions":      func(w map[string]any) { job(w)["permissions"].(map[string]any)["contents"] = "write" },
 		"workflow-wide token":      func(w map[string]any) { w["permissions"] = map[string]any{"actions": "write"} },
@@ -360,7 +360,7 @@ func TestCachePruneDeletesDeadEntriesOnly(t *testing.T) {
 				t.Fatal(err)
 			}
 			mutate(changed)
-			if _, err := requireCachePruneWorkflow(changed); err == nil {
+			if _, err := requireReusePruneWorkflow(changed); err == nil {
 				t.Fatal("accepted a prune workflow outside its trust boundary")
 			}
 		})
@@ -419,7 +419,7 @@ func TestCachePruneDeletesDeadEntriesOnly(t *testing.T) {
 			if changed == script {
 				t.Fatal("mutation changed nothing; the script text it targets moved")
 			}
-			if requireCachePruneBehavior(changed) == nil {
+			if requireReusePruneBehavior(changed) == nil {
 				t.Fatal("accepted a prune script that can delete the wrong entries")
 			}
 		})
@@ -432,20 +432,20 @@ func TestCachePruneDeletesDeadEntriesOnly(t *testing.T) {
 // (8), two live entries (9 and 10), the lint driver (11), a pinned tool (12) and a branch's race entry (13).
 // Sizes in MB; the old feedback seed is large on purpose, so that the 0.25 GB margin decides whether the pull
 // request entry goes too.
-func headroomPages() [][]apiCacheEntry {
+func headroomPages() [][]apiReuseEntry {
 	h := func(c string, n int) string { return strings.Repeat(c, n) }
 	const (
 		main = "refs/heads/main"
 		dev  = "refs/heads/dev"
 	)
-	e := func(id int, ref, key, created, accessed string, mb int64) apiCacheEntry {
-		return apiCacheEntry{ID: id, Ref: ref, Key: key, Created: created, Accessed: accessed, Size: mb * 1_000_000}
+	e := func(id int, ref, key, created, accessed string, mb int64) apiReuseEntry {
+		return apiReuseEntry{ID: id, Ref: ref, Key: key, Created: created, Accessed: accessed, Size: mb * 1_000_000}
 	}
 	feedback := func(family, entry, tail string) string {
 		return "go-feedback-v2-Linux-X64-ubuntu26-" + family + "-" + entry + "-" + h("c", 64) + "-" + h("d", 64) + "-" + h(tail, 40) + "-2026-11-2"
 	}
 	const live = "2026-11-25T18:50:06Z"
-	return [][]apiCacheEntry{{
+	return [][]apiReuseEntry{{
 		e(1, main, "go-race-v2-Linux-X64-ubuntu26-"+h("a", 64), "2026-11-24T13:30:00Z", live, 700),
 		e(2, main, "go-race-v2-Linux-X64-ubuntu26-"+h("b", 64), "2026-11-25T13:30:00Z", "2026-11-25T13:30:00Z", 700),
 		e(3, main, feedback("main", "application", "e")+"4", "2026-11-24T13:20:00Z", "2026-11-19T13:20:00Z", 1000),
@@ -472,7 +472,7 @@ func requireHeadroomBehavior(script string) error {
 	// 1 GB older feedback seed then the pull request entry cover what is still over 9.75 GB (10.29 + 0.7); with
 	// the margin dropped the older seed alone would do.
 	// The order is fixed: older seeds, pull requests, idle for days, least recently used.
-	got, _, err := runCachePrune(script, headroomPages(), "", "", race)
+	got, _, err := runReusePrune(script, headroomPages(), "", "", race)
 	if err != nil {
 		return err
 	}
@@ -480,7 +480,7 @@ func requireHeadroomBehavior(script string) error {
 		return fmt.Errorf("headroom for the race seed deleted %v, want %v", got, want)
 	}
 	// Without a save to make room for, only what is dead goes.
-	got, _, err = runCachePrune(script, headroomPages(), "", "")
+	got, _, err = runReusePrune(script, headroomPages(), "", "")
 	if err != nil {
 		return fmt.Errorf("without HEADROOM_PREFIXES the prune failed: %w", err)
 	}
@@ -492,8 +492,8 @@ func requireHeadroomBehavior(script string) error {
 	// The save is the size of the lane's newest entry on main: here a 50 GB one, which makes the whole order go,
 	// the oversized entry itself last.
 	huge := headroomPages()
-	huge[0] = append(huge[0], apiCacheEntry{ID: 14, Ref: "refs/heads/main", Key: "oversized-v1-x", Created: "2026-11-25T18:55:00Z", Accessed: "2026-11-25T18:55:00Z", Size: 50_000_000_000})
-	got, _, err = runCachePrune(script, huge, "", "", "HEADROOM_PREFIXES=oversized-")
+	huge[0] = append(huge[0], apiReuseEntry{ID: 14, Ref: "refs/heads/main", Key: "oversized-v1-x", Created: "2026-11-25T18:55:00Z", Accessed: "2026-11-25T18:55:00Z", Size: 50_000_000_000})
+	got, _, err = runReusePrune(script, huge, "", "", "HEADROOM_PREFIXES=oversized-")
 	if err != nil {
 		return err
 	}
@@ -506,7 +506,7 @@ func requireHeadroomBehavior(script string) error {
 	for i, e := range bumped[0] {
 		bumped[0][i].Key = strings.ReplaceAll(e.Key, "ubuntu26", "ubuntu24")
 	}
-	got, _, err = runCachePrune(script, bumped, "", "", race)
+	got, _, err = runReusePrune(script, bumped, "", "", race)
 	if err != nil {
 		return fmt.Errorf("a lane of the old runner image must still size the save: %w", err)
 	}
@@ -528,7 +528,7 @@ func requireHeadroomBehavior(script string) error {
 		{"every key exists", "go-race-v2-Linux-X64-*-" + strings.Repeat("b", 64) + " go-lintdriver-v2-Linux-X64-ubuntu26-" + strings.Repeat("a", 64) + "-2026-W48", []int{1}},
 		{"one key missing", "go-race-v2-Linux-X64-*-" + strings.Repeat("b", 64) + " go-lintdriver-v2-Linux-X64-ubuntu26-" + strings.Repeat("d", 64) + "-2026-W48", []int{1, 3, 7}},
 	} {
-		got, _, err = runCachePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY="+tc.skip)
+		got, _, err = runReusePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY="+tc.skip)
 		if err != nil {
 			return fmt.Errorf("skip keys, %s: %w", tc.name, err)
 		}
@@ -538,12 +538,12 @@ func requireHeadroomBehavior(script string) error {
 	}
 	// A second star is an error, not a silently ignored part, even after a key that is missing on main.
 	for _, keys := range []string{"", "go-race-v2-missing "} {
-		if _, _, err = runCachePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY="+keys+"go-race-v2-Linux-X64-*-"+strings.Repeat("b", 64)+"-*"); err == nil {
+		if _, _, err = runReusePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY="+keys+"go-race-v2-Linux-X64-*-"+strings.Repeat("b", 64)+"-*"); err == nil {
 			return fmt.Errorf("a skip key with two stars must fail the job (keys before it: %q)", keys)
 		}
 	}
 	// A save that will be a hit needs no room: the exact key exists on main (id 2's key), so nothing beyond the dead goes.
-	got, _, err = runCachePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY=go-race-v2-Linux-X64-ubuntu26-"+strings.Repeat("b", 64))
+	got, _, err = runReusePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY=go-race-v2-Linux-X64-ubuntu26-"+strings.Repeat("b", 64))
 	if err != nil {
 		return fmt.Errorf("an existing exact key must skip the headroom: %w", err)
 	}
@@ -551,7 +551,7 @@ func requireHeadroomBehavior(script string) error {
 		return fmt.Errorf("an existing exact key must skip the headroom: %v", got)
 	}
 	// ... but only on main: the same key on a branch is not this save's hit.
-	got, _, err = runCachePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY=go-race-v2-Linux-X64-ubuntu26-"+strings.Repeat("c", 64))
+	got, _, err = runReusePrune(script, headroomPages(), "", "", race, "HEADROOM_SKIP_KEY=go-race-v2-Linux-X64-ubuntu26-"+strings.Repeat("c", 64))
 	if err != nil {
 		return fmt.Errorf("a key that exists only on a branch must not skip the headroom: %w", err)
 	}
@@ -576,16 +576,16 @@ func warningLines(out string) []string {
 func requireHeadroomCap(script string) error {
 	const mb = 1_000_000
 	const budget = 9_750_000_000
-	mod := func(id int, size int64) apiCacheEntry {
-		return apiCacheEntry{ID: id, Ref: "refs/heads/main", Key: fmt.Sprintf("go-mod-v2-Linux-%064x", id),
+	mod := func(id int, size int64) apiReuseEntry {
+		return apiReuseEntry{ID: id, Ref: "refs/heads/main", Key: fmt.Sprintf("go-mod-v2-Linux-%064x", id),
 			Created: fmt.Sprintf("2026-10-01T00:%02d:%02dZ", id%3600/60, id%60), Accessed: "2026-11-25T18:00:00Z", Size: size}
 	}
-	filler := func(id int, size int64, accessed string) apiCacheEntry {
-		return apiCacheEntry{ID: id, Ref: "refs/pull/9/merge", Key: fmt.Sprintf("go-test-v2-Linux-X64-ubuntu26-%064x", id),
+	filler := func(id int, size int64, accessed string) apiReuseEntry {
+		return apiReuseEntry{ID: id, Ref: "refs/pull/9/merge", Key: fmt.Sprintf("go-test-v2-Linux-X64-ubuntu26-%064x", id),
 			Created: "2026-11-25T08:00:00Z", Accessed: accessed, Size: size}
 	}
-	protected := func(id int, size int64) apiCacheEntry {
-		return apiCacheEntry{ID: id, Ref: "refs/heads/main", Key: fmt.Sprintf("go-feedback-v2-Linux-X64-ubuntu26-%064x-%040x", id, id),
+	protected := func(id int, size int64) apiReuseEntry {
+		return apiReuseEntry{ID: id, Ref: "refs/heads/main", Key: fmt.Sprintf("go-feedback-v2-Linux-X64-ubuntu26-%064x-%040x", id, id),
 			Created: "2026-11-10T13:20:00Z", Accessed: "2026-11-25T18:00:00Z", Size: size}
 	}
 	const prefix = "HEADROOM_PREFIXES=go-mod-v2-Linux-"
@@ -594,12 +594,12 @@ func requireHeadroomCap(script string) error {
 	}
 	// 120 superseded entries, one newest: the cap credits 100 of them. 1 MB stays over the budget and no room is
 	// left for headroom, so the run deletes the 100 and warns instead of failing.
-	var many []apiCacheEntry
+	var many []apiReuseEntry
 	for i := 0; i < 121; i++ {
 		many = append(many, mod(1000+i, mb))
 	}
 	many = append(many, filler(900, budget+100*mb-121*mb, "2026-11-25T18:00:00Z"))
-	got, _, out, err := runCachePruneOut(script, [][]apiCacheEntry{many}, "", "", prefix)
+	got, _, out, err := runReusePruneOut(script, [][]apiReuseEntry{many}, "", "", prefix)
 	if err != nil {
 		return fmt.Errorf("a shortfall must never fail the job: %w", err)
 	}
@@ -608,13 +608,13 @@ func requireHeadroomCap(script string) error {
 	}
 	// 99 dead entries leave room for one headroom delete: of the two pull request entries the order reaches (4 MB
 	// each, 6 MB to free), the second would be over the cap, so 2 MB stay uncovered.
-	var some []apiCacheEntry
+	var some []apiReuseEntry
 	for i := 0; i < 100; i++ {
 		some = append(some, mod(2000+i, mb))
 	}
 	some = append(some, filler(901, 4*mb, "2026-11-25T10:00:00Z"), filler(902, 4*mb, "2026-11-25T11:00:00Z"), filler(903, 4*mb, "2026-11-25T12:00:00Z"),
 		protected(950, budget-8*mb))
-	got, _, out, err = runCachePruneOut(script, [][]apiCacheEntry{some}, "", "", prefix)
+	got, _, out, err = runReusePruneOut(script, [][]apiReuseEntry{some}, "", "", prefix)
 	if err != nil {
 		return err
 	}
@@ -623,7 +623,7 @@ func requireHeadroomCap(script string) error {
 		return fmt.Errorf("headroom is limited to the room under the cap: want 99 dead entries and 901 deleted with the warning %q, got %d deletes, warnings %q", warning(2*mb), len(got), warningLines(out))
 	}
 	// When what the plan may delete covers the need, nothing is said.
-	_, _, out, err = runCachePruneOut(script, headroomPages(), "", "", "HEADROOM_PREFIXES=go-race-v2-Linux-X64-")
+	_, _, out, err = runReusePruneOut(script, headroomPages(), "", "", "HEADROOM_PREFIXES=go-race-v2-Linux-X64-")
 	if err != nil {
 		return err
 	}
@@ -632,7 +632,7 @@ func requireHeadroomCap(script string) error {
 	}
 	// Protected entries leave too few victims: everything open goes, the rest is the shortfall.
 	huge := headroomPages()
-	huge[0] = append(huge[0], apiCacheEntry{ID: 14, Ref: "refs/heads/main", Key: "oversized-v1-x", Created: "2026-11-25T18:55:00Z", Accessed: "2026-11-25T18:55:00Z", Size: 50_000_000_000})
+	huge[0] = append(huge[0], apiReuseEntry{ID: 14, Ref: "refs/heads/main", Key: "oversized-v1-x", Created: "2026-11-25T18:55:00Z", Accessed: "2026-11-25T18:55:00Z", Size: 50_000_000_000})
 	var total int64
 	for _, e := range huge[0] {
 		total += e.Size
@@ -640,7 +640,7 @@ func requireHeadroomCap(script string) error {
 	freed := int64(700+1000+250+1000+2000+3000) * mb
 	freed += 50_000_000_000
 	short := total + 50_000_000_000 - budget - freed
-	_, _, out, err = runCachePruneOut(script, huge, "", "", "HEADROOM_PREFIXES=oversized-")
+	_, _, out, err = runReusePruneOut(script, huge, "", "", "HEADROOM_PREFIXES=oversized-")
 	if err != nil {
 		return fmt.Errorf("an unmeetable save must not fail the job: %w", err)
 	}
@@ -654,14 +654,14 @@ func requireHeadroomCap(script string) error {
 // save and the 0.4 GB module save each fit alone, and do not fit together.
 func requireCombinedHeadroom(script string) error {
 	const mb = 1_000_000
-	pages := [][]apiCacheEntry{{
+	pages := [][]apiReuseEntry{{
 		{ID: 1, Ref: "refs/heads/main", Key: "go-race-v2-Linux-X64-ubuntu26-" + strings.Repeat("a", 64), Created: "2026-11-25T13:30:00Z", Accessed: "2026-11-25T13:30:00Z", Size: 700 * mb},
 		{ID: 2, Ref: "refs/heads/main", Key: "go-mod-v2-Linux-" + strings.Repeat("a", 64), Created: "2026-11-25T13:00:00Z", Accessed: "2026-11-25T13:00:00Z", Size: 400 * mb},
 		{ID: 3, Ref: "refs/pull/9/merge", Key: "go-test-v2-Linux-X64-ubuntu26-" + strings.Repeat("a", 64), Created: "2026-11-25T08:00:00Z", Accessed: "2026-11-25T18:00:00Z", Size: 500 * mb},
 		{ID: 4, Ref: "refs/heads/main", Key: "custom-thing-v1-aaa", Created: "2026-11-10T08:00:00Z", Accessed: "2026-11-24T08:00:00Z", Size: 7440 * mb},
 	}}
 	for _, lane := range []string{"HEADROOM_PREFIXES=go-race-v2-Linux-X64-", "HEADROOM_PREFIXES=go-mod-v2-Linux-"} {
-		got, _, err := runCachePrune(script, pages, "", "", lane)
+		got, _, err := runReusePrune(script, pages, "", "", lane)
 		if err != nil {
 			return fmt.Errorf("%s alone: %w", lane, err)
 		}
@@ -669,7 +669,7 @@ func requireCombinedHeadroom(script string) error {
 			return fmt.Errorf("%s alone fits (9.04 GB + the lane): deleted %v", lane, got)
 		}
 	}
-	got, _, err := runCachePrune(script, pages, "", "", "HEADROOM_PREFIXES=go-race-v2-Linux-X64- go-mod-v2-Linux-")
+	got, _, err := runReusePrune(script, pages, "", "", "HEADROOM_PREFIXES=go-race-v2-Linux-X64- go-mod-v2-Linux-")
 	if err != nil {
 		return fmt.Errorf("both saves together: %w", err)
 	}
@@ -679,9 +679,9 @@ func requireCombinedHeadroom(script string) error {
 	return nil
 }
 
-func cachePruneScript(t *testing.T) string {
+func reusePruneScript(t *testing.T) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), cachePruneWorkflow))
+	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), reusePruneWorkflow))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -689,28 +689,28 @@ func cachePruneScript(t *testing.T) string {
 	if err := yaml.Unmarshal(raw, &workflow); err != nil {
 		t.Fatal(err)
 	}
-	run, err := requireCachePruneWorkflow(workflow)
+	run, err := requireReusePruneWorkflow(workflow)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return run
 }
 
-func TestCachePruneHeadroomCap(t *testing.T) {
-	if err := requireHeadroomCap(cachePruneScript(t)); err != nil {
+func TestReusePruneHeadroomCap(t *testing.T) {
+	if err := requireHeadroomCap(reusePruneScript(t)); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestCachePruneCombinedHeadroom(t *testing.T) {
-	if err := requireCombinedHeadroom(cachePruneScript(t)); err != nil {
+func TestReusePruneCombinedHeadroom(t *testing.T) {
+	if err := requireCombinedHeadroom(reusePruneScript(t)); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestCachePruneHeadroom(t *testing.T) {
+func TestReusePruneHeadroom(t *testing.T) {
 	root := repositoryRoot(t)
-	raw, err := os.ReadFile(filepath.Join(root, cachePruneWorkflow))
+	raw, err := os.ReadFile(filepath.Join(root, reusePruneWorkflow))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -718,7 +718,7 @@ func TestCachePruneHeadroom(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &workflow); err != nil {
 		t.Fatal(err)
 	}
-	run, err := requireCachePruneWorkflow(workflow)
+	run, err := requireReusePruneWorkflow(workflow)
 	if err != nil {
 		t.Fatal(err)
 	}

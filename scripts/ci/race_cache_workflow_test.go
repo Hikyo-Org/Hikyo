@@ -372,7 +372,7 @@ func requireReuseSeed(workflow map[string]any, spec reuseSeedSpec) error {
 		return fmt.Errorf("%s must name its module restore so it can save a miss", spec.label)
 	}
 	if modules["uses"] != reuseRestoreAction || !reflect.DeepEqual(modules["with"], map[string]any{
-		"path":         moduleDownloadCachePath,
+		"path":         moduleDownloadReusePath,
 		"key":          "go-mod-v2-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}",
 		"restore-keys": "go-mod-v2-${{ runner.os }}-",
 	}) {
@@ -419,7 +419,7 @@ func requireReuseSeed(workflow map[string]any, spec reuseSeedSpec) error {
 		moduleSave := step(next + 4)
 		if moduleSave["uses"] != reuseSaveAction || moduleSave["continue-on-error"] != nil ||
 			moduleSave["if"] != "success() && "+moduleMiss+" && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'" ||
-			!reflect.DeepEqual(moduleSave["with"], map[string]any{"path": moduleDownloadCachePath, "key": "${{ steps.go-module-cache.outputs.cache-primary-key }}"}) {
+			!reflect.DeepEqual(moduleSave["with"], map[string]any{"path": moduleDownloadReusePath, "key": "${{ steps.go-module-cache.outputs.cache-primary-key }}"}) {
 			return fmt.Errorf("only a successful main seed may publish the module cache, once per exact key")
 		}
 	}

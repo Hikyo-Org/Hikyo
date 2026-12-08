@@ -68,12 +68,12 @@ func requirePruneJob(workflow map[string]any) (string, error) {
 	return run, nil
 }
 
-type fakeCache struct{ id, key, created, ref string }
+type fakeReuseEntry struct{ id, key, created, ref string }
 
 // runPrune executes the script with a fake gh. The fake serves the API's JSON page (actions_caches
 // with id, key, ref and created_at) for every cache regardless of the requested key and ref, as a
 // hostile or lagging server could, and applies the script's real --jq expression with jq.
-func runPrune(script string, env map[string]string, caches []fakeCache, missing, broken string) (deleted []string, listed string, err error) {
+func runPrune(script string, env map[string]string, caches []fakeReuseEntry, missing, broken string) (deleted []string, listed string, err error) {
 	dir, err := os.MkdirTemp("", "prune-test")
 	if err != nil {
 		return nil, "", err
@@ -140,9 +140,9 @@ printf '%s\n' "$id" >>"$FAKE_DIR/deleted"
 	return deleted, listed, nil
 }
 
-func pruneCaches() []fakeCache {
+func pruneReuseEntries() []fakeReuseEntry {
 	const base = "go-feedback-v2-Linux-X64-ubuntu24-"
-	caches := []fakeCache{
+	caches := []fakeReuseEntry{
 		{"1", base + "main-application-h1-w1-shaNEW-2026-11-25", "2026-11-25T03:40:00Z", ""},
 		{"2", base + "main-application-h1-w1-shaOLD-2026-11-24", "2026-11-24T03:40:00Z", ""},
 		{"3", base + "main-application-h0-w0-shaOLDER-2026-11-20", "2026-11-20T03:40:00Z", ""},
@@ -206,7 +206,7 @@ func requirePruneBehavior(script string) error {
 		{"main tooling", "refs/heads/main", "tooling", "key=go-feedback-v2-Linux-X64-ubuntu24-main-tooling-", []string{"18", "6"}},
 		{"dev tooling", "refs/heads/dev", "tooling", "key=go-feedback-v2-Linux-X64-ubuntu24-dev-tooling-", nil},
 	} {
-		deleted, listed, err := runPrune(script, pruneEnv(sc.ref, sc.entry), pruneCaches(), "", "")
+		deleted, listed, err := runPrune(script, pruneEnv(sc.ref, sc.entry), pruneReuseEntries(), "", "")
 		if err != nil {
 			return fmt.Errorf("%s: %w", sc.name, err)
 		}
@@ -218,7 +218,7 @@ func requirePruneBehavior(script string) error {
 		}
 	}
 	// An entry that is already gone is success; any other failure is not.
-	gone, _, err := runPrune(script, pruneEnv("refs/heads/main", "application"), pruneCaches(), "2", "")
+	gone, _, err := runPrune(script, pruneEnv("refs/heads/main", "application"), pruneReuseEntries(), "2", "")
 	if err != nil {
 		return fmt.Errorf("a 404 on delete must count as deleted: %w", err)
 	}
@@ -226,13 +226,13 @@ func requirePruneBehavior(script string) error {
 	if !reflect.DeepEqual(gone, []string{"3"}) {
 		return fmt.Errorf("a 404 on delete must not stop the deletes after it: deleted %v, want [3]", gone)
 	}
-	if _, _, err := runPrune(script, pruneEnv("refs/heads/main", "application"), pruneCaches(), "", "2"); err == nil {
+	if _, _, err := runPrune(script, pruneEnv("refs/heads/main", "application"), pruneReuseEntries(), "", "2"); err == nil {
 		return fmt.Errorf("a failed delete must fail the job")
 	}
 	// Missing identity from the seed fails closed instead of building a short prefix.
 	env := pruneEnv("refs/heads/main", "application")
 	env["ABI"] = ""
-	if _, _, err := runPrune(script, env, pruneCaches(), "", ""); err == nil {
+	if _, _, err := runPrune(script, env, pruneReuseEntries(), "", ""); err == nil {
 		return fmt.Errorf("prune without the seed's ABI must refuse")
 	}
 	return nil
@@ -356,8 +356,8 @@ func TestSeedPrunesSupersededEntriesOnly(t *testing.T) {
 
 // The cache-policy fixture compares each writer's whole `if:` guard. A guard that merely contains
 // the trusted one, or a dev ref outside the seed workflow, fails it.
-func TestCachePolicyWriterGuardIsExact(t *testing.T) {
-	root, run := cachePolicyFixture(t)
+func TestReusePolicyWriterGuardIsExact(t *testing.T) {
+	root, run := reusePolicyFixture(t)
 	const mainGuard = "(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'"
 	for _, tc := range []struct{ name, file, from, to string }{
 		{"seed guard widened with an alternative", "ci-feedback-backend-cache.yml", "github.ref == 'refs/heads/dev')\n        uses:", "github.ref == 'refs/heads/dev' || github.event_name == 'pull_request')\n        uses:"},
@@ -387,9 +387,9 @@ func TestCachePolicyWriterGuardIsExact(t *testing.T) {
 	}
 }
 
-// cachePolicyFixture copies what the cache-policy script reads into a temporary tree and returns
+// reusePolicyFixture copies what the cache-policy script reads into a temporary tree and returns
 // its root with a runner for the script; the unmodified tree must pass.
-func cachePolicyFixture(t *testing.T) (string, func() (string, error)) {
+func reusePolicyFixture(t *testing.T) (string, func() (string, error)) {
 	t.Helper()
 	repo := repositoryRoot(t)
 	root := t.TempDir()
@@ -428,8 +428,8 @@ func cachePolicyFixture(t *testing.T) (string, func() (string, error)) {
 
 // A folded `if:` ends where a key of the step's own indentation begins, so a key between the guard and `uses:`
 // is not part of the guard.
-func TestCachePolicyFoldedGuardEndsAtASiblingKey(t *testing.T) {
-	root, run := cachePolicyFixture(t)
+func TestReusePolicyFoldedGuardEndsAtASiblingKey(t *testing.T) {
+	root, run := reusePolicyFixture(t)
 	path := filepath.Join(root, ".github/workflows/ci-race-cache.yml")
 	original, err := os.ReadFile(path)
 	if err != nil {
@@ -451,8 +451,8 @@ func TestCachePolicyFoldedGuardEndsAtASiblingKey(t *testing.T) {
 
 // A step may start with any key, so an unnamed save step must not pass on the guard of the step
 // before it.
-func TestCachePolicyGuardDoesNotCarryIntoTheNextStep(t *testing.T) {
-	root, run := cachePolicyFixture(t)
+func TestReusePolicyGuardDoesNotCarryIntoTheNextStep(t *testing.T) {
+	root, run := reusePolicyFixture(t)
 	const saveName = "      - name: Save bounded feedback seed from trusted main only\n"
 	const saveUses = "        uses: actions/cache/save@"
 	for name, start := range map[string]string{
@@ -485,8 +485,8 @@ func TestCachePolicyGuardDoesNotCarryIntoTheNextStep(t *testing.T) {
 
 // A step may start with any key, so an unnamed restore with a wrong path must not pass on the
 // good named restore before it.
-func TestCachePolicyReaderCheckSeesUnnamedSteps(t *testing.T) {
-	root, run := cachePolicyFixture(t)
+func TestReusePolicyReaderCheckSeesUnnamedSteps(t *testing.T) {
+	root, run := reusePolicyFixture(t)
 	path := filepath.Join(root, ".github/workflows/ci-golangci.yml")
 	original, err := os.ReadFile(path)
 	if err != nil {
@@ -516,8 +516,8 @@ func TestCachePolicyReaderCheckSeesUnnamedSteps(t *testing.T) {
 
 // The module cache path is part of the cache version: a drifted spelling is a silent miss on every
 // restore, so each module reader must carry the exact path line.
-func TestCachePolicyModuleCachePathIsExact(t *testing.T) {
-	root, run := cachePolicyFixture(t)
+func TestReusePolicyModulePathIsExact(t *testing.T) {
+	root, run := reusePolicyFixture(t)
 	const exact = "path: ~/go/pkg/mod/cache/download\n"
 	for name, drifted := range map[string]string{
 		"parent directory":        "path: ~/go/pkg/mod/cache\n",

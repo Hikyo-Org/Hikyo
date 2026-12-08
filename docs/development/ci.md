@@ -142,7 +142,7 @@ unchanged in a test program's runtime panic (checked with go1.27.4 by building w
 reading the trace; the binary shrinks from 2.13 MB to 1.72 MB with the compile flag and to 1.47 MB with
 `-w`, and only `-w` removes the debug sections).
 
-Eviction model (`scripts/ci/cache_eviction_model_test.go`, `go test -run TestCacheBudgetModel -v`):
+Eviction model (`scripts/ci/cache_eviction_model_test.go`, `go test -run TestReuseBudgetModel -v`):
 the 2026-11-25 listing (`testdata/cache-listing-2026-11-25.json`: real keys, sizes, creation and
 access times), the prune workflow's own jq at :47 hourly and two minutes after each writer, the measured
 CodeQL overlay creation times, least recently accessed first, a tie against the seeds. Not in the listing
@@ -392,8 +392,8 @@ coarse samples fall; the hourly prune and touch recur every hour and are
 left to the coarse samples and the full sweep. This is what makes the default run see the failure that
 the first version of this move had: with `go-feedback-v1-` removed from the model's race and lint
 headroom lanes (the mutation of the review) the default run loses the seed at 20 of 65 sampled minutes
-and fails, where the three-minute sample passed. Default-mode `TestCacheBudgetModel`: about 13 s (measured,
-quiet host, 4 cores); `HIKYO_CACHE_SWEEP_FULL=1 go test -run TestCacheBudgetModel ./scripts/ci/` runs
+and fails, where the three-minute sample passed. Default-mode `TestReuseBudgetModel`: about 13 s (measured,
+quiet host, 4 cores); `HIKYO_CACHE_SWEEP_FULL=1 go test -run TestReuseBudgetModel ./scripts/ci/` runs
 every minute (several minutes) and is how the tables below were measured.
 
 | Sweep (adopted plan, live seeds) | Limit | Minutes with a newest seed lost | Worst peak | Most live entries evicted |

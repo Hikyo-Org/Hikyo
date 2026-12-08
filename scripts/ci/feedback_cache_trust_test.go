@@ -30,7 +30,7 @@ type seededEntry struct {
 	scope  string
 }
 
-var feedbackCacheTernary = regexp.MustCompile(`^(\S+) == '([^']*)' && ('[^']*'|\S+) \|\| ('[^']*'|\S+)$`)
+var feedbackReuseTernary = regexp.MustCompile(`^(\S+) == '([^']*)' && ('[^']*'|\S+) \|\| ('[^']*'|\S+)$`)
 
 // evalFeedbackExpr models only the expression forms the cache keys use. Anything else is an
 // error, so a key built from an unreviewed (for example PR-author controlled) value cannot pass.
@@ -49,7 +49,7 @@ func evalFeedbackExpr(expr string, vars map[string]string) (string, error) {
 	if strings.HasPrefix(expr, "hashFiles(") {
 		return fmt.Sprintf("hash%x", len(expr)), nil
 	}
-	if m := feedbackCacheTernary.FindStringSubmatch(expr); m != nil {
+	if m := feedbackReuseTernary.FindStringSubmatch(expr); m != nil {
 		lhs, ok := vars[m[1]]
 		if !ok {
 			return "", fmt.Errorf("unmodelled cache key expression %q", m[1])
@@ -179,7 +179,7 @@ func TestRestoreFeedbackEntryTriesThePrimaryKeyPrefixFirst(t *testing.T) {
 	}
 }
 
-func requireFeedbackCacheTrust(seedRaw, readerRaw []byte) error {
+func requireFeedbackReuseTrust(seedRaw, readerRaw []byte) error {
 	store, err := publishedFeedbackEntries(seedRaw)
 	if err != nil {
 		return err
@@ -304,12 +304,12 @@ func requireNoOtherFeedbackV2Reader(dir string) error {
 		if filepath.Base(file) == "ci-cache-prune.yml" {
 			// The prune names the family only in its selector's text, which protects the unfamilied seeds from
 			// deletion. It never reads an entry: one script step, no checkout, no cache action, no dependency, and
-			// actions: write only (requireCachePruneWorkflow pins each of those).
+			// actions: write only (requireReusePruneWorkflow pins each of those).
 			var workflow map[string]any
 			if err := yaml.Unmarshal(raw, &workflow); err != nil {
 				return err
 			}
-			if _, err := requireCachePruneWorkflow(workflow); err != nil {
+			if _, err := requireReusePruneWorkflow(workflow); err != nil {
 				return fmt.Errorf("ci-cache-prune.yml may name the feedback v2 family only as the selector that keeps its seeds: %w", err)
 			}
 			continue
@@ -321,7 +321,7 @@ func requireNoOtherFeedbackV2Reader(dir string) error {
 	return nil
 }
 
-func TestFeedbackCacheFamiliesStaySeparate(t *testing.T) {
+func TestFeedbackReuseFamiliesStaySeparate(t *testing.T) {
 	root := repositoryRoot(t)
 	seedRaw, err := os.ReadFile(filepath.Join(root, backendSeedWorkflow))
 	if err != nil {
@@ -331,7 +331,7 @@ func TestFeedbackCacheFamiliesStaySeparate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := requireFeedbackCacheTrust(seedRaw, readerRaw); err != nil {
+	if err := requireFeedbackReuseTrust(seedRaw, readerRaw); err != nil {
 		t.Fatal(err)
 	}
 	if err := requireNoOtherFeedbackV2Reader(filepath.Join(root, ".github/workflows")); err != nil {
@@ -380,7 +380,7 @@ func TestFeedbackCacheFamiliesStaySeparate(t *testing.T) {
 			if changed == string(readerRaw) {
 				t.Fatal("mutation changed nothing; the workflow text it targets moved")
 			}
-			if requireFeedbackCacheTrust(seedRaw, []byte(changed)) == nil {
+			if requireFeedbackReuseTrust(seedRaw, []byte(changed)) == nil {
 				t.Fatal("accepted a reader that can restore across the trust families")
 			}
 			if name == "extra bare fallback" {
@@ -425,7 +425,7 @@ func TestFeedbackCacheFamiliesStaySeparate(t *testing.T) {
 			if changed == string(seedRaw) {
 				t.Fatal("mutation changed nothing; the workflow text it targets moved")
 			}
-			if requireFeedbackCacheTrust([]byte(changed), readerRaw) == nil {
+			if requireFeedbackReuseTrust([]byte(changed), readerRaw) == nil {
 				t.Fatal("accepted a seed whose entries can reach the wrong family")
 			}
 		})
