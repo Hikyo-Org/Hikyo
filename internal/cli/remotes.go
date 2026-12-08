@@ -379,7 +379,7 @@ func remoteTable(l apigen.RemoteList) Table {
 		}
 		rows = append(rows, []string{
 			r.Name, r.Url, state, derefString(r.Version),
-			countOrDash(r.OrgCount), countOrDash(r.ProjectCount),
+			optionalInt(r.OrgCount), optionalInt(r.ProjectCount),
 		})
 	}
 	return Table{
@@ -431,11 +431,4 @@ func derefString(s *string) string {
 		return "-"
 	}
 	return *s
-}
-
-func countOrDash(n *int) string {
-	if n == nil {
-		return "-"
-	}
-	return strconv.Itoa(*n)
 }

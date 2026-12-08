@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"maps"
 	"os"
 	"os/exec"
 
@@ -72,7 +73,7 @@ func runComposeSync(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	if hasAnyError(findings) {
+	if hasErrorFinding(findings) {
 		if err := renderComposeFindings(ios.Stderr, FormatTable, findings); err != nil {
 			return failf(ExitInternal, "hikyo compose sync: rendering post-render findings: %v", err)
 		}
@@ -93,7 +94,7 @@ func runComposeSync(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return failf(ExitRefused, "hikyo compose sync: %v", err)
 	}
-	if !moved && !pending && !stampsNeedApply(stamps, applied) {
+	if !moved && !pending && maps.Equal(stamps, applied) {
 		return nil
 	}
 	if err := writeApplyPending(stack.stateDir, stamps); err != nil {
@@ -161,15 +162,6 @@ var syncRepairableCodes = map[string]bool{
 func hasBlockingError(findings []compose.Finding) bool {
 	for _, f := range findings {
 		if f.Severity == compose.SeverityError && !syncRepairableCodes[f.Code] {
-			return true
-		}
-	}
-	return false
-}
-
-func hasAnyError(findings []compose.Finding) bool {
-	for _, f := range findings {
-		if f.Severity == compose.SeverityError {
 			return true
 		}
 	}

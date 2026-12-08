@@ -224,7 +224,7 @@ func validateTrustEntry(name string, entry TrustEntry) error {
 		}
 		return nil
 	}
-	if !isLoopbackOrigin(origin) || entry.SPKIPin != "" {
+	if !clienttrust.IsLoopbackOrigin(origin) || entry.SPKIPin != "" {
 		return errors.New("http trust is allowed only for loopback and cannot carry an SPKI pin")
 	}
 	// Legacy loopback entries remain readable so an upgrade can name the
@@ -266,7 +266,7 @@ func validateCredentialTransport(entry TrustEntry) error {
 		}
 		return nil
 	}
-	if !isLoopbackOrigin(entry.Origin) {
+	if !clienttrust.IsLoopbackOrigin(entry.Origin) {
 		return errors.New("plaintext http is allowed only for loopback over an authenticated local CLI socket")
 	}
 	if entry.CLISocket == "" {
@@ -331,7 +331,7 @@ func (s *TrustStore) Put(e TrustEntry) error {
 					"  offered:  %s (mode %s, pin %s)\n"+
 					"A changed origin, mode, TLS profile or identity requires deliberate re-establishment. If the change is legitimate, "+
 					"remove the entry deliberately with `hikyo context delete --instance %s` and establish it again.",
-				e.Name, prior.Origin, effectiveTLSMode(prior), shortPin(prior.SPKIPin), e.Origin, effectiveTLSMode(e), shortPin(e.SPKIPin), e.Name)
+				e.Name, prior.Origin, effectiveTLSMode(prior), clienttrust.ShortPin(prior.SPKIPin), e.Origin, effectiveTLSMode(e), clienttrust.ShortPin(e.SPKIPin), e.Name)
 		}
 		return nil
 	}
@@ -410,8 +410,6 @@ func newEntryProfile(store *TrustStore, entry TrustEntry) (TLSProfile, error) {
 	}
 	return TLSProfile(tlspolicy.ProfileStrict), nil
 }
-
-func shortPin(pin string) string { return clienttrust.ShortPin(pin) }
 
 // Trust schemas reject unsupported fields instead of silently discarding a
 // requested verification policy or accepting a misspelled security field.

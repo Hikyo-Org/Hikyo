@@ -61,7 +61,7 @@ func runRun(ctx context.Context, ios IO, args []string) error {
 	if err := flags.checkNoPositionals("run"); err != nil {
 		return err
 	}
-	allowOverride := splitCSV(allowOverrideRaw)
+	allowOverride := splitList(allowOverrideRaw)
 
 	// The single narrow #18 exception, restated exactly (api-cli-surface ADR line
 	// 96): `run` — and only `run` — may use the stored human session, and only
@@ -299,7 +299,7 @@ func runHumanSession(ctx context.Context, ios IO, st *State, flags commonFlags, 
 		apigen.ExportValuesRequest{Reveal: &reveal, Revision: &covered.Revision}, &exported); err != nil {
 		// Only a refusal the server answered proves nothing was disclosed.
 		var refusal *Error
-		if asCLIError(err, &refusal) && (refusal.Code == ExitRefused || refusal.Code == ExitNotFound) {
+		if errors.As(err, &refusal) && (refusal.Code == ExitRefused || refusal.Code == ExitNotFound) {
 			var latest apigen.RevisionDetail
 			if client.Do(ctx, http.MethodGet, base+"/revisions/latest", nil, &latest) == nil && latest.Revision != covered.Revision {
 				return failf(ExitRefused, "hikyo run --use-human-session: environment %s was published to during this run; nothing was disclosed or injected, run it again (server: %v)", env, err)
@@ -396,20 +396,6 @@ func saveRunSnapshot(stateDir string, binding crypto.SnapshotBinding, resp apige
 	stamp := compose.TargetStamp(keys, runGenerationKey, canonicalRows(rows))
 	payload := compose.SnapshotPayload{Rows: rows, GenerationStamps: map[string]string{runGenerationKey: stamp}}
 	return saveSnapshot(keys, binding, payload)
-}
-
-func splitCSV(s string) []string {
-	if strings.TrimSpace(s) == "" {
-		return nil
-	}
-	parts := strings.Split(s, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if t := strings.TrimSpace(p); t != "" {
-			out = append(out, t)
-		}
-	}
-	return out
 }
 
 func unrevealedSecrets(keys []apigen.DeliveredKey) []string {

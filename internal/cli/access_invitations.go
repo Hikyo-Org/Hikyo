@@ -81,10 +81,10 @@ func runAccessInvitation(ctx context.Context, ios IO, args []string) error {
 		if err := client.Do(ctx, http.MethodPost, path, body, &out); err != nil {
 			var ce *Error
 			const alternatives = "Use `hikyo access member invite` to create a new account, SCIM, or an administrator of both organisations instead."
-			if asCLIError(err, &ce) && ce.Detail == "mailer-unconfigured" {
+			if errors.As(err, &ce) && ce.Detail == "mailer-unconfigured" {
 				return failf(ExitRefused, "email invitations need a configured mailer, and this instance has none. %s", alternatives)
 			}
-			if asCLIError(err, &ce) && ce.Detail == "no-public-origin" {
+			if errors.As(err, &ce) && ce.Detail == "no-public-origin" {
 				return failf(ExitRefused, "email invitations need the instance's public origin: its operator must set HIKYO_EXTERNAL_ORIGIN. %s", alternatives)
 			}
 			return err

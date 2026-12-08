@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
@@ -20,7 +21,7 @@ func TestMetadataConfirmationRerunQuotesUntrustedValues(t *testing.T) {
 		RequiredEndpoints: []string{endpoint}, RequiredFingerprints: []string{"sha256:$unsafe"},
 	})
 	var cliErr *Error
-	if !asCLIError(err, &cliErr) || cliErr.Code != ExitRefused {
+	if !errors.As(err, &cliErr) || cliErr.Code != ExitRefused {
 		t.Fatalf("error = %v, want ExitRefused", err)
 	}
 	message := cliErr.Error()
