@@ -244,6 +244,25 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      # DEC-26: the blocking counterpart of ci-module-origins.yml. Everything
+      # that reaches main passes the queue. It runs right after setup-go, before
+      # any step that executes a candidate script.
+      - name: Verify new module pins against their VCS origins
+        if: github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          # The base's copy judges the candidate; its own copy only while the
+          # base has none.
+          script="$RUNNER_TEMP/verify-module-origins.sh"
+          if git cat-file -e "$BASE_SHA:scripts/ci/verify-module-origins.sh"; then
+            git show "$BASE_SHA:scripts/ci/verify-module-origins.sh" >"$script"
+          else
+            cp scripts/ci/verify-module-origins.sh "$script"
+          fi
+          bash "$script" "$BASE_SHA"
       - name: Restore shared Go module cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1326,6 +1345,18 @@ jobs:
       - name: Windows vet
         if: ${{ runner.os == 'Windows' }}
         run: go vet ./...
+      # A -run that selects nothing exits 0, so each test must print its own pass (#1393).
+      - name: Windows platform-neutral app tests
+        if: ${{ runner.os == 'Windows' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tests=(TestBackupExportRefusesStrayArguments TestBackupKeygenRefusesStrayArguments TestUpgradeVerbsNameStrayArguments TestExportRefusalsNameFlagsNotEnvironment)
+          pattern=$(IFS='|'; echo "${tests[*]}")
+          go test -count=1 -v -run "^($pattern)\$" ./internal/app | tee "$RUNNER_TEMP/windows-app-tests.log"
+          for name in "${tests[@]}"; do
+            grep -q "^--- PASS: $name (" "$RUNNER_TEMP/windows-app-tests.log" || { echo "$name did not run and pass" >&2; exit 1; }
+          done
       - name: File synchronization tests
         if: ${{ runner.os == 'macOS' }}
         run: |
@@ -2262,21 +2293,6 @@ jobs:
             (.path_classes.full | index("test") != null)
           ' "$trusted_registry" >/dev/null; then
             NEEDS_JSON=$(jq -ce 'del(.["test_core_serial"])' <<<"$NEEDS_JSON")
-          fi
-          # The desktop job moved to nightly-desktop.yml (owner decision 2026-11-25).
-          # A protected base that still registers it expects a desktop result and
-          # plan key this candidate no longer has. Adapt only that exact known
-          # shape: give the checker a copy of the base registry without desktop and
-          # the plan without its key. A candidate that still has the job is judged
-          # by the unmodified base policy. Delete this block and the desktop-removal
-          # test cases together once the base registry lacks desktop (#1595;
-          # nightly-desktop.yml fails and opens an issue when that happens).
-          if ! jq -e 'has("desktop")' <<<"$NEEDS_JSON" >/dev/null &&
-            jq -e '.version == 2 and .jobs.desktop == {required_gate: "planned", plan_jobs: ["desktop"]}' "$trusted_registry" >/dev/null; then
-            jq -ce 'del(.jobs.desktop) | del(.path_classes.desktop) | .path_classes |= map_values(map(select(. != "desktop")))' \
-              "$trusted_registry" >"$RUNNER_TEMP/ci-job-registry.without-desktop.json"
-            trusted_registry="$RUNNER_TEMP/ci-job-registry.without-desktop.json"
-            PLAN_JSON=$(jq -ce 'del(.desktop)' <<<"$PLAN_JSON")
           fi
           # Older bases enforced scan-xplat through test_core's dependency.
           # Check its live result before adapting only that known legacy shape;

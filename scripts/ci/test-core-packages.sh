@@ -47,7 +47,8 @@ if ! grep -Fvx -e "$isolation_package" -e "$app_package" -e "$lint_package" "$wo
 fi
 status=0
 if [[ "$mode" == pool ]]; then
-  xargs go test -count=1 <"$work/concurrent" || status=1
+  # scripts/ci alone can pass Go's 10 m package alarm.
+  xargs go test -count=1 -timeout=20m <"$work/concurrent" || status=1
 else
   # Run lint even if app failed, preserving useful coverage on red runs.
   # internal/app's packaged-binary tests link cmd/hikyo or a signed coordinator
