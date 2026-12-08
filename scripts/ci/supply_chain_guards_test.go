@@ -119,12 +119,12 @@ func TestSupplyChainGuardsFailIndependently(t *testing.T) {
 	}
 	narrow := func(t *testing.T, pattern string) string {
 		t.Helper()
-		const anchor = "\t\tcase \"$path\" in\n\t\t# Only the nightly-desktop"
+		const anchor = "\t\tcase \"$path\" in\n\t\t# No root lane builds the nested"
 		if !strings.Contains(string(classifier), anchor) {
 			t.Fatal("classifier lost the case the mutation anchors to")
 		}
 		mutated := strings.Replace(string(classifier), anchor,
-			"\t\tcase \"$path\" in\n\t\t"+pattern+")\n\t\t\tselect_class docs\n\t\t\t;;\n\t\t# Only the nightly-desktop", 1)
+			"\t\tcase \"$path\" in\n\t\t"+pattern+")\n\t\t\tselect_class docs\n\t\t\t;;\n\t\t# No root lane builds the nested", 1)
 		file := filepath.Join(t.TempDir(), "classify.sh")
 		if err := os.WriteFile(file, []byte(mutated), 0o600); err != nil {
 			t.Fatal(err)

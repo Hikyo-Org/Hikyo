@@ -71,6 +71,11 @@ var supplyChainSampleSources = map[string]bool{
 	"scripts/ci/security-compose-rehearsal.sh":   true,
 	"scripts/ci/security-pi-rehearsal.sh":        true,
 	"scripts/release/prepare-image-root_test.sh": true,
+	// Documentation hints, allowed-path lists and ledger payloads naming docs pages.
+	"scripts/ci/check-docs-impact.sh":         true,
+	"scripts/ci/check-docs-impact_test.sh":    true,
+	"scripts/release/stable-ceremony.sh":      true,
+	"scripts/release/stable-ceremony_test.sh": true,
 }
 
 // The root documents and LICENSE are read by check-oss-policy.sh, which the
