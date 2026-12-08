@@ -13,7 +13,7 @@ func TestMCPFixtureHelperPinsMatchTargetPlatform(t *testing.T) {
 	const lifecycle = mcpFixtureDirectory + "lifecycle.go:probe.lifecycle"
 	linuxHash := "c1a9de843f6d422726c459d63e5b000144a62a4a7f13b61ebec73327c85a2f9a"
 	darwinHash := "c338e1dabd997e89c20b02319506c81824f51d5870c975bd57c5ee696bce3e8b"
-	root := repoRoot(t)
+	root := moduleRoot()
 	for _, tc := range []struct{ native, context, target, errno, hash, wrong string }{
 		{"linux", "default", "linux", "111", linuxHash, darwinHash},
 		{"linux", "ui", "linux", "111", linuxHash, darwinHash},

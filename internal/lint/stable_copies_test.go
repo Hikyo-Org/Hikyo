@@ -17,7 +17,7 @@ func stableCopyFindings(root string) []string {
 
 func TestStableCopiesCatchesDrift(t *testing.T) {
 	root := t.TempDir()
-	repo := repoRoot(t)
+	repo := moduleRoot()
 	for _, rel := range append([]string{"internal/jsonwire/jsonwire.go"}, stableCopies...) {
 		src, err := os.ReadFile(filepath.Join(repo, filepath.FromSlash(rel)))
 		if err != nil {
