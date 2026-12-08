@@ -61,6 +61,7 @@ import { identityActions } from './chrome-identity-actions.ts';
 import { projectIdentityImageUrl } from './chrome-identity.ts';
 import { ChromeIdentityControls } from './ChromeIdentityControls.tsx';
 import { ConsequencesDialog, Panel, SectionTabs, TypedNameConfirm } from './Sections.tsx';
+import { NameEditor } from './NameEditor.tsx';
 import { useFeedback } from './useFeedback.ts';
 import { useReencryptDrain } from './useReencryptDrain.ts';
 import { duration } from '../app/duration.ts';
@@ -156,11 +157,16 @@ export function ProjectSettings() {
                     <NameEditor
                       key={`${org}/${project}`}
                       id={nameId}
-                      project={project}
-                      current={current}
-                      rename={rename}
-                      onRenamed={(renamed) => feedback.ok(`Renamed to ${renamed}.`)}
-                      onFail={(error) => report('rename-project', error)}
+                      currentName={current.name}
+                      onCommit={(name) =>
+                        rename.mutate(
+                          { project, name },
+                          {
+                            onSuccess: (result) => feedback.ok(`Renamed to ${result.name}.`),
+                            onError: (error) => report('rename-project', error),
+                          },
+                        )
+                      }
                     />
                   )}
                 </div>
@@ -341,50 +347,6 @@ export function ProjectSettings() {
         ]}
       />
     </div>
-  );
-}
-
-/**
- * The project name field. Keyed on org/project so switching either remounts
- * it: `draft` (the uncommitted edit) starts undefined and the shown value
- * derives from it or the loaded name, so a background refetch never clobbers
- * typing.
- */
-function NameEditor({
-  id,
-  project,
-  current,
-  rename,
-  onRenamed,
-  onFail,
-}: {
-  id: string;
-  project: string;
-  current: NonNullable<ReturnType<typeof useProject>['data']>;
-  rename: ReturnType<typeof useRenameProject>;
-  onRenamed: (name: string) => void;
-  onFail: (error: unknown) => void;
-}) {
-  const readOnly = useContext(ReadOnlyContext);
-  const [draft, setDraft] = useState<string | undefined>(undefined);
-  const name = draft ?? current.name;
-  return (
-    <input
-      id={id}
-      value={name}
-      disabled={readOnly}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={() => {
-        if (readOnly || name === '' || name === current.name) return;
-        rename.mutate(
-          { project, name },
-          {
-            onSuccess: (result) => onRenamed(result.name),
-            onError: (error) => onFail(error),
-          },
-        );
-      }}
-    />
   );
 }
 

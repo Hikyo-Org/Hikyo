@@ -131,14 +131,7 @@ func normalizeSecurityAdditions(workflow map[string]map[string]any) error {
 func TestReleaseTagsRequireFullValidationAndNativePostgres(t *testing.T) {
 	w := readConsolidatedWorkflow(t, "release")
 	// Decode reusable fields separately because this fixture type focuses on jobs.
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/release.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var release mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &release); err != nil {
-		t.Fatal(err)
-	}
+	release, _ := decodeWorkflow[mainValidationWorkflow](t, "release.yml")
 	validation := release.Jobs["validation"]
 	verified := false
 	for _, step := range validation.Steps {
@@ -172,14 +165,7 @@ func contains(values []string, target string) bool {
 }
 
 func TestCanonicalTagRevisionAdmission(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var w mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &w); err != nil {
-		t.Fatal(err)
-	}
+	w, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
 	guard := w.Jobs["changes"].Steps[0].Run
 	sha := strings.Repeat("a", 40)
 	for name, change := range map[string]map[string]string{
@@ -205,14 +191,7 @@ func TestCanonicalTagRevisionAdmission(t *testing.T) {
 }
 
 func TestReleaseTagPlanRequiresPeeledCommitAndMainAncestry(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var w mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &w); err != nil {
-		t.Fatal(err)
-	}
+	w, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
 	for _, scenario := range []string{"exact-main-tag", "moved-tag", "outside-main"} {
 		t.Run(scenario, func(t *testing.T) {
 			dir := t.TempDir()
@@ -281,19 +260,12 @@ func TestReleaseTagPlanRequiresPeeledCommitAndMainAncestry(t *testing.T) {
 }
 
 func TestReleaseEvidenceOnlyUploadsAfterVerificationAndCleanup(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/security-release.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var w struct {
+	w, _ := decodeWorkflow[struct {
 		Permissions map[string]string `yaml:"permissions"`
 		Jobs        map[string]struct {
 			Steps []mainValidationStep `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &w); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "security-release.yml")
 	if len(w.Permissions) != 2 || w.Permissions["contents"] != "read" || w.Permissions["actions"] != "read" {
 		t.Fatal("evidence workflow may not mutate releases or statuses")
 	}
@@ -347,18 +319,11 @@ echo "$HOME/.cosign" >>"$GITHUB_PATH"
 // Failure diagnostics must stay a narrow metadata allowlist, isolated from the
 // complete receipt validation required for a PASS artifact.
 func TestReleaseFailureDiagnosticReceiptPolicy(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/security-release.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var w struct {
+	w, _ := decodeWorkflow[struct {
 		Jobs map[string]struct {
 			Steps []mainValidationStep `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &w); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "security-release.yml")
 	count := 0
 	for _, step := range w.Jobs["validate"].Steps {
 		if step.Name != "Retain version-bound failure diagnostic receipts" {

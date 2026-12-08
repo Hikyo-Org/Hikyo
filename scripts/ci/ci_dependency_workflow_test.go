@@ -9,22 +9,13 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
 // Platform proof gates the final result without serializing Linux validation.
 func TestCoreValidationRunsAlongsideCrossPlatformProof(t *testing.T) {
 	repoRoot := repositoryRoot(t)
-	raw, err := os.ReadFile(filepath.Join(repoRoot, ".github", "workflows", "ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ci workflow
-	if err := yaml.Unmarshal(raw, &ci); err != nil {
-		t.Fatal(err)
-	}
+	ci, _ := decodeWorkflow[workflow](t, "ci.yml")
 	for _, name := range []string{"test_core", "test_core_serial", "scan-xplat"} {
 		job, ok := ci.Jobs[name]
 		if !ok {
@@ -54,7 +45,7 @@ func TestCoreValidationRunsAlongsideCrossPlatformProof(t *testing.T) {
 			t.Fatalf("ci-required must wait for %s independently", name)
 		}
 	}
-	raw, err = os.ReadFile(filepath.Join(repoRoot, "scripts", "ci", "ci-job-registry.json"))
+	raw, err := os.ReadFile(filepath.Join(repoRoot, "scripts", "ci", "ci-job-registry.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,21 +65,14 @@ func TestCoreValidationRunsAlongsideCrossPlatformProof(t *testing.T) {
 // Execute the real workflow shell against a Git base tree, not a copied model.
 func testCoreValidationTrustedBaseMigration(t *testing.T) {
 	repoRoot := repositoryRoot(t)
-	raw, err := os.ReadFile(filepath.Join(repoRoot, ".github", "workflows", "ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ci struct {
+	ci, _ := decodeWorkflow[struct {
 		Jobs map[string]struct {
 			Steps []struct {
 				Name string `yaml:"name"`
 				Run  string `yaml:"run"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &ci); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "ci.yml")
 	var gate string
 	for _, step := range ci.Jobs["ci-required"].Steps {
 		if step.Name == "Require every validation job" {
@@ -102,7 +86,7 @@ func testCoreValidationTrustedBaseMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err = os.ReadFile(filepath.Join(repoRoot, "scripts", "ci", "ci-job-registry.json"))
+	raw, err := os.ReadFile(filepath.Join(repoRoot, "scripts", "ci", "ci-job-registry.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

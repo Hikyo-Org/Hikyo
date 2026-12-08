@@ -48,16 +48,9 @@ type desktopJob struct {
 
 func readDesktopWorkflow(t *testing.T, name string) map[string]desktopJob {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
+	workflow, _ := decodeWorkflow[struct {
 		Jobs map[string]desktopJob `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, name)
 	return workflow.Jobs
 }
 
@@ -65,16 +58,9 @@ func readDesktopWorkflow(t *testing.T, name string) map[string]desktopJob {
 // not only those desktopJob decodes.
 func rawDesktopJob(t *testing.T, workflow, job string) *yaml.Node {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", workflow))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var parsed struct {
+	parsed, _ := decodeWorkflow[struct {
 		Jobs map[string]yaml.Node `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &parsed); err != nil {
-		t.Fatal(err)
-	}
+	}](t, workflow)
 	node, ok := parsed.Jobs[job]
 	if !ok || node.Kind != yaml.MappingNode {
 		t.Fatalf("%s: job %s missing", workflow, job)

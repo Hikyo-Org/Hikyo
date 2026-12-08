@@ -10,19 +10,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 func TestNightlyPendingRecoveryAndNativeAcceptanceBlockPublication(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/nightly.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "nightly.yml")
 	for _, tc := range []struct {
 		name, notary, helper, pending, native, fallback string
 		want                                            bool
@@ -58,14 +49,7 @@ func TestNightlyPendingRecoveryAndNativeAcceptanceBlockPublication(t *testing.T)
 }
 
 func TestApplePersistenceFailureKeepsUnresolvedUUIDsPending(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/nightly.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "nightly.yml")
 	var pendingExpression string
 	for _, step := range workflow.Jobs["apple-notarize"].Steps {
 		if step.Name == "Checkpoint final provider decision and exact submitted bytes" {
@@ -123,14 +107,7 @@ func TestAppleNativeInstallationFixtures(t *testing.T) {
 
 func TestAppleCheckpointOrderAndAuthority(t *testing.T) {
 	for _, name := range []string{"nightly.yml", "release.yml"} {
-		raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var workflow mainValidationWorkflow
-		if err := yaml.Unmarshal(raw, &workflow); err != nil {
-			t.Fatal(err)
-		}
+		workflow, _ := decodeWorkflow[mainValidationWorkflow](t, name)
 		var phases []string
 		for _, step := range workflow.Jobs["apple-notarize"].Steps {
 			if strings.Contains(step.Run, "apple_notary_state.py restore") || strings.Contains(step.Run, "apple_notary_state.py snapshot") {

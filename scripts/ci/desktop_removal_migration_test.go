@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 // The desktop job left ci.yml on 2026-11-25. Merge groups run the protected base's
@@ -19,14 +17,7 @@ import (
 // failed it. A base that already dropped desktop is judged directly.
 func TestDesktopRemovalTrustedBaseMigration(t *testing.T) {
 	root := repositoryRoot(t)
-	raw, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ci mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &ci); err != nil {
-		t.Fatal(err)
-	}
+	ci, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
 	gate := ""
 	for _, step := range ci.Jobs["ci-required"].Steps {
 		if step.Name == "Require every validation job" {
@@ -40,7 +31,7 @@ func TestDesktopRemovalTrustedBaseMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err = os.ReadFile(filepath.Join(root, "scripts/ci/ci-job-registry.json"))
+	raw, err := os.ReadFile(filepath.Join(root, "scripts/ci/ci-job-registry.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

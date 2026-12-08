@@ -36,7 +36,7 @@ func TestHomebrewNightlyPublisherFixtures(t *testing.T) {
 
 // Stable publication always consumes both accepted notarized disk images.
 func TestAppleSigningGatesFinalReleaseBytes(t *testing.T) {
-	var workflow struct {
+	workflow, _ := decodeWorkflow[struct {
 		Jobs map[string]struct {
 			Needs       yaml.Node         `yaml:"needs"`
 			RunsOn      string            `yaml:"runs-on"`
@@ -53,14 +53,7 @@ func TestAppleSigningGatesFinalReleaseBytes(t *testing.T) {
 				With map[string]string `yaml:"with"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	raw, err := os.ReadFile("../../.github/workflows/release.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "release.yml")
 	for name, expected := range map[string][]string{
 		"build-artifacts":    {"validation", "docs", "floor-bench"},
 		"apple-sign":         {"build-artifacts", "rebuild-verify"},

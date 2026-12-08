@@ -13,7 +13,7 @@ import (
 // Scheduled scans must rebuild the checked-out code with the pinned compiler,
 // never borrow an untrusted PR binary or gain authority to apply proposals.
 func TestGoSecurityWorkflowPolicy(t *testing.T) {
-	var workflow struct {
+	workflow, _ := decodeWorkflow[struct {
 		On          map[string]yaml.Node `yaml:"on"`
 		Permissions map[string]string    `yaml:"permissions"`
 		Jobs        map[string]struct {
@@ -26,14 +26,7 @@ func TestGoSecurityWorkflowPolicy(t *testing.T) {
 				With map[string]string `yaml:"with"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", "reliability.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "reliability.yml")
 	if len(workflow.On) != 2 {
 		t.Fatal("security scanning must only run on schedule or manual dispatch")
 	}

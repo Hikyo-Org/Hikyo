@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
@@ -23,14 +21,7 @@ func TestQueueBootstrapIdentityValidationAndDiagnostics(t *testing.T) {
 	const head = "5979d249e3da2415da169b9b19b77232dd2c93eb"
 	const source = "568e9a1d981bbc512655f4a8c006d12e65c30d03"
 	for _, filename := range []string{"ci-queue-worker.yml", "ci-queue-gate.yml"} {
-		raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", filename))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var workflow queueWorkflowContract
-		if err := yaml.Unmarshal(raw, &workflow); err != nil {
-			t.Fatal(err)
-		}
+		workflow, _ := decodeWorkflow[queueWorkflowContract](t, filename)
 		for _, test := range []struct {
 			name, field string
 			value       any
@@ -142,14 +133,7 @@ func TestQueueBootstrapStatusConsistency(t *testing.T) {
 	const source = "6342ae361232fbb6d1b0dcef6f106a438a781718"
 	started := time.Date(2026, 10, 16, 18, 57, 22, 0, time.UTC).Unix()
 	for _, filename := range []string{"ci-queue-worker.yml", "ci-queue-gate.yml"} {
-		raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", filename))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var workflow queueWorkflowContract
-		if err := yaml.Unmarshal(raw, &workflow); err != nil {
-			t.Fatal(err)
-		}
+		workflow, _ := decodeWorkflow[queueWorkflowContract](t, filename)
 		routes := []struct{ event, jobHead string }{{"workflow_dispatch", source}}
 		if filename == "ci-queue-gate.yml" {
 			routes = []struct{ event, jobHead string }{{"pull_request_target", head}, {"workflow_run", source}}

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   allowsAnonymousSession,
   needsOrg,
-  needsProject,
   routeRegistryViolations,
   sectionsFor,
   SURFACES,
@@ -58,9 +57,7 @@ describe('the route policy registry', () => {
       if (found === undefined) throw new Error(`no surface ${id}`);
       return found;
     };
-    expect(needsProject(byId('matrix'))).toBe(true);
     expect(needsOrg(byId('matrix'))).toBe(true);
-    expect(needsProject(byId('members'))).toBe(false);
     expect(needsOrg(byId('instance-members'))).toBe(false);
   });
 

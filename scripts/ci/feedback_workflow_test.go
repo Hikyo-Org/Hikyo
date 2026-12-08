@@ -623,14 +623,7 @@ func TestFeedbackSeedWorkflowTrustAndBounds(t *testing.T) {
 			compact := name == "ci-feedback-backend-cache.yml"
 			requireFeedbackSeed := func(w map[string]any) error { return requireFeedbackSeedProfile(w, compact) }
 
-			raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows", name))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var workflow map[string]any
-			if err := yaml.Unmarshal(raw, &workflow); err != nil {
-				t.Fatal(err)
-			}
+			workflow, raw := decodeWorkflow[map[string]any](t, name)
 			if err := requireFeedbackSeed(workflow); err != nil {
 				t.Fatal(err)
 			}
@@ -773,14 +766,7 @@ func TestFeedbackSeedSetupDiagnosticsKeepSeedFresh(t *testing.T) {
 	for _, name := range []string{"ci-feedback-cache.yml", "ci-feedback-backend-cache.yml"} {
 		t.Run(name, func(t *testing.T) {
 
-			raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows", name))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var workflow map[string]any
-			if err := yaml.Unmarshal(raw, &workflow); err != nil {
-				t.Fatal(err)
-			}
+			workflow, _ := decodeWorkflow[map[string]any](t, name)
 			job := workflow["jobs"].(map[string]any)["seed"].(map[string]any)
 			steps := job["steps"].([]any)
 			setup := steps[1].(map[string]any)

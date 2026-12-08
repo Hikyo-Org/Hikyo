@@ -7,7 +7,6 @@ import { expect, it } from 'vitest';
 import { ApiError } from './client.ts';
 import {
   haltCause,
-  haltReasonText,
   owedBadgeText,
   owedRunText,
   owedSummaryText,
@@ -120,8 +119,8 @@ const [activeRotation] = zCredentialRotation.array().parse(rotationList().items)
 const halted = zCredentialRotation.parse(haltedRotation());
 
 it('words a halt as the CLI does: fixed words, an unknown one quoted', () => {
-  expect(haltReasonText(halted)).toBe(
-    `HALTED: rotation ${halted.id} is halted (retries_exhausted): the retry window ran out before a run could publish or extend the credential; it starts no run and does not extend the delivered credential until a person resumes it: hikyo rotation resume ${halted.id}`,
+  expect(haltCause(halted)).toBe(
+    'halted (retries_exhausted): the retry window ran out before a run could publish or extend the credential',
   );
   expect(haltCause({ ...halted, halt_reason: 'authority_lost' })).toContain('(authority_lost): the recorded person no longer holds');
   expect(haltCause({ ...halted, halt_reason: 'gate_failed' })).toContain('(gate_failed): a pre-publish gate refused');

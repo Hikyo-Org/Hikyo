@@ -21,6 +21,7 @@ import type { z } from 'zod';
 
 import { ok, parsed } from './client.ts';
 import type { MatrixRef } from './keys.ts';
+import { quorumBody } from './policyBody.ts';
 import { useTransport } from './transport.tsx';
 
 // Approval-mediated temporary access (#152). Policy administration is
@@ -105,16 +106,7 @@ function policyBody(draft: AccessPolicyDraft) {
     environment_id: draft.environmentId,
     capabilities: [...draft.capabilities],
     max_duration_seconds: draft.maxDurationSeconds,
-    min_approvals: draft.minApprovals,
-    allow_self_approval: draft.allowSelfApproval,
-    request_ttl_seconds: draft.requestTtlSeconds,
-    enabled: draft.enabled,
-    approvers: draft.approvers.map((a) => ({
-      kind: a.kind,
-      subject_id: a.subject_id,
-      ...(a.binding_id === undefined ? {} : { binding_id: a.binding_id }),
-    })),
-    bypassers: [...draft.bypassers],
+    ...quorumBody(draft),
   };
 }
 

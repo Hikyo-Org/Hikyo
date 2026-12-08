@@ -986,11 +986,6 @@ export function formatRetentionAge(seconds: number): string {
   return `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
 }
 
-export type RetentionDayState =
-  | { readonly kind: 'days'; readonly days: string }
-  | { readonly kind: 'exact'; readonly seconds: number }
-  | { readonly kind: 'absent' };
-
 /** retentionSentence is the effective policy in one readable line. */
 export function retentionSentence(policy: RetentionPolicy): string {
   if (policy.mode === 'unlimited') {

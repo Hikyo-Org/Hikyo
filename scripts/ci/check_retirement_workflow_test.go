@@ -50,14 +50,7 @@ func reporterRepairWorkflowContract(raw []byte) error {
 }
 
 func TestObservationRetirementBatchCompletesEveryIndependentHead(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", "ci-check-retirement.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var w queueWorkflowContract
-	if err := yaml.Unmarshal(raw, &w); err != nil {
-		t.Fatal(err)
-	}
+	w, _ := decodeWorkflow[queueWorkflowContract](t, "ci-check-retirement.yml")
 	job := w.Jobs["observation"]
 	if job.Concurrency.Group != "pr-gate-publisher" || job.Concurrency.Cancel.Value != "false" || job.Timeout.Value != "5" {
 		t.Fatal("batch must retain its global writer lease and five-minute job bound")

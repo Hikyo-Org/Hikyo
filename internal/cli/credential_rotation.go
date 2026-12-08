@@ -464,7 +464,7 @@ func runWord(word string, known []string) string {
 }
 
 // haltReasonSentence says in words why a halted rotation stopped. The sentences are
-// the browser's (web/src/api/rotations.ts, haltReasonText) and the user docs'
+// the browser's (web/src/api/rotations.ts, haltCause) and the user docs'
 // (rotation.mdx), word for word. The reason is one of the server's fixed words; any
 // other value reads as unknown here and is printed quoted, never interpreted.
 func haltReasonSentence(reason string) string {

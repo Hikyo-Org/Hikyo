@@ -72,6 +72,12 @@ type request struct {
 	workloads workloads
 }
 
+var (
+	repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	runTitlePattern   = regexp.MustCompile(`^pr-benchmark #([1-9][0-9]*)$`)
+	headSHAPattern    = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
+
 var requestPattern = regexp.MustCompile(`^<!-- hikyo-benchmark head=([0-9a-f]{40}) run=([0-9]+) attempt=([0-9]+)(?: workloads=([0-9]+))? -->\n`)
 
 func parseRequest(body string) (request, error) {
@@ -149,7 +155,7 @@ func currentPull(repository string, number int) (pull, error) {
 	if err := readAPI(fmt.Sprintf("repos/%s/pulls/%d", repository, number), &pr); err != nil {
 		return pr, err
 	}
-	if pr.Number != number || (pr.State != "open" && pr.State != "closed") || !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(pr.Head.SHA) {
+	if pr.Number != number || (pr.State != "open" && pr.State != "closed") || !headSHAPattern.MatchString(pr.Head.SHA) {
 		return pr, fmt.Errorf("invalid live PR identity")
 	}
 	return pr, nil
@@ -364,7 +370,7 @@ func report(repository string, r benchmarkRun) error {
 	if r.ID <= 0 || r.Attempt <= 0 || r.Event != "pull_request" || r.Status != "completed" {
 		return fmt.Errorf("invalid benchmark completion identity")
 	}
-	parts := regexp.MustCompile(`^pr-benchmark #([1-9][0-9]*)$`).FindStringSubmatch(r.Title)
+	parts := runTitlePattern.FindStringSubmatch(r.Title)
 	if parts == nil {
 		return fmt.Errorf("invalid PR benchmark run title")
 	}
@@ -698,7 +704,7 @@ func verifyRequest(repository string, e controlEvent) error {
 
 func Control(mode string) error {
 	repository := os.Getenv("GITHUB_REPOSITORY")
-	if !regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`).MatchString(repository) {
+	if !repositoryPattern.MatchString(repository) {
 		return fmt.Errorf("invalid repository")
 	}
 	raw, err := os.ReadFile(os.Getenv("GITHUB_EVENT_PATH"))

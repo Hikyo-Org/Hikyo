@@ -6078,16 +6078,6 @@ label.chk:has(input:disabled) {
   color: var(--tx);
 }
 
-.retention__bounds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-
-.retention__bounds .field {
-  min-width: 200px;
-}
-
 .danger-zone {
   display: flex;
   flex-direction: column;

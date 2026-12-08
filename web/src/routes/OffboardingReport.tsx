@@ -4,6 +4,7 @@ import { generatePath, Link, useParams, useSearchParams } from 'react-router';
 import { surfaceById } from '../app/navigation.ts';
 import { useOffboardingReport, type PersonalOffboardingReport } from '../api/personal.ts';
 import { commonRefusalText, statusText } from '../api/statusText.ts';
+import { formatWhen } from '../lib/formatWhen.ts';
 import { useWorkspaceContext, withRemote } from '../api/transport.tsx';
 import { Alert } from '../ui/Alert.tsx';
 import { Badge } from '../ui/Badge.tsx';
@@ -73,10 +74,6 @@ function offboardingRefusalText(error: unknown): string {
   }, 'The report could not be read. Reload and try again.');
 }
 
-function when(at: string): string {
-  return new Date(at).toLocaleString();
-}
-
 /** The report itself: plain tables and lists so it reads and prints the same. */
 export function ReportBody({ report }: { report: PersonalOffboardingReport }) {
   const captionId = useId();
@@ -86,7 +83,7 @@ export function ReportBody({ report }: { report: PersonalOffboardingReport }) {
         <span className="mono">{report.username}</span>
       </h2>
       <p>
-        Evidence from {when(report.evidence_from)}. Generated {when(report.generated_at)}. Anything received before the
+        Evidence from {formatWhen(report.evidence_from)}. Generated {formatWhen(report.generated_at)}. Anything received before the
         evidence window, or never audited, does not appear.
       </p>
       <h3>Shared keys received</h3>
@@ -110,7 +107,7 @@ export function ReportBody({ report }: { report: PersonalOffboardingReport }) {
                 <tr key={`${row.environment_id}/${row.key_name}`}>
                   <td>{row.environment_name}</td>
                   <th scope="row" className="mono">{row.key_name}</th>
-                  <td>{when(row.last_received_at)}</td>
+                  <td>{formatWhen(row.last_received_at)}</td>
                   <td>
                     {row.changed_since
                       ? <Badge tone="ok">changed since</Badge>
@@ -129,7 +126,7 @@ export function ReportBody({ report }: { report: PersonalOffboardingReport }) {
         <ul>
           {report.service_accounts.map((account) => (
             <li key={account.id}>
-              <span className="mono">{account.name}</span>, created {when(account.created_at)}
+              <span className="mono">{account.name}</span>, created {formatWhen(account.created_at)}
             </li>
           ))}
         </ul>
