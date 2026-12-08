@@ -99,7 +99,7 @@ func maxParallelLanes(t *testing.T) int {
 
 // TestReserveSizingIsPinnedAndDocumented pins the sizing behind the interim exception of
 // 2026-11-26 (#1598). The pinned worst case on dev is 1,450 requests an hour (45.0% over
-// the window, above the 25% of Q2; main's is about 1,426, 42.6%, derived, not measured), 25 more than the 1,425 the owner accepted: a
+// the window, above the 25% of Q2; main's is about 1,426, 42.6%, an upper bound that includes dev-only reads, derived, not measured), 25 more than the 1,425 the owner accepted: a
 // skipped supply-chain fixtures job reads the base input list, and the attempt-3 pass is base + 2k, k <= 11 changed devPolicyPaths
 // files read at main and head (the true dev worst case is 1,450/h, temporarily over the ~1,430/h interim ceiling,
 // owner-accepted 2026-12-08 pending #1738; #1738 restores headroom with one shared per-pass contents memo). Marc accepted 1,396 (39.6%) for the #1598 interim; on 2026-11-26
@@ -152,7 +152,7 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 		// the backmerge path adds 1: 101, 107 and 121. The worst, 121, is the figure pinned here. With the real
 		// supply-chain-fixture-inputs.txt ci.yml is a listed input, so a PR editing it selects the fixtures and the
 		// skipped-fixtures ci.yml reads are a conservative upper bound, not observed on the real list. Main is derived, not
-		// measured: 8 fewer reads (no retarget feedback source), about 113 on its backmerge worst pass.
+		// measured: 8 fewer reads (no retarget feedback source), about 113 on its backmerge worst pass, an upper bound: devPolicyRefusal and supplyChainRefusal run only for the dev check, so main never pays those policy-file and ci.yml reads.
 		attempt3 = 121
 	)
 	revoke := revokeEvents * (revokeFixed + revokeHeads)
@@ -211,7 +211,7 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	if end := regexp.MustCompile(`\n#{1,4} `).FindStringIndex(section); end != nil {
 		section = section[:end[0]]
 	}
-	for _, want := range []string{"https://github.com/Hikyo-Org/Hikyo/issues/1598", "R = 480", "659", "972", "dequeued and re-queued", "1,450", "45.0%", "1,426", "42.6%", "base + 2k", "k = 4", "106", "120", "121", "107", "the true dev worst case is 1,450/h (45.0%), temporarily over the ~1,430/h interim ceiling, owner-accepted 2026-12-08 pending #1738", "one shared per-pass contents memo", "a conservative upper bound, not observed on the real list", "#1738", "accepted this figure on 2026-11-26", "the owner accepted it on 2026-11-27 as an interim exception, ceiling ~1,430/h; the extra 4 reads per pass come from dev's retarget feedback source; follow-up #1612; removed by #1598", "Dev's ~1,425/h (42.5%) exceeds that 1,420 ceiling", "dev-revoke", "≤100 files", "3,000-file ceiling", "2k+2", "1,479", "1,575", "1,479 + 4 x 24 = 1,575", "The owner accepted this on 2026-12-08, and the full model moves to #1738", "With " + strconv.Itoa(gatedBound) + " allowed to gated work"} {
+	for _, want := range []string{"https://github.com/Hikyo-Org/Hikyo/issues/1598", "R = 480", "659", "972", "dequeued and re-queued", "1,450", "45.0%", "1,426", "42.6%", "base + 2k", "k = 4", "106", "120", "121", "107", "the true dev worst case is 1,450/h (45.0%), temporarily over the ~1,430/h interim ceiling, owner-accepted 2026-12-08 pending #1738", "one shared per-pass contents memo", "a conservative upper bound, not observed on the real list", "#1738", "accepted this figure on 2026-11-26", "the owner accepted it on 2026-11-27 as an interim exception, ceiling ~1,430/h; the extra 4 reads per pass come from dev's retarget feedback source; follow-up #1612; removed by #1598", "Dev's ~1,425/h (42.5%) exceeds that 1,420 ceiling", "dev-revoke", "(main: 662 + 764 = about 1,426, 42.6%, an upper bound that includes dev-only reads, derived, not measured)", "Main's figure is an upper bound that includes dev-only reads", "a measured main figure is in #1738's scope", "≤100 files", "3,000-file ceiling", "2k+2", "1,479", "1,575", "1,479 + 4 x 24 = 1,575", "The owner accepted this on 2026-12-08, and the full model moves to #1738", "With " + strconv.Itoa(gatedBound) + " allowed to gated work"} {
 		if !strings.Contains(section, want) {
 			t.Fatalf("the interim exception section of docs/development/ci.md must state the sizing: missing %q", want)
 		}
