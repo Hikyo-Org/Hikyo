@@ -571,25 +571,70 @@ func (a *countingAPI) write(ctx context.Context, method, path string, payload, r
 	return a.inner.write(ctx, method, path, payload, result)
 }
 
-// attempt3PassRequests is what scripts/ci/queue_hourly_spend_test.go pins as the attempt-3 bypass.
-const attempt3PassRequests = 96
+// attempt3PassRequests is the dearest attempt-3 pass on dev, the one that edits ci.yml
+// (TestDevAttempt3CIEditPassCostIsPinnedForTheSizing); attempt3PlainPassRequests is the same pass without that edit.
+const (
+	attempt3PassRequests      = 100
+	attempt3PlainPassRequests = 96
+)
 
-// The worst pass a final-attempt bypass can spend: the confirmation never catches up. It costs 96 on
+// The worst pass a final-attempt bypass can spend: the confirmation never catches up. The dearest one also
+// edits ci.yml with the supply-chain-checks block unchanged, which adds 4 reads (devPolicyRefusal at main and head,
+// supplyChainRefusal at base and head): 100 on dev (95 reads, 5 writes), measured by
+// TestDevAttempt3CIEditPassCostIsPinnedForTheSizing. Without that edit it costs 96 on
 // every attempt (91 reads, 5 writes on dev; main counts 83 reads, because dev also lists the ci-feedback-retarget
 // source, 2 reads in each of 4 feedback listings): the pass 43 reads + 2 writes (39 + 2 on main, each including the base supply-chain list read of a skipped fixtures job), the
 // confirmation listing 12 reads, the fail-closed POST with the fail-safe re-list and re-POST
 // (queue_refresh.go) 6 + 2, and the admission-reserve refusal phase (withAdmissionBudget,
 // refuseAdmission) 30 reads + 1 write (26 + 1 on main).
 func TestDevAttempt3UnconfirmedPassCostIsPinnedForTheSizing(t *testing.T) {
+	attempt3Env(t)
+	f := newDevFixture(t)
+	f.c.repo = f.pr.Base.Repo
+	f.c.repo.DefaultBranch = "main"
+	reads, writes := attempt3Pass(t, f)
+	if got := reads + writes; got != attempt3PlainPassRequests {
+		t.Fatalf("a pass with a lagging confirmation, refused on the final attempt, spends %d requests (%d reads, %d writes), the sizing pins %d", got, reads, writes, attempt3PlainPassRequests)
+	}
+}
+
+// The dearest pass: the PR also edits ci.yml with the supply-chain-checks block unchanged, so
+// devPolicyRefusal reads ci.yml at main and head and supplyChainRefusal at base and head.
+func TestDevAttempt3CIEditPassCostIsPinnedForTheSizing(t *testing.T) {
+	attempt3Env(t)
+	f := newDevFixture(t)
+	f.c.repo = f.pr.Base.Repo
+	f.c.repo.DefaultBranch = "main"
+	editCIKeepingTheSupplyChainJob(f)
+	reads, writes := attempt3Pass(t, f)
+	if got := reads + writes; got != attempt3PassRequests {
+		t.Fatalf("a ci.yml-editing pass spends %d requests (%d reads, %d writes), the sizing pins %d", got, reads, writes, attempt3PassRequests)
+	}
+}
+
+func attempt3Env(t *testing.T) {
+	t.Helper()
 	t.Setenv("GITHUB_REF", "refs/heads/main")
 	t.Setenv("GITHUB_RUN_ATTEMPT", "3")
 	recordReadWaits(t)
-	f := newDevFixture(t)
-	// The dearest pass: the fixtures were skipped, so the gate also reads the base list.
+}
+
+// editCIKeepingTheSupplyChainJob makes the PR change .github/workflows/ci.yml outside the job block.
+func editCIKeepingTheSupplyChainJob(f *queueFixture) {
+	const ci = ".github/workflows/ci.yml"
+	workflow := "jobs:\n  other:\n    steps:\n      - run: other\n  supply-chain-checks:\n    steps:\n      - run: a\n"
+	f.api.responses[f.c.endpoint(devFilesPage(f, 1))] = []map[string]string{{"filename": ci, "status": "modified"}}
+	for _, ref := range []string{f.pr.Base.SHA, f.pr.Head.SHA, strings.Repeat("e", 40)} {
+		f.api.responses[f.c.endpoint("contents/"+ci+"?ref="+ref)] = encodedFile(ci, workflow)
+	}
+}
+
+// attempt3Pass runs the final-attempt pass whose confirmation never catches up and counts its requests.
+func attempt3Pass(t *testing.T, f *queueFixture) (reads, writes int64) {
+	t.Helper()
+	// The fixtures were skipped, so the gate also reads the base list.
 	setSupplyChainBase(f, testSupplyChainList)
 	setDevJobs(f, supplyChainJobs(f.feedbackRun, "success", "skipped"))
-	f.c.repo = f.pr.Base.Repo
-	f.c.repo.DefaultBranch = "main"
 	counter := &countingAPI{inner: &laggingListAPI{inner: f.api, lag: 1 << 20}}
 	f.c.api = counter
 	budget := admissionBudget{Started: time.Now(), Deadline: time.Now().Add(time.Minute)}
@@ -599,7 +644,5 @@ func TestDevAttempt3UnconfirmedPassCostIsPinnedForTheSizing(t *testing.T) {
 	if err == nil {
 		t.Fatal("the pass must fail")
 	}
-	if got := counter.reads.Load() + counter.writes.Load(); got != attempt3PassRequests {
-		t.Fatalf("a pass with a lagging confirmation, refused on the final attempt, spends %d requests (%d reads, %d writes), the sizing pins %d", got, counter.reads.Load(), counter.writes.Load(), attempt3PassRequests)
-	}
+	return counter.reads.Load(), counter.writes.Load()
 }

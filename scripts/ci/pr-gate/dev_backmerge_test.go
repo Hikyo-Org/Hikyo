@@ -6,7 +6,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 )
 
 // backmergeFixture is the deadlock of #1601: main's publisher moved on, dev's copy
@@ -104,11 +103,12 @@ func TestDevPublisherBackmergeRequiresSameRepository(t *testing.T) {
 }
 
 // What the sizing pins for a pass that takes the exception: one read more than the 45 of
-// TestDevAdmissionReadsThePullRequestTwice on dev, and one request more than the 96 of the attempt-3 bypass.
+// TestDevAdmissionReadsThePullRequestTwice on dev, and one request more than the 96 of the plain attempt-3 bypass (101 and 100 when the PR also edits ci.yml).
 // Both attempt-3 figures are the dearest pass, whose supply-chain fixtures were skipped.
 const (
-	backmergePassReads            = 46
-	attempt3BackmergePassRequests = 97
+	backmergePassReads                 = 46
+	attempt3BackmergePassRequests      = 101
+	attempt3BackmergePlainPassRequests = 97
 )
 
 func backmergeAdmission(t *testing.T) *queueFixture {
@@ -136,23 +136,21 @@ func TestDevBackmergeAdmissionCostIsPinnedForTheSizing(t *testing.T) {
 }
 
 func TestDevBackmergeAttempt3UnconfirmedPassCostIsPinnedForTheSizing(t *testing.T) {
-	t.Setenv("GITHUB_REF", "refs/heads/main")
-	t.Setenv("GITHUB_RUN_ATTEMPT", "3")
-	recordReadWaits(t)
+	attempt3Env(t)
 	f := backmergeAdmission(t)
-	// The dearest pass: the fixtures were skipped, so the gate also reads the base list.
-	setSupplyChainBase(f, testSupplyChainList)
-	setDevJobs(f, supplyChainJobs(f.feedbackRun, "success", "skipped"))
-	counter := &countingAPI{inner: &laggingListAPI{inner: f.api, lag: 1 << 20}}
-	f.c.api = counter
-	budget := admissionBudget{Started: time.Now(), Deadline: time.Now().Add(time.Minute)}
-	err := f.q.withAdmissionBudget(context.Background(), budget, func(work context.Context) error {
-		return f.q.executeDev(work, "workflow_dispatch", event{Repository: f.c.repo}, f.pr.Number)
-	})
-	if err == nil {
-		t.Fatal("the pass must fail")
+	reads, writes := attempt3Pass(t, f)
+	if got := reads + writes; got != attempt3BackmergePlainPassRequests {
+		t.Fatalf("a backmerge pass with a lagging confirmation spends %d requests, the sizing pins %d", got, attempt3BackmergePlainPassRequests)
 	}
-	if got := counter.reads.Load() + counter.writes.Load(); got != attempt3BackmergePassRequests {
-		t.Fatalf("a backmerge pass with a lagging confirmation spends %d requests, the sizing pins %d", got, attempt3BackmergePassRequests)
+}
+
+// The dearest backmerge pass also edits ci.yml with the supply-chain-checks block unchanged.
+func TestDevBackmergeAttempt3CIEditPassCostIsPinnedForTheSizing(t *testing.T) {
+	attempt3Env(t)
+	f := backmergeAdmission(t)
+	editCIKeepingTheSupplyChainJob(f)
+	reads, writes := attempt3Pass(t, f)
+	if got := reads + writes; got != attempt3BackmergePassRequests {
+		t.Fatalf("a backmerge pass that edits ci.yml spends %d requests (%d reads, %d writes), the sizing pins %d", got, reads, writes, attempt3BackmergePassRequests)
 	}
 }
