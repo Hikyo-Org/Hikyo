@@ -58,15 +58,6 @@ func AutomaticUpgradeHandoffError(err error) error {
 	return err
 }
 
-// RunSecurityUpgrade runs the native coordinator for an independently selected
-// exact release. The selection is a claim, not artifact authority: the normal
-// release verifier, compatibility route and recovery gates still apply. Legacy
-// passphrase custody requires an explicit one-time operator migration.
-// AutomaticHandoff is returned to the command owner for trusted re-execution.
-func RunSecurityUpgrade(ctx context.Context, target releaseidentity.Identity, configuration string, out io.Writer) error {
-	return runNativeSecurityUpgrade(ctx, target, configuration, nativeSecurityAuthorization{}, out)
-}
-
 func runNativeSecurityUpgrade(ctx context.Context, target releaseidentity.Identity, configuration string, authorization nativeSecurityAuthorization, out io.Writer) error {
 	if err := target.Validate(); err != nil {
 		return fmt.Errorf("security upgrade target: %w", err)
@@ -232,10 +223,6 @@ func prepareExactAutomaticRelease(ctx context.Context, source automaticReleaseSo
 		return selfupdate.PreparedNightly{}, errors.New("prepared release differs from the selected exact security target")
 	}
 	return prepared, nil
-}
-
-func automaticReleaseHandoff(target selfupdate.PreparedNightly, configuration string, expected *releaseidentity.Identity) (*AutomaticHandoff, error) {
-	return automaticReleaseHandoffWithAuthorization(target, configuration, expected, nativeSecurityAuthorization{})
 }
 
 func automaticReleaseHandoffWithAuthorization(target selfupdate.PreparedNightly, configuration string, expected *releaseidentity.Identity, authorization nativeSecurityAuthorization) (*AutomaticHandoff, error) {

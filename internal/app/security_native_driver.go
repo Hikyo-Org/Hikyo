@@ -214,7 +214,7 @@ func newNativeSecurityDriver(configuration string, out io.Writer) (securitymaint
 		if err := preflightNativeHost(ctx, host, current.StateDirectory); err != nil {
 			return nativeSecurityInstallation{}, err
 		}
-		if err := host.PrepareCacheDirectory(filepath.Join(current.StateDirectory, "downloads")); err != nil {
+		if err := host.PrepareCacheDirectory(downloadCache(current.StateDirectory)); err != nil {
 			return nativeSecurityInstallation{}, err
 		}
 		bundle, err := host.LocalBundleDirectory()
@@ -225,7 +225,7 @@ func newNativeSecurityDriver(configuration string, out io.Writer) (securitymaint
 		if err != nil {
 			return nativeSecurityInstallation{}, err
 		}
-		return nativeSecurityInstallation{Host: host, Database: database, Inspection: automaticStore{database}, SourceBundle: bundle, SourceCache: filepath.Join(current.StateDirectory, "downloads")}, nil
+		return nativeSecurityInstallation{Host: host, Database: database, Inspection: automaticStore{database}, SourceBundle: bundle, SourceCache: downloadCache(current.StateDirectory)}, nil
 	}
 	return driver, nil
 }
@@ -474,7 +474,7 @@ func (d *nativeSecurityDriver) Prepare(ctx context.Context, target securitymaint
 	}
 	// Share the privileged host coordinator's verified cache. Staging is real
 	// before the stop, without downloading a second copy during target handoff.
-	prepared, err := d.prepareRelease(ctx, target.Identity, filepath.Join(before.Installation.Host.Config().StateDirectory, "downloads"))
+	prepared, err := d.prepareRelease(ctx, target.Identity, downloadCache(before.Installation.Host.Config().StateDirectory))
 	if err != nil {
 		return result, err
 	}

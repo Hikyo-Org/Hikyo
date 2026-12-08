@@ -20,7 +20,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/deliverytarget"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
-	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/localsocket"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/scimproto"
@@ -843,9 +842,7 @@ func (a *API) extractBearer(next http.Handler) http.Handler {
 		if value, ok := strings.CutPrefix(r.Header.Get("Authorization"), "DPoP "); ok {
 			if r.Method != http.MethodGet || r.URL.Path != "/api/v1/instance/directory" || len(r.Header.Values("Authorization")) != 1 || len(r.Header.Values("DPoP")) != 1 || strings.TrimSpace(r.Header.Get("DPoP")) == "" {
 				audit.NoteRefusal(r.Context(), audit.RefusalProof)
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusUnauthorized)
-				_ = jsonwire.Encode(w, errorBody(apigen.ErrorCodeUnauthenticated, ""))
+				refuseUnauthenticated(w)
 				return
 			}
 			headerVal = strings.TrimSpace(value)
@@ -861,9 +858,7 @@ func (a *API) extractBearer(next http.Handler) http.Handler {
 		// applies. The refusal is uniform.
 		if headerVal != "" && cookieVal != "" {
 			audit.NoteRefusal(r.Context(), audit.RefusalConflict)
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusUnauthorized)
-			_ = jsonwire.Encode(w, errorBody(apigen.ErrorCodeUnauthenticated, ""))
+			refuseUnauthenticated(w)
 			return
 		}
 		// The cookie leg maps to the same raw artifact path; it is resolved only

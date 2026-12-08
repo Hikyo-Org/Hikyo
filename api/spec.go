@@ -30,6 +30,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -274,12 +275,7 @@ const (
 // AdmitsArtifact reports whether the operation's OpenAPI declaration admits
 // the authenticated artifact class. The declaration is a closed allowlist.
 func (o Operation) AdmitsArtifact(class string) bool {
-	for _, declared := range o.artifacts {
-		if declared == class {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(o.artifacts, class)
 }
 
 // Formula returns a copy of the authorization formula declared for this row.
@@ -563,17 +559,6 @@ func (v *ValidatedRequest) Request() *http.Request {
 		return nil
 	}
 	return v.request.WithContext(withOperation(v.request.Context(), v.op))
-}
-
-// ValidateRequest matches and validates once, returning the immutable row that
-// passed validation. Admission uses the two-step form because SCIM body policy
-// must run between matching and shape validation.
-func ValidateRequest(r *http.Request) (*ValidatedRequest, error) {
-	match, err := MatchRequest(r)
-	if err != nil {
-		return nil, err
-	}
-	return match.Validate()
 }
 
 // IsSCIMWireOperation reports whether a contract operation is one of the

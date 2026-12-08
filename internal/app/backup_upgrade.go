@@ -177,7 +177,7 @@ func runUpgradeDrill(ctx context.Context, cfg *config.Config, args []string, out
 	if err != nil {
 		return err
 	}
-	rawReceipt, err := readUpgradePublicFile(*receiptFile, backupreceipt.MaxArtifactBytes)
+	rawReceipt, err := backupreceipt.ReadPublicArtifact(*receiptFile, backupreceipt.MaxArtifactBytes)
 	if err != nil {
 		return err
 	}
@@ -259,10 +259,6 @@ func parseDrillProject(value string) (domain.Scope, error) {
 	return domain.Scope{Org: domain.OrgID(org), Project: domain.ProjectID(project)}, nil
 }
 
-func readUpgradePublicFile(path string, maximum int64) ([]byte, error) {
-	return backupreceipt.ReadPublicArtifact(path, maximum)
-}
-
 func signUpgradeStatement(ctx context.Context, executable, keyFile string, statement []byte, pin backupreceipt.PinnedOperator) ([]byte, error) {
 	a, err := backupreceipt.ParseAttestation(statement)
 	if err != nil || a.OperatorKeyID != pin.KeyID() || a.InstanceID != pin.InstanceID() {
@@ -288,7 +284,7 @@ func signUpgradeStatement(ctx context.Context, executable, keyFile string, state
 	if err := command.Run(); err != nil {
 		return nil, errors.New("local operator signing failed")
 	}
-	signature, err := readUpgradePublicFile(bundle, backupreceipt.MaxSignatureBytes)
+	signature, err := backupreceipt.ReadPublicArtifact(bundle, backupreceipt.MaxSignatureBytes)
 	if err != nil {
 		return nil, err
 	}

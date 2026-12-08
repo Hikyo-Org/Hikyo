@@ -3,6 +3,7 @@ package server
 import (
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -315,13 +316,13 @@ type Metrics struct {
 	mcpInFlight                 prometheus.Gauge
 	mcpDurations                *prometheus.HistogramVec
 	ha                          *haCollector
-	approvals                   *approvalCollector
-	access                      *accessCollector
-	dyn                         *dynamicCollector
-	ssh                         *sshCollector
-	transit                     *transitCollector
-	pki                         *pkiCollector
-	rotation                    *rotationCollector
+	approvals                   *measuredCollector
+	access                      *measuredCollector
+	dyn                         *measuredCollector
+	ssh                         *measuredCollector
+	transit                     *measuredCollector
+	pki                         *measuredCollector
+	rotation                    *measuredCollector
 }
 
 // SetHASource attaches the multi-node HA gauge source. It is called once
@@ -473,10 +474,8 @@ func (m *Metrics) ObserveMCP(next http.Handler, log *slog.Logger, toolNames []st
 }
 
 func mcpMetricMethod(candidate string) string {
-	for _, method := range mcpMetricMethods[:len(mcpMetricMethods)-1] {
-		if candidate == method {
-			return candidate
-		}
+	if slices.Contains(mcpMetricMethods[:len(mcpMetricMethods)-1], candidate) {
+		return candidate
 	}
 	return "other"
 }
@@ -570,6 +569,48 @@ func (c *haCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 }
 
+// measuredCollector renders a set of gauges plus their known flag, read from a
+// source at scrape time. The source is attached after registration through an
+// atomic pointer, so boot can wire it without racing a concurrent scrape.
+type measuredCollector struct {
+	read  atomic.Pointer[func() ([]float64, error)]
+	descs []*prometheus.Desc
+	known *prometheus.Desc
+}
+
+// setMeasuredSource attaches read to c; a nil source detaches it.
+func setMeasuredSource(c *measuredCollector, source any, read func() ([]float64, error)) {
+	if source == nil {
+		c.read.Store(nil)
+		return
+	}
+	c.read.Store(&read)
+}
+
+// Describe sends the gauge descriptors and their known-status descriptor.
+func (c *measuredCollector) Describe(ch chan<- *prometheus.Desc) {
+	for _, desc := range c.descs {
+		ch <- desc
+	}
+	ch <- c.known
+}
+
+// Collect emits the gauges and known=1. A failed or absent measurement emits
+// only known=0: an omitted series is "unknown" to an alert, a zero is
+// "healthy", and the two must never be confused.
+func (c *measuredCollector) Collect(ch chan<- prometheus.Metric) {
+	known := 0.0
+	if read := c.read.Load(); read != nil {
+		if values, err := (*read)(); err == nil {
+			for i, desc := range c.descs {
+				ch <- prometheus.MustNewConstMetric(desc, prometheus.GaugeValue, values[i])
+			}
+			known = 1
+		}
+	}
+	ch <- prometheus.MustNewConstMetric(c.known, prometheus.GaugeValue, known)
+}
+
 // ApprovalStats is the label-free approval snapshot (#151): active requests
 // awaiting review, and requests that have expired unmerged.
 type ApprovalStats struct {
@@ -589,27 +630,17 @@ type ApprovalSnapshotter interface {
 // SetApprovalSource attaches the approval gauge source after registration, via
 // an atomic pointer, so boot can wire it without racing a concurrent scrape.
 func (m *Metrics) SetApprovalSource(source ApprovalSnapshotter) {
-	m.approvals.source.Store(&source)
+	setMeasuredSource(m.approvals, source, func() ([]float64, error) {
+		stats, err := source.ApprovalSnapshot()
+		return []float64{stats.Open, stats.Expired}, err
+	})
 }
 
-type approvalCollector struct {
-	source atomic.Pointer[ApprovalSnapshotter]
-	descs  [2]*prometheus.Desc
-	known  *prometheus.Desc
-}
-
-func newApprovalCollector() *approvalCollector {
-	return &approvalCollector{descs: [2]*prometheus.Desc{
+func newApprovalCollector() *measuredCollector {
+	return &measuredCollector{descs: []*prometheus.Desc{
 		prometheus.NewDesc(MetricApprovalRequestsOpen, "Change-approval requests awaiting review (open or approved, not yet resolved).", nil, nil),
 		prometheus.NewDesc(MetricApprovalRequestsExpired, "Change-approval requests that expired unmerged.", nil, nil),
 	}, known: prometheus.NewDesc(MetricApprovalGaugesKnown, "Whether the approval gauges were measured on this scrape; they are omitted when 0.", nil, nil)}
-}
-
-func (c *approvalCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, desc := range c.descs {
-		ch <- desc
-	}
-	ch <- c.known
 }
 
 // AccessSnapshotter supplies the temporary-access gauges at scrape time (#152).
@@ -620,42 +651,20 @@ type AccessSnapshotter interface {
 }
 
 // SetAccessSource attaches the temporary-access gauge source once at boot.
-func (m *Metrics) SetAccessSource(source AccessSnapshotter) { m.access.source.Store(&source) }
-
-type accessCollector struct {
-	source atomic.Pointer[AccessSnapshotter]
-	descs  [2]*prometheus.Desc
-	known  *prometheus.Desc
+func (m *Metrics) SetAccessSource(source AccessSnapshotter) {
+	setMeasuredSource(m.access, source, func() ([]float64, error) {
+		open, active, err := source.AccessSnapshot()
+		return []float64{float64(open), float64(active)}, err
+	})
 }
 
 // newAccessCollector defines the two access count gauges and their measurement
 // status gauge; the data source is attached separately.
-func newAccessCollector() *accessCollector {
-	return &accessCollector{descs: [2]*prometheus.Desc{
+func newAccessCollector() *measuredCollector {
+	return &measuredCollector{descs: []*prometheus.Desc{
 		prometheus.NewDesc(MetricAccessRequestsOpen, "Temporary-access requests awaiting a decision.", nil, nil),
 		prometheus.NewDesc(MetricAccessGrantsActive, "Temporary-access grants currently in force.", nil, nil),
 	}, known: prometheus.NewDesc(MetricAccessGaugesKnown, "Whether the temporary-access gauges were measured on this scrape; they are omitted when 0.", nil, nil)}
-}
-
-// Describe sends the access count and measurement status descriptors to ch.
-func (c *accessCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, desc := range c.descs {
-		ch <- desc
-	}
-	ch <- c.known
-}
-
-// Collect emits the access gauges and marks them known when the source succeeds.
-// A missing source or snapshot error omits both counts and emits known = 0.
-func (c *accessCollector) Collect(ch chan<- prometheus.Metric) {
-	var values [2]float64
-	measured := false
-	if p := c.source.Load(); p != nil && *p != nil {
-		if open, active, err := (*p).AccessSnapshot(); err == nil {
-			values, measured = [2]float64{float64(open), float64(active)}, true
-		}
-	}
-	collectMeasured(ch, c.descs[:], c.known, values[:], measured)
 }
 
 // DynamicSnapshotter is the dynamic-secret gauge source, read at scrape time.
@@ -667,69 +676,18 @@ type DynamicSnapshotter interface {
 }
 
 // SetDynamicSource attaches the dynamic-secret gauge source once at boot.
-func (m *Metrics) SetDynamicSource(source DynamicSnapshotter) { m.dyn.source.Store(&source) }
-
-type dynamicCollector struct {
-	source atomic.Pointer[DynamicSnapshotter]
-	descs  [2]*prometheus.Desc
-	known  *prometheus.Desc
+func (m *Metrics) SetDynamicSource(source DynamicSnapshotter) {
+	setMeasuredSource(m.dyn, source, func() ([]float64, error) {
+		active, unknown, err := source.DynamicSnapshot()
+		return []float64{float64(active), float64(unknown)}, err
+	})
 }
 
-func newDynamicCollector() *dynamicCollector {
-	return &dynamicCollector{descs: [2]*prometheus.Desc{
+func newDynamicCollector() *measuredCollector {
+	return &measuredCollector{descs: []*prometheus.Desc{
 		prometheus.NewDesc(MetricDynamicLeasesActive, "Number of currently usable dynamic-secret leases.", nil, nil),
 		prometheus.NewDesc(MetricDynamicEffectsUnknown, "Number of dynamic-secret lease transitions in an uncertain state awaiting reconcile.", nil, nil),
 	}, known: prometheus.NewDesc(MetricDynamicGaugesKnown, "Whether the dynamic-secret gauges were measured on this scrape; they are omitted when 0.", nil, nil)}
-}
-
-func (c *dynamicCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, desc := range c.descs {
-		ch <- desc
-	}
-	ch <- c.known
-}
-
-// collectMeasured renders a set of gauges plus their known flag. A failed or
-// absent measurement emits only known=0: an omitted series is "unknown" to an
-// alert, a zero is "healthy", and the two must never be confused. When measured
-// is true, values must contain an entry for each descriptor or this panics.
-func collectMeasured(ch chan<- prometheus.Metric, descs []*prometheus.Desc, known *prometheus.Desc, values []float64, measured bool) {
-	if measured {
-		for i, desc := range descs {
-			ch <- prometheus.MustNewConstMetric(desc, prometheus.GaugeValue, values[i])
-		}
-	}
-	knownValue := 0.0
-	if measured {
-		knownValue = 1
-	}
-	ch <- prometheus.MustNewConstMetric(known, prometheus.GaugeValue, knownValue)
-}
-
-// Collect emits approval counts and known=1, or only known=0 when the source
-// is absent or its snapshot fails.
-func (c *approvalCollector) Collect(ch chan<- prometheus.Metric) {
-	var values [2]float64
-	measured := false
-	if p := c.source.Load(); p != nil && *p != nil {
-		if stats, err := (*p).ApprovalSnapshot(); err == nil {
-			values, measured = [2]float64{stats.Open, stats.Expired}, true
-		}
-	}
-	collectMeasured(ch, c.descs[:], c.known, values[:], measured)
-}
-
-// Collect emits dynamic lease counts and known=1, or only known=0 when the
-// source is absent or its snapshot fails.
-func (c *dynamicCollector) Collect(ch chan<- prometheus.Metric) {
-	var values [2]float64
-	measured := false
-	if p := c.source.Load(); p != nil && *p != nil {
-		if active, unknown, err := (*p).DynamicSnapshot(); err == nil {
-			values, measured = [2]float64{float64(active), float64(unknown)}, true
-		}
-	}
-	collectMeasured(ch, c.descs[:], c.known, values[:], measured)
 }
 
 // SSHSnapshotter is the SSH certificate gauge source, read at scrape time.
@@ -739,26 +697,18 @@ type SSHSnapshotter interface {
 }
 
 // SetSSHSource attaches the SSH certificate gauge source once at boot.
-func (m *Metrics) SetSSHSource(source SSHSnapshotter) { m.ssh.source.Store(&source) }
-
-type sshCollector struct {
-	source atomic.Pointer[SSHSnapshotter]
-	descs  [2]*prometheus.Desc
-	known  *prometheus.Desc
+func (m *Metrics) SetSSHSource(source SSHSnapshotter) {
+	setMeasuredSource(m.ssh, source, func() ([]float64, error) {
+		active, krl, err := source.SSHSnapshot()
+		return []float64{float64(active), float64(krl)}, err
+	})
 }
 
-func newSSHCollector() *sshCollector {
-	return &sshCollector{descs: [2]*prometheus.Desc{
+func newSSHCollector() *measuredCollector {
+	return &measuredCollector{descs: []*prometheus.Desc{
 		prometheus.NewDesc(MetricSSHCertificatesActive, "Number of issued, unexpired SSH user certificates.", nil, nil),
 		prometheus.NewDesc(MetricSSHKRLEntries, "Number of serials published across every SSH CA's key revocation list.", nil, nil),
 	}, known: prometheus.NewDesc(MetricSSHGaugesKnown, "Whether the SSH certificate gauges were measured on this scrape; they are omitted when 0.", nil, nil)}
-}
-
-func (c *sshCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, desc := range c.descs {
-		ch <- desc
-	}
-	ch <- c.known
 }
 
 // PKISnapshotter is the private-PKI gauge source, read at scrape time, with
@@ -768,66 +718,19 @@ type PKISnapshotter interface {
 }
 
 // SetPKISource attaches the private-PKI gauge source once at boot.
-func (m *Metrics) SetPKISource(source PKISnapshotter) { m.pki.source.Store(&source) }
-
-type pkiCollector struct {
-	source atomic.Pointer[PKISnapshotter]
-	descs  [3]*prometheus.Desc
-	known  *prometheus.Desc
+func (m *Metrics) SetPKISource(source PKISnapshotter) {
+	setMeasuredSource(m.pki, source, func() ([]float64, error) {
+		live, unknown, held, err := source.PKISnapshot()
+		return []float64{float64(live), float64(unknown), float64(held)}, err
+	})
 }
 
-func newPKICollector() *pkiCollector {
-	return &pkiCollector{descs: [3]*prometheus.Desc{
+func newPKICollector() *measuredCollector {
+	return &measuredCollector{descs: []*prometheus.Desc{
 		prometheus.NewDesc(MetricPKICertificatesLive, "Number of issued, unexpired private-PKI leaf certificates.", nil, nil),
 		prometheus.NewDesc(MetricPKICertificatesUnknown, "Number of private-PKI certificates in the uncertain unknown state, published on the CRL as revoked.", nil, nil),
 		prometheus.NewDesc(MetricPKIIssuersOnHold, "Number of private-PKI issuer versions held after a restore until reconciled.", nil, nil),
 	}, known: prometheus.NewDesc(MetricPKIGaugesKnown, "Whether the private-PKI gauges were measured on this scrape; they are omitted when 0.", nil, nil)}
-}
-
-func (c *pkiCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, desc := range c.descs {
-		ch <- desc
-	}
-	ch <- c.known
-}
-
-// Collect emits SSH certificate counts and known=1, or only known=0 when the
-// source is absent or its snapshot fails.
-func (c *sshCollector) Collect(ch chan<- prometheus.Metric) {
-	var values [2]float64
-	measured := false
-	if p := c.source.Load(); p != nil && *p != nil {
-		if active, krl, err := (*p).SSHSnapshot(); err == nil {
-			values, measured = [2]float64{float64(active), float64(krl)}, true
-		}
-	}
-	collectMeasured(ch, c.descs[:], c.known, values[:], measured)
-}
-
-// Collect emits transit key counts and known=1, or only known=0 when the
-// source is absent or its snapshot fails.
-func (c *transitCollector) Collect(ch chan<- prometheus.Metric) {
-	measured := false
-	var values [3]float64
-	if p := c.source.Load(); p != nil && *p != nil {
-		if live, due, pending, err := (*p).TransitSnapshot(); err == nil {
-			values, measured = [3]float64{float64(live), float64(due), float64(pending)}, true
-		}
-	}
-	collectMeasured(ch, c.descs[:], c.known, values[:], measured)
-}
-
-func (c *pkiCollector) Collect(ch chan<- prometheus.Metric) {
-	known := 0.0
-	if p := c.source.Load(); p != nil && *p != nil {
-		if live, unknown, held, err := (*p).PKISnapshot(); err == nil {
-			for i, value := range []int64{live, unknown, held} {
-				ch <- prometheus.MustNewConstMetric(c.descs[i], prometheus.GaugeValue, float64(value))
-			}
-			known = 1
-		}
-	}
-	ch <- prometheus.MustNewConstMetric(c.known, prometheus.GaugeValue, known)
 }
 
 // RotationCounts are the rotation gauge values, in the order the collector emits
@@ -843,16 +746,15 @@ type RotationSnapshotter interface {
 }
 
 // SetRotationSource attaches the rotation gauge source once at boot.
-func (m *Metrics) SetRotationSource(source RotationSnapshotter) { m.rotation.source.Store(&source) }
-
-type rotationCollector struct {
-	source atomic.Pointer[RotationSnapshotter]
-	descs  [7]*prometheus.Desc
-	known  *prometheus.Desc
+func (m *Metrics) SetRotationSource(source RotationSnapshotter) {
+	setMeasuredSource(m.rotation, source, func() ([]float64, error) {
+		n, err := source.RotationSnapshot()
+		return []float64{float64(n.Quarantined), float64(n.UnknownOutcome), float64(n.RevokeRefused), float64(n.Halted), float64(n.RestoreHeld), float64(n.Overdue), float64(n.CredentialsExpiring)}, err
+	})
 }
 
-func newRotationCollector() *rotationCollector {
-	return &rotationCollector{descs: [7]*prometheus.Desc{
+func newRotationCollector() *measuredCollector {
+	return &measuredCollector{descs: []*prometheus.Desc{
 		prometheus.NewDesc(MetricRotationRunsQuarantined, "Number of rotation runs closed as quarantine that still owe a drop.", nil, nil),
 		prometheus.NewDesc(MetricRotationRunsUnknownOutcome, "Number of unsettled rotation runs with an effect of unknown outcome, so a possibly live credential exists.", nil, nil),
 		prometheus.NewDesc(MetricRotationRunsRevokeRefused, "Number of rotation runs whose superseded role could not be dropped.", nil, nil),
@@ -861,25 +763,6 @@ func newRotationCollector() *rotationCollector {
 		prometheus.NewDesc(MetricRotationOverdue, "Number of active rotations due for over fifteen minutes with no run started.", nil, nil),
 		prometheus.NewDesc(MetricRotationCredentialsExpiring, "Number of rotations whose delivered credential expires within the next six hours (already expired credentials are not counted).", nil, nil),
 	}, known: prometheus.NewDesc(MetricRotationGaugesKnown, "Whether the rotation gauges were measured on this scrape; they are omitted when 0.", nil, nil)}
-}
-
-func (c *rotationCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, desc := range c.descs {
-		ch <- desc
-	}
-	ch <- c.known
-}
-
-func (c *rotationCollector) Collect(ch chan<- prometheus.Metric) {
-	var values [7]float64
-	measured := false
-	if p := c.source.Load(); p != nil && *p != nil {
-		if n, err := (*p).RotationSnapshot(); err == nil {
-			values = [7]float64{float64(n.Quarantined), float64(n.UnknownOutcome), float64(n.RevokeRefused), float64(n.Halted), float64(n.RestoreHeld), float64(n.Overdue), float64(n.CredentialsExpiring)}
-			measured = true
-		}
-	}
-	collectMeasured(ch, c.descs[:], c.known, values[:], measured)
 }
 
 // observe is the outer public-router leg for /api/v1 traffic. Its placement
@@ -929,30 +812,21 @@ type TransitSnapshotter interface {
 }
 
 // SetTransitSource attaches the transit gauge source once at boot.
-func (m *Metrics) SetTransitSource(source TransitSnapshotter) { m.transit.source.Store(&source) }
-
-type transitCollector struct {
-	source atomic.Pointer[TransitSnapshotter]
-	descs  [3]*prometheus.Desc
-	known  *prometheus.Desc
+func (m *Metrics) SetTransitSource(source TransitSnapshotter) {
+	setMeasuredSource(m.transit, source, func() ([]float64, error) {
+		live, due, pending, err := source.TransitSnapshot()
+		return []float64{float64(live), float64(due), float64(pending)}, err
+	})
 }
 
 // newTransitCollector defines the transit key gauges without tenant labels.
 // The collector reports unknown until a source supplies a successful snapshot.
-func newTransitCollector() *transitCollector {
-	return &transitCollector{descs: [3]*prometheus.Desc{
+func newTransitCollector() *measuredCollector {
+	return &measuredCollector{descs: []*prometheus.Desc{
 		prometheus.NewDesc(MetricTransitKeysLive, "Number of transit keys that are not destroyed.", nil, nil),
 		prometheus.NewDesc(MetricTransitKeysRotationDue, "Number of active transit keys whose rotation period has elapsed.", nil, nil),
 		prometheus.NewDesc(MetricTransitKeysPendingDeletion, "Number of transit keys waiting out their deletion delay.", nil, nil),
 	}, known: prometheus.NewDesc(MetricTransitGaugesKnown, "Whether the transit gauges were measured on this scrape; they are omitted when 0.", nil, nil)}
-}
-
-// Describe sends the transit gauge descriptors and their known-status descriptor.
-func (c *transitCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, desc := range c.descs {
-		ch <- desc
-	}
-	ch <- c.known
 }
 
 // RecordSignupMailFailure exposes a hidden synchronous delivery failure. The
