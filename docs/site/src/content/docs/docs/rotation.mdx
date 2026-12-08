@@ -454,13 +454,9 @@ paused and halted rotations come back exactly as they were, **not held**, becaus
 there is nothing to hold them with; check them before you resume one. A contained
 authority principal is not a restore hold.
 
-Incident halting is pending: a running server does not run the incident owner
-functions yet. They are wired in with the incident operator surface, in a later
-release, so until then no incident halts a rotation. The rest of this section
-describes the halt as it will work; the `incident_contained` reason above is what the
-API reports for such a halt.
-
-An incident opened on the account lists its rotations and halts each one with
+Opening an incident only lists a rotation as an item; resuming the incident
+(`hikyo incident resume`) halts it. An incident opened on the account lists its
+rotations and, on resume, halts each one with
 `incident_contained`, active or paused (a rotation already halted keeps its own reason,
 and the incident confirms it as it is), and releasing the principal does not resume
 them. An incident opened on an org halts only the rotations in that org whose recorded

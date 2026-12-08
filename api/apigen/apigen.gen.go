@@ -7136,9 +7136,7 @@ type CredentialRotation struct {
 	// `halted` is a named stop by the executor (a failed authority or
 	// pre-publish gate, or an exhausted retry window) or by an incident's
 	// rotation halt, which stops an active or a paused rotation; the rotation's
-	// `halt_reason` names which. Incident halting is not yet performed by the
-	// server; no rotation is halted by an incident until the incident operator
-	// surface ships. Only a full resume authorization leaves either. `disabled` is the
+	// `halt_reason` names which. Only a full resume authorization leaves either. `disabled` is the
 	// soft delete.
 	State CredentialRotationState `json:"state"`
 
@@ -7162,9 +7160,7 @@ type CredentialRotationList struct {
 // `halted` is a named stop by the executor (a failed authority or
 // pre-publish gate, or an exhausted retry window) or by an incident's
 // rotation halt, which stops an active or a paused rotation; the rotation's
-// `halt_reason` names which. Incident halting is not yet performed by the
-// server; no rotation is halted by an incident until the incident operator
-// surface ships. Only a full resume authorization leaves either. `disabled` is the
+// `halt_reason` names which. Only a full resume authorization leaves either. `disabled` is the
 // soft delete.
 type CredentialRotationState string
 
@@ -11372,9 +11368,7 @@ type RotateSSHCARequest struct {
 // environment became protected, a key changed or a draft appeared.
 // `incident_contained`: an incident halted it, either one opened on the
 // recorded person's account or an org incident that selects that person, which
-// halts only a rotation in its own org. A release never resumes it. The
-// server does not yet perform incident halting, so no rotation carries this
-// reason until the incident operator surface ships. `unknown`: the stored reason is not one of
+// halts only a rotation in its own org. A release never resumes it. `unknown`: the stored reason is not one of
 // the words the server writes (a legacy or restored value). OPEN enum: a later
 // release may
 // add a word, so a client keeps an unrecognised one and says only that the

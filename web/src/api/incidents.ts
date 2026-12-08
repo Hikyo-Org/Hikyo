@@ -46,7 +46,7 @@ const ITEM_PAGE_CAP = 40;
 
 /** Thrown when the item listing would need more than the page cap: a half list is never shown as the whole. */
 export class IncidentListTooLong extends Error {
-  constructor() {
+  constructor(readonly incident: string) {
     super(`The incident has more than ${ITEM_PAGE_CAP * ITEM_PAGE} items.`);
   }
 }
@@ -64,22 +64,33 @@ export function useIncident(id: string): UseQueryResult<Incident> {
 export function useIncidentItems(id: string): UseQueryResult<readonly IncidentItem[]> {
   return useQuery({
     queryKey: itemsKey(id),
-    queryFn: async () => {
-      const all: IncidentItem[] = [];
-      let after: string | undefined;
-      for (let n = 0; n < ITEM_PAGE_CAP; n++) {
-        const page = await parsed(listIncidentItemsOp, {
-          path: { incident: id },
-          query: after === undefined ? { limit: ITEM_PAGE } : { limit: ITEM_PAGE, after },
-        });
-        all.push(...page.items);
-        if (page.next_after === undefined || page.items.length === 0) return all;
-        after = page.next_after;
-      }
-      throw new IncidentListTooLong();
-    },
+    queryFn: () => listIncidentItems(id),
     enabled: id !== '',
   });
+}
+
+/**
+ * Every item, up to the cap. A full page carries next_after even when it is the last, so
+ * one item is read past the cap: only an item there makes the ledger too long to list.
+ */
+export async function listIncidentItems(id: string): Promise<readonly IncidentItem[]> {
+  const all: IncidentItem[] = [];
+  let after: string | undefined;
+  for (let n = 0; n <= ITEM_PAGE_CAP; n++) {
+    const limit = n === ITEM_PAGE_CAP ? 1 : ITEM_PAGE;
+    const page = await parsed(listIncidentItemsOp, {
+      path: { incident: id },
+      query: after === undefined ? { limit } : { limit, after },
+    });
+    if (n === ITEM_PAGE_CAP) {
+      if (page.items.length === 0) return all;
+      break;
+    }
+    all.push(...page.items);
+    if (page.next_after === undefined || page.items.length === 0) return all;
+    after = page.next_after;
+  }
+  throw new IncidentListTooLong(id);
 }
 
 function openBody(draft: IncidentOpenDraft) {
@@ -95,9 +106,16 @@ function openBody(draft: IncidentOpenDraft) {
   }
 }
 
+/** Opening a scope that already has an open incident adds its missing items to that incident, so its views are refreshed. */
 export function useOpenIncident() {
+  const queries = useQueryClient();
   return useMutation({
     mutationFn: (draft: IncidentOpenDraft) => parsed(openIncidentOp, { body: openBody(draft) }),
+    onSuccess: (incident) =>
+      Promise.all([
+        queries.invalidateQueries({ queryKey: incidentKey(incident.id) }),
+        queries.invalidateQueries({ queryKey: itemsKey(incident.id) }),
+      ]),
   });
 }
 
@@ -146,7 +164,7 @@ const noProofCredentialDetail = 'no_proof_credential';
 /** The refusal wording; a 404 is deliberately the same for an unknown and a forbidden incident. */
 export function incidentFailureText(error: unknown): string {
   if (error instanceof IncidentListTooLong) {
-    return `${error.message} List them with the hikyo CLI: hikyo incident items --open.`;
+    return `${error.message} List them with the hikyo CLI: hikyo incident items ${error.incident} --open.`;
   }
   return statusText(
     error,

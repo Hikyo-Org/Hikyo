@@ -33,8 +33,8 @@ describe('incident item state', () => {
 });
 
 describe('incident failure text', () => {
-  it('names the CLI when the item list outgrows the page cap, never showing a half list', () => {
-    expect(incidentFailureText(new IncidentListTooLong())).toContain('hikyo incident items --open');
+  it('names the CLI command for this incident when the item list outgrows the page cap, never showing a half list', () => {
+    expect(incidentFailureText(new IncidentListTooLong('inc_1'))).toContain('hikyo incident items inc_1 --open');
   });
 
   it('reads a wrong proof as a refused proof, not as a lost session', () => {
