@@ -265,15 +265,17 @@ var errDuplicateKey = errors.New("duplicate object key")
 // JSON numbers but delivered as the original bytes. The JSON Schema library
 // owns that decode, because it validates against exactly that representation.
 func strictJSON(raw []byte, out *any) error {
-	dec := jsontext.NewDecoder(bytes.NewReader(raw))
+	dec := jsontext.NewDecoder(bytes.NewReader(raw), jsontext.AllowDuplicateNames(true))
 	if _, err := dec.ReadValue(); err != nil {
-		if errors.Is(err, jsontext.ErrDuplicateName) {
-			return fmt.Errorf("%w: %w", errDuplicateKey, err)
-		}
 		return err
 	}
 	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
 		return errors.New("trailing content after the JSON document")
+	}
+	// Syntax and trailing errors win over a duplicate key, so only a
+	// well-formed document is checked for duplicates.
+	if _, err := jsontext.NewDecoder(bytes.NewReader(raw)).ReadValue(); err != nil {
+		return fmt.Errorf("%w: %w", errDuplicateKey, err)
 	}
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil {
