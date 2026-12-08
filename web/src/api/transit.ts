@@ -141,8 +141,6 @@ export type TransitResult =
   | { operation: 'sign'; output: z.infer<typeof zTransitSignatureResult> }
   | { operation: 'verify' | 'hmac-verify'; output: z.infer<typeof zTransitVerifyResult> }
   | { operation: 'hmac'; output: z.infer<typeof zTransitHmacResult> };
-export type TransitOperationInput = TransitInput;
-export type TransitOperationResult = TransitResult;
 
 /** Sensitive inputs and results stay in the caller's ephemeral ownership.
  * This function must never become a query or a cached mutation. */

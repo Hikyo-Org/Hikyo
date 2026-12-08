@@ -6,6 +6,7 @@ import { generatePath, Link } from 'react-router';
 
 import { useSensitiveState } from '../api/sensitiveMutation.ts';
 import { ApiError } from '../api/client.ts';
+import { commonRefusalText, statusText } from '../api/statusText.ts';
 import { isoDay } from '../api/identities.ts';
 import { useProjects } from '../api/settings.ts';
 import {
@@ -1181,31 +1182,17 @@ function customLifetimeSeconds(days: string): number | null {
 }
 
 function mintFailureText(error: unknown): string {
-  if (error instanceof ApiError) {
-    switch (error.status) {
-      case 400:
-        return 'That mint was refused: the label must be present, and a finite lifetime and “never expires” cannot both be named. “Never expires” also requires this instance to allow indefinite credentials.';
-      case 429:
-        return 'Too many attempts right now. Wait a moment and try again.';
-      default:
-        return `The credential could not be minted (server error ${error.status}).`;
-    }
-  }
-  return 'The credential could not be minted: the server could not be reached, or it answered something this client does not understand.';
+  return statusText(error, {
+    400: 'That mint was refused: the label must be present, and a finite lifetime and “never expires” cannot both be named. “Never expires” also requires this instance to allow indefinite credentials.',
+    429: commonRefusalText.attempts,
+  }, 'The credential could not be minted: the server could not be reached, or it answered something this client does not understand.', (e) => `The credential could not be minted (server error ${e.status}).`);
 }
 
 function revokeFailureText(error: unknown): string {
-  if (error instanceof ApiError) {
-    switch (error.status) {
-      case 409:
-        return 'This credential was already revoked. Nothing more to do, and no second event recorded.';
-      case 429:
-        return 'Too many attempts right now. Wait a moment and try again.';
-      default:
-        return `The credential could not be revoked (server error ${error.status}).`;
-    }
-  }
-  return 'The credential could not be revoked: the server could not be reached, or it answered something this client does not understand.';
+  return statusText(error, {
+    409: 'This credential was already revoked. Nothing more to do, and no second event recorded.',
+    429: commonRefusalText.attempts,
+  }, 'The credential could not be revoked: the server could not be reached, or it answered something this client does not understand.', (e) => `The credential could not be revoked (server error ${e.status}).`);
 }
 
 /**
@@ -1356,18 +1343,11 @@ function remoteOriginForSubmit(url: string): string | null {
 }
 
 function addFailureText(error: unknown): string {
-  if (error instanceof ApiError) {
-    switch (error.status) {
-      case 400:
-        return 'That entry was refused: the URL must be a bare https origin and the fingerprint must be the base64 SHA-256 of the public key.';
-      case 409:
-        if (error.detail === "self_connected") return "That is this instance. A remote must be another instance.";
-        return 'The server could not verify this remote. Check that it is reachable, its credential and fingerprint are current, and it is not this instance or an instance already listed under another URL.';
-      case 429:
-        return 'Too many attempts right now. Wait a moment and try again.';
-      default:
-        return `The remote could not be added (server error ${error.status}).`;
-    }
-  }
-  return 'The remote could not be added: the server could not be reached, or it answered something this client does not understand.';
+  return statusText(error, {
+    400: 'That entry was refused: the URL must be a bare https origin and the fingerprint must be the base64 SHA-256 of the public key.',
+    409: (e) => e.detail === 'self_connected'
+      ? 'That is this instance. A remote must be another instance.'
+      : 'The server could not verify this remote. Check that it is reachable, its credential and fingerprint are current, and it is not this instance or an instance already listed under another URL.',
+    429: commonRefusalText.attempts,
+  }, 'The remote could not be added: the server could not be reached, or it answered something this client does not understand.', (e) => `The remote could not be added (server error ${e.status}).`);
 }

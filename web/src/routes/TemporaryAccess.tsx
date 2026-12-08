@@ -2,7 +2,9 @@ import { useId, useState } from 'react';
 import { useParams } from 'react-router';
 
 import { formatWhen } from '../lib/formatWhen.ts';
-import { ApiError } from '../api/client.ts';
+import { approversToText, parseApprovers, parseList } from '../api/approverText.ts';
+import type { ApiError } from '../api/client.ts';
+import { statusText } from '../api/statusText.ts';
 import { useEnvironments } from '../api/settings.ts';
 import {
   ACCESS_CAPABILITIES,
@@ -11,7 +13,6 @@ import {
   useAccessQueue,
   useDeleteAccessPolicy,
   useSaveAccessPolicy,
-  type AccessApprover,
   type AccessCapability,
   type AccessPolicy,
   type AccessPolicyDraft,
@@ -49,20 +50,14 @@ function when(value: string | undefined): string {
 
 /** Returns a caller-safe refusal message for known API statuses, or a generic failure message. */
 function refusal(error: unknown): string {
-  if (error instanceof ApiError) {
-    switch (error.status) {
-      case 401:
-      case 403:
-        return error.detail ?? 'You may not perform this action, or re-authentication is required.';
-      case 404:
-        return 'Not found, or you may not see it.';
-      case 409:
-        return error.detail ?? 'This request can no longer be acted on (it was resolved, expired, or invalidated).';
-      case 400:
-        return error.detail ?? 'The request is not valid.';
-    }
-  }
-  return 'The action could not be completed.';
+  const auth = (e: ApiError) => e.detail ?? 'You may not perform this action, or re-authentication is required.';
+  return statusText(error, {
+    400: (e) => e.detail ?? 'The request is not valid.',
+    401: auth,
+    403: auth,
+    404: 'Not found, or you may not see it.',
+    409: (e) => e.detail ?? 'This request can no longer be acted on (it was resolved, expired, or invalidated).',
+  }, 'The action could not be completed.');
 }
 
 const emptyPolicy: AccessPolicyDraft = {
@@ -76,40 +71,6 @@ const emptyPolicy: AccessPolicyDraft = {
   approvers: [],
   bypassers: [],
 };
-
-/** Formats one approver per line, using group:groupId:bindingId for SCIM groups. */
-function approversToText(approvers: readonly AccessApprover[]): string {
-  return approvers
-    .map((a) => (a.kind === 'scim_group' ? `group:${a.subject_id}:${a.binding_id ?? ''}` : a.subject_id))
-    .join('\n');
-}
-
-/**
- * Parses nonblank lines as principal IDs or group:groupId:bindingId entries.
- * Missing group fields become empty strings; validation is left to the server.
- */
-function parseApprovers(text: string): AccessApprover[] {
-  const out: AccessApprover[] = [];
-  for (const raw of text.split('\n')) {
-    const line = raw.trim();
-    if (line === '') continue;
-    if (line.startsWith('group:')) {
-      const [, group, binding] = line.split(':');
-      out.push({ kind: 'scim_group', subject_id: group ?? '', binding_id: binding ?? '' });
-    } else {
-      out.push({ kind: 'principal', subject_id: line });
-    }
-  }
-  return out;
-}
-
-/** Trims newline-separated values and removes empty lines, preserving duplicates. */
-function parseList(text: string): string[] {
-  return text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
-}
 
 /** Adds or removes a capability, returning unique supported entries in canonical order. */
 function toggle(list: readonly AccessCapability[], capability: AccessCapability, on: boolean): AccessCapability[] {

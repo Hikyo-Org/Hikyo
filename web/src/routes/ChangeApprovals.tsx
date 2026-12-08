@@ -11,10 +11,10 @@ import {
   useVote,
   type ApprovalPolicy,
   type ApprovalRequest,
-  type ApproverSpec,
   type PolicyDraft,
 } from '../api/approvals.ts';
-import { ApiError } from '../api/client.ts';
+import { approversToText, parseApprovers, parseList } from '../api/approverText.ts';
+import { statusText } from '../api/statusText.ts';
 import { useKeyCatalogue } from '../api/identities.ts';
 import { querySettled } from '../api/scopeNames.ts';
 import { useEnvironments } from '../api/settings.ts';
@@ -34,20 +34,14 @@ import { useProtectedPublishCeremony } from './useProtectedPublishCeremony.ts';
 import { duration } from '../app/duration.ts';
 
 function refusal(error: unknown): string {
-  if (error instanceof ApiError) {
-    switch (error.status) {
-      case 401:
-      case 403:
-        return 'Re-authentication is required, or you may not perform this action. Present your second factor and retry.';
-      case 404:
-        return 'Not found, or you may not see it.';
-      case 409:
-        return error.detail ?? 'This request can no longer be acted on (it was resolved, invalidated, or its quorum is not met).';
-      case 400:
-        return error.detail ?? 'The request is not valid.';
-    }
-  }
-  return 'The action could not be completed.';
+  const auth = 'Re-authentication is required, or you may not perform this action. Present your second factor and retry.';
+  return statusText(error, {
+    400: (e) => e.detail ?? 'The request is not valid.',
+    401: auth,
+    403: auth,
+    404: 'Not found, or you may not see it.',
+    409: (e) => e.detail ?? 'This request can no longer be acted on (it was resolved, invalidated, or its quorum is not met).',
+  }, 'The action could not be completed.');
 }
 
 const emptyDraft: PolicyDraft = {
@@ -59,37 +53,6 @@ const emptyDraft: PolicyDraft = {
   approvers: [],
   bypassers: [],
 };
-
-/** Renders the approver set as one id-or-group per line for the textarea. */
-function approversToText(approvers: readonly ApproverSpec[]): string {
-  return approvers
-    .map((a) => (a.kind === 'scim_group' ? `group:${a.subject_id}:${a.binding_id ?? ''}` : a.subject_id))
-    .join('\n');
-}
-
-function parseApprovers(text: string): ApproverSpec[] {
-  const out: ApproverSpec[] = [];
-  for (const raw of text.split('\n')) {
-    const line = raw.trim();
-    if (line === '') {
-      continue;
-    }
-    if (line.startsWith('group:')) {
-      const [, group, binding] = line.split(':');
-      out.push({ kind: 'scim_group', subject_id: group ?? '', binding_id: binding ?? '' });
-    } else {
-      out.push({ kind: 'principal', subject_id: line });
-    }
-  }
-  return out;
-}
-
-function parseList(text: string): string[] {
-  return text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
-}
 
 export function ChangeApprovals() {
   const params = useParams();
