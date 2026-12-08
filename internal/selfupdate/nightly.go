@@ -8,8 +8,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/gofrs/flock"
-
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 	"github.com/Hikyo-Org/hikyo/internal/filedurability"
@@ -19,6 +17,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/upgradeassembly"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
+	"github.com/gofrs/flock"
 )
 
 // StagedNightly reports a verified manual-upgrade download on Linux, never

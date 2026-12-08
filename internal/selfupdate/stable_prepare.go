@@ -9,15 +9,14 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/Masterminds/semver/v3"
-	"github.com/gofrs/flock"
-
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/filedurability"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/upgradeassembly"
+	"github.com/Masterminds/semver/v3"
+	"github.com/gofrs/flock"
 )
 
 // PrepareRelease prepares the selected immutable release without installing it.

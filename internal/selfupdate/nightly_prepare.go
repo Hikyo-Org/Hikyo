@@ -10,13 +10,12 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/Masterminds/semver/v3"
-
 	"github.com/Hikyo-Org/hikyo/internal/filedurability"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/upgradeassembly"
+	"github.com/Masterminds/semver/v3"
 )
 
 // PreparedNightly is authenticated public evidence and a separately extracted

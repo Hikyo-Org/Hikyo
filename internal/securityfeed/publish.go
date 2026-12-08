@@ -13,14 +13,13 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/filedurability"
+	"github.com/Hikyo-Org/hikyo/internal/securefile"
 	"github.com/gofrs/flock"
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 	"github.com/theupdateframework/go-tuf/v2/metadata/trustedmetadata"
-
-	"github.com/Hikyo-Org/hikyo/internal/filedurability"
-	"github.com/Hikyo-Org/hikyo/internal/securefile"
 )
 
 // RoleKeys contains public authorization only. Private keys remain with their
