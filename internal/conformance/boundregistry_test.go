@@ -29,10 +29,10 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/internal/admission"
-	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/freetext"
 	"github.com/Hikyo-Org/hikyo/internal/importer"
 	"github.com/Hikyo-Org/hikyo/internal/mail"
 	"github.com/Hikyo-Org/hikyo/internal/remotefetch"
@@ -211,7 +211,7 @@ var Registry = []Bound{
 		goTest("internal/store", "TestAdapterEnqueueRefusesAtPerTargetQueueDepth")),
 
 	// §20 audit ops.
-	bound("audit-free-text", "Audit free text", "ops-spec §20", "truncation to audit.FreeTextBound", "audit audit_test", StatusSanitize,
+	bound("audit-free-text", "Audit free text", "ops-spec §20", "truncation to freetext.FreeTextBound", "audit audit_test", StatusSanitize,
 		goTest("internal/audit", "TestSanitizeFreeText")),
 	bound("audit-export-budget", "Audit exports 2/org · 6/instance", "ops-spec §20 (§179)", "admission.ErrOverloaded (uniform 429) via service.Budget", "service.TestAuditExportChargesExpensiveBudget + service.TestBudgetInstanceConcurrencyIsSeparateFromOrg", StatusEnforced,
 		goTest("internal/service", "TestAuditExportChargesExpensiveBudget")),
@@ -338,7 +338,7 @@ func TestReconciledBoundsMatchOpsSpecValues(t *testing.T) {
 		{"importer.MaxDecodedBytes", importer.MaxDecodedBytes, 50 << 20},
 		{"importer.MaxRecords", importer.MaxRecords, 50000},
 		{"remotefetch.RemoteCount", remotefetch.RemoteCount, 25},
-		{"audit.FreeTextBound", audit.FreeTextBound, 1024},
+		{"freetext.FreeTextBound", freetext.FreeTextBound, 1024},
 		{"api.SCIMBodyBound", api.SCIMBodyBound, 256 << 10},
 		// New enforcement caps this ticket.
 		{"service.MaxGrantsPerOrg", service.MaxGrantsPerOrg, 1000},
