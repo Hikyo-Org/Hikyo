@@ -160,8 +160,24 @@ over only when the recorded Pod UID is absent and the same fixed Pod name now
 belongs to the replacement UID. Elapsed time never transfers custody. Each
 write checks the current Pod UID and custody epoch. Admission policies also
 restrict field shape and reject obsolete epochs. Startup first proves that
-forbidden dry-run updates are denied, so policy-cache propagation cannot create
-an unprotected initial write window.
+forbidden dry-run updates are denied, so the executor does not write before
+admission is active. It does not prove that a policy changed by a chart upgrade
+has already replaced the previous version.
+
+Admission also limits values. In the configuration Secret, file settings may hold
+only paths from `rollout.fileSources`, and `HIKYO_HA` only `true` or `false`.
+Listener addresses, the admission budget and the pool size are not checked there;
+preparing a plan checks them. Other keys are refused. The rollout
+annotation may hold only a rollout digest. The database and root source annotations
+may hold only an enrolled alias. The other control Secrets are executor records,
+and admission does not check their contents.
+
+The server does not currently write to the configuration Secret, so expect it to
+be empty. Preparing a plan is refused while it holds a value that is not approved.
+Before removing a path from `rollout.fileSources`, finish or restore open rollouts
+and check that the Secret does not hold that path. The enrollment ConfigMap also
+holds these paths and is immutable, so a plain `helm upgrade` cannot change them on
+an enrolled installation.
 
 Do not force-delete a running executor Pod or erase its Lease to recover a
 partition. Kubernetes force deletion can remove the API object while the old
@@ -201,7 +217,8 @@ incarnation and object identities; do not reuse stale control messages.
 projections and singleton guards. For a dedicated disposable kind cluster,
 `--live-context kind-<name>` additionally checks actual Kubernetes admission:
 declared source changes succeed, while image, ServiceAccount, root bytes,
-undeclared sources, stale custody and changed node identity are rejected.
+undeclared sources, unapproved configuration Secret values, stale custody and
+changed node identity are rejected.
 
 The underlying boundaries are documented by Kubernetes:
 [RBAC resource names](https://kubernetes.io/docs/reference/access-authn-authz/rbac/),

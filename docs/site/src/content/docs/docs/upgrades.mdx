@@ -150,6 +150,21 @@ proofs bound to that fetch's TLS connection. See
   viewing instance, pair again, then revoke the old connection on the serving
   instance.
 
+## Configuration rollout upgrade notes
+
+This applies to Helm installations with `rollout.enabled`. Before upgrading the
+chart, finish or restore open rollouts and check that the `<rollout>-config` Secret
+is empty. The server does not currently write to it. If it holds keys, find out who
+wrote them first. After the upgrade, a plan is refused while it holds a value that
+is not approved.
+
+Do not delete a key the server Deployment still reads: the next Pod cannot start
+without it. Replace that reference with the intended setting, wait until the new
+Pod is ready, then delete the key.
+
+`rollout.fileSources` now accepts only the six file settings as keys. See
+[configuration rollouts](/docs/configuration-rollouts/).
+
 ## Scheduled rotation upgrade notes
 
 A scheduled credential rotation that an earlier release only recorded now runs
