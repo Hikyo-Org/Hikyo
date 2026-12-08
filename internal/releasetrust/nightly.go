@@ -91,7 +91,7 @@ func VerifyNightlyManifest(snapshot Snapshot, material NightlyMaterial) (Verifie
 	if slices.Contains(policy.RevokedManifests, manifestDigest) || slices.Contains(snapshot.state.nightlyRevoked, manifestDigest) {
 		return VerifiedRelease{}, errors.New("nightly manifest revoked by current policy")
 	}
-	if err := verifyNightlyEnvelope(policy, material.TrustedRoot, material.Bundle, material.Manifest, manifest.SourceCommit); err != nil {
+	if err := verifyWorkflowEnvelope(policy, material.TrustedRoot, material.Bundle, material.Manifest, manifest.SourceCommit, policy.ProtectedRef); err != nil {
 		return VerifiedRelease{}, err
 	}
 	if err := validateArtifacts(manifest.Artifacts); err != nil {
@@ -250,10 +250,6 @@ func decimalID(value string) bool {
 		}
 	}
 	return true
-}
-
-func verifyNightlyEnvelope(policy NightlyPolicy, trustedRoot, rawBundle, artifact []byte, commit string) error {
-	return verifyWorkflowEnvelope(policy, trustedRoot, rawBundle, artifact, commit, policy.ProtectedRef)
 }
 
 func verifyWorkflowEnvelope(policy NightlyPolicy, trustedRoot, rawBundle, artifact []byte, commit, ref string) error {

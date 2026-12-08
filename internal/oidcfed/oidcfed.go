@@ -59,11 +59,6 @@ const (
 	// confirm. Kubernetes service-account signing keys rotate rarely, so a
 	// bounded window costs very little exposure — but it is bounded.
 	StalenessBound = 6 * time.Hour
-	// UnknownKIDRefreshesPerMinute rate-limits the refresh an unknown `kid`
-	// triggers, PER ISSUER. This is load-bearing rather than hygiene: the
-	// trigger sits on a pre-authentication path, so a stream of fabricated
-	// `kid` values is an outbound-fetch amplifier aimed at the issuer.
-	UnknownKIDRefreshesPerMinute = 5
 	// RefreshBackoff is how long a FAILED fetch suppresses the next attempt for
 	// that issuer.
 	//

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/freetext"
 )
 
 // --- token-grammar redaction (CI invariant 4: round-trip over the hik_
@@ -20,18 +21,18 @@ func TestRedactTokens(t *testing.T) {
 		in   string
 		want string
 	}{
-		{"bare token", token, RedactionMarker},
-		{"embedded in user agent", "curl/8.1 (auth: " + token + ") linux", "curl/8.1 (auth: " + RedactionMarker + ") linux"},
-		{"embedded in noise no delimiters", "xx" + token, "xx" + RedactionMarker},
-		{"two tokens", token + " and " + token, RedactionMarker + " and " + RedactionMarker},
-		{"automation type", "hik_1_au_" + strings.Repeat("Z", 40), RedactionMarker},
-		{"bootstrap type", "hik_2_bs_" + strings.Repeat("k", 30), RedactionMarker},
-		{"scim type (amended grammar)", "hik_1_scim_" + strings.Repeat("q", 30), RedactionMarker},
-		{"handoff state type", "hik_1_hs_" + strings.Repeat("h", 43), RedactionMarker},
-		{"handoff code type", "hik_1_hc_" + strings.Repeat("c", 43), RedactionMarker},
-		{"sign-up token type", "hik_1_su_" + strings.Repeat("s", 43), RedactionMarker},
-		{"sign-up token in a fragment", "https://hikyo.test/signup#token=hik_1_su_" + strings.Repeat("s", 43) + "&landing=none", "https://hikyo.test/signup#token=" + RedactionMarker + "&landing=none"},
-		{"legacy artifact remains secret", "ew_1_wl_" + strings.Repeat("L", 40), RedactionMarker},
+		{"bare token", token, freetext.RedactionMarker},
+		{"embedded in user agent", "curl/8.1 (auth: " + token + ") linux", "curl/8.1 (auth: " + freetext.RedactionMarker + ") linux"},
+		{"embedded in noise no delimiters", "xx" + token, "xx" + freetext.RedactionMarker},
+		{"two tokens", token + " and " + token, freetext.RedactionMarker + " and " + freetext.RedactionMarker},
+		{"automation type", "hik_1_au_" + strings.Repeat("Z", 40), freetext.RedactionMarker},
+		{"bootstrap type", "hik_2_bs_" + strings.Repeat("k", 30), freetext.RedactionMarker},
+		{"scim type (amended grammar)", "hik_1_scim_" + strings.Repeat("q", 30), freetext.RedactionMarker},
+		{"handoff state type", "hik_1_hs_" + strings.Repeat("h", 43), freetext.RedactionMarker},
+		{"handoff code type", "hik_1_hc_" + strings.Repeat("c", 43), freetext.RedactionMarker},
+		{"sign-up token type", "hik_1_su_" + strings.Repeat("s", 43), freetext.RedactionMarker},
+		{"sign-up token in a fragment", "https://hikyo.test/signup#token=hik_1_su_" + strings.Repeat("s", 43) + "&landing=none", "https://hikyo.test/signup#token=" + freetext.RedactionMarker + "&landing=none"},
+		{"legacy artifact remains secret", "ew_1_wl_" + strings.Repeat("L", 40), freetext.RedactionMarker},
 		{"prose mentioning hik_ is kept", "the hik_ prefix marks tokens", "the hik_ prefix marks tokens"},
 		{"short body is not a token", "hik_1_wl_short", "hik_1_wl_short"},
 		{"no match", "ordinary free text", "ordinary free text"},
@@ -50,9 +51,9 @@ func TestSanitizeFreeText(t *testing.T) {
 	if got := SanitizeFreeText("bad\xffutf8"); got != "bad�utf8" {
 		t.Errorf("invalid UTF-8 not replaced: %q", got)
 	}
-	long := strings.Repeat("é", FreeTextBound) // 2 bytes each — must cut on a rune boundary
+	long := strings.Repeat("é", freetext.FreeTextBound) // 2 bytes each: must cut on a rune boundary
 	got := SanitizeFreeText(long)
-	if len(got) > FreeTextBound {
+	if len(got) > freetext.FreeTextBound {
 		t.Errorf("bound not applied: %d bytes", len(got))
 	}
 	if !strings.HasSuffix(got, "é") {
@@ -60,7 +61,7 @@ func TestSanitizeFreeText(t *testing.T) {
 	}
 	// Idempotence: the write boundary re-checks by comparing against a
 	// second sanitization pass, so the function must be a fixpoint.
-	inputs := []string{"plain", "tok hik_1_wl_" + strings.Repeat("A", 40), strings.Repeat("x", 2*FreeTextBound), "c\x01c"}
+	inputs := []string{"plain", "tok hik_1_wl_" + strings.Repeat("A", 40), strings.Repeat("x", 2*freetext.FreeTextBound), "c\x01c"}
 	for _, in := range inputs {
 		once := SanitizeFreeText(in)
 		if twice := SanitizeFreeText(once); twice != once {
@@ -129,7 +130,7 @@ func TestAdapterCatalogueIsClosedAndLicensesExternalEffectPhases(t *testing.T) {
 		EventAdapterKeyDelivered: true, EventAdapterAbort: true, EventAdapterScrub: true, EventAdapterSuperseded: true,
 	}
 	for _, typ := range Types() {
-		if typ.Category() == "adapter" {
+		if strings.HasPrefix(string(typ), "adapter.") {
 			if !want[typ] {
 				t.Errorf("unexpected adapter event %q", typ)
 			}

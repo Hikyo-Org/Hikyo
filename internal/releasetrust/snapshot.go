@@ -205,7 +205,7 @@ func VerifySnapshot(pinned PinnedTrust, material SnapshotMaterial, floor Snapsho
 	if err := digestInventory(catalog.Bridges, 1024); err != nil {
 		return Snapshot{}, err
 	}
-	if metadata.Event.SignedBy == StableWorkflowSigner && (!sameDigests(catalog.NightlyPolicies, workflowPolicy.NightlyPolicies) || !sameDigests(catalog.Bridges, workflowPolicy.Bridges)) {
+	if metadata.Event.SignedBy == StableWorkflowSigner && (!slices.Equal(catalog.NightlyPolicies, workflowPolicy.NightlyPolicies) || !slices.Equal(catalog.Bridges, workflowPolicy.Bridges)) {
 		return Snapshot{}, errors.New("stable workflow changed nightly or bridge authority")
 	}
 	catalogDigest := releaseidentity.Hash(material.Catalog)
@@ -234,7 +234,7 @@ func VerifySnapshot(pinned PinnedTrust, material SnapshotMaterial, floor Snapsho
 		stablePolicy = releaseidentity.Hash(material.StablePolicy)
 	}
 	identityBytes := []byte(string(stablePolicy) + ":" + string(metadataDigest) + ":" + string(catalogDigest))
-	return Snapshot{state: &snapshotState{legacyStablePolicy: releaseidentity.Hash(pinned.Root), workflowPolicy: workflowPolicy, stableTrustedRoot: cloneStableRoot(material.StableTrustedRoot), root: root, metadata: metadata, keys: keys, recoveryKey: bytes.Clone(pinned.RecoveryPublicKey), catalog: catalog, floor: nextFloor, id: releaseidentity.Hash(identityBytes), stablePolicy: stablePolicy, nightlyRevoked: nightlyRevoked, nightlySeen: nightlySeen, nightlyPolicy: nightlyDigest}}, nil
+	return Snapshot{state: &snapshotState{legacyStablePolicy: releaseidentity.Hash(pinned.Root), workflowPolicy: workflowPolicy, stableTrustedRoot: bytes.Clone(material.StableTrustedRoot), root: root, metadata: metadata, keys: keys, recoveryKey: bytes.Clone(pinned.RecoveryPublicKey), catalog: catalog, floor: nextFloor, id: releaseidentity.Hash(identityBytes), stablePolicy: stablePolicy, nightlyRevoked: nightlyRevoked, nightlySeen: nightlySeen, nightlyPolicy: nightlyDigest}}, nil
 }
 
 func checkFloor(sequence int64, digest releaseidentity.Digest, known int64, knownDigest releaseidentity.Digest) error {

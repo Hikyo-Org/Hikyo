@@ -58,7 +58,7 @@ func FuzzRecipientPolicy(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, a, b string) {
 		err := Options{Recipients: []string{a, b}}.Validate()
-		if err == nil && isHybridRecipient(a) != isHybridRecipient(b) {
+		if err == nil && IsHybridRecipient(a) != IsHybridRecipient(b) {
 			t.Fatal("a mixed recipient set was accepted")
 		}
 		if err != nil && strings.Contains(err.Error(), "AGE-SECRET-KEY") {

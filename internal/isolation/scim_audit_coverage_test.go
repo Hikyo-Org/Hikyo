@@ -11,6 +11,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/freetext"
 	"github.com/Hikyo-Org/hikyo/internal/scimproto"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -992,7 +993,7 @@ func runSCIMRedactsIdPStrings(t *testing.T, db *store.DB) {
 	if err := crypto.ParseArtifact(poison, crypto.ArtifactSCIM); err != nil {
 		t.Fatalf("the minted credential must parse as a SCIM artifact: %v", err)
 	}
-	if audit.RedactTokens(poison) != audit.RedactionMarker {
+	if audit.RedactTokens(poison) != freetext.RedactionMarker {
 		t.Fatalf("the redactor does not recognize a real minted credential: %q", audit.RedactTokens(poison))
 	}
 	// Embedded in prose it is still removed COMPLETELY — a partial redaction
@@ -1011,7 +1012,7 @@ func runSCIMRedactsIdPStrings(t *testing.T, db *store.DB) {
 	if strings.Contains(payloads, poison) {
 		t.Fatalf("an IdP-supplied token-shaped string reached the trail verbatim:\n%s", payloads)
 	}
-	if !strings.Contains(payloads, audit.RedactionMarker) {
+	if !strings.Contains(payloads, freetext.RedactionMarker) {
 		t.Fatalf("the token grammar must be redacted, not merely absent:\n%s", payloads)
 	}
 }
