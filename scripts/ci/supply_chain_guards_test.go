@@ -304,3 +304,57 @@ func TestSupplyChainSelectionScript(t *testing.T) {
 		}
 	})
 }
+
+// fetch-pinned-tool.sh reads pinned-tools/<name>.pin by a name built at run time, so no token names the pin.
+// The directory is listed whole: any mention of the script in a scanned step or script (comments included) needs it.
+const supplyChainPinDir = "scripts/ci/pinned-tools/"
+
+func supplyChainPinMisses(entries []string, runs map[string]string, repo supplyChainRepo, inputs map[string]string) []string {
+	var misses []string
+	mentioned := ""
+	for name, run := range runs {
+		if strings.Contains(run, "fetch-pinned-tool.sh") {
+			mentioned = "step " + name
+		}
+	}
+	for p := range inputs {
+		if strings.Contains(repo.files[p], "fetch-pinned-tool.sh") {
+			mentioned = p
+		}
+	}
+	listed := false
+	for _, entry := range entries {
+		listed = listed || entry == supplyChainPinDir
+	}
+	if mentioned != "" && !listed {
+		misses = append(misses, fmt.Sprintf("%s mentions fetch-pinned-tool.sh but %s lacks %s", mentioned, supplyChainInputList, supplyChainPinDir))
+	}
+	for f := range repo.files {
+		if filepath.Ext(f) == ".pin" && !strings.HasPrefix(f, supplyChainPinDir) {
+			misses = append(misses, f+" is a pin file outside "+supplyChainPinDir)
+		}
+	}
+	sort.Strings(misses)
+	return misses
+}
+
+func TestSupplyChainPinnedToolsDirectoryIsListed(t *testing.T) {
+	root, repo, runs, inputs := supplyChainDerived(t)
+	entries := readSupplyChainList(t, root)
+	for _, miss := range supplyChainPinMisses(entries, runs, repo, inputs) {
+		t.Error(miss)
+	}
+	var without []string
+	for _, e := range entries {
+		if e != supplyChainPinDir {
+			without = append(without, e)
+		}
+	}
+	if len(supplyChainPinMisses(without, runs, repo, inputs)) == 0 {
+		t.Error("dropping the pinned-tools entry must fail the guard")
+	}
+	stray := newSupplyChainRepo(map[string]string{"scripts/ci/other/x.pin": ""})
+	if len(supplyChainPinMisses(entries, nil, stray, nil)) == 0 {
+		t.Error("a pin file outside the pinned-tools directory must fail the guard")
+	}
+}

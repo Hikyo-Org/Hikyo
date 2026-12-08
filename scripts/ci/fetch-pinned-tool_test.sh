@@ -11,11 +11,9 @@ fail() {
 	exit 1
 }
 
-# Isolated copy of the helper so the fixture owns its pin files. The script name is single-quoted: the
-# supply-chain derivation counts every unquoted mention as a call needing a real pin, and this fixture's
-# calls name its own tool.pin, not one of scripts/ci/pinned-tools.
+# Isolated copy of the helper so the fixture owns its pin files.
 mkdir -p "$work/bin" "$work/ci/pinned-tools"
-cp "$script_dir/"'fetch-pinned-tool.sh' "$work/ci/"
+cp "$script_dir/fetch-pinned-tool.sh" "$work/ci/"
 payload='pinned payload'
 good=$(printf '%s' "$payload" | shasum -a 256 | cut -d' ' -f1)
 printf 'url=https://example.invalid/tool\nsha256=%s\n' "$good" >"$work/ci/pinned-tools/tool.pin"
@@ -36,7 +34,7 @@ SHIM
 chmod +x "$work/bin/curl"
 export FIXTURE_DIR="$work" PATH="$work/bin:$PATH"
 export PINNED_TOOL_CACHE="$work/cache"
-helper="$work/ci/"'fetch-pinned-tool.sh'
+helper="$work/ci/fetch-pinned-tool.sh"
 cached="$work/cache/tool/$good"
 
 # Network fetch: bounded exponential backoff flags, no fixed delay.
