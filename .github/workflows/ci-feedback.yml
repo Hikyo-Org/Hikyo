@@ -219,8 +219,18 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
-          git show HEAD^1:scripts/ci/select-supply-chain-fixtures.sh > "$RUNNER_TEMP/select-supply-chain-fixtures.sh"
-          sh "$RUNNER_TEMP/select-supply-chain-fixtures.sh" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+          if git cat-file -e HEAD^1:scripts/ci/select-supply-chain-fixtures.sh 2>/dev/null; then
+            git show HEAD^1:scripts/ci/select-supply-chain-fixtures.sh > "$RUNNER_TEMP/select-supply-chain-fixtures.sh"
+            sh "$RUNNER_TEMP/select-supply-chain-fixtures.sh" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+          # Bootstrap only: the PR that introduces this job has a base without the
+          # selector, so there is no trusted copy to run and the fixtures run.
+          # Remove this branch once main and dev both carry the selector.
+          elif ! git show HEAD^1:.github/workflows/ci-feedback.yml | grep -x '  select-supply-chain:' >/dev/null; then
+            echo run=true | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::the base defines select-supply-chain but has no scripts/ci/select-supply-chain-fixtures.sh"
+            exit 1
+          fi
 
   supply-chain-fixtures:
     name: supply-chain fixtures
