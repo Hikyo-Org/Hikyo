@@ -99,19 +99,30 @@ var supplyChainToken = regexp.MustCompile(`[A-Za-z0-9_.@/+-]+`)
 
 // fetch-pinned-tool.sh reads pinned-tools/<name>.pin by a name built at run
 // time, so no token names the pin; each call's <name> is the pin it needs.
+// Every call at command position must name a literal tool with a pin file: a quoted or
+// variable name, or a name without a pin, would otherwise drop the pin from the derived inputs silently.
 var (
-	supplyChainPinCall = regexp.MustCompile(`fetch-pinned-tool\.sh\s+(?:--prefetch\s+)?([a-z0-9][a-z0-9._-]*)`)
-	supplyChainPinDir  = "scripts/ci/pinned-tools/"
+	// A backslash-continued call is one call; the join happens before the scan.
+	supplyChainContinuation = regexp.MustCompile(`\\\n[ \t]*`)
+	supplyChainPinInvoked   = regexp.MustCompile(`(?m)(?:^|[;&|(\x60]|\$\(|\b(?:bash|sh|exec|source|env)[ \t]+)[ \t]*(?:"[^"\n]*/|[^\s"';&|()\x60]*/)?fetch-pinned-tool\.sh"?(.*)$`)
+	supplyChainPinArgs      = regexp.MustCompile(`^[ \t]+(?:--prefetch[ \t]+)?([a-z0-9][a-z0-9._-]*)(?:[ \t]|$)`)
+	supplyChainPinDir       = "scripts/ci/pinned-tools/"
 )
 
-func supplyChainPins(r supplyChainRepo, text string) []string {
+func supplyChainPins(r supplyChainRepo, text string) ([]string, error) {
 	var pins []string
-	for _, m := range supplyChainPinCall.FindAllStringSubmatch(text, -1) {
-		if pin := supplyChainPinDir + m[1] + ".pin"; r.has(pin) {
-			pins = append(pins, pin)
+	for _, m := range supplyChainPinInvoked.FindAllStringSubmatch(supplyChainContinuation.ReplaceAllString(text, " "), -1) {
+		args := supplyChainPinArgs.FindStringSubmatch(m[1])
+		if args == nil {
+			return nil, fmt.Errorf("fetch-pinned-tool.sh call %q does not name a literal tool; write the name unquoted so its pin is derived", strings.TrimSpace(m[0]))
 		}
+		pin := supplyChainPinDir + args[1] + ".pin"
+		if !r.has(pin) {
+			return nil, fmt.Errorf("fetch-pinned-tool.sh call %q names %q, which has no pin file %s", strings.TrimSpace(m[0]), args[1], pin)
+		}
+		pins = append(pins, pin)
 	}
-	return pins
+	return pins, nil
 }
 
 func (r supplyChainRepo) has(p string) bool { _, ok := r.files[p]; return ok }
@@ -194,7 +205,11 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 				found = true
 			}
 		}
-		for _, pin := range supplyChainPins(r, run) {
+		pins, err := supplyChainPins(r, run)
+		if err != nil {
+			return nil, fmt.Errorf("step %q: %w", name, err)
+		}
+		for _, pin := range pins {
 			add(pin, name)
 			found = true
 		}
@@ -219,7 +234,11 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 			if !isCode(code) {
 				continue
 			}
-			for _, pin := range supplyChainPins(r, r.files[code]) {
+			pins, err := supplyChainPins(r, r.files[code])
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", code, err)
+			}
+			for _, pin := range pins {
 				add(pin, code)
 			}
 			for _, token := range supplyChainToken.FindAllString(r.files[code], -1) {
@@ -350,5 +369,39 @@ func TestSupplyChainFixtureInputsSelectTheJob(t *testing.T) {
 	registry := filepath.Join(root, "scripts/ci/ci-job-registry.json")
 	for _, bad := range supplyChainUncovered(t, classifier, registry, repo, inputs) {
 		t.Error(bad)
+	}
+}
+
+// A fetch-pinned-tool.sh call whose pin cannot be derived must fail loudly, never drop out of the inputs.
+func TestSupplyChainPinCallsMustResolveToAPinFile(t *testing.T) {
+	r := newSupplyChainRepo(map[string]string{supplyChainPinDir + "helm-linux-amd64.pin": ""})
+	for name, tc := range map[string]struct {
+		text    string
+		wantPin bool
+		wantErr string
+	}{
+		"literal":            {text: "./scripts/ci/fetch-pinned-tool.sh helm-linux-amd64 \"$out\"", wantPin: true},
+		"prefetch":           {text: "./scripts/ci/fetch-pinned-tool.sh --prefetch helm-linux-amd64", wantPin: true},
+		"quoted path":        {text: "bash \"$DIR/fetch-pinned-tool.sh\" helm-linux-amd64 \"$out\"", wantPin: true},
+		"continued literal":  {text: "./scripts/ci/fetch-pinned-tool.sh \\\n  helm-linux-amd64 \"$out\"", wantPin: true},
+		"comment mention":    {text: "# ./scripts/ci/fetch-pinned-tool.sh is the helper\ndie 'usage: fetch-pinned-tool.sh <name>'"},
+		"quoted name":        {text: "./scripts/ci/fetch-pinned-tool.sh \"helm-linux-amd64\" \"$out\"", wantErr: "literal tool"},
+		"variable name":      {text: "./scripts/ci/fetch-pinned-tool.sh \"$tool\" \"$out\"", wantErr: "literal tool"},
+		"expanded name":      {text: "./scripts/ci/fetch-pinned-tool.sh helm-linux-${arch} \"$out\"", wantErr: "literal tool"},
+		"continued variable": {text: "./scripts/ci/fetch-pinned-tool.sh \\\n  \"$tool\" \"$out\"", wantErr: "literal tool"},
+		"missing pin":        {text: "./scripts/ci/fetch-pinned-tool.sh kind-linux-amd64 \"$out\"", wantErr: "no pin file"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pins, err := supplyChainPins(r, tc.text)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("want an error containing %q, got pins %v, err %v", tc.wantErr, pins, err)
+				}
+				return
+			}
+			if err != nil || (len(pins) == 1) != tc.wantPin {
+				t.Fatalf("pins %v, err %v, want a pin: %v", pins, err, tc.wantPin)
+			}
+		})
 	}
 }
