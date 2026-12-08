@@ -284,6 +284,7 @@ func TestSupplyChainSelectionScript(t *testing.T) {
 		"file under listed directory":             {map[string]string{"fixtures/deep/new.sh": "2"}, "run=true"},
 		"unlisted file":                           {map[string]string{"unrelated.txt": "2"}, "run=false"},
 		"non-ASCII path under a listed directory": {map[string]string{"fixtures/caf\u00e9.py": "2"}, "run=true"},
+		"non-ASCII path outside every entry":      {map[string]string{"other/caf\u00e9.py": "2"}, "run=false"},
 		"quoted path git cannot print raw":        {map[string]string{"other/a\"b.txt": "2"}, "run=true"},
 		"another job changed":                     {map[string]string{workflow: strings.Replace(job("./fixtures/a.sh"), "run: other", "run: changed", 1)}, "run=false"},
 		"job step changed":                        {map[string]string{workflow: job("./fixtures/b.sh")}, "run=true"},
