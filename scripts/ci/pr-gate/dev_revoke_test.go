@@ -596,8 +596,8 @@ var attempt3FourPolicyFiles = []string{".github/workflows/ci.yml", ".github/work
 // TestDevAttempt3PolicyFilePassCostIsPinnedForTheSizing. Editing only ci.yml with the supply-chain-checks block
 // unchanged adds 4 reads (devPolicyRefusal at main and head, supplyChainRefusal at base and head): 100 on dev
 // (95 reads, 5 writes), measured by TestDevAttempt3CIEditPassCostIsPinnedForTheSizing. Without any edit it costs 96 on
-// every attempt (91 reads, 5 writes on dev; main counts 83 reads, because dev also lists the ci-feedback-retarget
-// source, 2 reads in each of 4 feedback listings): the pass 43 reads + 2 writes (39 + 2 on main, each including the base supply-chain list read of a skipped fixtures job), the
+// every attempt (91 reads, 5 writes on dev; main's derived upper bound is 83 reads, because dev also lists the ci-feedback-retarget
+// source, 2 reads in each of 4 feedback listings): the pass 43 reads + 2 writes (39 + 2 on main, a derived upper bound that includes the base supply-chain list read, which only the dev check pays), the
 // confirmation listing 12 reads, the fail-closed POST with the fail-safe re-list and re-POST
 // (queue_refresh.go) 6 + 2, and the admission-reserve refusal phase (withAdmissionBudget,
 // refuseAdmission) 30 reads + 1 write (26 + 1 on main).
