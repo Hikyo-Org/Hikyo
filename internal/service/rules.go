@@ -462,8 +462,8 @@ func (s *Rules) gateMachineRules(ctx context.Context, az *authz.TxAuthorizer, ca
 				"principal_class":            string(class),
 				"capability":                 string(rule.Capability),
 				"scope":                      renderScope(scope),
-				"newly_reachable_current":    envStrings(cur),
-				"newly_reachable_historical": envStrings(hist),
+				"newly_reachable_current":    strs(cur),
+				"newly_reachable_historical": strs(hist),
 			})
 		}
 	}
@@ -1282,12 +1282,8 @@ func rulePayload(rule domain.Rule) audit.Payload {
 		}
 	}
 	envMode, keyMode := string(rule.Where.EnvMode), string(rule.Where.KeyMode)
-	if envMode == "" {
-		envMode = string(domain.AxisAll)
-	}
-	if keyMode == "" {
-		keyMode = string(domain.AxisAll)
-	}
+	envMode = cmp.Or(envMode, string(domain.AxisAll))
+	keyMode = cmp.Or(keyMode, string(domain.AxisAll))
 	return audit.Payload{
 		"target_principal": string(rule.Principal),
 		"capability":       string(rule.Capability),

@@ -314,10 +314,7 @@ func (s *Rotation) RotateRootKey(ctx context.Context, actor Actor, phase RootKey
 	// when a focused build disables operation budgets. The mutation transaction
 	// still resolves and authorizes again so revocation between phases wins.
 	if s.Budget == nil {
-		if err := tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
-			_, _, err := authorize(ctx, az, actor, authz.OpRotateRootKey, domain.Scope{}, s.now())
-			return err
-		}); err != nil {
+		if err := preflightAuthorize(ctx, s.DB, actor, authz.OpRotateRootKey, domain.Scope{}, s.now); err != nil {
 			return RootKeyRotation{}, err
 		}
 	}

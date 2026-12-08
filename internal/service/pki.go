@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"crypto"
 	"crypto/x509"
@@ -619,15 +620,9 @@ func (s *PKI) RotateIssuer(ctx context.Context, actor Actor, name string, req PK
 		}
 		spec := req
 		spec.Name = current.Name
-		if spec.CommonName == "" {
-			spec.CommonName = current.SubjectCN
-		}
-		if spec.Organization == "" {
-			spec.Organization = current.SubjectOrg
-		}
-		if spec.CRLDistributionURL == "" {
-			spec.CRLDistributionURL = current.CRLDistributionURL
-		}
+		spec.CommonName = cmp.Or(spec.CommonName, current.SubjectCN)
+		spec.Organization = cmp.Or(spec.Organization, current.SubjectOrg)
+		spec.CRLDistributionURL = cmp.Or(spec.CRLDistributionURL, current.CRLDistributionURL)
 		if spec.TTL == 0 && !current.NotAfter.IsZero() {
 			spec.TTL = current.NotAfter.Sub(current.NotBefore).Round(24 * time.Hour)
 		}

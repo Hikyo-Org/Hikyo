@@ -52,11 +52,7 @@ var requestableCapabilities = []domain.Capability{
 
 // RequestableCapabilities returns the closed set in its canonical order.
 func RequestableCapabilities() []string {
-	out := make([]string, 0, len(requestableCapabilities))
-	for _, c := range requestableCapabilities {
-		out = append(out, string(c))
-	}
-	return out
+	return strs(requestableCapabilities)
 }
 
 var (

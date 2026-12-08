@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"crypto"
 	"errors"
@@ -203,9 +204,7 @@ func (s *SSH) newCAKeyMaterial(ctx context.Context, actor Actor, op authz.Operat
 			return sshKeyMaterial{}, nil, fmt.Errorf("%w: imported key is %s, not %s", domain.ErrInvalid, alg, algorithm)
 		}
 	} else {
-		if algorithm == "" {
-			algorithm = string(sshca.AlgorithmEd25519)
-		}
+		algorithm = cmp.Or(algorithm, string(sshca.AlgorithmEd25519))
 		if alg, err = sshca.ParseAlgorithm(algorithm); err != nil {
 			return sshKeyMaterial{}, nil, sshInvalid(err)
 		}
@@ -955,9 +954,7 @@ func (s *SSH) Issue(ctx context.Context, actor Actor, scope domain.Scope, req Is
 	} else {
 		keyOrigin = "generated"
 		algorithm := req.KeyAlgorithm
-		if algorithm == "" {
-			algorithm = string(sshca.AlgorithmEd25519)
-		}
+		algorithm = cmp.Or(algorithm, string(sshca.AlgorithmEd25519))
 		if userAlg, err = sshca.ParseAlgorithm(algorithm); err != nil {
 			return SSHIssueResult{}, sshInvalid(err)
 		}

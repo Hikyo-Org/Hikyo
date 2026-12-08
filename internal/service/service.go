@@ -8,6 +8,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 // newAuditEvent is the one event constructor for every service emitter —
@@ -35,9 +37,7 @@ func newAuditEvent(ctx context.Context, typ audit.EventType, principal domain.Pr
 		return audit.Event{}, err
 	}
 	wire := audit.FromContext(ctx)
-	if correlationID == "" {
-		correlationID = wire.CorrelationID
-	}
+	correlationID = cmp.Or(correlationID, wire.CorrelationID)
 	return audit.Event{
 		ID: id, Type: typ, SchemaVersion: 1,
 		OccurredAt:    time.Now().UTC(),
@@ -246,6 +246,17 @@ func authorize(ctx context.Context, az *authz.TxAuthorizer, actor Actor, op auth
 	az.SetClock(now)
 	proof, err = az.Authorize(ctx, caller, op, scope)
 	return
+}
+
+// preflightAuthorize authorizes op for scope in a bare read transaction, ahead
+// of work done outside one (key generation, provider calls): a refused caller
+// never makes the keyring or a provider mint material. The real transaction
+// re-authorizes; nothing but the refusal crosses over.
+func preflightAuthorize(ctx context.Context, db *store.DB, actor Actor, op authz.Operation, scope domain.Scope, now func() time.Time) error {
+	return tx.Read(ctx, db, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
+		_, _, err := authorize(ctx, az, actor, op, scope, now())
+		return err
+	})
 }
 
 // authorizeKey is authorize for an operation acting on exactly one key: the

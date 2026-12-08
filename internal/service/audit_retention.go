@@ -3,7 +3,8 @@ package service
 import (
 	"context"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -94,12 +95,7 @@ func (s *Retention) sweepAudit(ctx context.Context, now time.Time) error {
 					rec.through = row.RecordedAt
 				}
 			}
-			keys := make([]string, 0, len(receipts))
-			for key := range receipts {
-				keys = append(keys, key)
-			}
-			sort.Strings(keys)
-			for _, key := range keys {
+			for _, key := range slices.Sorted(maps.Keys(receipts)) {
 				rec := receipts[key]
 				ev, err := newAuditEvent(ctx, audit.EventAuditRetentionPruned, "", audit.Object{Type: "audit_retention", ID: "instance"}, audit.OutcomeSuccess, "", audit.Payload{
 					"trail": rec.trail, "category": rec.category, "deleted": rec.count,

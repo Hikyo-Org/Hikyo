@@ -471,8 +471,8 @@ func (s *Grants) checkMachineWidening(
 			"principal_class":            string(class),
 			"capability":                 string(spec.Capability),
 			"scope":                      renderScope(spec.Scope),
-			"newly_reachable_current":    envStrings(current),
-			"newly_reachable_historical": envStrings(historical),
+			"newly_reachable_current":    strs(current),
+			"newly_reachable_historical": strs(historical),
 		},
 	}, nil
 }
@@ -647,14 +647,6 @@ func union(a, b []domain.EnvID) []domain.EnvID {
 		}
 	}
 	slices.Sort(out)
-	return out
-}
-
-func envStrings(envs []domain.EnvID) []string {
-	out := make([]string, 0, len(envs))
-	for _, e := range envs {
-		out = append(out, string(e))
-	}
 	return out
 }
 

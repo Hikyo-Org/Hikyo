@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -310,9 +311,7 @@ func (i ReauthIntent) bindingFor(adapterEnvironmentID string) (reauthIntentBindi
 	if descriptor.adapter {
 		binding.environmentIDs = append([]string(nil), i.environmentIDs...)
 		binding.environmentSet = i.environmentSet
-		if adapterEnvironmentID == "" {
-			adapterEnvironmentID = i.environmentID
-		}
+		adapterEnvironmentID = cmp.Or(adapterEnvironmentID, i.environmentID)
 		if adapterEnvironmentID == "" || !slices.Contains(binding.environmentIDs, adapterEnvironmentID) {
 			return reauthIntentBinding{}, ErrReauthUnitMismatch
 		}
