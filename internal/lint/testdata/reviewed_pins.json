@@ -3040,7 +3040,7 @@
     "internal/schema/declare.go:compileRule": "bb0e297cd66f7e136ce1bbc8cda85a5876a3eefc5494fff926166e0bfca93f86",
     "internal/schema/declare.go:normalizeForCompilation": "9a34d9898d161fad9068c104e232c5f8b50567fbbd331339e614082275edf93a",
     "internal/schema/declare.go:normalizeForCompile": "b3633c9d75b8da5fb5e82ea5ca8a0407336968723f1e4305fe9d22dc0be8ef15",
-    "internal/schema/declare.go:strictJSON": "a9d2ffeb606958e7882239dbf278172a80804b1573ea478937b8e8cde36d7b9c",
+    "internal/schema/declare.go:strictJSON": "5745c1402b9c0eb892cc253df1c80a705ed37a6a7090b26a97a1420cffc649d9",
     "internal/schema/jsonschema.go:checkProfile": "9a5dda5c0b561d343f47a63bf71bce5505191f0fe4773297be7a267dec628aa8",
     "internal/schema/jsonschema.go:compileJSONSchema": "1371f5a4feea5f71e1b11ee65015033d77f03698648d7c2efad00f11a40f1b86",
     "internal/schema/jsonschema.go:escapePointer": "791fe23391c2a9ec60a34a89833b3735ce5478bfdb1952a4ae4a075fca8ab246",
