@@ -97,6 +97,25 @@ func supplyChainGoDomain(p string) bool {
 
 var supplyChainToken = regexp.MustCompile(`[A-Za-z0-9_.@/+-]+`)
 
+// fetch-pinned-tool.sh reads pinned-tools/<name>.pin by a name built at run
+// time, so no token names the pin; each call's <name> is the pin it needs.
+var (
+	supplyChainPinCall = regexp.MustCompile(`fetch-pinned-tool\.sh\s+(?:--prefetch\s+)?([a-z0-9][a-z0-9._-]*)`)
+	supplyChainPinDir  = "scripts/ci/pinned-tools/"
+)
+
+func supplyChainPins(r supplyChainRepo, text string) []string {
+	var pins []string
+	for _, m := range supplyChainPinCall.FindAllStringSubmatch(text, -1) {
+		if pin := supplyChainPinDir + m[1] + ".pin"; r.has(pin) {
+			pins = append(pins, pin)
+		}
+	}
+	return pins
+}
+
+func (r supplyChainRepo) has(p string) bool { _, ok := r.files[p]; return ok }
+
 type supplyChainRepo struct {
 	files map[string]string // tracked path -> content ("" for non-code)
 	dirs  map[string]bool
@@ -175,6 +194,10 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 				found = true
 			}
 		}
+		for _, pin := range supplyChainPins(r, run) {
+			add(pin, name)
+			found = true
+		}
 		if !found && name != supplyChainInline {
 			return nil, fmt.Errorf("step %q names no repository path; name its inputs or extend the contract", name)
 		}
@@ -195,6 +218,9 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 		for _, code := range codes {
 			if !isCode(code) {
 				continue
+			}
+			for _, pin := range supplyChainPins(r, r.files[code]) {
+				add(pin, code)
 			}
 			for _, token := range supplyChainToken.FindAllString(r.files[code], -1) {
 				q, ok := r.resolve(token, code)
@@ -315,7 +341,7 @@ func TestSupplyChainFixtureInputsSelectTheJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, must := range []string{".githooks/pre-push", "scripts/git/install-hooks.sh", "scripts/ci/check-commit-signatures.sh", "scripts/release", "chart/hikyo/values.yaml"} {
+	for _, must := range []string{".githooks/pre-push", "scripts/git/install-hooks.sh", "scripts/ci/check-commit-signatures.sh", "scripts/release", "chart/hikyo/values.yaml", "scripts/ci/pinned-tools/cosign-linux-amd64.pin", "scripts/ci/pinned-tools/helm-linux-amd64.pin"} {
 		if _, ok := inputs[must]; !ok {
 			t.Errorf("derivation lost known input %s (%d inputs)", must, len(inputs))
 		}
