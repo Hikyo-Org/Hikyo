@@ -208,12 +208,29 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	if !found {
 		t.Fatalf("docs/development/ci.md must state the interim exception sizing: missing %q", heading)
 	}
-	if end := regexp.MustCompile(`\n#{1,4} `).FindStringIndex(section); end != nil {
+	if end := regexp.MustCompile(`\n#{1,5} `).FindStringIndex(section); end != nil {
 		section = section[:end[0]]
 	}
-	for _, want := range []string{"https://github.com/Hikyo-Org/Hikyo/issues/1598", "R = 480", "659", "972", "dequeued and re-queued", "1,450", "45.0%", "base + 2k", "106 at k = 4 (`ci.yml`, `ci-dev.yml`, `ci-job-registry.json`, `plan-merge-group.sh`), 120 at k = 11", "Backmerge path (1 ancestry read more): 97, 101, 107 and 121", "The worst, 121 (116 reads, 5 writes), is the figure the sizing pins", "k = 4 measures 107 on the backmerge path (106 on the plain pass), k = 11 measures 121 (120)", "the true dev worst case is 1,450/h (45.0%), temporarily over the ~1,430/h interim ceiling, owner-accepted 2026-12-08 pending #1738", "one shared per-pass contents memo", "a conservative upper bound, not observed on the real list", "#1738", "accepted this figure on 2026-11-26", "the owner accepted it on 2026-11-27 as an interim exception, ceiling ~1,430/h; the extra 4 reads per pass come from dev's retarget feedback source; follow-up #1612; removed by #1598", "Dev's ~1,425/h (42.5%) exceeds that 1,420 ceiling", "dev-revoke", "(main: 662 + 764 = about 1,426, 42.6%, an upper bound that includes dev-only reads, derived, not measured)", "Main's figure is an upper bound that includes dev-only reads", "a measured main figure is in #1738's scope", "2k+2", "1,479", "1,575", "1,479 + 4 x 24 = 1,575", "With " + strconv.Itoa(gatedBound) + " allowed to gated work"} {
+	for _, want := range []string{"https://github.com/Hikyo-Org/Hikyo/issues/1598", "R = 480", "659", "972", "dequeued and re-queued", "106 at k = 4 (`ci.yml`, `ci-dev.yml`, `ci-job-registry.json`, `plan-merge-group.sh`), 120 at k = 11", "Backmerge path (1 ancestry read more): 97, 101, 107 and 121", "The worst, 121 (116 reads, 5 writes), is the figure the sizing pins", "k = 4 measures 107 on the backmerge path (106 on the plain pass), k = 11 measures 121 (120)", "the true dev worst case is 1,450/h (45.0%), temporarily over the ~1,430/h interim ceiling, owner-accepted 2026-12-08 pending #1738", "one shared per-pass contents memo", "a conservative upper bound, not observed on the real list", "accepted this figure on 2026-11-26", "the owner accepted it on 2026-11-27 as an interim exception, ceiling ~1,430/h; the extra 4 reads per pass come from dev's retarget feedback source; follow-up #1612; removed by #1598", "Dev's ~1,425/h (42.5%) exceeds that 1,420 ceiling", "dev-revoke", "(main: 662 + 764 = about 1,426, 42.6%, an upper bound that includes dev-only reads, derived, not measured)", "Main's figure is an upper bound that includes dev-only reads", "a measured main figure is in #1738's scope", "With " + strconv.Itoa(gatedBound) + " allowed to gated work"} {
 		if !strings.Contains(section, want) {
 			t.Fatalf("the interim exception section of docs/development/ci.md must state the sizing: missing %q", want)
+		}
+	}
+	// Whole sentences for the current figures, each exactly once: a bare number would match anywhere in the section.
+	for _, once := range []string{
+		"worst case at the lower bound is 678 + (972 - 200) = 1,450 requests, 45.0% over the window",
+		"the true dev worst case is 1,450/h (45.0%), temporarily over the ~1,430/h interim ceiling, owner-accepted 2026-12-08 pending #1738",
+		"(main: 662 + 764 = about 1,426, 42.6%, an upper bound that includes dev-only reads, derived, not measured)",
+		"(≤99 files, because a page of exactly 100 makes `pullFiles` read a second one)",
+		"Pagination adds 29 requests per pass for a list of up to 30 pages, so the bound is about 1,479/h (678 + (972 + 29 - 200), 47.9% over the window)",
+		"150 at 2,901 to 2,999 files, while at exactly 3,000 files all 30 pages are full, the list is incomplete and the pass refuses",
+		"each gated lane pays 2k+2 more per attempt when k policy files change (k ≤ 11), up to +24 per lane, so the bound is about 1,575/h (1,479 + 4 x 24 = 1,575, 57.5% over the window)",
+		"Not priced: gated-lane pagination, +29 requests per lane, which could reach about 1,691/h (1,575 + 4 x 29 = 1,691, 69.1% over the window) and is in #1738's scope",
+		"The owner accepted the priced figures on 2026-12-08, and the full model moves to #1738",
+		"The pass costs base + 2k, k <= 11 (`len(devPolicyPaths)`): `devPolicyRefusal` reads every changed `devPolicyPaths` file at main and at head (2 requests per file)",
+	} {
+		if n := strings.Count(section, once); n != 1 {
+			t.Fatalf("the interim exception section of docs/development/ci.md must state %q exactly once, found %d", once, n)
 		}
 	}
 }
