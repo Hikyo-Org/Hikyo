@@ -516,11 +516,6 @@ export function needsOrg(surface: Surface): boolean {
   return surface.path.includes(':org');
 }
 
-/** needsProject reports whether a surface's path carries a project, path-derived like needsOrg. */
-export function needsProject(surface: Surface): boolean {
-  return surface.path.includes(':project');
-}
-
 export function surfaceById(id: SurfaceId): Surface {
   const found = SURFACES.find((s) => s.id === id);
   if (found === undefined) {

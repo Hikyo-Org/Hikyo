@@ -339,11 +339,6 @@ export function haltCause(rotation: Rotation): string {
   return `halted (${word}): ${why.join(': ')}`;
 }
 
-/** haltReasonText is the CLI's whole HALTED line for a halted rotation. */
-export function haltReasonText(rotation: Rotation): string {
-  return `HALTED: rotation ${rotation.id} is ${haltCause(rotation)}; it starts no run and does not extend the delivered credential until a person resumes it: hikyo rotation resume ${rotation.id}`;
-}
-
 /** Whether a rotation has a run that still owes a provider role a drop (the server counts them). */
 export function owesDropSummary(rotation: Rotation): boolean {
   return rotation.owed_drop_runs > 0n;
