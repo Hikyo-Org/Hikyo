@@ -1,8 +1,10 @@
 hikyo - environment and secret management
 
 authentication:
-  hikyo login <instance-url> [--device] [--provider KIND:SLUG] [--name REF] [--tls-mode spki|system-ca] [--trust-file PATH]
-  hikyo login <instance-url> --local --as USER [--name REF] [--socket PATH] [--tls-mode spki|system-ca] [--trust-file PATH]
+  hikyo login <instance-url> [--device] [--provider KIND:SLUG] [--name REF] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM] [--tls-profile strict|compat]
+      [--trust-file PATH]
+  hikyo login <instance-url> --local --as USER [--name REF] [--socket PATH] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM]
+      [--tls-profile strict|compat] [--trust-file PATH]
                                                  terminal-native local login
       Use browser login (default) or --device for enrolled TOTP or passkeys.
   hikyo logout [--instance REF]                    revoke the stored session
@@ -23,7 +25,8 @@ accounts:
 
 contexts:
   hikyo context create <name> --instance <url|ref> [--org O] [--project P] [--env E]
-      [--socket PATH] [--tls-mode spki|system-ca] [--trust-file PATH]          authenticated local transport or provisioned trust
+      [--socket PATH] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM] [--tls-profile strict|compat] [--trust-file PATH]
+                                                 authenticated local transport or provisioned trust
   hikyo context list [-o table|json]
   hikyo context show <name> [-o table|json]
   hikyo context delete <name>
@@ -36,8 +39,11 @@ contexts:
       handoff is refused, and account-security proofs (for example access registration set|delete)
       still ask for a code.
 
-  New HTTPS interactive trust requires --tls-mode spki or --tls-mode system-ca.
+  New HTTPS interactive trust requires --tls-mode pq-ca (with --ca-file), spki or system-ca.
   Existing stored or provisioned trust does not require the flag.
+  A new HTTPS origin is strict (TLS 1.3, X25519MLKEM768) unless --tls-profile compat selects the downgrade.
+  Another entry for an established origin keeps its profile; a provisioned bundle keeps what it states.
+  Strict refuses an SPKI pin on a classical key; pin an ML-DSA-65 leaf or use pq-ca.
   Any command that reauthenticates accepts --approve-in-browser to use the browser approval for the
   reauthentication windows of that one invocation.
 
@@ -64,6 +70,10 @@ diagnostics:
                                                  report health or JSON collection evidence
   hikyo update channel stable|nightly|off           choose local release track
   hikyo update check                                check the selected release track now
+      Releases rest on classical signatures only unless HIKYO_RELEASE_TRUST=strict
+      or a PQ root is pinned. Confirm a PQ root fingerprint or the SHA-256 of a
+      release-manifest.json in person, by voice, on print or over a
+      PQ-authenticated channel; online channels alone do not authenticate it.
 
 hierarchy:
   hikyo org list [--origin manual|registration] [-o table|json]
@@ -84,6 +94,8 @@ hierarchy:
   hikyo env param delete --env <id> --name <NAME>
   hikyo env create --name <name> [--clone-from <env>]   clone copies that env's values
   hikyo env rename <env> --name <new-name>
+      env create, rename and delete take [--confirm-widening <principal>]...:
+      the principals the change gives access through their access rules
   hikyo env reorder <env-id,env-id,...>             the whole ordered set, once each
   hikyo folder list|show|create|rename|delete       --org/--project select the project
   hikyo folder create --path <path>
@@ -279,7 +291,7 @@ adapters:
   (mode, access_key_id, secret_access_key, optional session_token and region)
   via the no-echo prompt, --stdin, or --value-file, without --aws-* flags.
   --aws-auth assembles only ambient, assume-role or web-identity descriptors.
-  These modes use this server's AWS identity and need the node operator's
+  These modes use this server's AWS identity and need the production operator's
   HIKYO_ADAPTER_AWS_WORKLOAD_IDENTITY=allow. web-identity also needs the
   server to run with AWS_WEB_IDENTITY_TOKEN_FILE set. --aws-* flags also
   apply to adapter update --origin and adapter credential set.
@@ -520,8 +532,9 @@ access:
   hikyo access grant remove --principal <id> --capability <atom>
   hikyo access grant template --principal <id> --template <name>
   hikyo access rule list [--org O] [--project P] [-o table|json]
-  hikyo access rule add --principal <id> --capability <atom> [--in-project P]...
-      [--only-env E | --except-env E]... [--only-folder F | --only-key K]...
+  hikyo access rule add --principal <id> --capability <atom> [--in-project P... | --all-projects]
+      [--only-env E | --except-env E | --only-env-name N | --except-env-name N]...
+      [--only-folder F | --only-key K]...
       [--except-folder F | --except-key K]...   (items: [PROJECT:]ID or [PROJECT:]PATH)
   hikyo access rule remove <rule>
   hikyo access member list [--org O] [--project P] [-o table|json]
@@ -573,18 +586,18 @@ personal values:
   hikyo personal set <KEY> --env E --clear          delete your value or dismiss its notice
   hikyo personal get <KEY> --env E --reveal [--output-file PATH | --dangerously-print]
   hikyo personal members <KEY> --env E [-o table|json]
-                                                 who holds one (manage-members)
+                                                 which members have a value (manage-members)
   hikyo personal set <KEY> --env E --clear --member NAME
                                                  delete another person's value
   hikyo personal counts --env E [-o table|json]
-                                                 holders and notices per key, with
-                                                 holders/eligible for required keys (manage-members)
+                                                 members with a value and notices per key, with
+                                                 members/eligible for required keys (manage-members)
   hikyo personal offboarding-report <NAME> [-o table|json]
                                                  shared keys they received and service
                                                  accounts they created (manage-members, audit-read)
 
   A personal value is delivered only to its owner's developer credential.
-  Administrators see who holds one, never the value.
+  Administrators see which members have one, never the value.
 
 machine identities:
   hikyo sa list [-o table|json]
@@ -662,7 +675,7 @@ multi-instance:
   hikyo remote-credential create --label <peer> [--lifetime 720h | --indefinite]
       [--output-file PATH | --dangerously-print]
   hikyo remote-credential list|show|revoke [--id <connection-id>]
-  hikyo remote-pairing prepare [--custom-secret | --words N] [--output-file PATH | --dangerously-print]
+  hikyo remote-pairing prepare [--output-file PATH | --dangerously-print]
   hikyo remote-pairing accept <name> [--request-file PATH] [--invite-file PATH]
   hikyo remote-invite create --label <peer>
       [--lifetime 10m] [--credential-lifetime 720h] [--output-file PATH | --dangerously-print]

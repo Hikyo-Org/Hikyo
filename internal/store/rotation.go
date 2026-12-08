@@ -217,6 +217,10 @@ type RotationReader interface {
 	// org's under an instance proof. The limit is at most domain.MaxIncidentPage.
 	ListByAuthorityInOrg(ctx context.Context, p authz.Proof, authority domain.PrincipalID, afterID string, limit int) ([]RotationAuthorityRef, error)
 	ListByAuthorityInInstance(ctx context.Context, p authz.Proof, authority domain.PrincipalID, afterID string, limit int) ([]RotationAuthorityRef, error)
+	// ExistsInInstance answers whether a rotation id exists anywhere in the
+	// instance; it takes the incident's org proof, or its instance proof when the
+	// item's placement org no longer resolves.
+	ExistsInInstance(ctx context.Context, p authz.Proof, rotationID string) (bool, error)
 	Get(ctx context.Context, p authz.Proof, rotationID string) (RotationRecord, error)
 	// Summarize fills, in place, each row's last run and owed-drop counts (the runs
 	// that need an operator: revoke_refused and quarantine) with two reads for the
@@ -252,8 +256,10 @@ type RotationRepo interface {
 	ReleaseHold(ctx context.Context, p authz.Proof, rotationID string, at time.Time) error
 	// HaltForIncident halts one active or paused rotation with a named reason,
 	// bumping its generation so a run past its gate settles against a stale fence.
-	// It reports false, with no error, when the rotation is already halted or
-	// deleted, or held by a restore: the incident ledger then reads its state. A rotation outside the proof's environment is ErrNotFound.
+	// It reports false, with no error, when the rotation exists but is already
+	// halted, disabled or held by a restore: the incident ledger then reads its
+	// state. A rotation that no longer exists, or lies outside the proof's
+	// environment, is ErrNotFound.
 	HaltForIncident(ctx context.Context, p authz.Proof, rotationID, reason string, at time.Time) (bool, error)
 	// PauseForProvider pauses every active rotation that mints from the provider,
 	// in the proof's project, and returns them as paused. It is the provider
@@ -325,6 +331,7 @@ type rotationStoreQueries interface {
 	halt(ctx context.Context, chain domain.Scope, rotationID, reason string, at time.Time) (int64, error)
 	listByAuthorityInOrg(ctx context.Context, chain domain.Scope, authority domain.PrincipalID, afterID string, limit int) ([]RotationAuthorityRef, error)
 	listByAuthorityInInstance(ctx context.Context, authority domain.PrincipalID, afterID string, limit int) ([]RotationAuthorityRef, error)
+	existsInInstance(ctx context.Context, rotationID string) (bool, error)
 	countOpenRuns(ctx context.Context, chain domain.Scope, rotationID string) (int64, error)
 	requestRun(ctx context.Context, chain domain.Scope, m RotationRunRequest) (int64, error)
 	releaseHold(ctx context.Context, chain domain.Scope, rotationID string, at time.Time) (int64, error)
@@ -552,6 +559,19 @@ func (r rotationQueries) ListByAuthorityInOrg(ctx context.Context, p authz.Proof
 		return nil, ErrNotFound
 	}
 	return r.queries.listByAuthorityInOrg(ctx, chain, authority, afterID, limit)
+}
+
+func (r rotationQueries) ExistsInInstance(ctx context.Context, p authz.Proof, rotationID string) (bool, error) {
+	chain, err := authz.Verify(p, authz.StoreRotationsExistsInInstance, r.tok)
+	if err != nil {
+		return false, err
+	}
+	// An org proof, or an instance proof (empty chain) for a placement org that no
+	// longer resolves.
+	if chain.Project != "" || rotationID == "" {
+		return false, ErrNotFound
+	}
+	return r.queries.existsInInstance(ctx, rotationID)
 }
 
 func (r rotationQueries) ListByAuthorityInInstance(ctx context.Context, p authz.Proof, authority domain.PrincipalID, afterID string, limit int) ([]RotationAuthorityRef, error) {
@@ -868,6 +888,16 @@ func (q sqliteRotationQueries) halt(ctx context.Context, chain domain.Scope, rot
 func (q pgRotationQueries) halt(ctx context.Context, chain domain.Scope, rotationID, reason string, at time.Time) (int64, error) {
 	n, err := q.q.RotationRtHaltForIncident(ctx, pggen.RotationRtHaltForIncidentParams{HaltReason: pgText(reason), Now: pgRequiredTime(at), RotationID: rotationID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env)})
 	return n, constraint(err)
+}
+
+func (q sqliteRotationQueries) existsInInstance(ctx context.Context, rotationID string) (bool, error) {
+	n, err := q.q.RotationExistsInInstance(ctx, rotationID)
+	return n > 0, err
+}
+
+func (q pgRotationQueries) existsInInstance(ctx context.Context, rotationID string) (bool, error) {
+	n, err := q.q.RotationExistsInInstance(ctx, rotationID)
+	return n > 0, err
 }
 
 func (q sqliteRotationQueries) listByAuthorityInOrg(ctx context.Context, chain domain.Scope, authority domain.PrincipalID, afterID string, limit int) ([]RotationAuthorityRef, error) {

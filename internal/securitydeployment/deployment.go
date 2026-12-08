@@ -41,6 +41,7 @@ var (
 	ErrNotReady            = errors.New("security deployment: exact running target is not healthy")
 	ErrRecoveryRequired    = errors.New("security deployment: replacement outcome requires operator reconciliation")
 	ErrEligibilityExpired  = errors.New("security deployment: authenticated eligibility expired before replacement")
+	ErrPastFinalGate       = errors.New("security deployment: the target passed its final gate before it was stopped; nothing was restored")
 )
 
 type Kind string
@@ -165,7 +166,8 @@ type deploymentJournal struct {
 	// RollingBack is written once the rollback has proven the target stopped, before the one-shot:
 	// the gate decision was then taken, and a crash while the database is absent resumes from it,
 	// because the row cannot be read. It is never set while the target may still run, since it
-	// vouches that no gate was crossed. Observe clears it only when the target itself completes; Reconcile clears it with the journal.
+	// vouches that no gate was crossed. Observe clears it when the target itself completes, RollBack before it starts a target past
+	// its gate again, and Reconcile with the journal. A failed clear still starts the target: the one-shot and targetDeployed re-check.
 	RollingBack bool `json:"rolling_back,omitzero"`
 }
 
@@ -238,6 +240,10 @@ func Validate(c Config) error {
 // RequireInstalledExecutable applies the same root-installed test to the
 // coordinator's own executable that the adapters apply to their host programs.
 func RequireInstalledExecutable(path string) error { return installedAuthority(path, true, false) }
+
+// RequirePrivateFile holds a coordinator input to the rule for the Compose
+// environment file: root-installed, mode 0600.
+func RequirePrivateFile(path string) error { return installedAuthority(path, false, true) }
 
 func New(c Config) (*Executor, error) {
 	if err := Validate(c); err != nil {
@@ -582,6 +588,7 @@ func (e *Executor) Observe(ctx context.Context) (Observation, error) {
 // stays the authority, so a failed one-shot still writes it back. ECS stays pinned.
 // restored is whether the one-shot restored the snapshot, as opposed to finding the
 // source untouched. The marker is durable once the target is proven stopped and before the one-shot.
+// A one-shot that finds the target past its final gate has the target started again: ErrPastFinalGate.
 func (e *Executor) RollBack(ctx context.Context) (restored bool, err error) {
 	if e.c.Kind != Compose && e.c.Kind != Kubernetes {
 		return false, ErrUnsupported
@@ -617,14 +624,31 @@ func (e *Executor) markRollingBack(j *deploymentJournal) error {
 	return e.save(j)
 }
 
-// writeBackContext is the window of the source write-back alone: the one the one-shot consumed
-// may be spent, and an unwritten source leaves the service down.
+// clearRollingBack withdraws that proof before a target past its final gate starts again.
+func (e *Executor) clearRollingBack(j *deploymentJournal) error {
+	j.RollingBack = false
+	return e.save(j)
+}
+
+// pastGateOutcome adds whether the target came back to the one-shot's report.
+func pastGateOutcome(reported, start error) error {
+	if start != nil {
+		return errors.Join(reported, errors.New("it did not start again; a person must start it"), start)
+	}
+	return errors.Join(reported, errors.New("it was started again; the next run completes the update once it is healthy"))
+}
+
+// writeBackContext is the window of the write-back alone: the one the one-shot consumed
+// may be spent, and an unwritten workload leaves the service down.
 func (e *Executor) writeBackContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), e.timeout())
 }
 
 // RollbackReportFormat names the one line the target's one-shot prints.
 const RollbackReportFormat = "hikyo.security-rollback/v1"
+
+// RollbackPastFinalGate is the result for a stopped target whose row is healthy at its release: nothing was restored.
+const RollbackPastFinalGate = "past-final-gate"
 
 // RollbackReport is the one line the target's one-shot prints. It is the only
 // thing that authorizes writing the source back while the target is gone.
@@ -643,10 +667,15 @@ func lastLine(raw []byte) []byte {
 // parseRollbackReport returns whether the snapshot was restored, not merely whether the report is valid.
 func parseRollbackReport(raw []byte) (restored bool, err error) {
 	var report RollbackReport
-	if decode(lastLine(raw), &report) != nil || report.Format != RollbackReportFormat || (report.Result != "restored" && report.Result != "not-needed") {
-		return false, fmt.Errorf("%w: the rollback one-shot returned no valid report", ErrRecoveryRequired)
+	if decode(lastLine(raw), &report) == nil && report.Format == RollbackReportFormat {
+		switch report.Result {
+		case "restored", "not-needed":
+			return report.Result == "restored", nil
+		case RollbackPastFinalGate:
+			return false, ErrPastFinalGate
+		}
 	}
-	return report.Result == "restored", nil
+	return false, fmt.Errorf("%w: the rollback one-shot returned no valid report", ErrRecoveryRequired)
 }
 
 // Reconcile releases a recovery pin once the coordinator has established that
@@ -705,7 +734,7 @@ func (e *Executor) RestoreSource(ctx context.Context, aborted Observation) error
 		return ErrConflict
 	}
 	if e.c.Kind == Kubernetes {
-		return e.restoreKubernetes(ctx, j)
+		return e.restoreKubernetes(ctx, j, false)
 	}
 	snapshot := filepath.Join(e.c.StateDirectory, "compose-prepared.json")
 	prepared, err := privateFile(snapshot)

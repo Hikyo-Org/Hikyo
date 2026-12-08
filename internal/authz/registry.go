@@ -940,7 +940,9 @@ const (
 	StoreCataloguePresenceCascade         StoreOp = "catalogue.DeletePresenceForEnvironment"
 	StoreCatalogueRevisionGet             StoreOp = "catalogue.SchemaRevision"
 
-	StoreAdaptersTarget                 StoreOp = "adapters.Target"
+	StoreAdaptersTarget StoreOp = "adapters.Target"
+	// Incident confirmation: whether a target id exists anywhere in the instance.
+	StoreAdaptersTargetExistsInInstance StoreOp = "adapters.TargetExistsInInstance"
 	StoreAdaptersGet                    StoreOp = "adapters.Get"
 	StoreAdaptersConfiguration          StoreOp = "adapters.Configuration"
 	StoreAdaptersConfigurationForUpdate StoreOp = "adapters.ConfigurationForUpdate"
@@ -1003,11 +1005,13 @@ const (
 	// every org (instance-scoped proof only).
 	StoreDynamicLeasesListNonTerminalProject  StoreOp = "dynamic.ListNonTerminalLeasesInProject"
 	StoreDynamicLeasesListNonTerminalInstance StoreOp = "dynamic.ListNonTerminalLeasesInInstance"
-	StoreDynamicLeasesCreate                  StoreOp = "dynamic.CreateLease"
-	StoreDynamicLeasesGet                     StoreOp = "dynamic.GetLease"
-	StoreDynamicLeasesList                    StoreOp = "dynamic.ListLeasesForEnvironment"
-	StoreDynamicLeasesFinishMint              StoreOp = "dynamic.FinishMint"
-	StoreDynamicLeasesEnqueueTransition       StoreOp = "dynamic.EnqueueTransition"
+	// Incident confirmation: whether a lease id exists anywhere in the instance.
+	StoreDynamicLeaseExistsInInstance   StoreOp = "dynamic.LeaseExistsInInstance"
+	StoreDynamicLeasesCreate            StoreOp = "dynamic.CreateLease"
+	StoreDynamicLeasesGet               StoreOp = "dynamic.GetLease"
+	StoreDynamicLeasesList              StoreOp = "dynamic.ListLeasesForEnvironment"
+	StoreDynamicLeasesFinishMint        StoreOp = "dynamic.FinishMint"
+	StoreDynamicLeasesEnqueueTransition StoreOp = "dynamic.EnqueueTransition"
 	// StoreDynamicLeasesPurgeEnvironment removes a deleted environment's terminal
 	// lease and effect rows, refusing while a lease is live (#1420).
 	StoreDynamicLeasesPurgeEnvironment StoreOp = "dynamic.PurgeEnvironment"
@@ -1033,6 +1037,8 @@ const (
 	StoreRotationsListByAuthorityInOrg      StoreOp = "rotations.ListByAuthorityInOrg"
 	StoreRotationsListByAuthorityInInstance StoreOp = "rotations.ListByAuthorityInInstance"
 	StoreRotationsHaltForIncident           StoreOp = "rotations.HaltForIncident"
+	// Incident confirmation: whether a rotation id exists anywhere in the instance.
+	StoreRotationsExistsInInstance StoreOp = "rotations.ExistsInInstance"
 	// StoreRotationsPauseForEnvironment pauses the active rotations of an
 	// environment, or of the whole project, that became protected or gained an
 	// approval policy.
@@ -1331,8 +1337,8 @@ const (
 	StoreReencryptSamlKey                  StoreOp = "reencrypt.ReencryptSamlKey"
 	StoreReencryptListPairingInvites       StoreOp = "reencrypt.ListPairingInvitesForReencrypt"
 	StoreReencryptPairingInvites           StoreOp = "reencrypt.ReencryptPairingInvites"
-	StoreReencryptListPairingExchanges     StoreOp = "reencrypt.ListPairingExchangesForReencrypt"
-	StoreReencryptPairingExchanges         StoreOp = "reencrypt.ReencryptPairingExchanges"
+	StoreReencryptListPairedConnections    StoreOp = "reencrypt.ListPairedConnectionsForReencrypt"
+	StoreReencryptPairedConnections        StoreOp = "reencrypt.ReencryptPairedConnections"
 	StoreReencryptListOidcLifecycleSecrets StoreOp = "reencrypt.ListOidcLifecycleSecretsForReencrypt"
 	StoreReencryptOidcLifecycleSecret      StoreOp = "reencrypt.ReencryptOidcLifecycleSecret"
 	StoreReencryptListRemotes              StoreOp = "reencrypt.ListRemotesForReencrypt"
@@ -1490,8 +1496,10 @@ const (
 	// directory write it.
 	StoreSCIMLockBinding StoreOp = "scim.LockBinding"
 
-	StoreSCIMCreateCredential            StoreOp = "scim.CreateCredential"
-	StoreSCIMCredential                  StoreOp = "scim.Credential"
+	StoreSCIMCreateCredential StoreOp = "scim.CreateCredential"
+	StoreSCIMCredential       StoreOp = "scim.Credential"
+	// Incident confirmation: one credential of the org by id, any binding.
+	StoreSCIMCredentialInOrg             StoreOp = "scim.CredentialInOrg"
 	StoreSCIMCredentials                 StoreOp = "scim.Credentials"
 	StoreSCIMRevokeCredential            StoreOp = "scim.RevokeCredential"
 	StoreSCIMRevokeCredentialsForBinding StoreOp = "scim.RevokeCredentialsForBinding"
@@ -1584,6 +1592,11 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreRotationsSummarize:     true,
 	StoreRotationsCountOpenRuns: true,
 	StoreRotationsListRuns:      true,
+	// The incident placement probes answer one count (#1039).
+	StoreDynamicLeaseExistsInInstance:   true,
+	StoreAdaptersTargetExistsInInstance: true,
+	StoreRotationsExistsInInstance:      true,
+	StoreSCIMCredentialInOrg:            true,
 	// SSH reads of public trust material and certificate metadata (#155).
 	StoreSSHGetCA:            true,
 	StoreSSHListCAs:          true,
@@ -1679,7 +1692,7 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreReencryptListOauth2Providers:         true,
 	StoreReencryptListSamlKeys:                true,
 	StoreReencryptListPairingInvites:          true,
-	StoreReencryptListPairingExchanges:        true,
+	StoreReencryptListPairedConnections:       true,
 	StoreReencryptListRemotes:                 true,
 	StoreReencryptListPkiIssuers:              true,
 	StoreAuditTenantPage:                      true,
@@ -1751,8 +1764,9 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreAccessRequestCounts:    true,
 }
 
-// bootKeyringOps is boot's closed operation set. The tenant-isolation ADR
-// names it verbatim — "boot to its pragma/keyring checks" — so the keyring
+// bootKeyringOps is boot's closed operation set: the keyring surface the
+// tenant-isolation ADR names verbatim ("boot to its pragma/keyring checks"),
+// plus one instance audit insert for config_rollout.authority_compat. The keyring
 // reaches the store under a SystemProof minted at SiteBoot, not under an
 // ambient exemption. Widening this set reopens the ADR (invariant 11).
 var bootKeyringOps = map[StoreOp]bool{
@@ -1764,6 +1778,9 @@ var bootKeyringOps = map[StoreOp]bool{
 	StoreKeysInsertMaster:               true,
 	StoreKeysInsertTier3:                true,
 	StoreKeysInsertScopeGeneration:      true,
+	// The one boot audit row: config_rollout.authority_compat (tenant-isolation
+	// amendment 2026-12-04). systemSiteEvents confines it to that type.
+	StoreAuditInstanceInsert: true,
 }
 
 // Class is the probe classification (tenant-isolation ADR § enforcement
@@ -2170,7 +2187,7 @@ var operationTable = map[Operation]opSpec{
 	OpSelfConfigApply: {
 		class: ClassTenant, level: domain.LevelEnv, formula: Formula{{Cap: domain.CapInstanceConfig, At: domain.LevelNone}, {Cap: domain.CapRead, At: domain.LevelEnv}, {Cap: domain.CapPublish, At: domain.LevelEnv}},
 		storeOps: map[StoreOp]bool{StoreSelfConfigBinding: true, StoreSelfConfigRollout: true, StoreSelfConfigPutRollout: true, StoreSelfConfigNextRolloutSequence: true, StoreSelfConfigJobs: true, StoreSelfConfigJob: true, StoreSelfConfigJobByIdempotencyKey: true, StoreSelfConfigNodes: true, StoreSelfConfigBeginJob: true, StoreSelfConfigCommitJob: true, StoreSelfConfigFinishJob: true, StoreSnapshotsAtRevision: true, StoreAuditTenantInsert: true},
-		events:   []audit.EventType{audit.EventSelfConfigDeploymentRestoreRequested, audit.EventSelfConfigApplyRequested, audit.EventSelfConfigTargetCommitted, audit.EventSelfConfigResumed},
+		events:   []audit.EventType{audit.EventSelfConfigDeploymentRestoreRequested, audit.EventSelfConfigApplyRequested, audit.EventSelfConfigTargetCommitted, audit.EventSelfConfigResumed, audit.EventTransportTLSDowngraded},
 	},
 	OpSelfConfigTest: {
 		class: ClassTenant, level: domain.LevelEnv, formula: Formula{{Cap: domain.CapInstanceConfig, At: domain.LevelNone}, {Cap: domain.CapRead, At: domain.LevelEnv}},
@@ -2424,11 +2441,15 @@ var operationTable = map[Operation]opSpec{
 	// The incident ledger (#1039). The formula is the credential-reset formula
 	// itself, so whoever may reset a credential at a scope may open and work an
 	// incident there and nobody else. The ledger rides the resolution surface
-	// and the events ride the instance trail, so there is no store op for it.
+	// and the events ride the instance trail. Its store ops are the read-only
+	// placement probes: a lease or target absent from the item's placement is
+	// confirmed only when it is gone from the instance, not held by another
+	// project or org.
 	OpIncidentOrg: {
-		class:   ClassTenant,
-		level:   domain.LevelOrg,
-		formula: Formula{{Cap: domain.CapCredentialReset, At: domain.LevelOrg}},
+		class:    ClassTenant,
+		level:    domain.LevelOrg,
+		formula:  Formula{{Cap: domain.CapCredentialReset, At: domain.LevelOrg}},
+		storeOps: map[StoreOp]bool{StoreDynamicLeaseExistsInInstance: true, StoreAdaptersTargetExistsInInstance: true},
 		events: []audit.EventType{
 			audit.EventIncidentOpened, audit.EventIncidentItemIntent, audit.EventIncidentItemOutcome, audit.EventIncidentClosed, audit.EventIncidentPrincipalContained,
 		},
@@ -2436,6 +2457,9 @@ var operationTable = map[Operation]opSpec{
 	OpIncidentInstance: {
 		class:   ClassInstance,
 		formula: Formula{{Cap: domain.CapCredentialReset, At: domain.LevelNone}},
+		// The incident owners' existence checks at a placement org that no longer
+		// resolves (owner decision B of the #1538 review).
+		storeOps: map[StoreOp]bool{StoreDynamicLeaseExistsInInstance: true, StoreAdaptersTargetExistsInInstance: true},
 		events: []audit.EventType{
 			audit.EventIncidentOpened, audit.EventIncidentItemIntent, audit.EventIncidentItemOutcome, audit.EventIncidentClosed, audit.EventIncidentPrincipalContained,
 		},
@@ -2478,13 +2502,13 @@ var operationTable = map[Operation]opSpec{
 		class:    ClassTenant,
 		level:    domain.LevelOrg,
 		formula:  Formula{{Cap: domain.CapCredentialReset, At: domain.LevelOrg}},
-		storeOps: map[StoreOp]bool{StoreRotationsListByAuthorityInOrg: true},
+		storeOps: map[StoreOp]bool{StoreRotationsListByAuthorityInOrg: true, StoreRotationsExistsInInstance: true},
 		events:   []audit.EventType{audit.EventIncidentOpened},
 	},
 	OpIncidentRotationsInstance: {
 		class:    ClassInstance,
 		formula:  Formula{{Cap: domain.CapCredentialReset, At: domain.LevelNone}},
-		storeOps: map[StoreOp]bool{StoreRotationsListByAuthorityInInstance: true},
+		storeOps: map[StoreOp]bool{StoreRotationsListByAuthorityInInstance: true, StoreRotationsExistsInInstance: true},
 		events:   []audit.EventType{audit.EventIncidentOpened},
 	},
 	OpIncidentRotationHalt: {
@@ -2594,7 +2618,10 @@ var operationTable = map[Operation]opSpec{
 			StoreEnvironmentsNextOrder: true, StoreEnvironmentsCreate: true,
 			StoreCatalogueRevisionBump: true, StoreAuditTenantInsert: true,
 		},
-		events: []audit.EventType{audit.EventEnvCreated, audit.EventScanningFindingBlocked, audit.EventScanningFindingOverridden},
+		// A name an access rule selects widens it once confirmed (#1447),
+		// and a gaining machine passes the widening gate.
+		events: []audit.EventType{audit.EventEnvCreated, audit.EventScanningFindingBlocked, audit.EventScanningFindingOverridden,
+			audit.EventRuleEnvWideningConfirmed, audit.EventMachineGrantWidened},
 	},
 	OpEnvRead: {
 		class:    ClassTenant,
@@ -2636,7 +2663,8 @@ var operationTable = map[Operation]opSpec{
 			StoreEnvironmentsGet: true, StoreEnvironmentsRename: true,
 			StoreCatalogueRevisionBump: true, StoreAuditTenantInsert: true,
 		},
-		events: []audit.EventType{audit.EventEnvRenamed, audit.EventScanningFindingBlocked, audit.EventScanningFindingOverridden},
+		events: []audit.EventType{audit.EventEnvRenamed, audit.EventScanningFindingBlocked, audit.EventScanningFindingOverridden,
+			audit.EventRuleEnvWideningConfirmed, audit.EventMachineGrantWidened},
 	},
 	// Reorder addresses the PROJECT: it rewrites the whole ordered set in one
 	// transaction, so no caller can observe a duplicate or a gap, and there is
@@ -2692,7 +2720,10 @@ var operationTable = map[Operation]opSpec{
 			StorePKICertificatesPurgeEnvironment: true, StoreAdaptersGuardEnvironmentDelete: true,
 			StoreEnvironmentsDelete: true, StoreAuditTenantInsert: true,
 		},
-		events: []audit.EventType{audit.EventRuleRevoked, audit.EventEnvDeleted, audit.EventGrantRevoked, audit.EventPersonalValueDeleted},
+		// Deleting the last environment an `all` rule excepts widens it once
+		// confirmed (#1447), and a gaining machine passes the widening gate.
+		events: []audit.EventType{audit.EventRuleRevoked, audit.EventEnvDeleted, audit.EventGrantRevoked, audit.EventPersonalValueDeleted,
+			audit.EventRuleEnvWideningConfirmed, audit.EventMachineGrantWidened},
 	},
 	OpEnvUpdateNote: {
 		class:    ClassTenant,
@@ -3049,6 +3080,7 @@ var operationTable = map[Operation]opSpec{
 			StoreAuditTenantInsert: true,
 		},
 		events: []audit.EventType{audit.EventPersonalValueDeleted, audit.EventRuleMoveWideningConfirmed, audit.EventRuleRevoked,
+			audit.EventRuleEnvWideningConfirmed, audit.EventMachineGrantWidened,
 			audit.EventDefinitionsApplied, audit.EventGrantRevoked,
 			audit.EventDefinitionsApplyRejectedStale,
 			audit.EventDefinitionsDeletionRefused,
@@ -3924,7 +3956,8 @@ var operationTable = map[Operation]opSpec{
 			StoreReencryptListSamlKeys: true, StoreReencryptSamlKey: true,
 			StoreReencryptListSelfConfigSeedInputs: true, StoreReencryptSelfConfigSeedInput: true,
 			StoreReencryptListPairingInvites: true, StoreReencryptPairingInvites: true,
-			StoreReencryptListPairingExchanges: true, StoreReencryptPairingExchanges: true,
+
+			StoreReencryptListPairedConnections: true, StoreReencryptPairedConnections: true,
 			StoreReencryptListRemotes: true, StoreReencryptRemote: true,
 			StoreReencryptListPkiIssuers: true, StoreReencryptPkiIssuer: true,
 			StoreKeysAssertActiveDEKVersion: true,
@@ -5076,11 +5109,13 @@ var operationTable = map[Operation]opSpec{
 		storeOps: scimOps(scimBase, scimCredentialOps),
 		events:   []audit.EventType{audit.EventSCIMAdminRead},
 	},
+	// The incident owner confirms a revoke by one by-id read of the org's
+	// credential under this operation (#1039).
 	OpSCIMCredentialRevoke: {
 		class:    ClassTenant,
 		level:    domain.LevelOrg,
 		formula:  scimAdminFormula,
-		storeOps: scimOps(scimBase, scimCredentialOps),
+		storeOps: scimOps(scimBase, scimCredentialOps, map[StoreOp]bool{StoreSCIMCredentialInOrg: true}),
 		events:   []audit.EventType{audit.EventSCIMCredentialRevoked},
 	},
 
@@ -5979,7 +6014,8 @@ const (
 // SystemProof presented for any operation outside its site's set is rejected
 // fail-closed, exactly like an operation-mismatched ordinary proof. Boot
 // carries the keyring set the ADR names verbatim ("boot to its pragma/
-// keyring checks"); migration's DDL runs below the store-method surface,
+// keyring checks") plus the one config_rollout.authority_compat audit
+// insert; migration's DDL runs below the store-method surface,
 // and recovery reconciliation and break-glass arrive with #54/#55 — for
 // those three an empty set is the fail-closed default.
 var systemSites = map[SystemSite]map[StoreOp]bool{
@@ -6066,7 +6102,10 @@ var systemSites = map[SystemSite]map[StoreOp]bool{
 var systemSiteEvents = map[SystemSite][]audit.EventType{
 	// Managed-data migration emits below the runtime store surface, under the
 	// exact SchemaApplied session fence. SiteMigration retains no runtime doors.
-	SiteMigration:          {audit.EventSelfConfigMigrated},
+	// Migration 00104 (#1447) splits or disables rules it cannot keep by
+	// name, recording each in the tenant trail.
+	SiteMigration:          {audit.EventSelfConfigMigrated, audit.EventRuleSplit, audit.EventRuleDisabled},
+	SiteBoot:               {audit.EventConfigRolloutAuthorityCompat},
 	SiteSelfConfigRecovery: {audit.EventSelfConfigRecovered},
 	SiteSelfConfigRuntime:  {audit.EventSelfConfigApplied, audit.EventSelfConfigRecoveryFenced, audit.EventSelfConfigTestCompleted},
 	SiteEscrow:             {audit.EventRootEscrowVerified},
@@ -6088,6 +6127,8 @@ var systemSiteEvents = map[SystemSite][]audit.EventType{
 		audit.EventTransitKeyRotated, audit.EventTransitKeyDestroyed,
 		// Personal values deleted by the retention sweep (#1235).
 		audit.EventPersonalValueDeleted,
+		// A boot whose environment selects compat TLS over a strict install default (#1127).
+		audit.EventTransportTLSDowngraded,
 	},
 }
 

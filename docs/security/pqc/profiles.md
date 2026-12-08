@@ -32,7 +32,7 @@ a "PQ-ready" badge.
 | Topic | Proposal | Basis |
 | --- | --- | --- |
 | KEM strength | ML-KEM-768 (category 3, 192-bit classical strength); NIST recommends it as the default | [NIST] Table 5 |
-| Signature strength | ML-DSA-65 (category 3). ML-DSA-87 (category 5) is a candidate for roots only if DEC-02 option (b) is chosen. ML-DSA-44 excluded: category 2, reduced to 1 if the random bit generator gives under 192 bits | [NIST] Table 3 |
+| Signature strength | ML-DSA-65 (category 3). ML-DSA-87 (category 5) is not selected: the DEC-02 (b) revisit was settled on 2026-12-04, and release roots and offline-signed manifests add SLH-DSA instead. ML-DSA-44 excluded: category 2, reduced to 1 if the random bit generator gives under 192 bits | [NIST] Table 3 |
 | Hybrid | Result at least as strong as the stronger part. NIST: hybrids are expected to be temporary and add complexity; a composite KEM can be FIPS 140-validated if one input is approved | [NIST] 3.2, 4.1.2 |
 | Obligations | The issue says NIST milestones are not a universal deadline for Hikyo deployments; this plan adds no 1.0 gate. NIST will deprecate quantum-vulnerable public-key algorithms after 2030 and disallow them after 2035 for its standards; federal high-value and high-impact systems have earlier dates under EO 14412 and OMB M-26-15 (key establishment 2030-12-31, signatures 2031-12-31) | [NIST] 1, 4.1 |
 | Validation | PQ algorithm use is not FIPS validation ([below](#pq-use-versus-fips-validation)) | Go `lib/fips140` |
@@ -46,8 +46,9 @@ for comparison. Not operative. Sizes in bytes.
 | --- | --- | --- | --- | --- | --- |
 | KEM, files | age `HybridRecipient`: ML-KEM-768 + X25519 via HPKE `MLKEM768-X25519` (id `0x647a`), label `postquantum` | Public key 1216 (1184 + 32); HPKE encapsulation 1120 (1088 + 32); wrapped file key 32 | 32-byte seed | I07, I08, I21 | [src] age `pq.go`, hpke `pq.go`, `crypto/mlkem` |
 | KEM, TLS | `X25519MLKEM768` (CurveID 4588); Go also has `SecP256r1MLKEM768` (4587), `SecP384r1MLKEM1024` (4589) and pure `MLKEM1024` (514) | Client share 1216, server share 1120 | n/a | I09-I11, I13, I14, I30 | [src] `crypto/tls` |
-| Signature | ML-DSA-65; ML-DSA-87 only under DEC-02 (b); ML-DSA-44 excluded | pk 1952 / sig 3309 (65); 2592 / 4627 (87) | 32-byte seed | I21-I26 | [src] `crypto/mldsa` |
-| Not candidates | SLH-DSA (not in the Go standard library); pre-hash ML-DSA and external-mu; composite single-signature schemes | n/a | n/a | n/a | [src] |
+| Signature | ML-DSA-65; ML-DSA-87 not selected (DEC-02 amended); ML-DSA-44 excluded | pk 1952 / sig 3309 (65); 2592 / 4627 (87) | 32-byte seed | I21-I26 | [src] `crypto/mldsa` |
+| Root and manifest signature (DEC-02 amended 2026-12-04) | Pure SLH-DSA-SHA2-128s with a context string (FIPS 205 §10.2), verify-only through `github.com/cloudflare/circl/sign/slhdsa`; release root, recovery and offline-signed manifest sets only, never in the private PKI (review-derived, owner-confirmed 2026-12-05) | pk 32 / sig 7856 | n/a (signed offline) | I26 | FIPS 205 Table 2 |
+| Not candidates | HashSLH-DSA; LMS and XMSS (DEC-27); pre-hash ML-DSA and external-mu; composite single-signature schemes | n/a | n/a | n/a | [src] |
 
 Signing mode: pure ML-DSA with a context string through `Sign`, which ignores
 its `io.Reader` and reads 32 random bytes from the module's DRBG, so signatures
@@ -64,7 +65,7 @@ Candidates (DEC-07). Existing identifiers keep their meaning:
 | Backup recipient | Native `age1pq1...` (1959 characters) and `AGE-SECRET-KEY-PQ-1...` (77 characters), parsed only by `ParseHybridRecipient` and `ParseHybridIdentity`, canonicalized by `String()` | [arith] 1216 bytes = 1946 five-bit groups + 6 checksum + `age1pq1`; 32-byte seed = 52 + 6 + `AGE-SECRET-KEY-PQ-1` |
 | Stanza allowlist | For **new exports and for objects claimed PQ-protected**, a strict reader accepts exactly one stanza type, `mlkem768x25519`, with one argument and a 32-byte body; any other type (X25519, scrypt, ssh, plugin, unknown) is refused, because plugin stanza types are arbitrary. This does not govern restore of frozen classical archives, which is [migration](migration.md#mixed-paths-and-archive-provenance); default compatibility restores are unchanged (DEC-05). Recipients are passed to age natively; wrapping a recipient to hide `WrapWithLabels` (age documents this as an unsafe bypass) is banned | [src] age `pq.go`, `age.go` |
 | Backup fingerprint | `age-hybrid-mlkem768x25519-sha256:` + hex SHA-256 of the canonical recipient string | [src] `recipients.go` pattern |
-| Other fingerprints | Existing length-prefixed domain-separated form with algorithm and parameter set added and a new domain version; a changed fingerprint moves `DestinationID` and old targets fail closed (existing behavior) | [src] `sealedhook.go` |
+| Other fingerprints | Existing length-prefixed domain-separated form with algorithm and parameter set added and a new domain version; a changed fingerprint moves `DestinationID` and old targets fail closed (existing behavior) | [src] `webhookenvelope.go` |
 | ML-DSA public key | SPKI with OIDs 2.16.840.1.101.3.4.3.17/.18/.19; text form `mldsa65:` + hex | [src] `x509.go` |
 | ML-DSA private key | Seed-only PKCS#8 only (Go rejects expanded and seed+expanded forms); sealed under the existing hierarchy | [src] `x509/pkcs8.go` |
 | Key identity | `SHA-256(LP(domain) ‖ LP(algorithm) ‖ LP(canonical public key))` with an algorithm-bearing prefix | proposal |
@@ -88,7 +89,7 @@ this table gives required size, proposed maximum and fit (DEC-08).
 | Transit | sig 3309 | unchanged | Yes; closed CHECK constraints and enums need a roll-forward migration |
 | Rollout record | sig 3309 | unchanged (512 KiB) | Yes; other mailbox boundaries not traced |
 | PKI | Leaf signed by ML-DSA-65 about 5.7 KB DER [est] (1952 + 3309 + about 400); 3-certificate chain about 17 KB DER, 23 KB PEM [est] | unchanged | Yes |
-| Release trust | pk 1952 / sig 3309 | unchanged (4 MiB) | Yes |
+| Release trust | ML-DSA pk 1952 / sig 3309; SLH-DSA-SHA2-128s pk 32 / sig 7856. Release-role set 4592 B, release manifest set (ML-DSA + SLH-DSA) 15211 B, recovery set 15354 B plus the base64 ECDSA signature | Signature set unchanged (64 KiB, 4 signatures), documents unchanged (4 MiB), at most 64 approved digests | Yes; the recovery set uses 3 of 4 signatures and about a quarter of 64 KiB |
 | TLS handshake | ClientHello +1184 bytes (1216 versus 32); ML-DSA chain about +5.7 KB per certificate [est] | n/a | Middlebox behavior unqualified |
 
 CPU, memory and concurrency budgets are DEC-17; no measurement exists (NOTRUN).
@@ -117,7 +118,7 @@ a NIST-approved algorithm, so any category given to it is Hikyo's inference:
 | Object | Symmetric strength | Basis |
 | --- | --- | --- |
 | Stored fields, DEKs, master, root (I01-I06) | 256-bit keys; category 5 by key size, **inference** (IR 8547 lists AES-256, not XChaCha20). **Only where no `operator.age` copy holds a root that opens them:** a `root_escrow` opens the whole hierarchy under a 16-byte file key, so while such a copy exists the field floor is category 1 | [src], [NIST] Table 6 |
-| age file key: backup archives (I07), upgrade archives (I08), sealed webhook payloads (I21) | 16 bytes: category 1 | [src] age `fileKeySize = 16` |
+| age file key: backup archives (I07), upgrade archives (I08), encrypted webhook payloads (I21) | 16 bytes: category 1 | [src] age `fileKeySize = 16` |
 | `operator.age` custody record (I08), which holds backup identity and root escrow | Sealed by age scrypt, so bounded by the lesser of the 16-byte file key (category 1) and the entropy of the sealing secret; the "fields keep 256-bit" statement does not apply to it (options in [migration](migration.md#operator-custody-vault-operatorage-i08)) | [src] `vault.go:126` |
 | Truncated client stamp (I06) | 128-bit truncated HMAC tag: no 256-bit claim | [src] `internal/crypto/stamp.go:102` |
 | TLS 1.3 records (I09-I14, I30) | Suites are not configurable (`Config.CipherSuites` is TLS 1.2 and below only); Go's default order puts AES-128-GCM first and ChaCha20-Poly1305 first without AES hardware: category 1 by default | [src] `tls/defaults.go` |
@@ -157,14 +158,14 @@ is in [qualification](qualification.md#claim-statement-template).
 | Surface (IDs) | Confidentiality strict (a) | Authenticity strict (b) | Dependencies and limits |
 | --- | --- | --- | --- |
 | Backups (I07, I08) | New exports: hybrid recipients only, stanza allowlist, no scrypt export, no wrappers. Where strict is selected, restore of any archive, hybrid or classical, needs receipt-bound provenance or is quarantined ([migration](migration.md#mixed-paths-and-archive-provenance)); compat restores are unchanged. A PQ-protected object never has a classical door | Proposed target for #1132: attestation signed with ML-DSA, all-required with P-256 in the dual window. Until then P-256 (E-16), and receipts are unsigned (E-19) | #1126, #1132. `operator.age` options in [migration](migration.md#operator-custody-vault-operatorage-i08); the scrypt refusal covers exports only. Strict backup claims HOLD (E-19) |
-| TLS hops (I09 to I14, I16, I17, I30) | Per the [hop table](#hop-starting-profiles): TLS 1.3 only, explicit hybrid group, classical-only peers refused, on hops marked strict | Owned clients on strict-marked hops: an ML-DSA leaf and chain to a PQ-authenticated anchor, enforced in `VerifyConnection`. I09 can only present such a chain: it sets no `ClientAuth` (`internal/app/tls.go:31`), so it has no peer chain to verify. Pin-based clients and every other hop: no authenticity claim | #1127, and #1133 for the `VerifyConnection` walk (owner confirmed 2026-11-04, C-05). A single listener certificate may exclude non-ML-DSA clients (E-18) |
+| TLS hops (I09 to I14, I16, I17, I30) | Per the [hop table](#hop-starting-profiles): TLS 1.3 only, explicit hybrid group, classical-only peers refused, on hops marked strict | Owned clients on strict-marked hops: an ML-DSA leaf and chain to a PQ-authenticated anchor, enforced in `VerifyConnection`. I09 can only present such a chain: it sets no `ClientAuth` (`managedCertificate.tlsConfig` in `internal/app/tls.go`), so it has no peer chain to verify. An owned client's pin on an ML-DSA-65 leaf key also authenticates the server (DEC-23). Classical pins, classical system-CA trust (E-20) and every other hop: no authenticity claim | #1127, and #1133 for the `VerifyConnection` walk (owner confirmed 2026-11-04, C-05). The listener holds a classical and an ML-DSA-65 chain, selected per ClientHello (DEC-23, E-18) |
 | Helm chart (I31) | Listener Secret, database CA and kubelet CA follow their hops; image policy has no confidentiality claim | Image verification classical (E-03) | #1132 |
-| Sealed webhook (I21) | New protocol version, age hybrid recipient | ML-DSA envelope and ack, all-required | #1128, receiver first |
+| Encrypted webhook (I21) | New protocol version, age hybrid recipient | ML-DSA envelope and ack, all-required | #1128, receiver first |
 | Transit (I22) | n/a | New ML-DSA key algorithm and identity | #1129 |
 | Rollout (I23) | n/a | ML-DSA command signature; trust transition per DEC-20. The enrollment anchor arrives over classical cluster access, so no PQ claim covers how it got there (E-14) | #1131 |
 | Private PKI (I24) | n/a | ML-DSA issuer and leaf, PQ anchor (DEC-19) | #1133 |
 | Release and update (I26) | n/a | ML-DSA on trust documents and artifacts, all-required with the classical signature; **the claim is HOLD until #1132 closes every binary-replacement path** (E-11, E-15) | #1132 |
-| Pairing (I20) | HOLD | HOLD | #1130; E-01 |
+| Pairing (I20) | HOLD | HOLD | #1130; E-01 (v1); [v2](pairing-v2.md) not yet qualified |
 | SSH CA, GitHub payloads, IdP and authenticator signatures, source supply chain (I15, I18, I19, I25, I32) | None | Exception | #1134; [register](migration.md#exception-register) |
 | Import and evidence (I28, I29) | None: sources are read over their own TLS (kubeconfig, ambient OpenBao SDK settings; I30) or SOPS key sources (E-13) | None: a digest has no signer | Non-claims |
 | Storage, tokens, passwords (I01-I06) | Out of scope, unchanged | Out of scope | Symmetric retention |
@@ -175,7 +176,7 @@ is in [qualification](qualification.md#claim-statement-template).
 | --- | --- |
 | Version | Strict: `MinVersion` and `MaxVersion` TLS 1.3. Compatibility keeps TLS 1.2 (no silent default raise) |
 | Groups | Strict: explicit `CurvePreferences` allowlist, initially `X25519MLKEM768`; a classical-only peer then fails with no common group before application data. Never rely on Go defaults or `GODEBUG` |
-| Authentication | Go has no signature-scheme setting, so strict authenticity refuses through `VerifyConnection`, walking the verified chain: leaf key, every certificate's signature algorithm and the anchor must be ML-DSA-65 (Go also accepts ML-DSA-44 and 87, which DEC-02 does not select). A server without client authentication has no peer chain to walk. **Pin-based hops** (`InsecureSkipVerify` plus a leaf SPKI pin: `internal/clienttrust/clienttrust.go:239`, `internal/remotefetch/remotefetch.go:248`) have empty `VerifiedChains`, and pairing pins are read over a classical chain unless overridden (`internal/remotefetch/pairing_identity.go:58`): they are excluded from strict authenticity claims (E-01, E-20). Compatibility only reports what was observed. TLS 1.3 alone or a hybrid group with a classical certificate is never labelled PQ authentication |
+| Authentication | Go has no signature-scheme setting, so strict authenticity refuses through `VerifyConnection`, walking the verified chain: leaf key, every certificate's signature algorithm and the anchor must be ML-DSA-65 (SLH-DSA never appears in the chain; see DEC-02 amended) (Go also accepts ML-DSA-44 and 87, which DEC-02 does not select). A server without client authentication has no peer chain to walk. **Pin-based hops** (`InsecureSkipVerify` plus a leaf SPKI pin: `TLSConfig` in `internal/clienttrust/clienttrust.go`, `Client.httpClient` in `internal/remotefetch/remotefetch.go`) have empty `VerifiedChains`, and pairing pins are read over a classical chain unless overridden (`Client.pairingSPKIPin` in `internal/remotefetch/pairing_identity.go`): they are excluded from strict authenticity claims (E-01, E-20), except an owned client's pin on an ML-DSA-65 leaf key, where TLS verifies the handshake signature against the pinned key (DEC-23). Compatibility only reports what was observed. TLS 1.3 alone or a hybrid group with a classical certificate is never labelled PQ authentication |
 | Observation | After the handshake read `ConnectionState.CurveID` and `LocalCertificate`; record per hop. Client and server logs are separate evidence |
 | Resumption | Strict disables session tickets until profile-change invalidation is demonstrated |
 | Library | Go 1.27.3 exposes `MinVersion`, `MaxVersion` and `CurvePreferences`; no other group or version policy setting was found |

@@ -28,9 +28,27 @@ import (
 )
 
 type nativeSecurityHost interface {
+	revocationHost
+	CheckRunning(context.Context, string) error
+}
+
+// revocationHost is the part of the host the revocation check reads. *hostupgrade.Host satisfies it.
+type revocationHost interface {
 	Config() hostupgrade.Config
 	Environment() map[string]string
-	CheckRunning(context.Context, string) error
+	RuntimeUID() int
+	RuntimeGID() int
+}
+
+// hostRevocationState is the revocation check of `hikyo upgrade` and the native security service,
+// both halves. Root keeps its list and floor in the host's private folder, whatever hikyo.env
+// names, and reads the service's folder before the service stops (owner, 2026-12-04). The proxy
+// comes from the host file, or there is none.
+func hostRevocationState(upgrade *config.UpgradeConfiguration, host revocationHost) {
+	c := host.Config()
+	upgrade.RevocationDirectory = c.StateDirectory
+	upgrade.RevocationPeer = &config.RevocationPeer{Directory: c.InstallationDirectory, UID: host.RuntimeUID(), GID: host.RuntimeGID(), Owner: c.User + ":" + c.Group}
+	upgrade.RevocationProxy = nativeProxySettings(host.Environment())
 }
 
 // nativeSourceEvidenceCommand seeds the release archive of the installed version.
@@ -162,11 +180,25 @@ func newNativeSecurityDriver(configuration string, out io.Writer) (securitymaint
 	if _, err := hostupgrade.New(c); err != nil {
 		return nil, err
 	}
+	prepare := func(ctx context.Context, identity releaseidentity.Identity, directory string) (preparedSecurityRelease, error) {
+		host, err := hostupgrade.New(c)
+		if err != nil {
+			return preparedSecurityRelease{}, err
+		}
+		if err := preflightNativeHost(ctx, host, c.StateDirectory); err != nil {
+			return preparedSecurityRelease{}, err
+		}
+		trust, err := hostReleaseTrust(host)
+		if err != nil {
+			return preparedSecurityRelease{}, err
+		}
+		return prepareSecurityRelease(ctx, identity, directory, trust)
+	}
 	if out == nil {
 		out = io.Discard
 	}
 	driver := &nativeSecurityDriver{configuration: configuration, out: out,
-		prepareRelease: prepareSecurityRelease, verifySource: verifyNativeSecuritySource, runUpgrade: runNativeSecurityUpgrade, executeHandoff: executeNativeSecurityHandoff, now: time.Now, timeout: defaultNativeRollbackTimeout}
+		prepareRelease: prepare, verifySource: verifyNativeSecuritySource, runUpgrade: runNativeSecurityUpgrade, executeHandoff: executeNativeSecurityHandoff, now: time.Now, timeout: defaultNativeRollbackTimeout}
 	driver.load = func(ctx context.Context) (nativeSecurityInstallation, error) {
 		current, err := hostupgrade.LoadConfig(configuration)
 		if err != nil {
@@ -304,8 +336,12 @@ func verifyNativeSecuritySource(ctx context.Context, installation nativeSecurity
 	if state.TrustDomain != upgrade.Production || state.ReleaseRootDigest != releaseidentity.Hash(pinned.Root) {
 		return result, errors.New("native installed release belongs to another production trust root")
 	}
+	trust, err := hostReleaseTrust(installation.Host)
+	if err != nil {
+		return result, err
+	}
 	installer, err := selfupdate.NewInstaller(selfupdate.Config{StateDir: installation.SourceCache,
-		TrustRootBase64: base64.StdEncoding.EncodeToString(pinned.Root), RecoveryKeyBase64: base64.StdEncoding.EncodeToString(pinned.RecoveryPublicKey)})
+		TrustRootBase64: base64.StdEncoding.EncodeToString(pinned.Root), RecoveryKeyBase64: base64.StdEncoding.EncodeToString(pinned.RecoveryPublicKey), ReleaseTrust: trust})
 	if err != nil {
 		return result, err
 	}
@@ -475,11 +511,39 @@ func (d *nativeSecurityDriver) Prepare(ctx context.Context, target securitymaint
 	return result, nil
 }
 
+// nativeSecurityRevocationGuard carries the operator's revocation policy. The host has
+// no config.Config, and the maintenance service loads no EnvironmentFile, so the policy
+// comes from the host's own environment (hikyo.env), never the process environment.
+func nativeSecurityRevocationGuard(host nativeSecurityHost) *config.Config {
+	environment := host.Environment()
+	cfg := &config.Config{Upgrade: config.UpgradeConfiguration{
+		RevocationCheck: environment["HIKYO_UPGRADE_REVOCATION_CHECK"],
+		RevocationURL:   environment["HIKYO_UPGRADE_REVOCATION_URL"],
+	}}
+	hostRevocationState(&cfg.Upgrade, host)
+	// The native security service runs unattended.
+	cfg.Upgrade.RevocationPeer.Repair = serviceFileRepair(true, nil, cfg.Upgrade.RevocationPeer.Owner)
+	return cfg
+}
+
+// nativeProxySettings reads the proxy variables out of the host environment, upper or lower
+// case. A non-nil result, even an empty one, means "use only the host's proxy settings".
+func nativeProxySettings(environment map[string]string) *config.ProxySettings {
+	pick := func(name string) string {
+		if value := environment[name]; value != "" {
+			return value
+		}
+		return environment[strings.ToLower(name)]
+	}
+	return &config.ProxySettings{HTTP: pick("HTTP_PROXY"), HTTPS: pick("HTTPS_PROXY"), None: pick("NO_PROXY")}
+}
+
 func stageNativeSecurityRoute(ctx context.Context, prepared preparedSecurityRelease, installation nativeSecurityInstallation) (automaticRoute, error) {
 	if prepared.Installer == nil || prepared.Source == nil {
 		return automaticRoute{}, errors.New("native security route requires independent release preparation")
 	}
-	route, err := discoverReleaseRoute(ctx, unattendedRouteInstaller{prepared.Installer}, prepared.Source, prepared.Target, prepared.Pinned,
+	guard := nativeSecurityRevocationGuard(installation.Host)
+	route, err := discoverReleaseRoute(ctx, guard, unattendedRouteInstaller{prepared.Installer}, prepared.Source, prepared.Target, prepared.Pinned,
 		installation.Inspection, installation.Database.Engine, nil, true)
 	if err != nil {
 		return route, err
@@ -616,7 +680,7 @@ func (d *nativeSecurityDriver) RestoreAborted(ctx context.Context, _ securitymai
 			stopped = true
 			err := d.runTarget(ctx, journal.Target, nativeSecurityAuthorization{Rollback: true})
 			if !errors.Is(err, securitymaintenance.ErrSourceRestored) {
-				return errors.Join(errors.New("native rollback did not finish"), err)
+				return errors.Join(errors.New("the native rollback did not put the source back"), err)
 			}
 			// The target's own report: it restored the snapshot, or found the source untouched.
 			outcome = err

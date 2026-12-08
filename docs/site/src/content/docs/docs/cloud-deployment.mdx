@@ -12,7 +12,7 @@ the [Helm guide](/docs/kubernetes-operator/) and the
 For a fresh nightly on any of these hosts, follow
 [deploy and upgrade cloud nightlies](/docs/cloud-nightlies/). That Docker recipe
 includes native HTTPS and explicit unattended upgrade custody. For an existing
-instance or stable releases, use [upgrade a cloud installation](/docs/cloud-upgrades/).
+instance or stable releases, use [upgrade a cloud instance](/docs/cloud-upgrades/).
 
 <Cards>
   <Card title="AWS" href="/docs/deploy-aws/">
@@ -144,6 +144,9 @@ curl --fail http://127.0.0.1:8081/readyz
 # Run from outside the VM, with the real DNS name:
 curl --fail https://hikyo.example.com:8443/
 ```
+
+A new install serves the [strict TLS profile](/docs/configuration/#tls-profile):
+run this with a curl that supports `X25519MLKEM768` (OpenSSL 3.5 or newer).
 
 Never open port 8081 publicly. For standard HTTPS on port 443, use a separately
 configured reverse proxy and the exact trusted-proxy CIDRs described in

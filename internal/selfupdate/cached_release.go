@@ -29,7 +29,8 @@ func (i *Installer) VerifyCachedRelease(ctx context.Context, prepared PreparedNi
 	if err != nil {
 		return PreparedNightly{}, err
 	}
-	if _, err := bundle.Release(prepared.Identity); err != nil {
+	admission, err := bundle.Admission(prepared.Identity)
+	if err != nil {
 		return PreparedNightly{}, err
 	}
 	var release releasetrust.VerifiedRelease
@@ -46,6 +47,10 @@ func (i *Installer) VerifyCachedRelease(ctx context.Context, prepared PreparedNi
 	}
 	if release.Identity() != prepared.Identity {
 		return PreparedNightly{}, errors.New("selfupdate: cached archive differs from exact release identity")
+	}
+	admission.Preparation = true
+	if err := i.admit(admission); err != nil {
+		return PreparedNightly{}, err
 	}
 	prepared.BinaryPath, prepared.BinarySHA256, err = i.extractPreparedBinary(ctx, prepared.Directory, release)
 	if err != nil {

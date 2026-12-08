@@ -87,6 +87,7 @@ values = {
         "deploymentUID": "fixture-deployment", "commandSecretUID": "fixture-command",
         "responseSecretUID": "fixture-response", "journalSecretUID": "fixture-journal",
         "leaseUID": "fixture-lease", "authorityPublicKey": "public-key-fixture",
+        "authority": {"compat": True},
         "authorityExistingSecret": "fixture-authority",
         "initialDatabaseSource": "current", "initialRootSource": "current",
         "initialUpgradeSource": "current",
@@ -138,15 +139,26 @@ with tempfile.TemporaryDirectory(prefix="hikyo-rollout-chart-") as temporary:
     assert enrollment["target"]["upgrade_sources"] == values["rollout"]["upgradeSources"]
     assert enrollment["target"]["initial_upgrade_source"] == "current"
     assert enrollment["target"]["stable_node_id"] == name + "-server"
-    assert "authority" not in enrollment, "default enrollment must stay the Ed25519 compatibility profile"
-    # Helm --reuse-values replaces new chart defaults with the old coalesced map,
-    # so an install enrolled before rollout.authority existed must still render.
+    assert "authority" not in enrollment, "compat: true must render the Ed25519 compatibility enrollment"
+    # Enrollment defaults to the strict authority: without key ids or an explicit
+    # compat downgrade nothing renders.
+    undeclared = copy.deepcopy(values)
+    undeclared["rollout"].pop("authority")
+    settings.write_text(yaml.safe_dump(undeclared))
+    run("helm", "template", release, str(chart), "--namespace", namespace, "--kube-version", "1.36.1", "-f", str(settings), allowed=False)
+    # Helm --reuse-values replaces new chart defaults with the old coalesced map.
+    # An install enrolled before rollout.authority existed renders unchanged once
+    # it declares the downgrade.
     with tempfile.TemporaryDirectory() as reused:
         reused_chart = Path(reused) / "chart"
         shutil.copytree(chart, reused_chart)
         reused_values = yaml.safe_load((reused_chart / "values.yaml").read_text())
         reused_values["rollout"].pop("authority")
         (reused_chart / "values.yaml").write_text(yaml.safe_dump(reused_values, sort_keys=False))
+        settings.write_text(yaml.safe_dump(undeclared))
+        run("helm", "template", release, str(reused_chart), "--namespace", namespace,
+            "--kube-version", "1.36.1", "-f", str(settings), allowed=False)
+        settings.write_text(yaml.safe_dump(values))
         reused_raw = run("helm", "template", release, str(reused_chart), "--namespace", namespace,
                          "--kube-version", "1.36.1", "-f", str(settings))
         reused_config = next(d for d in yaml.safe_load_all(reused_raw)
@@ -160,6 +172,11 @@ with tempfile.TemporaryDirectory(prefix="hikyo-rollout-chart-") as temporary:
     assert strict_enrollment["authority"] == {"profile": "pqc-auth/1", "generation": 2, "required": ["ed25519", "mldsa65"], "key_ids": [ed_id, pq_id]}
     without_authority = {k: v for k, v in strict_enrollment.items() if k != "authority"}
     assert without_authority == enrollment, "strict profile must change only the authority object"
+    # The shipped default required set is the dual one.
+    by_default = copy.deepcopy(values)
+    by_default["rollout"]["authority"] = {"keyIDs": [ed_id, pq_id]}
+    default_enrollment = json.loads(next(d for d in render(by_default) if d["kind"] == "ConfigMap" and d["metadata"]["name"] == executor + "-enrollment")["data"]["enrollment.json"])
+    assert default_enrollment["authority"] == {"profile": "pqc-auth/1", "generation": 1, "required": ["ed25519", "mldsa65"], "key_ids": [ed_id, pq_id]}
     pq_only = copy.deepcopy(values)
     pq_only["rollout"]["authority"] = {"generation": 3, "required": ["mldsa65"], "keyIDs": [pq_id]}
     assert json.loads(next(d for d in render(pq_only) if d["kind"] == "ConfigMap" and d["metadata"]["name"] == executor + "-enrollment")["data"]["enrollment.json"])["authority"]["required"] == ["mldsa65"]
@@ -170,6 +187,8 @@ with tempfile.TemporaryDirectory(prefix="hikyo-rollout-chart-") as temporary:
         {"generation": 1, "required": ["ed25519", "mldsa65"], "keyIDs": [pq_id, ed_id]},
         {"generation": 1, "required": ["mldsa65"], "keyIDs": ["mldsa65-sha256:" + "B" * 64]},
         {"generation": 0, "required": ["mldsa65"], "keyIDs": [pq_id]},
+        {"generation": 1, "required": ["ed25519", "mldsa65"], "keyIDs": []},
+        {"compat": True, "keyIDs": [ed_id]},
         {"generation": 1, "required": ["mldsa65"], "keyIDs": [pq_id], "unknown": True},
     ]:
         bad = copy.deepcopy(values)

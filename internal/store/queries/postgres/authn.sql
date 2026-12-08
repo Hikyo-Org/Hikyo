@@ -93,6 +93,16 @@ WHERE principal_id = $1 AND principal_id IN (SELECT principals.id FROM principal
 -- name: CountAccounts :one
 SELECT COUNT(*) FROM accounts;
 
+-- hikyo:reason Local-host instance-wide session revocation names no target, so it must enumerate every human principal; no network route reaches it.
+-- hikyo:authn-resolution
+-- name: ListHumanPrincipals :many
+SELECT id FROM principals WHERE kind = 'human' ORDER BY id;
+
+-- hikyo:reason Local-host instance-wide session revocation records how many sessions it ended; the count carries no identifier or verifier.
+-- hikyo:authn-resolution
+-- name: CountSessions :one
+SELECT COUNT(*) FROM sessions;
+
 -- Boot/configuration admission only; returns no identifiers or verifier bytes.
 -- hikyo:reason Boot admission counts incompatible verifiers without exposing credentials; no tenant authority is exercised.
 -- hikyo:authn-resolution
@@ -117,7 +127,8 @@ SELECT session_generation FROM principals WHERE id = $1 AND privacy_state = 'act
 SELECT id, principal_id, verifier, artifact, session_generation, credential_epoch,
        auth_method, factors, authenticated_at, ceremony_id, created_at,
        last_seen_at, idle_expires_at, absolute_expires_at, csrf_verifier,
-       requesting_origin, provider_id, oauth2_provider_id, saml_provider_id, enrolment_required
+       requesting_origin, provider_id, oauth2_provider_id, saml_provider_id, enrolment_required,
+       stepped_up_at
 FROM sessions WHERE verifier = $1;
 
 -- hikyo:authn-resolution
@@ -125,8 +136,28 @@ FROM sessions WHERE verifier = $1;
 SELECT id, principal_id, artifact, session_generation, credential_epoch,
        auth_method, factors, authenticated_at, ceremony_id, created_at,
        last_seen_at, idle_expires_at, absolute_expires_at, csrf_verifier,
-       requesting_origin, provider_id, oauth2_provider_id, saml_provider_id, enrolment_required
+       requesting_origin, provider_id, oauth2_provider_id, saml_provider_id, enrolment_required,
+       stepped_up_at
 FROM sessions WHERE id = $1;
+
+-- Incident confirmation: whether a session id exists anywhere in the instance, so
+-- one absent from the item is confirmed only when it is gone.
+-- hikyo:reason Incident session confirmation reads only whether one session id exists in the instance, inside the account incident's own authorized transaction; an id held by any principal keeps the item live (owner decision: gone means gone from the instance), and only a count is returned.
+-- hikyo:authn-resolution
+-- name: SessionExistsInInstance :one
+SELECT COUNT(*) FROM sessions WHERE id = sqlc.arg(id);
+
+-- Incident member selection: whether a principal is a human with an account row,
+-- and whether its privacy is active, whatever its containment, so an org
+-- incident's owner resumed after account.contain still finds the member its
+-- listing selected, and one resumed after a privacy restriction can tell a member
+-- it may only confirm from a principal the incident never selected.
+-- hikyo:reason Incident member selection drops only the containment condition: the org incident's owners check a member they may already have contained, inside the incident's own authorized transaction, and only counts are returned.
+-- hikyo:authn-resolution
+-- name: IncidentMemberAccountExists :one
+SELECT COUNT(*) AS accounts, COUNT(CASE WHEN principals.privacy_state = 'active' THEN 1 END) AS active
+FROM accounts JOIN principals ON principals.id = accounts.principal_id
+WHERE accounts.principal_id = sqlc.arg(id) AND principals.kind = 'human';
 
 -- hikyo:authn-resolution
 -- name: GetCredentialAuthorityByVerifier :one
@@ -198,8 +229,9 @@ INSERT INTO sessions
     (id, principal_id, verifier, artifact, session_generation, credential_epoch,
      auth_method, factors, authenticated_at, ceremony_id, created_at,
      last_seen_at, idle_expires_at, absolute_expires_at, source_ip, user_agent,
-     provider_id, csrf_verifier, requesting_origin, handoff_id, enrolment_required, cli_handoff_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22);
+     provider_id, csrf_verifier, requesting_origin, handoff_id, enrolment_required, cli_handoff_id,
+     stepped_up_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23);
 
 -- The active-session listing (#71 criterion 5). A workspace session appears
 -- here as its own artifact type, beside the cli and browser rows, which is the
@@ -305,6 +337,11 @@ DELETE FROM totp_credentials WHERE account_id = $1;
 -- name: DeletePendingTOTPForAccount :exec
 DELETE FROM totp_credentials WHERE account_id = $1 AND confirmed_at IS NULL;
 
+-- hikyo:reason The local-host factor reset removes the one recovery batch of the account it has locked.
+-- hikyo:authn-resolution
+-- name: DeleteRecoveryCodesForAccount :exec
+DELETE FROM recovery_codes WHERE account_id = $1;
+
 -- hikyo:authn-resolution
 -- name: GetRecoveryCodes :one
 SELECT account_id, batch, dek_version, credential_epoch, row_version, generated_at
@@ -334,6 +371,13 @@ WHERE account_id = $5 AND row_version = $6;
 -- action (step-up or enrolment confirm), so the account now has a factor and
 -- the enrolment gate lifts (#760).
 UPDATE sessions SET verifier = $1, factors = $2, enrolment_required = FALSE WHERE id = $3;
+
+-- A rotation preserves the step-up clock; only a rotation that has just
+-- verified a qualifying factor restarts it, and records which one.
+-- hikyo:reason A step-up ceremony stamps only the one session it has just authenticated; the clock decides which of that session's own grants count.
+-- hikyo:authn-resolution
+-- name: StampSessionStepUp :exec
+UPDATE sessions SET stepped_up_at = $1 WHERE id = $2;
 
 -- hikyo:authn-resolution
 -- name: InsertLoginChallenge :exec
@@ -950,3 +994,43 @@ JOIN principals AS p ON p.id = g.principal_id
 WHERE g.principal_id = $1
   AND p.privacy_state = 'active'
   AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1);
+
+-- hikyo:reason instance posture is read while resolving the session that may use instance authority
+-- hikyo:authn-resolution
+-- name: GetInstanceStepUp :one
+SELECT instance_step_up FROM auth_instance_state WHERE id = 1;
+
+-- hikyo:reason instance posture is written inside the proof-free local-host recovery verb
+-- hikyo:authn-resolution
+-- name: SetInstanceStepUp :exec
+UPDATE auth_instance_state SET instance_step_up = $1 WHERE id = 1;
+
+-- Enforcement may only be switched on while an administrator the chokepoint
+-- would admit holds a qualifying authenticator: the same principal gates as
+-- ListGrantsForPrincipal, over the grants that administer the instance.
+-- hikyo:reason enforcement may only be switched on while an instance admin can step up
+-- hikyo:authn-resolution
+-- name: CountInstanceAdminsWithTOTP :one
+SELECT COUNT(DISTINCT a.id) FROM accounts a
+JOIN principals p ON p.id = a.principal_id
+JOIN grants g ON g.principal_id = a.principal_id AND g.org_id IS NULL
+JOIN totp_credentials t ON t.account_id = a.id AND t.confirmed_at IS NOT NULL
+WHERE g.capability IN ('instance-config', 'manage-members')
+  AND p.privacy_state = 'active'
+  AND p.containment_state = 'none'
+  AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+  AND t.credential_epoch = (SELECT credential_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1);
+
+-- The key algorithm is inside the COSE blob, so the caller picks out ML-DSA.
+-- hikyo:reason enforcement may only be switched on while an instance admin can step up
+-- hikyo:authn-resolution
+-- name: ListInstanceAdminPasskeys :many
+SELECT DISTINCT w.id, w.public_key FROM accounts a
+JOIN principals p ON p.id = a.principal_id
+JOIN grants g ON g.principal_id = a.principal_id AND g.org_id IS NULL
+JOIN webauthn_credentials w ON w.account_id = a.id AND w.disabled_at IS NULL
+WHERE g.capability IN ('instance-config', 'manage-members')
+  AND p.privacy_state = 'active'
+  AND p.containment_state = 'none'
+  AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+  AND w.credential_epoch = (SELECT credential_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1);

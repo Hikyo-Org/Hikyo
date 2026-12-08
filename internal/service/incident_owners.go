@@ -123,9 +123,10 @@ type ownerRun struct {
 // inTx authorizes the incident again, binds the item to it and runs fn in one
 // transaction. The item must belong to the incident, the incident must be open,
 // and an item scoped to an org must lie inside the incident's own org, so an
-// owner never acts outside what the incident was opened and authorized on. A
+// owner never acts outside what the incident was opened and authorized on. fn gets
+// the transaction's context, so its work stops at the transaction's time limit. A
 // refusal for want of the owner's capability is blocked, not an error.
-func (o *incidentOwners) inTx(ctx context.Context, actor Actor, item authz.IncidentItem, kind string, fn func(ownerRun) (IncidentOwnerResult, error)) (IncidentOwnerResult, error) {
+func (o *incidentOwners) inTx(ctx context.Context, actor Actor, item authz.IncidentItem, kind string, fn func(context.Context, ownerRun) (IncidentOwnerResult, error)) (IncidentOwnerResult, error) {
 	if item.ObjectKind != kind {
 		return OwnerUnconfirmed, domain.ErrInvalid
 	}
@@ -147,7 +148,7 @@ func (o *incidentOwners) inTx(ctx context.Context, actor Actor, item authz.Incid
 		if inc.OrgID != "" && scope.Org != "" && scope.Org != inc.OrgID {
 			return domain.ErrNotFound
 		}
-		res, err = fn(ownerRun{r: r, az: az, caller: caller, inc: inc, item: item, scope: scope, now: now})
+		res, err = fn(ctx, ownerRun{r: r, az: az, caller: caller, inc: inc, item: item, scope: scope, now: now})
 		return err
 	})
 	switch {
@@ -173,14 +174,15 @@ func confirm(done bool) IncidentOwnerResult {
 // or an account incident's own target). ADR O1 B: the reversible contained
 // state, so nothing is deleted and no grant is removed.
 func (o *incidentOwners) accountContain(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
-	return o.inTx(ctx, actor, item, domain.ObjectKindAccount, func(w ownerRun) (IncidentOwnerResult, error) {
+	return o.inTx(ctx, actor, item, domain.ObjectKindAccount, func(ctx context.Context, w ownerRun) (IncidentOwnerResult, error) {
 		return o.s.containAccount(ctx, w, domain.PrincipalID(item.ObjectID))
 	})
 }
 
 // containAccount is the containment write, run inside the caller's transaction.
-// It locks the principal row first (the lock reset, grant writers and privacy
-// take), refuses the last manager of any org, then sets the state, which
+// It checks the incident boundary and authorizes first, then locks the principal
+// row (the lock reset, grant writers and privacy take), refuses the last manager
+// of any org, then sets the state, which
 // advances the generation and consumes outstanding authorities in the same
 // transaction. It ends the principal's sessions and revokes its developer
 // delegations like reset does, so nothing minted before the commit survives it.
@@ -204,11 +206,48 @@ func (s *Incidents) containAccount(ctx context.Context, w ownerRun, target domai
 	if target == w.caller.Principal {
 		return OwnerUnconfirmed, ErrIncidentSelfContainment
 	}
+	// The boundary comes before any lock or containment read, so a principal
+	// outside the incident answers not found whatever its state. An org incident's
+	// boundary is its member selection (incidentMember); its kind and privacy reads
+	// come before the authorization below and reveal nothing the incident's own
+	// listing does not (inTx already refused a caller who cannot read the incident).
+	restricted := false
+	if w.inc.ScopeKind == domain.IncidentScopeOrg {
+		member, selected, err := incidentMember(ctx, w.az, w.inc.OrgID, target)
+		if err != nil {
+			return OwnerUnconfirmed, err
+		}
+		if !member {
+			return OwnerUnconfirmed, domain.ErrNotFound
+		}
+		restricted = !selected
+	}
+	if blocked, err := w.accountAuthority(ctx, target); err != nil {
+		return OwnerUnconfirmed, err
+	} else if blocked {
+		return OwnerBlocked, nil
+	}
+	if restricted {
+		// Privacy restricted the member after the incident listed it. Nothing is
+		// written to the account, and the member's row is not locked: a containment
+		// already in place (its ledger update lost) is confirmed, anything else is not
+		// found. The gates above come first, so a restricted member with an instance
+		// capability, or one whose footprint spans several orgs for an org-level
+		// caller, answers blocked.
+		_, contained, err := w.az.PrincipalContainedAt(ctx, target)
+		if err != nil {
+			return OwnerUnconfirmed, err
+		}
+		if !contained {
+			return OwnerUnconfirmed, domain.ErrNotFound
+		}
+		return OwnerConfirmed, nil
+	}
 	// The target and the managers of every org it manages are locked in one sorted
 	// pass, so two concurrent containments of the last two managers cannot deadlock.
-	// The grants it returns were read before the locks, in this transaction's
-	// serializable snapshot.
-	grants, holders, err := lockTargetAndManagers(ctx, w.az, target)
+	// The census it returns was read in this transaction's serializable snapshot,
+	// the same snapshot as the grants above.
+	_, holders, err := lockTargetAndManagers(ctx, w.az, target)
 	if err != nil {
 		return OwnerUnconfirmed, err
 	}
@@ -218,25 +257,6 @@ func (s *Incidents) containAccount(ctx context.Context, w ownerRun, target domai
 		return OwnerConfirmed, nil
 	}
 	if _, err := w.az.AccountByPrincipal(ctx, target); err != nil {
-		return OwnerUnconfirmed, err
-	}
-	footprint, err := w.az.PrincipalFootprintOrgs(ctx, target)
-	if err != nil {
-		return OwnerUnconfirmed, err
-	}
-	org, instanceCap, orgCount := classifyResetTarget(grants, footprint)
-	if instanceCap {
-		// An instance-capability target is contained host-local only (ADR O2, O3).
-		return OwnerBlocked, nil
-	}
-	if w.inc.ScopeKind == domain.IncidentScopeOrg && !slices.Contains(footprint, w.inc.OrgID) {
-		return OwnerUnconfirmed, domain.ErrNotFound
-	}
-	owning := domain.OrgID("")
-	if orgCount == 1 {
-		owning = domain.OrgID(org)
-	}
-	if _, err := authorizeIncidentOp(ctx, w.az, w.caller, owning); err != nil {
 		return OwnerUnconfirmed, err
 	}
 	if !hasAlternativeManager(target, holders) {
@@ -263,25 +283,96 @@ func (s *Incidents) containAccount(ctx context.Context, w ownerRun, target domai
 	return confirm(contained), err
 }
 
+// accountAuthority re-applies the reset reach of the account an item acts on,
+// from its footprint and grants read in this transaction, so an account whose
+// footprint changed since the incident was opened is judged as it is now (ADR
+// O2). An instance-capability account is blocked (host-local only, ADR O2, O3).
+// Otherwise the incident operation is authorized at the account's one owning
+// org, or at instance scope for a footprint of several orgs or none; a refusal
+// is an error, and ErrUnauthorized blocks the item.
+func (w ownerRun) accountAuthority(ctx context.Context, target domain.PrincipalID) (blocked bool, err error) {
+	footprint, err := w.az.PrincipalFootprintOrgs(ctx, target)
+	if err != nil {
+		return false, err
+	}
+	grants, err := w.az.GrantsForResetTarget(ctx, target)
+	if err != nil {
+		return false, err
+	}
+	org, instanceCap, orgCount := classifyResetTarget(grants, footprint)
+	if instanceCap {
+		return true, nil
+	}
+	owning := domain.OrgID("")
+	if orgCount == 1 {
+		owning = domain.OrgID(org)
+	}
+	if _, err := authorizeIncidentOp(ctx, w.az, w.caller, owning); err != nil {
+		if owning != "" && errors.Is(err, domain.ErrNotFound) {
+			// The org is the one the footprint just read in this transaction, so the
+			// masked not found is a refusal: an account incident's account that moved
+			// to an org the operator does not hold is blocked, like one across orgs.
+			err = fmt.Errorf("%w: the account's org refused the incident", domain.ErrUnauthorized)
+		}
+		return false, err
+	}
+	return false, nil
+}
+
 // ---- session.revoke and developer_credential.revoke ------------------------
 
 // sessionRevoke ends one session of the account an incident was opened on. The
 // principal is the incident's, never the item's, so a ledger row cannot name
-// another person's session.
+// another person's session. A revocation this call makes finishes as the account
+// holder's own explicit revocation does, in the same transaction: the developer
+// delegations minted from the session end, and the session event is recorded
+// under the incident's correlation. Before any session read, the account's
+// current footprint is authorized as account.contain does (accountAuthority),
+// so an account that gained another org since the incident opened is blocked
+// for an operator without the wider authority.
 func (o *incidentOwners) sessionRevoke(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
-	return o.inTx(ctx, actor, item, domain.ObjectKindSession, func(w ownerRun) (IncidentOwnerResult, error) {
+	return o.inTx(ctx, actor, item, domain.ObjectKindSession, func(ctx context.Context, w ownerRun) (IncidentOwnerResult, error) {
 		if w.inc.ScopeKind != domain.IncidentScopeAccount {
 			return OwnerUnconfirmed, domain.ErrInvalid
 		}
 		principal := domain.PrincipalID(w.inc.ScopeID)
-		if _, err := w.az.RevokeSessionForPrincipal(ctx, item.ObjectID, principal); err != nil {
+		if blocked, err := w.accountAuthority(ctx, principal); err != nil {
 			return OwnerUnconfirmed, err
+		} else if blocked {
+			return OwnerBlocked, nil
+		}
+		held, err := w.az.SessionsForPrincipal(ctx, principal)
+		if err != nil {
+			return OwnerUnconfirmed, err
+		}
+		if i := slices.IndexFunc(held, func(s authz.SessionSummary) bool { return s.ID == item.ObjectID }); i >= 0 {
+			did, err := w.az.RevokeSessionForPrincipal(ctx, item.ObjectID, principal)
+			if err != nil {
+				return OwnerUnconfirmed, err
+			}
+			if did {
+				if err := recordSessionRevocation(ctx, w.az, w.caller.Principal, held[i], w.now); err != nil {
+					return OwnerUnconfirmed, err
+				}
+			}
 		}
 		left, err := w.az.SessionsForPrincipal(ctx, principal)
 		if err != nil {
 			return OwnerUnconfirmed, err
 		}
-		return confirm(!slices.ContainsFunc(left, func(s authz.SessionSummary) bool { return s.ID == item.ObjectID })), nil
+		if slices.ContainsFunc(left, func(s authz.SessionSummary) bool { return s.ID == item.ObjectID }) {
+			return OwnerUnconfirmed, nil
+		}
+		// Gone from the principal. Gone from the instance, it admits no one; held by
+		// another principal, it is outside the item and stays live.
+		elsewhere, err := w.az.SessionExistsInInstance(ctx, item.ObjectID)
+		if err != nil {
+			return OwnerUnconfirmed, err
+		}
+		if elsewhere {
+			return OwnerUnconfirmed, domain.ErrNotFound
+		}
+		return OwnerConfirmed, nil
 	})
 }
 
@@ -292,12 +383,13 @@ func (o *incidentOwners) sessionRevoke(ctx context.Context, actor Actor, item au
 // account incident, under the incident's authority, so one outside the incident
 // is not found and stays live, and the cost does not depend on the table size.
 func (o *incidentOwners) developerRevoke(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
-	return o.inTx(ctx, actor, item, domain.ObjectKindDeveloperCred, func(w ownerRun) (IncidentOwnerResult, error) {
+	return o.inTx(ctx, actor, item, domain.ObjectKindDeveloperCred, func(ctx context.Context, w ownerRun) (IncidentOwnerResult, error) {
 		var proof authz.Proof
 		if w.scope.Project != "" {
-			p, err := w.az.Authorize(ctx, w.caller, authz.OpDeveloperCredentialRevokeProject, domain.Scope{Org: w.scope.Org, Project: w.scope.Project})
+			project := domain.Scope{Org: w.scope.Org, Project: w.scope.Project}
+			p, err := w.az.Authorize(ctx, w.caller, authz.OpDeveloperCredentialRevokeProject, project)
 			if err != nil {
-				return OwnerUnconfirmed, err
+				return OwnerUnconfirmed, refusedAtLiveScope(ctx, w.az, project, err)
 			}
 			proof = p
 		}
@@ -332,6 +424,24 @@ func (o *incidentOwners) developerRevoke(ctx context.Context, actor Actor, item 
 	})
 }
 
+// refusedAtLiveScope tells an owner's refusal from a scope that is gone. The
+// authorizer answers both with the same masked not found. A scope that still
+// resolves in this transaction was refused for want of the capability, which is
+// ErrUnauthorized, so the item is blocked; one that does not resolve stays not
+// found, and the item unknown.
+func refusedAtLiveScope(ctx context.Context, az *authz.TxAuthorizer, scope domain.Scope, err error) error {
+	if !errors.Is(err, domain.ErrNotFound) {
+		return err
+	}
+	if _, rerr := az.ResolveChain(ctx, scope); rerr != nil {
+		if errors.Is(rerr, domain.ErrNotFound) {
+			return err
+		}
+		return rerr
+	}
+	return fmt.Errorf("%w: refused at a scope that exists", domain.ErrUnauthorized)
+}
+
 // developerCredentialLive is the confirming re-read: whether a live delegation of
 // the org (and, when given, authority) has the id. It reads one row by id, so its
 // cost does not depend on how many delegations the org or the instance holds.
@@ -359,46 +469,76 @@ func developerCredentialLive(ctx context.Context, az *authz.TxAuthorizer, org do
 // halt writes the row the publish writes), so the rerun finds the rotation
 // halted. A run already past its publish is not undone: an in-flight revoke
 // finishes under the executor's own fence and the credential already delivered
-// keeps its expiry. The item is confirmed only when the rotation is halted or gone;
-// a rotation a restore holds stays open. A rotation that no longer exists answers
-// confirmed (it schedules nothing), while one whose authority this incident does
-// not select answers not found. The two answers differ, and only the operator who
-// holds the incident can tell them apart: the first is a fact about the rotation,
-// the second about the incident.
+// keeps its expiry, except that a halt landing between the executor's check and its
+// extend call still lets that one 24-hour extension through (ADR). The item is
+// confirmed only when the rotation is halted or gone; a rotation a restore holds
+// stays open. A rotation that no longer exists answers confirmed (it schedules
+// nothing), while one whose authority this incident does not select answers not
+// found (an org member restricted by privacy since the listing is confirmed only
+// when its rotation is already halted with the incident reason, by this incident
+// or an earlier one, and nothing is written; see incidentMember). The two answers
+// differ, and only the operator who holds the incident can tell them apart: the
+// first is a fact about the rotation, the second about the incident.
 func (o *incidentOwners) rotationHalt(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
-	return o.inTx(ctx, actor, item, domain.ObjectKindRotation, func(w ownerRun) (IncidentOwnerResult, error) {
+	return o.inTx(ctx, actor, item, domain.ObjectKindRotation, func(ctx context.Context, w ownerRun) (IncidentOwnerResult, error) {
 		if w.inc.ScopeKind != domain.IncidentScopeAccount && w.inc.ScopeKind != domain.IncidentScopeOrg {
 			return OwnerUnconfirmed, domain.ErrInvalid
 		}
 		if w.scope.Env == "" {
 			return OwnerUnconfirmed, domain.ErrInvalid
 		}
+		// An environment that no longer resolves took its rotations with it, so the
+		// item is settled like a missing rotation. It is resolved before the halt is
+		// authorized, so settling it records no denial. At an environment that
+		// resolves, the authorizer's masked not found is a refusal (the protected
+		// self-config org refuses the halt to every operator), so the item is blocked.
+		if _, err := w.az.ResolveChain(ctx, w.scope); errors.Is(err, domain.ErrNotFound) {
+			return w.rotationAbsent(ctx, item.ObjectID)
+		} else if err != nil {
+			return OwnerUnconfirmed, err
+		}
 		proof, err := w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationHalt, w.scope)
+		if errors.Is(err, domain.ErrNotFound) {
+			return OwnerUnconfirmed, fmt.Errorf("%w: the halt was refused at an environment that exists", domain.ErrUnauthorized)
+		}
 		if err != nil {
 			return OwnerUnconfirmed, err
 		}
 		cur, err := w.r.Rotations().Get(ctx, proof, item.ObjectID)
 		if errors.Is(err, domain.ErrNotFound) {
-			// A rotation that no longer exists schedules nothing.
-			return OwnerConfirmed, nil
+			return w.rotationAbsent(ctx, item.ObjectID)
 		}
 		if err != nil {
 			return OwnerUnconfirmed, err
 		}
 		// The recorded authority must be an account this incident selects: the
-		// incident's own, or a member of the org the incident was opened on.
+		// incident's own, or a member the org incident selects (incidentMember).
+		// A principal tied to the org only through other rows, such as a SCIM user,
+		// is not selected. The check reads no containment: the halt must not depend
+		// on whether account.contain ran first.
 		authority := domain.PrincipalID(cur.AuthorityPrincipalID)
 		if w.inc.ScopeKind == domain.IncidentScopeAccount {
 			if string(authority) != w.inc.ScopeID {
 				return OwnerUnconfirmed, domain.ErrNotFound
 			}
 		} else {
-			footprint, err := w.az.PrincipalFootprintOrgs(ctx, authority)
+			member, selected, err := incidentMember(ctx, w.az, w.inc.OrgID, authority)
 			if err != nil {
 				return OwnerUnconfirmed, err
 			}
-			if !slices.Contains(footprint, w.inc.OrgID) {
+			if !member {
 				return OwnerUnconfirmed, domain.ErrNotFound
+			}
+			if !selected {
+				// Privacy restricted the authority after the incident listed the
+				// rotation. Nothing is written: a halt already in place with the
+				// incident reason is confirmed, whether this incident's (its ledger
+				// update lost) or an earlier one's (the rotation records the reason, not
+				// the incident). Anything else is not found.
+				if cur.State != store.RotationStateHalted || cur.RawHaltReason != rotHaltIncident {
+					return OwnerUnconfirmed, domain.ErrNotFound
+				}
+				return OwnerConfirmed, nil
 			}
 		}
 		halted, err := w.r.Rotations().HaltForIncident(ctx, proof, cur.ID, rotHaltIncident, w.now)
@@ -418,4 +558,55 @@ func (o *incidentOwners) rotationHalt(ctx context.Context, actor Actor, item aut
 		}
 		return confirm(now.State == store.RotationStateHalted || now.State == store.RotationStateDisabled), nil
 	})
+}
+
+// absenceAuthorizer picks the authorization of the instance-wide existence check
+// for an object absent from its placement in org; the rotation owner and the tenant
+// owners all take this one rule (owner decision B of the #1538 review). At an org
+// that resolves the check takes the org operation (atOrg), for a responder entitled
+// there. At an org that no longer resolves no org operation can be authorized, so
+// the check takes the instance operation (atInstance) instead and nothing is
+// authorized at the org: a caller holding credential-reset at instance scope records
+// no denial, and any other caller is refused (ErrUnauthorized), which leaves the
+// item blocked.
+func absenceAuthorizer(ctx context.Context, az *authz.TxAuthorizer, org domain.OrgID, atInstance, atOrg func() (authz.Proof, error)) (func() (authz.Proof, error), error) {
+	if _, err := az.ResolveChain(ctx, domain.Scope{Org: org}); errors.Is(err, domain.ErrNotFound) {
+		return atInstance, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return atOrg, nil
+}
+
+// rotationAbsent settles a rotation the item's placement does not hold. Gone from
+// the instance, it schedules nothing and is confirmed; placed anywhere else
+// (another environment or org), it is outside the item and stays live (not found).
+// The check is authorized as absenceAuthorizer picks, under the org rotation operation, or the
+// instance one at a placement org that no longer resolves. A refusal of the org
+// operation (masked as not found) or a failed lookup leaves the item unconfirmed;
+// a refusal of the instance operation is ErrUnauthorized, which inTx reports as
+// blocked.
+func (w ownerRun) rotationAbsent(ctx context.Context, id string) (IncidentOwnerResult, error) {
+	authorize, err := absenceAuthorizer(ctx, w.az, w.scope.Org,
+		func() (authz.Proof, error) {
+			return w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationsInstance, domain.Scope{})
+		},
+		func() (authz.Proof, error) {
+			return w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationsOrg, domain.Scope{Org: w.scope.Org})
+		})
+	if err != nil {
+		return OwnerUnconfirmed, err
+	}
+	proof, err := authorize()
+	if err != nil {
+		return OwnerUnconfirmed, err
+	}
+	elsewhere, err := w.r.Rotations().ExistsInInstance(ctx, proof, id)
+	if err == nil && elsewhere {
+		err = domain.ErrNotFound
+	}
+	if err != nil {
+		return OwnerUnconfirmed, err
+	}
+	return OwnerConfirmed, nil
 }

@@ -329,6 +329,7 @@ import {
   reconcileOfflineRecords,
   redeemCliLogin,
   redeemCliReauth,
+  redeemRemotePairing,
   redeemWorkspaceHandoff,
   reencryptInstance,
   reencryptProject,
@@ -772,6 +773,7 @@ import type {
   ReconcileOfflineRecordsData,
   RedeemCliLoginData,
   RedeemCliReauthData,
+  RedeemRemotePairingData,
   RedeemWorkspaceHandoffData,
   ReencryptInstanceData,
   ReencryptProjectData,
@@ -1189,6 +1191,7 @@ import {
   zReconcileOfflineRecordsResponse,
   zRedeemCliLoginResponse,
   zRedeemCliReauthResponse,
+  zRedeemRemotePairingResponse,
   zRedeemWorkspaceHandoffResponse,
   zReencryptInstanceResponse,
   zReencryptProjectResponse,
@@ -1578,6 +1581,7 @@ export const reclassifyKeyOp: BodyOperation<ReclassifyKeyData, typeof zReclassif
 export const reconcileOfflineRecordsOp: BodyOperation<ReconcileOfflineRecordsData, typeof zReconcileOfflineRecordsResponse> = /* @__PURE__ */ new GeneratedBodyOperation(reconcileOfflineRecords, [200], zReconcileOfflineRecordsResponse);
 export const redeemCliLoginOp: BodyOperation<RedeemCliLoginData, typeof zRedeemCliLoginResponse> = /* @__PURE__ */ new GeneratedBodyOperation(redeemCliLogin, [200], zRedeemCliLoginResponse);
 export const redeemCliReauthOp: BodyOperation<RedeemCliReauthData, typeof zRedeemCliReauthResponse> = /* @__PURE__ */ new GeneratedBodyOperation(redeemCliReauth, [200], zRedeemCliReauthResponse);
+export const redeemRemotePairingOp: BodyOperation<RedeemRemotePairingData, typeof zRedeemRemotePairingResponse> = /* @__PURE__ */ new GeneratedBodyOperation(redeemRemotePairing, [201], zRedeemRemotePairingResponse);
 export const redeemWorkspaceHandoffOp: BodyOperation<RedeemWorkspaceHandoffData, typeof zRedeemWorkspaceHandoffResponse> = /* @__PURE__ */ new GeneratedBodyOperation(redeemWorkspaceHandoff, [201], zRedeemWorkspaceHandoffResponse);
 export const reencryptInstanceOp: BodyOperation<ReencryptInstanceData, typeof zReencryptInstanceResponse> = /* @__PURE__ */ new GeneratedBodyOperation(reencryptInstance, [200], zReencryptInstanceResponse);
 export const reencryptProjectOp: BodyOperation<ReencryptProjectData, typeof zReencryptProjectResponse> = /* @__PURE__ */ new GeneratedBodyOperation(reencryptProject, [200], zReencryptProjectResponse);

@@ -4,7 +4,14 @@ set -eu
 repo_root=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
 cd "$repo_root"
 
-freeze_tag=v1.0.0
+# Compare against the newest stable v1 release (v1.0.0 until a later one is
+# tagged), so fields added in a minor release freeze too.
+if ! freeze_tags=$(git for-each-ref --sort=-v:refname --format='%(refname:lstrip=2)' 'refs/tags/v1.*'); then
+	printf '%s\n' 'API freeze guard: failed to list v1 tags' >&2
+	exit 1
+fi
+freeze_tag=$(printf '%s\n' "$freeze_tags" | grep -E '^v1\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+freeze_tag=${freeze_tag:-v1.0.0}
 freeze_ref="refs/tags/$freeze_tag"
 if ! matched_ref=$(git for-each-ref --format='%(refname)' "$freeze_ref"); then
 	printf '%s\n' "API freeze guard: failed to inspect $freeze_ref" >&2

@@ -19,7 +19,11 @@ type EventType string
 // the surfaces that replace them — #47/#48/#54/#55 — under the completeness
 // invariant, which forces every newly registered operation to map here).
 const (
+	// config_rollout.authority_compat is the audited half of the DEC-05 downgrade:
+	// one per server boot while the Ed25519-only rollout authority is in effect.
+	EventConfigRolloutAuthorityCompat         EventType = "config_rollout.authority_compat"
 	EventSelfConfigMigrated                   EventType = "self_config.migrated"
+	EventTransportTLSDowngraded               EventType = "transport.tls_profile_downgraded"
 	EventSelfConfigResumed                    EventType = "self_config.resumed"
 	EventSelfConfigTargetCommitted            EventType = "self_config.target_committed"
 	EventSelfConfigRecovered                  EventType = "self_config.recovered"
@@ -69,6 +73,8 @@ const (
 	// auth.session_created records the artifact minted and the assurance it
 	// carries — the record the chokepoint will consult on every later request.
 	EventAuthSessionCreated EventType = "auth.session_created"
+	// EventAuthAdminPublicChannel is DEC-24 exception E-23.
+	EventAuthAdminPublicChannel EventType = "auth.admin_public_channel"
 	// auth.credential_authority_minted records a credential-establishment
 	// authority coming into existence AND how it was delivered, because
 	// delivery mode is the security property: a token that reached a log
@@ -166,6 +172,9 @@ const (
 	// - Recovery), naming the issuer tier and whether it ran under network
 	// (credential-reset) or local host (break-glass) authority.
 	EventAuthCredentialResetIssued EventType = "auth.credential_reset_issued"
+	// auth.instance_sessions_revoked records the local-host act that ends every
+	// human session and developer delegation on the instance (DEC-22).
+	EventAuthInstanceSessionsRevoked EventType = "auth.instance_sessions_revoked"
 	// auth.effective_window_lowered records an environment's effective
 	// reauthentication window being lowered, the count of windows it invalidated,
 	// and the principals the transition strands (reveal holders there without a
@@ -233,9 +242,18 @@ const (
 	// deletion path removing a rule whose only-list lost its last item.
 	// rule.move_widening_confirmed records the confirmed set of principals a
 	// key's folder move admitted through their rules (D9).
+	// rule.env_widening_confirmed records the confirmed set of principals an
+	// environment rename or create admitted through name-bound rules (#1447).
+	// rule.split and rule.disabled are written only by the upgrade to
+	// environment names (migration 00104): a split records the old rule id
+	// and the per-project rules replacing it; a disabled rule failed closed
+	// with a manager-facing reason.
 	EventRuleCreated               EventType = "rule.created"
 	EventRuleRevoked               EventType = "rule.revoked"
 	EventRuleMoveWideningConfirmed EventType = "rule.move_widening_confirmed"
+	EventRuleEnvWideningConfirmed  EventType = "rule.env_widening_confirmed"
+	EventRuleSplit                 EventType = "rule.split"
+	EventRuleDisabled              EventType = "rule.disabled"
 	// grant.membership_read is the membership surface's read event. It is not
 	// `audited: none`: that permit covers tenant-class bare-`read` operations,
 	// and "who can reveal production secrets" is administrative information
@@ -318,6 +336,10 @@ const (
 	// recovery.break_glass_grant records a grant issued under local host
 	// authority — the one authorization path not evaluated against a grant.
 	EventBreakGlassGrant EventType = "recovery.break_glass_grant"
+
+	// recovery.instance_step_up_changed records the DEC-24 posture changing
+	// under local host authority.
+	EventInstanceStepUpChanged EventType = "recovery.instance_step_up_changed"
 
 	// approval.* — the secret-change approval engine (#151). All tenant-trail,
 	// all SECURITY retention: who may commit a change to a sensitive scope, and
@@ -802,7 +824,6 @@ const (
 	EventRemotePairingInviteCreated EventType = "remote.pairing_invite_created"
 	EventRemotePairingInvitesListed EventType = "remote.pairing_invites_listed"
 	EventRemotePairingInviteRevoked EventType = "remote.pairing_invite_revoked"
-	EventRemotePairingStarted       EventType = "remote.pairing_started"
 	EventRemotePairingFinished      EventType = "remote.pairing_finished"
 	EventRemotePairingFailed        EventType = "remote.pairing_failed"
 	EventRemoteAdded                EventType = "remote.added"
@@ -1042,6 +1063,11 @@ var registry = map[EventType]TypeSpec{
 	EventSelfConfigMigrated: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{
 		"migration_version": {Kind: KindInt, Required: true, NonNegative: true}, "owner_instance_id": {Kind: KindString, Required: true}, "revision": {Kind: KindInt, Required: true, NonNegative: true}, "generation": {Kind: KindInt, Required: true, NonNegative: true},
 	}},
+	// A selected, or possibly unprotected, transport profile below strict (#1127).
+	EventTransportTLSDowngraded: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true, TrailTenant: true}, Schema: Schema{
+		"owner_instance_id": {Kind: KindString, Required: true}, "source": {Kind: KindString, Required: true, Enum: []string{"environment", "managed_apply"}},
+		"cause": {Kind: KindString, Required: true, Enum: []string{"profile_selected", "certificate_removed", "certificate_unproven"}},
+	}},
 	EventSelfConfigRecovered: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true, OutcomeFailure: true}, Trails: map[Trail]bool{TrailTenant: true}, Schema: Schema{"owner_instance_id": {Kind: KindString, Required: true}, "revision": {Kind: KindInt, Required: true, NonNegative: true}, "generation": {Kind: KindInt, Required: true, NonNegative: true}}},
 	EventSelfConfigStatusRead: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true, OutcomeFailure: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{
 		"owner_instance_id": {Kind: KindString, Required: true}, "revision": {Kind: KindInt, NonNegative: true}, "generation": {Kind: KindInt, NonNegative: true}, "job_id": {Kind: KindString}, "node_id": {Kind: KindString}, "error_code": {Kind: KindString, Enum: []string{"invalid_config", "incompatible_schema", "preparation_failed", "preparation_timeout", "convergence_timeout", "restored", "transport_failed", "none"}},
@@ -1115,6 +1141,9 @@ var registry = map[EventType]TypeSpec{
 			"operation":  {Kind: KindString, Required: true},
 			"formula":    {Kind: KindString, Required: true},
 			"resolution": {Kind: KindString, Required: true, Enum: []string{"resolvable", "unresolvable"}},
+			// Set when the caller holds the authority but this session owes a
+			// TOTP step-up before it may use instance-admin authority (DEC-24).
+			"reason": {Kind: KindString, Enum: []string{"instance-step-up", "admin-channel"}},
 			// Unresolvable denials only: the addressed identifiers as
 			// caller-asserted claims — no chain exists, so none is recorded.
 			"claimed_org":     {Kind: KindFreeText},
@@ -1190,6 +1219,16 @@ var registry = map[EventType]TypeSpec{
 				Enum: []string{"class-mismatch", "enrolment-required", "invalid-developer-credential"}},
 		},
 	},
+	EventAuthAdminPublicChannel: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailInstance: true},
+		Schema: Schema{
+			"session_id": {Kind: KindString, Required: true},
+			"exception":  {Kind: KindString, Required: true, Enum: []string{"E-23"}},
+		},
+	},
 	EventAuthSessionCreated: {
 		SchemaVersion: 1,
 		Retention:     RetentionSecurity,
@@ -1240,7 +1279,7 @@ var registry = map[EventType]TypeSpec{
 			// oracle the response deliberately is not. `purpose` is a claim
 			// refusal (#610): a recovery-issued authority, or an account that
 			// already holds a credential.
-			"cause": {Kind: KindString, Required: true, Enum: []string{"malformed", "unknown", "consumed", "expired", "epoch-superseded", "purpose", "linked-identity"}},
+			"cause": {Kind: KindString, Required: true, Enum: []string{"malformed", "unknown", "consumed", "expired", "epoch-superseded", "purpose", "linked-identity", "instance-step-up"}},
 		},
 	},
 	EventAuthThrottleCrossed: {
@@ -1583,6 +1622,17 @@ var registry = map[EventType]TypeSpec{
 			"threshold":   {Kind: KindString, Required: true},
 		},
 	},
+	EventAuthInstanceSessionsRevoked: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailInstance: true},
+		Schema: Schema{
+			"principals":                    {Kind: KindInt, Required: true},
+			"sessions_revoked":              {Kind: KindInt, Required: true},
+			"developer_credentials_revoked": {Kind: KindInt, Required: true},
+		},
+	},
 	EventAuthCredentialResetIssued: {
 		SchemaVersion: 1,
 		Retention:     RetentionSecurity,
@@ -1600,6 +1650,7 @@ var registry = map[EventType]TypeSpec{
 			"authority_id":     {Kind: KindString}, // success only
 			"delivery":         {Kind: KindString}, // success only
 			"sessions_revoked": {Kind: KindBool},   // success only
+			"factors_cleared":  {Kind: KindBool},   // local-host --factors only
 			"cause":            {Kind: KindString}, // failures only, by class
 		},
 	},
@@ -2076,6 +2127,11 @@ var registry = map[EventType]TypeSpec{
 			"rows_moved": {Kind: KindInt, Required: true},
 		},
 	},
+	EventConfigRolloutAuthorityCompat: {
+		SchemaVersion: 1, Retention: RetentionSecurity,
+		Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true},
+		Schema: Schema{"owner_instance_id": {Kind: KindString, Required: true}, "enrollment_id": {Kind: KindString, Required: true}},
+	},
 	EventRootEscrowVerified: {
 		SchemaVersion: 1, Retention: RetentionSecurity,
 		Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true},
@@ -2203,6 +2259,53 @@ var registry = map[EventType]TypeSpec{
 			"from_folder": {Kind: KindFreeText, Required: true},
 			"to_folder":   {Kind: KindFreeText, Required: true},
 			"principals":  {Kind: KindStringList, Required: true, MaxLen: 1000, MaxBytes: 256},
+		},
+	},
+	EventRuleEnvWideningConfirmed: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailTenant: true},
+		Schema: Schema{
+			"env_id": {Kind: KindString, Required: true},
+			// from_name is empty for a created environment, to_name for a
+			// deleted one.
+			"from_name":  {Kind: KindFreeText, Required: true},
+			"to_name":    {Kind: KindFreeText, Required: true},
+			"principals": {Kind: KindStringList, Required: true, MaxLen: 1000, MaxBytes: 256},
+		},
+	},
+	EventRuleSplit: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailTenant: true},
+		Schema: Schema{
+			"rule_id":          {Kind: KindString, Required: true},
+			"target_principal": {Kind: KindString, Required: true},
+			"capability":       {Kind: KindString, Required: true},
+			"rule_ids":         {Kind: KindStringList, Required: true, MaxLen: 1000, MaxBytes: 256},
+		},
+	},
+	EventRuleDisabled: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailTenant: true},
+		Schema: Schema{
+			"rule_id":          {Kind: KindString, Required: true},
+			"target_principal": {Kind: KindString, Required: true},
+			"capability":       {Kind: KindString, Required: true},
+			"reason":           {Kind: KindFreeText, Required: true},
+			// The environment selection the upgrade removed, so a manager can
+			// rebuild the rule: its mode, its items as "<project>/<env id>"
+			// and the names of those that still existed. Both lists keep their
+			// first 1000 entries in byte order; env_items counts every item
+			// removed, so a count above 1000 marks them truncated.
+			"env_mode":  {Kind: KindString, Required: true, Enum: []string{"all", "only"}},
+			"env_items": {Kind: KindInt, Required: true, NonNegative: true},
+			"env_ids":   {Kind: KindStringList, Required: true, MaxLen: 1000, MaxBytes: 256},
+			"env_names": {Kind: KindStringList, Required: true, MaxLen: 1000, MaxBytes: 256},
 		},
 	},
 	EventMemberInvited: {
@@ -2561,6 +2664,16 @@ var registry = map[EventType]TypeSpec{
 		},
 	},
 
+	EventInstanceStepUpChanged: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailInstance: true},
+		Schema: Schema{
+			"mode":      {Kind: KindString, Required: true, Enum: []string{"required", "compat"}},
+			"authority": {Kind: KindString, Required: true}, // local-host
+		},
+	},
 	// Break-glass grants (#55, permission-model ADR - Break-glass). Instance trail
 	// only: local host authority has no session, no tenant actor and, by the
 	// ADR's own words, no grant to be evaluated against.
@@ -3283,7 +3396,6 @@ var registry = map[EventType]TypeSpec{
 	EventRemotePairingInviteCreated: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{"invite_id": {Kind: KindString}, "exchange_id": {Kind: KindString}, "row_count": {Kind: KindInt}}},
 	EventRemotePairingInvitesListed: {SchemaVersion: 1, Retention: RetentionAccess, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{"invite_id": {Kind: KindString}, "exchange_id": {Kind: KindString}, "row_count": {Kind: KindInt}}},
 	EventRemotePairingInviteRevoked: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{"invite_id": {Kind: KindString}, "exchange_id": {Kind: KindString}, "row_count": {Kind: KindInt}}},
-	EventRemotePairingStarted:       {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{"invite_id": {Kind: KindString}, "exchange_id": {Kind: KindString}, "row_count": {Kind: KindInt}}},
 	EventRemotePairingFinished:      {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{"invite_id": {Kind: KindString}, "exchange_id": {Kind: KindString}, "row_count": {Kind: KindInt}}},
 	EventRemotePairingFailed:        {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeFailure: true}, Trails: map[Trail]bool{TrailInstance: true}, Schema: Schema{"invite_id": {Kind: KindString}, "exchange_id": {Kind: KindString}, "row_count": {Kind: KindInt}}},
 	EventRemoteCredentialMinted: {
@@ -4217,15 +4329,19 @@ func adapterLifecycleEvent(schema Schema) TypeSpec {
 // event's own chain columns already carry the tenant address; this field
 // answers "at which level was it granted", which the chain cannot.
 // ruleSchema is the common payload of the rule lifecycle events: who holds
-// what where. The Where is rendered as stable ids, never names.
+// what where. Projects and keys are stable ids; environments, which rules
+// select by name since #1447, are "name:<name>" (earlier events hold ids).
 var ruleSchema = Schema{
 	"target_principal": {Kind: KindString, Required: true},
 	"capability":       {Kind: KindString, Required: true},
-	"projects":         {Kind: KindStringList, Required: true, MaxLen: 1000, MaxBytes: 256},
-	"env_mode":         {Kind: KindString, Required: true, Enum: []string{"all", "only"}},
-	"envs":             {Kind: KindStringList, Required: true, MaxLen: 1000, MaxBytes: 256},
-	"key_mode":         {Kind: KindString, Required: true, Enum: []string{"all", "only"}},
-	"keys":             {Kind: KindStringList, Required: true, MaxLen: 1000, MaxBytes: 1024},
+	// project_mode is the project axis (#1446): "all" covers every project of
+	// the org, including later ones, and then "projects" is empty.
+	"project_mode": {Kind: KindString, Required: true, Enum: []string{"all", "only"}},
+	"projects":     {Kind: KindStringList, Required: true, MaxLen: 1000, MaxBytes: 256},
+	"env_mode":     {Kind: KindString, Required: true, Enum: []string{"all", "only"}},
+	"envs":         {Kind: KindStringList, Required: true, MaxLen: 1000, MaxBytes: 256},
+	"key_mode":     {Kind: KindString, Required: true, Enum: []string{"all", "only"}},
+	"keys":         {Kind: KindStringList, Required: true, MaxLen: 1000, MaxBytes: 1024},
 }
 
 var grantSchema = Schema{

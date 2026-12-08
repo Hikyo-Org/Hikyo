@@ -130,6 +130,7 @@ var pinnedRemoteSurface = map[string]bool{
 	"DELETE /api/v1/instance/pairing-invites/{invite}": true,
 	"POST /api/v1/auth/pairing/start":                  true,
 	"POST /api/v1/auth/pairing/finish":                 true,
+	"POST /api/v1/auth/pairing/v2/redeem":              true,
 	"POST /api/v1/instance/remotes/pair":               true,
 	"GET /api/v1/instance/directory":                   true,
 
@@ -228,6 +229,7 @@ var pinnedContractSurface = map[string]bool{
 	"DELETE /api/v1/instance/pairing-invites/{invite}": true,
 	"POST /api/v1/auth/pairing/start":                  true,
 	"POST /api/v1/auth/pairing/finish":                 true,
+	"POST /api/v1/auth/pairing/v2/redeem":              true,
 	"POST /api/v1/instance/remotes/pair":               true,
 	// First-party CLI authentication transactions and sessions; no outbound forwarding.
 	"POST /api/v1/auth/cli-login/start":                   true,
@@ -994,6 +996,9 @@ func TestDirectoryListingFieldsArePinned(t *testing.T) {
 			"orgs":          "[]apigen.DirectoryOrg", // names only, see below
 			"org_count":     "int",                   // a count of the above
 			"project_count": "int",                   // a count of the above
+			// The serving instance's proof of the pairing key over this
+			// connection (DEC-13). It says nothing about the instance.
+			"pairing_proof": "*string",
 		}},
 		{reflect.TypeOf(apigen.DirectoryOrg{}), map[string]string{
 			"name":     "string",   // an org NAME, never its id, members or settings

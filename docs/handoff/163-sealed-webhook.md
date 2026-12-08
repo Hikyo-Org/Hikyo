@@ -1,7 +1,7 @@
 # Handoff: #163 Sealed webhook synchronization protocol and adapter
 
 Issue: https://github.com/Hikyo-Org/Hikyo/issues/163 (blocked by #157, merged).
-Normative contract: [docs/spec/sealed-webhook.md](../spec/sealed-webhook.md).
+Normative contract: [docs/spec/encrypted-webhook.md](../spec/encrypted-webhook.md).
 ADR gate: declared amendment banner in
 [deployment-adapter.md](../adr/deployment-adapter.md) and declared amendment 5
 in [mvp-boundary.md](../adr/mvp-boundary.md). This handoff describes the
@@ -100,8 +100,8 @@ redirects fails the redirect case and the transport policy test.
 ## Verify
 
 ```sh
-go test ./internal/crypto/sealedhook/ ./internal/adapter/... ./internal/sealedreceiver/ \
+go test ./internal/crypto/webhookenvelope/ ./internal/adapter/... ./internal/encryptedreceiver/ \
   ./cmd/hikyo-receiver-example/ ./internal/app/ ./internal/config/ ./internal/boundary/
 HIKYO_TEST_POSTGRES_DSN=postgres://... go test ./internal/store/...
-go test -run '^$' -fuzz FuzzParseEnvelope -fuzztime 30s ./internal/crypto/sealedhook/
+go test -run '^$' -fuzz FuzzParseEnvelope -fuzztime 30s ./internal/crypto/webhookenvelope/
 ```

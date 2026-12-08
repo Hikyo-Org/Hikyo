@@ -27,6 +27,7 @@ type SelfConfigGeneration struct {
 func (c *Coordination) CurrentSelfConfigGeneration(ctx context.Context) (SelfConfigGeneration, error) {
 	var out SelfConfigGeneration
 	err := c.transaction(ctx, true, func(q *coordinationTx) error {
+		out = SelfConfigGeneration{} // a retried attempt must not inherit the last one's fields
 		var err error
 		if q.db.engine == EnginePostgres {
 			var row pggen.CoordinationSelfConfigGenerationRow
@@ -72,6 +73,22 @@ func (c *Coordination) SelfConfigSeedAttest(ctx context.Context, nodeID string, 
 		}
 		return err
 	})
+}
+
+// TLSInstallDefault is the persisted TLS install default (#1127). Only fresh
+// initialization sets "strict"; a migrated database keeps "compat".
+func (c *Coordination) TLSInstallDefault(ctx context.Context) (string, error) {
+	var out string
+	err := c.transaction(ctx, true, func(q *coordinationTx) error {
+		var err error
+		if q.db.engine == EnginePostgres {
+			out, err = pggen.New(q.db.pool).CoordinationTransportPolicy(ctx)
+		} else {
+			out, err = sqlitegen.New(q.db.sqRead).CoordinationTransportPolicy(ctx)
+		}
+		return err
+	})
+	return out, err
 }
 
 var ErrSelfConfigSeedDisagreement = errors.New("store: admitted replicas have missing, stale or different self-configuration seeds")

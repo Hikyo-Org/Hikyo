@@ -2,6 +2,7 @@ package isolation
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -80,6 +81,84 @@ func TestIncidentContainRefusesAMemberOutsideTheIncidentOrg(t *testing.T) {
 		if s := w.containmentState(t, "usr_bnd_member"); s == "contained" {
 			t.Fatal("an org A incident contained an org B member")
 		}
+		// Already contained, the member is still outside the incident: the same not
+		// found, so the answer tells nothing about its containment state.
+		execRaw(t, db, `UPDATE principals SET containment_state='contained' WHERE id='usr_bnd_member'`)
+		w.ownerRefusedNotFound(t, incResponder, inc, domain.OwnerAccountContain, domain.ObjectKindAccount, "usr_bnd_member", "org_a")
+	})
+}
+
+// seedContainMember adds an account whose grants are the given (capability, org)
+// pairs, the org NULL for an instance capability.
+func seedContainMember(t *testing.T, db *store.DB, id string, grants ...[2]string) {
+	t.Helper()
+	execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('`+id+`', 'human', `+ts+`)`)
+	execRaw(t, db, `INSERT INTO accounts (id, principal_id, username, display_name, email, email_verified_at, created_at) VALUES ('acc_`+id+`', '`+id+`', '`+id+`', 'Member', '`+id+`@example.test', `+ts+`, `+ts+`)`)
+	for i, g := range grants {
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_`+id+`_`+strconv.Itoa(i)+`', '`+id+`', '`+g[0]+`', `+g[1]+`, `+ts+`)`)
+	}
+	seedOrigins(t, db)
+}
+
+// A member of several orgs has no single owning org, so containing it takes the
+// instance's authority: an org responder working an org incident is blocked and
+// the member stays uncontained.
+func TestIncidentContainBlocksAnOrgResponderOnAMemberOfSeveralOrgs(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		seedContainMember(t, db, "usr_multi", [2]string{"read", "'org_a'"}, [2]string{"read", "'org_b'"})
+		inc := w.openOrg(t, incResponder)
+		if res := w.callOwner(t, incResponder, inc, domain.OwnerAccountContain, domain.ObjectKindAccount, "usr_multi", "org_a"); res != service.OwnerBlocked {
+			t.Errorf("an org responder containing a member of two orgs = %v, want blocked", res)
+		}
+		if s := w.containmentState(t, "usr_multi"); s == "contained" {
+			t.Error("an org responder contained a member of two orgs")
+		}
+	})
+}
+
+// An account holding an instance capability is contained host-local only (ADR O2,
+// O3): even the instance responder is blocked here, and the account stays
+// uncontained.
+func TestIncidentContainBlocksAnInstanceCapabilityAccount(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		seedContainMember(t, db, "usr_instcap", [2]string{"read", "'org_a'"}, [2]string{"instance-config", "NULL"})
+		inc := w.openOrg(t, incInstance)
+		if res := w.callOwner(t, incInstance, inc, domain.OwnerAccountContain, domain.ObjectKindAccount, "usr_instcap", "org_a"); res != service.OwnerBlocked {
+			t.Errorf("the instance responder containing an instance-capability account = %v, want blocked", res)
+		}
+		if s := w.containmentState(t, "usr_instcap"); s == "contained" {
+			t.Error("an instance-capability account was contained outside the host")
+		}
+	})
+}
+
+// account.contain ends the account's sessions and revokes its developer
+// delegations itself: run alone, without the session and delegation items, it
+// leaves neither live.
+func TestIncidentContainAloneEndsTheAccountsSessionsAndDelegations(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		sessions := func() int64 {
+			return queryInt(t, db, `SELECT COUNT(*) FROM sessions WHERE principal_id='`+string(incTarget)+`'`)
+		}
+		if sessions() == 0 || queryInt(t, db, `SELECT COUNT(*) FROM developer_credentials WHERE id='devc_it' AND revoked_at IS NULL`) != 1 {
+			t.Fatal("the world seeds no live session or delegation for the target")
+		}
+		inc := w.openAccount(t, incResponder).Incident.ID
+		if res := w.callOwner(t, incResponder, inc, domain.OwnerAccountContain, domain.ObjectKindAccount, string(incTarget), "org_a"); res != service.OwnerConfirmed {
+			t.Fatalf("contain = %v, want confirmed", res)
+		}
+		if n := sessions(); n != 0 {
+			t.Errorf("%d sessions survive account.contain run alone", n)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM developer_credentials WHERE id='devc_it' AND revoked_at IS NULL`); n != 0 {
+			t.Errorf("the account's developer delegation survives account.contain run alone")
+		}
 	})
 }
 
@@ -144,6 +223,30 @@ func TestIncidentDeveloperRevokeReadsOnlyItsOwnRow(t *testing.T) {
 		}
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM developer_credentials WHERE id='devc_unreadable' AND revoked_at IS NULL AND expires_at='not-a-time'`); n != 1 {
 			t.Errorf("another org's delegation changed")
+		}
+	})
+}
+
+// Containing an account revokes the person's delegations by their authority and
+// never reads the whole table: another person's row that no decoder can read does
+// not reach it, and stays untouched. Only SQLite can hold such a row.
+func TestIncidentAccountContainReadsOnlyItsOwnDelegations(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		if db.Engine() != store.EngineSQLite {
+			t.Skip("an undecodable timestamp needs SQLite's TEXT column")
+		}
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		inc := w.openAccount(t, incResponder).Incident.ID
+		insertDeveloperCredential(t, db, "devc_unreadable", "devp_unreadable", string(incOrgB), "org_b", "prj_b1", "env_b1", "not-a-time")
+		if res := w.callOwner(t, incResponder, inc, domain.OwnerAccountContain, domain.ObjectKindAccount, string(incTarget), "org_a"); res != service.OwnerConfirmed {
+			t.Errorf("account = %v, want confirmed", res)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM developer_credentials WHERE id='devc_it' AND revoked_at IS NOT NULL`); n != 1 {
+			t.Errorf("the contained account's delegation is still live")
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM developer_credentials WHERE id='devc_unreadable' AND revoked_at IS NULL AND expires_at='not-a-time'`); n != 1 {
+			t.Errorf("another person's delegation changed")
 		}
 	})
 }
@@ -257,6 +360,80 @@ func TestIncidentListingsSkipDisabledRotationsAndExpiredDelegations(t *testing.T
 		}
 		if strings.Contains(strings.Join(mapKeys(items), " "), "devc_expired") {
 			t.Errorf("the instance incident lists an expired delegation: %v", items)
+		}
+	})
+}
+
+// Owner decision (gone means gone from the instance): an item scoped to the
+// incident's own org that names another org's object answers not found and leaves
+// that object live, though the responder holds nothing in the other org. Deleted
+// from the instance, the same ids confirm.
+func TestIncidentOwnersKeepAnObjectOfAnotherOrgLive(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		epoch := `(SELECT credential_epoch FROM auth_instance_state WHERE id = 1)`
+		seedIncidentLeases(t, db) // lse_it_b1 is active in org_b/prj_b1/env_b1
+		execRaw(t, db, `INSERT INTO adapters (id,org_id,project_id,provider,origin,authority_principal_id,state,created_at) VALUES ('adp_xo_b','org_b','prj_b1','forgejo','https://git.example','usr_bob','active',`+ts+`)`)
+		execRaw(t, db, `INSERT INTO adapter_targets (id,org_id,project_id,environment_id,adapter_id,destination_kind,destination_owner,destination_name,destination_id,name_prefix,generation,state,sync_status,created_at) VALUES ('tgt_xo_b','org_b','prj_b1','env_b1','adp_xo_b','repository','acme','app',41,'',1,'active','converged',`+ts+`)`)
+		execRaw(t, db, `INSERT INTO principals (id, kind, class, created_at) VALUES ('mch_xo_b', 'machine', 'workload', `+ts+`)`)
+		execRaw(t, db, `INSERT INTO service_accounts (id, principal_id, org_id, project_id, name, kind, created_at, created_by) VALUES ('sa_xo_b', 'mch_xo_b', 'org_b', 'prj_b1', 'xo-sa', 'workload', `+ts+`, 'usr_itarget')`)
+		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_xo_b', 'sa_xo_b', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-xo"))+`, 'hk', 'indefinite', `+epoch+`, `+ts+`, 'usr_itarget')`)
+		execRaw(t, db, `INSERT INTO org_email_invitations (id, org_id, email, template, inviter_principal_id, account_id, token_verifier, credential_epoch, created_at, expires_at) VALUES ('ein_xo_b', 'org_b', 'xo-b@example.test', 'viewer', 'usr_irsp', NULL, `+blobLit(db, []byte("verifier-ein-xo"))+`, 0, `+ts+`, '2099-01-01T00:00:00.000000Z')`)
+		execRaw(t, db, `INSERT INTO scim_bindings(id,org_id,provider_kind,provider_id,provider_slug,provider_issuer,subject_source,connection_principal_id,created_at) VALUES ('sbn_xo_b','org_b','oidc','sbn_xo_b','sbn_xo_b','https://idp.example','externalId','mch_xo_b',`+ts+`)`)
+		execRaw(t, db, `INSERT INTO scim_credentials (id, org_id, binding_id, principal_id, verifier, credential_epoch, created_at) VALUES ('scc_xo_b','org_b','sbn_xo_b','mch_xo_b',`+blobLit(db, []byte("verifier-scc-xo"))+`, `+epoch+`, `+ts+`)`)
+		inc := w.openOrg(t, incResponder) // org A
+		items := []struct{ owner, kind, id, scope, del string }{
+			{domain.OwnerMachineCredential, domain.ObjectKindMachineCredential, "mcr_xo_b", "org_a/prj_a1", `DELETE FROM machine_credentials WHERE id='mcr_xo_b'`},
+			{domain.OwnerEmailInvitation, domain.ObjectKindEmailInvitation, "ein_xo_b", "org_a", `DELETE FROM org_email_invitations WHERE id='ein_xo_b'`},
+			{domain.OwnerSCIMCredential, domain.ObjectKindSCIMCredential, "scc_xo_b", "org_a", `DELETE FROM scim_credentials WHERE id='scc_xo_b'`},
+			{domain.OwnerLeaseRevoke, domain.ObjectKindLease, "lse_it_b1", "org_a/prj_a1/env_a1", `DELETE FROM dynamic_leases WHERE id='lse_it_b1'`},
+			{domain.OwnerAdapterTargetPause, domain.ObjectKindAdapterTarget, "tgt_xo_b", "org_a/prj_a1", `DELETE FROM adapter_targets WHERE id='tgt_xo_b'`},
+		}
+		for _, c := range items {
+			w.ownerRefusedNotFound(t, incResponder, inc, c.owner, c.kind, c.id, c.scope)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM machine_credentials WHERE id='mcr_xo_b' AND revoked_at IS NULL`); n != 1 {
+			t.Errorf("the org B machine credential was revoked")
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM org_email_invitations WHERE id='ein_xo_b'`); n != 1 {
+			t.Errorf("the org B invitation was deleted")
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM scim_credentials WHERE id='scc_xo_b' AND revoked_at IS NULL`); n != 1 {
+			t.Errorf("the org B SCIM credential was revoked")
+		}
+		if got := queryString(t, db, `SELECT state FROM dynamic_leases WHERE id='lse_it_b1'`); got != "active" {
+			t.Errorf("the org B lease changed: %s", got)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM adapter_targets WHERE id='tgt_xo_b' AND paused_at IS NULL`); n != 1 {
+			t.Errorf("the org B target was paused")
+		}
+		for _, c := range items {
+			execRaw(t, db, c.del)
+			if res := w.callOwner(t, incResponder, inc, c.owner, c.kind, c.id, c.scope); res != service.OwnerConfirmed {
+				t.Errorf("%s on %s deleted from the instance = %v, want confirmed", c.owner, c.id, res)
+			}
+		}
+	})
+}
+
+// Owner decision (gone means gone from the instance): another principal's live
+// session named on an account incident answers not found and stays live. Deleted,
+// it confirms.
+func TestIncidentSessionOwnerLeavesAnotherPrincipalsSessionLive(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		execRaw(t, db, `INSERT INTO sessions (id, principal_id, verifier, artifact, session_generation, credential_epoch, auth_method, factors, authenticated_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at, source_ip, user_agent) `+
+			`VALUES ('ses_xo_alice', '`+string(alice)+`', `+blobLit(db, []byte("verifier-xo-alice"))+`, 'cli', 1, 0, 'local', '[]', `+ts+`, `+ts+`, `+ts+`, '2099-01-01T00:00:00.000000Z', '2099-01-01T00:00:00.000000Z', '', '')`)
+		inc := w.openAccount(t, incResponder).Incident.ID // incTarget's incident
+		w.ownerRefusedNotFound(t, incResponder, inc, domain.OwnerSessionRevoke, domain.ObjectKindSession, "ses_xo_alice", "instance")
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM sessions WHERE id='ses_xo_alice'`); n != 1 {
+			t.Fatalf("another principal's session was revoked")
+		}
+		execRaw(t, db, `DELETE FROM sessions WHERE id='ses_xo_alice'`)
+		if res := w.callOwner(t, incResponder, inc, domain.OwnerSessionRevoke, domain.ObjectKindSession, "ses_xo_alice", "instance"); res != service.OwnerConfirmed {
+			t.Errorf("a session gone from the instance = %v, want confirmed", res)
 		}
 	})
 }

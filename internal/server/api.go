@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/deliverytarget"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/localsocket"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/scimproto"
 	"github.com/Hikyo-Org/hikyo/internal/securitystatus"
@@ -268,6 +270,15 @@ type API struct {
 	// Empty means none: proxy trust is explicit configuration, never
 	// inferred, because an unauthenticated header is not evidence.
 	TrustedProxies []*net.IPNet
+	// RefusePublicAdmin withholds instance authority from requests that are not
+	// local host access (DEC-24, exception E-23).
+	RefusePublicAdmin bool
+	// LoopbackIsHost additionally counts direct loopback TCP as host access.
+	LoopbackIsHost bool
+}
+
+func (a *API) adminChannel() localsocket.Policy {
+	return localsocket.Policy{LoopbackIsHost: a.LoopbackIsHost, Refuse: a.RefusePublicAdmin}
 }
 
 type OperationalRetentionHealthService interface {
@@ -415,6 +426,12 @@ func (a *API) Whoami(ctx context.Context, _ apigen.WhoamiRequestObject) (apigen.
 			InstanceOperator:    id.InstanceOperator,
 			DeliveryReportGrant: unheldGrantReachOf(id.DeliveryReportGrant),
 		},
+	}
+	if id.InstanceAuthorityWithheld != "" {
+		resp.InstanceAuthorityWithheld = &id.InstanceAuthorityWithheld
+	}
+	if id.InstanceStepUpPasskey {
+		resp.InstanceStepUpPasskey = &id.InstanceStepUpPasskey
 	}
 	// Surface the enrolment gate so the SPA renders it (#760); absent otherwise.
 	if id.EnrolmentRequired {
@@ -759,6 +776,7 @@ func (a *API) wireContext(next http.Handler) http.Handler {
 			// issued to; nothing else reads it.
 			RequestOrigin: r.Header.Get("Origin"),
 		})
+		ctx = localsocket.Classify(ctx, r, a.trusted, a.adminChannel())
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -805,17 +823,11 @@ func (a *API) sourceIP(r *http.Request) string {
 }
 
 // trusted reports whether an address is a configured proxy.
-func (a *API) trusted(addr string) bool {
+func (a *API) trusted(addr string) bool { return containsAddr(a.TrustedProxies, addr) }
+
+func containsAddr(networks []*net.IPNet, addr string) bool {
 	ip := net.ParseIP(addr)
-	if ip == nil {
-		return false
-	}
-	for _, cidr := range a.TrustedProxies {
-		if cidr.Contains(ip) {
-			return true
-		}
-	}
-	return false
+	return ip != nil && slices.ContainsFunc(networks, func(n *net.IPNet) bool { return n.Contains(ip) })
 }
 
 // extractBearer moves the presented artifact into the request context. It
@@ -827,6 +839,9 @@ func (a *API) extractBearer(next http.Handler) http.Handler {
 		if value, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 			headerVal = strings.TrimSpace(value)
 		}
+		if r.URL.Path == pairingRedeemRoute {
+			r = r.WithContext(context.WithValue(r.Context(), pairingChannelContextKey{}, channelBinding(r)))
+		}
 		if value, ok := strings.CutPrefix(r.Header.Get("Authorization"), "DPoP "); ok {
 			if r.Method != http.MethodGet || r.URL.Path != "/api/v1/instance/directory" || len(r.Header.Values("Authorization")) != 1 || len(r.Header.Values("DPoP")) != 1 || strings.TrimSpace(r.Header.Get("DPoP")) == "" {
 				audit.NoteRefusal(r.Context(), audit.RefusalProof)
@@ -836,7 +851,7 @@ func (a *API) extractBearer(next http.Handler) http.Handler {
 				return
 			}
 			headerVal = strings.TrimSpace(value)
-			r = r.WithContext(context.WithValue(r.Context(), pairingProofContextKey{}, r.Header.Get("DPoP")))
+			r = r.WithContext(context.WithValue(r.Context(), pairingProofContextKey{}, &service.PairedRequest{Proof: r.Header.Get("DPoP"), Binding: channelBinding(r)}))
 		}
 		var cookieVal string
 		if c, err := r.Cookie(browserSessionCookie); err == nil {

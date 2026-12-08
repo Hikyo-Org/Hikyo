@@ -36,6 +36,8 @@ type Denial struct {
 	Trail audit.Trail
 	Scope domain.Scope
 	Event audit.Event
+	// Recorded runs once the event is durable; nil for most.
+	Recorded func()
 }
 
 // AttributeDenials names the OBJECT every denial captured from here on
@@ -82,6 +84,16 @@ const (
 	resolutionResolvable   = "resolvable"
 	resolutionUnresolvable = "unresolvable"
 )
+
+// captureStepUpDenial is captureDenial for authority withheld pending a step-up or a trusted channel
+// step-up (DEC-24), so the trail tells it apart from a missing grant.
+func (a *TxAuthorizer) captureStepUpDenial(ctx context.Context, principal domain.PrincipalID, op Operation, spec authorizationSpec, resolvedChain domain.Scope, reason string) {
+	before := len(a.denials)
+	a.captureDenial(ctx, principal, op, spec, resolutionResolvable, resolvedChain, domain.Scope{})
+	if len(a.denials) > before {
+		a.denials[len(a.denials)-1].Event.Payload["reason"] = reason
+	}
+}
 
 // captureDenial records one denial. resolvedChain is the truthful chain for
 // resolvable denials (tenant trail — org A's audit-read holders see org A

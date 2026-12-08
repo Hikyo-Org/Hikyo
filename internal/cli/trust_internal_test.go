@@ -23,7 +23,7 @@ func TestPinnedClientReplacesPKIVerificationWithExactLeafIdentity(t *testing.T) 
 	}))
 	t.Cleanup(server.Close)
 
-	pin, err := inspectTLSIdentity(t.Context(), server.URL, 10*time.Second, TLSModeSPKI)
+	pin, err := inspectTLSIdentity(t.Context(), server.URL, 10*time.Second, TLSModeSPKI, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestTLSIdentityInspectionBoundsStalledTLSHandshake(t *testing.T) {
 		}
 	}()
 	started := time.Now()
-	_, err = inspectTLSIdentity(t.Context(), "https://"+listener.Addr().String(), 50*time.Millisecond, TLSModeSPKI)
+	_, err = inspectTLSIdentity(t.Context(), "https://"+listener.Addr().String(), 50*time.Millisecond, TLSModeSPKI, "")
 	if err == nil {
 		t.Fatal("stalled TLS handshake succeeded")
 	}

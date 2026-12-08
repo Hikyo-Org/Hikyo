@@ -1,19 +1,14 @@
 package isolation
 
 import (
-	"database/sql"
 	"errors"
 	"testing"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/authn"
-	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
-	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 )
 
 // countedAuthorizeOp is countedAuthorize for any operation and a full caller
@@ -21,29 +16,13 @@ import (
 func countedAuthorizeOp(t *testing.T, db *store.DB, caller authz.Identity, op authz.Operation, scope domain.Scope) (int, error) {
 	t.Helper()
 	ctx := t.Context()
-	count := 0
 	tok := authz.NewTxToken()
 	defer tok.Invalidate()
-	var r *authn.Resolver
-	if db.Engine() == store.EnginePostgres {
-		pgtx, err := db.PG().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = pgtx.Rollback(ctx) }()
-		var dbtx pggen.DBTX = countingPGTx{tx: pgtx, n: &count}
-		r = authn.NewPG(dbtx)
-	} else {
-		sqtx, err := db.SQLiteRead().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = sqtx.Rollback() }()
-		var dbtx sqlitegen.DBTX = countingSqliteTx{tx: sqtx, n: &count}
-		r = authn.NewSQLite(dbtx)
-	}
-	_, err := authz.NewTxAuthorizer(r, tok).Authorize(ctx, caller, op, scope)
-	return count, err
+	var err error
+	n := countedResolver(t, ctx, db, func(r *authn.Resolver) {
+		_, err = authz.NewTxAuthorizer(r, tok).Authorize(ctx, caller, op, scope)
+	})
+	return n, err
 }
 
 // The owner lists masked and deletes their own personal values whatever their

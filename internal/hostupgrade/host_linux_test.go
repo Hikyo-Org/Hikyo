@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/config"
 )
 
 func rootTestHost(t *testing.T) *Host {
@@ -536,5 +538,60 @@ func TestLinuxPruneCandidatesRemovesStagedBinaries(t *testing.T) {
 	}
 	if len(entries) != 2 || entries[0].Name() != "hikyo-operator-notes" || entries[1].Name() != "unrelated" {
 		t.Fatalf("candidates after prune: %v", entries)
+	}
+}
+
+// The operator's revocation policy in hikyo.env applies on every start. runtime.env, which the
+// unit loads after hikyo.env, never carries it, and an operator command ignores a stale copy
+// there, so a later edit of hikyo.env is never overridden by what ConfigureRuntime saw.
+func TestLinuxRuntimeEnvironmentNeverPinsTheUpgradePolicy(t *testing.T) {
+	h := rootTestHost(t)
+	h.env = map[string]string{"HIKYO_UPGRADE_REVOCATION_CHECK": "off", "HIKYO_UPGRADE_REVOCATION_URL": "https://old.invalid/list"}
+	var children [][]string
+	h.run = func(_ context.Context, c command) ([]byte, error) {
+		if c.path != "/usr/bin/systemctl" {
+			children = append(children, c.env)
+		}
+		return nil, nil
+	}
+	bundle := filepath.Join(h.config.PublicDirectory, "bundle")
+	if err := h.ConfigureRuntime(t.Context(), RuntimeEvidence{BundleDirectory: bundle, OperatorPublicKey: filepath.Join(h.config.PublicDirectory, "operator.pub")}); err != nil {
+		t.Fatal(err)
+	}
+	runtimeFile := filepath.Join(h.config.StateDirectory, "runtime.env")
+	raw, err := os.ReadFile(runtimeFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, err := ParseEnvironmentFile(raw)
+	if err != nil || written["HIKYO_UPGRADE_BUNDLE"] != bundle {
+		t.Fatalf("runtime.env lost its evidence: %q %v", raw, err)
+	}
+	for _, key := range config.UpgradePolicyVariables {
+		if _, present := written[key]; present {
+			t.Fatalf("runtime.env pins %s, which would override a later hikyo.env edit: %q", key, raw)
+		}
+	}
+	// A runtime.env an earlier build wrote with the policy in it must not override hikyo.env either.
+	if err := os.WriteFile(runtimeFile, append(raw, "HIKYO_UPGRADE_REVOCATION_CHECK=off\nHIKYO_UPGRADE_REVOCATION_URL=https://old.invalid/list\n"...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h.env = map[string]string{"HIKYO_UPGRADE_REVOCATION_URL": "https://new.invalid/list"}
+	if err := h.runOperator(t.Context(), []string{"status"}, nil, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if len(children) != 1 {
+		t.Fatalf("one operator child expected, got %d", len(children))
+	}
+	got := map[string]string{}
+	for _, entry := range children[0] {
+		key, value, _ := strings.Cut(entry, "=")
+		got[key] = value
+	}
+	if got["HIKYO_UPGRADE_BUNDLE"] != bundle || got["HIKYO_UPGRADE_REVOCATION_URL"] != "https://new.invalid/list" {
+		t.Fatalf("the operator child must get runtime.env's evidence and hikyo.env's current policy: %v", children[0])
+	}
+	if _, present := got["HIKYO_UPGRADE_REVOCATION_CHECK"]; present {
+		t.Fatalf("a policy key removed from hikyo.env came back from runtime.env: %v", children[0])
 	}
 }

@@ -98,8 +98,18 @@ var SpecYAML []byte
 // It also adds, to a scheduled rotation, the fixed-word `halt_reason`, its
 // `last_run` and the `owed_drop_runs` counts (#148).
 // Revision 21 adds the server-side "Who can...?" resolver, rule.resolve (#1474).
-// Revision 22 adds the incident ledger routes: open, show, list items, resume,
-// attest and close (#1039).
+// Revision 21 also adds member access rules over all projects (#1446): the
+// `project_mode` of a rule's `where`. A create with `project_mode` `all` lists
+// exactly the organisation's current projects (owner decision R2).
+// Revision 22 adds pairing protocol v2: the single-request redemption of an
+// invitation and the response proof of a paired directory answer (#1130).
+// Revision 22 also binds a rule's environment selectors by name (#1447): the
+// `names` of a rule's environment axis, a rule's `fault`, the
+// `confirm_widening` of an environment create, clone and rename, and the
+// environment DELETE's `confirm_widening` query parameter with its 400 for a
+// malformed one.
+// Revision 22 also adds the incident ledger routes: open, show, list items,
+// resume, attest and close (#1039).
 const Revision = 22
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1

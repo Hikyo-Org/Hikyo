@@ -758,7 +758,7 @@ func (s *SSH) writeProfile(ctx context.Context, actor Actor, scope domain.Scope,
 			}
 			kept = current.Requesters
 		}
-		if err := checkNamedPrincipals(ctx, az, caller.Principal, scope.Org, write.Requesters, kept); err != nil {
+		if err := checkNamedPrincipals(ctx, az, caller, scope.Org, write.Requesters, kept); err != nil {
 			return SSHProfileView{}, err
 		}
 		if _, err := r.SSH().GetCA(ctx, proof, write.CAID); err != nil {
@@ -1177,7 +1177,7 @@ func (s *SSH) RevokeCertificate(ctx context.Context, actor Actor, scope domain.S
 			return SSHCertificateView{}, err
 		}
 		if cert.RequesterPrincipalID != string(caller.Principal) {
-			grants, err := az.GrantRowsForPrincipal(ctx, caller.Principal)
+			grants, err := az.CallerGrantRows(ctx, caller)
 			if err != nil {
 				return SSHCertificateView{}, err
 			}

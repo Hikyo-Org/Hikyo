@@ -50,21 +50,18 @@ else
 			select_class compose
 			;;
 		esac
-		# desktop/ is its own module, built and tested only by the desktop job. It
-		# compiles these root packages (check-desktop-deps.sh fails when one is missing
-		# from this list; it does not detect stale extras) and derives its refusal list from api/openapi.yaml.
-		case "$path" in
-		desktop/* | api/openapi.yaml | api/*.go | internal/audit/* | internal/clientauth/* | internal/clienterr/* | internal/clienttrust/* | internal/crypto/* | internal/delivery/* | internal/domain/* | internal/filedurability/* | internal/freetext/* | internal/jsonwire/* | internal/operation/* | internal/securefile/* | internal/tlspolicy/*)
-			select_class desktop
-			;;
-		esac
 		case "$path" in
 		cmd/hikyo/main.go | cmd/hikyo/rootkey_stage.go | internal/crypto/rootkey_stage.go | internal/crypto/rootkey_stage_test.go | internal/securefile/atomic.go | internal/securefile/atomic_test.go)
 			select_class chart-runtime
 			;;
 		esac
 		case "$path" in
-		# Only the desktop job builds this nested module; the root Go lanes cannot.
+		# No root lane builds the nested module, but its pins reach the released
+		# desktop app, so the queue still checks them against their origins.
+		desktop/go.mod | desktop/go.sum)
+			select_class module-pins
+			;;
+		# Only the nightly-desktop workflow builds this nested module; no root lane can.
 		desktop/*)
 			;;
 		.github/workflows/*)
@@ -130,7 +127,7 @@ else
 		scripts/ci/check_gitops_kind.py | scripts/deploy/* | install/gitops/*)
 			select_class gitops
 			;;
-		scripts/ci/chart-kind.sh | scripts/ci/chart-network-policy.sh | scripts/ci/chartfixture/* | scripts/ci/networkpolicyfixture/* | internal/isolation/network_policy_cleanup_test.go)
+		scripts/ci/chart-kind.sh | scripts/ci/chart-network-policy.sh | scripts/ci/chartfixture/* | scripts/ci/hybridget/* | scripts/ci/networkpolicyfixture/* | internal/isolation/network_policy_cleanup_test.go)
 			select_class chart-kind-script
 			;;
 		chart/*)
