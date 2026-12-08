@@ -80,6 +80,10 @@ var supplyChainSampleSources = map[string]bool{
 	"scripts/release/stable-ceremony_test.sh": true,
 }
 
+// check-cache-policy_test.sh only greps verify-docs.sh; the job never runs it, so
+// the files its own steps run and read are not inputs. It stays one itself.
+var supplyChainTextOnly = map[string]bool{"scripts/ci/verify-docs.sh": true}
+
 // The root documents and LICENSE are read by check-oss-policy.sh, which the
 // docs job also runs on every docs plan (ci.yml, verify-docs.sh). Selecting
 // supply-chain-checks for them would end the docs-only merge-group fast path
@@ -88,7 +92,7 @@ var supplyChainSampleSources = map[string]bool{
 var supplyChainCoveredByDocsJob = map[string]bool{
 	"README.md": true, "CONTRIBUTING.md": true, "GOVERNANCE.md": true, "SECURITY.md": true,
 	"SUPPORT.md": true, "TRADEMARK.md": true, "LICENSE": true,
-	// check-oss-policy_test.sh copies these; verify-docs.sh runs that test.
+	// check-oss-policy.sh and its test read these; verify-docs.sh runs both.
 	"docs/adr/oss-mechanics.md": true, "docs/adr/system-architecture.md": true,
 	"docs/site/public/.well-known/security.txt":        true,
 	"docs/site/src/content/docs/docs/installation.mdx": true, "docs/site/src/content/docs/docs/meta.json": true,
@@ -331,7 +335,7 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 		p := queue[0]
 		queue = queue[1:]
 		for _, code := range supplyChainFilesOf(r, p) {
-			if !isCode(code) {
+			if !isCode(code) || supplyChainTextOnly[code] {
 				continue
 			}
 			for _, token := range supplyChainToken.FindAllString(r.files[code], -1) {

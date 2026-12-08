@@ -440,3 +440,22 @@ func TestSupplyChainDerivationResolvesPythonSelfDirReferences(t *testing.T) {
 		t.Errorf("an unresolvable Python reference must fail naming file and path, got %v", err)
 	}
 }
+
+// verify-docs.sh is only grepped by check-cache-policy_test.sh, never run by the
+// job, so the scripts its own steps run must not widen the trigger.
+func TestSupplyChainTextOnlySourcesDoNotWidenTheTrigger(t *testing.T) {
+	root, _, _, inputs := supplyChainDerived(t)
+	if _, ok := inputs["scripts/ci/verify-docs.sh"]; !ok {
+		t.Error("verify-docs.sh is grepped by a fixture and must stay an input")
+	}
+	for _, page := range []string{"scripts/ci/check-docs-live_test.sh", "scripts/ci/check-doc-status.mjs", "scripts/ci/merge-security-feed_test.sh", "scripts/ci/check-security-feed-freshness_test.sh"} {
+		if origin, ok := inputs[page]; ok {
+			t.Errorf("%s became an input through %s", page, origin)
+		}
+		for _, entry := range readSupplyChainList(t, root) {
+			if entry == page {
+				t.Errorf("%s has a list entry, so a docs-only change would run the fixtures", page)
+			}
+		}
+	}
+}
