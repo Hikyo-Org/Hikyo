@@ -265,8 +265,9 @@ fourth (the headroom delete, below), which is what makes survival independent of
      stderr, never a failure.
    * **Where it runs.** `actions: write` never sits in a job that builds, tests or runs PR code (a security
      review finding on the first version, which put the step in the seed jobs next to `go run` and `go test`).
-     The only repository files a write-capable job runs are `scripts/ci/export-runner-cache-abi.sh` and
-     `scripts/ci/cache-prune.sh`, from its checkout of trusted main.
+     The only repository files a headroom job runs are `scripts/ci/export-runner-cache-abi.sh` and
+     `scripts/ci/cache-prune.sh`, from its checkout of trusted main. (Other write-capable jobs, such as the
+     `ci-queue-gate.yml` dispatcher running `scripts/ci/pr-gate`, run their own code from trusted main.)
      The race and lint seed workflows each get a `headroom` job before `seed` (`needs: headroom`):
      `contents: read` plus `actions: write`, a checkout of the immutable main commit without
      credentials, the runner ABI step and the script, nothing else; `seed` keeps the read-only token and
@@ -274,8 +275,9 @@ fourth (the headroom delete, below), which is what makes survival independent of
      waits on its success. It makes one script call: for the race,
      feedback and module lanes together (race; two calls would each judge their own save against room the
      other still needs, and overshoot together by up to the smaller one), or for the lint driver lane (lint, with
-     `HEADROOM_SKIP_KEY` set to the exact key the seed is about to look up: on an exact main hit no save follows, so the
-     script frees no extra room for it; it still deletes the superseded and idle entries, as the hourly prune does). The lint seed saves under the generation (ISO week) its headroom job selected and
+     `HEADROOM_SKIP_KEY` set to the exact key the seed is about to look up: on an exact main hit the script frees no extra room
+     for a save. No save follows only if the seed's later lookup hits too: an eviction between the listing and that
+     lookup makes it miss, and the seed then saves without reserved room; it still deletes the superseded and idle entries, as the hourly prune does). The lint seed saves under the generation (ISO week) its headroom job selected and
      published as a job output; it computes its own only when that output is empty, so a week rollover between the
      two jobs cannot split them, and an empty output never fails or skips the seed. The weekly `ci-main`
      writers are jobs of `ci.yml`, which runs pull-request code, so none of them can hold the token;
