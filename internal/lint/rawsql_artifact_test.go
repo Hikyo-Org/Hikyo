@@ -8,7 +8,7 @@ import (
 )
 
 func TestArtifactDisposableDatabaseProtocolsRejectDrift(t *testing.T) {
-	root := repoRoot(t)
+	root := moduleRoot()
 	filename := filepath.Join(root, "scripts/security/artifact-harness/runtime.go")
 	raw, err := os.ReadFile(filename)
 	if err != nil {

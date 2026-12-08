@@ -30,7 +30,7 @@ func TestUpdateReviewedPins(t *testing.T) {
 	if reviewedPinsError != nil {
 		t.Fatal(reviewedPinsError)
 	}
-	root := repoRoot(t)
+	root := moduleRoot()
 	inventory, err := cloneReviewedPins(reviewedPins)
 	if err != nil {
 		t.Fatal(err)
