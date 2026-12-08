@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
@@ -421,7 +420,7 @@ func (r scimRepo) Binding(ctx context.Context, p authz.Proof, id string) (SCIMBi
 	row, err := r.pg.GetSCIMBinding(ctx, pggen.GetSCIMBindingParams{
 		ChainOrgID: string(chain.Org), ID: id,
 	})
-	if noRows(err) {
+	if isNoRows(err) {
 		return SCIMBinding{}, ErrNotFound
 	}
 	if err != nil {
@@ -567,7 +566,7 @@ func (r scimRepo) Mapping(ctx context.Context, p authz.Proof, id string) (SCIMMa
 	row, err := r.pg.GetSCIMMapping(ctx, pggen.GetSCIMMappingParams{
 		ChainOrgID: string(chain.Org), ID: id,
 	})
-	if noRows(err) {
+	if isNoRows(err) {
 		return SCIMMapping{}, ErrNotFound
 	}
 	if err != nil {
@@ -1504,7 +1503,7 @@ func (r scimRepo) Credential(ctx context.Context, p authz.Proof, bindingID, id s
 	row, err := r.pg.GetSCIMCredential(ctx, pggen.GetSCIMCredentialParams{
 		OrgID: string(chain.Org), BindingID: bindingID, ID: id,
 	})
-	if noRows(err) {
+	if isNoRows(err) {
 		return SCIMCredential{}, ErrNotFound
 	}
 	if err != nil {
@@ -1533,7 +1532,7 @@ func (r scimRepo) CredentialInOrg(ctx context.Context, p authz.Proof, id string)
 		return sqliteCredential(sqlitegen.GetSCIMCredentialRow(row))
 	}
 	row, err := r.pg.GetSCIMCredentialInOrg(ctx, pggen.GetSCIMCredentialInOrgParams(arg))
-	if noRows(err) {
+	if isNoRows(err) {
 		return SCIMCredential{}, ErrNotFound
 	}
 	if err != nil {
@@ -1717,8 +1716,6 @@ func boolInt(b bool) int64 {
 	return 0
 }
 
-func noRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
-
 func sqliteBinding(row sqlitegen.ScimBinding) (SCIMBinding, error) {
 	created, err := parseTime("scim_binding", row.ID, row.CreatedAt)
 	if err != nil {
@@ -1824,7 +1821,7 @@ func sqliteUserOrNotFound(row sqlitegen.ScimUser, err error) (SCIMUser, error) {
 }
 
 func pgUserOrNotFound(row pggen.ScimUser, err error) (SCIMUser, error) {
-	if noRows(err) {
+	if isNoRows(err) {
 		return SCIMUser{}, ErrNotFound
 	}
 	if err != nil {
@@ -1869,7 +1866,7 @@ func sqliteGroupOrNotFound(row sqlitegen.ScimGroup, err error) (SCIMGroup, error
 }
 
 func pgGroupOrNotFound(row pggen.ScimGroup, err error) (SCIMGroup, error) {
-	if noRows(err) {
+	if isNoRows(err) {
 		return SCIMGroup{}, ErrNotFound
 	}
 	if err != nil {

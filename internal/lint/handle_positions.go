@@ -132,7 +132,6 @@ var driverFiles = map[string]bool{
 	"internal/store/upgrade/schema_postgres.go":                  true, // canonical catalog scope on the reserved migration/admission connection; no pool access
 	"internal/store/upgrade/scratch_reset.go":                    true,
 	"internal/store/upgrade/storage.go":                          true,
-	"internal/store/upgrade_source.go":                           true,
 	"internal/upgradegate/gate_test.go":                          true,
 
 	// Harness test files of the vet driver's in-package test variants, reviewed one by one (#1488).

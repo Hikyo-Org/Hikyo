@@ -25,13 +25,14 @@ import (
 // arrays of pending-change version ids, marshalled here and never trusted as a
 // chain value.
 
-func marshalIDs(ids []string) (string, error) {
+// marshalStrings stores a nil list as [], never null.
+func marshalStrings(ids []string) (string, error) {
 	if ids == nil {
 		ids = []string{}
 	}
 	b, err := json.Marshal(ids, jsonwire.Stable)
 	if err != nil {
-		return "", fmt.Errorf("store: encode approval version ids: %w", err)
+		return "", fmt.Errorf("store: encode string list: %w", err)
 	}
 	return string(b), nil
 }
@@ -326,15 +327,15 @@ func (r sqliteApprovals) InsertRequest(ctx context.Context, p authz.Proof, reque
 	if err != nil {
 		return err
 	}
-	versionIDs, err := marshalIDs(request.VersionIDs)
+	versionIDs, err := marshalStrings(request.VersionIDs)
 	if err != nil {
 		return err
 	}
-	closedIDs, err := marshalIDs(request.ClosedVersionIDs)
+	closedIDs, err := marshalStrings(request.ClosedVersionIDs)
 	if err != nil {
 		return err
 	}
-	keyIDs, err := marshalIDs(request.KeyIDs)
+	keyIDs, err := marshalStrings(request.KeyIDs)
 	if err != nil {
 		return err
 	}
@@ -795,15 +796,15 @@ func (r pgApprovals) InsertRequest(ctx context.Context, p authz.Proof, request N
 	if err != nil {
 		return err
 	}
-	versionIDs, err := marshalIDs(request.VersionIDs)
+	versionIDs, err := marshalStrings(request.VersionIDs)
 	if err != nil {
 		return err
 	}
-	closedIDs, err := marshalIDs(request.ClosedVersionIDs)
+	closedIDs, err := marshalStrings(request.ClosedVersionIDs)
 	if err != nil {
 		return err
 	}
-	keyIDs, err := marshalIDs(request.KeyIDs)
+	keyIDs, err := marshalStrings(request.KeyIDs)
 	if err != nil {
 		return err
 	}
