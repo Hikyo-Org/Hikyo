@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -571,12 +572,24 @@ func (a *countingAPI) write(ctx context.Context, method, path string, payload, r
 	return a.inner.write(ctx, method, path, payload, result)
 }
 
-// attempt3PassRequests is the dearest attempt-3 pass on dev, the one that edits ci.yml
-// (TestDevAttempt3CIEditPassCostIsPinnedForTheSizing); attempt3PlainPassRequests is the same pass without that edit.
+// The attempt-3 pass is base + 2k: k is the number of changed devPolicyPaths files, k <= len(devPolicyPaths),
+// because devPolicyRefusal reads each one at main and at head. When ci.yml is among them
+// supplyChainRefusal also reads it at base and head (2 more). Every figure is counted by the tests below.
+// attempt3PlainPassRequests is k = 0; attempt3PassRequests is k = 1 (ci.yml only); attempt3PolicyFilesPassRequests
+// is k = 4 (ci.yml, ci-dev.yml, ci-job-registry.json, plan-merge-group.sh); attempt3WorstPassRequests is
+// k = attempt3PolicyFileCount, every devPolicyPaths file changed: the figure the hourly sizing pins for the plain pass.
 const (
-	attempt3PassRequests      = 100
-	attempt3PlainPassRequests = 96
+	attempt3PlainPassRequests       = 96
+	attempt3PassRequests            = 100
+	attempt3PerPolicyFileRequests   = 2
+	attempt3CIFileExtraRequests     = 2 // ci.yml among the changed files: supplyChainRefusal reads it at base and head
+	attempt3PolicyFilesPassRequests = 106
+	attempt3PolicyFileCount         = 11
+	attempt3WorstPassRequests       = 120
 )
+
+// attempt3FourPolicyFiles is the k = 4 overlay a reviewer probed.
+var attempt3FourPolicyFiles = []string{".github/workflows/ci.yml", ".github/workflows/ci-dev.yml", "scripts/ci/ci-job-registry.json", "scripts/ci/plan-merge-group.sh"}
 
 // The worst pass a final-attempt bypass can spend: the confirmation never catches up. The dearest one also
 // edits ci.yml with the supply-chain-checks block unchanged, which adds 4 reads (devPolicyRefusal at main and head,
@@ -612,6 +625,37 @@ func TestDevAttempt3CIEditPassCostIsPinnedForTheSizing(t *testing.T) {
 	}
 }
 
+// The attempt-3 cost follows the number of changed policy files: base + 2k. The worst fixture is built FROM
+// devPolicyPaths, so adding an entry moves the measured figure and breaks the pin until the sizing is redone.
+func TestDevAttempt3PolicyFilePassCostIsPinnedForTheSizing(t *testing.T) {
+	if got := len(devPolicyPaths); got != attempt3PolicyFileCount {
+		t.Fatalf("devPolicyPaths has %d entries, the worst-case pin was measured at %d: re-measure, then update attempt3WorstPassRequests, the hourly sizing and docs/development/ci.md", got, attempt3PolicyFileCount)
+	}
+	for _, tc := range []struct {
+		name  string
+		paths []string
+		want  int64
+	}{
+		{"k=4", attempt3FourPolicyFiles, attempt3PolicyFilesPassRequests},
+		{"k=max", sortedDevPolicyPaths(), attempt3WorstPassRequests},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if formula := int64(attempt3PlainPassRequests + attempt3CIFileExtraRequests + attempt3PerPolicyFileRequests*len(tc.paths)); tc.want != formula {
+				t.Fatalf("the pin %d is not base + 2k = %d for k = %d", tc.want, formula, len(tc.paths))
+			}
+			attempt3Env(t)
+			f := newDevFixture(t)
+			f.c.repo = f.pr.Base.Repo
+			f.c.repo.DefaultBranch = "main"
+			editPolicyFilesKeepingTheSupplyChainJob(f, tc.paths)
+			reads, writes := attempt3Pass(t, f)
+			if got := reads + writes; got != tc.want {
+				t.Fatalf("a pass changing %d policy files spends %d requests (%d reads, %d writes), the sizing pins %d", len(tc.paths), got, reads, writes, tc.want)
+			}
+		})
+	}
+}
+
 func attempt3Env(t *testing.T) {
 	t.Helper()
 	t.Setenv("GITHUB_REF", "refs/heads/main")
@@ -621,12 +665,36 @@ func attempt3Env(t *testing.T) {
 
 // editCIKeepingTheSupplyChainJob makes the PR change .github/workflows/ci.yml outside the job block.
 func editCIKeepingTheSupplyChainJob(f *queueFixture) {
+	editPolicyFilesKeepingTheSupplyChainJob(f, []string{".github/workflows/ci.yml"})
+}
+
+// sortedDevPolicyPaths is every devPolicyPaths entry in a stable order, so a fixture built from it follows the list.
+func sortedDevPolicyPaths() []string {
+	paths := make([]string, 0, len(devPolicyPaths))
+	for path := range devPolicyPaths {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+// editPolicyFilesKeepingTheSupplyChainJob makes the PR change the given devPolicyPaths files with identical bytes
+// at main and head (so devPolicyRefusal reads both and finds no difference); ci.yml keeps its supply-chain-checks block.
+func editPolicyFilesKeepingTheSupplyChainJob(f *queueFixture, paths []string) {
 	const ci = ".github/workflows/ci.yml"
 	workflow := "jobs:\n  other:\n    steps:\n      - run: other\n  supply-chain-checks:\n    steps:\n      - run: a\n"
-	f.api.responses[f.c.endpoint(devFilesPage(f, 1))] = []map[string]string{{"filename": ci, "status": "modified"}}
-	for _, ref := range []string{f.pr.Base.SHA, f.pr.Head.SHA, strings.Repeat("e", 40)} {
-		f.api.responses[f.c.endpoint("contents/"+ci+"?ref="+ref)] = encodedFile(ci, workflow)
+	files := make([]map[string]string, 0, len(paths))
+	for _, path := range paths {
+		files = append(files, map[string]string{"filename": path, "status": "modified"})
+		data := "unchanged\n"
+		if path == ci {
+			data = workflow
+		}
+		for _, ref := range []string{f.pr.Base.SHA, f.pr.Head.SHA, strings.Repeat("e", 40)} {
+			f.api.responses[f.c.endpoint("contents/"+path+"?ref="+ref)] = encodedFile(path, data)
+		}
 	}
+	f.api.responses[f.c.endpoint(devFilesPage(f, 1))] = files
 }
 
 // attempt3Pass runs the final-attempt pass whose confirmation never catches up and counts its requests.

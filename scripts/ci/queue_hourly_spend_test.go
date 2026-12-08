@@ -98,10 +98,11 @@ func maxParallelLanes(t *testing.T) int {
 }
 
 // TestReserveSizingIsPinnedAndDocumented pins the sizing behind the interim exception of
-// 2026-11-26 (#1598). The pinned worst case on dev is 1,430 requests an hour (43.0% over
-// the window, above the 25% of Q2; main's is about 1,406, 40.6%, derived, not measured), 5 more than the 1,425 the owner accepted: a
-// skipped supply-chain fixtures job reads the base input list, and a pass whose PR edits ci.yml reads it 4 more times
-// (owner-accepted 2026-12-08 at the ~1,430 ceiling with 0 headroom; #1738 restores headroom). Marc accepted 1,396 (39.6%) for the #1598 interim; on 2026-11-26
+// 2026-11-26 (#1598). The pinned worst case on dev is 1,450 requests an hour (45.0% over
+// the window, above the 25% of Q2; main's is about 1,426, 42.6%, derived, not measured), 25 more than the 1,425 the owner accepted: a
+// skipped supply-chain fixtures job reads the base input list, and the attempt-3 pass is base + 2k, k <= 11 changed devPolicyPaths
+// files read at main and head (the true dev worst case is 1,450/h, temporarily over the ~1,430/h interim ceiling,
+// owner-accepted 2026-12-08 pending #1738; #1738 restores headroom with one shared per-pass contents memo). Marc accepted 1,396 (39.6%) for the #1598 interim; on 2026-11-26
 // the coordinator accepted figures up to a ceiling of about 1,420 an hour (42%), and on 2026-11-27 the owner accepted
 // dev's figure as an interim exception with a ceiling of about 1,430 an hour. The exception ends when #1598 lands.
 // R = 480 is below the honest bound, so ungated spend can exceed it in a
@@ -144,32 +145,42 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 		// ci-feedback-retarget listings: 2 reads (run list, workflow) in each of the 4 feedback listings. It costs this on every
 		// attempt; attempts 1 and 2 are gated by the reserve like any pass. A created-record
 		// pass that confirms costs 45 + 2 (41 + 2 on main), within the 49 of the margin (45 on main). A pass that takes the backmerge
-		// exception reads the head's ancestry once more: 97 on dev (89 on main). A pass whose PR edits ci.yml
-		// (supply-chain job block unchanged) reads ci.yml 4 more times (devPolicyRefusal at main and head,
-		// supplyChainRefusal at base and head): 100, and 101 on the backmerge path (about 93 on main, derived),
-		// counted by the CI-edit pass tests in pr-gate; 101 is the figure pinned here.
-		attempt3 = 101
+		// exception reads the head's ancestry once more: 97 on dev (89 on main). A pass whose PR changes devPolicyPaths
+		// files is base + 2k: devPolicyRefusal reads each changed one at main and head, k <= 11 (len(devPolicyPaths)),
+		// and ci.yml among them adds 2 (supplyChainRefusal at base and head). Counted by the policy-file pass tests in
+		// pr-gate: 100 (k = 1, ci.yml only), 106 (k = 4: ci.yml, ci-dev.yml, ci-job-registry.json, plan-merge-group.sh) and 120 (k = 11);
+		// the backmerge path adds 1: 101, 107 and 121. The worst, 121, is the figure pinned here. With the real
+		// supply-chain-fixture-inputs.txt ci.yml is a listed input, so a PR editing it selects the fixtures and the
+		// skipped-fixtures ci.yml reads are a conservative upper bound, not observed on the real list. Main is derived, not
+		// measured: 8 fewer reads (no retarget feedback source), about 113 on its backmerge worst pass.
+		attempt3 = 121
 	)
 	revoke := revokeEvents * (revokeFixed + revokeHeads)
 	groups := 2 * 3 * groupCost // M: two overlapping groups, three attempts each
 	measured := discovery + retryFirst + groups + requested + margin
 	honest := measured + waitSweeps + attempt3 + inRepoOther + revoke
-	if measured != 659 || revoke != 70 || attempt3 != 101 || honest != 952 {
-		t.Fatalf("sizing changed: measured %d (want 659), honest lower bound %d (want 952: 659 plus 62, 101 (attempt-3 bypass of a backmerge pass with a lagging confirmation whose PR edits ci.yml), 60 and the 70 of the revocation first pass)", measured, honest)
+	if measured != 659 || revoke != 70 || attempt3 != 121 || honest != 972 {
+		t.Fatalf("sizing changed: measured %d (want 659), honest lower bound %d (want 972: 659 plus 62, 121 (attempt-3 bypass of a backmerge pass with a lagging confirmation whose PR changes all 11 devPolicyPaths files), 60 and the 70 of the revocation first pass)", measured, honest)
 	}
 	if reserve >= honest {
 		t.Fatalf("R=%d now covers the honest bound %d: drop the interim exception from the PR body and docs", reserve, honest)
 	}
 	gatedBound := limit - (reserve + nonGroupCost) + margin
 	worst := gatedBound + (honest - margin)
-	if gatedBound != 678 || worst != 1430 {
-		t.Fatalf("pinned figures changed: gated bound %d (want 678), worst %d (want 1430)", gatedBound, worst)
+	if gatedBound != 678 || worst != 1450 {
+		t.Fatalf("pinned figures changed: gated bound %d (want 678), worst %d (want 1450)", gatedBound, worst)
+	}
+	// Derived, not measured: main has no retarget feedback source, so its margin is 4 reads per lane lower and its
+	// attempt-3 pass has the 8 retarget reads fewer.
+	mainWorst := gatedBound - maxParallelLanes(t)*retargetFeedbackReads + (honest - 8 - margin)
+	if mainWorst != 1426 {
+		t.Fatalf("main's derived worst case %d (want 1426)", mainWorst)
 	}
 	measuredIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "ci", "pr-gate", "dev_revoke_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`\battempt3PassRequests\s+= 100\n`).Match(measuredIn) {
+	if !regexp.MustCompile(`(?m)^\s*attempt3WorstPassRequests\s+= 120$`).Match(measuredIn) {
 		t.Fatal("the attempt-3 cost pinned here must be the one scripts/ci/pr-gate/dev_revoke_test.go counts")
 	}
 	overlapIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "ci", "pr-gate", "queue_overlap_test.go"))
@@ -184,7 +195,7 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`\battempt3BackmergePassRequests\s+= 101\n`).Match(backmergeIn) || !regexp.MustCompile(`\bbackmergePassReads\s+= 46\n`).Match(backmergeIn) {
+	if !regexp.MustCompile(`(?m)^\s*attempt3BackmergeWorstPassRequests\s+= 121$`).Match(backmergeIn) || !regexp.MustCompile(`(?m)^\s*backmergePassReads\s+= 46$`).Match(backmergeIn) {
 		t.Fatal("the backmerge pass cost pinned here must be the one scripts/ci/pr-gate/dev_backmerge_test.go counts")
 	}
 	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), "docs", "development", "ci.md"))
@@ -200,7 +211,7 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	if end := regexp.MustCompile(`\n#{1,4} `).FindStringIndex(section); end != nil {
 		section = section[:end[0]]
 	}
-	for _, want := range []string{"https://github.com/Hikyo-Org/Hikyo/issues/1598", "R = 480", "659", "952", "dequeued and re-queued", "1,430", "43.0%", "#1738", "accepted this figure on 2026-11-26", "the owner accepted it on 2026-11-27 as an interim exception, ceiling ~1,430/h; the extra 4 reads per pass come from dev's retarget feedback source; follow-up #1612; removed by #1598", "Dev's ~1,425/h (42.5%) exceeds that 1,420 ceiling", "dev-revoke", "With " + strconv.Itoa(gatedBound) + " allowed to gated work"} {
+	for _, want := range []string{"https://github.com/Hikyo-Org/Hikyo/issues/1598", "R = 480", "659", "972", "dequeued and re-queued", "1,450", "45.0%", "1,426", "42.6%", "base + 2k", "k = 4", "106", "120", "121", "107", "the true dev worst case is 1,450/h (45.0%), temporarily over the ~1,430/h interim ceiling, owner-accepted 2026-12-08 pending #1738", "one shared per-pass contents memo", "a conservative upper bound, not observed on the real list", "#1738", "accepted this figure on 2026-11-26", "the owner accepted it on 2026-11-27 as an interim exception, ceiling ~1,430/h; the extra 4 reads per pass come from dev's retarget feedback source; follow-up #1612; removed by #1598", "Dev's ~1,425/h (42.5%) exceeds that 1,420 ceiling", "dev-revoke", "With " + strconv.Itoa(gatedBound) + " allowed to gated work"} {
 		if !strings.Contains(section, want) {
 			t.Fatalf("the interim exception section of docs/development/ci.md must state the sizing: missing %q", want)
 		}
