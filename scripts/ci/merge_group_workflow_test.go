@@ -12,11 +12,7 @@ import (
 )
 
 func TestMergeGroupWorkflowRetainsRequiredValidation(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci-merge-group.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
+	workflow, _ := decodeWorkflow[struct {
 		Name        string               `yaml:"name"`
 		RunName     string               `yaml:"run-name"`
 		On          map[string]yaml.Node `yaml:"on"`
@@ -33,10 +29,7 @@ func TestMergeGroupWorkflowRetainsRequiredValidation(t *testing.T) {
 			Permissions map[string]string    `yaml:"permissions"`
 			Steps       []mainValidationStep `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "ci-merge-group.yml")
 	_, isMergeGroup := workflow.On["merge_group"]
 	readOnly := map[string]string{"actions": "read", "contents": "read"}
 	if workflow.Name != "trusted-merge-ci" || !isMergeGroup || len(workflow.On) != 1 || !reflect.DeepEqual(workflow.Permissions, readOnly) || len(workflow.Jobs) != 2 {

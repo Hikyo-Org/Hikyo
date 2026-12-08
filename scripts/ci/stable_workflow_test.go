@@ -68,14 +68,7 @@ func TestStableSigningAndPublicationStaySeparate(t *testing.T) {
 	}
 	read := func(name string) releaseWorkflow {
 		t.Helper()
-		raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var workflow releaseWorkflow
-		if err := yaml.Unmarshal(raw, &workflow); err != nil {
-			t.Fatal(err)
-		}
+		workflow, _ := decodeWorkflow[releaseWorkflow](t, name)
 		if len(workflow.Permissions) != 1 || workflow.Permissions["contents"] != "read" {
 			t.Fatal("workflow default must have only contents read permission")
 		}

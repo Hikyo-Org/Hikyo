@@ -7,18 +7,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 func TestBenchmarkSelectionAndTimingFailuresPropagate(t *testing.T) {
 	for _, filename := range []string{"codspeed.yml", "pr-benchmark.yml"} {
 		t.Run(filename, func(t *testing.T) {
-			raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows", filename))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var workflow struct {
+			workflow, _ := decodeWorkflow[struct {
 				Jobs map[string]struct {
 					If      string            `yaml:"if"`
 					Outputs map[string]string `yaml:"outputs"`
@@ -27,10 +21,7 @@ func TestBenchmarkSelectionAndTimingFailuresPropagate(t *testing.T) {
 						With map[string]string `yaml:"with"`
 					} `yaml:"steps"`
 				} `yaml:"jobs"`
-			}
-			if err := yaml.Unmarshal(raw, &workflow); err != nil {
-				t.Fatal(err)
-			}
+			}](t, filename)
 			if filename == "pr-benchmark.yml" {
 				if !strings.Contains(workflow.Jobs["benchmarks"].If, "needs.request.outputs.go == 'true'") || !strings.Contains(workflow.Jobs["matrix"].If, "needs.request.outputs.browser == 'true'") {
 					t.Fatal("each measurement runner must require its selected workload")

@@ -2,7 +2,6 @@ package benchmark
 
 import (
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -10,10 +9,6 @@ import (
 type changedFile struct {
 	Filename         string `json:"filename"`
 	PreviousFilename string `json:"previous_filename"`
-}
-
-func performancePath(name string) bool {
-	return pathWorkloads(name) != 0
 }
 
 func performanceChanges(repository string, pr pull) (bool, error) {
@@ -41,7 +36,7 @@ func automaticRequest(repository string, e controlEvent) (pull, comment, bool, e
 	if r.Event != "pull_request" || r.Status != "completed" || r.Conclusion != "success" || r.Attempt != 1 {
 		return pull{}, comment{}, false, nil
 	}
-	parts := regexp.MustCompile(`^pr-benchmark #([1-9][0-9]*)$`).FindStringSubmatch(r.Title)
+	parts := runTitlePattern.FindStringSubmatch(r.Title)
 	if r.ID <= 0 || parts == nil {
 		return pull{}, comment{}, false, fmt.Errorf("invalid automatic benchmark run identity")
 	}

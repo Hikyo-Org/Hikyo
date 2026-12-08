@@ -28,16 +28,9 @@ type revokeWorkflowJob struct {
 
 func readRevokeWorkflow(t *testing.T, file string) map[string]revokeWorkflowJob {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows", file))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
+	workflow, _ := decodeWorkflow[struct {
 		Jobs map[string]revokeWorkflowJob `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, file)
 	return workflow.Jobs
 }
 

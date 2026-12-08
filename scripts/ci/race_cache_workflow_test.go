@@ -28,14 +28,7 @@ const (
 
 func readWorkflowFile(t *testing.T, name string) (map[string]any, []byte) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows", name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow map[string]any
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, raw := decodeWorkflow[map[string]any](t, name)
 	return workflow, raw
 }
 

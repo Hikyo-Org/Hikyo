@@ -89,14 +89,7 @@ func TestReleaseFloorBenchPRUsesRequiredValidation(t *testing.T) {
 func TestReleaseFloorBenchImmutableSourceContract(t *testing.T) {
 	read := func(name string) mainValidationWorkflow {
 		t.Helper()
-		raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got mainValidationWorkflow
-		if err := yaml.Unmarshal(raw, &got); err != nil {
-			t.Fatal(err)
-		}
+		got, _ := decodeWorkflow[mainValidationWorkflow](t, name)
 		return got
 	}
 	floor := read("floor-bench.yml")

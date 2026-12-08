@@ -12,11 +12,7 @@ import (
 )
 
 func TestDevGateExecutesOnlyTrustedMainCodeUnderDistinctHeadLease(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci-dev-gate.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
+	workflow, raw := decodeWorkflow[struct {
 		Name        string               `yaml:"name"`
 		On          map[string]yaml.Node `yaml:"on"`
 		Permissions map[string]string    `yaml:"permissions"`
@@ -37,10 +33,7 @@ func TestDevGateExecutesOnlyTrustedMainCodeUnderDistinctHeadLease(t *testing.T) 
 				With map[string]string `yaml:"with"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "ci-dev-gate.yml")
 	if workflow.Name != "gate-dev" || !reflect.DeepEqual(workflow.Permissions, map[string]string{"contents": "read"}) || len(workflow.Jobs) != 3 {
 		t.Fatal("dev publisher lost its read-only discovery/write-worker separation")
 	}
@@ -94,16 +87,9 @@ func TestDevGateExecutesOnlyTrustedMainCodeUnderDistinctHeadLease(t *testing.T) 
 // for an "expected" check until a new head arrived. Base retargets reach the
 // publisher through ci-feedback-retarget, whose runs are named ci-feedback.
 func TestDevGateDoesNotRerunOnPullRequestEdits(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci-dev-gate.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
+	workflow, _ := decodeWorkflow[struct {
 		On map[string]yaml.Node `yaml:"on"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "ci-dev-gate.yml")
 	var target struct {
 		Types []string `yaml:"types"`
 	}

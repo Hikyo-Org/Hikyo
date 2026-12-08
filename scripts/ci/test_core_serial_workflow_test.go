@@ -75,14 +75,7 @@ func normalizeTestCoreSerial(workflow map[string]map[string]any) error {
 // planned, ran while unplanned, or is missing.
 func TestTestCoreSerialTrustedBaseMigration(t *testing.T) {
 	root := repositoryRoot(t)
-	var ci mainValidationWorkflow
-	raw, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := yaml.Unmarshal(raw, &ci); err != nil {
-		t.Fatal(err)
-	}
+	ci, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
 	gate := ""
 	for _, step := range ci.Jobs["ci-required"].Steps {
 		if step.Name == "Require every validation job" {
@@ -96,7 +89,7 @@ func TestTestCoreSerialTrustedBaseMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err = os.ReadFile(filepath.Join(root, "scripts/ci/ci-job-registry.json"))
+	raw, err := os.ReadFile(filepath.Join(root, "scripts/ci/ci-job-registry.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

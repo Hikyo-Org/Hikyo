@@ -37,14 +37,7 @@ type consolidatedWorkflow struct {
 
 func readConsolidatedWorkflow(t *testing.T, name string) consolidatedWorkflow {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", name+".yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow consolidatedWorkflow
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, _ := decodeWorkflow[consolidatedWorkflow](t, name+".yml")
 	return workflow
 }
 
