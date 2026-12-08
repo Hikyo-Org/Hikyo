@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"maps"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -147,7 +148,7 @@ func TestComposeSyncRetainsProjectLockThroughDockerApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	applied, err := loadAppliedStamps(stateDir)
-	if err != nil || stampsNeedApply(current, applied) {
+	if err != nil || !maps.Equal(current, applied) {
 		t.Fatalf("applied=%v current=%v err=%v", applied, current, err)
 	}
 	lock, err := compose.NewWriter(stateDir, nil).BeginRender(projectDir)

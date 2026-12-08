@@ -255,7 +255,7 @@ func (s *fileSyncSession) pass(ctx context.Context, ios IO) (fileSyncOutcome, er
 	if err != nil {
 		state := "failed"
 		var ce *Error
-		if asCLIError(err, &ce) && ce.Code == ExitRefused {
+		if errors.As(err, &ce) && ce.Code == ExitRefused {
 			state = "refused"
 		}
 		s.report(ctx, ios, state, resp.Revision, generation, "")

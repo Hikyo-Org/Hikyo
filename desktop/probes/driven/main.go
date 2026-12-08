@@ -24,6 +24,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -97,7 +98,7 @@ func verdict(report map[string]finding, pingAuth string) []string {
 		}
 	}
 	for name := range report {
-		if !sliceContains(requiredChecks, name) && !report[name].OK {
+		if !slices.Contains(requiredChecks, name) && !report[name].OK {
 			failures = append(failures, fmt.Sprintf("%s: %s", name, report[name].Detail))
 		}
 	}
@@ -106,15 +107,6 @@ func verdict(report map[string]finding, pingAuth string) []string {
 	}
 	sort.Strings(failures)
 	return failures
-}
-
-func sliceContains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }
 
 // instance is the fake Hikyo server.

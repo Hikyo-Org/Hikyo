@@ -239,12 +239,14 @@ func runHelp(args []string, stdout, stderr io.Writer) (invocation []string, hand
 	return args, true, 0
 }
 
+func versionInfo() console.VersionInfo {
+	return console.VersionInfo{Version: version, Commit: commit, BuildDate: buildDate}
+}
+
 // writeVersion prints the readable build summary. `hikyo version` shows this
 // regardless of TTY; the machine contract is `--version` (writeMachineVersion).
 func writeVersion(output io.Writer) {
-	fmt.Fprint(output, console.VersionMessage(console.VersionInfo{
-		Version: version, Commit: commit, BuildDate: buildDate,
-	}))
+	_, _ = fmt.Fprint(output, console.VersionMessage(versionInfo()))
 }
 
 func writeMachineVersion(output io.Writer) {
@@ -252,15 +254,11 @@ func writeMachineVersion(output io.Writer) {
 }
 
 func writeAbout(output io.Writer) {
-	fmt.Fprint(output, console.AboutMessage(console.VersionInfo{
-		Version: version, Commit: commit, BuildDate: buildDate,
-	}))
+	_, _ = fmt.Fprint(output, console.AboutMessage(versionInfo()))
 }
 
 func writeWelcome(output io.Writer) {
-	fmt.Fprint(output, console.WelcomeMessage(console.VersionInfo{
-		Version: version, Commit: commit, BuildDate: buildDate,
-	}))
+	_, _ = fmt.Fprint(output, console.WelcomeMessage(versionInfo()))
 }
 
 func builtUpdateChannel() (updatecheck.Channel, error) {
