@@ -405,6 +405,21 @@ func repositoryRoot(t *testing.T) string {
 	return root
 }
 
+// decodeWorkflow reads one file in .github/workflows and decodes it, also
+// returning its bytes for the contracts that check them.
+func decodeWorkflow[T any](t *testing.T, name string) (T, []byte) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workflow T
+	if err := yaml.Unmarshal(raw, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	return workflow, raw
+}
+
 func cloneRegistry(t *testing.T, input registry) registry {
 	t.Helper()
 	data, err := json.Marshal(input, jsonwire.Stable)
@@ -430,14 +445,7 @@ func sortedKeys[Value any](input map[string]Value) []string {
 // A tag-side benchmark running independently is useful evidence, but cannot
 // gate publication. The release graph must depend on the actual measured job.
 func TestReleaseFloorBenchBlocksArtifactConstruction(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", "release.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var release workflow
-	if err := yaml.Unmarshal(raw, &release); err != nil {
-		t.Fatal(err)
-	}
+	release, _ := decodeWorkflow[workflow](t, "release.yml")
 	if release.Jobs["floor-bench"].Uses != "./.github/workflows/floor-bench.yml" {
 		t.Fatal("release must call the actual floor measurement workflow")
 	}

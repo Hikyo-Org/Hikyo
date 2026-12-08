@@ -2,7 +2,6 @@ package ci_test
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -15,12 +14,7 @@ import (
 // The pre-tag check must stay read-only and manual: no write permission, no
 // secret, no trigger other than a hand dispatch from main.
 func TestReleaseCompatibilityCheckWorkflowBoundaries(t *testing.T) {
-	root := repositoryRoot(t)
-	raw, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "release-compatibility-check.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
+	workflow, raw := decodeWorkflow[struct {
 		On          map[string]yaml.Node `yaml:"on"`
 		Permissions map[string]string    `yaml:"permissions"`
 		Jobs        map[string]struct {
@@ -32,10 +26,7 @@ func TestReleaseCompatibilityCheckWorkflowBoundaries(t *testing.T) {
 				Run  string `yaml:"run"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "release-compatibility-check.yml")
 	if _, ok := workflow.On["workflow_dispatch"]; !ok || len(workflow.On) != 1 {
 		t.Fatalf("the pre-tag check is started by hand only: %v", workflow.On)
 	}

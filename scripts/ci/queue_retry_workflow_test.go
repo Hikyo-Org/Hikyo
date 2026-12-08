@@ -40,29 +40,15 @@ type queueRetryWorkflow struct {
 
 func readQueueRetryWorkflow(t *testing.T) queueRetryWorkflow {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", "ci-queue-retry.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var w queueRetryWorkflow
-	if err := yaml.Unmarshal(raw, &w); err != nil {
-		t.Fatal(err)
-	}
+	w, _ := decodeWorkflow[queueRetryWorkflow](t, "ci-queue-retry.yml")
 	return w
 }
 
 func workflowName(t *testing.T, file string) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", file))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var w struct {
+	w, _ := decodeWorkflow[struct {
 		Name string `yaml:"name"`
-	}
-	if err := yaml.Unmarshal(raw, &w); err != nil {
-		t.Fatal(err)
-	}
+	}](t, file)
 	return w.Name
 }
 

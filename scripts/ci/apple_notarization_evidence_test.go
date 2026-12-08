@@ -1,11 +1,7 @@
 package ci_test
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 // Check the actual jobs: diagnostics must survive notarization failure without
@@ -17,11 +13,7 @@ func TestAppleNotarizationEvidenceRetainedOnFailure(t *testing.T) {
 			if channel == "nightly" {
 				file = "nightly.yml"
 			}
-			raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows", file))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var workflow struct {
+			workflow, _ := decodeWorkflow[struct {
 				Jobs map[string]struct {
 					Steps []struct {
 						Name string            `yaml:"name"`
@@ -32,10 +24,7 @@ func TestAppleNotarizationEvidenceRetainedOnFailure(t *testing.T) {
 						With map[string]string `yaml:"with"`
 					} `yaml:"steps"`
 				} `yaml:"jobs"`
-			}
-			if err := yaml.Unmarshal(raw, &workflow); err != nil {
-				t.Fatal(err)
-			}
+			}](t, file)
 			signingIndex, uploadIndex := -1, -1
 			for index, step := range workflow.Jobs["apple-notarize"].Steps {
 				if step.Run == "./scripts/release/with-apple-ticket-network.sh ./scripts/release/sign-apple-artifacts.sh --notarize-only dist" {

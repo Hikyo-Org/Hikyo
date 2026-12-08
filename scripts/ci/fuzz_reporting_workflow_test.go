@@ -3,24 +3,14 @@ package ci_test
 import (
 	"os"
 	"os/exec"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 func TestMainFuzzReportingWorkflowPolicy(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", "fuzz-report.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var reporter mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &reporter); err != nil {
-		t.Fatal(err)
-	}
+	reporter, _ := decodeWorkflow[mainValidationWorkflow](t, "fuzz-report.yml")
 	trigger, ok := reporter.On["workflow_run"]
 	if !ok || len(reporter.On) != 1 {
 		t.Fatal("fuzz reporting must remain a trusted completion callback")
@@ -111,11 +101,7 @@ func TestMainFuzzReportingWorkflowPolicy(t *testing.T) {
 // report-dev holds issue write, so only a real dev push may reach it and it may
 // only run tooling from the default branch.
 func TestDevStatusReportIsBoundToDevPushes(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", "fuzz-report.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
+	workflow, _ := decodeWorkflow[struct {
 		Jobs map[string]struct {
 			If          string            `yaml:"if"`
 			Permissions map[string]string `yaml:"permissions"`
@@ -127,10 +113,7 @@ func TestDevStatusReportIsBoundToDevPushes(t *testing.T) {
 				Run  string            `yaml:"run"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "fuzz-report.yml")
 	job := workflow.Jobs["report-dev"]
 	if job.Concurrency.Group != "dev-status-issue" {
 		t.Fatal("two red runs must not each open the dev status issue")

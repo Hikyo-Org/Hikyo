@@ -585,23 +585,9 @@ func queuePublisherStep(w map[string]any, index int) map[string]any {
 }
 
 func TestQueuePublisherBootstrapAuthenticatesSetupClock(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", "ci-queue-gate.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow queueWorkflowContract
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, _ := decodeWorkflow[queueWorkflowContract](t, "ci-queue-gate.yml")
 	script := workflow.Jobs["publish"].Steps[0].Run
-	workerRaw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", "ci-queue-worker.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var worker queueWorkflowContract
-	if err := yaml.Unmarshal(workerRaw, &worker); err != nil {
-		t.Fatal(err)
-	}
+	worker, _ := decodeWorkflow[queueWorkflowContract](t, "ci-queue-worker.yml")
 	head := "8d0fe8559114c4a0d8eb95c17443ef2be1c78071"
 	source := "f1022b9c6a6b95c98a59ac98cb2865b36d4438bb"
 	groupDisplay := strings.ReplaceAll(workflow.Jobs["group"].Name, "${{ github.event.workflow_run.head_sha }}", head)

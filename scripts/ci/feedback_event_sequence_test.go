@@ -1,13 +1,9 @@
 package ci_test
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 // GitHub sends requested, in_progress and completed for a first attempt of a workflow
@@ -29,11 +25,7 @@ func TestGateCallbacksFollowTheRealEventSequencePerAttempt(t *testing.T) {
 		{"ci-dev-gate.yml", []string{"discover"}},
 	} {
 		t.Run(gate.file, func(t *testing.T) {
-			raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", gate.file))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var w struct {
+			w, _ := decodeWorkflow[struct {
 				On struct {
 					WorkflowRun struct {
 						Types []string `yaml:"types"`
@@ -42,10 +34,7 @@ func TestGateCallbacksFollowTheRealEventSequencePerAttempt(t *testing.T) {
 				Jobs map[string]struct {
 					If string `yaml:"if"`
 				} `yaml:"jobs"`
-			}
-			if err := yaml.Unmarshal(raw, &w); err != nil {
-				t.Fatal(err)
-			}
+			}](t, gate.file)
 			subscribed := func(action string) bool {
 				for _, ty := range w.On.WorkflowRun.Types {
 					if ty == action {

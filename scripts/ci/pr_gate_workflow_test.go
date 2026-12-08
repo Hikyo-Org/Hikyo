@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 // The publisher holds check-write credentials. Pin its executable boundary,
@@ -79,18 +77,11 @@ func TestRequiredJobCannotSkipOnPullRequests(t *testing.T) {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".yml") {
 			continue
 		}
-		content, err := os.ReadFile(filepath.Join(root, ".github/workflows", entry.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var w struct {
+		w, _ := decodeWorkflow[struct {
 			Jobs map[string]struct {
 				Name string `yaml:"name"`
 			} `yaml:"jobs"`
-		}
-		if err := yaml.Unmarshal(content, &w); err != nil {
-			t.Fatal(err)
-		}
+		}](t, entry.Name())
 		for id, j := range w.Jobs {
 			if id == contexts[0] || j.Name == contexts[0] || id == "ci-required-next" || j.Name == "ci-required-next" {
 				t.Fatalf("native workflow %s must not publish the required PR context", entry.Name())

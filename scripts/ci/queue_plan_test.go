@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
@@ -168,14 +166,7 @@ func TestDocsQueuePlanFallsBackForEveryUncertainBoundary(t *testing.T) {
 }
 
 func TestDocsQueueWorkflowUsesTrustedPlanAndRecomputesGate(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
 	var classify, gate string
 	for _, step := range workflow.Jobs["changes"].Steps {
 		if step.Name == "Classify changed paths" {
@@ -239,14 +230,7 @@ func TestDocsQueueWorkflowUsesTrustedPlanAndRecomputesGate(t *testing.T) {
 }
 
 func TestDocsQueueFullValidationDoesNotRequireMetadataReauthorization(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
 	var classify, gate string
 	for _, step := range workflow.Jobs["changes"].Steps {
 		if step.Name == "Classify changed paths" {
