@@ -146,6 +146,17 @@ func (r supplyChainRepo) resolve(token, from string) (string, bool) {
 	return "", false
 }
 
+// supplyChainStepInput keeps a path a `run:` step names. A bare word that
+// resolves to a root directory (`chart`, `docs`, `release` in prose or flags) is
+// excluded on purpose; a tracked root file (`fixture-policy.json`) is an input.
+func supplyChainStepInput(r supplyChainRepo, p string) bool {
+	if strings.Contains(p, "/") {
+		return true
+	}
+	_, isFile := r.files[p]
+	return isFile
+}
+
 // supplyChainInputs returns every derived input path and the step that led to it.
 func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]string, error) {
 	inputs := map[string]string{}
@@ -159,7 +170,7 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 	for name, run := range runs {
 		found := false
 		for _, token := range supplyChainToken.FindAllString(run, -1) {
-			if p, ok := r.resolve(token, ""); ok && strings.Contains(p, "/") {
+			if p, ok := r.resolve(token, ""); ok && supplyChainStepInput(r, p) {
 				add(p, name)
 				found = true
 			}

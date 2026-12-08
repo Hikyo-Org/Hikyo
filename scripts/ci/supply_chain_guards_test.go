@@ -200,6 +200,26 @@ func TestSupplyChainGuardsFailIndependently(t *testing.T) {
 	})
 }
 
+// A tracked root file a step names is an input; a bare word that is only a root
+// directory name is not.
+func TestSupplyChainDerivationKeepsRootFiles(t *testing.T) {
+	repo := newSupplyChainRepo(map[string]string{
+		"scripts/ci/fixture.sh": "#!/bin/sh\n", "fixture-policy.json": "", "chart/values.yaml": "",
+	})
+	inputs, err := supplyChainInputs(repo, map[string]string{"Fixture": "./scripts/ci/fixture.sh fixture-policy.json chart"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"scripts/ci/fixture.sh", "fixture-policy.json"} {
+		if _, ok := inputs[want]; !ok {
+			t.Errorf("derivation dropped %s: %v", want, inputs)
+		}
+	}
+	if _, ok := inputs["chart"]; ok {
+		t.Errorf("a bare directory word became an input: %v", inputs)
+	}
+}
+
 // The selector runs in the PR's merge commit, whose first parent is the base.
 func TestSupplyChainSelectionScript(t *testing.T) {
 	script, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts/ci/select-supply-chain-fixtures.sh"))
