@@ -279,13 +279,15 @@ func TestSupplyChainSelectionScript(t *testing.T) {
 		change map[string]string
 		want   string
 	}{
-		"listed file":                 {map[string]string{"hooks/pre-push": "2"}, "run=true"},
-		"listed file renamed away":    {map[string]string{"hooks/pre-push": "", "elsewhere.txt": "1"}, "run=true"},
-		"file under listed directory": {map[string]string{"fixtures/deep/new.sh": "2"}, "run=true"},
-		"unlisted file":               {map[string]string{"unrelated.txt": "2"}, "run=false"},
-		"another job changed":         {map[string]string{workflow: strings.Replace(job("./fixtures/a.sh"), "run: other", "run: changed", 1)}, "run=false"},
-		"job step changed":            {map[string]string{workflow: job("./fixtures/b.sh")}, "run=true"},
-		"list edited by the PR":       {map[string]string{supplyChainInputList: "unrelated.txt\n"}, "run=true"},
+		"listed file":                             {map[string]string{"hooks/pre-push": "2"}, "run=true"},
+		"listed file renamed away":                {map[string]string{"hooks/pre-push": "", "elsewhere.txt": "1"}, "run=true"},
+		"file under listed directory":             {map[string]string{"fixtures/deep/new.sh": "2"}, "run=true"},
+		"unlisted file":                           {map[string]string{"unrelated.txt": "2"}, "run=false"},
+		"non-ASCII path under a listed directory": {map[string]string{"fixtures/caf\u00e9.py": "2"}, "run=true"},
+		"quoted path git cannot print raw":        {map[string]string{"other/a\"b.txt": "2"}, "run=true"},
+		"another job changed":                     {map[string]string{workflow: strings.Replace(job("./fixtures/a.sh"), "run: other", "run: changed", 1)}, "run=false"},
+		"job step changed":                        {map[string]string{workflow: job("./fixtures/b.sh")}, "run=true"},
+		"list edited by the PR":                   {map[string]string{supplyChainInputList: "unrelated.txt\n"}, "run=true"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, err := run(t, base, tc.change)

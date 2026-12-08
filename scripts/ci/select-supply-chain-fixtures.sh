@@ -32,10 +32,12 @@ job_block() {
 entries=$(git show "$base:$list")
 [ -n "$entries" ] || { echo 'supply-chain fixture input list is empty' >&2; exit 1; }
 
-changed=$(git diff --name-only --no-renames "$base" "$head")
+# quotePath=false keeps non-ASCII paths raw; git still quotes (leading ") paths with a newline, quote or backslash, which select the fixtures rather than match nothing.
+changed=$(git -c core.quotePath=false diff --name-only --no-renames "$base" "$head")
 selected=false
 while IFS= read -r path; do
 	[ -n "$path" ] || continue
+	case "$path" in '"'*) selected=true ;; esac
 	while IFS= read -r entry; do
 		case "$entry" in
 		'' | '#'*) continue ;;
