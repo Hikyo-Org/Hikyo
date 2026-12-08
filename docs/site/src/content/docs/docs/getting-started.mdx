@@ -141,11 +141,17 @@ members (instance scope), or from the CLI after `./bin/hikyo login`:
 
 ```bash
 ./bin/hikyo access grant add --principal <your principal id> --capability audit-read --org <org id>
+```
+
+Every grant to yourself ends your current session, the CLI's included. Sign in
+again in the browser, presenting your second factor, before the next command:
+
+```bash
+./bin/hikyo login http://localhost:8080
 ./bin/hikyo access grant add --principal <your principal id> --capability instance-directory --instance-scope
 ```
 
-Every grant to yourself ends your current session. Sign in again and present
-your second factor before continuing.
+That grant ends the session too, so sign in once more before continuing.
 
 The `Hikyo` organisation and its `Hikyo <instance id>` project are the
 instance's own configuration. They refuse machine access, deployment adapters,
