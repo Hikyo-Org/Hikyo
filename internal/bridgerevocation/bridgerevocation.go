@@ -29,13 +29,12 @@ import (
 
 	"encoding/json/v2"
 
-	"github.com/gofrs/flock"
-	"golang.org/x/net/http/httpproxy"
-
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
+	"github.com/gofrs/flock"
+	"golang.org/x/net/http/httpproxy"
 )
 
 // DefaultURL is the pinned list location: the two assets (".json" and

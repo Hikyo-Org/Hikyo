@@ -13,14 +13,13 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/Masterminds/semver/v3"
-	"github.com/gofrs/flock"
-
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
+	"github.com/Masterminds/semver/v3"
+	"github.com/gofrs/flock"
 )
 
 var (

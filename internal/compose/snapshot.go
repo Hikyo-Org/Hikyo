@@ -14,11 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofrs/flock"
-
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/securefile"
+	"github.com/gofrs/flock"
 )
 
 // Offline snapshot store (compose-integration ADR § "Offline behaviour",

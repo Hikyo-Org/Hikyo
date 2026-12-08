@@ -22,10 +22,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/federationhttp"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
-
-	"github.com/Hikyo-Org/hikyo/internal/federationhttp"
 )
 
 // allowedAlgs is the signature-algorithm allowlist. `none` is never in it, and
