@@ -209,6 +209,8 @@ execute_check() {
 			# DWARF and dependency vet; full validation still runs go vet ./...
 			run go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null "${go_packages[@]}"
 			;;
+		# A single-file build: only the sweep and its imports, not the isolation suite.
+		cache-sweep) run go test -count=1 -vet=off -gcflags=all=-dwarf=false -ldflags=-w ./internal/isolation/cache_discipline_test.go ;;
 		# -diff reports and never writes. desktop/ replaces the root module with ../,
 		# so a root dependency bump leaves its go.mod or go.sum stale (#1599).
 		go-mod-tidy)

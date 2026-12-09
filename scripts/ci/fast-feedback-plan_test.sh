@@ -2,6 +2,8 @@
 # Exercise the planning interface without executing checks or bootstrapping tools.
 set -euo pipefail
 script_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+# The planner skips the sweep when its file is absent; a rename here must not do that.
+[ -f "$script_dir/../../internal/isolation/cache_discipline_test.go" ] || { printf 'feedback plan fixture: invariant 12 sweep file is missing\n' >&2; exit 1; }
 work=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-feedback-plan.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 fail() { printf 'feedback plan fixture: %s\n' "$*" >&2; exit 1; }
@@ -48,7 +50,7 @@ plan() {
 	"$real_jq" -e --argjson required '{
 		"audit-collector": ["python"], "docs-impact": [],
 		"release-admission": ["python", "releaseDependencies"],
-		"go-format": ["go"], "go-mod-verify": ["go"], "go-mod-tidy": ["go"], "go-compile": ["go"], "desktop-compile": ["go"],
+		"go-format": ["go"], "go-mod-verify": ["go"], "go-mod-tidy": ["go"], "go-compile": ["go"], "desktop-compile": ["go"], "cache-sweep": ["go"],
 		"shellcheck": ["shellcheck"], "actionlint": ["go", "shellcheck"],
 		"docs": ["node"],
 		"client-typecheck": ["clientDependencies", "node", "pnpm", "jq"],
@@ -158,6 +160,18 @@ plan all desktop/main_darwin.go
 expect '.lanes.go.checks | map(.id) | index("docs-impact") != null'
 plan all desktop/internal/shell/shellroutes.go
 expect '.lanes.go.checks | map(.id) | index("docs-impact") != null'
+# Where the sweep file exists, any Go change, scripts/ included, selects it once,
+# in the application lane.
+mkdir -p internal/isolation
+printf 'package isolation\n' >internal/isolation/cache_discipline_test.go
+plan all app/owner.go
+expect '(.lanes.go.checks | map(.id)) == ["go-format", "go-compile", "cache-sweep"] and .lanes.tooling.checks == []'
+plan all scripts/tool/owner.go
+expect '(.lanes.go.checks | map(.id)) == ["cache-sweep"] and .lanes.go.prerequisites.go and (.lanes.tooling.checks | map(.id)) == ["go-format", "go-compile"]'
+plan all removed/final.go
+expect '(.lanes.go.checks | map(.id)) == ["cache-sweep"]'
+plan all CONTRIBUTING.md
+expect '.lanes.go.checks == []'
 # Unknown declarative identifiers must never become silent successful no-ops.
 if (feedback_check_prerequisites unknown) >"$work/output" 2>&1; then fail 'accepted unknown check'; fi
 if (feedback_plan_hosted_lane unknown) >"$work/output" 2>&1; then fail 'accepted unknown hosted lane'; fi

@@ -29,7 +29,7 @@ feedback_plan_build() {
 	local path package existing duplicate
 	local remaining_go=()
 	web=false client=false workflows=false docs=false all_go=false
-	release_admission=false audit_collector=false docs_impact=false desktop=false mod_tidy=false
+	release_admission=false audit_collector=false docs_impact=false desktop=false mod_tidy=false cache_sweep=false
 	feedback_go_files=() feedback_go_packages=() shell_files=()
 	while IFS= read -r -d '' path; do
 		case "$path" in
@@ -63,6 +63,11 @@ feedback_plan_build() {
 		case "$path" in
 			.github/workflows/*.yml | .github/workflows/*.yaml) workflows=true ;;
 			go.mod | go.sum) all_go=true ;;
+		esac
+		# Invariant 12 sweeps the whole root module, so any Go change selects it. The
+		# file test skips heads from before the sweep had its own file.
+		case "$path" in
+			*.go) if [ -f internal/isolation/cache_discipline_test.go ]; then cache_sweep=true; fi ;;
 		esac
 		case "$path" in
 			*.go)
@@ -113,6 +118,8 @@ feedback_plan_select() {
 			if [ "$all_go" = true ] && [ "$scope" != tooling ]; then feedback_checks+=(go-mod-verify); fi
 			if [ "${#go_packages[@]}" -gt 0 ]; then feedback_checks+=(go-compile); fi
 			if [ "$desktop" = true ] && [ "$scope" != tooling ]; then feedback_checks+=(desktop-compile); fi
+			# Once per PR, in the application lane, scripts/ changes included.
+			if [ "$cache_sweep" = true ] && [ "$scope" != tooling ]; then feedback_checks+=(cache-sweep); fi
 			# After the Go checks, so a compile error is reported before missing docs.
 			if [ "$scope" != tooling ] && [ "$docs_impact" = true ]; then feedback_checks+=(docs-impact); fi
 			if [ "$scope" != application ]; then
@@ -140,7 +147,7 @@ feedback_check_prerequisites() {
 		audit-collector) feedback_check_needs=(python) ;;
 		docs-impact) feedback_check_needs=() ;;
 		release-admission) feedback_check_needs=(python releaseDependencies) ;;
-		go-format | go-mod-verify | go-compile | go-mod-tidy | desktop-compile) feedback_check_needs=(go) ;;
+		go-format | go-mod-verify | go-compile | go-mod-tidy | desktop-compile | cache-sweep) feedback_check_needs=(go) ;;
 		shellcheck) feedback_check_needs=(shellcheck) ;;
 		actionlint) feedback_check_needs=(go shellcheck) ;;
 		docs) feedback_check_needs=(node) ;;

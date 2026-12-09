@@ -562,6 +562,10 @@ Fast feedback selects inexpensive checks and reports a verdict for each distinct
 pushed head. It does not run every integration, race, or fuzz test. Go feedback
 compiles changed package owners, without a reverse-importer scan; a completely
 deleted package can leave broken imports that only full validation exposes.
+Any Go change also runs the invariant 12 cache sweep (`cache-sweep`, Go lane,
+application scope): `go test internal/isolation/cache_discipline_test.go`, that
+file alone, so an unregistered cache-shaped declaration fails required admission
+before the PR is enqueued. The file must stay self-contained.
 The runner timeout includes checkout, dependency setup, and execution. A timeout
 is failed feedback, not proof of a completed check. Shared hosted runner queue
 capacity prevents a universal five-minute promise without measured capacity.
