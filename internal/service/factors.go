@@ -140,6 +140,24 @@ func (s *Auth) enterFactorBudget(ctx context.Context, accountID string) (func(),
 	return s.Admission.Enter(ctx, audit.FromContext(ctx).SourceIP)
 }
 
+// verifyTOTP opens a sealed seed and checks code against it, returning the
+// matched step. It accounts a wrong code as a factor failure; recording success
+// stays with the caller.
+func (s *Auth) verifyTOTP(ctx context.Context, account authz.Account, factorID string, sealed []byte, code string) (int64, error) {
+	seed, err := s.Keyring.ForInstance().OpenField(totpSeedAAD(factorID), sealed)
+	if err != nil {
+		s.logFault(ctx, "opening a TOTP seed failed", err, account.ID)
+		return 0, domain.ErrUnauthenticated
+	}
+	step, ok := crypto.ValidateTOTP(seed, code, s.now(), crypto.TOTPSkewSteps)
+	crypto.Zero(seed)
+	if !ok {
+		s.recordFactorFailure(ctx, account.PrincipalID, account.ID)
+		return 0, domain.ErrUnauthenticated
+	}
+	return step, nil
+}
+
 // recordFactorFailure feeds a failed proof into the per-account backoff and, on
 // a threshold crossing, emits the throttle event. Per-attempt failures are NOT
 // individually audited: a durable write per attempt is the audit amplification
@@ -450,16 +468,9 @@ func (s *Auth) EnrolTOTPConfirm(ctx context.Context, presented, code string) (Lo
 	defer release()
 
 	// Phase 2 — verify the code against the sealed seed.
-	seed, err := s.Keyring.ForInstance().OpenField(totpSeedAAD(pending.ID), pending.Seed)
+	step, err := s.verifyTOTP(ctx, account, pending.ID, pending.Seed, code)
 	if err != nil {
-		s.logFault(ctx, "opening a TOTP seed failed", err, account.ID)
-		return LoginResult{}, domain.ErrUnauthenticated
-	}
-	step, ok := crypto.ValidateTOTP(seed, code, s.now(), crypto.TOTPSkewSteps)
-	crypto.Zero(seed)
-	if !ok {
-		s.recordFactorFailure(ctx, account.PrincipalID, account.ID)
-		return LoginResult{}, domain.ErrUnauthenticated
+		return LoginResult{}, err
 	}
 	s.Admission.RecordSuccess(account.ID)
 
@@ -695,16 +706,9 @@ func (s *Auth) StepUpTOTP(ctx context.Context, presented, code string) (LoginRes
 	defer release()
 
 	// Phase 2 — verify the code.
-	seed, err := s.Keyring.ForInstance().OpenField(totpSeedAAD(confirmed.ID), confirmed.Seed)
+	step, err := s.verifyTOTP(ctx, account, confirmed.ID, confirmed.Seed, code)
 	if err != nil {
-		s.logFault(ctx, "opening a TOTP seed failed", err, account.ID)
-		return LoginResult{}, domain.ErrUnauthenticated
-	}
-	step, ok := crypto.ValidateTOTP(seed, code, s.now(), crypto.TOTPSkewSteps)
-	crypto.Zero(seed)
-	if !ok {
-		s.recordFactorFailure(ctx, account.PrincipalID, account.ID)
-		return LoginResult{}, domain.ErrUnauthenticated
+		return LoginResult{}, err
 	}
 	s.Admission.RecordSuccess(account.ID)
 

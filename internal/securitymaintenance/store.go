@@ -25,8 +25,6 @@ type Store struct {
 
 var ErrStateUnavailable = errors.New("maintenance state is unavailable; preserve existing recovery evidence")
 
-func NewStore(directory string) (*Store, error) { return NewStoreOnVolume(directory, "") }
-
 // NewStoreOnVolume is NewStore for a directory inside a mounted volume whose root
 // the platform may leave group-writable (a Kubernetes fsGroup); see localsocket.
 func NewStoreOnVolume(directory, volume string) (*Store, error) {

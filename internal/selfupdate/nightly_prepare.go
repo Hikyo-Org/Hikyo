@@ -14,6 +14,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
+	"github.com/Hikyo-Org/hikyo/internal/upgradeassembly"
 	"github.com/Masterminds/semver/v3"
 )
 
@@ -136,7 +137,7 @@ func readNightlyFile(path string, limit int64) ([]byte, error) {
 	if err != nil || !os.SameFile(info, opened) {
 		return nil, errors.New("selfupdate: nightly directory changed while opening")
 	}
-	file, err := openNightlyFile(root, filepath.Base(path))
+	file, err := upgradeassembly.OpenDocument(root, filepath.Base(path))
 	if err != nil {
 		return nil, err
 	}

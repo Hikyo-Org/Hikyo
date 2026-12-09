@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -412,9 +413,7 @@ func verifiedEmail(raw map[string]jsontext.Value) (address, verifiedBy string, o
 		if !bytes.Equal(bytes.TrimSpace(value), []byte("true")) {
 			return "", "", false
 		}
-		if verifiedBy == "" {
-			verifiedBy = name
-		}
+		verifiedBy = cmp.Or(verifiedBy, name)
 	}
 	return address, verifiedBy, verifiedBy != ""
 }

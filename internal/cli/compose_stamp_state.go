@@ -4,7 +4,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,10 +77,6 @@ func writeAppliedStamps(stateDir string, stamps map[string]string) error {
 		return err
 	}
 	return writeFileAtomic0600(filepath.Join(stateDir, appliedStampsFile), data)
-}
-
-func stampsNeedApply(current, applied map[string]string) bool {
-	return !maps.Equal(current, applied)
 }
 
 // removeApplyPending clears the marker after a successful docker apply.

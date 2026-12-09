@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -907,7 +908,7 @@ func subjectMaterial(c scimContext, in DesiredUser) string {
 	if in.SubjectRaw != "" {
 		return in.SubjectRaw
 	}
-	resource := cloneAttributes(in.Attributes)
+	resource := maps.Clone(in.Attributes)
 	if resource == nil {
 		resource = map[string]any{}
 	}

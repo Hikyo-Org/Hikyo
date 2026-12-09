@@ -339,8 +339,8 @@ func (c envChange) gateMachines(ctx context.Context, r store.Repos, az *authz.Tx
 			"principal_class":            string(m.class),
 			"capability":                 string(domain.CapRead),
 			"scope":                      renderScope(c.scope),
-			"newly_reachable_current":    envStrings(m.current),
-			"newly_reachable_historical": envStrings(m.historical),
+			"newly_reachable_current":    strs(m.current),
+			"newly_reachable_historical": strs(m.historical),
 		})
 		if err != nil {
 			return err

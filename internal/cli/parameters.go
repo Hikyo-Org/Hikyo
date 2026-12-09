@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"flag"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -63,11 +64,7 @@ func runEnvParam(ctx context.Context, ios IO, args []string) error {
 	if err := target.client.Do(ctx, http.MethodGet, path, nil, &declarations); err != nil {
 		return err
 	}
-	names := make([]string, 0, len(declarations))
-	for name := range declarations {
-		names = append(names, name)
-	}
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(declarations))
 	rows := make([][]string, 0, len(names))
 	for _, name := range names {
 		rows = append(rows, []string{name, declarations[name]})

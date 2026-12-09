@@ -29,10 +29,7 @@ func (s *Dynamic) leaseDeadline() time.Duration {
 func dynamicRetryDelay(attempt int) time.Duration {
 	delay := dynamicRetryFloor
 	for i := 1; i < attempt && delay < dynamicRetryCap; i++ {
-		delay *= 2
-		if delay > dynamicRetryCap {
-			delay = dynamicRetryCap
-		}
+		delay = min(delay*2, dynamicRetryCap)
 	}
 	return delay
 }

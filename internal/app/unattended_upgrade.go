@@ -108,7 +108,7 @@ func RunUnattendedUpgrade(ctx context.Context, cfg *config.Config, options Unatt
 		return cleanup, errors.New("unattended coordinator lock unavailable")
 	}
 	cleanup = lock.Unlock
-	installer, err := newSecurityImageInstaller(filepath.Join(directory, "downloads"), pinned, releasetrust.ReleaseTrustSettings(cfg.ReleaseTrust))
+	installer, err := newSecurityImageInstaller(downloadCache(directory), pinned, releasetrust.ReleaseTrustSettings(cfg.ReleaseTrust))
 	if err != nil {
 		return cleanup, err
 	}

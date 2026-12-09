@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -139,7 +140,7 @@ func TestRemoteAddReadsMetaBeforeAskingForTheCredential(t *testing.T) {
 func assertRefused(t *testing.T, err error, wants string) {
 	t.Helper()
 	var ce *Error
-	if !asCLIError(err, &ce) {
+	if !errors.As(err, &ce) {
 		t.Fatalf("err = %v, want a CLI refusal", err)
 	}
 	if ce.Code != ExitRefused {
@@ -187,7 +188,7 @@ func TestRemoteAddRefusesPlaintext(t *testing.T) {
 	for _, raw := range []string{"http://127.0.0.1:8080", "http://peer.example", "http://localhost:9999/"} {
 		err := addRemote(t.Context(), ios, state, commonFlags{}, FormatTable, "peer-b", raw)
 		var ce *Error
-		if !asCLIError(err, &ce) || ce.Code != ExitUsage {
+		if !errors.As(err, &ce) || ce.Code != ExitUsage {
 			t.Errorf("%s: err = %v, want a usage refusal", raw, err)
 			continue
 		}

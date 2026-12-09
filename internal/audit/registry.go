@@ -2,7 +2,6 @@ package audit
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/delivery"
 )
@@ -4588,16 +4587,6 @@ func identitySchema() Schema {
 		"previous_image_version": {Kind: KindString, Digest: true},
 		"image_version":          {Kind: KindString, Digest: true},
 	}
-}
-
-// Category returns the category half of a type name; invalid names return
-// "" (the registry well-formedness test refuses them).
-func (t EventType) Category() string {
-	cat, _, ok := strings.Cut(string(t), ".")
-	if !ok {
-		return ""
-	}
-	return cat
 }
 
 // Spec returns a type's registry row, reporting whether the type is

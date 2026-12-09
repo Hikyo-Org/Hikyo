@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"errors"
@@ -334,9 +335,7 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 	// any credential work happens rather than silently downgraded to CLI — a
 	// browser that got a CLI session would receive its token in the body,
 	// which is exactly the disclosure the browser artifact exists to prevent.
-	if artifact == "" {
-		artifact = ArtifactCLI
-	}
+	artifact = cmp.Or(artifact, ArtifactCLI)
 	if !artifact.Valid() {
 		return LoginResult{}, fmt.Errorf("%w: unknown session artifact %q", domain.ErrInvalid, artifact)
 	}

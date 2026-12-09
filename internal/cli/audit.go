@@ -119,7 +119,7 @@ func runAudit(ctx context.Context, ios IO, args []string) error {
 	}
 	table := Table{Columns: []string{"SEQ", "OPERATION", "OUTCOME", "ACTOR", "SOURCE IP"}, JSON: page}
 	for _, event := range page.Items {
-		table.Rows = append(table.Rows, []string{strconv.FormatInt(event.Seq, 10), event.Type, event.Outcome, auditActor(event), auditOptional(event.SourceIp)})
+		table.Rows = append(table.Rows, []string{strconv.FormatInt(event.Seq, 10), event.Type, event.Outcome, auditActor(event), derefStr(event.SourceIp)})
 	}
 	if err := Render(ios.Stdout, output, table); err != nil {
 		return err
@@ -149,7 +149,7 @@ func (c *Client) ExportAudit(ctx context.Context, path string, dst io.Writer) (r
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		var refusal *Error
-		if asCLIError(err, &refusal) {
+		if errors.As(err, &refusal) {
 			return refusal
 		}
 		return failf(ExitUnavailable, "audit export: %v", err)
@@ -191,13 +191,6 @@ func auditActor(event apigen.AuditEvent) string {
 		return ""
 	}
 	return idWithName(*event.ActorId, event.ActorName)
-}
-
-func auditOptional(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
 }
 
 func auditScopePath(resolved Resolved, flags commonFlags, instance bool) (string, error) {

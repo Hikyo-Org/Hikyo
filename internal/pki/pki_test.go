@@ -3,6 +3,7 @@ package pki
 import (
 	"crypto/x509"
 	"errors"
+	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -287,7 +288,7 @@ func TestIssueChainAndCRL(t *testing.T) {
 	}
 
 	number := NextCRLNumber(0, epoch)
-	crlDER, err := CreateCRL(issuing, []RevokedEntry{{Serial: serial, RevokedAt: epoch, Reason: ReasonKeyCompromise}}, bigInt(number), epoch)
+	crlDER, err := CreateCRL(issuing, []RevokedEntry{{Serial: serial, RevokedAt: epoch, Reason: ReasonKeyCompromise}}, big.NewInt(number), epoch)
 	if err != nil {
 		t.Fatal(err)
 	}

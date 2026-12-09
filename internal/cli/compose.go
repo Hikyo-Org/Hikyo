@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -509,7 +510,7 @@ func flushOfflineRecords(ctx context.Context, stderr io.Writer, client *Client, 
 		}
 		if err != nil {
 			var ce *Error
-			if asCLIError(err, &ce) && ce.Status == http.StatusBadRequest && strings.HasPrefix(ce.Detail, receiptOtherAccount) {
+			if errors.As(err, &ce) && ce.Status == http.StatusBadRequest && strings.HasPrefix(ce.Detail, receiptOtherAccount) {
 				otherAccount = err
 				records = slices.DeleteFunc(records, func(r compose.OfflineRecord) bool { return r.CredentialID == batch[0].CredentialID })
 				continue
@@ -538,7 +539,7 @@ func flushOfflineRecords(ctx context.Context, stderr io.Writer, client *Client, 
 // the records stay pending. Without the server's time nothing is settled.
 func refusedForGood(err error, batch []compose.OfflineRecord) bool {
 	var ce *Error
-	if !asCLIError(err, &ce) || ce.Status != http.StatusBadRequest ||
+	if !errors.As(err, &ce) || ce.Status != http.StatusBadRequest ||
 		!strings.HasPrefix(ce.Detail, receiptRefused) || ce.ServerTime.IsZero() {
 		return false
 	}
@@ -822,7 +823,7 @@ func loadLocalKeys(stateDir string) (*crypto.LocalKeys, error) {
 // case the opt-in stale serve exists for.
 func isUnavailable(err error) bool {
 	var ce *Error
-	return asCLIError(err, &ce) && (ce.Code == ExitUnavailable || ce.Code == ExitRateLimited)
+	return errors.As(err, &ce) && (ce.Code == ExitUnavailable || ce.Code == ExitRateLimited)
 }
 
 func allTargetKeyIDs(cfg *compose.Config) []string {
@@ -832,12 +833,7 @@ func allTargetKeyIDs(cfg *compose.Config) []string {
 			set[id] = struct{}{}
 		}
 	}
-	out := make([]string, 0, len(set))
-	for id := range set {
-		out = append(out, id)
-	}
-	slices.Sort(out)
-	return out
+	return slices.Sorted(maps.Keys(set))
 }
 
 // targetKeyIDs is the per-target key-id membership map the cursor binds to

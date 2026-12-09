@@ -546,12 +546,7 @@ func EnterpriseExtension() ExtensionDecl { return ExtensionDecl{URN: SchemaEnter
 
 // Declares reports whether a URN is in a declared set.
 func Declares(declared []ExtensionDecl, urn string) bool {
-	for _, d := range declared {
-		if strings.EqualFold(d.URN, urn) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(declared, func(d ExtensionDecl) bool { return strings.EqualFold(d.URN, urn) })
 }
 
 // SchemasFor returns the schema URIs a rendered User must declare: the core one
@@ -935,12 +930,7 @@ var requiredAttributes = []string{"userName", "displayName", "id"}
 // isRequiredAttribute compares case-INSENSITIVELY: SCIM attribute names are,
 // so `remove UserName` must be refused exactly as `remove userName` is.
 func isRequiredAttribute(attr string) bool {
-	for _, r := range requiredAttributes {
-		if strings.EqualFold(attr, r) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(requiredAttributes, func(r string) bool { return strings.EqualFold(attr, r) })
 }
 
 // ParsePatch decodes and validates a whole PATCH request against the matrix.

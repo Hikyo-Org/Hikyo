@@ -276,15 +276,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeRPCError(w, http.StatusBadRequest, envelope.ID, -32602, "protocol metadata is required", nil)
 		return
 	}
-	if requestedVersion != "" && requestedVersion != ProtocolVersion {
+	if requestedVersion != ProtocolVersion {
 		writeRPCError(w, http.StatusBadRequest, envelope.ID, -32022, "unsupported protocol version; upgrade the MCP client", map[string]any{
 			"supported": []string{ProtocolVersion}, "requested": requestedVersion,
-		})
-		return
-	}
-	if len(headerVersions) == 1 && headerVersions[0] != ProtocolVersion {
-		writeRPCError(w, http.StatusBadRequest, envelope.ID, -32022, "unsupported protocol version; upgrade the MCP client", map[string]any{
-			"supported": []string{ProtocolVersion}, "requested": headerVersions[0],
 		})
 		return
 	}
@@ -327,7 +321,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.serveValidatedStaticNotification(w, r, raw)
 			return
 		}
-		h.serveStatic(w, r, envelope.Method, envelope.ID)
+		h.serveSDK(w, r, envelope.Method, envelope.ID, MaxStaticResponseBytes, nil)
 		return
 	}
 
@@ -406,10 +400,6 @@ func (h *handler) serveValidatedStaticNotification(w http.ResponseWriter, r *htt
 	w.Header().Del("Content-Length")
 	w.WriteHeader(capture.status)
 	_, _ = w.Write(body)
-}
-
-func (h *handler) serveStatic(w http.ResponseWriter, r *http.Request, method string, requestID jsontext.Value) {
-	h.serveSDK(w, r, method, requestID, MaxStaticResponseBytes, nil)
 }
 
 func (h *handler) serveSDK(w http.ResponseWriter, r *http.Request, method string, requestID jsontext.Value, maxBytes int, state *callState) {
@@ -580,12 +570,7 @@ func (h *handler) trusted(remote string) bool {
 		host = remote
 	}
 	ip := net.ParseIP(host)
-	for _, network := range h.trustedProxies {
-		if ip != nil && network.Contains(ip) {
-			return true
-		}
-	}
-	return false
+	return ip != nil && slices.ContainsFunc(h.trustedProxies, func(network *net.IPNet) bool { return network.Contains(ip) })
 }
 
 func (h *handler) sourceIP(r *http.Request) string {

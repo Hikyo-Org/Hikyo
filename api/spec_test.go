@@ -390,7 +390,7 @@ func TestRequestValidationRefusesUnknownMembers(t *testing.T) {
 		bytes.NewReader([]byte(`{"name":"acme","typo":true}`)))
 	req.Header.Set("Content-Type", "application/json")
 	var verr *api.ValidationError
-	_, err := api.ValidateRequest(req)
+	_, err := validateRequest(req)
 	if !errors.As(err, &verr) {
 		t.Fatalf("unknown member accepted: %v", err)
 	}
@@ -409,7 +409,7 @@ func TestRequestValidationAcceptsAbsentNullAndValue(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, api.PathPrefix+"/orgs",
 				bytes.NewReader([]byte(body)))
 			req.Header.Set("Content-Type", "application/json")
-			if _, err := api.ValidateRequest(req); err != nil {
+			if _, err := validateRequest(req); err != nil {
 				t.Fatalf("rejected: %v", err)
 			}
 		})
@@ -435,7 +435,7 @@ func TestTotpReauthRequestOnlyAcceptsCanonicalIntents(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, api.PathPrefix+"/auth/reauth/totp",
 				bytes.NewReader([]byte(tc.body)))
 			req.Header.Set("Content-Type", "application/json")
-			_, err := api.ValidateRequest(req)
+			_, err := validateRequest(req)
 			if tc.want && err != nil {
 				t.Fatalf("canonical intent rejected: %v", err)
 			}
@@ -451,7 +451,7 @@ func TestRequestValidationReportsTheOffendingMember(t *testing.T) {
 		bytes.NewReader([]byte(`{"username":"","password":"x"}`)))
 	req.Header.Set("Content-Type", "application/json")
 	var verr *api.ValidationError
-	if _, err := api.ValidateRequest(req); !errors.As(err, &verr) {
+	if _, err := validateRequest(req); !errors.As(err, &verr) {
 		t.Fatal("empty username accepted")
 	}
 	if verr.Member != "username" {
@@ -461,7 +461,7 @@ func TestRequestValidationReportsTheOffendingMember(t *testing.T) {
 
 func TestUnroutedRequestIsDistinguishableFromMalformed(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, api.PathPrefix+"/nothing-here", nil)
-	if _, err := api.ValidateRequest(req); !errors.Is(err, api.ErrNoRoute) {
+	if _, err := validateRequest(req); !errors.Is(err, api.ErrNoRoute) {
 		t.Fatal("an undescribed path must be reported as unrouted, not as a bad body")
 	}
 }
@@ -490,9 +490,17 @@ func TestOAuth2RegistrationSchemaRefusesClaims(t *testing.T) {
 	} {
 		req := httptest.NewRequest(http.MethodPut, api.PathPrefix+"/instance/registration-policy", strings.NewReader(tc.body))
 		req.Header.Set("Content-Type", "application/json")
-		_, err := api.ValidateRequest(req)
+		_, err := validateRequest(req)
 		if (err != nil) != tc.refused {
 			t.Fatalf("schema refusal %v: %v body %s", tc.refused, err, tc.body)
 		}
 	}
+}
+
+func validateRequest(r *http.Request) (*api.ValidatedRequest, error) {
+	match, err := api.MatchRequest(r)
+	if err != nil {
+		return nil, err
+	}
+	return match.Validate()
 }

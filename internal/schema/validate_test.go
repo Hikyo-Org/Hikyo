@@ -96,6 +96,8 @@ func TestValueFixtures(t *testing.T) {
 		{"json nested duplicate keys refused", rule(schema.Rule{Type: schema.TypeJSON}), `{"o":{"a":1,"a":2}}`, false, "duplicate_key"},
 		{"json trailing document refused", rule(schema.Rule{Type: schema.TypeJSON}), `{"a":1} {"b":2}`, false, "type"},
 		{"json malformed refused", rule(schema.Rule{Type: schema.TypeJSON}), `{`, false, "type"},
+		{"json malformed with duplicate is a syntax failure", rule(schema.Rule{Type: schema.TypeJSON}), `{"a":1,"a":2`, false, "type"},
+		{"json trailing with duplicate is a syntax failure", rule(schema.Rule{Type: schema.TypeJSON}), `{"a":1,"a":2} x`, false, "type"},
 		{"json schema satisfied", rule(schema.Rule{
 			Type:       schema.TypeJSON,
 			JSONSchema: []byte(`{"type":"object","required":["a"],"properties":{"a":{"type":"integer"}}}`),

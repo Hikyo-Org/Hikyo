@@ -96,7 +96,7 @@ func TestSecurityMaintenanceAuthenticatedFeedAppliesPackagedRoute(t *testing.T) 
 			driver.route.Plan, driver.route.Instance = securityPlan, actual.InstanceID
 			feed, repository, catalog := securityProcessFeed(t, securityPlan.Target(), first)
 			stateDirectory := filepath.Join(securityIntegrationTemp(t), "coordinator")
-			state, err := securitymaintenance.NewStore(stateDirectory)
+			state, err := securitymaintenance.NewStoreOnVolume(stateDirectory, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -136,7 +136,7 @@ func TestSecurityMaintenanceAuthenticatedFeedAppliesPackagedRoute(t *testing.T) 
 				}
 				// Reopen the durable checker state as after coordinator death. The
 				// next scheduled check must not retry or restart the old executable.
-				reopened, readErr := securitymaintenance.NewStore(stateDirectory)
+				reopened, readErr := securitymaintenance.NewStoreOnVolume(stateDirectory, "")
 				if readErr != nil {
 					t.Fatal(readErr)
 				}

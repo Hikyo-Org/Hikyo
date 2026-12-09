@@ -10,7 +10,6 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
-	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
@@ -552,16 +551,9 @@ func (s *Auth) reauthTOTP(ctx context.Context, presented string, intent ReauthIn
 	defer release()
 
 	// Phase 2 - verify the code.
-	seed, err := s.Keyring.ForInstance().OpenField(totpSeedAAD(confirmed.ID), confirmed.Seed)
+	step, err := s.verifyTOTP(ctx, account, confirmed.ID, confirmed.Seed, code)
 	if err != nil {
-		s.logFault(ctx, "opening a TOTP seed failed", err, account.ID)
-		return nil, domain.ErrUnauthenticated
-	}
-	step, ok := crypto.ValidateTOTP(seed, code, s.now(), crypto.TOTPSkewSteps)
-	crypto.Zero(seed)
-	if !ok {
-		s.recordFactorFailure(ctx, account.PrincipalID, account.ID)
-		return nil, domain.ErrUnauthenticated
+		return nil, err
 	}
 	s.Admission.RecordSuccess(account.ID)
 
@@ -927,16 +919,9 @@ func (s *Auth) verifySecurityProof(ctx context.Context, presented, password, cod
 
 	out := ReauthEvidence{Principal: account.PrincipalID}
 	if hasTOTP {
-		seed, oerr := s.Keyring.ForInstance().OpenField(totpSeedAAD(confirmed.ID), confirmed.Seed)
-		if oerr != nil {
-			s.logFault(ctx, "opening a TOTP seed failed", oerr, account.ID)
-			return authz.Account{}, ReauthEvidence{}, domain.ErrUnauthenticated
-		}
-		step, ok := crypto.ValidateTOTP(seed, proof, s.now(), crypto.TOTPSkewSteps)
-		crypto.Zero(seed)
-		if !ok {
-			s.recordFactorFailure(ctx, account.PrincipalID, account.ID)
-			return authz.Account{}, ReauthEvidence{}, domain.ErrUnauthenticated
+		step, err := s.verifyTOTP(ctx, account, confirmed.ID, confirmed.Seed, proof)
+		if err != nil {
+			return authz.Account{}, ReauthEvidence{}, err
 		}
 		out.kind, out.factorID, out.rowVersion, out.step, out.epoch = reauthEvidenceTOTP, confirmed.ID, confirmed.RowVersion, step, confirmed.CredentialEpoch
 	} else if !s.verifyPassword(ctx, account.ID, cred, proof) {

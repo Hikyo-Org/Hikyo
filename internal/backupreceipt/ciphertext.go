@@ -80,19 +80,6 @@ func PinCiphertext(ctx context.Context, source, parent string) (*Ciphertext, err
 	return &Ciphertext{root: root, directoryInfo: directoryInfo, directory: directory, path: path, digest: releaseidentity.Digest(hex.EncodeToString(hash.Sum(nil))), size: size}, nil
 }
 
-func (c *Ciphertext) Digest() releaseidentity.Digest {
-	if c == nil {
-		return ""
-	}
-	return c.digest
-}
-func (c *Ciphertext) Size() int64 {
-	if c == nil {
-		return 0
-	}
-	return c.size
-}
-
 // Open returns the owned bytes, never reopens the original operator pathname.
 func (c *Ciphertext) Open() (*os.File, error) {
 	if c == nil || c.root == nil || c.directory == "" || c.path == "" || c.digest.Validate() != nil || c.size <= 0 {

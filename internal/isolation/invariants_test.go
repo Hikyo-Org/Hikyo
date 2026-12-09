@@ -510,6 +510,8 @@ func TestInvariant12CacheDiscipline(t *testing.T) {
 		lint.Module + "/internal/store.auditActorCache":        "store.audit-actor-kind",
 		lint.Module + "/internal/app.cachedUnattendedImage":    "app.unattended-image",
 		lint.Module + "/internal/operator.capabilityCacheTTL":  "operator.delivery-capabilities",
+		// The path of the selfupdate installer cache.
+		lint.Module + "/internal/app.downloadCache": "selfupdate.nightly-downloads",
 		// The Linux-only test of hostupgrade.PrepareCacheDirectory: that directory is a selfupdate installer cache.
 		lint.Module + "/internal/hostupgrade.TestLinuxSecurityCacheRequiresPrivateRootOwnedStorage": "selfupdate.nightly-downloads",
 	}

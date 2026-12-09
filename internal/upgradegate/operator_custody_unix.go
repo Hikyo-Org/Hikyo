@@ -91,9 +91,12 @@ func openOperatorFileOwnedBy(ctx context.Context, directory string, owner int, i
 	if err := operatorSecureOwnedBy(rawfile, false, owner); err != nil {
 		return fail(err)
 	}
-	raw, err := io.ReadAll(io.LimitReader(rawfile, 4<<20))
+	raw, err := io.ReadAll(io.LimitReader(rawfile, (4<<20)+1))
 	if err != nil {
 		return fail(err)
+	}
+	if len(raw) > 4<<20 {
+		return fail(errors.New("operator custody exceeds bound"))
 	}
 	f.value, err = decodeOperatorCustody(raw)
 	if err != nil {

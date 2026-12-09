@@ -403,7 +403,5 @@ func NextCRLNumber(previous int64, now time.Time) int64 {
 	return max(previous+1, now.Unix())
 }
 
-func bigInt(v int64) *big.Int { return big.NewInt(v) }
-
 // CRLNumber converts an already chosen CRL number to the *big.Int CreateCRL takes.
-func CRLNumber(v int64) *big.Int { return bigInt(v) }
+func CRLNumber(v int64) *big.Int { return big.NewInt(v) }

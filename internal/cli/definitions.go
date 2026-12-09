@@ -39,7 +39,7 @@ func runDefinitions(ctx context.Context, ios IO, args []string) error {
 	if sub == "check" {
 		if err := runDefinitionsVerb(ctx, ios, sub, rest); err != nil {
 			var outcome *silentExit
-			if asSilentExit(err, &outcome) {
+			if errors.As(err, &outcome) {
 				return outcome
 			}
 			return &Error{Code: ExitUsage, Err: err}
@@ -47,10 +47,6 @@ func runDefinitions(ctx context.Context, ios IO, args []string) error {
 		return nil
 	}
 	return runDefinitionsVerb(ctx, ios, sub, rest)
-}
-
-func asSilentExit(err error, out **silentExit) bool {
-	return errors.As(err, out)
 }
 
 func runDefinitionsVerb(ctx context.Context, ios IO, sub string, args []string) (returnErr error) {

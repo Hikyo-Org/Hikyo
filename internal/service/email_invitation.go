@@ -143,11 +143,7 @@ func (s *EmailInvitations) Send(ctx context.Context, actor Actor, spec EmailInvi
 		return EmailInvitationReceipt{}, errors.New("email invitations: no background send set configured")
 	}
 	scope := domain.Scope{Org: spec.Org}
-	err := tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
-		_, _, err := authorize(ctx, az, actor, authz.OpEmailInvitationSend, scope, s.now())
-		return err
-	})
-	if err != nil {
+	if err := preflightAuthorize(ctx, s.DB, actor, authz.OpEmailInvitationSend, scope, s.now); err != nil {
 		return EmailInvitationReceipt{}, err
 	}
 	// The origin and mailer predicates precede the address so an instance

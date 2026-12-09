@@ -414,7 +414,7 @@ func (s *Identities) mintCredential(ctx context.Context, write func(context.Cont
 		}
 
 		// The whole-post-state disclosure conjunct, per authority class.
-		reach, err := s.postStateReach(ctx, az, scope, sa)
+		reach, err := postStateReach(ctx, az, scope, sa)
 		if err != nil {
 			return err
 		}
@@ -465,8 +465,8 @@ func (s *Identities) mintCredential(ctx context.Context, write func(context.Cont
 			"credential_kind":             string(domain.CredentialHikyoToken),
 			"lifetime":                    string(lifetime),
 			"clamped":                     clamped,
-			"reveal_environments":         envStrings(current),
-			"reveal_history_environments": envStrings(historical),
+			"reveal_environments":         strs(current),
+			"reveal_history_environments": strs(historical),
 		}
 		if lifetime == domain.LifetimeFinite {
 			payload["expires_at"] = expires.Format(time.RFC3339)
@@ -848,7 +848,7 @@ func (s *Identities) SetPolicy(ctx context.Context, actor Actor, change PolicyCh
 // the state a mint would leave behind. A mint changes no grants, so the
 // post-state IS the current state — which is exactly why the ADR phrases the
 // mint conjunct over the post-state rather than over what the mint adds.
-func (s *Identities) postStateReach(ctx context.Context, az *authz.TxAuthorizer, scope domain.Scope, sa authz.ServiceAccount) (authz.Reachable, error) {
+func postStateReach(ctx context.Context, az *authz.TxAuthorizer, scope domain.Scope, sa authz.ServiceAccount) (authz.Reachable, error) {
 	envs, err := az.EnvironmentsInProject(ctx, scope)
 	if err != nil {
 		return authz.Reachable{}, err

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/securefile"
 	"github.com/gofrs/flock"
 )
 
@@ -155,7 +156,7 @@ func SaveSnapshot(keys *crypto.LocalKeys, binding crypto.SnapshotBinding, payloa
 		return fmt.Errorf("compose: seal snapshot: %w", err)
 	}
 	container := frameSnapshot(header, sealed)
-	if err := atomicWrite(snapshotPath, container, 0o600); err != nil {
+	if err := securefile.WriteAtomic(snapshotPath, container, 0o600); err != nil {
 		return fmt.Errorf("compose: write snapshot: %w", err)
 	}
 	// Advance the HWM only after the snapshot is durable.
@@ -163,7 +164,7 @@ func SaveSnapshot(keys *crypto.LocalKeys, binding crypto.SnapshotBinding, payloa
 	if err != nil {
 		return fmt.Errorf("compose: marshal high-water mark: %w", err)
 	}
-	if err := atomicWrite(hwmPath, nextHWM, 0o600); err != nil {
+	if err := securefile.WriteAtomic(hwmPath, nextHWM, 0o600); err != nil {
 		return fmt.Errorf("compose: write high-water mark: %w", err)
 	}
 	return nil

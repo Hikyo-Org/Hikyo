@@ -97,7 +97,7 @@ func queryEvent(ctx context.Context, principal domain.PrincipalID, f store.Audit
 	return newAuditEvent(ctx, audit.EventAuditQuery, principal, audit.Object{}, audit.OutcomeSuccess, "", payload)
 }
 
-// filterPage applies the filter's equality fields to a scanned page under a
+// filterPageMatching applies the filter's equality fields to a scanned page under a
 // pinned session ceiling, reporting the scan cursor and exhaustion.
 //
 // Two things run OUTSIDE the SQL: the equality match (see AuditFilter.Matches)
@@ -108,10 +108,6 @@ func queryEvent(ctx context.Context, principal domain.PrincipalID, f store.Audit
 // own event, or a concurrent one) appended after the snapshot, and the page
 // stops there. The cursor advances over SCANNED rows within the ceiling, not
 // matched ones, so a sparse filter never skips or re-reads.
-func filterPage(scanned []store.AuditEvent, f store.AuditFilter, ceiling int64) AuditPage {
-	return filterPageMatching(scanned, f, ceiling, f.Compile())
-}
-
 func filterPageMatching(scanned []store.AuditEvent, f store.AuditFilter, ceiling int64, matcher store.AuditMatcher) AuditPage {
 	matched := make([]store.AuditEvent, 0, len(scanned))
 	page := AuditPage{NextSeq: f.AfterSeq, UpperSeq: ceiling}
@@ -127,10 +123,7 @@ func filterPageMatching(scanned []store.AuditEvent, f store.AuditFilter, ceiling
 		}
 	}
 	page.Events = matched
-	limit := f.Limit
-	if limit > store.AuditMaxPageSize {
-		limit = store.AuditMaxPageSize
-	}
+	limit := min(f.Limit, store.AuditMaxPageSize)
 	// End of the run: the scan hit a row past the ceiling, the store returned a
 	// short page, or the cursor has reached the ceiling and no row remains
 	// between it and the pinned top.
@@ -153,10 +146,7 @@ func filterPageMatching(scanned []store.AuditEvent, f store.AuditFilter, ceiling
 // no extra filter. Rows keep advancing the scanned cursor whether keep drops
 // them or not, exactly as Matches-rejected rows do.
 func fillPage(ctx context.Context, f store.AuditFilter, ceiling int64, read func(context.Context, store.AuditFilter) ([]store.AuditEvent, error), keep func(store.AuditEvent) (bool, error)) (AuditPage, error) {
-	limit := f.Limit
-	if limit > store.AuditMaxPageSize {
-		limit = store.AuditMaxPageSize
-	}
+	limit := min(f.Limit, store.AuditMaxPageSize)
 	// An unselective filter matches every scanned row, so one read of `limit`
 	// fills the page; a selective one reads full store pages so a sparse trail
 	// still fills in few round trips.
@@ -181,7 +171,7 @@ func fillPage(ctx context.Context, f store.AuditFilter, ceiling int64, read func
 		if err != nil {
 			return AuditPage{}, err
 		}
-		// filterPage scans one chunk under the ceiling: cf.Limit == chunk, so its
+		// filterPageMatching scans one chunk under the ceiling: cf.Limit == chunk, so its
 		// short-page EOF test compares against the size actually requested.
 		cp := filterPageMatching(scanned, cf, ceiling, matcher)
 		for idx, e := range cp.Events {
@@ -576,9 +566,7 @@ func (s *Audits) export(
 	// the reader actually applied, never the caller's larger request. Without
 	// this, a pageSize above the cap reads a clamped short first page, mistakes
 	// it for EOF, and silently truncates the export.
-	if pageSize > store.AuditMaxPageSize {
-		pageSize = store.AuditMaxPageSize
-	}
+	pageSize = min(pageSize, store.AuditMaxPageSize)
 	snapshotTime, err := s.DB.AuditExportSnapshotTime(ctx)
 	if err != nil {
 		return ExportReceipt{}, err

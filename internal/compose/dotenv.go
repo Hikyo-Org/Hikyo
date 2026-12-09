@@ -42,9 +42,9 @@ type Refusal struct {
 var nameGrammar = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // EncodeRaw renders rows to raw dotenv bytes. When any row is unrepresentable
-// it returns (nil, refusals, nil): a partial file is never written. Row order
+// it returns (nil, refusals): a partial file is never written. Row order
 // is preserved.
-func EncodeRaw(rows []Row) ([]byte, []Refusal, error) {
+func EncodeRaw(rows []Row) ([]byte, []Refusal) {
 	var refusals []Refusal
 	for _, r := range rows {
 		if !nameGrammar.MatchString(r.Name) {
@@ -61,7 +61,7 @@ func EncodeRaw(rows []Row) ([]byte, []Refusal, error) {
 		}
 	}
 	if len(refusals) > 0 {
-		return nil, refusals, nil
+		return nil, refusals
 	}
 
 	var buf bytes.Buffer
@@ -71,5 +71,5 @@ func EncodeRaw(rows []Row) ([]byte, []Refusal, error) {
 		buf.WriteString(r.Value)
 		buf.WriteByte('\n')
 	}
-	return buf.Bytes(), nil, nil
+	return buf.Bytes(), nil
 }

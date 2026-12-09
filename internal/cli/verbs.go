@@ -1304,7 +1304,7 @@ func runLogout(ctx context.Context, ios IO, args []string) error {
 		// locally: leaving a dead artifact on disk is how "logged out" becomes
 		// a lie the next command tells.
 		var ce *Error
-		if asCLIError(err, &ce) && ce.Code == ExitAuth {
+		if errors.As(err, &ce) && ce.Code == ExitAuth {
 			_ = st.DeleteSession(session.Instance)
 		}
 		return err
@@ -2337,7 +2337,3 @@ func boolString(b bool) string {
 	}
 	return "no"
 }
-
-// sortedKeys gives list output a stable order, which is what makes the
-// golden fixtures meaningful: map iteration order would make the same state
-// render differently on every run.

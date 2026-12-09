@@ -162,7 +162,8 @@ func TestFilterPageScanWindow(t *testing.T) {
 	// A sparse filter over a fully scanned page under a ceiling that admits it
 	// all: two matches, cursor is the last SCANNED seq, and the window is not
 	// exhausted (scanned == limit, cursor below the ceiling).
-	page := filterPage(scanned, store.AuditFilter{Limit: 3, Actor: "usr_alice"}, 100)
+	pageFilter := store.AuditFilter{Limit: 3, Actor: "usr_alice"}
+	page := filterPageMatching(scanned, pageFilter, 100, pageFilter.Compile())
 	if len(page.Events) != 2 {
 		t.Fatalf("matched events = %d, want 2", len(page.Events))
 	}
@@ -177,13 +178,15 @@ func TestFilterPageScanWindow(t *testing.T) {
 	}
 
 	// A short page (fewer scanned than the limit) reaches the end of the trail.
-	short := filterPage(scanned, store.AuditFilter{Limit: 10}, 100)
+	shortFilter := store.AuditFilter{Limit: 10}
+	short := filterPageMatching(scanned, shortFilter, 100, shortFilter.Compile())
 	if !short.Exhausted || short.NextSeq != 12 {
 		t.Fatalf("short page: exhausted=%v next=%d, want true/12", short.Exhausted, short.NextSeq)
 	}
 
 	// An empty scan leaves the cursor where the caller asked to resume.
-	empty := filterPage(nil, store.AuditFilter{Limit: 10, AfterSeq: 7}, 100)
+	emptyFilter := store.AuditFilter{Limit: 10, AfterSeq: 7}
+	empty := filterPageMatching(nil, emptyFilter, 100, emptyFilter.Compile())
 	if !empty.Exhausted || empty.NextSeq != 7 {
 		t.Fatalf("empty scan: exhausted=%v next=%d, want true/7", empty.Exhausted, empty.NextSeq)
 	}
@@ -192,7 +195,8 @@ func TestFilterPageScanWindow(t *testing.T) {
 	// AT the ceiling is exhausted — no row remains between the cursor and the
 	// pinned top, even though the store could return more (this reader's own
 	// audit.query event, or a concurrent write).
-	atCeiling := filterPage(scanned, store.AuditFilter{Limit: 3}, 12)
+	atCeilingFilter := store.AuditFilter{Limit: 3}
+	atCeiling := filterPageMatching(scanned, atCeilingFilter, 12, atCeilingFilter.Compile())
 	if !atCeiling.Exhausted || atCeiling.NextSeq != 12 {
 		t.Fatalf("cursor at ceiling: exhausted=%v next=%d, want true/12", atCeiling.Exhausted, atCeiling.NextSeq)
 	}
@@ -200,7 +204,8 @@ func TestFilterPageScanWindow(t *testing.T) {
 	// A row past the ceiling mid-page stops the scan there: the cursor is the
 	// last row WITHIN the ceiling and the run is exhausted. seq 12 is above the
 	// ceiling 11, so it is neither returned nor advanced past.
-	pastMid := filterPage(scanned, store.AuditFilter{Limit: 3}, 11)
+	pastMidFilter := store.AuditFilter{Limit: 3}
+	pastMid := filterPageMatching(scanned, pastMidFilter, 11, pastMidFilter.Compile())
 	if !pastMid.Exhausted {
 		t.Fatal("a row past the ceiling must end the run")
 	}
@@ -210,7 +215,8 @@ func TestFilterPageScanWindow(t *testing.T) {
 
 	// The first scanned row already past the ceiling: nothing kept, cursor
 	// unmoved, exhausted.
-	firstPast := filterPage(scanned, store.AuditFilter{Limit: 3, AfterSeq: 9}, 9)
+	firstPastFilter := store.AuditFilter{Limit: 3, AfterSeq: 9}
+	firstPast := filterPageMatching(scanned, firstPastFilter, 9, firstPastFilter.Compile())
 	if !firstPast.Exhausted || firstPast.NextSeq != 9 || len(firstPast.Events) != 0 {
 		t.Fatalf("first row past ceiling: exhausted=%v next=%d events=%d, want true/9/0",
 			firstPast.Exhausted, firstPast.NextSeq, len(firstPast.Events))

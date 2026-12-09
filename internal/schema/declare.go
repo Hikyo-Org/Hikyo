@@ -272,8 +272,10 @@ func strictJSON(raw []byte, out *any) error {
 	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
 		return errors.New("trailing content after the JSON document")
 	}
-	if err := checkNoDuplicateKeys(raw); err != nil {
-		return err
+	// Syntax and trailing errors win over a duplicate key, so only a
+	// well-formed document is checked for duplicates.
+	if _, err := jsontext.NewDecoder(bytes.NewReader(raw)).ReadValue(); err != nil {
+		return fmt.Errorf("%w: %w", errDuplicateKey, err)
 	}
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil {
@@ -281,66 +283,4 @@ func strictJSON(raw []byte, out *any) error {
 	}
 	*out = doc
 	return nil
-}
-
-// checkNoDuplicateKeys walks the token stream keeping one seen-set per open
-// object. encoding/json itself is last-wins, so this is the only place the
-// rejection can happen.
-func checkNoDuplicateKeys(raw []byte) error {
-	type frame struct {
-		object    bool
-		seen      map[string]bool
-		expectKey bool
-	}
-	dec := jsontext.NewDecoder(bytes.NewReader(raw), jsontext.AllowDuplicateNames(true))
-	var stack []*frame
-	top := func() *frame {
-		if len(stack) == 0 {
-			return nil
-		}
-		return stack[len(stack)-1]
-	}
-	// fillSlot records that a VALUE was just consumed, so an enclosing object
-	// expects a key next.
-	fillSlot := func() {
-		if f := top(); f != nil && f.object {
-			f.expectKey = true
-		}
-	}
-	for {
-		tok, err := dec.ReadToken()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if kind := tok.Kind(); kind == '{' || kind == '[' || kind == '}' || kind == ']' {
-			switch kind {
-			case '{':
-				fillSlot()
-				stack = append(stack, &frame{object: true, seen: map[string]bool{}, expectKey: true})
-			case '[':
-				fillSlot()
-				stack = append(stack, &frame{})
-			default: // '}' or ']'
-				stack = stack[:len(stack)-1]
-			}
-			continue
-		}
-		f := top()
-		if f != nil && f.object && f.expectKey {
-			if tok.Kind() != '"' {
-				return fmt.Errorf("object key is not a string")
-			}
-			name := tok.String()
-			if f.seen[name] {
-				return fmt.Errorf("%w %q", errDuplicateKey, name)
-			}
-			f.seen[name] = true
-			f.expectKey = false
-			continue
-		}
-		fillSlot()
-	}
 }

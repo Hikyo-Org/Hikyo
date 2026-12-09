@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/Hikyo-Org/hikyo/internal/filedurability"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/securefile"
 )
 
@@ -86,10 +87,7 @@ func fileDigest(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func validDigest(s string) bool {
-	b, err := hex.DecodeString(s)
-	return err == nil && len(b) == sha256.Size && s == hex.EncodeToString(b)
-}
+func validDigest(s string) bool { return releaseidentity.Digest(s).Validate() == nil }
 
 // copyBinary hashes the exact opened bytes before the atomic rename. The
 // authenticated digest comes from the parent's independently verified release.

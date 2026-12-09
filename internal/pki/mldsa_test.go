@@ -13,6 +13,7 @@ import (
 	"encoding/asn1"
 	"errors"
 	"io"
+	"math/big"
 	"net"
 	"os"
 	"os/exec"
@@ -349,7 +350,7 @@ func TestClassicalRootOverMLDSAIntermediateIsNotPQ(t *testing.T) {
 		t.Fatalf("Hikyo signed an ML-DSA intermediate under a classical root: %v", err)
 	}
 	// Build it the way an offline operator with a classical root could.
-	template := caTemplate(pkix.Name{CommonName: "PQ under classical"}, bigInt(77), epoch, 30*24*time.Hour, 0)
+	template := caTemplate(pkix.Name{CommonName: "PQ under classical"}, big.NewInt(77), epoch, 30*24*time.Hour, 0)
 	der, err := x509.CreateCertificate(rand.Reader, template, classical.Certificate, pqKey.Public(), classical.Signer)
 	if err != nil {
 		t.Fatal(err)
@@ -375,7 +376,7 @@ func TestClassicalRootOverMLDSAIntermediateIsNotPQ(t *testing.T) {
 		t.Fatalf("Hikyo signed a classical intermediate under an ML-DSA root: %v", err)
 	}
 	// And a classical intermediate under an ML-DSA root built by hand.
-	template = caTemplate(pkix.Name{CommonName: "classical under PQ"}, bigInt(78), epoch, 30*24*time.Hour, 0)
+	template = caTemplate(pkix.Name{CommonName: "classical under PQ"}, big.NewInt(78), epoch, 30*24*time.Hour, 0)
 	der, err = x509.CreateCertificate(rand.Reader, template, c.root.Certificate, classicalKey.Public(), c.root.Signer)
 	if err != nil {
 		t.Fatal(err)
@@ -391,7 +392,7 @@ func TestClassicalRootOverMLDSAIntermediateIsNotPQ(t *testing.T) {
 	}
 	rootCert, _ := x509.ParseCertificate(rootDER)
 	key, _ := GenerateKey(ECDSAP384)
-	template = caTemplate(pkix.Name{CommonName: "intermediate"}, bigInt(79), epoch, 24*time.Hour*10, 0)
+	template = caTemplate(pkix.Name{CommonName: "intermediate"}, big.NewInt(79), epoch, 24*time.Hour*10, 0)
 	der, _ = x509.CreateCertificate(rand.Reader, template, rootCert, key.Public(), p521)
 	if _, err := VerifyCA(der, key.Public(), []*x509.Certificate{rootCert}, epoch); err != nil {
 		t.Fatalf("a classical chain behind a P-521 root regressed: %v", err)
@@ -573,7 +574,7 @@ func TestMLDSAAnchorMustBeARealSelfSignedRoot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		template := caTemplate(pkix.Name{CommonName: name}, bigInt(int64(100+pathLen)), now, 30*24*time.Hour, pathLen)
+		template := caTemplate(pkix.Name{CommonName: name}, big.NewInt(int64(100+pathLen)), now, 30*24*time.Hour, pathLen)
 		der, err := x509.CreateCertificate(rand.Reader, template, parent.Certificate, key.Public(), parent.Signer)
 		if err != nil {
 			t.Fatal(err)
@@ -588,7 +589,7 @@ func TestMLDSAAnchorMustBeARealSelfSignedRoot(t *testing.T) {
 	y, _ := mk(classical, "Y", 2)
 	x, _ := mk(y, "X", 1)
 	issuerKey, _ := GenerateKey(MLDSA65)
-	template := caTemplate(pkix.Name{CommonName: "I"}, bigInt(7), now, 24*time.Hour*10, 0)
+	template := caTemplate(pkix.Name{CommonName: "I"}, big.NewInt(7), now, 24*time.Hour*10, 0)
 	issuerDER, err := x509.CreateCertificate(rand.Reader, template, x.Certificate, issuerKey.Public(), x.Signer)
 	if err != nil {
 		t.Fatal(err)
@@ -703,7 +704,7 @@ func TestRealClassicalAnchorOverMLDSAPath(t *testing.T) {
 	}
 	rootCert := mustParse(t, rootDER)
 	issuerKey, _ := GenerateKey(MLDSA65)
-	template := caTemplate(pkix.Name{CommonName: "PQ Issuing under classical"}, bigInt(11), now, 30*24*time.Hour, 0)
+	template := caTemplate(pkix.Name{CommonName: "PQ Issuing under classical"}, big.NewInt(11), now, 30*24*time.Hour, 0)
 	issuerDER, err := x509.CreateCertificate(rand.Reader, template, rootCert, issuerKey.Public(), rootKey)
 	if err != nil {
 		t.Fatal(err)
@@ -761,4 +762,13 @@ func TestRealClassicalAnchorOverMLDSAPath(t *testing.T) {
 	if appBytes() != "ping" {
 		t.Fatalf("the refusing client sent application bytes: server saw %q", appBytes())
 	}
+}
+
+// CertificatesPEM encodes a DER chain, in order.
+func CertificatesPEM(ders [][]byte) string {
+	var b strings.Builder
+	for _, der := range ders {
+		b.WriteString(CertificatePEM(der))
+	}
+	return b.String()
 }

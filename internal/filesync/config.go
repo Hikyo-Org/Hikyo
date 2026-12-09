@@ -43,11 +43,10 @@
 package filesync
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
-	"net"
-	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -55,8 +54,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"gopkg.in/yaml.v3"
+
+	"github.com/Hikyo-Org/hikyo/internal/compose"
+	"github.com/Hikyo-Org/hikyo/internal/schema"
 )
 
 // Format is one supported rendering.
@@ -195,20 +196,18 @@ func (c *Config) KeyNames() []string {
 	return slices.Compact(out)
 }
 
-var forbiddenKeys = map[string]struct{}{"token": {}, "token_file": {}, "credential": {}}
-
 // ParseConfig strictly parses and validates a hikyo-file-sync.yaml document.
 func ParseConfig(data []byte) (*Config, error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(data, &root); err != nil {
 		return nil, fmt.Errorf("%s: %w", ConfigName, err)
 	}
-	if k := findForbiddenKey(&root); k != "" {
+	if k := compose.FindForbiddenKey(&root); k != "" {
 		return nil, fmt.Errorf("%s: %q is not allowed here; this file holds no credential, "+
 			"pass the token via --token-file or HIKYO_TOKEN", ConfigName, k)
 	}
 	var c Config
-	dec := yaml.NewDecoder(strings.NewReader(string(data)))
+	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&c); err != nil {
 		return nil, fmt.Errorf("%s: %w", ConfigName, err)
@@ -227,7 +226,7 @@ func (c *Config) validate() error {
 	if c.Version != 1 {
 		return fmt.Errorf("`version` must be 1, got %d", c.Version)
 	}
-	if err := validateOrigin(c.Instance); err != nil {
+	if err := compose.ValidateOrigin(c.Instance); err != nil {
 		return fmt.Errorf("`instance` %w", err)
 	}
 	for _, field := range []struct{ name, value string }{
@@ -403,64 +402,4 @@ func durationOr(raw string, def time.Duration, field string) (time.Duration, err
 		return 0, fmt.Errorf("`%s` must be positive", field)
 	}
 	return d, nil
-}
-
-// validateOrigin mirrors the Compose config rule: an https origin, or loopback
-// http for local development; a bare origin only.
-func validateOrigin(raw string) error {
-	if strings.TrimSpace(raw) == "" {
-		return errors.New("is required")
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return fmt.Errorf("is not a valid URL: %w", err)
-	}
-	if u.Host == "" {
-		return errors.New("must include a host (an origin like https://hikyo.example)")
-	}
-	if u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
-		return fmt.Errorf("must be a bare origin (scheme + host), not %q", raw)
-	}
-	switch u.Scheme {
-	case "https":
-		return nil
-	case "http":
-		host := u.Hostname()
-		if host == "localhost" {
-			return nil
-		}
-		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-			return nil
-		}
-		return fmt.Errorf("must be https (http is permitted only for loopback), got %q", raw)
-	default:
-		return fmt.Errorf("must use https, got scheme %q", u.Scheme)
-	}
-}
-
-func findForbiddenKey(n *yaml.Node) string {
-	switch n.Kind {
-	case yaml.DocumentNode:
-		for _, c := range n.Content {
-			if k := findForbiddenKey(c); k != "" {
-				return k
-			}
-		}
-	case yaml.MappingNode:
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			if _, bad := forbiddenKeys[n.Content[i].Value]; bad {
-				return n.Content[i].Value
-			}
-			if k := findForbiddenKey(n.Content[i+1]); k != "" {
-				return k
-			}
-		}
-	case yaml.SequenceNode:
-		for _, c := range n.Content {
-			if k := findForbiddenKey(c); k != "" {
-				return k
-			}
-		}
-	}
-	return ""
 }

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -12,7 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/Hikyo-Org/hikyo/api"
@@ -146,11 +147,11 @@ func composeDoctorGather(ctx context.Context, ios IO, st *State, flags commonFla
 	// A docker_missing finding makes the version check redundant; drop the
 	// compose.Doctor floor finding so the two do not both fire for one cause.
 	if hasCode(findings, "docker_missing") {
-		findings = dropCode(findings, "compose_version_below_floor")
+		findings = slices.DeleteFunc(findings, func(f compose.Finding) bool { return f.Code == "compose_version_below_floor" })
 	}
 	if !runtimeResolved {
-		findings = dropCode(findings, "runtime_not_tmpfs")
-		findings = dropCode(findings, "runtime_dir_not_absolute")
+		findings = slices.DeleteFunc(findings, func(f compose.Finding) bool { return f.Code == "runtime_not_tmpfs" })
+		findings = slices.DeleteFunc(findings, func(f compose.Finding) bool { return f.Code == "runtime_dir_not_absolute" })
 		findings = append(findings, compose.Finding{Severity: compose.SeverityError, Code: "runtime_dir_unresolved",
 			Message: fmt.Sprintf("could not resolve a runtime dir: %v", stack.runtimeErr)})
 	}
@@ -159,10 +160,12 @@ func composeDoctorGather(ctx context.Context, ios IO, st *State, flags commonFla
 	// server stamps — sync never fetches, and doctor's never_rendered /
 	// server_unreachable / drift cases explain the gap directly.
 	if !haveServerStamps {
-		findings = dropCode(findings, "server_stamp_unknown")
+		findings = slices.DeleteFunc(findings, func(f compose.Finding) bool { return f.Code == "server_stamp_unknown" })
 	}
 
-	sortFindings(findings)
+	slices.SortStableFunc(findings, func(a, b compose.Finding) int {
+		return cmp.Or(strings.Compare(a.Code, b.Code), strings.Compare(a.Message, b.Message))
+	})
 	return findings, nil
 }
 
@@ -433,23 +436,14 @@ func runCapture(ctx context.Context, ios IO, bin, dir string, args ...string) (s
 }
 
 func hasErrorFinding(findings []compose.Finding) bool {
-	return hasSeverity(findings, compose.SeverityError)
+	return slices.ContainsFunc(findings, func(f compose.Finding) bool { return f.Severity == compose.SeverityError })
 }
 
 // isNotFound reports the uniform not-found/unauthorized response (unauthorized ≡
 // nonexistent), the only catalogue answer doctor treats as "unanswerable".
 func isNotFound(err error) bool {
 	var ce *Error
-	return asCLIError(err, &ce) && (ce.Code == ExitNotFound || ce.Code == ExitAuth)
-}
-
-func hasSeverity(findings []compose.Finding, sev compose.Severity) bool {
-	for _, f := range findings {
-		if f.Severity == sev {
-			return true
-		}
-	}
-	return false
+	return errors.As(err, &ce) && (ce.Code == ExitNotFound || ce.Code == ExitAuth)
 }
 
 func hasCode(findings []compose.Finding, code string) bool {
@@ -459,23 +453,4 @@ func hasCode(findings []compose.Finding, code string) bool {
 		}
 	}
 	return false
-}
-
-func dropCode(findings []compose.Finding, code string) []compose.Finding {
-	out := findings[:0]
-	for _, f := range findings {
-		if f.Code != code {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
-func sortFindings(findings []compose.Finding) {
-	sort.SliceStable(findings, func(i, j int) bool {
-		if findings[i].Code != findings[j].Code {
-			return findings[i].Code < findings[j].Code
-		}
-		return findings[i].Message < findings[j].Message
-	})
 }
