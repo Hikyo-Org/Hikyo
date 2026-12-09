@@ -220,21 +220,20 @@ func TestDevAdmissionRecomputesSelectionFromTheBaseList(t *testing.T) {
 	}
 	main := strings.Repeat("e", 40)
 	for name, tc := range map[string]struct {
-		files     []map[string]string
-		baseCI    string
-		headCI    string
-		admit     bool
-		extraRead int
+		files  []map[string]string
+		baseCI string
+		headCI string
+		admit  bool
 	}{
-		"nothing listed changed":      {[]map[string]string{{"filename": "internal/app/app.go"}}, "", "", true, 0},
-		"listed file changed":         {[]map[string]string{{"filename": "hooks/pre-push"}}, "", "", false, 0},
-		"file under listed directory": {[]map[string]string{{"filename": "fixtures/deep/a.sh"}}, "", "", false, 0},
-		"listed file renamed away":    {[]map[string]string{{"filename": "elsewhere", "previous_filename": "hooks/pre-push"}}, "", "", false, 0},
-		"the PR rewrote the selector": {[]map[string]string{{"filename": supplyChainSelectorPath}}, "", "", false, 0},
-		"the PR rewrote the list":     {[]map[string]string{{"filename": supplyChainListPath}}, "", "", false, 0},
-		"the PR rewrote ci-feedback":  {[]map[string]string{{"filename": supplyChainFeedbackPath}}, "", "", false, 0},
-		"job steps changed in ci.yml": {[]map[string]string{{"filename": ci}}, job("a"), job("b"), false, 2},
-		"other job changed in ci.yml": {[]map[string]string{{"filename": ci}}, job("a"), job("a") + "  extra:\n    steps: []\n", true, 2},
+		"nothing listed changed":      {[]map[string]string{{"filename": "internal/app/app.go"}}, "", "", true},
+		"listed file changed":         {[]map[string]string{{"filename": "hooks/pre-push"}}, "", "", false},
+		"file under listed directory": {[]map[string]string{{"filename": "fixtures/deep/a.sh"}}, "", "", false},
+		"listed file renamed away":    {[]map[string]string{{"filename": "elsewhere", "previous_filename": "hooks/pre-push"}}, "", "", false},
+		"the PR rewrote the selector": {[]map[string]string{{"filename": supplyChainSelectorPath}}, "", "", false},
+		"the PR rewrote the list":     {[]map[string]string{{"filename": supplyChainListPath}}, "", "", false},
+		"the PR rewrote ci-feedback":  {[]map[string]string{{"filename": supplyChainFeedbackPath}}, "", "", false},
+		"job steps changed in ci.yml": {[]map[string]string{{"filename": ci}}, job("a"), job("b"), false},
+		"other job changed in ci.yml": {[]map[string]string{{"filename": ci}}, job("a"), job("a") + "  extra:\n    steps: []\n", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newDevFixture(t)
@@ -285,36 +284,45 @@ func TestSupplyChainJobBlockMatchesTheSelectorScript(t *testing.T) {
 }
 
 // A memo that serves one revision's bytes for another would let a changed policy file or a changed
-// supply-chain-checks block through. The mutant keys by path only (main's copy is read first and then
-// served for base and head); each real refusal case must turn into an admission under it.
+// supply-chain-checks block through. The mutant keys by path only (the first read of ci.yml is then served
+// for every revision); each real refusal must turn into an admission under it.
 func TestPassReadsMutantServingTheWrongRevisionBreaksTheRefusals(t *testing.T) {
 	const ci = ".github/workflows/ci.yml"
 	job := func(step string) string {
 		return "jobs:\n  supply-chain-checks:\n    steps:\n      - run: " + step + "\n"
 	}
-	run := func(t *testing.T, fixtures string) bool {
+	run := func(t *testing.T, mainCI, fixtures string, pathOnly bool) (bool, string) {
 		f := newDevFixture(t)
 		f.q.dco = func(context.Context, pull) (int, error) { return 0, nil }
+		if pathOnly {
+			f.q.passKey = func(path, _ string) [2]string { return [2]string{path, ""} }
+		}
 		setSupplyChainBase(f, testSupplyChainList)
 		f.api.responses[f.c.endpoint(devFilesPage(f, 1))] = []map[string]string{{"filename": ci}}
 		f.api.responses[f.c.endpoint("contents/"+ci+"?ref="+f.pr.Base.SHA)] = encodedFile(ci, job("a"))
 		f.api.responses[f.c.endpoint("contents/"+ci+"?ref="+f.pr.Head.SHA)] = encodedFile(ci, job("b"))
-		f.api.responses[f.c.endpoint("contents/"+ci+"?ref="+strings.Repeat("e", 40))] = encodedFile(ci, job("a"))
+		f.api.responses[f.c.endpoint("contents/"+ci+"?ref="+strings.Repeat("e", 40))] = encodedFile(ci, mainCI)
 		setDevJobs(f, supplyChainJobs(f.feedbackRun, "success", fixtures))
 		_ = f.q.admit(context.Background(), f.pr.Number)
-		return admitted(f)
+		summary := ""
+		if latest := newestQueueCheck(f.api.checks); latest != nil {
+			summary = latest.Output.Summary
+		}
+		return admitted(f), summary
 	}
-	// "skipped": the supply-chain refusal; "success": the policy refusal alone (main's ci.yml differs from head's).
-	for _, fixtures := range []string{"skipped", "success"} {
-		t.Run(fixtures, func(t *testing.T) {
-			if run(t, fixtures) {
-				t.Fatal("the real memo admitted a changed ci.yml")
+	for name, tc := range map[string]struct{ mainCI, fixtures, refusal string }{
+		// Main serves the head's ci.yml, so only the base differs: devPolicyRefusal passes and supplyChainRefusal refuses.
+		"skipped": {job("b"), "skipped", "supply-chain fixture input"},
+		// Main differs from the head: devPolicyRefusal refuses alone.
+		"success": {job("a"), "success", "land through main first"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ok, summary := run(t, tc.mainCI, tc.fixtures, false)
+			if ok || !strings.Contains(summary, tc.refusal) {
+				t.Fatalf("the real memo: admitted=%t summary=%q, want a refusal containing %q", ok, summary, tc.refusal)
 			}
-			original := passReadsKey
-			passReadsKey = func(path, _ string) [2]string { return [2]string{path, ""} }
-			t.Cleanup(func() { passReadsKey = original })
-			if !run(t, fixtures) {
-				t.Fatal("the wrong-revision memo still refused: the refusal cases do not exercise the memo")
+			if ok, summary := run(t, tc.mainCI, tc.fixtures, true); !ok {
+				t.Fatalf("the path-only memo still refused (%q): the refusal case does not exercise the memo", summary)
 			}
 		})
 	}

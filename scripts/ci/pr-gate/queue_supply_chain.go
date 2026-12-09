@@ -125,8 +125,9 @@ func supplyChainSelects(entries []string, path string) bool {
 // run the supply-chain fixtures: any changed file listed in the base commit's
 // input list, the list, the selector or ci-feedback.yml themselves, or a change
 // to the steps of ci.yml's job. The caller applies it when the fixtures job was
-// skipped, whatever the PR's own selection job reported. It costs one contents
-// read of the base list, plus two of ci.yml when ci.yml is in the file list.
+// skipped, whatever the PR's own selection job reported. It costs one fresh
+// contents read of the base list; with ci.yml in the file list, one more at the base (the head read is
+// shared through passReads with devPolicyRefusal).
 func (q *queueController) supplyChainRefusal(ctx context.Context, p pull, files []pullFile, reads *passReads) (string, error) {
 	base := p.admission().SHA
 	raw, err := reads.contents(ctx, supplyChainListPath, base)
@@ -176,18 +177,20 @@ func (q *queueController) supplyChainRefusal(ctx context.Context, p pull, files 
 // long as the pass, so run lists and refs are always read fresh.
 type passReads struct {
 	q    *queueController
+	key  func(path, revision string) [2]string
 	seen map[[2]string][]byte
 }
 
 func (q *queueController) newPassReads() *passReads {
-	return &passReads{q: q, seen: map[[2]string][]byte{}}
+	key := q.passKey
+	if key == nil {
+		key = func(path, revision string) [2]string { return [2]string{path, revision} }
+	}
+	return &passReads{q: q, key: key, seen: map[[2]string][]byte{}}
 }
 
-// passReadsKey is a seam only so a test can prove a memo that ignores the revision breaks the refusals.
-var passReadsKey = func(path, revision string) [2]string { return [2]string{path, revision} }
-
 func (r *passReads) contents(ctx context.Context, path, revision string) ([]byte, error) {
-	key := passReadsKey(path, revision)
+	key := r.key(path, revision)
 	if data, ok := r.seen[key]; ok {
 		return data, nil
 	}
