@@ -13,15 +13,19 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 )
 
 // Compiling a package compiles everything it imports, so a //go:embed file of any package of this
-// module that the job's packages import breaks the job like one of their own. The import graph is
-// the compiler's to know, so go list reports it, for the runner's platform.
+// module that the job's packages import can break the job. By owner decision (2026-12-10) such a
+// file is treated like that package's Go source: not a list input, but the classifier must send it
+// to the Go test job. The embeds of the tested packages themselves stay list inputs. The import
+// graph is the compiler's to know, so go list reports it, for the runner's platform.
 
-// supplyChainImportedEmbeds returns, with its origin, each tracked file embedded by the tested
-// packages (their tests and test imports included), the built ones and everything they import.
+// supplyChainImportedEmbeds returns, with the directory of the embedding package, each tracked file
+// embedded by the tested packages (their tests and test imports included), the built ones and
+// everything they import.
 func supplyChainImportedEmbeds(root string, r supplyChainRepo, tested, built []string) (map[string]string, error) {
 	out := map[string]string{}
 	for _, set := range []struct {
@@ -71,7 +75,7 @@ func supplyChainImportedEmbeds(root string, r supplyChainRepo, tested, built []s
 			for _, f := range files {
 				p := path.Join(filepath.ToSlash(rel), f)
 				if _, tracked := r.files[p]; tracked && path.Ext(p) != ".go" {
-					out[p] = "go:embed of " + filepath.ToSlash(rel) + ", which the job compiles"
+					out[p] = filepath.ToSlash(rel)
 				}
 			}
 		}
@@ -79,8 +83,9 @@ func supplyChainImportedEmbeds(root string, r supplyChainRepo, tested, built []s
 	return out, nil
 }
 
-// supplyChainAddImportedEmbeds adds the imported embeds to a derivation of the real tree.
-func supplyChainAddImportedEmbeds(t *testing.T, root string, r supplyChainRepo, runs map[string]string, d supplyChainDerivation) {
+// supplyChainAddImportedEmbeds adds, to a derivation of the real tree, the embeds of the tested
+// packages as inputs and those of every other compiled package as importedEmbeds.
+func supplyChainAddImportedEmbeds(t *testing.T, root string, r supplyChainRepo, runs map[string]string, d *supplyChainDerivation) {
 	t.Helper()
 	goRuns, err := supplyChainGoRuns(runs)
 	if err != nil {
@@ -99,9 +104,40 @@ func supplyChainAddImportedEmbeds(t *testing.T, root string, r supplyChainRepo, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	for p, origin := range embeds {
-		if _, ok := d.inputs[p]; !ok {
-			d.inputs[p] = origin
+	d.importedEmbeds = map[string]string{}
+	for p, dir := range embeds {
+		if _, ok := d.inputs[p]; ok {
+			continue
+		}
+		if slices.Contains(tested, dir) {
+			d.inputs[p] = "go:embed of " + dir + ", which the job tests"
+		} else {
+			d.importedEmbeds[p] = dir
 		}
 	}
+}
+
+// supplyChainUncoveredImportedEmbeds probes every imported embed: like the Go source of its
+// package, it must select the Go test job.
+func supplyChainUncoveredImportedEmbeds(t *testing.T, classifier, registry string, d supplyChainDerivation) []string {
+	t.Helper()
+	var bad []string
+	for file, dir := range d.importedEmbeds {
+		cmd := exec.CommandContext(context.Background(), "sh", classifier, "--files")
+		cmd.Env = append(os.Environ(), "CI_JOB_REGISTRY="+registry)
+		cmd.Stdin = strings.NewReader(file + "\n")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("classify %s: %v", file, err)
+		}
+		var plan map[string]bool
+		if err := json.Unmarshal(out, &plan); err != nil {
+			t.Fatal(err)
+		}
+		if !plan["test"] {
+			bad = append(bad, fmt.Sprintf("%s (go:embed of %s, which the supply-chain job compiles) does not select the test job: classify it like the Go source of that package", file, dir))
+		}
+	}
+	sort.Strings(bad)
+	return bad
 }

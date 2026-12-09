@@ -106,6 +106,11 @@ var supplyChainTextOnly = map[string]bool{
 // holds every entry to a name the script still carries. If a fixture starts
 // reading one of these files, delete its entry here and list the path.
 var supplyChainNamedNotRead = map[string]map[string]string{
+	// The fixture clones the repository and overwrites api/openapi.yaml with its
+	// own base.yaml before any guard run that reads it; the guard script names the
+	// real file as the production default.
+	"scripts/ci/check-api-freeze_test.sh": {"api/openapi.yaml": "destination overwritten with the fixture's base.yaml and revised.yaml"},
+	"scripts/ci/check-api-freeze.sh":      {"api/openapi.yaml": "production default; the fixture runs it on its own spec in a clone"},
 	// The fixture always passes its own registry, so the default is never read.
 	"scripts/ci/check-parity-issues.sh": {"api/parity.yaml": "production default; every fixture run passes its own registry"},
 	// A link in the comment text the script posts, not a file it reads.
@@ -426,9 +431,11 @@ var supplyChainConsumedData = map[string]string{
 // step or file that led to it, the files consumed under each directory
 // input (what the job actually reads there), and the opaque Go exec sites met.
 type supplyChainDerivation struct {
-	inputs   map[string]string
-	consumed map[string][]string
-	opaque   map[string]bool
+	inputs map[string]string
+	// importedEmbeds maps a file embedded by a compiled, not tested, package to that package.
+	importedEmbeds map[string]string
+	consumed       map[string][]string
+	opaque         map[string]bool
 	// goDirs: Go package arguments of go build/run/test/list in a derived script, with the script
 	// that names them. They are Go domain (any .go file selects the test domain), not listed.
 	goDirs map[string]string
@@ -760,6 +767,9 @@ func TestSupplyChainFixtureInputsSelectTheJob(t *testing.T) {
 	classifier := filepath.Join(root, "scripts/ci/classify-changed-paths.sh")
 	registry := filepath.Join(root, "scripts/ci/ci-job-registry.json")
 	for _, bad := range supplyChainUncovered(t, classifier, registry, repo, derived) {
+		t.Error(bad)
+	}
+	for _, bad := range supplyChainUncoveredImportedEmbeds(t, classifier, registry, derived) {
 		t.Error(bad)
 	}
 }

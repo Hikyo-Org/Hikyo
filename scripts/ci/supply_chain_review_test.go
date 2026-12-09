@@ -191,13 +191,40 @@ func TestSupplyChainRunScanFollowsLoopVariables(t *testing.T) {
 	}
 }
 
-// Compiling a package compiles its imports, so their embedded files are inputs too.
-func TestSupplyChainImportedEmbedsAreInputs(t *testing.T) {
+// An imported package's embeds are guarded like its Go source, not listed; a tested package's own
+// embeds stay inputs.
+func TestSupplyChainImportedEmbedsAreGuardedNotListed(t *testing.T) {
 	_, _, _, derived := supplyChainDerived(t)
 	for _, f := range []string{"api/openapi.yaml", "internal/buildcompat/development.json", "internal/store/upgrade/genesis/sqlite.json", "internal/service/common-passwords.txt"} {
-		if derived.inputs[f] == "" {
-			t.Errorf("%s is embedded by an imported package and is not an input", f)
+		if derived.importedEmbeds[f] == "" || derived.inputs[f] != "" {
+			t.Errorf("%s: imported embed of %q, input from %q; want guarded and not listed", f, derived.importedEmbeds[f], derived.inputs[f])
 		}
+	}
+	if derived.inputs["scripts/ci/testdata/analysis-shards-step-all.sh"] == "" {
+		t.Error("scripts/ci/testdata/analysis-shards-step-all.sh is embedded by a tested package and is not an input")
+	}
+}
+
+// Sending an imported embed only to the fixtures, away from the Go test job, fails the guard.
+func TestSupplyChainClassifierSendsImportedEmbedsToTest(t *testing.T) {
+	root, _, _, derived := supplyChainDerived(t)
+	classifier, err := os.ReadFile(filepath.Join(root, "scripts/ci/classify-changed-paths.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const file = "internal/buildcompat/development.json"
+	const anchor = "\t\tcase \"$path\" in\n\t\t# No root lane builds the nested"
+	if !strings.Contains(string(classifier), anchor) {
+		t.Fatalf("classifier lost the case the mutation anchors to: %q", anchor)
+	}
+	narrowed := filepath.Join(t.TempDir(), "classify.sh")
+	mutated := strings.Replace(string(classifier), anchor, "\t\tcase \"$path\" in\n\t\t"+file+")\n\t\t\tselect_class supply-chain-data\n\t\t\t;;\n\t\t# No root lane builds the nested", 1)
+	if err := os.WriteFile(narrowed, []byte(mutated), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bad := supplyChainUncoveredImportedEmbeds(t, narrowed, filepath.Join(root, "scripts/ci/ci-job-registry.json"), derived)
+	if len(bad) != 1 || !strings.HasPrefix(bad[0], file+" ") {
+		t.Fatalf("narrowing %s escaped the imported-embed guard: %q", file, bad)
 	}
 }
 

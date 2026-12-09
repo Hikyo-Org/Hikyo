@@ -42,7 +42,7 @@ import (
 //
 // shortcut: a path reaching a reader through a local variable (a table-driven `tc.path`, a variable
 // handed to a reader helper) or a field, a whole-argument absolute path and a path an imported
-// package reads at run time (its embedded files are inputs, supply_chain_embeds_test.go) are not seen, and the guards cannot prove them absent. Failing closed
+// package reads at run time (its embedded files select the test job, supply_chain_embeds_test.go) are not seen, and the guards cannot prove them absent. Failing closed
 // on every non-literal, non-const argument of a reader-helper call flags about 750 sites of the
 // selected tests today (the helper test is name-based and transitive, so `reader` covers most
 // calls), none of them a repository read we know of; upgrade by resolving which parameter of a
@@ -886,7 +886,7 @@ var supplyChainGoExecs = map[string][]string{
 var supplyChainGoUnresolved = map[string]string{
 	"internal/app/backup_upgrade_cli_test.go:upgradeCLISignsActualDrill \".pub\"":                                                                                 "state a test writes into its own temporary directory, then reads back",
 	"internal/app/backup_upgrade_cli_test.go:upgradeCLISignsActualDrill \"upgrade-attestation-*.json\"":                                                           "state a test writes into its own temporary directory, then reads back",
-	"internal/app/backup_upgrade_drill_test.go:newUpgradeDrillFixtureWith \"migrations/\"":                                                                        "a path inside store.MigrationsFS, an embedded filesystem of an imported package; its files are inputs as imported embeds",
+	"internal/app/backup_upgrade_drill_test.go:newUpgradeDrillFixtureWith \"migrations/\"":                                                                        "a path inside store.MigrationsFS, an embedded filesystem of an imported package; its files select the test job as imported embeds",
 	"internal/app/root_custody.go:vault \"enrollment.json\"":                                                                                                      "state a test writes into its own temporary directory, then reads back",
 	"internal/app/security_native_driver.go:NoFinalGate \"operation.json\"":                                                                                       "state a test writes into its own temporary directory, then reads back",
 	"internal/app/security_native_driver.go:Prepare \"operation.json\"":                                                                                           "state a test writes into its own temporary directory, then reads back",

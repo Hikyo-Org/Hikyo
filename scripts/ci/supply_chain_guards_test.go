@@ -101,7 +101,7 @@ func supplyChainDerived(t *testing.T) (string, supplyChainRepo, map[string]strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	supplyChainAddImportedEmbeds(t, root, repo, runs, derived)
+	supplyChainAddImportedEmbeds(t, root, repo, runs, &derived)
 	return root, repo, runs, derived
 }
 
@@ -271,6 +271,36 @@ func TestSupplyChainExemptionsHoldStructurally(t *testing.T) {
 	}
 	for _, bad := range supplyChainDataHelperErrors(repo) {
 		t.Error(bad)
+	}
+	// check-api-freeze.sh reads api/openapi.yaml only after its early exits, and the fixture runs a
+	// copy inside a clone, overwriting the spec before the first run that gets that far.
+	const freezeTest, freeze = "scripts/ci/check-api-freeze_test.sh", "scripts/ci/check-api-freeze.sh"
+	spec := first(freeze, "api/openapi.yaml")
+	for _, early := range []string{"does not exist", "does not resolve to a commit"} {
+		if at := first(freeze, early); at < 0 || at > spec {
+			t.Errorf("%s reads api/openapi.yaml (line %d) before its early exit %q (line %d)", freeze, spec+1, early, at+1)
+		}
+	}
+	if first(freeze, `repo_root=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)`) < 0 || first(freeze, `cd "$repo_root"`) < 0 {
+		t.Errorf("%s no longer runs from the checkout that holds the script", freeze)
+	}
+	if first(freezeTest, `guard="$tmp/repo/scripts/ci/check-api-freeze.sh"`) < 0 || first(freezeTest, `git clone --quiet --shared --no-tags "$repo_root" "$tmp/repo"`) < 0 {
+		t.Errorf("%s no longer runs a copy of the guard inside a clone", freezeTest)
+	}
+	overwrite := first(freezeTest, `cp "$fixture_root/base.yaml" api/openapi.yaml`)
+	for i, l := range lines(freezeTest) {
+		if strings.Contains(l, "$guard") && (overwrite < 0 || i < overwrite) &&
+			!strings.Contains(l, "dormant_output=$($guard)") && !strings.Contains(l, "invalid_tag_output=$($guard 2>&1)") {
+			t.Errorf("%s:%d runs the guard before the spec is overwritten, and not to reach an early exit: %s", freezeTest, i+1, strings.TrimSpace(l))
+		}
+	}
+	// The fixture itself touches api/openapi.yaml only to overwrite or stage its own copy in the
+	// clone, or in a quoted expectation: any other line could read the real spec.
+	copyTo := regexp.MustCompile(`^cp "[^"]+" api/openapi\.yaml$`)
+	for i, l := range lines(freezeTest) {
+		if line := strings.TrimSpace(l); strings.Contains(l, "api/openapi.yaml") && !copyTo.MatchString(line) && line != "git add api/openapi.yaml" && !strings.HasPrefix(line, "'") {
+			t.Errorf("%s:%d names api/openapi.yaml other than as a copy destination, a stage or a quoted expectation: %s", freezeTest, i+1, line)
+		}
 	}
 	// report-dco.sh names CONTRIBUTING.md only inside a URL of the comment it posts.
 	const dco = "scripts/ci/report-dco.sh"

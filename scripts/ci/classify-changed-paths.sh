@@ -55,15 +55,13 @@ else
 			select_class chart-runtime
 			;;
 		esac
-		# Data the supply-chain-checks fixtures read from the real tree, including the
-		# files embedded by the Go packages they compile. Their own classes (api,
-		# floor-bench) do not run that job, so select it here in addition.
+		# Data the supply-chain-checks fixtures read from the real tree. Their own
+		# classes (api, floor-bench) do not run that job, so select
+		# it here in addition.
 		case "$path" in
 		api/openapi.yaml | api/parity.yaml | docs/release/measurements/derate.json | docs/operations/security-maintenance.md | \
 			desktop/build/darwin/Info.plist | desktop/build/darwin/entitlements.plist | web/e2e/fixtures/instance.ts | web/e2e/fixtures/mail.ts | web/e2e/flows/* | \
-			api/testdata/freeze/delete-deprecated-endpoint-fails/* | chart/hikyo/* | install/gitops/* | release/trust/* | \
-			internal/buildcompat/development.json | internal/console/full-art.txt | internal/lint/testdata/reviewed_pins.json | \
-			internal/service/common-passwords.txt | internal/service/mail_templates/* | internal/store/migrations/* | internal/store/upgrade/genesis/*)
+			api/testdata/freeze/delete-deprecated-endpoint-fails/* | chart/hikyo/* | install/gitops/* | release/trust/*)
 			select_class supply-chain-data
 			;;
 		esac

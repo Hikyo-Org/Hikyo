@@ -17,7 +17,6 @@
 .nvmrc
 Dockerfile.release
 LICENSE
-api/openapi.yaml
 api/testdata/freeze/delete-deprecated-endpoint-fails/
 chart/hikyo/
 deploy/mcp/compose.yaml
@@ -35,13 +34,6 @@ install/gitops/
 install/install.sh.in
 install/upgrade-nightly.sh
 install/upgrade-nightly_test.sh
-internal/buildcompat/development.json
-internal/console/full-art.txt
-internal/lint/testdata/reviewed_pins.json
-internal/service/common-passwords.txt
-internal/service/mail_templates/
-internal/store/migrations/
-internal/store/upgrade/genesis/
 package.json
 release/repository/desktop-tag-creation.json
 release/repository/desktop-tag-immutability.json
