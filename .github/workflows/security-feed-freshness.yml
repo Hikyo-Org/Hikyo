@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# A manual run overlapping a scheduled one must not open a second issue.
+concurrency:
+  group: security-feed-freshness
+  cancel-in-progress: false
+
 jobs:
   freshness:
     if: vars.HIKYO_SECURITY_FEED_ENABLED == 'true'
@@ -30,9 +35,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          set -euo pipefail
           title='Security feed is not fresh'
-          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq 'length')
-          if [ "$open" = 0 ]; then
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
-              --body "Installations stop trusting the feed when \`timestamp.json\` expires, and then apply no security update. See the [failed check]($RUN_URL) and the runbook section Keeping the feed alive."
+          body="Installations stop trusting the feed when \`timestamp.json\` expires, and then apply no security update. See the [failed check]($RUN_URL) and the runbook section Keeping the feed alive."
+          # One open issue per title, opened by this workflow's bot. The bot is bound by its
+          # user id and type, as in reliability.yml, so anyone else's issue with the same title
+          # neither silences the alert nor receives its updates. A failed listing stops the step:
+          # it must never read as "no issue". Runs without the checkout, which may have failed.
+          # The open steps of security-feed-freshness.yml and startup-report.yml are identical
+          # apart from title and body; TestAlertOpenStepsAreIdentical holds them to that.
+          listing=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100")
+          numbers=$(printf '%s' "$listing" | jq -r --arg title "$title" \
+            '.[][] | select(.pull_request == null and .user.type == "Bot" and .user.id == 41898282 and .title == $title) | .number')
+          if [ -z "$numbers" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
           fi
+          for number in $numbers; do
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+          done
+      - name: Close the issue once the feed is fresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          scripts/ci/close-alert-issue.sh 'Security feed is not fresh'
+          "The published feed is fresh again ([check]($RUN_URL))."

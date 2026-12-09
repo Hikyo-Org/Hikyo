@@ -1,20 +1,31 @@
 package ci_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 )
 
+// The signing cases spawn thousands of processes and share nothing but their
+// per-process fixture directory, so disjoint shards run at once.
 func TestAppleSigningFixtures(t *testing.T) {
-	cmd := exec.Command("sh", "../release/sign-apple-artifacts_test.sh")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Apple signing fixtures: %v\n%s", err, output)
+	const shards = 4
+	for shard := range shards {
+		t.Run(strconv.Itoa(shard), func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.CommandContext(t.Context(), "sh", "../release/sign-apple-artifacts_test.sh")
+			cmd.Env = append(os.Environ(), fmt.Sprintf("APPLE_FIXTURE_SHARD=%d/%d", shard, shards))
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("Apple signing fixtures: %v\n%s", err, output)
+			}
+		})
 	}
 }
 

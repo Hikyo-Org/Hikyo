@@ -1,0 +1,562 @@
+package ci_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Contract: every input of a supply-chain-checks fixture must reach the
+// fixtures on both paths that run them, and each is guarded on its own:
+//   - PR CI (ci-feedback.yml, select-supply-chain-fixtures.sh) runs them when a
+//     diff touches an entry of scripts/ci/supply-chain-fixture-inputs.txt.
+//     TestSupplyChainInputListCoversEveryInput requires an entry for each input.
+//   - The merge queue and ci-dev run them when the changed-path classifier
+//     selects the job. TestSupplyChainFixtureInputsSelectTheJob requires that for
+//     each input, so a path a fixture reads but the classifier narrows away (as
+//     `*.go`, `docs/*` and the kind-script cases did) cannot skip the job there.
+//
+// Inputs are derived from the job itself, not listed: the repository paths each
+// `run:` step names (scripts, directories, requirements), then, through every
+// shell, Python or hook file reached that way, every tracked file it names,
+// resolved from the repository root, from its own directory
+// (`$(dirname "$0")/..`) or through a variable it assigns to that directory
+// (`$script_dir/x`, `$repo_root/x`). Only code files (.sh, .py, .bash, hooks) are read for
+// further names, so a data file is an input but not a source of more. The one
+// exclusion is supplyChainSampleSources: the classifier fixture's sample paths.
+
+const (
+	supplyChainJob          = "supply-chain-checks"
+	supplyChainValidateStep = "Validate the immutable caller revision"
+	// A step that names no repository path cannot be proven covered, so a new
+	// one must be recognized here or made to name its inputs.
+	supplyChainInline = "Chart renders and carries release substitution anchors"
+)
+
+// Go packages run by the job compile most of the module; no path list can
+// close that. A package must select the job or the test domain (`test` runs
+// every package), which the contract asserts instead of the job alone.
+var supplyChainGoPackages = map[string]bool{
+	"internal/app": true, "internal/releasetrust": true,
+	"scripts/ci": true, "scripts/ci/pr-gate": true, "scripts/ci/queue-report": true,
+	"scripts/ci/checksuites": true, "scripts/release": true,
+}
+
+// These scripts name repository paths as data: classifier patterns, planner
+// samples and lane fixtures, not files they read. Only the code they reach is
+// an input; their data paths are excluded on purpose, so a new script that
+// merely mentions a path does not widen the trigger.
+var supplyChainSampleSources = map[string]bool{
+	"scripts/ci/classify-changed-paths.sh":      true,
+	"scripts/ci/classify-changed-paths_test.sh": true,
+	"scripts/ci/plan-merge-group.sh":            true,
+	"scripts/ci/feedback-plan.sh":               true,
+	"scripts/ci/fast-feedback.sh":               true,
+	"scripts/ci/fast-feedback_test.sh":          true,
+	"scripts/ci/fast-feedback-plan_test.sh":     true,
+	"scripts/ci/fast-feedback-lanes_test.sh":    true,
+	"scripts/ci/fast-feedback-deadline_test.sh": true,
+	"scripts/ci/golangci-lint-new_test.sh":      true,
+	// Comments and fixture payloads, not reads of the repository's own files.
+	"scripts/ci/check-doc-status_test.sh":        true,
+	"scripts/ci/discover-dev-prs.sh":             true,
+	"scripts/ci/security-compose-rehearsal.sh":   true,
+	"scripts/ci/security-pi-rehearsal.sh":        true,
+	"scripts/release/prepare-image-root_test.sh": true,
+	// Documentation hints, allowed-path lists and ledger payloads naming docs pages.
+	"scripts/ci/check-docs-impact.sh":         true,
+	"scripts/ci/check-docs-impact_test.sh":    true,
+	"scripts/release/stable-ceremony.sh":      true,
+	"scripts/release/stable-ceremony_test.sh": true,
+}
+
+// check-cache-policy_test.sh only greps verify-docs.sh; the job never runs it, so
+// the files its own steps run and read are not inputs. It stays one itself.
+var supplyChainTextOnly = map[string]bool{"scripts/ci/verify-docs.sh": true}
+
+// The root documents and LICENSE are read by check-oss-policy.sh, which the
+// docs job also runs on every docs plan (ci.yml, verify-docs.sh). Selecting
+// supply-chain-checks for them would end the docs-only merge-group fast path
+// for no extra coverage, so the classifier guard accepts the docs plan for them.
+// They still have list entries: a PR that edits one runs the fixtures.
+var supplyChainCoveredByDocsJob = map[string]bool{
+	"README.md": true, "CONTRIBUTING.md": true, "GOVERNANCE.md": true, "SECURITY.md": true,
+	"SUPPORT.md": true, "TRADEMARK.md": true, "LICENSE": true,
+	// check-oss-policy.sh and its test read these; verify-docs.sh runs both.
+	"docs/adr/oss-mechanics.md": true, "docs/adr/system-architecture.md": true,
+	"docs/site/public/.well-known/security.txt":        true,
+	"docs/site/src/content/docs/docs/installation.mdx": true, "docs/site/src/content/docs/docs/meta.json": true,
+}
+
+// supplyChainGoDomain reports whether an input is Go code the feedback lanes
+// already test: a listed package, or a single .go file. These select the job or
+// the test domain in the classifier and have no entry in the input list.
+func supplyChainGoDomain(p string) bool {
+	return supplyChainGoPackages[p] || path.Ext(p) == ".go"
+}
+
+var supplyChainToken = regexp.MustCompile(`[A-Za-z0-9_.@/+-]+`)
+
+var (
+	// `var=...` at the start of a line, and a `$var/path` or `${var}/path` reference.
+	supplyChainAssign = regexp.MustCompile(`(?m)^\s*(?:local\s+|export\s+|readonly\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$`)
+	supplyChainVarRef = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?/([A-Za-z0-9_.@/+-]+)`)
+	// The script's own directory plus an optional relative path (/.. climbs).
+	supplyChainSelfDir = regexp.MustCompile(`\$\(dirname (?:-- )?"\$(?:0|\{BASH_SOURCE\[0\]\})"\)((?:/[A-Za-z0-9_.@+-]+)*)|\$\{(?:0|BASH_SOURCE\[0\])%/\*\}((?:/[A-Za-z0-9_.@+-]+)*)`)
+	// An earlier directory variable climbed with /.. segments.
+	supplyChainVarDir = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?((?:/\.\.)*)["\s]`)
+	// A whole value that is an earlier directory variable plus a relative path.
+	supplyChainVarJoin = regexp.MustCompile(`^"?\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?((?:/[A-Za-z0-9_.@+-]+)*)"?\s*$`)
+)
+
+var (
+	// Path(__file__)[.resolve()] followed by .parent, .parents[N] or .with_name("x"),
+	// then joined string literals with `/` or .joinpath(...).
+	pyBase    = `Path\(__file__\)(?:\.resolve\(\))?(?:\.parents\[(\d+)\]|(\.parent\b)|\.with_name\(\s*["']([^"']+)["']\s*\))`
+	pyJoin    = `((?:\s*/\s*["'][^"']+["'])*)(?:\.joinpath\(([^)]*)\))?`
+	pyExpr    = regexp.MustCompile(pyBase + pyJoin)
+	pyAssign  = regexp.MustCompile(`(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*` + pyBase + pyJoin)
+	pyLiteral = regexp.MustCompile(`["']([^"']+)["']`)
+)
+
+// pyResolve evaluates one pyBase+pyJoin match (groups from i) for a file to a
+// path and whether it names a directory (no with_name) and has a join.
+func pyResolve(file string, m []string, i int) (p string, joined bool) {
+	switch {
+	case m[i+2] != "":
+		p = path.Join(path.Dir(file), m[i+2])
+	case m[i+1] != "":
+		p = path.Dir(file)
+	default:
+		n, _ := strconv.Atoi(m[i])
+		p = path.Dir(file)
+		for ; n > 0; n-- {
+			p = path.Dir(p)
+		}
+	}
+	for _, lit := range pyLiteral.FindAllStringSubmatch(m[i+3]+m[i+4], -1) {
+		p, joined = path.Join(p, lit[1]), true
+	}
+	return p, joined || m[i+2] != ""
+}
+
+// pyRefs returns the paths a Python file names relative to __file__, directly
+// or through a variable assigned from such an expression.
+func pyRefs(file, content string) (refs []string) {
+	vars := map[string]string{}
+	for _, m := range pyAssign.FindAllStringSubmatch(content, -1) {
+		if m[4] == "" { // with_name names a file, not a directory
+			p, _ := pyResolve(file, m, 2)
+			vars[m[1]] = p
+		}
+	}
+	for _, m := range pyExpr.FindAllStringSubmatch(content, -1) {
+		if p, joined := pyResolve(file, m, 1); joined {
+			refs = append(refs, p)
+		}
+	}
+	for name, base := range vars {
+		use := regexp.MustCompile(`\b` + name + `((?:\s*/\s*["'][^"']+["'])+)`)
+		for _, m := range use.FindAllStringSubmatch(content, -1) {
+			p := base
+			for _, lit := range pyLiteral.FindAllStringSubmatch(m[1], -1) {
+				p = path.Join(p, lit[1])
+			}
+			refs = append(refs, p)
+		}
+	}
+	return refs
+}
+
+// scriptDirs follows each assignment of a variable in order: to the script's own
+// directory or the repository root (git rev-parse --show-toplevel), or to
+// something else, which stops it resolving until a later self-directory
+// assignment. The returned lookup gives the directory at a byte offset.
+func (r supplyChainRepo) scriptDirs(file, content string) func(name string, at int) (string, bool) {
+	type event struct {
+		at  int
+		dir string // "" once reassigned to something that is not a directory of the repository
+	}
+	events := map[string][]event{}
+	lookup := func(name string, at int) (string, bool) {
+		var dir string
+		for _, e := range events[name] {
+			if e.at < at {
+				dir = e.dir
+			}
+		}
+		return dir, dir != ""
+	}
+	for _, loc := range supplyChainAssign.FindAllStringSubmatchIndex(content, -1) {
+		name, rhs := content[loc[2]:loc[3]], content[loc[4]:loc[5]]+" "
+		dir := ""
+		if g := supplyChainSelfDir.FindStringSubmatch(rhs); g != nil {
+			dir = path.Join(path.Dir(file), g[1]+g[2])
+		} else if strings.Contains(rhs, "git rev-parse --show-toplevel") {
+			dir = "."
+		} else if g := supplyChainVarJoin.FindStringSubmatch(rhs); g != nil {
+			if base, ok := lookup(g[1], loc[0]); ok {
+				dir = path.Join(base, g[2])
+			}
+		} else if g := supplyChainVarDir.FindStringSubmatch(rhs); g != nil && strings.Contains(rhs, "pwd") {
+			if base, ok := lookup(g[1], loc[0]); ok {
+				dir = path.Join(base, g[2])
+			}
+		}
+		if _, isFile := r.files[dir]; isFile {
+			dir = "" // a trailing file path (x=$(dirname "$0")/x.sh) is not a directory
+		}
+		events[name] = append(events[name], event{loc[0], dir})
+	}
+	return lookup
+}
+
+// varRefs returns the tracked paths a code file names through its own directory
+// variables. A reference through one that no tracked path satisfies and that
+// names a code file is an error, not a skip; variables the script does not
+// assign that way (temporary and fixture directories) are not references.
+func (r supplyChainRepo) varRefs(file, content string) ([]string, error) {
+	if path.Ext(file) == ".py" {
+		var refs []string
+		for _, p := range pyRefs(file, content) {
+			if _, ok := r.files[p]; ok || r.isDir(p) {
+				refs = append(refs, p)
+			} else if isCode(p) {
+				return nil, fmt.Errorf("%s names %s relative to __file__, which resolves to no tracked file", file, p)
+			}
+		}
+		return refs, nil
+	}
+	dirOf := r.scriptDirs(file, content)
+	var refs []string
+	for _, loc := range supplyChainVarRef.FindAllStringSubmatchIndex(content, -1) {
+		m := []string{content[loc[0]:loc[1]], content[loc[2]:loc[3]], content[loc[4]:loc[5]]}
+		base, ok := dirOf(m[1], loc[0])
+		if !ok {
+			continue
+		}
+		rest := strings.TrimRight(m[2], ".,:;")
+		p := path.Join(base, rest)
+		if _, ok := r.files[p]; ok || r.isDir(p) {
+			refs = append(refs, p)
+		} else if isCode(p) {
+			return nil, fmt.Errorf("%s names %s, which resolves to no tracked file (%s)", file, m[0], p)
+		}
+	}
+	return refs, nil
+}
+
+type supplyChainRepo struct {
+	files map[string]string // tracked path -> content ("" for non-code)
+	dirs  map[string]bool
+}
+
+func newSupplyChainRepo(files map[string]string) supplyChainRepo {
+	r := supplyChainRepo{files: files, dirs: map[string]bool{}}
+	for f := range files {
+		for d := path.Dir(f); d != "."; d = path.Dir(d) {
+			r.dirs[d] = true
+		}
+	}
+	return r
+}
+
+func (r supplyChainRepo) isDir(p string) bool { return r.dirs[p] }
+
+func isCode(p string) bool {
+	switch path.Ext(p) {
+	case ".sh", ".py", ".bash":
+		return true
+	}
+	return strings.HasPrefix(p, ".githooks/")
+}
+
+// resolve maps a token to a tracked path, from the repository root or from the
+// directory of the file that names it.
+func (r supplyChainRepo) resolve(token, from string) (string, bool) {
+	token = strings.TrimRight(token, ".,:;")
+	var candidates []string
+	if from != "" {
+		candidates = append(candidates, path.Join(path.Dir(from), token))
+	}
+	root := token
+	for strings.HasPrefix(root, "./") || strings.HasPrefix(root, "../") {
+		root = strings.TrimPrefix(strings.TrimPrefix(root, "./"), "../")
+	}
+	candidates = append(candidates, root)
+	for _, c := range candidates {
+		if _, ok := r.files[c]; ok {
+			return c, true
+		}
+		if r.isDir(c) {
+			return c, true
+		}
+	}
+	return "", false
+}
+
+// supplyChainStepInput keeps a path a `run:` step names. A bare word that
+// resolves to a root directory (`chart`, `docs`, `release` in prose or flags) is
+// excluded on purpose; a tracked root file (`fixture-policy.json`) is an input.
+func supplyChainStepInput(r supplyChainRepo, p string) bool {
+	if strings.Contains(p, "/") {
+		return true
+	}
+	_, isFile := r.files[p]
+	return isFile
+}
+
+// supplyChainFilesOf returns the tracked files an input stands for: the file itself, or every file under a directory.
+func supplyChainFilesOf(r supplyChainRepo, p string) []string {
+	if _, ok := r.files[p]; ok {
+		return []string{p}
+	}
+	var files []string
+	for f := range r.files {
+		if strings.HasPrefix(f, p+"/") {
+			files = append(files, f)
+		}
+	}
+	return files
+}
+
+// supplyChainInputs returns every derived input path and the step that led to it.
+func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]string, error) {
+	inputs := map[string]string{}
+	var queue []string
+	add := func(p, origin string) {
+		if _, ok := inputs[p]; !ok {
+			inputs[p] = origin
+			queue = append(queue, p)
+		}
+	}
+	for name, run := range runs {
+		found := false
+		for _, token := range supplyChainToken.FindAllString(run, -1) {
+			if p, ok := r.resolve(token, ""); ok && supplyChainStepInput(r, p) {
+				add(p, name)
+				found = true
+			}
+		}
+		if !found && name != supplyChainInline {
+			return nil, fmt.Errorf("step %q names no repository path; name its inputs or extend the contract", name)
+		}
+	}
+	for len(queue) > 0 {
+		p := queue[0]
+		queue = queue[1:]
+		for _, code := range supplyChainFilesOf(r, p) {
+			if !isCode(code) || supplyChainTextOnly[code] {
+				continue
+			}
+			content := withoutCommentLines(code, r.files[code])
+			for _, token := range supplyChainToken.FindAllString(content, -1) {
+				q, ok := r.resolve(token, code)
+				if !ok || r.isDir(q) || (!isCode(q) && supplyChainSampleSources[code]) {
+					continue
+				}
+				add(q, code)
+			}
+			refs, err := r.varRefs(code, content)
+			if err != nil {
+				return nil, err
+			}
+			for _, q := range refs {
+				if !r.isDir(q) && (isCode(q) || !supplyChainSampleSources[code]) {
+					add(q, code)
+				}
+			}
+		}
+	}
+	return inputs, nil
+}
+
+var supplyChainHeredoc = regexp.MustCompile(`<<(-?)\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
+
+// withoutCommentLines blanks full-line comments (shell and Python both use #),
+// which name paths without reading them, keeping every byte offset so
+// assignment positions still line up. A #-leading line inside a shell heredoc
+// or a Python triple-quoted string is data and stays, as do shebangs and
+// trailing comments.
+func withoutCommentLines(file, s string) string {
+	python := strings.HasSuffix(file, ".py")
+	lines := strings.SplitAfter(s, "\n")
+	var heredocs []string // pending terminators, in order
+	stripTabs := map[string]bool{}
+	quote := "" // the open Python triple quote, if any
+	for i, line := range lines {
+		body := strings.TrimRight(line, "\n")
+		if len(heredocs) > 0 {
+			end := body
+			if stripTabs[heredocs[0]] {
+				end = strings.TrimLeft(end, "\t")
+			}
+			if end == heredocs[0] {
+				heredocs = heredocs[1:]
+			}
+			continue
+		}
+		if quote == "" {
+			if t := strings.TrimSpace(body); strings.HasPrefix(t, "#") && !strings.HasPrefix(t, "#!") {
+				lines[i] = strings.Repeat(" ", len(body)) + line[len(body):]
+				continue
+			}
+		}
+		if python {
+			for rest := body; ; {
+				if quote == "" {
+					d, s := strings.Index(rest, `"""`), strings.Index(rest, "'''")
+					if d < 0 && s < 0 {
+						break
+					}
+					if s < 0 || (d >= 0 && d < s) {
+						quote, rest = `"""`, rest[d+3:]
+					} else {
+						quote, rest = "'''", rest[s+3:]
+					}
+				} else {
+					j := strings.Index(rest, quote)
+					if j < 0 {
+						break
+					}
+					quote, rest = "", rest[j+3:]
+				}
+			}
+			continue
+		}
+		for _, m := range supplyChainHeredoc.FindAllStringSubmatch(strings.ReplaceAll(body, "<<<", "   "), -1) {
+			heredocs = append(heredocs, m[2])
+			stripTabs[m[2]] = m[1] == "-"
+		}
+	}
+	return strings.Join(lines, "")
+}
+
+func supplyChainRuns(t *testing.T, ci []byte) map[string]string {
+	t.Helper()
+	var workflow struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Name string `yaml:"name"`
+				Run  string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(ci, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	runs := map[string]string{}
+	for _, s := range workflow.Jobs[supplyChainJob].Steps {
+		if s.Run != "" && s.Name != supplyChainValidateStep {
+			runs[s.Name] = s.Run
+		}
+	}
+	if len(runs) < 30 {
+		t.Fatalf("%s lost its fixture steps: %d", supplyChainJob, len(runs))
+	}
+	return runs
+}
+
+func supplyChainRepository(t *testing.T, root string) supplyChainRepo {
+	t.Helper()
+	list, err := exec.CommandContext(context.Background(), "git", "-C", root, "ls-files", "-z").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, f := range strings.Split(strings.TrimRight(string(list), "\x00"), "\x00") {
+		if f == "" {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(root, f)); err != nil {
+			continue // tracked but deleted in this worktree
+		}
+		if isCode(f) {
+			data, err := os.ReadFile(filepath.Join(root, f))
+			if err != nil {
+				t.Fatal(err)
+			}
+			files[f] = string(data)
+		} else {
+			files[f] = ""
+		}
+	}
+	return newSupplyChainRepo(files)
+}
+
+// supplyChainUncovered classifies each input with the given classifier and
+// returns those that do not select the job (or, for Go packages, the test
+// domain).
+func supplyChainUncovered(t *testing.T, classifier, registry string, r supplyChainRepo, inputs map[string]string) []string {
+	t.Helper()
+	var bad []string
+	for p, origin := range inputs {
+		probe, want := p, []string{supplyChainJob}
+		if r.isDir(p) {
+			probe = p + "/probe"
+		}
+		if supplyChainGoPackages[p] {
+			probe = p + "/probe.go"
+		}
+		if supplyChainGoDomain(p) {
+			want = []string{supplyChainJob, "test"}
+		}
+		if supplyChainCoveredByDocsJob[p] {
+			want = []string{"docs"}
+		}
+		cmd := exec.CommandContext(context.Background(), "sh", classifier, "--files")
+		cmd.Env = append(os.Environ(), "CI_JOB_REGISTRY="+registry)
+		cmd.Stdin = strings.NewReader(probe + "\n")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("classify %s: %v", probe, err)
+		}
+		var plan map[string]bool
+		if err := yaml.Unmarshal(out, &plan); err != nil {
+			t.Fatal(err)
+		}
+		selected := false
+		for _, job := range want {
+			selected = selected || plan[job]
+		}
+		if !selected {
+			bad = append(bad, fmt.Sprintf("%s (probe %s, from %s) does not select %s", p, probe, origin, strings.Join(want, " or ")))
+		}
+	}
+	sort.Strings(bad)
+	return bad
+}
+
+func TestSupplyChainFixtureInputsSelectTheJob(t *testing.T) {
+	root := repositoryRoot(t)
+	ci, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := supplyChainRepository(t, root)
+	runs := supplyChainRuns(t, ci)
+	inputs, err := supplyChainInputs(repo, runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, must := range []string{".githooks/pre-push", "scripts/git/install-hooks.sh", "scripts/ci/check-commit-signatures.sh", "scripts/release", "chart/hikyo/values.yaml"} {
+		if _, ok := inputs[must]; !ok {
+			t.Errorf("derivation lost known input %s (%d inputs)", must, len(inputs))
+		}
+	}
+	classifier := filepath.Join(root, "scripts/ci/classify-changed-paths.sh")
+	registry := filepath.Join(root, "scripts/ci/ci-job-registry.json")
+	for _, bad := range supplyChainUncovered(t, classifier, registry, repo, inputs) {
+		t.Error(bad)
+	}
+}

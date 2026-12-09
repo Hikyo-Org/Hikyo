@@ -900,7 +900,7 @@ with no inputs, which carries every entry over at the next sequence.
 
 A stopped publisher shows up only as every installation going stale, so
 `security-feed-freshness` checks the published `timestamp.json` every six hours, fails under
-36 hours left and opens one issue. It runs on the same GitHub as the publisher and would stop
+36 hours left and keeps one issue open until the feed is fresh again. It runs on the same GitHub as the publisher and would stop
 with it, so also run `scripts/ci/check-security-feed-freshness.sh` from somewhere outside GitHub
 before activating the feed. It needs only `curl` and `jq`, and exits non-zero when not fresh.
 

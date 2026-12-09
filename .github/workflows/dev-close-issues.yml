@@ -1,0 +1,64 @@
+# GitHub closes linked issues only for merges into the default branch, and leaves
+# closingIssuesReferences empty for other bases, so a PR merged into dev leaves its
+# "Closes #N" issues open. This reads the keywords from the PR body instead.
+# pull_request_target gives fork PRs an issue write; nothing is checked out and the
+# body reaches the script only through env.
+name: close-dev-issues
+
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [dev]
+
+permissions:
+  contents: read
+
+jobs:
+  close:
+    # Dependabot bodies quote upstream release notes, whose #N are not ours.
+    if: ${{ github.event.pull_request.merged == true && github.event.pull_request.user.login != 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Close the issues the merged PR names
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          set -euo pipefail
+          # Keywords in HTML comments and code are quoted text, not a request, so the body
+          # goes through GitHub's own Markdown renderer, which drops comments and wraps
+          # code in <pre>/<code> exactly as the PR page shows it; raw <tt>, <samp> and
+          # <kbd> look like code too. Code becomes "." so no keyword reaches past it.
+          # Raw HTML may nest code, so the innermost elements go first; an opener left
+          # without its closer masks the rest. Only a bare #N counts: owner/repo#N and
+          # URLs never follow the keyword directly.
+          html=$(gh api markdown -f mode=markdown -f text="$PR_BODY")
+          numbers=$(jq -rRs '
+            def mask: gsub("<(pre|code|tt|samp|kbd)[\\s>](?:(?!<(?:pre|code|tt|samp|kbd)[\\s>])[\\s\\S])*?</\\1>"; ".") as $m
+              | if $m != . then $m | mask
+                elif test("<(?:pre|code|tt|samp|kbd)[\\s>]") then sub("<(?:pre|code|tt|samp|kbd)[\\s>][\\s\\S]*"; ".")
+                else . end;
+            mask
+            | gsub("<[^>]*>"; "")
+            | [scan("(?i)\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:[ \\t]*:[ \\t]*|[ \\t]+)#([0-9]+)(?![\\w-])") | .[0] | tonumber]
+            | unique[]' <<<"$html")
+          failed=0
+          for number in $numbers; do
+            if ! action=$(gh api "repos/$GH_REPO/issues/$number" --jq 'if .state == "open" and (has("pull_request") | not) then "close" else "skip" end'); then
+              echo "::error::cannot read #$number"
+              failed=1
+            elif [ "$action" != close ]; then
+              echo "Skipping #$number: not an open issue."
+            elif ! gh issue close "$number" --reason completed --comment "Closed by #$PR_NUMBER, merged into dev as $MERGE_SHA"; then
+              echo "::error::cannot close #$number"
+              failed=1
+            fi
+          done
+          exit "$failed"

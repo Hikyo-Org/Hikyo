@@ -2,6 +2,8 @@
 # Exercise the planning interface without executing checks or bootstrapping tools.
 set -euo pipefail
 script_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+# The planner skips the sweep when its file is absent; a rename here must not do that.
+[ -f "$script_dir/../../internal/isolation/cache_discipline_test.go" ] || { printf 'feedback plan fixture: invariant 12 sweep file is missing\n' >&2; exit 1; }
 work=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-feedback-plan.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 fail() { printf 'feedback plan fixture: %s\n' "$*" >&2; exit 1; }
@@ -48,9 +50,9 @@ plan() {
 	"$real_jq" -e --argjson required '{
 		"audit-collector": ["python"], "docs-impact": [],
 		"release-admission": ["python", "releaseDependencies"],
-		"go-format": ["go"], "go-mod-verify": ["go"], "go-compile": ["go"], "desktop-compile": ["go"],
+		"go-format": ["go"], "go-imports": ["go"], "go-mod-verify": ["go"], "go-mod-tidy": ["go"], "go-compile": ["go"], "desktop-compile": ["go"], "cache-sweep": ["go"],
 		"shellcheck": ["shellcheck"], "actionlint": ["go", "shellcheck"],
-		"docs": ["node"],
+		"docs": ["node"], "self-config-report": ["go", "node"],
 		"client-typecheck": ["clientDependencies", "node", "pnpm", "jq"],
 		"client-test": ["clientDependencies", "node", "pnpm", "jq"],
 		"web-typecheck": ["clientDependencies", "webDependencies", "node", "pnpm", "jq"],
@@ -62,19 +64,23 @@ expect() { "$real_jq" -e "$1" "$work/plan" >/dev/null || { cat "$work/plan" >&2;
 plan all
 expect '([del(.lanes)[]] | all(. == false)) and all(.lanes[]; .checks == [])'
 plan all app/owner.go
-expect '.go and (.lanes.go.checks | map(.id)) == ["go-format", "go-compile"] and .lanes.tooling.checks == [] and .lanes.go.prerequisites.go'
+expect '.go and (.lanes.go.checks | map(.id)) == ["go-format", "go-imports", "go-compile"] and .lanes.tooling.checks == [] and .lanes.go.prerequisites.go'
 plan application scripts/tool/owner.go
-expect '.go == false and .lanes.go.checks == [] and (.lanes.tooling.checks | map(.id)) == ["go-format", "go-compile"]'
+expect '.go == false and .lanes.go.checks == [] and (.lanes.tooling.checks | map(.id)) == ["go-format", "go-imports", "go-compile"]'
 plan tooling app/owner.go
-expect '.go == false and (.lanes.go.checks | map(.id)) == ["go-format", "go-compile"] and .lanes.tooling.checks == []'
+expect '.go == false and (.lanes.go.checks | map(.id)) == ["go-format", "go-imports", "go-compile"] and .lanes.tooling.checks == []'
 plan application scripts/owner.go
-expect '.go == false and .lanes.go.checks == [] and (.lanes.tooling.checks | map(.id)) == ["go-format", "go-compile"]'
+expect '.go == false and .lanes.go.checks == [] and (.lanes.tooling.checks | map(.id)) == ["go-format", "go-imports", "go-compile"]'
 feedback_plan_select go tooling
 [ "${#go_packages[@]}" -eq 1 ] && [ "${go_packages[0]}" = ./scripts ]
 plan tooling go.mod
-expect '.go and .lanes.tooling.checks == [] and (.lanes.go.checks | map(.id)) == ["go-mod-verify"]'
+expect '.go and .lanes.tooling.checks == [] and (.lanes.go.checks | map(.id)) == ["go-mod-tidy", "go-mod-verify"]'
 plan all .github/workflows/check.yml
 expect '.workflows and (.lanes.tooling.checks | map(.id)) == ["actionlint"] and .lanes.tooling.prerequisites.go and .lanes.tooling.prerequisites.shellcheck and (.lanes.go.prerequisites.go | not)'
+for report_input in docs/reports/self-configuration/build.mjs internal/config/variables.go scripts/self-config-inventory/main.go; do
+	plan all "$report_input"
+	expect '(.lanes.go.checks | map(.id) | index("self-config-report")) != null and .lanes.go.prerequisites.node'
+done
 plan all CONTRIBUTING.md
 expect '.docs and (.lanes.tooling.checks | map(.id)) == ["docs"] and .lanes.tooling.prerequisites.node and (.lanes.tooling.prerequisites.pnpm | not)'
 plan all web/file.ts
@@ -82,9 +88,9 @@ expect '.web and (.client | not) and (.lanes.frontend.checks | map(.id)) == ["we
 plan all internal/cli/testdata/help.txt
 expect '(.lanes.go.checks | map(.id)) == ["docs-impact"] and .docs and (.lanes.tooling.checks | map(.id)) == ["docs"] and .lanes.go.prerequisites.go == false'
 plan all internal/config/variables.go
-expect '(.lanes.go.checks | map(.id)) == ["go-format", "go-compile", "docs-impact"]'
+expect '(.lanes.go.checks | map(.id)) == ["go-format", "go-imports", "go-compile", "docs-impact", "self-config-report"]'
 plan tooling internal/cli/testdata/help.txt scripts/owner.go
-expect '(.lanes.go.checks | map(.id)) == ["docs-impact"] and (.lanes.tooling.checks | map(.id)) == ["go-format", "go-compile", "docs"]'
+expect '(.lanes.go.checks | map(.id)) == ["docs-impact"] and (.lanes.tooling.checks | map(.id)) == ["go-format", "go-imports", "go-compile", "docs"]'
 plan all api/openapi.yaml
 # desktop/ does not exist yet on this tree (main, dev before the shell lands): even
 # root packages the module imports select no desktop check.
@@ -99,7 +105,7 @@ expect '.auditCollector and .releaseAdmission and (.lanes.tooling.checks | map(.
 plan all app/owner.go scripts/tool/owner.go "scripts/tool/line
 break.go" go.sum '-space name.sh' "line
 break.sh" .github/workflows/check.yml scripts/ci/release-admission/run_checks.py docs/site/a.md clients/ts/a.ts docs/operations/audit-collector.md desktop/probes/driven/main.go
-expect 'all(del(.lanes)[]; . == true) and (.lanes.go.checks | map(.id)) == ["go-format", "go-mod-verify", "go-compile", "desktop-compile"] and (.lanes.tooling.checks | map(.id)) == ["audit-collector", "release-admission", "go-format", "go-compile", "shellcheck", "actionlint", "docs"]'
+expect 'all(del(.lanes)[]; . == true) and (.lanes.go.checks | map(.id)) == ["go-format", "go-imports", "go-mod-tidy", "go-mod-verify", "go-compile", "desktop-compile"] and (.lanes.tooling.checks | map(.id)) == ["audit-collector", "release-admission", "go-format", "go-imports", "go-compile", "shellcheck", "actionlint", "docs"]'
 feedback_plan_select go tooling
 [ "${#go_files[@]}" -eq 2 ] && [ "${#go_packages[@]}" -eq 1 ] && [ "${#shell_files[@]}" -eq 2 ]
 [ "${go_files[1]}" = "./scripts/tool/line
@@ -116,7 +122,7 @@ printf '//go:build ignore\n\npackage fixture\n' >internal/lint/testdata/fixture/
 printf 'package pkg\n' >.hidden/pkg/a.go
 printf 'package scratch\n' >_scratch/a.go
 plan all internal/lint/testdata/fixture/ignored.go .hidden/pkg/a.go _scratch/a.go
-expect '.go == false and (.lanes.go.checks | map(.id)) == ["go-format"]'
+expect '.go == false and (.lanes.go.checks | map(.id)) == ["go-format", "go-imports"]'
 feedback_plan_select go application
 [ "${#go_files[@]}" -eq 3 ] && [ "${#go_packages[@]}" -eq 0 ]
 plan all app/owner.go
@@ -130,27 +136,60 @@ printf 'package main\n' >desktop/main_darwin.go
 printf 'package shell\n' >desktop/internal/shell/shellroutes.go
 printf 'package crypto\n' >internal/crypto/seal.go
 plan all desktop/internal/shell/proxy.go
-expect '.desktop and (.go | not) and (.lanes.go.checks | map(.id)) == ["go-format", "desktop-compile"] and (.lanes.tooling.checks | length) == 0 and .lanes.go.prerequisites.go'
+expect '.desktop and (.go | not) and (.lanes.go.checks | map(.id)) == ["go-format", "go-imports", "desktop-compile"] and (.lanes.tooling.checks | length) == 0 and .lanes.go.prerequisites.go'
 feedback_plan_select go application
 [ "${#go_files[@]}" -eq 1 ] && [ "${#go_packages[@]}" -eq 0 ]
 # A root package the desktop module imports checks both modules.
 plan all internal/crypto/seal.go
-expect '.desktop and .go and (.lanes.go.checks | map(.id)) == ["go-format", "go-compile", "desktop-compile"]'
+expect '.desktop and .go and (.lanes.go.checks | map(.id)) == ["go-format", "go-imports", "go-compile", "desktop-compile"]'
 plan all desktop/main_darwin.go
-expect '.desktop and (.lanes.go.checks | map(.id)) == ["go-format", "desktop-compile", "docs-impact"]'
+expect '.desktop and (.lanes.go.checks | map(.id)) == ["go-format", "go-imports", "desktop-compile", "docs-impact"]'
 plan all desktop/README.md
 expect '.desktop and (.lanes.go.checks | map(.id)) == ["desktop-compile"]'
+# Either module's manifests select the tidy check, and only those.
+for manifest in desktop/go.mod desktop/go.sum; do
+	plan all "$manifest"
+	expect '(.lanes.go.checks | map(.id)) == ["go-mod-tidy", "desktop-compile"] and .lanes.go.prerequisites.go'
+done
+plan all go.mod
+expect '(.lanes.go.checks | map(.id)) == ["go-mod-tidy", "go-mod-verify"] and (.lanes.tooling.checks | length) == 0'
 plan all app/owner.go
-expect '(.desktop | not) and (.lanes.go.checks | map(.id)) == ["go-format", "go-compile"]'
+expect '(.desktop | not) and (.lanes.go.checks | map(.id)) == ["go-format", "go-imports", "go-compile"]'
 # Without desktop/go.mod (main before the shell lands) the same paths select nothing for it.
 rm desktop/go.mod
 plan all internal/crypto/seal.go
-expect '(.desktop | not) and .go and (.lanes.go.checks | map(.id)) == ["go-format", "go-compile"]'
+expect '(.desktop | not) and .go and (.lanes.go.checks | map(.id)) == ["go-format", "go-imports", "go-compile"]'
 # The desktop shell'"'"'s wire contract and launch environment are documented surfaces.
 plan all desktop/main_darwin.go
 expect '.lanes.go.checks | map(.id) | index("docs-impact") != null'
 plan all desktop/internal/shell/shellroutes.go
 expect '.lanes.go.checks | map(.id) | index("docs-impact") != null'
+# Where the sweep file exists, any Go change, scripts/ included, selects it once,
+# in the application lane.
+mkdir -p internal/isolation
+printf 'package isolation\n' >internal/isolation/cache_discipline_test.go
+plan all app/owner.go
+expect '(.lanes.go.checks | map(.id)) == ["go-format", "go-imports", "go-compile", "cache-sweep"] and .lanes.tooling.checks == []'
+plan all scripts/tool/owner.go
+expect '(.lanes.go.checks | map(.id)) == ["cache-sweep"] and .lanes.go.prerequisites.go and (.lanes.tooling.checks | map(.id)) == ["go-format", "go-imports", "go-compile"]'
+plan all removed/final.go
+expect '(.lanes.go.checks | map(.id)) == ["cache-sweep"]'
+plan all CONTRIBUTING.md
+expect '.lanes.go.checks == []'
+# desktop/ is a nested module the sweep skips.
+plan all desktop/main.go
+expect '.lanes.go.checks | map(.id) | index("cache-sweep") == null'
+# The driver's verdict from the merge base wins over the candidate's files, both ways.
+feedback_sweep_trusted=false
+plan all app/owner.go
+expect '.lanes.go.checks | map(.id) | index("cache-sweep") == null'
+feedback_sweep_trusted=true
+rm internal/isolation/cache_discipline_test.go
+plan all app/owner.go
+expect '.lanes.go.checks | map(.id) | index("cache-sweep") != null'
+unset feedback_sweep_trusted
+plan all app/owner.go
+expect '.lanes.go.checks | map(.id) | index("cache-sweep") == null'
 # Unknown declarative identifiers must never become silent successful no-ops.
 if (feedback_check_prerequisites unknown) >"$work/output" 2>&1; then fail 'accepted unknown check'; fi
 if (feedback_plan_hosted_lane unknown) >"$work/output" 2>&1; then fail 'accepted unknown hosted lane'; fi

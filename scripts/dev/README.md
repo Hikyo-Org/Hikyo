@@ -26,7 +26,8 @@ CI loads the module from the immutable feedback tooling checkout, never from
 the source checkout being examined. These plans describe developer feedback;
 the full candidate classifier, queue planner and coverage contract are separate.
 
-The profile checks range whitespace, formatting of changed Go files, compilation
+The profile checks range whitespace, formatting and import grouping
+(`scripts/ci/check-go-imports.sh`) of changed Go files, compilation
 of their owning packages including tests (without running them), pinned
 ShellCheck 0.11.0 for changed shell scripts/hooks, and the repository's pinned
 Actionlint wrapper for workflow changes. Web changes run the package's existing
@@ -122,20 +123,28 @@ completion guarantee is not claimed. Keep the existing signature pre-push hook;
 this command is optional, with no additional mandatory expensive hooks.
 
 Feedback uses the separate `go-feedback-v2` compact cache, prepared from trusted
-main by `ci-feedback-backend-cache.yml`. Its application, CLI and tooling exports
-use the same `-gcflags=all=-dwarf=false` compiler ABI as feedback. The existing
-version-1 cache and its production-fixture consumers retain their compiler
-defaults. Both publishers enforce the existing expanded size and file bounds.
-PR jobs cannot publish either main cache. After merging a cache bootstrap, a
-maintainer can prepare the new seed with:
+branches by `ci-feedback-backend-cache.yml` as bounded entries (`application` and
+`cli` for the go lane, `tooling` for the tooling lane), in two trust families: `main` for PRs that do not
+target dev and `dev` for PRs that target dev. Its exports use the same
+`-gcflags=all=-dwarf=false` compiler ABI as feedback. The existing version-1
+cache and its production-fixture consumers retain their compiler defaults.
+Every publisher enforces the existing expanded size and file bounds per entry.
+PR jobs cannot publish any seed. After merging a cache bootstrap, a maintainer
+can prepare the new seeds with:
 
 ```sh
 gh workflow run ci-feedback-backend-cache.yml --repo Hikyo-Org/Hikyo --ref main
+# Merge main back into dev first: the workflow runs from the ref it is dispatched on,
+# so dev's copy must carry the change before the dev dispatch.
+gh workflow run ci-feedback-backend-cache.yml --repo Hikyo-Org/Hikyo --ref dev
 ```
 
-Verify the main-only seed job succeeds and publishes its exact revision key
-before relying on a subsequent feedback cache restore. Publication and a warm
-local run do not establish hosted feedback acceptance or merge.
+Verify the seed jobs succeed before relying on a subsequent feedback cache restore.
+A main key ends in the commit and the UTC day, so check that exact key. A dev key
+has no commit (`...-dev-<UTC day>`): check the run's success, then the entry's
+`created_at` (`gh api "repos/Hikyo-Org/Hikyo/actions/caches?ref=refs/heads/dev&key=go-feedback-v2-"`)
+or the run's save log. Publication and a warm local run do not establish hosted
+feedback acceptance or merge.
 
 ## `preflight.sh` — pre-push gate
 

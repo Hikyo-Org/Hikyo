@@ -205,6 +205,21 @@ Before you request review, run the checks for what you touched:
   Write such guards as `[[ ... ]] || exit 1` so they fail closed on any bash.
   The package can run past Go's default 10 minute alarm on a loaded host, so run
   it with `go test -timeout 40m ./scripts/ci`.
+- Python 3 with PyYAML, pinned in `scripts/ci/release-admission/requirements.txt`:
+  the `scripts/ci` tests (through `check-workflow-startup.sh`), the chart checks
+  and release admission parse YAML with it, through the `python3` first on
+  `PATH`; release admission refuses any other version than the pin. Check it
+  from the root:
+
+  ```sh
+  grep -qx "PyYAML==$(python3 -c 'import yaml, importlib.metadata as m; print(m.version("PyYAML"))' 2>/dev/null)" scripts/ci/release-admission/requirements.txt ||
+    echo 'PyYAML missing or not the pinned version'
+  ```
+
+  If it prints, create a virtual environment with
+  `python3 -m venv ~/.venvs/hikyo`, install the pin with
+  `~/.venvs/hikyo/bin/python -m pip install -r scripts/ci/release-admission/requirements.txt`
+  and put `~/.venvs/hikyo/bin` first on `PATH`.
 - `web/` changes: `node --run typecheck` and `node --run test` in `web/`. Also
   run the affected Playwright flow specs (`web/e2e/flows/*.spec.ts`, see the
   browser flow tests below) and list them in the PR Evidence. The pre-push hook
@@ -265,6 +280,10 @@ and an accepted push does not mean the current checkout is clean. The suite
 needs the pinned Chromium: run `pnpm --dir web run e2e:install` once. Set
 `HIKYO_PREPUSH_STORYBOOK=skip` to skip only that suite for a WIP push; CI still
 runs it, and signature checks cannot be skipped.
+
+The hook checks import grouping of the Go files a push changes
+(`scripts/ci/check-go-imports.sh`, pinned goimports, generated files excluded) in
+a temporary worktree at the pushed commit. It has no skip variable.
 
 The hook also runs `scripts/ci/golangci-lint-new.sh` when a push changes Go code
 (the first run builds the pinned golangci-lint; later runs take well under a
@@ -346,7 +365,14 @@ step for a WIP push.
 Each pushed commit receives fast `ci-feedback` using selected package checks.
 Its four-minute runner timeout includes setup; shared-runner queue time is extra.
 Application Go, tooling Go and frontend checks have independent runners with
-the same deadline. All three lanes must succeed before queue admission.
+the same deadline. All three lanes must succeed before queue admission. A PR
+that touches an input of the `supply-chain-checks` fixtures also runs them in a
+separate `ci-feedback` job that dev admission requires. Dated exception to the
+four-minute deadline (2026-11-26, #1587): that job is slower, with its duration
+pending measurement, and the exact inputs select about 45% of dev merges (171 of
+382) and 58% of main merges (130 of 226) over the 60 days to 2026-11-26. The
+owner accepted these rates on 2026-11-26; follow-up #1608 narrows the fixtures
+to read fewer files, measured per fixture, and the trigger stays exact.
 This feedback does not authorize merge or replace any full-suite coverage.
 
 When a feature is ready, merge its reviewed PR into dev after

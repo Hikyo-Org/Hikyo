@@ -2,6 +2,18 @@
 # Exercise control flow with disposable mock Apple tools, never real credentials.
 set -eu
 script_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+# APPLE_FIXTURE_SHARD=i/n runs every nth independent case so callers can run n
+# disjoint processes at once. Unset runs all cases.
+shard=${APPLE_FIXTURE_SHARD:-0/1}
+shard_index=${shard%/*} shard_count=${shard#*/}
+[ "$shard_index" -ge 0 ] && [ "$shard_index" -lt "$shard_count" ] || {
+  printf 'apple fixture: invalid APPLE_FIXTURE_SHARD %s\n' "$shard" >&2; exit 1;
+}
+case_number=0
+next_case() {
+  case_number=$((case_number + 1))
+  [ $((case_number % shard_count)) -eq "$shard_index" ]
+}
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-apple-fixture.XXXXXX")
 fixture=$(CDPATH='' cd -P -- "$fixture" && pwd)
 cleanup_fixture() {
@@ -574,6 +586,7 @@ assert_evidence() {
 }
 
 for APPLE_FIXTURE_MODE in accepted accepted-dynamic-signature accepted-warnings accepted-minimal-log search-list-read-failure search-list-update-failure search-list-restore-failure keychain-delete-failure invalid-identity wrong-imported-identity identity-query-failure missing-evidence-dir evidence-contains-scratch stale-evidence missing-secret wrong-team wrong-candidate wrong-tag tampered-input unexpected-entry symlink-entry wrong-arch bad-signature rejected terminal-rejected timeout staple-failure invalid-ticket gatekeeper-failure timeout-no-id accepted-no-id log-failure malformed-log mismatched-job mismatched-status mismatched-filename mismatched-hash malformed-issues second-rejected; do
+  next_case || continue
   export APPLE_FIXTURE_MODE
   : >"$APPLE_FIXTURE_LOG"
   : >"$GITHUB_OUTPUT"
@@ -749,6 +762,7 @@ run_image_creation_case() {
 }
 image_failures=0
 for APPLE_FIXTURE_MODE in image-busy-once image-busy-always image-second-busy-always image-error image-other-busy image-prefixed-busy image-mixed-error; do
+  next_case || continue
   export APPLE_FIXTURE_MODE
   set +e
   (set -e; run_image_creation_case)
@@ -778,6 +792,7 @@ assert_sign_only_calls() {
 # Sign without any notary variables, even with a provider configured to reject.
 # Cleanup failures must leave the original artifacts and checksums untouched.
 for APPLE_FIXTURE_MODE in rejected search-list-restore-failure keychain-delete-failure missing-signing-secret missing-signing-password; do
+  [ "$APPLE_FIXTURE_MODE" = rejected ] || next_case || continue
   export APPLE_FIXTURE_MODE
   : >"$APPLE_FIXTURE_LOG"
   : >"$GITHUB_OUTPUT"
@@ -823,6 +838,7 @@ assert_split_cleanup
 # Retain the signed job artifact across success, provider failures and invalid
 # handoffs. Every notarize-only invocation has no P12 and guards signing tools.
 for APPLE_FIXTURE_MODE in accepted accepted-warnings rejected terminal-rejected second-rejected timeout timeout-no-id accepted-no-id mismatched-hash stale-evidence missing-evidence-dir evidence-contains-scratch missing-secret wrong-candidate wrong-tag tampered-input unexpected-entry symlink-entry unsigned-input wrong-arch second-wrong-arch bad-signature bad-dmg-signature second-bad-signature second-bad-dmg-signature tampered-dmg missing-dmg symlink-dmg wrong-signing-identity noncanonical-checksums; do
+  next_case || continue
   export APPLE_FIXTURE_MODE
   : >"$APPLE_FIXTURE_LOG"
   : >"$GITHUB_OUTPUT"
@@ -896,6 +912,7 @@ prepare_nightly_dist() {
     '{version:$version,commit:$commit}' >"$fixture/dist/metadata.json"
 }
 for APPLE_FIXTURE_MODE in accepted nightly-wrong-ref nightly-wrong-commit nightly-wrong-version nightly-wrong-metadata unknown-channel; do
+  next_case || continue
   export APPLE_FIXTURE_MODE
   : >"$APPLE_FIXTURE_LOG"
   : >"$GITHUB_OUTPUT"
@@ -947,6 +964,7 @@ assert_sign_only_calls "$APPLE_RELEASE_VERSION"
 assert_split_cleanup
 cp -R "$fixture/dist" "$fixture/nightly-signed"
 for APPLE_FIXTURE_MODE in rejected second-rejected accepted nightly-wrong-ref nightly-wrong-commit nightly-wrong-version nightly-wrong-metadata; do
+  next_case || continue
   export APPLE_FIXTURE_MODE
   : >"$APPLE_FIXTURE_LOG"
   : >"$GITHUB_OUTPUT"
@@ -1007,6 +1025,7 @@ assert_no_resubmission() {
   [ "$(grep -c '^xcrun notarytool submit$' "$APPLE_FIXTURE_LOG" || true)" -eq 2 ]
 }
 for write_failure in evidence-cp-failure evidence-chmod-failure evidence-mv-failure evidence-interrupted; do
+  next_case || continue
   reset_recovery
   phase --prepare-only
   cp "$fixture/evidence/arm64-receipt.json" "$fixture/receipt-before-write"
@@ -1027,101 +1046,112 @@ for write_failure in evidence-cp-failure evidence-chmod-failure evidence-mv-fail
   assert_no_resubmission
   printf 'apple recovery fixture: atomic write %s cleanup and continuation PASS\n' "$write_failure"
 done
-reset_recovery
-phase --prepare-only
-[ "$(find "$fixture/evidence" -type f | wc -l | tr -d ' ')" -eq 4 ]
-if grep -E '^security |^xcrun ' "$APPLE_FIXTURE_LOG"; then exit 1; fi
-for arch in arm64 x86_64; do
-  jq -e '.phase == "Prepared" and .submission_id == null and .original_run_attempt == "1" and
-    .input_artifact_id == "5678" and .original_run_id == "1234" and .repository == "fixture/hikyo"' "$fixture/evidence/$arch-receipt.json" >/dev/null
-done
-phase --submit-only
-assert_no_resubmission
-if grep -E '^xcrun notarytool wait$|^xcrun stapler|^spctl$' "$APPLE_FIXTURE_LOG"; then exit 1; fi
-phase --submit-only
-assert_no_resubmission
-phase --notarize-only
-assert_no_resubmission
-for arch in arm64 x86_64; do
-  jq -e '.status == "Accepted" and .final_sha256 != .submitted_sha256 and .final_sha256 != null' "$fixture/evidence/$arch-receipt.json" >/dev/null
-  cmp "$fixture/reference-signed/hikyo_1.2.3_Darwin_$arch.dmg" "$fixture/evidence/$arch-submitted.dmg"
-done
-assert_split_cleanup
-printf 'apple recovery fixture: credential-free intents, split submission, UUID reuse and retained originals PASS\n'
+if next_case; then
+  reset_recovery
+  phase --prepare-only
+  [ "$(find "$fixture/evidence" -type f | wc -l | tr -d ' ')" -eq 4 ]
+  if grep -E '^security |^xcrun ' "$APPLE_FIXTURE_LOG"; then exit 1; fi
+  for arch in arm64 x86_64; do
+    jq -e '.phase == "Prepared" and .submission_id == null and .original_run_attempt == "1" and
+      .input_artifact_id == "5678" and .original_run_id == "1234" and .repository == "fixture/hikyo"' "$fixture/evidence/$arch-receipt.json" >/dev/null
+  done
+  phase --submit-only
+  assert_no_resubmission
+  if grep -E '^xcrun notarytool wait$|^xcrun stapler|^spctl$' "$APPLE_FIXTURE_LOG"; then exit 1; fi
+  phase --submit-only
+  assert_no_resubmission
+  phase --notarize-only
+  assert_no_resubmission
+  for arch in arm64 x86_64; do
+    jq -e '.status == "Accepted" and .final_sha256 != .submitted_sha256 and .final_sha256 != null' "$fixture/evidence/$arch-receipt.json" >/dev/null
+    cmp "$fixture/reference-signed/hikyo_1.2.3_Darwin_$arch.dmg" "$fixture/evidence/$arch-submitted.dmg"
+  done
+  assert_split_cleanup
+  printf 'apple recovery fixture: credential-free intents, split submission, UUID reuse and retained originals PASS\n'
+fi
 
 # ARM's UUID is checkpointable before Intel is even called. On a new attempt,
 # an explicit GitHub skipped-step proof may authorize the still-unstarted Intel
 # intent; the ARM UUID is always reused.
-reset_recovery
-phase --prepare-only
-phase --submit-only --architecture arm64
-[ "$(grep -c '^xcrun notarytool submit$' "$APPLE_FIXTURE_LOG")" -eq 1 ]
-[ ! -f "$APPLE_FIXTURE_STATE/x86_64.json" ]
-cp -R "$fixture/evidence" "$fixture/retained"
-export GITHUB_RUN_ATTEMPT=2 APPLE_NOTARY_UNSTARTED_ARCHITECTURES=x86_64
-phase --submit-only --architecture arm64
-phase --submit-only --architecture x86_64
-assert_no_resubmission
-phase --notarize-only
-assert_split_cleanup
-unset APPLE_NOTARY_UNSTARTED_ARCHITECTURES
-export GITHUB_RUN_ATTEMPT=1
-printf 'apple recovery fixture: per-architecture checkpoint and proven-unstarted continuation PASS\n'
+if next_case; then
+  reset_recovery
+  phase --prepare-only
+  phase --submit-only --architecture arm64
+  [ "$(grep -c '^xcrun notarytool submit$' "$APPLE_FIXTURE_LOG")" -eq 1 ]
+  [ ! -f "$APPLE_FIXTURE_STATE/x86_64.json" ]
+  cp -R "$fixture/evidence" "$fixture/retained"
+  export GITHUB_RUN_ATTEMPT=2 APPLE_NOTARY_UNSTARTED_ARCHITECTURES=x86_64
+  phase --submit-only --architecture arm64
+  phase --submit-only --architecture x86_64
+  assert_no_resubmission
+  phase --notarize-only
+  assert_split_cleanup
+  unset APPLE_NOTARY_UNSTARTED_ARCHITECTURES
+  export GITHUB_RUN_ATTEMPT=1
+  printf 'apple recovery fixture: per-architecture checkpoint and proven-unstarted continuation PASS\n'
+fi
 
 # Losing the runner during Intel upload cannot erase the already retained ARM
 # UUID. Intel requires strict history reconciliation, never another upload.
-reset_recovery
-phase --prepare-only
-phase --submit-only --architecture arm64
-cp -R "$fixture/evidence" "$fixture/retained"
-export APPLE_FIXTURE_MODE=accepted-no-id
-expect_phase_failure --submit-only --architecture x86_64
-rm -rf "$fixture/evidence"
-cp -R "$fixture/retained" "$fixture/evidence"
-export GITHUB_RUN_ATTEMPT=2 APPLE_FIXTURE_MODE=history-both
-phase --submit-only --architecture arm64
-phase --submit-only --architecture x86_64
-assert_no_resubmission
-phase --notarize-only
-assert_split_cleanup
-export GITHUB_RUN_ATTEMPT=1
-printf 'apple recovery fixture: runner loss during second upload retains first UUID and reconciles second PASS\n'
+if next_case; then
+  reset_recovery
+  phase --prepare-only
+  phase --submit-only --architecture arm64
+  cp -R "$fixture/evidence" "$fixture/retained"
+  export APPLE_FIXTURE_MODE=accepted-no-id
+  expect_phase_failure --submit-only --architecture x86_64
+  rm -rf "$fixture/evidence"
+  cp -R "$fixture/retained" "$fixture/evidence"
+  export GITHUB_RUN_ATTEMPT=2 APPLE_FIXTURE_MODE=history-both
+  phase --submit-only --architecture arm64
+  phase --submit-only --architecture x86_64
+  assert_no_resubmission
+  phase --notarize-only
+  assert_split_cleanup
+  export GITHUB_RUN_ATTEMPT=1
+  printf 'apple recovery fixture: runner loss during second upload retains first UUID and reconciles second PASS\n'
+fi
 
-reset_recovery
-phase --prepare-only
-export APPLE_FIXTURE_MODE=wait-interrupted
-phase --submit-only
-: >"$GITHUB_OUTPUT"
-expect_phase_failure --notarize-only
-jq -e '.status == "In Progress" and .submission_id != null' "$fixture/evidence/arm64-receipt.json" >/dev/null
-if grep -E '^fallback_authorized=true$|^recovery_pending=true$' "$GITHUB_OUTPUT"; then exit 1; fi
-assert_no_resubmission
-assert_split_cleanup
-printf 'apple recovery fixture: interrupted wait retains pending UUID without relying on step outputs PASS\n'
+if next_case; then
+  reset_recovery
+  phase --prepare-only
+  export APPLE_FIXTURE_MODE=wait-interrupted
+  phase --submit-only
+  : >"$GITHUB_OUTPUT"
+  expect_phase_failure --notarize-only
+  jq -e '.status == "In Progress" and .submission_id != null' "$fixture/evidence/arm64-receipt.json" >/dev/null
+  if grep -E '^fallback_authorized=true$|^recovery_pending=true$' "$GITHUB_OUTPUT"; then exit 1; fi
+  assert_no_resubmission
+  assert_split_cleanup
+  printf 'apple recovery fixture: interrupted wait retains pending UUID without relying on step outputs PASS\n'
+fi
 
 # A failed finite wait is pending, never success. Two retries query the exact
 # same UUIDs without another upload, and can finish after Apple accepts.
-reset_recovery
-phase --prepare-only
-export APPLE_FIXTURE_MODE=timeout
-expect_phase_failure --submit-only
-for retry in 1 2; do
-  : >"$GITHUB_OUTPUT"
-  expect_phase_failure --notarize-only
-  grep -Fx 'recovery_pending=true' "$GITHUB_OUTPUT" >/dev/null
+if next_case; then
+  reset_recovery
+  phase --prepare-only
+  export APPLE_FIXTURE_MODE=timeout
+  expect_phase_failure --submit-only
+  for retry in 1 2; do
+    : >"$GITHUB_OUTPUT"
+    expect_phase_failure --notarize-only
+    grep -Fx 'recovery_pending=true' "$GITHUB_OUTPUT" >/dev/null
+    assert_no_resubmission
+    assert_original_images
+    printf 'apple recovery fixture: finite pending retry %s PASS\n' "$retry"
+  done
+  export APPLE_FIXTURE_MODE=retry-accepted
+  phase --notarize-only
   assert_no_resubmission
-  assert_original_images
-  printf 'apple recovery fixture: finite pending retry %s PASS\n' "$retry"
-done
-export APPLE_FIXTURE_MODE=retry-accepted
-phase --notarize-only
-assert_no_resubmission
-assert_split_cleanup
+  assert_split_cleanup
+fi
 
 # Every binding/schema/log check covers BOTH stages before any provider call.
 # Restore a pristine Submitted pair between corruptions and retain the corrupt
 # witness byte-for-byte on refusal.
 for corruption in candidate input-digest input-id source ref channel repository run future-attempt architecture filename submitted-hash identity malformed multi-json schema bad-uuid invalid-phase malformed-diagnostics symlink-receipt symlink-original missing-original extra-file locked symlink-directory; do
+  next_case || continue
   reset_recovery
   phase --prepare-only
   phase --submit-only
@@ -1165,6 +1195,7 @@ done
 
 # Restored diagnostics are checked before either architecture can contact Apple.
 for log_corruption in malformed job status filename hash issues warnings; do
+  next_case || continue
   reset_recovery
   phase --prepare-only
   phase --submit-only
@@ -1195,6 +1226,7 @@ done
 # A lost UUID or a retained intent from a prior attempt is never blindly
 # submitted. Recovery requires exactly one diagnostic with name AND digest.
 for recovery in history-empty history-malformed history-ambiguous history-match history-minimal-log history-wrong-hash history-pending old-prepared old-prepared-empty; do
+  next_case || continue
   reset_recovery
   phase --prepare-only
   phase --submit-only
@@ -1233,6 +1265,7 @@ for recovery in history-empty history-malformed history-ambiguous history-match 
 done
 
 for APPLE_FIXTURE_MODE in info-failure malformed-info; do
+  next_case || continue
   failure_mode=$APPLE_FIXTURE_MODE
   reset_recovery
   phase --prepare-only
@@ -1254,6 +1287,7 @@ done
 # All post-acceptance failures retain BOTH original disk images, including an
 # accepted first architecture followed by a failed second architecture.
 for APPLE_FIXTURE_MODE in staple-failure second-staple-failure invalid-ticket gatekeeper-failure post-staple-signature-failure mount-failure mounted-license-mismatch mounted-binary-mismatch mounted-symlink mounted-wrong-arch detach-failure private-cleanup-failure ticket-pending validation-pending ticket-unclassified; do
+  next_case || continue
   failure_mode=$APPLE_FIXTURE_MODE
   reset_recovery
   phase --prepare-only
@@ -1274,18 +1308,21 @@ done
 
 # A persistent detach failure must scrub credentials without walking into an
 # attached filesystem. This mock creates ordinary files, never a real mount.
-reset_recovery
-phase --prepare-only
-phase --submit-only
-export APPLE_FIXTURE_MODE=persistent-detach-failure
-expect_phase_failure --notarize-only
-assert_original_images
-[ "$(find "$fixture/state" -name 'mounted-*' | wc -l | tr -d ' ')" -eq 1 ]
-if find "$fixture/scratch" -type f | grep -Ev '/mount-arm64/(hikyo|LICENSE)$'; then exit 1; fi
-[ "$(grep -c '^hdiutil detach$' "$APPLE_FIXTURE_LOG")" -eq 2 ]
-rm -rf "$fixture/scratch/"*
-printf 'apple recovery fixture: persistent detach failure scrubs private files PASS\n'
+if next_case; then
+  reset_recovery
+  phase --prepare-only
+  phase --submit-only
+  export APPLE_FIXTURE_MODE=persistent-detach-failure
+  expect_phase_failure --notarize-only
+  assert_original_images
+  [ "$(find "$fixture/state" -name 'mounted-*' | wc -l | tr -d ' ')" -eq 1 ]
+  if find "$fixture/scratch" -type f | grep -Ev '/mount-arm64/(hikyo|LICENSE)$'; then exit 1; fi
+  [ "$(grep -c '^hdiutil detach$' "$APPLE_FIXTURE_LOG")" -eq 2 ]
+  rm -rf "$fixture/scratch/"*
+  printf 'apple recovery fixture: persistent detach failure scrubs private files PASS\n'
+fi
 for terminal in rejected terminal-rejected second-rejected; do
+  next_case || continue
   reset_recovery
   export APPLE_FIXTURE_MODE=$terminal
   phase --prepare-only
