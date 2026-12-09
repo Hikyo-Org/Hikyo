@@ -338,12 +338,15 @@ fourth (the headroom delete, below), which is what makes survival independent of
      and at 10 GiB (10,737,418,240 bytes) the margin is about 0.99 GB and covers one. The model asserts the
      seeds survive at both limits.
    * Incoming size: the sum, over the lanes named, of the size of the newest main entry of that lane
-     (compressed archive bytes, which is what the new generation will be about the size of). `du` is not
+     (the fallback below when main has none; compressed archive bytes, which is what the new generation will be about the size of). `du` is not
      used: the headroom job has no build cache, and `du` of the uncompressed tree overestimates the
-     archive by about 2 to 3 times, which would delete live entries every day. A lane with no main entry
-     contributes nothing and no warning: its next save is not reserved, and the room its eviction freed may
-     already be taken by other saves, so the stated headroom does not cover that lane's recovery (an estimate
-     and a warning are tracked in #1730). A lane prefix names the lane without the runner image or the ABI (`go-race-v2-<os>-<arch>-`):
+     archive by about 2 to 3 times, which would delete live entries every day. A lane with no main entry is
+     sized from its newest entry on another ref (dev first, then pull-request and other refs), since the room
+     its eviction freed may already be taken by other saves. A lane with no entry on any ref has no estimate:
+     the script prints a `::warning::` naming it and saying its save is unreserved, and sizes it as nothing
+     (`TestReusePruneHeadroom` pins the fallback and the warning, each with a mutant; `TestReuseModelAbsentLaneIsSized`
+     asserts that the newest seeds survive that call at both limits). The warning is skipped when the skip keys all hit main (the save is a hit).
+     A lane prefix names the lane without the runner image or the ABI (`go-race-v2-<os>-<arch>-`):
      a prefix that named the image (`...-ubuntu26-`) would match no entry on the first run after an image
      bump, whose entries carry the old image, so the lane would look empty and the save would be sized as
      nothing; the exact-key skip, which must match, keeps the image. A test runs the script on entries of

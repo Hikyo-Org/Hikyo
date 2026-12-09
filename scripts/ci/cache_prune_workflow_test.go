@@ -513,6 +513,35 @@ func requireHeadroomBehavior(script string) error {
 	if !reflect.DeepEqual(got, []int{1, 3, 7}) {
 		return fmt.Errorf("a lane of the old runner image must still size the save: %v", got)
 	}
+	// A lane with no main entry is sized from its newest dev entry, then from a pull-request entry; with no entry
+	// anywhere it is a warning, never a failure. The 50 GB lane makes the size show in what is deleted.
+	for _, tc := range []struct {
+		name  string
+		refs  []string // refs of the lane's entries, in listing order
+		sizes []int64
+		want  []int
+		warn  bool
+	}{
+		{"dev entry sizes it", []string{"refs/heads/dev", "refs/pull/9/merge"}, []int64{50_000_000_000, 1}, []int{1, 3, 7, 15, 8, 9, 10, 14}, false},
+		{"dev entry beats the newer pull request entry", []string{"refs/heads/dev", "refs/pull/9/merge"}, []int64{2_000_000_000, 1}, []int{1, 3, 7, 15, 8, 9, 10}, false},
+		{"pull request entry sizes it", []string{"refs/pull/9/merge"}, []int64{50_000_000_000}, []int{1, 3, 7, 14, 8, 9, 10}, false},
+		{"no entry anywhere", nil, nil, []int{1}, true},
+	} {
+		pages := headroomPages()
+		for i, ref := range tc.refs {
+			pages[0] = append(pages[0], apiReuseEntry{ID: 14 + i, Ref: ref, Key: "oversized-v1-x", Created: "2026-11-25T18:55:00Z", Accessed: "2026-11-25T18:55:00Z", Size: tc.sizes[i]})
+		}
+		got, _, out, err := runReusePruneOut(script, pages, "", "", "HEADROOM_PREFIXES=oversized-")
+		if err != nil {
+			return fmt.Errorf("absent lane, %s: %w", tc.name, err)
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			return fmt.Errorf("absent lane, %s: deleted %v, want %v", tc.name, got, tc.want)
+		}
+		if warned := slices.ContainsFunc(warningLines(out), func(l string) bool { return strings.Contains(l, "oversized-") && strings.Contains(l, "unreserved") }); warned != tc.warn {
+			return fmt.Errorf("absent lane, %s: warning for the lane = %v, want %v (output %q)", tc.name, warned, tc.warn, out)
+		}
+	}
 	// A skip key may hold one star for a part the caller cannot compute, and several keys skip only together.
 	for _, tc := range []struct {
 		name string
@@ -763,11 +792,20 @@ func TestReusePruneHeadroom(t *testing.T) {
 		},
 		"seeds are not seeds": func(s string) string { return strings.Replace(s, `select(.key | seed | not)`, `select(true)`, 1) },
 		"incoming ignored":    func(s string) string { return strings.Replace(s, "+ $incoming - $budget", "- $budget", 1) },
+		"fallback dropped": func(s string) string {
+			return strings.Replace(s, " | sort_by(if .ref == \"refs/heads/main\" then 0 elif .ref == \"refs/heads/dev\" then 1 else 2 end)", " | map(select(.ref == \"refs/heads/main\"))", 1)
+		},
+		"fallback skips dev": func(s string) string {
+			return strings.Replace(s, "elif .ref == \"refs/heads/dev\" then 1 else 2 end", "else 2 end", 1)
+		},
+		"absent lane silent": func(s string) string {
+			return strings.Replace(s, `for lane in $absent; do`, `for lane in; do`, 1)
+		},
 		"lane size ignored": func(s string) string {
 			return strings.Replace(s, "| add // 0) as $planned", "| length) as $planned", 1)
 		},
 		"skip key ignored": func(s string) string {
-			return strings.Replace(s, "if ($keys | length) > 0 and all(", "if false and all(", 1)
+			return strings.Replace(s, "(($keys | length) > 0 and all(", "(false and all(", 1)
 		},
 		"skip key on any ref": func(s string) string {
 			return strings.Replace(s, ".ref == \"refs/heads/main\" and (.key | matches($k))", "(.key | matches($k))", 1)

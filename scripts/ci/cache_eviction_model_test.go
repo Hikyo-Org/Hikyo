@@ -1403,3 +1403,37 @@ func TestReuseModelNamesTheWorkflowLanes(t *testing.T) {
 		}
 	}
 }
+
+// A lane named in HEADROOM_PREFIXES with no main entry is sized from its newest entry on another ref, so its save
+// is reserved as it is when main holds the entry. The newest seeds survive that call at both limits.
+func TestReuseModelAbsentLaneIsSized(t *testing.T) {
+	const race = "go-race-v2-Linux-X64-"
+	for _, l := range limits {
+		for _, scenario := range []string{"main", "dev", "none"} {
+			m, _, _ := newReuseModel(t, modelOpts{limit: l.bytes})
+			kept := m.entries[:0]
+			for _, e := range m.entries {
+				switch {
+				case !strings.HasPrefix(e.Key, race) || e.Ref != "refs/heads/main":
+				case scenario == "dev":
+					e.Ref = "refs/heads/dev"
+				case scenario == "none":
+					continue
+				}
+				kept = append(kept, e)
+			}
+			m.entries = kept
+			// The race entry is 0.7 GB: sized, it must make room (0.7 GB beyond the budget here); unsized, it makes none.
+			m.entries = append(m.entries, &modelEntry{apiReuseEntry: apiReuseEntry{ID: 1, Ref: "refs/heads/main", Key: "fill-v1-x", Size: 9_750_000_000 - m.total() + 100_000_000}, created: m.now.Add(-96 * time.Hour), accessed: m.now.Add(-96 * time.Hour)})
+			before := len(m.entries)
+			m.headroom(race)
+			gone := before - len(m.entries)
+			if (scenario == "none") != (gone == 0) {
+				t.Fatalf("%s, race lane on %s: headroom deleted %d entries, want deletions only when the lane is sized", l.name, scenario, gone)
+			}
+			if len(m.seedLost) != 0 {
+				t.Fatalf("%s, race lane on %s: seeds lost: %v", l.name, scenario, m.seedLost)
+			}
+		}
+	}
+}

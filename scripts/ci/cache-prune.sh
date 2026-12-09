@@ -7,7 +7,8 @@
 #   exists on main (the save will be a hit). A key may hold one `*` for a part the caller cannot compute (the pnpm
 #   store's Node ABI, which needs Node): it then matches any entry with that start and that end. The incoming size
 #   is the summed size of the newest main entry of each lane whose key starts with one of the space-separated
-#   prefixes. A prefix names the lane without the runner image or the ABI (the lane drops the image, Go versions
+#   prefixes. A lane with no main entry takes the size of its newest dev entry, then of its newest entry on any other ref
+#   (pull requests); a lane with no entry at all is a ::warning:: naming it (its save is unreserved). A prefix names the lane without the runner image or the ABI (the lane drops the image, Go versions
 #   and 16-hex parts, so an image bump must not make the lane look absent). Deletion goes on until the total plus
 #   the incoming save fits in 10 GB less a 0.25 GB margin, in this order: older feedback seeds, pull-request
 #   entries, entries idle for three days, then the least recently used entries that are not seeds. Never the
@@ -37,12 +38,16 @@ gh api --paginate "repos/${GH_REPO}/actions/caches?per_page=100" |
         | map(sort_by([.created_at, .id]) | reverse | .[1:][])) as $superseded
     | [$all[] | select((.ref | test("^refs/pull/[0-9]+/(merge|head)$")) and ((.last_accessed_at | epoch) < ($now - 86400)))] as $idle
     | ($superseded + $idle | .[:100]) as $regular
-    | ([$prefixes | split(" ")[] | select(. != "")] as $wanted
-        | [$all[] | select(.ref == "refs/heads/main" and (.key as $k | any($wanted[]; . as $p | $k | startswith($p))))]
-        | group_by(.key | lane) | map(sort_by([.created_at, .id]) | last | .size_in_bytes) | add // 0) as $planned
+    | [$prefixes | split(" ")[] | select(. != "")] as $wanted
+    | ([$all[] | select(.key as $k | any($wanted[]; . as $p | $k | startswith($p)))]
+        | group_by(.key | lane)
+        | map(sort_by([.created_at, .id]) | reverse | sort_by(if .ref == "refs/heads/main" then 0 elif .ref == "refs/heads/dev" then 1 else 2 end) | .[0].size_in_bytes)
+        | add // 0) as $planned
+    | [$wanted[] | select(. as $p | any($all[]; .key | startswith($p)) | not)] as $absent
     | [$skip | split(" ")[] | select(. != "") | if (split("*") | length) > 2 then error("skip key with more than one star: " + .) else . end] as $keys
     | ($regular | map(.id)) as $gone
-    | (if ($keys | length) > 0 and all($keys[]; . as $k | any($all[]; (.id | IN($gone[]) | not) and .ref == "refs/heads/main" and (.key | matches($k)))) then 0 else $planned end) as $incoming
+    | (($keys | length) > 0 and all($keys[]; . as $k | any($all[]; (.id | IN($gone[]) | not) and .ref == "refs/heads/main" and (.key | matches($k))))) as $hit
+    | (if $hit then 0 else $planned end) as $incoming
     | (if $incoming == 0 then {over: 0, list: []} else
         ((($all | map(.size_in_bytes) | add // 0) - ($regular | map(.size_in_bytes) | add // 0)) + $incoming - $budget) as $over
         | if $over <= 0 then {over: 0, list: []} else
@@ -58,9 +63,14 @@ gh api --paginate "repos/${GH_REPO}/actions/caches?per_page=100" |
           end
       end) as $headroom
     | ($headroom.over - ($headroom.list | map(.size_in_bytes) | add // 0)) as $short
-    | (if $short > 0 then $short else 0 end), (($regular + $headroom.list)[] | [.id, .ref, .key] | @tsv)' >"${RUNNER_TEMP}/victims.tsv"
-# Line one is the bytes the deletes that fit under the cap cannot free: advisory, the save may still fit.
-short=$(head -n 1 "${RUNNER_TEMP}/victims.tsv")
+    | ([(if $short > 0 then $short else 0 end), (if $hit then [] else $absent end | join(" "))] | @tsv), (($regular + $headroom.list)[] | [.id, .ref, .key] | @tsv)' >"${RUNNER_TEMP}/victims.tsv"
+# Line one is the bytes the deletes that fit under the cap cannot free (advisory, the save may still fit), a tab,
+# and the lanes with no entry on any ref (their save is unreserved: nothing sizes it).
+short=$(head -n 1 "${RUNNER_TEMP}/victims.tsv" | cut -f 1)
+absent=$(head -n 1 "${RUNNER_TEMP}/victims.tsv" | cut -f 2-)
+for lane in $absent; do
+  printf '::warning::cache headroom: lane %s has no entry on any ref, so its save is unreserved\n' "$lane" >&2
+done
 [ "$short" -eq 0 ] || printf '::warning::cache headroom is short by %s bytes: the deletes that may run cannot free enough room\n' "$short" >&2
 tail -n +2 "${RUNNER_TEMP}/victims.tsv" | while IFS="$(printf '\t')" read -r id ref key; do
   if ! gh api -X DELETE "repos/${GH_REPO}/actions/caches/${id}" 2>"${RUNNER_TEMP}/delete.err"; then
