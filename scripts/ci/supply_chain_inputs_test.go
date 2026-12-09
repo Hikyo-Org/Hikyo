@@ -36,7 +36,8 @@ import (
 // exclusion is supplyChainSampleSources: the classifier fixture's sample paths.
 // A directory a step names is read wholesale, except a Go package the job runs
 // through `go test` (supplyChainGoPackages): there only the scripts its selected
-// tests can run are inputs (supply_chain_goexec_test.go).
+// tests can run and the data files they read or glob are inputs
+// (supply_chain_goexec_test.go).
 
 const (
 	supplyChainJob          = "supply-chain-checks"
@@ -456,6 +457,9 @@ func deriveSupplyChain(r supplyChainRepo, runs map[string]string, declared map[s
 			for script, origin := range res.scripts {
 				add(script, origin)
 				d.consumed[p] = append(d.consumed[p], script)
+			}
+			for file, origin := range res.data {
+				add(file, origin)
 			}
 			continue
 		}

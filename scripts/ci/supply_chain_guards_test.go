@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -195,6 +196,28 @@ func TestSupplyChainGuardsFailIndependently(t *testing.T) {
 		}
 		if bad := supplyChainUncovered(t, realClassifier, registry, repo, derived); len(bad) != 0 {
 			t.Fatalf("the classifier guard tripped on a list change: %v", bad)
+		}
+	})
+	// #1744: ci-dev-gate.yml and ci-feedback-retarget.yml are read by the job's Go tests but were
+	// not listed. Every workflow a selected test reads or globs is derived, so the directory entry
+	// is required, and spelling the workflows out one by one must name whichever one is missing.
+	t.Run("workflow files read by selected Go tests", func(t *testing.T) {
+		for _, workflow := range []string{".github/workflows/ci-dev-gate.yml", ".github/workflows/ci-feedback-retarget.yml"} {
+			if origin := inputs[workflow]; !strings.HasPrefix(origin, "go test ./scripts/ci") {
+				t.Fatalf("%s is not derived from a Go test read (origin %q)", workflow, origin)
+			}
+		}
+		if misses := supplyChainListMisses(without(".github/workflows/"), inputs); !mentions(misses, "ci-dev-gate.yml") || !mentions(misses, "ci-feedback-retarget.yml") {
+			t.Fatalf("removing the workflows directory entry escaped the list guard: %v", misses)
+		}
+		spelled := append([]string(nil), without(".github/workflows/")...)
+		for f := range repo.files {
+			if path.Dir(f) == ".github/workflows" && path.Ext(f) == ".yml" && f != ".github/workflows/ci-dev-gate.yml" && f != ".github/workflows/ci-feedback.yml" {
+				spelled = append(spelled, f)
+			}
+		}
+		if misses := supplyChainListMisses(spelled, inputs); len(misses) != 1 || !mentions(misses, "ci-dev-gate.yml") {
+			t.Fatalf("a list naming every workflow but ci-dev-gate.yml must miss exactly it: %v", misses)
 		}
 	})
 	t.Run("directory entry removed from the list", func(t *testing.T) {

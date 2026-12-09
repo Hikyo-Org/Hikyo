@@ -8,22 +8,8 @@
 # ci-feedback.yml and the replay runner are declared extras: a change to them can
 # break the PR job.
 .githooks/pre-push
-.github/workflows/ci-dev.yml
+.github/workflows/
 .github/workflows/ci-feedback.yml
-.github/workflows/ci-invariants.yml
-.github/workflows/ci-lint-cache.yml
-.github/workflows/ci-main.yml
-.github/workflows/ci-merge-group.yml
-.github/workflows/ci-queue-gate.yml
-.github/workflows/ci-race-cache.yml
-.github/workflows/ci.yml
-.github/workflows/dco-report.yml
-.github/workflows/docs.yml
-.github/workflows/floor-bench.yml
-.github/workflows/fuzz-report.yml
-.github/workflows/nightly.yml
-.github/workflows/release.yml
-.github/workflows/reliability.yml
 .gitignore
 .golangci-strict.yml
 .golangci.yml
@@ -255,3 +241,4 @@ scripts/release/verify-stable-oci.sh
 web/e2e/fixtures/instance.ts
 web/e2e/fixtures/mail.ts
 web/package.json
+web/playwright.config.ts

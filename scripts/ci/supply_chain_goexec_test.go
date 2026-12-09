@@ -29,8 +29,11 @@ import (
 // call that names no tracked script, hides what it runs from a static read.
 // Such a site must be declared in supplyChainGoExecs with the scripts it can
 // run; a new one fails until it is, and a declaration with no such site left
-// fails too. Data files that a Go test reads (workflow YAML, registry JSON)
-// were never derived from Go sources and still are not.
+// fails too. A data file (workflow YAML, registry JSON) is an input when a
+// selected node reads it: it names a tracked path, or a filepath.Glob pattern that matches
+// tracked files, and either calls a file-reading os/filepath primitive itself or passes the
+// path to a package-level function that does. A node that reads nothing and merely names a
+// path (planner samples, API paths) adds none.
 
 // supplyChainGoExecs maps "file:function" of each opaque exec site to the
 // repository scripts it may run (none: it runs only system tools or built binaries).
@@ -42,6 +45,10 @@ type goNode struct {
 	refs  map[string]bool
 	lits  []string
 	execs []goExec
+	// reads: the node calls a file-reading primitive itself. helperLits: the literals it passes
+	// to each package-level function it calls by name, which reads them when that function reads.
+	reads      bool
+	helperLits map[string][]string
 }
 
 type goExec struct {
@@ -115,13 +122,24 @@ func goLiterals(n ast.Node) (out []string) {
 	return out
 }
 
+// goReadPrimitives are the os, filepath and fs calls that read a repository path.
+var goReadPrimitives = map[string]bool{"ReadFile": true, "Open": true, "OpenFile": true, "Stat": true, "Lstat": true, "ReadDir": true, "Glob": true, "Walk": true, "WalkDir": true}
+
 func newGoNode(fset *token.FileSet, file, name string, seed bool, n ast.Node) *goNode {
-	g := &goNode{name: name, seed: seed, file: file, refs: map[string]bool{}, lits: goLiterals(n)}
+	g := &goNode{name: name, seed: seed, file: file, refs: map[string]bool{}, lits: goLiterals(n), helperLits: map[string][]string{}}
 	ast.Inspect(n, func(x ast.Node) bool {
 		switch x := x.(type) {
 		case *ast.Ident:
 			g.refs[x.Name] = true
 		case *ast.CallExpr:
+			if id, ok := x.Fun.(*ast.Ident); ok {
+				for _, a := range x.Args {
+					g.helperLits[id.Name] = append(g.helperLits[id.Name], goLiterals(a)...)
+				}
+			}
+			if name, ok := goSelector(x.Fun, "os", "filepath", "fs"); ok && goReadPrimitives[name] {
+				g.reads = true
+			}
 			name, ok := goSelector(x.Fun, "exec")
 			if !ok || (name != "Command" && name != "CommandContext") {
 				return true
@@ -244,8 +262,59 @@ func (r supplyChainRepo) goScript(lit, from string) (string, bool) {
 	return "", false
 }
 
+// dataLits are the literals of the node that a file read can reach: all of them when the node
+// calls a read primitive itself (a path list it loops over, a Join run it reads), and only the
+// arguments it passes to a package-level function that does (readRepoFile(t, "x")) when it does
+// not. A path a test merely names, such as a planner sample, an API path or an expected-text
+// list in a node that reads nothing itself, stays out. shortcut: a path reaching a reader
+// through a variable of a node that reads nothing itself is missed; widen if one ever matters.
+func (n *goNode) dataLits(pkg *goPackage) []string {
+	if n.reads {
+		return n.lits
+	}
+	var out []string
+	for name, lits := range n.helperLits {
+		for _, h := range pkg.nodes[name] {
+			if h.reads {
+				out = append(out, lits...)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// goDataFiles returns the tracked non-code files a string literal of the closure reads: the
+// literal is a slash-containing path (a Join run is already one literal) that is a tracked
+// file, or a filepath.Glob-style pattern that matches tracked files, from the repository
+// root or from the Go file's directory. Code files are the exec derivation's business, and
+// a single word is no path (it may be a map key or a flag). A pattern is a literal with a
+// glob metacharacter and a slash.
+func (r supplyChainRepo) goDataFiles(lit, from string) (out []string) {
+	if !strings.Contains(lit, "/") || strings.ContainsAny(lit, " \t\n:") || strings.HasPrefix(lit, "/") {
+		return nil
+	}
+	lit = strings.TrimPrefix(lit, "./")
+	for _, base := range []string{"", path.Dir(from)} {
+		pattern := path.Join(base, lit)
+		if !strings.ContainsAny(lit, "*?[") {
+			if _, ok := r.files[pattern]; ok && !isCode(pattern) && path.Ext(pattern) != ".go" {
+				out = append(out, pattern)
+			}
+			continue
+		}
+		for f := range r.files {
+			if ok, _ := path.Match(pattern, f); ok && !isCode(f) && path.Ext(f) != ".go" {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
 type goExecResult struct {
 	scripts map[string]string // tracked script -> origin
+	data    map[string]string // tracked data file a selected test reads or globs -> origin
 	opaque  map[string]bool   // "file:function" of each exec site a static read cannot see through
 }
 
@@ -254,8 +323,15 @@ func (r supplyChainRepo) goExecs(dir string, filter *regexp.Regexp) (goExecResul
 	if err != nil {
 		return goExecResult{}, err
 	}
-	res := goExecResult{scripts: map[string]string{}, opaque: map[string]bool{}}
+	res := goExecResult{scripts: map[string]string{}, data: map[string]string{}, opaque: map[string]bool{}}
 	for _, n := range pkg.closure(filter) {
+		for _, lit := range n.dataLits(pkg) {
+			for _, p := range r.goDataFiles(lit, n.file) {
+				if _, dup := res.data[p]; !dup {
+					res.data[p] = fmt.Sprintf("go test ./%s reads it via %s in %s", dir, n.name, path.Base(n.file))
+				}
+			}
+		}
 		for _, lit := range n.lits {
 			for _, token := range supplyChainToken.FindAllString(lit, -1) {
 				if p, ok := r.resolve(token, n.file); ok && !r.isDir(p) && isCode(p) {
@@ -441,6 +517,46 @@ func init() { exec.Command("sh", "unreferenced.sh") }
 	for _, run := range []string{`go test ./internal/app -run "^(${tests})$"`, "go test ./internal/app \\\n -run Test", "go test ./internal/app -run 'A/b'"} {
 		if _, err := supplyChainGoRuns(map[string]string{"Go": run}); err == nil {
 			t.Errorf("go test line %q was accepted", run)
+		}
+	}
+}
+
+// A selected test's read of a data file, and the files its filepath.Glob pattern matches, are
+// inputs. A path named by a node that reads nothing, a test that is not selected, a code or Go
+// file, a single word and an untracked path are not.
+func TestSupplyChainGoDataReads(t *testing.T) {
+	repo := goExecFixture(map[string]string{
+		"internal/app/data_test.go": `package app
+import ("os"; "path/filepath"; "testing")
+func TestSelectedReads(t *testing.T) {
+	os.ReadFile(filepath.Join(root, ".github", "workflows", "one.yml"))
+	filepath.Glob(filepath.Join(root, ".github/workflows/*.yml"))
+	os.ReadFile(filepath.Join(root, "web/config.ts"))
+	readRepoFile(t, "release/gate.json")
+	os.Stat("untracked/file.json")
+	os.Stat("word.json")
+}
+func TestSelectedNamesOnly(t *testing.T) { mention("docs/adr/sample.md") }
+func TestOtherReads(t *testing.T) { os.ReadFile("other/data.json") }
+func readRepoFile(t *testing.T, p string) { os.ReadFile(p) }
+func mention(p string) {}
+`,
+		".github/workflows/one.yml": "", ".github/workflows/two.yml": "", ".github/workflows/readme.md": "",
+		"web/config.ts": "", "release/gate.json": "", "docs/adr/sample.md": "", "other/data.json": "", "word.json": "",
+	})
+	runs := map[string]string{"Go": "go test -count=1 ./internal/app -run '^(TestSelected)'"}
+	inputs, err := supplyChainInputs(repo, runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{".github/workflows/one.yml", ".github/workflows/two.yml", "web/config.ts", "release/gate.json"} {
+		if _, ok := inputs[want]; !ok {
+			t.Errorf("%s was not derived: %v", want, inputs)
+		}
+	}
+	for _, not := range []string{".github/workflows/readme.md", "docs/adr/sample.md", "other/data.json", "word.json", "internal/app/data_test.go"} {
+		if _, ok := inputs[not]; ok {
+			t.Errorf("%s widened the trigger: %v", not, inputs)
 		}
 	}
 }
