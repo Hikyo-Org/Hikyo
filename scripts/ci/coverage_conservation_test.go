@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -116,6 +117,9 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 		return err
 	}
 	if err := normalizeRetiredGateFixtureNames(workflow.Jobs["supply-chain-checks"]); err != nil {
+		return err
+	}
+	if err := normalizeRetiredForkGateFixture(workflow.Jobs["supply-chain-checks"]); err != nil {
 		return err
 	}
 	if err := normalizeCompleteShardPlanning(workflow.Jobs["analysis_shards"]); err != nil {
@@ -410,6 +414,34 @@ func normalizeRetiredGateFixtureNames(job map[string]any) error {
 		}
 	}
 	return fmt.Errorf("supply-chain-checks lost its gate and workflow trust fixtures")
+}
+
+// The reconciliation script served only the deleted ci-fork, ci-control and
+// ci-gate-reconcile workflows. Restore its fixture step for the frozen digest.
+func normalizeRetiredForkGateFixture(job map[string]any) error {
+	steps, ok := job["steps"].([]any)
+	if !ok {
+		return fmt.Errorf("supply-chain-checks has malformed steps")
+	}
+	frozen := map[string]any{"name": "Fork gate reconciliation fixture", "run": "./scripts/ci/reconcile-fork-gate_test.sh"}
+	at := -1
+	for i, value := range steps {
+		step, ok := value.(map[string]any)
+		if !ok {
+			return fmt.Errorf("supply-chain-checks has malformed step configuration")
+		}
+		switch step["name"] {
+		case frozen["name"]:
+			return fmt.Errorf("supply-chain-checks must not regain the retired fork gate fixture")
+		case "Completion-driven PR gate and workflow trust fixtures":
+			at = i
+		}
+	}
+	if at < 0 {
+		return fmt.Errorf("supply-chain-checks lost its gate and workflow trust fixtures")
+	}
+	job["steps"] = slices.Insert(steps, at, any(frozen))
+	return nil
 }
 
 var frozenDCOStep = map[string]any{
