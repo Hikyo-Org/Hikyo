@@ -153,6 +153,23 @@ func requireRehearsalWiring(workflow map[string]any) error {
 	if stepAt(job, ancestry)["run"] != `git merge-base --is-ancestor HEAD "origin/$GITHUB_REF_NAME"` {
 		return fmt.Errorf("the ancestry check changed")
 	}
+	// The run title names inputs.revision and the release gate matches that title,
+	// so the job must check out exactly that commit, right before the ancestry check.
+	steps, _ = job["steps"].([]any)
+	for index, value := range steps {
+		step, _ := value.(map[string]any)
+		uses, _ := step["uses"].(string)
+		if index == ancestry-1 && !strings.HasPrefix(uses, "actions/checkout@") {
+			return fmt.Errorf("the ancestry check must directly follow the checkout")
+		}
+		if !strings.HasPrefix(uses, "actions/checkout@") {
+			continue
+		}
+		with, _ := step["with"].(map[string]any)
+		if index != ancestry-1 || with["ref"] != "${{ inputs.revision }}" {
+			return fmt.Errorf("the job must check out inputs.revision once, before the ancestry check")
+		}
+	}
 	// The ancestry check must precede every step that executes revision code.
 	build, err := stepIndex(job, "Build the signed candidate")
 	if err != nil {
@@ -232,7 +249,7 @@ func TestRehearsalWorkflowWiringIsExact(t *testing.T) {
 	for _, mutation := range []string{
 		"unmutated", "strict removed", "strict skipped", "strict fail-open", "strict compat allowed",
 		"job fail-open", "build skipped", "build fail-open", "run skipped", "run fail-open",
-		"ancestry removed", "ancestry loosened", "dispatch checks out", "dispatch widened", "dispatch always", "dispatch elsewhere",
+		"ancestry removed", "ancestry loosened", "checkout head", "second checkout", "dispatch checks out", "dispatch widened", "dispatch always", "dispatch elsewhere",
 	} {
 		t.Run(mutation, func(t *testing.T) {
 			workflow := loadGateWorkflow(t, "config-rollout-rehearsal.yml")
@@ -276,6 +293,11 @@ func TestRehearsalWorkflowWiringIsExact(t *testing.T) {
 				rehearsal["steps"] = append(steps[:ancestry], steps[ancestry+1:]...)
 			case "ancestry loosened":
 				stepAt(rehearsal, ancestry)["run"] = `git merge-base --is-ancestor HEAD "origin/$GITHUB_REF_NAME" || true`
+			case "checkout head":
+				stepAt(rehearsal, ancestry-1)["with"].(map[string]any)["ref"] = "${{ github.sha }}"
+			case "second checkout":
+				second := map[string]any{"uses": "actions/checkout@v7", "with": map[string]any{"ref": "${{ github.sha }}"}}
+				rehearsal["steps"] = append(append(append([]any{}, steps[:ancestry+1]...), second), steps[ancestry+1:]...)
 			case "dispatch checks out":
 				dispatch["steps"] = append([]any{map[string]any{"uses": "actions/checkout@v7"}}, dispatch["steps"].([]any)...)
 			case "dispatch widened":
