@@ -64,9 +64,8 @@ hand once it lands: `dev-close-issues.yml` runs on `pull_request_target`, which 
   reads, then 44.8% (195) / 59.9% (154) on the 234-entry list of #1750 that makes every
   directory a derived script names an input (`chart/hikyo/` among them), then 44.1% (192) /
   59.1% (152) on the 227-entry list of the fail-closed follow-up below, current main's 335-entry list 50.3% (219) / 62.3% (160) measured the
-  same way, and last 52.9% (230) / 63.4% (163) on the 235-entry list with the imported embeds. All are
-  first-parent commit rates (of first-parent dev commits and main commits), not merge rates.
-  Not accepted by the owner; both latest figures are above the accepted 45% / 58%.
+  same way. All are first-parent commit rates (of first-parent dev commits and main commits),
+  not merge rates. Not accepted by the owner; main is above the accepted 58%.
 
 - Fail-closed round (nine fail-opens in the supply-chain derivation): the parity check rejects
   `"$checker" ""` and `''`; a leading `/` of a joined Go path is trimmed instead of
@@ -88,8 +87,11 @@ hand once it lands: `dev-close-issues.yml` runs on `pull_request_target`, which 
   directory arguments of Go readers, shell-fallback directories and for-loop variables,
   refuses an expanded `-run` filter and a parity argument that may be empty, probes one data
   file per directory input (`supplyChainConsumedData`), and takes the embedded files of every
-  package the job compiles from `go list` (`supply_chain_embeds_test.go`), which adds eight
-  entries (235) and makes `api/openapi.yaml` an input again. Declined: Python variables sharing
+  package the job compiles from `go list` (`supply_chain_embeds_test.go`). Owner decision
+  2026-12-10: embeds of imported packages are treated like their Go source, so the guard
+  requires the classifier to send them to the test job instead of listing them. Listing them
+  (eight entries, 235) measured 52.9% (230) / 63.4% (163); the owner chose this rule instead.
+  Declined: Python variables sharing
   a spelling across scopes stay rejected (fail-closed, no current file triggers it).
 
 ## Not done

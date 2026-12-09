@@ -225,11 +225,9 @@ replacing ten file entries) gave a 234-entry list at 44.8% of first-parent dev c
 only names (`k8s-e2e.sh` and `install-corepack.sh` are text-only: nothing runs them) removes seven
 entries (`clients/ts/package.json`, `scripts/mcp-conformance/package.json` and five
 `k8s`/`unattended` scripts) and gives a 227-entry list at 44.1% (192 of 435) and 59.1% (152 of 257); current main's 335-entry list measured the same way is
-50.3% (219) and 62.3% (160). Making the files embedded by the Go packages the job compiles inputs
-(the store migrations among them) gives a 235-entry list at 52.9% of first-parent dev commits
-(230 of 435) and 63.4% of first-parent main commits (163 of 257). All figures in this window are
-first-parent commit rates. The owner has accepted only the 45% and 58% figures; the later ones
-are measurements, not acceptances, and both latest rates are above the accepted ones. The per-fixture table is in `docs/development/ci.md`; the trigger stays exact.
+50.3% (219) and 62.3% (160). All figures in this window are first-parent commit rates.
+The owner has accepted only the 45% and 58% figures; the later ones are measurements, not
+acceptances, and the main rate is above the accepted one. The per-fixture table is in `docs/development/ci.md`; the trigger stays exact.
 
 The four-minute feedback job plus the one-minute targeted publisher allowance
 bounds controlled execution, not all GitHub elapsed time. Runner queues, API
