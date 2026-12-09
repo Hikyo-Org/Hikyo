@@ -107,6 +107,37 @@ func TestSupplyChainInputListCoversEveryInput(t *testing.T) {
 	}
 }
 
+// supplyChainNamedNotRead removes a path from the inputs on the word of a
+// comment, so each entry must stay true to its script: the script is a tracked
+// input that still names the path, and the derivation really leaves the path out.
+func TestSupplyChainNamedNotReadIsCurrent(t *testing.T) {
+	_, repo, _, derived := supplyChainDerived(t)
+	for script, paths := range supplyChainNamedNotRead {
+		content, ok := repo.files[script]
+		if !ok {
+			t.Errorf("supplyChainNamedNotRead names %s, which is not a tracked script", script)
+			continue
+		}
+		if _, ok := derived.inputs[script]; !ok {
+			t.Errorf("supplyChainNamedNotRead names %s, which is not an input of the job", script)
+		}
+		for p, why := range paths {
+			if why == "" {
+				t.Errorf("%s: %s needs a reason", script, p)
+			}
+			if _, ok := repo.files[p]; !ok {
+				t.Errorf("%s: %s is not a tracked file", script, p)
+			}
+			if !strings.Contains(content, p) {
+				t.Errorf("%s no longer names %s: drop the entry", script, p)
+			}
+			if origin, ok := derived.inputs[p]; ok {
+				t.Errorf("%s is still an input (%s) although %s only names it", p, origin, script)
+			}
+		}
+	}
+}
+
 // Prove each guard can fail on its own: break the classifier, then the list,
 // each in a copy, and require only that guard to name what escaped. A fixture
 // added in an uncovered area must trip both.

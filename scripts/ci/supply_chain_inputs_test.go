@@ -85,21 +85,42 @@ var supplyChainSampleSources = map[string]bool{
 	"scripts/release/stable-ceremony_test.sh": true,
 }
 
-// check-cache-policy_test.sh only greps verify-docs.sh; the job never runs it, so
-// the files its own steps run and read are not inputs. It stays one itself.
-var supplyChainTextOnly = map[string]bool{"scripts/ci/verify-docs.sh": true}
-
-// CONTRIBUTING.md and LICENSE are named by scripts the job's fixtures run
-// (report-dco.sh, prepare-image-root.sh) and are also read by check-oss-policy.sh,
-// which the docs job runs on every docs plan (ci.yml, verify-docs.sh). Selecting
-// supply-chain-checks for them would end the docs-only merge-group fast path for
-// no extra coverage, so the classifier guard accepts the docs plan for them.
-// They still have list entries: a PR that edits one runs the fixtures. The other
-// root documents and the docs files check-oss-policy_test.sh copies are no
-// longer inputs: that script is only stubbed by a Go test the job does not run.
-var supplyChainCoveredByDocsJob = map[string]bool{
-	"CONTRIBUTING.md": true, "LICENSE": true,
+// check-cache-policy_test.sh only greps verify-docs.sh, and pnpm_cache_workflow_test.go
+// only looks install-corepack.sh up as text in workflow YAML; the job runs
+// neither, so the files their own steps run and read are not inputs. They stay
+// inputs themselves.
+var supplyChainTextOnly = map[string]bool{
+	"scripts/ci/verify-docs.sh":      true,
+	"scripts/ci/install-corepack.sh": true,
 }
+
+// supplyChainNamedNotRead lists, per script, tracked paths it names that no
+// fixture of the job reads, so they are not inputs. Each is a production
+// default or a destination the fixture replaces before use, and a script that
+// is an input keeps all its other names. TestSupplyChainNamedNotReadIsCurrent
+// holds every entry to a name the script still carries. If a fixture starts
+// reading one of these files, delete its entry here and list the path.
+var supplyChainNamedNotRead = map[string]map[string]string{
+	// The fixture clones the repository and overwrites api/openapi.yaml with its
+	// own base.yaml before any guard run that reads it; the guard script names the
+	// real file as the production default.
+	"scripts/ci/check-api-freeze_test.sh": {"api/openapi.yaml": "destination overwritten with the fixture's base.yaml and revised.yaml"},
+	"scripts/ci/check-api-freeze.sh":      {"api/openapi.yaml": "production default; the fixture runs it on its own spec in a clone"},
+	// The fixture always passes its own registry, so the default is never read.
+	"scripts/ci/check-parity-issues.sh": {"api/parity.yaml": "production default; every fixture run passes its own registry"},
+	// A link in the comment text the script posts, not a file it reads.
+	"scripts/ci/report-dco.sh": {"CONTRIBUTING.md": "URL inside the posted comment"},
+}
+
+// LICENSE is named by a script the job's fixtures run (prepare-image-root.sh)
+// and is also read by check-oss-policy.sh, which the docs job runs on every
+// docs plan (ci.yml, verify-docs.sh). Selecting supply-chain-checks for it
+// would end the docs-only merge-group fast path for no extra coverage, so the
+// classifier guard accepts the docs plan for it. It still has a list entry: a
+// PR that edits it runs the fixtures. The other root documents and the docs
+// files check-oss-policy_test.sh copies are no longer inputs: that script is
+// only stubbed by a Go test the job does not run.
+var supplyChainCoveredByDocsJob = map[string]bool{"LICENSE": true}
 
 // supplyChainGoDomain reports whether an input is Go code the feedback lanes
 // already test: a listed package, or a single .go file. These select the job or
@@ -448,7 +469,7 @@ func deriveSupplyChain(r supplyChainRepo, runs map[string]string, declared map[s
 			content := withoutCommentLines(code, r.files[code])
 			for _, token := range supplyChainToken.FindAllString(content, -1) {
 				q, ok := r.resolve(token, code)
-				if !ok || r.isDir(q) || (!isCode(q) && supplyChainSampleSources[code]) {
+				if !ok || r.isDir(q) || (!isCode(q) && supplyChainSampleSources[code]) || supplyChainNamedNotRead[code][q] != "" {
 					continue
 				}
 				add(q, code)
@@ -458,7 +479,7 @@ func deriveSupplyChain(r supplyChainRepo, runs map[string]string, declared map[s
 				return d, err
 			}
 			for _, q := range refs {
-				if !r.isDir(q) && (isCode(q) || !supplyChainSampleSources[code]) {
+				if !r.isDir(q) && (isCode(q) || !supplyChainSampleSources[code]) && supplyChainNamedNotRead[code][q] == "" {
 					add(q, code)
 				}
 			}

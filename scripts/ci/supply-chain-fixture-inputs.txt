@@ -29,16 +29,12 @@
 .golangci.yml
 .goreleaser.yaml
 .nvmrc
-CONTRIBUTING.md
 Dockerfile.release
 LICENSE
-api/openapi.yaml
-api/parity.yaml
 api/testdata/freeze/delete-deprecated-endpoint-fails/base.yaml
 api/testdata/freeze/delete-deprecated-endpoint-fails/revised.yaml
 chart/hikyo/examples/singleton-manual.yaml
 chart/hikyo/values.yaml
-clients/ts/package.json
 deploy/mcp/compose.yaml
 deploy/mcp/nginx.conf
 desktop/go.mod
@@ -170,7 +166,6 @@ scripts/deploy/render_gitops.py
 scripts/git/install-hooks.sh
 scripts/lib/release.sh
 scripts/mcp-compose-preflight.sh
-scripts/mcp-conformance/package.json
 scripts/ops/audit-collector/
 scripts/ops/audit-collector/health.py
 scripts/ops/audit-collector/host_mount.py

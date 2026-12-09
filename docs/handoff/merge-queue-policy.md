@@ -204,8 +204,13 @@ Over the 60 days to 2026-11-26 the exact inputs select about 45% of dev merges
 on 2026-11-26. They were measured on the 217-entry input list of that day. Re-run on
 2026-12-09 over the 60 days to that date with the 253-entry list that #1744
 leaves, the exact inputs select 42% of dev merges (184 of 435) and 53% of main
-merges (137 of 257); the owner has accepted only the earlier figures. Follow-up #1608 narrows the fixtures to read fewer files,
-measured per fixture; the trigger stays exact.
+merges (137 of 257). #1608 narrowed the fixtures to read fewer files: five inputs
+no fixture reads (`api/openapi.yaml`, `api/parity.yaml`, `CONTRIBUTING.md` and two
+package manifests) left the list, which now has 248 entries and selects 34% of
+dev merges (149 of 434) and 48% of main merges (123 of 256) over the 60 days to
+2026-12-09 (the same merges select 42% and 53% with the #1744 list). The owner
+has accepted only the earlier figures; the new ones are lower. The per-fixture
+table is in `docs/development/ci.md`; the trigger stays exact.
 
 The four-minute feedback job plus the one-minute targeted publisher allowance
 bounds controlled execution, not all GitHub elapsed time. Runner queues, API

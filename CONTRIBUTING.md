@@ -361,8 +361,11 @@ separate `ci-feedback` job that dev admission requires. Dated exception to the
 four-minute deadline (2026-11-26, #1587): that job is slower, with its duration
 pending measurement, and the exact inputs select about 45% of dev merges (171 of
 382) and 58% of main merges (130 of 226) over the 60 days to 2026-11-26. The
-owner accepted these rates on 2026-11-26; follow-up #1608 narrows the fixtures
-to read fewer files, measured per fixture, and the trigger stays exact.
+owner accepted only these rates, on 2026-11-26. Later measurements are lower:
+after #1744 and #1608 the inputs select 34% of dev merges (149 of 434) and 48%
+of main merges (123 of 256) over the 60 days to 2026-12-09. #1608 narrowed the
+fixtures to read fewer files, measured per fixture in `docs/development/ci.md`,
+and the trigger stays exact.
 This feedback does not authorize merge or replace any full-suite coverage.
 
 When a feature is ready, merge its reviewed PR into dev after
