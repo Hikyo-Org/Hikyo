@@ -1553,8 +1553,8 @@ go run ./scripts/ci/analysis-shards-go race-weights --root . --timings "$timings
 
 It sums package elapsed across shards, takes the top-level targets of split
 suites above one second, quarters paused targets, keeps unobserved prior
-weights, and refuses a run with any failed or unfinished invocation or a gap
-in the `race-timings-N` directories. The planner
+weights, and refuses a run with any failed or unfinished invocation, or unless
+it holds exactly `race-timings-0` through one below ci.yml's `race_count`. The planner
 still weighs targets missing from its tables at one second, so each race shard
 ends with a `Check race timings against planner weights` step that runs
 `check-race-timings` under `always()`. It fails when one invocation spends more
@@ -1583,8 +1583,6 @@ adding one 1-second package to main's tree moved its worst 18-shard plan to
 1189 seconds, 1903 seconds with margin. That residual risk lasts until this
 planner lands on main, because the ceiling test checks only the current
 planner.
-The current planner schedules at most 801 seconds at 18 shards, 1321 seconds
-with margin.
 This model is not hosted latency proof. Merge groups plan with the base
 branch's planner, so the new weights take effect after they land on main and
 are backmerged to dev.

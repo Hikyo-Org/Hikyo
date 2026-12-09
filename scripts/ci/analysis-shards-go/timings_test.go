@@ -54,6 +54,19 @@ func weightedAppTargets(t *testing.T, n int) []string {
 	return names[:n]
 }
 
+// fillRaceShards gives every race shard ci.yml runs, except those listed, one
+// small passing invocation, so a fixture is a complete run.
+func fillRaceShards(t *testing.T, dir string, except ...int) {
+	t.Helper()
+	stream := timingEvent(0, "start", "internal/fixturefill", "", 0) +
+		timingEvent(time.Second, "pass", "internal/fixturefill", "", 1)
+	for index := range raceShardCount(t) {
+		if !slices.Contains(except, index) {
+			writeTimings(t, filepath.Join(dir, fmt.Sprintf("race-timings-%d", index)), "invocation.fill", stream, 0, true)
+		}
+	}
+}
+
 func checkTimings(dir string) (string, error) {
 	var output bytes.Buffer
 	err := run([]string{"check-race-timings", "--root", "../../..", "--timings", dir}, &output)
@@ -142,6 +155,7 @@ func TestRaceWeightsMergesObservations(t *testing.T) {
 	whole := timingEvent(0, "start", "internal/buildcompat", "", 0) +
 		timingEvent(3*time.Second, "pass", "internal/buildcompat", "", 3.5)
 	writeTimings(t, filepath.Join(dir, "race-timings-1"), "invocation.c", whole, 0, true)
+	fillRaceShards(t, dir)
 
 	packages, targets, err := regenerateRaceWeights("../../..", dir)
 	if err != nil {
@@ -182,25 +196,40 @@ func TestRaceWeightsRefusesIncompleteRuns(t *testing.T) {
 	stream := timingEvent(0, "start", "internal/buildcompat", "", 0) +
 		timingEvent(3*time.Second, "pass", "internal/buildcompat", "", 3)
 	shard := func(dir string, index int) string { return filepath.Join(dir, fmt.Sprintf("race-timings-%d", index)) }
-	for name, write := range map[string]func(dir string){
-		"failed invocation": func(dir string) { writeTimings(t, shard(dir, 0), "invocation.a", stream, 1, true) },
-		"missing wall":      func(dir string) { writeTimings(t, shard(dir, 0), "invocation.a", stream, 0, false) },
-		"no timings":        func(string) {},
-		"empty stream": func(dir string) {
-			writeTimings(t, shard(dir, 0), "invocation.a", stream, 0, true)
+	last := raceShardCount(t) - 1
+	for name, test := range map[string]struct {
+		write func(dir string)
+		want  string
+	}{
+		"failed invocation": {func(dir string) {
+			fillRaceShards(t, dir)
+			writeTimings(t, shard(dir, 0), "invocation.a", stream, 1, true)
+		}, "did not pass"},
+		"missing wall": {func(dir string) {
+			fillRaceShards(t, dir)
+			writeTimings(t, shard(dir, 0), "invocation.a", stream, 0, false)
+		}, "no wall record"},
+		"no timings": {func(string) {}, "no race invocation timings"},
+		"empty stream": {func(dir string) {
+			fillRaceShards(t, dir)
 			writeTimings(t, shard(dir, 0), "invocation.b", "", 0, true)
-		},
-		"missing shard": func(dir string) {
-			writeTimings(t, shard(dir, 0), "invocation.a", stream, 0, true)
-			writeTimings(t, shard(dir, 2), "invocation.b", stream, 0, true)
-		},
-		"outside a shard directory": func(dir string) { writeTimings(t, dir, "invocation.a", stream, 0, true) },
+		}, "did not pass"},
+		"missing interior shard": {func(dir string) { fillRaceShards(t, dir, 2) }, "lacks race-timings-2 "},
+		"missing trailing shard": {func(dir string) { fillRaceShards(t, dir, last) }, fmt.Sprintf("lacks race-timings-%d ", last)},
+		"extra shard": {func(dir string) {
+			fillRaceShards(t, dir)
+			writeTimings(t, shard(dir, last+1), "invocation.a", stream, 0, true)
+		}, "beyond the"},
+		"outside a shard directory": {func(dir string) {
+			fillRaceShards(t, dir)
+			writeTimings(t, dir, "invocation.a", stream, 0, true)
+		}, "not in a race-timings-N directory"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			write(dir)
-			if _, _, err := regenerateRaceWeights("../../..", dir); err == nil {
-				t.Fatal("weights come only from a run whose race invocations all passed")
+			test.write(dir)
+			if _, _, err := regenerateRaceWeights("../../..", dir); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("weights come only from every shard of a run whose race invocations all passed; want %q, got %v", test.want, err)
 			}
 		})
 	}
