@@ -249,6 +249,16 @@ func TestRaceWeightsRefusesIncompleteRuns(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "has no assigned.json"},
+		"empty assigned list": {func(dir string) {
+			fillRaceShards(t, dir)
+			assign(t, shard(dir, 1))
+		}, "lists no assigned invocations"},
+		"malformed assigned list": {func(dir string) {
+			fillRaceShards(t, dir)
+			if err := os.WriteFile(filepath.Join(shard(dir, 1), "assigned.json"), []byte("{"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, "is not a list of assigned invocations"},
 		"outside a shard directory": {func(dir string) {
 			fillRaceShards(t, dir)
 			writeTimings(t, dir, "invocation.a", stream, 0, true)

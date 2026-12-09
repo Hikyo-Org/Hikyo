@@ -756,8 +756,11 @@ func regenerateRaceWeights(root, timings string) (map[string]float64, map[string
 			return nil, nil, fmt.Errorf("%s has no assigned.json, so its assigned invocations are unknown: %w", dir, err)
 		}
 		var assigned []raceAssignment
-		if err := json.Unmarshal(data, &assigned); err != nil || len(assigned) == 0 {
-			return nil, nil, fmt.Errorf("%s/assigned.json is not a non-empty list of assigned invocations: %v", dir, err)
+		if err := json.Unmarshal(data, &assigned); err != nil {
+			return nil, nil, fmt.Errorf("%s/assigned.json is not a list of assigned invocations: %w", dir, err)
+		}
+		if len(assigned) == 0 {
+			return nil, nil, fmt.Errorf("%s/assigned.json lists no assigned invocations", dir)
 		}
 		for _, entry := range assigned {
 			if !ran[index][entry] {
