@@ -127,7 +127,10 @@ jobs:
         run: |
           set -euo pipefail
           values=("$RUNNER_TEMP"/rehearsal/hikyo-rollout-kind-*/values.json)
-          jq -e '.rollout.authority | .compat == false and (.keyIDs | length) == 2' "${values[0]}" >/dev/null || {
+          # Strict as the chart reads it: compat absent or false, and one key ID per
+          # algorithm of the Ed25519 and ML-DSA-65 pair; generation and required
+          # come from the chart defaults unless the harness sets them.
+          jq -e '.rollout.authority | (.compat // false) == false and ((.keyIDs // []) | map(split("-sha256:")[0])) == ["ed25519", "mldsa65"] and (.required // ["ed25519", "mldsa65"]) == ["ed25519", "mldsa65"] and (.generation // 1) > 0' "${values[0]}" >/dev/null || {
             echo '::error::This revision did not enroll the strict Ed25519 and ML-DSA-65 authority.'
             exit 1
           }

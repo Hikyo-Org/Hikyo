@@ -3,6 +3,7 @@ package ci_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -106,6 +107,9 @@ func requireReleaseGate(workflow map[string]any) error {
 	return nil
 }
 
+// strictAuthorityProgram is the jq predicate the strict-authority step must run.
+const strictAuthorityProgram = `.rollout.authority | (.compat // false) == false and ((.keyIDs // []) | map(split("-sha256:")[0])) == ["ed25519", "mldsa65"] and (.required // ["ed25519", "mldsa65"]) == ["ed25519", "mldsa65"] and (.generation // 1) > 0`
+
 func requireRehearsalWiring(workflow map[string]any) error {
 	dispatch, err := gateWorkflowJob(workflow, "dispatch-dev")
 	if err != nil {
@@ -136,6 +140,9 @@ func requireRehearsalWiring(workflow map[string]any) error {
 	if job["if"] != "github.event_name == 'workflow_dispatch'" {
 		return fmt.Errorf("the rehearsal job must run on dispatch only")
 	}
+	if _, present := job["continue-on-error"]; present {
+		return fmt.Errorf("the rehearsal job must not set continue-on-error")
+	}
 	ancestry, err := stepIndex(job, "Require the revision to be on the dispatched branch")
 	if err != nil {
 		return err
@@ -162,13 +169,18 @@ func requireRehearsalWiring(workflow map[string]any) error {
 	if ancestry >= build || build >= run || run >= strict {
 		return fmt.Errorf("ancestry, build, rehearsal and strict check are out of order")
 	}
+	for index, what := range map[int]string{build: "the build step", run: "the rehearsal step"} {
+		if err := requireBlocking(stepAt(job, index), what); err != nil {
+			return err
+		}
+	}
 	strictStep := stepAt(job, strict)
 	if err := requireBlocking(strictStep, "the strict-authority step"); err != nil {
 		return err
 	}
 	script, _ := strictStep["run"].(string)
 	for _, required := range []string{
-		`jq -e '.rollout.authority | .compat == false and (.keyIDs | length) == 2'`,
+		"jq -e '" + strictAuthorityProgram + "'",
 		"exit 1",
 	} {
 		if !strings.Contains(script, required) {
@@ -219,6 +231,7 @@ func TestReleaseGateWiringIsExact(t *testing.T) {
 func TestRehearsalWorkflowWiringIsExact(t *testing.T) {
 	for _, mutation := range []string{
 		"unmutated", "strict removed", "strict skipped", "strict fail-open", "strict compat allowed",
+		"job fail-open", "build skipped", "build fail-open", "run skipped", "run fail-open",
 		"ancestry removed", "ancestry loosened", "dispatch checks out", "dispatch widened", "dispatch always", "dispatch elsewhere",
 	} {
 		t.Run(mutation, func(t *testing.T) {
@@ -245,7 +258,20 @@ func TestRehearsalWorkflowWiringIsExact(t *testing.T) {
 				stepAt(rehearsal, strict)["continue-on-error"] = true
 			case "strict compat allowed":
 				step := stepAt(rehearsal, strict)
-				step["run"] = strings.Replace(step["run"].(string), ".compat == false", ".compat == true", 1)
+				step["run"] = strings.Replace(step["run"].(string), "(.compat // false) == false and ", "", 1)
+			case "job fail-open":
+				rehearsal["continue-on-error"] = true
+			case "build skipped", "build fail-open", "run skipped", "run fail-open":
+				name := "Build the signed candidate"
+				if strings.HasPrefix(mutation, "run") {
+					name = "Run the rehearsal"
+				}
+				index, _ := stepIndex(rehearsal, name)
+				if strings.HasSuffix(mutation, "skipped") {
+					stepAt(rehearsal, index)["if"] = "false"
+				} else {
+					stepAt(rehearsal, index)["continue-on-error"] = true
+				}
 			case "ancestry removed":
 				rehearsal["steps"] = append(steps[:ancestry], steps[ancestry+1:]...)
 			case "ancestry loosened":
@@ -261,6 +287,37 @@ func TestRehearsalWorkflowWiringIsExact(t *testing.T) {
 			}
 			if err := requireRehearsalWiring(workflow); (err == nil) != (mutation == "unmutated") {
 				t.Fatalf("%s: %v", mutation, err)
+			}
+		})
+	}
+}
+
+// The predicate accepts both strict representations the chart accepts and
+// refuses the compatibility profile and any incomplete pair.
+func TestStrictAuthorityPredicate(t *testing.T) {
+	ed := "ed25519-sha256:" + strings.Repeat("a", 64)
+	ml := "mldsa65-sha256:" + strings.Repeat("b", 64)
+	for _, tc := range []struct {
+		name      string
+		authority string
+		strict    bool
+	}{
+		{"harness form", fmt.Sprintf(`{"compat": false, "keyIDs": [%q, %q]}`, ed, ml), true},
+		{"chart form", fmt.Sprintf(`{"generation": 1, "required": ["ed25519", "mldsa65"], "keyIDs": [%q, %q]}`, ed, ml), true},
+		{"compat profile", `{"compat": true}`, false},
+		{"compat with keys", fmt.Sprintf(`{"compat": true, "keyIDs": [%q, %q]}`, ed, ml), false},
+		{"no authority", `null`, false},
+		{"Ed25519 only", fmt.Sprintf(`{"keyIDs": [%q]}`, ed), false},
+		{"ML-DSA only", fmt.Sprintf(`{"required": ["mldsa65"], "keyIDs": [%q]}`, ml), false},
+		{"wrong order", fmt.Sprintf(`{"keyIDs": [%q, %q]}`, ml, ed), false},
+		{"generation zero", fmt.Sprintf(`{"generation": 0, "keyIDs": [%q, %q]}`, ed, ml), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := exec.CommandContext(t.Context(), "jq", "-e", strictAuthorityProgram)
+			cmd.Stdin = strings.NewReader(`{"rollout": {"authority": ` + tc.authority + `}}`)
+			err := cmd.Run()
+			if (err == nil) != tc.strict {
+				t.Fatalf("strict=%v, jq error %v", tc.strict, err)
 			}
 		})
 	}
