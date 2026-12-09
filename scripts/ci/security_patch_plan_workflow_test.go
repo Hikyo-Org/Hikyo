@@ -118,6 +118,7 @@ func TestSecurityPatchPlanWorkflowBoundaries(t *testing.T) {
 }
 
 func TestSecurityPatchPlanFixture(t *testing.T) {
+	t.Parallel()
 	root := repositoryRoot(t)
 	command := exec.CommandContext(context.Background(), "sh", filepath.Join(root, "scripts", "release", "security-patch-plan_test.sh"))
 	if output, err := command.CombinedOutput(); err != nil {
