@@ -116,6 +116,9 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if err := normalizeRetiredDCOStep(workflow.Jobs["preflight"]); err != nil {
 		return err
 	}
+	if err := normalizeSelfConfigReportAddition(workflow.Jobs["preflight"]); err != nil {
+		return err
+	}
 	if err := normalizeRetiredGateFixtureNames(workflow.Jobs["supply-chain-checks"]); err != nil {
 		return err
 	}
