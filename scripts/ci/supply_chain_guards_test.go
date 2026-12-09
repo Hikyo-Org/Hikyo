@@ -101,6 +101,7 @@ func supplyChainDerived(t *testing.T) (string, supplyChainRepo, map[string]strin
 	if err != nil {
 		t.Fatal(err)
 	}
+	supplyChainAddImportedEmbeds(t, root, repo, runs, derived)
 	return root, repo, runs, derived
 }
 
@@ -184,18 +185,61 @@ func TestSupplyChainNamedNotReadIsCurrent(t *testing.T) {
 var supplyChainCheckerRef = regexp.MustCompile(`"?\$(?:checker\b|\{checker\})"?`)
 
 // supplyChainParityCallErrors returns how many $checker calls (any spelling) the parity fixture makes and the
-// calls that pass no registry of their own: none, or an empty one (`${1:-...}` treats an empty
-// argument as unset, so `"$checker" ""` reads the real api/parity.yaml).
+// calls whose registry argument may be empty: `${1:-...}` treats an empty argument as unset, so such
+// a call reads the real api/parity.yaml. An argument is provably non-empty when it is quoted and has
+// a literal path part ("$tmp/own.yaml"), or is a variable the fixture only assigns such values.
 func supplyChainParityCallErrors(lines []string) (calls int, bad []string) {
 	for _, l := range lines {
 		if loc := supplyChainCheckerRef.FindStringIndex(l); loc != nil && !strings.HasPrefix(strings.TrimSpace(l), "checker=") {
 			calls++
-			if rest := l[loc[1]:]; !strings.HasPrefix(rest, ` "`) || regexp.MustCompile(`^ (?:""|'')(?:\s|$)`).MatchString(rest) {
+			m := supplyChainQuotedArg.FindStringSubmatch(l[loc[1]:])
+			ok := m != nil && supplyChainHasLiteralPath(m[1])
+			if m != nil && !ok {
+				if v := supplyChainSoleVar.FindStringSubmatch(m[1]); v != nil {
+					ok = supplyChainAlwaysAPath(lines, v[1]+v[2])
+				}
+			}
+			if !ok {
 				bad = append(bad, strings.TrimSpace(l))
 			}
 		}
 	}
 	return calls, bad
+}
+
+// A word made only of plain variables and literal path characters.
+const supplyChainPathWord = `(?:\$\w+|\$\{\w+\}|[A-Za-z0-9_./-])*`
+
+var (
+	supplyChainQuotedArg = regexp.MustCompile(`^ "(` + supplyChainPathWord + `)"(?:[\s;)<>|&]|$)`)
+	supplyChainSoleVar   = regexp.MustCompile(`^\$(?:(\w+)|\{(\w+)\})$`)
+	supplyChainPlainVar  = regexp.MustCompile(`\$\w+|\$\{\w+\}`)
+	supplyChainPathPart  = regexp.MustCompile(`/[A-Za-z0-9_.-]`)
+)
+
+func supplyChainHasLiteralPath(word string) bool {
+	return supplyChainPathPart.MatchString(supplyChainPlainVar.ReplaceAllString(word, ""))
+}
+
+// supplyChainAlwaysAPath reports that name is assigned at least once, every time a quoted word with
+// a literal path part, and bound no other way.
+func supplyChainAlwaysAPath(lines []string, name string) bool {
+	assign := regexp.MustCompile(`(?:^|[\s;&|({])` + name + `=("[^"]*"|'[^']*'|[^\s;&|)]*)`)
+	otherBinding := regexp.MustCompile(`(?:^|[;&|({]|\bwhile\s|\bIFS=\S*)\s*(?:read|unset|for|getopts|mapfile|local)\s[^;|&]*\b` + name + `\b`)
+	quotedPath := regexp.MustCompile(`^"` + supplyChainPathWord + `"$`)
+	assigned := false
+	for _, l := range lines {
+		if otherBinding.MatchString(l) {
+			return false
+		}
+		for _, m := range assign.FindAllStringSubmatch(l, -1) {
+			if !quotedPath.MatchString(m[1]) || !supplyChainHasLiteralPath(m[1]) {
+				return false
+			}
+			assigned = true
+		}
+	}
+	return assigned
 }
 
 // Each supplyChainNamedNotRead and supplyChainTextOnly exemption is true because of a fact about
@@ -224,36 +268,6 @@ func TestSupplyChainExemptionsHoldStructurally(t *testing.T) {
 	}
 	if calls == 0 {
 		t.Errorf("%s no longer calls the checker through $checker", parityTest)
-	}
-	// check-api-freeze.sh reads api/openapi.yaml only after its early exits, and the fixture runs a
-	// copy inside a clone, overwriting the spec before the first run that gets that far.
-	const freezeTest, freeze = "scripts/ci/check-api-freeze_test.sh", "scripts/ci/check-api-freeze.sh"
-	spec := first(freeze, "api/openapi.yaml")
-	for _, early := range []string{"does not exist", "does not resolve to a commit"} {
-		if at := first(freeze, early); at < 0 || at > spec {
-			t.Errorf("%s reads api/openapi.yaml (line %d) before its early exit %q (line %d)", freeze, spec+1, early, at+1)
-		}
-	}
-	if first(freeze, `repo_root=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)`) < 0 || first(freeze, `cd "$repo_root"`) < 0 {
-		t.Errorf("%s no longer runs from the checkout that holds the script", freeze)
-	}
-	if first(freezeTest, `guard="$tmp/repo/scripts/ci/check-api-freeze.sh"`) < 0 || first(freezeTest, `git clone --quiet --shared --no-tags "$repo_root" "$tmp/repo"`) < 0 {
-		t.Errorf("%s no longer runs a copy of the guard inside a clone", freezeTest)
-	}
-	overwrite := first(freezeTest, `cp "$fixture_root/base.yaml" api/openapi.yaml`)
-	for i, l := range lines(freezeTest) {
-		if strings.Contains(l, "$guard") && (overwrite < 0 || i < overwrite) &&
-			!strings.Contains(l, "dormant_output=$($guard)") && !strings.Contains(l, "invalid_tag_output=$($guard 2>&1)") {
-			t.Errorf("%s:%d runs the guard before the spec is overwritten, and not to reach an early exit: %s", freezeTest, i+1, strings.TrimSpace(l))
-		}
-	}
-	// The fixture itself touches api/openapi.yaml only to overwrite or stage its own copy in the
-	// clone, or in a quoted expectation: any other line could read the real spec.
-	copyTo := regexp.MustCompile(`^cp "[^"]+" api/openapi\.yaml$`)
-	for i, l := range lines(freezeTest) {
-		if line := strings.TrimSpace(l); strings.Contains(l, "api/openapi.yaml") && !copyTo.MatchString(line) && line != "git add api/openapi.yaml" && !strings.HasPrefix(line, "'") {
-			t.Errorf("%s:%d names api/openapi.yaml other than as a copy destination, a stage or a quoted expectation: %s", freezeTest, i+1, line)
-		}
 	}
 	// report-dco.sh names CONTRIBUTING.md only inside a URL of the comment it posts.
 	const dco = "scripts/ci/report-dco.sh"

@@ -106,11 +106,6 @@ var supplyChainTextOnly = map[string]bool{
 // holds every entry to a name the script still carries. If a fixture starts
 // reading one of these files, delete its entry here and list the path.
 var supplyChainNamedNotRead = map[string]map[string]string{
-	// The fixture clones the repository and overwrites api/openapi.yaml with its
-	// own base.yaml before any guard run that reads it; the guard script names the
-	// real file as the production default.
-	"scripts/ci/check-api-freeze_test.sh": {"api/openapi.yaml": "destination overwritten with the fixture's base.yaml and revised.yaml"},
-	"scripts/ci/check-api-freeze.sh":      {"api/openapi.yaml": "production default; the fixture runs it on its own spec in a clone"},
 	// The fixture always passes its own registry, so the default is never read.
 	"scripts/ci/check-parity-issues.sh": {"api/parity.yaml": "production default; every fixture run passes its own registry"},
 	// A link in the comment text the script posts, not a file it reads.
@@ -315,12 +310,12 @@ func (r supplyChainRepo) varRefsAt(file, content string) ([]supplyChainRef, erro
 		m := []string{content[loc[0]:loc[1]], content[loc[2]:loc[3]], content[loc[4]:loc[5]]}
 		base, ok := dirOf(m[1], loc[0])
 		if !ok {
-			// Cleared at this position, so not certain: count a tracked file under
+			// Cleared at this position, so not certain: count a tracked file or directory under
 			// any directory the name was ever assigned (never an error, which
 			// would refuse fixture copies the script rebuilds under that name).
 			for _, dir := range selfDirs(m[1]) {
 				q := path.Join(dir, strings.TrimRight(m[2], ".,:;"))
-				if _, tracked := r.files[q]; tracked {
+				if _, tracked := r.files[q]; tracked || r.isDir(q) {
 					refs = append(refs, supplyChainRef{q, loc[0]})
 				}
 			}
@@ -412,8 +407,23 @@ func supplyChainFilesOf(r supplyChainRepo, p string) []string {
 	return files
 }
 
+// supplyChainConsumedData names, per directory input that holds data, one file the job reads
+// there. The classifier is probed with it, since a rule for that file alone leaves the directory's
+// `dir/probe` fallback selecting the job. TestSupplyChainDataDirectoriesHaveASample keeps it complete.
+var supplyChainConsumedData = map[string]string{
+	".github/workflows": ".github/workflows/ci.yml",
+	"api/testdata/freeze/delete-deprecated-endpoint-fails": "api/testdata/freeze/delete-deprecated-endpoint-fails/base.yaml",
+	"chart/hikyo":                         "chart/hikyo/templates/networkpolicy.yaml",
+	"chart/hikyo/crds":                    "chart/hikyo/crds/hikyo.dev_hikyosecrets.yaml",
+	"install/gitops":                      "install/gitops/argo-cd.yaml",
+	"release/trust":                       "release/trust/root.json",
+	"scripts/ci/managed-config-upgrade":   "scripts/ci/managed-config-upgrade/requirements.txt",
+	"scripts/ops/audit-collector":         "scripts/ops/audit-collector/rehearsal.Dockerfile",
+	"scripts/ops/audit-collector/systemd": "scripts/ops/audit-collector/systemd/hikyo-evidence-monitor.timer",
+}
+
 // supplyChainDerivation is the result of reading the job: every input with the
-// step or file that led to it, the code files consumed under each directory
+// step or file that led to it, the files consumed under each directory
 // input (what the job actually reads there), and the opaque Go exec sites met.
 type supplyChainDerivation struct {
 	inputs   map[string]string
@@ -498,6 +508,11 @@ func deriveSupplyChain(r supplyChainRepo, runs map[string]string, declared map[s
 				add(file, origin)
 			}
 			continue
+		}
+		if data := supplyChainConsumedData[p]; r.isDir(p) {
+			if _, tracked := r.files[data]; tracked {
+				d.consumed[p] = append(d.consumed[p], data)
+			}
 		}
 		for _, code := range supplyChainFilesOf(r, p) {
 			if !isCode(code) || supplyChainTextOnly[code] {
@@ -735,17 +750,7 @@ func supplyChainUncoveredGoDirs(t *testing.T, classifier, registry string, d sup
 }
 
 func TestSupplyChainFixtureInputsSelectTheJob(t *testing.T) {
-	root := repositoryRoot(t)
-	ci, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	repo := supplyChainRepository(t, root)
-	runs := supplyChainRuns(t, ci)
-	derived, err := deriveSupplyChain(repo, runs, supplyChainGoExecs, supplyChainGoUnresolved)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root, repo, _, derived := supplyChainDerived(t)
 	inputs := derived.inputs
 	for _, must := range []string{".githooks/pre-push", "scripts/git/install-hooks.sh", "scripts/ci/check-commit-signatures.sh", "scripts/release", "chart/hikyo/values.yaml"} {
 		if _, ok := inputs[must]; !ok {

@@ -19,7 +19,8 @@ var (
 	// expect_plan 'name' '<json>' 'path'...: every argument is single-quoted data for the classifier fixture.
 	supplyChainExpectPlan = regexp.MustCompile(`^expect_plan(?:\s+'[^']*')+\s*$`)
 	// for x in 'a' 'b'; do: a word list of single-quoted data (the continuation lines are joined).
-	supplyChainForList = regexp.MustCompile(`^for\s+\w+\s+in(?:\s+'[^']*')+\s*;\s*do$`)
+	// The loop variable then stands for each word, as an assigned variable does.
+	supplyChainForList = regexp.MustCompile(`^for\s+(\w+)\s+in(?:\s+'[^']*')+\s*;\s*do$`)
 	// name=value on its own: the variable now stands for the path, and its uses are mentions too. A
 	// command after the value (`FOO=1 ./x.sh`) makes the line a run, not an assignment.
 	supplyChainAlias = regexp.MustCompile(`^\s*(?:(?:local|export|readonly)\s+)?([A-Za-z_]\w*)=(?:"[^"]*"|'[^']*'|[^\s"';&|]+)*\s*$`)
@@ -107,6 +108,8 @@ func supplyChainTextMention(line, name string) string {
 			switch {
 			case word == "[" || word == "[[" || word == "test":
 				reason = "a file test: nothing is run"
+			case (word == "expect_plan" || word == "expect_selected") && strings.HasPrefix(name, "$"):
+				reason = "a path handed to the classifier fixture as data"
 			case word == "require_line" || word == "require_text":
 				reason = "a quoted expectation about the file's text"
 			case word == "grep" || word == "egrep" || word == "fgrep":
@@ -185,17 +188,31 @@ func supplyChainRunMentions(r supplyChainRepo, runs map[string]string, d supplyC
 				scan.named++
 				if m := supplyChainAlias.FindStringSubmatch(l); m != nil && len(supplyChainSegments(l)) == 1 {
 					aliases = append(aliases, m[1]) // the assignment runs nothing; its uses are judged below
+				} else if m := supplyChainForList.FindStringSubmatch(strings.TrimSpace(l)); m != nil {
+					aliases = append(aliases, m[1])
 				} else if mayRun(i, l, name) {
 					scan.runs = append(scan.runs, fmt.Sprintf("%s may run it: %s", f, strings.TrimSpace(l)))
 				}
 			}
-			// A variable assigned the path stands for it: each of its uses is a mention as well.
-			for _, alias := range aliases {
+			// A variable assigned the path stands for it: each of its uses is a mention as well,
+			// and a variable assigned from it stands for the path too.
+			followed := map[string]bool{}
+			for n := 0; n < len(aliases); n++ {
+				alias := aliases[n]
+				if followed[alias] {
+					continue
+				}
+				followed[alias] = true
+				use := regexp.MustCompile(`\$(?:` + alias + `\b|\{` + alias + `\})`)
 				for i, l := range lines {
-					for _, ref := range []string{"$" + alias, "${" + alias + "}"} {
-						if strings.Contains(l, ref) && mayRun(i, l, ref) && !supplyChainAlias.MatchString(l) {
-							scan.runs = append(scan.runs, fmt.Sprintf("%s may run it through $%s: %s", f, alias, strings.TrimSpace(l)))
-						}
+					ref := use.FindString(l)
+					if ref == "" {
+						continue
+					}
+					if m := supplyChainAlias.FindStringSubmatch(l); m != nil {
+						aliases = append(aliases, m[1])
+					} else if mayRun(i, l, ref) {
+						scan.runs = append(scan.runs, fmt.Sprintf("%s may run it through $%s: %s", f, alias, strings.TrimSpace(l)))
 					}
 				}
 			}

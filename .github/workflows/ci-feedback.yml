@@ -8,11 +8,11 @@
 # (scripts/ci/pr-gate) and recomputes the selection itself. The exact inputs
 # select about 45% of dev merges (171 of 382) and 58% of main merges (130 of
 # 226) over the 60 days to 2026-11-26 (on the 217-entry list of that day),
-# accepted by the owner that day; re-measured 2026-12-09 on the 227-entry list at
-# 44.1% (192 of 435) and 59.1% (152 of 257) in the window docs/development/ci.md
-# defines. The dev rate is within the accepted 45%; the main rate (59.1%) exceeds
-# the owner-accepted 58%, and is a measurement, not an acceptance (main's own
-# 335-entry list is 50.3% and 62.3% the same way). The trigger stays exact.
+# accepted by the owner that day; re-measured 2026-12-09 on the 235-entry list at
+# 52.9% of first-parent dev commits (230 of 435) and 63.4% of first-parent main
+# commits (163 of 257) in the window docs/development/ci.md defines. Both exceed
+# the owner-accepted 45% and 58%; they are measurements, not acceptances (main's
+# own 335-entry list is 50.3% and 62.3% the same way). The trigger stays exact.
 name: ci-feedback
 
 on:
@@ -274,7 +274,8 @@ jobs:
       # cache is restored. Cosign and Helm are restored read-only from the
       # seeded pinned-tool entries (same keys as ci.yml, hashed over the immutable
       # feedback-tools pins); the replayed steps still verify the checksum and
-      # download on a miss.
+      # download on a miss. A restore that times out must not fail the job either,
+      # so those two steps alone set continue-on-error.
       - name: Check out immutable feedback tooling without credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 1
@@ -293,12 +294,14 @@ jobs:
       - name: Restore pinned Cosign
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         timeout-minutes: 1
+        continue-on-error: true
         with:
           path: ~/.cache/hikyo-pinned-tools/cosign-linux-amd64
           key: pinned-tool-v1-${{ runner.os }}-cosign-linux-amd64-${{ hashFiles('feedback-tools/scripts/ci/pinned-tools/cosign-linux-amd64.pin') }}
       - name: Restore pinned Helm archive
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         timeout-minutes: 1
+        continue-on-error: true
         with:
           path: ~/.cache/hikyo-pinned-tools/helm-linux-amd64
           key: pinned-tool-v1-${{ runner.os }}-helm-linux-amd64-${{ hashFiles('feedback-tools/scripts/ci/pinned-tools/helm-linux-amd64.pin') }}

@@ -41,8 +41,8 @@ import (
 // paths) adds none.
 //
 // shortcut: a path reaching a reader through a local variable (a table-driven `tc.path`, a variable
-// handed to a reader helper) or a field, a whole-argument absolute path and a path of an imported
-// package's embedded filesystem are not seen, and the guards cannot prove them absent. Failing closed
+// handed to a reader helper) or a field, a whole-argument absolute path and a path an imported
+// package reads at run time (its embedded files are inputs, supply_chain_embeds_test.go) are not seen, and the guards cannot prove them absent. Failing closed
 // on every non-literal, non-const argument of a reader-helper call flags about 750 sites of the
 // selected tests today (the helper test is name-based and transitive, so `reader` covers most
 // calls), none of them a repository read we know of; upgrade by resolving which parameter of a
@@ -288,6 +288,47 @@ func newGoNode(fset *token.FileSet, file, name string, seed bool, n ast.Node) *g
 	return g
 }
 
+// goEmbedPatterns splits the arguments of a //go:embed line as the compiler does: separated by
+// space, each either bare or a Go string (double- or back-quoted) that may hold spaces.
+func goEmbedPatterns(args string) (out []string, err error) {
+	for args = strings.TrimSpace(args); args != ""; args = strings.TrimSpace(args) {
+		end := strings.IndexAny(args, " \t")
+		if end < 0 {
+			end = len(args)
+		}
+		pattern := args[:end]
+		if args[0] == '"' || args[0] == '`' {
+			quoted, err := strconv.QuotedPrefix(args)
+			if err != nil {
+				return nil, err
+			}
+			end = len(quoted)
+			if pattern, err = strconv.Unquote(quoted); err != nil {
+				return nil, err
+			}
+		}
+		out, args = append(out, pattern), args[end:]
+	}
+	return out, nil
+}
+
+// goEmbedFiles returns the tracked non-Go files a pattern of a file in dir embeds: those it names
+// or globs, and every file under a directory it names or globs.
+func (r supplyChainRepo) goEmbedFiles(dir, pattern string) (out []string) {
+	p := path.Join(dir, pattern)
+	for f := range r.files {
+		for q := f; q != dir && q != "."; q = path.Dir(q) {
+			if ok, _ := path.Match(p, q); ok || q == p {
+				if path.Ext(f) != ".go" {
+					out = append(out, f)
+				}
+				break
+			}
+		}
+	}
+	return out
+}
+
 func parseGoPackage(r supplyChainRepo, dir string) (*goPackage, error) {
 	pkg := &goPackage{dir: dir, nodes: map[string][]*goNode{}}
 	fset := token.NewFileSet()
@@ -315,8 +356,12 @@ func parseGoPackage(r supplyChainRepo, dir string) (*goPackage, error) {
 		for _, group := range file.Comments {
 			for _, c := range group.List {
 				if rest, ok := strings.CutPrefix(c.Text, "//go:embed "); ok {
-					for _, pattern := range strings.Fields(rest) {
-						pkg.embeds = append(pkg.embeds, goEmbed{f, strings.Trim(strings.TrimPrefix(pattern, "all:"), "\"`")})
+					patterns, err := goEmbedPatterns(rest)
+					if err != nil {
+						return nil, fmt.Errorf("%s: //go:embed %s: %w", f, rest, err)
+					}
+					for _, pattern := range patterns {
+						pkg.embeds = append(pkg.embeds, goEmbed{f, strings.TrimPrefix(pattern, "all:")})
 					}
 				}
 			}
@@ -569,7 +614,10 @@ func (r supplyChainRepo) goDataFiles(lit, from string, mode goReadMode) (out, di
 	if mode != goWholeArg {
 		lit = strings.TrimPrefix(lit, "/")
 	}
-	if !goPathShaped(lit, mode) {
+	// os.ReadDir("fixtures"): a bare word that is a whole path argument and names a tracked
+	// directory beside the test reads it, as "./fixtures" does.
+	bareDir := mode == goWholeArg && lit != "." && lit != ".." && !strings.Contains(lit, "/") && r.isDir(path.Join(path.Dir(from), lit))
+	if !bareDir && !goPathShaped(lit, mode) {
 		return nil, nil, false
 	}
 	pat := goFormatVerb.ReplaceAllString(strings.TrimPrefix(lit, "./"), "*")
@@ -632,8 +680,8 @@ func (r supplyChainRepo) goExecs(dir string, filter *regexp.Regexp) (goExecResul
 	// Compile-time inputs of the package: a //go:embed breaks the build of every test, and testdata
 	// is the directory its tests read by a name built at run time ("testdata/" + name).
 	for _, e := range pkg.embeds {
-		files, _, unresolved := r.goDataFiles(path.Join(path.Dir(e.file), e.pattern), e.file, goWholeArg)
-		if unresolved || len(files) == 0 {
+		files := r.goEmbedFiles(path.Dir(e.file), e.pattern)
+		if len(files) == 0 {
 			return goExecResult{}, fmt.Errorf("%s embeds %q, which names no tracked file", e.file, e.pattern)
 		}
 		for _, p := range files {
@@ -734,6 +782,10 @@ func (r supplyChainRepo) goExecs(dir string, filter *regexp.Regexp) (goExecResul
 
 var supplyChainRunFlag = regexp.MustCompile(`-run[= ]\s*(?:'([^']*)'|"([^"]*)"|(\S+))`)
 
+// supplyChainShellExpansion is a `$` or backtick the shell expands; the `$` that anchors a regex
+// (before `)`, `|`, a quote or the end) is not one.
+var supplyChainShellExpansion = regexp.MustCompile("`|\\$[A-Za-z0-9_{(@*#?!$-]")
+
 // supplyChainGoRuns maps each package directory a `go test` line names to the
 // -run filter that line applies; nil means every test. Several lines for one
 // package are alternatives: any unfiltered line makes the package unfiltered.
@@ -750,11 +802,15 @@ func supplyChainGoRuns(runs map[string]string) (map[string]*regexp.Regexp, error
 			}
 			filter := ""
 			// go test applies the last -run, so two on a line cannot be told apart statically.
-			if ms := supplyChainRunFlag.FindAllStringSubmatch(line, -1); len(ms) > 1 {
+			if ms := supplyChainRunFlag.FindAllStringSubmatchIndex(line, -1); len(ms) > 1 {
 				return nil, fmt.Errorf("step %q: go test line has %d -run flags; use one", step, len(ms))
 			} else if len(ms) == 1 {
-				m := ms[0]
+				m := supplyChainRunFlag.FindStringSubmatch(line)
 				filter = m[1] + m[2] + m[3]
+				// Single quotes expand nothing. Text glued to a closing quote is part of the word.
+				if rest := line[ms[0][1]:]; supplyChainShellExpansion.MatchString(m[2]+m[3]) || (rest != "" && !strings.ContainsRune(" \t;)|&", rune(rest[0]))) {
+					return nil, fmt.Errorf("step %q: go test -run %s is not a literal filter; write the test names", step, line[ms[0][0]:])
+				}
 				if filter == "" || strings.ContainsAny(filter, "`") || strings.Contains(filter, "${") || strings.Contains(filter, "$(") || strings.Contains(filter, "/") {
 					return nil, fmt.Errorf("step %q: go test -run %q is not a plain test-name filter", step, filter)
 				}
@@ -830,7 +886,7 @@ var supplyChainGoExecs = map[string][]string{
 var supplyChainGoUnresolved = map[string]string{
 	"internal/app/backup_upgrade_cli_test.go:upgradeCLISignsActualDrill \".pub\"":                                                                                 "state a test writes into its own temporary directory, then reads back",
 	"internal/app/backup_upgrade_cli_test.go:upgradeCLISignsActualDrill \"upgrade-attestation-*.json\"":                                                           "state a test writes into its own temporary directory, then reads back",
-	"internal/app/backup_upgrade_drill_test.go:newUpgradeDrillFixtureWith \"migrations/\"":                                                                        "a path inside store.MigrationsFS, an embedded filesystem of a package the job only imports (TestSupplyChainImportedPackagesNameNoScripts)",
+	"internal/app/backup_upgrade_drill_test.go:newUpgradeDrillFixtureWith \"migrations/\"":                                                                        "a path inside store.MigrationsFS, an embedded filesystem of an imported package; its files are inputs as imported embeds",
 	"internal/app/root_custody.go:vault \"enrollment.json\"":                                                                                                      "state a test writes into its own temporary directory, then reads back",
 	"internal/app/security_native_driver.go:NoFinalGate \"operation.json\"":                                                                                       "state a test writes into its own temporary directory, then reads back",
 	"internal/app/security_native_driver.go:Prepare \"operation.json\"":                                                                                           "state a test writes into its own temporary directory, then reads back",

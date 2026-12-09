@@ -69,6 +69,10 @@ func (r supplyChainRepo) supplyChainDirMention(line, token string, off int) stri
 	}
 	for _, m := range supplyChainGrepPat.FindAllStringSubmatchIndex(line, -1) {
 		for g := 2; g <= 4; g += 2 {
+			// A double-quoted pattern (group 4) runs its command substitutions before grep starts.
+			if m[g] >= 0 && g == 4 && (strings.Contains(line[m[g]:m[g+1]], "`") || strings.Contains(line[m[g]:m[g+1]], "$(")) {
+				continue
+			}
 			if m[g] >= 0 && off >= m[g] && off < m[g+1] && strings.Contains(line[m[g]:m[g+1]], token) {
 				return "a grep pattern: text searched for, not a file searched"
 			}
