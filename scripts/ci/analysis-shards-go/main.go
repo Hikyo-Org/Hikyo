@@ -489,6 +489,10 @@ func runRaceTimings(kind string, args []string, output io.Writer) error {
 		return err
 	}
 	path := filepath.Join(*root, "scripts/ci/analysis-shards-go/main.go")
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
 	current, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -498,7 +502,11 @@ func runRaceTimings(kind string, args []string, output io.Writer) error {
 		return err
 	}
 	temporary := path + ".race-weights"
-	if err := os.WriteFile(temporary, rendered, 0o644); err != nil {
+	if err := os.WriteFile(temporary, rendered, 0o600); err != nil {
+		return err
+	}
+	// Keep the planner source's own mode across the rename.
+	if err := os.Chmod(temporary, info.Mode().Perm()); err != nil {
 		return err
 	}
 	if err := os.Rename(temporary, path); err != nil {
