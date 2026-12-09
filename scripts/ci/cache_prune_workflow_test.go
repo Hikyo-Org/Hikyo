@@ -525,6 +525,8 @@ func requireHeadroomBehavior(script string) error {
 		{"dev entry sizes it", []string{"refs/heads/dev", "refs/pull/9/merge"}, []int64{50_000_000_000, 1}, []int{1, 3, 7, 15, 8, 9, 10, 14}, false},
 		{"dev entry beats the newer pull request entry", []string{"refs/heads/dev", "refs/pull/9/merge"}, []int64{2_000_000_000, 1}, []int{1, 3, 7, 15, 8, 9, 10}, false},
 		{"pull request entry sizes it", []string{"refs/pull/9/merge"}, []int64{50_000_000_000}, []int{1, 3, 7, 14, 8, 9, 10}, false},
+		// Only main, dev and pull-request refs size a save: any other ref is not a lane's entry here.
+		{"another ref does not size it", []string{"refs/heads/feature"}, []int64{50_000_000_000}, []int{1}, true},
 		{"no entry anywhere", nil, nil, []int{1}, true},
 	} {
 		pages := headroomPages()
@@ -797,6 +799,12 @@ func TestReusePruneHeadroom(t *testing.T) {
 		},
 		"fallback skips dev": func(s string) string {
 			return strings.Replace(s, "elif .ref == \"refs/heads/dev\" then 1 else 2 end", "else 2 end", 1)
+		},
+		"fallback sizes from any ref": func(s string) string {
+			return strings.Replace(s, "select(sized and (.key as $k", "select((.key as $k", 1)
+		},
+		"absent lane counts any ref": func(s string) string {
+			return strings.Replace(s, "any($all[]; sized and (.key | startswith($p)))", "any($all[]; .key | startswith($p))", 1)
 		},
 		"absent lane silent": func(s string) string {
 			return strings.Replace(s, `for lane in $absent; do`, `for lane in; do`, 1)

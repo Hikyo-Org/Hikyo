@@ -341,8 +341,10 @@ fourth (the headroom delete, below), which is what makes survival independent of
      (the fallback below when main has none; compressed archive bytes, which is what the new generation will be about the size of). `du` is not
      used: the headroom job has no build cache, and `du` of the uncompressed tree overestimates the
      archive by about 2 to 3 times, which would delete live entries every day. A lane with no main entry is
-     sized from its newest entry on another ref (dev first, then pull-request and other refs), since the room
-     its eviction freed may already be taken by other saves. A lane with no entry on any ref has no estimate:
+     sized from its newest entry on dev, then on a pull-request ref (`refs/pull/*`; no other ref counts), since the room
+     its eviction freed may already be taken by other saves. A pull-request entry is written by pull-request code, so its
+     size is an accepted estimate: it only shifts how much the headroom job frees, bounded by the 9.75 GB budget and by
+     main and dev entries always taking priority. A lane with no entry on any ref has no estimate:
      the script prints a `::warning::` naming it and saying its save is unreserved, and sizes it as nothing
      (`TestReusePruneHeadroom` pins the fallback and the warning, each with a mutant; `TestReuseModelAbsentLaneIsSized`
      asserts that the newest seeds survive that call at both limits). The warning is skipped when the skip keys all hit main (the save is a hit).

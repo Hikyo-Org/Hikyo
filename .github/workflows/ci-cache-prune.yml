@@ -72,7 +72,7 @@ jobs:
           #   exists on main (the save will be a hit). A key may hold one `*` for a part the caller cannot compute (the pnpm
           #   store's Node ABI, which needs Node): it then matches any entry with that start and that end. The incoming size
           #   is the summed size of the newest main entry of each lane whose key starts with one of the space-separated
-          #   prefixes. A lane with no main entry takes the size of its newest dev entry, then of its newest entry on any other ref
+          #   prefixes. A lane with no main entry takes the size of its newest dev entry, then of its newest pull-request entry
           #   (pull requests); a lane with no entry at all is a ::warning:: naming it (its save is unreserved). A prefix names the lane without the runner image or the ABI (the lane drops the image, Go versions
           #   and 16-hex parts, so an image bump must not make the lane look absent). Deletion goes on until the total plus
           #   the incoming save fits in 10 GB less a 0.25 GB margin, in this order: older feedback seeds, pull-request
@@ -94,6 +94,7 @@ jobs:
               def feedbackfam: test("^go-feedback-v2-.*-(main|dev)-(application|cli|tooling)-");
               def untouchable: test("^go-feedback-v2-") and (feedbackfam | not);
               def seed: test("^(go-race-v2|go-lint(driver)-v2|pinned-tool-v1)-") or feedbackfam;
+              def sized: .ref | IN("refs/heads/main", "refs/heads/dev") or test("^refs/pull/[0-9]+/");
               def oldest: sort_by([(.last_accessed_at | epoch), .id]);
               def dedupe: reduce .[] as $e ([]; if any(.[]; .id == $e.id) then . else . + [$e] end);
               def take($need): reduce .[] as $e ({sum: 0, out: []}; if .sum >= $need then . else {sum: (.sum + $e.size_in_bytes), out: (.out + [$e])} end) | .out;
@@ -104,11 +105,11 @@ jobs:
               | [$all[] | select((.ref | test("^refs/pull/[0-9]+/(merge|head)$")) and ((.last_accessed_at | epoch) < ($now - 86400)))] as $idle
               | ($superseded + $idle | .[:100]) as $regular
               | [$prefixes | split(" ")[] | select(. != "")] as $wanted
-              | ([$all[] | select(.key as $k | any($wanted[]; . as $p | $k | startswith($p)))]
+              | ([$all[] | select(sized and (.key as $k | any($wanted[]; . as $p | $k | startswith($p))))]
                   | group_by(.key | lane)
                   | map(sort_by([.created_at, .id]) | reverse | sort_by(if .ref == "refs/heads/main" then 0 elif .ref == "refs/heads/dev" then 1 else 2 end) | .[0].size_in_bytes)
                   | add // 0) as $planned
-              | [$wanted[] | select(. as $p | any($all[]; .key | startswith($p)) | not)] as $absent
+              | [$wanted[] | select(. as $p | any($all[]; sized and (.key | startswith($p))) | not)] as $absent
               | [$skip | split(" ")[] | select(. != "") | if (split("*") | length) > 2 then error("skip key with more than one star: " + .) else . end] as $keys
               | ($regular | map(.id)) as $gone
               | (($keys | length) > 0 and all($keys[]; . as $k | any($all[]; (.id | IN($gone[]) | not) and .ref == "refs/heads/main" and (.key | matches($k))))) as $hit
