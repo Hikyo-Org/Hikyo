@@ -16,10 +16,26 @@ import (
 // a single dash without it, so the default of `${1:-chart/hikyo}` is read as `chart/hikyo`.
 func supplyChainTokens(s string) []string {
 	var out []string
-	for _, t := range supplyChainToken.FindAllString(s, -1) {
-		out = append(out, t)
+	for _, t := range supplyChainTokensAt(s, 0) {
+		out = append(out, t.text)
+	}
+	return out
+}
+
+// supplyChainTok is a path-like token and its byte offset in the text it came from.
+type supplyChainTok struct {
+	text string
+	off  int
+}
+
+// supplyChainTokensAt is supplyChainTokens with each token's offset (shifted by base).
+func supplyChainTokensAt(s string, base int) []supplyChainTok {
+	var out []supplyChainTok
+	for _, loc := range supplyChainToken.FindAllStringIndex(s, -1) {
+		t := s[loc[0]:loc[1]]
+		out = append(out, supplyChainTok{t, base + loc[0]})
 		if len(t) > 1 && t[0] == '-' && t[1] != '-' {
-			out = append(out, t[1:])
+			out = append(out, supplyChainTok{t[1:], base + loc[0] + 1})
 		}
 	}
 	return out
@@ -32,40 +48,81 @@ var (
 	supplyChainEcho    = regexp.MustCompile(`^(?:printf|echo)\b[^|;&]*["'][^"']*`)
 )
 
-// supplyChainDirMention returns why a line names the directory dir (written as token) without
-// reading its contents, or "" when it may read it.
-func (r supplyChainRepo) supplyChainDirMention(line, token string) string {
+var supplyChainQuoted = regexp.MustCompile(`"[^"]*"|'[^']*'`)
+
+// supplyChainDirMention returns why the occurrence of the directory dir (written as token, at byte
+// offset off of line) names it without reading its contents, or "" when it may read it. The
+// exemption belongs to the occurrence, not to the line: `[ -d x ] && find x` exempts the first x and
+// counts the second.
+func (r supplyChainRepo) supplyChainDirMention(line, token string, off int) string {
 	trimmed := strings.TrimSpace(line)
+	lead := strings.Index(line, trimmed)
+	inside := func(a, b int) bool { return off >= lead+a && off < lead+b }
 	q := regexp.QuoteMeta(token)
-	if m := supplyChainCaseArm.FindStringSubmatch(trimmed); m != nil && strings.Contains(m[1], token) && !strings.ContainsAny(m[1], "$=") {
+	// The end of the first command of the trimmed line.
+	segEnd := len(trimmed)
+	if i := strings.IndexAny(trimmed, "|;&"); i >= 0 {
+		segEnd = i
+	}
+	if m := supplyChainCaseArm.FindStringSubmatchIndex(trimmed); m != nil && !strings.ContainsAny(trimmed[m[2]:m[3]], "$=") && strings.Contains(trimmed[m[2]:m[3]], token) && inside(m[2], m[3]) {
 		return "a case pattern: a path to classify, not to read"
 	}
-	if m := supplyChainGrepPat.FindStringSubmatch(line); m != nil && strings.Contains(m[1]+m[2], token) {
-		return "a grep pattern: text searched for, not a file searched"
+	for _, m := range supplyChainGrepPat.FindAllStringSubmatchIndex(line, -1) {
+		for g := 2; g <= 4; g += 2 {
+			if m[g] >= 0 && off >= m[g] && off < m[g+1] && strings.Contains(line[m[g]:m[g+1]], token) {
+				return "a grep pattern: text searched for, not a file searched"
+			}
+		}
 	}
-	if supplyChainEcho.MatchString(trimmed) && regexp.MustCompile(`^(?:printf|echo)\b[^|;&]*["'][^"']*`+q).MatchString(trimmed) {
+	// A quoted message of printf or echo, or the quoted expectation of require_line, that does not
+	// run a command substitution. Only text between the quotes is exempt, not the rest of the line.
+	quotedText := func(from, to int) bool {
+		for _, m := range supplyChainQuoted.FindAllStringIndex(trimmed[from:to], -1) {
+			a, b := from+m[0], from+m[1]
+			substitutes := trimmed[a] == '"' && (strings.Contains(trimmed[a:b], "`") || strings.Contains(trimmed[a:b], "$("))
+			if inside(a, b) && !substitutes && strings.Contains(trimmed[a:b], token) {
+				return true
+			}
+		}
+		return false
+	}
+	if supplyChainEcho.MatchString(trimmed) && quotedText(0, segEnd) {
 		return "quoted message text"
 	}
-	if regexp.MustCompile(`^require_(?:line|text)\s+\S+(?:\s+\S+)*?\s+(?:'[^']*|"[^"]*)` + q).MatchString(trimmed) {
+	if m := regexp.MustCompile(`^require_(?:line|text)\s+\S+`).FindStringIndex(trimmed); m != nil && quotedText(m[1], len(trimmed)) {
 		return "a quoted expectation about a script's text"
 	}
-	if regexp.MustCompile(`^mkdir\b[^|;&]*\s["']?` + q).MatchString(trimmed) {
+	if regexp.MustCompile(`^mkdir\b`).MatchString(trimmed) && inside(0, segEnd) {
 		return "mkdir: creates the directory, reads nothing"
 	}
-	if regexp.MustCompile(`(?:\[|\btest)\s+(?:!\s+)?-[de]\s+["']?` + q + `["']?\s*(?:\]|&&|\|\||;)`).MatchString(line) {
-		return "an existence test: the directory is not read"
+	for _, m := range regexp.MustCompile(`(?:\[|\btest)\s+(?:!\s+)?-[de]\s+["']?(`+q+`)["']?\s*(?:\]|&&|\|\||;)`).FindAllStringSubmatchIndex(line, -1) {
+		if off >= m[2] && off < m[3] {
+			return "an existence test: the directory is not read"
+		}
 	}
-	if regexp.MustCompile(`(?:\[\[?|\btest)[^\]]*(?:==|!=|=~|\s=\s)\s*["']?[^"']*` + q).MatchString(line) {
-		return "a string compared with an argument or output: not a path read"
+	for _, m := range regexp.MustCompile(`(?:\[\[?|\btest)[^\]]*((?:==|!=|=~|\s=\s)\s*["']?[^"'\]]*`+q+`)`).FindAllStringSubmatchIndex(line, -1) {
+		if off >= m[2] && off < m[3] {
+			return "a string compared with an argument or output: not a path read"
+		}
 	}
 	return ""
 }
 
+// goWordBefore reports a Go tool word in the command that holds offset off, before it.
+func goWordBefore(line string, off int) bool {
+	seg := line[:off]
+	if i := strings.LastIndexAny(seg, "|;&"); i >= 0 {
+		seg = seg[i+1:]
+	}
+	return supplyChainGoWord.MatchString(seg)
+}
+
 // goDirMention reports a Go tool package argument (`go build ./cmd/x`): the directory is compiled
 // Go code, scoped by the classifier's Go domain (any .go file selects the test domain) rather than
-// listed, as supplyChainGoDomain already does for the packages the job tests.
-func (r supplyChainRepo) goDirMention(line, token, dir string) bool {
-	if !supplyChainGoWord.MatchString(line) || !regexp.MustCompile(`(?:^|["'\s])\./`+regexp.QuoteMeta(strings.TrimPrefix(token, "./"))+`(?:["'\s);]|$)`).MatchString(line) {
+// listed, as supplyChainGoDomain already does for the packages the job tests. The Go word must
+// precede the argument in its own command.
+func (r supplyChainRepo) goDirMention(line, token, dir string, off int) bool {
+	if !goWordBefore(line, off) || !regexp.MustCompile(`(?:^|["'\s])\./`+regexp.QuoteMeta(strings.TrimPrefix(token, "./"))+`(?:["'\s);]|$)`).MatchString(line) {
 		return false
 	}
 	for f := range r.files {
@@ -95,30 +152,41 @@ type supplyChainDirNames struct {
 // directory only as the operand of one of these.
 var supplyChainBareReader = regexp.MustCompile(`(?:^|[;&|(` + "`" + `{]\s*|\b(?:then|do|else)\s+)(?:find|ls|cp|tar|rsync|tree|du|cat|diff|git\s+archive)\b[^|;&]*$`)
 
-// logicalLine is the shell line at a byte offset with its backslash continuations joined.
-func logicalLine(content string, at int) string {
+// logicalLineAt is the shell line at a byte offset with its backslash continuations joined, and
+// the offset's position in that joined line.
+func logicalLineAt(content string, at int) (string, int) {
 	lines := strings.Split(content, "\n")
-	n, i := 0, 0
-	for i = 0; i < len(lines) && n+len(lines[i])+1 <= at; i++ {
-		n += len(lines[i]) + 1
+	n, orig := 0, 0
+	for ; orig < len(lines) && n+len(lines[orig])+1 <= at; orig++ {
+		n += len(lines[orig]) + 1
 	}
-	for i > 0 && strings.HasSuffix(lines[i-1], "\\") {
-		i--
+	if orig >= len(lines) {
+		return "", 0
 	}
-	line := lines[i]
-	for strings.HasSuffix(lines[i], "\\") && i+1 < len(lines) {
-		i++
-		line = strings.TrimSuffix(line, "\\") + " " + lines[i]
+	first := orig
+	for first > 0 && strings.HasSuffix(lines[first-1], "\\") {
+		first--
 	}
-	return line
+	line, off := "", 0
+	for j := first; j < len(lines); j++ {
+		if j == orig {
+			off = len(line) + at - n
+		}
+		if !strings.HasSuffix(lines[j], "\\") || j+1 >= len(lines) {
+			line += lines[j]
+			break
+		}
+		line += strings.TrimSuffix(lines[j], "\\") + " "
+	}
+	return line, off
 }
 
-// classify records one mention of dir, written as token on line, in the right bucket.
-func (out supplyChainDirNames) classify(r supplyChainRepo, line, token, dir string) {
-	switch why := r.supplyChainDirMention(line, token); {
+// classify records one mention of dir, written as token at byte offset off of line, in the right bucket.
+func (out supplyChainDirNames) classify(r supplyChainRepo, line, token, dir string, off int) {
+	switch why := r.supplyChainDirMention(line, token, off); {
 	case why != "":
 		out.exempt[dir] = append(out.exempt[dir], why)
-	case r.goDirMention(line, token, dir):
+	case r.goDirMention(line, token, dir, off):
 		out.goDirs[dir] = true
 	default:
 		out.read[dir] = strings.TrimSpace(line)
@@ -128,21 +196,20 @@ func (out supplyChainDirNames) classify(r supplyChainRepo, line, token, dir stri
 func (r supplyChainRepo) dirNames(code, content string) (supplyChainDirNames, error) {
 	out := supplyChainDirNames{read: map[string]string{}, exempt: map[string][]string{}, goDirs: map[string]bool{}}
 	for _, line := range strings.Split(strings.ReplaceAll(content, "\\\n", " "), "\n") {
-		for _, loc := range supplyChainToken.FindAllStringIndex(line, -1) {
-			for _, token := range supplyChainTokens(line[loc[0]:loc[1]]) {
-				dir, ok := r.resolve(token, code)
-				if !ok || !r.isDir(dir) || strings.Trim(token, "./-") == "" {
-					continue // `.`, `..` and `/` are positions, not names
-				}
-				if !strings.Contains(strings.Trim(token, "./-"), "/") {
-					// Bare word: a variable name or prose unless it is a reader's operand.
-					before := line[:loc[0]]
-					if strings.HasSuffix(before, "$") || strings.HasSuffix(before, "${") || !supplyChainBareReader.MatchString(before) {
-						continue
-					}
-				}
-				out.classify(r, line, token, dir)
+		for _, tk := range supplyChainTokensAt(line, 0) {
+			token := tk.text
+			dir, ok := r.resolve(token, code)
+			if !ok || !r.isDir(dir) || strings.Trim(token, "./-") == "" {
+				continue // `.`, `..` and `/` are positions, not names
 			}
+			if !strings.Contains(strings.Trim(token, "./-"), "/") {
+				// Bare word: a variable name or prose unless it is a reader's operand.
+				before := line[:tk.off]
+				if strings.HasSuffix(before, "$") || strings.HasSuffix(before, "${") || !supplyChainBareReader.MatchString(before) {
+					continue
+				}
+			}
+			out.classify(r, line, token, dir, tk.off)
 		}
 	}
 	// A directory reached through a variable (`$repo_root/release/trust`) or `__file__`. The
@@ -159,16 +226,17 @@ func (r supplyChainRepo) dirNames(code, content string) (supplyChainDirNames, er
 			out.read[ref.path] = "a Python path expression"
 			continue
 		}
-		line := logicalLine(content, ref.at)
+		line, off := logicalLineAt(content, ref.at)
 		token := ref.path
 		if m := supplyChainVarRef.FindStringSubmatch(content[ref.at:]); m != nil {
 			token = strings.TrimRight(m[2], ".,:;")
+			off += len(m[0]) - len(m[2])
 		}
-		if r.goVarDirMention(line, ref.path) {
+		if r.goVarDirMention(line, ref.path, off) {
 			out.goDirs[ref.path] = true
 			continue
 		}
-		out.classify(r, line, token, ref.path)
+		out.classify(r, line, token, ref.path, off)
 	}
 	for _, reasons := range out.exempt {
 		sort.Strings(reasons)
@@ -178,8 +246,8 @@ func (r supplyChainRepo) dirNames(code, content string) (supplyChainDirNames, er
 
 // goVarDirMention is goDirMention for `go run "$script_dir/tool"`: a Go tool word on the line and a
 // directory of Go files.
-func (r supplyChainRepo) goVarDirMention(line, dir string) bool {
-	if !supplyChainGoWord.MatchString(line) {
+func (r supplyChainRepo) goVarDirMention(line, dir string, off int) bool {
+	if !goWordBefore(line, off) {
 		return false
 	}
 	for f := range r.files {

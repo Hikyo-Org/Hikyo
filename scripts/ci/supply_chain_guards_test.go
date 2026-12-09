@@ -967,27 +967,46 @@ func TestSupplyChainDirMentionForms(t *testing.T) {
 	for _, tc := range []struct {
 		line, token string
 		exempt      bool
+		last        bool // judge the last occurrence of the token, not the first
 	}{
-		{`	./chart/hikyo) printf 'x\n' ;;`, "chart/hikyo", true},
-		{`grep -F 'go build ./cmd/hikyo' "$f"`, "cmd/hikyo", true},
-		{`printf 'checking chart/hikyo\n'`, "chart/hikyo", true},
-		{`mkdir -p web chart/hikyo`, "chart/hikyo", true},
-		{`[ -d chart/hikyo ] && echo y`, "chart/hikyo", true},
-		{`[ "$*" = 'run chart/hikyo' ]`, "chart/hikyo", true},
-		{`require_line "$script" 'cd "$repo_root/web"'`, "web", true},
-		{`cp -R chart/hikyo "$work/c"`, "chart/hikyo", false},
-		{`helm template x chart/hikyo --values v`, "chart/hikyo", false},
-		{`grep -r secret chart/hikyo`, "chart/hikyo", false},
-		{`git archive "$commit" chart/hikyo | tar -x`, "chart/hikyo", false},
-		{`find chart/hikyo -name '*.yaml'`, "chart/hikyo", false},
-		{`chart=${1:-chart/hikyo}`, "chart/hikyo", false},
+		{`	./chart/hikyo) printf 'x\n' ;;`, "chart/hikyo", true, false},
+		{`grep -F 'go build ./cmd/hikyo' "$f"`, "cmd/hikyo", true, false},
+		{`printf 'checking chart/hikyo\n'`, "chart/hikyo", true, false},
+		{`mkdir -p web chart/hikyo`, "chart/hikyo", true, false},
+		{`[ -d chart/hikyo ] && echo y`, "chart/hikyo", true, false},
+		{`[ "$*" = 'run chart/hikyo' ]`, "chart/hikyo", true, false},
+		{`require_line "$script" 'cd "$repo_root/web"'`, "web", true, false},
+		{`cp -R chart/hikyo "$work/c"`, "chart/hikyo", false, false},
+		{`helm template x chart/hikyo --values v`, "chart/hikyo", false, false},
+		{`grep -r secret chart/hikyo`, "chart/hikyo", false, false},
+		{`git archive "$commit" chart/hikyo | tar -x`, "chart/hikyo", false, false},
+		{`find chart/hikyo -name '*.yaml'`, "chart/hikyo", false, false},
+		{`chart=${1:-chart/hikyo}`, "chart/hikyo", false, false},
+		// An exemption covers its own occurrence: the first is exempt, the second reads.
+		{`[ -d chart/hikyo ] && find chart/hikyo -type f`, "chart/hikyo", true, false},
+		{`[ -d chart/hikyo ] && find chart/hikyo -type f`, "chart/hikyo", false, true},
+		{`echo "chart/hikyo"; cat chart/hikyo`, "chart/hikyo", true, false},
+		{`echo "chart/hikyo"; cat chart/hikyo`, "chart/hikyo", false, true},
+		{`grep 'chart/hikyo' f && cp -R chart/hikyo w`, "chart/hikyo", false, true},
+		{`mkdir -p chart/hikyo && ls chart/hikyo`, "chart/hikyo", false, true},
 	} {
-		if got := repo.supplyChainDirMention(tc.line, tc.token) != ""; got != tc.exempt {
-			t.Errorf("%q: exempt=%t, want %t", tc.line, got, tc.exempt)
+		off := strings.Index(tc.line, tc.token)
+		if tc.last {
+			off = strings.LastIndex(tc.line, tc.token)
+		}
+		if got := repo.supplyChainDirMention(tc.line, tc.token, off) != ""; got != tc.exempt {
+			t.Errorf("%q (offset %d): exempt=%t, want %t", tc.line, off, got, tc.exempt)
 		}
 	}
-	if !repo.goDirMention(`go build -o "$work/h" ./cmd/hikyo`, "cmd/hikyo", "cmd/hikyo") || repo.goDirMention(`cp -R ./cmd/hikyo "$work"`, "cmd/hikyo", "cmd/hikyo") {
-		t.Error("a Go tool argument must be Go domain and a copy of the same directory must not")
+	goAt := func(line string) int { return strings.LastIndex(line, "./cmd/hikyo") + 2 }
+	for line, want := range map[string]bool{
+		`go build -o "$work/h" ./cmd/hikyo`:         true,
+		`cp -R ./cmd/hikyo "$work"`:                 false,
+		`go build ./cmd/hikyo && cp -R ./cmd/hikyo`: false, // the copy is a command of its own
+	} {
+		if got := repo.goDirMention(line, "cmd/hikyo", "cmd/hikyo", goAt(line)); got != want {
+			t.Errorf("%q: Go domain=%t, want %t", line, got, want)
+		}
 	}
 }
 
@@ -1032,5 +1051,55 @@ func TestSupplyChainParityCallGuardRejectsAnEmptyRegistry(t *testing.T) {
 	}
 	if _, bad := supplyChainParityCallErrors(append(append([]string(nil), real...), `"$checker" "$tmp/own.yaml"`)); len(bad) != 0 {
 		t.Errorf("a call with its own registry was refused: %v", bad)
+	}
+}
+
+// Mutation: an exempt mention of a directory and a read of it on one line. The exemption belongs to
+// the occurrence it covers, not to the line (finding 4 of the #1748 re-review: appending
+// `[ -d docs/site ] && find docs/site -type f` to check-chart.sh passed every guard).
+func TestSupplyChainDirMentionExemptsOnlyItsOwnOccurrence(t *testing.T) {
+	repo := newSupplyChainRepo(map[string]string{"tools/run.sh": "", "docs/site/a.md": "", "web/a.ts": ""})
+	for name, tc := range map[string]struct{ line, dir string }{
+		"existence test then find":    {`[ -d docs/site ] && find docs/site -type f`, "docs/site"},
+		"bare operand after a test":   {`[ -d web ] && find web -type f`, "web"},
+		"echo then cat":               {`echo "checking docs/site"; cat docs/site`, "docs/site"},
+		"echo then a command in it":   {`echo "files: $(ls docs/site)"`, "docs/site"},
+		"grep pattern then a copy":    {`grep 'docs/site' f && cp -R docs/site "$work"`, "docs/site"},
+		"grep pattern, same operand":  {`grep -q 'docs/site' docs/site`, "docs/site"},
+		"single-line case arm":        {`docs/site) cp -R docs/site "$work" ;;`, "docs/site"},
+		"mkdir then find":             {`mkdir -p docs/site && find docs/site`, "docs/site"},
+		"string test then a read":     {`[ "$x" = y ] && cat docs/site`, "docs/site"},
+		"string test, quoted operand": {`[ "$*" = 'run docs/site' ] && cat docs/site`, "docs/site"},
+		"quoted expectation then cat": {`require_line "$s" 'docs/site'; cat docs/site`, "docs/site"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			names, err := repo.dirNames("tools/run.sh", tc.line+"\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if names.read[tc.dir] == "" {
+				t.Errorf("%q: a read of %s on the same line as an exempt mention was exempted (exempt %v)", tc.line, tc.dir, names.exempt[tc.dir])
+			}
+		})
+	}
+	// The same mentions alone stay exempt, so the guard is not simply stricter everywhere.
+	for _, line := range []string{`[ -d docs/site ] && echo y`, `echo "checking docs/site"`, `grep 'docs/site' f`, `docs/site) printf 'x\n' ;;`, `mkdir -p docs/site`, `[ "$*" = 'run docs/site' ]`, `require_line "$s" 'docs/site'`} {
+		names, err := repo.dirNames("tools/run.sh", line+"\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if names.read["docs/site"] != "" || len(names.exempt["docs/site"]) == 0 {
+			t.Errorf("%q: a lone exempt mention was counted as a read: %v", line, names.read)
+		}
+	}
+	// A real script: the chart script with the probe appended must name docs/site as a read.
+	_, real, _, _ := supplyChainDerived(t)
+	const script = "scripts/ci/check-chart.sh"
+	names, err := real.dirNames(script, withoutCommentLines(script, real.files[script])+"\n[ -d docs/site ] && find docs/site -type f\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names.read["docs/site"] == "" {
+		t.Errorf("the probe appended to %s was not counted as a read of docs/site: %v", script, names.read)
 	}
 }
