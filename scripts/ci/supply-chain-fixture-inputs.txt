@@ -193,6 +193,7 @@ scripts/ci/operator-floor.sh
 scripts/ci/operator-process-capture.sh
 scripts/ci/ops-floor.sh
 scripts/ci/pinned-tools/
+scripts/ci/populate-go-module-cache.sh
 scripts/ci/prefetch-release-modules.sh
 scripts/ci/prepare-go-cache-disk.sh
 scripts/ci/reconcile-fork-gate.sh

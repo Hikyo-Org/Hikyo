@@ -487,3 +487,32 @@ func TestSupplyChainDerivationFollowsReassignmentAndSuffixes(t *testing.T) {
 		}
 	}
 }
+
+// A path named only in a comment is not read; check-cache-policy_test.sh cites
+// docs/development/ci.md that way, which must not make a docs page an input.
+func TestSupplyChainDerivationSkipsCommentLines(t *testing.T) {
+	run := map[string]string{"Fixture": "./tools/run.sh"}
+	repo := newSupplyChainRepo(map[string]string{
+		"tools/run.sh": "#!/bin/sh\nscript_dir=$(dirname \"$0\")\n" +
+			"# keeps the entry small (docs/guide.md, $script_dir/gone.sh).\n" +
+			"  # indented: docs/other.md\n" +
+			"cat docs/read.md \"$script_dir/real.sh\" # trailing: docs/tail.md\n",
+		"tools/real.sh": "true\n",
+		"docs/guide.md": "x", "docs/other.md": "x", "docs/read.md": "x", "docs/tail.md": "x",
+		"tools/check.py": "# Path(__file__).parent / 'gone.py'\nprint('docs/read.md')\n",
+	})
+	inputs, err := supplyChainInputs(repo, run)
+	if err != nil {
+		t.Fatalf("a comment-only reference failed the derivation: %v", err)
+	}
+	for _, p := range []string{"docs/read.md", "tools/real.sh", "docs/tail.md"} {
+		if _, ok := inputs[p]; !ok {
+			t.Errorf("%s is read by code and must stay an input", p)
+		}
+	}
+	for _, p := range []string{"docs/guide.md", "docs/other.md"} {
+		if origin, ok := inputs[p]; ok {
+			t.Errorf("%s is named only in a comment but became an input through %s", p, origin)
+		}
+	}
+}

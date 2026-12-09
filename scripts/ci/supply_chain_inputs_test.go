@@ -359,14 +359,15 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 			if !isCode(code) || supplyChainTextOnly[code] {
 				continue
 			}
-			for _, token := range supplyChainToken.FindAllString(r.files[code], -1) {
+			content := withoutCommentLines(r.files[code])
+			for _, token := range supplyChainToken.FindAllString(content, -1) {
 				q, ok := r.resolve(token, code)
 				if !ok || r.isDir(q) || (!isCode(q) && supplyChainSampleSources[code]) {
 					continue
 				}
 				add(q, code)
 			}
-			refs, err := r.varRefs(code, r.files[code])
+			refs, err := r.varRefs(code, content)
 			if err != nil {
 				return nil, err
 			}
@@ -378,6 +379,19 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 		}
 	}
 	return inputs, nil
+}
+
+// withoutCommentLines blanks full-line comments (shell and Python both use #),
+// which name paths without reading them, keeping every byte offset so
+// assignment positions still line up. Shebangs and trailing comments stay.
+func withoutCommentLines(s string) string {
+	lines := strings.SplitAfter(s, "\n")
+	for i, line := range lines {
+		if t := strings.TrimSpace(line); strings.HasPrefix(t, "#") && !strings.HasPrefix(t, "#!") {
+			lines[i] = strings.Repeat(" ", len(strings.TrimRight(line, "\n"))) + line[len(strings.TrimRight(line, "\n")):]
+		}
+	}
+	return strings.Join(lines, "")
 }
 
 func supplyChainRuns(t *testing.T, ci []byte) map[string]string {
