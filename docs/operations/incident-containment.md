@@ -420,18 +420,23 @@ not exist: run `hikyo account factor step-up` and retry.
   incident was opened on cannot attest its own items.
 - `hikyo incident release <incident> <principal> --yes` ends the containment of one account
   the incident contained. It needs the same authenticator code (or password) as resume, spent
-  once, and the release condition: a completed credential establishment for an account with a
-  password, and an attested item for each linked identity. Without `--yes` it stops. An
-  unknown incident, unknown account and an account the incident did not contain all answer
-  not found. The web Incidents page has the same action. Release revives nothing. With
+  once, and the release condition: for an account with a password, a credential
+  establishment completed while this incident holds the account in its current containment,
+  and an attested item for each linked identity. An establishment completed under an earlier
+  containment, or while another incident held the account, does not count: after a handover,
+  run a new reset and establishment while the receiving incident holds it. Without `--yes`
+  it stops. An unknown incident answers not found before any proof is asked for; with a
+  valid proof, an unknown account and an account the incident did not contain answer the
+  same not found. The web Incidents page has the same action. Release revives nothing. With
   `-o json` it prints `{"incident": …, "principal": …, "released": true}`.
 - `hikyo incident close <incident>` needs `--with-residuals` while items are open. It is
   refused while the incident still holds a contained principal, with or without
   residuals: release that principal first, because a closed incident can no longer release it.
   When another open incident also recorded the principal as contained, closing hands the
   principal to the open incident with the lowest id and closes. That incident's evidence for
-  the principal is reset: resume it again and attest the linked identities again before release. The close answers `409` when
-  no other incident holds it.
+  the principal is reset: resume it again, attest the linked identities again and, for a
+  password account, complete a new reset and establishment while it holds the principal,
+  before release. The close answers `409` when no other incident holds it.
 
 An unknown incident and one outside your authority answer the same way. A machine
 credential or a developer credential is refused on every one of these routes.
@@ -448,8 +453,8 @@ The incident commands above implement part of the accepted decisions:
   listing loop in section 3 for what it lists; an `enumeration_truncated` item marks
   where it stopped, and the objects past it still need that loop.
 - Resuming an `account.contain` item puts the account in the reversible contained
-  state. This runbook does not yet use it in place of the grant sweep in 4.1, and no
-  command releases it yet.
+  state, and `hikyo incident release` lifts it. This runbook does not yet use it in
+  place of the grant sweep in 4.1.
 
 Not implemented yet:
 

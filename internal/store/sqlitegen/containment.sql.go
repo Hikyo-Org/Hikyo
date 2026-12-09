@@ -303,6 +303,41 @@ func (q *Queries) HandOverContainedPrincipals(ctx context.Context, incidentID st
 	return items, nil
 }
 
+const listUnreconciledContainedPrincipals = `-- name: ListUnreconciledContainedPrincipals :many
+SELECT principals.id FROM principals
+WHERE principals.reconciled_epoch < (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+  AND principals.containment_state = 'contained'
+ORDER BY principals.id
+`
+
+// The not-yet-reconciled principals that containment holds, in one statement:
+// restore status and every reconciliation name them without one containment read
+// per pending principal.
+// hikyo:reason Restore status and reconciliation name the pending principals that containment holds for the local-host restore operator; returns principal ids only.
+// hikyo:authn-resolution
+func (q *Queries) ListUnreconciledContainedPrincipals(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listUnreconciledContainedPrincipals)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recoveryListGrantsBeforeContainment = `-- name: RecoveryListGrantsBeforeContainment :many
 SELECT g.capability, g.org_id, g.project_id, g.env_id,
   CAST(COALESCE((SELECT org_id FROM self_config_binding WHERE id = 1), '') AS TEXT) AS self_config_org_id

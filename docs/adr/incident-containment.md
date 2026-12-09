@@ -616,7 +616,8 @@ after the release, with nothing on the rotation to show the incident.
   `unknown` item, and never attests one: every identity needs its own explicit attestation.
   Coverage is database state, never a comparison of clocks. An identity linked after the
   listing has no item and holds the release; the refused release lists it as an open item
-  (in a transaction of its own, after the refusal), and an operator attests it before the
+  (in a transaction of its own, after the refusal, and only while the incident still holds
+  the principal and the caller may still release it), and an operator attests it before the
   next attempt. Each item listed this way records an `incident.item_outcome` event
   (outcome unknown) naming the acting principal, in the listing's own transaction. A member with an identity and no password is released once its identities are
   attested. Release is also refused while another open incident recorded the principal as
@@ -635,18 +636,22 @@ after the release, with nothing on the rotation to show the incident.
   recorded the same account can both close. The handover moves only the record of which
   incident holds the state: it never lifts containment, writes an `incident.principal_contained`
   event correlated to the receiving incident, and a conflict rolls it back. Every refusal of
-  Close (open items without residuals, a stale version, a held principal nobody else holds) is
-  checked before the handover and rolls the transaction back, so a refused close commits
-  nothing. The receiving incident's claim may come from an earlier containment episode, so the
+  Close rolls the transaction back, so a refused close commits nothing: open items without
+  residuals and a stale version are checked before the handover, and a held principal nobody
+  else holds is found after it, which undoes the handovers already made. The receiving incident's claim may come from an earlier containment episode, so the
   handover resets its evidence in the same transaction: its `account.contain` item for the
   principal reopens (resume re-confirms it, idempotently) and its attested identity items and
-  cut row for that account become `unknown`, so the operator attests them again. Close still refuses
+  cut row for that account become `unknown`, so the operator attests them again. A password
+  establishment stays stamped with the incident that held the principal when it completed, so
+  the receiver needs a new reset and establishment while it holds the principal. Close still refuses
   when no other open incident holds the principal.
 - The operator surface is `POST /api/v1/incidents/{incident}/release`
   (`releaseIncidentPrincipal`, body `{principal, proof}`, `x-hikyo-min-revision: 22`, `204`),
   `hikyo incident release <incident> <principal> [--yes]` and the web Incidents release action.
-  Authorization comes before the proof, and an unknown incident, an unknown account and an
-  account the incident did not contain answer the same `404`. A wrong proof is `401`, a
+  Authorization of the incident comes before the proof, and the proof before the principal:
+  an unknown incident answers `404` with no proof, and with a valid proof an unknown account
+  and an account the incident did not contain answer the same `404`, so no caller learns which
+  principals exist without a proof. A wrong proof is `401`, a
   missing proof is the proof refusal, an account with no proof credential is `400` with detail
   `no_proof_credential`, and a release condition not met is `409`. Each proof is spent once.
   The CLI is unauthenticated (like resume) and needs a human session, and prompts for the proof

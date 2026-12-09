@@ -731,3 +731,154 @@ func TestIncidentReleaseRefusesARealClockAheadEstablishmentBeforeContainment(t *
 		}
 	})
 }
+
+// A refused release lists an identity linked after the enumeration in a transaction
+// of its own. If the incident stopped holding the principal in between (released,
+// or contained again by another incident), that stale relist writes nothing to it.
+func TestIncidentRefusedReleaseRelistsOnlyWhileTheIncidentHoldsTheTarget(t *testing.T) {
+	for _, moved := range []string{"", "released", "held by another incident"} {
+		t.Run("moved="+moved, func(t *testing.T) {
+			forEngines(t, func(t *testing.T, db *store.DB) {
+				ctx := t.Context()
+				w := newIncidentWorld(t, db)
+				id := w.containedIncident(t, true)
+				other := w.openOrg(t, incResponder)
+				execRaw(t, db, `INSERT INTO external_identities (id,account_id,kind,issuer,subject,provider_id,credential_epoch,created_at) VALUES ('xid_late','acc_itarget','oidc','https://idp.example.test','subject-late','',`+acctEpoch(t, db)+`,`+ts+`)`)
+				w.svc.AfterRefusedRelease = func() {
+					w.svc.AfterRefusedRelease = nil
+					switch moved {
+					case "released":
+						execRaw(t, db, `UPDATE principals SET containment_state='none', contained_at=NULL, contained_incident_id=NULL WHERE id='`+string(incTarget)+`'`)
+					case "held by another incident":
+						execRaw(t, db, `UPDATE principals SET contained_incident_id='`+other+`' WHERE id='`+string(incTarget)+`'`)
+					}
+				}
+				if err := w.svc.ReleasePrincipal(ctx, w.as(incResponder), id, incTarget, ""); !errors.Is(err, service.ErrReleaseNotReady) {
+					t.Fatalf("release with an unattested identity = %v, want ErrReleaseNotReady", err)
+				}
+				want := int64(1)
+				if moved != "" {
+					want = 0
+				}
+				if n := queryInt(t, db, `SELECT COUNT(*) FROM incident_items WHERE incident_id='`+id+`' AND object_id='xid_late'`); n != want {
+					t.Fatalf("items for the late identity in the incident = %d, want %d", n, want)
+				}
+			})
+		})
+	}
+}
+
+// Two resumes can read the same pending containment item. When the other one
+// contained the account and it was released since, the waiting run's stale copy of
+// the item must not contain it again: the owner re-reads the item in the
+// containment's own transaction.
+func TestIncidentStaleContainItemDoesNotContainAReleasedAccount(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		w := newIncidentWorld(t, db)
+		w.releasableTarget(t)
+		w.realOwners()
+		id := w.openAccount(t, incResponder).Incident.ID
+		stale := w.ledgerItem(t, id, domain.OwnerAccountContain, domain.ObjectKindAccount, string(incTarget), "")
+		if stale.ID == "" {
+			t.Fatal("setup: the account incident lists no containment item")
+		}
+		w.resume(t, incResponder, id)
+		w.releaseTarget(t, incResponder, id)
+		if s := w.containmentState(t, incTarget); s != "none" {
+			t.Fatalf("setup: containment_state = %q after release, want none", s)
+		}
+		res, err := w.svc.Owners[domain.OwnerAccountContain](ctx, w.as(incResponder), stale)
+		if err != nil {
+			t.Fatalf("stale containment run: %v", err)
+		}
+		if res == service.OwnerConfirmed {
+			t.Fatal("a stale containment item was confirmed")
+		}
+		if s := w.containmentState(t, incTarget); s != "none" {
+			t.Fatalf("a stale containment item contained the released account again: %q", s)
+		}
+	})
+}
+
+// The item page marks an account containment item held while the incident holds
+// the account. A release clears the mark and leaves the done item as history, so a
+// reloaded page offers no second release.
+func TestIncidentItemViewsMarkTheHeldContainment(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.releasableTarget(t)
+		w.realOwners()
+		id := w.openAccount(t, incResponder).Incident.ID
+		contain := func() service.IncidentItemView {
+			t.Helper()
+			views, err := w.svc.ItemViews(t.Context(), w.as(incResponder), id, "", 100, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, v := range views {
+				if v.OwnerFunction == domain.OwnerAccountContain && v.ObjectID == string(incTarget) {
+					return v
+				}
+			}
+			t.Fatal("the account incident lists no containment item")
+			return service.IncidentItemView{}
+		}
+		if v := contain(); v.Held {
+			t.Fatalf("a pending containment item is held (outcome %s)", v.Outcome)
+		}
+		w.resume(t, incResponder, id)
+		if v := contain(); !v.Held || v.Outcome != domain.ItemDone {
+			t.Fatalf("after containment: held %v, outcome %s; want held, done", v.Held, v.Outcome)
+		}
+		// Another open incident holding the account is not this one holding it.
+		other := w.openOrg(t, incResponder)
+		execRaw(t, db, `UPDATE principals SET contained_incident_id='`+other+`' WHERE id='`+string(incTarget)+`'`)
+		if v := contain(); v.Held {
+			t.Fatal("held while another incident holds the account")
+		}
+		execRaw(t, db, `UPDATE principals SET contained_incident_id='`+id+`' WHERE id='`+string(incTarget)+`'`)
+		w.releaseTarget(t, incResponder, id)
+		if v := contain(); v.Held || v.Outcome != domain.ItemDone {
+			t.Fatalf("after release: held %v, outcome %s; want not held, done", v.Held, v.Outcome)
+		}
+	})
+}
+
+// Restore status names the contained pending principals in one statement, not one
+// containment read per pending principal: the statement count does not grow with
+// the pending set.
+func TestRestoreStatusReadsContainmentInOneStatement(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		w := newIncidentWorld(t, db)
+		w.containedIncident(t, true)
+		db = restoreIsolationFixture(t, db)
+		var status service.Status
+		var err error
+		names := countedStatements(t, ctx, db, func(r *authn.Resolver) {
+			tok := authz.NewTxToken()
+			defer tok.Invalidate()
+			restore := &service.Restore{DB: db, ReadTx: func(ctx context.Context, fn tx.ReadFn) error {
+				return fn(ctx, nil, authz.NewTxAuthorizer(r, tok))
+			}}
+			status, err = restore.Status(ctx)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(status.Pending) < 2 {
+			t.Fatalf("setup: %d pending principals, want several", len(status.Pending))
+		}
+		if !slices.Equal(status.Contained, []domain.PrincipalID{incTarget}) {
+			t.Fatalf("contained pending = %v, want exactly the contained target", status.Contained)
+		}
+		per := map[string]int{}
+		for _, n := range names {
+			per[n]++
+		}
+		if per["GetPrincipalContainment"] != 0 || per["ListUnreconciledContainedPrincipals"] != 1 {
+			t.Fatalf("status over %d pending principals issued %v, want one bulk containment read", len(status.Pending), names)
+		}
+	})
+}

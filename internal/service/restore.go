@@ -45,6 +45,9 @@ var ErrNoRestorePending = errors.New("this instance has no outstanding restore t
 // per-principal reconciliation.
 type Restore struct {
 	DB *store.DB
+	// ReadTx, when set, runs Status's read transaction in place of tx.Read. Tests
+	// use it to count the statements Status issues; production leaves it nil.
+	ReadTx func(context.Context, tx.ReadFn) error
 }
 
 // Status is what `hikyo restore status` prints: the posture plus who is still
@@ -62,7 +65,11 @@ type Status struct {
 
 // Status reads the instance's restore posture.
 func (s *Restore) Status(ctx context.Context) (Status, error) {
-	return restoreStatus(ctx, func(ctx context.Context, fn tx.ReadFn) error { return tx.Read(ctx, s.DB, fn) }, true)
+	run := s.ReadTx
+	if run == nil {
+		run = func(ctx context.Context, fn tx.ReadFn) error { return tx.Read(ctx, s.DB, fn) }
+	}
+	return restoreStatus(ctx, run, true)
 }
 
 // withContainment is false for the recovery drill, whose scratch database can
@@ -85,24 +92,11 @@ func restoreStatus(ctx context.Context, run func(context.Context, tx.ReadFn) err
 		if !withContainment {
 			return nil
 		}
-		out.Contained, err = containedAmong(ctx, az, out.Pending)
+		out.Contained, err = az.UnreconciledContainedPrincipals(ctx)
 		return err
 	})
 	if err != nil {
 		return Status{}, fmt.Errorf("service: restore status: %w", err)
-	}
-	return out, nil
-}
-
-// containedAmong names the principals of the set that are held by containment.
-func containedAmong(ctx context.Context, az *authz.TxAuthorizer, refs []authz.PrincipalRef) ([]domain.PrincipalID, error) {
-	var out []domain.PrincipalID
-	for _, r := range refs {
-		if _, contained, err := az.PrincipalContainedAt(ctx, r.ID); err != nil {
-			return nil, err
-		} else if contained {
-			out = append(out, r.ID)
-		}
 	}
 	return out, nil
 }
@@ -144,7 +138,7 @@ func restoreReconcile(ctx context.Context, run func(context.Context, tx.RestoreF
 		}
 		var contained []domain.PrincipalID
 		if withContainment {
-			if contained, err = containedAmong(ctx, az, pending); err != nil {
+			if contained, err = az.UnreconciledContainedPrincipals(ctx); err != nil {
 				return err
 			}
 		}

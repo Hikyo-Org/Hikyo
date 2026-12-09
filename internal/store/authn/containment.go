@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -133,6 +134,26 @@ func (r *Resolver) PrincipalContainedAt(ctx context.Context, p domain.PrincipalI
 		return time.Time{}, false, ignoreDomainNotFound(err)
 	}
 	return row.at, true, nil
+}
+
+// UnreconciledContainedPrincipals names the pending principals that containment
+// holds, in one statement.
+func (r *Resolver) UnreconciledContainedPrincipals(ctx context.Context) ([]domain.PrincipalID, error) {
+	var ids []string
+	var err error
+	if r.sq != nil {
+		ids, err = r.sq.ListUnreconciledContainedPrincipals(ctx)
+	} else {
+		ids, err = r.pg.ListUnreconciledContainedPrincipals(ctx)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("authn: list unreconciled contained principals: %w", err)
+	}
+	out := make([]domain.PrincipalID, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, domain.PrincipalID(id))
+	}
+	return out, nil
 }
 
 type principalContainmentRow struct {

@@ -214,3 +214,109 @@ func TestIncidentRefusedCloseDoesNotHandOver(t *testing.T) {
 		}
 	})
 }
+
+// A close that hands one held principal over and then finds another it cannot hand
+// over is refused whole: the handover it already made is rolled back with it, so the
+// transferable principal stays with the closing incident and the receiver's evidence
+// for it (its done contain item, its attested identity) is untouched.
+func TestIncidentRefusedCloseRollsBackAPartialHandover(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		w := newIncidentWorld(t, db)
+		const r = domain.PrincipalID("usr_ir")
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_ipb','usr_itarget','read','org_b',`+ts+`)`)
+		execRaw(t, db, `INSERT INTO external_identities (id,account_id,kind,issuer,subject,provider_id,credential_epoch,created_at) VALUES ('xid_rel','acc_itarget','oidc','https://idp.example.test','subject-rel','',`+acctEpoch(t, db)+`,`+ts+`)`)
+		execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('usr_ir','human',`+ts+`)`)
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_ir','usr_ir','read','org_a',`+ts+`)`)
+		execRaw(t, db, `INSERT INTO accounts (id, principal_id, username, display_name, email, email_verified_at, created_at) VALUES ('acc_ir','usr_ir','it-r','R','ir@example.test',`+ts+`,`+ts+`)`)
+		seedOrigins(t, db)
+		w.realOwners()
+		op := incInstance
+		a := w.openOrg(t, op)
+		bv, err := w.svc.Open(ctx, w.as(op), service.IncidentTarget{Kind: domain.IncidentScopeOrg, Scope: domain.Scope{Org: orgB}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := bv.Incident.ID
+		_, _ = w.svc.Resume(ctx, w.as(op), a, "", nil) // a contains P and R
+		_, _ = w.svc.Resume(ctx, w.as(op), b, "", nil) // b records P done; R is not b's
+		holder := func(id domain.PrincipalID) string {
+			return queryString(t, db, `SELECT COALESCE(contained_incident_id,'') FROM principals WHERE id='`+string(id)+`'`)
+		}
+		if holder(incTarget) != a || holder(r) != a {
+			t.Fatalf("setup: P held by %q, R by %q, want both by a", holder(incTarget), holder(r))
+		}
+		if err := w.svc.Attest(ctx, w.as(op), b, w.itemIDByKey(t, op, b, "external_identity.remove|external_identity|xid_rel")); err != nil {
+			t.Fatalf("attest P's identity in b: %v", err)
+		}
+		evidence := func() string {
+			return queryString(t, db, `SELECT (SELECT outcome FROM incident_items WHERE incident_id='`+b+`' AND owner_function='account.contain' AND object_id='usr_itarget') || '/' || (SELECT outcome FROM incident_items WHERE incident_id='`+b+`' AND object_id='xid_rel')`)
+		}
+		before, events := evidence(), w.correlated(t, "incident.principal_contained", b)
+		if before != "done/attested" {
+			t.Fatalf("setup: b's evidence for P = %q, want done/attested", before)
+		}
+		// P has a receiver (b); R has none, so the close is refused after P was handed over.
+		if _, err := w.svc.Close(ctx, w.as(op), a, true); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("close a holding a principal no other incident recorded = %v, want conflict", err)
+		}
+		if holder(incTarget) != a || holder(r) != a {
+			t.Fatalf("a refused close moved P to %q and R to %q", holder(incTarget), holder(r))
+		}
+		if got := evidence(); got != before {
+			t.Fatalf("a refused close changed b's evidence for P: %q, want %q", got, before)
+		}
+		if got := w.correlated(t, "incident.principal_contained", b); got != events {
+			t.Fatalf("a refused close wrote %d handover event(s) to b", got-events)
+		}
+	})
+}
+
+// A password establishment counts only for the incident that held the principal when
+// it completed. After a handover the receiver refuses to release on the earlier
+// holder's establishment, and releases once a fresh reset and establishment
+// completed while it holds the principal.
+func TestIncidentHandoverNeedsAnEstablishmentWhileTheReceiverHolds(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		h := newCrossHeld(t, db)
+		w, op, a, b := h.w, h.op, h.a, h.b
+		auth := authService(t, db)
+		execRaw(t, db, `INSERT INTO password_credentials (account_id, verifier, kdf_memory_kib, kdf_time, kdf_parallelism, dek_version, credential_epoch, row_version, updated_at) VALUES ('acc_itarget', `+blobLit(db, []byte("pw-verifier"))+`, 1, 1, 1, 1, `+acctEpoch(t, db)+`, 1, `+ts+`)`)
+		establish := func(pw string) {
+			t.Helper()
+			// A linked identity keeps the account out of network reset, so the operator resets it break-glass.
+			r, err := auth.BreakGlassResetCredential(ctx, string(incTarget), "file")
+			if err != nil {
+				t.Fatalf("reset: %v", err)
+			}
+			if err := auth.EstablishCredential(ctx, r.Authority, pw); err != nil {
+				t.Fatalf("establish: %v", err)
+			}
+		}
+		if h.holder("usr_itarget") != a {
+			t.Fatalf("setup: P held by %q, want a", h.holder("usr_itarget"))
+		}
+		establish("a password established while a holds P")
+		// a closes with Q still open, handing P to b, which recorded it done.
+		if _, err := w.svc.Close(ctx, w.as(op), a, true); err != nil {
+			t.Fatalf("close a: %v", err)
+		}
+		if h.holder("usr_itarget") != b {
+			t.Fatalf("P is held by %q after a closed, want b", h.holder("usr_itarget"))
+		}
+		if _, err := w.svc.Resume(ctx, w.as(op), b, "", nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.svc.Attest(ctx, w.as(op), b, w.itemIDByKey(t, op, b, "external_identity.remove|external_identity|xid_rel")); err != nil {
+			t.Fatalf("attest P's identity in b: %v", err)
+		}
+		if err := w.svc.ReleasePrincipal(ctx, w.as(op), b, incTarget, ""); !errors.Is(err, service.ErrReleaseNotReady) {
+			t.Fatalf("release through b on a's establishment = %v, want ErrReleaseNotReady", err)
+		}
+		establish("a password established while b holds P")
+		if err := w.svc.ReleasePrincipal(ctx, w.as(op), b, incTarget, ""); err != nil {
+			t.Fatalf("release through b after its own establishment: %v", err)
+		}
+	})
+}

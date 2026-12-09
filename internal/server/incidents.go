@@ -61,6 +61,7 @@ func wireIncidentItem(v service.IncidentItemView) apigen.IncidentItem {
 		Id: v.ID, OwnerFunction: v.OwnerFunction, ObjectKind: v.ObjectKind, ObjectId: v.ObjectID,
 		Outcome: apigen.IncidentItemOutcome(v.Outcome), Refused: v.Refused, Attestable: v.Attestable,
 		Reason: optStr(string(v.Reason)), ObjectState: optStr(v.ObjectState),
+		Held:      optBool(v.Held),
 		UpdatedAt: v.UpdatedAt,
 	}
 	if v.AttestedBy != "" {

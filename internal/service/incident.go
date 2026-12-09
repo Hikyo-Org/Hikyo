@@ -123,6 +123,10 @@ type Incidents struct {
 	// open set and before it runs the first item. Tests use it to change the ledger
 	// at exactly that point; production leaves it nil.
 	AfterSnapshot func()
+	// AfterRefusedRelease, when set, runs after a release was refused for an unlisted
+	// identity and before the relist transaction. Tests use it to change the
+	// containment in between; production leaves it nil.
+	AfterRefusedRelease func()
 }
 
 func (s *Incidents) now() time.Time { return nowOr(s.Now) }
@@ -538,6 +542,9 @@ type IncidentItemView struct {
 	// open incident, of a kind Hikyo cannot observe, and not the caller's own
 	// containment. A surface offers the attest action only when it is true.
 	Attestable bool
+	// Held is true on an account containment item while this incident still holds
+	// the account: a release clears it and leaves the done item as history.
+	Held bool
 }
 
 // ItemViews pages one incident's items like Items and adds each rotation item's
@@ -565,6 +572,13 @@ func (s *Incidents) ItemViews(ctx context.Context, actor Actor, id, afterID stri
 			}
 			if it.ObjectKind == domain.ObjectKindRotation {
 				v.ObjectState = rotationLiveState(ctx, r, az, caller, it, reads)
+			}
+			if it.OwnerFunction == domain.OwnerAccountContain && it.ObjectKind == domain.ObjectKindAccount {
+				holder, err := az.PrincipalContainedIncident(ctx, domain.PrincipalID(it.ObjectID))
+				if err != nil && !errors.Is(err, domain.ErrNotFound) {
+					return err
+				}
+				v.Held = err == nil && holder == inc.ID
 			}
 			out = append(out, v)
 		}

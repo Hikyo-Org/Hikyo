@@ -28,7 +28,7 @@ func (w *incidentWorld) resumeOwner(t *testing.T, actor domain.PrincipalID, inci
 	t.Helper()
 	wire := audit.FromContext(t.Context())
 	wire.CorrelationID = incident
-	res, err := w.svc.Owners[owner](audit.WithContext(t.Context(), wire), w.as(actor), authz.IncidentItem{IncidentID: incident, OwnerFunction: owner, ObjectKind: kind, ObjectID: id, Scope: scope})
+	res, err := w.svc.Owners[owner](audit.WithContext(t.Context(), wire), w.as(actor), w.ledgerItem(t, incident, owner, kind, id, scope))
 	if err != nil {
 		t.Fatalf("%s on %s: %v", owner, id, err)
 	}
@@ -829,7 +829,7 @@ func (c *callerCtx) record() {
 func (w *incidentWorld) confirmsUnderTheTransactionsContext(t *testing.T, incident, owner, kind, id, scope string) {
 	t.Helper()
 	ctx := &callerCtx{Context: t.Context(), direct: map[string]bool{}}
-	res, err := w.svc.Owners[owner](ctx, w.as(incResponder), authz.IncidentItem{IncidentID: incident, OwnerFunction: owner, ObjectKind: kind, ObjectID: id, Scope: scope})
+	res, err := w.svc.Owners[owner](ctx, w.as(incResponder), w.ledgerItem(t, incident, owner, kind, id, scope))
 	if err != nil || res != service.OwnerConfirmed {
 		t.Fatalf("%s = %v, %v, want confirmed", owner, res, err)
 	}

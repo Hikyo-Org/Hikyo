@@ -6626,8 +6626,9 @@ paths:
       description: |
         One page of items. A rotation item carries `object_state`, the rotation's own
         state read when the page is built and never stored, so the list shows what
-        the rotation is now (`gone` when it no longer exists). `refused` separates an
-        open item whose owner refused it from one that has not run yet.
+        the rotation is now (`gone` when it no longer exists). An account containment
+        item carries `held` while this incident still holds the account. `refused`
+        separates an open item whose owner refused it from one that has not run yet.
       x-hikyo-class: unauthenticated
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 22
@@ -6800,9 +6801,12 @@ paths:
 
         Release needs a fresh account-security proof (your TOTP code, or your password
         if you have no factor) of its own, spent by this one call, like resume. The
-        incident is authorized first: an unknown incident, an unknown account, an
-        account this incident did not contain and one outside your authority all answer
-        the same `404`, before any proof is asked for. A caller whose account has
+        incident is authorized first: an unknown incident and one outside your
+        authority answer the same `404`, before any proof is asked for. The proof is
+        checked next, before the principal, so a missing or wrong proof is refused
+        without revealing whether the account exists. With a valid proof, an unknown
+        account, an account this incident did not contain and one outside your
+        authority all answer the same `404`, and spend nothing. A caller whose account has
         neither a password nor a confirmed authenticator gets `400` with the detail
         `no_proof_credential` and spends nothing; hand the release to another responder
         who has a proof credential (federated step-up is tracked in #1590).
@@ -19224,6 +19228,12 @@ components:
           description: |
             True when attesting this item would be accepted now: it is open, in an open
             incident, of a kind Hikyo cannot observe, and not the caller's own containment.
+        held:
+          type: boolean
+          description: |
+            On an account containment item, true while this incident still holds the
+            account, read live when the page is built. A release ends it while the
+            item stays `done`. Absent for other items.
         object_state:
           type: string
           description: |

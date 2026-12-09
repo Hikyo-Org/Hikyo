@@ -172,7 +172,7 @@ const noProofCredentialDetail = 'no_proof_credential';
 const CONFLICT_TEXT: Readonly<Record<'resume' | 'release' | 'close', string>> = {
   resume: 'The incident changed or is closed. Reload and try again.',
   release:
-    'This account cannot be released yet. It needs a password established during this incident, or every linked identity attested, and no other open incident may still hold it. Reload and check the items.',
+    'This account cannot be released yet. A password account needs a password established while this incident holds it, every linked identity needs an attested item, and no other open incident may still hold it. Reload and check the items.',
   close:
     'The incident cannot be closed yet: it still holds a contained account (release it first, or let another open incident that also recorded it take it over), or its items changed. Reload and try again.',
 };

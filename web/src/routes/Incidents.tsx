@@ -59,9 +59,9 @@ function statusTone(status: string): BadgeTone {
   return 'changed';
 }
 
-/** An account the incident contained and still holds: the one place a release is offered. */
+/** An account the incident contained and still holds, by the server's live read: the one place a release is offered. */
 function isHeldContainment(item: IncidentItem): boolean {
-  return item.owner_function === 'account.contain' && item.object_kind === 'account' && item.outcome === 'done';
+  return item.owner_function === 'account.contain' && item.object_kind === 'account' && item.outcome === 'done' && item.held === true;
 }
 
 function itemTone(item: IncidentItem): BadgeTone {
@@ -277,7 +277,7 @@ function Ledger({ id }: { id: string }) {
             });
           }}
         >
-          <p>Release lifts the containment of <span className="mono">{releasing.object_id}</span>. It needs a credential established during this incident, or every linked identity attested, and it restores no session, grant or delegation.</p>
+          <p>Release lifts the containment of <span className="mono">{releasing.object_id}</span>. A password account needs a credential established while this incident holds it, and every linked identity needs an attested item; it restores no session, grant or delegation.</p>
           <div className="field">
             <label htmlFor={`${proofId}-release-proof`}>Code or password</label>
             <input id={`${proofId}-release-proof`} name="proof" type="password" autoComplete="one-time-code" required

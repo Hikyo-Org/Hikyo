@@ -70,6 +70,17 @@ SELECT id FROM accounts WHERE principal_id = sqlc.arg(principal_id);
 -- name: GetPrincipalContainment :one
 SELECT containment_state, privacy_state, contained_at FROM principals WHERE id = sqlc.arg(principal_id);
 
+-- The not-yet-reconciled principals that containment holds, in one statement:
+-- restore status and every reconciliation name them without one containment read
+-- per pending principal.
+-- hikyo:reason Restore status and reconciliation name the pending principals that containment holds for the local-host restore operator; returns principal ids only.
+-- hikyo:authn-resolution
+-- name: ListUnreconciledContainedPrincipals :many
+SELECT principals.id FROM principals
+WHERE principals.reconciled_epoch < (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+  AND principals.containment_state = 'contained'
+ORDER BY principals.id;
+
 -- The ONE recovery lookup. Credential reset and establishment authenticate
 -- with a reset authority and carry no grants, so a contained account must stay
 -- reachable to them, while the shared lookups (GetAccountByUsername, ...ByID,

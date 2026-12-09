@@ -127,9 +127,30 @@ func (s *Incidents) ReleasePrincipal(ctx context.Context, actor Actor, incidentI
 	// The refusal rolled its transaction back. An identity the ledger never listed
 	// (linked after the enumeration) is given an open item in a transaction of its
 	// own, so the operator can attest it and release again; it is never attested here.
+	if s.AfterRefusedRelease != nil {
+		s.AfterRefusedRelease()
+	}
 	if lerr := tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
-		// The caller is authorized again: authority may have changed since the refused attempt.
-		if _, _, err := s.incidentByID(ctx, az, actor, incidentID, s.now()); err != nil {
+		// Everything the refused attempt established can have changed since: the
+		// incident, its hold on the target and the caller's authority over the target
+		// are all checked again, and the relist is skipped unless they still hold.
+		caller, inc, err := s.incidentByID(ctx, az, actor, incidentID, s.now())
+		if err != nil {
+			return err
+		}
+		if inc.Status != domain.IncidentOpen || ownIncident(caller, inc) {
+			return nil
+		}
+		if contained, err := az.PrincipalContainedIncident(ctx, target); err != nil || contained != inc.ID {
+			if err != nil && !errors.Is(err, domain.ErrNotFound) {
+				return err
+			}
+			return nil
+		}
+		if err := authorizeReleaseTarget(ctx, az, caller, target); err != nil {
+			if errors.Is(err, domain.ErrNotFound) {
+				return nil
+			}
 			return err
 		}
 		return listUnlistedIdentities(ctx, az, relistBy, incidentID, target, relist, s.now())

@@ -1556,8 +1556,11 @@ test.describe('incident containment', () => {
     const release = page.getByRole('dialog', { name: 'Release this account?' });
     await release.getByLabel('Code or password').fill(await nextTotpCode());
     await release.getByRole('button', { name: 'Release account' }).click();
-    await expect(release).toContainText('This account cannot be released yet.');
-    await expect(release).not.toContainText('session');
+    // The refusal is the dialog's alert; the dialog's own text names sessions too.
+    const refusal = release.getByRole('alert');
+    await expect(refusal).toContainText('This account cannot be released yet.');
+    await expect(refusal).not.toContainText('session');
+    await expect(release).toContainText('it restores no session, grant or delegation');
     await release.getByRole('button', { name: 'Cancel' }).click();
     await expect(release).toBeHidden();
 

@@ -17,9 +17,9 @@ afterEach(() => vi.clearAllMocks());
 
 const held: IncidentItem = {
   id: 'itm_contain', owner_function: 'account.contain', object_kind: 'account', object_id: 'usr_held', outcome: 'done',
-  refused: false, attestable: false, updated_at: '2026-11-23T09:00:00Z',
+  refused: false, attestable: false, held: true, updated_at: '2026-11-23T09:00:00Z',
 };
-const session: IncidentItem = { ...held, id: 'itm_session', owner_function: 'session.revoke', object_kind: 'session', object_id: 'ses_1' };
+const session: IncidentItem = { ...held, held: undefined, id: 'itm_session', owner_function: 'session.revoke', object_kind: 'session', object_id: 'ses_1' };
 
 const incident: Incident = {
   id: 'inc_1', scope_kind: 'account', scope_id: 'usr_held', status: 'open', opened_by: 'usr_op', opened_at: '2026-11-23T09:00:00Z',
@@ -32,10 +32,10 @@ function button(root: HTMLElement, label: string): HTMLButtonElement {
   return found;
 }
 
-function serve(release: () => Promise<void>) {
+function serve(release: () => Promise<void>, items: () => IncidentItem[] = () => [held, session]) {
   mocks.parsed.mockImplementation(async (operation: object) => {
     if (operation === getIncidentOp) return incident;
-    if (operation === listIncidentItemsOp) return { items: [held, session] };
+    if (operation === listIncidentItemsOp) return { items: items() };
     throw new Error('unexpected operation');
   });
   mocks.ok.mockImplementation(async (operation: object) => {
@@ -84,6 +84,20 @@ it.each([
   } finally { await view.unmount(); }
 });
 
+// Release needs both remedies a password account with linked identities has: the
+// dialog and its 409 fallback state them together, never as alternatives.
+it('states the combined release requirements', async () => {
+  serve(async () => { throw new ApiError(409, 'refused', undefined, undefined, [], undefined, undefined, 'conflict'); });
+  const view = await renderForm(<MemoryRouter initialEntries={['/?incident=inc_1']}><Incidents /></MemoryRouter>);
+  try {
+    await openDialog(view, 'any-proof');
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('needs a credential established while this incident holds it, and every linked identity needs an attested item');
+    expect(text).toContain('needs a password established while this incident holds it, every linked identity needs an attested item');
+    expect(text).not.toMatch(/, or every linked identity/);
+  } finally { await view.unmount(); }
+});
+
 // Closing is refused while the incident still holds a contained account; the dialog says
 // to release it first instead of the generic "changed or is closed".
 it('words a refused close that still holds a contained account', async () => {
@@ -102,4 +116,29 @@ it('words a refused close that still holds a contained account', async () => {
     await settleTask();
     expect(document.body.textContent).toContain('still holds a contained account');
   } finally { await view.unmount(); }
+});
+
+function releaseButtons(root: HTMLElement): HTMLButtonElement[] {
+  return [...root.querySelectorAll('button')].filter((b) => b.textContent?.includes('Release'));
+}
+
+// A release leaves the containment item done but ends the hold: the refreshed page
+// and a reload both keep the item and offer no second release.
+it('offers no release once the incident no longer holds the account, after refresh and reload', async () => {
+  let released = false;
+  const items = () => [released ? { ...held, held: undefined } : held, session];
+  serve(async () => { released = true; }, items);
+  const view = await renderForm(<MemoryRouter initialEntries={['/?incident=inc_1']}><Incidents /></MemoryRouter>);
+  try {
+    await openDialog(view, 'one-time-code');
+    await settleTask();
+    expect(view.container.textContent).toContain('usr_held');
+    expect(releaseButtons(view.container)).toHaveLength(0);
+  } finally { await view.unmount(); }
+  const reload = await renderForm(<MemoryRouter initialEntries={['/?incident=inc_1']}><Incidents /></MemoryRouter>);
+  try {
+    await settleTask();
+    expect(reload.container.textContent).toContain('usr_held');
+    expect(releaseButtons(reload.container)).toHaveLength(0);
+  } finally { await reload.unmount(); }
 });

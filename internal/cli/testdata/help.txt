@@ -379,11 +379,14 @@ incident containment:
   just now. attest records your statement that an open item was dealt with
   outside this system; it is not a confirmation. release lifts one contained
   account the incident holds: without --yes it only says what it would do, then
-  it asks for your TOTP code (or password); it needs a credential established
-  during the incident or every linked identity attested, and restores no
-  session, grant or delegation. close needs --with-residuals while items are
-  open, and is refused (with or without it) while the incident still holds a
-  contained account: release it first. Requires credential-reset at the incident's
+  it asks for your TOTP code (or password); an account with a password needs a
+  credential established while this incident holds it, and every linked
+  identity needs an attested item (an account with neither is not released). It
+  restores no session, grant or delegation. close needs --with-residuals while
+  items are open, and is refused (with or without it) while the incident still
+  holds a contained account: release it first, or, when another open incident
+  also recorded that account as contained, close hands it to that incident and
+  succeeds. Requires credential-reset at the incident's
   organisation, or at the instance for one that spans several organisations or
   none, and a session that passed multi-factor sign-in: a weaker session sees
   the same answer as for an incident that does not exist, so step up

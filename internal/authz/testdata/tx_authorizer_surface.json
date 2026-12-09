@@ -367,6 +367,7 @@
   "TouchMachineCredential": "func(ctx context.Context, id string, at time.Time) error",
   "TouchSCIMCredential": "func(ctx context.Context, id string, at time.Time) error",
   "TransitionIncidentItem": "func(ctx context.Context, t ItemTransition) (bool, error)",
+  "UnreconciledContainedPrincipals": "func(ctx context.Context) ([]domain.PrincipalID, error)",
   "UnreconciledPrincipals": "func(ctx context.Context) ([]PrincipalRef, error)",
   "UpdateAccountProfile": "func(ctx context.Context, accountID string, profile AccountProfile) error",
   "UpdateFederationIssuer": "func(ctx context.Context, id string, source jwkssource.KeySource, refused []string, caBundle string, actor domain.PrincipalID, at time.Time) (bool, error)",

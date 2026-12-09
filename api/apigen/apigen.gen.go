@@ -8698,6 +8698,11 @@ type IncidentItem struct {
 	// AttestedBy A prefixed UUIDv7, e.g. `org_0198…`.
 	AttestedBy *ID `json:"attested_by,omitzero"`
 
+	// Held On an account containment item, true while this incident still holds the
+	// account, read live when the page is built. A release ends it while the
+	// item stays `done`. Absent for other items.
+	Held *bool `json:"held,omitzero"`
+
 	// Id A prefixed UUIDv7, e.g. `org_0198…`.
 	Id         ID     `json:"id"`
 	ObjectId   string `json:"object_id"`

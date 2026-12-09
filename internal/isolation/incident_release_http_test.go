@@ -3,6 +3,7 @@ package isolation
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,6 +62,12 @@ func TestIncidentReleaseOverHTTPWithAValidProof(t *testing.T) {
 		if string(unknownBody) != string(unknownAccountBody) || string(unknownBody) != string(outsideBody) {
 			t.Fatalf("the three 404 bodies differ: %s | %s | %s", unknownBody, unknownAccountBody, outsideBody)
 		}
+		// Within an incident the caller may act on, the proof is checked before the
+		// principal: without one, an unknown account is refused as a bad request, so
+		// no caller learns which principals exist without a proof.
+		if status, body := env.callAs(t, f.token, http.MethodPost, path, releaseBody("usr_nobody", "")); status != http.StatusBadRequest {
+			t.Fatalf("release of an unknown account without a proof = %d %s, want 400", status, body)
+		}
 
 		// A wrong proof is refused and the account stays contained.
 		if status, body := env.callAs(t, f.token, http.MethodPost, path, releaseBody(releaseMember, "000000")); status != http.StatusUnauthorized {
@@ -90,9 +97,10 @@ func TestIncidentReleaseOverHTTPWithAValidProof(t *testing.T) {
 		if s := state(); s != "none" {
 			t.Fatalf("containment_state = %q after the release, want none", s)
 		}
-		// The proof was spent by the release: replaying it releases nothing and is refused.
-		if status, body := env.callAs(t, f.token, http.MethodPost, path, releaseBody(releaseMember, code)); status == http.StatusNoContent {
-			t.Fatalf("a replayed proof released again: %d %s", status, body)
+		// The proof was spent by the release: replaying it is refused as spent, before
+		// the principal (no longer contained) is looked at.
+		if status, body := env.callAs(t, f.token, http.MethodPost, path, releaseBody(releaseMember, code)); status != http.StatusConflict || !strings.Contains(string(body), "already used for its time step") {
+			t.Fatalf("a replayed proof = %d %s, want 409 naming the spent code", status, body)
 		}
 	})
 }

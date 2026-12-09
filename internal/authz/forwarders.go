@@ -742,6 +742,8 @@ type txForwarded interface {
 	TouchMachineCredential(ctx context.Context, id string, at time.Time) error
 	TouchSCIMCredential(ctx context.Context, id string, at time.Time) error
 
+	// UnreconciledContainedPrincipals names the pending principals that containment holds.
+	UnreconciledContainedPrincipals(ctx context.Context) ([]domain.PrincipalID, error)
 	// UnreconciledPrincipals lists who is still inert.
 	UnreconciledPrincipals(ctx context.Context) ([]PrincipalRef, error)
 	UpdateAccountProfile(ctx context.Context, accountID string, profile AccountProfile) error

@@ -2675,6 +2675,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ListUnreconciledContainedPrincipals",
+    "annotation": "authn-resolution",
+    "hash": "22cb9985dada428f943e1d59fccf9874c14767366b413c62d73163845f35da07",
+    "reason": "Restore status and reconciliation name the pending principals that containment holds for the local-host restore operator; returns principal ids only."
+  },
+  {
+    "engine": "postgres",
     "name": "ListUnreconciledPrincipals",
     "annotation": "authn-resolution",
     "hash": "ac1034e50c04345beedfce9353697b6a860aa5ea28698588ea50a86fd208ddaa"
@@ -6808,6 +6815,13 @@
     "name": "ListTotpCredsForReencrypt",
     "annotation": "authn-resolution",
     "hash": "039c419ba16abddf6377e77a60bd75086c6b59027e988ffaeceef6b40d1c3fdc"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListUnreconciledContainedPrincipals",
+    "annotation": "authn-resolution",
+    "hash": "22cb9985dada428f943e1d59fccf9874c14767366b413c62d73163845f35da07",
+    "reason": "Restore status and reconciliation name the pending principals that containment holds for the local-host restore operator; returns principal ids only."
   },
   {
     "engine": "sqlite",

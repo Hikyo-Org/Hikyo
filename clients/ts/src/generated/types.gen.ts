@@ -1173,6 +1173,13 @@ export type IncidentItem = {
      */
     attestable: boolean;
     /**
+     * On an account containment item, true while this incident still holds the
+     * account, read live when the page is built. A release ends it while the
+     * item stays `done`. Absent for other items.
+     *
+     */
+    held?: boolean;
+    /**
      * A rotation item's own state, read live when the page is built and never
      * stored: `active`, `paused`, `halted`, `disabled`, or `gone` when the
      * rotation no longer exists. Absent for other kinds and for a rotation the

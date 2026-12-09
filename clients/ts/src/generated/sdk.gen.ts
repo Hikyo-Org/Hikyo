@@ -2903,8 +2903,9 @@ export const getIncident = <ThrowOnError extends boolean = false>(options: Optio
  *
  * One page of items. A rotation item carries `object_state`, the rotation's own
  * state read when the page is built and never stored, so the list shows what
- * the rotation is now (`gone` when it no longer exists). `refused` separates an
- * open item whose owner refused it from one that has not run yet.
+ * the rotation is now (`gone` when it no longer exists). An account containment
+ * item carries `held` while this incident still holds the account. `refused`
+ * separates an open item whose owner refused it from one that has not run yet.
  *
  */
 export const listIncidentItems = <ThrowOnError extends boolean = false>(options: Options<ListIncidentItemsData, ThrowOnError>): RequestResult<ListIncidentItemsResponses, ListIncidentItemsErrors, ThrowOnError> => (options.client ?? client).get<ListIncidentItemsResponses, ListIncidentItemsErrors, ThrowOnError>({
@@ -2997,9 +2998,12 @@ export const closeIncident = <ThrowOnError extends boolean = false>(options: Opt
  *
  * Release needs a fresh account-security proof (your TOTP code, or your password
  * if you have no factor) of its own, spent by this one call, like resume. The
- * incident is authorized first: an unknown incident, an unknown account, an
- * account this incident did not contain and one outside your authority all answer
- * the same `404`, before any proof is asked for. A caller whose account has
+ * incident is authorized first: an unknown incident and one outside your
+ * authority answer the same `404`, before any proof is asked for. The proof is
+ * checked next, before the principal, so a missing or wrong proof is refused
+ * without revealing whether the account exists. With a valid proof, an unknown
+ * account, an account this incident did not contain and one outside your
+ * authority all answer the same `404`, and spend nothing. A caller whose account has
  * neither a password nor a confirmed authenticator gets `400` with the detail
  * `no_proof_credential` and spends nothing; hand the release to another responder
  * who has a proof credential (federated step-up is tracked in #1590).

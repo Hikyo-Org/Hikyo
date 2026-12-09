@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -85,13 +84,14 @@ func TestIncidentOrgContainConfirmsARestrictedMemberWithoutItsRowLock(t *testing
 			t.Error(err)
 		}
 	}()
+	item := w.ledgerItem(t, inc, domain.OwnerAccountContain, domain.ObjectKindAccount, "usr_member", "org_a")
 	if _, err := holder.Exec(t.Context(), `SELECT 1 FROM principals WHERE id='usr_member' FOR UPDATE`); err != nil {
 		t.Fatal(err)
 	}
 	started = true
 	go func() {
 		defer close(ended)
-		res, err := w.svc.Owners[domain.OwnerAccountContain](ownerCtx, w.as(incResponder), authz.IncidentItem{IncidentID: inc, OwnerFunction: domain.OwnerAccountContain, ObjectKind: domain.ObjectKindAccount, ObjectID: "usr_member", Scope: "org_a"})
+		res, err := w.svc.Owners[domain.OwnerAccountContain](ownerCtx, w.as(incResponder), item)
 		if err == nil && res != service.OwnerConfirmed {
 			err = fmt.Errorf("result %v", res)
 		}

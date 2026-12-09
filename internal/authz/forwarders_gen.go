@@ -1459,6 +1459,11 @@ func (a *TxAuthorizer) TransitionIncidentItem(ctx context.Context, t ItemTransit
 	return a.r.TransitionIncidentItem(ctx, t)
 }
 
+// UnreconciledContainedPrincipals names the pending principals that containment holds.
+func (a *TxAuthorizer) UnreconciledContainedPrincipals(ctx context.Context) ([]domain.PrincipalID, error) {
+	return a.r.UnreconciledContainedPrincipals(ctx)
+}
+
 // UnreconciledPrincipals lists who is still inert.
 func (a *TxAuthorizer) UnreconciledPrincipals(ctx context.Context) ([]PrincipalRef, error) {
 	return a.r.UnreconciledPrincipals(ctx)
