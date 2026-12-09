@@ -359,7 +359,7 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 			if !isCode(code) || supplyChainTextOnly[code] {
 				continue
 			}
-			content := withoutCommentLines(r.files[code])
+			content := withoutCommentLines(code, r.files[code])
 			for _, token := range supplyChainToken.FindAllString(content, -1) {
 				q, ok := r.resolve(token, code)
 				if !ok || r.isDir(q) || (!isCode(q) && supplyChainSampleSources[code]) {
@@ -381,14 +381,62 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 	return inputs, nil
 }
 
+var supplyChainHeredoc = regexp.MustCompile(`<<(-?)\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
+
 // withoutCommentLines blanks full-line comments (shell and Python both use #),
 // which name paths without reading them, keeping every byte offset so
-// assignment positions still line up. Shebangs and trailing comments stay.
-func withoutCommentLines(s string) string {
+// assignment positions still line up. A #-leading line inside a shell heredoc
+// or a Python triple-quoted string is data and stays, as do shebangs and
+// trailing comments.
+func withoutCommentLines(file, s string) string {
+	python := strings.HasSuffix(file, ".py")
 	lines := strings.SplitAfter(s, "\n")
+	var heredocs []string // pending terminators, in order
+	stripTabs := map[string]bool{}
+	quote := "" // the open Python triple quote, if any
 	for i, line := range lines {
-		if t := strings.TrimSpace(line); strings.HasPrefix(t, "#") && !strings.HasPrefix(t, "#!") {
-			lines[i] = strings.Repeat(" ", len(strings.TrimRight(line, "\n"))) + line[len(strings.TrimRight(line, "\n")):]
+		body := strings.TrimRight(line, "\n")
+		if len(heredocs) > 0 {
+			end := body
+			if stripTabs[heredocs[0]] {
+				end = strings.TrimLeft(end, "\t")
+			}
+			if end == heredocs[0] {
+				heredocs = heredocs[1:]
+			}
+			continue
+		}
+		if quote == "" {
+			if t := strings.TrimSpace(body); strings.HasPrefix(t, "#") && !strings.HasPrefix(t, "#!") {
+				lines[i] = strings.Repeat(" ", len(body)) + line[len(body):]
+				continue
+			}
+		}
+		if python {
+			for rest := body; ; {
+				if quote == "" {
+					d, s := strings.Index(rest, `"""`), strings.Index(rest, "'''")
+					if d < 0 && s < 0 {
+						break
+					}
+					if s < 0 || (d >= 0 && d < s) {
+						quote, rest = `"""`, rest[d+3:]
+					} else {
+						quote, rest = "'''", rest[s+3:]
+					}
+				} else {
+					j := strings.Index(rest, quote)
+					if j < 0 {
+						break
+					}
+					quote, rest = "", rest[j+3:]
+				}
+			}
+			continue
+		}
+		for _, m := range supplyChainHeredoc.FindAllStringSubmatch(strings.ReplaceAll(body, "<<<", "   "), -1) {
+			heredocs = append(heredocs, m[2])
+			stripTabs[m[2]] = m[1] == "-"
 		}
 	}
 	return strings.Join(lines, "")

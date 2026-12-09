@@ -516,3 +516,30 @@ func TestSupplyChainDerivationSkipsCommentLines(t *testing.T) {
 		}
 	}
 }
+
+// A #-leading line inside a heredoc or a Python triple-quoted string is data,
+// not a comment: a path it names must stay an input.
+func TestSupplyChainDerivationKeepsHashLinesInData(t *testing.T) {
+	run := map[string]string{"Fixture": "./tools/run.sh tools/check.py"}
+	repo := newSupplyChainRepo(map[string]string{
+		"tools/run.sh": "cat >\"$tmp/list\" <<'EOF'\n# docs/heredoc.md\nEOF\n" +
+			"cat <<-END\n\t# docs/tabbed.md\n\tEND\n# docs/comment.md\n",
+		"tools/check.py":  "TEXT = \"\"\"\n# docs/python.md\n\"\"\"\n# docs/pycomment.md\n",
+		"docs/heredoc.md": "x", "docs/tabbed.md": "x", "docs/python.md": "x",
+		"docs/comment.md": "x", "docs/pycomment.md": "x",
+	})
+	inputs, err := supplyChainInputs(repo, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"docs/heredoc.md", "docs/tabbed.md", "docs/python.md"} {
+		if _, ok := inputs[p]; !ok {
+			t.Errorf("%s is named by a #-leading data line and must stay an input", p)
+		}
+	}
+	for _, p := range []string{"docs/comment.md", "docs/pycomment.md"} {
+		if _, ok := inputs[p]; ok {
+			t.Errorf("%s is named only in a comment and must not be an input", p)
+		}
+	}
+}
