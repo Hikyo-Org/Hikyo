@@ -283,3 +283,39 @@ func TestSupplyChainJobBlockMatchesTheSelectorScript(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+// A memo that serves one revision's bytes for another would let a changed policy file or a changed
+// supply-chain-checks block through. The mutant keys by path only (main's copy is read first and then
+// served for base and head); each real refusal case must turn into an admission under it.
+func TestPassReadsMutantServingTheWrongRevisionBreaksTheRefusals(t *testing.T) {
+	const ci = ".github/workflows/ci.yml"
+	job := func(step string) string {
+		return "jobs:\n  supply-chain-checks:\n    steps:\n      - run: " + step + "\n"
+	}
+	run := func(t *testing.T, fixtures string) bool {
+		f := newDevFixture(t)
+		f.q.dco = func(context.Context, pull) (int, error) { return 0, nil }
+		setSupplyChainBase(f, testSupplyChainList)
+		f.api.responses[f.c.endpoint(devFilesPage(f, 1))] = []map[string]string{{"filename": ci}}
+		f.api.responses[f.c.endpoint("contents/"+ci+"?ref="+f.pr.Base.SHA)] = encodedFile(ci, job("a"))
+		f.api.responses[f.c.endpoint("contents/"+ci+"?ref="+f.pr.Head.SHA)] = encodedFile(ci, job("b"))
+		f.api.responses[f.c.endpoint("contents/"+ci+"?ref="+strings.Repeat("e", 40))] = encodedFile(ci, job("a"))
+		setDevJobs(f, supplyChainJobs(f.feedbackRun, "success", fixtures))
+		_ = f.q.admit(context.Background(), f.pr.Number)
+		return admitted(f)
+	}
+	// "skipped": the supply-chain refusal; "success": the policy refusal alone (main's ci.yml differs from head's).
+	for _, fixtures := range []string{"skipped", "success"} {
+		t.Run(fixtures, func(t *testing.T) {
+			if run(t, fixtures) {
+				t.Fatal("the real memo admitted a changed ci.yml")
+			}
+			original := passReadsKey
+			passReadsKey = func(path, _ string) [2]string { return [2]string{path, ""} }
+			t.Cleanup(func() { passReadsKey = original })
+			if !run(t, fixtures) {
+				t.Fatal("the wrong-revision memo still refused: the refusal cases do not exercise the memo")
+			}
+		})
+	}
+}
