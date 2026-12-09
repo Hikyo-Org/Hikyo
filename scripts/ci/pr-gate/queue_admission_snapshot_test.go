@@ -55,6 +55,7 @@ func TestHeadAdmissionReusesInitialSnapshotAndRechecksEveryFinalBoundary(t *test
 	if err := snapshotAdmission(f); err != nil {
 		t.Fatal(err)
 	}
+	// Everything is re-read except the two workflow definitions, which are not PR state.
 	for path, want := range map[string]int{
 		f.c.endpoint(fmt.Sprintf("rulesets/%d", queueRulesetID)): 2,
 		f.c.endpoint("rules/branches/main"):                      2,

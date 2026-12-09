@@ -1407,7 +1407,9 @@ the schedule to hours, so dispatch when it matters:
 
 The final authority reads of an admission (policy verifier, fork vouching, DCO,
 feedback) run at once and are judged in their former order; the final role
-inventory is still read last. None of them is skipped or reused.
+inventory is still read last. None of them is skipped or reused. The feedback run
+lists are read again; only the two feedback workflow definitions (ID, path, name)
+are read once per process, and each listed run is checked against them.
 
 The first pass overlaps its independent reads the same way. Once the policy is
 live, feedback, the role inventory, the main route check and the dev publisher
