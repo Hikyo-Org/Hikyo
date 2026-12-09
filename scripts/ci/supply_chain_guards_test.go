@@ -73,7 +73,7 @@ func supplyChainDerived(t *testing.T) (string, supplyChainRepo, map[string]strin
 	}
 	repo := supplyChainRepository(t, root)
 	runs := supplyChainRuns(t, ci)
-	derived, err := deriveSupplyChain(repo, runs, supplyChainGoExecs)
+	derived, err := deriveSupplyChain(repo, runs, supplyChainGoExecs, supplyChainGoUnresolved)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,6 +346,22 @@ func TestSupplyChainGuardsFailIndependently(t *testing.T) {
 			t.Fatalf("a list naming every workflow but ci-dev-gate.yml must miss exactly it: %v", misses)
 		}
 	})
+	// The data directories that selected Go tests read or compile: web/e2e/flows (a WalkDir of a
+	// directory literal), each package's testdata (a name built at run time) and an embedded file.
+	t.Run("data directories of selected Go tests", func(t *testing.T) {
+		for _, tc := range []struct{ file, origin, entry string }{
+			{"web/e2e/flows/account.spec.ts", "go test ./scripts/ci reads it via webFlowInventory", "web/e2e/flows/"},
+			{"scripts/ci/pr-gate/testdata/live-pull-1245.json", "testdata of go test ./scripts/ci/pr-gate", "scripts/ci/pr-gate/testdata/"},
+			{"scripts/ci/testdata/analysis-shards-step-all.sh", "go:embed testdata/analysis-shards-step-all.sh", "scripts/ci/testdata/"},
+		} {
+			if origin := inputs[tc.file]; !strings.HasPrefix(origin, tc.origin) {
+				t.Fatalf("%s is not derived from %q (origin %q)", tc.file, tc.origin, origin)
+			}
+			if misses := supplyChainListMisses(without(tc.entry), inputs); !mentions(misses, tc.file) {
+				t.Fatalf("removing %s escaped the list guard: %v", tc.entry, misses)
+			}
+		}
+	})
 	t.Run("directory entry removed from the list", func(t *testing.T) {
 		if misses := supplyChainListMisses(without("scripts/deploy/"), inputs); !mentions(misses, "scripts/deploy") {
 			t.Fatalf("removing a directory entry escaped the list guard: %v", misses)
@@ -394,7 +410,7 @@ func TestSupplyChainGuardsFailIndependently(t *testing.T) {
 		for k, v := range runs {
 			withNew[k] = v
 		}
-		extendedDerived, err := deriveSupplyChain(extended, withNew, supplyChainGoExecs)
+		extendedDerived, err := deriveSupplyChain(extended, withNew, supplyChainGoExecs, supplyChainGoUnresolved)
 		if err != nil {
 			t.Fatal(err)
 		}

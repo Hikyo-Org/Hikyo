@@ -398,22 +398,24 @@ type supplyChainDerivation struct {
 	inputs   map[string]string
 	consumed map[string][]string
 	opaque   map[string]bool
+	// unresolved: the path-shaped literals of reading nodes that name nothing tracked, as met.
+	unresolved map[string]bool
 }
 
 // supplyChainInputs returns every derived input path and the step that led to it.
 func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]string, error) {
-	d, err := deriveSupplyChain(r, runs, supplyChainGoExecs)
+	d, err := deriveSupplyChain(r, runs, supplyChainGoExecs, supplyChainGoUnresolved)
 	return d.inputs, err
 }
 
-func deriveSupplyChain(r supplyChainRepo, runs map[string]string, declared map[string][]string) (supplyChainDerivation, error) {
-	d := supplyChainDerivation{inputs: map[string]string{}, consumed: map[string][]string{}, opaque: map[string]bool{}}
+func deriveSupplyChain(r supplyChainRepo, runs map[string]string, declared map[string][]string, declaredUnresolved map[string]string) (supplyChainDerivation, error) {
+	d := supplyChainDerivation{inputs: map[string]string{}, consumed: map[string][]string{}, opaque: map[string]bool{}, unresolved: map[string]bool{}}
 	inputs := d.inputs
 	goRuns, err := supplyChainGoRuns(runs)
 	if err != nil {
 		return d, err
 	}
-	var queue []string
+	var queue, undeclared []string
 	add := func(p, origin string) {
 		if _, ok := inputs[p]; !ok {
 			inputs[p] = origin
@@ -458,6 +460,12 @@ func deriveSupplyChain(r supplyChainRepo, runs map[string]string, declared map[s
 					res.scripts[script] = "declared exec at " + site
 				}
 			}
+			for site := range res.unresolved {
+				d.unresolved[site] = true
+				if declaredUnresolved[site] == "" {
+					undeclared = append(undeclared, site)
+				}
+			}
 			for script, origin := range res.scripts {
 				add(script, origin)
 				d.consumed[p] = append(d.consumed[p], script)
@@ -492,6 +500,9 @@ func deriveSupplyChain(r supplyChainRepo, runs map[string]string, declared map[s
 				}
 			}
 		}
+	}
+	if sort.Strings(undeclared); len(undeclared) > 0 {
+		return d, fmt.Errorf("selected Go tests read paths that name nothing tracked; declare each in supplyChainGoUnresolved with the reason:\n%s", strings.Join(undeclared, "\n"))
 	}
 	return d, nil
 }
@@ -670,7 +681,7 @@ func TestSupplyChainFixtureInputsSelectTheJob(t *testing.T) {
 	}
 	repo := supplyChainRepository(t, root)
 	runs := supplyChainRuns(t, ci)
-	derived, err := deriveSupplyChain(repo, runs, supplyChainGoExecs)
+	derived, err := deriveSupplyChain(repo, runs, supplyChainGoExecs, supplyChainGoUnresolved)
 	if err != nil {
 		t.Fatal(err)
 	}

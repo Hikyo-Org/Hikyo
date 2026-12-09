@@ -122,6 +122,7 @@ scripts/ci/operator-process-capture.sh
 scripts/ci/pinned-tools/
 scripts/ci/plan-merge-group.sh
 scripts/ci/populate-go-module-cache.sh
+scripts/ci/pr-gate/testdata/
 scripts/ci/prepare-go-cache-disk.sh
 scripts/ci/report-dco.sh
 scripts/ci/report-dco_test.sh
@@ -140,6 +141,7 @@ scripts/ci/test-core-packages.sh
 scripts/ci/test-core-packages_test.sh
 scripts/ci/test-race-packages.sh
 scripts/ci/test-race-packages_test.sh
+scripts/ci/testdata/
 scripts/ci/unattended-docker.sh
 scripts/ci/unattended-kind-render.py
 scripts/ci/unattended-kind.sh
@@ -240,5 +242,6 @@ scripts/release/verify-bundle.sh
 scripts/release/verify-stable-oci.sh
 web/e2e/fixtures/instance.ts
 web/e2e/fixtures/mail.ts
+web/e2e/flows/
 web/package.json
 web/playwright.config.ts
