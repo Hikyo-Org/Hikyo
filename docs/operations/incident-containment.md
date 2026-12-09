@@ -425,9 +425,9 @@ not exist: run `hikyo account factor step-up` and retry.
   and an attested item for each linked identity. An establishment completed under an earlier
   containment, or while another incident held the account, does not count: after a handover,
   run a new reset and establishment while the receiving incident holds it. Without `--yes`
-  it stops. An unknown incident answers not found before any proof is asked for; with a
-  valid proof, an unknown account and an account the incident did not contain answer the
-  same not found. The web Incidents page has the same action. Release revives nothing. With
+  it stops. The server answers an unknown incident with not found before it verifies any
+  proof (the CLI still asks for the code first); with a valid proof, an unknown account and
+  an account the incident did not contain answer the same not found. The web Incidents page has the same action. Release revives nothing. With
   `-o json` it prints `{"incident": …, "principal": …, "released": true}`.
 - `hikyo incident close <incident>` needs `--with-residuals` while items are open. It is
   refused while the incident still holds a contained principal, with or without

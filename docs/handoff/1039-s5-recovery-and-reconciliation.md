@@ -87,7 +87,17 @@ Slice 4 (#1549) is a draft and has not merged, so this PR stays a draft until it
   - The budget tests charge six per member (26/25, tail budget 8).
 - `incident release` honours `-o json`: red-first `TestIncidentReleaseHonoursJSONOutput`, and the mutant that drops the JSON branch fails it.
 - Pins and generated files are regenerated: development.json, the TS client, annotated queries and the web sensitivity inventory.
-- dev's own `desktop/go.mod` drift is #1749, not this PR.
+- dev's own `desktop/go.mod` drift was #1749; #1754 fixed it, and dev f9b011924 is merged in.
+
+## Review round 1 (2026-12-09)
+
+CodeRabbit's review of 469331f5b raised 1 Major, 7 Minor and 2 Trivial inline findings, plus 2 outside the diff. All are fixed in 37a1de406, with red-first tests and mutants for each behaviour fix; the PR body lists them.
+- A refused release relists identities only while the incident still holds the target and the caller still has authority over it.
+- `accountContain` re-reads its item in the containment transaction, so a stale resume cannot contain a released account.
+- Item views carry `held`, a live read of current ownership. The web offers Release only when it is true.
+- Restore status reads unreconciled containment with one statement (`ListUnreconciledContainedPrincipals`).
+- Release, close and missing-proof copy were corrected. The release 404 guarantee covers incident authorization only, because release stays proof-first.
+- Local checks on b87e89de1 passed: fast-feedback for all lanes, the incident Go packages, isolation on SQLite (plus the incident and restore set on Postgres 18), and the members e2e (36/36).
 
 ## Not done
 

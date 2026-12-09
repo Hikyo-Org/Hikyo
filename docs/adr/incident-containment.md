@@ -538,7 +538,7 @@ after the release, with nothing on the rotation to show the incident.
   differs (even at the same size) and the call is a `409` that spends no proof. A matching call
   runs exactly the ids it checked, never an item added after, and an item settled meanwhile is
   skipped. A set the CLI cannot list in full (over 40 pages) is refused before the call. Open only enumerates and performs nothing. A
-  caller who cannot see the incident gets the uniform not-found before any proof is asked for.
+  caller who cannot see the incident gets the uniform not-found before any proof is verified.
 - Limitation: an account with neither a password nor a confirmed factor (for example one that
   only signs in through a linked identity) has no pre-existing credential to prove with and
   cannot resume (`ErrNoProofCredential`, a `400`). The browser-approval reauthentication of #1539

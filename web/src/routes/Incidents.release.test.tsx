@@ -74,6 +74,7 @@ it.each([
   [401, 'unauthenticated' as const, undefined, 'the password or code was not accepted'],
   [404, 'not_found' as const, undefined, 'No such incident, or you may not work it.'],
   [409, 'conflict' as const, undefined, 'This account cannot be released yet.'],
+  [409, 'conflict' as const, 'incident inc_9 also recorded this principal contained and is still open', 'incident inc_9 also recorded this principal contained and is still open'],
 ])('words a %i refusal of a release', async (status, code, detail, expected) => {
   serve(async () => { throw new ApiError(status, 'refused', detail, undefined, [], undefined, undefined, code); });
   const view = await renderForm(<MemoryRouter initialEntries={['/?incident=inc_1']}><Incidents /></MemoryRouter>);

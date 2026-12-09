@@ -206,12 +206,25 @@ func otherHolderRefusal(ctx context.Context, az *authz.TxAuthorizer, caller auth
 			return err
 		}
 		if holds {
-			return fmt.Errorf("%w: incident %s also recorded this principal contained and is still open", ErrReleaseNotReady, other)
+			return otherHolderError{other: other}
 		}
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return err
 	}
 	return fmt.Errorf("%w: another open incident also recorded this principal contained", ErrReleaseNotReady)
+}
+
+// otherHolderError is the refusal that names the other open holder. Only the
+// branch whose caller can read that incident returns it, so its SafeDetail can
+// carry the ID to the client (the CLI and web show the 409 detail).
+type otherHolderError struct{ other string }
+
+func (e otherHolderError) Error() string { return ErrReleaseNotReady.Error() + ": " + e.SafeDetail() }
+func (e otherHolderError) Unwrap() error { return ErrReleaseNotReady }
+
+// SafeDetail names the incident to close or release first.
+func (e otherHolderError) SafeDetail() string {
+	return "incident " + e.other + " also recorded this principal contained and is still open"
 }
 
 // identitiesNotAttested reads the target's own linked identities and counts the

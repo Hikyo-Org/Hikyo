@@ -2925,7 +2925,7 @@ export const listIncidentItems = <ThrowOnError extends boolean = false>(options:
  * Resume performs the containment, so it needs a fresh account-security
  * proof (your TOTP code, or your password if you have no factor) of its own,
  * spent by this one call. A caller who cannot see the incident gets the same
- * `404` as for a missing one, before any proof is asked for. The surface
+ * `404` as for a missing one, before any proof is verified. The surface
  * confirms the list of open items with the operator before it sends the call.
  *
  * A caller whose account has neither a password nor a confirmed authenticator
@@ -2999,7 +2999,7 @@ export const closeIncident = <ThrowOnError extends boolean = false>(options: Opt
  * Release needs a fresh account-security proof (your TOTP code, or your password
  * if you have no factor) of its own, spent by this one call, like resume. The
  * incident is authorized first: an unknown incident and one outside your
- * authority answer the same `404`, before any proof is asked for. The proof is
+ * authority answer the same `404`, before any proof is verified. The proof is
  * checked next, before the principal, so a missing or wrong proof is refused
  * without revealing whether the account exists. With a valid proof, an unknown
  * account, an account this incident did not contain and one outside your

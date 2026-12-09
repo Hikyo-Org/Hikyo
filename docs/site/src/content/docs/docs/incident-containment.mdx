@@ -132,8 +132,8 @@ completed while this incident holds the account in its current containment, and
 an attested item for each linked identity. An establishment from an earlier
 containment, or from while another incident held the account, does not count:
 after a handover, run a new reset and establishment while the receiving incident
-holds it. Without `--yes` it stops. An unknown incident answers not found before
-any proof is asked for; with a valid proof, an unknown account and an account the
+holds it. Without `--yes` it stops. The server answers an unknown incident with not
+found before it verifies any proof (the CLI still asks for the code first); with a valid proof, an unknown account and an account the
 incident did not contain answer the same not found. Release restores no session, grant or
 delegation: the person signs in again. The web **Incidents** page has the same
 action. With `-o json` it prints
