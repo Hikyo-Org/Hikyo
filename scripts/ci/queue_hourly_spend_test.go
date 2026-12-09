@@ -98,7 +98,7 @@ func maxParallelLanes(t *testing.T) int {
 
 // TestReserveSizingIsPinnedAndDocumented pins the sizing behind the interim exception of
 // 2026-11-26 (#1598). The pinned worst case on dev is 1,427 requests an hour (42.7% over
-// the window, above the 25% of Q2; main's is about 1,426, 42.6%, an upper bound that includes dev-only reads, derived, not measured), 3 more than the 1,425 the owner accepted: a
+// the window, above the 25% of Q2; main's is about 1,426, 42.6%, an upper bound that includes dev-only reads, derived, not measured), 2 more than the 1,425 the owner accepted: a
 // skipped supply-chain fixtures job reads the base input list, and the attempt-3 pass is base + 2k, k <= 11 changed devPolicyPaths
 // files read at main and head (the true dev worst case is 1,427/h, within the ~1,430/h interim ceiling; the priced
 // bounds above it are owner-accepted 2026-12-08 pending #1738's full model; #1738's shared per-pass contents memo restored 1 request an hour of headroom). Marc accepted 1,396 (39.6%) for the #1598 interim; on 2026-11-26
