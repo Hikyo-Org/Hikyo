@@ -8,10 +8,11 @@
 # (scripts/ci/pr-gate) and recomputes the selection itself. The exact inputs
 # select about 45% of dev merges (171 of 382) and 58% of main merges (130 of
 # 226) over the 60 days to 2026-11-26 (on the 217-entry list of that day),
-# accepted by the owner that day; re-measured 2026-12-09 on the 234-entry list at
-# 44.8% (195 of 435) and 59.9% (154 of 257) in the window docs/development/ci.md
-# defines (a measurement, not an owner acceptance; main's own 335-entry list is
-# 50.3% and 62.3% the same way). The trigger stays exact.
+# accepted by the owner that day; re-measured 2026-12-09 on the 227-entry list at
+# 44.1% (192 of 435) and 59.1% (152 of 257) in the window docs/development/ci.md
+# defines. The dev rate is within the accepted 45%; the main rate (59.1%) exceeds
+# the owner-accepted 58%, and is a measurement, not an acceptance (main's own
+# 335-entry list is 50.3% and 62.3% the same way). The trigger stays exact.
 name: ci-feedback
 
 on:

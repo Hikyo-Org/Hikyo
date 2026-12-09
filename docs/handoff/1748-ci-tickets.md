@@ -61,12 +61,26 @@ hand once it lands: `dev-close-issues.yml` runs on `pull_request_target`, which 
   59% (152) on the 240-entry list that also derives the directory, embed and
   testdata reads (`web/e2e/flows/`, two `testdata/` directories) and the corepack
   reads, then 44.8% (195) / 59.9% (154) on the 234-entry list of #1750 that makes every
-  directory a derived script names an input (`chart/hikyo/` among them), previous
-  list 44.1% / 59.1%, current main's 335-entry list 50.3% (219) / 62.3% (160) measured the
+  directory a derived script names an input (`chart/hikyo/` among them), then 44.1% (192) /
+  59.1% (152) on the 227-entry list of the fail-closed follow-up below, current main's 335-entry list 50.3% (219) / 62.3% (160) measured the
   same way. Not accepted by the owner; main is above the accepted 58%.
+
+- Fail-closed round (nine fail-opens in the supply-chain derivation): the parity check rejects
+  `"$checker" ""` and `''`; a leading `/` of a joined Go path is trimmed instead of
+  rejected; directory-mention exemptions are decided per occurrence, not per line; the
+  `executed` walk is replaced by one fail-closed mention rule (shell, Python and Go exec
+  arguments, including helpers such as `gateCommand`), which makes `k8s-e2e.sh` and
+  `install-corepack.sh` text-only and removes seven list entries (227 left; `web/` and
+  `clients/ts/` stay off the list); the pre-push and storybook exemptions rest on
+  `check-commit-signatures_test.sh`; `cd`, `pushd`, `--dir`, `-C`, `--prefix`,
+  `grep -r` and `rg` count as bare-directory readers; `supplyChainGoUnresolved` is keyed per
+  literal. Failing closed on a dynamic reader-helper argument flags about 750 sites, so
+  that limit stays documented (`shortcut:` in `supply_chain_goexec_test.go`).
 
 ## Not done
 
+- Record the hosted job's actual file reads once (`strace -f -e trace=openat,execve`) and diff
+  them against the list, to ground the static derivation.
 - #1738 (remaining, owner-widened 2026-12-08): the full priced model, pagination of
   the gated lanes, and the measured main figure.
 - #1718: fixed by #1579; close once a seeded `go-feedback-v2` entry appears.

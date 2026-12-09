@@ -220,8 +220,11 @@ holds `web/e2e/flows/`, `scripts/ci/testdata/` and `scripts/ci/pr-gate/testdata/
 `k8s-e2e.sh`): the 240-entry list selects 44% of dev merges (192 of 435) and 59% of
 main merges (152 of 257). Making each directory a derived script names an input as a whole
 (`chart/hikyo/`, `release/trust/`, `install/gitops/`, the api freeze fixture directory,
-replacing ten file entries) gives a 234-entry list at 44.8% of dev merges (195 of 435) and
-59.9% of main merges (154 of 257); current main's 335-entry list measured the same way is
+replacing ten file entries) gave a 234-entry list at 44.8% of dev merges (195 of 435) and
+59.9% of main merges (154 of 257). Deciding by one fail-closed rule whether the job runs a script it
+only names (`k8s-e2e.sh` and `install-corepack.sh` are text-only: nothing runs them) removes seven
+entries (`clients/ts/package.json`, `scripts/mcp-conformance/package.json` and five
+`k8s`/`unattended` scripts) and gives a 227-entry list at 44.1% (192 of 435) and 59.1% (152 of 257); current main's 335-entry list measured the same way is
 50.3% (219) and 62.3% (160). The owner has accepted only the 45% and 58% figures; the
 later ones are measurements, not acceptances, and the main rate is above the accepted one. The per-fixture table is in `docs/development/ci.md`; the trigger stays exact.
 
