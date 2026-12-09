@@ -159,7 +159,7 @@ func requireRehearsalWiring(workflow map[string]any) error {
 	if err != nil {
 		return err
 	}
-	if !(ancestry < build && build < run && run < strict) {
+	if ancestry >= build || build >= run || run >= strict {
 		return fmt.Errorf("ancestry, build, rehearsal and strict check are out of order")
 	}
 	strictStep := stepAt(job, strict)

@@ -20,7 +20,7 @@ func TestAppleSigningFixtures(t *testing.T) {
 	for shard := range shards {
 		t.Run(strconv.Itoa(shard), func(t *testing.T) {
 			t.Parallel()
-			cmd := exec.Command("sh", "../release/sign-apple-artifacts_test.sh")
+			cmd := exec.CommandContext(t.Context(), "sh", "../release/sign-apple-artifacts_test.sh")
 			cmd.Env = append(os.Environ(), fmt.Sprintf("APPLE_FIXTURE_SHARD=%d/%d", shard, shards))
 			if output, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("Apple signing fixtures: %v\n%s", err, output)
