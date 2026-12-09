@@ -42,7 +42,7 @@ func supplyChainTokensAt(s string, base int) []supplyChainTok {
 }
 
 var (
-	supplyChainCaseArm = regexp.MustCompile(`^\s*([^)\s][^)]*)\)`)
+	supplyChainCaseArm = regexp.MustCompile(`^\s*(\(?\s*[\w./*@?\[\]+:'"-]+(?:\s*\|\s*[\w./*@?\[\]+:'"-]+)*)\s*\)`)
 	supplyChainGoWord  = regexp.MustCompile(`\bgo\b|GO_BIN|bootstrap_go|\bfetch\b`)
 	supplyChainGrepPat = regexp.MustCompile(`\bgrep\s+(?:-[A-Za-z-]+\s+)*(?:-e\s+)?(?:'([^']*)'|"([^"]*)")`)
 	supplyChainEcho    = regexp.MustCompile(`^(?:printf|echo)\b[^|;&]*["'][^"']*`)
@@ -150,7 +150,9 @@ type supplyChainDirNames struct {
 // supplyChainBareReader matches the commands whose operand is read as a tree. A bare word (`web`,
 // `docs`, `release`) is also prose, a variable name or a subcommand (`gh api`), so it names a
 // directory only as the operand of one of these.
-var supplyChainBareReader = regexp.MustCompile(`(?:^|[;&|(` + "`" + `{]\s*|\b(?:then|do|else)\s+)(?:find|ls|cp|tar|rsync|tree|du|cat|diff|git\s+archive)\b[^|;&]*$`)
+var supplyChainBareReader = regexp.MustCompile(`(?:^|[;&|(` + "`" + `{]\s*|\b(?:then|do|else)\s+)(?:find|ls|cp|tar|rsync|tree|du|cat|diff|rg|cd|pushd|git\s+archive|grep\s+(?:-\S*\s+)*?-\S*[rR]\S*)\b[^|;&]*$` +
+	// A directory handed to a package manager or git as its working directory.
+	`|(?:--dir|--prefix|--cwd|-C)(?:=|\s+)["']?$`)
 
 // logicalLineAt is the shell line at a byte offset with its backslash continuations joined, and
 // the offset's position in that joined line.
@@ -266,9 +268,9 @@ type supplyChainDirExemption struct {
 }
 
 const (
-	dirFixtureTree   = "fixture tree"   // the hook runs only in the temporary repository the job's fixture (with) builds, which holds no such directory
+	dirFixtureLacks  = "fixture lacks"  // the hook runs only in the temporary repository the signature fixture (with) builds, which has no such directory
 	dirNeverExecuted = "never executed" // supplyChainRunMentions finds no step, derived script or selected Go test that may run it
-	dirViaHook       = "via the hook"   // only the pre-push hook runs it, and the hook runs only in the fixture's (with) repository, which has no copy of it
+	dirViaHook       = "via the hook"   // only the pre-push hook runs it, and the hook runs only in the fixture's (with) repository, which has no copy of it and no such directory
 	dirDataTable     = "data table"     // every mention sits inside one single-quoted assignment
 	dirPathspec      = "git pathspec"   // every mention is a pathspec of a git diff written to a file
 )
@@ -283,8 +285,8 @@ const supplyChainHookFixture = "scripts/ci/check-commit-signatures_test.sh"
 // structural facts, held by TestSupplyChainDirExemptionsHoldStructurally.
 var supplyChainDirNamedNotRead = map[string]map[string]supplyChainDirExemption{
 	".githooks/pre-push": {
-		"web":        {dirFixtureTree, "find runs in the repository the signature fixture builds, not in the checkout", supplyChainHookFixture},
-		"clients/ts": {dirFixtureTree, "find runs in the repository the signature fixture builds, not in the checkout", supplyChainHookFixture},
+		"web":        {dirFixtureLacks, "find runs in the repository the signature fixture builds, not in the checkout", supplyChainHookFixture},
+		"clients/ts": {dirFixtureLacks, "find runs in the repository the signature fixture builds, not in the checkout", supplyChainHookFixture},
 	},
 	"scripts/ci/build-spa.sh": {
 		"web":        {dirNeverExecuted, "built by the SPA jobs, which this job does not run", ""},
@@ -294,10 +296,14 @@ var supplyChainDirNamedNotRead = map[string]map[string]supplyChainDirExemption{
 		"clients/ts": {dirNeverExecuted, "archived by the client-skew job, which this job does not run", ""},
 	},
 	"scripts/ci/storybook-suite.sh": {
+		"web":        {dirViaHook, "only the hook runs the suite, and the signature fixture's repository holds no copy of it and no change under the Storybook inputs", supplyChainHookFixture},
 		"clients/ts": {dirViaHook, "only the hook runs the suite, and the signature fixture's repository holds no copy of it and no change under the Storybook inputs", supplyChainHookFixture},
 	},
 	"scripts/compose-demo.sh": {
 		"install/compose/demo": {dirNeverExecuted, "run by the compose-demo job, which this job does not run", ""},
+	},
+	"scripts/ci/golangci-lint-new.sh": {
+		"desktop": {dirViaHook, "only the hook runs the script, and the signature fixture's repository holds no copy of it and no desktop module", supplyChainHookFixture},
 	},
 	"scripts/ci/chart-network-policy.sh": {
 		"scripts/ci": {dirPathspec, "pathspec of the evidence patch the kind job records", ""},
@@ -343,21 +349,28 @@ func supplyChainDirExemptionError(script, dir string, ex supplyChainDirExemption
 	content := r.files[script]
 	lines := strings.Split(content, "\n")
 	// The fixture must be run by the job, build its repository from the three directories and
-	// create neither the directory the exemption is about nor a copy of the suite.
-	fixtureErr := func() error {
-		stepRuns := false
-		for _, run := range runs {
-			stepRuns = stepRuns || strings.Contains(run, ex.with)
+	// name neither the directory the exemption is about nor the script (no copy of it).
+	// The fixture is run by the job: a step names it, or a derived script or selected Go test may run it.
+	fixtureRuns := func() error {
+		scan, err := runScan(path.Base(ex.with), ex.with)
+		if err != nil {
+			return err
 		}
-		if !stepRuns {
-			return fmt.Errorf("no step of the job runs %s, which the exemption of %s in %s rests on", ex.with, dir, script)
+		if len(scan.runs) == 0 {
+			return fmt.Errorf("nothing in the job runs %s, which the exemption of %s in %s rests on", ex.with, dir, script)
+		}
+		return nil
+	}
+	fixtureErr := func(names ...string) error {
+		if err := fixtureRuns(); err != nil {
+			return err
 		}
 		fixture := r.files[ex.with]
 		if !regexp.MustCompile(`(?m)^mkdir -p "\$repo/\.githooks" "\$repo/scripts/ci" "\$repo/scripts/git"$`).MatchString(fixture) {
 			return fmt.Errorf("%s no longer builds its repository from .githooks scripts/ci scripts/git alone", ex.with)
 		}
 		for _, line := range strings.Split(withoutCommentLines(ex.with, fixture), "\n") {
-			for _, name := range []string{dir, "web", "clients/ts", "storybook-suite.sh"} {
+			for _, name := range append([]string{dir, "web", "clients/ts"}, names...) {
 				if regexp.MustCompile(`(?:^|[\s"'/=])` + regexp.QuoteMeta(name) + `(?:/|[\s"']|$)`).MatchString(line) {
 					return fmt.Errorf("%s names %s, so its repository may hold it: %s", ex.with, name, strings.TrimSpace(line))
 				}
@@ -374,7 +387,7 @@ func supplyChainDirExemptionError(script, dir string, ex supplyChainDirExemption
 		if len(scan.runs) > 0 {
 			return fmt.Errorf("%s may be run by the job, so its read of %s counts:\n%s", script, dir, strings.Join(scan.runs, "\n"))
 		}
-	case dirFixtureTree:
+	case dirFixtureLacks:
 		if err := fixtureErr(); err != nil {
 			return err
 		}
@@ -387,7 +400,7 @@ func supplyChainDirExemptionError(script, dir string, ex supplyChainDirExemption
 			return fmt.Errorf("%s may be run in the checkout:\n%s", script, strings.Join(scan.runs, "\n"))
 		}
 	case dirViaHook:
-		if err := fixtureErr(); err != nil {
+		if err := fixtureErr(path.Base(script)); err != nil {
 			return err
 		}
 		const hook = ".githooks/pre-push"

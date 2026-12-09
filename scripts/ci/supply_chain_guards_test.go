@@ -1245,3 +1245,40 @@ func TestSupplyChainHookExemptionsRestOnTheSignatureFixture(t *testing.T) {
 		}
 	}
 }
+
+// Mutation (finding 7): a bare top-level directory is read through cd, pushd, a package manager's
+// --dir or --prefix, git -C, a recursive grep or rg; each makes it an input, while a bare word that
+// is prose, a pattern or a variable name does not.
+func TestSupplyChainBareDirectoryOperands(t *testing.T) {
+	repo := newSupplyChainRepo(map[string]string{"tools/run.sh": "", "web/a.ts": "", "clients/ts/b.ts": ""})
+	for _, tc := range []struct{ line, dir string }{
+		{`grep -rlq x web`, "web"},
+		{`grep -R x web`, "web"},
+		{`(cd clients && pnpm install --frozen-lockfile)`, "clients"},
+		{`cd web`, "web"},
+		{`pushd web >/dev/null`, "web"},
+		{`pnpm --dir web install`, "web"},
+		{`pnpm --dir=web install`, "web"},
+		{`pnpm --prefix web run test`, "web"},
+		{`git -C web status`, "web"},
+		{`rg TODO web`, "web"},
+		{`cd clients; pnpm install`, "clients"},
+	} {
+		names, err := repo.dirNames("tools/run.sh", tc.line+"\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if names.read[tc.dir] == "" {
+			t.Errorf("%q: the read of %s was not seen (read %v, exempt %v)", tc.line, tc.dir, names.read, names.exempt)
+		}
+	}
+	for _, line := range []string{`echo web`, `grep -q web file`, `grep x file | cut -d: -f1 web_x`, `printf 'cd web\n'`, `gh api web`, `web=1`, `x=$web`, `msg="see web"`} {
+		names, err := repo.dirNames("tools/run.sh", line+"\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(names.read) != 0 {
+			t.Errorf("%q: a bare word that reads nothing became a read: %v", line, names.read)
+		}
+	}
+}
