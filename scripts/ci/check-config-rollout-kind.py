@@ -600,6 +600,8 @@ class Fixture:
         spec["containers"] = [container]
         container["args"] = args
         root_name = next(v for v in spec["volumes"] if v["name"] == "root-key-source")["secret"]["secretName"]
+        # The init container that stages the chart's root-key file is dropped above.
+        container["env"] = [e for e in container["env"] if e["name"] != "HIKYO_ROOT_KEY_FILE"]
         container["env"].append({"name": "HIKYO_ROOT_KEY", "valueFrom": {"secretKeyRef": {"name": root_name, "key": "root-key"}}})
         for key in ("ports", "livenessProbe", "readinessProbe", "startupProbe"):
             container.pop(key, None)

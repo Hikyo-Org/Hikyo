@@ -87,6 +87,7 @@ provider-generated and historical entries; deleting YAML does not erase history.
 | Performance | `benchmark-control.yml`, `pr-benchmark.yml`, `codspeed.yml`, `matrix-performance.yml`, `floor-bench.yml` | Budget control, PR measurement, main measurement, browser measurement, and native floor enforcement retain distinct trust/hardware contracts. |
 | Nightly desktop | `nightly-desktop.yml` | Advisory macOS validation of the dev and main heads (owner decision 2026-11-25), kept off the dev and queue critical paths. Holds the only `issues: write` permission in its own report job. |
 | Maintenance | `reliability.yml` | Original daily security and weekly integration/race/channel checks, plus one manual menu. |
+| Config-rollout rehearsal | `config-rollout-rehearsal.yml` | Nightly strict-authority enrollment and rollout of the dev head on a disposable kind cluster; main's schedule dispatches it on dev, so dev code runs only in dev's cache scope. Dispatched on main with `revision` for the release commit; `release-build` and `ceremony.sh build` require its latest run for that commit to be green. Until dev's strict enrollment (#1662) reaches main, every run dispatched on main fails its strict step and stable releases from main, including security patch releases, are blocked (owner decision 2026-12-09). |
 | Compiler cache seeds | `ci-feedback-cache.yml`, `ci-race-cache.yml`, `ci-lint-cache.yml`, `ci-main-headroom.yml` | Trusted-main-only producers of Go build entries (`ci-main-headroom.yml` writes none: it only frees room for ci-main's weekly saves, see "Headroom before the save"). (`ci-feedback-backend-cache.yml` is the one trusted-branch producer that also publishes from dev; see the first table.) PR feedback, source-artifact validation, race shards, the reliability race suite, `test_core_serial` and the advisory invariants job only read them. One shared race entry replaces twelve per-shard entries that could not fit the 10 GB repository cache budget together. |
 | Pinned tool seed | `ci-tool-cache.yml` | Trusted-main-only producer of the pinned release-file entries. Every other workflow only restores them, and the helper verifies each file's SHA-256 before use, so a poisoned or stale entry cannot run. |
 | Cache prune | `ci-cache-prune.yml` | Scheduled, manual, and after a named writer workflow completed on main (`workflow_run` of `CodeQL`, `ci-main`, `cache-seed-tools`, `cache-seed-feedback`, filtered to `branches: [main]`; the job guard also requires that run's head branch to be main in this repository, and nothing else is read from it). It is also a reusable workflow (`workflow_call`): `ci-race-cache.yml` and `ci-lint-cache.yml` call it in a separate `prune` job (`needs: seed`, `actions: write` only, no checkout) right after their save, so the superseded generation of those seeds lives for seconds. Its concurrency group sits on the job, after the guard, and carries the calling workflow's name, so a skipped run cannot replace a pending real prune. Holds `actions: write`, checks nothing out and runs no repository code. A `workflow_run` job is the only way to give those writers a post-save prune without `actions: write` in a job that runs PR code (`ci-main` reuses `ci.yml`) or in a workflow that is not ours (CodeQL default setup). Superseded: of the listed regenerable families (`go-mod-v2`, `go-test-v2`, `go-race-v2`, `go-lint-v2`, `go-lintdriver-v2`, `go-generated-v2`, `go-k8s-e2e-v2`, `go-fuzz-v2`, `go-feedback-v1`, `pinned-tool-v1`, `pnpm-store-v2`, the CodeQL `overlay-base-database`, `dependencies` and `trap` entries), every entry on `refs/heads/main` or `refs/heads/dev` except the newest of its ref and lane (the key without its trailing hash, commit, attempt or week, the runner image, the tool version and the config hash, so an image or CodeQL bump retires the old lane at once). Idle: entries on `refs/pull/*` not accessed for 24 hours. The `go-feedback-v2` seeds are not listed: the backend seed's own prune keeps the newest set per family and entry. Other refs and unlisted families are never touched. One to two listing calls and at most 100 deletes per run: 24 scheduled runs a day plus a few per writer, at most 102 calls a run against the shared 1000 an hour. |
@@ -337,12 +338,17 @@ fourth (the headroom delete, below), which is what makes survival independent of
      and at 10 GiB (10,737,418,240 bytes) the margin is about 0.99 GB and covers one. The model asserts the
      seeds survive at both limits.
    * Incoming size: the sum, over the lanes named, of the size of the newest main entry of that lane
-     (compressed archive bytes, which is what the new generation will be about the size of). `du` is not
+     (the fallback below when main has none; compressed archive bytes, which is what the new generation will be about the size of). `du` is not
      used: the headroom job has no build cache, and `du` of the uncompressed tree overestimates the
-     archive by about 2 to 3 times, which would delete live entries every day. A lane with no main entry
-     contributes nothing and no warning: its next save is not reserved, and the room its eviction freed may
-     already be taken by other saves, so the stated headroom does not cover that lane's recovery (an estimate
-     and a warning are tracked in #1730). A lane prefix names the lane without the runner image or the ABI (`go-race-v2-<os>-<arch>-`):
+     archive by about 2 to 3 times, which would delete live entries every day. A lane with no main entry is
+     sized from its newest entry on dev, then on a pull-request ref (`refs/pull/*`; no other ref counts), since the room
+     its eviction freed may already be taken by other saves. A pull-request entry is written by pull-request code, so its
+     size is an accepted estimate: it only shifts how much the headroom job frees, bounded by the 9.75 GB budget and by
+     main and dev entries always taking priority. A lane with no entry on any ref has no estimate:
+     the script prints a `::warning::` naming it and saying its save is unreserved, and sizes it as nothing
+     (`TestReusePruneHeadroom` pins the fallback and the warning, each with a mutant; `TestReuseModelAbsentLaneIsSized`
+     asserts that the newest seeds survive that call at both limits). The warning is skipped when the skip keys all hit main (the save is a hit).
+     A lane prefix names the lane without the runner image or the ABI (`go-race-v2-<os>-<arch>-`):
      a prefix that named the image (`...-ubuntu26-`) would match no entry on the first run after an image
      bump, whose entries carry the old image, so the lane would look empty and the save would be sized as
      nothing; the exact-key skip, which must match, keeps the image. A test runs the script on entries of
@@ -559,9 +565,16 @@ and 623 at the longest. A repair that waits for it is not a repair.
 ## Coverage and trust rules
 
 Fast feedback selects inexpensive checks and reports a verdict for each distinct
-pushed head. It does not run every integration, race, or fuzz test. Go feedback
+pushed head. It does not run every integration, race, or fuzz test. Changed Go
+files must pass gofmt (`go-format`) and goimports grouping (`go-imports`, the
+same `scripts/ci/check-go-imports.sh` that `preflight` runs on the whole tree and
+the pre-push hook runs on a push's changed files). Go feedback
 compiles changed package owners, without a reverse-importer scan; a completely
 deleted package can leave broken imports that only full validation exposes.
+Any Go change also runs the invariant 12 cache sweep (`cache-sweep`, Go lane,
+application scope): `go test internal/isolation/cache_discipline_test.go`, that
+file alone, so an unregistered cache-shaped declaration fails required admission
+before the PR is enqueued. The file must stay self-contained.
 The runner timeout includes checkout, dependency setup, and execution. A timeout
 is failed feedback, not proof of a completed check. Shared hosted runner queue
 capacity prevents a universal five-minute promise without measured capacity.
@@ -580,6 +593,21 @@ The `docs-impact` check also covers the desktop shell: a change to
 `desktop/main_darwin.go` (the launch environment) needs a change to
 `docs/spec/desktop-shell-protocol.md` or `desktop/README.md`, or the same opt-out
 trailer. User docs under `docs/site/src/content/docs/` also satisfy it.
+
+`scripts/ci/check-self-config-report.sh` regenerates the self-configuration
+inventory and report and fails when `build.mjs` throws (a server input without a
+row in `server-variable-coverage.json`), when a committed output is stale, or when
+the report directory has untracked files. It runs as the `self-config-report`
+feedback check (Go lane, application scope, applying once it is on the PR's base
+branch) and as a `preflight` step of `ci.yml` under the `generated` plan key.
+Feedback selects nothing on a `main` to `dev` backmerge. Dev's 11 extra server
+inputs (`HIKYO_ADMIN_LOOPBACK_IS_HOST`, `HIKYO_ADMIN_PUBLIC_CHANNEL`,
+`HIKYO_PQ_EVIDENCE_DIR`, `HIKYO_PQ_ROOT_FILE`, `HIKYO_PQ_ROOT_SHA256`,
+`HIKYO_RELEASE_APPROVED_SHA256`, `HIKYO_RELEASE_TRUST`, `HIKYO_TLS_PQ_CERT_FILE`,
+`HIKYO_TLS_PQ_KEY_FILE`, `HIKYO_UPGRADE_REVOCATION_CHECK`,
+`HIKYO_UPGRADE_REVOCATION_URL`) are already on dev, and the backmerge brings this
+check to it. The backmerge into dev must carry a coverage row for each of them, or
+`ci-dev` turns red after it merges.
 
 ### Desktop shell (macOS)
 
@@ -1111,28 +1139,34 @@ Sizing, per hour (M measured, E estimated; the incident hour is 2026-11-23 21:00
 | Retry first pass | 75 | M: 75 executed retry runs x at least one jobs listing |
 | Two groups, three attempts | 246 | M: 2 x 3 x 41 |
 | `requested` passes of two groups | 36 | M: about 18 each (fixtures) |
-| Gated concurrency margin | 200 | E: 4 lanes x 50 (a dev pass is the gate's 42 plus the 3 reads of its post-write confirmation listing plus the 1 ancestry read of the backmerge exception, spent only where dev's publisher copy differs from main's, plus the 4 reads of dev's retarget feedback source; main counts 46 per lane, 184); `max-parallel: 2` on the dev publisher and head-worker matrices now bounds it per run, runs can overlap |
-| **Measured total** | **659** | |
+| Gated concurrency margin | 184 | E: 4 lanes x 46 (a dev pass is the gate's 42 plus the 3 reads of its post-write confirmation listing plus the 1 ancestry read of the backmerge exception, spent only where dev's publisher copy differs from main's; the 42 covers both feedback sources); `max-parallel: 2` on the dev publisher and head-worker matrices now bounds it per run, runs can overlap |
+| **Measured total** | **643** | |
 | Retry wait sweeps | at least 62 | E: 2 sweeps x (6 run listings + jobs listing per failed run in 3 h) |
-| Attempt-3 bypass of a pass with an unconfirmable success | 121 per job | M: counted on the dev fixture of a backmerge pass with the supply-chain fixtures skipped. The pass costs base + 2k, k <= 11 (`len(devPolicyPaths)`): `devPolicyRefusal` reads every changed `devPolicyPaths` file at main and at head (2 requests per file), and a backmerge carries main's copies, so all 11 can match. `ci.yml` among them adds 2 more (`supplyChainRefusal` at base and head). Plain pass: 96 at k = 0, 100 at k = 1 (`ci.yml` only), 106 at k = 4 (`ci.yml`, `ci-dev.yml`, `ci-job-registry.json`, `plan-merge-group.sh`), 120 at k = 11. Backmerge path (1 ancestry read more): 97, 101, 107 and 121. The worst, 121 (116 reads, 5 writes), is the figure the sizing pins; at most about 113 on main, an upper bound that includes the `devPolicyRefusal` and `supplyChainRefusal` reads only the dev check pays, which does not list the retarget feedback source, derived, not measured. With the real `supply-chain-fixture-inputs.txt`, `ci.yml` is a listed input, so a PR editing it selects the fixtures; the skipped-fixtures `ci.yml` reads are therefore a conservative upper bound, not observed on the real list. #1738 shares one per-pass contents memo. Without any policy-file reads it is 92 reads and 5 writes: the pass 43 + 2 (39 + 2 on main, a derived upper bound that includes the one read of the base supply-chain input list; only the dev check pays it, because `supplyChainRefusal` runs inside `devPolicyRefusal`), the confirmation listing 12, the fail-closed POST with its fail-safe re-list and re-POST (`queue_refresh.go`) 6 + 2, and the admission-reserve refusal phase (`withAdmissionBudget`, `refuseAdmission`) 30 + 1 (26 + 1 on main), plus the 1 ancestry read. The 8 extra reads are the retarget feedback source, 2 reads (run list, workflow) in each of the 4 feedback listings: 4 in the pass, 4 in the refusal phase. The last attempt spends instead of deferring, which is why it is ungated there; the 121 is what such a pass costs on every attempt, not only attempt 3 |
+| Attempt-3 bypass of a pass with an unconfirmable success | 115 per job | M: counted on the dev fixture of a backmerge pass with the supply-chain fixtures skipped. The pass costs base + 2k, k <= 11 (`len(devPolicyPaths)`): `devPolicyRefusal` reads every changed `devPolicyPaths` file at main and at head (2 requests per file), and a backmerge carries main's copies, so all 11 can match. `ci.yml` among them adds 2 more (`supplyChainRefusal` at base and head). Plain pass: 90 at k = 0, 94 at k = 1 (`ci.yml` only), 100 at k = 4 (`ci.yml`, `ci-dev.yml`, `ci-job-registry.json`, `plan-merge-group.sh`), 114 at k = 11. Backmerge path (1 ancestry read more): 91, 95, 101 and 115. The worst, 115 (110 reads, 5 writes), is the figure the sizing pins; at most about 114 on main, an upper bound that includes the `devPolicyRefusal` and `supplyChainRefusal` reads only the dev check pays, derived, not measured. With the real `supply-chain-fixture-inputs.txt`, `ci.yml` is a listed input, so a PR editing it selects the fixtures; the skipped-fixtures `ci.yml` reads are therefore a conservative upper bound, not observed on the real list. #1738 shares one per-pass contents memo. Without any policy-file reads it is 86 reads and 5 writes: the pass 41 + 2 (40 + 2 on main, a derived upper bound that includes the one read of the base supply-chain input list; only the dev check pays it, because `supplyChainRefusal` runs inside `devPolicyRefusal`), the confirmation listing 12, the fail-closed POST with its fail-safe re-list and re-POST (`queue_refresh.go`) 6 + 2, and the admission-reserve refusal phase (`withAdmissionBudget`, `refuseAdmission`) 26 + 1, plus the 1 ancestry read. Each feedback workflow definition is read once per process (#1612), so the retarget source adds no reads of its own beyond its run listing, which is already inside those counts. The last attempt spends instead of deferring, which is why it is ungated there; the 115 is what such a pass costs on every attempt, not only attempt 3 |
 | Ungated in-repo workflows (`perf-control`, `ci-feedback`, `report-dco`, `tidy-checks`, `pr-benchmark`, advisory jobs, queue report) | 60 to 550 | E: about 55 runs an hour at 1 to 10 calls; per-run calls are not logged |
 | First revocation pass (`dev-revoke`) | 70 | E: 7 events x (3 + 7 heads); 7 push runs in the busiest hour of the last 100, 7 open dev PRs; never deferred |
-| **Honest lower bound** | **972** | measured plus the lower estimates |
+| **Honest lower bound** | **950** | measured plus the lower estimates |
 
-R = 480 is below 972. With 678 allowed to gated work (1000 - 522 + 200), the pinned
-worst case at the lower bound is 678 + (972 - 200) = 1,450 requests, 45.0% over the window (main: 662 + 764 = about 1,426, 42.6%, an upper bound that includes dev-only reads, derived, not measured). That is
-above the 25% over-window the owner accepted for the exception (Q2), by 20.0 points. For main's figure (about 1,426): the
-coordinator accepted this figure on 2026-11-26 only in its earlier, smaller form, as part of the dated interim exception, which ends when #1598 lands. The owner accepted 1,396 (39.6%) for the #1598 interim; on 2026-11-26 the coordinator accepted figures up to a ceiling of about 1,420 requests an hour (42%). The dev-publisher backmerge admission hotfix adds 5 requests (1 ancestry read in each of 4 lanes, 1 in the attempt-3 bypass). Dev's ~1,425/h (42.5%) exceeds that 1,420 ceiling; the owner accepted it on 2026-11-27 as an interim exception, ceiling ~1,430/h; the extra 4 reads per pass come from dev's retarget feedback source; follow-up #1612; removed by #1598. The one read of the base supply-chain input list that a skipped fixtures job costs adds 1 request to the attempt-3 bypass on both branches, moving dev to 1,426/h (42.6%), within that ~1,430/h ceiling; the coordinator accepted this on 2026-12-08. The attempt-3 pass is base + 2k, k <= 11 changed `devPolicyPaths` files (2 requests each, 4 reads of `ci.yml` in all when it is among them): k = 4 measures 107 on the backmerge path (106 on the plain pass), k = 11 measures 121 (120). Priced at k = 11 the sizing is the honest bound 972 and the true dev worst case is 1,450/h (45.0%), temporarily over the ~1,430/h interim ceiling, owner-accepted 2026-12-08 pending #1738, with main at about 1,426/h (42.6%, derived). #1738 restores headroom with one shared per-pass contents memo. Priced components: 1,450/h (45.0%) is the base, for a backmerge whose file list fits one page (≤99 files, because a page of exactly 100 makes `pullFiles` read a second one) with k ≤ 11 policy files; recent backmerges touched 3 to 79 files. Pagination adds 29 requests per pass for a list of up to 30 pages, so the bound is about 1,479/h (678 + (972 + 29 - 200), 47.9% over the window): 121 with 11 files, 122 with 101 files, and 150 at 2,901 to 2,999 files, while at exactly 3,000 files all 30 pages are full, the list is incomplete and the pass refuses before reading policy files. The gated margin (4 lanes x 50) assumes k = 0; each gated lane pays 2k+2 more per attempt when k policy files change (k ≤ 11), up to +24 per lane, so the bound is about 1,575/h (1,479 + 4 x 24 = 1,575, 57.5% over the window). Not priced: gated-lane pagination, +29 requests per lane, which could reach about 1,691/h (1,575 + 4 x 29 = 1,691, 69.1% over the window) and is in #1738's scope. The owner accepted the priced figures on 2026-12-08, and the full model moves to #1738. Main's figure is an upper bound that includes dev-only reads: `devPolicyRefusal` and `supplyChainRefusal` run only for the dev check, so main never pays them; a measured main figure is in #1738's scope. `TestDevAttempt3PolicyFilePassCostIsPinnedForTheSizing` and its backmerge twin build the k = 11 fixture from `devPolicyPaths`, so adding an entry breaks the pin until the sizing is redone. Any further request per pass needs the owner. The post-write
+R = 480 is below 950. With 662 allowed to gated work (1000 - 522 + 184), the pinned
+worst case at the lower bound is 662 + (950 - 184) = 1,428 requests, 42.8% over the window (main: 662 + 765 = about 1,427, 42.7%, an upper bound that includes dev-only reads, derived, not measured). That is
+above the 25% over-window the owner accepted for the exception (Q2), by 17.8 points. For main's figure (about 1,427): the
+coordinator accepted this figure on 2026-11-26 only in its earlier, smaller form, as part of the dated interim exception, which ends when #1598 lands. The owner accepted 1,396 (39.6%) for the #1598 interim; on 2026-11-26 the coordinator accepted figures up to a ceiling of about 1,420 requests an hour (42%). The dev-publisher backmerge admission hotfix adds 5 requests (1 ancestry read in each of 4 lanes, 1 in the attempt-3 bypass). The retarget feedback source took dev to ~1,425/h (42.5%), above that 1,420 ceiling, and the owner accepted it on 2026-11-27 as an interim exception, ceiling ~1,430/h; follow-up #1612 reads each feedback workflow definition once per process, which takes 2 reads off a pass and 6 off the attempt-3 bypass and removes the retarget term, removed by #1598. The one read of the base supply-chain input list that a skipped fixtures job costs adds 1 request to the attempt-3 bypass on dev. The attempt-3 pass is base + 2k, k <= 11 changed `devPolicyPaths` files (2 requests each, 4 reads of `ci.yml` in all when it is among them): k = 4 measures 101 on the backmerge path (100 on the plain pass), k = 11 measures 115 (114). Priced at k = 11 the sizing is the honest bound 950 and the true dev worst case is 1,428/h (42.8%), within the ~1,430/h interim ceiling, with main at about 1,427/h (42.7%, derived). #1738 restores headroom with one shared per-pass contents memo. Priced components: 1,428/h (42.8%) is the base, for a backmerge whose file list fits one page (≤99 files, because a page of exactly 100 makes `pullFiles` read a second one) with k ≤ 11 policy files; recent backmerges touched 3 to 79 files. Pagination adds 29 requests per pass for a list of up to 30 pages, so the bound is about 1,457/h (662 + (950 + 29 - 184), 45.7% over the window): 115 with 11 files, 116 with 101 files, and 144 at 2,901 to 2,999 files, while at exactly 3,000 files all 30 pages are full, the list is incomplete and the pass refuses before reading policy files. The gated margin (4 lanes x 46) assumes k = 0; each gated lane pays 2k+2 more per attempt when k policy files change (k ≤ 11), up to +24 per lane, so the bound is about 1,553/h (1,457 + 4 x 24 = 1,553, 55.3% over the window). Not priced: gated-lane pagination, +29 requests per lane, which could reach about 1,669/h (1,553 + 4 x 29 = 1,669, 66.9% over the window) and is in #1738's scope. The owner accepted the priced figures on 2026-12-08, and the full model moves to #1738. Main's figure is an upper bound that includes dev-only reads: `devPolicyRefusal` and `supplyChainRefusal` run only for the dev check, so main never pays them; a measured main figure is in #1738's scope. `TestDevAttempt3PolicyFilePassCostIsPinnedForTheSizing` and its backmerge twin build the k = 11 fixture from `devPolicyPaths`, so adding an entry breaks the pin until the sizing is redone. Any further request per pass needs the owner.
+
+Every feedback listing lists the runs of both sources, because only the list shows whether a head has
+retarget runs; GitHub can also list one late. Only the workflow definitions are read once per
+process. These counts come from a head without retarget runs. A title or body edit leaves a skipped
+retarget run, and each one newer than the selected feedback run costs one jobs read in every listing,
+which no row here counts. The post-write
 confirmation listing is gated spend, inside the dev pass after the reserve check, so it is in
-the margin (49 per pass on dev, 50 on the backmerge path; 45 and 46 on main) and not an ungated row: a created-record pass that confirms costs 45 + 2 on dev (41 + 2 on main)
-requests (46 + 2 when it takes the backmerge exception; 42 + 2 on main) and fits. The bound counts one attempt-3 bypass per hour. A pass whose confirmation
-never catches up costs up to 120 on dev (121 with the backmerge ancestry read; at most about 112 and 113 on main, upper bounds that include dev-only reads) on every attempt, ungated at attempt 3 (counted on the fixture), and a lane that lags costs
-that, not 49 (45 on main), in the margin as well. Attempts 1 and 2 of such a pass are gated like any pass;
-under sustained listing lag on a fan-out, each of N heads can spend 120 ungated at attempt 3
-(N x 120, or 121 each on the backmerge path), and N lagging lanes cost 120 (121) each in the margin. That is disclosed here, not counted:
+the margin (45 per pass, 46 on the backmerge path) and not an ungated row: a created-record pass that confirms costs 43 + 2
+requests (44 + 2 when it takes the backmerge exception) and fits. The bound counts one attempt-3 bypass per hour. A pass whose confirmation
+never catches up costs up to 114 on dev (115 with the backmerge ancestry read; at most about 113 and 114 on main, upper bounds that include dev-only reads) on every attempt, ungated at attempt 3 (counted on the fixture), and a lane that lags costs
+that, not 45, in the margin as well. Attempts 1 and 2 of such a pass are gated like any pass;
+under sustained listing lag on a fan-out, each of N heads can spend 114 ungated at attempt 3
+(N x 114, or 115 each on the backmerge path), and N lagging lanes cost 114 (115) each in the margin. That is disclosed here, not counted:
 it needs a sustained GitHub listing outage at the same time. A listing is only needed when the
 pass created its record with a POST (a PATCH in place keeps a lower ID than any later
-revocation), so 49 (50 on the backmerge path) is a ceiling for the normal case, not the usual cost. The
+revocation), so 45 (46 on the backmerge path) is a ceiling for the normal case, not the usual cost. The
 retirement fan-outs of `ci-check-retirement.yml` are not capped and not counted (hourly
 discovery, small). Expected drop frequency (an estimate): ungated spend near the incident
 level while a merge group is in flight. Over the last seven days 25 of 168 hours (15%) had
@@ -1197,7 +1231,7 @@ The revocation sticks. The record carries the title `PR validation revoked`.
   record was completed or absent, or created its pending barrier) can end with a record whose ID
   is above a revocation written between its listing and the creation. After a success write the
   pass therefore lists the head's checks once more (the suite-aware listing and bounded waits every
-  other write confirmation uses, 3 reads, counted in the 49 per pass of the sizing table, 50 on the backmerge path) and acts
+  other write confirmation uses, 3 reads, counted in the 45 per pass of the sizing table, 46 on the backmerge path) and acts
   only on a listing that shows the exact success it wrote as completed; a listing with the right
   ID in another status is not a confirmation. If the listing is absent, older, in another status or
   an error, the pass fails closed: a blocking record is written over the success it cannot
@@ -1401,7 +1435,9 @@ the schedule to hours, so dispatch when it matters:
 
 The final authority reads of an admission (policy verifier, fork vouching, DCO,
 feedback) run at once and are judged in their former order; the final role
-inventory is still read last. None of them is skipped or reused.
+inventory is still read last. None of them is skipped or reused. The feedback run
+lists are read again; only the two feedback workflow definitions (ID, path, name)
+are read once per process, and each listed run is checked against them.
 
 The first pass overlaps its independent reads the same way. Once the policy is
 live, feedback, the role inventory, the main route check and the dev publisher

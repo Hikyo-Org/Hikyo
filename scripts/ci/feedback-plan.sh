@@ -27,9 +27,11 @@ feedback_go_inputs() {
 
 feedback_plan_build() {
 	local path package existing duplicate
-	local remaining_go=()
+	local remaining_go=() sweep_trusted=${feedback_sweep_trusted:-}
+	if [ -z "$sweep_trusted" ] && [ -f internal/isolation/cache_discipline_test.go ]; then sweep_trusted=true; fi
 	web=false client=false workflows=false docs=false all_go=false
-	release_admission=false audit_collector=false docs_impact=false desktop=false mod_tidy=false
+	release_admission=false audit_collector=false docs_impact=false desktop=false mod_tidy=false cache_sweep=false
+	self_config_report=false
 	feedback_go_files=() feedback_go_packages=() shell_files=()
 	while IFS= read -r -d '' path; do
 		case "$path" in
@@ -53,6 +55,9 @@ feedback_plan_build() {
 			desktop/main_darwin.go | desktop/internal/shell/shellroutes.go) docs_impact=true ;;
 		esac
 		case "$path" in
+			docs/reports/self-configuration/* | internal/config/variables.go | scripts/self-config-inventory/* | scripts/ci/check-self-config-report.sh) self_config_report=true ;;
+		esac
+		case "$path" in
 			web/*) web=true ;;
 			clients/ts/* | api/openapi.yaml) client=true; web=true ;;
 			.nvmrc | package.json | pnpm-lock.yaml | pnpm-workspace.yaml) client=true; web=true ;;
@@ -63,6 +68,17 @@ feedback_plan_build() {
 		case "$path" in
 			.github/workflows/*.yml | .github/workflows/*.yaml) workflows=true ;;
 			go.mod | go.sum) all_go=true ;;
+		esac
+		# Invariant 12 sweeps the whole root module, so any Go change selects it, except
+		# in desktop/, a nested module the sweep skips. Whether the sweep exists comes
+		# from the trusted side (feedback_sweep_trusted, set by the driver from the
+		# merge base), so a candidate cannot switch the check off by deleting or
+		# renaming its file. Without the driver, the working directory decides.
+		case "$path" in
+			desktop/*) ;;
+			*.go)
+				if [ "$sweep_trusted" = true ]; then cache_sweep=true; fi
+				;;
 		esac
 		case "$path" in
 			*.go)
@@ -107,14 +123,17 @@ feedback_plan_select() {
 				if [ "$audit_collector" = true ]; then feedback_checks+=(audit-collector); fi
 				if [ "$release_admission" = true ]; then feedback_checks+=(release-admission); fi
 			fi
-			if [ "${#go_files[@]}" -gt 0 ]; then feedback_checks+=(go-format); fi
+			if [ "${#go_files[@]}" -gt 0 ]; then feedback_checks+=(go-format go-imports); fi
 			# First of the module checks, so a stale go.mod or go.sum is named instead of failing to load.
 			if [ "$mod_tidy" = true ] && [ "$scope" != tooling ]; then feedback_checks+=(go-mod-tidy); fi
 			if [ "$all_go" = true ] && [ "$scope" != tooling ]; then feedback_checks+=(go-mod-verify); fi
 			if [ "${#go_packages[@]}" -gt 0 ]; then feedback_checks+=(go-compile); fi
 			if [ "$desktop" = true ] && [ "$scope" != tooling ]; then feedback_checks+=(desktop-compile); fi
+			# Once per PR, in the application lane, scripts/ changes included.
+			if [ "$cache_sweep" = true ] && [ "$scope" != tooling ]; then feedback_checks+=(cache-sweep); fi
 			# After the Go checks, so a compile error is reported before missing docs.
 			if [ "$scope" != tooling ] && [ "$docs_impact" = true ]; then feedback_checks+=(docs-impact); fi
+			if [ "$scope" != tooling ] && [ "$self_config_report" = true ]; then feedback_checks+=(self-config-report); fi
 			if [ "$scope" != application ]; then
 				if [ "${#shell_files[@]}" -gt 0 ]; then feedback_checks+=(shellcheck); fi
 				if [ "$workflows" = true ]; then feedback_checks+=(actionlint); fi
@@ -140,10 +159,11 @@ feedback_check_prerequisites() {
 		audit-collector) feedback_check_needs=(python) ;;
 		docs-impact) feedback_check_needs=() ;;
 		release-admission) feedback_check_needs=(python releaseDependencies) ;;
-		go-format | go-mod-verify | go-compile | go-mod-tidy | desktop-compile) feedback_check_needs=(go) ;;
+		go-format | go-imports | go-mod-verify | go-compile | go-mod-tidy | desktop-compile | cache-sweep) feedback_check_needs=(go) ;;
 		shellcheck) feedback_check_needs=(shellcheck) ;;
 		actionlint) feedback_check_needs=(go shellcheck) ;;
 		docs) feedback_check_needs=(node) ;;
+		self-config-report) feedback_check_needs=(go node) ;;
 		client-typecheck | client-test) feedback_check_needs=(clientDependencies node pnpm jq) ;;
 		web-typecheck | web-lint | web-test) feedback_check_needs=(clientDependencies webDependencies node pnpm jq) ;;
 		*) fail "unknown feedback check: $1" ;;

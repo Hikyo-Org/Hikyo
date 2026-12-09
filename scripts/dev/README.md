@@ -26,7 +26,8 @@ CI loads the module from the immutable feedback tooling checkout, never from
 the source checkout being examined. These plans describe developer feedback;
 the full candidate classifier, queue planner and coverage contract are separate.
 
-The profile checks range whitespace, formatting of changed Go files, compilation
+The profile checks range whitespace, formatting and import grouping
+(`scripts/ci/check-go-imports.sh`) of changed Go files, compilation
 of their owning packages including tests (without running them), pinned
 ShellCheck 0.11.0 for changed shell scripts/hooks, and the repository's pinned
 Actionlint wrapper for workflow changes. Web changes run the package's existing

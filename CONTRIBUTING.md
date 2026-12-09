@@ -281,6 +281,10 @@ needs the pinned Chromium: run `pnpm --dir web run e2e:install` once. Set
 `HIKYO_PREPUSH_STORYBOOK=skip` to skip only that suite for a WIP push; CI still
 runs it, and signature checks cannot be skipped.
 
+The hook checks import grouping of the Go files a push changes
+(`scripts/ci/check-go-imports.sh`, pinned goimports, generated files excluded) in
+a temporary worktree at the pushed commit. It has no skip variable.
+
 The hook also runs `scripts/ci/golangci-lint-new.sh` when a push changes Go code
 (the first run builds the pinned golangci-lint; later runs take well under a
 minute). It applies the rules in `.golangci.yml`, chosen from findings that kept

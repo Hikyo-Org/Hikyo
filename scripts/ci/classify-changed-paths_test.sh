@@ -40,6 +40,13 @@ EOF
 
 expect_plan 'docs-only' '["docs"]' \
 	'docs/site/src/content/docs/docs/getting-started.mdx' 'README.md'
+for report_input in index.html build.mjs server-variable-coverage.json report-data.json; do
+	expect_plan "self-config $report_input" '["docs","generated"]' \
+		"docs/reports/self-configuration/$report_input"
+done
+for report_source in internal/config/variables.go scripts/self-config-inventory/main.go; do
+	expect_selected "self-config source $report_source" generated "$report_source"
+done
 expect_plan 'web-only' '["release-snapshot","web","web-go"]' 'web/src/routes/Values.tsx'
 expect_plan 'core' \
 	'["client","floor-bench","fuzz","generated","headline-guarantee","race","release-snapshot","test","web-go"]' \

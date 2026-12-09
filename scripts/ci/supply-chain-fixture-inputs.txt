@@ -131,6 +131,7 @@ scripts/ci/check-docs-pwa.sh
 scripts/ci/check-fallback-channel-test.sh
 scripts/ci/check-fork-validation.sh
 scripts/ci/check-fork-validation_test.sh
+scripts/ci/check-go-imports.sh
 scripts/ci/check-go-patch.sh
 scripts/ci/check-go-patch_test.sh
 scripts/ci/check-mcp-deployment.sh
@@ -143,6 +144,8 @@ scripts/ci/check-release-binary-reuse_test.sh
 scripts/ci/check-required-jobs.sh
 scripts/ci/check-required-jobs_test.sh
 scripts/ci/check-security-feed-freshness.sh
+scripts/ci/check-self-config-report.sh
+scripts/ci/check-self-config-report_test.sh
 scripts/ci/check-trusted-ci-scripts_test.sh
 scripts/ci/check-unattended-chart_test.sh
 scripts/ci/check-workflow-startup.sh
@@ -310,6 +313,8 @@ scripts/release/render-homebrew-cask.sh
 scripts/release/render-homebrew-cask_test.sh
 scripts/release/render-installer.sh
 scripts/release/render-installer_test.sh
+scripts/release/require-config-rollout-rehearsal.sh
+scripts/release/require-config-rollout-rehearsal_test.sh
 scripts/release/require-green-main.sh
 scripts/release/require-green-main_test.sh
 scripts/release/require-signed-tag.sh

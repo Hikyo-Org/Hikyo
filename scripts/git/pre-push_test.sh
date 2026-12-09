@@ -56,6 +56,13 @@ if [ -f .golangci.yml ]; then cfg=.golangci.yml; echo tree >>"$logs/config.log";
 ! grep -q BADCFG "\$cfg" 2>/dev/null || { echo 'stub: bad config' >&2; exit 1; }
 [ ! -e wip.go ] || { echo 'stub: stray wip.go linted' >&2; exit 1; }
 STUB
+# The import check stub records the commit and files it is given, and fails when
+# one of them holds DIRTY.
+cat >scripts/ci/check-go-imports.sh <<STUB
+#!/bin/sh
+echo "\$(git rev-parse HEAD) \$*" >>"$logs/goimports.log"
+! grep -q DIRTY "\$@" || { echo 'stub: imports differ' >&2; exit 1; }
+STUB
 # The Go test runner stub records its base argument, the commit and work tree it
 # runs in, and fails with the code in gotest-fail.
 cat >scripts/ci/go-affected-test.sh <<STUB
@@ -556,4 +563,29 @@ expect_refused 'go-affected-test.sh as an executable file' gt-runner-mode
 expect_count gotest "$before"
 git switch -q gt
 
-printf 'pre-push fixture: signatures run first; the suite runs once per frontend key and is skipped on stamps, branch deletions, non-frontend pushes and explicit opt-out; dirty, foreign or failing runs refuse; the golangci-lint ratchet runs on Go changes only and honours its own opt-out; the affected Go tests run at the pushed commit and honour theirs\n'
+# 20. The import check gets exactly the changed Go files at the pushed commit,
+# never runs without them, and blocks the push.
+git switch -q -c gi "$base"
+before=$(count goimports)
+commit_change web/a.txt
+(HIKYO_PREPUSH_STORYBOOK=skip && export HIKYO_PREPUSH_STORYBOOK && push gi) || fail 'non-Go push was refused'
+git rm -q internal/x.go
+git commit -q -m 'delete only'
+(HIKYO_PREPUSH_STORYBOOK=skip HIKYO_PREPUSH_GOLANGCI=skip && export HIKYO_PREPUSH_STORYBOOK HIKYO_PREPUSH_GOLANGCI && push gi) || fail 'Go deletion push was refused'
+expect_count goimports "$before"
+git switch -q -c gi-files "$base"
+commit_change 'internal/new file.go'
+expect_ok gi-files
+[ "$(tail -n 1 "$logs/goimports.log")" = "$(git rev-parse gi-files) ./internal/new file.go" ] || fail 'import check did not get the changed files at the pushed commit'
+commit_change ./-dash.go
+expect_ok gi-files
+[ "$(tail -n 1 "$logs/goimports.log")" = "$(git rev-parse gi-files) ./-dash.go ./internal/new file.go" ] || fail 'import check must prefix a dash-leading file name with ./'
+commit_change internal/dirty.go
+echo DIRTY >>internal/dirty.go
+git commit -q -am dirty
+git switch -q go
+# The other opt-outs never skip it.
+if (HIKYO_PREPUSH_GOLANGCI=skip HIKYO_PREPUSH_GOTEST=skip && export HIKYO_PREPUSH_GOLANGCI HIKYO_PREPUSH_GOTEST && push gi-files); then fail 'dirty imports were accepted'; fi
+grep -F 'the Go import check failed' "$out" >/dev/null || fail 'import refusal message missing'
+
+printf 'pre-push fixture: signatures run first; the suite runs once per frontend key and is skipped on stamps, branch deletions, non-frontend pushes and explicit opt-out; dirty, foreign or failing runs refuse; the golangci-lint ratchet runs on Go changes only and honours its own opt-out; the affected Go tests run at the pushed commit and honour theirs; the Go import check runs on changed Go files at the pushed commit\n'
