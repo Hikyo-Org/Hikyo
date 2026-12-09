@@ -433,7 +433,8 @@ go vet -p 2 ./...
 ```
 
 Expected: both-engine producer checks pass; the supported-reader consumer reports
-NOTRUN without #1035, and passes on the pinned combined source. Keep app recovery
+NOTRUN without #1035, and passes on the pinned combined source. Now that #1035
+has landed, a missing instance audit route fails the test instead. Keep app recovery
 separate from other PostgreSQL test packages, as the canonical CI helper does.
 
 

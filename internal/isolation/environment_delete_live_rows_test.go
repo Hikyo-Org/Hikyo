@@ -189,30 +189,6 @@ func runEnvironmentDeleteCertificates(t *testing.T, db *store.DB) {
 	}
 }
 
-func TestEnvironmentDeleteAdapterTargets(t *testing.T) {
-	forEngines(t, runEnvironmentDeleteAdapterTargets)
-}
-
-func runEnvironmentDeleteAdapterTargets(t *testing.T, db *store.DB) {
-	f := seedDefinitionsProject(t, db, "adapter", true)
-	project := string(f.project)
-	envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
-	execRaw(t, db, `INSERT INTO adapters (id,org_id,project_id,provider,origin,authority_principal_id,state,created_at) VALUES ('adp_`+project+`','org_a','`+project+`','forgejo','https://git.example','usr_alice','active',`+ts+`)`)
-	execRaw(t, db, `INSERT INTO adapter_targets (id,org_id,project_id,environment_id,adapter_id,destination_kind,destination_owner,destination_name,destination_id,name_prefix,generation,state,sync_status,created_at) VALUES ('tgt_`+project+`','org_a','`+project+`','`+f.env+`','adp_`+project+`','repository','acme','app',42,'',1,'tombstoned','never',`+ts+`)`)
-
-	// A tombstoned target still refuses, by name.
-	err := envs.Delete(t.Context(), service.LocalPrincipal(alice), f.envScope())
-	if !errors.Is(err, service.ErrEnvironmentHasAdapterTargets) || !errors.Is(err, domain.ErrConflict) || !strings.Contains(safeError(err), "tgt_"+project) {
-		t.Fatalf("delete with a tombstoned adapter target = %v (%q)", err, safeError(err))
-	}
-	if got := count(t, db, "environments", f); got != 1 {
-		t.Fatalf("environments after the refusal = %d", got)
-	}
-	if got := count(t, db, "adapter_targets", f); got != 1 {
-		t.Fatalf("adapter targets after the refusal = %d", got)
-	}
-}
-
 // A configure fence is committed before its target row, with no foreign key to
 // it, so a failed environment setup leaves a fence with no target. It still
 // refuses by name rather than hitting the raw foreign-key conflict.
@@ -364,7 +340,7 @@ func TestEnvironmentDeleteReportsEveryBlockingKind(t *testing.T) {
 		if !strings.Contains(detail, "live SSH CA") {
 			t.Errorf("combined refusal %q lacks the SSH CA kind", detail)
 		}
-		for _, want := range []error{service.ErrEnvironmentHasLiveLease, service.ErrEnvironmentHasLiveCertificate, service.ErrEnvironmentHasAdapterTargets, store.ErrSSHLiveCA} {
+		for _, want := range []error{domain.ErrConflict, service.ErrEnvironmentHasLiveLease, service.ErrEnvironmentHasLiveCertificate, service.ErrEnvironmentHasAdapterTargets, store.ErrSSHLiveCA} {
 			if !errors.Is(err, want) {
 				t.Fatalf("combined refusal %v does not match %v", err, want)
 			}
@@ -376,6 +352,12 @@ func TestEnvironmentDeleteReportsEveryBlockingKind(t *testing.T) {
 		}
 		if got := count(t, db, "pki_certificates", f); got != 8 {
 			t.Errorf("certificates after the combined refusal = %d, want 8 (terminal purge rolled back)", got)
+		}
+		// The refusal deletes neither the environment nor its tombstoned adapter target.
+		for _, table := range []string{"environments", "adapter_targets"} {
+			if got := count(t, db, table, f); got != 1 {
+				t.Errorf("%s after the combined refusal = %d, want 1", table, got)
+			}
 		}
 	})
 }

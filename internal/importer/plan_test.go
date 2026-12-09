@@ -512,11 +512,6 @@ func TestPostTransformCollisionIsAHardError(t *testing.T) {
 	}
 }
 
-func TestUnmappableNameStopsTheRun(t *testing.T) {
-	_, err := planFrom(t, "k8s-unmappable.yaml", state(), nil)
-	wantCode(t, err, CodeUnmappableName)
-}
-
 // TestRefusalsNameEveryOffenderNotJustTheFirst: "refusal is per key, not per
 // import" is only true if the message names every offending key. A refusal that
 // stops at the first turns one edit into N runs.
@@ -1022,9 +1017,8 @@ func TestPlaintextWarningForLiveModeNamesOnlyAuthoredValues(t *testing.T) {
 // refusal points at the template's `renames`, so the template had better be
 // able to resolve one. This pins that promise.
 func TestTemplateManualRenameIsTheHardStopEscapeHatch(t *testing.T) {
-	if _, err := planFrom(t, "k8s-unmappable.yaml", state(), nil); err == nil {
-		t.Fatal("flag mode accepted an unmappable name")
-	}
+	_, err := planFrom(t, "k8s-unmappable.yaml", state(), nil)
+	wantCode(t, err, CodeUnmappableName)
 
 	tmpl := &Template{Renames: []Rename{{From: "has space", To: "HAS_SPACE", Transform: TransformManual}}}
 	plan, err := planFrom(t, "k8s-unmappable.yaml", state(), tmpl)

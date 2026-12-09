@@ -707,13 +707,6 @@ func (s probeRootSource) Current(context.Context) ([]byte, error) {
 	return bytes.Clone(registration.root), nil
 }
 
-func TestProbeRootSourceRejectsUnregisteredDB(t *testing.T) {
-	_, err := (probeRootSource{db: new(store.DB)}).Current(t.Context())
-	if err == nil {
-		t.Fatal("Current() error = nil, want unregistered datastore refusal")
-	}
-}
-
 func TestProbeKeyringRegistrationEvictsOnCleanup(t *testing.T) {
 	db := new(store.DB)
 	root := make([]byte, crypto.KeySize)

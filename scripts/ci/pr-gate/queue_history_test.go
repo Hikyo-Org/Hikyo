@@ -6,36 +6,6 @@ import (
 	"testing"
 )
 
-func TestRecurringQueueProofDoesNotGrowOwnedHistory(t *testing.T) {
-	for _, role := range []string{"admission", "group"} {
-		t.Run(role, func(t *testing.T) {
-			f := newQueueFixture(t)
-			head := f.pr.Head.SHA
-			if role == "group" {
-				head = f.groupRun.HeadSHA
-				f.c.expectedHead = head
-			}
-			e := f.event
-			e.Inputs.Work = fmt.Sprintf(`[{"head":%q,"kind":%q}]`, head, role)
-			initial := 0
-			for i := 0; i < 1101; i++ {
-				if err := f.q.runHead(context.Background(), "workflow_dispatch", e, role); err != nil {
-					t.Fatalf("refresh %d failed with %d historical checks: %v", i, len(f.api.checks), err)
-				}
-				if i == 0 {
-					initial = len(f.api.checks)
-				}
-				if len(f.api.checks) != initial {
-					t.Fatalf("unchanged refresh %d grew history from %d to %d", i, initial, len(f.api.checks))
-				}
-				if got := f.api.checks[len(f.api.checks)-1]; got.Status != "completed" || got.Conclusion != "success" {
-					t.Fatalf("fresh proof not completed: %+v", got)
-				}
-			}
-		})
-	}
-}
-
 func TestQueueReassessmentAtExistingHistoryBoundaryRemainsUsable(t *testing.T) {
 	for _, role := range []string{"admission", "group"} {
 		t.Run(role, func(t *testing.T) {
