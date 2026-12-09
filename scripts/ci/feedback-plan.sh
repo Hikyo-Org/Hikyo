@@ -30,6 +30,7 @@ feedback_plan_build() {
 	local remaining_go=()
 	web=false client=false workflows=false docs=false all_go=false
 	release_admission=false audit_collector=false docs_impact=false desktop=false mod_tidy=false cache_sweep=false
+	self_config_report=false
 	feedback_go_files=() feedback_go_packages=() shell_files=()
 	while IFS= read -r -d '' path; do
 		case "$path" in
@@ -51,6 +52,9 @@ feedback_plan_build() {
 		case "$path" in
 			internal/cli/testdata/help.txt | api/openapi.yaml | internal/config/variables.go) docs_impact=true ;;
 			desktop/main_darwin.go | desktop/internal/shell/shellroutes.go) docs_impact=true ;;
+		esac
+		case "$path" in
+			docs/reports/self-configuration/* | internal/config/variables.go | scripts/self-config-inventory/* | scripts/ci/check-self-config-report.sh) self_config_report=true ;;
 		esac
 		case "$path" in
 			web/*) web=true ;;
@@ -122,6 +126,7 @@ feedback_plan_select() {
 			if [ "$cache_sweep" = true ] && [ "$scope" != tooling ]; then feedback_checks+=(cache-sweep); fi
 			# After the Go checks, so a compile error is reported before missing docs.
 			if [ "$scope" != tooling ] && [ "$docs_impact" = true ]; then feedback_checks+=(docs-impact); fi
+			if [ "$scope" != tooling ] && [ "$self_config_report" = true ]; then feedback_checks+=(self-config-report); fi
 			if [ "$scope" != application ]; then
 				if [ "${#shell_files[@]}" -gt 0 ]; then feedback_checks+=(shellcheck); fi
 				if [ "$workflows" = true ]; then feedback_checks+=(actionlint); fi
@@ -151,6 +156,7 @@ feedback_check_prerequisites() {
 		shellcheck) feedback_check_needs=(shellcheck) ;;
 		actionlint) feedback_check_needs=(go shellcheck) ;;
 		docs) feedback_check_needs=(node) ;;
+		self-config-report) feedback_check_needs=(go node) ;;
 		client-typecheck | client-test) feedback_check_needs=(clientDependencies node pnpm jq) ;;
 		web-typecheck | web-lint | web-test) feedback_check_needs=(clientDependencies webDependencies node pnpm jq) ;;
 		*) fail "unknown feedback check: $1" ;;

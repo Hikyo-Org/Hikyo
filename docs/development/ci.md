@@ -585,6 +585,15 @@ The `docs-impact` check also covers the desktop shell: a change to
 `docs/spec/desktop-shell-protocol.md` or `desktop/README.md`, or the same opt-out
 trailer. User docs under `docs/site/src/content/docs/` also satisfy it.
 
+`scripts/ci/check-self-config-report.sh` regenerates the self-configuration
+inventory and report and fails when `build.mjs` throws (a server input without a
+row in `server-variable-coverage.json`), when a committed output is stale, or when
+the report directory has untracked files. It runs as the `self-config-report`
+feedback check (Go lane, application scope, applying once it is on the PR's base
+branch) and as a `preflight` step of `ci.yml` under the `generated` plan key.
+Feedback selects nothing on a `main` to `dev` backmerge, so a backmerge that
+brings dev-only server inputs without rows turns `ci-dev` red after it merges.
+
 ### Desktop shell (macOS)
 
 `desktop/` is a nested Go module (the Wails shell, #1215). Wails, cgo and WebKit

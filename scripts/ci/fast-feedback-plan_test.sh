@@ -52,7 +52,7 @@ plan() {
 		"release-admission": ["python", "releaseDependencies"],
 		"go-format": ["go"], "go-mod-verify": ["go"], "go-mod-tidy": ["go"], "go-compile": ["go"], "desktop-compile": ["go"], "cache-sweep": ["go"],
 		"shellcheck": ["shellcheck"], "actionlint": ["go", "shellcheck"],
-		"docs": ["node"],
+		"docs": ["node"], "self-config-report": ["go", "node"],
 		"client-typecheck": ["clientDependencies", "node", "pnpm", "jq"],
 		"client-test": ["clientDependencies", "node", "pnpm", "jq"],
 		"web-typecheck": ["clientDependencies", "webDependencies", "node", "pnpm", "jq"],
@@ -77,6 +77,10 @@ plan tooling go.mod
 expect '.go and .lanes.tooling.checks == [] and (.lanes.go.checks | map(.id)) == ["go-mod-tidy", "go-mod-verify"]'
 plan all .github/workflows/check.yml
 expect '.workflows and (.lanes.tooling.checks | map(.id)) == ["actionlint"] and .lanes.tooling.prerequisites.go and .lanes.tooling.prerequisites.shellcheck and (.lanes.go.prerequisites.go | not)'
+for report_input in docs/reports/self-configuration/build.mjs internal/config/variables.go scripts/self-config-inventory/main.go; do
+	plan all "$report_input"
+	expect '(.lanes.go.checks | map(.id) | index("self-config-report")) != null and .lanes.go.prerequisites.node'
+done
 plan all CONTRIBUTING.md
 expect '.docs and (.lanes.tooling.checks | map(.id)) == ["docs"] and .lanes.tooling.prerequisites.node and (.lanes.tooling.prerequisites.pnpm | not)'
 plan all web/file.ts
@@ -84,7 +88,7 @@ expect '.web and (.client | not) and (.lanes.frontend.checks | map(.id)) == ["we
 plan all internal/cli/testdata/help.txt
 expect '(.lanes.go.checks | map(.id)) == ["docs-impact"] and .docs and (.lanes.tooling.checks | map(.id)) == ["docs"] and .lanes.go.prerequisites.go == false'
 plan all internal/config/variables.go
-expect '(.lanes.go.checks | map(.id)) == ["go-format", "go-compile", "docs-impact"]'
+expect '(.lanes.go.checks | map(.id)) == ["go-format", "go-compile", "docs-impact", "self-config-report"]'
 plan tooling internal/cli/testdata/help.txt scripts/owner.go
 expect '(.lanes.go.checks | map(.id)) == ["docs-impact"] and (.lanes.tooling.checks | map(.id)) == ["go-format", "go-compile", "docs"]'
 plan all api/openapi.yaml

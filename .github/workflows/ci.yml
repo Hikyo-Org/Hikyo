@@ -706,6 +706,13 @@ jobs:
           git diff --exit-code -- internal/store/sqlitegen internal/store/pggen api/apigen internal/scanning/rules_gen.go internal/authz/forwarders_gen.go internal/authz/wire_registry_gen.go
           # git diff misses newly generated untracked files
           test -z "$(git status --porcelain --untracked-files=all -- internal/store/sqlitegen internal/store/pggen api/apigen internal/scanning/rules_gen.go internal/authz/forwarders_gen.go internal/authz/wire_registry_gen.go)"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: ${{ !cancelled() && fromJSON(needs.changes.outputs.plan).generated }}
+        with:
+          node-version-file: .nvmrc
+      - name: Self-configuration report is fresh
+        if: ${{ !cancelled() && fromJSON(needs.changes.outputs.plan).generated }}
+        run: ./scripts/ci/check-self-config-report.sh
       - name: Operator CRDs and deepcopy are fresh
         if: ${{ !cancelled() && fromJSON(needs.changes.outputs.plan).generated }}
         run: |

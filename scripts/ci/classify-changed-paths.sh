@@ -109,6 +109,10 @@ else
 		release/repository/fallback-channel-test.json)
 			select_class release-policy
 			;;
+		# The preflight freshness check rebuilds this report (#1692).
+		docs/reports/self-configuration/*)
+			select_class self-config-report
+			;;
 		docs/* | README.md | CONTRIBUTING.md | GOVERNANCE.md | SECURITY.md | SUPPORT.md | TRADEMARK.md)
 			select_class docs
 			;;

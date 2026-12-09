@@ -88,6 +88,7 @@
       "release-snapshot",
       "supply-chain-checks"
     ],
+    "self-config-report": ["docs", "generated"],
     "web": ["release-snapshot", "web", "web-go"]
   },
   "jobs": {

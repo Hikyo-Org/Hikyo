@@ -194,6 +194,7 @@ execute_check() {
 	case "$1" in
 		audit-collector) run python3 -I -B -m unittest discover -s scripts/ops/audit-collector -p 'test_*.py' ;;
 		docs-impact) run sh "$feedback_tooling_dir/check-docs-impact.sh" "$comparison" "$head" "$work/changed" ;;
+		self-config-report) run sh "$feedback_tooling_dir/check-self-config-report.sh" ;;
 		release-admission) run python3 -B scripts/ci/release-admission/run_checks.py --unit ;;
 		go-format)
 			gofmt="$(go env GOROOT)/bin/gofmt"
