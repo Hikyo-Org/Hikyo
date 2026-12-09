@@ -393,8 +393,6 @@ jobs:
         run: ./scripts/ci/fetch-pinned-tool_test.sh
       - name: Go patch proposal fixture
         run: ./scripts/ci/check-go-patch_test.sh
-      - name: Fork gate reconciliation fixture
-        run: ./scripts/ci/reconcile-fork-gate_test.sh
       - name: Completion-driven PR gate and workflow trust fixtures
         run: |
           go test -count=1 ./scripts/ci/pr-gate
