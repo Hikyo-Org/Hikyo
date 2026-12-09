@@ -607,7 +607,9 @@ func parseRaceInvocation(file, module string) (raceInvocation, error) {
 		}
 	}
 	if importPath == "" {
-		return raceInvocation{}, fmt.Errorf("%s has no test events", file)
+		// An invocation cancelled before go test printed anything did no
+		// work; it is unfinished, so race-weights refuses it.
+		return invocation, nil
 	}
 	switch relative, ok := strings.CutPrefix(importPath, module+"/"); {
 	case importPath == module:
@@ -625,7 +627,8 @@ func parseRaceInvocation(file, module string) (raceInvocation, error) {
 	if !invocation.finished {
 		invocation.packageSeconds = last.Sub(first).Seconds()
 	}
-	// Paused (parallel) targets keep the tables' four-wide allowance.
+	// Paused (parallel) targets keep the tables' four-wide allowance; the
+	// quarter is taken before race-weights drops targets of one second or less.
 	for name := range paused {
 		invocation.targets[name] /= 4
 	}
@@ -637,12 +640,12 @@ func checkRaceTimings(invocations []raceInvocation) error {
 	for _, invocation := range invocations {
 		untimed, slow := 0.0, map[string]float64{}
 		if weights, split := raceTargetSeconds[invocation.pkg]; split {
+			// The planner already weighs an unlisted target at one second, so
+			// only the time beyond that is untimed.
 			for name, seconds := range invocation.targets {
-				if _, ok := weights[name]; !ok {
-					untimed += seconds
-					if seconds > 1 {
-						slow[name] = seconds
-					}
+				if _, ok := weights[name]; !ok && seconds > 1 {
+					untimed += seconds - 1
+					slow[name] = seconds
 				}
 			}
 		} else if _, ok := racePackageSeconds[invocation.pkg]; !ok && !raceExcluded[invocation.pkg] {
@@ -661,7 +664,7 @@ func checkRaceTimings(invocations []raceInvocation) error {
 		return nil
 	}
 	return fmt.Errorf("race work the planner weighs at one second each exceeds %.0fs per invocation:\n  %s\n"+
-		"Download this run's race-timings-* artifacts (all race shards must have passed) and regenerate the weights:\n"+
+		"Regenerate the weights from the race-timings-* artifacts of a run whose race invocations all passed (this check may be red):\n"+
 		"  go run ./scripts/ci/analysis-shards-go race-weights --root . --timings DIR --source 'ci-dev run ID on dev SHA (DATE)'",
 		raceUntimedLimitSeconds, strings.Join(problems, "\n  "))
 }
@@ -681,7 +684,13 @@ func regenerateRaceWeights(root, timings string) (map[string]float64, map[string
 		targets[pkg] = make(map[string]float64, len(weights))
 		maps.Copy(targets[pkg], weights)
 	}
+	shards := map[int]bool{}
 	for _, invocation := range invocations {
+		index, err := raceShardIndex(timings, invocation.file)
+		if err != nil {
+			return nil, nil, err
+		}
+		shards[index] = true
 		wall, err := os.ReadFile(strings.TrimSuffix(invocation.file, ".json") + ".wall.json")
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s has no wall record, so its invocation did not finish: %w", invocation.file, err)
@@ -706,11 +715,27 @@ func regenerateRaceWeights(root, timings string) (map[string]float64, map[string
 			}
 		}
 	}
+	for index := range len(shards) {
+		if !shards[index] {
+			return nil, nil, fmt.Errorf("%s lacks race-timings-%d; download every race shard's timings", timings, index)
+		}
+	}
 	packages := maps.Clone(racePackageSeconds)
 	for pkg, seconds := range observed {
 		packages[pkg] = roundWeight(seconds)
 	}
 	return packages, targets, nil
+}
+
+// raceShardIndex reads N from the race-timings-N artifact directory holding file.
+func raceShardIndex(timings, file string) (int, error) {
+	dir := filepath.Dir(file)
+	digits, ok := strings.CutPrefix(filepath.Base(dir), "race-timings-")
+	index, err := strconv.Atoi(digits)
+	if !ok || err != nil || index < 0 || filepath.Dir(dir) != filepath.Clean(timings) {
+		return 0, fmt.Errorf("%s is not in a race-timings-N directory directly under %s", file, timings)
+	}
+	return index, nil
 }
 
 func roundWeight(seconds float64) float64 {

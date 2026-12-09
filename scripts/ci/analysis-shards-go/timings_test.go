@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -41,6 +43,17 @@ func writeTimings(t *testing.T, dir, name, stream string, exitCode int, wall boo
 	}
 }
 
+// weightedAppTargets returns n targets the compiled tables weigh, so fixtures
+// do not depend on particular test names surviving a regeneration.
+func weightedAppTargets(t *testing.T, n int) []string {
+	t.Helper()
+	names := slices.Sorted(maps.Keys(raceTargetSeconds["internal/app"]))
+	if len(names) < n {
+		t.Fatalf("internal/app weighs %d targets, want at least %d", len(names), n)
+	}
+	return names[:n]
+}
+
 func checkTimings(dir string) (string, error) {
 	var output bytes.Buffer
 	err := run([]string{"check-race-timings", "--root", "../../..", "--timings", dir}, &output)
@@ -51,9 +64,10 @@ func checkTimings(dir string) (string, error) {
 // events or a wall record. The check must still see the untimed target.
 func TestCheckRaceTimingsFailsOnAnUntimedTargetInACancelledStream(t *testing.T) {
 	dir := t.TempDir()
+	weighted := weightedAppTargets(t, 1)[0]
 	stream := timingEvent(0, "start", "internal/app", "", 0) +
-		timingEvent(0, "run", "internal/app", "TestActualDefaultDevCLIStartsAndRestarts", 0) +
-		timingEvent(300*time.Second, "pass", "internal/app", "TestActualDefaultDevCLIStartsAndRestarts", 300) +
+		timingEvent(0, "run", "internal/app", weighted, 0) +
+		timingEvent(300*time.Second, "pass", "internal/app", weighted, 300) +
 		timingEvent(300*time.Second, "run", "internal/app", "TestFixtureUntimedSlowTarget", 0) +
 		timingEvent(700*time.Second, "output", "internal/app", "TestFixtureUntimedSlowTarget", 0) +
 		`{"Time":"2026-12-08T10:11:4` // killed mid-write
@@ -62,7 +76,7 @@ func TestCheckRaceTimingsFailsOnAnUntimedTargetInACancelledStream(t *testing.T) 
 	if err == nil || !strings.Contains(err.Error(), "TestFixtureUntimedSlowTarget") || !strings.Contains(err.Error(), "race-weights") {
 		t.Fatalf("an untimed 400 s target in a cancelled stream must fail with the regenerate command, got %v", err)
 	}
-	if strings.Contains(err.Error(), "TestActualDefaultDevCLIStartsAndRestarts") {
+	if strings.Contains(err.Error(), weighted) {
 		t.Fatalf("a weighted target is not untimed: %v", err)
 	}
 }
@@ -79,11 +93,12 @@ func TestCheckRaceTimingsFailsOnAnUntimedWholePackage(t *testing.T) {
 
 func TestCheckRaceTimingsAcceptsSmallUntimedWork(t *testing.T) {
 	dir := t.TempDir()
+	weighted := weightedAppTargets(t, 1)[0]
 	app := timingEvent(0, "start", "internal/app", "", 0) +
 		timingEvent(0, "run", "internal/app", "TestFixtureUntimedQuickTarget", 0) +
 		timingEvent(30*time.Second, "pass", "internal/app", "TestFixtureUntimedQuickTarget", 30) +
-		timingEvent(0, "run", "internal/app", "TestActualDefaultDevCLIStartsAndRestarts", 0) +
-		timingEvent(900*time.Second, "pass", "internal/app", "TestActualDefaultDevCLIStartsAndRestarts", 900) +
+		timingEvent(0, "run", "internal/app", weighted, 0) +
+		timingEvent(900*time.Second, "pass", "internal/app", weighted, 900) +
 		timingEvent(900*time.Second, "pass", "internal/app", "", 930)
 	writeTimings(t, filepath.Join(dir, "race-timings-0"), "invocation.app", app, 0, true)
 	whole := timingEvent(0, "start", "internal/fixtureonly", "", 0) +
@@ -115,8 +130,13 @@ func TestRaceWeightsMergesObservations(t *testing.T) {
 		timingEvent(230*time.Second, "pass", "internal/app", "TestFixtureTiny", 0.5) +
 		timingEvent(230*time.Second, "pass", "internal/app", "", 100)
 	writeTimings(t, filepath.Join(dir, "race-timings-0"), "invocation.a", first, 0, true)
-	second := timingEvent(0, "run", "internal/app", "TestActualDefaultDevCLIStartsAndRestarts", 0) +
-		timingEvent(42*time.Second, "pass", "internal/app", "TestActualDefaultDevCLIStartsAndRestarts", 42) +
+	names := weightedAppTargets(t, 2)
+	remeasured, unobserved := names[0], names[1]
+	if raceTargetSeconds["internal/app"][remeasured] == 42 {
+		t.Fatalf("pick a re-measured value other than %s's compiled weight", remeasured)
+	}
+	second := timingEvent(0, "run", "internal/app", remeasured, 0) +
+		timingEvent(42*time.Second, "pass", "internal/app", remeasured, 42) +
 		timingEvent(42*time.Second, "pass", "internal/app", "", 200)
 	writeTimings(t, filepath.Join(dir, "race-timings-1"), "invocation.b", second, 0, true)
 	whole := timingEvent(0, "start", "internal/buildcompat", "", 0) +
@@ -130,12 +150,19 @@ func TestRaceWeightsMergesObservations(t *testing.T) {
 	if packages["internal/app"] != 300 || packages["internal/buildcompat"] != 3.5 {
 		t.Fatalf("package totals must sum across shards: app %v, buildcompat %v", packages["internal/app"], packages["internal/buildcompat"])
 	}
-	if packages["api"] != racePackageSeconds["api"] {
+	unobservedPackage := ""
+	for _, pkg := range slices.Sorted(maps.Keys(racePackageSeconds)) {
+		if pkg != "internal/app" && pkg != "internal/buildcompat" {
+			unobservedPackage = pkg
+			break
+		}
+	}
+	if unobservedPackage == "" || packages[unobservedPackage] != racePackageSeconds[unobservedPackage] {
 		t.Fatal("an unobserved package keeps its prior estimate")
 	}
 	app := targets["internal/app"]
-	if app["TestFixtureNew"] != 150 || app["TestFixtureParallel"] != 20 || app["TestActualDefaultDevCLIStartsAndRestarts"] != 42 {
-		t.Fatalf("observed targets: new %v, paused %v, re-measured %v", app["TestFixtureNew"], app["TestFixtureParallel"], app["TestActualDefaultDevCLIStartsAndRestarts"])
+	if app["TestFixtureNew"] != 150 || app["TestFixtureParallel"] != 20 || app[remeasured] != 42 {
+		t.Fatalf("observed targets: new %v, paused %v, re-measured %v", app["TestFixtureNew"], app["TestFixtureParallel"], app[remeasured])
 	}
 	if _, ok := app["TestFixtureTiny"]; ok {
 		t.Fatal("targets of one second or less stay on the fallback")
@@ -143,10 +170,10 @@ func TestRaceWeightsMergesObservations(t *testing.T) {
 	if _, ok := app["TestFixtureNew/sub"]; ok {
 		t.Fatal("subtests are not targets")
 	}
-	if app["TestAdminAuthResourceOwnership"] != raceTargetSeconds["internal/app"]["TestAdminAuthResourceOwnership"] {
+	if app[unobserved] != raceTargetSeconds["internal/app"][unobserved] {
 		t.Fatal("an unobserved target keeps its prior weight")
 	}
-	if raceTargetSeconds["internal/app"]["TestActualDefaultDevCLIStartsAndRestarts"] == 42 {
+	if raceTargetSeconds["internal/app"][remeasured] == 42 {
 		t.Fatal("regeneration must not mutate the compiled tables")
 	}
 }
@@ -154,10 +181,20 @@ func TestRaceWeightsMergesObservations(t *testing.T) {
 func TestRaceWeightsRefusesIncompleteRuns(t *testing.T) {
 	stream := timingEvent(0, "start", "internal/buildcompat", "", 0) +
 		timingEvent(3*time.Second, "pass", "internal/buildcompat", "", 3)
+	shard := func(dir string, index int) string { return filepath.Join(dir, fmt.Sprintf("race-timings-%d", index)) }
 	for name, write := range map[string]func(dir string){
-		"failed invocation": func(dir string) { writeTimings(t, dir, "invocation.a", stream, 1, true) },
-		"missing wall":      func(dir string) { writeTimings(t, dir, "invocation.a", stream, 0, false) },
+		"failed invocation": func(dir string) { writeTimings(t, shard(dir, 0), "invocation.a", stream, 1, true) },
+		"missing wall":      func(dir string) { writeTimings(t, shard(dir, 0), "invocation.a", stream, 0, false) },
 		"no timings":        func(string) {},
+		"empty stream": func(dir string) {
+			writeTimings(t, shard(dir, 0), "invocation.a", stream, 0, true)
+			writeTimings(t, shard(dir, 0), "invocation.b", "", 0, true)
+		},
+		"missing shard": func(dir string) {
+			writeTimings(t, shard(dir, 0), "invocation.a", stream, 0, true)
+			writeTimings(t, shard(dir, 2), "invocation.b", stream, 0, true)
+		},
+		"outside a shard directory": func(dir string) { writeTimings(t, dir, "invocation.a", stream, 0, true) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -182,5 +219,72 @@ func TestRaceWeightsRenderMatchesTheCommittedPlanner(t *testing.T) {
 	}
 	if !bytes.Equal(rendered, source) {
 		t.Fatal("main.go's weight tables differ from race-weights output; regenerate them with race-weights")
+	}
+}
+
+// An invocation cancelled before go test printed anything did no work and
+// must not hide the untimed work of the invocation the timeout cut off.
+func TestCheckRaceTimingsSkipsAnEmptyStream(t *testing.T) {
+	dir := t.TempDir()
+	writeTimings(t, dir, "invocation.empty", "", 0, false)
+	slow := timingEvent(0, "run", "internal/app", "TestFixtureUntimedSlowTarget", 0) +
+		timingEvent(400*time.Second, "output", "internal/app", "TestFixtureUntimedSlowTarget", 0)
+	writeTimings(t, dir, "invocation.slow", slow, 0, false)
+	if _, err := checkTimings(dir); err == nil || !strings.Contains(err.Error(), "TestFixtureUntimedSlowTarget") {
+		t.Fatalf("an empty stream must not stop the check, got %v", err)
+	}
+}
+
+// go test -json also emits build output without a Package, and blank lines
+// are harmless.
+func TestCheckRaceTimingsIgnoresBuildOutputAndBlankLines(t *testing.T) {
+	dir := t.TempDir()
+	stream := `{"ImportPath":"x","Action":"build-output","Output":"# x\n"}` + "\n\n" +
+		timingEvent(0, "start", "internal/fixtureonly", "", 0) +
+		timingEvent(5*time.Second, "pass", "internal/fixtureonly", "", 5)
+	writeTimings(t, dir, "invocation.a", stream, 0, true)
+	if _, err := checkTimings(dir); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCheckRaceTimingsRefusesAStreamWithTwoPackages(t *testing.T) {
+	dir := t.TempDir()
+	stream := timingEvent(0, "start", "internal/fixtureonly", "", 0) +
+		timingEvent(0, "start", "internal/fixtureother", "", 0)
+	writeTimings(t, dir, "invocation.a", stream, 0, true)
+	if _, err := checkTimings(dir); err == nil || !strings.Contains(err.Error(), "one package") {
+		t.Fatalf("a stream holding two packages must be refused, got %v", err)
+	}
+}
+
+// A paused target cut off by the timeout is quartered like a finished one:
+// 400 s of a parallel target is 100 s of planner weight.
+func TestCheckRaceTimingsQuartersAPausedTargetCutOff(t *testing.T) {
+	dir := t.TempDir()
+	stream := timingEvent(0, "run", "internal/app", "TestFixtureUntimedParallel", 0) +
+		timingEvent(0, "pause", "internal/app", "TestFixtureUntimedParallel", 0) +
+		timingEvent(0, "cont", "internal/app", "TestFixtureUntimedParallel", 0) +
+		timingEvent(400*time.Second, "output", "internal/app", "TestFixtureUntimedParallel", 0)
+	writeTimings(t, dir, "invocation.a", stream, 0, false)
+	if _, err := checkTimings(dir); err == nil || !strings.Contains(err.Error(), "TestFixtureUntimedParallel 100s") {
+		t.Fatalf("a cut-off paused target must count a quarter of its run, got %v", err)
+	}
+}
+
+// The planner already gives an unlisted target one second, so 70 targets of
+// 1.5 s are 35 s of untimed work, not 105 s.
+func TestCheckRaceTimingsCountsOnlyTimeBeyondTheFallback(t *testing.T) {
+	dir := t.TempDir()
+	var stream strings.Builder
+	for index := range 70 {
+		name := fmt.Sprintf("TestFixtureUntimedShort%d", index)
+		stream.WriteString(timingEvent(0, "run", "internal/app", name, 0))
+		stream.WriteString(timingEvent(1500*time.Millisecond, "pass", "internal/app", name, 1.5))
+	}
+	stream.WriteString(timingEvent(105*time.Second, "pass", "internal/app", "", 105))
+	writeTimings(t, dir, "invocation.a", stream.String(), 0, true)
+	if _, err := checkTimings(dir); err != nil {
+		t.Fatalf("the fallback second of each target is weighed: %v", err)
 	}
 }
