@@ -66,7 +66,10 @@ type goNode struct {
 	helperRefs map[string][]string
 	value      bool
 	reader     bool
-	method     bool
+	// execer: it execs something itself, or hands arguments to a package-level function that does
+	// (gateCommand), so a script name among its literals may be run.
+	execer bool
+	method bool
 }
 
 type goExec struct {
@@ -351,6 +354,20 @@ func parseGoPackage(r supplyChainRepo, dir string) (*goPackage, error) {
 			}
 			if ok && !n.reader {
 				n.reader, changed = true, true
+			}
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, n := range pkg.all {
+			ok := len(n.execs) > 0
+			for name := range n.helperLits {
+				for _, h := range pkg.callees(name) {
+					ok = ok || h.execer
+				}
+			}
+			if ok && !n.execer {
+				n.execer, changed = true, true
 			}
 		}
 	}

@@ -86,12 +86,17 @@ var supplyChainSampleSources = map[string]bool{
 	"scripts/release/stable-ceremony_test.sh": true,
 }
 
-// check-cache-policy_test.sh only greps verify-docs.sh and the job runs it nowhere, so the files
-// its own steps run and read are not inputs. It stays an input itself. install-corepack.sh was
-// here too, but k8s-e2e.sh (a derived input) runs it, so what it reads is an input again.
-// TestSupplyChainExemptionsHoldStructurally scans every derived code input for how it names it.
+// A text-only file is an input itself (a fixture greps it, a classifier sample or a Go test names or
+// reads it) but the job runs it nowhere, so what it reads is not an input. check-cache-policy_test.sh
+// only greps verify-docs.sh; classify-changed-paths_test.sh names k8s-e2e.sh as a sample path and
+// pnpm_cache_workflow_test.go compares install-corepack.sh as text. One rule proves each:
+// supplyChainRunMentions finds no step, no derived shell or Python input that is not text-only
+// itself, and no selected Go test that may run it (the same rule the never-executed directory
+// exemptions use), checked by TestSupplyChainExemptionsHoldStructurally.
 var supplyChainTextOnly = map[string]bool{
-	"scripts/ci/verify-docs.sh": true,
+	"scripts/ci/verify-docs.sh":      true,
+	"scripts/ci/k8s-e2e.sh":          true,
+	"scripts/ci/install-corepack.sh": true,
 }
 
 // supplyChainNamedNotRead lists, per script, tracked paths it names that no

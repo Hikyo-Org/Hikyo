@@ -19,7 +19,6 @@ Dockerfile.release
 LICENSE
 api/testdata/freeze/delete-deprecated-endpoint-fails/
 chart/hikyo/
-clients/ts/package.json
 deploy/mcp/compose.yaml
 deploy/mcp/nginx.conf
 desktop/go.mod
@@ -105,7 +104,6 @@ scripts/ci/golangci-lint-new.sh
 scripts/ci/golangci-lint-version
 scripts/ci/install-corepack.sh
 scripts/ci/k8s-e2e.sh
-scripts/ci/k8s-native-registry.sh
 scripts/ci/managed-config-upgrade/
 scripts/ci/managed-config-upgrade/cleanup-rehearsal.py
 scripts/ci/managed-config-upgrade/rehearsal-fixture.py
@@ -137,10 +135,6 @@ scripts/ci/test-core-packages_test.sh
 scripts/ci/test-race-packages.sh
 scripts/ci/test-race-packages_test.sh
 scripts/ci/testdata/
-scripts/ci/unattended-docker.sh
-scripts/ci/unattended-kind-render.py
-scripts/ci/unattended-kind.sh
-scripts/ci/unattended-operator.sh
 scripts/ci/verify-docs.sh
 scripts/ci/verify-module-origins.sh
 scripts/compose-demo.sh
@@ -148,7 +142,6 @@ scripts/deploy/
 scripts/deploy/render_gitops.py
 scripts/git/install-hooks.sh
 scripts/lib/release.sh
-scripts/mcp-conformance/package.json
 scripts/mcp-compose-preflight.sh
 scripts/ops/audit-collector/
 scripts/ops/audit-collector/health.py
