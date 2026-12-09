@@ -37,6 +37,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/release/require-green-main.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+      - name: Require a green strict config-rollout rehearsal of the release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/release/require-config-rollout-rehearsal.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA"
 
   floor-bench:
     uses: ./.github/workflows/floor-bench.yml

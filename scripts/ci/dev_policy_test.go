@@ -55,6 +55,7 @@ func TestDevProtectionRejectsWeakenedOrQueuePolicy(t *testing.T) {
 }
 
 func TestDevActivationAndDiscoveryFixtures(t *testing.T) {
+	t.Parallel()
 	root := repositoryRoot(t)
 	for _, path := range []string{"scripts/release/configure-dev_test.sh", "scripts/ci/discover-dev-prs_test.sh"} {
 		t.Run(path, func(t *testing.T) {

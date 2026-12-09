@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# The one owner of the goimports pin and the generated-file exclusion: ci.yml
+# preflight (no arguments: the whole tree), fast feedback and the pre-push hook
+# (FILE arguments, relative to the repository root).
+goimports=golang.org/x/tools/cmd/goimports@v0.53.0
+
 cd "$(git rev-parse --show-toplevel)"
 files=()
+list_files() {
+	if (($# > 0)); then
+		printf '%s\0' "$@"
+	else
+		git ls-files -z --cached --others --exclude-standard -- '*.go'
+	fi
+}
 while IFS= read -r -d '' path; do
 	# An unstaged deletion remains in the index, but has no imports to check.
 	[[ -f "$path" ]] || continue
@@ -11,12 +23,13 @@ while IFS= read -r -d '' path; do
 	if ! grep -q '^// Code generated .*DO NOT EDIT' "$path"; then
 		files+=("$path")
 	fi
-done < <(git ls-files -z --cached --others --exclude-standard -- '*.go')
+done < <(list_files "$@")
 
 if ((${#files[@]} == 0)); then exit 0; fi
-unformatted=$(go run golang.org/x/tools/cmd/goimports@v0.53.0 -l "${files[@]}")
+unformatted=$(go run "$goimports" -l "${files[@]}")
 if [[ -n "$unformatted" ]]; then
 	printf 'Go import formatting differs in:\n%s\n' "$unformatted" >&2
+	printf 'Fix with: go run %s -w FILE...\n' "$goimports" >&2
 	exit 1
 fi
 printf 'Go import formatting passed for %s handwritten files\n' "${#files[@]}"

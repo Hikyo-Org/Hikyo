@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/scripts/ci/checksuites"
@@ -80,6 +81,9 @@ type queueController struct {
 	created    map[int64]bool
 	repairOnly bool
 	admissions map[int]*admissionTrace
+	// Validated feedback workflow definitions, read once per process: a file's ID,
+	// path and name are not PR state. Run lists are never cached.
+	workflows [len(feedbackSources)]atomic.Pointer[workflow]
 }
 type rule struct {
 	Type       string         `json:"type"`
@@ -498,7 +502,7 @@ func (q *queueController) admitProof(ctx context.Context, number int, captured *
 				if q.checkName == devCheckName {
 					settle(ctx,
 						func(ctx context.Context) { code, err = canonicalDCOResult(ctx, p, dcoVerifier) },
-						func(ctx context.Context) { refusal, refusalErr = q.devPolicyRefusal(ctx, p) },
+						func(ctx context.Context) { refusal, refusalErr = q.devPolicyRefusal(ctx, p, r.FixturesSkipped) },
 					)
 				} else {
 					code, err = canonicalDCOResult(ctx, p, dcoVerifier)
@@ -693,28 +697,36 @@ type sourcedRun struct {
 // feedbackRuns lists one source's exact-head runs and validates their identity.
 // shortcut: it reads every page before any run is judged, so a head with 1000
 // runs of one source fails closed; page the evaluation if a head ever nears that.
-func (q *queueController) feedbackRuns(ctx context.Context, p pull, s *feedbackSource) ([]sourcedRun, error) {
+func (q *queueController) feedbackRuns(ctx context.Context, p pull, i int) ([]sourcedRun, error) {
+	s := &feedbackSources[i]
 	type runList struct {
 		Runs  []run `json:"workflow_runs"`
 		Total int   `json:"total_count"`
 	}
-	var w workflow
 	var first runList
 	runsPath := func(page int) string {
 		return q.endpoint(fmt.Sprintf("actions/workflows/%s/runs?event=pull_request&head_sha=%s&per_page=100&page=%d", s.file, p.Head.SHA, page))
 	}
 	// The definition and first run page are independent reads of the same
 	// feedback phase. Join and validate both before trusting any run or job.
-	if err := parallelReads(ctx, func(ctx context.Context) error {
-		return q.api.read(ctx, q.endpoint("actions/workflows/"+s.file), &w)
-	}, func(ctx context.Context) error {
-		return q.api.read(ctx, runsPath(1), &first)
-	}); err != nil {
+	readRuns := func(ctx context.Context) error { return q.api.read(ctx, runsPath(1), &first) }
+	w := q.workflows[i].Load()
+	var err error
+	if w != nil {
+		err = readRuns(ctx)
+	} else {
+		w = new(workflow)
+		err = parallelReads(ctx, func(ctx context.Context) error {
+			return q.api.read(ctx, q.endpoint("actions/workflows/"+s.file), w)
+		}, readRuns)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if w.ID <= 0 || w.Path != s.path || w.Name != s.name {
 		return nil, errors.New("invalid feedback workflow identity")
 	}
+	q.workflows[i].Store(w)
 	var runs []sourcedRun
 	for page := 1; page <= 10; page++ {
 		list := first
@@ -745,7 +757,7 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 	var lists [len(feedbackSources)][]sourcedRun
 	read := func(i int) func(context.Context) error {
 		return func(ctx context.Context) (err error) {
-			lists[i], err = q.feedbackRuns(ctx, p, &feedbackSources[i])
+			lists[i], err = q.feedbackRuns(ctx, p, i)
 			return err
 		}
 	}
@@ -785,7 +797,11 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 			// still verifies an authenticated blocking barrier before return.
 			return nil, err
 		}
+		jobs, supply := splitSupplyChainJobs(jobs, s.prefix)
 		if len(jobs) == 1 && slices.Contains(s.skipped, jobs[0].Name) && jobs[0].Status == "completed" && jobs[0].Conclusion == "skipped" {
+			if err := ignoredSupplyChain(supply); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		admitted, ignored := 0, 0
@@ -830,10 +846,23 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 			return true
 		}
 		if len(ignoredLanes) > 0 && ignored == len(ignoredLanes) && admitted == 0 && completeLanes(ignoredLanes) {
+			if err := ignoredSupplyChain(supply); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		if r.Status == "completed" && (admitted != len(usefulLanes) || !completeLanes(usefulLanes)) {
 			return nil, errors.New("missing or duplicated useful feedback lane")
+		}
+		if r.Status == "completed" && q.checkName == devCheckName {
+			failed, skipped, err := judgeSupplyChain(supply, r.HeadSHA, s.prefix)
+			if err != nil {
+				return nil, err
+			}
+			r.FixturesSkipped = skipped
+			if failed {
+				r.Conclusion = "failure"
+			}
 		}
 		return &r, nil
 	}

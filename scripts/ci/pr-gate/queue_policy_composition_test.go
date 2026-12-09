@@ -148,7 +148,7 @@ func TestAdmissionComposesBothCanonicalPolicyVerifiers(t *testing.T) {
 					for _, count := range f.api.reads {
 						controllerReads += count
 					}
-					if route == "head worker" && controllerReads != 33 {
+					if route == "head worker" && controllerReads != 31 {
 						t.Fatalf("head-worker controller reads=%d, want 33", controllerReads)
 					}
 					t.Logf("%d controller + %d canonical shell API reads (%s)", controllerReads, want, authority)
