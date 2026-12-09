@@ -611,10 +611,13 @@ type goExecResult struct {
 	scripts map[string]string // tracked script -> origin
 	data    map[string]string // tracked data file a selected test reads or globs -> origin
 	opaque  map[string]bool   // "file:function" of each exec site a static read cannot see through
-	// unresolved: "file:function" of each node that reads a path-shaped literal naming nothing
-	// tracked (a path built at run time, a temporary file, a synthetic name).
+	// unresolved: "file:function \"literal\"" of each path-shaped literal a node reads that names
+	// nothing tracked (a path built at run time, a temporary file, a synthetic name).
 	unresolved map[string]bool
 }
+
+// goUnresolvedKey names one unresolved read: the node and the literal that names nothing tracked.
+func goUnresolvedKey(site, lit string) string { return site + " " + strconv.Quote(lit) }
 
 func (r supplyChainRepo) goExecs(dir string, filter *regexp.Regexp) (goExecResult, error) {
 	pkg, err := parseGoPackage(r, dir)
@@ -688,7 +691,7 @@ func (r supplyChainRepo) goExecs(dir string, filter *regexp.Regexp) (goExecResul
 				}
 			}
 			if !found {
-				res.unresolved[n.file+":"+n.name] = true
+				res.unresolved[goUnresolvedKey(n.file+":"+n.name, lit)] = true
 			}
 		}
 		for _, lit := range n.dataLits(pkg) {
@@ -815,27 +818,30 @@ var supplyChainGoExecs = map[string][]string{
 	"scripts/ci/queue_plan_test.go:TestDocsQueueWorkflowUsesTrustedPlanAndRecomputesGate":                                        supplyChainRequiredJobsStep,
 }
 
-// supplyChainGoUnresolved declares, per "file:function", a node of the selected tests whose read
-// primitive or reader helper is given a path-shaped literal that names nothing tracked, with the
-// reason that is no input. A new one fails the derivation until it is declared, and an entry no
-// selected test reaches fails TestSupplyChainGoExecsAreDeclared. shortcut: the reason is not
-// checked per literal; a new unresolved read in a declared node passes. Split the entry per
-// literal if one ever hides a real read.
+// supplyChainGoUnresolved declares, per `file:function "literal"`, a path-shaped literal that a
+// read primitive or reader helper of a selected test is given and that names nothing tracked, with
+// the reason that is no input. A new one fails the derivation until it is declared, even in a node
+// that has another declared, and an entry no selected test reaches fails
+// TestSupplyChainGoExecsAreDeclared.
 var supplyChainGoUnresolved = map[string]string{
-	"internal/app/backup_upgrade_cli_test.go:upgradeCLISignsActualDrill":                                                         "state a test writes into its own temporary directory, then reads back",
-	"internal/app/backup_upgrade_drill_test.go:newUpgradeDrillFixtureWith":                                                       "a path inside store.MigrationsFS, an embedded filesystem of a package the job only imports (TestSupplyChainImportedPackagesNameNoScripts)",
-	"internal/app/root_custody.go:vault":                                                                                         "state a test writes into its own temporary directory, then reads back",
-	"internal/app/security_native_driver.go:NoFinalGate":                                                                         "state a test writes into its own temporary directory, then reads back",
-	"internal/app/security_native_driver.go:Prepare":                                                                             "state a test writes into its own temporary directory, then reads back",
-	"internal/app/security_native_enrollment.go:requireNoUnfinishedUpgrade":                                                      "state a test writes into its own temporary directory, then reads back",
-	"internal/releasetrust/cosign_interop_test.go:TestCosignLegacyBundleInProcessInterop":                                        "state a test writes into its own temporary directory, then reads back",
-	"scripts/ci/consolidated_workflow_test.go:readConsolidatedWorkflow":                                                          "a workflow file named by a Join under .github/workflows, which the same node names and the list holds whole",
-	"scripts/ci/pr-gate/dev_stack_test.go:TestMalformedStackDoesNotStallMainQueue":                                               "a file of the package's testdata directory, an input of every package the job runs",
-	"scripts/ci/pr-gate/dev_stack_test.go:stackedFixture":                                                                        "a file of the package's testdata directory, an input of every package the job runs",
-	"scripts/ci/queue_plan_test.go:TestDocsQueueFullValidationDoesNotRequireMetadataReauthorization":                             "state a test writes into its own temporary directory, then reads back",
-	"scripts/ci/queue_plan_test.go:TestDocsQueueWorkflowUsesTrustedPlanAndRecomputesGate":                                        "a path the test writes into its own temporary repository, then reads back",
-	"scripts/ci/source_security_gate_workflow_test.go:TestMainValidationWorkflowPolicySourceArtifactCampaignUsesPrebuiltHarness": "state a test writes into its own temporary directory, then reads back",
-	"scripts/ci/stable_workflow_test.go:TestStableSigningAndPublicationStaySeparate":                                             "a workflow file named by a Join under .github/workflows, which the same node names and the list holds whole; release-publish.yml is asserted absent",
+	"internal/app/backup_upgrade_cli_test.go:upgradeCLISignsActualDrill \".pub\"":                                                                                 "state a test writes into its own temporary directory, then reads back",
+	"internal/app/backup_upgrade_cli_test.go:upgradeCLISignsActualDrill \"upgrade-attestation-*.json\"":                                                           "state a test writes into its own temporary directory, then reads back",
+	"internal/app/backup_upgrade_drill_test.go:newUpgradeDrillFixtureWith \"migrations/\"":                                                                        "a path inside store.MigrationsFS, an embedded filesystem of a package the job only imports (TestSupplyChainImportedPackagesNameNoScripts)",
+	"internal/app/root_custody.go:vault \"enrollment.json\"":                                                                                                      "state a test writes into its own temporary directory, then reads back",
+	"internal/app/security_native_driver.go:NoFinalGate \"operation.json\"":                                                                                       "state a test writes into its own temporary directory, then reads back",
+	"internal/app/security_native_driver.go:Prepare \"operation.json\"":                                                                                           "state a test writes into its own temporary directory, then reads back",
+	"internal/app/security_native_enrollment.go:requireNoUnfinishedUpgrade \"operation.json\"":                                                                    "state a test writes into its own temporary directory, then reads back",
+	"internal/releasetrust/cosign_interop_test.go:TestCosignLegacyBundleInProcessInterop \".pub\"":                                                                "state a test writes into its own temporary directory, then reads back",
+	"scripts/ci/consolidated_workflow_test.go:readConsolidatedWorkflow \".yml\"":                                                                                  "the extension of a workflow file named by a Join under .github/workflows, which the same node names and the list holds whole",
+	"scripts/ci/pr-gate/dev_stack_test.go:TestMalformedStackDoesNotStallMainQueue \"live-pull-1245.json\"":                                                        "a file of the package's testdata directory, an input of every package the job runs",
+	"scripts/ci/pr-gate/dev_stack_test.go:stackedFixture \"live-pull-1245.json\"":                                                                                 "a file of the package's testdata directory, an input of every package the job runs",
+	"scripts/ci/pr-gate/dev_stack_test.go:stackedFixture \"live-run-42402392631-pull_requests.json\"":                                                             "a file of the package's testdata directory, an input of every package the job runs",
+	"scripts/ci/queue_plan_test.go:TestDocsQueueFullValidationDoesNotRequireMetadataReauthorization \"README.md\"":                                                "state a test writes into its own temporary directory, then reads back",
+	"scripts/ci/queue_plan_test.go:TestDocsQueueFullValidationDoesNotRequireMetadataReauthorization \"bin/gh\"":                                                   "state a test writes into its own temporary directory, then reads back",
+	"scripts/ci/queue_plan_test.go:TestDocsQueueWorkflowUsesTrustedPlanAndRecomputesGate \"README.md\"":                                                           "a path the test writes into its own temporary repository, then reads back",
+	"scripts/ci/source_security_gate_workflow_test.go:TestMainValidationWorkflowPolicySourceArtifactCampaignUsesPrebuiltHarness \"source-artifact-attacks.json\"": "state a test writes into its own temporary directory, then reads back",
+	"scripts/ci/stable_workflow_test.go:TestStableSigningAndPublicationStaySeparate \".github/workflows/release-publish.yml\"":                                    "release-publish.yml is asserted absent",
+	"scripts/ci/stable_workflow_test.go:TestStableSigningAndPublicationStaySeparate \"release-publish.yml\"":                                                      "release-publish.yml is asserted absent",
 }
 
 // ci.yml's changes and ci-required steps run these three tools from the base commit.
@@ -1207,16 +1213,41 @@ func TestSelectedGone(t *testing.T) { os.ReadFile("data/gone.json") }
 func TestSelectedHolds(t *testing.T) { os.ReadFile(p); _ = "data/held.json"; _ = "word.json" }
 func TestSelectedSlash(t *testing.T) { os.ReadFile(root + "/data/gone-slash.json") }
 `})
-	const site = "internal/app/u_test.go:TestSelectedGone"
+	const site = `internal/app/u_test.go:TestSelectedGone "data/gone.json"`
 	_, err := deriveSupplyChain(repo, goExecFixtureRuns, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), site) || strings.Contains(err.Error(), "TestSelectedHolds") {
 		t.Fatalf("an undeclared unresolved read must name its node and only it: %v", err)
 	}
-	if _, err := deriveSupplyChain(repo, goExecFixtureRuns, nil, map[string]string{site: "synthetic"}); err == nil || !strings.Contains(err.Error(), "u_test.go:TestSelectedSlash") {
+	if _, err := deriveSupplyChain(repo, goExecFixtureRuns, nil, map[string]string{site: "synthetic"}); err == nil || !strings.Contains(err.Error(), `u_test.go:TestSelectedSlash "/data/gone-slash.json"`) {
 		t.Fatalf("a leading-slash part naming nothing tracked must be unresolved: %v", err)
 	}
-	d, err := deriveSupplyChain(repo, goExecFixtureRuns, nil, map[string]string{site: "synthetic", "internal/app/u_test.go:TestSelectedSlash": "synthetic"})
+	d, err := deriveSupplyChain(repo, goExecFixtureRuns, nil, map[string]string{site: "synthetic", `internal/app/u_test.go:TestSelectedSlash "/data/gone-slash.json"`: "synthetic"})
 	if err != nil || !d.unresolved[site] {
 		t.Fatalf("a declared unresolved read failed: %v %v", err, d.unresolved)
+	}
+}
+
+// Mutation (finding 8): a new read inside a node whose other unresolved read is already declared
+// must still fail until its own literal is declared. readConsolidatedWorkflow is declared for its
+// workflow literals; a docs read added to it names a literal nobody declared.
+func TestSupplyChainGoUnresolvedIsDeclaredPerLiteral(t *testing.T) {
+	_, repo, runs, _ := supplyChainDerived(t)
+	const file = "scripts/ci/consolidated_workflow_test.go"
+	head := regexp.MustCompile(`func readConsolidatedWorkflow\([^\n]*\{\n`)
+	loc := head.FindStringIndex(repo.files[file])
+	if loc == nil {
+		t.Fatalf("%s lost readConsolidatedWorkflow, the node this mutation anchors to", file)
+	}
+	files := map[string]string{}
+	for k, v := range repo.files {
+		files[k] = v
+	}
+	files[file] = repo.files[file][:loc[1]] + "\td := \"docs/development\"\n\t_, _ = os.ReadFile(filepath.Join(root, d, \"ci.md\"))\n" + repo.files[file][loc[1]:]
+	_, err := deriveSupplyChain(newSupplyChainRepo(files), runs, supplyChainGoExecs, supplyChainGoUnresolved)
+	if err == nil || !strings.Contains(err.Error(), "readConsolidatedWorkflow") || !strings.Contains(err.Error(), "ci.md") {
+		t.Fatalf("a new unresolved read inside a declared node was accepted: %v", err)
+	}
+	if _, err := deriveSupplyChain(repo, runs, supplyChainGoExecs, supplyChainGoUnresolved); err != nil {
+		t.Fatalf("the unmodified tree failed: %v", err)
 	}
 }
