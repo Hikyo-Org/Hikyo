@@ -354,10 +354,12 @@ func planRace(packages []packageInfo, shardCount int) ([]raceShard, error) {
 			return nil, err
 		}
 		// Local target timings give proportions; scale them to the package's
-		// CI total so split suites and whole packages share one unit.
+		// CI total so split suites and whole packages share one unit. The
+		// denominator is every weighted target, present here or not, so targets
+		// this tree lacks cannot inflate the ones it has.
 		measured := 0.0
-		for _, test := range tests {
-			measured += raceSeconds(weights, test.name)
+		for _, seconds := range weights {
+			measured += seconds
 		}
 		scale := 1.0
 		if total, ok := racePackageSeconds[pkg.relativePath]; ok {
@@ -657,8 +659,9 @@ func checkRaceTimings(invocations []raceInvocation) error {
 				}
 			}
 		} else if _, ok := racePackageSeconds[invocation.pkg]; !ok && !raceExcluded[invocation.pkg] {
-			untimed = invocation.packageSeconds
-			slow["the whole package"] = untimed
+			// The same one-second fallback weighs an unlisted whole package.
+			untimed = max(0, invocation.packageSeconds-1)
+			slow["the whole package"] = invocation.packageSeconds
 		}
 		if untimed > raceUntimedLimitSeconds {
 			names := slices.SortedFunc(maps.Keys(slow), func(a, b string) int { return cmp.Or(cmp.Compare(slow[b], slow[a]), strings.Compare(a, b)) })
@@ -697,6 +700,7 @@ func regenerateRaceWeights(root, timings string) (map[string]float64, map[string
 		maps.Copy(targets[pkg], weights)
 	}
 	shards := map[int]bool{}
+	ran := map[int]map[raceAssignment]bool{}
 	for _, invocation := range invocations {
 		index, err := raceShardIndex(timings, invocation.file)
 		if err != nil {
@@ -707,13 +711,20 @@ func regenerateRaceWeights(root, timings string) (map[string]float64, map[string
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s has no wall record, so its invocation did not finish: %w", invocation.file, err)
 		}
-		var record struct{ ExitCode *int }
+		var record struct {
+			raceAssignment
+			ExitCode *int
+		}
 		if err := json.Unmarshal(wall, &record); err != nil {
 			return nil, nil, fmt.Errorf("%s wall record: %w", invocation.file, err)
 		}
 		if record.ExitCode == nil || *record.ExitCode != 0 || !invocation.finished {
 			return nil, nil, fmt.Errorf("%s did not pass; take weights from a run whose race shards all passed", invocation.file)
 		}
+		if ran[index] == nil {
+			ran[index] = map[raceAssignment]bool{}
+		}
+		ran[index][record.raceAssignment] = true
 		observed[invocation.pkg] += invocation.packageSeconds
 		weights, split := targets[invocation.pkg]
 		if !split {
@@ -735,11 +746,37 @@ func regenerateRaceWeights(root, timings string) (map[string]float64, map[string
 	if len(shards) != shardCount {
 		return nil, nil, fmt.Errorf("%s holds race-timings beyond the %d race shards ci.yml runs", timings, shardCount)
 	}
+	// A shard cut off mid-run still uploads the invocations that finished, so
+	// each shard must show a passing wall record for every invocation it was
+	// assigned; a partial sum would underweight the packages it never reached.
+	for index := range shardCount {
+		dir := filepath.Join(timings, fmt.Sprintf("race-timings-%d", index))
+		data, err := os.ReadFile(filepath.Join(dir, "assigned.json"))
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s has no assigned.json, so its assigned invocations are unknown: %w", dir, err)
+		}
+		var assigned []raceAssignment
+		if err := json.Unmarshal(data, &assigned); err != nil || len(assigned) == 0 {
+			return nil, nil, fmt.Errorf("%s/assigned.json is not a non-empty list of assigned invocations: %v", dir, err)
+		}
+		for _, entry := range assigned {
+			if !ran[index][entry] {
+				return nil, nil, fmt.Errorf("%s did not finish its assigned %s %q; take weights from a run whose race shards ran every assigned invocation", dir, entry.Package, entry.Filter)
+			}
+		}
+	}
 	packages := maps.Clone(racePackageSeconds)
 	for pkg, seconds := range observed {
 		packages[pkg] = roundWeight(seconds)
 	}
 	return packages, targets, nil
+}
+
+// raceAssignment is one line of a race shard: a package and its target filter,
+// as test-race-packages.sh lists it in assigned.json and names it in each wall record.
+type raceAssignment struct {
+	Package string
+	Filter  string
 }
 
 // workflowRaceShardCount reads the race_count ci.yml's analysis_shards step

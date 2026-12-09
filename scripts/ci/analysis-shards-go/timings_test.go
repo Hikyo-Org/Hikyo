@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -35,11 +37,28 @@ func writeTimings(t *testing.T, dir, name, stream string, exitCode int, wall boo
 	if err := os.WriteFile(filepath.Join(dir, name+".json"), []byte(stream), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if strings.HasPrefix(filepath.Base(dir), "race-timings-") {
+		if _, err := os.Stat(filepath.Join(dir, "assigned.json")); errors.Is(err, fs.ErrNotExist) {
+			assign(t, dir, `{"Package":"x","Filter":""}`)
+		}
+	}
 	if wall {
 		record := fmt.Sprintf(`{"Package":"x","Filter":"","WallSeconds":1,"ExitCode":%d}`, exitCode)
 		if err := os.WriteFile(filepath.Join(dir, name+".wall.json"), []byte(record), 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// assign writes a shard's assigned invocation list, as test-race-packages.sh
+// does before it runs anything.
+func assign(t *testing.T, dir string, entries ...string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "assigned.json"), []byte("["+strings.Join(entries, ",")+"]\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -220,6 +239,16 @@ func TestRaceWeightsRefusesIncompleteRuns(t *testing.T) {
 			fillRaceShards(t, dir)
 			writeTimings(t, shard(dir, last+1), "invocation.a", stream, 0, true)
 		}, "beyond the"},
+		"assigned invocation never ran": {func(dir string) {
+			fillRaceShards(t, dir)
+			assign(t, shard(dir, 0), `{"Package":"x","Filter":""}`, `{"Package":"example/internal/app","Filter":"^(TestCut)$"}`)
+		}, "did not finish its assigned"},
+		"no assigned list": {func(dir string) {
+			fillRaceShards(t, dir)
+			if err := os.Remove(filepath.Join(shard(dir, 1), "assigned.json")); err != nil {
+				t.Fatal(err)
+			}
+		}, "has no assigned.json"},
 		"outside a shard directory": {func(dir string) {
 			fillRaceShards(t, dir)
 			writeTimings(t, dir, "invocation.a", stream, 0, true)
@@ -315,5 +344,39 @@ func TestCheckRaceTimingsCountsOnlyTimeBeyondTheFallback(t *testing.T) {
 	writeTimings(t, dir, "invocation.a", stream.String(), 0, true)
 	if _, err := checkTimings(dir); err != nil {
 		t.Fatalf("the fallback second of each target is weighed: %v", err)
+	}
+}
+
+// The planner weighs an unlisted whole package at one second, so only the time
+// beyond that is untimed: 61 s is at the limit and passes, 62 s fails.
+func TestCheckRaceTimingsDeductsTheWholePackageFallback(t *testing.T) {
+	for seconds, fails := range map[float64]bool{60.5: false, 61: false, 62: true} {
+		dir := t.TempDir()
+		stream := timingEvent(0, "start", "internal/fixtureonly", "", 0) +
+			timingEvent(time.Duration(seconds*float64(time.Second)), "pass", "internal/fixtureonly", "", seconds)
+		writeTimings(t, dir, "invocation.pkg", stream, 0, true)
+		if _, err := checkTimings(dir); (err != nil) != fails {
+			t.Errorf("an untimed %gs whole package: err %v, want failure %v", seconds, err, fails)
+		}
+	}
+}
+
+// A complete run whose only failure is the timing check is what regeneration is
+// for: every assigned invocation passed, so its weights are taken.
+func TestRaceWeightsAcceptsACompleteRunThatFailsOnlyTheTimingCheck(t *testing.T) {
+	dir := t.TempDir()
+	fillRaceShards(t, dir)
+	stream := timingEvent(0, "start", "internal/fixtureonly", "", 0) +
+		timingEvent(90*time.Second, "pass", "internal/fixtureonly", "", 90)
+	writeTimings(t, filepath.Join(dir, "race-timings-0"), "invocation.slow", stream, 0, true)
+	if _, err := checkTimings(filepath.Join(dir, "race-timings-0")); err == nil {
+		t.Fatal("setup: the untimed 90 s package must fail the timing check")
+	}
+	packages, _, err := regenerateRaceWeights("../../..", dir)
+	if err != nil {
+		t.Fatalf("a complete passing run must regenerate even when the timing check fails: %v", err)
+	}
+	if packages["internal/fixtureonly"] != 90 {
+		t.Fatalf("internal/fixtureonly weighs %v, want the observed 90", packages["internal/fixtureonly"])
 	}
 }

@@ -352,3 +352,45 @@ func TestRaceShardWallSecondsFollowsTheScheduler(t *testing.T) {
 		t.Fatalf("scheduled wall = %v, want %v", got, want)
 	}
 }
+
+// A split suite's weights scale to its CI total over every weighted entry, so
+// targets absent from this tree (deleted, or not yet merged here) cannot
+// inflate the ones that remain: half the weighted targets are absent below,
+// and the present ones keep their own weights instead of doubling past the
+// invocation budget.
+func TestRacePlanDoesNotInflateTargetsBesideAbsentOnes(t *testing.T) {
+	dir := t.TempDir()
+	source := "package split\n\nimport \"testing\"\n\n"
+	for _, name := range []string{"TestA", "TestB", "TestC", "TestD"} {
+		source += "func " + name + "(t *testing.T) {}\n"
+	}
+	if err := os.WriteFile(filepath.Join(dir, "split_test.go"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const rel = "fixture/split"
+	racePackageSeconds[rel] = 800
+	raceTargetSeconds[rel] = map[string]float64{
+		"TestA": 450, "TestB": 50, "TestC": 50, "TestD": 50,
+		"TestE": 50, "TestF": 50, "TestG": 50, "TestH": 50,
+	}
+	t.Cleanup(func() {
+		delete(racePackageSeconds, rel)
+		delete(raceTargetSeconds, rel)
+	})
+	pkg := packageInfo{ImportPath: "example/" + rel, Dir: dir, TestGoFiles: []string{"split_test.go"}, relativePath: rel}
+	shards, err := planRace([]packageInfo{pkg}, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0.0
+	for index, shard := range shards {
+		seconds := shard.seconds[pkg.ImportPath]
+		total += seconds
+		if seconds+raceProcessSetupSeconds > raceInvocationBudgetSeconds {
+			t.Errorf("shard %d plans %.0fs for the split suite, over the %.0fs invocation budget", index, seconds+raceProcessSetupSeconds, raceInvocationBudgetSeconds)
+		}
+	}
+	if total != 600 {
+		t.Errorf("the present targets plan %.0fs, want their own 600s", total)
+	}
+}
