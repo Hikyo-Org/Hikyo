@@ -21,7 +21,7 @@ dispatches it on dev for the dev head, so dev code runs only in dev's cache
 scope; that run needs the workflow on dev, so it starts after the backmerge. It fails unless the revision's harness enrolled the
 strict Ed25519 and ML-DSA-65 authority, and uploads only `evidence.json`.
 `scripts/release/require-config-rollout-rehearsal.sh` blocks a stable release
-whose latest dispatched run for its commit is not green.
+whose latest dispatched run for its commit is not green. Until dev's strict enrollment (#1662) reaches main, every rehearsal dispatched on main fails its strict step, so stable releases from main, including security patch releases, are blocked (owner decision 2026-12-09).
 
 ## Build the signed candidate
 

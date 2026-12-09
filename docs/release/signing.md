@@ -41,6 +41,8 @@ scripts/release/ceremony.sh publish VERSION REVIEWED_MANIFEST_SHA256
 scripts/release/ceremony.sh sync-trust VERSION
 ```
 
+Until dev's strict enrollment (#1662) reaches main, every rehearsal dispatched on main fails its strict step, so stable releases from main, including security patch releases, are blocked (owner decision 2026-12-09).
+
 Wait for the draft build before review, replace the draft's placeholder with
 release notes, inspect them and the evidence,
 and wait for local publication verification before syncing trust. The trust PR also
