@@ -1,0 +1,522 @@
+package ci_test
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// A Go package that ci.yml's supply-chain-checks job runs through `go test` is
+// not scanned wholesale: a shell or Python file under it is an input only when
+// a test that the job's -run filter selects can run it. The derivation reads the
+// package's Go sources, starts from the selected tests plus everything that runs
+// regardless of -run (TestMain, init, Example*, package-level initializers that
+// call something), follows
+// every package-level name they mention, and keeps each code file that any
+// string literal (or run of Join arguments) in that closure names.
+//
+// An exec.Command call whose program is built at run time, or an interpreter
+// call that names no tracked script, hides what it runs from a static read.
+// Such a site must be declared in supplyChainGoExecs with the scripts it can
+// run; a new one fails until it is, and a declaration with no such site left
+// fails too. Data files that a Go test reads (workflow YAML, registry JSON)
+// were never derived from Go sources and still are not.
+
+// supplyChainGoExecs maps "file:function" of each opaque exec site to the
+// repository scripts it may run (none: it runs only system tools or built binaries).
+
+type goNode struct {
+	name  string
+	seed  bool
+	file  string
+	refs  map[string]bool
+	lits  []string
+	execs []goExec
+}
+
+type goExec struct {
+	program   string // literal program, "" when built at run time
+	args      []string
+	hasTokens bool
+}
+
+type goPackage struct {
+	dir   string
+	nodes map[string][]*goNode
+	all   []*goNode
+}
+
+func goString(e ast.Expr) (string, bool) {
+	l, ok := e.(*ast.BasicLit)
+	if !ok || l.Kind != token.STRING {
+		return "", false
+	}
+	s, err := strconv.Unquote(l.Value)
+	return s, err == nil
+}
+
+func goSelector(e ast.Expr, pkgs ...string) (string, bool) {
+	sel, ok := e.(*ast.SelectorExpr)
+	if !ok {
+		return "", false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	for _, p := range pkgs {
+		if id.Name == p {
+			return sel.Sel.Name, true
+		}
+	}
+	return "", false
+}
+
+// goLiterals returns the string literals under n, plus each maximal run of
+// literal arguments of a filepath.Join or path.Join call joined into one path.
+func goLiterals(n ast.Node) (out []string) {
+	ast.Inspect(n, func(x ast.Node) bool {
+		switch x := x.(type) {
+		case *ast.BasicLit:
+			if s, ok := goString(x); ok {
+				out = append(out, s)
+			}
+		case *ast.CallExpr:
+			if name, ok := goSelector(x.Fun, "filepath", "path"); ok && name == "Join" {
+				var run []string
+				flush := func() {
+					if len(run) > 1 {
+						out = append(out, path.Join(run...))
+					}
+					run = nil
+				}
+				for _, a := range x.Args {
+					if s, ok := goString(a); ok {
+						run = append(run, s)
+						continue
+					}
+					flush()
+				}
+				flush()
+			}
+		}
+		return true
+	})
+	return out
+}
+
+func newGoNode(fset *token.FileSet, file, name string, seed bool, n ast.Node) *goNode {
+	g := &goNode{name: name, seed: seed, file: file, refs: map[string]bool{}, lits: goLiterals(n)}
+	ast.Inspect(n, func(x ast.Node) bool {
+		switch x := x.(type) {
+		case *ast.Ident:
+			g.refs[x.Name] = true
+		case *ast.CallExpr:
+			name, ok := goSelector(x.Fun, "exec")
+			if !ok || (name != "Command" && name != "CommandContext") {
+				return true
+			}
+			args := x.Args
+			if name == "CommandContext" && len(args) > 0 {
+				args = args[1:]
+			}
+			e := goExec{}
+			if len(args) > 0 {
+				e.program, _ = goString(args[0])
+			}
+			for _, a := range args {
+				e.args = append(e.args, goLiterals(a)...)
+			}
+			g.execs = append(g.execs, e)
+		}
+		return true
+	})
+	return g
+}
+
+func parseGoPackage(r supplyChainRepo, dir string) (*goPackage, error) {
+	pkg := &goPackage{dir: dir, nodes: map[string][]*goNode{}}
+	fset := token.NewFileSet()
+	var files []string
+	for f := range r.files {
+		if path.Dir(f) == dir && path.Ext(f) == ".go" {
+			files = append(files, f)
+		}
+	}
+	sort.Strings(files)
+	add := func(n *goNode) {
+		pkg.nodes[n.name] = append(pkg.nodes[n.name], n)
+		pkg.all = append(pkg.all, n)
+	}
+	for _, f := range files {
+		file, err := parser.ParseFile(fset, f, r.files[f], parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		for _, imp := range file.Imports {
+			if p, _ := strconv.Unquote(imp.Path.Value); p == "os/exec" && imp.Name != nil {
+				return nil, fmt.Errorf("%s imports os/exec as %s; the exec derivation matches the name exec", f, imp.Name.Name)
+			}
+		}
+		for _, d := range file.Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				name := d.Name.Name
+				seed := d.Recv == nil && (name == "init" || name == "TestMain" || strings.HasPrefix(name, "Example"))
+				add(newGoNode(fset, f, name, seed, d))
+			case *ast.GenDecl:
+				for _, s := range d.Specs {
+					if v, ok := s.(*ast.ValueSpec); ok {
+						for _, id := range v.Names {
+							// An initializer that calls something runs whatever -run says.
+							n := newGoNode(fset, f, id.Name, false, v)
+							ast.Inspect(v, func(x ast.Node) bool {
+								_, call := x.(*ast.CallExpr)
+								n.seed = n.seed || call
+								return true
+							})
+							add(n)
+						}
+					}
+				}
+			}
+		}
+	}
+	return pkg, nil
+}
+
+// closure returns the nodes a go test run of the package reaches: the tests
+// the filter selects (every test when nil), the always-running seeds, and what
+// they mention.
+func (p *goPackage) closure(filter *regexp.Regexp) []*goNode {
+	seen := map[*goNode]bool{}
+	var queue []*goNode
+	push := func(n *goNode) {
+		if !seen[n] {
+			seen[n] = true
+			queue = append(queue, n)
+		}
+	}
+	for _, n := range p.all {
+		isTest := strings.HasSuffix(n.file, "_test.go") && strings.HasPrefix(n.name, "Test") && n.name != "TestMain"
+		if n.seed || (isTest && (filter == nil || filter.MatchString(n.name))) {
+			push(n)
+		}
+	}
+	for len(queue) > 0 {
+		n := queue[0]
+		queue = queue[1:]
+		for ref := range n.refs {
+			for _, m := range p.nodes[ref] {
+				push(m)
+			}
+		}
+	}
+	var out []*goNode
+	for n := range seen {
+		out = append(out, n)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].file+out[i].name < out[j].file+out[j].name })
+	return out
+}
+
+var goSystemTools = map[string]bool{"git": true, "jq": true, "ps": true, "go": true}
+var goInterpreters = map[string]bool{"sh": true, "bash": true, "python3": true, "python": true, "/bin/sh": true, "/bin/bash": true}
+
+// goScript returns the tracked code file a literal names, from the Go file's
+// directory or the repository root.
+func (r supplyChainRepo) goScript(lit, from string) (string, bool) {
+	for _, token := range supplyChainToken.FindAllString(lit, -1) {
+		if p, ok := r.resolve(token, from); ok && !r.isDir(p) && isCode(p) {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+type goExecResult struct {
+	scripts map[string]string // tracked script -> origin
+	opaque  map[string]bool   // "file:function" of each exec site a static read cannot see through
+}
+
+func (r supplyChainRepo) goExecs(dir string, filter *regexp.Regexp) (goExecResult, error) {
+	pkg, err := parseGoPackage(r, dir)
+	if err != nil {
+		return goExecResult{}, err
+	}
+	res := goExecResult{scripts: map[string]string{}, opaque: map[string]bool{}}
+	for _, n := range pkg.closure(filter) {
+		for _, lit := range n.lits {
+			for _, token := range supplyChainToken.FindAllString(lit, -1) {
+				if p, ok := r.resolve(token, n.file); ok && !r.isDir(p) && isCode(p) {
+					if _, dup := res.scripts[p]; !dup {
+						res.scripts[p] = fmt.Sprintf("go test ./%s via %s in %s", dir, n.name, path.Base(n.file))
+					}
+				}
+			}
+		}
+		for _, e := range n.execs {
+			site := n.file + ":" + n.name
+			named := false
+			for _, a := range e.args {
+				_, ok := r.goScript(a, n.file)
+				named = named || ok
+			}
+			if !goSystemTools[e.program] && (e.program == "" || !named) {
+				res.opaque[site] = true
+			}
+		}
+	}
+	return res, nil
+}
+
+var supplyChainRunFlag = regexp.MustCompile(`-run[= ]\s*(?:'([^']*)'|"([^"]*)"|(\S+))`)
+
+// supplyChainGoRuns maps each package directory a `go test` line names to the
+// -run filter that line applies; nil means every test. Several lines for one
+// package are alternatives: any unfiltered line makes the package unfiltered.
+func supplyChainGoRuns(runs map[string]string) (map[string]*regexp.Regexp, error) {
+	unfiltered := map[string]bool{}
+	pats := map[string][]string{}
+	for step, run := range runs {
+		for _, line := range strings.Split(run, "\n") {
+			if !strings.Contains(line, "go test") {
+				continue
+			}
+			if strings.HasSuffix(strings.TrimSpace(line), `\`) {
+				return nil, fmt.Errorf("step %q: a go test line continues past its end; write it on one line", step)
+			}
+			filter := ""
+			if m := supplyChainRunFlag.FindStringSubmatch(line); m != nil {
+				filter = m[1] + m[2] + m[3]
+				if filter == "" || strings.ContainsAny(filter, "`") || strings.Contains(filter, "${") || strings.Contains(filter, "$(") || strings.Contains(filter, "/") {
+					return nil, fmt.Errorf("step %q: go test -run %q is not a plain test-name filter", step, filter)
+				}
+			}
+			for _, tok := range strings.Fields(line) {
+				if !strings.HasPrefix(tok, "./") {
+					continue
+				}
+				dir := path.Clean(tok)
+				if filter == "" {
+					unfiltered[dir] = true
+				} else {
+					pats[dir] = append(pats[dir], filter)
+				}
+			}
+		}
+	}
+	out := map[string]*regexp.Regexp{}
+	for dir, ps := range pats {
+		if unfiltered[dir] {
+			continue
+		}
+		re, err := regexp.Compile("(?:" + strings.Join(ps, ")|(?:") + ")")
+		if err != nil {
+			return nil, err
+		}
+		out[dir] = re
+	}
+	for dir := range unfiltered {
+		out[dir] = nil
+	}
+	return out, nil
+}
+
+// system* sites run programs outside the repository (git, the built hikyo
+// binary, cosign, the host bash); workflow* sites run a workflow step's shell,
+// which is why the scripts the step names are listed.
+var supplyChainGoExecs = map[string][]string{
+	"scripts/ci/pr-gate/command.go:gateCommand":                                                                                  nil,
+	"scripts/ci/pr-gate/queue_dco_reuse_test.go:newAdmissionDCOFixture":                                                          nil,
+	"scripts/ci/pr-gate/queue_dco_test.go:TestQueueDCOIsolatesEveryGitSubprocessFromAmbientConfiguration":                        nil,
+	"scripts/ci/pr-gate/queue_merge_test.go:TestQueueDCOCleanMergeHydratesFilteredObjectsWithoutCheckout":                        nil,
+	"scripts/ci/pr-gate/queue_merge_test.go:newQueueMergeFixture":                                                                nil,
+	"scripts/ci/pr-gate/read_retry_test.go:TestTransientGitHubRead":                                                              nil,
+	"internal/app/automatic_bundle_format.go:checkAutomaticBundleFormat":                                                         nil,
+	"internal/app/automatic_integration_test.go:Migrate":                                                                         nil,
+	"internal/app/automatic_integration_test.go:StartCandidate":                                                                  nil,
+	"internal/app/backup_upgrade.go:signUpgradeStatement":                                                                        nil,
+	"internal/app/backup_upgrade_cli_test.go:upgradeCLISignsActualDrill":                                                         nil,
+	"internal/app/security_maintenance_integration_test.go:proveBackup":                                                          nil,
+	"internal/app/unattended_process.go:child":                                                                                   nil,
+	"internal/releasetrust/cosign_interop_test.go:TestCosignLegacyBundleInProcessInterop":                                        nil,
+	"scripts/ci/bash_fail_closed_test.go:checkBash":                                                                              nil,
+	"scripts/ci/fuzz_reporting_workflow_test.go:TestMainFuzzReportingWorkflowPolicy":                                             nil,
+	"scripts/ci/floor_bench_workflow_test.go:TestReleaseFloorBenchImmutableSourceContract":                                       nil,
+	"scripts/ci/merge_group_workflow_test.go:TestMergeGroupWorkflowRetainsRequiredValidation":                                    nil,
+	"scripts/ci/nightly_manual_workflow_test.go:TestMainValidationWorkflowPolicyNightlyManual":                                   nil,
+	"scripts/ci/queue_retry_wait_test.go:run":                                                                                    nil,
+	"scripts/ci/security_release_resolver_test.go:TestMainValidationWorkflowPolicySecurityReleaseAuthenticatesImmutableCommits":  nil,
+	"scripts/ci/source_security_gate_workflow_test.go:TestMainValidationWorkflowPolicySourceArtifactCampaignUsesPrebuiltHarness": nil,
+	"scripts/ci/validation_checkout_workflow_test.go:TestValidationCheckoutWorkflowPolicy":                                       nil,
+	"scripts/ci/ci_dependency_workflow_test.go:testCoreValidationTrustedBaseMigration":                                           supplyChainRequiredJobsStep,
+	"scripts/ci/ci_main_validation_workflow_test.go:TestMainValidationWorkflowPolicy":                                            supplyChainRequiredJobsStep,
+	"scripts/ci/queue_plan_test.go:TestDocsQueueFullValidationDoesNotRequireMetadataReauthorization":                             supplyChainRequiredJobsStep,
+	"scripts/ci/queue_plan_test.go:TestDocsQueueWorkflowUsesTrustedPlanAndRecomputesGate":                                        supplyChainRequiredJobsStep,
+}
+
+// ci.yml's changes and ci-required steps run these three tools from the base commit.
+var supplyChainRequiredJobsStep = []string{"scripts/ci/check-required-jobs.sh", "scripts/ci/classify-changed-paths.sh", "scripts/ci/plan-merge-group.sh"}
+
+func goExecFixture(extra map[string]string) supplyChainRepo {
+	files := map[string]string{
+		"internal/app/a_test.go": `package app
+import ("os/exec"; "testing")
+func TestSelected(t *testing.T) { exec.Command("sh", "selected_test.sh") }
+func TestOther(t *testing.T) { exec.Command("sh", "other_test.sh") }
+`,
+		"internal/app/selected_test.sh": "#!/bin/sh\n", "internal/app/other_test.sh": "#!/bin/sh\n", "internal/app/unreferenced.sh": "#!/bin/sh\n",
+	}
+	for k, v := range extra {
+		files[k] = v
+	}
+	return newSupplyChainRepo(files)
+}
+
+var goExecFixtureRuns = map[string]string{"Go": "go test -count=1 ./internal/app -run '^TestSelected'"}
+
+// A selected test's exec adds its script; an unselected test's and an
+// unreferenced script add nothing; an opaque exec fails until it is declared,
+// and its declared scripts then become inputs.
+func TestSupplyChainGoExecDerivation(t *testing.T) {
+	inputs, err := supplyChainInputs(goExecFixture(nil), goExecFixtureRuns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := inputs["internal/app/selected_test.sh"]; !ok {
+		t.Errorf("a selected test's exec was not derived: %v", inputs)
+	}
+	for _, not := range []string{"internal/app/other_test.sh", "internal/app/unreferenced.sh"} {
+		if _, ok := inputs[not]; ok {
+			t.Errorf("%s widened the trigger: %v", not, inputs)
+		}
+	}
+
+	opaque := goExecFixture(map[string]string{"internal/app/b_test.go": `package app
+import ("os/exec"; "testing")
+func TestSelectedOpaque(t *testing.T) { exec.Command(program, "x") }
+`})
+	if _, err := supplyChainInputs(opaque, goExecFixtureRuns); err == nil || !strings.Contains(err.Error(), "internal/app/b_test.go:TestSelectedOpaque") {
+		t.Fatalf("an undeclared opaque exec was accepted: %v", err)
+	}
+	declared := map[string][]string{"internal/app/b_test.go:TestSelectedOpaque": {"internal/app/unreferenced.sh"}}
+	d, err := deriveSupplyChain(opaque, goExecFixtureRuns, declared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := d.inputs["internal/app/unreferenced.sh"]; !ok || !d.opaque["internal/app/b_test.go:TestSelectedOpaque"] {
+		t.Errorf("a declared exec was not applied: %v", d)
+	}
+	declared["internal/app/b_test.go:TestSelectedOpaque"] = []string{"internal/app/missing.sh"}
+	if _, err := deriveSupplyChain(opaque, goExecFixtureRuns, declared); err == nil {
+		t.Error("a declaration naming an untracked script was accepted")
+	}
+
+	// An init function runs whatever -run says, so its exec counts.
+	withInit := goExecFixture(map[string]string{"internal/app/c_test.go": `package app
+import "os/exec"
+func init() { exec.Command("sh", "unreferenced.sh") }
+`})
+	if inputs, err := supplyChainInputs(withInit, goExecFixtureRuns); err != nil {
+		t.Fatal(err)
+	} else if _, ok := inputs["internal/app/unreferenced.sh"]; !ok {
+		t.Errorf("an init exec was skipped: %v", inputs)
+	}
+
+	aliased := goExecFixture(map[string]string{"internal/app/d_test.go": "package app\nimport run \"os/exec\"\nvar _ = run.Command\n"})
+	if _, err := supplyChainInputs(aliased, goExecFixtureRuns); err == nil {
+		t.Error("an aliased os/exec import was accepted")
+	}
+	for _, run := range []string{`go test ./internal/app -run "^(${tests})$"`, "go test ./internal/app \\\n -run Test", "go test ./internal/app -run 'A/b'"} {
+		if _, err := supplyChainGoRuns(map[string]string{"Go": run}); err == nil {
+			t.Errorf("go test line %q was accepted", run)
+		}
+	}
+}
+
+// The job's go test lines and supplyChainGoPackages name the same packages, and
+// supplyChainGoExecs lists exactly the opaque exec sites the selected tests reach.
+func TestSupplyChainGoExecsAreDeclared(t *testing.T) {
+	_, _, runs, derived := supplyChainDerived(t)
+	goRuns, err := supplyChainGoRuns(runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for dir := range goRuns {
+		if !supplyChainGoPackages[dir] {
+			t.Errorf("the job runs go test ./%s but supplyChainGoPackages does not list it", dir)
+		}
+	}
+	for dir := range supplyChainGoPackages {
+		if _, ok := goRuns[dir]; !ok {
+			t.Errorf("supplyChainGoPackages lists %s but no go test line of the job names it", dir)
+		}
+	}
+	for site := range derived.opaque {
+		if _, ok := supplyChainGoExecs[site]; !ok {
+			t.Errorf("opaque exec %s is not declared", site)
+		}
+	}
+	for site := range supplyChainGoExecs {
+		if !derived.opaque[site] {
+			t.Errorf("supplyChainGoExecs declares %s, which no selected test reaches as an opaque exec", site)
+		}
+	}
+}
+
+// A repository package that the job's packages import is outside the closure.
+// None names a script today; fail when one starts to.
+func TestSupplyChainImportedPackagesNameNoScripts(t *testing.T) {
+	root, repo, _, _ := supplyChainDerived(t)
+	args := []string{"list", "-deps", "-test", "-f", "{{if not .Standard}}{{.Dir}}{{end}}"}
+	for dir := range supplyChainGoPackages {
+		args = append(args, "./"+dir)
+	}
+	cmd := exec.CommandContext(t.Context(), "go", args...)
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, abs := range strings.Fields(string(out)) {
+		rel, err := filepath.Rel(root, abs)
+		if err != nil || strings.HasPrefix(rel, "..") || supplyChainGoPackages[rel] || seen[rel] {
+			continue
+		}
+		seen[rel] = true
+		entries, err := os.ReadDir(abs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if e.IsDir() || path.Ext(e.Name()) != ".go" || strings.HasSuffix(e.Name(), "_test.go") {
+				continue
+			}
+			src, err := os.ReadFile(filepath.Join(abs, e.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), e.Name(), src, parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, lit := range goLiterals(file) {
+				if script, ok := repo.goScript(lit, path.Join(rel, e.Name())); ok {
+					t.Errorf("imported package %s names script %s in %s; derive it or add the package to supplyChainGoPackages", rel, script, e.Name())
+				}
+			}
+		}
+	}
+}

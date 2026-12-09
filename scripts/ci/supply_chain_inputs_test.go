@@ -34,6 +34,9 @@ import (
 // (`$script_dir/x`, `$repo_root/x`). Only code files (.sh, .py, .bash, hooks) are read for
 // further names, so a data file is an input but not a source of more. The one
 // exclusion is supplyChainSampleSources: the classifier fixture's sample paths.
+// A directory a step names is read wholesale, except a Go package the job runs
+// through `go test` (supplyChainGoPackages): there only the scripts its selected
+// tests can run are inputs (supply_chain_goexec_test.go).
 
 const (
 	supplyChainJob          = "supply-chain-checks"
@@ -45,7 +48,9 @@ const (
 
 // Go packages run by the job compile most of the module; no path list can
 // close that. A package must select the job or the test domain (`test` runs
-// every package), which the contract asserts instead of the job alone.
+// every package), which the contract asserts instead of the job alone. Each one
+// must have a `go test` line in the job; TestSupplyChainGoExecsAreDeclared holds
+// the two sets equal.
 var supplyChainGoPackages = map[string]bool{
 	"internal/app": true, "internal/releasetrust": true,
 	"scripts/ci": true, "scripts/ci/pr-gate": true, "scripts/ci/queue-report": true,
@@ -84,18 +89,16 @@ var supplyChainSampleSources = map[string]bool{
 // the files its own steps run and read are not inputs. It stays one itself.
 var supplyChainTextOnly = map[string]bool{"scripts/ci/verify-docs.sh": true}
 
-// The root documents and LICENSE are read by check-oss-policy.sh, which the
-// docs job also runs on every docs plan (ci.yml, verify-docs.sh). Selecting
-// supply-chain-checks for them would end the docs-only merge-group fast path
-// for no extra coverage, so the classifier guard accepts the docs plan for them.
-// They still have list entries: a PR that edits one runs the fixtures.
+// CONTRIBUTING.md and LICENSE are named by scripts the job's fixtures run
+// (report-dco.sh, prepare-image-root.sh) and are also read by check-oss-policy.sh,
+// which the docs job runs on every docs plan (ci.yml, verify-docs.sh). Selecting
+// supply-chain-checks for them would end the docs-only merge-group fast path for
+// no extra coverage, so the classifier guard accepts the docs plan for them.
+// They still have list entries: a PR that edits one runs the fixtures. The other
+// root documents and the docs files check-oss-policy_test.sh copies are no
+// longer inputs: that script is only stubbed by a Go test the job does not run.
 var supplyChainCoveredByDocsJob = map[string]bool{
-	"README.md": true, "CONTRIBUTING.md": true, "GOVERNANCE.md": true, "SECURITY.md": true,
-	"SUPPORT.md": true, "TRADEMARK.md": true, "LICENSE": true,
-	// check-oss-policy.sh and its test read these; verify-docs.sh runs both.
-	"docs/adr/oss-mechanics.md": true, "docs/adr/system-architecture.md": true,
-	"docs/site/public/.well-known/security.txt":        true,
-	"docs/site/src/content/docs/docs/installation.mdx": true, "docs/site/src/content/docs/docs/meta.json": true,
+	"CONTRIBUTING.md": true, "LICENSE": true,
 }
 
 // supplyChainGoDomain reports whether an input is Go code the feedback lanes
@@ -122,21 +125,25 @@ var (
 var (
 	// Path(__file__)[.resolve()] followed by .parent, .parents[N] or .with_name("x"),
 	// then joined string literals with `/` or .joinpath(...).
-	pyBase    = `Path\(__file__\)(?:\.resolve\(\))?(?:\.parents\[(\d+)\]|(\.parent\b)|\.with_name\(\s*["']([^"']+)["']\s*\))`
+	pyBase    = `Path\(__file__\)(?:\.resolve\(\))?(?:\.parents\[(\d+)\]|((?:\.parent\b)+)|\.with_name\(\s*["']([^"']+)["']\s*\))`
 	pyJoin    = `((?:\s*/\s*["'][^"']+["'])*)(?:\.joinpath\(([^)]*)\))?`
 	pyExpr    = regexp.MustCompile(pyBase + pyJoin)
 	pyAssign  = regexp.MustCompile(`(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*` + pyBase + pyJoin)
 	pyLiteral = regexp.MustCompile(`["']([^"']+)["']`)
 )
 
-// pyResolve evaluates one pyBase+pyJoin match (groups from i) for a file to a
-// path and whether it names a directory (no with_name) and has a join.
+// pyResolve evaluates one pyBase+pyJoin match (groups from i) for a file to the
+// path it names, and whether the expression is a reference worth checking: it
+// has a join or a with_name (which names a sibling file or directory).
 func pyResolve(file string, m []string, i int) (p string, joined bool) {
 	switch {
 	case m[i+2] != "":
 		p = path.Join(path.Dir(file), m[i+2])
 	case m[i+1] != "":
 		p = path.Dir(file)
+		for n := strings.Count(m[i+1], ".parent") - 1; n > 0; n-- {
+			p = path.Dir(p)
+		}
 	default:
 		n, _ := strconv.Atoi(m[i])
 		p = path.Dir(file)
@@ -151,14 +158,17 @@ func pyResolve(file string, m []string, i int) (p string, joined bool) {
 }
 
 // pyRefs returns the paths a Python file names relative to __file__, directly
-// or through a variable assigned from such an expression.
-func pyRefs(file, content string) (refs []string) {
+// or through a variable assigned from such an expression (with_name variables
+// too: they may name a directory). A variable assigned two different paths has
+// no single meaning at a use, so it is an error rather than a guess.
+func pyRefs(file, content string) (refs []string, err error) {
 	vars := map[string]string{}
 	for _, m := range pyAssign.FindAllStringSubmatch(content, -1) {
-		if m[4] == "" { // with_name names a file, not a directory
-			p, _ := pyResolve(file, m, 2)
-			vars[m[1]] = p
+		p, _ := pyResolve(file, m, 2)
+		if prev, ok := vars[m[1]]; ok && prev != p {
+			return nil, fmt.Errorf("%s assigns %s both %s and %s; give them distinct names", file, m[1], prev, p)
 		}
+		vars[m[1]] = p
 	}
 	for _, m := range pyExpr.FindAllStringSubmatch(content, -1) {
 		if p, joined := pyResolve(file, m, 1); joined {
@@ -166,7 +176,8 @@ func pyRefs(file, content string) (refs []string) {
 		}
 	}
 	for name, base := range vars {
-		use := regexp.MustCompile(`\b` + name + `((?:\s*/\s*["'][^"']+["'])+)`)
+		// A use is the bare name, not an attribute (self.root) or a longer word.
+		use := regexp.MustCompile(`(?m)(?:^|[^\w.])` + regexp.QuoteMeta(name) + `((?:\s*/\s*["'][^"']+["'])+)`)
 		for _, m := range use.FindAllStringSubmatch(content, -1) {
 			p := base
 			for _, lit := range pyLiteral.FindAllStringSubmatch(m[1], -1) {
@@ -175,14 +186,14 @@ func pyRefs(file, content string) (refs []string) {
 			refs = append(refs, p)
 		}
 	}
-	return refs
+	return refs, nil
 }
 
 // scriptDirs follows each assignment of a variable in order: to the script's own
 // directory or the repository root (git rev-parse --show-toplevel), or to
 // something else, which stops it resolving until a later self-directory
 // assignment. The returned lookup gives the directory at a byte offset.
-func (r supplyChainRepo) scriptDirs(file, content string) func(name string, at int) (string, bool) {
+func (r supplyChainRepo) scriptDirs(file, content string) (dirAt func(name string, at int) (string, bool), selfDirs func(name string) []string) {
 	type event struct {
 		at  int
 		dir string // "" once reassigned to something that is not a directory of the repository
@@ -196,6 +207,17 @@ func (r supplyChainRepo) scriptDirs(file, content string) func(name string, at i
 			}
 		}
 		return dir, dir != ""
+	}
+	// Position is not control flow: a use above its assignment (a function
+	// body), after a reassignment or in a branch may still mean the script
+	// directory, so every directory a name is ever assigned stays a candidate.
+	selfDirs = func(name string) (dirs []string) {
+		for _, e := range events[name] {
+			if e.dir != "" {
+				dirs = append(dirs, e.dir)
+			}
+		}
+		return dirs
 	}
 	for _, loc := range supplyChainAssign.FindAllStringSubmatchIndex(content, -1) {
 		name, rhs := content[loc[2]:loc[3]], content[loc[4]:loc[5]]+" "
@@ -218,7 +240,7 @@ func (r supplyChainRepo) scriptDirs(file, content string) func(name string, at i
 		}
 		events[name] = append(events[name], event{loc[0], dir})
 	}
-	return lookup
+	return lookup, selfDirs
 }
 
 // varRefs returns the tracked paths a code file names through its own directory
@@ -228,7 +250,11 @@ func (r supplyChainRepo) scriptDirs(file, content string) func(name string, at i
 func (r supplyChainRepo) varRefs(file, content string) ([]string, error) {
 	if path.Ext(file) == ".py" {
 		var refs []string
-		for _, p := range pyRefs(file, content) {
+		found, err := pyRefs(file, content)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range found {
 			if _, ok := r.files[p]; ok || r.isDir(p) {
 				refs = append(refs, p)
 			} else if isCode(p) {
@@ -237,12 +263,21 @@ func (r supplyChainRepo) varRefs(file, content string) ([]string, error) {
 		}
 		return refs, nil
 	}
-	dirOf := r.scriptDirs(file, content)
+	dirOf, selfDirs := r.scriptDirs(file, content)
 	var refs []string
 	for _, loc := range supplyChainVarRef.FindAllStringSubmatchIndex(content, -1) {
 		m := []string{content[loc[0]:loc[1]], content[loc[2]:loc[3]], content[loc[4]:loc[5]]}
 		base, ok := dirOf(m[1], loc[0])
 		if !ok {
+			// Cleared at this position, so not certain: count a tracked file under
+			// any directory the name was ever assigned (never an error, which
+			// would refuse fixture copies the script rebuilds under that name).
+			for _, dir := range selfDirs(m[1]) {
+				q := path.Join(dir, strings.TrimRight(m[2], ".,:;"))
+				if _, tracked := r.files[q]; tracked {
+					refs = append(refs, q)
+				}
+			}
 			continue
 		}
 		rest := strings.TrimRight(m[2], ".,:;")
@@ -330,9 +365,26 @@ func supplyChainFilesOf(r supplyChainRepo, p string) []string {
 	return files
 }
 
+// supplyChainDerivation is the result of reading the job: every input with the
+// step or file that led to it, and the opaque Go exec sites met.
+type supplyChainDerivation struct {
+	inputs map[string]string
+	opaque map[string]bool
+}
+
 // supplyChainInputs returns every derived input path and the step that led to it.
 func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]string, error) {
-	inputs := map[string]string{}
+	d, err := deriveSupplyChain(r, runs, supplyChainGoExecs)
+	return d.inputs, err
+}
+
+func deriveSupplyChain(r supplyChainRepo, runs map[string]string, declared map[string][]string) (supplyChainDerivation, error) {
+	d := supplyChainDerivation{inputs: map[string]string{}, opaque: map[string]bool{}}
+	inputs := d.inputs
+	goRuns, err := supplyChainGoRuns(runs)
+	if err != nil {
+		return d, err
+	}
 	var queue []string
 	add := func(p, origin string) {
 		if _, ok := inputs[p]; !ok {
@@ -349,12 +401,40 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 			}
 		}
 		if !found && name != supplyChainInline {
-			return nil, fmt.Errorf("step %q names no repository path; name its inputs or extend the contract", name)
+			return d, fmt.Errorf("step %q names no repository path; name its inputs or extend the contract", name)
 		}
 	}
 	for len(queue) > 0 {
 		p := queue[0]
 		queue = queue[1:]
+		if supplyChainGoPackages[p] && r.isDir(p) {
+			// A Go package is run through go test: only the scripts its selected tests can run are read.
+			filter, ok := goRuns[p]
+			if !ok {
+				return d, fmt.Errorf("Go package %s is an input but no go test line of the job names it", p)
+			}
+			res, err := r.goExecs(p, filter)
+			if err != nil {
+				return d, err
+			}
+			for site := range res.opaque {
+				d.opaque[site] = true
+				scripts, ok := declared[site]
+				if !ok {
+					return d, fmt.Errorf("go test ./%s execs something a static read cannot see at %s; declare what it runs in supplyChainGoExecs", p, site)
+				}
+				for _, script := range scripts {
+					if _, tracked := r.files[script]; !tracked || !isCode(script) {
+						return d, fmt.Errorf("supplyChainGoExecs[%s] names %s, which is not a tracked script", site, script)
+					}
+					res.scripts[script] = "declared exec at " + site
+				}
+			}
+			for script, origin := range res.scripts {
+				add(script, origin)
+			}
+			continue
+		}
 		for _, code := range supplyChainFilesOf(r, p) {
 			if !isCode(code) || supplyChainTextOnly[code] {
 				continue
@@ -369,7 +449,7 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 			}
 			refs, err := r.varRefs(code, content)
 			if err != nil {
-				return nil, err
+				return d, err
 			}
 			for _, q := range refs {
 				if !r.isDir(q) && (isCode(q) || !supplyChainSampleSources[code]) {
@@ -378,7 +458,7 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 			}
 		}
 	}
-	return inputs, nil
+	return d, nil
 }
 
 var supplyChainHeredoc = regexp.MustCompile(`<<(-?)\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
@@ -481,7 +561,7 @@ func supplyChainRepository(t *testing.T, root string) supplyChainRepo {
 		if _, err := os.Stat(filepath.Join(root, f)); err != nil {
 			continue // tracked but deleted in this worktree
 		}
-		if isCode(f) {
+		if isCode(f) || (path.Ext(f) == ".go" && supplyChainGoPackages[path.Dir(f)]) { // Go sources of a job-run package feed the exec derivation
 			data, err := os.ReadFile(filepath.Join(root, f))
 			if err != nil {
 				t.Fatal(err)
@@ -497,16 +577,35 @@ func supplyChainRepository(t *testing.T, root string) supplyChainRepo {
 // supplyChainUncovered classifies each input with the given classifier and
 // returns those that do not select the job (or, for Go packages, the test
 // domain).
-func supplyChainUncovered(t *testing.T, classifier, registry string, r supplyChainRepo, inputs map[string]string) []string {
+func supplyChainUncovered(t *testing.T, classifier, registry string, r supplyChainRepo, d supplyChainDerivation) []string {
 	t.Helper()
 	var bad []string
-	for p, origin := range inputs {
-		probe, want := p, []string{supplyChainJob}
+	probe := func(p, from string, want []string) {
+		cmd := exec.CommandContext(context.Background(), "sh", classifier, "--files")
+		cmd.Env = append(os.Environ(), "CI_JOB_REGISTRY="+registry)
+		cmd.Stdin = strings.NewReader(p + "\n")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("classify %s: %v", p, err)
+		}
+		var plan map[string]bool
+		if err := yaml.Unmarshal(out, &plan); err != nil {
+			t.Fatal(err)
+		}
+		for _, job := range want {
+			if plan[job] {
+				return
+			}
+		}
+		bad = append(bad, fmt.Sprintf("%s (%s) does not select %s", p, from, strings.Join(want, " or ")))
+	}
+	for p, origin := range d.inputs {
+		target, want := p, []string{supplyChainJob}
 		if r.isDir(p) {
-			probe = p + "/probe"
+			target = p + "/probe"
 		}
 		if supplyChainGoPackages[p] {
-			probe = p + "/probe.go"
+			target = p + "/probe.go"
 		}
 		if supplyChainGoDomain(p) {
 			want = []string{supplyChainJob, "test"}
@@ -514,24 +613,7 @@ func supplyChainUncovered(t *testing.T, classifier, registry string, r supplyCha
 		if supplyChainCoveredByDocsJob[p] {
 			want = []string{"docs"}
 		}
-		cmd := exec.CommandContext(context.Background(), "sh", classifier, "--files")
-		cmd.Env = append(os.Environ(), "CI_JOB_REGISTRY="+registry)
-		cmd.Stdin = strings.NewReader(probe + "\n")
-		out, err := cmd.Output()
-		if err != nil {
-			t.Fatalf("classify %s: %v", probe, err)
-		}
-		var plan map[string]bool
-		if err := yaml.Unmarshal(out, &plan); err != nil {
-			t.Fatal(err)
-		}
-		selected := false
-		for _, job := range want {
-			selected = selected || plan[job]
-		}
-		if !selected {
-			bad = append(bad, fmt.Sprintf("%s (probe %s, from %s) does not select %s", p, probe, origin, strings.Join(want, " or ")))
-		}
+		probe(target, fmt.Sprintf("input %s from %s", p, origin), want)
 	}
 	sort.Strings(bad)
 	return bad
@@ -545,10 +627,11 @@ func TestSupplyChainFixtureInputsSelectTheJob(t *testing.T) {
 	}
 	repo := supplyChainRepository(t, root)
 	runs := supplyChainRuns(t, ci)
-	inputs, err := supplyChainInputs(repo, runs)
+	derived, err := deriveSupplyChain(repo, runs, supplyChainGoExecs)
 	if err != nil {
 		t.Fatal(err)
 	}
+	inputs := derived.inputs
 	for _, must := range []string{".githooks/pre-push", "scripts/git/install-hooks.sh", "scripts/ci/check-commit-signatures.sh", "scripts/release", "chart/hikyo/values.yaml"} {
 		if _, ok := inputs[must]; !ok {
 			t.Errorf("derivation lost known input %s (%d inputs)", must, len(inputs))
@@ -556,7 +639,7 @@ func TestSupplyChainFixtureInputsSelectTheJob(t *testing.T) {
 	}
 	classifier := filepath.Join(root, "scripts/ci/classify-changed-paths.sh")
 	registry := filepath.Join(root, "scripts/ci/ci-job-registry.json")
-	for _, bad := range supplyChainUncovered(t, classifier, registry, repo, inputs) {
+	for _, bad := range supplyChainUncovered(t, classifier, registry, repo, derived) {
 		t.Error(bad)
 	}
 }

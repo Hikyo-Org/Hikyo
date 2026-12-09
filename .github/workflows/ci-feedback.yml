@@ -7,8 +7,9 @@
 # their inputs. The gate requires that job and its selection job by name
 # (scripts/ci/pr-gate) and recomputes the selection itself. The exact inputs
 # select about 45% of dev merges (171 of 382) and 58% of main merges (130 of
-# 226) over the 60 days to 2026-11-26 (on the 217-entry list of that day; it
-# has since grown, see #1744), accepted by the owner that day; #1608
+# 226) over the 60 days to 2026-11-26 (on the 217-entry list of that day),
+# accepted by the owner that day; re-measured 2026-12-09 on the 253-entry list
+# at 42% (184 of 435) and 53% (137 of 257), see docs/development/ci.md; #1608
 # narrows the fixtures to read fewer files. The trigger stays exact.
 name: ci-feedback
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -61,7 +62,7 @@ func readSupplyChainList(t *testing.T, root string) []string {
 	return supplyChainListEntries(string(raw))
 }
 
-func supplyChainDerived(t *testing.T) (string, supplyChainRepo, map[string]string, map[string]string) {
+func supplyChainDerived(t *testing.T) (string, supplyChainRepo, map[string]string, supplyChainDerivation) {
 	t.Helper()
 	root := repositoryRoot(t)
 	ci, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci.yml"))
@@ -70,15 +71,16 @@ func supplyChainDerived(t *testing.T) (string, supplyChainRepo, map[string]strin
 	}
 	repo := supplyChainRepository(t, root)
 	runs := supplyChainRuns(t, ci)
-	inputs, err := supplyChainInputs(repo, runs)
+	derived, err := deriveSupplyChain(repo, runs, supplyChainGoExecs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return root, repo, runs, inputs
+	return root, repo, runs, derived
 }
 
 func TestSupplyChainInputListCoversEveryInput(t *testing.T) {
-	root, repo, _, inputs := supplyChainDerived(t)
+	root, repo, _, derived := supplyChainDerived(t)
+	inputs := derived.inputs
 	entries := readSupplyChainList(t, root)
 	for _, miss := range supplyChainListMisses(entries, inputs) {
 		t.Error(miss)
@@ -109,7 +111,8 @@ func TestSupplyChainInputListCoversEveryInput(t *testing.T) {
 // each in a copy, and require only that guard to name what escaped. A fixture
 // added in an uncovered area must trip both.
 func TestSupplyChainGuardsFailIndependently(t *testing.T) {
-	root, repo, runs, inputs := supplyChainDerived(t)
+	root, repo, runs, derived := supplyChainDerived(t)
+	inputs := derived.inputs
 	entries := readSupplyChainList(t, root)
 	registry := filepath.Join(root, "scripts/ci/ci-job-registry.json")
 	realClassifier := filepath.Join(root, "scripts/ci/classify-changed-paths.sh")
@@ -146,7 +149,7 @@ func TestSupplyChainGuardsFailIndependently(t *testing.T) {
 	mentions := func(lines []string, want string) bool { return strings.Contains(strings.Join(lines, "\n"), want) }
 
 	t.Run("classifier narrowed away, list intact", func(t *testing.T) {
-		bad := supplyChainUncovered(t, narrow(t, ".githooks/*"), registry, repo, inputs)
+		bad := supplyChainUncovered(t, narrow(t, ".githooks/*"), registry, repo, derived)
 		if !mentions(bad, ".githooks/pre-push") {
 			t.Fatalf("narrowing .githooks/* escaped the classifier guard: %v", bad)
 		}
@@ -159,13 +162,25 @@ func TestSupplyChainGuardsFailIndependently(t *testing.T) {
 		if !mentions(misses, ".githooks/pre-push") {
 			t.Fatalf("removing the hook from the list escaped the list guard: %v", misses)
 		}
-		if bad := supplyChainUncovered(t, realClassifier, registry, repo, inputs); len(bad) != 0 {
+		if bad := supplyChainUncovered(t, realClassifier, registry, repo, derived); len(bad) != 0 {
 			t.Fatalf("the classifier guard tripped on a list change: %v", bad)
 		}
 	})
 	t.Run("directory entry removed from the list", func(t *testing.T) {
 		if misses := supplyChainListMisses(without("scripts/deploy/"), inputs); !mentions(misses, "scripts/deploy") {
 			t.Fatalf("removing a directory entry escaped the list guard: %v", misses)
+		}
+	})
+	t.Run("script consumed through a Go test, list entry removed or classifier narrowed", func(t *testing.T) {
+		const script = "scripts/ci/check-client-skew.sh"
+		if origin := inputs[script]; !strings.HasPrefix(origin, "go test ./scripts/ci ") {
+			t.Fatalf("%s is no longer derived from a Go test (origin %q); pick another", script, origin)
+		}
+		if misses := supplyChainListMisses(without(script), inputs); !mentions(misses, script) {
+			t.Fatalf("removing a Go-derived script from the list escaped the list guard: %v", misses)
+		}
+		if bad := supplyChainUncovered(t, narrow(t, script), registry, repo, derived); !mentions(bad, script) {
+			t.Fatalf("narrowing a Go-derived script escaped the classifier guard: %v", bad)
 		}
 	})
 	t.Run("new fixture in an uncovered area trips both", func(t *testing.T) {
@@ -178,11 +193,12 @@ func TestSupplyChainGuardsFailIndependently(t *testing.T) {
 		for k, v := range runs {
 			withNew[k] = v
 		}
-		extendedInputs, err := supplyChainInputs(extended, withNew)
+		extendedDerived, err := deriveSupplyChain(extended, withNew, supplyChainGoExecs)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if bad := supplyChainUncovered(t, realClassifier, registry, extended, extendedInputs); !mentions(bad, "web/new-fixture_test.sh") {
+		extendedInputs := extendedDerived.inputs
+		if bad := supplyChainUncovered(t, realClassifier, registry, extended, extendedDerived); !mentions(bad, "web/new-fixture_test.sh") {
 			t.Fatalf("a new fixture escaped the classifier guard: %v", bad)
 		}
 		if misses := supplyChainListMisses(entries, extendedInputs); !mentions(misses, "web/new-fixture_test.sh") {
@@ -345,7 +361,8 @@ func supplyChainPinMisses(entries []string, runs map[string]string, repo supplyC
 }
 
 func TestSupplyChainPinnedToolsDirectoryIsListed(t *testing.T) {
-	root, repo, runs, inputs := supplyChainDerived(t)
+	root, repo, runs, derived := supplyChainDerived(t)
+	inputs := derived.inputs
 	entries := readSupplyChainList(t, root)
 	for _, miss := range supplyChainPinMisses(entries, runs, repo, inputs) {
 		t.Error(miss)
@@ -430,8 +447,17 @@ func TestSupplyChainDerivationResolvesPythonSelfDirReferences(t *testing.T) {
 			t.Errorf("derivation dropped %s: %v", want, inputs)
 		}
 	}
-	if _, ok := inputs["tools"]; ok {
-		t.Errorf("a bare directory expression became an input: %v", inputs)
+	// A bare directory expression is no reference; a with_name variable that names a directory is.
+	refs, err := pyRefs("tools/suite/test_a.py", "ROOT = Path(__file__).parents[1]\nSPEC = Path(__file__).with_name('spec')\nx = SPEC / \"f.py\"\ny = Path(__file__).parent.parent / \"up.py\"\nz = self.ROOT / 'not.py'\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(refs)
+	if want := []string{"tools/suite/spec", "tools/suite/spec/f.py", "tools/up.py"}; !reflect.DeepEqual(refs, want) {
+		t.Errorf("pyRefs = %v, want %v", refs, want)
+	}
+	if _, err := pyRefs("a/b.py", "R = Path(__file__).parent\nR = Path(__file__).parents[1]\n"); err == nil {
+		t.Error("a Python variable assigned two different paths was accepted")
 	}
 	missing := newSupplyChainRepo(map[string]string{
 		"tools/suite/test_a.py": "ROOT = Path(__file__).parents[1]\nx = ROOT / \"gone.py\"\n",
@@ -445,7 +471,8 @@ func TestSupplyChainDerivationResolvesPythonSelfDirReferences(t *testing.T) {
 // verify-docs.sh is only grepped by check-cache-policy_test.sh, never run by the
 // job, so the scripts its own steps run must not widen the trigger.
 func TestSupplyChainTextOnlySourcesDoNotWidenTheTrigger(t *testing.T) {
-	root, _, _, inputs := supplyChainDerived(t)
+	root, _, _, derived := supplyChainDerived(t)
+	inputs := derived.inputs
 	if _, ok := inputs["scripts/ci/verify-docs.sh"]; !ok {
 		t.Error("verify-docs.sh is grepped by a fixture and must stay an input")
 	}
@@ -467,7 +494,8 @@ func TestSupplyChainTextOnlySourcesDoNotWidenTheTrigger(t *testing.T) {
 func TestSupplyChainDerivationFollowsReassignmentAndSuffixes(t *testing.T) {
 	run := map[string]string{"Fixture": "./tools/run.sh"}
 	repo := newSupplyChainRepo(map[string]string{
-		"tools/run.sh": "script_dir=$(CDPATH='' cd -- \"$(dirname \"$0\")\" && pwd)\n" +
+		"tools/run.sh": "early() { \"$script_dir/d.sh\"; }\n" +
+			"script_dir=$(CDPATH='' cd -- \"$(dirname \"$0\")\" && pwd)\n" +
 			"cp \"$script_dir/a.sh\" x\n" +
 			"script_dir=$fixture_dir/repo/scripts/release\n" +
 			"cat >\"$script_dir/gone.sh\" <<'SH'\nSH\n" +
@@ -475,13 +503,15 @@ func TestSupplyChainDerivationFollowsReassignmentAndSuffixes(t *testing.T) {
 			"\"$script_dir/b.sh\"\n" +
 			"libs=$(dirname \"$0\")/../lib\n\"$libs/c.sh\"\n" +
 			"helper=$(dirname \"$0\")/a.sh\n\"$helper/gone.sh\"\n",
-		"tools/a.sh": "", "tools/b.sh": "", "lib/c.sh": "",
+		"tools/a.sh": "", "tools/b.sh": "", "lib/c.sh": "", "tools/d.sh": "",
 	})
 	inputs, err := supplyChainInputs(repo, run)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"tools/a.sh", "tools/b.sh", "lib/c.sh"} {
+	// d.sh is named above the assignment (a function body), which position
+	// alone would skip; reassigned names that match nothing tracked stay silent.
+	for _, want := range []string{"tools/a.sh", "tools/b.sh", "lib/c.sh", "tools/d.sh"} {
 		if _, ok := inputs[want]; !ok {
 			t.Errorf("derivation dropped %s: %v", want, inputs)
 		}

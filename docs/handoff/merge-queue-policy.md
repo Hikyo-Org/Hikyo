@@ -201,8 +201,10 @@ fixtures' exact inputs, with its own 20-minute timeout, and dev admission
 requires it (see `docs/development/ci.md`). The lanes keep the four-minute limit.
 Over the 60 days to 2026-11-26 the exact inputs select about 45% of dev merges
 (171 of 382) and 58% of main merges (130 of 226); the owner accepted these rates
-on 2026-11-26. They were measured on the 217-entry input list of that day; the
-list has since grown and the rates are unmeasured until re-run (#1744). Follow-up #1608 narrows the fixtures to read fewer files,
+on 2026-11-26. They were measured on the 217-entry input list of that day. Re-run on
+2026-12-09 over the 60 days to that date with the 253-entry list that #1744
+leaves, the exact inputs select 42% of dev merges (184 of 435) and 53% of main
+merges (137 of 257); the owner has accepted only the earlier figures. Follow-up #1608 narrows the fixtures to read fewer files,
 measured per fixture; the trigger stays exact.
 
 The four-minute feedback job plus the one-minute targeted publisher allowance
