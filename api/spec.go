@@ -108,6 +108,8 @@ var SpecYAML []byte
 // `confirm_widening` of an environment create, clone and rename, and the
 // environment DELETE's `confirm_widening` query parameter with its 400 for a
 // malformed one.
+// Revision 22 also adds the incident ledger routes: open, show, list items,
+// resume, attest and close (#1039).
 const Revision = 22
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1

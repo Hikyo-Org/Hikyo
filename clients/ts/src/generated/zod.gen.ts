@@ -749,9 +749,7 @@ export const zDynamicLeaseList = z.object({
  * `halted` is a named stop by the executor (a failed authority or
  * pre-publish gate, or an exhausted retry window) or by an incident's
  * rotation halt, which stops an active or a paused rotation; the rotation's
- * `halt_reason` names which. Incident halting is not yet performed by the
- * server; no rotation is halted by an incident until the incident operator
- * surface ships. Only a full resume authorization leaves either. `disabled` is the
+ * `halt_reason` names which. Only a full resume authorization leaves either. `disabled` is the
  * soft delete.
  *
  */
@@ -772,9 +770,7 @@ export const zCredentialRotationState = z.enum([
  * environment became protected, a key changed or a draft appeared.
  * `incident_contained`: an incident halted it, either one opened on the
  * recorded person's account or an org incident that selects that person, which
- * halts only a rotation in its own org. A release never resumes it. The
- * server does not yet perform incident halting, so no rotation carries this
- * reason until the incident operator surface ships. `unknown`: the stored reason is not one of
+ * halts only a rotation in its own org. A release never resumes it. `unknown`: the stored reason is not one of
  * the words the server writes (a legacy or restored value). OPEN enum: a later
  * release may
  * add a word, so a client keeps an unrecognised one and says only that the
@@ -880,6 +876,94 @@ export const zRotationRun = z.object({
 export const zRotationRunList = z.object({
     items: z.array(zRotationRun),
     next_after: z.string().max(128).optional()
+});
+
+/**
+ * What the incident is opened on. `principal` names an account; `org`, `project` and `adapter` name the other scopes.
+ */
+export const zIncidentOpenRequest = z.object({
+    scope_kind: z.string(),
+    principal: zId.optional(),
+    org: zId.optional(),
+    project: zId.optional(),
+    adapter: zId.optional()
+});
+
+export const zIncidentCloseRequest = z.object({
+    with_residuals: z.boolean().optional()
+});
+
+/**
+ * How many items sit in each ledger outcome.
+ */
+export const zIncidentOutcomeCounts = z.object({
+    pending: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    refused: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    done: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    unknown: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    attested: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    blocked: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    out_of_scope: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' })
+});
+
+export const zIncident = z.object({
+    id: zId,
+    scope_kind: z.string(),
+    scope_id: z.string().max(128),
+    org: zId.optional(),
+    status: z.string(),
+    opened_by: zId,
+    opened_at: zTimestamp,
+    closed_by: zId.optional(),
+    closed_at: zTimestamp.optional(),
+    counts: zIncidentOutcomeCounts,
+    reopened: z.boolean().optional(),
+    added: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).optional()
+});
+
+export const zIncidentItem = z.object({
+    id: zId,
+    owner_function: z.string().max(128),
+    object_kind: z.string().max(64),
+    object_id: z.string().max(128),
+    outcome: z.enum([
+        'pending',
+        'done',
+        'unknown',
+        'attested',
+        'blocked',
+        'out_of_scope'
+    ]),
+    reason: z.string().optional(),
+    refused: z.boolean(),
+    attestable: z.boolean(),
+    object_state: z.string().optional(),
+    attested_by: zId.optional(),
+    attested_at: zTimestamp.optional(),
+    updated_at: zTimestamp
+});
+
+export const zIncidentItemList = z.object({
+    items: z.array(zIncidentItem),
+    next_after: z.string().max(128).optional()
+});
+
+export const zIncidentResumeRequest = z.object({
+    proof: z.string().max(65536),
+    items_digest: z.string().regex(/^[0-9a-f]{64}$/)
+});
+
+/**
+ * What one resume pass did, in items.
+ */
+export const zIncidentResumeResult = z.object({
+    examined: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    confirmed: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    unconfirmed: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    failed: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    blocked: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    stale: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    skipped: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' })
 });
 
 export const zMintLeaseRequest = z.object({
@@ -5635,6 +5719,16 @@ export const zIdentityId = zId;
 export const zWebauthnCredentialId = zId;
 
 /**
+ * The incident id.
+ */
+export const zIncidentId = zId;
+
+/**
+ * The incident item id.
+ */
+export const zIncidentItemId = zId;
+
+/**
  * The target principal whose credential is being reset.
  */
 export const zResetTargetPrincipal = zId;
@@ -7595,6 +7689,69 @@ export const zResetCredentialPath = z.object({
  * A session-less credential-establishment authority, returned once.
  */
 export const zResetCredentialResponse = zCredentialResetResult;
+
+export const zOpenIncidentBody = zIncidentOpenRequest;
+
+/**
+ * The incident with its outcome counts.
+ */
+export const zOpenIncidentResponse = zIncident;
+
+export const zGetIncidentPath = z.object({
+    incident: zId
+});
+
+/**
+ * The incident.
+ */
+export const zGetIncidentResponse = zIncident;
+
+export const zListIncidentItemsPath = z.object({
+    incident: zId
+});
+
+export const zListIncidentItemsQuery = z.object({
+    limit: z.int().gte(1).lte(500).optional().default(100),
+    after: z.string().max(128).optional(),
+    open_only: z.boolean().optional().default(false)
+});
+
+/**
+ * Item page.
+ */
+export const zListIncidentItemsResponse = zIncidentItemList;
+
+export const zResumeIncidentBody = zIncidentResumeRequest;
+
+export const zResumeIncidentPath = z.object({
+    incident: zId
+});
+
+/**
+ * What the pass did.
+ */
+export const zResumeIncidentResponse = zIncidentResumeResult;
+
+export const zAttestIncidentItemPath = z.object({
+    incident: zId,
+    item: zId
+});
+
+/**
+ * The item is attested.
+ */
+export const zAttestIncidentItemResponse = z.void();
+
+export const zCloseIncidentBody = zIncidentCloseRequest;
+
+export const zCloseIncidentPath = z.object({
+    incident: zId
+});
+
+/**
+ * The closed incident.
+ */
+export const zCloseIncidentResponse = zIncident;
 
 export const zEnrolPasskeyStartBody = zWebauthnEnrolStartRequest;
 
