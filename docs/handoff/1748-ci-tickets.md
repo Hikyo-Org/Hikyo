@@ -60,7 +60,10 @@ hand once it lands: `dev-close-issues.yml` runs on `pull_request_target`, which 
   48% after #1608, 36% (157) / 53% (137) with every workflow derived, and 44% (192) /
   59% (152) on the 240-entry list that also derives the directory, embed and
   testdata reads (`web/e2e/flows/`, two `testdata/` directories) and the corepack
-  reads. Not accepted by the owner; main is above the accepted 58%.
+  reads, then 44.8% (195) / 59.9% (154) on the 234-entry list of #1750 that makes every
+  directory a derived script names an input (`chart/hikyo/` among them), previous
+  list 44.1% / 59.1%, current main's 335-entry list 50.3% (219) / 62.3% (160) measured the
+  same way. Not accepted by the owner; main is above the accepted 58%.
 
 ## Not done
 
