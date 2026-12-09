@@ -1539,9 +1539,31 @@ No terminal check is reset, foreign checks are not patched, and complete
 historical scans and their existing bounds remain. These final mutable reads
 are not an atomic GitHub authority transaction.
 
-Race weights are recalibrated from all twelve `race-timings-*` JSON artifacts of
-ci-dev run 44901528773, attempt 1, on dev 4c7d11f6c; all twelve race shards
-passed. Complete target discovery and database serialization are unchanged.
+Race weights come from all `race-timings-*` JSON artifacts of one ci-dev run
+whose race invocations all passed (its timings check may be red), named by `raceWeightsSource` in the planner
+(currently run 48033472786 on dev 04bba3db3, 18 shards). Regenerate them with
+the planner itself, never by hand:
+
+```sh
+timings=$(mktemp -d)
+gh run download RUN_ID --pattern 'race-timings-*' --dir "$timings"
+go run ./scripts/ci/analysis-shards-go race-weights --root . --timings "$timings" \
+  --source 'ci-dev run RUN_ID on dev SHA (DATE)'
+```
+
+It sums package elapsed across shards, takes the top-level targets of split
+suites above one second, quarters paused targets, keeps unobserved prior
+weights, and refuses a run with any failed or unfinished invocation, or unless
+it holds exactly `race-timings-0` through one below ci.yml's `race_count`. The planner
+still weighs targets missing from its tables at one second, so each race shard
+ends with a `Check race timings against planner weights` step that runs
+`check-race-timings` under `always()`. It fails when one invocation spends more
+than 60 seconds beyond the one-second fallback in untimed targets, or in an
+untimed package, listing them with the
+regenerate command. The scheduler streams `go test -json` to the timings file as
+it runs, so a shard cancelled at its job timeout is checked too (#1746). With
+these weights, 18 shards schedule at most 1040 seconds on the Linux inventory,
+1680 seconds with the margin below. Complete target discovery and database serialization are unchanged.
 The planner prefers shards where each package's modelled `go test` invocation
 stays within a 600-second budget, half of the 20-minute `-timeout`, before it
 balances shard totals. The budget is a preference, not a guarantee: when no
@@ -1550,8 +1572,7 @@ test fails if the repository's plan has any invocation over the budget, and it
 schedules every shard the way `test-race-packages.sh` runs it (two `xargs`
 lanes in shard order, then the filtered app and service suites one at a time),
 requiring 1.5 times that wall plus 120 seconds of job overhead to fit the
-30-minute job limit. Twelve shards schedule up to 1196 seconds on the Linux
-inventory, 1914 seconds with that margin. The race shard count is 18 because a
+30-minute job limit. The race shard count is 18 because a
 merge group plans with the base branch's planner but takes the shard count from
 the merge ref. Main's previous planner put race shard 6 at the job limit in
 merge groups 45168962693 and 45175593611, at least about 1.2 times its
@@ -1562,8 +1583,6 @@ adding one 1-second package to main's tree moved its worst 18-shard plan to
 1189 seconds, 1903 seconds with margin. That residual risk lasts until this
 planner lands on main, because the ceiling test checks only the current
 planner.
-The current planner schedules at most 801 seconds at 18 shards, 1321 seconds
-with margin.
 This model is not hosted latency proof. Merge groups plan with the base
 branch's planner, so the new weights take effect after they land on main and
 are backmerged to dev.
