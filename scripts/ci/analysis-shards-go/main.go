@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -9,15 +10,23 @@ import (
 	"fmt"
 	"go/ast"
 	"go/doc"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"hash/fnv"
 	"io"
+	"io/fs"
+	"maps"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -88,8 +97,11 @@ func run(args []string, output io.Writer) error {
 	if len(args) > 0 && args[0] == "all" {
 		return runAll(args[1:], output)
 	}
+	if len(args) > 0 && (args[0] == "check-race-timings" || args[0] == "race-weights") {
+		return runRaceTimings(args[0], args[1:], output)
+	}
 	if len(args) == 0 || (args[0] != "race" && args[0] != "fuzz" && args[0] != "isolation" && args[0] != "isolation-race") {
-		return errors.New("usage: analysis-shards race|fuzz|isolation|isolation-race --root DIR --shard N --shards N; all --root DIR --race-shards N --shards N")
+		return errors.New("usage: analysis-shards race|fuzz|isolation|isolation-race --root DIR --shard N --shards N; all --root DIR --race-shards N --shards N; check-race-timings --root DIR --timings DIR; race-weights --root DIR --timings DIR --source TEXT")
 	}
 	kind := args[0]
 	flags := flag.NewFlagSet(kind, flag.ContinueOnError)
@@ -422,6 +434,332 @@ func raceSeconds(weights map[string]float64, name string) float64 {
 	return 1
 }
 
+// raceUntimedLimitSeconds bounds the race time one invocation may spend in
+// targets or packages the weight tables do not list. The planner charges each
+// of those one second, so more unlisted work than this can push a shard past
+// its job timeout without any change to the plan (#1746).
+const raceUntimedLimitSeconds = 60.0
+
+type goTestEvent struct {
+	Time    time.Time
+	Action  string
+	Package string
+	Test    string
+	Elapsed float64
+}
+
+// raceInvocation is one go test -json stream that test-race-packages.sh tees
+// into the race-timings artifact, keyed by the package's module-relative path.
+type raceInvocation struct {
+	file           string
+	pkg            string
+	packageSeconds float64
+	finished       bool
+	targets        map[string]float64
+}
+
+func runRaceTimings(kind string, args []string, output io.Writer) error {
+	flags := flag.NewFlagSet(kind, flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	root := flags.String("root", ".", "repository root")
+	timings := flags.String("timings", "", "directory holding race-timings invocation files")
+	source := flags.String("source", "", "the ci-dev run the timings came from")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *timings == "" {
+		return errors.New("usage: analysis-shards " + kind + " --root DIR --timings DIR")
+	}
+	if kind == "check-race-timings" {
+		invocations, err := readRaceInvocations(*root, *timings)
+		if err != nil {
+			return err
+		}
+		if err := checkRaceTimings(invocations); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(output, "race timings: %d invocations, each within %.0fs of untimed work\n", len(invocations), raceUntimedLimitSeconds)
+		return err
+	}
+	if *source == "" {
+		return errors.New("race-weights needs --source naming the ci-dev run, commit and date")
+	}
+	packages, targets, err := regenerateRaceWeights(*root, *timings)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(*root, "scripts/ci/analysis-shards-go/main.go")
+	current, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	rendered, err := renderRaceWeights(current, packages, targets, *source)
+	if err != nil {
+		return err
+	}
+	temporary := path + ".race-weights"
+	if err := os.WriteFile(temporary, rendered, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(temporary, path); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(output, "race weights: rewrote %s\n", path)
+	return err
+}
+
+func readRaceInvocations(root, timings string) ([]raceInvocation, error) {
+	module, err := modulePath(root)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	err = filepath.WalkDir(timings, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := entry.Name()
+		if !entry.IsDir() && strings.HasPrefix(name, "invocation.") && strings.HasSuffix(name, ".json") && !strings.HasSuffix(name, ".wall.json") {
+			files = append(files, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read race timings: %w", err)
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no race invocation timings under %s", timings)
+	}
+	sort.Strings(files)
+	invocations := make([]raceInvocation, 0, len(files))
+	for _, file := range files {
+		invocation, err := parseRaceInvocation(file, module)
+		if err != nil {
+			return nil, err
+		}
+		invocations = append(invocations, invocation)
+	}
+	return invocations, nil
+}
+
+func modulePath(root string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return "", fmt.Errorf("read module path: %w", err)
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+			return strings.TrimSpace(rest), nil
+		}
+	}
+	return "", errors.New("go.mod has no module line")
+}
+
+func parseRaceInvocation(file, module string) (raceInvocation, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return raceInvocation{}, err
+	}
+	// A job timeout can cut the stream mid-line, so the unterminated tail is
+	// dropped; every complete line must still parse.
+	lines := strings.Split(string(data), "\n")
+	lines = lines[:len(lines)-1]
+	invocation := raceInvocation{file: file, targets: map[string]float64{}}
+	started, paused := map[string]time.Time{}, map[string]bool{}
+	importPath := ""
+	var first, last time.Time
+	for number, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var event goTestEvent
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			return raceInvocation{}, fmt.Errorf("%s:%d: %w", file, number+1, err)
+		}
+		if event.Package == "" {
+			continue
+		}
+		if importPath == "" {
+			importPath = event.Package
+		} else if event.Package != importPath {
+			return raceInvocation{}, fmt.Errorf("%s holds %s and %s; each invocation tests one package", file, importPath, event.Package)
+		}
+		if first.IsZero() || event.Time.Before(first) {
+			first = event.Time
+		}
+		if event.Time.After(last) {
+			last = event.Time
+		}
+		terminal := event.Action == "pass" || event.Action == "fail" || event.Action == "skip"
+		switch {
+		case event.Test == "":
+			if terminal {
+				invocation.packageSeconds, invocation.finished = event.Elapsed, true
+			}
+		case strings.Contains(event.Test, "/"):
+		case event.Action == "run":
+			started[event.Test] = event.Time
+		case event.Action == "pause":
+			paused[event.Test] = true
+		case terminal:
+			invocation.targets[event.Test] = event.Elapsed
+			delete(started, event.Test)
+		}
+	}
+	if importPath == "" {
+		return raceInvocation{}, fmt.Errorf("%s has no test events", file)
+	}
+	switch relative, ok := strings.CutPrefix(importPath, module+"/"); {
+	case importPath == module:
+		invocation.pkg = "."
+	case ok:
+		invocation.pkg = relative
+	default:
+		return raceInvocation{}, fmt.Errorf("%s tests %s outside module %s", file, importPath, module)
+	}
+	// A target or package cut off by the job timeout ran at least until the
+	// stream's last event.
+	for name, at := range started {
+		invocation.targets[name] = last.Sub(at).Seconds()
+	}
+	if !invocation.finished {
+		invocation.packageSeconds = last.Sub(first).Seconds()
+	}
+	// Paused (parallel) targets keep the tables' four-wide allowance.
+	for name := range paused {
+		invocation.targets[name] /= 4
+	}
+	return invocation, nil
+}
+
+func checkRaceTimings(invocations []raceInvocation) error {
+	var problems []string
+	for _, invocation := range invocations {
+		untimed, slow := 0.0, map[string]float64{}
+		if weights, split := raceTargetSeconds[invocation.pkg]; split {
+			for name, seconds := range invocation.targets {
+				if _, ok := weights[name]; !ok {
+					untimed += seconds
+					if seconds > 1 {
+						slow[name] = seconds
+					}
+				}
+			}
+		} else if _, ok := racePackageSeconds[invocation.pkg]; !ok && !raceExcluded[invocation.pkg] {
+			untimed = invocation.packageSeconds
+			slow["the whole package"] = untimed
+		}
+		if untimed > raceUntimedLimitSeconds {
+			names := slices.SortedFunc(maps.Keys(slow), func(a, b string) int { return cmp.Or(cmp.Compare(slow[b], slow[a]), strings.Compare(a, b)) })
+			for index, name := range names {
+				names[index] = fmt.Sprintf("%s %.0fs", name, slow[name])
+			}
+			problems = append(problems, fmt.Sprintf("%s (%s): %.0fs untimed: %s", invocation.pkg, filepath.Base(invocation.file), untimed, strings.Join(names, ", ")))
+		}
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	return fmt.Errorf("race work the planner weighs at one second each exceeds %.0fs per invocation:\n  %s\n"+
+		"Download this run's race-timings-* artifacts (all race shards must have passed) and regenerate the weights:\n"+
+		"  go run ./scripts/ci/analysis-shards-go race-weights --root . --timings DIR --source 'ci-dev run ID on dev SHA (DATE)'",
+		raceUntimedLimitSeconds, strings.Join(problems, "\n  "))
+}
+
+// regenerateRaceWeights measures a passing run the way the tables describe:
+// package elapsed summed across shards, top-level targets of split suites
+// above one second, paused targets at a quarter. Unobserved entries keep their
+// prior weights. The compiled tables are copied, never changed.
+func regenerateRaceWeights(root, timings string) (map[string]float64, map[string]map[string]float64, error) {
+	invocations, err := readRaceInvocations(root, timings)
+	if err != nil {
+		return nil, nil, err
+	}
+	observed := map[string]float64{}
+	targets := make(map[string]map[string]float64, len(raceTargetSeconds))
+	for pkg, weights := range raceTargetSeconds {
+		targets[pkg] = make(map[string]float64, len(weights))
+		maps.Copy(targets[pkg], weights)
+	}
+	for _, invocation := range invocations {
+		wall, err := os.ReadFile(strings.TrimSuffix(invocation.file, ".json") + ".wall.json")
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s has no wall record, so its invocation did not finish: %w", invocation.file, err)
+		}
+		var record struct{ ExitCode *int }
+		if err := json.Unmarshal(wall, &record); err != nil {
+			return nil, nil, fmt.Errorf("%s wall record: %w", invocation.file, err)
+		}
+		if record.ExitCode == nil || *record.ExitCode != 0 || !invocation.finished {
+			return nil, nil, fmt.Errorf("%s did not pass; take weights from a run whose race shards all passed", invocation.file)
+		}
+		observed[invocation.pkg] += invocation.packageSeconds
+		weights, split := targets[invocation.pkg]
+		if !split {
+			continue
+		}
+		for name, seconds := range invocation.targets {
+			if seconds > 1 {
+				weights[name] = roundWeight(seconds)
+			} else {
+				delete(weights, name)
+			}
+		}
+	}
+	packages := maps.Clone(racePackageSeconds)
+	for pkg, seconds := range observed {
+		packages[pkg] = roundWeight(seconds)
+	}
+	return packages, targets, nil
+}
+
+func roundWeight(seconds float64) float64 {
+	return math.Round(seconds*1000) / 1000
+}
+
+var (
+	racePackageTable = regexp.MustCompile(`(?ms)^var racePackageSeconds = map\[string\]float64\{\n.*?^\}\n`)
+	raceTargetTable  = regexp.MustCompile(`(?ms)^var raceTargetSeconds = map\[string\]map\[string\]float64\{\n.*?^\}\n`)
+	raceSourceLine   = regexp.MustCompile(`(?m)^const raceWeightsSource = .*$`)
+)
+
+// renderRaceWeights replaces the weight tables and their source in the
+// planner's own source, which CI builds as a lone file.
+func renderRaceWeights(source []byte, packages map[string]float64, targets map[string]map[string]float64, from string) ([]byte, error) {
+	var packageTable, targetTable strings.Builder
+	packageTable.WriteString("var racePackageSeconds = map[string]float64{\n")
+	for _, pkg := range slices.Sorted(maps.Keys(packages)) {
+		fmt.Fprintf(&packageTable, "\t%q: %s,\n", pkg, formatWeight(packages[pkg]))
+	}
+	packageTable.WriteString("}\n")
+	targetTable.WriteString("var raceTargetSeconds = map[string]map[string]float64{\n")
+	for _, pkg := range slices.Sorted(maps.Keys(targets)) {
+		fmt.Fprintf(&targetTable, "\t%q: {\n", pkg)
+		for _, name := range slices.Sorted(maps.Keys(targets[pkg])) {
+			fmt.Fprintf(&targetTable, "\t\t%q: %s,\n", name, formatWeight(targets[pkg][name]))
+		}
+		targetTable.WriteString("\t},\n")
+	}
+	targetTable.WriteString("}\n")
+	for _, pattern := range []*regexp.Regexp{racePackageTable, raceTargetTable, raceSourceLine} {
+		if count := len(pattern.FindAllIndex(source, -1)); count != 1 {
+			return nil, fmt.Errorf("planner source has %d matches for %s, want 1", count, pattern)
+		}
+	}
+	source = racePackageTable.ReplaceAllLiteral(source, []byte(packageTable.String()))
+	source = raceTargetTable.ReplaceAllLiteral(source, []byte(targetTable.String()))
+	source = raceSourceLine.ReplaceAllLiteral(source, []byte("const raceWeightsSource = "+strconv.Quote(from)))
+	return format.Source(source)
+}
+
+func formatWeight(seconds float64) string {
+	text := strconv.FormatFloat(seconds, 'f', -1, 64)
+	if !strings.Contains(text, ".") {
+		text += ".0"
+	}
+	return text
+}
+
 func writeFuzzShard(output io.Writer, packages []packageInfo, opts options) error {
 	targets, err := discoverFuzzTargets(packages)
 	if err != nil {
@@ -612,157 +950,202 @@ const raceProcessSetupSeconds = 20.0
 // allowlist and raceTargetSeconds entries.
 const raceInvocationBudgetSeconds = 600.0
 
+// raceWeightsSource names the passing ci-dev run whose race-timings artifacts
+// last regenerated racePackageSeconds and raceTargetSeconds. Regenerate both
+// with this planner's race-weights command, never by hand; the race shard
+// job's check-race-timings step fails when untimed work outgrows
+// raceUntimedLimitSeconds, which means the tables are stale again.
+const raceWeightsSource = "ci-dev run 48033472786 on dev 04bba3db3 (2026-12-08)"
+
 // racePackageSeconds holds package-level JSON elapsed, summed across all
-// twelve race-timings artifacts of ci-dev run 44901528773 attempt 1 on dev
-// 4c7d11f6c (2026-11-21), whose twelve race shards all passed.
+// race-timings artifacts of raceWeightsSource.
 // Parent package events and top-level target events are separate measurements;
 // subtest elapsed is never added to either. Unobserved prior package estimates
 // remain available; unlisted packages weigh one second plus process startup.
 var racePackageSeconds = map[string]float64{
-	"api":                                 347.684,
-	"api/omitzero":                        1.795,
-	"cmd/bench-scan":                      1.012,
-	"cmd/hikyo":                           1.162,
-	"cmd/hikyo-receiver-example":          1.067,
-	"internal/adapter":                    1.068,
-	"internal/adapter/awssm":              2.425,
-	"internal/adapter/awssm/awssmtest":    1.024,
-	"internal/adapter/cloudflare":         1.048,
-	"internal/adapter/forgejo":            1.297,
-	"internal/adapter/githubactions":      3.278,
-	"internal/adapter/gitlab":             1.337,
-	"internal/adapter/sealedwebhook":      3.249,
-	"internal/adapter/vaultkv":            1.419,
-	"internal/admission":                  2.031,
-	"internal/app":                        5912.621,
-	"internal/audit":                      1.05,
-	"internal/auditexport":                1.226,
-	"internal/authz":                      1.166,
-	"internal/authz/gen":                  3.763,
-	"internal/backupreceipt":              1.498,
-	"internal/bench":                      1.045,
-	"internal/boundary":                   5.03,
-	"internal/buildcompat":                1.087,
-	"internal/cli":                        14.146,
-	"internal/clientauth":                 1.046,
-	"internal/clienttrust":                1.344,
-	"internal/compose":                    1.445,
-	"internal/config":                     3.753,
-	"internal/configrollout":              19.133,
-	"internal/conformance":                229.386,
-	"internal/console":                    1.021,
-	"internal/crypto":                     3.51,
-	"internal/crypto/backup":              38.221,
-	"internal/crypto/sealedhook":          8.523,
-	"internal/definitions":                1.213,
-	"internal/delivery":                   1.015,
-	"internal/deliverytarget":             3.044,
-	"internal/devupgrade":                 3.28,
-	"internal/diagnostics":                1.026,
-	"internal/disclose":                   1.021,
-	"internal/domain":                     1.22,
-	"internal/dotenv":                     1.038,
-	"internal/dynamic":                    1.019,
-	"internal/dynamic/postgres":           1.018,
-	"internal/federationhttp":             1.285,
-	"internal/filesync":                   1.763,
-	"internal/hostupgrade":                1.023,
-	"internal/importer":                   19.768,
-	"internal/jsonwire":                   1.014,
-	"internal/jwkssource":                 1.184,
-	"internal/localsocket":                1.025,
-	"internal/mail":                       1.432,
-	"internal/mailtest":                   1.037,
-	"internal/mcpserver":                  5.064,
-	"internal/netpolicy":                  1.015,
-	"internal/oauth2rp":                   1.048,
-	"internal/oidcfed":                    1.447,
-	"internal/oidcrp":                     10.452,
-	"internal/oidctest":                   1.089,
-	"internal/operation":                  1.023,
-	"internal/operator":                   13.722,
-	"internal/operator/api/v1alpha1":      7.288,
-	"internal/operator/client":            1.495,
-	"internal/pairing":                    111.742,
-	"internal/parameters":                 1.045,
-	"internal/pathutil":                   1.015,
-	"internal/pki":                        14.246,
-	"internal/releaseidentity":            1.018,
-	"internal/releasetrust":               13.976,
-	"internal/remotefetch":                1.431,
-	"internal/repscan":                    1.597,
-	"internal/runtimeconfig":              1.152,
-	"internal/samlsp":                     2.567,
-	"internal/scanning":                   1.148,
-	"internal/scanning/bench":             1.015,
-	"internal/scanning/gen":               1.021,
-	"internal/schema":                     1.398,
-	"internal/scimproto":                  1.048,
-	"internal/sealedreceiver":             1.049,
-	"internal/securefile":                 1.019,
-	"internal/securitydeployment":         18.053,
-	"internal/securityfeed":               2.298,
-	"internal/securitymaintenance":        3.471,
-	"internal/securitystatus":             1.053,
-	"internal/selfupdate":                 9.866,
-	"internal/server":                     75.33,
-	"internal/service":                    1977.532,
-	"internal/sshca":                      5.251,
-	"internal/storagehealth":              1.346,
-	"internal/store":                      2682.288,
-	"internal/store/auditrow":             1.022,
-	"internal/store/authn":                1.021,
-	"internal/store/migrate":              285.57,
-	"internal/store/tx":                   33.39,
-	"internal/store/upgrade":              616.192,
-	"internal/testutil/fixtureref":        1.212,
-	"internal/tlspolicy":                  6.339,
-	"internal/transit":                    1.106,
-	"internal/updatecheck":                3.891,
-	"internal/updater":                    1.107,
-	"internal/upgradeassembly":            1.224,
-	"internal/upgradebundle":              1.475,
-	"internal/upgradecompat":              2.201,
-	"internal/upgradecustody":             538.0,
-	"internal/upgradegate":                1724.352,
-	"internal/webauthnrp":                 1.046,
-	"internal/webauthntest":               1.018,
-	"scripts/acceptance/github-contract":  2.126,
-	"scripts/acceptance/mcp-fixture":      1.747,
-	"scripts/ci":                          255.499,
-	"scripts/ci/analysis-shards-go":       29.683,
-	"scripts/ci/benchmark":                3.509,
-	"scripts/ci/chartdoctor":              3.13,
-	"scripts/ci/chartfixture":             1.104,
-	"scripts/ci/checksuites":              1.047,
-	"scripts/ci/codspeed-verify":          1.042,
-	"scripts/ci/feedback-reuse-size":      1.017,
-	"scripts/ci/networkpolicyfixture":     1.013,
-	"scripts/ci/pr-gate":                  69.588,
-	"scripts/ci/prepare-lint-cache":       1.062,
-	"scripts/ci/qualification":            10.118,
-	"scripts/ci/queue-report":             2.187,
-	"scripts/ci/retire-runs":              1.077,
-	"scripts/ci/securitycomposerehearsal": 1.072,
-	"scripts/ci/source-proof":             2.744,
-	"scripts/ci/unattendedfixture":        1.056,
-	"scripts/ci/workflow-lint":            1.028,
-	"scripts/mcp-production-client":       1.11,
-	"scripts/mcp-public-smoke":            1.311,
-	"scripts/operator-floor":              2.869,
-	"scripts/ops-floor":                   1.038,
-	"scripts/release":                     1.349,
-	"scripts/release/assemble-upgrade":    271.905,
-	"scripts/release/embed-compatibility": 46.034,
-	"scripts/release/nightly":             1.377,
-	"scripts/release/stable":              17.818,
-	"scripts/security/alert-route":        1.97,
-	"scripts/security/artifact-harness":   1.69,
-	"scripts/security/release-evidence":   1.094,
+	"api":                                  445.111,
+	"api/apigen":                           0.0,
+	"api/omitzero":                         1.816,
+	"cmd/bench-scan":                       1.017,
+	"cmd/hikyo":                            1.208,
+	"cmd/hikyo-receiver-example":           1.087,
+	"internal/adapter":                     1.051,
+	"internal/adapter/awssm":               2.319,
+	"internal/adapter/awssm/awssmtest":     1.038,
+	"internal/adapter/cloudflare":          1.046,
+	"internal/adapter/encryptedwebhook":    4.141,
+	"internal/adapter/forgejo":             1.232,
+	"internal/adapter/githubactions":       3.273,
+	"internal/adapter/gitlab":              1.244,
+	"internal/adapter/sealedwebhook":       3.249,
+	"internal/adapter/vaultkv":             1.297,
+	"internal/admission":                   2.063,
+	"internal/app":                         7984.18,
+	"internal/audit":                       1.049,
+	"internal/auditexport":                 1.24,
+	"internal/authz":                       1.277,
+	"internal/authz/gen":                   3.967,
+	"internal/backupreceipt":               1.601,
+	"internal/bench":                       1.042,
+	"internal/boundary":                    5.233,
+	"internal/bridgerevocation":            5.094,
+	"internal/buildcompat":                 1.073,
+	"internal/cli":                         17.453,
+	"internal/clientauth":                  1.039,
+	"internal/clienterr":                   0.0,
+	"internal/clienttrust":                 1.419,
+	"internal/compose":                     10.881,
+	"internal/config":                      4.349,
+	"internal/configrollout":               19.182,
+	"internal/conformance":                 314.921,
+	"internal/console":                     1.016,
+	"internal/crypto":                      3.714,
+	"internal/crypto/backup":               30.179,
+	"internal/crypto/sealedhook":           8.523,
+	"internal/crypto/webhookenvelope":      9.091,
+	"internal/definitions":                 1.178,
+	"internal/delivery":                    1.016,
+	"internal/deliverytarget":              2.985,
+	"internal/devupgrade":                  3.535,
+	"internal/diagnostics":                 1.017,
+	"internal/disclose":                    1.027,
+	"internal/domain":                      1.459,
+	"internal/dotenv":                      1.059,
+	"internal/dynamic":                     1.013,
+	"internal/dynamic/postgres":            1.014,
+	"internal/encryptedreceiver":           1.042,
+	"internal/federationhttp":              1.3,
+	"internal/filedurability":              0.0,
+	"internal/filesync":                    1.875,
+	"internal/freetext":                    0.0,
+	"internal/hostupgrade":                 1.018,
+	"internal/importer":                    19.792,
+	"internal/jsonwire":                    1.019,
+	"internal/jwkssource":                  1.062,
+	"internal/lint/cmd/lintvet":            0.0,
+	"internal/localsocket":                 1.019,
+	"internal/mail":                        1.418,
+	"internal/mailtest":                    1.041,
+	"internal/mailtest/cmd":                0.0,
+	"internal/mcpserver":                   6.559,
+	"internal/modroot":                     1.017,
+	"internal/multicall":                   0.0,
+	"internal/netpolicy":                   1.017,
+	"internal/oauth2rp":                    1.045,
+	"internal/oidcfed":                     1.485,
+	"internal/oidcrp":                      13.661,
+	"internal/oidctest":                    1.127,
+	"internal/oidctest/cmd":                0.0,
+	"internal/operation":                   1.021,
+	"internal/operator":                    12.36,
+	"internal/operator/api/v1alpha1":       21.824,
+	"internal/operator/client":             1.566,
+	"internal/pairing":                     1.033,
+	"internal/parameters":                  1.039,
+	"internal/pathutil":                    1.018,
+	"internal/pki":                         16.302,
+	"internal/recoverybridge":              2.488,
+	"internal/releaseidentity":             1.014,
+	"internal/releasetrust":                100.525,
+	"internal/releasetrust/testfixture":    0.0,
+	"internal/remotefetch":                 1.284,
+	"internal/repscan":                     1.751,
+	"internal/runtimeconfig":               1.155,
+	"internal/samlsp":                      1.988,
+	"internal/samltest":                    0.0,
+	"internal/scanning":                    1.038,
+	"internal/scanning/bench":              1.011,
+	"internal/scanning/corpus":             0.0,
+	"internal/scanning/gen":                1.016,
+	"internal/schema":                      1.208,
+	"internal/scimproto":                   1.03,
+	"internal/sealedreceiver":              1.049,
+	"internal/securefile":                  1.11,
+	"internal/securitydeployment":          17.164,
+	"internal/securityfeed":                2.286,
+	"internal/securitymaintenance":         3.0,
+	"internal/securitystatus":              1.038,
+	"internal/selfupdate":                  29.946,
+	"internal/server":                      74.45,
+	"internal/service":                     2606.455,
+	"internal/sshca":                       5.416,
+	"internal/storagehealth":               1.343,
+	"internal/store":                       3406.937,
+	"internal/store/auditrow":              1.014,
+	"internal/store/authn":                 1.017,
+	"internal/store/keyring":               0.0,
+	"internal/store/migrate":               537.798,
+	"internal/store/pggen":                 0.001,
+	"internal/store/sqlitegen":             0.0,
+	"internal/store/tx":                    39.795,
+	"internal/store/upgrade":               638.474,
+	"internal/testutil/fixtureref":         1.211,
+	"internal/testutil/reflectx":           0.0,
+	"internal/testutil/sealfixture":        0.0,
+	"internal/testutil/socketdir":          1.013,
+	"internal/tlspolicy":                   6.607,
+	"internal/tlstest":                     0.0,
+	"internal/transit":                     1.06,
+	"internal/transit/transittest":         0.0,
+	"internal/updatecheck":                 4.555,
+	"internal/updater":                     1.598,
+	"internal/upgradeassembly":             1.202,
+	"internal/upgradebundle":               1.724,
+	"internal/upgradebundle/testfixture":   0.0,
+	"internal/upgradecompat":               11.677,
+	"internal/upgradecustody":              555.15,
+	"internal/upgradegate":                 2842.065,
+	"internal/upgradegate/testfixture":     0.0,
+	"internal/webauthnrp":                  1.041,
+	"internal/webauthntest":                1.027,
+	"internal/webui":                       0.0,
+	"scripts/acceptance/github-contract":   2.106,
+	"scripts/acceptance/mcp-fixture":       2.121,
+	"scripts/ci":                           426.017,
+	"scripts/ci/analysis-shards-go":        32.719,
+	"scripts/ci/api-freeze-guard":          0.0,
+	"scripts/ci/benchmark":                 4.659,
+	"scripts/ci/chartdoctor":               3.221,
+	"scripts/ci/chartfixture":              1.085,
+	"scripts/ci/checksuites":               1.039,
+	"scripts/ci/codspeed-budget":           0.0,
+	"scripts/ci/codspeed-verify":           1.049,
+	"scripts/ci/feedback-reuse-size":       1.022,
+	"scripts/ci/host-upgrade-helper":       0.0,
+	"scripts/ci/hybridget":                 1.041,
+	"scripts/ci/mcp-conformance-server":    0.0,
+	"scripts/ci/networkpolicyfixture":      1.011,
+	"scripts/ci/pr-benchmark-control":      0.0,
+	"scripts/ci/pr-gate":                   56.613,
+	"scripts/ci/prepare-lint-cache":        1.054,
+	"scripts/ci/qualification":             10.526,
+	"scripts/ci/queue-report":              1.824,
+	"scripts/ci/registryfixture":           0.0,
+	"scripts/ci/retire-runs":               1.106,
+	"scripts/ci/securitycomposerehearsal":  1.084,
+	"scripts/ci/source-proof":              3.258,
+	"scripts/ci/unattendedfixture":         1.065,
+	"scripts/ci/unattendedfixture/inspect": 0.0,
+	"scripts/ci/workflow-lint":             1.029,
+	"scripts/mcp-production-client":        1.104,
+	"scripts/mcp-public-smoke":             1.275,
+	"scripts/operator-floor":               2.257,
+	"scripts/ops-floor":                    1.045,
+	"scripts/release":                      1.322,
+	"scripts/release/assemble-upgrade":     230.216,
+	"scripts/release/compatibility":        0.0,
+	"scripts/release/embed-compatibility":  38.336,
+	"scripts/release/nightly":              1.42,
+	"scripts/release/recovery-bridge":      0.0,
+	"scripts/release/stable":               15.458,
+	"scripts/security/alert-route":         1.662,
+	"scripts/security/artifact-harness":    1.663,
+	"scripts/security/release-evidence":    1.088,
+	"scripts/self-config-inventory":        0.0,
 }
 
 // raceTargetSeconds holds hosted top-level target proportions from the same
-// twelve-shard JSON artifacts. Observed paused targets retain the existing
+// artifacts. Observed paused targets retain the existing
 // four-wide parallel allowance; subtest events are excluded to avoid counting
 // parent and child elapsed twice. Unobserved source targets keep prior weights.
 // The planner discovers every target, including fuzz seeds and
@@ -773,425 +1156,469 @@ var racePackageSeconds = map[string]float64{
 // placement only, never the target union or DB scheduling.
 var raceTargetSeconds = map[string]map[string]float64{
 	"internal/app": {
-		"TestActivatingStrictClosesClassicalKeepAliveAndServesOnlyHybrid":                 18.96,
-		"TestActualDefaultDevCLIStartsAndRestarts":                                        194.38,
-		"TestAdminAuthRefusesUnverifiedLegacySchema":                                      14.44,
-		"TestAdminAuthResourceOwnership":                                                  37.08,
-		"TestAdminAuthWarnsWhenRootRotationPending":                                       19.46,
-		"TestAdminCreateAdoptsRunningServerSeedInsteadOfCommandDefaults":                  15.51,
-		"TestAdminCreateRequiresFreshServerSeed":                                          20.26,
-		"TestAdoptedProfileOutranksAndWarnsAboutADifferingBootstrapValue":                 15.69,
-		"TestAutomaticCustodyPolicySeamOnRealSources":                                     58.55,
-		"TestAutomaticPrewriteRetryMeasuresRealSQLiteAndRestoreProof":                     28.26,
-		"TestAutomaticUpgradePackagedNightlyRoute":                                        198.45,
-		"TestBackupExportJobRecordsFailureLoudlyWithoutPlaintext":                         18.6,
-		"TestBackupExportJobRunsOnceThenGatesOnTheInterval":                               19.53,
-		"TestBackupPruneJobRemovesOnlyAgedArchives":                                       19.9,
-		"TestBackupRestoreDiagnosticsLevels":                                              81.08,
-		"TestBootLogsEffectiveSQLitePoolSizes":                                            18.65,
-		"TestBootResourceOwnershipOnFailure":                                              76.19,
-		"TestBootSuccessTransfersResourceOwnershipToServer":                               15.5,
-		"TestBootWarmsOpenAPIBeforeListening":                                             18.62,
-		"TestBootWithRootKeyFileAndWrongKeyRefused":                                       17.82,
-		"TestBootWithStrictProfileServesOnlyHybridPeers":                                  13.13,
-		"TestBootstrapDeploymentBootSeedsSelectorsAndKeepsPendingRepairFenced":            20.36,
-		"TestBootstrapDeploymentDatabaseProofPrecedesSignedSubmitAndTransport":            3.33,
-		"TestBootstrapDeploymentEnrollmentPinsStandaloneNode":                             21.09,
-		"TestBootstrapDeploymentRefusesEveryOperationOnAPreRolloverRow":                   37.37,
-		"TestBootstrapDeploymentRefusesSignerThatIsNotTheEnrolledKey":                     13.04,
-		"TestBootstrapDeploymentRejectsReplacedAliasAndExpiredPrivateProof":               3.28,
-		"TestBootstrapDeploymentRenewalPreservesCommittedAuthorityAfterRestart":           14.47,
-		"TestBootstrapDeploymentRootPrepareIsSealedButNotPersisted":                       13.12,
-		"TestBootstrapDeploymentStrictProfileSignsEveryDecisionAndRefusesOldRegime":       13.07,
-		"TestBootstrapInitialHASourceCarriesUnchangedCorrespondenceAndReproof":            1.99,
-		"TestBootstrapSingletonTopologyRequiresActualPrerequisites":                       20.27,
-		"TestCandidateConfigurationFailureKeepsRestoreRequired":                           73.72,
-		"TestCandidateHealthChecksEnrolledNextRootWithoutProvider":                        13.52,
-		"TestConfiguredEvidenceIsLoggedAtActivationNotPreparation":                        18.26,
-		"TestCustodyBackupPolicyAgainstRealVault":                                         5.21,
-		"TestDevBootGeneratesAndReusesRootKey":                                            19.6,
-		"TestDevBootSeparatesPublicAndOperationalRoutes":                                  20.96,
-		"TestDevelopmentControlsCannotChangeDeploymentTrustContext":                       17.48,
-		"TestDevelopmentNodeControlsChangeActualRuntimeAfterActivation":                   17.26,
-		"TestDevelopmentProviderPreservesRemoteStateAcrossOrdinaryReloadAndRefusesSwitch": 14.05,
-		"TestDevelopmentProviderSwitchRechecksConfigurationAfterPreparation":              19.64,
-		"TestEmailInvitationFailureCountedAcrossActivation":                               15.61,
-		"TestEnrolledSourceLoaderAcceptsOnlyExplicitSingletonHAIdentity":                  13.04,
-		"TestEscrowLocalCLIUsesAdmittedCurrentHierarchy":                                  26.05,
-		"TestExplicitMigrateThenBootWithoutAutoMigrate":                                   17.36,
-		"TestFreshBootstrapOriginAuthoritySurvivesBoot":                                   53.79,
-		"TestLegacyDrillFixtureRefusesCLILoginEvidence":                                   41.33,
-		"TestLegacyDrillFixtureRefusesPendingAuthenticationEvidence":                      19.79,
-		"TestLegacyDrillFixtureRefusesProjectCapacityEvidence":                            32.48,
-		"TestLiveSnapshotFloorUsesTheRowAndZeroOnlyWhenAbsent":                            41.26,
-		"TestLocalCLISocketServesPublicAPIAndIsRemovedOnShutdown":                         18.44,
-		"TestMigrateDiagnosticsLevelsAndNoOp":                                             75.1,
-		"TestMigrateNeedsNoRootKey":                                                       18.3,
-		"TestMigrationRefusesUnverifiedExistingSchemaBeforeWrites":                        36.35,
-		"TestNativeEnrollmentDoesNotAdoptAnExistingInstanceIntoAnUnboundVault":            12.4,
-		"TestNativeEnrollmentFailureBeforeThePinLeavesNoPin":                              43.49,
-		"TestNativeEnrollmentFreshHostCreatesBoundVaultAndPin":                            36.87,
-		"TestNativeEnrollmentIsIdempotent":                                                41.81,
-		"TestNativeEnrollmentLeavesAnUnfinishedHostUpgradeAlone":                          46.79,
-		"TestNativeEnrollmentRefusesVaultBoundToAnotherInstance":                          28.91,
-		"TestNativeEnrollmentResumesAfterFailedFirstBoot":                                 33.4,
-		"TestNativeEnrollmentResumesAnInterruptedMigrate":                                 57.97,
-		"TestNativeEnrollmentStartsServiceLeftUnhealthyByAnInterruptedBoot":               25.28,
-		"TestNativeRollbackRefusesAnythingButTheSnapshotsOwnRows":                         144.29,
-		"TestNativeRollbackReleasesAnUntouchedSourceUnderALaggingJournal":                 80.21,
-		"TestNativeRollbackRestoresTheHealthySourceAndNothingElse":                        38.67,
-		"TestNativeRollbackResumesFromRollingBack":                                        34.06,
-		"TestNativeRollbackRunsTheHookBeforeTheSourceAcceptsTheJournal":                   41.72,
-		"TestNativeTLSBootServesHTTPSAndKeepsOpsPlaintext":                                18.89,
-		"TestNextRootLiveSelectionKeepsRotationSeparate":                                  21.79,
-		"TestNextRootPreparationRejectsUnavailableSources":                                66.54,
-		"TestNextRootSeedRequiresExactEnrolledProjection":                                 18.78,
-		"TestNodeRuntimeCancelledActivationReleasesNewListener":                           12.96,
-		"TestNodeRuntimeImportsTLSFilesOnce":                                              17.68,
-		"TestNodeRuntimeInstallsIndependentCapacityAndPolicy":                             14.38,
-		"TestNodeRuntimeListenerFailureKeepsOldGraphAndReleasesReservation":               13.18,
-		"TestNodeRuntimeListenerMoveDrainsOldHTTPResponse":                                14.19,
-		"TestNodeRuntimeManagedRestartDoesNotReadDeletedTLSFiles":                         20.15,
-		"TestNodeRuntimeMissingHANodeBootsOnlyAdministrativeRecovery":                     4.03,
-		"TestNodeRuntimePostgresPoolAppliesWithoutReplacingIdentity":                      1.62,
-		"TestNodeRuntimeReservesMovesAndSwapsListeners":                                   18.04,
-		"TestNodeRuntimeScheduledBackupUsesInstalledDestination":                          13.98,
-		"TestNodeRuntimeTLSRotationAndPlaintextTransition":                                19.3,
-		"TestOperationalListenerFailureStopsWholeLifecycle":                               18.71,
-		"TestOrdinaryBackupPublicAdmissionAndDataOnlyRestore":                             48.02,
-		"TestOwnerRuntimeActivationFailureResumesAdministrativeGraph":                     14.82,
-		"TestOwnerRuntimeCanceledSQLiteSettlementCleanupWithoutRollbackHook":              18.25,
-		"TestOwnerRuntimeDrainsRequestsBeforeInstalling":                                  13.25,
-		"TestOwnerRuntimeFailedTargetFencesBusinessAndPreservesHTTPRepair":                13.56,
-		"TestOwnerRuntimeInstallsHTTPAuthAndRetentionGraph":                               14.27,
-		"TestOwnerRuntimeJoinsCanceledSQLiteSettlement":                                   18.15,
-		"TestOwnerRuntimePreparationFailureAndMailOnlyKeepActiveGraph":                    17.53,
-		"TestOwnerRuntimeRefusesPasswordCostChangeAfterCredentialEstablishment":           13.9,
-		"TestOwnerRuntimeReloadsProjectKeyLimit":                                          15.07,
-		"TestPostgresRestoreDestinationRefusesExpiredOwnerAndOccupiedTarget":              13.6,
-		"TestProductionBackupCustodyRefusesBeforeDatabaseAdmission":                       18.75,
-		"TestProxyHTTPSOriginEmitsHSTSOnLoopbackBackend":                                  19.05,
-		"TestRealBootKeepsAdoptedStrictWhenTheNodeIsMissingFromTheNodeDocument":           41.87,
-		"TestRecoveryCapabilityExpiresWithOwnerAndArchive":                                93.42,
-		"TestRecoveryPostgresRollsBackWhenMigrationOwnerDies":                             6.21,
-		"TestRecoveryTransactionsUseSchema65GrantProjection":                              30.64,
-		"TestRecoveryTransactionsUseSchema87ContainmentFreeProjections":                   64.52,
-		"TestReleaseCompatibilityMatchesActualBothEngineSchemas":                          30.21,
-		"TestRestorePostgresRollsBackWhenMigrationOwnerDies":                              2.91,
-		"TestRestoreRequiredRestartExposesOnlyOperationalHealth":                          19.41,
-		"TestRestoreSchemaRechecksPreflightBeforeAnyGooseWrite":                           3.12,
-		"TestRollbackJournaledLeavesAJournalTheSourceAccepts":                             51.2,
-		"TestRollbackJournaledResumesFromRollingBack":                                     51.56,
-		"TestRollbackPostgresRefusesWhileAnotherSessionIsConnected":                       9.48,
-		"TestRollbackPreflightRefusesObjectsTheRoleDoesNotOwn":                            6.84,
-		"TestRollbackReadFailuresAreNotPermission":                                        38.28,
-		"TestRollbackRefusesAnArchiveFromAnotherRouteBeforePublishing":                    50.38,
-		"TestRollbackRefusesAnythingButTheFencedSnapshotsOwnRows":                         170.29,
-		"TestRollbackRestoredRowIsCheckedByDeploymentKind":                                81.16,
-		"TestRollbackRestoresTheFencedSnapshotAndNothingElse":                             47.66,
-		"TestRotationSweepErrorsCarryTheirStage":                                          12.93,
-		"TestRotationWorkerIsWiredAndStartedByTheGeneration":                              18.83,
-		"TestRotationWorkerStopsWithItsContext":                                           18.88,
-		"TestSchedulerHAThreeNodesOnePostgres":                                            2.43,
-		"TestSchemaAheadOfBinaryRefusesToServe":                                           18.82,
-		"TestSecurityMaintenanceAuthenticatedFeedAppliesPackagedRoute":                    324.56,
-		"TestServeCancellationStopsBothListeners":                                         20.35,
-		"TestServeWithReadySignalsOnlyAfterHTTPServingStarts":                             20.75,
-		"TestServerDiagnosticsDoNotClaimSuccessAfterListenerFailure":                      17.64,
-		"TestServerDiagnosticsLevelsAndReadiness":                                         52.16,
-		"TestSingletonHARestoreBootRetainsCoordinationThroughSourceRepair":                10.47,
-		"TestSingletonReplacementBootUsesActualHAMode":                                    5.12,
-		"TestUnattendedCredentialSealedRepeatedChildReads":                                1.11,
-		"TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential":                351.9,
-		"TestUnattendedRootCustodyFollowsEnrollment":                                      37.81,
-		"TestUnattendedScratchPreservesUnownedDataAndReusesOwnedSchema":                   2.91,
-		"TestUpgradeDrillActualBothEngineRecoveryAndConfigOnlyEscrow":                     68.74,
-		"TestUpgradeDrillAppliedLedgerKeepsSourceAuthorityAndRotatesScratch":              36.73,
-		"TestUpgradeDrillAutoCredentialScopeOnlyWhenOnlyTheProtectedOrganisationExists":   122.29,
-		"TestUpgradeDrillAutoSelectionRefusesLostGrantAuthority":                          30.4,
-		"TestUpgradeDrillAutoSelectionSkipsUnusableScopeBeforeCommit":                     142.23,
-		"TestUpgradeDrillAutoWithoutCredentialScopeNeedsNoStoredSecret":                   103.25,
-		"TestUpgradeDrillAutomaticallyProvesExistingCredentialAuthority":                  64.51,
-		"TestUpgradeDrillDiagnosticsLevels":                                               159.68,
-		"TestUpgradeDrillHybridBothEngineRecovery":                                        91.03,
-		"TestUpgradeDrillHybridRefusesCustodyMismatch":                                    109.25,
-		"TestUpgradeDrillManualSelectionStillRequiredByDefault":                           37.03,
-		"TestUpgradeDrillRefusesMissingOrWrongPrivateCustody":                             197.4,
-		"TestUpgradeExportDiagnosticsPreserveJSON":                                        85.95,
-		"TestVerifiedMigrateSkipsBackupOnHealthyRestart":                                  19.2,
+		"TestAbsentRevocationListFallsBackToExpiryWithAWarning":                           46.32,
+		"TestActivatingStrictClosesClassicalKeepAliveAndServesOnlyHybrid":                 19.33,
+		"TestActualDefaultDevCLIStartsAndRestarts":                                        263.71,
+		"TestAdminAuthRefusesUnverifiedLegacySchema":                                      23.83,
+		"TestAdminAuthResourceOwnership":                                                  40.32,
+		"TestAdminAuthWarnsWhenRootRotationPending":                                       19.96,
+		"TestAdminCreateAdoptsRunningServerSeedInsteadOfCommandDefaults":                  21.32,
+		"TestAdminCreateRequiresFreshServerSeed":                                          27.07,
+		"TestAdoptedProfileOutranksAndWarnsAboutADifferingBootstrapValue":                 19.88,
+		"TestAutomaticCustodyPolicySeamOnRealSources":                                     56.29,
+		"TestAutomaticPrewriteRetryMeasuresRealSQLiteAndRestoreProof":                     37.26,
+		"TestAutomaticResumeKeepsTheJournaledRouteAfterNotAfter":                          46.61,
+		"TestAutomaticUpgradePackagedNightlyRoute":                                        257.32,
+		"TestAutomaticUpgradeRevocationProxyIsTheHostFiles":                               1.1,
+		"TestBackupExportJobRecordsFailureLoudlyWithoutPlaintext":                         18.89,
+		"TestBackupExportJobRunsOnceThenGatesOnTheInterval":                               19.65,
+		"TestBackupPruneJobRemovesOnlyAgedArchives":                                       19.78,
+		"TestBackupRestoreDiagnosticsLevels":                                              52.57,
+		"TestBootLogsEffectiveSQLitePoolSizes":                                            24.28,
+		"TestBootResourceOwnershipOnFailure":                                              89.68,
+		"TestBootSuccessTransfersResourceOwnershipToServer":                               23.82,
+		"TestBootWarmsOpenAPIBeforeListening":                                             22.08,
+		"TestBootWithRootKeyFileAndWrongKeyRefused":                                       26.21,
+		"TestBootWithStrictProfileServesOnlyHybridPeers":                                  18.92,
+		"TestBootstrapDeploymentBootSeedsSelectorsAndKeepsPendingRepairFenced":            15.38,
+		"TestBootstrapDeploymentDatabaseProofPrecedesSignedSubmitAndTransport":            1.62,
+		"TestBootstrapDeploymentEnrollmentPinsStandaloneNode":                             16.54,
+		"TestBootstrapDeploymentRefusesEveryOperationOnAPreRolloverRow":                   44.21,
+		"TestBootstrapDeploymentRefusesSignerThatIsNotTheEnrolledKey":                     24.65,
+		"TestBootstrapDeploymentRejectsReplacedAliasAndExpiredPrivateProof":               2.97,
+		"TestBootstrapDeploymentRenewalPreservesCommittedAuthorityAfterRestart":           22.13,
+		"TestBootstrapDeploymentRootPrepareIsSealedButNotPersisted":                       16.58,
+		"TestBootstrapDeploymentStrictProfileSignsEveryDecisionAndRefusesOldRegime":       24.77,
+		"TestBootstrapInitialHASourceCarriesUnchangedCorrespondenceAndReproof":            3.79,
+		"TestBootstrapSingletonTopologyRequiresActualPrerequisites":                       20.78,
+		"TestCandidateConfigurationFailureKeepsRestoreRequired":                           96.46,
+		"TestCandidateHealthChecksEnrolledNextRootWithoutProvider":                        24.53,
+		"TestCompatRolloutAuthorityIsAudited":                                             18.63,
+		"TestConfiguredEvidenceIsLoggedAtActivationNotPreparation":                        23.88,
+		"TestCoordinatorFollowsTheRouteItSaved":                                           41.98,
+		"TestCustodyBackupPolicyAgainstRealVault":                                         3.1,
+		"TestDevBootGeneratesAndReusesRootKey":                                            22.84,
+		"TestDevBootSeparatesPublicAndOperationalRoutes":                                  15.69,
+		"TestDevelopmentControlsCannotChangeDeploymentTrustContext":                       24.07,
+		"TestDevelopmentNodeControlsChangeActualRuntimeAfterActivation":                   22.19,
+		"TestDevelopmentProviderPreservesRemoteStateAcrossOrdinaryReloadAndRefusesSwitch": 20.21,
+		"TestDevelopmentProviderSwitchRechecksConfigurationAfterPreparation":              16.11,
+		"TestEmailInvitationFailureCountedAcrossActivation":                               19.44,
+		"TestEnrolledSourceLoaderAcceptsOnlyExplicitSingletonHAIdentity":                  20.51,
+		"TestEnrolledUpgradeWithTheCheckOffStillRefusesAStoredRevocation":                 34.91,
+		"TestEscrowLocalCLIUsesAdmittedCurrentHierarchy":                                  18.61,
+		"TestExplicitMigrateThenBootWithoutAutoMigrate":                                   23.92,
+		"TestFreshBootstrapOriginAuthoritySurvivesBoot":                                   49.57,
+		"TestGuardedBundleRefusesARevokedBridgeAndBackupCodeUsesNothingElse":              26.98,
+		"TestInstallDefaultLeavesPlaintextListenerServing":                                18.29,
+		"TestInstallDefaultTLSProfile":                                                    18.19,
+		"TestLegacyDrillFixtureRefusesCLILoginEvidence":                                   36.8,
+		"TestLegacyDrillFixtureRefusesPendingAuthenticationEvidence":                      26.59,
+		"TestLegacyDrillFixtureRefusesProjectCapacityEvidence":                            41.41,
+		"TestLiveSnapshotFloorUsesTheRowAndZeroOnlyWhenAbsent":                            48.28,
+		"TestLocalCLISocketServesPublicAPIAndIsRemovedOnShutdown":                         21.44,
+		"TestMigrateDiagnosticsLevelsAndNoOp":                                             82.43,
+		"TestMigrateNeedsNoRootKey":                                                       18.06,
+		"TestMigrationRefusesUnverifiedExistingSchemaBeforeWrites":                        46.93,
+		"TestNativeEnrollmentDoesNotAdoptAnExistingInstanceIntoAnUnboundVault":            16.16,
+		"TestNativeEnrollmentFailureBeforeThePinLeavesNoPin":                              49.89,
+		"TestNativeEnrollmentFreshHostCreatesBoundVaultAndPin":                            29.08,
+		"TestNativeEnrollmentIsIdempotent":                                                42.03,
+		"TestNativeEnrollmentLeavesAnUnfinishedHostUpgradeAlone":                          47.37,
+		"TestNativeEnrollmentRefusesVaultBoundToAnotherInstance":                          43.1,
+		"TestNativeEnrollmentResumesAfterFailedFirstBoot":                                 28.14,
+		"TestNativeEnrollmentResumesAnInterruptedMigrate":                                 74.1,
+		"TestNativeEnrollmentStartsServiceLeftUnhealthyByAnInterruptedBoot":               24.41,
+		"TestNativeRollbackRefusesAnythingButTheSnapshotsOwnRows":                         225.02,
+		"TestNativeRollbackReleasesAnUntouchedSourceUnderALaggingJournal":                 55.82,
+		"TestNativeRollbackRestoresTheHealthySourceAndNothingElse":                        26.8,
+		"TestNativeRollbackResumesFromRollingBack":                                        48.53,
+		"TestNativeRollbackRunsTheHookBeforeTheSourceAcceptsTheJournal":                   47.55,
+		"TestNativeRollbackStartsATargetPastItsFinalGateAgain":                            318.47,
+		"TestNativeTLSBootServesHTTPSAndKeepsOpsPlaintext":                                13.03,
+		"TestNewAdmissionDiscoveryRefusesARevokedBridge":                                  46.23,
+		"TestNextRootLiveSelectionKeepsRotationSeparate":                                  22.95,
+		"TestNextRootPreparationRejectsUnavailableSources":                                65.3,
+		"TestNextRootSeedRequiresExactEnrolledProjection":                                 14.56,
+		"TestNodeRuntimeCancelledActivationReleasesNewListener":                           23.88,
+		"TestNodeRuntimeImportsTLSFilesOnce":                                              18.37,
+		"TestNodeRuntimeInstallsIndependentCapacityAndPolicy":                             16.87,
+		"TestNodeRuntimeListenerFailureKeepsOldGraphAndReleasesReservation":               12.85,
+		"TestNodeRuntimeListenerMoveDrainsOldHTTPResponse":                                18.93,
+		"TestNodeRuntimeManagedRestartDoesNotReadDeletedTLSFiles":                         17.69,
+		"TestNodeRuntimeMissingHANodeBootsOnlyAdministrativeRecovery":                     2.73,
+		"TestNodeRuntimePostgresPoolAppliesWithoutReplacingIdentity":                      1.46,
+		"TestNodeRuntimeReservesMovesAndSwapsListeners":                                   13.05,
+		"TestNodeRuntimeScheduledBackupUsesInstalledDestination":                          25.21,
+		"TestNodeRuntimeTLSRotationAndPlaintextTransition":                                19.2,
+		"TestOperationalListenerFailureStopsWholeLifecycle":                               14.28,
+		"TestOrdinaryBackupPublicAdmissionAndDataOnlyRestore":                             51.01,
+		"TestOwnerRuntimeActivationFailureResumesAdministrativeGraph":                     22.48,
+		"TestOwnerRuntimeCanceledSQLiteSettlementCleanupWithoutRollbackHook":              23.91,
+		"TestOwnerRuntimeDrainsRequestsBeforeInstalling":                                  20.97,
+		"TestOwnerRuntimeFailedTargetFencesBusinessAndPreservesHTTPRepair":                22.57,
+		"TestOwnerRuntimeInstallsHTTPAuthAndRetentionGraph":                               22.46,
+		"TestOwnerRuntimeJoinsCanceledSQLiteSettlement":                                   17.28,
+		"TestOwnerRuntimePreparationFailureAndMailOnlyKeepActiveGraph":                    25.18,
+		"TestOwnerRuntimeRefusesPasswordCostChangeAfterCredentialEstablishment":           25.21,
+		"TestOwnerRuntimeReloadsProjectKeyLimit":                                          26.93,
+		"TestPassedFinalGateNeedsEveryCondition":                                          49.07,
+		"TestPlaintextNewInstallStaysUnselectedUntilACertificateArrives":                  14.67,
+		"TestPostgresRestoreDestinationRefusesExpiredOwnerAndOccupiedTarget":              14.8,
+		"TestProductionBackupCustodyRefusesBeforeDatabaseAdmission":                       23.1,
+		"TestProxyHTTPSOriginEmitsHSTSOnLoopbackBackend":                                  18.12,
+		"TestRealBootKeepsAdoptedStrictWhenTheNodeIsMissingFromTheNodeDocument":           39.57,
+		"TestRecoveryCapabilityExpiresWithOwnerAndArchive":                                82.47,
+		"TestRecoveryPostgresRollsBackWhenMigrationOwnerDies":                             4.14,
+		"TestRecoveryTransactionsUseSchema65GrantProjection":                              47.79,
+		"TestRecoveryTransactionsUseSchema87ContainmentFreeProjections":                   55.68,
+		"TestRefusedBackupExportKeepsDueCheckError":                                       18.02,
+		"TestRefusedBackupExportOnlyRecordsDueNonFencedFailures":                          19.5,
+		"TestRefusedBackupExportRecordsFailure":                                           18.68,
+		"TestReleaseCompatibilityMatchesActualBothEngineSchemas":                          32.79,
+		"TestRestorePostgresRollsBackWhenMigrationOwnerDies":                              3.89,
+		"TestRestoreRequiredRestartExposesOnlyOperationalHealth":                          24.59,
+		"TestRestoreSchemaRechecksPreflightBeforeAnyGooseWrite":                           3.73,
+		"TestRollbackJournaledLeavesAJournalTheSourceAccepts":                             35.18,
+		"TestRollbackJournaledResumesFromRollingBack":                                     33.34,
+		"TestRollbackPostgresRefusesWhileAnotherSessionIsConnected":                       6.93,
+		"TestRollbackPreflightRefusesObjectsTheRoleDoesNotOwn":                            7.49,
+		"TestRollbackReadFailuresAreNotPermission":                                        45.12,
+		"TestRollbackRefusesAnArchiveFromAnotherRouteBeforePublishing":                    47.66,
+		"TestRollbackRefusesAnythingButTheFencedSnapshotsOwnRows":                         170.26,
+		"TestRollbackRestoredRowIsCheckedByDeploymentKind":                                97.61,
+		"TestRollbackRestoresTheFencedSnapshotAndNothingElse":                             58.08,
+		"TestRollbackSecurityImageReportsATargetPastItsFinalGate":                         404.97,
+		"TestRotationSweepErrorsCarryTheirStage":                                          22.22,
+		"TestRotationWorkerIsWiredAndStartedByTheGeneration":                              18.29,
+		"TestRotationWorkerStopsWithItsContext":                                           23.9,
+		"TestRouteDerivationsForAdmissionResumeAndRollback":                               40.24,
+		"TestSchedulerHAThreeNodesOnePostgres":                                            1.57,
+		"TestSchemaAheadOfBinaryRefusesToServe":                                           23.99,
+		"TestSecurityMaintenanceAuthenticatedFeedAppliesPackagedRoute":                    276.42,
+		"TestSecurityRollbackRouteCheckIgnoresExpiryAndRevocation":                        47.16,
+		"TestServeCancellationStopsBothListeners":                                         26.1,
+		"TestServeWithReadySignalsOnlyAfterHTTPServingStarts":                             26.03,
+		"TestServerDiagnosticsDoNotClaimSuccessAfterListenerFailure":                      23.85,
+		"TestServerDiagnosticsLevelsAndReadiness":                                         95.16,
+		"TestSingletonHARestoreBootRetainsCoordinationThroughSourceRepair":                9.35,
+		"TestSingletonReplacementBootUsesActualHAMode":                                    4.83,
+		"TestUnattendedCredentialSealedRepeatedChildReads":                                1.13,
+		"TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential":                362.32,
+		"TestUnattendedPreparingJournalRefusesAnotherRouteBeforeTheGate":                  83.58,
+		"TestUnattendedRootCustodyFollowsEnrollment":                                      30.57,
+		"TestUnattendedScratchPreservesUnownedDataAndReusesOwnedSchema":                   3.04,
+		"TestUpgradeDrillActualBothEngineRecoveryAndConfigOnlyEscrow":                     104.94,
+		"TestUpgradeDrillAppliedLedgerKeepsSourceAuthorityAndRotatesScratch":              33.73,
+		"TestUpgradeDrillAutoCredentialScopeOnlyWhenOnlyTheProtectedOrganisationExists":   142.9,
+		"TestUpgradeDrillAutoSelectionRefusesLostGrantAuthority":                          45.58,
+		"TestUpgradeDrillAutoSelectionSkipsUnusableScopeBeforeCommit":                     171.86,
+		"TestUpgradeDrillAutoWithoutCredentialScopeNeedsNoStoredSecret":                   158.85,
+		"TestUpgradeDrillAutomaticallyProvesExistingCredentialAuthority":                  101.08,
+		"TestUpgradeDrillDiagnosticsLevels":                                               110.25,
+		"TestUpgradeDrillHybridBothEngineRecovery":                                        99.84,
+		"TestUpgradeDrillHybridRefusesCustodyMismatch":                                    128.97,
+		"TestUpgradeDrillManualSelectionStillRequiredByDefault":                           46.67,
+		"TestUpgradeDrillRefusesMissingOrWrongPrivateCustody":                             190.27,
+		"TestUpgradeExportAndDrillRefuseARevokedBridge":                                   48.15,
+		"TestUpgradeExportDiagnosticsPreserveJSON":                                        97.91,
+		"TestVerifiedMigrateSkipsBackupOnHealthyRestart":                                  24.1,
 	},
 	"internal/service": {
-		"TestAckTokenForeignKeyringRejected":                                           1.44,
-		"TestAdapterAddTargetRefusesObsoleteProviderVerification":                      1.54,
-		"TestAdapterAdoptFinalWriteRechecksLiveAuthority":                              14.49,
-		"TestAdapterAdoptSharedEnvironmentConsumesSingleDecisionOnce":                  14.27,
-		"TestAdapterCeremonyErrorClassification":                                       2.96,
-		"TestAdapterConfigureFinalWriteRechecksAfterProviderResponse":                  21.33,
-		"TestAdapterConfigureFinalWriteRechecksTemporaryReveal":                        1.69,
-		"TestAdapterCreateAndAddTargetRefuseBeforeCredentialOrProviderWithoutCeremony": 1.52,
-		"TestAdapterCreateCeremonyRechecksAfterWriterAcquisition":                      19.42,
-		"TestAdapterMoveRecoveryRechecksAfterWriterAcquisition":                        18.03,
-		"TestAdapterObservationFinalWriteRechecksAfterWriterAcquisition":               1.63,
-		"TestAdapterOriginMoveKeepsOldRouteAndCredentialThroughScrubBarrier":           1.04,
-		"TestAdapterProviderFenceRetryRechecksSecurityClock":                           19.4,
-		"TestAdapterProviderGateUsesSecurityClock":                                     19.36,
-		"TestAdapterTargetAddRefusesDestinationEffectiveNameCollisionAtomically":       18.64,
-		"TestAdapterTargetInPlaceClassificationAndReplacementConverge":                 2.41,
-		"TestAdoptionBindingRechecksSeedFreshnessWithCurrentDatabaseClock":             15.21,
-		"TestApplyTargetMutationClassifiesUpdateAndMove":                               1.59,
-		"TestApplyTargetMutationConcurrentChangesUseLockedGeneration":                  13.33,
-		"TestApplyTargetMutationKeepsMovePolicyInsideService":                          1.1,
-		"TestApplyTargetMutationRequiresCeremonyForUpdateAndMove":                      1.57,
-		"TestBackupPruneCancellationHoldsDirectoryUntilUnlinkReturns":                  14.97,
-		"TestBackupRetentionCeilingAndRecovery":                                        24.99,
-		"TestBackupRetentionFailuresPersist":                                           57.99,
-		"TestBackupRetentionUncertaintyPreservesCandidates":                            99.86,
-		"TestBuildCurrentStatePresenceEquivalence":                                     2.95,
-		"TestCommittedDeploymentCarriesStrictEnvelopeAcrossRenewalBothEngines":         21.58,
-		"TestCommittedDeploymentRenewsUnseenSubmitAndRestoreWithoutNewMFA":             15.57,
-		"TestDeliveryPollWork": 18.97,
-		"TestDeploymentRenewalRejectsChangedDecisionAndStaleRow":                       8.91,
-		"TestDeveloperMintBusinessRefusalsRemainAuditedAfterRollback":                  2.28,
-		"TestDeveloperPolicyClampOnlyCountsLiveCredentials":                            2.35,
-		"TestEmailInvitationDispatchOutcomes":                                          20.52,
-		"TestExportDirectorySyncFailurePreservesPublishedArtifact":                     125.26,
-		"TestExportSyncsDirectoryAncestryWithoutOverwriting":                           20.63,
-		"TestFillPageDensePaging":                                                      1.04,
-		"TestGitLabAdapterPersistsTransportPolicyScopeAndFlags":                        1.21,
-		"TestHostAdoptionPreservesLargeMailAndTLSSeed":                                 11.31,
-		"TestHostAdoptionReadsFreshServerSeedWithoutEvaluatingCommandDefaults":         11.96,
-		"TestHostAdoptionRechecksStandaloneDiscoveryBeforeBinding":                     5.29,
-		"TestIncidentAdapterWorkRefusalBlocksClose":                                    1.67,
-		"TestInstanceMailOutcomeSurvivesActorRevocationBothEngines":                    14.85,
-		"TestInstanceMailTestConcurrentRefusalBothEngines":                             15.93,
-		"TestInstanceMailTestRequiresProofAndBoundsRateBothEngines":                    16.49,
-		"TestInstanceMailTestUsesTLSSinkAndDurableOutcomeBothEngines":                  59.83,
-		"TestOpenJobAcrossAReEnrollmentStaysOpenAndClearsTheRuntime":                   4.47,
-		"TestPreparationExportUsesLiveSessionWithoutRuntimeAdmission":                  12.28,
-		"TestPreparedPublisherPreservesOrdinaryPassphraseBackup":                       43.21,
-		"TestPreparedServiceFixtureStillRequiresAuthenticAdmission":                    1.37,
-		"TestPreparedServiceFixtureWritesStayInTheirCopy":                              1.45,
-		"TestPresenceIndexEquivalence":                                                 1.67,
-		"TestProveValuesReadable":                                                      13.69,
-		"TestPruneLoopStopsAfterFirstFailedUnlink":                                     19.59,
-		"TestRecordBackupRefusesChangedCiphertext":                                     16.03,
-		"TestRootRotationAnonymousDoesNotExposeWrapperState":                           18.36,
-		"TestRootRotationAnonymousOutcomeDoesNotExposeConfigurationOrPhase":            14.0,
-		"TestRootRotationBudgetRefusesBeforeLockAndRootSource":                         18.42,
-		"TestRootRotationPreflightRefusesBeforeLockOrRootSource":                       18.71,
-		"TestRootRotationReauthorizesAfterRootSourceRead":                              18.34,
+		"TestAdapterAddTargetRefusesObsoleteProviderVerification":                      15.16,
+		"TestAdapterAdoptFinalWriteRechecksLiveAuthority":                              20.0,
+		"TestAdapterCeremonyErrorClassification":                                       1.79,
+		"TestAdapterConfigureFinalWriteRechecksAfterProviderResponse":                  26.38,
+		"TestAdapterConfigureFinalWriteRechecksTemporaryReveal":                        14.36,
+		"TestAdapterCreateAndAddTargetRefuseBeforeCredentialOrProviderWithoutCeremony": 1.2,
+		"TestAdapterCreateAtomicallyBootstrapsCredentialAndFirstTarget":                23.8,
+		"TestAdapterCreateCeremonyRechecksAfterWriterAcquisition":                      18.68,
+		"TestAdapterMoveRecoveryRechecksAfterWriterAcquisition":                        27.42,
+		"TestAdapterObservationFinalWriteRechecksAfterWriterAcquisition":               20.12,
+		"TestAdapterOriginMoveKeepsOldRouteAndCredentialThroughScrubBarrier":           1.03,
+		"TestAdapterProviderFenceRetryRechecksSecurityClock":                           13.92,
+		"TestAdapterProviderGateUsesSecurityClock":                                     24.19,
+		"TestAdapterTargetAddAuditsTransactionAuthorityTransition":                     22.16,
+		"TestAdapterTargetAddRefusesDestinationEffectiveNameCollisionAtomically":       19.0,
+		"TestAdapterTargetInPlaceClassificationAndReplacementConverge":                 1.52,
+		"TestAdapterTargetMoveDeadCredentialReleasesOldCustodyThenActivates":           23.93,
+		"TestAdoptionBindingRechecksSeedFreshnessWithCurrentDatabaseClock":             14.84,
+		"TestBackupPruneCancellationHoldsDirectoryUntilUnlinkReturns":                  26.46,
+		"TestBackupRetentionCeilingAndRecovery":                                        16.73,
+		"TestBackupRetentionFailuresPersist":                                           61.69,
+		"TestBackupRetentionUncertaintyPreservesCandidates":                            127.94,
+		"TestBuildCurrentStatePresenceEquivalence":                                     1.66,
+		"TestCLIReauthHandoffSchemaAdmitsEveryServicePair":                             9.055,
+		"TestCommittedDeploymentCarriesStrictEnvelopeAcrossRenewalBothEngines":         20.948,
+		"TestCommittedDeploymentRenewsUnseenSubmitAndRestoreWithoutNewMFA":             13.728,
+		"TestDeliveryPollWork": 27.83,
+		"TestDeploymentRenewalRejectsChangedDecisionAndStaleRow":                       14.22,
+		"TestDeveloperMintBusinessRefusalsRemainAuditedAfterRollback":                  2.42,
+		"TestDeveloperPolicyClampOnlyCountsLiveCredentials":                            2.06,
+		"TestDiagnosticsReportListenerTLSProfile":                                      21.86,
+		"TestEmailInvitationDispatchOutcomes":                                          25.96,
+		"TestExportDirectorySyncFailurePreservesPublishedArtifact":                     92.45,
+		"TestExportSyncsDirectoryAncestryWithoutOverwriting":                           15.09,
+		"TestFillPageDensePaging":                                                      1.35,
+		"TestGitLabAdapterPersistsTransportPolicyScopeAndFlags":                        1.2,
+		"TestHostAdoptionPreservesLargeMailAndTLSSeed":                                 9.013,
+		"TestHostAdoptionReadsFreshServerSeedWithoutEvaluatingCommandDefaults":         7.955,
+		"TestHostAdoptionRechecksStandaloneDiscoveryBeforeBinding":                     10.185,
+		"TestIncidentAdapterWorkRefusalBlocksClose":                                    1.08,
+		"TestIncidentSettleGoneAtADeletedOrgTakesTheInstanceOperation":                 23.64,
+		"TestInstanceMailOutcomeSurvivesActorRevocationBothEngines":                    20.79,
+		"TestInstanceMailTestConcurrentRefusalBothEngines":                             25.35,
+		"TestInstanceMailTestRequiresProofAndBoundsRateBothEngines":                    22.81,
+		"TestInstanceMailTestUsesTLSSinkAndDurableOutcomeBothEngines":                  83.54,
+		"TestOpenJobAcrossAReEnrollmentStaysOpenAndClearsTheRuntime":                   16.177,
+		"TestPendingDraftViewEvaluatesTheTrimmedValue":                                 6.258,
+		"TestPreparationExportUsesLiveSessionWithoutRuntimeAdmission":                  8.07,
+		"TestPreparedPublisherPreservesOrdinaryPassphraseBackup":                       29.44,
+		"TestPreparedServiceFixtureStillRequiresAuthenticAdmission":                    1.19,
+		"TestProveValuesReadable":                                                      22.47,
+		"TestPruneLoopStopsAfterFirstFailedUnlink":                                     19.9,
+		"TestPruneSweepsDeadExportDebris":                                              13.86,
+		"TestPublishTrimsAPaddedPendingMailPassword":                                   7.855,
+		"TestRecordBackupRefusesChangedCiphertext":                                     14.96,
+		"TestRestoreOfAPaddedRevisionMatchingLiveStagesNothing":                        8.42,
+		"TestRootRotationAnonymousDoesNotExposeWrapperState":                           23.71,
+		"TestRootRotationAnonymousOutcomeDoesNotExposeConfigurationOrPhase":            13.52,
+		"TestRootRotationBudgetRefusesBeforeLockAndRootSource":                         19.0,
+		"TestRootRotationPreflightRefusesBeforeLockOrRootSource":                       19.15,
+		"TestRootRotationReauthorizesAfterRootSourceRead":                              13.06,
 		"TestRoutingPreflightHoldsOrgSlotBeforeProviderWork":                           1.14,
-		"TestRoutingPreflightRefusalsConsumeAdapterBudget":                             19.21,
-		"TestSchemaPublishStorageChecksEverySnapshotAndRollsBack":                      20.95,
-		"TestSecurityMaintenanceReadAuthorizesLikeUpdateStatusAndAuditsTheRead":        13.76,
-		"TestSelfConfigApplyRetryReturnsOriginalJobAfterCollection":                    11.46,
-		"TestSelfConfigBootstrapLoadsItsPublishedConfiguration":                        6.32,
-		"TestSelfConfigDeploymentCommitsBeforeSendingAndRequiresApplicationAck":        9.95,
-		"TestSelfConfigDeploymentConcurrentFinalizeInvalidatesPreparedRoot":            12.7,
-		"TestSelfConfigDeploymentRestoreAllowsRepairThenAnotherRollout":                13.0,
-		"TestSelfConfigDeploymentRestoreRequiresExactMFAAndJournalsBeforeSending":      7.09,
-		"TestSelfConfigDeploymentRootPersistenceRequiresExactMFA":                      24.92,
-		"TestSelfConfigExistingInstanceAdoptionIsExplicitAndDurable":                   11.45,
-		"TestSelfConfigExpiredApplyRetryDoesNotRestartPreparation":                     12.34,
-		"TestSelfConfigHAAdoptionRejectsDifferentSeedsAtomically":                      1.15,
-		"TestSelfConfigHARefusesStaleTrafficAndConvergesAfterActorRevocation":          1.23,
-		"TestSelfConfigHostRecoveryNeedsQuiescenceAndRejectsNetwork":                   8.57,
-		"TestSelfConfigIndependentOwnersKeepSeparateProjectsAndRuntime":                21.82,
-		"TestSelfConfigInstallerActivationFailureFencesAndRetriesCommittedTarget":      10.22,
-		"TestSelfConfigInstallerDisposesAbortedCandidateWithoutReplacement":            9.09,
-		"TestSelfConfigInstallerDisposesAbortedSupersededAndShutdownCandidates":        7.27,
-		"TestSelfConfigInstallerFailedTargetCanBeRepaired":                             12.83,
-		"TestSelfConfigInstallerPreparationFailureAbortsBeforeTargetCommit":            12.21,
-		"TestSelfConfigInstallerRetainsPreparationAndAcknowledgesOnlyAfterActivation":  8.98,
-		"TestSelfConfigInvalidMailPublishRetainsActiveConfiguration":                   11.02,
-		"TestSelfConfigInvalidOwnerValuePublishNamesTheKey":                            10.3,
-		"TestSelfConfigInvalidSecretOwnerValuePublishNamesKeyOnly":                     5.52,
-		"TestSelfConfigKeysAreShownInReleaseFolders":                                   9.37,
-		"TestSelfConfigNextRootSelectorNeedsExactApply":                                12.53,
-		"TestSelfConfigNodeSeedAdoptionImportsEncryptedLocalInputs":                    5.31,
-		"TestSelfConfigNodeSeedChangeInvalidatesReviewedAdoption":                      11.91,
-		"TestSelfConfigNormalKeyRotationPreservesRuntimeSnapshots":                     8.48,
-		"TestSelfConfigOriginApplyRefusesRetiringPasskeyHostname":                      6.56,
-		"TestSelfConfigOriginRecovery":                                                 52.88,
-		"TestSelfConfigOriginReviewLoadsRetainedOriginWithoutActiveGraph":              11.35,
-		"TestSelfConfigPostgresLifecycle":                                              1.32,
-		"TestSelfConfigPublishNeedsExplicitReauthenticatedApply":                       11.89,
-		"TestSelfConfigRepairScopeRequiresMFAInstanceAdminAndExactHierarchy":           8.74,
-		"TestSelfConfigResolveRuntimeBundleDoesNotAcknowledgeOrAcceptNetworkAuthority": 11.93,
-		"TestSelfConfigRestoreRequiresConfirmationBoundIntoReauthentication":           11.04,
-		"TestSelfConfigRootFinalizationWaitsForRestoredRolloutRepair":                  9.21,
-		"TestSelfConfigSingletonTopologyFencesOldIdentityAcrossOrdinaryApply":          13.39,
-		"TestSelfConfigSingletonTopologyRestoreRequiresFreshRepair":                    12.54,
-		"TestSelfConfigSuspensionKeepsRecoveryInterfaceAvailable":                      10.97,
-		"TestSelfConfigTestMailChargesFivePerPrincipalPerHour":                         7.71,
-		"TestSelfConfigTestMailRecordsOutcomeAfterActorRevocation":                     9.04,
-		"TestSelfConfigTopologySurvivesSourceRestoreAndOrdinaryRepair":                 22.52,
-		"TestSelfConfigUpgradeDeploymentRequiresExactMFAAndApplicationAck":             10.23,
-		"TestSessionCompletionCreatesFactorParity":                                     12.88,
-		"TestSessionCompletionPublishesOnlyCommittedAttemptTokens":                     25.68,
-		"TestSessionCompletionRotationPreservesProjectionAndReplacesFactors":           18.14,
-		"TestUpdateOutcomeReconcilesWithoutRequestingSession":                          18.12,
-		"TestUpdateOutcomeRetryAfterAcknowledgementFailureIsIdempotent":                14.04,
-		"TestUpdateRequestRefusesAndAuditsWithoutHelperContact":                        12.85,
-		"TestUpdateRequestRequiresRecentHumanAuthenticationBeforeHelperContact":        12.81,
+		"TestRoutingPreflightRefusalsConsumeAdapterBudget":                             1.61,
+		"TestSchemaPublishStorageChecksEverySnapshotAndRollsBack":                      26.15,
+		"TestSecurityMaintenanceReadAuthorizesLikeUpdateStatusAndAuditsTheRead":        22.84,
+		"TestSelfConfigApplyAuditsTLSDowngrade":                                        72.395,
+		"TestSelfConfigApplyRetryReturnsOriginalJobAfterCollection":                    14.993,
+		"TestSelfConfigBootstrapLoadsItsPublishedConfiguration":                        13.513,
+		"TestSelfConfigCaptureKeepsTheCauseOfAFailedMetadataRead":                      4.045,
+		"TestSelfConfigCaptureMarksPublicationPendingOnlyDuringActivation":             18.75,
+		"TestSelfConfigDeploymentCommitsBeforeSendingAndRequiresApplicationAck":        8.933,
+		"TestSelfConfigDeploymentConcurrentFinalizeInvalidatesPreparedRoot":            9.685,
+		"TestSelfConfigDeploymentRestoreAllowsRepairThenAnotherRollout":                10.79,
+		"TestSelfConfigDeploymentRestoreRequiresExactMFAAndJournalsBeforeSending":      16.18,
+		"TestSelfConfigDeploymentRootPersistenceRequiresExactMFA":                      62.648,
+		"TestSelfConfigExistingInstanceAdoptionIsExplicitAndDurable":                   8.375,
+		"TestSelfConfigExpiredApplyRetryDoesNotRestartPreparation":                     15.903,
+		"TestSelfConfigHARefusesStaleTrafficAndConvergesAfterActorRevocation":          1.538,
+		"TestSelfConfigHostRecoveryNeedsQuiescenceAndRejectsNetwork":                   6.768,
+		"TestSelfConfigIndependentOwnersKeepSeparateProjectsAndRuntime":                19.103,
+		"TestSelfConfigInstallerActivationFailureFencesAndRetriesCommittedTarget":      14.248,
+		"TestSelfConfigInstallerDisposesAbortedCandidateWithoutReplacement":            16.142,
+		"TestSelfConfigInstallerDisposesAbortedSupersededAndShutdownCandidates":        16.588,
+		"TestSelfConfigInstallerFailedTargetCanBeRepaired":                             16.073,
+		"TestSelfConfigInstallerPreparationFailureAbortsBeforeTargetCommit":            14.095,
+		"TestSelfConfigInstallerRetainsPreparationAndAcknowledgesOnlyAfterActivation":  8.63,
+		"TestSelfConfigInvalidMailPublishRetainsActiveConfiguration":                   6.28,
+		"TestSelfConfigInvalidOwnerValuePublishNamesTheKey":                            14.438,
+		"TestSelfConfigInvalidSecretOwnerValuePublishNamesKeyOnly":                     11.008,
+		"TestSelfConfigKeysAreShownInReleaseFolders":                                   15.263,
+		"TestSelfConfigNextRootSelectorNeedsExactApply":                                16.575,
+		"TestSelfConfigNodeSeedAdoptionImportsEncryptedLocalInputs":                    15.978,
+		"TestSelfConfigNodeSeedChangeInvalidatesReviewedAdoption":                      4.783,
+		"TestSelfConfigNormalKeyRotationPreservesRuntimeSnapshots":                     8.015,
+		"TestSelfConfigOriginApplyRefusesRetiringPasskeyHostname":                      9.68,
+		"TestSelfConfigOriginRecovery":                                                 86.785,
+		"TestSelfConfigOriginReviewLoadsRetainedOriginWithoutActiveGraph":              10.158,
+		"TestSelfConfigPublishNeedsExplicitReauthenticatedApply":                       15.528,
+		"TestSelfConfigRepairScopeRequiresMFAInstanceAdminAndExactHierarchy":           9.173,
+		"TestSelfConfigResolveRuntimeBundleDoesNotAcknowledgeOrAcceptNetworkAuthority": 15.568,
+		"TestSelfConfigRestoreRequiresConfirmationBoundIntoReauthentication":           13.413,
+		"TestSelfConfigRootFinalizationWaitsForRestoredRolloutRepair":                  16.045,
+		"TestSelfConfigSingletonTopologyFencesOldIdentityAcrossOrdinaryApply":          12.59,
+		"TestSelfConfigSingletonTopologyRestoreRequiresFreshRepair":                    17.065,
+		"TestSelfConfigSuspensionKeepsRecoveryInterfaceAvailable":                      7.373,
+		"TestSelfConfigTestMailChargesFivePerPrincipalPerHour":                         14.645,
+		"TestSelfConfigTestMailRecordsOutcomeAfterActorRevocation":                     9.345,
+		"TestSelfConfigTopologySurvivesSourceRestoreAndOrdinaryRepair":                 23.848,
+		"TestSelfConfigTrimsAStagedMailPassword":                                       5.383,
+		"TestSelfConfigUpgradeDeploymentRequiresExactMFAAndApplicationAck":             9.768,
+		"TestSessionCompletionCreatesFactorParity":                                     12.75,
+		"TestSessionCompletionPublishesOnlyCommittedAttemptTokens":                     36.7,
+		"TestSessionCompletionRotationPreservesProjectionAndReplacesFactors":           13.28,
+		"TestTLSDowngradeCause":                                                        8.59,
+		"TestUpdateOutcomeReconcilesWithoutRequestingSession":                          23.31,
+		"TestUpdateOutcomeRetryAfterAcknowledgementFailureIsIdempotent":                23.19,
+		"TestUpdateRequestRefusesAndAuditsWithoutHelperContact":                        18.13,
+		"TestUpdateRequestRequiresRecentHumanAuthenticationBeforeHelperContact":        22.82,
 	},
 	"internal/store": {
-		"TestAWSMovesRefuseCrossKindCaseFoldedPendingClaim":                 17.81,
-		"TestAWSSharedKindAdoptionPostgres":                                 4.65,
-		"TestAWSSharedKindAdoptionSQLite":                                   36.06,
-		"TestAdapterAdoptionClearsExpiredProviderFence":                     18.75,
-		"TestAdapterAdoptionLedgerCollisionIsConflictPostgres":              2.47,
-		"TestAdapterAdoptionLedgerCollisionIsConflictSQLite":                18.26,
-		"TestAdapterAdoptionProvenancePostgres":                             2.68,
-		"TestAdapterAdoptionProvenanceSQLite":                               19.23,
-		"TestAdapterAdoptionRefusesStaleArtifactAndLiveProviderFence":       52.84,
-		"TestAdapterAttemptsRecordRevisionErrorClassAndAttention":           18.95,
-		"TestAdapterClaimDueReplaysExpiredLeaseOnly":                        18.32,
-		"TestAdapterClaimDueSingleFlightsTargetAndCapsOrganizationAtFour":   18.44,
-		"TestAdapterClaimSettlesCrashWindowAsUnknownOutcome":                18.93,
-		"TestAdapterConcurrentAdoptionHasOneWinner":                         18.25,
-		"TestAdapterConfigurationWriterAuthorityPostgres":                   2.06,
-		"TestAdapterConfigurationWriterAuthoritySQLite":                     17.75,
-		"TestAdapterConflictInsertIdempotentAcrossRetries":                  18.36,
-		"TestAdapterConflictsHideStaleGeneration":                           18.44,
-		"TestAdapterDeadCredentialScrubTerminatesAndEnumeratesOrphans":      18.75,
-		"TestAdapterEnqueueClearsExpiredProviderWriteFence":                 18.83,
-		"TestAdapterEnqueueRefusesAtPerTargetQueueDepth":                    18.92,
-		"TestAdapterEnqueueSupersedesAndBumpsGenerationAtomically":          14.29,
-		"TestAdapterEnqueueWaitsForProviderWriteFence":                      18.43,
-		"TestAdapterFinishJobRequiresExactLeaseAndGeneration":               19.5,
-		"TestAdapterFinishPreservesConcurrentReleasedCustody":               18.39,
-		"TestAdapterGateRechecksAuthorityAndGeneration":                     18.23,
-		"TestAdapterJournalCommitsIntentOutcomeAndLedgerAtomically":         17.56,
-		"TestAdapterJournalFinishesUnsentIntentBeforeAuthorityAbort":        17.51,
-		"TestAdapterJournalFinishesUnsentIntentBeforeGenerationAbort":       18.98,
-		"TestAdapterJournalPUTNotFoundEndsEffectBeforeFreshCreateRetry":     17.67,
-		"TestAdapterJournalPersistsOwnedMissingAndAuditFinding":             18.74,
-		"TestAdapterJournalRefusesOwnedMissingCompletionAfterRelease":       18.41,
-		"TestAdapterJournalRejectsTerminalWriteAfterLeaseLoss":              18.4,
-		"TestAdapterJournalRejectsZeroCompletionWithoutDeletingLedger":      17.59,
-		"TestAdapterJournalReleasedStateRetainsLedgerRow":                   19.7,
-		"TestAdapterOriginReusableAfterTombstonePostgres":                   2.42,
-		"TestAdapterOriginReusableAfterTombstoneSQLite":                     18.83,
-		"TestAdapterPauseBlocksClaimsKeepsLedgerAndResumeCatchesUp":         18.59,
-		"TestAdapterPlanArtifactAdoptionIsBoundAndAtomic":                   20.3,
-		"TestAdapterProviderSwitchRefusesExistingOutboxAndConfiguration":    20.39,
-		"TestAdapterProviderSwitchRequiresHostContext":                      20.71,
-		"TestAdapterReserveRebindsReleasedHistoryToActivatedRoute":          12.96,
-		"TestAdapterScrubLoadsLastTrustedSourceRevision":                    18.44,
-		"TestAdapterStaleWorkerIsFencedAfterReclaim":                        18.63,
-		"TestAdapterStampsCompareLexicallyAcrossBridges":                    18.53,
-		"TestAdapterSuccessPersistsProviderWarnings":                        18.64,
-		"TestAdapterTargetKeysAndHealthCounts":                              18.49,
-		"TestAdapterTargetSurfacesPossibleCaptureWithoutClaimingOwnership":  18.38,
-		"TestAuditCommitSeqAssignmentTakesNoCommitSeqIndexSIReadLock":       39.61,
-		"TestCanonicalOriginAdoptionPostgres":                               26.46,
-		"TestCanonicalOriginAdoptionSQLite":                                 260.59,
-		"TestCloudflareTargetsPostgres":                                     2.35,
-		"TestCloudflareTargetsSQLite":                                       18.33,
-		"TestConcurrentAWSOriginAdoptionPostgres":                           3.29,
-		"TestConcurrentAWSOriginAdoptionSQLite":                             18.6,
-		"TestConcurrentMoveAndAdapterDeletePostgres":                        11.81,
-		"TestCoordinationClaimCommitFailurePreservesProvisionalFence":       2.58,
-		"TestCoordinationPostgres":                                          3.18,
-		"TestCoordinationSQLite":                                            19.57,
-		"TestCrashReservationReleaseIsGenerationFencedAndLeavesNoConflict":  37.9,
-		"TestEveryDirectRuntimeFamilyRefusesMaintenanceAndOldGeneration":    22.87,
-		"TestExportPostgresManifestUsesCopySnapshotDuringMigration":         3.09,
-		"TestExportSQLiteManifestUsesArchivedSchemaDuringMigration":         19.84,
-		"TestGitLabAdoptionScopePostgres":                                   4.82,
-		"TestGitLabAdoptionScopeSQLite":                                     36.48,
-		"TestKeyRotationInvariantsPostgres":                                 2.58,
-		"TestKeyRotationInvariantsSQLite":                                   18.28,
-		"TestMoveReplacementUnsentReservationsPostgres":                     20.69,
-		"TestMoveReplacementUnsentReservationsSQLite":                       153.22,
-		"TestOpenSQLiteCapsConnectionPools":                                 18.76,
-		"TestOriginMoveEndpointIdentityPostgres":                            2.46,
-		"TestOriginMoveEndpointIdentitySQLite":                              19.17,
-		"TestPausedAdapterMovesPostgres":                                    15.1,
-		"TestPausedAdapterMovesSQLite":                                      86.33,
-		"TestPostgresPoolSessionsDropDeadClients":                           1.91,
-		"TestPostgresSerializedAdmissionHoldsLockUntilSettlement":           6.67,
-		"TestPostgresSourceProofBindsAliasAndExpires":                       3.15,
+		"TestAWSMovesRefuseCrossKindCaseFoldedPendingClaim":                 22.68,
+		"TestAWSSharedKindAdoptionPostgres":                                 4.47,
+		"TestAWSSharedKindAdoptionSQLite":                                   38.12,
+		"TestAdapterAdoptionClearsExpiredProviderFence":                     22.59,
+		"TestAdapterAdoptionLedgerCollisionIsConflictPostgres":              1.92,
+		"TestAdapterAdoptionLedgerCollisionIsConflictSQLite":                24.53,
+		"TestAdapterAdoptionProvenancePostgres":                             2.79,
+		"TestAdapterAdoptionProvenanceSQLite":                               25.08,
+		"TestAdapterAdoptionRefusesStaleArtifactAndLiveProviderFence":       71.28,
+		"TestAdapterAttemptsRecordRevisionErrorClassAndAttention":           24.75,
+		"TestAdapterClaimDueReplaysExpiredLeaseOnly":                        26.62,
+		"TestAdapterClaimDueSingleFlightsTargetAndCapsOrganizationAtFour":   22.62,
+		"TestAdapterClaimSettlesCrashWindowAsUnknownOutcome":                24.73,
+		"TestAdapterConcurrentAdoptionHasOneWinner":                         23.92,
+		"TestAdapterConfigurationWriterAuthorityPostgres":                   2.49,
+		"TestAdapterConfigurationWriterAuthoritySQLite":                     25.53,
+		"TestAdapterConflictInsertIdempotentAcrossRetries":                  24.49,
+		"TestAdapterConflictsHideStaleGeneration":                           24.24,
+		"TestAdapterDeadCredentialScrubTerminatesAndEnumeratesOrphans":      35.28,
+		"TestAdapterEnqueueClearsExpiredProviderWriteFence":                 24.83,
+		"TestAdapterEnqueueRefusesAtPerTargetQueueDepth":                    24.56,
+		"TestAdapterEnqueueSupersedesAndBumpsGenerationAtomically":          22.05,
+		"TestAdapterEnqueueWaitsForProviderWriteFence":                      28.24,
+		"TestAdapterFinishJobRequiresExactLeaseAndGeneration":               24.24,
+		"TestAdapterFinishPreservesConcurrentReleasedCustody":               24.67,
+		"TestAdapterGateRechecksAuthorityAndGeneration":                     23.49,
+		"TestAdapterJournalCommitsIntentOutcomeAndLedgerAtomically":         20.6,
+		"TestAdapterJournalFinishesUnsentIntentBeforeAuthorityAbort":        19.84,
+		"TestAdapterJournalFinishesUnsentIntentBeforeGenerationAbort":       24.4,
+		"TestAdapterJournalPUTNotFoundEndsEffectBeforeFreshCreateRetry":     20.53,
+		"TestAdapterJournalPersistsOwnedMissingAndAuditFinding":             24.75,
+		"TestAdapterJournalRefusesOwnedMissingCompletionAfterRelease":       24.6,
+		"TestAdapterJournalRejectsTerminalWriteAfterLeaseLoss":              27.13,
+		"TestAdapterJournalRejectsZeroCompletionWithoutDeletingLedger":      25.9,
+		"TestAdapterJournalReleasedStateRetainsLedgerRow":                   24.16,
+		"TestAdapterOriginReusableAfterTombstonePostgres":                   2.54,
+		"TestAdapterOriginReusableAfterTombstoneSQLite":                     24.73,
+		"TestAdapterPauseBlocksClaimsKeepsLedgerAndResumeCatchesUp":         24.44,
+		"TestAdapterPlanArtifactAdoptionIsBoundAndAtomic":                   24.1,
+		"TestAdapterProviderSwitchRefusesExistingOutboxAndConfiguration":    23.64,
+		"TestAdapterProviderSwitchRequiresHostContext":                      22.83,
+		"TestAdapterReserveRebindsReleasedHistoryToActivatedRoute":          16.58,
+		"TestAdapterScrubLoadsLastTrustedSourceRevision":                    32.32,
+		"TestAdapterStaleWorkerIsFencedAfterReclaim":                        24.51,
+		"TestAdapterStampsCompareLexicallyAcrossBridges":                    22.74,
+		"TestAdapterSuccessPersistsProviderWarnings":                        23.75,
+		"TestAdapterTargetKeysAndHealthCounts":                              24.3,
+		"TestAdapterTargetSurfacesPossibleCaptureWithoutClaimingOwnership":  24.64,
+		"TestAuditCommitSeqAssignmentTakesNoCommitSeqIndexSIReadLock":       47.97,
+		"TestCanonicalOriginAdoptionPostgres":                               28.58,
+		"TestCanonicalOriginAdoptionSQLite":                                 237.85,
+		"TestCloudflareTargetsPostgres":                                     2.79,
+		"TestCloudflareTargetsSQLite":                                       24.73,
+		"TestConcurrentAWSOriginAdoptionPostgres":                           2.32,
+		"TestConcurrentAWSOriginAdoptionSQLite":                             24.42,
+		"TestConcurrentMoveAndAdapterDeletePostgres":                        11.02,
+		"TestCoordinationClaimCommitFailurePreservesProvisionalFence":       2.29,
+		"TestCoordinationPostgres":                                          2.96,
+		"TestCoordinationRetriesSerializationFailureAtAdmissionGuard":       1.99,
+		"TestCoordinationSQLite":                                            25.55,
+		"TestCrashReservationReleaseIsGenerationFencedAndLeavesNoConflict":  37.46,
+		"TestEveryDirectRuntimeFamilyRefusesMaintenanceAndOldGeneration":    20.41,
+		"TestExportPostgresManifestUsesCopySnapshotDuringMigration":         2.9,
+		"TestExportPostgresRetriesSerializationFailureAtAdmissionGuard":     2.02,
+		"TestExportSQLiteManifestUsesArchivedSchemaDuringMigration":         24.59,
+		"TestGitLabAdoptionScopePostgres":                                   5.59,
+		"TestGitLabAdoptionScopeSQLite":                                     40.52,
+		"TestKeyRotationInvariantsPostgres":                                 2.63,
+		"TestKeyRotationInvariantsSQLite":                                   25.11,
+		"TestMoveReplacementUnsentReservationsPostgres":                     21.19,
+		"TestMoveReplacementUnsentReservationsSQLite":                       351.42,
+		"TestOpenSQLiteCapsConnectionPools":                                 24.82,
+		"TestOriginMoveEndpointIdentityPostgres":                            2.86,
+		"TestOriginMoveEndpointIdentitySQLite":                              25.1,
+		"TestPausedAdapterMovesPostgres":                                    15.85,
+		"TestPausedAdapterMovesSQLite":                                      137.73,
+		"TestPostgresPoolSessionsDropDeadClients":                           2.07,
+		"TestPostgresSerializedAdmissionHoldsLockUntilSettlement":           5.98,
+		"TestPostgresSourceProofBindsAliasAndExpires":                       2.58,
 		"TestPostgresSourceProofRefusesRecoveryChange":                      2.57,
-		"TestPostgresSourceProofRejectsClonedInstallation":                  3.04,
-		"TestPostgresSourceProofRequiresRuntimePrivileges":                  3.3,
-		"TestPostgresSourceProofSanitizesFailuresAndTimeout":                2.56,
-		"TestPostgresTimestampsAreUTC":                                      3.25,
-		"TestPreparedPostgresPoolConcurrentCoordination":                    2.6,
-		"TestPreparedPostgresPoolDefaultsAndStaleCandidates":                5.72,
-		"TestPreparedPostgresPoolFailuresDoNotPublish":                      2.5,
-		"TestPreparedPostgresPoolPreservesTransactionsAndCoordination":      2.52,
-		"TestPreparedPostgresPoolRefusesChangedAdmission":                   13.37,
-		"TestPreparedPostgresPoolSQLitePolicy":                              17.92,
-		"TestProviderMoveClaimsUseSecretSurfaceForConfig":                   36.99,
-		"TestPublishedGenerationSupersedesWithoutStealingLiveProviderFence": 18.44,
-		"TestReleasedAdoptionRecoveryPostgres":                              23.49,
-		"TestReleasedAdoptionRecoverySQLite":                                235.94,
-		"TestReservationReleaseCannotDropOwnedOrDispatchedCustody":          18.21,
-		"TestRestoreSQLiteDirectoryDurabilityPreservesCommittedMutations":   20.76,
-		"TestRuntimeOpenRequiresActualGateAndSQLiteReadsCannotWrite":        22.77,
-		"TestRuntimeTransactionPanicReleasesHostExclusion":                  25.85,
-		"TestSQLiteBeginFailuresReleaseOwnership":                           56.13,
-		"TestSQLiteCanceledSettlementRetainsAdmission":                      41.79,
-		"TestSQLiteCommitRefusesCallerCancellationBeforeSQLPropagation":     19.53,
-		"TestSQLiteConcurrentSettlementJoinsNativeCommit":                   15.95,
-		"TestSQLiteRuntimeReaderBlocksOtherProcessAndRejectsAliases":        29.15,
-		"TestSQLiteSettlementPoolsAndErrors":                                29.12,
-		"TestSQLiteSnapshotStatementsEndWithTheirTransaction":               49.73,
-		"TestSelfConfigPostgres":                                            4.12,
-		"TestSelfConfigSQLite":                                              23.55,
-		"TestTeardownMoveRefusalPostgres":                                   11.56,
-		"TestTeardownMoveRefusalSQLite":                                     69.27,
-		"TestVaultCrashHoldAndVersionBoundOperatorRecoveryPostgres":         2.51,
-		"TestVaultCrashHoldAndVersionBoundOperatorRecoverySQLite":           14.62,
-		"TestVaultCrossSurfaceAdoptionPostgres":                             9.29,
-		"TestVaultCrossSurfaceAdoptionSQLite":                               97.04,
+		"TestPostgresSourceProofRejectsClonedInstallation":                  3.12,
+		"TestPostgresSourceProofRequiresRuntimePrivileges":                  4.8,
+		"TestPostgresSourceProofSanitizesFailuresAndTimeout":                2.28,
+		"TestPostgresTimestampsAreUTC":                                      3.75,
+		"TestPreparedPostgresPoolConcurrentCoordination":                    2.81,
+		"TestPreparedPostgresPoolDefaultsAndStaleCandidates":                5.29,
+		"TestPreparedPostgresPoolFailuresDoNotPublish":                      2.77,
+		"TestPreparedPostgresPoolPreservesTransactionsAndCoordination":      2.75,
+		"TestPreparedPostgresPoolRefusesChangedAdmission":                   20.72,
+		"TestPreparedPostgresPoolSQLitePolicy":                              32.49,
+		"TestProviderMoveClaimsUseSecretSurfaceForConfig":                   41.04,
+		"TestPublishedGenerationSupersedesWithoutStealingLiveProviderFence": 24.54,
+		"TestReleasedAdoptionRecoveryPostgres":                              19.79,
+		"TestReleasedAdoptionRecoverySQLite":                                175.22,
+		"TestReservationReleaseCannotDropOwnedOrDispatchedCustody":          24.84,
+		"TestRestoreSQLiteDirectoryDurabilityPreservesCommittedMutations":   35.24,
+		"TestRuntimeOpenRequiresActualGateAndSQLiteReadsCannotWrite":        33.71,
+		"TestRuntimeTransactionPanicReleasesHostExclusion":                  33.87,
+		"TestSQLiteBeginFailuresReleaseOwnership":                           161.42,
+		"TestSQLiteCanceledSettlementRetainsAdmission":                      38.21,
+		"TestSQLiteCommitRefusesCallerCancellationBeforeSQLPropagation":     25.05,
+		"TestSQLiteConcurrentSettlementJoinsNativeCommit":                   20.77,
+		"TestSQLiteRuntimeReaderBlocksOtherProcessAndRejectsAliases":        26.65,
+		"TestSQLiteSettlementPoolsAndErrors":                                24.27,
+		"TestSQLiteSnapshotStatementsEndWithTheirTransaction":               68.1,
+		"TestSelfConfigPostgres":                                            4.67,
+		"TestSelfConfigSQLite":                                              26.09,
+		"TestTeardownMoveRefusalPostgres":                                   12.76,
+		"TestTeardownMoveRefusalSQLite":                                     89.25,
+		"TestVaultCrashHoldAndVersionBoundOperatorRecoveryPostgres":         2.79,
+		"TestVaultCrashHoldAndVersionBoundOperatorRecoverySQLite":           23.83,
+		"TestVaultCrossSurfaceAdoptionPostgres":                             10.99,
+		"TestVaultCrossSurfaceAdoptionSQLite":                               101.43,
 	},
 	"internal/store/upgrade": {
-		"TestBackupFenceDrainsRuntimeAndSurvivesCoordinatorRestart":           5.48,
-		"TestBackupFenceOperatorRotationRequiresRecoveryAndDropsOldIntent":    6.31,
-		"TestBackupFenceRejectsWrongProofAndRollsBackFailedPublication":       5.9,
-		"TestBuildScratchSchemaSerializesEmptyCheckWithDDL":                   5.81,
-		"TestCatalogRejectsUnknownObjectsBeyondTables":                        5.2,
-		"TestDomainCatalogAndSourceInspectionShareExactFingerprint":           6.8,
-		"TestFreshHierarchyIsAtomicAndCannotBeReinitialized":                  7.06,
-		"TestFreshHierarchyRefusesPopulationAndLegacy":                        17.3,
-		"TestFreshReconciliationOnlyBeforePopulation":                         6.47,
-		"TestLegacyGenesisAndMigrationTamper":                                 5.48,
-		"TestLegacyProposalNonceBootstrapIsAtomic":                            9.95,
-		"TestManagedConfigurationMigrationBothDatabases":                      360.69,
-		"TestMigrationProcessCrashAfterIndividualCommits":                     1.65,
-		"TestMigrationResumeRejectsCorruptHistoryBeforeTargetEffects":         1.55,
-		"TestPostgresNonTableCatalogDriftRefuses":                             3.51,
-		"TestPostgresRollbackAsAnUnprivilegedRole":                            2.42,
-		"TestReleaseBackupFenceRestoresOnlyAFrozenSourceAndNothingLater":      6.49,
-		"TestRestoreControlSchemaIsExactEmptyAndTransactional":                6.87,
-		"TestRestoreMutationFailureDoesNotPublishSQLite":                      21.01,
-		"TestRuntimeAdmissionDrainsTransactionsAndNeverRefreshesOldAuthority": 6.71,
-		"TestSQLiteCatalogExcludesOnlyReservedSQLitePrefix":                   4.99,
-		"TestSQLiteCatalogIncludesForgedReservedTrigger":                      3.57,
-		"TestSameArchiveRestoresNewIncarnationsBeforePublication":             33.01,
-		"TestSameReleaseRecoveryRequiresNewProofAndNeverRunsMigrations":       7.9,
-		"TestSnapshotRejectsAppliedHistoryDrift":                              4.8,
-		"TestSourceInspectionChecksActualIdentityAndStrongestEpoch":           6.61,
-		"TestUnknownSchemaRefusesWithoutControlEffects":                       49.94,
+		"TestBackupFenceDrainsRuntimeAndSurvivesCoordinatorRestart":           5.02,
+		"TestBackupFenceOperatorRotationRequiresRecoveryAndDropsOldIntent":    4.92,
+		"TestBackupFenceRejectsWrongProofAndRollsBackFailedPublication":       4.64,
+		"TestBuildScratchSchemaSerializesEmptyCheckWithDDL":                   5.14,
+		"TestCatalogRejectsUnknownObjectsBeyondTables":                        4.48,
+		"TestDomainCatalogAndSourceInspectionShareExactFingerprint":           6.65,
+		"TestFreshHierarchyIsAtomicAndCannotBeReinitialized":                  23.41,
+		"TestFreshHierarchyRefusesPopulationAndLegacy":                        51.95,
+		"TestFreshReconciliationOnlyBeforePopulation":                         5.8,
+		"TestLegacyGenesisAndMigrationTamper":                                 5.68,
+		"TestLegacyProposalNonceBootstrapIsAtomic":                            11.66,
+		"TestManagedConfigurationMigrationBothDatabases":                      356.55,
+		"TestMigrationProcessCrashAfterIndividualCommits":                     1.87,
+		"TestMigrationResumeRejectsCorruptHistoryBeforeTargetEffects":         1.04,
+		"TestPostgresNonTableCatalogDriftRefuses":                             3.59,
+		"TestPostgresRollbackAsAnUnprivilegedRole":                            2.37,
+		"TestReleaseBackupFenceRestoresOnlyAFrozenSourceAndNothingLater":      5.72,
+		"TestRestoreControlSchemaIsExactEmptyAndTransactional":                5.3,
+		"TestRestoreMutationFailureDoesNotPublishSQLite":                      21.23,
+		"TestRuntimeAdmissionDrainsTransactionsAndNeverRefreshesOldAuthority": 5.65,
+		"TestSQLiteCatalogExcludesOnlyReservedSQLitePrefix":                   4.45,
+		"TestSQLiteCatalogIncludesForgedReservedTrigger":                      4.02,
+		"TestSameArchiveRestoresNewIncarnationsBeforePublication":             37.04,
+		"TestSameReleaseRecoveryRequiresNewProofAndNeverRunsMigrations":       5.18,
+		"TestSnapshotRejectsAppliedHistoryDrift":                              5.59,
+		"TestSourceInspectionChecksActualIdentityAndStrongestEpoch":           6.86,
+		"TestUnknownSchemaRefusesWithoutControlEffects":                       29.31,
 	},
 	"internal/upgradegate": {
-		"TestActualCLIMigrateBootRestart":                                         159.94,
-		"TestAuthenticatedBackupPreparationPinsFinalTargetAndRefusesMissingProof": 145.06,
-		"TestFreshGateInvalidTrustAndRootHaveNoDatastoreEffects":                  21.64,
-		"TestFreshGatePersistsSchemaOnlyAndRefusesDifferentResume":                51.65,
-		"TestGatePopulatedProcessCrashRoutes":                                     560.88,
-		"TestGateProcessCrashRestart":                                             260.05,
-		"TestOperatorHistoricalRestoreRequiresCurrentPinAndEscrow":                40.44,
-		"TestOperatorInstallationPinPersistsWithoutBackupEvidence":                30.71,
-		"TestOperatorRotationJournalCrashResume":                                  78.97,
-		"TestOperatorRotationPriorKeyAndLocalEscrow":                              30.76,
-		"TestOperatorUncommittedJournalAcceptsFreshAuthenticatedReplacement":      48.87,
-		"TestPackagedNightlyReleaseUpgrade":                                       198.58,
-		"TestPostgresSignedGateCanonicalRendering":                                6.93,
-		"TestUpgradeConfigurationPreflightPreservesInstalledAuthority":            35.06,
-		"TestUpgradeMaterialFingerprintSurvivesNextVerifiedBuildAndRecoveryFloor": 46.84,
+		"TestActualCLIMigrateBootRestart":                                                  180.72,
+		"TestAuthenticatedBackupPreparationPinsFinalTargetAndRefusesMissingProof":          103.56,
+		"TestBackupPreparationMaintenanceFindsTheBridgedSourceAmongSameIdentityCandidates": 53.05,
+		"TestBridgedRouteHaltedPastTheBridgeResumesFromItsRouteSource":                     47.72,
+		"TestExpiredBridgeAdmitsNoNewUpgradeAndPreparesNoBackup":                           67.74,
+		"TestFreshGateInvalidTrustAndRootHaveNoDatastoreEffects":                           21.65,
+		"TestFreshGatePersistsSchemaOnlyAndRefusesDifferentResume":                         62.83,
+		"TestGateGoesOnWhenTheRouteCannotBeSaved":                                          37.36,
+		"TestGatePopulatedProcessCrashRoutes":                                              574.72,
+		"TestGateProcessCrashRestart":                                                      317.89,
+		"TestGateResumesAlongTheRouteItSaved":                                              46.49,
+		"TestGateSavesTheRouteItAdmitsAfterARestore":                                       67.18,
+		"TestInFlightBridgedUpgradeResumesAfterNotAfterButNotWhenRevoked":                  68.6,
+		"TestMaintenanceConfigurationFindsTheJournaledSourceAmongSameIdentityCandidates":   25.19,
+		"TestOperatorHistoricalRestoreRequiresCurrentPinAndEscrow":                         45.45,
+		"TestOperatorInstallationPinPersistsWithoutBackupEvidence":                         50.38,
+		"TestOperatorRotationJournalCrashResume":                                           102.06,
+		"TestOperatorRotationPriorKeyAndLocalEscrow":                                       53.89,
+		"TestOperatorUncommittedJournalAcceptsFreshAuthenticatedReplacement":               47.11,
+		"TestPackagedNightlyReleaseUpgrade":                                                263.75,
+		"TestPostgresSignedGateCanonicalRendering":                                         10.02,
+		"TestReadSavedRouteIgnoresFilesItCannotTrustToBeItsOwn":                            38.74,
+		"TestRecoveryBridgeNeedsAttestationAndThenSucceeds":                                59.67,
+		"TestRecoveryBridgeRefusalsLeaveTheInstallationUnchanged":                          86.3,
+		"TestResumeFindsTheJournaledSourceAmongSameIdentityCandidates":                     50.2,
+		"TestResumeRefusesATamperedRouteLength":                                            45.26,
+		"TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired":               68.27,
+		"TestStartupCheckRefusesAnAdmittedRouteThroughAV1Bridge":                           48.83,
+		"TestStrictReleaseTrustGatesStartupBeforeAnyWrite":                                 44.61,
+		"TestUpgradeConfigurationPreflightPreservesInstalledAuthority":                     70.5,
+		"TestUpgradeMaterialFingerprintSurvivesNextVerifiedBuildAndRecoveryFloor":          71.01,
 	},
 }

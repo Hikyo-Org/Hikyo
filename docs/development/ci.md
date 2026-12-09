@@ -1539,9 +1539,28 @@ No terminal check is reset, foreign checks are not patched, and complete
 historical scans and their existing bounds remain. These final mutable reads
 are not an atomic GitHub authority transaction.
 
-Race weights are recalibrated from all twelve `race-timings-*` JSON artifacts of
-ci-dev run 44901528773, attempt 1, on dev 4c7d11f6c; all twelve race shards
-passed. Complete target discovery and database serialization are unchanged.
+Race weights come from all `race-timings-*` JSON artifacts of one ci-dev run
+whose race shards all passed, named by `raceWeightsSource` in the planner
+(currently run 48033472786 on dev 04bba3db3, 18 shards). Regenerate them with
+the planner itself, never by hand:
+
+```sh
+gh run download RUN_ID --pattern 'race-timings-*' --dir "$timings"
+go run ./scripts/ci/analysis-shards-go race-weights --root . --timings "$timings" \
+  --source 'ci-dev run RUN_ID on dev SHA (DATE)'
+```
+
+It sums package elapsed across shards, takes the top-level targets of split
+suites above one second, quarters paused targets, keeps unobserved prior
+weights, and refuses a run with any failed or unfinished invocation. The planner
+still weighs targets missing from its tables at one second, so each race shard
+ends with a `Check race timings against planner weights` step that runs
+`check-race-timings` under `always()`. It fails when one invocation spends more
+than 60 seconds in untimed targets or an untimed package, listing them with the
+regenerate command. The scheduler streams `go test -json` to the timings file as
+it runs, so a shard cancelled at its job timeout is checked too (#1746). With
+these weights, 18 shards schedule at most 1040 seconds on the Linux inventory,
+1680 seconds with the margin below. Complete target discovery and database serialization are unchanged.
 The planner prefers shards where each package's modelled `go test` invocation
 stays within a 600-second budget, half of the 20-minute `-timeout`, before it
 balances shard totals. The budget is a preference, not a guarantee: when no
