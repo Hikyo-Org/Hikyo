@@ -74,6 +74,8 @@ but it is not a substitute for this signature.
   `clients/ts/`). Install its browser once with `pnpm --dir web run e2e:install`.
   For WIP pushes only, set `HIKYO_PREPUSH_STORYBOOK=skip`; CI still runs the suite.
   Signatures are never skippable.
+- The hook checks import grouping of the Go files a push changes with
+  `scripts/ci/check-go-imports.sh` in a temporary worktree at the pushed commit.
 - The hook also runs `scripts/ci/golangci-lint-new.sh <base>` when a push changes
   Go code. It runs golangci-lint (errcheck, errorlint, noctx,
   staticcheck `SA*`/`QF1001`/`QF1003` except SA4006/SA4009, and gosec G115/G204/G306 outside tests, from

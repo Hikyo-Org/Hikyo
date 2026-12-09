@@ -1,0 +1,545 @@
+package ci_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+)
+
+const supplyChainInputList = "scripts/ci/supply-chain-fixture-inputs.txt"
+
+// Listed on top of the derived inputs: the list itself, the workflow that wires
+// the job, and the replay runner. A change to any of them can break the PR job.
+var supplyChainListExtras = []string{supplyChainInputList, ".github/workflows/ci-feedback.yml", "scripts/ci/run-job-steps/"}
+
+func supplyChainListEntries(raw string) []string {
+	var entries []string
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "#") {
+			entries = append(entries, line)
+		}
+	}
+	return entries
+}
+
+// supplyChainListMisses returns the derived inputs (Go packages excluded: they
+// are scoped to the test domain) that no list entry selects.
+func supplyChainListMisses(entries []string, inputs map[string]string) []string {
+	var misses []string
+	for p, origin := range inputs {
+		if supplyChainGoDomain(p) {
+			continue
+		}
+		covered := false
+		for _, entry := range entries {
+			if strings.HasSuffix(entry, "/") {
+				covered = covered || strings.HasPrefix(p+"/", entry)
+			} else {
+				covered = covered || p == entry
+			}
+		}
+		if !covered {
+			misses = append(misses, fmt.Sprintf("%s (from %s) has no entry in %s", p, origin, supplyChainInputList))
+		}
+	}
+	sort.Strings(misses)
+	return misses
+}
+
+func readSupplyChainList(t *testing.T, root string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(root, supplyChainInputList))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return supplyChainListEntries(string(raw))
+}
+
+func supplyChainDerived(t *testing.T) (string, supplyChainRepo, map[string]string, map[string]string) {
+	t.Helper()
+	root := repositoryRoot(t)
+	ci, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := supplyChainRepository(t, root)
+	runs := supplyChainRuns(t, ci)
+	inputs, err := supplyChainInputs(repo, runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root, repo, runs, inputs
+}
+
+func TestSupplyChainInputListCoversEveryInput(t *testing.T) {
+	root, repo, _, inputs := supplyChainDerived(t)
+	entries := readSupplyChainList(t, root)
+	for _, miss := range supplyChainListMisses(entries, inputs) {
+		t.Error(miss)
+	}
+	for _, extra := range supplyChainListExtras {
+		found := false
+		for _, entry := range entries {
+			found = found || entry == extra
+		}
+		if !found {
+			t.Errorf("%s lost its declared entry %s", supplyChainInputList, extra)
+		}
+	}
+	// An entry for a path that no longer exists silently selects nothing.
+	seen := map[string]bool{}
+	for _, entry := range entries {
+		if seen[entry] {
+			t.Errorf("duplicate entry %s", entry)
+		}
+		seen[entry] = true
+		if _, ok := repo.files[entry]; !ok && !repo.isDir(strings.TrimSuffix(entry, "/")) {
+			t.Errorf("entry %s names no tracked file or directory", entry)
+		}
+	}
+}
+
+// Prove each guard can fail on its own: break the classifier, then the list,
+// each in a copy, and require only that guard to name what escaped. A fixture
+// added in an uncovered area must trip both.
+func TestSupplyChainGuardsFailIndependently(t *testing.T) {
+	root, repo, runs, inputs := supplyChainDerived(t)
+	entries := readSupplyChainList(t, root)
+	registry := filepath.Join(root, "scripts/ci/ci-job-registry.json")
+	realClassifier := filepath.Join(root, "scripts/ci/classify-changed-paths.sh")
+	classifier, err := os.ReadFile(realClassifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	narrow := func(t *testing.T, pattern string) string {
+		t.Helper()
+		const anchor = "\t\tcase \"$path\" in\n\t\t# No root lane builds the nested"
+		if !strings.Contains(string(classifier), anchor) {
+			t.Fatal("classifier lost the case the mutation anchors to")
+		}
+		mutated := strings.Replace(string(classifier), anchor,
+			"\t\tcase \"$path\" in\n\t\t"+pattern+")\n\t\t\tselect_class docs\n\t\t\t;;\n\t\t# No root lane builds the nested", 1)
+		file := filepath.Join(t.TempDir(), "classify.sh")
+		if err := os.WriteFile(file, []byte(mutated), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	without := func(drop string) []string {
+		var kept []string
+		for _, entry := range entries {
+			if entry != drop {
+				kept = append(kept, entry)
+			}
+		}
+		if len(kept) == len(entries) {
+			t.Fatalf("list has no entry %s to remove", drop)
+		}
+		return kept
+	}
+	mentions := func(lines []string, want string) bool { return strings.Contains(strings.Join(lines, "\n"), want) }
+
+	t.Run("classifier narrowed away, list intact", func(t *testing.T) {
+		bad := supplyChainUncovered(t, narrow(t, ".githooks/*"), registry, repo, inputs)
+		if !mentions(bad, ".githooks/pre-push") {
+			t.Fatalf("narrowing .githooks/* escaped the classifier guard: %v", bad)
+		}
+		if misses := supplyChainListMisses(entries, inputs); len(misses) != 0 {
+			t.Fatalf("the list guard tripped on a classifier change: %v", misses)
+		}
+	})
+	t.Run("path removed from the list, classifier intact", func(t *testing.T) {
+		misses := supplyChainListMisses(without(".githooks/pre-push"), inputs)
+		if !mentions(misses, ".githooks/pre-push") {
+			t.Fatalf("removing the hook from the list escaped the list guard: %v", misses)
+		}
+		if bad := supplyChainUncovered(t, realClassifier, registry, repo, inputs); len(bad) != 0 {
+			t.Fatalf("the classifier guard tripped on a list change: %v", bad)
+		}
+	})
+	t.Run("directory entry removed from the list", func(t *testing.T) {
+		if misses := supplyChainListMisses(without("scripts/deploy/"), inputs); !mentions(misses, "scripts/deploy") {
+			t.Fatalf("removing a directory entry escaped the list guard: %v", misses)
+		}
+	})
+	t.Run("new fixture in an uncovered area trips both", func(t *testing.T) {
+		files := map[string]string{"web/new-fixture_test.sh": "#!/bin/sh\n"}
+		for k, v := range repo.files {
+			files[k] = v
+		}
+		extended := newSupplyChainRepo(files)
+		withNew := map[string]string{"New fixture": "./web/new-fixture_test.sh"}
+		for k, v := range runs {
+			withNew[k] = v
+		}
+		extendedInputs, err := supplyChainInputs(extended, withNew)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bad := supplyChainUncovered(t, realClassifier, registry, extended, extendedInputs); !mentions(bad, "web/new-fixture_test.sh") {
+			t.Fatalf("a new fixture escaped the classifier guard: %v", bad)
+		}
+		if misses := supplyChainListMisses(entries, extendedInputs); !mentions(misses, "web/new-fixture_test.sh") {
+			t.Fatalf("a new fixture escaped the list guard: %v", misses)
+		}
+	})
+	t.Run("new fixture naming no path", func(t *testing.T) {
+		withNew := map[string]string{"New fixture": "make check"}
+		for k, v := range runs {
+			withNew[k] = v
+		}
+		if _, err := supplyChainInputs(repo, withNew); err == nil {
+			t.Fatal("a fixture that names no input was accepted")
+		}
+	})
+}
+
+// A tracked root file a step names is an input; a bare word that is only a root
+// directory name is not.
+func TestSupplyChainDerivationKeepsRootFiles(t *testing.T) {
+	repo := newSupplyChainRepo(map[string]string{
+		"scripts/ci/fixture.sh": "#!/bin/sh\n", "fixture-policy.json": "", "chart/values.yaml": "",
+	})
+	inputs, err := supplyChainInputs(repo, map[string]string{"Fixture": "./scripts/ci/fixture.sh fixture-policy.json chart"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"scripts/ci/fixture.sh", "fixture-policy.json"} {
+		if _, ok := inputs[want]; !ok {
+			t.Errorf("derivation dropped %s: %v", want, inputs)
+		}
+	}
+	if _, ok := inputs["chart"]; ok {
+		t.Errorf("a bare directory word became an input: %v", inputs)
+	}
+}
+
+// The selector runs in the PR's merge commit, whose first parent is the base.
+func TestSupplyChainSelectionScript(t *testing.T) {
+	script, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts/ci/select-supply-chain-fixtures.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := func(step string) string {
+		return "jobs:\n  other:\n    steps:\n      - run: other\n  supply-chain-checks:\n    steps:\n      - run: " + step + "\n  later:\n    steps:\n      - run: later\n"
+	}
+	const workflow = ".github/workflows/ci.yml"
+	base := map[string]string{
+		supplyChainInputList: "# comment\nhooks/pre-push\nfixtures/\n" + supplyChainInputList + "\n",
+		workflow:             job("./fixtures/a.sh"),
+		"hooks/pre-push":     "1", "fixtures/a.sh": "1", "unrelated.txt": "1",
+	}
+	run := func(t *testing.T, files, change map[string]string) ([]byte, error) {
+		t.Helper()
+		dir := t.TempDir()
+		repoGit := func(args ...string) {
+			full := append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "diff.renames=true"}, args...)
+			if out, err := exec.CommandContext(context.Background(), "git", full...).CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		write := func(files map[string]string) {
+			for name, content := range files {
+				full := filepath.Join(dir, name)
+				if content == "" { // an empty value removes the file, so a change can be a rename
+					if err := os.Remove(full); err != nil && !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
+					continue
+				}
+				if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(full, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		repoGit("init", "-q")
+		write(files)
+		repoGit("add", "-A")
+		repoGit("commit", "-q", "-m", "base")
+		write(change)
+		repoGit("add", "-A")
+		repoGit("commit", "-q", "--allow-empty", "-m", "change")
+		cmd := exec.CommandContext(context.Background(), "sh", "-s")
+		cmd.Dir = dir
+		// Pinned for the selector's own git: a user's global diff.renames=false must not hide a missing --no-renames.
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=diff.renames", "GIT_CONFIG_VALUE_0=true")
+		cmd.Stdin = strings.NewReader(string(script))
+		return cmd.CombinedOutput()
+	}
+	for name, tc := range map[string]struct {
+		change map[string]string
+		want   string
+	}{
+		"listed file":                             {map[string]string{"hooks/pre-push": "2"}, "run=true"},
+		"listed file renamed away":                {map[string]string{"hooks/pre-push": "", "elsewhere.txt": "1"}, "run=true"},
+		"file under listed directory":             {map[string]string{"fixtures/deep/new.sh": "2"}, "run=true"},
+		"unlisted file":                           {map[string]string{"unrelated.txt": "2"}, "run=false"},
+		"non-ASCII path under a listed directory": {map[string]string{"fixtures/caf\u00e9.py": "2"}, "run=true"},
+		"non-ASCII path outside every entry":      {map[string]string{"other/caf\u00e9.py": "2"}, "run=false"},
+		"quoted path git cannot print raw":        {map[string]string{"other/a\"b.txt": "2"}, "run=true"},
+		"another job changed":                     {map[string]string{workflow: strings.Replace(job("./fixtures/a.sh"), "run: other", "run: changed", 1)}, "run=false"},
+		"job step changed":                        {map[string]string{workflow: job("./fixtures/b.sh")}, "run=true"},
+		"list edited by the PR":                   {map[string]string{supplyChainInputList: "unrelated.txt\n"}, "run=true"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := run(t, base, tc.change)
+			if err != nil {
+				t.Fatalf("selector failed: %v\n%s", err, out)
+			}
+			if got := strings.TrimSpace(string(out)); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+	t.Run("empty list fails closed", func(t *testing.T) {
+		files := map[string]string{supplyChainInputList: "\n", workflow: job("x")}
+		if out, err := run(t, files, nil); err == nil {
+			t.Fatalf("an empty input list selected %q instead of failing", out)
+		}
+	})
+}
+
+// fetch-pinned-tool.sh reads pinned-tools/<name>.pin by a name built at run time, so no token names the pin.
+// The directory is listed whole: any mention of the script in a scanned step or script (comments included) needs it.
+const supplyChainPinDir = "scripts/ci/pinned-tools/"
+
+func supplyChainPinMisses(entries []string, runs map[string]string, repo supplyChainRepo, inputs map[string]string) []string {
+	var misses []string
+	mentioned := ""
+	for name, run := range runs {
+		if strings.Contains(run, "fetch-pinned-tool.sh") {
+			mentioned = "step " + name
+		}
+	}
+	// The same code files the derivation scans: an input file, or the code files under an input directory.
+	for p := range inputs {
+		for _, f := range supplyChainFilesOf(repo, p) {
+			if isCode(f) && strings.Contains(repo.files[f], "fetch-pinned-tool.sh") {
+				mentioned = f
+			}
+		}
+	}
+	listed := false
+	for _, entry := range entries {
+		listed = listed || entry == supplyChainPinDir
+	}
+	if mentioned != "" && !listed {
+		misses = append(misses, fmt.Sprintf("%s mentions fetch-pinned-tool.sh but %s lacks %s", mentioned, supplyChainInputList, supplyChainPinDir))
+	}
+	for f := range repo.files {
+		if filepath.Ext(f) == ".pin" && !strings.HasPrefix(f, supplyChainPinDir) {
+			misses = append(misses, f+" is a pin file outside "+supplyChainPinDir)
+		}
+	}
+	sort.Strings(misses)
+	return misses
+}
+
+func TestSupplyChainPinnedToolsDirectoryIsListed(t *testing.T) {
+	root, repo, runs, inputs := supplyChainDerived(t)
+	entries := readSupplyChainList(t, root)
+	for _, miss := range supplyChainPinMisses(entries, runs, repo, inputs) {
+		t.Error(miss)
+	}
+	var without []string
+	for _, e := range entries {
+		if e != supplyChainPinDir {
+			without = append(without, e)
+		}
+	}
+	if len(supplyChainPinMisses(without, runs, repo, inputs)) == 0 {
+		t.Error("dropping the pinned-tools entry must fail the guard")
+	}
+	// Only a script under a directory input mentions the helper; the helper itself is not scanned.
+	nested := newSupplyChainRepo(map[string]string{"tools/run.sh": "#!/usr/bin/env bash\n\"$x\"/fetch-pinned-tool.sh helm out\n"})
+	if len(supplyChainPinMisses(without, nil, nested, map[string]string{"tools": "step"})) == 0 {
+		t.Error("a mention in a code file under a directory input must fail the guard without the pinned-tools entry")
+	}
+	stray := newSupplyChainRepo(map[string]string{"scripts/ci/other/x.pin": ""})
+	if len(supplyChainPinMisses(entries, nil, stray, nil)) == 0 {
+		t.Error("a pin file outside the pinned-tools directory must fail the guard")
+	}
+}
+
+// A script that assigns a variable to its own directory (or the repository
+// root) names files through it; those must be inputs, and an unresolvable
+// reference through such a variable must fail instead of being dropped.
+func TestSupplyChainDerivationResolvesSelfDirVariables(t *testing.T) {
+	run := map[string]string{"Fixture": "./tools/run.sh"}
+	repo := newSupplyChainRepo(map[string]string{
+		"tools/run.sh": "#!/usr/bin/env bash\n" +
+			"script_dir=$(CDPATH='' cd -- \"$(dirname \"$0\")\" && pwd)\n" +
+			"root=$(CDPATH='' cd -- \"$script_dir/..\" && pwd)\n" +
+			"here=$(dirname \"${BASH_SOURCE[0]}\")\n" +
+			"top=$(git rev-parse --show-toplevel)\n" +
+			"\"$script_dir/helper.sh\"\n${script_dir}/../lib/x.sh\n\"$root/lib/y.sh\"\n\"$here/z.py\"\n\"$top/cfg/w.sh\"\n" +
+			"src=$root/lib\n\"$src/y.sh\"\n\"$tmp/scratch.sh\"\n",
+		"tools/helper.sh": "", "lib/x.sh": "", "lib/y.sh": "", "tools/z.py": "", "cfg/w.sh": "",
+	})
+	inputs, err := supplyChainInputs(repo, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"tools/helper.sh", "lib/x.sh", "lib/y.sh", "tools/z.py", "cfg/w.sh"} {
+		if _, ok := inputs[want]; !ok {
+			t.Errorf("derivation dropped %s: %v", want, inputs)
+		}
+	}
+	missing := newSupplyChainRepo(map[string]string{
+		"tools/run.sh": "script_dir=$(dirname \"$0\")\n\"$script_dir/gone.sh\"\n",
+	})
+	_, err = supplyChainInputs(missing, run)
+	if err == nil || !strings.Contains(err.Error(), "tools/run.sh") || !strings.Contains(err.Error(), "$script_dir/gone.sh") {
+		t.Errorf("an unresolvable self-directory reference must fail naming file and token, got %v", err)
+	}
+	foreign := newSupplyChainRepo(map[string]string{"tools/run.sh": "\"$script_dir/gone.sh\"\n"})
+	if _, err := supplyChainInputs(foreign, run); err != nil {
+		t.Errorf("a variable the script does not assign to its own directory is not a file reference: %v", err)
+	}
+}
+
+// A consumed Python file names repository files relative to __file__; those are
+// inputs too, and an unresolvable code reference fails like it does in shell.
+func TestSupplyChainDerivationResolvesPythonSelfDirReferences(t *testing.T) {
+	run := map[string]string{"Fixture": "python3 -m unittest discover -s tools/suite"}
+	repo := newSupplyChainRepo(map[string]string{
+		"tools/suite/test_a.py": "from pathlib import Path\n" +
+			"ROOT = Path(__file__).parents[1]\n" +
+			"a = ROOT / \"check.py\"\n" +
+			"b = Path(__file__).with_name(\"sibling.py\")\n" +
+			"c = Path(__file__).resolve().parent.joinpath(\"data\", \"d.sh\")\n" +
+			"d = Path(__file__).resolve().parents[2] / 'cfg' / 'e.sh'\n" +
+			"text = Path(__file__).read_bytes()\n",
+		"tools/check.py": "", "tools/suite/sibling.py": "", "tools/suite/data/d.sh": "", "cfg/e.sh": "",
+	})
+	inputs, err := supplyChainInputs(repo, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"tools/check.py", "tools/suite/sibling.py", "tools/suite/data/d.sh", "cfg/e.sh"} {
+		if _, ok := inputs[want]; !ok {
+			t.Errorf("derivation dropped %s: %v", want, inputs)
+		}
+	}
+	if _, ok := inputs["tools"]; ok {
+		t.Errorf("a bare directory expression became an input: %v", inputs)
+	}
+	missing := newSupplyChainRepo(map[string]string{
+		"tools/suite/test_a.py": "ROOT = Path(__file__).parents[1]\nx = ROOT / \"gone.py\"\n",
+	})
+	_, err = supplyChainInputs(missing, run)
+	if err == nil || !strings.Contains(err.Error(), "tools/suite/test_a.py") || !strings.Contains(err.Error(), "gone.py") {
+		t.Errorf("an unresolvable Python reference must fail naming file and path, got %v", err)
+	}
+}
+
+// verify-docs.sh is only grepped by check-cache-policy_test.sh, never run by the
+// job, so the scripts its own steps run must not widen the trigger.
+func TestSupplyChainTextOnlySourcesDoNotWidenTheTrigger(t *testing.T) {
+	root, _, _, inputs := supplyChainDerived(t)
+	if _, ok := inputs["scripts/ci/verify-docs.sh"]; !ok {
+		t.Error("verify-docs.sh is grepped by a fixture and must stay an input")
+	}
+	for _, page := range []string{"scripts/ci/check-docs-live_test.sh", "scripts/ci/check-doc-status.mjs", "scripts/ci/merge-security-feed_test.sh", "scripts/ci/check-security-feed-freshness_test.sh"} {
+		if origin, ok := inputs[page]; ok {
+			t.Errorf("%s became an input through %s", page, origin)
+		}
+		for _, entry := range readSupplyChainList(t, root) {
+			if entry == page {
+				t.Errorf("%s has a list entry, so a docs-only change would run the fixtures", page)
+			}
+		}
+	}
+}
+
+// A script that points script_dir at a fixture (ceremony_test.sh does) stops
+// naming real files through it until it assigns its own directory again, and a
+// dirname with a trailing path maps to that path, not to the bare directory.
+func TestSupplyChainDerivationFollowsReassignmentAndSuffixes(t *testing.T) {
+	run := map[string]string{"Fixture": "./tools/run.sh"}
+	repo := newSupplyChainRepo(map[string]string{
+		"tools/run.sh": "script_dir=$(CDPATH='' cd -- \"$(dirname \"$0\")\" && pwd)\n" +
+			"cp \"$script_dir/a.sh\" x\n" +
+			"script_dir=$fixture_dir/repo/scripts/release\n" +
+			"cat >\"$script_dir/gone.sh\" <<'SH'\nSH\n" +
+			"script_dir=$(dirname \"$0\")\n" +
+			"\"$script_dir/b.sh\"\n" +
+			"libs=$(dirname \"$0\")/../lib\n\"$libs/c.sh\"\n" +
+			"helper=$(dirname \"$0\")/a.sh\n\"$helper/gone.sh\"\n",
+		"tools/a.sh": "", "tools/b.sh": "", "lib/c.sh": "",
+	})
+	inputs, err := supplyChainInputs(repo, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"tools/a.sh", "tools/b.sh", "lib/c.sh"} {
+		if _, ok := inputs[want]; !ok {
+			t.Errorf("derivation dropped %s: %v", want, inputs)
+		}
+	}
+}
+
+// A path named only in a comment is not read; check-cache-policy_test.sh cites
+// docs/development/ci.md that way, which must not make a docs page an input.
+func TestSupplyChainDerivationSkipsCommentLines(t *testing.T) {
+	run := map[string]string{"Fixture": "./tools/run.sh"}
+	repo := newSupplyChainRepo(map[string]string{
+		"tools/run.sh": "#!/bin/sh\nscript_dir=$(dirname \"$0\")\n" +
+			"# keeps the entry small (docs/guide.md, $script_dir/gone.sh).\n" +
+			"  # indented: docs/other.md\n" +
+			"cat docs/read.md \"$script_dir/real.sh\" # trailing: docs/tail.md\n",
+		"tools/real.sh": "true\n",
+		"docs/guide.md": "x", "docs/other.md": "x", "docs/read.md": "x", "docs/tail.md": "x",
+		"tools/check.py": "# Path(__file__).parent / 'gone.py'\nprint('docs/read.md')\n",
+	})
+	inputs, err := supplyChainInputs(repo, run)
+	if err != nil {
+		t.Fatalf("a comment-only reference failed the derivation: %v", err)
+	}
+	for _, p := range []string{"docs/read.md", "tools/real.sh", "docs/tail.md"} {
+		if _, ok := inputs[p]; !ok {
+			t.Errorf("%s is read by code and must stay an input", p)
+		}
+	}
+	for _, p := range []string{"docs/guide.md", "docs/other.md"} {
+		if origin, ok := inputs[p]; ok {
+			t.Errorf("%s is named only in a comment but became an input through %s", p, origin)
+		}
+	}
+}
+
+// A #-leading line inside a heredoc or a Python triple-quoted string is data,
+// not a comment: a path it names must stay an input.
+func TestSupplyChainDerivationKeepsHashLinesInData(t *testing.T) {
+	run := map[string]string{"Fixture": "./tools/run.sh tools/check.py"}
+	repo := newSupplyChainRepo(map[string]string{
+		"tools/run.sh": "cat >\"$tmp/list\" <<'EOF'\n# docs/heredoc.md\nEOF\n" +
+			"cat <<-END\n\t# docs/tabbed.md\n\tEND\n# docs/comment.md\n",
+		"tools/check.py":  "TEXT = \"\"\"\n# docs/python.md\n\"\"\"\n# docs/pycomment.md\n",
+		"docs/heredoc.md": "x", "docs/tabbed.md": "x", "docs/python.md": "x",
+		"docs/comment.md": "x", "docs/pycomment.md": "x",
+	})
+	inputs, err := supplyChainInputs(repo, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"docs/heredoc.md", "docs/tabbed.md", "docs/python.md"} {
+		if _, ok := inputs[p]; !ok {
+			t.Errorf("%s is named by a #-leading data line and must stay an input", p)
+		}
+	}
+	for _, p := range []string{"docs/comment.md", "docs/pycomment.md"} {
+		if _, ok := inputs[p]; ok {
+			t.Errorf("%s is named only in a comment and must not be an input", p)
+		}
+	}
+}

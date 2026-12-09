@@ -1,0 +1,149 @@
+name: config-rollout-rehearsal
+# The release gate matches this title: scripts/release/require-config-rollout-rehearsal.sh.
+run-name: config-rollout rehearsal ${{ inputs.revision || 'nightly dispatch' }}
+
+# The only live enrollment, reload and rollout on Kubernetes (#1669). Nightly,
+# main's schedule dispatches a rehearsal of the dev head on dev, so dev code runs
+# only in dev's cache scope (the #1605 exposure). Before a release it is
+# dispatched on main for the exact release commit. Signing material is the
+# chartfixture's ephemeral test keys: no secrets participate.
+on:
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full commit SHA to rehearse
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: config-rollout-rehearsal-${{ github.ref_name }}-${{ inputs.revision || 'nightly' }}
+  cancel-in-progress: false
+
+env:
+  GOFLAGS: -mod=readonly
+
+jobs:
+  # Runs no repository code: it only asks GitHub to run this workflow on dev.
+  dispatch-dev:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the rehearsal of the dev head on dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha=$(gh api "repos/$GH_REPO/git/ref/heads/dev" --jq '.object.sha')
+          [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Invalid dev head.'; exit 1; }
+          gh workflow run config-rollout-rehearsal.yml --ref dev -f revision="$sha"
+
+  rehearsal:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Require a full commit SHA dispatched on main or dev
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: |
+          set -euo pipefail
+          [[ $REVISION =~ ^[0-9a-f]{40}$ ]] || { echo '::error::revision must be a full commit SHA'; exit 1; }
+          case $GITHUB_REF in
+          refs/heads/main | refs/heads/dev) ;;
+          *) echo '::error::Dispatch the rehearsal on main or dev only.'; exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.revision }}
+          fetch-depth: 0
+          persist-credentials: false
+      # The run has its ref's cache scope: execute only that branch's own history.
+      - name: Require the revision to be on the dispatched branch
+        run: git merge-base --is-ancestor HEAD "origin/$GITHUB_REF_NAME"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install Corepack and enable pnpm
+        run: ./scripts/ci/install-corepack.sh
+      - name: Restore pinned kind
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/hikyo-pinned-tools/kind-linux-amd64
+          key: pinned-tool-v1-${{ runner.os }}-kind-linux-amd64-${{ hashFiles('scripts/ci/pinned-tools/kind-linux-amd64.pin') }}
+      - name: Restore pinned Helm archive
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/hikyo-pinned-tools/helm-linux-amd64
+          key: pinned-tool-v1-${{ runner.os }}-helm-linux-amd64-${{ hashFiles('scripts/ci/pinned-tools/helm-linux-amd64.pin') }}
+      - name: Install kind and Helm (pinned archives)
+        run: |
+          binary="$RUNNER_TEMP/kind"
+          ./scripts/ci/fetch-pinned-tool.sh kind-linux-amd64 "$binary"
+          chmod +x "$binary"
+          sudo install "$binary" /usr/local/bin/kind
+          helm_dir="$RUNNER_TEMP/helm"
+          mkdir -p "$helm_dir"
+          ./scripts/ci/fetch-pinned-tool.sh helm-linux-amd64 "$RUNNER_TEMP/helm.tar.gz"
+          tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C "$helm_dir" --strip-components=1
+          echo "$helm_dir" >>"$GITHUB_PATH"
+      - name: Build the signed candidate
+        run: |
+          set -euo pipefail
+          bash scripts/ci/build-spa.sh
+          fixture="$RUNNER_TEMP/candidate"
+          HIKYO_CHART_FIXTURE_OUTPUT="$fixture" \
+            HIKYO_CHART_FIXTURE_COMMIT="$(git rev-parse HEAD)" \
+            go test -p 2 ./scripts/ci/chartfixture -run '^TestWriteChartFixture$' -count=1
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
+            go build -p 2 -tags ui -trimpath -ldflags "$(cat "$fixture/ldflags")" \
+            -o "$fixture/hikyo" ./cmd/hikyo
+      - name: Create the disposable kind cluster
+        run: |
+          kind create cluster --name config-rollout --wait 180s \
+            --image kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
+      - name: Run the rehearsal
+        run: |
+          mkdir "$RUNNER_TEMP/rehearsal"
+          TMPDIR="$RUNNER_TEMP/rehearsal" python3 scripts/ci/check-config-rollout-kind.py \
+            --context kind-config-rollout \
+            --binary "$RUNNER_TEMP/candidate/hikyo" --public-dir "$RUNNER_TEMP/candidate/public"
+      # A revision whose harness enrolls only Ed25519 passes the rehearsal in the
+      # compatibility profile. That must not count as strict evidence.
+      - name: Require that the rehearsal enrolled the strict authority
+        run: |
+          set -euo pipefail
+          values=("$RUNNER_TEMP"/rehearsal/hikyo-rollout-kind-*/values.json)
+          # Strict as the chart reads it: compat absent or false, and one key ID per
+          # algorithm of the Ed25519 and ML-DSA-65 pair; generation and required
+          # come from the chart defaults unless the harness sets them.
+          jq -e '.rollout.authority | (.compat // false) == false and ((.keyIDs // []) | map(split("-sha256:")[0])) == ["ed25519", "mldsa65"] and (.required // ["ed25519", "mldsa65"]) == ["ed25519", "mldsa65"] and (.generation // 1) > 0' "${values[0]}" >/dev/null || {
+            echo '::error::This revision did not enroll the strict Ed25519 and ML-DSA-65 authority.'
+            exit 1
+          }
+      # Only evidence.json: the rest of the work directory holds live test
+      # passwords, TOTP seeds and private keys.
+      - name: Upload the rehearsal evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: config-rollout-evidence-${{ inputs.revision }}
+          path: ${{ runner.temp }}/rehearsal/hikyo-rollout-kind-*/evidence.json
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Delete the kind cluster
+        if: always()
+        run: kind delete cluster --name config-rollout

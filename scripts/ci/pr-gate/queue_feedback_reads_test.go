@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -156,7 +159,86 @@ func TestQueueHealthyAdmissionPreservesBudgetSpentOnSetup(t *testing.T) {
 	for _, count := range f.api.reads {
 		total += count
 	}
-	if total != 33 || verifications != 2 || dcoChecks != 2 || newestQueueCheck(f.api.checks).Conclusion != "success" {
+	if total != 31 || verifications != 2 || dcoChecks != 2 || newestQueueCheck(f.api.checks).Conclusion != "success" {
 		t.Fatalf("setup-aged admission did not retain its complete proof: reads=%d authority=%d DCO=%d", total, verifications, dcoChecks)
+	}
+}
+
+// successReads records how many reads a pass had spent when it wrote its success.
+type successReads struct {
+	countingAPI
+	atSuccess int64
+}
+
+func (a *successReads) write(ctx context.Context, method, path string, payload, result any) error {
+	if p, ok := payload.(map[string]any); ok && p["conclusion"] == "success" {
+		a.atSuccess = a.reads.Load()
+	}
+	return a.countingAPI.write(ctx, method, path, payload, result)
+}
+
+// The reserve lets a job start only if nonGroupCost still fits above it, so a dev pass
+// must not spend more than that before its success write (#1612).
+func TestDevPreWriteReadsFitNonGroupCost(t *testing.T) {
+	t.Setenv("GITHUB_REF", "refs/heads/main")
+	for name, tc := range map[string]struct {
+		fixture func(*testing.T) *queueFixture
+		want    int64
+	}{
+		"normal": {func(t *testing.T) *queueFixture {
+			f := newDevFixture(t)
+			f.c.repo = f.pr.Base.Repo
+			f.c.repo.DefaultBranch = "main"
+			return f
+		}, 40},
+		"backmerge": {backmergeAdmission, 41},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := tc.fixture(t)
+			counter := &successReads{countingAPI: countingAPI{inner: f.api}}
+			f.c.api = counter
+			if err := f.q.executeDev(context.Background(), "workflow_dispatch", event{Repository: f.c.repo}, f.pr.Number); err != nil {
+				t.Fatal(err)
+			}
+			if counter.atSuccess != tc.want || counter.atSuccess > nonGroupCost {
+				t.Fatalf("reads before the success write = %d, want %d and at most nonGroupCost %d", counter.atSuccess, tc.want, nonGroupCost)
+			}
+		})
+	}
+}
+
+// lateRetargetAPI shows a retarget run only from the second listing of that source on.
+type lateRetargetAPI struct {
+	api
+	f      *queueFixture
+	listed atomic.Int64
+}
+
+func (a *lateRetargetAPI) read(ctx context.Context, path string, result any) error {
+	if strings.Contains(path, "ci-feedback-retarget.yml/runs?") && a.listed.Add(1) == 2 {
+		// Answer here: other goroutines are reading the fixture's response map.
+		r := retargetRun(a.f, 105)
+		r.Status, r.Conclusion = "completed", "failure"
+		raw, err := json.Marshal(map[string]any{"total_count": 1, "workflow_runs": []run{r}}, stableJSON)
+		if err != nil {
+			return err
+		}
+		return decode(raw, result)
+	}
+	return a.api.read(ctx, path, result)
+}
+
+// The final proof lists the retarget source again even when the first listing found no
+// retarget run: GitHub can list one late (#1612).
+func TestQueueFinalProofListsTheRetargetSourceAgain(t *testing.T) {
+	f := newQueueFixture(t)
+	a := &lateRetargetAPI{api: f.api, f: f}
+	f.c.api = a
+	if err := f.admit(); err == nil && newestQueueCheck(f.api.checks).Conclusion == "success" {
+		t.Fatal("a retarget run listed after the first read did not block success")
+	}
+	f.assertNoSuccess(t)
+	if a.listed.Load() < 2 {
+		t.Fatalf("retarget source listed %d times", a.listed.Load())
 	}
 }

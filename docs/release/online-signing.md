@@ -172,6 +172,10 @@ the commands in the latest version of that issue.
 The workflow tags and publishes nothing. It reaches main by promotion from dev and
 runs from main only, so no issue appears before a promotion has landed it.
 
+0. **Rehearse the commit:** run
+   `gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`
+   and wait for it to pass. `build` and `release-build` refuse a commit whose
+   latest strict config-rollout rehearsal is missing, unfinished or red. Until dev's strict enrollment (#1662) reaches main, every rehearsal dispatched on main fails its strict step, so stable releases from main, including security patch releases, are blocked (owner decision 2026-12-09).
 1. **Build the draft:** from clean current main, run
    `scripts/release/ceremony.sh build VERSION`. The helper requires green CI
    for the exact commit and synchronized published trust. Review the commit

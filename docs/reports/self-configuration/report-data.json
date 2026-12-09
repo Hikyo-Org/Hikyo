@@ -2,7 +2,7 @@
   "title": "Hikyo manages Hikyo",
   "date": "2026-09-06",
   "baseline": "90b4ca6a5d22438e751cf9af83aa4fd077a6a61c",
-  "status": "All 53 server inputs implemented; local verification complete",
+  "status": "All 53 audited server inputs implemented; local verification complete",
   "authority": {
     "explicit": [
       "Apply from Hikyo UI without restarting the container.",
@@ -1533,7 +1533,7 @@
   "deliveryEvidence": [
     [
       "All server configuration consumers",
-      "All 53 server inputs map to managed consumers; the generator enforces exact inventory coverage. Eleven combined backend package suites passed with SQLite/PostgreSQL coverage, including service, app, store and upgrade admission. Focused races, authority invariants, generated SQL and vet passed. The config leaf correction passed full boundary/config/configrollout/runtimeconfig suites, both-engine topology tests and independent review."
+      "All 53 audited server inputs map to managed consumers; the generator enforces exact inventory coverage. Eleven combined backend package suites passed with SQLite/PostgreSQL coverage, including service, app, store and upgrade admission. Focused races, authority invariants, generated SQL and vet passed. The config leaf correction passed full boundary/config/configrollout/runtimeconfig suites, both-engine topology tests and independent review."
     ],
     [
       "Administrator MFA and actual interface",

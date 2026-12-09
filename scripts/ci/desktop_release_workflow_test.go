@@ -14,6 +14,7 @@ import (
 // Shell fixtures of the desktop release lane (ADR D13), run from the workflow-test
 // package because ci.yml is a protected CI definition.
 func TestDesktopReleaseFixtures(t *testing.T) {
+	t.Parallel()
 	for _, script := range []string{
 		"build-desktop-app_test.sh", "check-desktop-rulesets_test.sh",
 		"publish-desktop-draft_test.sh", "stage-desktop-draft_test.sh",
