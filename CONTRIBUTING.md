@@ -361,17 +361,21 @@ separate `ci-feedback` job that dev admission requires. Dated exception to the
 four-minute deadline (2026-11-26, #1587): that job is slower, with its duration
 pending measurement, and the exact inputs select about 45% of dev merges (171 of
 382) and 58% of main merges (130 of 226) over the 60 days to 2026-11-26. The
-owner accepted only these rates, on 2026-11-26. Later measurements, in a different
-window, put dev below the accepted rate and main above it:
-after #1744, #1608 and the derivation of the data files the selected Go tests
-read, the inputs select 44.1% of dev merges (192 of 435) and 59.1% of main merges
-(152 of 257) in the window defined in `docs/development/ci.md` (first-parent
-commits from 2026-10-10 through 2026-12-09 inclusive). That is after the
-derivation also took in the directories, embedded files and `testdata` those
-tests read, the corepack reads and every directory a derived script names (the same 44.1% and
-59.1% before the directories, and 44.8% and 59.9% in between, while the corepack reads were still inputs; 36% and 53% before the data reads; 34% and 48% before every
-workflow became an input; main's own list measures 50.3% and 62.3% the same way). These
-later figures are measurements, not acceptances, and the main rate is above the accepted 58%. #1608 narrowed the fixtures to read fewer files, measured per fixture in `docs/development/ci.md`,
+owner accepted only these rates, on 2026-11-26. Later measurements are
+first-parent commit rates, in a different window (the one defined in
+`docs/development/ci.md`: first-parent commits from 2026-10-10 through 2026-12-09
+inclusive, merges and direct commits alike). The inputs now select 52.9% of
+first-parent dev commits (230 of 435) and 63.4% of first-parent main commits
+(163 of 257), mostly because the files embedded by the Go packages the job
+compiles, the store migrations among them, are inputs. Before that they selected
+44.1% (192) and 59.1% (152), the same after the derivation took in the
+directories, embedded files and `testdata` the selected Go tests read, the
+corepack reads and every directory a derived script names (44.8% and 59.9% in
+between, while the corepack reads were still inputs; 36% and 53% before the data
+reads; 34% and 48% before every workflow became an input; main's own list measures
+50.3% and 62.3% the same way). These later figures are measurements, not
+acceptances, and both are above the accepted 45% and 58%. #1608 narrowed the
+fixtures to read fewer files, measured per fixture in `docs/development/ci.md`,
 and the trigger stays exact.
 This feedback does not authorize merge or replace any full-suite coverage.
 

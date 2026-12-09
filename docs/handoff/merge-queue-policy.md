@@ -205,28 +205,31 @@ on 2026-11-26. They were measured on the 217-entry input list of that day, in a
 window of their own. Re-run on 2026-12-09 in the single window that
 `docs/development/ci.md` defines (first-parent commits from 2026-10-10 through
 2026-12-09, dev 435 and main 257): the 253-entry list that #1744 leaves selects
-42% of dev merges (184 of 435) and 53% of main merges (137 of 257). #1608
+42% of first-parent dev commits (184 of 435) and 53% of first-parent main commits (137 of 257). #1608
 narrowed the fixtures to read fewer files: five inputs no fixture reads
 (`api/openapi.yaml`, `api/parity.yaml`, `CONTRIBUTING.md` and two package
 manifests) left the list, which then had 248 entries and selected 34% (150 of
 435) and 48% (124 of 257). Deriving the data files that the selected Go tests
 read then replaced 15 named workflows with the `.github/workflows/` directory
 entry, because a selected test globs all 52, and added `web/playwright.config.ts`:
-the 235-entry list selected 36% of dev merges (157 of 435) and 53% of main merges
+the 235-entry list selected 36% of first-parent dev commits (157 of 435) and 53% of first-parent main commits
 (137 of 257). The re-review then found reads the derivation missed and the list now
 holds `web/e2e/flows/`, `scripts/ci/testdata/` and `scripts/ci/pr-gate/testdata/`
 (directory reads, an embed and testdata), plus `clients/ts/package.json` and
 `scripts/mcp-conformance/package.json` again (`install-corepack.sh` is run by
-`k8s-e2e.sh`): the 240-entry list selects 44% of dev merges (192 of 435) and 59% of
-main merges (152 of 257). Making each directory a derived script names an input as a whole
+`k8s-e2e.sh`): the 240-entry list selects 44% of first-parent dev commits (192 of 435) and 59% of
+first-parent main commits (152 of 257). Making each directory a derived script names an input as a whole
 (`chart/hikyo/`, `release/trust/`, `install/gitops/`, the api freeze fixture directory,
-replacing ten file entries) gave a 234-entry list at 44.8% of dev merges (195 of 435) and
-59.9% of main merges (154 of 257). Deciding by one fail-closed rule whether the job runs a script it
+replacing ten file entries) gave a 234-entry list at 44.8% of first-parent dev commits (195 of 435) and
+59.9% of first-parent main commits (154 of 257). Deciding by one fail-closed rule whether the job runs a script it
 only names (`k8s-e2e.sh` and `install-corepack.sh` are text-only: nothing runs them) removes seven
 entries (`clients/ts/package.json`, `scripts/mcp-conformance/package.json` and five
 `k8s`/`unattended` scripts) and gives a 227-entry list at 44.1% (192 of 435) and 59.1% (152 of 257); current main's 335-entry list measured the same way is
-50.3% (219) and 62.3% (160). The owner has accepted only the 45% and 58% figures; the
-later ones are measurements, not acceptances, and the main rate is above the accepted one. The per-fixture table is in `docs/development/ci.md`; the trigger stays exact.
+50.3% (219) and 62.3% (160). Making the files embedded by the Go packages the job compiles inputs
+(the store migrations among them) gives a 235-entry list at 52.9% of first-parent dev commits
+(230 of 435) and 63.4% of first-parent main commits (163 of 257). All figures in this window are
+first-parent commit rates. The owner has accepted only the 45% and 58% figures; the later ones
+are measurements, not acceptances, and both latest rates are above the accepted ones. The per-fixture table is in `docs/development/ci.md`; the trigger stays exact.
 
 The four-minute feedback job plus the one-minute targeted publisher allowance
 bounds controlled execution, not all GitHub elapsed time. Runner queues, API
