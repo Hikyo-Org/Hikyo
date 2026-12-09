@@ -80,11 +80,10 @@ type goNode struct {
 }
 
 type goExec struct {
-	program   string // literal program, "" when built at run time
-	args      []string
-	allLit    bool // every argument after the program is a string literal
-	hasTokens bool
-	opaque    bool // exec.Cmd literal, os.StartProcess, syscall.Exec: nothing static to read
+	program string // literal program, "" when built at run time
+	args    []string
+	allLit  bool // every argument after the program is a string literal
+	opaque  bool // exec.Cmd literal, os.StartProcess, syscall.Exec: nothing static to read
 }
 
 type goPackage struct {
@@ -448,8 +447,6 @@ func goToolOK(e goExec) bool {
 	}
 	return e.allLit && len(e.args) > 1 && goPassiveSubcommands[e.args[1]]
 }
-
-var goInterpreters = map[string]bool{"sh": true, "bash": true, "python3": true, "python": true, "/bin/sh": true, "/bin/bash": true}
 
 // goScript returns the tracked code file a literal names, from the Go file's
 // directory or the repository root.
