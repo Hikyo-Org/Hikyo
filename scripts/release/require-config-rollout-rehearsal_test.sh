@@ -33,6 +33,10 @@ expect 1 'definition off main' "$green"
 unset RELATION
 expect 0 'green after red' "$(run 1 completed '"failure"')" "$green"
 expect 1 missing
+# Only the newest 100 dispatches are read, so a commit not found says so.
+printf '{"workflow_runs":[]}\n' >"$fixture/runs"
+RUNS="$fixture/runs" GH_BIN="$fixture/gh" "$script_dir/require-config-rollout-rehearsal.sh" owner/repo "$commit" 2>&1 >/dev/null |
+	grep -F 'is missing among the newest 100 main dispatches' >/dev/null || { printf 'rehearsal gate fixture: a missing run must name the 100-run window\n' >&2; exit 1; }
 expect 1 'newer red' "$green" "$(run 3 completed '"failure"')"
 expect 1 'newer running' "$green" "$(run 3 in_progress null)"
 expect 1 skipped "$(run 2 completed '"skipped"')"

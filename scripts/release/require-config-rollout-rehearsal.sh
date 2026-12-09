@@ -18,7 +18,7 @@ runs=$("$GH_BIN" api "repos/$repository/actions/workflows/$workflow/runs?branch=
 }
 latest=$(printf '%s\n' "$runs" | jq -r --arg title "config-rollout rehearsal $commit" '
   [.workflow_runs[] | select(.head_branch == "main" and .event == "workflow_dispatch" and .display_title == $title)]
-  | max_by(.run_number) | if . == null then "missing" else "\(.status)/\(.conclusion) \(.head_sha) \(.html_url)" end') || {
+  | max_by(.run_number) | if . == null then "missing among the newest 100 main dispatches" else "\(.status)/\(.conclusion) \(.head_sha) \(.html_url)" end') || {
 	printf 'rehearsal: unreadable run list; nothing is decided\n' >&2
 	exit 4
 }

@@ -119,7 +119,9 @@ require_goimports() {
 		git diff -z --no-renames --name-only --diff-filter=d "$2" "$1" -- '*.go' >"$list" || exit 1
 		git worktree add -q --detach "$tmp" "$1" || exit 1
 		# A non-empty list: with no files the helper would check the whole tree.
-		cd "$tmp" && xargs -0 "$repo_root/scripts/ci/check-go-imports.sh" <"$list"
+		# A ./ prefix keeps a file name that starts with a dash from being read as a flag.
+		# shellcheck disable=SC2016 # expanded by the inner shell
+		cd "$tmp" && xargs -0 sh -c 'check=$1; shift; for path; do shift; set -- "$@" "./$path"; done; exec "$check" "$@"' _ "$repo_root/scripts/ci/check-go-imports.sh" <"$list"
 	) || {
 		printf 'pre-push: the Go import check failed for %s; see the output above\n' "$1" >&2
 		return 1

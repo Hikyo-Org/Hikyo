@@ -576,7 +576,10 @@ expect_count goimports "$before"
 git switch -q -c gi-files "$base"
 commit_change 'internal/new file.go'
 expect_ok gi-files
-[ "$(tail -n 1 "$logs/goimports.log")" = "$(git rev-parse gi-files) internal/new file.go" ] || fail 'import check did not get the changed files at the pushed commit'
+[ "$(tail -n 1 "$logs/goimports.log")" = "$(git rev-parse gi-files) ./internal/new file.go" ] || fail 'import check did not get the changed files at the pushed commit'
+commit_change ./-dash.go
+expect_ok gi-files
+[ "$(tail -n 1 "$logs/goimports.log")" = "$(git rev-parse gi-files) ./-dash.go ./internal/new file.go" ] || fail 'import check must prefix a dash-leading file name with ./'
 commit_change internal/dirty.go
 echo DIRTY >>internal/dirty.go
 git commit -q -am dirty
