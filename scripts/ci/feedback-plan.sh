@@ -116,7 +116,7 @@ feedback_plan_select() {
 				if [ "$audit_collector" = true ]; then feedback_checks+=(audit-collector); fi
 				if [ "$release_admission" = true ]; then feedback_checks+=(release-admission); fi
 			fi
-			if [ "${#go_files[@]}" -gt 0 ]; then feedback_checks+=(go-format); fi
+			if [ "${#go_files[@]}" -gt 0 ]; then feedback_checks+=(go-format go-imports); fi
 			# First of the module checks, so a stale go.mod or go.sum is named instead of failing to load.
 			if [ "$mod_tidy" = true ] && [ "$scope" != tooling ]; then feedback_checks+=(go-mod-tidy); fi
 			if [ "$all_go" = true ] && [ "$scope" != tooling ]; then feedback_checks+=(go-mod-verify); fi
@@ -152,7 +152,7 @@ feedback_check_prerequisites() {
 		audit-collector) feedback_check_needs=(python) ;;
 		docs-impact) feedback_check_needs=() ;;
 		release-admission) feedback_check_needs=(python releaseDependencies) ;;
-		go-format | go-mod-verify | go-compile | go-mod-tidy | desktop-compile | cache-sweep) feedback_check_needs=(go) ;;
+		go-format | go-imports | go-mod-verify | go-compile | go-mod-tidy | desktop-compile | cache-sweep) feedback_check_needs=(go) ;;
 		shellcheck) feedback_check_needs=(shellcheck) ;;
 		actionlint) feedback_check_needs=(go shellcheck) ;;
 		docs) feedback_check_needs=(node) ;;

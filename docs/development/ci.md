@@ -559,7 +559,10 @@ and 623 at the longest. A repair that waits for it is not a repair.
 ## Coverage and trust rules
 
 Fast feedback selects inexpensive checks and reports a verdict for each distinct
-pushed head. It does not run every integration, race, or fuzz test. Go feedback
+pushed head. It does not run every integration, race, or fuzz test. Changed Go
+files must pass gofmt (`go-format`) and goimports grouping (`go-imports`, the
+same `scripts/ci/check-go-imports.sh` that `preflight` runs on the whole tree and
+the pre-push hook runs on a push's changed files). Go feedback
 compiles changed package owners, without a reverse-importer scan; a completely
 deleted package can leave broken imports that only full validation exposes.
 Any Go change also runs the invariant 12 cache sweep (`cache-sweep`, Go lane,

@@ -6,7 +6,7 @@ owner=$(CDPATH='' cd -- "$script_dir/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-feedback-lanes.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/repo" "$work/bin" "$work/tools/scripts/ci" "$work/tools/docs/site/scripts"
-cp "$script_dir/feedback-plan.sh" "$script_dir/check-docs-impact.sh" "$work/tools/scripts/ci/"
+cp "$script_dir/feedback-plan.sh" "$script_dir/check-docs-impact.sh" "$script_dir/check-go-imports.sh" "$work/tools/scripts/ci/"
 cp "$owner/docs/site/scripts/prepare-content.mjs" "$work/tools/docs/site/scripts/"
 cd "$work/repo"
 git init -q
@@ -78,6 +78,13 @@ case "$1" in
 		esac
 		;;
 	test) printf 'go-compile\n' >>"$FIXTURE_WORK/checks" ;;
+	# The import check's pinned tool; like gofmt, it is a check, not a lane command.
+	run)
+		case "$2" in golang.org/x/tools/cmd/goimports@*) ;; *) exit 34 ;; esac
+		printf 'go-imports\n' >>"$FIXTURE_WORK/checks"
+		[ "${FIXTURE_FAILURE:-}" != go-imports ] || exit 41
+		exit
+		;;
 	mod)
 		case "$2 ${3:-}" in
 			'verify ') printf 'go-mod-verify\n' >>"$FIXTURE_WORK/checks" ;;
@@ -197,7 +204,7 @@ FIXTURE_FAILURE=compile FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 20)) refuse --la
 FIXTURE_FAILURE=compile FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 20)) refuse --lane=go --go-scope=application
 FIXTURE_FAILURE=compile FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 20)) refuse --lane=go --go-scope=tooling
 FIXTURE_FAILURE=frontend FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 20)) refuse --lane=frontend
-for failure in go-env go-format shellcheck-version actionlint docs node-version node-status; do
+for failure in go-env go-format go-imports shellcheck-version actionlint docs node-version node-status; do
 	FIXTURE_FAILURE=$failure refuse --lane=go --go-scope=tooling
 	case "$failure" in
 		shellcheck-version) grep -F 'ShellCheck 0.11.0 is required' "$work/output" >/dev/null ;;

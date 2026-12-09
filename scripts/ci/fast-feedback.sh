@@ -202,6 +202,8 @@ execute_check() {
 			[ -z "$unformatted" ] || { printf '%s\n' "$unformatted" >&2; fail 'changed Go files need gofmt'; }
 			printf 'fast-feedback: Go formatting passed (%s files)\n' "${#go_files[@]}"
 			;;
+		# The tooling copy, so a candidate cannot replace its own checker.
+		go-imports) run bash "$feedback_tooling_dir/check-go-imports.sh" "${go_files[@]}" ;;
 		# Full unchanged-consumer compatibility belongs to candidate CI.
 		go-mod-verify) run go mod verify ;;
 		go-compile)
