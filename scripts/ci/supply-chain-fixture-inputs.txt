@@ -196,8 +196,6 @@ scripts/ci/pinned-tools/
 scripts/ci/populate-go-module-cache.sh
 scripts/ci/prefetch-release-modules.sh
 scripts/ci/prepare-go-cache-disk.sh
-scripts/ci/reconcile-fork-gate.sh
-scripts/ci/reconcile-fork-gate_test.sh
 scripts/ci/release-admission/
 scripts/ci/report-dco.sh
 scripts/ci/report-dco_test.sh
