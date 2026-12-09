@@ -268,8 +268,10 @@ jobs:
           cache: false
       # The module cache follows the feedback cache policy: restore only, keyed
       # over the immutable feedback-tools checkout like the lanes. No Go build
-      # cache is restored. Cosign and Helm are fetched by the replayed steps
-      # (checksum-pinned, bounded retry).
+      # cache is restored. Cosign and Helm are restored read-only from the
+      # seeded pinned-tool entries (same keys as ci.yml, hashed over the immutable
+      # feedback-tools pins); the replayed steps still verify the checksum and
+      # download on a miss.
       - name: Check out immutable feedback tooling without credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 1
@@ -285,6 +287,18 @@ jobs:
           path: ~/go/pkg/mod/cache/download
           key: go-mod-v2-${{ runner.os }}-${{ hashFiles('feedback-tools/go.mod', 'feedback-tools/go.sum', 'feedback-tools/scripts/ci/go-tool-modules.txt') }}
           restore-keys: go-mod-v2-${{ runner.os }}-
+      - name: Restore pinned Cosign
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 1
+        with:
+          path: ~/.cache/hikyo-pinned-tools/cosign-linux-amd64
+          key: pinned-tool-v1-${{ runner.os }}-cosign-linux-amd64-${{ hashFiles('feedback-tools/scripts/ci/pinned-tools/cosign-linux-amd64.pin') }}
+      - name: Restore pinned Helm archive
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 1
+        with:
+          path: ~/.cache/hikyo-pinned-tools/helm-linux-amd64
+          key: pinned-tool-v1-${{ runner.os }}-helm-linux-amd64-${{ hashFiles('feedback-tools/scripts/ci/pinned-tools/helm-linux-amd64.pin') }}
       # The tooling checkout only keys the restore. The ci.yml job starts from a
       # clean tree, and fixtures such as floor_test.sh refuse a dirty one in CI.
       - name: Remove the tooling checkout before the replay

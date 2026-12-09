@@ -469,7 +469,9 @@ func requireRestoreBeforeConsumer(root, tool string, restoreIdx int, runs []stri
 		scripted = scripted || strings.Contains(string(raw), "fetch-pinned-tool.sh "+tool+" ")
 	}
 	for i, run := range runs {
-		if direct.MatchString(run) || (scripted && strings.Contains(run, "scripts/ci/k8s-e2e.sh")) {
+		// The fixtures job replays supply-chain-checks, whose steps fetch both tools.
+		replayed := (tool == "cosign-linux-amd64" || tool == "helm-linux-amd64") && strings.Contains(run, "run-job-steps .github/workflows/ci.yml supply-chain-checks")
+		if direct.MatchString(run) || replayed || (scripted && strings.Contains(run, "scripts/ci/k8s-e2e.sh")) {
 			if restoreIdx > i {
 				return fmt.Errorf("restore of %s (step %d) runs after its first consumer (step %d)", tool, restoreIdx, i)
 			}

@@ -857,6 +857,10 @@ runs before the step that first fetches its tool. A missed or failed restore
 falls through to the download, with one exception: the `ci-feedback.yml` restore
 keeps the one-minute step limit of its other restores, so a hung cache service
 fails that lane (as the existing frontend restore does) instead of falling through.
+The `supply-chain fixtures` job (#1736) restores Cosign and Helm the same way,
+keyed over the immutable `feedback-tools` pins and placed before the tooling
+checkout is removed; the replayed `ci.yml` steps still verify the checksum and
+download on a miss, and the test treats the replay step as the consumer.
 Lanes that forbid caches (`floor-bench.yml`, `release-acceptance.yml`) and the
 privileged release, nightly and security jobs call the helper with backoff only.
 `kind-linux-arm64` and `helm-linux-arm64` are therefore not seeded. Helm is also
