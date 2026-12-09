@@ -1918,6 +1918,12 @@ jobs:
           path: ${{ runner.temp }}/hikyo-race-timings/*.json
           if-no-files-found: ignore
           retention-days: 14
+      # The planner weighs targets missing from its tables at one second each.
+      # The scheduler streams go test -json as it runs, so this also names the
+      # untimed work of a shard cancelled at its job timeout (#1746).
+      - name: Check race timings against planner weights
+        if: always()
+        run: go run ./scripts/ci/analysis-shards-go check-race-timings --root . --timings "$RUNNER_TEMP/hikyo-race-timings"
       - name: Remove CI PostgreSQL
         if: ${{ always() && steps.ci-postgres.outcome == 'success' }}
         run: docker container rm --force hikyo-ci-postgres

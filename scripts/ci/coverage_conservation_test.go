@@ -135,6 +135,9 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if err := normalizeFlociEmulatorAddition(workflow.Jobs["isolation_shard"]); err != nil {
 		return err
 	}
+	if err := normalizeRaceTimingsCheck(workflow.Jobs["race_shard"]); err != nil {
+		return err
+	}
 	if err := normalizeSharedRaceReuse(workflow.Jobs["race_shard"]); err != nil {
 		return err
 	}
