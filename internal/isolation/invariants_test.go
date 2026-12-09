@@ -1,7 +1,7 @@
 package isolation
 
 // The tenant-isolation ADR's 13 CI invariants. Static invariants live here
-// as TestInvariantNN; the db-backed ones (2's probes themselves, 3, 4, 5,
+// as TestInvariantNN (12 in cache_discipline_test.go); the db-backed ones (2's probes themselves, 3, 4, 5,
 // 8's provenance, 10) run inside the per-engine suites in probes_test.go /
 // querycount_test.go — the handoff doc carries the full invariant → test
 // map. All are build-failing.
