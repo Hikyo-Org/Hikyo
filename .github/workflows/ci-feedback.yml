@@ -268,5 +268,9 @@ jobs:
           path: ~/go/pkg/mod
           key: go-mod-v2-${{ runner.os }}-${{ hashFiles('feedback-tools/go.mod', 'feedback-tools/go.sum', 'feedback-tools/scripts/ci/go-tool-modules.txt') }}
           restore-keys: go-mod-v2-${{ runner.os }}-
+      # The tooling checkout only keys the restore. The ci.yml job starts from a
+      # clean tree, and fixtures such as floor_test.sh refuse a dirty one in CI.
+      - name: Remove the tooling checkout before the replay
+        run: rm -rf feedback-tools
       - name: Replay the supply-chain-checks job steps
         run: go run ./scripts/ci/run-job-steps .github/workflows/ci.yml supply-chain-checks

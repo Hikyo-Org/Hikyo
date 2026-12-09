@@ -23,6 +23,7 @@ const (
 	supplyChainMetadataGuard  = "github.event.action != 'edited' || github.event.changes.base.ref.from != ''"
 	supplyChainFixturesGuard  = "(github.event.action != 'edited' || github.event.changes.base.ref.from != '') && needs.select-supply-chain.outputs.run == 'true'"
 	supplyChainReplayCommand  = "go run ./scripts/ci/run-job-steps .github/workflows/ci.yml supply-chain-checks"
+	supplyChainDropTooling    = "rm -rf feedback-tools"
 	supplyChainFixturesBudget = 20
 )
 
@@ -87,6 +88,10 @@ func requireSupplyChainFeedbackJobs(raw []byte) error {
 	last := fixtures.Steps[len(fixtures.Steps)-1]
 	if last.If != "" || last.Continue || last.Run != supplyChainReplayCommand {
 		return fmt.Errorf("the fixtures job must replay the ci.yml job's steps")
+	}
+	// The ci.yml job starts from a clean tree, and fixtures such as floor_test.sh refuse a dirty one under CI.
+	if drop := fixtures.Steps[len(fixtures.Steps)-2]; drop.If != "" || drop.Run != supplyChainDropTooling {
+		return fmt.Errorf("the fixtures job must remove the feedback-tools checkout before the replay")
 	}
 	for _, step := range fixtures.Steps {
 		if step.Continue || strings.Contains(step.Uses, "cache/save") {
@@ -153,6 +158,27 @@ func TestFeedbackSupplyChainJobsAndMutations(t *testing.T) {
 				t.Fatal("the feedback workflow contract accepted it")
 			}
 		})
+	}
+}
+
+func TestFeedbackSupplyChainReplayStartsFromACleanTree(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci-feedback.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workflow map[string]any
+	if err := yaml.Unmarshal(raw, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	fixtures := workflow["jobs"].(map[string]any)[supplyChainFixturesKey].(map[string]any)
+	steps := fixtures["steps"].([]any)
+	fixtures["steps"] = append(append([]any{}, steps[:len(steps)-2]...), steps[len(steps)-1])
+	changed, err := yaml.Marshal(workflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requireSupplyChainFeedbackJobs(changed) == nil {
+		t.Fatal("a replay that keeps the feedback-tools checkout in the tree escaped the contract")
 	}
 }
 
