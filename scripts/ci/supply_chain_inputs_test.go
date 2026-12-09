@@ -366,10 +366,12 @@ func supplyChainFilesOf(r supplyChainRepo, p string) []string {
 }
 
 // supplyChainDerivation is the result of reading the job: every input with the
-// step or file that led to it, and the opaque Go exec sites met.
+// step or file that led to it, the code files consumed under each directory
+// input (what the job actually reads there), and the opaque Go exec sites met.
 type supplyChainDerivation struct {
-	inputs map[string]string
-	opaque map[string]bool
+	inputs   map[string]string
+	consumed map[string][]string
+	opaque   map[string]bool
 }
 
 // supplyChainInputs returns every derived input path and the step that led to it.
@@ -379,7 +381,7 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 }
 
 func deriveSupplyChain(r supplyChainRepo, runs map[string]string, declared map[string][]string) (supplyChainDerivation, error) {
-	d := supplyChainDerivation{inputs: map[string]string{}, opaque: map[string]bool{}}
+	d := supplyChainDerivation{inputs: map[string]string{}, consumed: map[string][]string{}, opaque: map[string]bool{}}
 	inputs := d.inputs
 	goRuns, err := supplyChainGoRuns(runs)
 	if err != nil {
@@ -432,12 +434,16 @@ func deriveSupplyChain(r supplyChainRepo, runs map[string]string, declared map[s
 			}
 			for script, origin := range res.scripts {
 				add(script, origin)
+				d.consumed[p] = append(d.consumed[p], script)
 			}
 			continue
 		}
 		for _, code := range supplyChainFilesOf(r, p) {
 			if !isCode(code) || supplyChainTextOnly[code] {
 				continue
+			}
+			if r.isDir(p) {
+				d.consumed[p] = append(d.consumed[p], code)
 			}
 			content := withoutCommentLines(code, r.files[code])
 			for _, token := range supplyChainToken.FindAllString(content, -1) {
@@ -576,7 +582,10 @@ func supplyChainRepository(t *testing.T, root string) supplyChainRepo {
 
 // supplyChainUncovered classifies each input with the given classifier and
 // returns those that do not select the job (or, for Go packages, the test
-// domain).
+// domain). For a directory input it also probes the code files the job consumes
+// under it (the derivation's consumed set, not every tracked file): a narrower
+// classifier rule can exclude such a descendant while the directory's own
+// fallback rule still selects `dir/probe`.
 func supplyChainUncovered(t *testing.T, classifier, registry string, r supplyChainRepo, d supplyChainDerivation) []string {
 	t.Helper()
 	var bad []string
@@ -614,6 +623,11 @@ func supplyChainUncovered(t *testing.T, classifier, registry string, r supplyCha
 			want = []string{"docs"}
 		}
 		probe(target, fmt.Sprintf("input %s from %s", p, origin), want)
+		for _, f := range d.consumed[p] {
+			if _, own := d.inputs[f]; !own {
+				probe(f, fmt.Sprintf("consumed under directory input %s", p), []string{supplyChainJob})
+			}
+		}
 	}
 	sort.Strings(bad)
 	return bad

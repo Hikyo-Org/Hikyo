@@ -171,6 +171,27 @@ func TestSupplyChainGuardsFailIndependently(t *testing.T) {
 			t.Fatalf("removing a directory entry escaped the list guard: %v", misses)
 		}
 	})
+	// #1735: a classifier rule that excludes one file the job consumes under a
+	// directory input, while the directory's own fallback rule stays, must trip
+	// the classifier guard. test_render_gitops.py is read only through
+	// `unittest discover -s scripts/deploy`, so it is no input of its own.
+	t.Run("classifier narrowed for one consumed directory descendant", func(t *testing.T) {
+		const consumed = "scripts/deploy/test_render_gitops.py"
+		if _, own := inputs[consumed]; own {
+			t.Fatalf("%s became an input of its own; pick another consumed descendant", consumed)
+		}
+		found := false
+		for _, f := range derived.consumed["scripts/deploy"] {
+			found = found || f == consumed
+		}
+		if !found {
+			t.Fatalf("the derivation no longer records %s as consumed: %v", consumed, derived.consumed["scripts/deploy"])
+		}
+		bad := supplyChainUncovered(t, narrow(t, consumed), registry, repo, derived)
+		if !mentions(bad, consumed) || mentions(bad, "input scripts/deploy ") {
+			t.Fatalf("narrowing %s escaped the classifier guard or flagged the directory fallback: %v", consumed, bad)
+		}
+	})
 	t.Run("script consumed through a Go test, list entry removed or classifier narrowed", func(t *testing.T) {
 		const script = "scripts/ci/check-client-skew.sh"
 		if origin := inputs[script]; !strings.HasPrefix(origin, "go test ./scripts/ci ") {
