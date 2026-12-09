@@ -113,6 +113,12 @@ else
 	git diff --no-renames --name-only -z "$comparison" "$head" >"$work/changed"
 fi
 
+# The merge base, not the candidate, says whether the invariant 12 sweep exists.
+if [ -n "$(git ls-tree --name-only "$comparison" -- internal/isolation/cache_discipline_test.go)" ]; then
+	feedback_sweep_trusted=true
+else
+	feedback_sweep_trusted=false
+fi
 feedback_plan_build "$work/changed"
 
 if [ "$plan_only" = true ]; then
@@ -213,7 +219,10 @@ execute_check() {
 			run go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null "${go_packages[@]}"
 			;;
 		# A single-file build: only the sweep and its imports, not the isolation suite.
-		cache-sweep) run go test -count=1 -vet=off -gcflags=all=-dwarf=false -ldflags=-w ./internal/isolation/cache_discipline_test.go ;;
+		cache-sweep)
+			[ -f internal/isolation/cache_discipline_test.go ] || fail 'invariant 12 sweep file is missing from the candidate but exists on the base'
+			run go test -count=1 -vet=off -gcflags=all=-dwarf=false -ldflags=-w ./internal/isolation/cache_discipline_test.go
+			;;
 		# -diff reports and never writes. desktop/ replaces the root module with ../,
 		# so a root dependency bump leaves its go.mod or go.sum stale (#1599).
 		go-mod-tidy)

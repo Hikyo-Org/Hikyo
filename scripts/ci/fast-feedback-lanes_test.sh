@@ -77,7 +77,15 @@ case "$1" in
 			*) exit 34 ;;
 		esac
 		;;
-	test) printf 'go-compile\n' >>"$FIXTURE_WORK/checks" ;;
+	test)
+		case "$*" in
+			*cache_discipline_test.go*)
+				printf 'cache-sweep\n' >>"$FIXTURE_WORK/checks"
+				[ "${FIXTURE_FAILURE:-}" != cache-sweep ] || exit 42
+				;;
+			*) printf 'go-compile\n' >>"$FIXTURE_WORK/checks" ;;
+		esac
+		;;
 	# The import check's pinned tool; like gofmt, it is a check, not a lane command.
 	run)
 		case "$2" in golang.org/x/tools/cmd/goimports@*) ;; *) exit 34 ;; esac
@@ -140,6 +148,13 @@ set -eu
 printf 'actionlint\n' >>"$FIXTURE_WORK/commands"
 printf 'actionlint\n' >>"$FIXTURE_WORK/checks"
 [ "${FIXTURE_FAILURE:-}" != actionlint ] || exit 37
+STUB
+# The real script has its own fixture; this proves the driver runs it from the tooling copy and honors its status.
+cat >"$work/tools/scripts/ci/check-self-config-report.sh" <<'STUB'
+#!/bin/sh
+set -eu
+printf 'self-config-report\n' >>"$FIXTURE_WORK/checks"
+[ "${FIXTURE_FAILURE:-}" != self-config-report ] || exit 43
 STUB
 chmod +x "$work/bin/"* "$work/tools/scripts/ci/run-go-tool.sh"
 export PATH="$work/bin:$PATH" FAST_FEEDBACK_TOOLS_DIR="$work/tools/scripts/ci"
@@ -255,4 +270,28 @@ FIXTURE_FAILURE=root-tidy refuse --lane=go --go-scope=application
 grep -F 'run "go mod tidy" at the repository root' "$work/output" >/dev/null
 FIXTURE_FAILURE=desktop-tidy refuse --lane=go --go-scope=application
 grep -F 'run "go mod tidy" in desktop/' "$work/output" >/dev/null
+# The invariant 12 sweep and the self-configuration report run as the driver's own
+# commands. The merge base says whether the sweep exists, so a candidate that
+# deletes it fails closed, and a change confined to the nested desktop module
+# selects neither the sweep nor a root compile.
+mkdir -p internal/isolation
+printf 'package isolation\n' >internal/isolation/cache_discipline_test.go
+commit_fixture
+FAST_FEEDBACK_BASE=$(git rev-parse HEAD)
+printf 'package desktop\n' >desktop/fixture.go
+commit_fixture
+bash "$script_dir/fast-feedback.sh" --plan | jq -e '.lanes.go.checks | map(.id) | index("cache-sweep") == null' >/dev/null
+mkdir -p scripts/self-config-inventory
+printf 'package main\n' >scripts/self-config-inventory/main.go
+commit_fixture
+run_lane --lane=go --go-scope=application >"$work/sweep"
+grep -Fxq 'cache-sweep' "$work/checks"
+grep -Fxq 'self-config-report' "$work/checks"
+grep -Fxq 'go test -count=1 -vet=off -gcflags=all=-dwarf=false -ldflags=-w ./internal/isolation/cache_discipline_test.go' "$work/sweep"
+FIXTURE_FAILURE=cache-sweep refuse --lane=go --go-scope=application
+FIXTURE_FAILURE=self-config-report refuse --lane=go --go-scope=application
+git rm -q internal/isolation/cache_discipline_test.go
+commit_fixture
+refuse --lane=go --go-scope=application
+grep -F 'invariant 12 sweep file is missing from the candidate' "$work/output" >/dev/null
 printf 'fast-feedback lane fixtures: complete lane/scope unions, ownership, invalid selections and independent failure refusal passed\n'

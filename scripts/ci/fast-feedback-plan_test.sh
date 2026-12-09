@@ -176,6 +176,20 @@ plan all removed/final.go
 expect '(.lanes.go.checks | map(.id)) == ["cache-sweep"]'
 plan all CONTRIBUTING.md
 expect '.lanes.go.checks == []'
+# desktop/ is a nested module the sweep skips.
+plan all desktop/main.go
+expect '.lanes.go.checks | map(.id) | index("cache-sweep") == null'
+# The driver's verdict from the merge base wins over the candidate's files, both ways.
+feedback_sweep_trusted=false
+plan all app/owner.go
+expect '.lanes.go.checks | map(.id) | index("cache-sweep") == null'
+feedback_sweep_trusted=true
+rm internal/isolation/cache_discipline_test.go
+plan all app/owner.go
+expect '.lanes.go.checks | map(.id) | index("cache-sweep") != null'
+unset feedback_sweep_trusted
+plan all app/owner.go
+expect '.lanes.go.checks | map(.id) | index("cache-sweep") == null'
 # Unknown declarative identifiers must never become silent successful no-ops.
 if (feedback_check_prerequisites unknown) >"$work/output" 2>&1; then fail 'accepted unknown check'; fi
 if (feedback_plan_hosted_lane unknown) >"$work/output" 2>&1; then fail 'accepted unknown hosted lane'; fi

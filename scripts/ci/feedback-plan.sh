@@ -27,7 +27,8 @@ feedback_go_inputs() {
 
 feedback_plan_build() {
 	local path package existing duplicate
-	local remaining_go=()
+	local remaining_go=() sweep_trusted=${feedback_sweep_trusted:-}
+	if [ -z "$sweep_trusted" ] && [ -f internal/isolation/cache_discipline_test.go ]; then sweep_trusted=true; fi
 	web=false client=false workflows=false docs=false all_go=false
 	release_admission=false audit_collector=false docs_impact=false desktop=false mod_tidy=false cache_sweep=false
 	self_config_report=false
@@ -68,10 +69,16 @@ feedback_plan_build() {
 			.github/workflows/*.yml | .github/workflows/*.yaml) workflows=true ;;
 			go.mod | go.sum) all_go=true ;;
 		esac
-		# Invariant 12 sweeps the whole root module, so any Go change selects it. The
-		# file test skips heads from before the sweep had its own file.
+		# Invariant 12 sweeps the whole root module, so any Go change selects it, except
+		# in desktop/, a nested module the sweep skips. Whether the sweep exists comes
+		# from the trusted side (feedback_sweep_trusted, set by the driver from the
+		# merge base), so a candidate cannot switch the check off by deleting or
+		# renaming its file. Without the driver, the working directory decides.
 		case "$path" in
-			*.go) if [ -f internal/isolation/cache_discipline_test.go ]; then cache_sweep=true; fi ;;
+			desktop/*) ;;
+			*.go)
+				if [ "$sweep_trusted" = true ]; then cache_sweep=true; fi
+				;;
 		esac
 		case "$path" in
 			*.go)
