@@ -55,6 +55,16 @@ else
 			select_class chart-runtime
 			;;
 		esac
+		# Data the supply-chain-checks fixtures read from the real tree. Their own
+		# classes (api, floor-bench) do not run that job, so select
+		# it here in addition.
+		case "$path" in
+		api/openapi.yaml | api/parity.yaml | docs/release/measurements/derate.json | docs/operations/security-maintenance.md | \
+			desktop/build/darwin/Info.plist | desktop/build/darwin/entitlements.plist | web/e2e/fixtures/instance.ts | web/e2e/fixtures/mail.ts | \
+			api/testdata/freeze/delete-deprecated-endpoint-fails/base.yaml | api/testdata/freeze/delete-deprecated-endpoint-fails/revised.yaml)
+			select_class supply-chain-data
+			;;
+		esac
 		case "$path" in
 		# No root lane builds the nested module, but its pins reach the released
 		# desktop app, so the queue still checks them against their origins.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -571,22 +572,138 @@ func (a *countingAPI) write(ctx context.Context, method, path string, payload, r
 	return a.inner.write(ctx, method, path, payload, result)
 }
 
-// attempt3PassRequests is what scripts/ci/queue_hourly_spend_test.go pins as the attempt-3 bypass.
-const attempt3PassRequests = 95
+// The attempt-3 pass is base + 2k: k is the number of changed devPolicyPaths files, k <= len(devPolicyPaths),
+// because devPolicyRefusal reads each one at main and at head. When ci.yml is among them
+// supplyChainRefusal also reads it at base and head (2 more). Every figure is counted by the tests below.
+// attempt3PlainPassRequests is k = 0; attempt3PassRequests is k = 1 (ci.yml only); attempt3PolicyFilesPassRequests
+// is k = 4 (ci.yml, ci-dev.yml, ci-job-registry.json, plan-merge-group.sh); attempt3WorstPassRequests is
+// k = attempt3PolicyFileCount, every devPolicyPaths file changed: the figure the hourly sizing pins for the plain pass.
+const (
+	attempt3PlainPassRequests       = 96
+	attempt3PassRequests            = 100
+	attempt3PerPolicyFileRequests   = 2
+	attempt3CIFileExtraRequests     = 2 // ci.yml among the changed files: supplyChainRefusal reads it at base and head
+	attempt3PolicyFilesPassRequests = 106
+	attempt3PolicyFileCount         = 11
+	attempt3WorstPassRequests       = 120
+)
 
-// The worst pass a final-attempt bypass can spend: the confirmation never catches up. It costs 95 on
-// every attempt (90 reads, 5 writes on dev; main counts 82 reads, because dev also lists the ci-feedback-retarget
-// source, 2 reads in each of 4 feedback listings): the pass 42 reads + 2 writes (38 + 2 on main), the
+// attempt3FourPolicyFiles is the k = 4 overlay a reviewer probed.
+var attempt3FourPolicyFiles = []string{".github/workflows/ci.yml", ".github/workflows/ci-dev.yml", "scripts/ci/ci-job-registry.json", "scripts/ci/plan-merge-group.sh"}
+
+// The worst pass a final-attempt bypass can spend: the confirmation never catches up. The dearest one changes all
+// 11 devPolicyPaths files (k = 11, base + 2k): 120 on dev, measured by
+// TestDevAttempt3PolicyFilePassCostIsPinnedForTheSizing. Editing only ci.yml with the supply-chain-checks block
+// unchanged adds 4 reads (devPolicyRefusal at main and head, supplyChainRefusal at base and head): 100 on dev
+// (95 reads, 5 writes), measured by TestDevAttempt3CIEditPassCostIsPinnedForTheSizing. Without any edit it costs 96 on
+// every attempt (91 reads, 5 writes on dev; main's derived upper bound is 83 reads, because dev also lists the ci-feedback-retarget
+// source, 2 reads in each of 4 feedback listings): the pass 43 reads + 2 writes (39 + 2 on main, a derived upper bound that includes the base supply-chain list read, which only the dev check pays), the
 // confirmation listing 12 reads, the fail-closed POST with the fail-safe re-list and re-POST
 // (queue_refresh.go) 6 + 2, and the admission-reserve refusal phase (withAdmissionBudget,
 // refuseAdmission) 30 reads + 1 write (26 + 1 on main).
 func TestDevAttempt3UnconfirmedPassCostIsPinnedForTheSizing(t *testing.T) {
-	t.Setenv("GITHUB_REF", "refs/heads/main")
-	t.Setenv("GITHUB_RUN_ATTEMPT", "3")
-	recordReadWaits(t)
+	attempt3Env(t)
 	f := newDevFixture(t)
 	f.c.repo = f.pr.Base.Repo
 	f.c.repo.DefaultBranch = "main"
+	reads, writes := attempt3Pass(t, f)
+	if got := reads + writes; got != attempt3PlainPassRequests {
+		t.Fatalf("a pass with a lagging confirmation, refused on the final attempt, spends %d requests (%d reads, %d writes), the sizing pins %d", got, reads, writes, attempt3PlainPassRequests)
+	}
+}
+
+// The dearest pass: the PR also edits ci.yml with the supply-chain-checks block unchanged, so
+// devPolicyRefusal reads ci.yml at main and head and supplyChainRefusal at base and head.
+func TestDevAttempt3CIEditPassCostIsPinnedForTheSizing(t *testing.T) {
+	attempt3Env(t)
+	f := newDevFixture(t)
+	f.c.repo = f.pr.Base.Repo
+	f.c.repo.DefaultBranch = "main"
+	editCIKeepingTheSupplyChainJob(f)
+	reads, writes := attempt3Pass(t, f)
+	if got := reads + writes; got != attempt3PassRequests {
+		t.Fatalf("a ci.yml-editing pass spends %d requests (%d reads, %d writes), the sizing pins %d", got, reads, writes, attempt3PassRequests)
+	}
+}
+
+// The attempt-3 cost follows the number of changed policy files: base + 2k. The worst fixture is built FROM
+// devPolicyPaths, so adding an entry moves the measured figure and breaks the pin until the sizing is redone.
+func TestDevAttempt3PolicyFilePassCostIsPinnedForTheSizing(t *testing.T) {
+	if got := len(devPolicyPaths); got != attempt3PolicyFileCount {
+		t.Fatalf("devPolicyPaths has %d entries, the worst-case pin was measured at %d: re-measure, then update attempt3WorstPassRequests, the hourly sizing and docs/development/ci.md", got, attempt3PolicyFileCount)
+	}
+	for _, tc := range []struct {
+		name  string
+		paths []string
+		want  int64
+	}{
+		{"k=4", attempt3FourPolicyFiles, attempt3PolicyFilesPassRequests},
+		{"k=max", sortedDevPolicyPaths(), attempt3WorstPassRequests},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if formula := int64(attempt3PlainPassRequests + attempt3CIFileExtraRequests + attempt3PerPolicyFileRequests*len(tc.paths)); tc.want != formula {
+				t.Fatalf("the pin %d is not base + 2k = %d for k = %d", tc.want, formula, len(tc.paths))
+			}
+			attempt3Env(t)
+			f := newDevFixture(t)
+			f.c.repo = f.pr.Base.Repo
+			f.c.repo.DefaultBranch = "main"
+			editPolicyFilesKeepingTheSupplyChainJob(f, tc.paths)
+			reads, writes := attempt3Pass(t, f)
+			if got := reads + writes; got != tc.want {
+				t.Fatalf("a pass changing %d policy files spends %d requests (%d reads, %d writes), the sizing pins %d", len(tc.paths), got, reads, writes, tc.want)
+			}
+		})
+	}
+}
+
+func attempt3Env(t *testing.T) {
+	t.Helper()
+	t.Setenv("GITHUB_REF", "refs/heads/main")
+	t.Setenv("GITHUB_RUN_ATTEMPT", "3")
+	recordReadWaits(t)
+}
+
+// editCIKeepingTheSupplyChainJob makes the PR change .github/workflows/ci.yml outside the job block.
+func editCIKeepingTheSupplyChainJob(f *queueFixture) {
+	editPolicyFilesKeepingTheSupplyChainJob(f, []string{".github/workflows/ci.yml"})
+}
+
+// sortedDevPolicyPaths is every devPolicyPaths entry in a stable order, so a fixture built from it follows the list.
+func sortedDevPolicyPaths() []string {
+	paths := make([]string, 0, len(devPolicyPaths))
+	for path := range devPolicyPaths {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+// editPolicyFilesKeepingTheSupplyChainJob makes the PR change the given devPolicyPaths files with identical bytes
+// at main and head (so devPolicyRefusal reads both and finds no difference); ci.yml keeps its supply-chain-checks block.
+func editPolicyFilesKeepingTheSupplyChainJob(f *queueFixture, paths []string) {
+	const ci = ".github/workflows/ci.yml"
+	workflow := "jobs:\n  other:\n    steps:\n      - run: other\n  supply-chain-checks:\n    steps:\n      - run: a\n"
+	files := make([]map[string]string, 0, len(paths))
+	for _, path := range paths {
+		files = append(files, map[string]string{"filename": path, "status": "modified"})
+		data := "unchanged\n"
+		if path == ci {
+			data = workflow
+		}
+		for _, ref := range []string{f.pr.Base.SHA, f.pr.Head.SHA, strings.Repeat("e", 40)} {
+			f.api.responses[f.c.endpoint("contents/"+path+"?ref="+ref)] = encodedFile(path, data)
+		}
+	}
+	f.api.responses[f.c.endpoint(devFilesPage(f, 1))] = files
+}
+
+// attempt3Pass runs the final-attempt pass whose confirmation never catches up and counts its requests.
+func attempt3Pass(t *testing.T, f *queueFixture) (reads, writes int64) {
+	t.Helper()
+	// The fixtures were skipped, so the gate also reads the base list.
+	setSupplyChainBase(f, testSupplyChainList)
+	setDevJobs(f, supplyChainJobs(f.feedbackRun, "success", "skipped"))
 	counter := &countingAPI{inner: &laggingListAPI{inner: f.api, lag: 1 << 20}}
 	f.c.api = counter
 	budget := admissionBudget{Started: time.Now(), Deadline: time.Now().Add(time.Minute)}
@@ -596,7 +713,5 @@ func TestDevAttempt3UnconfirmedPassCostIsPinnedForTheSizing(t *testing.T) {
 	if err == nil {
 		t.Fatal("the pass must fail")
 	}
-	if got := counter.reads.Load() + counter.writes.Load(); got != attempt3PassRequests {
-		t.Fatalf("a pass with a lagging confirmation, refused on the final attempt, spends %d requests (%d reads, %d writes), the sizing pins %d", got, counter.reads.Load(), counter.writes.Load(), attempt3PassRequests)
-	}
+	return counter.reads.Load(), counter.writes.Load()
 }
