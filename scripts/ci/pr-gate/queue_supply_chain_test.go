@@ -276,6 +276,33 @@ func TestDevSupplyChainRecomputationReadBudget(t *testing.T) {
 	}
 }
 
+// A PR that changes ci.yml while the fixtures were skipped reads the head's ci.yml for both the dev
+// policy and the supply-chain recomputation; a supplyChainRefusal that built its own memo would read it
+// twice. Each revision of ci.yml is read exactly once.
+func TestDevSupplyChainRefusalSharesTheHeadReadOfCI(t *testing.T) {
+	const ci = ".github/workflows/ci.yml"
+	job := func(step string) string {
+		return "jobs:\n  supply-chain-checks:\n    steps:\n      - run: " + step + "\n"
+	}
+	main := strings.Repeat("e", 40)
+	f := newDevFixture(t)
+	f.q.dco = func(context.Context, pull) (int, error) { return 0, nil }
+	setSupplyChainBase(f, testSupplyChainList)
+	f.api.responses[f.c.endpoint(devFilesPage(f, 1))] = []map[string]string{{"filename": ci}}
+	for _, ref := range []string{f.pr.Base.SHA, f.pr.Head.SHA, main} {
+		f.api.responses[f.c.endpoint("contents/"+ci+"?ref="+ref)] = encodedFile(ci, job("a"))
+	}
+	setDevJobs(f, supplyChainJobs(f.feedbackRun, "success", "skipped"))
+	if err := f.q.admit(context.Background(), f.pr.Number); err != nil || !admitted(f) {
+		t.Fatalf("admit: %v, admitted=%t", err, admitted(f))
+	}
+	for name, ref := range map[string]string{"base": f.pr.Base.SHA, "head": f.pr.Head.SHA} {
+		if n := f.api.reads[f.c.endpoint("contents/"+ci+"?ref="+ref)]; n != 1 {
+			t.Errorf("ci.yml at the %s was read %d times in one pass, want 1", name, n)
+		}
+	}
+}
+
 func TestSupplyChainJobBlockMatchesTheSelectorScript(t *testing.T) {
 	workflow := "jobs:\n  a:\n    x: 1\n  supply-chain-checks:\n    steps:\n      - run: one\n\n    env: {}\n  b:\n    y: 2\n"
 	if got, want := supplyChainJobBlock([]byte(workflow)), "    steps:\n      - run: one\n\n    env: {}"; got != want {
