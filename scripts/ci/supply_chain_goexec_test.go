@@ -54,7 +54,9 @@ type goNode struct {
 type goExec struct {
 	program   string // literal program, "" when built at run time
 	args      []string
+	allLit    bool // every argument after the program is a string literal
 	hasTokens bool
+	opaque    bool // exec.Cmd literal, os.StartProcess, syscall.Exec: nothing static to read
 }
 
 type goPackage struct {
@@ -129,6 +131,11 @@ func newGoNode(fset *token.FileSet, file, name string, seed bool, n ast.Node) *g
 	g := &goNode{name: name, seed: seed, file: file, refs: map[string]bool{}, lits: goLiterals(n), helperLits: map[string][]string{}}
 	ast.Inspect(n, func(x ast.Node) bool {
 		switch x := x.(type) {
+		case *ast.CompositeLit:
+			// An exec.Cmd built field by field hides its Path and Args from a static read.
+			if name, ok := goSelector(x.Type, "exec"); ok && name == "Cmd" {
+				g.execs = append(g.execs, goExec{opaque: true})
+			}
 		case *ast.Ident:
 			g.refs[x.Name] = true
 		case *ast.CallExpr:
@@ -140,6 +147,10 @@ func newGoNode(fset *token.FileSet, file, name string, seed bool, n ast.Node) *g
 			if name, ok := goSelector(x.Fun, "os", "filepath", "fs"); ok && goReadPrimitives[name] {
 				g.reads = true
 			}
+			if name, ok := goSelector(x.Fun, "os", "syscall"); ok && (name == "StartProcess" || name == "Exec" || name == "ForkExec") {
+				g.execs = append(g.execs, goExec{opaque: true})
+				return true
+			}
 			name, ok := goSelector(x.Fun, "exec")
 			if !ok || (name != "Command" && name != "CommandContext") {
 				return true
@@ -148,12 +159,15 @@ func newGoNode(fset *token.FileSet, file, name string, seed bool, n ast.Node) *g
 			if name == "CommandContext" && len(args) > 0 {
 				args = args[1:]
 			}
-			e := goExec{}
+			e := goExec{allLit: true}
 			if len(args) > 0 {
 				e.program, _ = goString(args[0])
 			}
-			for _, a := range args {
+			for i, a := range args {
 				e.args = append(e.args, goLiterals(a)...)
+				if _, lit := goString(a); !lit && i > 0 {
+					e.allLit = false
+				}
 			}
 			g.execs = append(g.execs, e)
 		}
@@ -226,7 +240,8 @@ func (p *goPackage) closure(filter *regexp.Regexp) []*goNode {
 		}
 	}
 	for _, n := range p.all {
-		isTest := strings.HasSuffix(n.file, "_test.go") && strings.HasPrefix(n.name, "Test") && n.name != "TestMain"
+		// go test -run selects Fuzz targets too, running their seed corpora.
+		isTest := strings.HasSuffix(n.file, "_test.go") && (strings.HasPrefix(n.name, "Test") || strings.HasPrefix(n.name, "Fuzz")) && n.name != "TestMain"
 		if n.seed || (isTest && (filter == nil || filter.MatchString(n.name))) {
 			push(n)
 		}
@@ -248,7 +263,26 @@ func (p *goPackage) closure(filter *regexp.Regexp) []*goNode {
 	return out
 }
 
+// goSystemTools run no repository code from a static read's point of view. git is accepted
+// whatever its arguments: the tests run it on repositories they create under a temporary
+// directory with ambient configuration isolated (hooks live in the repository's own config, and
+// the job reaches the tracked hooks through the scripts its steps name). go is accepted only for
+// subcommands that do not execute the repository's code (see goToolOK); go test, go run and
+// go generate must be declared in supplyChainGoExecs.
 var goSystemTools = map[string]bool{"git": true, "jq": true, "ps": true, "go": true}
+
+var goPassiveSubcommands = map[string]bool{"list": true, "env": true, "build": true, "mod": true, "version": true, "vet": true}
+
+func goToolOK(e goExec) bool {
+	if e.opaque || !goSystemTools[e.program] {
+		return false
+	}
+	if e.program != "go" {
+		return true
+	}
+	return e.allLit && len(e.args) > 1 && goPassiveSubcommands[e.args[1]]
+}
+
 var goInterpreters = map[string]bool{"sh": true, "bash": true, "python3": true, "python": true, "/bin/sh": true, "/bin/bash": true}
 
 // goScript returns the tracked code file a literal names, from the Go file's
@@ -348,7 +382,9 @@ func (r supplyChainRepo) goExecs(dir string, filter *regexp.Regexp) (goExecResul
 				_, ok := r.goScript(a, n.file)
 				named = named || ok
 			}
-			if !goSystemTools[e.program] && (e.program == "" || !named) {
+			// A system tool is fine unless it is go with a subcommand that runs repository code; any
+			// other program must name a tracked script in its literal arguments.
+			if e.opaque || (!goToolOK(e) && (goSystemTools[e.program] || e.program == "" || !named)) {
 				res.opaque[site] = true
 			}
 		}
@@ -373,7 +409,11 @@ func supplyChainGoRuns(runs map[string]string) (map[string]*regexp.Regexp, error
 				return nil, fmt.Errorf("step %q: a go test line continues past its end; write it on one line", step)
 			}
 			filter := ""
-			if m := supplyChainRunFlag.FindStringSubmatch(line); m != nil {
+			// go test applies the last -run, so two on a line cannot be told apart statically.
+			if ms := supplyChainRunFlag.FindAllStringSubmatch(line, -1); len(ms) > 1 {
+				return nil, fmt.Errorf("step %q: go test line has %d -run flags; use one", step, len(ms))
+			} else if len(ms) == 1 {
+				m := ms[0]
 				filter = m[1] + m[2] + m[3]
 				if filter == "" || strings.ContainsAny(filter, "`") || strings.Contains(filter, "${") || strings.Contains(filter, "$(") || strings.Contains(filter, "/") {
 					return nil, fmt.Errorf("step %q: go test -run %q is not a plain test-name filter", step, filter)
@@ -514,10 +554,50 @@ func init() { exec.Command("sh", "unreferenced.sh") }
 	if _, err := supplyChainInputs(aliased, goExecFixtureRuns); err == nil {
 		t.Error("an aliased os/exec import was accepted")
 	}
-	for _, run := range []string{`go test ./internal/app -run "^(${tests})$"`, "go test ./internal/app \\\n -run Test", "go test ./internal/app -run 'A/b'"} {
+	for _, run := range []string{`go test ./internal/app -run "^(${tests})$"`, "go test ./internal/app \\\n -run Test", "go test ./internal/app -run 'A/b'", "go test ./internal/app -run TestA -run TestB"} {
 		if _, err := supplyChainGoRuns(map[string]string{"Go": run}); err == nil {
 			t.Errorf("go test line %q was accepted", run)
 		}
+	}
+}
+
+// Process starters a static read cannot see through are opaque; passive tools and a Fuzz target
+// that the -run filter selects are read like tests.
+func TestSupplyChainGoExecOpaqueSitesAndFuzzSeeds(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body   string
+		opaque bool
+	}{
+		"go list":                   {`exec.Command("go", "list", "./...")`, false},
+		"go env":                    {`exec.Command("go", "env", "GOMOD")`, false},
+		"go test":                   {`exec.Command("go", "test", "./...")`, true},
+		"go run":                    {`exec.Command("go", "run", "./tool")`, true},
+		"go generate":               {`exec.Command("go", "generate")`, true},
+		"go with a computed subcmd": {`exec.Command("go", sub)`, true},
+		"go with a computed arg":    {`exec.Command("go", "list", pkg)`, true},
+		"git":                       {`exec.Command("git", "status")`, false},
+		"exec.Cmd literal":          {`_ = &exec.Cmd{Path: p}`, true},
+		"os.StartProcess":           {`os.StartProcess(p, nil, nil)`, true},
+		"syscall.Exec":              {`syscall.Exec(p, nil, nil)`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := goExecFixture(map[string]string{"internal/app/o_test.go": "package app\nimport (\"os\"; \"os/exec\"; \"syscall\"; \"testing\")\nvar _, _ = os.Args, syscall.Getpid\nfunc TestSelectedProc(t *testing.T) { " + tc.body + " }\n"})
+			_, err := supplyChainInputs(repo, goExecFixtureRuns)
+			if got := err != nil && strings.Contains(err.Error(), "o_test.go:TestSelectedProc"); got != tc.opaque {
+				t.Fatalf("opaque=%t, want %t (err %v)", got, tc.opaque, err)
+			}
+		})
+	}
+	fuzz := goExecFixture(map[string]string{"internal/app/f_test.go": "package app\nimport (\"os/exec\"; \"testing\")\nfunc FuzzSelectedSeed(f *testing.F) { exec.Command(\"sh\", \"unreferenced.sh\") }\nfunc FuzzOther(f *testing.F) { exec.Command(\"sh\", \"other_test.sh\") }\n"})
+	inputs, err := supplyChainInputs(fuzz, map[string]string{"Go": "go test ./internal/app -run '^(TestSelected|FuzzSelected)'"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := inputs["internal/app/unreferenced.sh"]; !ok {
+		t.Errorf("a selected Fuzz target was not read: %v", inputs)
+	}
+	if _, ok := inputs["internal/app/other_test.sh"]; ok {
+		t.Errorf("an unselected Fuzz target widened the trigger: %v", inputs)
 	}
 }
 
