@@ -721,6 +721,36 @@ func TestSupplyChainDerivationFollowsReassignmentAndSuffixes(t *testing.T) {
 
 // A path named only in a comment is not read; check-cache-policy_test.sh cites
 // docs/development/ci.md that way, which must not make a docs page an input.
+// Gap 3 of #1744 asked that a self-directory variable the derivation cannot place fail rather than
+// be skipped. The derivation keeps every directory a name was ever assigned as a candidate, so a
+// use it cannot place by position (a branch, a function-local assignment, text in a heredoc) still
+// selects the tracked file under each candidate: it over-selects and never skips, and an
+// unplaceable use that matches nothing tracked names no file, so there is nothing to fail on.
+func TestSupplyChainDerivationNeverSkipsAnUnplacedSelfDirUse(t *testing.T) {
+	run := map[string]string{"Fixture": "./tools/run.sh"}
+	for name, script := range map[string]string{
+		"if/else branch":               "if [ -n \"$X\" ]; then\n script_dir=$(dirname \"$0\")\nelse\n script_dir=/elsewhere\nfi\n\"$script_dir/a.sh\"\n",
+		"local in a function":          "f() {\n local script_dir=$(dirname \"$0\")\n :\n}\nscript_dir=/elsewhere\n\"$script_dir/a.sh\"\n",
+		"assignment text in a heredoc": "script_dir=/elsewhere\ncat <<'EOF'\nscript_dir=$(dirname \"$0\")\nEOF\nscript_dir=/elsewhere\n\"$script_dir/a.sh\"\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := newSupplyChainRepo(map[string]string{"tools/run.sh": script, "tools/a.sh": ""})
+			inputs, err := supplyChainInputs(repo, run)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := inputs["tools/a.sh"]; !ok {
+				t.Errorf("an unplaced use of the script directory was skipped: %v", inputs)
+			}
+		})
+	}
+	// Nothing tracked under any candidate: no file to name, and no error.
+	repo := newSupplyChainRepo(map[string]string{"tools/run.sh": "if x; then script_dir=$(dirname \"$0\"); else script_dir=/e; fi\n\"$script_dir/none.sh\"\n"})
+	if _, err := supplyChainInputs(repo, run); err != nil {
+		t.Errorf("an unplaced use naming nothing tracked failed: %v", err)
+	}
+}
+
 func TestSupplyChainDerivationSkipsCommentLines(t *testing.T) {
 	run := map[string]string{"Fixture": "./tools/run.sh"}
 	repo := newSupplyChainRepo(map[string]string{

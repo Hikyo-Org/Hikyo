@@ -233,6 +233,10 @@ func (r supplyChainRepo) scriptDirs(file, content string) (dirAt func(name strin
 	// Position is not control flow: a use above its assignment (a function
 	// body), after a reassignment or in a branch may still mean the script
 	// directory, so every directory a name is ever assigned stays a candidate.
+	// Gap 3 of #1744 asked to fail rather than skip an unplaceable use; keeping all
+	// candidates satisfies the no-silent-skip property differently: a use is never
+	// dropped, it selects the tracked file under every candidate (over-selecting only
+	// widens the trigger), and the strict error stays for uses placed by position.
 	selfDirs = func(name string) (dirs []string) {
 		for _, e := range events[name] {
 			if e.dir != "" {
