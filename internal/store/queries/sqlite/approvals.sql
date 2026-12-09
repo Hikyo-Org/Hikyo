@@ -21,16 +21,16 @@ SELECT id, org_id, project_id, environment_id, min_approvals, allow_self_approva
 FROM approval_policies
 WHERE org_id = ? AND project_id = ? AND id = ?;
 
--- GetApprovalPolicyForEnvironment is the coverage lookup. The service calls it
--- with the concrete environment first, then with '' for the project-wide
--- default: a concrete-environment policy beats the project-wide one. `enabled`
--- is a bound parameter (always the true value) so the predicate analyzer sees a
+-- GetApprovalPolicyForEnvironment is the coverage lookup: a concrete-environment
+-- policy beats the project-wide '' default (DESC sorts '' last). `enabled` is a
+-- bound parameter (always the true value) so the predicate analyzer sees a
 -- column-OP-param shape rather than a literal.
 -- name: GetApprovalPolicyForEnvironment :one
 SELECT id, org_id, project_id, environment_id, min_approvals, allow_self_approval,
     request_ttl_seconds, enabled, version, created_by, created_at, updated_at
 FROM approval_policies
-WHERE org_id = ? AND project_id = ? AND environment_id = ? AND enabled = ?;
+WHERE org_id = ? AND project_id = ? AND environment_id IN (?, '') AND enabled = ?
+ORDER BY environment_id DESC LIMIT 1;
 
 -- name: ListApprovalPolicies :many
 SELECT id, org_id, project_id, environment_id, min_approvals, allow_self_approval,
