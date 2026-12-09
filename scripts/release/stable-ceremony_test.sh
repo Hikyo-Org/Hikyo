@@ -149,6 +149,8 @@ FIXTURE_MODE=rehearsal-red
 export FIXTURE_MODE
 : >"$FIXTURE_LOG"
 if printf 'build v1.0.0 at %s\n' "$commit" | "$ceremony" build 1.0.0 >"$fixture/output" 2>&1; then exit 1; fi
+# The gate must have run, so the refusal below is the rehearsal's and not an earlier step's.
+grep -Fx "require-config-rollout-rehearsal.sh Hikyo-Org/Hikyo $commit" "$FIXTURE_LOG" >/dev/null || { printf 'ceremony fixture: a red rehearsal build stopped before the gate\n' >&2; exit 1; }
 if grep -E '^(git (tag|push)|go run ./scripts/release/stable candidate)' "$FIXTURE_LOG" >/dev/null; then
   printf 'ceremony fixture: a red rehearsal still built or signed\n' >&2; exit 1
 fi

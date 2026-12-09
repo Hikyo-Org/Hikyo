@@ -7,8 +7,8 @@
 #   exists on main (the save will be a hit). A key may hold one `*` for a part the caller cannot compute (the pnpm
 #   store's Node ABI, which needs Node): it then matches any entry with that start and that end. The incoming size
 #   is the summed size of the newest main entry of each lane whose key starts with one of the space-separated
-#   prefixes. A lane with no main entry takes the size of its newest dev entry, then of its newest pull-request entry
-#   (pull requests); a lane with no entry at all is a ::warning:: naming it (its save is unreserved). A prefix names the lane without the runner image or the ABI (the lane drops the image, Go versions
+#   prefixes. A lane with no main entry takes the size of its newest dev entry, then of its newest pull-request entry;
+#   a lane with no entry at all is a ::warning:: naming it (its save is unreserved). A prefix names the lane without the runner image or the ABI (the lane drops the image, Go versions
 #   and 16-hex parts, so an image bump must not make the lane look absent). Deletion goes on until the total plus
 #   the incoming save fits in 10 GB less a 0.25 GB margin, in this order: older feedback seeds, pull-request
 #   entries, entries idle for three days, then the least recently used entries that are not seeds. Never the
