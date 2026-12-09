@@ -108,6 +108,35 @@ require_storybook() {
 	mv "$stamps.$$" "$stamps" || return 1
 }
 
+# Check import grouping of the Go files changed between merge base $2 and pushed
+# commit $1, in a detached worktree at that commit. The helper (which owns the
+# goimports pin) is the hook checkout's: an older commit's copy takes no files.
+require_goimports() {
+	(
+		# shellcheck disable=SC2046 # a list of variable names
+		unset $(git rev-parse --local-env-vars)
+		tmp=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-goimports.XXXXXX") || exit 1
+		list=$tmp.files
+		# shellcheck disable=SC2329 # run by the EXIT trap
+		cleanup() {
+			cd "$repo_root" || :
+			rm -f "$list"
+			git worktree remove --force "$tmp" >/dev/null 2>&1 || { rm -rf "$tmp"; git worktree prune; }
+		}
+		trap cleanup EXIT
+		trap 'exit 130' HUP INT TERM
+		git diff -z --no-renames --name-only --diff-filter=d "$2" "$1" -- '*.go' >"$list" || exit 1
+		git worktree add -q --detach "$tmp" "$1" || exit 1
+		# A non-empty list: with no files the helper would check the whole tree.
+		# A ./ prefix keeps a file name that starts with a dash from being read as a flag.
+		# shellcheck disable=SC2016 # expanded by the inner shell
+		cd "$tmp" && xargs -0 sh -c 'check=$1; shift; for path; do shift; set -- "$@" "./$path"; done; exec "$check" "$@"' _ "$repo_root/scripts/ci/check-go-imports.sh" <"$list"
+	) || {
+		printf 'pre-push: the Go import check failed for %s; see the output above\n' "$1" >&2
+		return 1
+	}
+}
+
 # Run the golangci-lint ratchet (new-code rules, then the strict rules on whole
 # changed packages) for the pushed commit $1 against $2. It runs in a
 # detached worktree at exactly that commit, and the ratchet script, its pin and
@@ -293,6 +322,10 @@ while read -r local_ref local_oid remote_ref _remote_oid; do
 	"$repo_root/scripts/ci/check-commit-signatures.sh" "$range_base" "$local_oid" "$repo_root"
 
 	merge_base=$(git merge-base "$range_base" "$local_oid")
+	go_changed=$(git diff --no-renames --name-only --diff-filter=d "$merge_base" "$local_oid" -- '*.go') || exit 1
+	if [ -n "$go_changed" ]; then
+		require_goimports "$local_oid" "$merge_base" || exit 1
+	fi
 	# shellcheck disable=SC2086 # the paths contain no whitespace or glob characters
 	golang=$(git diff --name-only "$merge_base" "$local_oid" -- '*.go' $golangci_paths)
 	if [ -n "$golang" ]; then

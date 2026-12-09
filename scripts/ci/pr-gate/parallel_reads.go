@@ -9,6 +9,9 @@ import (
 // Read only two independent inputs within one authority phase. The caller
 // validates both after joining; final authority phases still perform fresh
 // reads. Cancellation and either error must finish both readers before return.
+// The one exception is a feedback workflow definition (queueController.workflows):
+// it is not PR state, and every run list is still read fresh and checked against its
+// ID and path, so a recreated workflow's runs fail closed.
 func parallelReads(ctx context.Context, first, second func(context.Context) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

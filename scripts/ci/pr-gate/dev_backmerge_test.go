@@ -6,7 +6,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 )
 
 // backmergeFixture is the deadlock of #1601: main's publisher moved on, dev's copy
@@ -103,11 +102,18 @@ func TestDevPublisherBackmergeRequiresSameRepository(t *testing.T) {
 	}
 }
 
-// What the sizing pins for a pass that takes the exception: one read more than the 45 of
-// TestDevAdmissionReadsThePullRequestTwice on dev, and one request more than the 95 of the attempt-3 bypass.
+// What the sizing pins for a pass that takes the exception: one read more than the 43 of
+// TestDevAdmissionReadsThePullRequestTwice on dev, and one request more than every plain attempt-3 bypass (91 against 90 at k = 0).
+// The attempt-3 pass is base + 2k (see dev_revoke_test.go), so the ancestry read adds 1 at every k:
+// attempt3BackmergePassRequests is k = 1 (ci.yml only), attempt3BackmergePolicyFilesPassRequests is k = 4, and
+// attempt3BackmergeWorstPassRequests is k = attempt3PolicyFileCount, the dearest pass the hourly sizing pins.
+// All are the dearest pass for their k, whose supply-chain fixtures were skipped.
 const (
-	backmergePassReads            = 46
-	attempt3BackmergePassRequests = 96
+	backmergePassReads                       = 44
+	attempt3BackmergePassRequests            = 95
+	attempt3BackmergePlainPassRequests       = 91
+	attempt3BackmergePolicyFilesPassRequests = 101
+	attempt3BackmergeWorstPassRequests       = 115
 )
 
 func backmergeAdmission(t *testing.T) *queueFixture {
@@ -135,20 +141,49 @@ func TestDevBackmergeAdmissionCostIsPinnedForTheSizing(t *testing.T) {
 }
 
 func TestDevBackmergeAttempt3UnconfirmedPassCostIsPinnedForTheSizing(t *testing.T) {
-	t.Setenv("GITHUB_REF", "refs/heads/main")
-	t.Setenv("GITHUB_RUN_ATTEMPT", "3")
-	recordReadWaits(t)
+	attempt3Env(t)
 	f := backmergeAdmission(t)
-	counter := &countingAPI{inner: &laggingListAPI{inner: f.api, lag: 1 << 20}}
-	f.c.api = counter
-	budget := admissionBudget{Started: time.Now(), Deadline: time.Now().Add(time.Minute)}
-	err := f.q.withAdmissionBudget(context.Background(), budget, func(work context.Context) error {
-		return f.q.executeDev(work, "workflow_dispatch", event{Repository: f.c.repo}, f.pr.Number)
-	})
-	if err == nil {
-		t.Fatal("the pass must fail")
+	reads, writes := attempt3Pass(t, f)
+	if got := reads + writes; got != attempt3BackmergePlainPassRequests {
+		t.Fatalf("a backmerge pass with a lagging confirmation spends %d requests, the sizing pins %d", got, attempt3BackmergePlainPassRequests)
 	}
-	if got := counter.reads.Load() + counter.writes.Load(); got != attempt3BackmergePassRequests {
-		t.Fatalf("a backmerge pass with a lagging confirmation spends %d requests, the sizing pins %d", got, attempt3BackmergePassRequests)
+}
+
+// The dearest backmerge pass also edits ci.yml with the supply-chain-checks block unchanged.
+func TestDevBackmergeAttempt3CIEditPassCostIsPinnedForTheSizing(t *testing.T) {
+	attempt3Env(t)
+	f := backmergeAdmission(t)
+	editCIKeepingTheSupplyChainJob(f)
+	reads, writes := attempt3Pass(t, f)
+	if got := reads + writes; got != attempt3BackmergePassRequests {
+		t.Fatalf("a backmerge pass that edits ci.yml spends %d requests (%d reads, %d writes), the sizing pins %d", got, reads, writes, attempt3BackmergePassRequests)
+	}
+}
+
+// The backmerge pass carries main's copies of the policy files, so all of them can be changed: base + 2k.
+func TestDevBackmergeAttempt3PolicyFilePassCostIsPinnedForTheSizing(t *testing.T) {
+	if got := len(devPolicyPaths); got != attempt3PolicyFileCount {
+		t.Fatalf("devPolicyPaths has %d entries, the worst-case pin was measured at %d: re-measure, then update attempt3BackmergeWorstPassRequests, the hourly sizing and docs/development/ci.md", got, attempt3PolicyFileCount)
+	}
+	for _, tc := range []struct {
+		name  string
+		paths []string
+		want  int64
+	}{
+		{"k=4", attempt3FourPolicyFiles, attempt3BackmergePolicyFilesPassRequests},
+		{"k=max", sortedDevPolicyPaths(), attempt3BackmergeWorstPassRequests},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if formula := int64(attempt3BackmergePlainPassRequests + attempt3CIFileExtraRequests + attempt3PerPolicyFileRequests*len(tc.paths)); tc.want != formula {
+				t.Fatalf("the pin %d is not base + 2k = %d for k = %d", tc.want, formula, len(tc.paths))
+			}
+			attempt3Env(t)
+			f := backmergeAdmission(t)
+			editPolicyFilesKeepingTheSupplyChainJob(f, tc.paths)
+			reads, writes := attempt3Pass(t, f)
+			if got := reads + writes; got != tc.want {
+				t.Fatalf("a backmerge pass changing %d policy files spends %d requests (%d reads, %d writes), the sizing pins %d", len(tc.paths), got, reads, writes, tc.want)
+			}
+		})
 	}
 }

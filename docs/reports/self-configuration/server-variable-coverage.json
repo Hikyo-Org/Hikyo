@@ -1,28 +1,46 @@
 {
   "baseline": "c40833b958ae34030e41814c53eebaa3629610aa",
-  "audit": "Integrated source lifecycle audit: signed commit 08129e05 includes reviewed D33 and D34 slices; combined R1 CLEAN. Runtime validation remains separately recorded.",
-  "inventory_count": 65,
-  "server_count": 53,
+  "audit": "Integrated source lifecycle audit: signed commit 08129e05 includes reviewed D33 and D34 slices; combined R1 CLEAN. Runtime validation remains separately recorded. 17 later inputs were mapped from source at c8419cd2d; that pass is a source reading, not runtime validation. 11 dev inputs were mapped from source at 96af236b0.",
+  "inventory_count": 93,
+  "server_count": 81,
   "family_counts": {
-    "node": 11,
-    "owner": 16,
+    "node": 14,
+    "owner": 22,
     "bootstrap": 3,
     "development": 3,
     "topology": 2,
     "mail": 9,
     "next-root": 1,
     "channel": 1,
-    "upgrade-custody": 7
+    "upgrade-custody": 7,
+    "external": 19
   },
-  "verdict": "All 53 server inputs map to implemented managed consumers in signed commit 08129e05. Combined source review and full affected package checks pass. Expanded real-cluster proof is running. This mapping does not claim support for every platform or value combination.",
+  "verdict": "62 of 81 server inputs map to managed consumers. 53 were audited in signed commit 08129e05 with combined source review and affected package checks; expanded real-cluster proof is recorded separately. Nine more were mapped from later source. The other 19 are startup-only environment inputs that managed Apply does not change. This mapping does not claim support for every platform or value combination.",
   "shared_authority": "Normal encrypted project declarations; node document secret-classified. Target instance admin plus fresh exact published revision/plan passkey or TOTP Apply. Remote HTTPS uses same server authorization; no generic file reads or deployment writer.",
   "limits": [
     "Mapping is code evidence, not a claim that every value combination or every variable has a full real-container/browser proof.",
     "Bootstrap provider remains enrolled singleton Kubernetes with immutable operator-installed image/mount/source authority. Existing ordinary HA live Apply is distinct from multi-replica bootstrap orchestration.",
     "Content imports intentionally replace startup file pointers with managed content. Root and upgrade custody remain external alias choices.",
-    "External source provisioning, actual data migration, host/systemd/GitOps providers, universal Kubernetes support, DNS/ingress/storage automation and binary installation are separate capabilities."
+    "External source provisioning, actual data migration, host/systemd/GitOps providers, universal Kubernetes support, DNS/ingress/storage automation and binary installation are separate capabilities.",
+    "Inputs marked not managed are deployment-owned: they are listed for coverage, not as Apply capability."
   ],
   "rows": [
+    {
+      "input": "HIKYO_ADAPTER_AWS_WORKLOAD_IDENTITY",
+      "inventory_scope": "node",
+      "status": "Managed consumer in source; no recorded runtime proof in this audit",
+      "scope": "node",
+      "boundary": "Actual target instance administrator and fresh exact-plan passkey/TOTP Apply; complete published projection. allow or deny; allow lets the AWS adapter use this node's ambient workload identity. IAM configuration stays external.",
+      "managed_key": "HIKYO_NODE_OVERRIDES.nodes[<node-id>].HIKYO_ADAPTER_AWS_WORKLOAD_IDENTITY",
+      "activation": "live node graph/listener/pool replacement",
+      "consumer_paths": [
+        "internal/config/managed_node.go:SeedNodeValues/ApplyManagedOwnerAndNodeValues",
+        "internal/app/owner_runtime.go:Prepare/Activate",
+        "internal/app/generation.go:prepareGeneration -> newAdapterModuleFactory"
+      ],
+      "config_field": "AdapterAWSWorkloadIdentity",
+      "family": "node"
+    },
     {
       "input": "HIKYO_ADAPTER_EGRESS_POLICY_FILE",
       "inventory_scope": "node",
@@ -38,6 +56,36 @@
       ],
       "config_field": "AdapterEgressPolicy",
       "family": "node"
+    },
+    {
+      "input": "HIKYO_ADMIN_LOOPBACK_IS_HOST",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "true or false; true counts direct loopback TCP as host access, so a same-host proxy that adds no forwarding header is indistinguishable from the operator. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:loadWithOptions",
+        "internal/localsocket/channel.go"
+      ],
+      "config_field": "LoopbackIsHost",
+      "family": "external"
+    },
+    {
+      "input": "HIKYO_ADMIN_PUBLIC_CHANNEL",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "allow or refuse; refuse limits instance authority to local host access under the instance-admin step-up. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:loadWithOptions",
+        "internal/localsocket/channel.go"
+      ],
+      "config_field": "RefusePublicAdmin",
+      "family": "external"
     },
     {
       "input": "HIKYO_ADMISSION_BUDGET_MIB",
@@ -248,6 +296,21 @@
       "family": "owner"
     },
     {
+      "input": "HIKYO_CLI_SOCKET",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Absolute canonical path of the same-user Unix socket for local CLI traffic; --cli-socket takes precedence. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:loadWithOptions",
+        "internal/app/app.go:localsocket.Listen"
+      ],
+      "config_field": "CLISocket",
+      "family": "external"
+    },
+    {
       "input": "HIKYO_DB",
       "inventory_scope": "node",
       "status": "Implemented; package checks passed",
@@ -263,6 +326,22 @@
       ],
       "config_field": "Store",
       "family": "bootstrap"
+    },
+    {
+      "input": "HIKYO_DEFAULT_KEYS_PER_PROJECT",
+      "inventory_scope": "owner",
+      "status": "Managed consumer in source; no recorded runtime proof in this audit",
+      "scope": "owner",
+      "boundary": "Actual target instance administrator and fresh exact-plan passkey/TOTP Apply; complete published projection. Must be between 1 and HIKYO_MAX_KEYS_PER_PROJECT.",
+      "managed_key": "HIKYO_DEFAULT_KEYS_PER_PROJECT",
+      "activation": "live application graph replacement",
+      "consumer_paths": [
+        "internal/config/managed_owner.go:ManagedOwnerValues/ApplyManagedOwnerValues",
+        "internal/app/owner_runtime.go:Prepare/Activate",
+        "internal/app/generation.go:service.Definitions/Keys/ProjectSettings"
+      ],
+      "config_field": "DefaultKeysPerProject",
+      "family": "owner"
     },
     {
       "input": "HIKYO_DEV_ADAPTER_FAKE_PROVIDER",
@@ -343,6 +422,21 @@
       ],
       "config_field": "DynamicEgressPolicy",
       "family": "node"
+    },
+    {
+      "input": "HIKYO_ENCRYPTED_WEBHOOK_FILE",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Startup-only instance-admin registry of encrypted webhook receivers. The path is not secret; the referenced contents are and are never imported. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:loadWithOptions -> loadEncryptedWebhookConfig",
+        "internal/app/generation.go:activateEncryptedWebhookEndpoints"
+      ],
+      "config_field": "EncryptedWebhook",
+      "family": "external"
     },
     {
       "input": "HIKYO_EXTERNAL_ORIGIN",
@@ -539,6 +633,22 @@
       "family": "mail"
     },
     {
+      "input": "HIKYO_MAX_KEYS_PER_PROJECT",
+      "inventory_scope": "owner",
+      "status": "Managed consumer in source; no recorded runtime proof in this audit",
+      "scope": "owner",
+      "boundary": "Actual target instance administrator and fresh exact-plan passkey/TOTP Apply; complete published projection. Bounded by the compiled instance ceiling.",
+      "managed_key": "HIKYO_MAX_KEYS_PER_PROJECT",
+      "activation": "live application graph replacement",
+      "consumer_paths": [
+        "internal/config/managed_owner.go:ManagedOwnerValues/ApplyManagedOwnerValues",
+        "internal/app/owner_runtime.go:Prepare/Activate",
+        "internal/app/generation.go:service.Definitions/Keys/ProjectSettings"
+      ],
+      "config_field": "MaxKeysPerProject",
+      "family": "owner"
+    },
+    {
       "input": "HIKYO_MCP_ALLOWED_ORIGINS",
       "inventory_scope": "owner",
       "status": "Implemented; package checks passed",
@@ -568,6 +678,22 @@
         "internal/app/generation.go:prepareGeneration -> conditional MCP route registration"
       ],
       "config_field": "MCPEnabled",
+      "family": "owner"
+    },
+    {
+      "input": "HIKYO_MCP_WRITE_ENABLED",
+      "inventory_scope": "owner",
+      "status": "Managed consumer in source; no recorded runtime proof in this audit",
+      "scope": "owner",
+      "boundary": "Actual target instance administrator and fresh exact-plan passkey/TOTP Apply; complete published projection. Requires HIKYO_MCP_ENABLED=true.",
+      "managed_key": "HIKYO_MCP_WRITE_ENABLED",
+      "activation": "live application graph replacement",
+      "consumer_paths": [
+        "internal/config/managed_owner.go:ManagedOwnerValues/ApplyManagedOwnerValues",
+        "internal/app/owner_runtime.go:Prepare/Activate",
+        "internal/app/generation.go:MCP write tool registration"
+      ],
+      "config_field": "MCPWriteEnabled",
       "family": "owner"
     },
     {
@@ -637,6 +763,22 @@
       "family": "node"
     },
     {
+      "input": "HIKYO_PAIRING_SPKI_PIN",
+      "inventory_scope": "owner",
+      "status": "Managed consumer in source; no recorded runtime proof in this audit",
+      "scope": "owner",
+      "boundary": "Actual target instance administrator and fresh exact-plan passkey/TOTP Apply; complete published projection. Canonical base64 SHA-256 public-key fingerprint; a public value that overrides pin discovery for pairing.",
+      "managed_key": "HIKYO_PAIRING_SPKI_PIN",
+      "activation": "live application graph replacement",
+      "consumer_paths": [
+        "internal/config/managed_owner.go:ManagedOwnerValues/ApplyManagedOwnerValues",
+        "internal/app/owner_runtime.go:Prepare/Activate",
+        "internal/app/pairing_identity.go"
+      ],
+      "config_field": "PairingSPKIPin",
+      "family": "owner"
+    },
+    {
       "input": "HIKYO_PG_POOL_MAX",
       "inventory_scope": "node",
       "status": "Implemented; package checks passed",
@@ -653,6 +795,111 @@
       "family": "node"
     },
     {
+      "input": "HIKYO_PG_STORAGE_KUBELET_URL",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Exact canonical HTTPS kubelet origin for PostgreSQL volume capacity measurement. All four HIKYO_PG_STORAGE_* inputs are required together and only with PostgreSQL. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:loadPostgresStorage",
+        "internal/app/generation.go:storagehealth.NewKubernetes"
+      ],
+      "config_field": "Store.PostgresStorage.KubeletURL",
+      "family": "external"
+    },
+    {
+      "input": "HIKYO_PG_STORAGE_NAMESPACE",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Kubernetes namespace of the database volume claim for PostgreSQL volume capacity measurement. All four HIKYO_PG_STORAGE_* inputs are required together and only with PostgreSQL. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:loadPostgresStorage",
+        "internal/app/generation.go:storagehealth.NewKubernetes"
+      ],
+      "config_field": "Store.PostgresStorage.Namespace",
+      "family": "external"
+    },
+    {
+      "input": "HIKYO_PG_STORAGE_NODE",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Kubernetes node hosting the database volume for PostgreSQL volume capacity measurement. All four HIKYO_PG_STORAGE_* inputs are required together and only with PostgreSQL. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:loadPostgresStorage",
+        "internal/app/generation.go:storagehealth.NewKubernetes"
+      ],
+      "config_field": "Store.PostgresStorage.Node",
+      "family": "external"
+    },
+    {
+      "input": "HIKYO_PG_STORAGE_PVC",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Database PersistentVolumeClaim name for PostgreSQL volume capacity measurement. All four HIKYO_PG_STORAGE_* inputs are required together and only with PostgreSQL. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:loadPostgresStorage",
+        "internal/app/generation.go:storagehealth.NewKubernetes"
+      ],
+      "config_field": "Store.PostgresStorage.PVC",
+      "family": "external"
+    },
+    {
+      "input": "HIKYO_PQ_EVIDENCE_DIR",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Directory of post-quantum release signature evidence; needs a pinned PQ root. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:loadWithOptions",
+        "internal/releasetrust/pq_policy.go:Validate/LoadReleasePolicy"
+      ],
+      "config_field": "ReleaseTrust.PQEvidenceDir",
+      "family": "external"
+    },
+    {
+      "input": "HIKYO_PQ_ROOT_FILE",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Operator-pinned post-quantum release root file; required together with HIKYO_PQ_ROOT_SHA256. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:loadWithOptions",
+        "internal/releasetrust/pq_policy.go:Validate/LoadReleasePolicy"
+      ],
+      "config_field": "ReleaseTrust.PQRootFile",
+      "family": "external"
+    },
+    {
+      "input": "HIKYO_PQ_ROOT_SHA256",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Lowercase SHA-256 pin of the post-quantum root; required together with HIKYO_PQ_ROOT_FILE. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:loadWithOptions",
+        "internal/releasetrust/pq_policy.go:Validate/LoadReleasePolicy"
+      ],
+      "config_field": "ReleaseTrust.PQRootSHA256",
+      "family": "external"
+    },
+    {
       "input": "HIKYO_REAUTH_WINDOW_SECONDS",
       "inventory_scope": "owner",
       "status": "Implemented; package checks passed",
@@ -667,6 +914,36 @@
       ],
       "config_field": "ReauthWindow",
       "family": "owner"
+    },
+    {
+      "input": "HIKYO_RELEASE_APPROVED_SHA256",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Comma-separated operator-approved manifest digests; needs strict release trust. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:loadWithOptions",
+        "internal/releasetrust/pq_policy.go:Validate/LoadReleasePolicy"
+      ],
+      "config_field": "ReleaseTrust.ApprovedSHA256",
+      "family": "external"
+    },
+    {
+      "input": "HIKYO_RELEASE_TRUST",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "compat or strict release-trust posture; a pinned PQ root cannot run under compat. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:loadWithOptions",
+        "internal/releasetrust/pq_policy.go:Validate/LoadReleasePolicy"
+      ],
+      "config_field": "ReleaseTrust.Mode",
+      "family": "external"
     },
     {
       "input": "HIKYO_ROOT_KEY",
@@ -703,6 +980,53 @@
       "family": "bootstrap"
     },
     {
+      "input": "HIKYO_SEALED_WEBHOOK_FILE",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Deprecated alias of HIKYO_ENCRYPTED_WEBHOOK_FILE, accepted with a warning; different values in both are refused. Referenced contents are secret. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/encrypted_webhook.go:getenvDeprecatedAlias",
+        "internal/config/config.go:loadWithOptions -> loadEncryptedWebhookConfig",
+        "internal/app/generation.go:activateEncryptedWebhookEndpoints"
+      ],
+      "config_field": "EncryptedWebhook",
+      "family": "external"
+    },
+    {
+      "input": "HIKYO_SECOND_FACTOR",
+      "inventory_scope": "owner",
+      "status": "Managed consumer in source; no recorded runtime proof in this audit",
+      "scope": "owner",
+      "boundary": "Actual target instance administrator and fresh exact-plan passkey/TOTP Apply; complete published projection. Accepts only required or optional.",
+      "managed_key": "HIKYO_SECOND_FACTOR",
+      "activation": "live application graph replacement",
+      "consumer_paths": [
+        "internal/config/managed_owner.go:ManagedOwnerValues/ApplyManagedOwnerValues",
+        "internal/app/owner_runtime.go:Prepare/Activate",
+        "internal/app/generation.go:SecondFactorRequired"
+      ],
+      "config_field": "SecondFactor",
+      "family": "owner"
+    },
+    {
+      "input": "HIKYO_SECURITY_MAINTENANCE_STATUS_FILE",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Absolute canonical path of the security maintenance status file written outside the server. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:loadWithOptions",
+        "internal/app/generation.go:service.Updates"
+      ],
+      "config_field": "SecurityMaintenanceStatusFile",
+      "family": "external"
+    },
+    {
       "input": "HIKYO_TLS_CERT_FILE",
       "inventory_scope": "node",
       "status": "Implemented; package checks passed",
@@ -733,6 +1057,53 @@
       ],
       "config_field": "TLSKeyPEM",
       "family": "node"
+    },
+    {
+      "input": "HIKYO_TLS_PQ_CERT_FILE",
+      "inventory_scope": "node",
+      "status": "Managed consumer in source; no recorded runtime proof in this audit",
+      "scope": "node",
+      "boundary": "Actual target instance administrator and fresh exact-plan passkey/TOTP Apply; complete published projection. Second TLS certificate chain; initial file contents imported once. Both PQ files are set together and need the primary TLS pair.",
+      "managed_key": "HIKYO_NODE_OVERRIDES.nodes[<node-id>].HIKYO_TLS_PQ_CERT_PEM",
+      "activation": "live node graph/listener/pool replacement",
+      "consumer_paths": [
+        "internal/config/managed_node.go:SeedNodeValues/ApplyManagedOwnerAndNodeValues",
+        "internal/app/owner_runtime.go:Prepare/Activate"
+      ],
+      "config_field": "TLSPQCertPEM",
+      "family": "node"
+    },
+    {
+      "input": "HIKYO_TLS_PQ_KEY_FILE",
+      "inventory_scope": "node",
+      "status": "Managed consumer in source; no recorded runtime proof in this audit",
+      "scope": "node",
+      "boundary": "Actual target instance administrator and fresh exact-plan passkey/TOTP Apply; complete published projection. Second TLS private key (secret, sealed node data); initial file contents imported once. Both PQ files are set together and need the primary TLS pair.",
+      "managed_key": "HIKYO_NODE_OVERRIDES.nodes[<node-id>].HIKYO_TLS_PQ_KEY_PEM",
+      "activation": "live node graph/listener/pool replacement",
+      "consumer_paths": [
+        "internal/config/managed_node.go:SeedNodeValues/ApplyManagedOwnerAndNodeValues",
+        "internal/app/owner_runtime.go:Prepare/Activate"
+      ],
+      "config_field": "TLSPQKeyPEM",
+      "family": "node"
+    },
+    {
+      "input": "HIKYO_TLS_PROFILE",
+      "inventory_scope": "owner",
+      "status": "Managed consumer in source; no recorded runtime proof in this audit",
+      "scope": "owner",
+      "boundary": "Actual target instance administrator and fresh exact-plan passkey/TOTP Apply; complete published projection. Accepts compat or strict; strict requires a TLS certificate pair. After adoption the environment value is ignored with a warning.",
+      "managed_key": "HIKYO_TLS_PROFILE",
+      "activation": "live application graph and listener replacement",
+      "consumer_paths": [
+        "internal/config/managed_owner.go:ManagedOwnerValues/ApplyManagedOwnerValues",
+        "internal/app/owner_runtime.go:Prepare/Activate",
+        "internal/app/generation.go:newManagedCertificate",
+        "internal/app/runtime_listener.go"
+      ],
+      "config_field": "TLSProfile",
+      "family": "owner"
     },
     {
       "input": "HIKYO_TRUSTED_PROXY_CIDRS",
@@ -856,6 +1227,53 @@
       "family": "upgrade-custody"
     },
     {
+      "input": "HIKYO_UPGRADE_REVOCATION_CHECK",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Operator-owned upgrade revocation policy, inherited by processes launched for this installation. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:UpgradePolicyVariables",
+        "internal/app/security_native_driver.go",
+        "internal/bridgerevocation/bridgerevocation.go"
+      ],
+      "config_field": "Upgrade.RevocationCheck",
+      "family": "external"
+    },
+    {
+      "input": "HIKYO_UPGRADE_REVOCATION_URL",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Operator-owned revocation list location, inherited together with the revocation check setting. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:UpgradePolicyVariables",
+        "internal/app/security_native_driver.go",
+        "internal/bridgerevocation/bridgerevocation.go"
+      ],
+      "config_field": "Upgrade.RevocationURL",
+      "family": "external"
+    },
+    {
+      "input": "HIKYO_UPGRADE_SCRATCH_POSTGRES_DSN",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Secret DSN of a separate empty PostgreSQL database for unattended upgrades; it must differ from the live database. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:validateUnattendedConfig",
+        "internal/app/unattended_scratch.go"
+      ],
+      "config_field": "Upgrade.ScratchPostgresDSN",
+      "family": "external"
+    },
+    {
       "input": "HIKYO_UPGRADE_STATE_DIR",
       "inventory_scope": "node",
       "status": "Implemented; package checks passed",
@@ -890,6 +1308,22 @@
       ],
       "config_field": "Upgrade.target_manifest_sha256",
       "family": "upgrade-custody"
+    },
+    {
+      "input": "HIKYO_UPGRADE_UNATTENDED",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Operator opt-in to noninteractive upgrades before serving; --upgrade-unattended takes precedence. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/app/unattended_upgrade.go",
+        "internal/app/unattended_operator.go",
+        "internal/app/root_custody.go"
+      ],
+      "config_field": "Upgrade.Unattended",
+      "family": "external"
     }
   ],
   "topology_patch_sha256": "2b6ec9c6ba98dbf9bd83b550762d5c319d4bb9312c2b7f2815cfc77d3a0b25b4"

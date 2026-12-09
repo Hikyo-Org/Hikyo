@@ -40,12 +40,19 @@ EOF
 
 expect_plan 'docs-only' '["docs"]' \
 	'docs/site/src/content/docs/docs/getting-started.mdx' 'README.md'
+for report_input in index.html build.mjs server-variable-coverage.json report-data.json; do
+	expect_plan "self-config $report_input" '["docs","generated"]' \
+		"docs/reports/self-configuration/$report_input"
+done
+for report_source in internal/config/variables.go scripts/self-config-inventory/main.go; do
+	expect_selected "self-config source $report_source" generated "$report_source"
+done
 expect_plan 'web-only' '["release-snapshot","web","web-go"]' 'web/src/routes/Values.tsx'
 expect_plan 'core' \
 	'["client","floor-bench","fuzz","generated","headline-guarantee","race","release-snapshot","test","web-go"]' \
 	'internal/service/values.go'
 expect_plan 'API' \
-	'["client","compose-demo","freeze-guard","generated","headline-guarantee","release-snapshot","test","web-go"]' \
+	'["client","compose-demo","freeze-guard","generated","headline-guarantee","release-snapshot","supply-chain-checks","test","web-go"]' \
 	'api/openapi.yaml'
 # The desktop module is built only by nightly-desktop.yml (owner decision 2026-11-25):
 # neither it nor the root packages it imports select any ci.yml job of their own.
@@ -75,7 +82,7 @@ expect_plan 'main CI gate' \
 for docs_script in \
 	'scripts/ci/check-docs-live.sh' \
 	'scripts/ci/check-docs-pwa.sh'; do
-	expect_plan "$docs_script" '["docs","lint"]' "$docs_script"
+	expect_plan "$docs_script" '["docs","lint","supply-chain-checks"]' "$docs_script"
 done
 
 all_actual=$("$classifier" --all)
@@ -118,6 +125,7 @@ for dependency_or_config in \
 	'docs/adr/scim-provisioning.md' \
 	'docs/adr/secret-scanning.md' \
 	'docs/release/acceptance-1.0.md' \
+	'docs/reports/self-configuration/variable-inventory.json' \
 	'go.sum' \
 	'web/pnpm-lock.yaml' \
 	'web/pnpm-workspace.yaml' \
@@ -153,17 +161,32 @@ done
 expect_plan 'generated CRD' \
 	'["floor-bench","generated","k8s-e2e","lint","release-snapshot","supply-chain-checks"]' \
 	'chart/hikyo/crds/hikyo.dev_hikyosecrets.yaml'
-expect_plan 'k8s e2e runner' '["k8s-e2e","lint"]' 'scripts/ci/k8s-e2e.sh'
-expect_plan 'chart kind runner' '["k8s-e2e","lint"]' 'scripts/ci/chart-kind.sh'
+expect_plan 'k8s e2e runner' '["k8s-e2e","lint","supply-chain-checks"]' 'scripts/ci/k8s-e2e.sh'
+expect_plan 'chart kind runner' '["k8s-e2e","lint","supply-chain-checks"]' 'scripts/ci/chart-kind.sh'
+expect_plan 'derate data the floor fixture reads' '["docs","floor-bench","supply-chain-checks"]' 'docs/release/measurements/derate.json'
+expect_plan 'API parity registry the parity fixture reads' \
+	'["client","compose-demo","freeze-guard","generated","headline-guarantee","release-snapshot","supply-chain-checks","test","web-go"]' \
+	'api/parity.yaml'
+expect_plan 'runbook the unattended chart fixture reads (docs fast path ends)' '["docs","supply-chain-checks"]' 'docs/operations/security-maintenance.md'
+expect_plan 'desktop plist the app build fixture reads' '["supply-chain-checks"]' 'desktop/build/darwin/Info.plist'
+expect_plan 'desktop entitlements the app build fixture reads' '["supply-chain-checks"]' 'desktop/build/darwin/entitlements.plist'
+expect_plan 'web e2e instance fixture the artifact-reuse fixture reads' '["release-snapshot","supply-chain-checks","web","web-go"]' 'web/e2e/fixtures/instance.ts'
+expect_plan 'web e2e mail fixture the artifact-reuse fixture reads' '["release-snapshot","supply-chain-checks","web","web-go"]' 'web/e2e/fixtures/mail.ts'
+expect_plan 'API freeze fixture base the freeze script reads' \
+	'["client","compose-demo","freeze-guard","generated","headline-guarantee","release-snapshot","supply-chain-checks","test","web-go"]' \
+	'api/testdata/freeze/delete-deprecated-endpoint-fails/base.yaml'
+expect_plan 'API freeze fixture revision the freeze script reads' \
+	'["client","compose-demo","freeze-guard","generated","headline-guarantee","release-snapshot","supply-chain-checks","test","web-go"]' \
+	'api/testdata/freeze/delete-deprecated-endpoint-fails/revised.yaml'
 expect_plan 'Flux template' '["k8s-e2e","lint","supply-chain-checks"]' 'install/gitops/flux.yaml'
 expect_plan 'Argo CD template' '["k8s-e2e","lint","supply-chain-checks"]' 'install/gitops/argo-cd.yaml'
 expect_plan 'GitOps trust generator' '["k8s-e2e","lint","supply-chain-checks"]' 'scripts/deploy/render_gitops.py'
 expect_plan 'GitOps controller qualification' '["k8s-e2e","lint","supply-chain-checks"]' 'scripts/ci/check_gitops_kind.py'
-expect_plan 'chart strict TLS probe' '["k8s-e2e","lint"]' 'scripts/ci/hybridget/main.go'
-expect_plan 'chart network policy runner' '["k8s-e2e","lint"]' 'scripts/ci/chart-network-policy.sh'
-expect_plan 'chart synthetic network destination' '["k8s-e2e","lint"]' 'scripts/ci/networkpolicyfixture/main.go'
-expect_plan 'chart functional cleanup fixture' '["k8s-e2e","lint"]' 'internal/isolation/network_policy_cleanup_test.go'
-expect_plan 'chart production trust fixture' '["k8s-e2e","lint"]' 'scripts/ci/chartfixture/fixture_test.go'
+expect_plan 'chart strict TLS probe' '["k8s-e2e","lint","supply-chain-checks"]' 'scripts/ci/hybridget/main.go'
+expect_plan 'chart network policy runner' '["k8s-e2e","lint","supply-chain-checks"]' 'scripts/ci/chart-network-policy.sh'
+expect_plan 'chart synthetic network destination' '["k8s-e2e","lint","supply-chain-checks"]' 'scripts/ci/networkpolicyfixture/main.go'
+expect_plan 'chart functional cleanup fixture' '["k8s-e2e","lint","supply-chain-checks"]' 'internal/isolation/network_policy_cleanup_test.go'
+expect_plan 'chart production trust fixture' '["k8s-e2e","lint","supply-chain-checks"]' 'scripts/ci/chartfixture/fixture_test.go'
 expect_plan 'root-key staging runtime' \
 	'["client","floor-bench","fuzz","generated","headline-guarantee","k8s-e2e","race","release-snapshot","test","web-go"]' \
 	'internal/crypto/rootkey_stage.go'
