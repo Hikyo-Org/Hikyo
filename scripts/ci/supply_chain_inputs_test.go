@@ -374,6 +374,7 @@ func (r supplyChainRepo) resolve(token, from string) (string, bool) {
 	for strings.HasPrefix(root, "./") || strings.HasPrefix(root, "../") {
 		root = strings.TrimPrefix(strings.TrimPrefix(root, "./"), "../")
 	}
+	root = strings.TrimRight(root, "/") // `web/` names the directory `web`
 	candidates = append(candidates, root)
 	for _, c := range candidates {
 		if _, ok := r.files[c]; ok {

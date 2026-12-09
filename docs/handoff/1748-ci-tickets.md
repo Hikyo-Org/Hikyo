@@ -76,11 +76,18 @@ hand once it lands: `dev-close-issues.yml` runs on `pull_request_target`, which 
   `grep -r` and `rg` count as bare-directory readers; `supplyChainGoUnresolved` is keyed per
   literal. Failing closed on a dynamic reader-helper argument flags about 750 sites, so
   that limit stays documented (`shortcut:` in `supply_chain_goexec_test.go`).
+- Targeted re-check of that round: three spellings still passed and are closed with
+  mutation tests: `$checker ""` and `"${checker}" ""`; `FOO=1 ./x.sh`, a run closing a
+  subshell (`./x.sh)` outside a case arm) and `printf ... | sh`; `find web/`, `ls web/` and
+  `CDPATH= cd web`. The signature fixture may copy only single tracked files.
 
 ## Not done
 
 - Record the hosted job's actual file reads once (`strace -f -e trace=openat,execve`) and diff
   them against the list, to ground the static derivation.
+- Reads the static derivation does not see (noted by the targeted re-check, not fixed): a
+  variable copied from another (`b=$a; $b`), a hook run through `core.hooksPath`, and
+  `git diff -- <dir>` reading the working tree.
 - #1738 (remaining, owner-widened 2026-12-08): the full priced model, pagination of
   the gated lanes, and the measured main figure.
 - #1718: fixed by #1579; close once a seeded `go-feedback-v2` entry appears.

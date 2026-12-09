@@ -20,8 +20,13 @@ var (
 	supplyChainExpectPlan = regexp.MustCompile(`^expect_plan(?:\s+'[^']*')+\s*$`)
 	// for x in 'a' 'b'; do: a word list of single-quoted data (the continuation lines are joined).
 	supplyChainForList = regexp.MustCompile(`^for\s+\w+\s+in(?:\s+'[^']*')+\s*;\s*do$`)
-	// name=value on its own: the variable now stands for the path, and its uses are mentions too.
-	supplyChainAlias     = regexp.MustCompile(`^\s*(?:(?:local|export|readonly)\s+)?([A-Za-z_]\w*)=`)
+	// name=value on its own: the variable now stands for the path, and its uses are mentions too. A
+	// command after the value (`FOO=1 ./x.sh`) makes the line a run, not an assignment.
+	supplyChainAlias = regexp.MustCompile(`^\s*(?:(?:local|export|readonly)\s+)?([A-Za-z_]\w*)=(?:"[^"]*"|'[^']*'|[^\s"';&|]+)*\s*$`)
+	// A case pattern stands right after `case ... in` or after an arm ends (`;;`, `;&`, `;;&`).
+	supplyChainArmOpener = regexp.MustCompile(`(?:^case\b.*\bin|;;&?|;&)$`)
+	// An echo or printf whose output a shell runs: its quoted text is a command, not a message.
+	supplyChainPipedRun  = regexp.MustCompile(`\|\s*(?:(?:env|exec|command|sudo)\s+)*(?:sh|bash|zsh|dash|ksh|eval|source|xargs|parallel|\.)(?:\s|$)`)
 	supplyChainLeadWords = regexp.MustCompile(`^(?:(?:if|elif|while|until|then|do|else|!)\s+|[({]\s*)+`)
 )
 
@@ -106,7 +111,9 @@ func supplyChainTextMention(line, name string) string {
 				reason = "a quoted expectation about the file's text"
 			case word == "grep" || word == "egrep" || word == "fgrep":
 				reason = "a grep pattern or operand: the file is read as text"
-			case word == "echo" || word == "printf":
+			case (word == "echo" || word == "printf") && !supplyChainPipedRun.MatchString(line) &&
+				!strings.HasSuffix(line[:seg[0]], "$(") && !strings.HasSuffix(line[:seg[0]], "`"):
+				// Output piped into a shell or substituted into a command line may be run.
 				for _, q := range supplyChainQuoted.FindAllStringIndex(body, -1) {
 					a, b := bodyStart+q[0], bodyStart+q[1]
 					if off >= a && off < b {
@@ -121,6 +128,18 @@ func supplyChainTextMention(line, name string) string {
 		why = reason
 	}
 	return why
+}
+
+// supplyChainArmPositions marks the lines where a case pattern may stand. A pattern-shaped line
+// anywhere else (`./x.sh)` closing a subshell) is a command.
+func supplyChainArmPositions(lines []string) []bool {
+	out, open := make([]bool, len(lines)), false
+	for i, l := range lines {
+		if t := strings.TrimSpace(l); t != "" {
+			out[i], open = open, supplyChainArmOpener.MatchString(t)
+		}
+	}
+	return out
 }
 
 // supplyChainRunScan is every place the job may run the script whose name is name, and how many
@@ -155,22 +174,26 @@ func supplyChainRunMentions(r supplyChainRepo, runs map[string]string, d supplyC
 			seen[f] = true
 			lines := strings.Split(strings.ReplaceAll(withoutCommentLines(f, r.files[f]), "\\\n", " "), "\n")
 			var aliases []string
-			for _, l := range lines {
+			arms := supplyChainArmPositions(lines)
+			mayRun := func(i int, l, n string) bool {
+				return supplyChainTextMention(l, n) == "" || (supplyChainCaseLine.MatchString(strings.TrimSpace(l)) && !arms[i])
+			}
+			for i, l := range lines {
 				if !strings.Contains(l, name) {
 					continue
 				}
 				scan.named++
 				if m := supplyChainAlias.FindStringSubmatch(l); m != nil && len(supplyChainSegments(l)) == 1 {
 					aliases = append(aliases, m[1]) // the assignment runs nothing; its uses are judged below
-				} else if supplyChainTextMention(l, name) == "" {
+				} else if mayRun(i, l, name) {
 					scan.runs = append(scan.runs, fmt.Sprintf("%s may run it: %s", f, strings.TrimSpace(l)))
 				}
 			}
 			// A variable assigned the path stands for it: each of its uses is a mention as well.
 			for _, alias := range aliases {
-				for _, l := range lines {
+				for i, l := range lines {
 					for _, ref := range []string{"$" + alias, "${" + alias + "}"} {
-						if strings.Contains(l, ref) && supplyChainTextMention(l, ref) == "" && !supplyChainAlias.MatchString(l) {
+						if strings.Contains(l, ref) && mayRun(i, l, ref) && !supplyChainAlias.MatchString(l) {
 							scan.runs = append(scan.runs, fmt.Sprintf("%s may run it through $%s: %s", f, alias, strings.TrimSpace(l)))
 						}
 					}

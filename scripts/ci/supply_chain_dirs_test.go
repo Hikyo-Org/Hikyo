@@ -150,7 +150,7 @@ type supplyChainDirNames struct {
 // supplyChainBareReader matches the commands whose operand is read as a tree. A bare word (`web`,
 // `docs`, `release`) is also prose, a variable name or a subcommand (`gh api`), so it names a
 // directory only as the operand of one of these.
-var supplyChainBareReader = regexp.MustCompile(`(?:^|[;&|(` + "`" + `{]\s*|\b(?:then|do|else)\s+)(?:find|ls|cp|tar|rsync|tree|du|cat|diff|rg|cd|pushd|git\s+archive|grep\s+(?:-\S*\s+)*?-\S*[rR]\S*)\b[^|;&]*$` +
+var supplyChainBareReader = regexp.MustCompile(`(?:^|[;&|(` + "`" + `{]\s*|\b(?:then|do|else)\s+)(?:[A-Za-z_]\w*=\S*\s+)*(?:find|ls|cp|tar|rsync|tree|du|cat|diff|rg|cd|pushd|git\s+archive|grep\s+(?:-\S*\s+)*?-\S*[rR]\S*)\b[^|;&]*$` +
 	// A directory handed to a package manager or git as its working directory.
 	`|(?:--dir|--prefix|--cwd|-C)(?:=|\s+)["']?$`)
 
@@ -309,6 +309,8 @@ var supplyChainDirNamedNotRead = map[string]map[string]supplyChainDirExemption{
 		"scripts/ci": {dirPathspec, "pathspec of the evidence patch the kind job records", ""},
 	},
 	"scripts/ci/go-affected-packages.sh": {
+		"docs/release/measurements":      {dirDataTable, "a changed-path prefix to package table matched against changed paths", ""},
+		"internal/store/queries":         {dirDataTable, "a changed-path prefix to package table matched against changed paths", ""},
 		"internal/bench":                 {dirDataTable, "a changed-path prefix to package table matched against changed paths", ""},
 		"internal/isolation":             {dirDataTable, "a changed-path prefix to package table matched against changed paths", ""},
 		"internal/operator/api/v1alpha1": {dirDataTable, "a changed-path prefix to package table matched against changed paths", ""},
@@ -370,6 +372,9 @@ func supplyChainDirExemptionError(script, dir string, ex supplyChainDirExemption
 			return fmt.Errorf("%s no longer builds its repository from .githooks scripts/ci scripts/git alone", ex.with)
 		}
 		for _, line := range strings.Split(withoutCommentLines(ex.with, fixture), "\n") {
+			if err := supplyChainFixtureCopyErr(r, ex.with, line); err != nil {
+				return err
+			}
 			for _, name := range append([]string{dir, "web", "clients/ts"}, names...) {
 				if regexp.MustCompile(`(?:^|[\s"'/=])` + regexp.QuoteMeta(name) + `(?:/|[\s"']|$)`).MatchString(line) {
 					return fmt.Errorf("%s names %s, so its repository may hold it: %s", ex.with, name, strings.TrimSpace(line))
@@ -439,6 +444,29 @@ func supplyChainDirExemptionError(script, dir string, ex supplyChainDirExemption
 		}
 	default:
 		return fmt.Errorf("unknown exemption kind %q for %s %s", ex.kind, script, dir)
+	}
+	return nil
+}
+
+// supplyChainFixtureCopy is the one way the signature fixture may fill its repository: a cp of one
+// file named relative to the fixture.
+var (
+	supplyChainFixtureCopy = regexp.MustCompile(`^cp "\$\(dirname "\$0"\)/([^"$]+)" "\$repo/[^"$]*"$`)
+	supplyChainTreeCopy    = regexp.MustCompile(`(?:^|[\s;&|(])(?:cp|rsync|tar|ln|ditto|install|git\s+(?:clone|worktree|archive|checkout|restore))(?:\s|$)`)
+)
+
+// supplyChainFixtureCopyErr fails a fixture line that may copy a tree (`cp -R "$(dirname "$0")/../.."`
+// names neither web nor clients/ts but copies both) or a file that is not tracked.
+func supplyChainFixtureCopyErr(r supplyChainRepo, fixture, line string) error {
+	line = strings.TrimSpace(line)
+	if m := supplyChainFixtureCopy.FindStringSubmatch(line); m != nil {
+		if _, ok := r.files[path.Join(path.Dir(fixture), m[1])]; ok {
+			return nil
+		}
+		return fmt.Errorf("%s copies %s, which is not one tracked file: %s", fixture, m[1], line)
+	}
+	if supplyChainTreeCopy.MatchString(line) {
+		return fmt.Errorf("%s copies files in a form other than one tracked file, so its repository may hold a tree: %s", fixture, line)
 	}
 	return nil
 }

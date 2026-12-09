@@ -180,14 +180,17 @@ func TestSupplyChainNamedNotReadIsCurrent(t *testing.T) {
 	}
 }
 
-// supplyChainParityCallErrors returns how many `"$checker"` calls the parity fixture makes and the
+// supplyChainCheckerRef is a reference to $checker: bare, braced, quoted or not.
+var supplyChainCheckerRef = regexp.MustCompile(`"?\$(?:checker\b|\{checker\})"?`)
+
+// supplyChainParityCallErrors returns how many $checker calls (any spelling) the parity fixture makes and the
 // calls that pass no registry of their own: none, or an empty one (`${1:-...}` treats an empty
 // argument as unset, so `"$checker" ""` reads the real api/parity.yaml).
 func supplyChainParityCallErrors(lines []string) (calls int, bad []string) {
 	for _, l := range lines {
-		if i := strings.Index(l, `"$checker"`); i >= 0 && !strings.HasPrefix(strings.TrimSpace(l), "checker=") {
+		if loc := supplyChainCheckerRef.FindStringIndex(l); loc != nil && !strings.HasPrefix(strings.TrimSpace(l), "checker=") {
 			calls++
-			if rest := l[i+len(`"$checker"`):]; !strings.HasPrefix(rest, ` "`) || regexp.MustCompile(`^ (?:""|'')(?:\s|$)`).MatchString(rest) {
+			if rest := l[loc[1]:]; !strings.HasPrefix(rest, ` "`) || regexp.MustCompile(`^ (?:""|'')(?:\s|$)`).MatchString(rest) {
 				bad = append(bad, strings.TrimSpace(l))
 			}
 		}
@@ -1023,7 +1026,7 @@ func TestSupplyChainParityCallGuardRejectsAnEmptyRegistry(t *testing.T) {
 	if _, bad := supplyChainParityCallErrors(real); len(bad) != 0 {
 		t.Fatalf("the real fixture must pass: %v", bad)
 	}
-	for _, call := range []string{`"$checker" ""`, `"$checker" ''`, `"$checker"`, `"$checker" "" extra`, `"$checker" $registry`} {
+	for _, call := range []string{`"$checker" ""`, `"$checker" ''`, `"$checker"`, `"$checker" "" extra`, `"$checker" $registry`, `$checker ""`, `"${checker}" ""`, `${checker} ''`, `$checker`} {
 		if _, bad := supplyChainParityCallErrors(append(append([]string(nil), real...), call)); len(bad) != 1 {
 			t.Errorf("a call %s reaching the real registry was accepted: %v", call, bad)
 		}
@@ -1122,14 +1125,18 @@ func TestSupplyChainRunScanFindsWrappedAndGoRuns(t *testing.T) {
 	}
 	const probeHead = "\nscript_dir=$(dirname -- \"$0\")\n"
 	shell := map[string]string{
-		"timeout":        probeHead + "timeout 600 \"$script_dir/build-spa.sh\"\n",
-		"nohup":          probeHead + "nohup \"$script_dir/build-spa.sh\" &\n",
-		"stdbuf":         probeHead + "stdbuf -oL \"$script_dir/build-spa.sh\"\n",
-		"flock":          probeHead + "flock /tmp/x \"$script_dir/build-spa.sh\"\n",
-		"shell function": "\nrun() { \"$@\"; }\nrun ./scripts/ci/build-spa.sh\n",
-		"after a grep":   "\ngrep -q x f && ./scripts/ci/build-spa.sh\n",
-		"after an echo":  "\necho \"building\"; ./scripts/ci/build-spa.sh\n",
-		"alias":          "\nspa=./scripts/ci/build-spa.sh\n\"$spa\"\n",
+		"timeout":          probeHead + "timeout 600 \"$script_dir/build-spa.sh\"\n",
+		"nohup":            probeHead + "nohup \"$script_dir/build-spa.sh\" &\n",
+		"stdbuf":           probeHead + "stdbuf -oL \"$script_dir/build-spa.sh\"\n",
+		"flock":            probeHead + "flock /tmp/x \"$script_dir/build-spa.sh\"\n",
+		"shell function":   "\nrun() { \"$@\"; }\nrun ./scripts/ci/build-spa.sh\n",
+		"after a grep":     "\ngrep -q x f && ./scripts/ci/build-spa.sh\n",
+		"after an echo":    "\necho \"building\"; ./scripts/ci/build-spa.sh\n",
+		"alias":            "\nspa=./scripts/ci/build-spa.sh\n\"$spa\"\n",
+		"env prefix":       "\nFOO=1 ./scripts/ci/build-spa.sh\n",
+		"subshell close":   "\n(cd web &&\n./scripts/ci/build-spa.sh)\n",
+		"printf to sh":     "\nprintf '%s\\n' \"./scripts/ci/build-spa.sh\" | sh\n",
+		"echo substituted": "\n\"$(echo ./scripts/ci/build-spa.sh)\"\n",
 	}
 	for name, probe := range shell {
 		t.Run("shell "+name, func(t *testing.T) {
@@ -1231,6 +1238,9 @@ func TestSupplyChainHookExemptionsRestOnTheSignatureFixture(t *testing.T) {
 		"the fixture creates web":         {supplyChainWithAppended(repo, map[string]string{fixture: "\nmkdir -p \"$repo/web\"\n"}), runs},
 		"the fixture creates clients/ts":  {supplyChainWithAppended(repo, map[string]string{fixture: "\nmkdir -p \"$repo/clients/ts\"\n"}), runs},
 		"the fixture copies the suite":    {supplyChainWithAppended(repo, map[string]string{fixture: "\ncp \"$(dirname \"$0\")/storybook-suite.sh\" \"$repo/scripts/ci/\"\n"}), runs},
+		"the fixture copies the tree":     {supplyChainWithAppended(repo, map[string]string{fixture: "\ncp -R \"$(dirname \"$0\")/../..\" \"$repo/src\"\n"}), runs},
+		"the fixture rsyncs the tree":     {supplyChainWithAppended(repo, map[string]string{fixture: "\nrsync -a \"$(dirname \"$0\")/../../\" \"$repo/\"\n"}), runs},
+		"the fixture copies a directory":  {supplyChainWithAppended(repo, map[string]string{fixture: "\ncp \"$(dirname \"$0\")/../../web\" \"$repo/\"\n"}), runs},
 		"a step runs the hook":            {repo, withStep("./.githooks/pre-push")},
 		"a derived script runs the hook":  {supplyChainWithAppended(repo, map[string]string{"scripts/ci/check-chart.sh": "\ntimeout 60 \"$repo_root/.githooks/pre-push\"\n"}), runs},
 		"a derived script runs the suite": {supplyChainWithAppended(repo, map[string]string{"scripts/ci/check-chart.sh": "\nnohup scripts/ci/storybook-suite.sh &\n"}), runs},
@@ -1263,6 +1273,10 @@ func TestSupplyChainBareDirectoryOperands(t *testing.T) {
 		{`git -C web status`, "web"},
 		{`rg TODO web`, "web"},
 		{`cd clients; pnpm install`, "clients"},
+		{`find web/ -type f -exec cat {} +`, "web"},
+		{`ls web/`, "web"},
+		{`CDPATH= cd web && pnpm install`, "web"},
+		{`GIT_DIR=x git -C web status`, "web"},
 	} {
 		names, err := repo.dirNames("tools/run.sh", tc.line+"\n")
 		if err != nil {

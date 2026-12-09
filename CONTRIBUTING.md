@@ -361,7 +361,8 @@ separate `ci-feedback` job that dev admission requires. Dated exception to the
 four-minute deadline (2026-11-26, #1587): that job is slower, with its duration
 pending measurement, and the exact inputs select about 45% of dev merges (171 of
 382) and 58% of main merges (130 of 226) over the 60 days to 2026-11-26. The
-owner accepted only these rates, on 2026-11-26. Later measurements are lower:
+owner accepted only these rates, on 2026-11-26. Later measurements, in a different
+window, put dev below the accepted rate and main above it:
 after #1744, #1608 and the derivation of the data files the selected Go tests
 read, the inputs select 44.1% of dev merges (192 of 435) and 59.1% of main merges
 (152 of 257) in the window defined in `docs/development/ci.md` (first-parent
