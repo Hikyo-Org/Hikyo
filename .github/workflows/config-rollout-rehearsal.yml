@@ -1,0 +1,116 @@
+name: config-rollout-rehearsal
+# The release gate matches this title: scripts/release/require-config-rollout-rehearsal.sh.
+run-name: config-rollout rehearsal ${{ inputs.revision || 'dev' }}
+
+# The only live enrollment, reload and rollout on Kubernetes (#1669). Nightly it
+# rehearses the dev head; before a release it is dispatched from main for the
+# exact release commit. Signing material is the chartfixture's ephemeral test
+# keys: no secrets participate.
+on:
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full commit SHA to rehearse
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: config-rollout-rehearsal-${{ inputs.revision || 'dev' }}
+  cancel-in-progress: false
+
+env:
+  GOFLAGS: -mod=readonly
+
+jobs:
+  rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Require a full commit SHA for a dispatched rehearsal
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: '[[ $REVISION =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.revision || 'dev' }}
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Install Corepack and enable pnpm
+        run: ./scripts/ci/install-corepack.sh
+      - name: Restore pinned kind
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/hikyo-pinned-tools/kind-linux-amd64
+          key: pinned-tool-v1-${{ runner.os }}-kind-linux-amd64-${{ hashFiles('scripts/ci/pinned-tools/kind-linux-amd64.pin') }}
+      - name: Restore pinned Helm archive
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/hikyo-pinned-tools/helm-linux-amd64
+          key: pinned-tool-v1-${{ runner.os }}-helm-linux-amd64-${{ hashFiles('scripts/ci/pinned-tools/helm-linux-amd64.pin') }}
+      - name: Install kind and Helm (pinned archives)
+        run: |
+          binary="$RUNNER_TEMP/kind"
+          ./scripts/ci/fetch-pinned-tool.sh kind-linux-amd64 "$binary"
+          chmod +x "$binary"
+          sudo install "$binary" /usr/local/bin/kind
+          helm_dir="$RUNNER_TEMP/helm"
+          mkdir -p "$helm_dir"
+          ./scripts/ci/fetch-pinned-tool.sh helm-linux-amd64 "$RUNNER_TEMP/helm.tar.gz"
+          tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C "$helm_dir" --strip-components=1
+          echo "$helm_dir" >>"$GITHUB_PATH"
+      - name: Build the signed candidate
+        run: |
+          set -euo pipefail
+          bash scripts/ci/build-spa.sh
+          fixture="$RUNNER_TEMP/candidate"
+          HIKYO_CHART_FIXTURE_OUTPUT="$fixture" \
+            HIKYO_CHART_FIXTURE_COMMIT="$(git rev-parse HEAD)" \
+            go test -p 2 ./scripts/ci/chartfixture -run '^TestWriteChartFixture$' -count=1
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
+            go build -p 2 -tags ui -trimpath -ldflags "$(cat "$fixture/ldflags")" \
+            -o "$fixture/hikyo" ./cmd/hikyo
+      - name: Create the disposable kind cluster
+        run: |
+          kind create cluster --name config-rollout --wait 180s \
+            --image kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
+      - name: Run the rehearsal
+        run: |
+          mkdir "$RUNNER_TEMP/rehearsal"
+          TMPDIR="$RUNNER_TEMP/rehearsal" python3 scripts/ci/check-config-rollout-kind.py \
+            --context kind-config-rollout \
+            --binary "$RUNNER_TEMP/candidate/hikyo" --public-dir "$RUNNER_TEMP/candidate/public"
+      # A revision whose harness enrolls only Ed25519 passes the rehearsal in the
+      # compatibility profile. That must not count as strict evidence.
+      - name: Require that the rehearsal enrolled the strict authority
+        run: |
+          set -euo pipefail
+          values=("$RUNNER_TEMP"/rehearsal/hikyo-rollout-kind-*/values.json)
+          jq -e '.rollout.authority | .compat == false and (.keyIDs | length) == 2' "${values[0]}" >/dev/null || {
+            echo '::error::This revision did not enroll the strict Ed25519 and ML-DSA-65 authority.'
+            exit 1
+          }
+      # Only evidence.json: the rest of the work directory holds live test
+      # passwords, TOTP seeds and private keys.
+      - name: Upload the rehearsal evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: config-rollout-evidence-${{ inputs.revision || 'dev' }}
+          path: ${{ runner.temp }}/rehearsal/hikyo-rollout-kind-*/evidence.json
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Delete the kind cluster
+        if: always()
+        run: kind delete cluster --name config-rollout

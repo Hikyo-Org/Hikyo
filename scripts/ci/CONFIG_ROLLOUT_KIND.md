@@ -12,6 +12,15 @@ kind ownership, and checks the candidate Linux architecture. Every Kubernetes
 call names the context. It creates a random owned namespace, local registry and
 node-backed fixture volumes. It never creates or deletes the cluster.
 
+## Scheduled runs and the release gate
+
+`.github/workflows/config-rollout-rehearsal.yml` runs the baseline (not
+`--expanded`) procedure below nightly against the dev head, and on dispatch
+against one exact `revision`. It fails unless the revision's harness enrolled the
+strict Ed25519 and ML-DSA-65 authority, and uploads only `evidence.json`.
+`scripts/release/require-config-rollout-rehearsal.sh` blocks a stable release
+whose latest dispatched run for its commit is not green.
+
 ## Build the signed candidate
 
 Run from the repository root. Build the UI first with `bash scripts/ci/build-spa.sh`.
