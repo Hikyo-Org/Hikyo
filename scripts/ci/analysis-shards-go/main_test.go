@@ -394,3 +394,33 @@ func TestRacePlanDoesNotInflateTargetsBesideAbsentOnes(t *testing.T) {
 		t.Errorf("the present targets plan %.0fs, want their own 600s", total)
 	}
 }
+
+// A recalibration can drop every target of a split suite (each measured at a
+// second or less) while keeping the suite split. Its discovered targets then
+// keep the one-second fallback instead of dividing the package total by zero.
+func TestRacePlanKeepsTheFallbackWhenASplitSuiteHasNoWeights(t *testing.T) {
+	dir := t.TempDir()
+	source := "package split\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\nfunc TestB(t *testing.T) {}\n"
+	if err := os.WriteFile(filepath.Join(dir, "split_test.go"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const rel = "fixture/emptysplit"
+	racePackageSeconds[rel] = 800
+	raceTargetSeconds[rel] = map[string]float64{}
+	t.Cleanup(func() {
+		delete(racePackageSeconds, rel)
+		delete(raceTargetSeconds, rel)
+	})
+	pkg := packageInfo{ImportPath: "example/" + rel, Dir: dir, TestGoFiles: []string{"split_test.go"}, relativePath: rel}
+	shards, err := planRace([]packageInfo{pkg}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0.0
+	for _, shard := range shards {
+		total += shard.seconds[pkg.ImportPath]
+	}
+	if total != 2 {
+		t.Errorf("two unweighted targets plan %vs, want the 1 s fallback each", total)
+	}
+}

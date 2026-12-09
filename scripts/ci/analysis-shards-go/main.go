@@ -361,8 +361,10 @@ func planRace(packages []packageInfo, shardCount int) ([]raceShard, error) {
 		for _, seconds := range weights {
 			measured += seconds
 		}
+		// With no weights left (every target measured at a second or less),
+		// the discovered targets keep the one-second fallback.
 		scale := 1.0
-		if total, ok := racePackageSeconds[pkg.relativePath]; ok {
+		if total, ok := racePackageSeconds[pkg.relativePath]; ok && measured > 0 {
 			scale = total / measured
 		}
 		for _, test := range tests {
@@ -576,6 +578,9 @@ func parseRaceInvocation(file, module string) (raceInvocation, error) {
 	lines = lines[:len(lines)-1]
 	invocation := raceInvocation{file: file, targets: map[string]float64{}}
 	started, paused := map[string]time.Time{}, map[string]bool{}
+	// A paused target waits for the sequential tests; that wait is not its
+	// work, so a cut-off target counts only the time it was running.
+	pausedAt, waited := map[string]time.Time{}, map[string]float64{}
 	importPath := ""
 	var first, last time.Time
 	for number, line := range lines {
@@ -611,6 +616,12 @@ func parseRaceInvocation(file, module string) (raceInvocation, error) {
 			started[event.Test] = event.Time
 		case event.Action == "pause":
 			paused[event.Test] = true
+			pausedAt[event.Test] = event.Time
+		case event.Action == "cont":
+			if at, ok := pausedAt[event.Test]; ok {
+				waited[event.Test] += event.Time.Sub(at).Seconds()
+				delete(pausedAt, event.Test)
+			}
 		case terminal:
 			invocation.targets[event.Test] = event.Elapsed
 			delete(started, event.Test)
@@ -632,7 +643,11 @@ func parseRaceInvocation(file, module string) (raceInvocation, error) {
 	// A target or package cut off by the job timeout ran at least until the
 	// stream's last event.
 	for name, at := range started {
-		invocation.targets[name] = last.Sub(at).Seconds()
+		seconds := last.Sub(at).Seconds() - waited[name]
+		if pause, ok := pausedAt[name]; ok {
+			seconds -= last.Sub(pause).Seconds()
+		}
+		invocation.targets[name] = seconds
 	}
 	if !invocation.finished {
 		invocation.packageSeconds = last.Sub(first).Seconds()

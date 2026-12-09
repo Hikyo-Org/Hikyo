@@ -390,3 +390,37 @@ func TestRaceWeightsAcceptsACompleteRunThatFailsOnlyTheTimingCheck(t *testing.T)
 		t.Fatalf("internal/fixtureonly weighs %v, want the observed 90", packages["internal/fixtureonly"])
 	}
 }
+
+// A paused parallel target waits for the sequential tests before it resumes;
+// that wait is not its work. Cut off while still paused, it ran for nothing;
+// cut off after resuming, only the time since cont counts (then quartered).
+func TestCheckRaceTimingsExcludesThePausedWaitOfACutOffTarget(t *testing.T) {
+	weighted := weightedAppTargets(t, 1)[0]
+	for name, tc := range map[string]struct {
+		stream string
+		want   string
+	}{
+		"still paused": {timingEvent(0, "run", "internal/app", "TestFixtureUntimedParallel", 0) +
+			timingEvent(0, "pause", "internal/app", "TestFixtureUntimedParallel", 0) +
+			timingEvent(0, "run", "internal/app", weighted, 0) +
+			timingEvent(500*time.Second, "pass", "internal/app", weighted, 500), ""},
+		"resumed": {timingEvent(0, "run", "internal/app", "TestFixtureUntimedParallel", 0) +
+			timingEvent(0, "pause", "internal/app", "TestFixtureUntimedParallel", 0) +
+			timingEvent(0, "run", "internal/app", weighted, 0) +
+			timingEvent(400*time.Second, "pass", "internal/app", weighted, 400) +
+			timingEvent(400*time.Second, "cont", "internal/app", "TestFixtureUntimedParallel", 0) +
+			timingEvent(700*time.Second, "output", "internal/app", "TestFixtureUntimedParallel", 0), "TestFixtureUntimedParallel 75s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTimings(t, dir, "invocation.a", tc.stream, 0, false)
+			_, err := checkTimings(dir)
+			if tc.want == "" && err != nil {
+				t.Fatalf("a target cut off while paused did no work, got %v", err)
+			}
+			if tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("a resumed cut-off target counts only its run since cont, want %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
