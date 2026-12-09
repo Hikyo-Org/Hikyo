@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
 // incidentItemServer serves n open items the way the server pages them: a full
@@ -36,7 +36,7 @@ func incidentItemServer(t *testing.T, n int) *Client {
 			out.NextAfter = &next
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(out)
+		_ = jsonwire.Encode(w, out)
 	}))
 	t.Cleanup(srv.Close)
 	return &Client{Entry: TrustEntry{Origin: srv.URL}, Bearer: "human-session", HTTP: srv.Client(), meta: &apigen.Meta{ApiRevision: api.Revision}, metaOrigin: srv.URL}
