@@ -212,9 +212,14 @@ manifests) left the list, which then had 248 entries and selected 34% (150 of
 435) and 48% (124 of 257). Deriving the data files that the selected Go tests
 read then replaced 15 named workflows with the `.github/workflows/` directory
 entry, because a selected test globs all 52, and added `web/playwright.config.ts`:
-the 235-entry list selects 36% of dev merges (157 of 435) and 53% of main merges
-(137 of 257). The owner has accepted only the earlier figures; the new ones are
-lower. The per-fixture table is in `docs/development/ci.md`; the trigger stays exact.
+the 235-entry list selected 36% of dev merges (157 of 435) and 53% of main merges
+(137 of 257). The re-review then found reads the derivation missed and the list now
+holds `web/e2e/flows/`, `scripts/ci/testdata/` and `scripts/ci/pr-gate/testdata/`
+(directory reads, an embed and testdata), plus `clients/ts/package.json` and
+`scripts/mcp-conformance/package.json` again (`install-corepack.sh` is run by
+`k8s-e2e.sh`): the 240-entry list selects 44% of dev merges (192 of 435) and 59% of
+main merges (152 of 257). The owner has accepted only the 45% and 58% figures; the
+later ones are measurements, not acceptances, and the main rate is above the accepted one. The per-fixture table is in `docs/development/ci.md`; the trigger stays exact.
 
 The four-minute feedback job plus the one-minute targeted publisher allowance
 bounds controlled execution, not all GitHub elapsed time. Runner queues, API

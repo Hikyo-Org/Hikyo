@@ -363,10 +363,12 @@ pending measurement, and the exact inputs select about 45% of dev merges (171 of
 382) and 58% of main merges (130 of 226) over the 60 days to 2026-11-26. The
 owner accepted only these rates, on 2026-11-26. Later measurements are lower:
 after #1744, #1608 and the derivation of the data files the selected Go tests
-read, the inputs select 36% of dev merges (157 of 435) and 53% of main merges
-(137 of 257) over the 60 days to 2026-12-09, in the window defined in
-`docs/development/ci.md` (34% and 48% before every workflow became an
-input). #1608 narrowed the fixtures to read fewer files, measured per fixture in `docs/development/ci.md`,
+read, the inputs select 44% of dev merges (192 of 435) and 59% of main merges
+(152 of 257) in the window defined in `docs/development/ci.md` (first-parent
+commits from 2026-10-10 through 2026-12-09 inclusive). That is after the
+derivation also took in the directories, embedded files and `testdata` those
+tests read and the corepack reads (36% and 53% before; 34% and 48% before every
+workflow became an input). These later figures are measurements, not acceptances. #1608 narrowed the fixtures to read fewer files, measured per fixture in `docs/development/ci.md`,
 and the trigger stays exact.
 This feedback does not authorize merge or replace any full-suite coverage.
 

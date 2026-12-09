@@ -50,11 +50,17 @@ hand once it lands: `dev-close-issues.yml` runs on `pull_request_target`, which 
   classifier.
 - #1608: five paths fixtures only name stop triggering them. Each exemption is tied
   to a checked fact (`TestSupplyChainExemptionsHoldStructurally`).
-- Trigger rates, one window (first-parent commits 2026-10-10 to 2026-12-09, dev 435,
+- Re-review fixes (#1744, #1608, #1735): the derivation now reads directory literals,
+  `//go:embed` patterns, package `testdata/`, const paths, helpers of any depth, methods,
+  `Sprintf` formats, `ioutil` and `template.ParseFiles`, and an unresolved path in a read
+  must be declared (`supplyChainGoUnresolved`); `install-corepack.sh` is no longer a
+  text-only exemption; `verify-docs.sh` mentions are checked in every derived input.
+- Trigger rates, one window (first-parent commits 2026-10-10 through 2026-12-09 inclusive, dev 435,
   main 257, defined in `docs/development/ci.md`): 42% / 53% on the #1744 list, 34% /
-  48% after #1608, 36% (157) / 53% (137) with every workflow derived. The last step
-  raises the dev rate by 2 points and the main rate back to 53% because every
-  workflow edit now runs the fixtures.
+  48% after #1608, 36% (157) / 53% (137) with every workflow derived, and 44% (192) /
+  59% (152) on the 240-entry list that also derives the directory, embed and
+  testdata reads (`web/e2e/flows/`, two `testdata/` directories) and the corepack
+  reads. Not accepted by the owner; main is above the accepted 58%.
 
 ## Not done
 
