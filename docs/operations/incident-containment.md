@@ -423,7 +423,8 @@ not exist: run `hikyo account factor step-up` and retry.
   once, and the release condition: a completed credential establishment for an account with a
   password, and an attested item for each linked identity. Without `--yes` it stops. An
   unknown incident, unknown account and an account the incident did not contain all answer
-  not found. The web Incidents page has the same action. Release revives nothing.
+  not found. The web Incidents page has the same action. Release revives nothing. With
+  `-o json` it prints `{"incident": …, "principal": …, "released": true}`.
 - `hikyo incident close <incident>` needs `--with-residuals` while items are open. It is
   refused while the incident still holds a contained principal, with or without
   residuals: release that principal first, because a closed incident can no longer release it.

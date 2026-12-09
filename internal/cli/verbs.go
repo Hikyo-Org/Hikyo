@@ -605,7 +605,7 @@ incident containment:
   hikyo incident show <incident> [-o table|json]
   hikyo incident items <incident> [--open] [--limit N] [--after ITEM] [-o table|json]
   hikyo incident resume <incident> [--yes] [-o table|json]
-  hikyo incident release <incident> <principal> [--yes]
+  hikyo incident release <incident> <principal> [--yes] [-o table|json]
   hikyo incident attest <incident> <item> [-o table|json]
   hikyo incident close <incident> [--with-residuals] [-o table|json]
 

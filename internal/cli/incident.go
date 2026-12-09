@@ -74,7 +74,7 @@ func runIncident(ctx context.Context, ios IO, args []string) error {
 		}
 	case "release":
 		if len(flags.positionals) != 2 {
-			return failf(ExitUsage, "usage: hikyo incident release <incident> <principal> [--yes]")
+			return failf(ExitUsage, "usage: hikyo incident release <incident> <principal> [--yes] [-o table|json]")
 		}
 	default:
 		if len(flags.positionals) != 1 {
@@ -178,6 +178,10 @@ func runIncident(ctx context.Context, ios IO, args []string) error {
 		}
 		if err := client.Do(ctx, http.MethodPost, incidentBase+"/"+id+"/release", apigen.IncidentReleaseRequest{Principal: principal, Proof: proof}, nil); err != nil {
 			return err
+		}
+		if f == FormatJSON {
+			// The route answers with no body; a JSON caller still gets one parseable value.
+			return Render(ios.Stdout, f, Table{JSON: incidentReleaseAck{Incident: flags.positional(), Principal: principal, Released: true}})
 		}
 		_, err = fmt.Fprintf(ios.Stdout, "released %s: it signs in again; no session, grant or delegation was restored\n", principal)
 		return err
@@ -350,6 +354,12 @@ func incidentItemTable(list apigen.IncidentItemList) Table {
 }
 
 // incidentAttestAck is attest's -o json output.
+type incidentReleaseAck struct {
+	Incident  string `json:"incident"`
+	Principal string `json:"principal"`
+	Released  bool   `json:"released"`
+}
+
 type incidentAttestAck struct {
 	Incident string                     `json:"incident"`
 	Item     string                     `json:"item"`
