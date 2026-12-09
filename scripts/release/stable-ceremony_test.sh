@@ -24,6 +24,16 @@ printf 'publication helper %s state=%s\n' "$*" "$HIKYO_RELEASE_TRUST_STATE" >>"$
 SH
 chmod +x "$fixture/repo/scripts/release/publish-stable-draft.sh"
 printf 'trusted root\n' >"$fixture/repo/release/trust/nightly/trusted-root.json"
+# The three gates build runs before it signs: each logs its arguments, and the rehearsal gate can refuse.
+for helper in require-synced-trust.sh require-green-main.sh require-config-rollout-rehearsal.sh; do
+  cat >"$fixture/repo/scripts/release/$helper" <<SH
+#!/bin/sh
+set -eu
+printf '$helper %s\n' "\$*" >>"\$FIXTURE_LOG"
+[ "\$FIXTURE_MODE-$helper" != rehearsal-red-require-config-rollout-rehearsal.sh ] || exit 1
+SH
+  chmod +x "$fixture/repo/scripts/release/$helper"
+done
 for helper in git/install-hooks.sh ci/check-commit-signatures.sh; do
   printf '#!/bin/sh\nexit 0\n' >"$fixture/repo/scripts/$helper"
   chmod +x "$fixture/repo/scripts/$helper"
@@ -35,6 +45,9 @@ printf 'git %s\n' "$*" >>"$FIXTURE_LOG"
 case "$*" in
   'status --porcelain') [ "$FIXTURE_MODE" != dirty ] || printf ' M user-file\n' ;;
   'fetch '*) ;;
+  'show-ref --verify --quiet refs/tags/'*) exit 1 ;;
+  'ls-remote --tags '*) ;;
+  'tag '*) ;;
   'config --get commit.gpgsign') printf 'true\n' ;;
   'show-ref --verify --quiet refs/heads/'*) case "$FIXTURE_MODE" in existing*|unrelated|different-policy|diverged|setup-ledger|sync-*) exit 0 ;; *) exit 1 ;; esac ;;
   'ls-remote --heads '*) case "$FIXTURE_MODE" in existing*|unrelated|different-policy|diverged|setup-ledger|sync-*) printf '2222222222222222222222222222222222222222 refs/heads/release/authorize-stable-workflow\n' ;; esac ;;
@@ -75,6 +88,7 @@ case "$*" in
   'run ./scripts/release/stable preflight '*)
     case "$FIXTURE_MODE" in inactive|invalid-signature) exit 1 ;; esac ;;
   'run ./scripts/release/stable verify '*) ;;
+  'run ./scripts/release/stable candidate '*) ;;
   *) printf 'unexpected go command\n' >&2; exit 2 ;;
 esac
 SH
@@ -119,6 +133,25 @@ for FIXTURE_MODE in dirty inactive; do
   export FIXTURE_MODE
   if "$ceremony" build 1.0.0 >"$fixture/output" 2>&1; then exit 1; fi
 done
+# build runs the rehearsal gate for the exact commit, after the green-main gate and
+# before it builds a candidate or signs a tag; a red rehearsal stops it there.
+commit=1111111111111111111111111111111111111111
+export FIXTURE_MODE=valid
+: >"$FIXTURE_LOG"
+printf 'build v1.0.0 at %s\n' "$commit" | "$ceremony" build 1.0.0 >"$fixture/output" 2>&1 || { cat "$fixture/output" >&2; exit 1; }
+grep -Fx "require-config-rollout-rehearsal.sh Hikyo-Org/Hikyo $commit" "$FIXTURE_LOG" >/dev/null || { printf 'ceremony fixture: build skipped the rehearsal gate\n' >&2; exit 1; }
+line_of() { grep -n -- "$1" "$FIXTURE_LOG" | head -n 1 | cut -d: -f1; }
+[ "$(line_of '^require-green-main.sh ')" -lt "$(line_of '^require-config-rollout-rehearsal.sh ')" ] &&
+  [ "$(line_of '^require-config-rollout-rehearsal.sh ')" -lt "$(line_of '^go run ./scripts/release/stable candidate')" ] &&
+  [ "$(line_of '^go run ./scripts/release/stable candidate')" -lt "$(line_of '^git tag -s v1.0.0')" ] ||
+  { printf 'ceremony fixture: build gates ran out of order\n' >&2; exit 1; }
+FIXTURE_MODE=rehearsal-red
+export FIXTURE_MODE
+: >"$FIXTURE_LOG"
+if printf 'build v1.0.0 at %s\n' "$commit" | "$ceremony" build 1.0.0 >"$fixture/output" 2>&1; then exit 1; fi
+if grep -E '^(git (tag|push)|go run ./scripts/release/stable candidate)' "$FIXTURE_LOG" >/dev/null; then
+  printf 'ceremony fixture: a red rehearsal still built or signed\n' >&2; exit 1
+fi
 export FIXTURE_MODE=valid
 if printf 'decline\n' | "$ceremony" setup >"$fixture/output" 2>&1; then exit 1; fi
 if grep -E '^signer|^git (commit|push|tag)|^gh' "$FIXTURE_LOG" >/dev/null; then
