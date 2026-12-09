@@ -13,7 +13,7 @@ Slice 4 (#1549) is a draft and has not merged, so this PR stays a draft until it
 - Close hands a held principal to another open incident that also recorded it (lowest id), never lifting containment (`incident_handover_test.go`).
 - Store evidence: `CredentialEstablishedIn`, `PrincipalHasPassword`,
   `PrincipalContainedIncident`, `OtherOpenIncidentHolding`, `CountPrincipalsContainedBy` (five authn-resolution queries, both
-  engines), and `ContainedAccountID` for the linked-identity read. Migration 00100 stamps
+  engines), and `ContainedAccountID` for the linked-identity read. Migration 00106 stamps
   `credential_authorities.established_in_incident` with no backfill: release fails closed for a password account contained
   before the upgrade until it establishes a credential again. Release compares incident ids and
   reads no clock.
@@ -75,6 +75,19 @@ Slice 4 (#1549) is a draft and has not merged, so this PR stays a draft until it
   clear dropped (re-containment test), the stamp replaced by a clock comparison (the real clock-ahead establishment test), the open-item check dropped (open-item test).
 - Review-fix round (Close lockout, LOW findings): Close refuses with a conflict while the incident holds a contained principal (`TestIncidentCloseRefusesWhileItHoldsAContainedPrincipal`), release on a closed incident has its own conflict, migrations 00100 and 00101 are folded into one 00100 (neither was ever on dev or in a release). Correction: the earlier claim that the attest-cut-lists-nothing mutant was killed was wrong; the truncation test now links `xid_cutlist` after the last refused release and asserts the cut's attestation lists it with the attester as audit actor. New tests also cover the spent TOTP step on a second proof-consuming call, a rotation-halt enumeration row refusing attestation, and an unattested cut holding release when every identity is attested.
 - `./internal/service` was run whole on the earlier head `2f73e5a8c` (passes); it is not part of the run above.
+
+## Merge with dev (2026-12-09)
+
+- The PR now targets dev, and dev 465c2320e is merged in. The migration is renumbered from 00100 to 00106, because dev took 00100 to 00105.
+- The org listing charges six lookups per member: selection, containment, grants, footprint, account and linked identities.
+- Identities are listed only for members the incident has not yet contained. `GetAccountByPrincipal` hides contained principals, and dev's listing now walks them for their rotations.
+- dev's S3 tests follow the close rule:
+  - Containing account incidents stay open.
+  - Targets are released through an attested linked identity before close.
+  - The budget tests charge six per member (26/25, tail budget 8).
+- `incident release` honours `-o json`: red-first `TestIncidentReleaseHonoursJSONOutput`, and the mutant that drops the JSON branch fails it.
+- Pins and generated files are regenerated: development.json, the TS client, annotated queries and the web sensitivity inventory.
+- dev's own `desktop/go.mod` drift is #1749, not this PR.
 
 ## Not done
 
