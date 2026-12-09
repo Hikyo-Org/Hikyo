@@ -74,7 +74,7 @@ func TestBare(t *testing.T) { os.ReadDir("fixtures"); os.ReadDir("nothing"); os.
 
 // A -run filter the shell expands cannot be compiled as the literal text.
 func TestSupplyChainRunFilterMustBeLiteral(t *testing.T) {
-	for _, filter := range []string{`"$tests"`, `$tests`, `"${tests}"`, `"$(cat f)"`, `"^$prefix"`, `"$1"`, `"$@"`, `'^TestA$'"$more"`, `^Test$more`} {
+	for _, filter := range []string{`"$tests"`, `$tests`, `"${tests}"`, `"$(cat f)"`, `"^$prefix"`, `"$1"`, `"$@"`, `'^TestA$'"$more"`, `^Test$more`, `$'^TestSelected$'`, `$"^TestSelected"`, `"^TestSelected\$"`, `^TestSelected\$`} {
 		if _, err := supplyChainGoRuns(map[string]string{"s": "go test ./internal/app -run " + filter}); err == nil {
 			t.Errorf("-run %s was accepted as a literal filter", filter)
 		}
@@ -104,6 +104,11 @@ func TestSupplyChainParityCallGuardRequiresANonEmptyArgument(t *testing.T) {
 		{`"$checker" "$(true)"`},
 		{`"$checker" "${x:+$work/a.yaml}"`},
 		{`registry_override='' "$checker" "$registry_override"`},
+		{`x="$work/a.yaml" "$checker" "$x"`},
+		{`if false; then x="$work/a.yaml"; fi`, `"$checker" "$x"`},
+		{`( x="$work/a.yaml" )`, `"$checker" "$x"`},
+		{`"$checker" "$x"`, `x="$work/a.yaml"`},
+		{`	x="$work/a.yaml"`, `"$checker" "$x"`},
 	} {
 		if _, bad := supplyChainParityCallErrors(append(append([]string(nil), real...), probe...)); len(bad) != 1 {
 			t.Errorf("%q: an argument that may be empty was accepted: %v", probe, bad)
@@ -275,6 +280,7 @@ func TestSupplyChainDataHelpersMustNotRunArguments(t *testing.T) {
 	for name, mutated := range map[string]supplyChainRepo{
 		"expect_selected runs its path": newSupplyChainRepo(files),
 		"another script redefines it":   supplyChainWithAppended(repo, map[string]string{"scripts/ci/check-chart.sh": "\nexpect_plan() { \"$@\"; }\n"}),
+		"function keyword, no parens":   supplyChainWithAppended(repo, map[string]string{"scripts/ci/check-chart.sh": "\nfunction expect_plan { \"$@\"; }\n"}),
 	} {
 		if len(supplyChainDataHelperErrors(mutated)) == 0 {
 			t.Errorf("%s: accepted", name)

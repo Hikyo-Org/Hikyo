@@ -189,14 +189,14 @@ var supplyChainCheckerRef = regexp.MustCompile(`"?\$(?:checker\b|\{checker\})"?`
 // a call reads the real api/parity.yaml. An argument is provably non-empty when it is quoted and has
 // a literal path part ("$tmp/own.yaml"), or is a variable the fixture only assigns such values.
 func supplyChainParityCallErrors(lines []string) (calls int, bad []string) {
-	for _, l := range lines {
+	for i, l := range lines {
 		if loc := supplyChainCheckerRef.FindStringIndex(l); loc != nil && !strings.HasPrefix(strings.TrimSpace(l), "checker=") {
 			calls++
 			m := supplyChainQuotedArg.FindStringSubmatch(l[loc[1]:])
 			ok := m != nil && supplyChainHasLiteralPath(m[1])
 			if m != nil && !ok {
 				if v := supplyChainSoleVar.FindStringSubmatch(m[1]); v != nil {
-					ok = supplyChainAlwaysAPath(lines, v[1]+v[2])
+					ok = supplyChainAlwaysAPath(lines, v[1]+v[2], i)
 				}
 			}
 			if !ok {
@@ -221,22 +221,28 @@ func supplyChainHasLiteralPath(word string) bool {
 	return supplyChainPathPart.MatchString(supplyChainPlainVar.ReplaceAllString(word, ""))
 }
 
-// supplyChainAlwaysAPath reports that name is assigned at least once, every time a quoted word with
-// a literal path part, and bound no other way.
-func supplyChainAlwaysAPath(lines []string, name string) bool {
+// supplyChainAlwaysAPath reports that name is bound before line call, every time by an unindented
+// stand-alone assignment of a quoted word with a literal path part, and bound no other way. An
+// indented, prefixed (`x=... cmd "$x"`), conditional or subshell assignment may leave it empty at
+// the call, so any of those fails.
+func supplyChainAlwaysAPath(lines []string, name string, call int) bool {
 	assign := regexp.MustCompile(`(?:^|[\s;&|({])` + name + `=("[^"]*"|'[^']*'|[^\s;&|)]*)`)
+	standAlone := regexp.MustCompile(`^` + name + `=("[^"]*")\s*$`)
 	otherBinding := regexp.MustCompile(`(?:^|[;&|({]|\bwhile\s|\bIFS=\S*)\s*(?:read|unset|for|getopts|mapfile|local)\s[^;|&]*\b` + name + `\b`)
 	quotedPath := regexp.MustCompile(`^"` + supplyChainPathWord + `"$`)
 	assigned := false
-	for _, l := range lines {
+	for i, l := range lines {
 		if otherBinding.MatchString(l) {
+			return false
+		}
+		if assign.MatchString(l) && !standAlone.MatchString(l) {
 			return false
 		}
 		for _, m := range assign.FindAllStringSubmatch(l, -1) {
 			if !quotedPath.MatchString(m[1]) || !supplyChainHasLiteralPath(m[1]) {
 				return false
 			}
-			assigned = true
+			assigned = assigned || i < call
 		}
 	}
 	return assigned

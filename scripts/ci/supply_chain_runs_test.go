@@ -301,7 +301,8 @@ var supplyChainDataHelpers = map[string]string{
 	"expect_selected": "521904bccde5f41822833c90a18aa25e9205b1a848e46e26a1d03f3ce2f34b3c",
 }
 
-var supplyChainDataHelperDef = regexp.MustCompile(`(?m)^[ \t]*(?:function[ \t]+)?(expect_plan|expect_selected)[ \t]*\(\)`)
+// Either spelling bash accepts: `name()` (optionally after `function`) or `function name` without parentheses.
+var supplyChainDataHelperDef = regexp.MustCompile(`(?m)^[ \t]*(?:function[ \t]+(expect_plan|expect_selected)\b|(expect_plan|expect_selected)[ \t]*\(\))`)
 
 // supplyChainDataHelperErrors reports a data helper defined anywhere but in the classifier fixture,
 // with another body, or not at all.
@@ -313,7 +314,11 @@ func supplyChainDataHelperErrors(r supplyChainRepo) (bad []string) {
 			continue
 		}
 		for _, loc := range supplyChainDataHelperDef.FindAllStringSubmatchIndex(content, -1) {
-			name := content[loc[2]:loc[3]]
+			g := 2 // the `function name` spelling, else `name()`
+			if loc[g] < 0 {
+				g = 4
+			}
+			name := content[loc[g]:loc[g+1]]
 			body, _, closed := strings.Cut(content[loc[0]:], "\n}\n")
 			if f != home || !closed || fmt.Sprintf("%x", sha256.Sum256([]byte(body+"\n}\n"))) != supplyChainDataHelpers[name] {
 				bad = append(bad, fmt.Sprintf("%s defines %s other than as the pinned data helper", f, name))

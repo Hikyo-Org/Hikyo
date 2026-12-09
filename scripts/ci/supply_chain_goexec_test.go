@@ -782,9 +782,10 @@ func (r supplyChainRepo) goExecs(dir string, filter *regexp.Regexp) (goExecResul
 
 var supplyChainRunFlag = regexp.MustCompile(`-run[= ]\s*(?:'([^']*)'|"([^"]*)"|(\S+))`)
 
-// supplyChainShellExpansion is a `$` or backtick the shell expands; the `$` that anchors a regex
-// (before `)`, `|`, a quote or the end) is not one.
-var supplyChainShellExpansion = regexp.MustCompile("`|\\$[A-Za-z0-9_{(@*#?!$-]")
+// supplyChainShellExpansion is a `$` or backtick the shell expands, including ANSI-C and locale
+// quoting (`$'...'`, `$"..."`), or a backslash the shell removes (`"^X\$"`); the `$` that anchors a
+// regex (before `)`, `|`, a closing quote or the end) is not one.
+var supplyChainShellExpansion = regexp.MustCompile("`|\\\\|\\$[A-Za-z0-9_{(@*#?!$'\"-]")
 
 // supplyChainGoRuns maps each package directory a `go test` line names to the
 // -run filter that line applies; nil means every test. Several lines for one

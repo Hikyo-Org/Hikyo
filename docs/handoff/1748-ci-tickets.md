@@ -93,6 +93,10 @@ hand once it lands: `dev-close-issues.yml` runs on `pull_request_target`, which 
   (eight entries, 235) measured 52.9% (230) / 63.4% (163); the owner chose this rule instead.
   Declined: Python variables sharing
   a spelling across scopes stay rejected (fail-closed, no current file triggers it).
+  A targeted re-check closed three more spellings: `-run $'...'`, `$"..."` and a backslash the
+  shell removes; a parity variable must be bound by an unindented stand-alone assignment before
+  the call (prefix, conditional, subshell and later assignments fail); and a data helper defined
+  as `function expect_plan {` is seen.
 
 ## Not done
 
