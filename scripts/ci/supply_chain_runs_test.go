@@ -1,6 +1,7 @@
 package ci_test
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"regexp"
 	"sort"
@@ -290,4 +291,42 @@ func supplyChainRunScanOf(r supplyChainRepo, runs map[string]string, d supplyCha
 		skip[f] = true
 	}
 	return supplyChainRunMentions(r, runs, d, goRuns, supplyChainGoExecs, name, skip)
+}
+
+// supplyChainDataHelpers pins the body (SHA-256) of each helper whose arguments the run scan treats
+// as data: both only pipe them to the classifier. After reviewing an edit that keeps that true,
+// update the digest.
+var supplyChainDataHelpers = map[string]string{
+	"expect_plan":     "c77744d275d8ccb934d2013b3d3b78ea89ba538a9f555e656cfa9fbea3c0d571",
+	"expect_selected": "521904bccde5f41822833c90a18aa25e9205b1a848e46e26a1d03f3ce2f34b3c",
+}
+
+var supplyChainDataHelperDef = regexp.MustCompile(`(?m)^[ \t]*(?:function[ \t]+)?(expect_plan|expect_selected)[ \t]*\(\)`)
+
+// supplyChainDataHelperErrors reports a data helper defined anywhere but in the classifier fixture,
+// with another body, or not at all.
+func supplyChainDataHelperErrors(r supplyChainRepo) (bad []string) {
+	const home = "scripts/ci/classify-changed-paths_test.sh"
+	found := map[string]bool{}
+	for f, content := range r.files {
+		if !isCode(f) {
+			continue
+		}
+		for _, loc := range supplyChainDataHelperDef.FindAllStringSubmatchIndex(content, -1) {
+			name := content[loc[2]:loc[3]]
+			body, _, closed := strings.Cut(content[loc[0]:], "\n}\n")
+			if f != home || !closed || fmt.Sprintf("%x", sha256.Sum256([]byte(body+"\n}\n"))) != supplyChainDataHelpers[name] {
+				bad = append(bad, fmt.Sprintf("%s defines %s other than as the pinned data helper", f, name))
+				continue
+			}
+			found[name] = true
+		}
+	}
+	for name := range supplyChainDataHelpers {
+		if !found[name] {
+			bad = append(bad, fmt.Sprintf("%s no longer defines the pinned %s", home, name))
+		}
+	}
+	sort.Strings(bad)
+	return bad
 }

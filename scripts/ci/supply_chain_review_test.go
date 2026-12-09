@@ -231,3 +231,26 @@ func TestSupplyChainImportedEmbedsFailWhenGoListFails(t *testing.T) {
 		t.Fatalf("go list of a missing package was accepted: %v", got)
 	}
 }
+
+// The run scan treats a variable handed to expect_plan or expect_selected as data, which holds only
+// while those helpers do nothing but hand their arguments to the classifier.
+func TestSupplyChainDataHelpersMustNotRunArguments(t *testing.T) {
+	_, repo, _, _ := supplyChainDerived(t)
+	const file = "scripts/ci/classify-changed-paths_test.sh"
+	if bad := supplyChainDataHelperErrors(repo); len(bad) != 0 {
+		t.Fatalf("the unmodified tree must pass: %v", bad)
+	}
+	files := map[string]string{}
+	for k, v := range repo.files {
+		files[k] = v
+	}
+	files[file] = strings.Replace(files[file], "\tpath=$3\n", "\tpath=$3\n\t\"$3\"\n", 1)
+	for name, mutated := range map[string]supplyChainRepo{
+		"expect_selected runs its path": newSupplyChainRepo(files),
+		"another script redefines it":   supplyChainWithAppended(repo, map[string]string{"scripts/ci/check-chart.sh": "\nexpect_plan() { \"$@\"; }\n"}),
+	} {
+		if len(supplyChainDataHelperErrors(mutated)) == 0 {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

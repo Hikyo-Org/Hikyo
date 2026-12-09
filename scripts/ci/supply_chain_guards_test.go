@@ -269,6 +269,9 @@ func TestSupplyChainExemptionsHoldStructurally(t *testing.T) {
 	if calls == 0 {
 		t.Errorf("%s no longer calls the checker through $checker", parityTest)
 	}
+	for _, bad := range supplyChainDataHelperErrors(repo) {
+		t.Error(bad)
+	}
 	// report-dco.sh names CONTRIBUTING.md only inside a URL of the comment it posts.
 	const dco = "scripts/ci/report-dco.sh"
 	urls := regexp.MustCompile(`https?://\S*CONTRIBUTING\.md`)
