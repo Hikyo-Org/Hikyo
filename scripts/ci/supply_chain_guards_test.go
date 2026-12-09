@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -134,6 +135,131 @@ func TestSupplyChainNamedNotReadIsCurrent(t *testing.T) {
 			}
 			if origin, ok := derived.inputs[p]; ok {
 				t.Errorf("%s is still an input (%s) although %s only names it", p, origin, script)
+			}
+		}
+	}
+}
+
+// The sources that name each supplyChainTextOnly file without running it.
+var supplyChainTextOnlySources = map[string][]string{
+	"scripts/ci/verify-docs.sh":      {"scripts/ci/check-cache-policy_test.sh"},
+	"scripts/ci/install-corepack.sh": {"scripts/ci/pnpm_cache_workflow_test.go"},
+}
+
+// Each supplyChainNamedNotRead and supplyChainTextOnly exemption is true because of a fact about
+// the scripts, checked here; if the fact stops holding the path becomes an input again (drop the
+// exemption and list the path).
+func TestSupplyChainExemptionsHoldStructurally(t *testing.T) {
+	_, repo, runs, _ := supplyChainDerived(t)
+	lines := func(file string) []string { return strings.Split(repo.files[file], "\n") }
+	first := func(file, substr string) int {
+		for i, l := range lines(file) {
+			if strings.Contains(l, substr) {
+				return i
+			}
+		}
+		return -1
+	}
+	// check-parity-issues.sh falls back to api/parity.yaml only when it gets no argument; the
+	// fixture never calls it without one.
+	const parityTest, parity = "scripts/ci/check-parity-issues_test.sh", "scripts/ci/check-parity-issues.sh"
+	if first(parity, "registry=${1:-") < 0 {
+		t.Errorf("%s no longer takes the registry from its first argument with a default", parity)
+	}
+	calls := 0
+	for _, l := range lines(parityTest) {
+		if i := strings.Index(l, `"$checker"`); i >= 0 && !strings.HasPrefix(strings.TrimSpace(l), "checker=") {
+			calls++
+			if !strings.HasPrefix(l[i+len(`"$checker"`):], ` "`) {
+				t.Errorf("%s calls the checker without a registry argument: %s", parityTest, strings.TrimSpace(l))
+			}
+		}
+	}
+	if calls == 0 {
+		t.Errorf("%s no longer calls the checker through $checker", parityTest)
+	}
+	// check-api-freeze.sh reads api/openapi.yaml only after its early exits, and the fixture runs a
+	// copy inside a clone, overwriting the spec before the first run that gets that far.
+	const freezeTest, freeze = "scripts/ci/check-api-freeze_test.sh", "scripts/ci/check-api-freeze.sh"
+	spec := first(freeze, "api/openapi.yaml")
+	for _, early := range []string{"does not exist", "does not resolve to a commit"} {
+		if at := first(freeze, early); at < 0 || at > spec {
+			t.Errorf("%s reads api/openapi.yaml (line %d) before its early exit %q (line %d)", freeze, spec+1, early, at+1)
+		}
+	}
+	if first(freeze, `repo_root=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)`) < 0 || first(freeze, `cd "$repo_root"`) < 0 {
+		t.Errorf("%s no longer runs from the checkout that holds the script", freeze)
+	}
+	if first(freezeTest, `guard="$tmp/repo/scripts/ci/check-api-freeze.sh"`) < 0 || first(freezeTest, `git clone --quiet --shared --no-tags "$repo_root" "$tmp/repo"`) < 0 {
+		t.Errorf("%s no longer runs a copy of the guard inside a clone", freezeTest)
+	}
+	overwrite := first(freezeTest, `cp "$fixture_root/base.yaml" api/openapi.yaml`)
+	for i, l := range lines(freezeTest) {
+		if strings.Contains(l, "$guard") && (overwrite < 0 || i < overwrite) &&
+			!strings.Contains(l, "dormant_output=$($guard)") && !strings.Contains(l, "invalid_tag_output=$($guard 2>&1)") {
+			t.Errorf("%s:%d runs the guard before the spec is overwritten, and not to reach an early exit: %s", freezeTest, i+1, strings.TrimSpace(l))
+		}
+	}
+	// report-dco.sh names CONTRIBUTING.md only inside a URL of the comment it posts.
+	const dco = "scripts/ci/report-dco.sh"
+	urls := regexp.MustCompile(`https?://\S*CONTRIBUTING\.md`)
+	named := 0
+	for _, l := range lines(dco) {
+		if strings.Contains(l, "CONTRIBUTING.md") {
+			named++
+			if !urls.MatchString(l) {
+				t.Errorf("%s names CONTRIBUTING.md outside a URL: %s", dco, strings.TrimSpace(l))
+			}
+		}
+	}
+	if named == 0 {
+		t.Errorf("%s no longer names CONTRIBUTING.md: drop the entry", dco)
+	}
+	// supplyChainTextOnly files are run by no step of the job, named by the shell source that
+	// makes them inputs only on grep lines, and exec'd by no selected Go test.
+	goRuns, err := supplyChainGoRuns(runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for textOnly := range supplyChainTextOnly {
+		if len(supplyChainTextOnlySources[textOnly]) == 0 {
+			t.Errorf("text-only %s has no recorded source", textOnly)
+		}
+		for step, run := range runs {
+			if strings.Contains(run, textOnly) || strings.Contains(run, "./"+textOnly) {
+				t.Errorf("step %q of the job names text-only %s", step, textOnly)
+			}
+		}
+		for _, source := range supplyChainTextOnlySources[textOnly] {
+			if !strings.HasSuffix(source, ".sh") {
+				continue // a Go source is checked through the exec sites below
+			}
+			named := 0
+			for _, l := range lines(source) {
+				if strings.Contains(l, path.Base(textOnly)) {
+					named++
+					if !strings.Contains(l, "grep") {
+						t.Errorf("%s names text-only %s beyond a grep: %s", source, textOnly, strings.TrimSpace(l))
+					}
+				}
+			}
+			if named == 0 {
+				t.Errorf("%s no longer names text-only %s: drop it from supplyChainTextOnlySources", source, textOnly)
+			}
+		}
+		for dir, filter := range goRuns {
+			pkg, err := parseGoPackage(repo, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, n := range pkg.closure(filter) {
+				for _, e := range n.execs {
+					for _, a := range e.args {
+						if strings.Contains(a, path.Base(textOnly)) {
+							t.Errorf("%s:%s execs text-only %s", n.file, n.name, textOnly)
+						}
+					}
+				}
 			}
 		}
 	}
