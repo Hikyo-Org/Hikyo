@@ -38,8 +38,15 @@ import (
 // job runs, and the package's own testdata directory, are inputs whatever -run selects. A path
 // literal in such an argument that names nothing tracked must be declared in
 // supplyChainGoUnresolved. A node that reads nothing and merely names a path (planner samples, API
-// paths) adds none. shortcut: a path reaching a reader through a local variable, a whole-argument absolute path or
-// a path of an imported package's embedded filesystem is not seen; the guards cannot prove it absent.
+// paths) adds none.
+//
+// shortcut: a path reaching a reader through a local variable (a table-driven `tc.path`, a variable
+// handed to a reader helper) or a field, a whole-argument absolute path and a path of an imported
+// package's embedded filesystem are not seen, and the guards cannot prove them absent. Failing closed
+// on every non-literal, non-const argument of a reader-helper call flags about 750 sites of the
+// selected tests today (the helper test is name-based and transitive, so `reader` covers most
+// calls), none of them a repository read we know of; upgrade by resolving which parameter of a
+// helper reaches its read primitive and flagging only that argument, when a missed read bites.
 
 // supplyChainGoExecs maps "file:function" of each opaque exec site to the
 // repository scripts it may run (none: it runs only system tools or built binaries).
