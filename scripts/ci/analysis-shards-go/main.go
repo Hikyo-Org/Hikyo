@@ -686,6 +686,10 @@ func regenerateRaceWeights(root, timings string) (map[string]float64, map[string
 	if err != nil {
 		return nil, nil, err
 	}
+	shardCount, err := workflowRaceShardCount(root)
+	if err != nil {
+		return nil, nil, err
+	}
 	observed := map[string]float64{}
 	targets := make(map[string]map[string]float64, len(raceTargetSeconds))
 	for pkg, weights := range raceTargetSeconds {
@@ -723,16 +727,37 @@ func regenerateRaceWeights(root, timings string) (map[string]float64, map[string
 			}
 		}
 	}
-	for index := range len(shards) {
+	for index := range shardCount {
 		if !shards[index] {
-			return nil, nil, fmt.Errorf("%s lacks race-timings-%d; download every race shard's timings", timings, index)
+			return nil, nil, fmt.Errorf("%s lacks race-timings-%d of %d race shards; download every race shard's timings", timings, index, shardCount)
 		}
+	}
+	if len(shards) != shardCount {
+		return nil, nil, fmt.Errorf("%s holds race-timings beyond the %d race shards ci.yml runs", timings, shardCount)
 	}
 	packages := maps.Clone(racePackageSeconds)
 	for pkg, seconds := range observed {
 		packages[pkg] = roundWeight(seconds)
 	}
 	return packages, targets, nil
+}
+
+// workflowRaceShardCount reads the race_count ci.yml's analysis_shards step
+// passes to the planner, so weights come from every shard of a run.
+func workflowRaceShardCount(root string) (int, error) {
+	workflow, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci.yml"))
+	if err != nil {
+		return 0, err
+	}
+	matches := regexp.MustCompile(`(?m)^\s*race_count=(\d+)$`).FindAllSubmatch(workflow, -1)
+	if len(matches) != 1 {
+		return 0, errors.New("ci.yml must set race_count exactly once")
+	}
+	count, err := strconv.Atoi(string(matches[0][1]))
+	if err != nil || count < 1 {
+		return 0, fmt.Errorf("ci.yml race_count %q is not a shard count", matches[0][1])
+	}
+	return count, nil
 }
 
 // raceShardIndex reads N from the race-timings-N artifact directory holding file.

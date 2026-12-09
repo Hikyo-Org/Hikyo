@@ -216,15 +216,7 @@ func raceShardWallSeconds(shard raceShard, relative map[string]string) float64 {
 // planner in ci.yml.
 func raceShardCount(t *testing.T) int {
 	t.Helper()
-	workflow, err := os.ReadFile("../../../.github/workflows/ci.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	matches := regexp.MustCompile(`(?m)^\s*race_count=(\d+)$`).FindAllSubmatch(workflow, -1)
-	if len(matches) != 1 {
-		t.Fatal("ci.yml must set race_count exactly once")
-	}
-	count, err := strconv.Atoi(string(matches[0][1]))
+	count, err := workflowRaceShardCount("../../..")
 	if err != nil {
 		t.Fatal(err)
 	}
