@@ -201,16 +201,20 @@ fixtures' exact inputs, with its own 20-minute timeout, and dev admission
 requires it (see `docs/development/ci.md`). The lanes keep the four-minute limit.
 Over the 60 days to 2026-11-26 the exact inputs select about 45% of dev merges
 (171 of 382) and 58% of main merges (130 of 226); the owner accepted these rates
-on 2026-11-26. They were measured on the 217-entry input list of that day. Re-run on
-2026-12-09 over the 60 days to that date with the 253-entry list that #1744
-leaves, the exact inputs select 42% of dev merges (184 of 435) and 53% of main
-merges (137 of 257). #1608 narrowed the fixtures to read fewer files: five inputs
-no fixture reads (`api/openapi.yaml`, `api/parity.yaml`, `CONTRIBUTING.md` and two
-package manifests) left the list, which now has 248 entries and selects 34% of
-dev merges (149 of 434) and 48% of main merges (123 of 256) over the 60 days to
-2026-12-09 (the same merges select 42% and 53% with the #1744 list). The owner
-has accepted only the earlier figures; the new ones are lower. The per-fixture
-table is in `docs/development/ci.md`; the trigger stays exact.
+on 2026-11-26. They were measured on the 217-entry input list of that day, in a
+window of their own. Re-run on 2026-12-09 in the single window that
+`docs/development/ci.md` defines (first-parent commits from 2026-10-10 through
+2026-12-09, dev 435 and main 257): the 253-entry list that #1744 leaves selects
+42% of dev merges (184 of 435) and 53% of main merges (137 of 257). #1608
+narrowed the fixtures to read fewer files: five inputs no fixture reads
+(`api/openapi.yaml`, `api/parity.yaml`, `CONTRIBUTING.md` and two package
+manifests) left the list, which then had 248 entries and selected 34% (150 of
+435) and 48% (124 of 257). Deriving the data files that the selected Go tests
+read then replaced 15 named workflows with the `.github/workflows/` directory
+entry, because a selected test globs all 52, and added `web/playwright.config.ts`:
+the 235-entry list selects 36% of dev merges (157 of 435) and 53% of main merges
+(137 of 257). The owner has accepted only the earlier figures; the new ones are
+lower. The per-fixture table is in `docs/development/ci.md`; the trigger stays exact.
 
 The four-minute feedback job plus the one-minute targeted publisher allowance
 bounds controlled execution, not all GitHub elapsed time. Runner queues, API

@@ -362,9 +362,11 @@ four-minute deadline (2026-11-26, #1587): that job is slower, with its duration
 pending measurement, and the exact inputs select about 45% of dev merges (171 of
 382) and 58% of main merges (130 of 226) over the 60 days to 2026-11-26. The
 owner accepted only these rates, on 2026-11-26. Later measurements are lower:
-after #1744 and #1608 the inputs select 34% of dev merges (149 of 434) and 48%
-of main merges (123 of 256) over the 60 days to 2026-12-09. #1608 narrowed the
-fixtures to read fewer files, measured per fixture in `docs/development/ci.md`,
+after #1744, #1608 and the derivation of the data files the selected Go tests
+read, the inputs select 36% of dev merges (157 of 435) and 53% of main merges
+(137 of 257) over the 60 days to 2026-12-09, in the window defined in
+`docs/development/ci.md` (34% and 48% before every workflow became an
+input). #1608 narrowed the fixtures to read fewer files, measured per fixture in `docs/development/ci.md`,
 and the trigger stays exact.
 This feedback does not authorize merge or replace any full-suite coverage.
 

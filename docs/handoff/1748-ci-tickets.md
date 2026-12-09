@@ -34,17 +34,32 @@ hand once it lands: `dev-close-issues.yml` runs on `pull_request_target`, which 
 - #1736: the supply-chain fixtures job restores the seeded Cosign and Helm entries
   before the replay; `fetch-pinned-tool.sh` still verifies the checksum and
   downloads on a miss. A hosted cache hit is unconfirmed until the first run.
-- #1738: one per-pass `passReads` memo shares the ci.yml head read; dev worst case
-  1,427/h (42.7%).
-- #1744: Go packages contribute only the scripts their selected tests reach
-  (`supply_chain_goexec_test.go`); undeclared exec sites fail the guard.
+- #1738 (part of; stays open, the owner widened it on 2026-12-08): one per-pass
+  `passReads` memo shares the ci.yml head read, so the dev worst case is 1,427/h
+  (42.7%), 2 above the 1,425 accepted. The memo key is a controller field; a mutant
+  test serves the wrong revision and each refusal must turn into an admission.
+- #1744: Go packages contribute only the scripts their selected tests reach, plus
+  the data files they read or glob (`supply_chain_goexec_test.go`); undeclared exec
+  sites fail the guard. Opaque sites now include `exec.Cmd` literals,
+  `os.StartProcess` and `syscall.Exec`; `go` is trusted only for passive
+  subcommands; two `-run` flags on a line are refused; Fuzz targets are selected like
+  tests. Every workflow is an input (`.github/workflows/` directory entry), because a
+  selected test globs all 52; `ci-dev-gate.yml` and `ci-feedback-retarget.yml` were
+  missing before.
 - #1735: consumed descendants of directory inputs are probed against the
   classifier.
-- #1608: five paths fixtures only name stop triggering them. Trigger rate 34% of
-  dev merges and 48% of main merges over 60 days to 2026-12-09, from 42% and 53%.
+- #1608: five paths fixtures only name stop triggering them. Each exemption is tied
+  to a checked fact (`TestSupplyChainExemptionsHoldStructurally`).
+- Trigger rates, one window (first-parent commits 2026-10-10 to 2026-12-09, dev 435,
+  main 257, defined in `docs/development/ci.md`): 42% / 53% on the #1744 list, 34% /
+  48% after #1608, 36% (157) / 53% (137) with every workflow derived. The last step
+  raises the dev rate by 2 points and the main rate back to 53% because every
+  workflow edit now runs the fixtures.
 
 ## Not done
 
+- #1738 (remaining, owner-widened 2026-12-08): the full priced model, pagination of
+  the gated lanes, and the measured main figure.
 - #1718: fixed by #1579; close once a seeded `go-feedback-v2` entry appears.
 - #1725: the slow tests exist only on dev; needs a dev PR.
 - #1607: watch-only.
