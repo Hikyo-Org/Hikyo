@@ -38,7 +38,7 @@ import (
 // job runs, and the package's own testdata directory, are inputs whatever -run selects. A path
 // literal in such an argument that names nothing tracked must be declared in
 // supplyChainGoUnresolved. A node that reads nothing and merely names a path (planner samples, API
-// paths) adds none. shortcut: a path reaching a reader through a local variable, an absolute path or
+// paths) adds none. shortcut: a path reaching a reader through a local variable, a whole-argument absolute path or
 // a path of an imported package's embedded filesystem is not seen; the guards cannot prove it absent.
 
 // supplyChainGoExecs maps "file:function" of each opaque exec site to the
@@ -543,6 +543,11 @@ func goPathShaped(lit string, mode goReadMode) bool {
 // path-shaped argument literal that names nothing tracked at all, which supplyChainGoUnresolved
 // must declare.
 func (r supplyChainRepo) goDataFiles(lit, from string, mode goReadMode) (out, dirs []string, unresolved bool) {
+	// root + "/docs/x.md" and Join(root, "/docs/x.md") name a path under a variable root: one leading
+	// slash is the separator there. A whole-path argument that starts with one is absolute.
+	if mode != goWholeArg {
+		lit = strings.TrimPrefix(lit, "/")
+	}
 	if !goPathShaped(lit, mode) {
 		return nil, nil, false
 	}
@@ -1129,6 +1134,10 @@ func TestSelectedJoined(t *testing.T) {
 	}
 }`,
 			[]string{"data/dir/w.json", "data/dir/other.json"}, []string{"data/dir/w.json"}, []string{"data/dir/other.json"}},
+		"a leading-slash part of a concatenation": {
+			`import "os"
+func TestSelectedConcat(t *testing.T) { os.ReadFile(root + "/data/concat.json"); os.ReadFile(filepath.Join(root, "/data/joined.json")) }`,
+			[]string{"data/concat.json", "data/joined.json", "data/other.json"}, []string{"data/concat.json", "data/joined.json"}, []string{"data/other.json"}},
 		"a directory named outside a read": {
 			`import "os"
 func TestSelectedCopy(t *testing.T) { os.ReadFile(p); os.MkdirAll(filepath.Join(w, "data/dir"), 0o700) }`,
@@ -1179,13 +1188,17 @@ func TestSupplyChainGoUnresolvedReadsMustBeDeclared(t *testing.T) {
 import ("os"; "testing")
 func TestSelectedGone(t *testing.T) { os.ReadFile("data/gone.json") }
 func TestSelectedHolds(t *testing.T) { os.ReadFile(p); _ = "data/held.json"; _ = "word.json" }
+func TestSelectedSlash(t *testing.T) { os.ReadFile(root + "/data/gone-slash.json") }
 `})
 	const site = "internal/app/u_test.go:TestSelectedGone"
 	_, err := deriveSupplyChain(repo, goExecFixtureRuns, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), site) || strings.Contains(err.Error(), "TestSelectedHolds") {
 		t.Fatalf("an undeclared unresolved read must name its node and only it: %v", err)
 	}
-	d, err := deriveSupplyChain(repo, goExecFixtureRuns, nil, map[string]string{site: "synthetic"})
+	if _, err := deriveSupplyChain(repo, goExecFixtureRuns, nil, map[string]string{site: "synthetic"}); err == nil || !strings.Contains(err.Error(), "u_test.go:TestSelectedSlash") {
+		t.Fatalf("a leading-slash part naming nothing tracked must be unresolved: %v", err)
+	}
+	d, err := deriveSupplyChain(repo, goExecFixtureRuns, nil, map[string]string{site: "synthetic", "internal/app/u_test.go:TestSelectedSlash": "synthetic"})
 	if err != nil || !d.unresolved[site] {
 		t.Fatalf("a declared unresolved read failed: %v %v", err, d.unresolved)
 	}
