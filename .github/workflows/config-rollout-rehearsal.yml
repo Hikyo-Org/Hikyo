@@ -35,11 +35,18 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         env:
           REVISION: ${{ inputs.revision }}
-        run: '[[ $REVISION =~ ^[0-9a-f]{40}$ ]]'
+        run: |
+          set -euo pipefail
+          [[ $REVISION =~ ^[0-9a-f]{40}$ ]] || { echo '::error::revision must be a full commit SHA'; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.revision || 'dev' }}
+          fetch-depth: 0
           persist-credentials: false
+      # A dispatched run has main's cache scope: execute only main's own history.
+      - name: Require a dispatched revision to be on main
+        if: github.event_name == 'workflow_dispatch'
+        run: git merge-base --is-ancestor HEAD origin/main
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -47,6 +54,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
       - name: Install Corepack and enable pnpm
         run: ./scripts/ci/install-corepack.sh
       - name: Restore pinned kind

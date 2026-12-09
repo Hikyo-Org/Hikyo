@@ -18,12 +18,26 @@ runs=$("$GH_BIN" api "repos/$repository/actions/workflows/$workflow/runs?branch=
 }
 latest=$(printf '%s\n' "$runs" | jq -r --arg title "config-rollout rehearsal $commit" '
   [.workflow_runs[] | select(.head_branch == "main" and .event == "workflow_dispatch" and .display_title == $title)]
-  | max_by(.run_number) | if . == null then "missing" else "\(.status)/\(.conclusion) \(.html_url)" end') || {
+  | max_by(.run_number) | if . == null then "missing" else "\(.status)/\(.conclusion) \(.head_sha) \(.html_url)" end') || {
 	printf 'rehearsal: unreadable run list; nothing is decided\n' >&2
 	exit 4
 }
 case $latest in
-'completed/success '*) printf 'rehearsal: strict config-rollout rehearsal of %s passed: %s\n' "$commit" "${latest#* }" ;;
+'completed/success '*)
+	read -r _ head url <<EOF
+$latest
+EOF
+	# A tag named main also reports head_branch "main": the definition that ran
+	# must be in the main branch's history.
+	relation=$("$GH_BIN" api "repos/$repository/compare/$head...refs/heads/main" --jq .status) || {
+		printf 'rehearsal: could not read GitHub; nothing is decided\n' >&2
+		exit 4
+	}
+	case $relation in
+	ahead | identical) printf 'rehearsal: strict config-rollout rehearsal of %s passed: %s\n' "$commit" "$url" ;;
+	*) printf 'rehearsal: %s ran a workflow definition that is not on main\n' "$url" >&2; exit 1 ;;
+	esac
+	;;
 *)
 	printf 'rehearsal: latest strict rehearsal of %s is %s; run and wait for: gh workflow run %s --repo %s --ref main -f revision=%s\n' \
 		"$commit" "$latest" "$workflow" "$repository" "$commit" >&2

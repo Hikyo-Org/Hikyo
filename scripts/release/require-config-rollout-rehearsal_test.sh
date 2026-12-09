@@ -5,13 +5,16 @@ fixture=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-rehearsal-gate.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT HUP INT TERM
 cat >"$fixture/gh" <<'STUB'
 #!/bin/sh
-[ -f "$RUNS" ] && cat "$RUNS"
+case $2 in
+*/compare/*) printf '%s\n' "${RELATION:-ahead}" ;;
+*) [ -f "$RUNS" ] && cat "$RUNS" ;;
+esac
 STUB
 chmod +x "$fixture/gh"
 commit=1111111111111111111111111111111111111111
 
 run() { # run_number status conclusion [revision] [branch]
-	printf '{"run_number":%s,"status":"%s","conclusion":%s,"display_title":"config-rollout rehearsal %s","head_branch":"%s","event":"workflow_dispatch","html_url":"u%s"}' \
+	printf '{"run_number":%s,"status":"%s","conclusion":%s,"display_title":"config-rollout rehearsal %s","head_branch":"%s","event":"workflow_dispatch","head_sha":"abc","html_url":"u%s"}' \
 		"$1" "$2" "$3" "${4:-$commit}" "${5:-main}" "$1"
 }
 expect() { # want-status name [run...]
@@ -25,6 +28,9 @@ expect() { # want-status name [run...]
 
 green=$(run 2 completed '"success"')
 expect 0 green "$green"
+RELATION=diverged; export RELATION
+expect 1 'definition off main' "$green"
+unset RELATION
 expect 0 'green after red' "$(run 1 completed '"failure"')" "$green"
 expect 1 missing
 expect 1 'newer red' "$green" "$(run 3 completed '"failure"')"

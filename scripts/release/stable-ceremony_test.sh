@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 script_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+"$script_dir/require-config-rollout-rehearsal_test.sh"
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-online-ceremony.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT HUP INT TERM
 mkdir -p "$fixture/repo/scripts/release" "$fixture/repo/scripts/lib" "$fixture/repo/scripts/git" \
