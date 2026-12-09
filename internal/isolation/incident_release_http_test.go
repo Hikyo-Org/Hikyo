@@ -261,7 +261,7 @@ func TestIncidentConcurrentReleasesSpendOneProofOnce(t *testing.T) {
 					results <- result{err: err}
 					return
 				}
-				defer resp.Body.Close()
+				defer func() { _ = resp.Body.Close() }()
 				out, err := io.ReadAll(resp.Body)
 				results <- result{status: resp.StatusCode, body: string(out), err: err}
 			}()
