@@ -140,17 +140,36 @@ func TestSupplyChainNamedNotReadIsCurrent(t *testing.T) {
 	}
 }
 
-// The sources that name each supplyChainTextOnly file without running it.
-var supplyChainTextOnlySources = map[string][]string{
-	"scripts/ci/verify-docs.sh":      {"scripts/ci/check-cache-policy_test.sh"},
-	"scripts/ci/install-corepack.sh": {"scripts/ci/pnpm_cache_workflow_test.go"},
+// supplyChainTextMention classifies one line of a derived code input that names a text-only file:
+// "" when the line may run it (the file stands at command position, or follows an interpreter), else
+// the reason it only names it.
+func supplyChainTextMention(line, name string) string {
+	q := regexp.QuoteMeta(name)
+	// A command word: line start, after ; & | ( ` { or a keyword that introduces a command, then
+	// optional interpreter and a (quoted, variable-prefixed) path ending in the file name.
+	trimmed := strings.TrimSpace(line)
+	caseLine := regexp.MustCompile(`^[\w./*@-]+(\s*\|\s*[\w./*@-]+)*\s*[)\\]$`)
+	if caseLine.MatchString(trimmed) {
+		return "a case pattern: a path to classify, not to run"
+	}
+	command := regexp.MustCompile(`(?:^|[;&|(` + "`" + `{]|\b(?:then|do|else|exec|xargs|command|source|sh|bash)\s|\s\.\s)\s*(?:sh\s+|bash\s+)?["']?[^\s"']*` + q)
+	if command.MatchString(line) {
+		return ""
+	}
+	switch {
+	case regexp.MustCompile(`\bgrep\b`).MatchString(line):
+		return "a grep pattern or operand: the file is read as text"
+	case regexp.MustCompile(`^(printf|echo)\b[^|;&]*["'][^"']*` + q).MatchString(trimmed):
+		return "quoted message text"
+	}
+	return ""
 }
 
 // Each supplyChainNamedNotRead and supplyChainTextOnly exemption is true because of a fact about
 // the scripts, checked here; if the fact stops holding the path becomes an input again (drop the
 // exemption and list the path).
 func TestSupplyChainExemptionsHoldStructurally(t *testing.T) {
-	_, repo, runs, _ := supplyChainDerived(t)
+	_, repo, runs, derived := supplyChainDerived(t)
 	lines := func(file string) []string { return strings.Split(repo.files[file], "\n") }
 	first := func(file, substr string) int {
 		for i, l := range lines(file) {
@@ -200,6 +219,14 @@ func TestSupplyChainExemptionsHoldStructurally(t *testing.T) {
 			t.Errorf("%s:%d runs the guard before the spec is overwritten, and not to reach an early exit: %s", freezeTest, i+1, strings.TrimSpace(l))
 		}
 	}
+	// The fixture itself touches api/openapi.yaml only to overwrite or stage its own copy in the
+	// clone, or in a quoted expectation: any other line could read the real spec.
+	copyTo := regexp.MustCompile(`^cp "[^"]+" api/openapi\.yaml$`)
+	for i, l := range lines(freezeTest) {
+		if line := strings.TrimSpace(l); strings.Contains(l, "api/openapi.yaml") && !copyTo.MatchString(line) && line != "git add api/openapi.yaml" && !strings.HasPrefix(line, "'") {
+			t.Errorf("%s:%d names api/openapi.yaml other than as a copy destination, a stage or a quoted expectation: %s", freezeTest, i+1, line)
+		}
+	}
 	// report-dco.sh names CONTRIBUTING.md only inside a URL of the comment it posts.
 	const dco = "scripts/ci/report-dco.sh"
 	urls := regexp.MustCompile(`https?://\S*CONTRIBUTING\.md`)
@@ -215,37 +242,37 @@ func TestSupplyChainExemptionsHoldStructurally(t *testing.T) {
 	if named == 0 {
 		t.Errorf("%s no longer names CONTRIBUTING.md: drop the entry", dco)
 	}
-	// supplyChainTextOnly files are run by no step of the job, named by the shell source that
-	// makes them inputs only on grep lines, and exec'd by no selected Go test.
+	// supplyChainTextOnly files are run by no step of the job, named by every derived code input
+	// only in a form that does not run them, and exec'd by no selected Go test.
 	goRuns, err := supplyChainGoRuns(runs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for textOnly := range supplyChainTextOnly {
-		if len(supplyChainTextOnlySources[textOnly]) == 0 {
-			t.Errorf("text-only %s has no recorded source", textOnly)
-		}
 		for step, run := range runs {
 			if strings.Contains(run, textOnly) || strings.Contains(run, "./"+textOnly) {
 				t.Errorf("step %q of the job names text-only %s", step, textOnly)
 			}
 		}
-		for _, source := range supplyChainTextOnlySources[textOnly] {
-			if !strings.HasSuffix(source, ".sh") {
-				continue // a Go source is checked through the exec sites below
-			}
-			named := 0
-			for _, l := range lines(source) {
-				if strings.Contains(l, path.Base(textOnly)) {
-					named++
-					if !strings.Contains(l, "grep") {
-						t.Errorf("%s names text-only %s beyond a grep: %s", source, textOnly, strings.TrimSpace(l))
+		named := 0
+		for p := range derived.inputs {
+			for _, f := range supplyChainFilesOf(repo, p) {
+				if !isCode(f) || supplyChainTextOnly[f] {
+					continue
+				}
+				for _, l := range strings.Split(withoutCommentLines(f, repo.files[f]), "\n") {
+					if !strings.Contains(l, path.Base(textOnly)) {
+						continue
 					}
+					if supplyChainTextMention(l, path.Base(textOnly)) == "" {
+						t.Errorf("%s may run text-only %s: %s", f, textOnly, strings.TrimSpace(l))
+					}
+					named++
 				}
 			}
-			if named == 0 {
-				t.Errorf("%s no longer names text-only %s: drop it from supplyChainTextOnlySources", source, textOnly)
-			}
+		}
+		if named == 0 {
+			t.Errorf("no derived input names text-only %s any more: drop it from supplyChainTextOnly", textOnly)
 		}
 		for dir, filter := range goRuns {
 			pkg, err := parseGoPackage(repo, dir)
@@ -261,6 +288,27 @@ func TestSupplyChainExemptionsHoldStructurally(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+// The forms in which a text-only file may be named, and the lines that would run it.
+func TestSupplyChainTextMentionForms(t *testing.T) {
+	const name = "verify-docs.sh"
+	for line, allowed := range map[string]bool{
+		`printf '%s\n' "$block" | grep -F 'run: ./scripts/ci/verify-docs.sh' >/dev/null ||`:  true,
+		`grep -F 'x' "$repo_root/scripts/ci/verify-docs.sh" >/dev/null; then`:                true,
+		"\t\tscripts/ci/verify-docs.sh | scripts/ci/check-docs-live*.sh | scripts/ci/x*.sh)": true,
+		`	printf 'docs CI uses verify-docs.sh setup\n' >&2`:                                  true,
+		`./scripts/ci/verify-docs.sh`:                                                        false,
+		`"$repo_root/scripts/ci/verify-docs.sh"`:                                             false,
+		`bash scripts/ci/verify-docs.sh --x`:                                                 false,
+		`if x; then scripts/ci/verify-docs.sh; fi`:                                           false,
+		`sh -c "$(dirname "$0")/verify-docs.sh"`:                                             false,
+		`xargs scripts/ci/verify-docs.sh`:                                                    false,
+	} {
+		if got := supplyChainTextMention(line, name) != ""; got != allowed {
+			t.Errorf("%q: allowed=%t, want %t", line, got, allowed)
 		}
 	}
 }
@@ -735,8 +783,6 @@ func TestSupplyChainDerivationFollowsReassignmentAndSuffixes(t *testing.T) {
 	}
 }
 
-// A path named only in a comment is not read; check-cache-policy_test.sh cites
-// docs/development/ci.md that way, which must not make a docs page an input.
 // Gap 3 of #1744 asked that a self-directory variable the derivation cannot place fail rather than
 // be skipped. The derivation keeps every directory a name was ever assigned as a candidate, so a
 // use it cannot place by position (a branch, a function-local assignment, text in a heredoc) still
@@ -767,6 +813,8 @@ func TestSupplyChainDerivationNeverSkipsAnUnplacedSelfDirUse(t *testing.T) {
 	}
 }
 
+// A path named only in a comment is not read; check-cache-policy_test.sh cites
+// docs/development/ci.md that way, which must not make a docs page an input.
 func TestSupplyChainDerivationSkipsCommentLines(t *testing.T) {
 	run := map[string]string{"Fixture": "./tools/run.sh"}
 	repo := newSupplyChainRepo(map[string]string{

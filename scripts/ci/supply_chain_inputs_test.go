@@ -86,13 +86,12 @@ var supplyChainSampleSources = map[string]bool{
 	"scripts/release/stable-ceremony_test.sh": true,
 }
 
-// check-cache-policy_test.sh only greps verify-docs.sh, and pnpm_cache_workflow_test.go
-// only looks install-corepack.sh up as text in workflow YAML; the job runs
-// neither, so the files their own steps run and read are not inputs. They stay
-// inputs themselves.
+// check-cache-policy_test.sh only greps verify-docs.sh and the job runs it nowhere, so the files
+// its own steps run and read are not inputs. It stays an input itself. install-corepack.sh was
+// here too, but k8s-e2e.sh (a derived input) runs it, so what it reads is an input again.
+// TestSupplyChainExemptionsHoldStructurally scans every derived code input for how it names it.
 var supplyChainTextOnly = map[string]bool{
-	"scripts/ci/verify-docs.sh":      true,
-	"scripts/ci/install-corepack.sh": true,
+	"scripts/ci/verify-docs.sh": true,
 }
 
 // supplyChainNamedNotRead lists, per script, tracked paths it names that no
