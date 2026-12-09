@@ -17,10 +17,8 @@
 .nvmrc
 Dockerfile.release
 LICENSE
-api/testdata/freeze/delete-deprecated-endpoint-fails/base.yaml
-api/testdata/freeze/delete-deprecated-endpoint-fails/revised.yaml
-chart/hikyo/examples/singleton-manual.yaml
-chart/hikyo/values.yaml
+api/testdata/freeze/delete-deprecated-endpoint-fails/
+chart/hikyo/
 clients/ts/package.json
 deploy/mcp/compose.yaml
 deploy/mcp/nginx.conf
@@ -33,6 +31,7 @@ docs/site/scripts/test-csp.mjs
 docs/site/scripts/validate-ci-json.mjs
 go.mod
 go.sum
+install/gitops/
 install/install.sh.in
 install/upgrade-nightly.sh
 install/upgrade-nightly_test.sh
@@ -44,12 +43,7 @@ release/repository/nightly-promotion-branches.json
 release/repository/nightly-tag-creation.json
 release/repository/release-tag-creation.json
 release/repository/release-tag-immutability.json
-release/trust/metadata.json
-release/trust/metadata.sigstore.json
-release/trust/nightly/policy.json
-release/trust/primary-1.pub
-release/trust/recovery-1.pub
-release/trust/root.json
+release/trust/
 scripts/bench/floor.sh
 scripts/bench/floor_test.sh
 scripts/ci/assert-doctor-findings.jq

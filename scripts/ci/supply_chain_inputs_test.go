@@ -273,15 +273,31 @@ func (r supplyChainRepo) scriptDirs(file, content string) (dirAt func(name strin
 // names a code file is an error, not a skip; variables the script does not
 // assign that way (temporary and fixture directories) are not references.
 func (r supplyChainRepo) varRefs(file, content string) ([]string, error) {
+	refs, err := r.varRefsAt(file, content)
+	paths := make([]string, len(refs))
+	for i, ref := range refs {
+		paths[i] = ref.path
+	}
+	return paths, err
+}
+
+// supplyChainRef is a tracked path a code file names through a directory variable, with the byte
+// offset of the reference (-1 for Python, whose references carry no position).
+type supplyChainRef struct {
+	path string
+	at   int
+}
+
+func (r supplyChainRepo) varRefsAt(file, content string) ([]supplyChainRef, error) {
 	if path.Ext(file) == ".py" {
-		var refs []string
+		var refs []supplyChainRef
 		found, err := pyRefs(file, content)
 		if err != nil {
 			return nil, err
 		}
 		for _, p := range found {
 			if _, ok := r.files[p]; ok || r.isDir(p) {
-				refs = append(refs, p)
+				refs = append(refs, supplyChainRef{p, -1})
 			} else if isCode(p) {
 				return nil, fmt.Errorf("%s names %s relative to __file__, which resolves to no tracked file", file, p)
 			}
@@ -289,7 +305,7 @@ func (r supplyChainRepo) varRefs(file, content string) ([]string, error) {
 		return refs, nil
 	}
 	dirOf, selfDirs := r.scriptDirs(file, content)
-	var refs []string
+	var refs []supplyChainRef
 	for _, loc := range supplyChainVarRef.FindAllStringSubmatchIndex(content, -1) {
 		m := []string{content[loc[0]:loc[1]], content[loc[2]:loc[3]], content[loc[4]:loc[5]]}
 		base, ok := dirOf(m[1], loc[0])
@@ -300,7 +316,7 @@ func (r supplyChainRepo) varRefs(file, content string) ([]string, error) {
 			for _, dir := range selfDirs(m[1]) {
 				q := path.Join(dir, strings.TrimRight(m[2], ".,:;"))
 				if _, tracked := r.files[q]; tracked {
-					refs = append(refs, q)
+					refs = append(refs, supplyChainRef{q, loc[0]})
 				}
 			}
 			continue
@@ -308,7 +324,7 @@ func (r supplyChainRepo) varRefs(file, content string) ([]string, error) {
 		rest := strings.TrimRight(m[2], ".,:;")
 		p := path.Join(base, rest)
 		if _, ok := r.files[p]; ok || r.isDir(p) {
-			refs = append(refs, p)
+			refs = append(refs, supplyChainRef{p, loc[0]})
 		} else if isCode(p) {
 			return nil, fmt.Errorf("%s names %s, which resolves to no tracked file (%s)", file, m[0], p)
 		}
@@ -397,6 +413,9 @@ type supplyChainDerivation struct {
 	inputs   map[string]string
 	consumed map[string][]string
 	opaque   map[string]bool
+	// goDirs: Go package arguments of go build/run/test/list in a derived script, with the script
+	// that names them. They are Go domain (any .go file selects the test domain), not listed.
+	goDirs map[string]string
 	// unresolved: the path-shaped literals of reading nodes that name nothing tracked, as met.
 	unresolved map[string]bool
 }
@@ -408,7 +427,7 @@ func supplyChainInputs(r supplyChainRepo, runs map[string]string) (map[string]st
 }
 
 func deriveSupplyChain(r supplyChainRepo, runs map[string]string, declared map[string][]string, declaredUnresolved map[string]string) (supplyChainDerivation, error) {
-	d := supplyChainDerivation{inputs: map[string]string{}, consumed: map[string][]string{}, opaque: map[string]bool{}, unresolved: map[string]bool{}}
+	d := supplyChainDerivation{inputs: map[string]string{}, consumed: map[string][]string{}, opaque: map[string]bool{}, unresolved: map[string]bool{}, goDirs: map[string]string{}}
 	inputs := d.inputs
 	goRuns, err := supplyChainGoRuns(runs)
 	if err != nil {
@@ -423,7 +442,7 @@ func deriveSupplyChain(r supplyChainRepo, runs map[string]string, declared map[s
 	}
 	for name, run := range runs {
 		found := false
-		for _, token := range supplyChainToken.FindAllString(run, -1) {
+		for _, token := range supplyChainTokens(run) {
 			if p, ok := r.resolve(token, ""); ok && supplyChainStepInput(r, p) {
 				add(p, name)
 				found = true
@@ -482,12 +501,24 @@ func deriveSupplyChain(r supplyChainRepo, runs map[string]string, declared map[s
 				d.consumed[p] = append(d.consumed[p], code)
 			}
 			content := withoutCommentLines(code, r.files[code])
-			for _, token := range supplyChainToken.FindAllString(content, -1) {
+			for _, token := range supplyChainTokens(content) {
 				q, ok := r.resolve(token, code)
 				if !ok || r.isDir(q) || (!isCode(q) && supplyChainSampleSources[code]) || supplyChainNamedNotRead[code][q] != "" {
 					continue
 				}
 				add(q, code)
+			}
+			names, err := r.dirNames(code, content)
+			if err != nil {
+				return d, err
+			}
+			for dir := range names.goDirs {
+				d.goDirs[dir] = code
+			}
+			for dir := range names.read {
+				if _, exempt := supplyChainDirNamedNotRead[code][dir]; !exempt && !supplyChainSampleSources[code] {
+					add(dir, code)
+				}
 			}
 			refs, err := r.varRefs(code, content)
 			if err != nil {
@@ -666,6 +697,31 @@ func supplyChainUncovered(t *testing.T, classifier, registry string, r supplyCha
 			if _, own := d.inputs[f]; !own {
 				probe(f, fmt.Sprintf("consumed under directory input %s", p), []string{supplyChainJob})
 			}
+		}
+	}
+	sort.Strings(bad)
+	return bad
+}
+
+// supplyChainUncoveredGoDirs probes `.go` files under the Go package arguments scripts of the job
+// name: they are scoped to the job or the test domain rather than listed.
+func supplyChainUncoveredGoDirs(t *testing.T, classifier, registry string, d supplyChainDerivation) []string {
+	t.Helper()
+	var bad []string
+	for dir, origin := range d.goDirs {
+		cmd := exec.CommandContext(context.Background(), "sh", classifier, "--files")
+		cmd.Env = append(os.Environ(), "CI_JOB_REGISTRY="+registry)
+		cmd.Stdin = strings.NewReader(dir + "/probe.go\n")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("classify %s: %v", dir, err)
+		}
+		var plan map[string]bool
+		if err := yaml.Unmarshal(out, &plan); err != nil {
+			t.Fatal(err)
+		}
+		if !plan[supplyChainJob] && !plan["test"] {
+			bad = append(bad, fmt.Sprintf("%s/probe.go (Go package argument of %s) selects neither %s nor the test domain", dir, origin, supplyChainJob))
 		}
 	}
 	sort.Strings(bad)

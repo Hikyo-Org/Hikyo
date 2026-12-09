@@ -55,6 +55,30 @@ func supplyChainListMisses(entries []string, inputs map[string]string) []string 
 	return misses
 }
 
+// supplyChainExpandDirs replaces each directory input (a Go package stays: it is scoped to the test
+// domain) by the tracked files under it, so the list guard names the file a missing entry would
+// leave out: a template under chart/hikyo, not only the directory.
+func supplyChainExpandDirs(r supplyChainRepo, inputs map[string]string) map[string]string {
+	out := map[string]string{}
+	for p, origin := range inputs {
+		if !r.isDir(p) || supplyChainGoDomain(p) {
+			out[p] = origin
+			continue
+		}
+		for _, f := range supplyChainFilesOf(r, p) {
+			if _, own := inputs[f]; !own {
+				out[f] = fmt.Sprintf("under directory input %s, from %s", p, origin)
+			}
+		}
+	}
+	for p, origin := range inputs {
+		if _, ok := out[p]; !ok && !r.isDir(p) {
+			out[p] = origin
+		}
+	}
+	return out
+}
+
 func readSupplyChainList(t *testing.T, root string) []string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(root, supplyChainInputList))
@@ -82,7 +106,7 @@ func supplyChainDerived(t *testing.T) (string, supplyChainRepo, map[string]strin
 
 func TestSupplyChainInputListCoversEveryInput(t *testing.T) {
 	root, repo, _, derived := supplyChainDerived(t)
-	inputs := derived.inputs
+	inputs := supplyChainExpandDirs(repo, derived.inputs)
 	entries := readSupplyChainList(t, root)
 	for _, miss := range supplyChainListMisses(entries, inputs) {
 		t.Error(miss)
@@ -318,7 +342,7 @@ func TestSupplyChainTextMentionForms(t *testing.T) {
 // added in an uncovered area must trip both.
 func TestSupplyChainGuardsFailIndependently(t *testing.T) {
 	root, repo, runs, derived := supplyChainDerived(t)
-	inputs := derived.inputs
+	inputs := supplyChainExpandDirs(repo, derived.inputs)
 	entries := readSupplyChainList(t, root)
 	registry := filepath.Join(root, "scripts/ci/ci-job-registry.json")
 	realClassifier := filepath.Join(root, "scripts/ci/classify-changed-paths.sh")
@@ -410,6 +434,24 @@ func TestSupplyChainGuardsFailIndependently(t *testing.T) {
 			}
 		}
 	})
+	// #1750: check-chart.sh renders the whole chart (`chart=${1:-chart/hikyo}`), so a template no
+	// entry names must fail the list guard, not only chart/hikyo/values.yaml.
+	t.Run("chart directory entry removed from the list", func(t *testing.T) {
+		const script = "scripts/ci/check-chart.sh"
+		names, err := repo.dirNames(script, withoutCommentLines(script, repo.files[script]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := derived.inputs["chart/hikyo"]; !ok || names.read["chart/hikyo"] == "" {
+			t.Fatalf("chart/hikyo is not an input read by %s: %v", script, names.read)
+		}
+		misses := supplyChainListMisses(without("chart/hikyo/"), inputs)
+		for _, want := range []string{"chart/hikyo/templates/networkpolicy.yaml", "chart/hikyo/Chart.yaml", "chart/hikyo/templates/_helpers.tpl"} {
+			if !mentions(misses, want) {
+				t.Fatalf("removing chart/hikyo/ left %s unflagged: %v", want, misses)
+			}
+		}
+	})
 	t.Run("directory entry removed from the list", func(t *testing.T) {
 		if misses := supplyChainListMisses(without("scripts/deploy/"), inputs); !mentions(misses, "scripts/deploy") {
 			t.Fatalf("removing a directory entry escaped the list guard: %v", misses)
@@ -421,7 +463,7 @@ func TestSupplyChainGuardsFailIndependently(t *testing.T) {
 	// `unittest discover -s scripts/deploy`, so it is no input of its own.
 	t.Run("classifier narrowed for one consumed directory descendant", func(t *testing.T) {
 		const consumed = "scripts/deploy/test_render_gitops.py"
-		if _, own := inputs[consumed]; own {
+		if _, own := derived.inputs[consumed]; own {
 			t.Fatalf("%s became an input of its own; pick another consumed descendant", consumed)
 		}
 		found := false
@@ -866,5 +908,101 @@ func TestSupplyChainDerivationKeepsHashLinesInData(t *testing.T) {
 		if _, ok := inputs[p]; ok {
 			t.Errorf("%s is named only in a comment and must not be an input", p)
 		}
+	}
+}
+
+// TestSupplyChainDirExemptionsHoldStructurally holds every supplyChainDirNamedNotRead entry to the
+// fact it rests on, and every Go package argument to the Go domain.
+func TestSupplyChainDirExemptionsHoldStructurally(t *testing.T) {
+	root, repo, runs, derived := supplyChainDerived(t)
+	executed := supplyChainExecuted(repo, runs, derived)
+	for script, dirs := range supplyChainDirNamedNotRead {
+		content, ok := repo.files[script]
+		if !ok || !isCode(script) {
+			t.Errorf("supplyChainDirNamedNotRead names %s, which is not a tracked script", script)
+			continue
+		}
+		if _, ok := derived.inputs[script]; !ok && !strings.HasPrefix(script, "scripts/ci/") {
+			t.Logf("%s is not itself an input; the entry only matters while something derives it", script)
+		}
+		names, err := repo.dirNames(script, withoutCommentLines(script, content))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for dir, ex := range dirs {
+			if ex.why == "" || !repo.isDir(dir) {
+				t.Errorf("%s: %s needs a reason and must be a tracked directory", script, dir)
+				continue
+			}
+			if _, named := names.read[dir]; !named {
+				t.Errorf("%s no longer names %s as a possible read: drop the entry", script, dir)
+			}
+			if err := supplyChainDirExemptionError(script, dir, ex, repo, runs, executed); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	// A Go package argument is Go domain: a .go file under it must select the job or the test domain.
+	classifier := filepath.Join(root, "scripts/ci/classify-changed-paths.sh")
+	registry := filepath.Join(root, "scripts/ci/ci-job-registry.json")
+	for _, bad := range supplyChainUncoveredGoDirs(t, classifier, registry, derived) {
+		t.Error(bad)
+	}
+}
+
+// Each exempt form must exempt only a mention that cannot read the tree: a command that reads the
+// directory (cp, helm, find, grep over it, git archive) keeps it an input.
+func TestSupplyChainDirMentionForms(t *testing.T) {
+	repo := newSupplyChainRepo(map[string]string{"chart/hikyo/Chart.yaml": "", "cmd/hikyo/main.go": "", "web/a.ts": ""})
+	for _, tc := range []struct {
+		line, token string
+		exempt      bool
+	}{
+		{`	./chart/hikyo) printf 'x\n' ;;`, "chart/hikyo", true},
+		{`grep -F 'go build ./cmd/hikyo' "$f"`, "cmd/hikyo", true},
+		{`printf 'checking chart/hikyo\n'`, "chart/hikyo", true},
+		{`mkdir -p web chart/hikyo`, "chart/hikyo", true},
+		{`[ -d chart/hikyo ] && echo y`, "chart/hikyo", true},
+		{`[ "$*" = 'run chart/hikyo' ]`, "chart/hikyo", true},
+		{`require_line "$script" 'cd "$repo_root/web"'`, "web", true},
+		{`cp -R chart/hikyo "$work/c"`, "chart/hikyo", false},
+		{`helm template x chart/hikyo --values v`, "chart/hikyo", false},
+		{`grep -r secret chart/hikyo`, "chart/hikyo", false},
+		{`git archive "$commit" chart/hikyo | tar -x`, "chart/hikyo", false},
+		{`find chart/hikyo -name '*.yaml'`, "chart/hikyo", false},
+		{`chart=${1:-chart/hikyo}`, "chart/hikyo", false},
+	} {
+		if got := repo.supplyChainDirMention(tc.line, tc.token) != ""; got != tc.exempt {
+			t.Errorf("%q: exempt=%t, want %t", tc.line, got, tc.exempt)
+		}
+	}
+	if !repo.goDirMention(`go build -o "$work/h" ./cmd/hikyo`, "cmd/hikyo", "cmd/hikyo") || repo.goDirMention(`cp -R ./cmd/hikyo "$work"`, "cmd/hikyo", "cmd/hikyo") {
+		t.Error("a Go tool argument must be Go domain and a copy of the same directory must not")
+	}
+}
+
+// The default of ${1:-chart/hikyo} and a directory a script is handed must make the whole directory
+// an input, so a change under chart/hikyo/templates selects the job (#1750).
+func TestSupplyChainDirectoryDefaultsAreInputs(t *testing.T) {
+	repo := newSupplyChainRepo(map[string]string{
+		"scripts/ci/check-chart.sh":                "#!/bin/sh\nchart=${1:-chart/hikyo}\nhelm template x \"$chart\"\n",
+		"chart/hikyo/Chart.yaml":                   "",
+		"chart/hikyo/templates/networkpolicy.yaml": "",
+		"scripts/ci/prose.sh":                      "#!/bin/sh\n# chart/hikyo is documented in docs\nprintf 'see chart/hikyo\\n'\ngh api repos/x\n",
+		"docs/a.md":                                "",
+	})
+	d, err := deriveSupplyChain(repo, map[string]string{"check": "./scripts/ci/check-chart.sh\n./scripts/ci/prose.sh"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if origin, ok := d.inputs["chart/hikyo"]; !ok || origin != "scripts/ci/check-chart.sh" {
+		t.Fatalf("chart/hikyo is not an input from check-chart.sh: %v", d.inputs)
+	}
+	if _, bare := d.inputs["docs"]; bare {
+		t.Errorf("a prose word became an input: %v", d.inputs)
+	}
+	misses := supplyChainListMisses([]string{"scripts/ci/check-chart.sh", "scripts/ci/prose.sh"}, supplyChainExpandDirs(repo, d.inputs))
+	if !strings.Contains(strings.Join(misses, "\n"), "chart/hikyo/templates/networkpolicy.yaml") {
+		t.Errorf("a list without the directory must name the template: %v", misses)
 	}
 }
