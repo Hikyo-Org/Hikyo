@@ -1,7 +1,10 @@
 package remotefetch
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json/v2"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,18 +12,17 @@ import (
 	"testing"
 	"time"
 
+	jose "github.com/go-jose/go-jose/v4"
+
 	"github.com/Hikyo-Org/hikyo/internal/pairing"
 )
 
 func TestPairedDirectoryUsesFreshKeyProof(t *testing.T) {
-	private, err := pairing.NewSigningKey()
+	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	public, err := pairing.PublicJWK(private)
-	if err != nil {
-		t.Fatal(err)
-	}
+	public := jose.JSONWebKey{Key: private.Public(), Algorithm: string(jose.EdDSA), Use: "sig"}
 	jkt, err := pairing.PublicKeyThumbprint(public)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +52,8 @@ func TestPairedDirectoryUsesFreshKeyProof(t *testing.T) {
 	}))
 	defer peer.Close()
 	origin = peer.URL
-	stored, err := EncodePairedCredential("test-keybound-token", private)
+	// The sealed shape protocol v1 left behind; nothing in production writes it.
+	stored, err := encodePaired(pairedCredentialPrefix, pairedCredential{Version: 1, Token: "test-keybound-token", PrivateKey: private})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,5 +79,15 @@ func TestMalformedPairedDirectoryNeverFallsBackToBearer(t *testing.T) {
 	}
 	if hits.Load() != 0 {
 		t.Fatal("invalid paired state reached a peer as bearer material")
+	}
+}
+
+func TestPairingRedeemKeepsUnavailabilityApartFromRefusal(t *testing.T) {
+	peer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	defer peer.Close()
+	var out struct{}
+	err := testClient(t).PairingRedeem(t.Context(), peer.URL, SPKIFingerprint(peer.Certificate()), func([]byte) (any, error) { return struct{}{}, nil }, &out)
+	if !errors.Is(err, ErrPairingUnavailable) || errors.Is(err, ErrPairingRefused) {
+		t.Fatalf("503 redemption: %v", err)
 	}
 }

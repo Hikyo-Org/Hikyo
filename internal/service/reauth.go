@@ -132,6 +132,11 @@ func (s *Auth) ConsumeAdapterReauthWindow(ctx context.Context, az *authz.TxAutho
 
 func (s *Auth) consumeReauthWindow(ctx context.Context, az *authz.TxAuthorizer, sessionID string,
 	binding reauthIntentBinding, now time.Time) error {
+	// Callers capture now when the request starts and do their authority
+	// reads after it; the window must still be live when it is consumed.
+	if clock := s.now(); clock.After(now) {
+		now = clock
+	}
 	w, err := az.ReauthWindowFor(ctx, sessionID, binding.environmentID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return ErrNoReauthWindow

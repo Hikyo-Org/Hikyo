@@ -177,7 +177,7 @@ use your platform's equivalent storage ordering policy.
 
 ## Upgrade a nightly container
 
-For a digest-pinned installation, select and verify the new nightly as above,
+For a digest-pinned instance, select and verify the new nightly as above,
 then edit **only** `HIKYO_SERVER_IMAGE` in `/etc/hikyo/compose.env`. Retain the
 same root key, data, upgrade state, TLS inputs, and Compose project name.
 Ensure sufficient free space for downloaded route artifacts, backup, and scratch
@@ -209,6 +209,9 @@ sudo docker compose --project-name hikyo --env-file /etc/hikyo/compose.env \
   -f /opt/hikyo/compose.yaml exec server /usr/local/bin/hikyo --version
 curl --fail https://hikyo.example.com:8443/
 ```
+
+A new install serves the [strict TLS profile](/docs/configuration/#tls-profile):
+run this with a curl that supports `X25519MLKEM768` (OpenSSL 3.5 or newer).
 
 Readiness plus external HTTPS and the expected version are the completion
 criteria; `up -d` alone is not. Verify sign-in and a known authorized read too.

@@ -4,16 +4,14 @@
 package main
 
 import (
-	"encoding/json/jsontext"
 	"fmt"
 	"os"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
-	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
 func main() {
-	if err := jsonwire.Encode(os.Stdout, config.VariableInventory(), jsontext.WithIndent("  ")); err != nil {
+	if err := config.WriteVariableInventory(os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "self-configuration inventory: cannot write metadata")
 		os.Exit(1)
 	}

@@ -13,8 +13,8 @@ import { useSensitiveMutation } from './sensitiveMutation.ts';
 const invitesKey = ['remote-pairing-invites'];
 
 // The local preparation has no target address and never contacts a remote.
-async function preparePairing(body?: { phrase?: string; word_count?: number }) {
-  return parsed(prepareRemotePairingOp, body === undefined ? {} : { body });
+async function preparePairing() {
+  return parsed(prepareRemotePairingOp, {});
 }
 export type PreparedPairing = Awaited<ReturnType<typeof preparePairing>>;
 
@@ -49,7 +49,7 @@ export function useCreateRemotePairingInvite() {
   });
 }
 
-// Only public metadata enters query caches, never phrase, capsule or bundle.
+// Only public metadata enters query caches, never pairing code, capsule or bundle.
 export function useRemotePairingInvites() {
   return useQuery({
     queryKey: invitesKey,

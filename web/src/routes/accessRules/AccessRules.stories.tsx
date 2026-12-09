@@ -5,8 +5,9 @@ import { topLayerDocs } from '../../../.storybook/topLayerDocs.ts';
 import { Panel } from '../Sections.tsx';
 import { AccessGlossary } from './AccessGlossary.tsx';
 import { IDS, makeWorld } from './fixture.ts';
-import { KeyMoveConfirmDialog } from './KeyMoveConfirmDialog.tsx';
+import { ENV_WIDENING_COPY, WideningConfirmDialog } from './WideningConfirmDialog.tsx';
 import { envName, newRule, type Rule, type World } from './model.ts';
+import { RuleSummary } from './parts.tsx';
 import { RuleEditorDialog } from './RuleEditorDialog.tsx';
 import { RulesPanel } from './RulesPanel.tsx';
 import { WhoCan as WhoCanForm } from './WhoCan.tsx';
@@ -148,7 +149,7 @@ export const EditorFolderRule: Story = {
     await expect(dialog.getByRole('checkbox', { name: 'Manage machines' })).toBeDisabled();
     // What no rule can carry is not listed, and named once.
     await expect(dialog.queryByRole('checkbox', { name: 'Manage projects' })).toBeNull();
-    await expect(dialog.getAllByText(/Manage projects needs all projects/).length).toBeGreaterThan(0);
+    await expect(dialog.getAllByText(/Manage projects is an organisation permission/).length).toBeGreaterThan(0);
     // Manage access is available with its delegation boundary explained.
     await expect(dialog.getByRole('checkbox', { name: 'Manage access' })).toHaveAccessibleDescription(/Delegate only inside this rule/);
     await expect(dialog.getByText(/Left out until Where is wider: Pin, Manage machines/)).toBeVisible();
@@ -193,6 +194,21 @@ export const EditorNewRule: Story = {
     await userEvent.click(dialog.getByRole('button', { name: /^payments/ }));
     await expect(dialog.getByRole('group', { name: 'Environments' })).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled();
+  },
+};
+
+// Org-wide, the editor offers All projects (#1446): environments are picked by
+// name in every project, including later ones (#1447), and keys by folder only.
+const saveAllProjects = fn<(rule: Rule) => void>();
+export const EditorAllProjects: Story = {
+  render: () => <RuleEditorDialog world={makeWorld()} rule={newRule(IDS.chen)} projects={PROJECTS} allProjects onSave={saveAllProjects} onCancel={fn()} />,
+  play: async ({ canvas }) => {
+    const dialog = within(await canvas.findByRole('dialog', { name: 'New rule · Chen Li' }));
+    await userEvent.click(dialog.getByRole('button', { name: /^All projects/ }));
+    await expect(dialog.getByText(/Environments match by name in every project/)).toBeVisible();
+    await expect(dialog.queryByText(/Pick single keys/)).toBeNull();
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await expect(saveAllProjects).toHaveBeenCalledWith(expect.objectContaining({ projects: '*' }));
   },
 };
 
@@ -307,7 +323,7 @@ export const KeyMoveConfirmation: Story = {
   render: () => {
     const world = makeWorld();
     return (
-      <KeyMoveConfirmDialog
+      <WideningConfirmDialog
         widening={widening}
         change="Move DB_PASSWORD from db/ to app/"
         envName={(id) => envName(world, id)}
@@ -330,7 +346,7 @@ export const KeyMoveConfirmation: Story = {
 // gain, and cannot confirm: there is no confirm action, and the dialog says why.
 export const KeyMoveCountOnly: Story = {
   name: 'Key move, count only',
-  render: () => <KeyMoveConfirmDialog widening={{ count: 3 }} change="Move DB_PASSWORD from db/ to app/" envName={(id) => id} onCancel={fn()} onConfirm={fn()} />,
+  render: () => <WideningConfirmDialog widening={{ count: 3 }} change="Move DB_PASSWORD from db/ to app/" envName={(id) => id} onCancel={fn()} onConfirm={fn()} />,
   play: async ({ canvas }) => {
     const dialogElement = await canvas.findByRole('dialog', { name: 'This move gives people new access' });
     const dialog = within(dialogElement);
@@ -356,9 +372,106 @@ export const Glossary: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Permissions: administration' }));
     const machines = canvas.getByText('Manage machines', { selector: 'dt' });
     await expect(machines.nextElementSibling).toHaveTextContent('Only on rules that cover a whole project.');
-    await expect(canvas.getByText(/Manage projects needs all projects/)).toBeVisible();
+    await expect(canvas.getByText(/Manage projects is an organisation permission/)).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Presets' }));
     const admin = canvas.getByText('Admin', { selector: 'dt' });
     await expect(admin.nextElementSibling).not.toHaveTextContent('Reveal');
+  },
+};
+
+// An environment rename that widens rules selecting environments by name
+// (#1447): a machine whose rule picks `staging` gains the renamed dev. The
+// same confirmation as a key move, in the environment's words.
+const onEnvConfirm = fn();
+const envWidening = {
+  count: 2,
+  gainers: [
+    { principal_id: IDS.dana, principal_name: 'Dana Ruiz', capability: 'read' as const, environments: [IDS.payDev] },
+    { principal_id: IDS.ci, principal_name: 'ci-deploy', capability: 'read' as const, environments: [IDS.payDev] },
+  ],
+};
+
+export const EnvironmentRenameConfirmation: Story = {
+  name: 'Environment rename confirmation',
+  render: () => (
+    <WideningConfirmDialog widening={envWidening} change="Rename dev to staging" copy={ENV_WIDENING_COPY} envName={() => 'staging'} onCancel={fn()} onConfirm={onEnvConfirm} />
+  ),
+  play: async ({ canvas }) => {
+    onEnvConfirm.mockClear();
+    const dialog = within(await canvas.findByRole('dialog', { name: 'This gives people and machines new access' }));
+    await expect(dialog.getByText('Gains access: 2 people and machines')).toBeVisible();
+    await expect(dialog.getByText((_, el) => el?.tagName === 'LI' && /^ci-deploy ID ending …\S{6}: See \(staging\)$/.test(el.textContent))).toBeVisible();
+    await userEvent.click(dialog.getByRole('button', { name: 'Continue and give access' }));
+    await expect(onEnvConfirm).toHaveBeenCalledWith([IDS.dana, IDS.ci]);
+  },
+};
+
+// A gain narrowed by the rule's key selector names it: Dana's rule picks only
+// db/, so the renamed environment is gained for those keys, not all of them.
+const narrowedWidening = {
+  count: 2,
+  gainers: [
+    {
+      principal_id: IDS.dana,
+      principal_name: 'Dana Ruiz',
+      capability: 'edit' as const,
+      environments: [IDS.payDev],
+      keys: { mode: 'only' as const, items: [{ project: IDS.payments, folder: 'db' }] },
+    },
+    { principal_id: IDS.ci, principal_name: 'ci-deploy', capability: 'read' as const, environments: [IDS.payDev] },
+  ],
+};
+
+export const EnvironmentRenameNarrowedGain: Story = {
+  name: 'Environment rename, gain narrowed to a folder',
+  render: () => (
+    <WideningConfirmDialog widening={narrowedWidening} change="Rename dev to staging" copy={ENV_WIDENING_COPY} envName={() => 'staging'} onCancel={fn()} onConfirm={fn()} />
+  ),
+  play: async ({ canvas }) => {
+    const dialog = within(await canvas.findByRole('dialog', { name: 'This gives people and machines new access' }));
+    await expect(dialog.getByText((_, el) => el?.tagName === 'LI' && /^Dana Ruiz ID ending …\S{6}: Edit \(staging, only db\/\)$/.test(el.textContent))).toBeVisible();
+    await expect(dialog.getByText((_, el) => el?.tagName === 'LI' && /^ci-deploy ID ending …\S{6}: See \(staging\)$/.test(el.textContent))).toBeVisible();
+  },
+};
+
+// Without manage-members on the project, only the count: no confirm action.
+export const EnvironmentRenameCountOnly: Story = {
+  name: 'Environment rename, count only',
+  render: () => <WideningConfirmDialog widening={{ count: 1 }} change="Create staging" copy={ENV_WIDENING_COPY} envName={(id) => id} onCancel={fn()} onConfirm={fn()} />,
+  play: async ({ canvas }) => {
+    const dialog = within(await canvas.findByRole('dialog', { name: 'This gives people and machines new access' }));
+    await expect(dialog.getByText('Gains access: 1 person or machine')).toBeVisible();
+    await expect(dialog.getByText(/ask one of them to make this change/)).toBeVisible();
+    await expect(dialog.queryByRole('button', { name: 'Continue and give access' })).toBeNull();
+  },
+};
+
+// A rule over all projects selecting environments by name (#1447): except
+// prod, in every project, and a name no environment carries yet.
+export const AllProjectsByName: Story = {
+  name: 'All projects, environments by name',
+  render: () => (
+    <RuleSummary
+      world={makeWorld()}
+      rule={{ ...newRule(IDS.chen), perms: ['read', 'edit'], projects: '*', envs: { mode: 'all', names: ['prod', 'qa'], items: [{ project: IDS.payments, environment: IDS.payProd }, { project: IDS.web, environment: IDS.webProd }] } }}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTitle(/^all except prod.*qa/)).toBeVisible();
+  },
+};
+
+// A rule the upgrade to environment names could not keep exactly is disabled
+// and says why: it reaches nothing until revoked and created again.
+export const DisabledByUpgrade: Story = {
+  name: 'Rule disabled by the upgrade',
+  render: () => (
+    <RuleSummary
+      world={makeWorld()}
+      rule={{ ...newRule(IDS.chen), perms: ['read'], projects: [IDS.payments], envs: { mode: 'only', names: [], items: [] }, fault: 'Disabled by the upgrade to environment names: it names an environment that no longer exists, so its reach cannot be kept exactly. It reaches no environment; revoke it and create it again.' }}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('status')).toHaveTextContent(/Disabled by the upgrade to environment names: .*revoke it and create it again\./);
   },
 };

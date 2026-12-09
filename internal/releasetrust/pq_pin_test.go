@@ -102,6 +102,20 @@ func TestNewPQPinFailsClosed(t *testing.T) {
 		{"ML-DSA id equals the bootstrap primary id", releasetrust.ErrPQScope, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
 			r.PQ.Recovery[1].ID = r.BootstrapPrimary.ID
 		}},
+		{"SLH-DSA member missing", releasetrust.ErrPQMalformed, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
+			r.PQ.Recovery = r.PQ.Recovery[:2]
+		}},
+		{"ML-DSA key under the SLH-DSA label", releasetrust.ErrPQScope, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
+			f["recovery-slhdsa-1.pub"] = mk(t, mldsa.MLDSA65())
+			r.PQ.Recovery[2].SHA256 = string(releaseidentity.Hash(f["recovery-slhdsa-1.pub"]))
+		}},
+		{"SLH-DSA key under the mldsa65 label", releasetrust.ErrPQMalformed, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
+			f["recovery-mldsa-1.pub"] = f["recovery-slhdsa-1.pub"]
+			r.PQ.Recovery[1].SHA256 = r.PQ.Recovery[2].SHA256
+		}},
+		{"SLH-DSA id reused", releasetrust.ErrPQScope, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
+			r.PQ.Recovery[2].ID = r.PQ.Recovery[1].ID
+		}},
 		{"generation zero", releasetrust.ErrPQMalformed, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
 			r.PQ.Generation = 0
 		}},
@@ -111,7 +125,7 @@ func TestNewPQPinFailsClosed(t *testing.T) {
 		{"v1 schema carrying a pq member", releasetrust.ErrPQUnsupported, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
 			r.Schema = "hikyo.dev/trust-root/v1"
 		}},
-		{"third recovery member", releasetrust.ErrPQMalformed, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
+		{"fourth recovery member", releasetrust.ErrPQMalformed, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
 			r.PQ.Recovery = append(r.PQ.Recovery, r.PQ.Recovery[1])
 		}},
 		{"non-canonical PEM", releasetrust.ErrPQMalformed, func(t *testing.T, fx *testfixture.PQFixture, r *releasetrust.PQRoot, f map[string][]byte) {
@@ -219,7 +233,7 @@ func TestPQFloorIsSequenceOnlyAndRefusesRollbackAndNewerFormats(t *testing.T) {
 		if partial.AuthenticityClaim(fx.Pin) == nil {
 			t.Fatal("claim without a verified release")
 		}
-		other := testfixture.NewPQStableWorkflow(t)
+		other := testfixture.NewPQOtherSigner(t)
 		if floor.AuthenticityClaim(other.Pin) == nil {
 			t.Fatal("claim carried over to a different pin")
 		}
@@ -307,7 +321,7 @@ func TestClassicalOnlyEvidenceCannotBypassTheRequiredSet(t *testing.T) {
 		t.Fatal("classical-only evidence satisfied the PQ requirement")
 	}
 	t.Run("pin that does not extend the snapshot root", func(t *testing.T) {
-		other := testfixture.NewPQStableWorkflow(t)
+		other := testfixture.NewPQOtherSigner(t)
 		_, _, err := releasetrust.VerifyPQSnapshot(other.Pin, snapshot, fx.Material, fx.Sets, releasetrust.PQFloor{})
 		class(t, err, releasetrust.ErrPQScope)
 	})
@@ -322,7 +336,7 @@ func TestClassicalOnlyEvidenceCannotBypassTheRequiredSet(t *testing.T) {
 func TestPQBridgeNeedsTheFullRecoverySet(t *testing.T) {
 	build := func(t *testing.T) (*testfixture.PQFixture, releasetrust.BridgeMaterial, releasetrust.BridgeStatement) {
 		fx := testfixture.NewPQLegacy(t)
-		statement := releasetrust.BridgeStatement{Schema: "hikyo.dev/legacy-nightly-bridge/v1", SourceGenesis: releaseidentity.LegacyGenesisV1, Mode: "maintenance",
+		statement := releasetrust.BridgeStatement{Schema: releasetrust.LegacyNightlyBridgeSchemaV2, NotAfter: "2099-01-01T00:00:00Z", SourceGenesis: releaseidentity.LegacyGenesisV1, Mode: "maintenance",
 			Target:             releaseidentity.Identity{Profile: releaseidentity.NightlyV1, Version: "1.1.0-nightly.20260101.1.gabcdef12", Sequence: 2, Commit: strings.Repeat("c", 40), CompatibilitySHA256: releaseidentity.Hash([]byte("c")), ManifestSHA256: releaseidentity.Hash([]byte("m"))},
 			TargetPolicySHA256: releaseidentity.Hash([]byte("policy")), SourceSchemaSHA256: releaseidentity.Hash([]byte("s")), TargetSchemaSHA256: releaseidentity.Hash([]byte("t"))}
 		statement.SourceMigrations = releaseidentity.MigrationManifest{Engine: "sqlite", Entries: []releaseidentity.Migration{{Version: 1, SHA256: releaseidentity.Hash([]byte("1"))}}}

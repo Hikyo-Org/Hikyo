@@ -1,6 +1,12 @@
 package config
 
-import "slices"
+import (
+	"encoding/json/jsontext"
+	"io"
+	"slices"
+
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+)
 
 // VariableAudience identifies the consumer of a recognized environment key.
 type VariableAudience string
@@ -68,6 +74,13 @@ type VariableDescriptor struct {
 	DevelopmentOnly         bool               `json:"developmentOnly,omitzero"`
 }
 
+// WriteVariableInventory writes the inventory in the form the
+// self-configuration report commits, so the generator and its freshness test
+// share one encoding.
+func WriteVariableInventory(w io.Writer) error {
+	return jsonwire.Encode(w, VariableInventory(), jsontext.WithIndent("  "))
+}
+
 // VariableInventory returns an independent, key-sorted copy of the complete
 // recognized environment inventory. Its descriptors are values without mutable
 // children, so callers cannot mutate the package's admission metadata.
@@ -78,6 +91,8 @@ func VariableInventory() []VariableDescriptor {
 var variableInventory = []VariableDescriptor{
 	{Key: "HIKYO_ADAPTER_AWS_WORKLOAD_IDENTITY", Audience: VariableServer, Scope: VariableNode, Activation: VariableAppReload, Secret: false, Import: VariableValue},
 	{Key: "HIKYO_ADAPTER_EGRESS_POLICY_FILE", Audience: VariableServer, Scope: VariableNode, Activation: VariableAppReload, Secret: false, Import: VariableFileContent, FileContentKey: "HIKYO_ADAPTER_EGRESS_POLICY_JSON"},
+	{Key: "HIKYO_ADMIN_LOOPBACK_IS_HOST", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal},
+	{Key: "HIKYO_ADMIN_PUBLIC_CHANNEL", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal},
 	{Key: "HIKYO_ADMISSION_BUDGET_MIB", Audience: VariableServer, Scope: VariableNode, Activation: VariableAppReload, Secret: false, Import: VariableValue},
 	{Key: "HIKYO_ARGON2_MEMORY_KIB", Audience: VariableServer, Scope: VariableOwner, Activation: VariableAppReload, Secret: false, Import: VariableValue},
 	{Key: "HIKYO_ARGON2_PARALLELISM", Audience: VariableServer, Scope: VariableOwner, Activation: VariableAppReload, Secret: false, Import: VariableValue},
@@ -101,6 +116,7 @@ var variableInventory = []VariableDescriptor{
 	{Key: "HIKYO_DEV_SERVICE_BUDGETS_DISABLED", Audience: VariableServer, Scope: VariableNode, Activation: VariableAppReload, Secret: false, Import: VariableValue, DevelopmentOnly: true},
 	{Key: "HIKYO_DIRECTORY_PROXY", Audience: VariableServer, Scope: VariableOwner, Activation: VariableAppReload, Secret: true, Import: VariableValue},
 	{Key: "HIKYO_DYNAMIC_EGRESS_POLICY_FILE", Audience: VariableServer, Scope: VariableNode, Activation: VariableAppReload, Secret: false, Import: VariableFileContent, FileContentKey: "HIKYO_DYNAMIC_EGRESS_POLICY_JSON"},
+	{Key: "HIKYO_ENCRYPTED_WEBHOOK_FILE", Audience: VariableServer, Scope: VariableNode, Activation: VariableAppReload, Secret: false, Import: VariableExternal, ReferencedContentSecret: true},
 	{Key: "HIKYO_ENV", Audience: VariableClient, Scope: VariableNode, Activation: VariableNone, Secret: false, Import: VariableExternal},
 	{Key: "HIKYO_EXTERNAL_ORIGIN", Audience: VariableServer, Scope: VariableOwner, Activation: VariableAppReload, Secret: false, Import: VariableValue},
 	{Key: "HIKYO_HA", ManagedField: "HIKYO_BOOTSTRAP_SOURCES.topology.ha", Audience: VariableServer, Scope: VariableOwner, Activation: VariableDeployment, Secret: false, Import: VariableExternal},
@@ -130,8 +146,13 @@ var variableInventory = []VariableDescriptor{
 	{Key: "HIKYO_PG_STORAGE_NAMESPACE", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal},
 	{Key: "HIKYO_PG_STORAGE_NODE", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal},
 	{Key: "HIKYO_PG_STORAGE_PVC", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal},
+	{Key: "HIKYO_PQ_EVIDENCE_DIR", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal},
+	{Key: "HIKYO_PQ_ROOT_FILE", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal},
+	{Key: "HIKYO_PQ_ROOT_SHA256", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal},
 	{Key: "HIKYO_PROJECT", Audience: VariableClient, Scope: VariableNode, Activation: VariableNone, Secret: false, Import: VariableExternal},
 	{Key: "HIKYO_REAUTH_WINDOW_SECONDS", Audience: VariableServer, Scope: VariableOwner, Activation: VariableAppReload, Secret: false, Import: VariableValue},
+	{Key: "HIKYO_RELEASE_APPROVED_SHA256", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal},
+	{Key: "HIKYO_RELEASE_TRUST", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal},
 	{Key: "HIKYO_ROOT_KEY", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: true, Import: VariableExternal},
 	{Key: "HIKYO_ROOT_KEY_FILE", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal, ReferencedContentSecret: true},
 	{Key: "HIKYO_SEALED_WEBHOOK_FILE", Audience: VariableServer, Scope: VariableNode, Activation: VariableAppReload, Secret: false, Import: VariableExternal, ReferencedContentSecret: true},
@@ -140,6 +161,8 @@ var variableInventory = []VariableDescriptor{
 	{Key: "HIKYO_STATE_DIR", Audience: VariableClient, Scope: VariableNode, Activation: VariableNone, Secret: false, Import: VariableExternal},
 	{Key: "HIKYO_TLS_CERT_FILE", Audience: VariableServer, Scope: VariableNode, Activation: VariableAppReload, Secret: false, Import: VariableFileContent, FileContentKey: "HIKYO_TLS_CERT_PEM"},
 	{Key: "HIKYO_TLS_KEY_FILE", Audience: VariableServer, Scope: VariableNode, Activation: VariableAppReload, Secret: true, Import: VariableFileContent, FileContentKey: "HIKYO_TLS_KEY_PEM", ReferencedContentSecret: true},
+	{Key: "HIKYO_TLS_PQ_CERT_FILE", Audience: VariableServer, Scope: VariableNode, Activation: VariableAppReload, Secret: false, Import: VariableFileContent, FileContentKey: "HIKYO_TLS_PQ_CERT_PEM"},
+	{Key: "HIKYO_TLS_PQ_KEY_FILE", Audience: VariableServer, Scope: VariableNode, Activation: VariableAppReload, Secret: true, Import: VariableFileContent, FileContentKey: "HIKYO_TLS_PQ_KEY_PEM", ReferencedContentSecret: true},
 	{Key: "HIKYO_TLS_PROFILE", Audience: VariableServer, Scope: VariableOwner, Activation: VariableAppReload, Secret: false, Import: VariableValue},
 	{Key: "HIKYO_TOKEN", Audience: VariableClient, Scope: VariableNode, Activation: VariableNone, Secret: true, Import: VariableExternal},
 	{Key: "HIKYO_TRUSTED_PROXY_CIDRS", Audience: VariableServer, Scope: VariableNode, Activation: VariableAppReload, Secret: false, Import: VariableValue},
@@ -152,6 +175,8 @@ var variableInventory = []VariableDescriptor{
 	{Key: "HIKYO_UPGRADE_LEGACY_WRITERS_STOPPED", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal},
 	{Key: "HIKYO_UPGRADE_OPERATOR_INSTANCE", Audience: VariableCommand, Scope: VariableNode, Activation: VariableNone, Secret: false, Import: VariableExternal},
 	{Key: "HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal},
+	{Key: "HIKYO_UPGRADE_REVOCATION_CHECK", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal},
+	{Key: "HIKYO_UPGRADE_REVOCATION_URL", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal},
 	{Key: "HIKYO_UPGRADE_SCRATCH_POSTGRES_DSN", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: true, Import: VariableExternal},
 	{Key: "HIKYO_UPGRADE_STATE_DIR", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal},
 	{Key: "HIKYO_UPGRADE_TARGET_MANIFEST", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: false, Import: VariableExternal},

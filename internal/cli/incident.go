@@ -65,7 +65,7 @@ func runIncident(ctx context.Context, ios IO, args []string) error {
 		if err := flags.checkNoPositionals("incident open"); err != nil {
 			return err
 		}
-		if body, err = incidentOpenBody(scope, account, adapter, flags); err != nil {
+		if err := incidentOpenFlags(scope, account, adapter, flags); err != nil {
 			return err
 		}
 	case "attest":
@@ -81,7 +81,16 @@ func runIncident(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "usage: hikyo incident %s <incident>", sub)
 		}
 	}
-	client, _, _, err := authenticatedTarget(st, ios, flags)
+	resolved, err := Resolve(st, ios.Env, flags.Flags, ios.Workdir)
+	if err != nil {
+		return err
+	}
+	if sub == "open" {
+		if body, err = incidentOpenBody(scope, account, adapter, resolved); err != nil {
+			return err
+		}
+	}
+	client, _, _, err := authenticatedResolvedTarget(st, ios, flags, resolved)
 	if err != nil {
 		return err
 	}
@@ -177,6 +186,10 @@ func runIncident(ctx context.Context, ios IO, args []string) error {
 		if err := client.Do(ctx, http.MethodPost, incidentBase+"/"+id+"/items/"+item+"/attest", nil, nil); err != nil {
 			return err
 		}
+		if f == FormatJSON {
+			// The route answers with no body; a JSON caller still gets one parseable value.
+			return Render(ios.Stdout, f, Table{JSON: incidentAttestAck{Incident: flags.positional(), Item: flags.positionals[1], Outcome: apigen.IncidentItemOutcomeAttested}})
+		}
 		_, err := fmt.Fprintf(ios.Stdout, "attested %s: recorded as stated by you, not confirmed by its owner\n", flags.positionals[1])
 		return err
 	case "close":
@@ -190,43 +203,59 @@ func runIncident(ctx context.Context, ios IO, args []string) error {
 	return failf(ExitInternal, "hikyo incident: unhandled subverb %q", sub)
 }
 
-// incidentOpenBody builds the open request from the scope flags and refuses a
-// flag that does not belong to the chosen scope before anything is sent.
-func incidentOpenBody(scope, account, adapter string, flags commonFlags) (apigen.IncidentOpenRequest, error) {
-	body := apigen.IncidentOpenRequest{ScopeKind: scope}
-	set := func(dst **string, v string) {
-		if v != "" {
-			*dst = &v
-		}
-	}
+// incidentOpenFlags rejects, before any lookup, an explicit flag that does not
+// belong to the scope. Inherited dimensions are not checked here: a scope reads
+// only the ones it needs.
+func incidentOpenFlags(scope, account, adapter string, flags commonFlags) error {
 	switch scope {
 	case "account":
 		if account == "" || flags.Org != "" || flags.Project != "" || adapter != "" {
-			return body, failf(ExitUsage, "incident open --scope account takes --account only")
+			return failf(ExitUsage, "incident open --scope account takes --account only")
 		}
-		set(&body.Principal, account)
 	case "org":
-		if flags.Org == "" || account != "" || flags.Project != "" || adapter != "" {
-			return body, failf(ExitUsage, "incident open --scope org takes --org only")
+		if account != "" || flags.Project != "" || adapter != "" {
+			return failf(ExitUsage, "incident open --scope org takes --org only")
 		}
-		set(&body.Org, flags.Org)
 	case "project":
-		if flags.Org == "" || flags.Project == "" || account != "" || adapter != "" {
-			return body, failf(ExitUsage, "incident open --scope project takes --org and --project")
+		if account != "" || adapter != "" {
+			return failf(ExitUsage, "incident open --scope project takes --org and --project")
 		}
-		set(&body.Org, flags.Org)
-		set(&body.Project, flags.Project)
 	case "adapter":
-		if flags.Org == "" || flags.Project == "" || adapter == "" || account != "" {
-			return body, failf(ExitUsage, "incident open --scope adapter takes --org, --project and --adapter")
+		if adapter == "" || account != "" {
+			return failf(ExitUsage, "incident open --scope adapter takes --org, --project and --adapter")
 		}
-		set(&body.Org, flags.Org)
-		set(&body.Project, flags.Project)
-		set(&body.Adapter, adapter)
 	default:
-		return body, failf(ExitUsage, "incident open requires --scope account, org, project or adapter")
+		return failf(ExitUsage, "incident open requires --scope account, org, project or adapter")
 	}
-	return body, nil
+	return nil
+}
+
+// incidentOpenBody is the open request for flags incidentOpenFlags accepted. The
+// org and project a scope needs come from the resolved target, so --org and
+// --project, HIKYO_ORG and HIKYO_PROJECT, the pin file and a context all name them.
+func incidentOpenBody(scope, account, adapter string, resolved Resolved) (apigen.IncidentOpenRequest, error) {
+	body := apigen.IncidentOpenRequest{ScopeKind: scope}
+	dimension := func(dst **string, d Dimension) error {
+		v, err := resolved.Require(d)
+		if err == nil {
+			*dst = &v
+		}
+		return err
+	}
+	switch scope {
+	case "account":
+		body.Principal = &account
+		return body, nil
+	case "adapter":
+		body.Adapter = &adapter
+	}
+	if err := dimension(&body.Org, DimOrg); err != nil {
+		return body, err
+	}
+	if scope == "org" {
+		return body, nil
+	}
+	return body, dimension(&body.Project, DimProject)
 }
 
 // incidentOpenItemPages bounds how many pages the resume confirmation reads, so a
@@ -248,8 +277,14 @@ func incidentResumeRequest(proof string, listed []apigen.IncidentItem) apigen.In
 func incidentOpenItems(ctx context.Context, client *Client, id string) ([]apigen.IncidentItem, error) {
 	var all []apigen.IncidentItem
 	after := ""
-	for page := 0; page < incidentOpenItemPages; page++ {
-		query := url.Values{"open_only": {"true"}, "limit": {"500"}}
+	// One read past the cap: a full last page carries next_after, so only a
+	// non-empty page after it means the ledger is longer than the cap.
+	for page := 0; page <= incidentOpenItemPages; page++ {
+		limit := "500"
+		if page == incidentOpenItemPages {
+			limit = "1"
+		}
+		query := url.Values{"open_only": {"true"}, "limit": {limit}}
 		if after != "" {
 			query.Set("after", after)
 		}
@@ -257,13 +292,16 @@ func incidentOpenItems(ctx context.Context, client *Client, id string) ([]apigen
 		if err := client.Do(ctx, http.MethodGet, incidentBase+"/"+id+"/items?"+query.Encode(), nil, &out); err != nil {
 			return nil, err
 		}
+		if page == incidentOpenItemPages && len(out.Items) > 0 {
+			break
+		}
 		all = append(all, out.Items...)
-		if out.NextAfter == nil {
+		if out.NextAfter == nil || len(out.Items) == 0 {
 			return all, nil
 		}
 		after = *out.NextAfter
 	}
-	return nil, failf(ExitRefused, "more than %d open items: list them with `incident items --open`, attest or resolve some, then resume", len(all))
+	return nil, failf(ExitRefused, "more than %d open items: list them with `hikyo incident items %s --open`, attest or resolve some, then resume", len(all), id)
 }
 
 func incidentTable(i apigen.Incident) Table {
@@ -302,7 +340,18 @@ func incidentItemTable(list apigen.IncidentItemList) Table {
 		if it.ObjectState != nil {
 			rotation = *it.ObjectState
 		}
-		rows = append(rows, []string{it.Id, it.ObjectKind + ":" + it.ObjectId, incidentItemState(it), reason, rotation})
+		attestable := "no"
+		if it.Attestable {
+			attestable = "yes"
+		}
+		rows = append(rows, []string{it.Id, it.ObjectKind + ":" + it.ObjectId, incidentItemState(it), reason, rotation, it.OwnerFunction, attestable})
 	}
-	return Table{Columns: []string{"ID", "OBJECT", "STATE", "REASON", "ROTATION"}, Rows: rows, JSON: list}
+	return Table{Columns: []string{"ID", "OBJECT", "STATE", "REASON", "ROTATION", "OWNER", "ATTESTABLE"}, Rows: rows, JSON: list}
+}
+
+// incidentAttestAck is attest's -o json output.
+type incidentAttestAck struct {
+	Incident string                     `json:"incident"`
+	Item     string                     `json:"item"`
+	Outcome  apigen.IncidentItemOutcome `json:"outcome"`
 }

@@ -2,21 +2,40 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
+	"net/http"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/pairing"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 )
 
+// pairingProofContextKey carries a paired directory request's
+// *service.PairedRequest; pairingChannelContextKey carries the redemption
+// connection's tls-exporter value.
 type pairingProofContextKey struct{}
+type pairingChannelContextKey struct{}
+
+const pairingRedeemRoute = "/api/v1/auth/pairing/v2/redeem"
+
+// channelBinding is empty unless the connection that reached this listener is
+// strict hybrid TLS; every consumer refuses an empty value.
+func channelBinding(r *http.Request) []byte {
+	binding, err := pairing.ChannelBinding(r.TLS)
+	if err != nil {
+		return nil
+	}
+	return binding
+}
+
 type RemotePairingService interface {
 	Prepare(context.Context, service.Actor, service.PreparePairingRequest) (service.PairingPrepared, error)
 	CreateInvite(context.Context, service.Actor, service.CreatePairingInvite) (service.PairingInviteCreated, error)
 	ListInvites(context.Context, service.Actor) (service.PairingInviteList, error)
 	RevokeInvite(context.Context, service.Actor, string) error
 	Pair(context.Context, service.Actor, service.PairRemoteRequest) (service.RemoteView, error)
-	Start(context.Context, string, string) (service.PairingStarted, error)
-	Finish(context.Context, string, string, string) (service.PairingFinished, error)
+	Redeem(context.Context, string, []byte, []byte) (service.PairingRedeemed, error)
 }
 
 func (a *API) PrepareRemotePairing(ctx context.Context, req apigen.PrepareRemotePairingRequestObject) (apigen.PrepareRemotePairingResponseObject, error) {
@@ -66,29 +85,31 @@ func (a *API) PairRemote(ctx context.Context, req apigen.PairRemoteRequestObject
 	}
 	return apigen.PairRemote201JSONResponse(wireRemote(result)), nil
 }
-func (a *API) StartRemotePairing(ctx context.Context, req apigen.StartRemotePairingRequestObject) (apigen.StartRemotePairingResponseObject, error) {
+func (a *API) RedeemRemotePairing(ctx context.Context, req apigen.RedeemRemotePairingRequestObject) (apigen.RedeemRemotePairingResponseObject, error) {
 	release, err := a.enterWorkspaceAdmission(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	result, err := a.Pairings.Start(ctx, req.Body.InviteCapability, req.Body.PublicJwk)
+	clientMAC, err := base64.RawURLEncoding.Strict().DecodeString(req.Body.ClientMac)
+	if err != nil {
+		return nil, service.ErrPairingInvalid
+	}
+	channel, _ := ctx.Value(pairingChannelContextKey{}).([]byte)
+	result, err := a.Pairings.Redeem(ctx, req.Body.InviteCapability, clientMAC, channel)
 	if err != nil {
 		return nil, err
 	}
-	return apigen.StartRemotePairing201JSONResponse{Exchange: result.Exchange, ServerMessage: result.ServerMessage}, nil
+	return apigen.RedeemRemotePairing201JSONResponse{ConnectionId: result.ConnectionID, ServerMac: base64.RawURLEncoding.EncodeToString(result.ServerMAC)}, nil
 }
-func (a *API) FinishRemotePairing(ctx context.Context, req apigen.FinishRemotePairingRequestObject) (apigen.FinishRemotePairingResponseObject, error) {
-	release, err := a.enterWorkspaceAdmission(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-	result, err := a.Pairings.Finish(ctx, req.Body.Exchange, req.Body.ClientMessage, req.Body.Proof)
-	if err != nil {
-		return nil, err
-	}
-	return apigen.FinishRemotePairing201JSONResponse{Credential: result.Credential, ServerMessage: result.ServerMessage, Connection: wireConnection(result.Connection)}, nil
+
+// StartRemotePairing and FinishRemotePairing stay in the frozen contract and
+// always refuse: pairing protocol v1 enrolls nothing.
+func (a *API) StartRemotePairing(context.Context, apigen.StartRemotePairingRequestObject) (apigen.StartRemotePairingResponseObject, error) {
+	return nil, service.ErrPairingRetired
+}
+func (a *API) FinishRemotePairing(context.Context, apigen.FinishRemotePairingRequestObject) (apigen.FinishRemotePairingResponseObject, error) {
+	return nil, service.ErrPairingRetired
 }
 func wirePairingInvite(i service.PairingInviteView) apigen.RemotePairingInvite {
 	out := apigen.RemotePairingInvite{Id: i.ID, Label: i.Label, Origin: i.Origin, SpkiPin: i.SPKIPin, CreatedAt: i.CreatedAt, ExpiresAt: i.ExpiresAt, CredentialExpiresAt: i.CredentialExpiresAt}

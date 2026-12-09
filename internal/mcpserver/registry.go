@@ -142,6 +142,16 @@ func inputSchemaOptions() *jsonschema.ForOptions {
 	}}
 }
 
+// outputSchemaOptions describes output types the generator cannot infer. Raw JSON
+// is a byte slice, so it would be advertised as a list of integers. The only raw
+// JSON in an output is a key's json_schema, which the schema package restricts to
+// an object or a boolean.
+func outputSchemaOptions() *jsonschema.ForOptions {
+	return &jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{
+		reflect.TypeFor[jsontext.Value](): {Types: []string{"object", "boolean"}},
+	}}
+}
+
 // Register adds one typed service-operation mapping to the closed registry.
 func Register[In, Out any](registry *Registry, spec ToolSpec, handler func(context.Context, Bearer, In) (Out, error)) error {
 	return registerWithOptions(registry, spec, inputSchemaOptions(), handler)
@@ -214,7 +224,7 @@ func registerWithOptions[In, Out any](registry *Registry, spec ToolSpec, schemaO
 	if err != nil {
 		return fmt.Errorf("mcpserver: tool %q input schema: %w", spec.Name, err)
 	}
-	outputSchema, err := jsonschema.For[Out](nil)
+	outputSchema, err := jsonschema.For[Out](outputSchemaOptions())
 	if err != nil {
 		return fmt.Errorf("mcpserver: tool %q output schema: %w", spec.Name, err)
 	}

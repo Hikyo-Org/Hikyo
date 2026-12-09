@@ -24,7 +24,7 @@ func (r sqliteEnvs) ListPage(ctx context.Context, p authz.Proof, afterDisplayOrd
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.q.ListEnvironmentsPageAtOrder(ctx, sqlitegen.ListEnvironmentsPageAtOrderParams{
+	rows, err := r.q.ListEnvironmentsPage(ctx, sqlitegen.ListEnvironmentsPageParams{
 		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project),
 		AfterDisplayOrder: afterDisplayOrder, AfterName: afterName, PageLimit: int64(limit),
 	})
@@ -45,20 +45,6 @@ func (r sqliteEnvs) ListPage(ctx context.Context, p authz.Proof, afterDisplayOrd
 			return nil, err
 		}
 	}
-	if len(out) < limit {
-		later, err := r.q.ListEnvironmentsPageAfterOrder(ctx, sqlitegen.ListEnvironmentsPageAfterOrderParams{
-			ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project),
-			AfterDisplayOrder: afterDisplayOrder, PageLimit: int64(limit - len(out)),
-		})
-		if err != nil {
-			return nil, err
-		}
-		for _, row := range later {
-			if err := appendRow(row.ID, row.OrgID, row.ProjectID, row.Name, row.Note, row.CreatedAt, row.DisplayOrder); err != nil {
-				return nil, err
-			}
-		}
-	}
 	return out, nil
 }
 
@@ -67,7 +53,7 @@ func (r pgEnvs) ListPage(ctx context.Context, p authz.Proof, afterDisplayOrder i
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.q.ListEnvironmentsPageAtOrder(ctx, pggen.ListEnvironmentsPageAtOrderParams{
+	rows, err := r.q.ListEnvironmentsPage(ctx, pggen.ListEnvironmentsPageParams{
 		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project),
 		AfterDisplayOrder: afterDisplayOrder, AfterName: afterName, PageLimit: int32(limit),
 	})
@@ -85,20 +71,6 @@ func (r pgEnvs) ListPage(ctx context.Context, p authz.Proof, afterDisplayOrder i
 	for _, row := range rows {
 		if err := appendRow(row.ID, row.OrgID, row.ProjectID, row.Name, row.Note, row.CreatedAt.Time, row.CreatedAt.Valid, row.DisplayOrder); err != nil {
 			return nil, err
-		}
-	}
-	if len(out) < limit {
-		later, err := r.q.ListEnvironmentsPageAfterOrder(ctx, pggen.ListEnvironmentsPageAfterOrderParams{
-			ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project),
-			AfterDisplayOrder: afterDisplayOrder, PageLimit: int32(limit - len(out)),
-		})
-		if err != nil {
-			return nil, err
-		}
-		for _, row := range later {
-			if err := appendRow(row.ID, row.OrgID, row.ProjectID, row.Name, row.Note, row.CreatedAt.Time, row.CreatedAt.Valid, row.DisplayOrder); err != nil {
-				return nil, err
-			}
 		}
 	}
 	return out, nil

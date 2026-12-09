@@ -142,7 +142,7 @@ func TestOpenComposeStackNoConfig(t *testing.T) {
 	if !reflect.DeepEqual(binding, crypto.SnapshotBinding{}) {
 		t.Fatalf("configless stack created snapshot binding: %+v", binding)
 	}
-	if err := stack.flushOffline(t.Context()); err != nil {
+	if err := stack.flushOffline(t.Context(), ios); err != nil {
 		t.Fatal(err)
 	}
 	if requests != 0 {
@@ -884,7 +884,7 @@ func TestComposeRenderFlushesBeforeFetch(t *testing.T) {
 		order = append(order, r.Method+" "+r.URL.Path)
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/offline-records"):
-			_, _ = w.Write([]byte(`{}`))
+			_, _ = w.Write([]byte(`{"accepted":1,"duplicates":0}`))
 		case strings.HasSuffix(r.URL.Path, "/delivery"):
 			_, _ = w.Write([]byte(deliveryJSON(t, deliveryResp([]apigen.DeliveredKey{
 				{KeyId: "key_1", Name: "DATABASE_URL", Classification: apigen.KeyClassificationConfig, Presence: apigen.DeliveredKeyPresenceSet, Value: strPtr("postgres://x")},

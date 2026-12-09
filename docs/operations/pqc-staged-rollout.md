@@ -134,9 +134,9 @@ the closed-set trust-store decoder silently reads it as `compat`. Strict gives
 confidentiality only; authentication stays classical (E-20). No external hop
 (adapters, federation, mail, database, update, pairing) is reached.
 
-### Stage 3: sealed webhook protocol 2 (#1128), receiver first
+### Stage 3: encrypted webhook protocol 2 (#1128), receiver first
 
-Follow [the migration guide](sealed-webhook-v2-migration.md) steps 1 to 7. Gates:
+Follow [the migration guide](encrypted-webhook-v2-migration.md) steps 1 to 7. Gates:
 receiver keys made with `hikyo-receiver-example keygen -protocol 2 -dir DIR` and
 the ML-DSA sender key with `sender-keygen -dir DIR` (existing Ed25519 key kept);
 the sender pair is pinned and the hybrid members added together; the
@@ -274,7 +274,7 @@ reactivate revoked authority or fall back to classical behavior to finish.
 | Signing key compromised | Per the surface's existing rule (PKI CRL, Transit compromise, webhook generation change, rollout re-enrollment with a higher generation) | NOTRUN |
 | Lost ML-DSA recovery key (E-18b) | No PQ-signed reinstall exists; recovery is an operator-installed root from an independently verified source | HOLD |
 | Authority broken by a quantum adversary | Remote classical-authenticated updates are untrusted; offline reinstall | NOTRUN |
-| Credentials that crossed classical hops before strict | Treat as exposed; rotate long-lived ones after the surface is strict; a rotated credential re-sent over a compat hop is exposed again | NOTRUN |
+| Credentials that crossed hops before they were closed | Treat as exposed; rotate long-lived ones once the hop has both strict (hybrid) confidentiality and server authentication that survives Tier A ([rotation runbook](./worst-case-rotation.md#2-values-that-crossed-classical-tls)); a rotated credential re-sent over any other hop is exposed again | NOTRUN |
 
 ## Observable success, summarised
 

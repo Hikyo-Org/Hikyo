@@ -168,7 +168,7 @@ func TestPersonalValueExcludedFromSharedSurfaces(t *testing.T) {
 
 		// Clone, copy and the environment diff.
 		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
-		clone, cloned, err := envs.Clone(ctx, admin, project, "pv-excl-clone", string(envA1), nil)
+		clone, cloned, err := envs.CloneConfirming(ctx, admin, project, "pv-excl-clone", string(envA1), nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -281,7 +281,7 @@ func TestPersonalValueNoGrantPresetOrRuleReadsAnother(t *testing.T) {
 	})
 }
 
-func mustHolders(t *testing.T, e personalEnv) []service.PersonalHolder {
+func mustHolders(t *testing.T, e personalEnv) []service.PersonalMember {
 	t.Helper()
 	holders, err := e.pv.Members(t.Context(), service.Bearer(e.adminTok), envScope(envA1), ceremonySecretA)
 	if err != nil {

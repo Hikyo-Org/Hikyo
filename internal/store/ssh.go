@@ -9,7 +9,6 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
-	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 )
@@ -230,17 +229,6 @@ func (r sshQueries) envChain(p authz.Proof, op authz.StoreOp) (domain.Scope, err
 		return domain.Scope{}, ErrNotFound
 	}
 	return chain, nil
-}
-
-func encodeSSHList(in []string) (string, error) {
-	if in == nil {
-		in = []string{}
-	}
-	b, err := json.Marshal(in, jsonwire.Stable)
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
 }
 
 func decodeSSHList(s string) ([]string, error) {
@@ -502,7 +490,7 @@ func profileState(enabled bool) string {
 func (r sshQueries) encodeProfileLists(m SSHProfileWrite) ([4]string, error) {
 	var out [4]string
 	for i, list := range [][]string{m.Principals, m.SourceAddresses, m.Extensions, m.KeyAlgorithms} {
-		enc, err := encodeSSHList(list)
+		enc, err := marshalStrings(list)
 		if err != nil {
 			return out, err
 		}
@@ -598,7 +586,7 @@ func (r sshQueries) InsertCertificate(ctx context.Context, p authz.Proof, m SSHC
 	if err != nil {
 		return err
 	}
-	principals, err := encodeSSHList(m.Principals)
+	principals, err := marshalStrings(m.Principals)
 	if err != nil {
 		return err
 	}

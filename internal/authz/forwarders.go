@@ -14,18 +14,14 @@ import (
 // Additions require review of the transaction authority boundary.
 type txForwarded interface {
 	UpdateRequestRefusals(ctx context.Context, sample *audit.RefusalSample) (int64, error)
-	ClaimRemotePairingAttempt(ctx context.Context, id string, now time.Time) (bool, error)
 	CreateRemotePairingInvite(ctx context.Context, i RemotePairingInvite) error
 	RemotePairingInviteByCapability(ctx context.Context, v []byte) (RemotePairingInvite, error)
-	RemotePairingInviteByID(ctx context.Context, id string) (RemotePairingInvite, error)
 	ListRemotePairingInvites(ctx context.Context) ([]RemotePairingInvite, error)
 	CountLiveRemotePairingInvites(ctx context.Context, now time.Time) (int64, error)
 	RevokeRemotePairingInvite(ctx context.Context, id string, now time.Time) (bool, error)
 	ConsumeRemotePairingInvite(ctx context.Context, id string, now time.Time, epoch int64) (bool, error)
-	CreateRemotePairingExchange(ctx context.Context, e RemotePairingExchange) error
-	RemotePairingExchangeByID(ctx context.Context, id string) (RemotePairingExchange, error)
-	CountLiveRemotePairingExchanges(ctx context.Context, id string, now time.Time) (int64, error)
-	ConsumeRemotePairingExchange(ctx context.Context, id string, now time.Time, epoch int64) (bool, error)
+	ClaimRemotePairingCode(ctx context.Context, verifier []byte) (bool, error)
+	RemotePairingCodeClaimed(ctx context.Context, verifier []byte) (bool, error)
 	BindRemotePairedConnection(ctx context.Context, c RemotePairedConnection) error
 	RemotePairedConnectionByID(ctx context.Context, id string) (RemotePairedConnection, error)
 	ClaimRemotePairingReplay(ctx context.Context, thumbprint string, v []byte, expires time.Time) (bool, error)
@@ -95,6 +91,22 @@ type txForwarded interface {
 	// MachineCredentialInProject reads one credential by id when its service account
 	// belongs to the project; none is ErrNotFound.
 	MachineCredentialInProject(ctx context.Context, scope domain.Scope, id string) (MachineCredential, error)
+	// MachineCredentialExistsInInstance reports whether a credential id is held by
+	// any service account of the instance, revoked or not.
+	MachineCredentialExistsInInstance(ctx context.Context, id string) (bool, error)
+	// OrgEmailInvitationExistsInInstance reports whether an invitation id has a row
+	// in any org of the instance.
+	OrgEmailInvitationExistsInInstance(ctx context.Context, id string) (bool, error)
+	// SCIMCredentialExistsInInstance reports whether a SCIM credential id has a row
+	// in any org of the instance, revoked or not.
+	SCIMCredentialExistsInInstance(ctx context.Context, id string) (bool, error)
+	// SessionExistsInInstance reports whether a session id has a row, whichever
+	// principal holds it.
+	SessionExistsInInstance(ctx context.Context, id string) (bool, error)
+	// IncidentMemberAccountExists reports whether a principal is a human with an
+	// account row, and whether its privacy is active, whatever its containment: an
+	// org incident's member selection, which its owners check after containing.
+	IncidentMemberAccountExists(ctx context.Context, p domain.PrincipalID) (account, active bool, err error)
 	// ServiceAccountsCreatedBy pages the service accounts a principal created
 	// (the offboarding report's created-by relation), in id order.
 	ServiceAccountsCreatedBy(ctx context.Context, creator domain.PrincipalID, org domain.OrgID, afterID string, limit int) ([]ServiceAccount, error)
@@ -580,6 +592,10 @@ type txForwarded interface {
 	//hikyo:forward DeleteExternalIdentity
 	RemoveExternalIdentity(ctx context.Context, id string) error
 
+	// RemoveRecoveryCodes deletes an account's recovery batch.
+	//hikyo:forward DeleteRecoveryCodesForAccount
+	RemoveRecoveryCodes(ctx context.Context, accountID string) error
+
 	// RemoveTOTPForAccount deletes every TOTP row of an account.
 	//hikyo:forward DeleteTOTPForAccount
 	RemoveTOTPForAccount(ctx context.Context, accountID string) error
@@ -617,6 +633,11 @@ type txForwarded interface {
 	// RestoreState reads the instance's restore posture.
 	RestoreState(ctx context.Context) (RestoreState, error)
 	RestrictPrivacyPrincipal(ctx context.Context, p, state string) error
+
+	// HumanPrincipals names every human principal in lock order.
+	HumanPrincipals(ctx context.Context) ([]domain.PrincipalID, error)
+	// SessionCount counts every session row on the instance.
+	SessionCount(ctx context.Context) (int64, error)
 
 	// RevokeAllSessionsFor deletes every session of a principal.
 	//hikyo:forward DeleteSessionsForPrincipal

@@ -34,12 +34,13 @@ const (
 )
 
 // StoredRuleItem is one selector row, with its id so a deletion path can
-// prune exactly the item naming the object being deleted.
+// prune exactly the item naming the object being deleted. An environment
+// item is a rule-wide name with no project (#1447).
 type StoredRuleItem struct {
 	ID      string
 	Axis    string
 	Project domain.ProjectID
-	Env     domain.EnvID
+	EnvName string
 	KeyID   string
 	Folder  string
 }
@@ -52,12 +53,30 @@ type StoredRule struct {
 
 // ruleRow is one engine-neutral row of a rule read.
 type ruleRow struct {
-	id, principal, capability, org, envMode, keyMode string
-	item                                             StoredRuleItem
+	id, principal, capability, org, projectMode, envMode, keyMode string
+	machine                                                       bool
+	item                                                          StoredRuleItem
+}
+
+// ruleProjectAll is the stored all-projects project mode (#1446).
+const ruleProjectAll = "all"
+
+// ruleAxisLegacyEnv is how a historical recovery reads an environment item
+// naming one environment id (source schemas before 104): an unknown axis, so
+// its rule is dropped (fails closed) rather than guessed by name.
+const ruleAxisLegacyEnv = "legacy-env"
+
+func legacyAxis(axis string) string {
+	if axis == ruleAxisEnv {
+		return ruleAxisLegacyEnv
+	}
+	return axis
 }
 
 // foldRules groups rows by rule id (rows arrive ordered by rule id) and keeps
-// only the rules that validate. A row set with an unknown axis is dropped.
+// only the rules that validate. A row set with an unknown axis, or an
+// environment name carrying a project, is dropped. The rules are unbound:
+// they reach no environment-narrowed scope until bound (domain.Where.BindEnvs).
 func foldRules(rows []ruleRow) []StoredRule {
 	var out []StoredRule
 	var cur *StoredRule
@@ -75,18 +94,26 @@ func foldRules(rows []ruleRow) []StoredRule {
 				ID: row.id, Principal: domain.PrincipalID(row.principal),
 				Capability: domain.Capability(row.capability), Org: domain.OrgID(row.org),
 				Where: domain.Where{
-					EnvMode: domain.AxisMode(row.envMode), KeyMode: domain.AxisMode(row.keyMode),
-					Envs: map[domain.ProjectID][]domain.EnvID{}, Keys: map[domain.ProjectID][]domain.RuleKeyItem{},
+					AllProjects: row.projectMode == ruleProjectAll,
+					EnvMode:     domain.AxisMode(row.envMode), KeyMode: domain.AxisMode(row.keyMode),
+					Keys: map[domain.ProjectID][]domain.RuleKeyItem{},
 				},
 			}}
 		}
 		it := row.item
 		w := &cur.Rule.Where
 		switch it.Axis {
+		case "":
+			// An item-less rule (an all-projects rule without key items) reads
+			// one LEFT JOIN row with no item.
+			continue
 		case ruleAxisProject:
 			w.Projects = append(w.Projects, it.Project)
 		case ruleAxisEnv:
-			w.Envs[it.Project] = append(w.Envs[it.Project], it.Env)
+			if it.Project != "" {
+				bad = true
+			}
+			w.EnvNames = append(w.EnvNames, it.EnvName)
 		case ruleAxisKey:
 			w.Keys[it.Project] = append(w.Keys[it.Project], domain.RuleKeyItem{KeyID: it.KeyID})
 		case ruleAxisFolder:
@@ -108,115 +135,323 @@ func rulesOf(stored []StoredRule) []domain.Rule {
 	return out
 }
 
+// RuleEnvRefs reads the environments rule names bind to: every environment
+// of the org, or of one project when project is set.
+func (r *Resolver) RuleEnvRefs(ctx context.Context, org, project string) ([]domain.EnvRef, error) {
+	var out []domain.EnvRef
+	add := func(p, id, name string) {
+		out = append(out, domain.EnvRef{Project: domain.ProjectID(p), ID: domain.EnvID(id), Name: name})
+	}
+	switch {
+	case r.sq != nil && project != "":
+		rows, err := r.sq.ListRuleEnvRefsInProject(ctx, sqlitegen.ListRuleEnvRefsInProjectParams{OrgID: org, ProjectID: project})
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range rows {
+			add(g.ProjectID, g.ID, g.Name)
+		}
+	case r.sq != nil:
+		rows, err := r.sq.ListRuleEnvRefsInOrg(ctx, org)
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range rows {
+			add(g.ProjectID, g.ID, g.Name)
+		}
+	case project != "":
+		rows, err := r.pg.ListRuleEnvRefsInProject(ctx, pggen.ListRuleEnvRefsInProjectParams{OrgID: org, ProjectID: project})
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range rows {
+			add(g.ProjectID, g.ID, g.Name)
+		}
+	default:
+		rows, err := r.pg.ListRuleEnvRefsInOrg(ctx, org)
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range rows {
+			add(g.ProjectID, g.ID, g.Name)
+		}
+	}
+	return out, nil
+}
+
+// bindRules binds every rule's environment names to its org's environments,
+// read in the caller's transaction, so evaluation matches today's
+// environments by name. confine binds within project of org
+// (domain.Where.BindEnvsWithin) from one read of it, made whenever there is a
+// rule so the statements do not depend on which orgs the rules are in: a rule
+// of another org binds to no environment there, as a read of the project
+// under its own org would find none. The read loads the project's
+// environments only when a rule of org names one.
+func (r *Resolver) bindRules(ctx context.Context, rules []domain.Rule, org domain.OrgID, project domain.ProjectID, confine bool) ([]domain.Rule, error) {
+	if confine {
+		if len(rules) == 0 {
+			return rules, nil
+		}
+		// With no rule of org naming an environment there is nothing to
+		// bind, so the same statement reads under no org and finds none.
+		read := ""
+		for _, rule := range rules {
+			if rule.Org == org && len(rule.Where.EnvNames) != 0 {
+				read = string(org)
+				break
+			}
+		}
+		within, err := r.RuleEnvRefs(ctx, read, string(project))
+		if err != nil {
+			return nil, err
+		}
+		for i, rule := range rules {
+			var refs []domain.EnvRef
+			if rule.Org == org {
+				refs = within
+			}
+			rules[i].Where = rule.Where.BindEnvsWithin(project, refs)
+		}
+		return rules, nil
+	}
+	refs := map[domain.OrgID][]domain.EnvRef{}
+	for i, rule := range rules {
+		got, ok := refs[rule.Org]
+		if !ok {
+			var err error
+			if got, err = r.RuleEnvRefs(ctx, string(rule.Org), ""); err != nil {
+				return nil, err
+			}
+			refs[rule.Org] = got
+		}
+		rules[i].Where = rule.Where.BindEnvs(got)
+	}
+	return rules, nil
+}
+
 // Rules returns the principal's valid rules for formula evaluation, under the
-// same gates as Grants (active, reconciled) plus human kind. A recovery
-// resolver bound to a schema older than the rule tables answers none.
+// same gates as Grants (active, reconciled) plus human kind, bound to the
+// environments of their org. A recovery resolver bound to a schema older than
+// the rule tables answers none.
 func (r *Resolver) Rules(ctx context.Context, p domain.PrincipalID) ([]domain.Rule, error) {
-	return r.principalRules(ctx, p, false)
+	return r.principalRules(ctx, p, false, "", "")
+}
+
+// RulesWithin is Rules bound within one project of org
+// (domain.Where.BindEnvsWithin): it reads that project's environments once
+// instead of each org's, and every rule reaches nothing outside project.
+func (r *Resolver) RulesWithin(ctx context.Context, p domain.PrincipalID, org domain.OrgID, project domain.ProjectID) ([]domain.Rule, error) {
+	return r.principalRules(ctx, p, false, org, project)
 }
 
 // MachineRules returns a machine principal's rules under the same gates as
 // Rules. The caller applies domain.CheckMachineRule to every rule it uses.
 func (r *Resolver) MachineRules(ctx context.Context, p domain.PrincipalID) ([]domain.Rule, error) {
-	return r.principalRules(ctx, p, true)
+	return r.principalRules(ctx, p, true, "", "")
 }
 
-func (r *Resolver) principalRules(ctx context.Context, p domain.PrincipalID, machine bool) ([]domain.Rule, error) {
+// MachineRulesWithin is MachineRules bound within one project, as RulesWithin.
+func (r *Resolver) MachineRulesWithin(ctx context.Context, p domain.PrincipalID, org domain.OrgID, project domain.ProjectID) ([]domain.Rule, error) {
+	return r.principalRules(ctx, p, true, org, project)
+}
+
+func (r *Resolver) principalRules(ctx context.Context, p domain.PrincipalID, machine bool, org domain.OrgID, within domain.ProjectID) ([]domain.Rule, error) {
 	if r.historicalRecoveryBeforeRules {
 		return nil, nil
 	}
 	var rows []ruleRow
+	add := func(id, capability, org, projectMode, envMode, keyMode, axis, project, envName, keyID, folder string) {
+		rows = append(rows, ruleRow{id: id, principal: string(p), capability: capability, org: org,
+			projectMode: projectMode, envMode: envMode, keyMode: keyMode,
+			item: StoredRuleItem{Axis: axis, Project: domain.ProjectID(project), EnvName: envName, KeyID: keyID, Folder: folder}})
+	}
+	var err error
 	if r.sq != nil {
-		var got []sqlitegen.ListRulesForPrincipalRow
-		var err error
 		switch {
 		case r.historicalRecoveryBeforeContainment:
-			// Source schemas 66 through 88 have no containment column. The two
-			// row types carry the same fields, so a conversion maps them.
+			// Source schemas 66 through 88 have no containment column.
 			var old []sqlitegen.RecoveryListRulesBeforeContainmentRow
 			old, err = r.sq.RecoveryListRulesBeforeContainment(ctx, string(p))
 			for _, g := range old {
-				got = append(got, sqlitegen.ListRulesForPrincipalRow(g))
+				add(g.ID, g.Capability, g.OrgID, "only", g.EnvMode, g.KeyMode, legacyAxis(g.Axis), g.ProjectID, "", g.KeyID, g.FolderPath)
+			}
+		case r.historicalRecoveryBeforeAllProjects && machine:
+			// Source schemas 89 through 98 have no rules.project_mode.
+			var old []sqlitegen.RecoveryListMachineRulesBeforeAllProjectsRow
+			old, err = r.sq.RecoveryListMachineRulesBeforeAllProjects(ctx, string(p))
+			for _, g := range old {
+				add(g.ID, g.Capability, g.OrgID, "only", g.EnvMode, g.KeyMode, legacyAxis(g.Axis), g.ProjectID, "", g.KeyID, g.FolderPath)
+			}
+		case r.historicalRecoveryBeforeAllProjects:
+			var old []sqlitegen.RecoveryListRulesBeforeAllProjectsRow
+			old, err = r.sq.RecoveryListRulesBeforeAllProjects(ctx, string(p))
+			for _, g := range old {
+				add(g.ID, g.Capability, g.OrgID, "only", g.EnvMode, g.KeyMode, legacyAxis(g.Axis), g.ProjectID, "", g.KeyID, g.FolderPath)
+			}
+		case r.historicalRecoveryBeforeEnvNames && machine:
+			// Source schema 99 names environments by id.
+			var old []sqlitegen.RecoveryListMachineRulesBeforeEnvNamesRow
+			old, err = r.sq.RecoveryListMachineRulesBeforeEnvNames(ctx, string(p))
+			for _, g := range old {
+				add(g.ID, g.Capability, g.OrgID, g.ProjectMode, g.EnvMode, g.KeyMode, legacyAxis(g.Axis), g.ProjectID, "", g.KeyID, g.FolderPath)
+			}
+		case r.historicalRecoveryBeforeEnvNames:
+			var old []sqlitegen.RecoveryListRulesBeforeEnvNamesRow
+			old, err = r.sq.RecoveryListRulesBeforeEnvNames(ctx, string(p))
+			for _, g := range old {
+				add(g.ID, g.Capability, g.OrgID, g.ProjectMode, g.EnvMode, g.KeyMode, legacyAxis(g.Axis), g.ProjectID, "", g.KeyID, g.FolderPath)
 			}
 		case machine:
-			var machineRows []sqlitegen.ListMachineRulesForPrincipalRow
-			machineRows, err = r.sq.ListMachineRulesForPrincipal(ctx, string(p))
-			for _, g := range machineRows {
-				got = append(got, sqlitegen.ListRulesForPrincipalRow(g))
+			var got []sqlitegen.ListMachineRulesForPrincipalRow
+			got, err = r.sq.ListMachineRulesForPrincipal(ctx, string(p))
+			for _, g := range got {
+				add(g.ID, g.Capability, g.OrgID, g.ProjectMode, g.EnvMode, g.KeyMode, g.Axis, g.ProjectID, g.EnvName, g.KeyID, g.FolderPath)
 			}
 		default:
+			var got []sqlitegen.ListRulesForPrincipalRow
 			got, err = r.sq.ListRulesForPrincipal(ctx, string(p))
-		}
-		if err != nil {
-			return nil, err
-		}
-		for _, g := range got {
-			rows = append(rows, ruleRow{id: g.ID, principal: string(p), capability: g.Capability, org: g.OrgID,
-				envMode: g.EnvMode, keyMode: g.KeyMode,
-				item: StoredRuleItem{Axis: g.Axis, Project: domain.ProjectID(g.ProjectID), Env: domain.EnvID(g.EnvID), KeyID: g.KeyID, Folder: g.FolderPath}})
+			for _, g := range got {
+				add(g.ID, g.Capability, g.OrgID, g.ProjectMode, g.EnvMode, g.KeyMode, g.Axis, g.ProjectID, g.EnvName, g.KeyID, g.FolderPath)
+			}
 		}
 	} else {
-		var got []pggen.ListRulesForPrincipalRow
-		var err error
 		switch {
 		case r.historicalRecoveryBeforeContainment:
 			var old []pggen.RecoveryListRulesBeforeContainmentRow
 			old, err = r.pg.RecoveryListRulesBeforeContainment(ctx, string(p))
 			for _, g := range old {
-				got = append(got, pggen.ListRulesForPrincipalRow(g))
+				add(g.ID, g.Capability, g.OrgID, "only", g.EnvMode, g.KeyMode, legacyAxis(g.Axis), g.ProjectID, "", g.KeyID, g.FolderPath)
+			}
+		case r.historicalRecoveryBeforeAllProjects && machine:
+			var old []pggen.RecoveryListMachineRulesBeforeAllProjectsRow
+			old, err = r.pg.RecoveryListMachineRulesBeforeAllProjects(ctx, string(p))
+			for _, g := range old {
+				add(g.ID, g.Capability, g.OrgID, "only", g.EnvMode, g.KeyMode, legacyAxis(g.Axis), g.ProjectID, "", g.KeyID, g.FolderPath)
+			}
+		case r.historicalRecoveryBeforeAllProjects:
+			var old []pggen.RecoveryListRulesBeforeAllProjectsRow
+			old, err = r.pg.RecoveryListRulesBeforeAllProjects(ctx, string(p))
+			for _, g := range old {
+				add(g.ID, g.Capability, g.OrgID, "only", g.EnvMode, g.KeyMode, legacyAxis(g.Axis), g.ProjectID, "", g.KeyID, g.FolderPath)
+			}
+		case r.historicalRecoveryBeforeEnvNames && machine:
+			var old []pggen.RecoveryListMachineRulesBeforeEnvNamesRow
+			old, err = r.pg.RecoveryListMachineRulesBeforeEnvNames(ctx, string(p))
+			for _, g := range old {
+				add(g.ID, g.Capability, g.OrgID, g.ProjectMode, g.EnvMode, g.KeyMode, legacyAxis(g.Axis), g.ProjectID, "", g.KeyID, g.FolderPath)
+			}
+		case r.historicalRecoveryBeforeEnvNames:
+			var old []pggen.RecoveryListRulesBeforeEnvNamesRow
+			old, err = r.pg.RecoveryListRulesBeforeEnvNames(ctx, string(p))
+			for _, g := range old {
+				add(g.ID, g.Capability, g.OrgID, g.ProjectMode, g.EnvMode, g.KeyMode, legacyAxis(g.Axis), g.ProjectID, "", g.KeyID, g.FolderPath)
 			}
 		case machine:
-			var machineRows []pggen.ListMachineRulesForPrincipalRow
-			machineRows, err = r.pg.ListMachineRulesForPrincipal(ctx, string(p))
-			for _, g := range machineRows {
-				got = append(got, pggen.ListRulesForPrincipalRow(g))
+			var got []pggen.ListMachineRulesForPrincipalRow
+			got, err = r.pg.ListMachineRulesForPrincipal(ctx, string(p))
+			for _, g := range got {
+				add(g.ID, g.Capability, g.OrgID, g.ProjectMode, g.EnvMode, g.KeyMode, g.Axis, g.ProjectID, g.EnvName, g.KeyID, g.FolderPath)
 			}
 		default:
+			var got []pggen.ListRulesForPrincipalRow
 			got, err = r.pg.ListRulesForPrincipal(ctx, string(p))
-		}
-		if err != nil {
-			return nil, err
-		}
-		for _, g := range got {
-			rows = append(rows, ruleRow{id: g.ID, principal: string(p), capability: g.Capability, org: g.OrgID,
-				envMode: g.EnvMode, keyMode: g.KeyMode,
-				item: StoredRuleItem{Axis: g.Axis, Project: domain.ProjectID(g.ProjectID), Env: domain.EnvID(g.EnvID), KeyID: g.KeyID, Folder: g.FolderPath}})
+			for _, g := range got {
+				add(g.ID, g.Capability, g.OrgID, g.ProjectMode, g.EnvMode, g.KeyMode, g.Axis, g.ProjectID, g.EnvName, g.KeyID, g.FolderPath)
+			}
 		}
 	}
-	return rulesOf(foldRules(rows)), nil
+	if err != nil {
+		return nil, err
+	}
+	return r.bindRules(ctx, rulesOf(foldRules(rows)), org, within, within != "")
 }
 
-// RulesForProject returns every valid rule of a human principal naming one
-// project, for the folder-move widening census. It is deliberately wider than
-// the chokepoint's lookup (no privacy or restore-epoch gate): the census must
-// name everyone who could ever hold the gained access.
-func (r *Resolver) RulesForProject(ctx context.Context, org, project string) ([]domain.Rule, error) {
+// CensusRule is one rule of a widening census with its principal's kind.
+type CensusRule struct {
+	Rule    domain.Rule
+	Machine bool
+}
+
+// RulesForProject returns every valid rule naming one project (or covering
+// every project), with its principal's kind, for the widening censuses, bound
+// within that project (domain.Where.BindEnvsWithin). It knows no other
+// project's environments, so unconfined an `all` rule would reach every one
+// of them, those it excepts by name included; confined it reaches nothing
+// outside the project. It is deliberately wider than the chokepoint's lookup
+// (no privacy or restore-epoch gate): the census must name everyone who could
+// ever hold the gained access.
+func (r *Resolver) RulesForProject(ctx context.Context, org, project string) ([]CensusRule, error) {
 	if r.historicalRecoveryBeforeRules {
 		return nil, nil
 	}
 	var rows []ruleRow
+	add := func(id, principal, machine, capability, org, projectMode, envMode, keyMode, axis, proj, envName, keyID, folder string) {
+		rows = append(rows, ruleRow{id: id, principal: principal, machine: machine == "machine", capability: capability, org: org,
+			projectMode: projectMode, envMode: envMode, keyMode: keyMode,
+			item: StoredRuleItem{Axis: axis, Project: domain.ProjectID(proj), EnvName: envName, KeyID: keyID, Folder: folder}})
+	}
+	var err error
 	if r.sq != nil {
-		got, err := r.sq.ListRulesForProject(ctx, sqlitegen.ListRulesForProjectParams{OrgID: org, ProjectID: project})
-		if err != nil {
-			return nil, err
-		}
-		for _, g := range got {
-			rows = append(rows, ruleRow{id: g.ID, principal: g.PrincipalID, capability: g.Capability, org: g.OrgID,
-				envMode: g.EnvMode, keyMode: g.KeyMode,
-				item: StoredRuleItem{Axis: g.Axis, Project: domain.ProjectID(g.ProjectID), Env: domain.EnvID(g.EnvID), KeyID: g.KeyID, Folder: g.FolderPath}})
+		switch {
+		case r.historicalRecoveryBeforeAllProjects:
+			// Source schemas before 99 have no rules.project_mode: every rule is project-bound.
+			var old []sqlitegen.RecoveryListRulesForProjectBeforeAllProjectsRow
+			old, err = r.sq.RecoveryListRulesForProjectBeforeAllProjects(ctx, sqlitegen.RecoveryListRulesForProjectBeforeAllProjectsParams{OrgID: org, ProjectID: nullString(project)})
+			for _, g := range old {
+				add(g.ID, g.PrincipalID, "human", g.Capability, g.OrgID, "only", g.EnvMode, g.KeyMode, legacyAxis(g.Axis), g.ProjectID, "", g.KeyID, g.FolderPath)
+			}
+		case r.historicalRecoveryBeforeEnvNames:
+			var old []sqlitegen.RecoveryListRulesForProjectBeforeEnvNamesRow
+			old, err = r.sq.RecoveryListRulesForProjectBeforeEnvNames(ctx, sqlitegen.RecoveryListRulesForProjectBeforeEnvNamesParams{OrgID: org, ProjectID: nullString(project)})
+			for _, g := range old {
+				add(g.ID, g.PrincipalID, "human", g.Capability, g.OrgID, g.ProjectMode, g.EnvMode, g.KeyMode, legacyAxis(g.Axis), g.ProjectID, "", g.KeyID, g.FolderPath)
+			}
+		default:
+			var got []sqlitegen.ListRulesForProjectRow
+			got, err = r.sq.ListRulesForProject(ctx, sqlitegen.ListRulesForProjectParams{OrgID: org, ProjectID: nullString(project)})
+			for _, g := range got {
+				add(g.ID, g.PrincipalID, g.PrincipalKind, g.Capability, g.OrgID, g.ProjectMode, g.EnvMode, g.KeyMode, g.Axis, g.ProjectID, g.EnvName, g.KeyID, g.FolderPath)
+			}
 		}
 	} else {
-		got, err := r.pg.ListRulesForProject(ctx, pggen.ListRulesForProjectParams{OrgID: org, ProjectID: project})
-		if err != nil {
-			return nil, err
-		}
-		for _, g := range got {
-			rows = append(rows, ruleRow{id: g.ID, principal: g.PrincipalID, capability: g.Capability, org: g.OrgID,
-				envMode: g.EnvMode, keyMode: g.KeyMode,
-				item: StoredRuleItem{Axis: g.Axis, Project: domain.ProjectID(g.ProjectID), Env: domain.EnvID(g.EnvID), KeyID: g.KeyID, Folder: g.FolderPath}})
+		switch {
+		case r.historicalRecoveryBeforeAllProjects:
+			var old []pggen.RecoveryListRulesForProjectBeforeAllProjectsRow
+			old, err = r.pg.RecoveryListRulesForProjectBeforeAllProjects(ctx, pggen.RecoveryListRulesForProjectBeforeAllProjectsParams{OrgID: org, ProjectID: pgText(project)})
+			for _, g := range old {
+				add(g.ID, g.PrincipalID, "human", g.Capability, g.OrgID, "only", g.EnvMode, g.KeyMode, legacyAxis(g.Axis), g.ProjectID, "", g.KeyID, g.FolderPath)
+			}
+		case r.historicalRecoveryBeforeEnvNames:
+			var old []pggen.RecoveryListRulesForProjectBeforeEnvNamesRow
+			old, err = r.pg.RecoveryListRulesForProjectBeforeEnvNames(ctx, pggen.RecoveryListRulesForProjectBeforeEnvNamesParams{OrgID: org, ProjectID: pgText(project)})
+			for _, g := range old {
+				add(g.ID, g.PrincipalID, "human", g.Capability, g.OrgID, g.ProjectMode, g.EnvMode, g.KeyMode, legacyAxis(g.Axis), g.ProjectID, "", g.KeyID, g.FolderPath)
+			}
+		default:
+			var got []pggen.ListRulesForProjectRow
+			got, err = r.pg.ListRulesForProject(ctx, pggen.ListRulesForProjectParams{OrgID: org, ProjectID: pgText(project)})
+			for _, g := range got {
+				add(g.ID, g.PrincipalID, g.PrincipalKind, g.Capability, g.OrgID, g.ProjectMode, g.EnvMode, g.KeyMode, g.Axis, g.ProjectID, g.EnvName, g.KeyID, g.FolderPath)
+			}
 		}
 	}
-	return rulesOf(foldRules(rows)), nil
+	if err != nil {
+		return nil, err
+	}
+	machines := map[string]bool{}
+	for _, row := range rows {
+		machines[row.id] = row.machine
+	}
+	stored := foldRules(rows)
+	rules, err := r.bindRules(ctx, rulesOf(stored), domain.OrgID(org), domain.ProjectID(project), true)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]CensusRule, 0, len(rules))
+	for _, rule := range rules {
+		out = append(out, CensusRule{Rule: rule, Machine: machines[rule.ID]})
+	}
+	return out, nil
 }
 
 // GetRule reads one stored rule, ungated. A rule whose rows no longer form a
@@ -224,15 +459,20 @@ func (r *Resolver) RulesForProject(ctx context.Context, org, project string) ([]
 // deletion path can remove it; ErrNotFound when no row exists.
 func (r *Resolver) GetRule(ctx context.Context, id string) (StoredRule, bool, error) {
 	var rows []ruleRow
+	// A rule the upgrade to environment names disabled reaches nothing
+	// (ListRulesForPrincipal skips it), so its selector is never evaluated:
+	// it is handed back invalid, for a manager over its whole scope to remove.
+	faulted := false
 	if r.sq != nil {
 		got, err := r.sq.GetRule(ctx, id)
 		if err != nil {
 			return StoredRule{}, false, err
 		}
 		for _, g := range got {
+			faulted = faulted || g.EnvFault != ""
 			rows = append(rows, ruleRow{id: g.ID, principal: g.PrincipalID, capability: g.Capability, org: g.OrgID,
-				envMode: g.EnvMode, keyMode: g.KeyMode,
-				item: StoredRuleItem{ID: g.ItemID, Axis: g.Axis, Project: domain.ProjectID(g.ProjectID), Env: domain.EnvID(g.EnvID), KeyID: g.KeyID, Folder: g.FolderPath}})
+				projectMode: g.ProjectMode, envMode: g.EnvMode, keyMode: g.KeyMode,
+				item: StoredRuleItem{ID: g.ItemID, Axis: g.Axis, Project: domain.ProjectID(g.ProjectID), EnvName: g.EnvName, KeyID: g.KeyID, Folder: g.FolderPath}})
 		}
 	} else {
 		got, err := r.pg.GetRule(ctx, id)
@@ -240,50 +480,115 @@ func (r *Resolver) GetRule(ctx context.Context, id string) (StoredRule, bool, er
 			return StoredRule{}, false, err
 		}
 		for _, g := range got {
+			faulted = faulted || g.EnvFault != ""
 			rows = append(rows, ruleRow{id: g.ID, principal: g.PrincipalID, capability: g.Capability, org: g.OrgID,
-				envMode: g.EnvMode, keyMode: g.KeyMode,
-				item: StoredRuleItem{ID: g.ItemID, Axis: g.Axis, Project: domain.ProjectID(g.ProjectID), Env: domain.EnvID(g.EnvID), KeyID: g.KeyID, Folder: g.FolderPath}})
+				projectMode: g.ProjectMode, envMode: g.EnvMode, keyMode: g.KeyMode,
+				item: StoredRuleItem{ID: g.ItemID, Axis: g.Axis, Project: domain.ProjectID(g.ProjectID), EnvName: g.EnvName, KeyID: g.KeyID, Folder: g.FolderPath}})
 		}
 	}
 	if len(rows) == 0 {
 		return StoredRule{}, false, domain.ErrNotFound
 	}
-	valid := foldRules(rows)
-	if len(valid) == 1 {
+	if valid := foldRules(rows); len(valid) == 1 && !faulted {
 		return valid[0], true, nil
 	}
 	// Invalid as stored: hand back the identity and items so the caller can
 	// delete it, never a Where anything could evaluate.
 	items := make([]StoredRuleItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, row.item)
+		if row.item.Axis != "" {
+			items = append(items, row.item)
+		}
 	}
 	first := rows[0]
 	return StoredRule{Rule: domain.Rule{ID: first.id, Principal: domain.PrincipalID(first.principal),
-		Capability: domain.Capability(first.capability), Org: domain.OrgID(first.org)}, Items: items}, false, nil
+		Capability: domain.Capability(first.capability), Org: domain.OrgID(first.org),
+		Where: domain.Where{AllProjects: first.projectMode == ruleProjectAll}}, Items: items}, false, nil
 }
 
-// RuleIDsForEnvironment, RuleIDsForKey, RuleIDsForProject and RuleIDsForOrg
-// are the deletion paths' censuses.
-func (r *Resolver) RuleIDsForEnvironment(ctx context.Context, org, project, env string) ([]string, error) {
-	if r.sq != nil {
-		return r.sq.ListRuleIDsForEnvironment(ctx, sqlitegen.ListRuleIDsForEnvironmentParams{OrgID: org, ProjectID: project, EnvID: nullString(env)})
-	}
-	return r.pg.ListRuleIDsForEnvironment(ctx, pggen.ListRuleIDsForEnvironmentParams{OrgID: org, ProjectID: project, EnvID: pgText(env)})
-}
-
+// RuleIDsForKey, RuleIDsForProject and RuleIDsForOrg are the deletion
+// paths' censuses. An environment item is a name that outlives the
+// environment, so an environment deletion prunes nothing (#1447).
 func (r *Resolver) RuleIDsForKey(ctx context.Context, org, project, key string) ([]string, error) {
 	if r.sq != nil {
-		return r.sq.ListRuleIDsForKey(ctx, sqlitegen.ListRuleIDsForKeyParams{OrgID: org, ProjectID: project, KeyID: nullString(key)})
+		return r.sq.ListRuleIDsForKey(ctx, sqlitegen.ListRuleIDsForKeyParams{OrgID: org, ProjectID: nullString(project), KeyID: nullString(key)})
 	}
-	return r.pg.ListRuleIDsForKey(ctx, pggen.ListRuleIDsForKeyParams{OrgID: org, ProjectID: project, KeyID: pgText(key)})
+	return r.pg.ListRuleIDsForKey(ctx, pggen.ListRuleIDsForKeyParams{OrgID: org, ProjectID: pgText(project), KeyID: pgText(key)})
 }
 
 func (r *Resolver) RuleIDsForProject(ctx context.Context, org, project string) ([]string, error) {
 	if r.sq != nil {
-		return r.sq.ListRuleIDsForProject(ctx, sqlitegen.ListRuleIDsForProjectParams{OrgID: org, ProjectID: project})
+		return r.sq.ListRuleIDsForProject(ctx, sqlitegen.ListRuleIDsForProjectParams{OrgID: org, ProjectID: nullString(project)})
 	}
-	return r.pg.ListRuleIDsForProject(ctx, pggen.ListRuleIDsForProjectParams{OrgID: org, ProjectID: project})
+	return r.pg.ListRuleIDsForProject(ctx, pggen.ListRuleIDsForProjectParams{OrgID: org, ProjectID: pgText(project)})
+}
+
+// RuleOrgProjects lists the org's current project ids. lock takes them
+// FOR SHARE on postgres for an all-projects rule write, so a concurrent
+// deletion of the org's last project serializes with it.
+func (r *Resolver) RuleOrgProjects(ctx context.Context, org string, lock bool) ([]domain.ProjectID, error) {
+	var ids []string
+	var err error
+	switch {
+	case r.sq != nil && lock:
+		ids, err = r.sq.LockRuleOrgProjectIDs(ctx, org)
+	case r.sq != nil:
+		ids, err = r.sq.ListRuleOrgProjectIDs(ctx, org)
+	case lock:
+		ids, err = r.pg.LockRuleOrgProjectIDs(ctx, org)
+	default:
+		ids, err = r.pg.ListRuleOrgProjectIDs(ctx, org)
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.ProjectID, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, domain.ProjectID(id))
+	}
+	return out, nil
+}
+
+// LockOrgProjectsForDelete lists the org's project ids for a project
+// deletion or creation, FOR UPDATE on postgres, so concurrent deletions of the
+// org's last projects, creations at an all-projects rule's expansion bound and
+// an all-projects rule create serialize with it.
+func (r *Resolver) LockOrgProjectsForDelete(ctx context.Context, org string) ([]domain.ProjectID, error) {
+	var ids []string
+	var err error
+	if r.sq != nil {
+		ids, err = r.sq.LockOrgProjectIDsForDelete(ctx, org)
+	} else {
+		ids, err = r.pg.LockOrgProjectIDsForDelete(ctx, org)
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.ProjectID, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, domain.ProjectID(id))
+	}
+	return out, nil
+}
+
+// AllProjectsRulesInOrg lists the org's all-projects rules with their stored
+// folder and environment-name item counts: an org's last project cannot be
+// deleted while one exists, and a project cannot be created that would list
+// one past the v1 bounds.
+func (r *Resolver) AllProjectsRulesInOrg(ctx context.Context, org string) ([]domain.RuleItemCount, error) {
+	var out []domain.RuleItemCount
+	if r.sq != nil {
+		rows, err := r.sq.ListAllProjectsRuleItemCountsInOrg(ctx, org)
+		for _, row := range rows {
+			out = append(out, domain.RuleItemCount{ID: row.ID, Folders: int(row.Folders), Names: int(row.Names)})
+		}
+		return out, err
+	}
+	rows, err := r.pg.ListAllProjectsRuleItemCountsInOrg(ctx, org)
+	for _, row := range rows {
+		out = append(out, domain.RuleItemCount{ID: row.ID, Folders: int(row.Folders), Names: int(row.Names)})
+	}
+	return out, err
 }
 
 func (r *Resolver) RuleIDsForOrg(ctx context.Context, org string) ([]string, error) {
@@ -308,13 +613,13 @@ func (r *Resolver) CreateRule(ctx context.Context, rule domain.Rule, createdBy d
 	if r.sq != nil {
 		if err := r.sq.InsertRule(ctx, sqlitegen.InsertRuleParams{
 			ID: rule.ID, PrincipalID: string(rule.Principal), Capability: string(rule.Capability), OrgID: string(rule.Org),
-			EnvMode: string(rule.Where.EnvMode), KeyMode: string(rule.Where.KeyMode), CreatedBy: string(createdBy), CreatedAt: encodeTime(at),
+			ProjectMode: projectModeOf(rule.Where), EnvMode: string(rule.Where.EnvMode), KeyMode: string(rule.Where.KeyMode), CreatedBy: string(createdBy), CreatedAt: encodeTime(at),
 		}); err != nil {
 			return err
 		}
 	} else if err := r.pg.InsertRule(ctx, pggen.InsertRuleParams{
 		ID: rule.ID, PrincipalID: string(rule.Principal), Capability: string(rule.Capability), OrgID: string(rule.Org),
-		EnvMode: string(rule.Where.EnvMode), KeyMode: string(rule.Where.KeyMode), CreatedBy: string(createdBy), CreatedAt: pgTimestamp(at),
+		ProjectMode: projectModeOf(rule.Where), EnvMode: string(rule.Where.EnvMode), KeyMode: string(rule.Where.KeyMode), CreatedBy: string(createdBy), CreatedAt: pgTimestamp(at),
 	}); err != nil {
 		return err
 	}
@@ -325,14 +630,14 @@ func (r *Resolver) CreateRule(ctx context.Context, rule domain.Rule, createdBy d
 		}
 		if r.sq != nil {
 			err = r.sq.InsertRuleItem(ctx, sqlitegen.InsertRuleItemParams{
-				ID: id, RuleID: rule.ID, OrgID: string(rule.Org), Axis: it.Axis, ProjectID: string(it.Project),
-				EnvID: nullString(string(it.Env)), KeyID: nullString(it.KeyID),
+				ID: id, RuleID: rule.ID, OrgID: string(rule.Org), Axis: it.Axis, ProjectID: nullString(string(it.Project)),
+				EnvName: nullString(it.EnvName), KeyID: nullString(it.KeyID),
 				FolderPath: sql.NullString{String: it.Folder, Valid: it.Axis == ruleAxisFolder},
 			})
 		} else {
 			err = r.pg.InsertRuleItem(ctx, pggen.InsertRuleItemParams{
-				ID: id, RuleID: rule.ID, OrgID: string(rule.Org), Axis: it.Axis, ProjectID: string(it.Project),
-				EnvID: pgText(string(it.Env)), KeyID: pgText(it.KeyID),
+				ID: id, RuleID: rule.ID, OrgID: string(rule.Org), Axis: it.Axis, ProjectID: pgText(string(it.Project)),
+				EnvName: pgText(it.EnvName), KeyID: pgText(it.KeyID),
 				FolderPath: pgtype.Text{String: it.Folder, Valid: it.Axis == ruleAxisFolder},
 			})
 		}
@@ -343,16 +648,34 @@ func (r *Resolver) CreateRule(ctx context.Context, rule domain.Rule, createdBy d
 	return nil
 }
 
-// itemsOf flattens a Where into stored items, projects first.
+// projectModeOf is the stored project mode of a Where.
+func projectModeOf(w domain.Where) string {
+	if w.AllProjects {
+		return ruleProjectAll
+	}
+	return "only"
+}
+
+// itemsOf flattens a Where into stored items, projects first. Environment
+// names carry no project (#1447); an all-projects Where's folder items carry
+// none either.
 func itemsOf(w domain.Where) []StoredRuleItem {
 	var out []StoredRuleItem
-	for _, p := range w.Projects {
-		out = append(out, StoredRuleItem{Axis: ruleAxisProject, Project: p})
+	if !w.AllProjects {
+		for _, p := range w.Projects {
+			out = append(out, StoredRuleItem{Axis: ruleAxisProject, Project: p})
+		}
+	}
+	for _, n := range w.EnvNames {
+		out = append(out, StoredRuleItem{Axis: ruleAxisEnv, EnvName: n})
+	}
+	if w.AllProjects {
+		for _, k := range w.Keys[domain.AnyProject] {
+			out = append(out, StoredRuleItem{Axis: ruleAxisFolder, Folder: k.Folder})
+		}
+		return out
 	}
 	for _, p := range w.Projects {
-		for _, e := range w.Envs[p] {
-			out = append(out, StoredRuleItem{Axis: ruleAxisEnv, Project: p, Env: e})
-		}
 		for _, k := range w.Keys[p] {
 			if k.IsFolder {
 				out = append(out, StoredRuleItem{Axis: ruleAxisFolder, Project: p, Folder: k.Folder})
@@ -440,19 +763,23 @@ type RuleLine struct {
 	ID            string
 	Principal     domain.PrincipalID
 	Capability    domain.Capability
+	AllProjects   bool
 	EnvMode       domain.AxisMode
 	KeyMode       domain.AxisMode
 	CreatedBy     domain.PrincipalID
 	CreatedAt     time.Time
 	Items         []StoredRuleItem
 	OtherProjects bool
+	// Fault is the manager-facing reason the upgrade to environment names
+	// disabled the rule (migration 00104); such a rule reaches nothing.
+	Fault string
 }
 
 type ruleLineRow struct {
-	id, principal, capability, envMode, keyMode, createdBy string
-	at                                                     time.Time
-	other                                                  bool
-	item                                                   StoredRuleItem
+	id, principal, capability, projectMode, envMode, keyMode, createdBy, fault string
+	at                                                                         time.Time
+	other                                                                      bool
+	item                                                                       StoredRuleItem
 }
 
 // foldRuleLines groups rows (ordered by rule id) into lines.
@@ -462,12 +789,14 @@ func foldRuleLines(rows []ruleLineRow) []RuleLine {
 		if len(out) == 0 || out[len(out)-1].ID != row.id {
 			out = append(out, RuleLine{
 				ID: row.id, Principal: domain.PrincipalID(row.principal), Capability: domain.Capability(row.capability),
-				EnvMode: domain.AxisMode(row.envMode), KeyMode: domain.AxisMode(row.keyMode),
-				CreatedBy: domain.PrincipalID(row.createdBy), CreatedAt: row.at, OtherProjects: row.other,
+				AllProjects: row.projectMode == ruleProjectAll, EnvMode: domain.AxisMode(row.envMode), KeyMode: domain.AxisMode(row.keyMode),
+				CreatedBy: domain.PrincipalID(row.createdBy), CreatedAt: row.at, OtherProjects: row.other, Fault: row.fault,
 			})
 		}
 		last := &out[len(out)-1]
-		last.Items = append(last.Items, row.item)
+		if row.item.Axis != "" {
+			last.Items = append(last.Items, row.item)
+		}
 	}
 	return out
 }
@@ -486,8 +815,8 @@ func (r *Resolver) RuleLinesInOrg(ctx context.Context, org string) ([]RuleLine, 
 				return nil, err
 			}
 			rows = append(rows, ruleLineRow{id: g.ID, principal: g.PrincipalID, capability: g.Capability,
-				envMode: g.EnvMode, keyMode: g.KeyMode, createdBy: g.CreatedBy, at: at,
-				item: StoredRuleItem{Axis: g.Axis, Project: domain.ProjectID(g.ProjectID), Env: domain.EnvID(g.EnvID), KeyID: g.KeyID, Folder: g.FolderPath}})
+				projectMode: g.ProjectMode, envMode: g.EnvMode, keyMode: g.KeyMode, createdBy: g.CreatedBy, fault: g.EnvFault, at: at,
+				item: StoredRuleItem{Axis: g.Axis, Project: domain.ProjectID(g.ProjectID), EnvName: g.EnvName, KeyID: g.KeyID, Folder: g.FolderPath}})
 		}
 	} else {
 		got, err := r.pg.ListRuleLinesInOrg(ctx, org)
@@ -496,8 +825,8 @@ func (r *Resolver) RuleLinesInOrg(ctx context.Context, org string) ([]RuleLine, 
 		}
 		for _, g := range got {
 			rows = append(rows, ruleLineRow{id: g.ID, principal: g.PrincipalID, capability: g.Capability,
-				envMode: g.EnvMode, keyMode: g.KeyMode, createdBy: g.CreatedBy, at: g.CreatedAt.Time,
-				item: StoredRuleItem{Axis: g.Axis, Project: domain.ProjectID(g.ProjectID), Env: domain.EnvID(g.EnvID), KeyID: g.KeyID, Folder: g.FolderPath}})
+				projectMode: g.ProjectMode, envMode: g.EnvMode, keyMode: g.KeyMode, createdBy: g.CreatedBy, fault: g.EnvFault, at: g.CreatedAt.Time,
+				item: StoredRuleItem{Axis: g.Axis, Project: domain.ProjectID(g.ProjectID), EnvName: g.EnvName, KeyID: g.KeyID, Folder: g.FolderPath}})
 		}
 	}
 	return foldRuleLines(rows), nil
@@ -508,7 +837,7 @@ func (r *Resolver) RuleLinesInOrg(ctx context.Context, org string) ([]RuleLine, 
 func (r *Resolver) RuleLinesInProject(ctx context.Context, org, project string) ([]RuleLine, error) {
 	var rows []ruleLineRow
 	if r.sq != nil {
-		got, err := r.sq.ListRuleLinesInProject(ctx, sqlitegen.ListRuleLinesInProjectParams{OrgID: org, ProjectID: project})
+		got, err := r.sq.ListRuleLinesInProject(ctx, sqlitegen.ListRuleLinesInProjectParams{OrgID: org, ProjectID: nullString(project)})
 		if err != nil {
 			return nil, err
 		}
@@ -518,18 +847,18 @@ func (r *Resolver) RuleLinesInProject(ctx context.Context, org, project string) 
 				return nil, err
 			}
 			rows = append(rows, ruleLineRow{id: g.ID, principal: g.PrincipalID, capability: g.Capability,
-				envMode: g.EnvMode, keyMode: g.KeyMode, createdBy: g.CreatedBy, at: at, other: g.OtherItems > 0,
-				item: StoredRuleItem{Axis: g.Axis, Project: domain.ProjectID(g.ProjectID), Env: domain.EnvID(g.EnvID), KeyID: g.KeyID, Folder: g.FolderPath}})
+				projectMode: g.ProjectMode, envMode: g.EnvMode, keyMode: g.KeyMode, createdBy: g.CreatedBy, fault: g.EnvFault, at: at, other: g.OtherItems > 0,
+				item: StoredRuleItem{Axis: g.Axis, Project: domain.ProjectID(g.ProjectID), EnvName: g.EnvName, KeyID: g.KeyID, Folder: g.FolderPath}})
 		}
 	} else {
-		got, err := r.pg.ListRuleLinesInProject(ctx, pggen.ListRuleLinesInProjectParams{OrgID: org, ProjectID: project})
+		got, err := r.pg.ListRuleLinesInProject(ctx, pggen.ListRuleLinesInProjectParams{OrgID: org, ProjectID: pgText(project)})
 		if err != nil {
 			return nil, err
 		}
 		for _, g := range got {
 			rows = append(rows, ruleLineRow{id: g.ID, principal: g.PrincipalID, capability: g.Capability,
-				envMode: g.EnvMode, keyMode: g.KeyMode, createdBy: g.CreatedBy, at: g.CreatedAt.Time, other: g.OtherItems > 0,
-				item: StoredRuleItem{Axis: g.Axis, Project: domain.ProjectID(g.ProjectID), Env: domain.EnvID(g.EnvID), KeyID: g.KeyID, Folder: g.FolderPath}})
+				projectMode: g.ProjectMode, envMode: g.EnvMode, keyMode: g.KeyMode, createdBy: g.CreatedBy, fault: g.EnvFault, at: g.CreatedAt.Time, other: g.OtherItems > 0,
+				item: StoredRuleItem{Axis: g.Axis, Project: domain.ProjectID(g.ProjectID), EnvName: g.EnvName, KeyID: g.KeyID, Folder: g.FolderPath}})
 		}
 	}
 	return foldRuleLines(rows), nil

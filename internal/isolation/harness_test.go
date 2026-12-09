@@ -69,6 +69,9 @@ func bootstrapAdmin(t *testing.T, db *store.DB, opts adminOpts) admin {
 	if err := auth.EstablishCredential(t.Context(), boot.Authority, opts.password); err != nil {
 		t.Fatalf("establish credential: %v", err)
 	}
+	// These fixtures exercise other behaviour with sessions that predate DEC-24;
+	// the enforced posture has its own suite.
+	setInstanceStepUp(t, db, false)
 
 	result := admin{
 		auth:      auth,
@@ -372,6 +375,46 @@ func execRawErr(t *testing.T, db *store.DB, stmt string) error {
 	}
 	_, err := db.SQLiteWrite().ExecContext(t.Context(), stmt)
 	return err
+}
+
+// execRawFromNextTx runs stmt, called from inside a write transaction (a service
+// clock read there), so that it shows from the next transaction on and never in
+// this one. On PostgreSQL that transaction's snapshot is already taken (its
+// singleton-lease guard reads first), so a commit on another connection is
+// invisible to it. SQLite has one write connection, which that transaction holds:
+// the statement waits for it, and the pool hands the connection to the waiting
+// statement as the transaction ends, before any later transaction gets it.
+func execRawFromNextTx(t *testing.T, db *store.DB, stmt string) {
+	t.Helper()
+	if db.Engine() == store.EnginePostgres {
+		execRaw(t, db, stmt)
+		return
+	}
+	pool := db.SQLiteWrite()
+	if pool.Stats().InUse == 0 {
+		t.Errorf("execRawFromNextTx called outside a write transaction")
+		return
+	}
+	waits := pool.Stats().WaitCount
+	done := make(chan struct{})
+	// The statement and the wait for it to queue are bounded, so a write
+	// transaction that never ends fails the test instead of hanging it.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	go func() {
+		defer close(done)
+		defer cancel()
+		if _, err := pool.ExecContext(ctx, stmt); err != nil {
+			t.Errorf("raw exec %q: %v", stmt, err)
+		}
+	}()
+	t.Cleanup(func() { <-done })
+	deadline := time.Now().Add(10 * time.Second)
+	for pool.Stats().WaitCount == waits {
+		if time.Now().After(deadline) {
+			t.Fatalf("execRawFromNextTx: %q did not queue behind the open write transaction within 10s", stmt)
+		}
+		time.Sleep(100 * time.Microsecond)
+	}
 }
 
 // queryStrings concatenates a single-column text query's rows. It exists for the

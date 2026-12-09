@@ -16,6 +16,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
+	"github.com/cloudflare/circl/sign/slhdsa"
 )
 
 // The PQ parsers read release metadata that arrives over a classical channel.
@@ -56,6 +57,15 @@ func newFuzzPQ(f *testing.F) fuzzPQ {
 	}
 	recoveryKey, releaseKey := fixedMLDSA(f, 0x21), fixedMLDSA(f, 0x31)
 	classicalPEM, recoveryPEM, releasePEM := pemOf(f, &classical.PublicKey), pemOf(f, recoveryKey.PublicKey()), pemOf(f, releaseKey.PublicKey())
+	hashPublic, hashKey, err := slhdsa.GenerateKey(bytes.NewReader(bytes.Repeat([]byte{0x41}, 64)), slhdsa.SHA2_128s)
+	if err != nil {
+		f.Fatal(err)
+	}
+	hashRaw, err := hashPublic.MarshalBinary()
+	if err != nil {
+		f.Fatal(err)
+	}
+	hashPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: append([]byte{0x30, 0x30, 0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x14, 0x03, 0x21, 0x00}, hashRaw...)})
 	v1 := releasetrust.Root{
 		Recovery:         releasetrust.RootKey{ID: "fuzz-recovery", PublicKey: "recovery.pub", SHA256: string(releaseidentity.Hash(classicalPEM))},
 		BootstrapPrimary: releasetrust.RootKey{ID: "fuzz-primary", PublicKey: "primary.pub", SHA256: string(releaseidentity.Hash([]byte("primary")))},
@@ -64,11 +74,12 @@ func newFuzzPQ(f *testing.F) fuzzPQ {
 	root, err := json.Marshal(releasetrust.PQRoot{Root: v1, PQ: releasetrust.PQRootPolicy{Profile: releasetrust.PQProfile, Generation: 1, Recovery: []releasetrust.PQRootKey{
 		{Algorithm: releasetrust.AlgorithmECDSAP256, ID: "fuzz-recovery", PublicKey: "recovery.pub", SHA256: v1.Recovery.SHA256},
 		{Algorithm: releasetrust.AlgorithmMLDSA65, ID: "fuzz-recovery-mldsa", PublicKey: "recovery-mldsa.pub", SHA256: string(releaseidentity.Hash(recoveryPEM))},
+		{Algorithm: releasetrust.AlgorithmSLHDSA128s, ID: "fuzz-recovery-slhdsa", PublicKey: "recovery-slhdsa.pub", SHA256: string(releaseidentity.Hash(hashPEM))},
 	}}}, jsonwire.Stable)
 	if err != nil {
 		f.Fatal(err)
 	}
-	files := map[string][]byte{"recovery.pub": classicalPEM, "recovery-mldsa.pub": recoveryPEM, "release-mldsa.pub": releasePEM}
+	files := map[string][]byte{"recovery.pub": classicalPEM, "recovery-mldsa.pub": recoveryPEM, "release-mldsa.pub": releasePEM, "recovery-slhdsa.pub": hashPEM}
 	pin, err := releasetrust.NewPQPin(root, files)
 	if err != nil {
 		f.Fatal(err)
@@ -79,7 +90,8 @@ func newFuzzPQ(f *testing.F) fuzzPQ {
 	}
 	classicalID, _ := releasetrust.PQKeyID(releasetrust.AlgorithmECDSAP256, classicalPEM)
 	mldsaID, _ := releasetrust.PQKeyID(releasetrust.AlgorithmMLDSA65, recoveryPEM)
-	suite := []releasetrust.PQSuiteMember{{Algorithm: releasetrust.AlgorithmECDSAP256, KeyID: classicalID}, {Algorithm: releasetrust.AlgorithmMLDSA65, KeyID: mldsaID}}
+	hashID, _ := releasetrust.PQKeyID(releasetrust.AlgorithmSLHDSA128s, hashPEM)
+	suite := []releasetrust.PQSuiteMember{{Algorithm: releasetrust.AlgorithmECDSAP256, KeyID: classicalID}, {Algorithm: releasetrust.AlgorithmMLDSA65, KeyID: mldsaID}, {Algorithm: releasetrust.AlgorithmSLHDSA128s, KeyID: hashID}}
 	message, err := releasetrust.PQSigningInput(pin, suite, releasetrust.PQBinding{Kind: releasetrust.PQKindKeyset, Channel: string(releaseidentity.StableV1), Subject: "pq-release-keys.json", Sequence: 1, Policy: pin.Digest()}, keyset)
 	if err != nil {
 		f.Fatal(err)
@@ -93,9 +105,14 @@ func newFuzzPQ(f *testing.F) fuzzPQ {
 	if err != nil {
 		f.Fatal(err)
 	}
+	hashSig, err := slhdsa.SignDeterministic(&hashKey, slhdsa.NewMessage(message), []byte("hikyo/release-trust/pq-keyset/v1"))
+	if err != nil {
+		f.Fatal(err)
+	}
 	set, err := json.Marshal(releasetrust.PQSignatureSet{Schema: releasetrust.PQSignatureSetSchema, Signatures: []releasetrust.PQSignature{
 		{Algorithm: releasetrust.AlgorithmECDSAP256, KeyID: classicalID, Signature: base64.StdEncoding.EncodeToString(classicalSig)},
 		{Algorithm: releasetrust.AlgorithmMLDSA65, KeyID: mldsaID, Signature: base64.StdEncoding.EncodeToString(mldsaSig)},
+		{Algorithm: releasetrust.AlgorithmSLHDSA128s, KeyID: hashID, Signature: base64.StdEncoding.EncodeToString(hashSig)},
 	}}, jsonwire.Stable)
 	if err != nil {
 		f.Fatal(err)

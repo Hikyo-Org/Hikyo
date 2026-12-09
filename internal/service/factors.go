@@ -745,7 +745,7 @@ func (s *Auth) StepUpTOTP(ctx context.Context, presented, code string) (LoginRes
 			}
 			return domain.ErrUnauthenticated
 		}
-		*result, err = s.completeSession(ctx, az, RotateSession{session: live, account: account, factors: factors}, s.now())
+		*result, err = s.completeSession(ctx, az, RotateSession{session: live, account: account, factors: factors, verifiedStepUp: true}, s.now())
 		if err != nil {
 			return err
 		}

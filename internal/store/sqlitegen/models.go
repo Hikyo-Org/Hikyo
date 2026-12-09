@@ -450,6 +450,7 @@ type AuthInstanceState struct {
 	UpdatedAt       string
 	RestoreEpoch    int64
 	ReactivatedAt   sql.NullString
+	InstanceStepUp  string
 }
 
 type AuthRefusalWindow struct {
@@ -825,9 +826,12 @@ type InstanceConnection struct {
 }
 
 type InstanceIdentity struct {
-	ID        int64
-	Identity  string
-	CreatedAt string
+	ID                int64
+	Identity          string
+	CreatedAt         string
+	FreshInstall      int64
+	InstallProfileAt  sql.NullString
+	TlsDefaultProfile string
 }
 
 type Key struct {
@@ -1321,16 +1325,12 @@ type RemotePairedConnection struct {
 	PublicJwk    string
 	Thumbprint   string
 	Origin       string
+	Protocol     int64
+	PopKeySealed []byte
 }
 
-type RemotePairingExchange struct {
-	ID              string
-	InviteID        string
-	StateSealed     []byte
-	CredentialEpoch int64
-	CreatedAt       string
-	ExpiresAt       string
-	ConsumedAt      sql.NullString
+type RemotePairingCode struct {
+	CodeVerifier []byte
 }
 
 type RemotePairingInvite struct {
@@ -1340,7 +1340,6 @@ type RemotePairingInvite struct {
 	SpkiPin             string
 	CapabilityVerifier  []byte
 	PakeSealed          []byte
-	Attempts            int64
 	CredentialEpoch     int64
 	CreatedBy           string
 	CreatedAt           string
@@ -1480,6 +1479,8 @@ type Rule struct {
 	KeyMode     string
 	CreatedBy   string
 	CreatedAt   string
+	ProjectMode string
+	EnvFault    sql.NullString
 }
 
 type RuleItem struct {
@@ -1487,8 +1488,8 @@ type RuleItem struct {
 	RuleID     string
 	OrgID      string
 	Axis       string
-	ProjectID  string
-	EnvID      sql.NullString
+	ProjectID  sql.NullString
+	EnvName    sql.NullString
 	KeyID      sql.NullString
 	FolderPath sql.NullString
 }
@@ -1784,6 +1785,7 @@ type Session struct {
 	EnrolmentRequired int64
 	Oauth2ProviderID  sql.NullString
 	CliHandoffID      sql.NullString
+	SteppedUpAt       sql.NullString
 }
 
 type SingletonLease struct {

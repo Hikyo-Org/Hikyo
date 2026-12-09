@@ -271,7 +271,7 @@ type GetMachineCredentialInProjectRow struct {
 
 // One credential of one project by id, so the incident path's cost does not grow
 // with the project's service accounts.
-// hikyo:reason Incident revoke confirmation reads one credential of one project by id after the operation authorized credential-revoke at that project; no bearer can be recovered.
+// hikyo:reason Incident revoke confirmation reads one credential of one project by id behind the org credential-reset operation of the incident; no bearer can be recovered.
 // hikyo:authn-resolution
 func (q *Queries) GetMachineCredentialInProject(ctx context.Context, arg GetMachineCredentialInProjectParams) (GetMachineCredentialInProjectRow, error) {
 	row := q.db.QueryRow(ctx, getMachineCredentialInProject, arg.OrgID, arg.ProjectID, arg.ID)
@@ -788,6 +788,21 @@ func (q *Queries) MachineCredentialByVerifier(ctx context.Context, verifier []by
 		&i.ReactivatedAt,
 	)
 	return i, err
+}
+
+const machineCredentialExistsInInstance = `-- name: MachineCredentialExistsInInstance :one
+SELECT COUNT(*) FROM machine_credentials WHERE id = $1
+`
+
+// Whether a credential id exists anywhere in the instance, so incident
+// confirmation tells one deleted apart from one held by any other service account.
+// hikyo:reason Incident revoke confirmation reads only whether one credential id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned.
+// hikyo:authn-resolution
+func (q *Queries) MachineCredentialExistsInInstance(ctx context.Context, id string) (int64, error) {
+	row := q.db.QueryRow(ctx, machineCredentialExistsInInstance, id)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const revokeAllMachineCredentials = `-- name: RevokeAllMachineCredentials :execrows

@@ -25,6 +25,7 @@ export function ScanBlockDialog({
   intro,
   findings,
   onOverride,
+  overrideRefusal,
   onClose,
 }: {
   title: string;
@@ -36,6 +37,8 @@ export function ScanBlockDialog({
    * dialog open with a message. Absent when no override is possible.
    */
   onOverride: ((tokens: readonly string[]) => Promise<void>) | null;
+  /** The caller's own text for a rejected override that is not a server refusal, or undefined for the default. */
+  overrideRefusal?: (error: unknown) => string | undefined;
   onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -59,9 +62,10 @@ export function ScanBlockDialog({
       // falls back to the generic line.
       .catch((error: unknown) => {
         setError(
-          error instanceof ApiError && error.detail !== undefined && error.detail !== ''
+          overrideRefusal?.(error) ??
+          (error instanceof ApiError && error.detail !== undefined && error.detail !== ''
             ? error.detail
-            : 'The override was refused. Reload and review the findings again.',
+            : 'The override was refused. Reload and review the findings again.'),
         );
       })
       .finally(() => setBusy(false));

@@ -418,7 +418,7 @@ func (s *Identities) mintCredential(ctx context.Context, write func(context.Cont
 		if err != nil {
 			return err
 		}
-		actorGrants, err := az.GrantRowsForPrincipal(ctx, caller.Principal)
+		actorGrants, err := az.CallerGrantRows(ctx, caller)
 		if err != nil {
 			return err
 		}

@@ -138,6 +138,9 @@ type SessionRow struct {
 	// unenrolled account under a `required` second_factor policy to factor
 	// enrolment until a factor stands (#760). The chokepoint reads it.
 	EnrolmentRequired bool
+	// SteppedUpAt is when the session last presented a factor satisfying the
+	// instance-admin step-up, zero if never.
+	SteppedUpAt time.Time
 }
 
 // NewSession is the insert carrier for a freshly minted session.
@@ -176,6 +179,9 @@ type NewSession struct {
 	// minted for an unenrolled account under a `required` second_factor policy
 	// (#760). Only localLogin's password branch sets it true.
 	EnrolmentRequired bool
+	// SteppedUpAt is set when this mint has just verified a factor that
+	// satisfies the instance-admin step-up (DEC-24); zero otherwise.
+	SteppedUpAt time.Time
 }
 
 // CredentialAuthority is a resolved credential-establishment authority.
@@ -419,6 +425,7 @@ func (r *Resolver) SessionByVerifier(ctx context.Context, verifier []byte) (Sess
 		IdleExpiresAt: row.IdleExpiresAt.Time, AbsoluteExpiresAt: row.AbsoluteExpiresAt.Time,
 		CSRFVerifier: row.CsrfVerifier, RequestingOrigin: row.RequestingOrigin.String, ProviderID: row.ProviderID.String, OAuth2ProviderID: row.Oauth2ProviderID.String, SAMLProviderID: row.SamlProviderID.String,
 		EnrolmentRequired: row.EnrolmentRequired,
+		SteppedUpAt:       row.SteppedUpAt.Time,
 	}, nil
 }
 
@@ -447,6 +454,7 @@ func (r *Resolver) SessionByID(ctx context.Context, id string) (SessionRow, erro
 		IdleExpiresAt: row.IdleExpiresAt.Time, AbsoluteExpiresAt: row.AbsoluteExpiresAt.Time,
 		CSRFVerifier: row.CsrfVerifier, RequestingOrigin: row.RequestingOrigin.String, ProviderID: row.ProviderID.String, OAuth2ProviderID: row.Oauth2ProviderID.String, SAMLProviderID: row.SamlProviderID.String,
 		EnrolmentRequired: row.EnrolmentRequired,
+		SteppedUpAt:       row.SteppedUpAt.Time,
 	}, nil
 }
 
@@ -704,6 +712,7 @@ func (r *Resolver) CreateSession(ctx context.Context, s NewSession) error {
 			HandoffID:         nullString(s.HandoffID),
 			CliHandoffID:      nullString(s.CLIHandoffID),
 			EnrolmentRequired: boolInt(s.EnrolmentRequired),
+			SteppedUpAt:       nullTime(s.SteppedUpAt),
 		})
 	}
 	return r.pg.InsertSession(ctx, pggen.InsertSessionParams{
@@ -719,6 +728,7 @@ func (r *Resolver) CreateSession(ctx context.Context, s NewSession) error {
 		HandoffID:         pgText(s.HandoffID),
 		CliHandoffID:      pgText(s.CLIHandoffID),
 		EnrolmentRequired: s.EnrolmentRequired,
+		SteppedUpAt:       pgNullTime(s.SteppedUpAt),
 	})
 }
 
@@ -733,6 +743,34 @@ func (r *Resolver) TouchSession(ctx context.Context, id string, seen, idleExpire
 	return r.pg.TouchSession(ctx, pggen.TouchSessionParams{
 		LastSeenAt: pgTimestamp(seen), IdleExpiresAt: pgTimestamp(idleExpires), ID: id,
 	})
+}
+
+// HumanPrincipals names every human principal, in lock order, for the
+// local-host instance-wide session revocation.
+func (r *Resolver) HumanPrincipals(ctx context.Context) ([]domain.PrincipalID, error) {
+	var ids []string
+	var err error
+	if r.sq != nil {
+		ids, err = r.sq.ListHumanPrincipals(ctx)
+	} else {
+		ids, err = r.pg.ListHumanPrincipals(ctx)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("authn: list human principals: %w", err)
+	}
+	out := make([]domain.PrincipalID, len(ids))
+	for i, id := range ids {
+		out[i] = domain.PrincipalID(id)
+	}
+	return out, nil
+}
+
+// SessionCount counts every session row, expired ones included.
+func (r *Resolver) SessionCount(ctx context.Context) (int64, error) {
+	if r.sq != nil {
+		return r.sq.CountSessions(ctx)
+	}
+	return r.pg.CountSessions(ctx)
 }
 
 // DeleteSession is revocation: a delete in the request's own transaction,
@@ -820,20 +858,21 @@ func sqliteSession(row sqlitegen.GetSessionByVerifierRow) (SessionRow, error) {
 	return sqliteSessionFields(row.ID, row.PrincipalID, row.Artifact, row.SessionGeneration,
 		row.CredentialEpoch, row.AuthMethod, row.Factors, row.AuthenticatedAt,
 		row.CeremonyID, row.CreatedAt, row.LastSeenAt, row.IdleExpiresAt, row.AbsoluteExpiresAt,
-		row.CsrfVerifier, row.RequestingOrigin, row.ProviderID, row.Oauth2ProviderID, row.SamlProviderID, row.EnrolmentRequired)
+		row.CsrfVerifier, row.RequestingOrigin, row.ProviderID, row.Oauth2ProviderID, row.SamlProviderID, row.EnrolmentRequired, row.SteppedUpAt)
 }
 
 func sqliteSessionByID(row sqlitegen.GetSessionByIDRow) (SessionRow, error) {
 	return sqliteSessionFields(row.ID, row.PrincipalID, row.Artifact, row.SessionGeneration,
 		row.CredentialEpoch, row.AuthMethod, row.Factors, row.AuthenticatedAt,
 		row.CeremonyID, row.CreatedAt, row.LastSeenAt, row.IdleExpiresAt, row.AbsoluteExpiresAt,
-		row.CsrfVerifier, row.RequestingOrigin, row.ProviderID, row.Oauth2ProviderID, row.SamlProviderID, row.EnrolmentRequired)
+		row.CsrfVerifier, row.RequestingOrigin, row.ProviderID, row.Oauth2ProviderID, row.SamlProviderID, row.EnrolmentRequired, row.SteppedUpAt)
 }
 
 func sqliteSessionFields(id, principalID, artifact string, sessionGeneration, credentialEpoch int64,
 	authMethod, factors, authenticatedAt string, ceremonyID sql.NullString,
 	createdAt, lastSeenAt, idleExpiresAt, absoluteExpiresAt string, csrfVerifier []byte,
 	requestingOrigin, providerID, oauth2ProviderID, samlProviderID sql.NullString, enrolmentRequired int64,
+	steppedUpAt sql.NullString,
 ) (SessionRow, error) {
 	var (
 		out SessionRow
@@ -858,6 +897,11 @@ func sqliteSessionFields(id, principalID, artifact string, sessionGeneration, cr
 	} {
 		if *f.dst, err = decodeTime(f.src); err != nil {
 			return SessionRow{}, errors.New("authn: session row carries an unparseable timestamp")
+		}
+	}
+	if steppedUpAt.Valid {
+		if out.SteppedUpAt, err = decodeTime(steppedUpAt.String); err != nil {
+			return SessionRow{}, errors.New("authn: session row carries an unparseable step-up timestamp")
 		}
 	}
 	return out, nil

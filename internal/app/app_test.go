@@ -20,6 +20,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/localsocket"
+	"github.com/Hikyo-Org/hikyo/internal/testutil/socketdir"
 )
 
 func testLogger() *slog.Logger {
@@ -151,14 +152,7 @@ func TestServeCancellationStopsBothListeners(t *testing.T) {
 }
 
 func TestLocalCLISocketServesPublicAPIAndIsRemovedOnShutdown(t *testing.T) {
-	directory, err := os.MkdirTemp("", "hks-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(directory) })
-	if err := os.Chmod(directory, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	directory := socketdir.New(t)
 	cfg := devConfig(t)
 	cfg.CLISocket = filepath.Join(directory, "cli.sock")
 	srv, err := Boot(t.Context(), cfg, testLogger())

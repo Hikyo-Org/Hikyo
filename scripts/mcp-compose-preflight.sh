@@ -39,6 +39,9 @@ fi
 require_owner_only_file HIKYO_ROOT_KEY_FILE "${HIKYO_ROOT_KEY_FILE:-}"
 require_regular_file HIKYO_TLS_CERT_FILE "${HIKYO_TLS_CERT_FILE:-}"
 require_owner_only_file HIKYO_TLS_KEY_FILE "${HIKYO_TLS_KEY_FILE:-}"
+require_regular_file HIKYO_BACKEND_TLS_CA_FILE "${HIKYO_BACKEND_TLS_CA_FILE:-}"
+require_regular_file HIKYO_BACKEND_TLS_CERT_FILE "${HIKYO_BACKEND_TLS_CERT_FILE:-}"
+require_owner_only_file HIKYO_BACKEND_TLS_KEY_FILE "${HIKYO_BACKEND_TLS_KEY_FILE:-}"
 
 for directory in "${HIKYO_UPGRADE_PUBLIC_DIR:-}" "${HIKYO_UPGRADE_INSTALLATION_DIR:-}"; do
 	if [ ! -d "$directory" ] || [ -L "$directory" ]; then

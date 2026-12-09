@@ -24,6 +24,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/localsocket"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 )
 
@@ -47,6 +48,10 @@ type Options struct {
 	ExternalOrigin string
 	AllowedOrigins []string
 	TrustedProxies []*net.IPNet
+	// RefusePublicAdmin is the DEC-24 exception E-23 refusal.
+	RefusePublicAdmin bool
+	// LoopbackIsHost additionally counts direct loopback TCP as host access.
+	LoopbackIsHost bool
 	Admission      discoveryAdmission
 	Version        string
 	MaxConcurrent  int
@@ -73,6 +78,7 @@ type handler struct {
 	externalHost   string
 	allowedOrigins []string
 	trustedProxies []*net.IPNet
+	adminChannel   localsocket.Policy
 	admission      discoveryAdmission
 	slots          chan struct{}
 	cursorSealer   CursorSealer
@@ -172,6 +178,7 @@ func New(options Options) (http.Handler, error) {
 		sdk:     sdk, externalScheme: origin.Scheme, externalHost: origin.Host,
 		allowedOrigins: slices.Clone(options.AllowedOrigins),
 		trustedProxies: slices.Clone(options.TrustedProxies),
+		adminChannel:   localsocket.Policy{LoopbackIsHost: options.LoopbackIsHost, Refuse: options.RefusePublicAdmin},
 		admission:      options.Admission, slots: make(chan struct{}, concurrency),
 		cursorSealer: options.CursorSealer, onReleaseFail: options.OnReleaseFailure,
 	}, nil
@@ -258,12 +265,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeRPCError(w, http.StatusBadRequest, envelope.ID, -32020, "protocol mirror headers do not match request", nil)
 			return
 		}
-		// The pinned SDK v1.8.0 validator compares Mcp-Name without decoding
-		// (mcp/streamable_headers.go, validateMcpHeaders), so
-		// it must see the decoded value this check accepted. The write-back
-		// stays correct once the SDK decodes too: a decoded tool name never
-		// carries the sentinel prefix.
-		r.Header.Set("Mcp-Name", decodedName)
+		// Leave the header as sent. The pinned SDK v1.9.0 validator decodes
+		// Mcp-Name itself (mcp/streamable_headers.go, validateMcpHeaders), so a
+		// decoded write-back would be decoded twice when the name looks encoded.
 	}
 	if requestedVersion == "" {
 		// The transport is pinned to Hikyo's modern stateless protocol. Never
@@ -297,6 +301,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := audit.WithContext(r.Context(), audit.Context{
 		SourceIP: sourceIP, UserAgent: r.UserAgent(), Origin: audit.OriginMCP, RequestOrigin: r.Header.Get("Origin"),
 	})
+	ctx = localsocket.Classify(ctx, r, h.trusted, h.adminChannel)
 	if h.admission != nil {
 		ctx = operation.WithPreauthenticationAdmission(ctx, func() error {
 			if !h.admission.AllowDiscovery(sourceIP) {
@@ -347,6 +352,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		audit.NoteRefusal(ctx, audit.RefusalArtifact)
 		writeUnauthorized(w)
+		return
+	}
+	if requestedName == "" {
+		// SDK v1.9.0 accepts an empty Mcp-Name; Hikyo keeps refusing it, and only
+		// after the bearer check, so a caller without one still gets the 401.
+		writeRPCError(w, http.StatusBadRequest, envelope.ID, -32020, "protocol mirror headers do not match request", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, ToolExecutionTimeout)

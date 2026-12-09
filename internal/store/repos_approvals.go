@@ -25,13 +25,14 @@ import (
 // arrays of pending-change version ids, marshalled here and never trusted as a
 // chain value.
 
-func marshalIDs(ids []string) (string, error) {
+// marshalStrings stores a nil list as [], never null.
+func marshalStrings(ids []string) (string, error) {
 	if ids == nil {
 		ids = []string{}
 	}
 	b, err := json.Marshal(ids, jsonwire.Stable)
 	if err != nil {
-		return "", fmt.Errorf("store: encode approval version ids: %w", err)
+		return "", fmt.Errorf("store: encode string list: %w", err)
 	}
 	return string(b), nil
 }
@@ -155,20 +156,17 @@ func (r sqliteApprovals) CoveringPolicy(ctx context.Context, p authz.Proof, envI
 	if err != nil {
 		return ApprovalPolicy{}, false, err
 	}
-	for _, env := range []string{envID, ""} {
-		row, err := r.q.GetApprovalPolicyForEnvironment(ctx, sqlitegen.GetApprovalPolicyForEnvironmentParams{
-			OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: env, Enabled: 1,
-		})
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return ApprovalPolicy{}, false, err
-		}
-		policy, cErr := policyFromSqlite(row)
-		return policy, cErr == nil, cErr
+	row, err := r.q.GetApprovalPolicyForEnvironment(ctx, sqlitegen.GetApprovalPolicyForEnvironmentParams{
+		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: envID, Enabled: 1,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return ApprovalPolicy{}, false, nil
 	}
-	return ApprovalPolicy{}, false, nil
+	if err != nil {
+		return ApprovalPolicy{}, false, err
+	}
+	policy, cErr := policyFromSqlite(row)
+	return policy, cErr == nil, cErr
 }
 
 func (r sqliteApprovals) ListPolicies(ctx context.Context, p authz.Proof) ([]ApprovalPolicy, error) {
@@ -329,15 +327,15 @@ func (r sqliteApprovals) InsertRequest(ctx context.Context, p authz.Proof, reque
 	if err != nil {
 		return err
 	}
-	versionIDs, err := marshalIDs(request.VersionIDs)
+	versionIDs, err := marshalStrings(request.VersionIDs)
 	if err != nil {
 		return err
 	}
-	closedIDs, err := marshalIDs(request.ClosedVersionIDs)
+	closedIDs, err := marshalStrings(request.ClosedVersionIDs)
 	if err != nil {
 		return err
 	}
-	keyIDs, err := marshalIDs(request.KeyIDs)
+	keyIDs, err := marshalStrings(request.KeyIDs)
 	if err != nil {
 		return err
 	}
@@ -632,19 +630,16 @@ func (r pgApprovals) CoveringPolicy(ctx context.Context, p authz.Proof, envID st
 	if err != nil {
 		return ApprovalPolicy{}, false, err
 	}
-	for _, env := range []string{envID, ""} {
-		row, err := r.q.GetApprovalPolicyForEnvironment(ctx, pggen.GetApprovalPolicyForEnvironmentParams{
-			ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), EnvironmentID: env, Enabled: true,
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return ApprovalPolicy{}, false, err
-		}
-		return policyFromPg(row), true, nil
+	row, err := r.q.GetApprovalPolicyForEnvironment(ctx, pggen.GetApprovalPolicyForEnvironmentParams{
+		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), EnvironmentID: envID, Enabled: true,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ApprovalPolicy{}, false, nil
 	}
-	return ApprovalPolicy{}, false, nil
+	if err != nil {
+		return ApprovalPolicy{}, false, err
+	}
+	return policyFromPg(row), true, nil
 }
 
 func (r pgApprovals) ListPolicies(ctx context.Context, p authz.Proof) ([]ApprovalPolicy, error) {
@@ -801,15 +796,15 @@ func (r pgApprovals) InsertRequest(ctx context.Context, p authz.Proof, request N
 	if err != nil {
 		return err
 	}
-	versionIDs, err := marshalIDs(request.VersionIDs)
+	versionIDs, err := marshalStrings(request.VersionIDs)
 	if err != nil {
 		return err
 	}
-	closedIDs, err := marshalIDs(request.ClosedVersionIDs)
+	closedIDs, err := marshalStrings(request.ClosedVersionIDs)
 	if err != nil {
 		return err
 	}
-	keyIDs, err := marshalIDs(request.KeyIDs)
+	keyIDs, err := marshalStrings(request.KeyIDs)
 	if err != nil {
 		return err
 	}

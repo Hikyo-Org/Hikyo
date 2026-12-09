@@ -196,6 +196,11 @@ mcp:
   writeEnabled: false
 
 tls:
+  # Serving paired remotes (pairing protocol v2) needs native TLS here and a TCP
+  # or TLS passthrough front, such as ingress-nginx with
+  # nginx.ingress.kubernetes.io/ssl-passthrough. A TLS-terminating Ingress or
+  # proxy cannot be paired through. See the self-hosting guide, "Remote pairing
+  # behind a proxy".
   # Optional Secret containing tls.crt and tls.key. Configure this or trusted
   # proxy CIDRs. A rootless same-image helper stages and watches an owner-mode
   # 0400 key because Kubernetes Secret volumes are root-owned.
@@ -348,15 +353,18 @@ rollout:
   # key holds one Ed25519 block, or the Ed25519 and seed-only ML-DSA-65 blocks.
   authorityExistingSecret: ""
   authorityKey: authority.key
-  # Strict post-quantum authority profile. Leave generation 0 for the unchanged
-  # Ed25519 compatibility profile. Otherwise generation is a number above every
-  # earlier one (the controller keeps it as a floor and refuses lower ones),
-  # required is [ed25519, mldsa65] or [mldsa65], and keyIDs lists the id of each
-  # required key in that order, from `hikyo config-rollout --print-authority-ids`.
+  # Authority profile. Enrollment defaults to the strict profile: keyIDs lists the
+  # id of each required key in order, from
+  # `hikyo config-rollout --print-authority-ids`. generation is a number above
+  # every earlier one (the controller keeps it as a floor and refuses lower ones)
+  # and required is [ed25519, mldsa65] or [mldsa65].
+  # compat: true is the explicit downgrade that keeps an existing Ed25519-only
+  # enrollment; it is warned about and reported as degraded from 2027-06-02.
   # See docs/operations/config-rollout-authority.md before changing it.
   authority:
-    generation: 0
-    required: []
+    compat: false
+    generation: 1
+    required: [ed25519, mldsa65]
     keyIDs: []
   # All source Secrets must be immutable. Alias -> {name: Secret name, key: key}.
   initialDatabaseSource: ""

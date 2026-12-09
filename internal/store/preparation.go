@@ -27,12 +27,6 @@ func OpenPreparation(ctx context.Context, cfg Config, authority upgrade.Preparat
 	return &PreparationDB{db: db, authority: authority, config: cfg}, nil
 }
 func (p *PreparationDB) Close() error { return p.db.Close() }
-func (p *PreparationDB) InspectUpgradeSource(ctx context.Context, manifest releaseidentity.MigrationManifest) (upgrade.InstalledSource, error) {
-	if err := p.authority.Check(ctx, upgradeConfig(p.config)); err != nil {
-		return upgrade.InstalledSource{}, err
-	}
-	return p.db.inspectUpgradeSource(ctx, manifest)
-}
 func (p *PreparationDB) ExportUpgrade(ctx context.Context, w io.Writer, workDir string, request UpgradeExportRequest) (Manifest, error) {
 	if err := p.authority.Check(ctx, upgradeConfig(p.config)); err != nil {
 		return Manifest{}, err

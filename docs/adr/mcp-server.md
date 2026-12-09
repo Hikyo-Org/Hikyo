@@ -1,5 +1,7 @@
 # Hikyo MCP phase 1 (ADR, locked 2026-09-04)
 
+> **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("organization" to organisation); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
+
 > **Partial supersession by the [hosted-service ADR](./hosted-service.md) (locked 2026-11-06; not operative until the matching implementation PR merges):** the need for a service-account token with a slot, for Sealed orgs. See its supersession register.
 
 > **Owner-approved #1034 amendment (2026-10-28, operative on implementation merge):** missing/invalid/expired/revoked tool-call bearer refusals use the bounded instance summary contract in [auth-refusal-signals.md](./auth-refusal-signals.md), superseding the generic silence below only for those covered attempts. Discovery remains intentionally anonymous, successful pure reads remain `audited: none`, and dedicated refusal / `grant.denied` semantics are unchanged. The #1034-only cross-provider review waiver does not waive maintainer security review or merge approval.
@@ -43,16 +45,25 @@ origin to be HTTPS. Plain HTTP is accepted only when the external host is a
 loopback literal or `localhost` and development mode is explicitly enabled.
 The route is disabled unless MCP is explicitly enabled.
 
-The server uses `github.com/modelcontextprotocol/go-sdk` at exactly `v1.8.0`.
+The server uses `github.com/modelcontextprotocol/go-sdk` at exactly `v1.9.0`.
 Dependency upgrades require a reviewed changelog and the same protocol,
 security, and interoperability tests as the initial pin. A floating version or
 an SDK default is not policy.
 
-The [v1.8.0 changelog](https://github.com/modelcontextprotocol/go-sdk/releases/tag/v1.8.0)
-keeps the supported protocol set unchanged and hardens decoding and transport
-lifecycle handling. The protocol, security, and official-client adapter tests
-remain required. Its header validator still compares `Mcp-Name` without
-decoding, so Hikyo retains its validated sentinel-decoding adapter.
+The [v1.9.0 changelog](https://github.com/modelcontextprotocol/go-sdk/releases/tag/v1.9.0)
+adds no protocol revision. The protocol, security, and official-client adapter
+tests remain required. Its header validator now decodes `Mcp-Name` before
+comparing. Hikyo keeps its own sentinel-decoding check, which refuses bad names
+before admission, and passes the header on as sent so a name is decoded once.
+The SDK also passes numbers on as the client spelled them, so Hikyo itself
+accepts every whole-number spelling of `page_size`. The SDK accepts an empty
+`Mcp-Name`; Hikyo refuses it after the bearer check, as before. The
+[v1.9.0 review](../handoff/1638-mcp-sdk-1.9.0.md) records the changes checked.
+
+On 3 December 2026 the owner accepted three changes that come with v1.9.0: a tool
+whose output does not match its schema answers JSON-RPC `-32603` instead of `0`;
+large whole numbers in results are exact; and refusal texts may spell numbers
+differently. HTTP status and acceptance do not change.
 
 The normative and only accepted protocol is `2026-07-28`. The migration policy
 is explicit refusal, not accidental partial compatibility: `2025-11-25` and
@@ -129,7 +140,7 @@ one existing service operation. A bounded service or store pagination method
 may be added under the same named authorization operation, but the MCP handler
 must not materialize an existing whole-list result and slice it afterward.
 
-`O`, `P`, and `E` below mean the explicitly supplied organization, project, and
+`O`, `P`, and `E` below mean the explicitly supplied organisation, project, and
 environment immutable ids. There is no ambient context, name resolution, or
 default scope. Successful `audited: none` is the existing audit registry's
 reviewed disposition for a proof-scoped pure read. An authenticated
@@ -210,7 +221,7 @@ multiply permitted bulk-read work.
 
 MCP has a datastore-coordinated token bucket per service-account principal. It
 refills at 60 calls per minute and has capacity 20, so no burst exceeds 20
-calls. Concurrency caps are 4 per principal, 8 per organization, and 64 per
+calls. Concurrency caps are 4 per principal, 8 per organisation, and 64 per
 instance. The 64-instance cap is inside the
 server's existing global 512-request cap. Every replica shares the same budget
 state; an unavailable coordinator refuses rather than falling back to a local

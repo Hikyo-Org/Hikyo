@@ -50,7 +50,17 @@ func selfConfigFixtureDB(t testing.TB, db *store.DB, seed map[string]string) (*S
 	if err != nil {
 		t.Fatal(err)
 	}
+	compatInstanceStepUp(t, db)
 	return s, LocalPrincipal(bootstrap.PrincipalID)
+}
+
+// compatInstanceStepUp lifts DEC-24 enforcement, which BootstrapAdmin records,
+// for fixtures whose sessions hold no step-up factor.
+func compatInstanceStepUp(t testing.TB, db *store.DB) {
+	t.Helper()
+	if _, err := (&Auth{DB: db}).SetInstanceStepUp(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func selfConfigPostgres(t testing.TB) store.Config {
@@ -689,5 +699,28 @@ func TestSelfConfigInvalidSecretOwnerValuePublishNamesKeyOnly(t *testing.T) {
 	}
 	if strings.Contains(detail, "hunter2") || strings.Contains(err.Error(), "hunter2") {
 		t.Fatalf("secret value echoed: %q / %v", detail, err)
+	}
+}
+
+// Capture must keep the cause of a failed metadata read, while still
+// matching the closed wire policy (and not being mistaken for a fence).
+func TestSelfConfigCaptureKeepsTheCauseOfAFailedMetadataRead(t *testing.T) {
+	t.Parallel()
+	s, _ := selfConfigFixture(t)
+	if err := s.LoadRuntime(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.Capture(t.Context())
+	if !errors.Is(err, ErrSelfConfigUnavailable) {
+		t.Fatalf("got %v, want ErrSelfConfigUnavailable", err)
+	}
+	if errors.Is(err, ErrSelfConfigFenced) {
+		t.Fatalf("a failed read is a fault, not a fence: %v", err)
+	}
+	if err.Error() == ErrSelfConfigUnavailable.Error() {
+		t.Fatalf("the cause of the failed read was discarded: %v", err)
 	}
 }

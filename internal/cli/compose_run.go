@@ -93,7 +93,7 @@ func runRun(ctx context.Context, ios IO, args []string) error {
 	// Flush-before-fetch (ops-spec § 6 ordering rule): pending offline records
 	// reconcile BEFORE the fetch proceeds; a failure refuses the fetch. A run
 	// without config has no state dir, so the stack method is a no-op.
-	if err := stack.flushOffline(ctx); err != nil {
+	if err := stack.flushOffline(ctx, ios); err != nil {
 		return err
 	}
 

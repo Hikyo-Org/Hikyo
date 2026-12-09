@@ -35,12 +35,15 @@ Do not use `--dev` for real secret material or any non-loopback deployment.
 | `HIKYO_LISTEN` | Environment form of `--listen`; default `127.0.0.1:8080`. |
 | `HIKYO_EXTERNAL_ORIGIN` | Set explicitly to the canonical public HTTPS origin. |
 | `HIKYO_TLS_CERT_FILE`, `HIKYO_TLS_KEY_FILE` | Native TLS pair; both or neither. |
+| `HIKYO_TLS_PQ_CERT_FILE`, `HIKYO_TLS_PQ_KEY_FILE` | Optional second, ML-DSA-65 pair; both or neither, and only with the primary pair. See [post-quantum server authentication](#post-quantum-server-authentication). |
 | `HIKYO_OPERATIONAL_LISTEN` | Separate operational bind; default `127.0.0.1:8081`. |
 | `HIKYO_TRUSTED_PROXY_CIDRS` | Alternative proxy mode for a non-loopback plaintext public listener. |
+| `HIKYO_ADMIN_PUBLIC_CHANNEL` | `allow` (default) or `refuse`: whether instance-admin authority is usable over anything but local host access. `refuse` applies in `compat` too. See [admin channels](/docs/identity-and-access/#admin-channels). |
+| `HIKYO_ADMIN_LOOPBACK_IS_HOST` | `false` (default) or `true`: also count direct loopback TCP as local host access, beside the CLI socket. Unsafe with a reverse proxy on the same host that sends no forwarding header: its remote clients then count as local. |
 | `HIKYO_ADAPTER_EGRESS_POLICY_FILE` | Optional startup-only adapter origin-to-CIDR exception policy, for any provider. |
 | `HIKYO_ADAPTER_AWS_WORKLOAD_IDENTITY` | `allow` lets AWS Secrets Manager adapters use this node's own AWS identity (`ambient`, `assume-role`, `web-identity`). Default `deny`: only static access keys are accepted. |
-| `HIKYO_DIRECTORY_PROXY` | Optional HTTPS forward proxy for outbound traffic to connected instances (directory-tier remotes and pairing). Must be an `https` URL naming a host; default is direct egress. Treated as a secret because the URL may carry credentials. The process environment's `HTTP_PROXY` is never consulted. |
-| `HIKYO_SEALED_WEBHOOK_FILE` | Optional startup-only registry of encrypted webhook receivers; see below. |
+| `HIKYO_DIRECTORY_PROXY` | Optional HTTPS forward proxy for outbound traffic to connected instances (directory-tier remotes and pairing). Must be an `https` URL naming a host; default is direct egress. Treated as a secret because the URL may carry credentials. The process environment's `HTTP_PROXY` is never consulted. A proxy that intercepts TLS breaks pairing and paired directory fetches; it must tunnel with `CONNECT`. |
+| `HIKYO_ENCRYPTED_WEBHOOK_FILE` | Optional startup-only registry of encrypted webhook receivers; see below. The deprecated name `HIKYO_SEALED_WEBHOOK_FILE` is accepted with a warning until v2; setting both to different values stops startup. |
 
 The server's public origin must use a hostname. WebAuthn 0.18 rejects IP-address
 relying-party IDs, so an explicit IP-address `HIKYO_EXTERNAL_ORIGIN` now stops
@@ -62,7 +65,7 @@ as explicit; unrelated or invalid stale seed values do not replace adopted
 managed configuration. Fresh bootstrap IP statements are refused, including
 ones that happen to match the listener.
 
-Before upgrading an installation with an IP origin, use its existing binary to
+Before upgrading an instance with an IP origin, use its existing binary to
 change the effective [managed configuration](/docs/managed-configuration/) to a
 hostname origin, then update any bootstrap setting. Configure and verify DNS
 and TLS for that hostname. If the new binary already refuses startup because
@@ -98,7 +101,7 @@ registration admission are covered by [social sign-in](/docs/social-signin/).
 | `HIKYO_DEFAULT_KEYS_PER_PROJECT` | `1000` | Declared-key limit inherited by projects without an override, from `1` to `10000`; cannot exceed the instance maximum. |
 | `HIKYO_MAX_KEYS_PER_PROJECT` | `10000` | Operator-controlled ceiling for every project's effective key limit, from `1` to `10000`. |
 
-On an unmanaged installation, these environment variables supply the initial
+On an unmanaged instance, these environment variables supply the initial
 configuration. After adoption, edit the keys in the Hikyo configuration
 project's Matrix, Publish, and Apply the selected revision. An old environment
 variable cannot override the managed settings. In **Project settings > Policy >
@@ -241,22 +244,25 @@ class, status, duration) at debug level. The production handler starts at Info,
 so these Debug request lines are absent unless debug logging is enabled.
 
 Encrypted webhook receivers are listed in the JSON file named by
-`HIKYO_SEALED_WEBHOOK_FILE`. Only origins listed here can be bound by a
-project's encrypted webhook adapter (provider type `sealed-webhook`):
+`HIKYO_ENCRYPTED_WEBHOOK_FILE`. Only origins listed here can be bound by a
+project's encrypted webhook adapter (provider type `encrypted-webhook`):
 
 ```json
 {
   "instance_id": "hikyo-prod",
   "signing_key_file": "encrypted-webhook-signing.pem",
+  "signing_key_file_mldsa65": "encrypted-webhook-signing-mldsa65.pem",
   "targets": [{
     "id": "payments-receiver",
     "origin": "https://recv.example",
-    "recipient_key": "age1...",
+    "protocol": 2,
+    "recipient_key": "age1pq1...",
     "ack_key": "ed25519:...",
+    "ack_key_mldsa65": "mldsa65:...",
     "generation": 1,
     "timeout_seconds": 10,
     "max_response_bytes": 65536,
-    "confirmed_fingerprint": "sha256:..."
+    "confirmed_fingerprint": "swh2-mlkem768x25519-ed25519-mldsa65-sha256:..."
   }]
 }
 ```
@@ -269,18 +275,32 @@ fingerprint, a timeout above 10 seconds, or a response bound above 64 KiB
 refuse startup. A private receiver address still needs an entry in
 `HIKYO_ADAPTER_EGRESS_POLICY_FILE`.
 
-A target may opt in to protocol 2 (hybrid post-quantum encryption and
-Ed25519 plus ML-DSA-65 signatures) with `"protocol": 2`, an `age1pq1...`
+Protocol 2 (hybrid post-quantum encryption and Ed25519 plus ML-DSA-65
+signatures), shown above, needs `"protocol": 2`, an `age1pq1...`
 `recipient_key`, `ack_key_mldsa65`, and a top-level `signing_key_file_mldsa65`
-(a seed-only PKCS#8 PEM, mode `0600`). Protocol 1 is the default and is
-unchanged. A protocol 2 target never falls back to protocol 1 after an error, mixed or
+(a seed-only PKCS#8 PEM, mode `0600`). An absent `protocol` still means the
+deprecated protocol 1. A protocol 2 target never falls back to protocol 1 after an error, mixed or
 unused ML-DSA material refuses startup, and the fingerprint is
 algorithm-aware. A protocol 2 target needs `max_response_bytes` of at least
 5120, keeps the registry's existing Ed25519 `signing_key_file`, and keeps the
 receiver's one `generation`. Protocol 2 is usable after its implementation merges, when a
 target is explicitly configured for it; the registered limits are in the spec. The
 steps, rollback and key overlap are in the
-[receiver migration guide](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/sealed-webhook-v2-migration.md).
+[receiver migration guide](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/encrypted-webhook-v2-migration.md).
+
+A target may instead use protocol 3 with `"protocol": 3`: everything protocol 2
+needs, plus `psk_file`, the path (relative to this file, mode `0600`) of the
+256-bit pre-shared key the receiver operator created. The file holds `psk256:`
+followed by 64 lowercase hex characters. A missing or malformed key refuses
+startup, the key is never logged, and a protocol 3 target never falls back. It
+needs `max_response_bytes` of at least 7168. See the
+[protocol 3 migration guide](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/encrypted-webhook-v3-migration.md),
+including key rotation.
+
+Protocol 1 is deprecated. A new installation refuses a protocol 1 target,
+including the default when `protocol` is absent, so set `"protocol": 2` or `3`.
+An existing installation keeps it with a startup warning, and diagnostics report
+it as degraded from 2027-06-02, however late it upgrades.
 
 Adapter egress is public-address-only by default. To approve a private adapter
 origin (Forgejo or GitHub Enterprise Server), point `HIKYO_ADAPTER_EGRESS_POLICY_FILE` at a JSON object whose keys are
@@ -355,8 +375,116 @@ error, not a fallback to the default.
 A fresh install and an upgraded instance both default to `required`. Only an
 instance whose [managed configuration](/docs/managed-configuration/) was adopted
 before upgrading is seeded `optional`, so its sign-in posture is unchanged until
-an operator opts in. See
+an instance administrator opts in. See
 [account security](/docs/account-security/#second-factor-at-sign-in).
+
+## Session and credential lifetimes
+
+| Credential | Default | Override |
+| --- | --- | --- |
+| Browser session | 24 hours idle, 7 days absolute | None |
+| CLI session, including the desktop app | 7 days idle, 30 days absolute | None |
+| Developer delegation | 8 hours | Per-credential at mint |
+| Machine credential | 30 days | `--lifetime` at mint or rotation, capped by `hikyo instance-config credential-policy` |
+| SCIM provisioning credential | 90 days | `hikyo scim credential mint --indefinite` |
+
+A session keeps the absolute expiry it was created with, so a changed default
+does not shorten sessions that already exist. To end them, run
+`hikyo admin revoke-sessions --confirm` on the server host.
+
+## TLS profile
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `HIKYO_TLS_PROFILE` | `strict` on a new install with a TLS certificate pair, `compat` on an existing install | Native listener key-exchange policy. `strict` requires TLS 1.3 and the hybrid `X25519MLKEM768` group. `compat` allows TLS 1.2 and classical groups. |
+
+The default is chosen once, when the datastore is first initialized, and stored
+with the instance. Upgrading never changes it. A listener without a certificate
+serves plaintext and has no profile. A new install that adopts managed
+configuration while plaintext records no profile, so it serves `strict` as soon
+as a node has a certificate. After adoption the
+[managed value](/docs/managed-configuration/) decides; where that value is
+absent, the stored install default applies.
+
+On a new install that selected `strict` (every new install with a certificate),
+a node without a certificate pair cannot join: it refuses to start with
+`the managed configuration selects strict, but this node has no TLS certificate pair`.
+Give the joining node its own certificate pair (`HIKYO_TLS_CERT_FILE` and
+`HIKYO_TLS_KEY_FILE` before it joins, or its entry in the managed node
+configuration).
+
+A TLS listener on `compat` logs a warning at every start. From 2027-06-02 (UTC)
+`hikyo doctor` reports `listener-tls-profile` as degraded (`warn`). Hikyo never
+refuses a connection or a start for it.
+
+Selecting `compat` on a new install is an explicit downgrade. Use it only for a
+peer or proxy that cannot negotiate hybrid TLS. Applying it through managed
+configuration, or setting it in the environment before adoption, records the
+audit event `transport.tls_profile_downgraded`. So does an Apply that removes the
+key where the install default is `compat`, or that removes a node's certificate
+(or the node configuration that held it) while the key is absent. The event's
+`cause` is `profile_selected`, `certificate_removed` or, where the previous
+certificate or policy cannot be read to prove it, `certificate_unproven`.
+
+Check every client of the native listener before relying on `strict`: a client
+without `X25519MLKEM768` fails the handshake. That includes curl built against
+OpenSSL older than 3.5, the LibreSSL curl shipped with macOS, and proxies or
+load balancers on the same libraries. `curl -v` should report
+`X25519MLKEM768` for a successful connection.
+
+`strict` protects the key exchange only. Which certificate authenticates the
+server is a separate choice, described next. A proxy in front of Hikyo is a separate hop with its own settings.
+
+New CLI trust entries for an `https` origin are also written `strict`. See
+[contexts](/docs/contexts/).
+
+## Post-quantum server authentication
+
+A classical certificate or public-key pin (RSA, ECDSA, Ed25519) proves nothing
+to an attacker with a quantum computer. The listener can hold a second chain from
+your ML-DSA-65 [private CA](/docs/private-pki/):
+
+- `HIKYO_TLS_PQ_CERT_FILE` holds the ML-DSA-65 server certificate followed by any
+  intermediates. Every key and signature in it must be ML-DSA-65.
+- `HIKYO_TLS_PQ_KEY_FILE` holds its key.
+- Under managed configuration the node values are `HIKYO_TLS_PQ_CERT_PEM` and
+  `HIKYO_TLS_PQ_KEY_PEM`. ML-DSA certificates are large and all node documents
+  share a 64 KiB limit. Controlled Helm rollouts do not manage this pair yet.
+
+For each connection the listener serves the ML-DSA-65 chain when the client uses
+TLS 1.3, offers ML-DSA-65 and asks for a name that chain covers. A client that
+sends no name, as when dialing an IP address, gets it only if the chain covers
+the local address of the connection. Behind NAT or a TCP load balancer that is
+not the address the client dialed, so give such clients a DNS name. Every other
+client gets the primary chain. The server logs a warning when the two
+certificates share a name or address. It cannot see which names pinning clients
+dial, so disjoint certificates log nothing.
+
+**Give the ML-DSA chain its own DNS name unless every client that would receive it
+is ready.** Go clients offer ML-DSA by default. A CLI, or a remote paired under
+protocol v1 or added with a static credential, that pins the primary key checks
+no names, so it receives the ML-DSA chain and fails the handshake on every name
+and address that chain covers, whether or not the primary certificate also covers
+it. A Go client that only trusts the public CAs fails the same way on a name or IP
+address the ML-DSA chain covers. This includes `compat` CLI entries that pin the
+primary key: delete and re-establish them against the ML-DSA chain. A pairing
+invitation created after the chain is added pins the chain the origin serves to
+Hikyo's own client, which is the ML-DSA chain when it covers the origin name.
+Create a new invitation in place of one made earlier.
+
+Owned clients require the ML-DSA-65 chain, so forcing a connection down to the
+primary chain gains an attacker nothing:
+
+- **CLI:** `--tls-mode pq-ca --ca-file anchor.pem`, or pin the ML-DSA-65 server
+  key. See [contexts](/docs/contexts/#authenticate-the-server-with-ml-dsa-65).
+- **Kubernetes operator:** a `caBundle` that contains only ML-DSA-65 root
+  certificates. See the [operator guide](/docs/kubernetes-operator/).
+- **Without an ML-DSA CA:** reach Hikyo over WireGuard with a pre-shared key.
+  Hikyo does not configure or detect that tunnel.
+
+Browsers, `system-ca` clients, and remotes paired under protocol v1 or added with
+a static credential still authenticate the server classically. Remotes paired
+under protocol v2 authenticate each connection with the pairing key.
 
 ## Update notifications
 
@@ -372,6 +500,27 @@ release-source outage does not stop the server.
 
 `HIKYO_DEV_ADMISSION_PER_IP_PER_MINUTE` is for development only. A production
 server refuses to start when it is present.
+
+## Release trust
+
+These settings decide what Hikyo needs before it installs, updates to, or starts
+a release. They are bootstrap settings read from the local environment. Nothing
+downloaded, and no managed configuration, can set them.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `HIKYO_RELEASE_TRUST` | `compat` | `compat` accepts classically signed releases and logs a warning. `strict` also needs a post-quantum verification or an approved SHA-256. A pinned PQ root implies `strict` and refuses `compat`. |
+| `HIKYO_PQ_ROOT_FILE` | unset | Path to the PQ root document you pinned. Its three recovery public keys sit in the same directory. |
+| `HIKYO_PQ_ROOT_SHA256` | unset | Fingerprint of that file: the lowercase SHA-256 of the whole root document. Required together with the file. |
+| `HIKYO_PQ_EVIDENCE_DIR` | unset | Local directory holding PQ signature sets. Needs a pinned root. A path that is not a readable directory is refused. |
+| `HIKYO_RELEASE_APPROVED_SHA256` | unset | Comma-separated SHA-256 values of `release-manifest.json` files you approve while no PQ signature exists for them. At most 64. Needs `strict`. |
+
+Invalid or incomplete settings stop the server and every command that reads them.
+See [release trust during upgrades](/docs/upgrades/#release-trust) for how the
+checks work, what they do not cover, and how to confirm a fingerprint or digest.
+
+No production PQ root or PQ signer exists yet. Until one is announced, `strict`
+works only with approved digests.
 
 ## Backup policy
 

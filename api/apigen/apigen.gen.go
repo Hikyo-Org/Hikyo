@@ -3266,6 +3266,24 @@ func (e RuleCapability) Valid() bool {
 	}
 }
 
+// Defines values for RuleProjectMode.
+const (
+	RuleProjectModeAll  RuleProjectMode = "all"
+	RuleProjectModeOnly RuleProjectMode = "only"
+)
+
+// Valid indicates whether the value is a known member of the RuleProjectMode enum.
+func (e RuleProjectMode) Valid() bool {
+	switch e {
+	case RuleProjectModeAll:
+		return true
+	case RuleProjectModeOnly:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RuntimeStatusPhase.
 const (
 	RuntimeStatusPhaseBackup       RuntimeStatusPhase = "backup"
@@ -5167,7 +5185,7 @@ type Adapter struct {
 	Id     ID     `json:"id"`
 	Origin string `json:"origin"`
 
-	// Provider Open provider discriminator. Clients preserve unknown response values; creation requires a provider supported by the receiving server. sealed-webhook binds only to an origin an instance admin activated in the server's encrypted webhook registry.
+	// Provider Open provider discriminator. Clients preserve unknown response values; creation requires a provider supported by the receiving server. encrypted-webhook binds only to an origin an instance admin activated in the server's encrypted webhook registry. The v1 API carries it as sealed-webhook until v2: responses answer sealed-webhook, and creation accepts both sealed-webhook and encrypted-webhook (stored as sealed-webhook).
 	Provider AdapterProvider `json:"provider"`
 
 	// SpkiPin GitLab egress SPKI pin; empty when unpinned.
@@ -5370,7 +5388,7 @@ type AdapterPlan struct {
 	Warnings   []string        `json:"warnings"`
 }
 
-// AdapterProvider Open provider discriminator. Clients preserve unknown response values; creation requires a provider supported by the receiving server. sealed-webhook binds only to an origin an instance admin activated in the server's encrypted webhook registry.
+// AdapterProvider Open provider discriminator. Clients preserve unknown response values; creation requires a provider supported by the receiving server. encrypted-webhook binds only to an origin an instance admin activated in the server's encrypted webhook registry. The v1 API carries it as sealed-webhook until v2: responses answer sealed-webhook, and creation accepts both sealed-webhook and encrypted-webhook (stored as sealed-webhook).
 type AdapterProvider = string
 
 // AdapterResume defines model for AdapterResume.
@@ -5559,13 +5577,16 @@ type AddRemoteRequest struct {
 	Credential string `json:"credential"`
 
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
-	// carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
-	// grammar itself (non-empty, no control characters, no surrounding
-	// whitespace) is enforced in the domain rather than restated as a pattern
-	// here — two grammars would be two things to keep in sync.
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The grammar itself
+	// (non-empty, no control characters, no surrounding whitespace) is
+	// enforced in the domain rather than restated as a pattern here — two
+	// grammars would be two things to keep in sync.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -5614,9 +5635,10 @@ type ApplyDefinitionsPlanRequest struct {
 	AllowDelete      bool              `json:"allow_delete"`
 	Commit           *string           `json:"commit,omitzero"`
 
-	// ConfirmWidening The principal ids a key folder move gives access through their member
-	// access rules, confirming it (member-access-rules ADR D9). It must name
-	// exactly the people the refusal's `widening` names.
+	// ConfirmWidening The principal ids a key folder move, or an environment rename,
+	// creation or deletion, gives access through their member access rules, confirming
+	// it (member-access-rules ADR D9). It must name exactly the principals
+	// the refusal's `widening` names.
 	ConfirmWidening *ConfirmWidening `json:"confirm_widening,omitzero"`
 	Digest          *string          `json:"digest,omitzero"`
 	Ref             *string          `json:"ref,omitzero"`
@@ -5635,7 +5657,8 @@ type ApplyTemplateRequest struct {
 	// Principal A prefixed UUIDv7, e.g. `org_0198…`.
 	Principal ID `json:"principal"`
 
-	// Template The closed v1 role template set.
+	// Template The closed v1 role template set. `operator` is the v1 wire name of the
+	// instance administrator template; it becomes `instance-admin` in v2.
 	Template RoleTemplate `json:"template"`
 }
 
@@ -6473,14 +6496,22 @@ type CloneEnvironmentRequest struct {
 	// surplus token is rejected by name. There is no blanket ignore-all input.
 	Acknowledgements *Acknowledgements `json:"acknowledgements,omitzero"`
 
+	// ConfirmWidening Confirms the principals the new environment gives access through
+	// member access rules whose `only` list names its name (revision
+	// 22). Omitted, no widening is confirmed.
+	ConfirmWidening *ConfirmWidening `json:"confirm_widening,omitzero"`
+
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
-	// carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
-	// grammar itself (non-empty, no control characters, no surrounding
-	// whitespace) is enforced in the domain rather than restated as a pattern
-	// here — two grammars would be two things to keep in sync.
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The grammar itself
+	// (non-empty, no control characters, no surrounding whitespace) is
+	// enforced in the domain rather than restated as a pattern here — two
+	// grammars would be two things to keep in sync.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -6521,9 +6552,10 @@ type ConfigureTransitKeyRequest struct {
 	RotationPeriodSeconds *int64           `json:"rotation_period_seconds,omitzero"`
 }
 
-// ConfirmWidening The principal ids a key folder move gives access through their member
-// access rules, confirming it (member-access-rules ADR D9). It must name
-// exactly the people the refusal's `widening` names.
+// ConfirmWidening The principal ids a key folder move, or an environment rename,
+// creation or deletion, gives access through their member access rules, confirming
+// it (member-access-rules ADR D9). It must name exactly the principals
+// the refusal's `widening` names.
 type ConfirmWidening = []ID
 
 // CopyValuesRequest defines model for CopyValuesRequest.
@@ -6575,7 +6607,7 @@ type CreateAdapterRequest struct {
 	Credential string `json:"credential"`
 	Origin     string `json:"origin"`
 
-	// Provider Open provider discriminator. Clients preserve unknown response values; creation requires a provider supported by the receiving server. sealed-webhook binds only to an origin an instance admin activated in the server's encrypted webhook registry.
+	// Provider Open provider discriminator. Clients preserve unknown response values; creation requires a provider supported by the receiving server. encrypted-webhook binds only to an origin an instance admin activated in the server's encrypted webhook registry. The v1 API carries it as sealed-webhook until v2: responses answer sealed-webhook, and creation accepts both sealed-webhook and encrypted-webhook (stored as sealed-webhook).
 	Provider AdapterProvider `json:"provider"`
 
 	// SpkiPin GitLab only. base64(sha256(SubjectPublicKeyInfo)) the server certificate chain must present, checked after normal chain verification. Immutable; recreate the adapter to change it.
@@ -6647,14 +6679,22 @@ type CreateEnvironmentRequest struct {
 	// surplus token is rejected by name. There is no blanket ignore-all input.
 	Acknowledgements *Acknowledgements `json:"acknowledgements,omitzero"`
 
+	// ConfirmWidening Confirms the principals the new environment gives access through
+	// member access rules whose `only` list names its name (revision
+	// 22). Omitted, no widening is confirmed.
+	ConfirmWidening *ConfirmWidening `json:"confirm_widening,omitzero"`
+
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
-	// carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
-	// grammar itself (non-empty, no control characters, no surrounding
-	// whitespace) is enforced in the domain rather than restated as a pattern
-	// here — two grammars would be two things to keep in sync.
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The grammar itself
+	// (non-empty, no control characters, no surrounding whitespace) is
+	// enforced in the domain rather than restated as a pattern here — two
+	// grammars would be two things to keep in sync.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -6687,9 +6727,9 @@ type CreateFederationIssuerRequest struct {
 
 	// JwksMode Where the issuer's signing keys come from. `discovery` is the default:
 	// keys are fetched and cached with a bounded staleness window. `static` is
-	// the configured alternative for air-gapped installations and for
+	// the configured alternative for air-gapped instances and for
 	// deployments whose issuer discovery endpoint this instance cannot reach —
-	// deliberately not the default, because a static-only installation breaks
+	// deliberately not the default, because a static-only instance breaks
 	// silently on the day someone rotates the issuer's keys.
 	JwksMode         JWKSMode `json:"jwks_mode"`
 	RefusedAudiences []string `json:"refused_audiences"`
@@ -6837,13 +6877,16 @@ type CreateProjectRequest struct {
 	Acknowledgements *Acknowledgements `json:"acknowledgements,omitzero"`
 
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
-	// carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
-	// grammar itself (non-empty, no control characters, no surrounding
-	// whitespace) is enforced in the domain rather than restated as a pattern
-	// here — two grammars would be two things to keep in sync.
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The grammar itself
+	// (non-empty, no control characters, no surrounding whitespace) is
+	// enforced in the domain rather than restated as a pattern here — two
+	// grammars would be two things to keep in sync.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -6853,7 +6896,7 @@ type CreateProjectRequest struct {
 	Name EntityName `json:"name"`
 }
 
-// CreateRemotePairingInviteRequest defines model for CreateRemotePairingInviteRequest.
+// CreateRemotePairingInviteRequest `phrase` carries the pairing code the requesting instance generated. A code opens one invitation.
 type CreateRemotePairingInviteRequest struct {
 	CredentialLifetimeSeconds int    `json:"credential_lifetime_seconds"`
 	InviteLifetimeSeconds     int    `json:"invite_lifetime_seconds"`
@@ -6896,6 +6939,28 @@ type CreateRuleRequest struct {
 	// environment and key item names the project it belongs to, which must be
 	// one of `projects`. A rule names at most 500 projects, environments and
 	// keys together.
+	//
+	// Environments are selected by name (revision 22): see
+	// `RuleEnvironmentAxis`.
+	//
+	// With `project_mode` `all` the rule reaches every project of the
+	// organisation, including projects created later. A response lists the
+	// organisation's current projects (a project listing: only that
+	// project), with the rule's folder items repeated under each, so
+	// `projects` is never empty; an organisation listing's or a create's
+	// `where` is a valid create request. A create lists exactly the organisation's current
+	// projects (otherwise 409), and repeats the same folder items, never
+	// single keys, under every project. Its environment axis selects by
+	// name like any rule's.
+	//
+	// The 500 bound counts the rule as it can be listed. A rule over named
+	// projects counts `projects × (1 + names) + key items`; a rule with
+	// `project_mode` `all` counts `projects × (1 + folders + names)` over
+	// every current project. A create that would list more is refused with
+	// 409 `limit_exceeded`. A project creation that
+	// would list an existing rule over all projects past it is refused with
+	// 409 `conflict`, whose detail names the blocking rules to a member
+	// manager. A listing is never truncated.
 	Where RuleWhere `json:"where"`
 }
 
@@ -7068,9 +7133,10 @@ type CredentialRotation struct {
 
 	// State `paused` is an operator or cascade pause (a deleted provider, a protected
 	// environment or an approval policy pauses the rotations it would break);
-	// `halted` is the executor's named stop (a failed authority or pre-publish
-	// gate, or an exhausted retry window); the rotation's `halt_reason` names
-	// which. Only a full resume authorization leaves either. `disabled` is the
+	// `halted` is a named stop by the executor (a failed authority or
+	// pre-publish gate, or an exhausted retry window) or by an incident's
+	// rotation halt, which stops an active or a paused rotation; the rotation's
+	// `halt_reason` names which. Only a full resume authorization leaves either. `disabled` is the
 	// soft delete.
 	State CredentialRotationState `json:"state"`
 
@@ -7091,9 +7157,10 @@ type CredentialRotationList struct {
 
 // CredentialRotationState `paused` is an operator or cascade pause (a deleted provider, a protected
 // environment or an approval policy pauses the rotations it would break);
-// `halted` is the executor's named stop (a failed authority or pre-publish
-// gate, or an exhausted retry window); the rotation's `halt_reason` names
-// which. Only a full resume authorization leaves either. `disabled` is the
+// `halted` is a named stop by the executor (a failed authority or
+// pre-publish gate, or an exhausted retry window) or by an incident's
+// rotation halt, which stops an active or a paused rotation; the rotation's
+// `halt_reason` names which. Only a full resume authorization leaves either. `disabled` is the
 // soft delete.
 type CredentialRotationState string
 
@@ -7668,10 +7735,15 @@ type DirectoryListing struct {
 	// Identity This instance's opaque, server-generated identity, minted with the
 	// schema and preserved by backup/restore — a restored instance IS the
 	// instance. Returned ONLY here, never pre-authentication.
-	Identity     string         `json:"identity"`
-	OrgCount     int            `json:"org_count"`
-	Orgs         []DirectoryOrg `json:"orgs"`
-	ProjectCount int            `json:"project_count"`
+	Identity string         `json:"identity"`
+	OrgCount int            `json:"org_count"`
+	Orgs     []DirectoryOrg `json:"orgs"`
+
+	// PairingProof Present only on answers to a protocol v2 paired request: this
+	// instance's proof of the pairing key over the connection's RFC 9266
+	// tls-exporter value. It proves the answerer and discloses nothing.
+	PairingProof *string `json:"pairing_proof,omitzero"`
+	ProjectCount int     `json:"project_count"`
 
 	// Version Display only. It never feeds a compatibility decision: a snapshot
 	// can race a downgrade or a restore, so the shell reads the pre-auth
@@ -7782,7 +7854,8 @@ type EmailInvitation struct {
 	// Id A prefixed UUIDv7, e.g. `org_0198…`.
 	Id ID `json:"id"`
 
-	// Template The closed v1 role template set.
+	// Template The closed v1 role template set. `operator` is the v1 wire name of the
+	// instance administrator template; it becomes `instance-admin` in v2.
 	Template RoleTemplate `json:"template"`
 }
 
@@ -7798,7 +7871,8 @@ type EmailInvitationAcceptance struct {
 	// the current one included, and they must sign in again.
 	SignedOut bool `json:"signed_out"`
 
-	// Template The closed v1 role template set.
+	// Template The closed v1 role template set. `operator` is the v1 wire name of the
+	// instance administrator template; it becomes `instance-admin` in v2.
 	Template RoleTemplate `json:"template"`
 }
 
@@ -7823,7 +7897,8 @@ type EmailInvitationListing struct {
 	// InvitedBy A prefixed UUIDv7, e.g. `org_0198…`.
 	InvitedBy ID `json:"invited_by"`
 
-	// Template The closed v1 role template set.
+	// Template The closed v1 role template set. `operator` is the v1 wire name of the
+	// instance administrator template; it becomes `instance-admin` in v2.
 	Template RoleTemplate `json:"template"`
 }
 
@@ -7836,7 +7911,8 @@ type EmailInvitationPreview struct {
 	Org     ID     `json:"org"`
 	OrgName string `json:"org_name"`
 
-	// Template The closed v1 role template set.
+	// Template The closed v1 role template set. `operator` is the v1 wire name of the
+	// instance administrator template; it becomes `instance-admin` in v2.
 	Template RoleTemplate `json:"template"`
 }
 
@@ -7846,7 +7922,8 @@ type EmailInvitationSendRequest struct {
 	// verified address of an existing account can be reached.
 	Email string `json:"email"`
 
-	// Template The closed v1 role template set.
+	// Template The closed v1 role template set. `operator` is the v1 wire name of the
+	// instance administrator template; it becomes `instance-admin` in v2.
 	Template RoleTemplate `json:"template"`
 }
 
@@ -7868,13 +7945,16 @@ type EmergencyAccessInput struct {
 }
 
 // EntityName A display name for an organisation, project or environment. Identity is
-// the immutable id, so this is a label and a rename never breaks a
-// reference. The 128-byte bound is the one the organisation contract has
-// carried since the first slice, adopted for every entity so there is one
-// number rather than four; no ADR fixes a per-entity name length. The
-// grammar itself (non-empty, no control characters, no surrounding
-// whitespace) is enforced in the domain rather than restated as a pattern
-// here — two grammars would be two things to keep in sync.
+// the immutable id, so a rename never breaks a reference made by id. A
+// reference made by name follows the name: renaming an environment can
+// change the access a member access rule gives, because the rule's
+// `names` (`RuleEnvironmentAxis`) match environments by name. The
+// 128-byte bound is the one the organisation contract has carried since
+// the first slice, adopted for every entity so there is one number rather
+// than four; no ADR fixes a per-entity name length. The grammar itself
+// (non-empty, no control characters, no surrounding whitespace) is
+// enforced in the domain rather than restated as a pattern here — two
+// grammars would be two things to keep in sync.
 //
 // **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 // `maxLength` below counts Unicode code points, which is the only length
@@ -7956,8 +8036,9 @@ type Error struct {
 
 		// Detail Present on `bad_request` and `unprocessable`, where it names
 		// the offending request member, and on a `conflict` whose refusal
-		// names the caller's own state or, for a key folder move that
-		// widens access, what `widening` carries. On
+		// names the caller's own state or, for a key folder move or an
+		// environment rename or creation that widens access, what
+		// `widening` carries. On
 		// `cli_login_factor_required`, it carries sign-in guidance.
 		// `null` and absent are
 		// equivalent; every other error code omits the member entirely.
@@ -7975,9 +8056,11 @@ type Error struct {
 		// refusals of the same class are byte-identical.
 		Message string `json:"message"`
 
-		// Widening A key folder move that gives people access through their member access
-		// rules (member-access-rules ADR D9). `count` is always present; the
-		// people and what they gain are named only to a caller holding
+		// Widening A key folder move (member-access-rules ADR D9), or an environment
+		// rename, creation or deletion (revision 22), alone or in a definitions
+		// plan, that gives principals access through their member access
+		// rules. `count` is always present; the people and
+		// machines and what they gain are named only to a caller holding
 		// `manage-members` on the project, who confirms by resending the request
 		// with `confirm_widening` listing exactly those principal ids.
 		Widening *WideningRefusal `json:"widening,omitzero"`
@@ -8143,9 +8226,9 @@ type FederationIssuer struct {
 
 	// JwksMode Where the issuer's signing keys come from. `discovery` is the default:
 	// keys are fetched and cached with a bounded staleness window. `static` is
-	// the configured alternative for air-gapped installations and for
+	// the configured alternative for air-gapped instances and for
 	// deployments whose issuer discovery endpoint this instance cannot reach —
-	// deliberately not the default, because a static-only installation breaks
+	// deliberately not the default, because a static-only instance breaks
 	// silently on the day someone rotates the issuer's keys.
 	JwksMode JWKSMode `json:"jwks_mode"`
 
@@ -8981,9 +9064,9 @@ type IssuerType string
 
 // JWKSMode Where the issuer's signing keys come from. `discovery` is the default:
 // keys are fetched and cached with a bounded staleness window. `static` is
-// the configured alternative for air-gapped installations and for
+// the configured alternative for air-gapped instances and for
 // deployments whose issuer discovery endpoint this instance cannot reach —
-// deliberately not the default, because a static-only installation breaks
+// deliberately not the default, because a static-only instance breaks
 // silently on the day someone rotates the issuer's keys.
 type JWKSMode string
 
@@ -9943,12 +10026,15 @@ type PersonalOffboardingServiceAccount struct {
 
 // PersonalValueCount defines model for PersonalValueCount.
 type PersonalValueCount struct {
-	// Holders People holding a personal value for this key here.
+	// Holders Deprecated alias of `members`, kept until v2.
 	Holders int `json:"holders"`
 
 	// KeyId A prefixed UUIDv7, e.g. `org_0198…`.
-	KeyId ID     `json:"key_id"`
-	Name  string `json:"name"`
+	KeyId ID `json:"key_id"`
+
+	// Members Members with a value of their own for this key here.
+	Members *int   `json:"members,omitzero"`
+	Name    string `json:"name"`
 
 	// Notices People with an unacknowledged removal notice.
 	Notices int `json:"notices"`
@@ -10223,10 +10309,8 @@ type PkiProfileUpdateRequest struct {
 	RowVersion *int64 `json:"row_version,omitzero"`
 }
 
-// PrepareRemotePairingRequest Omit the body or both fields to generate six random words. Choose
-// either an explicit nonempty custom password/phrase, preserved exactly,
-// or a generated word count. Case and whitespace are significant.
-// Custom secrets are bounded to 4096 UTF-8 bytes by the service.
+// PrepareRemotePairingRequest Omit the body or send an empty object: protocol v2 generates a 256-bit
+// pairing code. The v1 choices `phrase` and `word_count` are refused.
 type PrepareRemotePairingRequest struct {
 	Phrase    *string `json:"phrase,omitzero"`
 	WordCount *int    `json:"word_count,omitzero"`
@@ -10473,6 +10557,13 @@ type RecoveryProofRequest struct {
 	Proof string `json:"proof"`
 }
 
+// RedeemRemotePairingRequest defines model for RedeemRemotePairingRequest.
+type RedeemRemotePairingRequest struct {
+	// ClientMac HMAC-SHA256, base64url without padding.
+	ClientMac        string `json:"client_mac"`
+	InviteCapability string `json:"invite_capability"`
+}
+
 // RedeemWorkspaceHandoffRequest defines model for RedeemWorkspaceHandoffRequest.
 type RedeemWorkspaceHandoffRequest struct {
 	Code         string `json:"code"`
@@ -10526,7 +10617,8 @@ type RegistrationLanding struct {
 	Cap  *int                    `json:"cap,omitzero"`
 	Kind RegistrationLandingKind `json:"kind"`
 
-	// Template The closed v1 role template set.
+	// Template The closed v1 role template set. `operator` is the v1 wire name of the
+	// instance administrator template; it becomes `instance-admin` in v2.
 	Template *RoleTemplate `json:"template,omitzero"`
 }
 
@@ -10619,13 +10711,16 @@ type Remote struct {
 	LastAttemptAt Timestamp `json:"last_attempt_at"`
 
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
-	// carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
-	// grammar itself (non-empty, no control characters, no surrounding
-	// whitespace) is enforced in the domain rather than restated as a pattern
-	// here — two grammars would be two things to keep in sync.
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The grammar itself
+	// (non-empty, no control characters, no surrounding whitespace) is
+	// enforced in the domain rather than restated as a pattern here — two
+	// grammars would be two things to keep in sync.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -10711,11 +10806,19 @@ type RemotePairingInviteList struct {
 	Origin string `json:"origin"`
 }
 
-// RemotePairingPrepared defines model for RemotePairingPrepared.
+// RemotePairingPrepared The generated pairing code is returned once, in `phrase`.
 type RemotePairingPrepared struct {
 	ExpiresAt      time.Time `json:"expires_at"`
 	Phrase         string    `json:"phrase"`
 	RequesterState string    `json:"requester_state"`
+}
+
+// RemotePairingRedeemed defines model for RemotePairingRedeemed.
+type RemotePairingRedeemed struct {
+	ConnectionId string `json:"connection_id"`
+
+	// ServerMac HMAC-SHA256, base64url without padding.
+	ServerMac string `json:"server_mac"`
 }
 
 // RemotePairingStarted defines model for RemotePairingStarted.
@@ -10777,13 +10880,16 @@ type RenameKeyRequest struct {
 // RenameRemoteRequest defines model for RenameRemoteRequest.
 type RenameRemoteRequest struct {
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
-	// carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
-	// grammar itself (non-empty, no control characters, no surrounding
-	// whitespace) is enforced in the domain rather than restated as a pattern
-	// here — two grammars would be two things to keep in sync.
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The grammar itself
+	// (non-empty, no control characters, no surrounding whitespace) is
+	// enforced in the domain rather than restated as a pattern here — two
+	// grammars would be two things to keep in sync.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -10802,14 +10908,23 @@ type RenameRequest struct {
 	// surplus token is rejected by name. There is no blanket ignore-all input.
 	Acknowledgements *Acknowledgements `json:"acknowledgements,omitzero"`
 
+	// ConfirmWidening Read only by an environment rename (revision 22): confirms the
+	// principals the rename gives access through member access rules,
+	// an `only` list naming the new name or an `all` list excepting the
+	// old one. Omitted, no widening is confirmed. Other renames ignore it.
+	ConfirmWidening *ConfirmWidening `json:"confirm_widening,omitzero"`
+
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
-	// carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
-	// grammar itself (non-empty, no control characters, no surrounding
-	// whitespace) is enforced in the domain rather than restated as a pattern
-	// here — two grammars would be two things to keep in sync.
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The grammar itself
+	// (non-empty, no control characters, no surrounding whitespace) is
+	// enforced in the domain rather than restated as a pattern here — two
+	// grammars would be two things to keep in sync.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -11178,7 +11293,8 @@ type RevisionPinResult struct {
 // RevisionPinResultAction defines model for RevisionPinResult.Action.
 type RevisionPinResultAction string
 
-// RoleTemplate The closed v1 role template set.
+// RoleTemplate The closed v1 role template set. `operator` is the v1 wire name of the
+// instance administrator template; it becomes `instance-admin` in v2.
 type RoleTemplate string
 
 // RollbackRequest defines model for RollbackRequest.
@@ -11259,9 +11375,9 @@ type RotateSSHCARequest struct {
 // holds the access the rotation needs, or one of its keys or its environment
 // is gone. `gate_failed`: a pre-publish gate refused, for example the
 // environment became protected, a key changed or a draft appeared.
-// `incident_contained`: an incident that affects the recorded person (opened on
-// the account, or on an org that selects it) halted it, and a release never
-// resumes it. `unknown`: the stored reason is not one of
+// `incident_contained`: an incident halted it, either one opened on the
+// recorded person's account or an org incident that selects that person, which
+// halts only a rotation in its own org. A release never resumes it. `unknown`: the stored reason is not one of
 // the words the server writes (a legacy or restored value). OPEN enum: a later
 // release may
 // add a word, so a client keeps an unrecognised one and says only that the
@@ -11364,6 +11480,11 @@ type Rule struct {
 	// CreatedBy A prefixed UUIDv7, e.g. `org_0198…`.
 	CreatedBy ID `json:"created_by"`
 
+	// Fault Present only on a rule the upgrade to environment names
+	// (revision 22) could not keep exactly: why it was disabled. Such a
+	// rule reaches no environment; revoke it and create it again.
+	Fault *string `json:"fault,omitzero"`
+
 	// Id A prefixed UUIDv7, e.g. `org_0198…`.
 	Id ID `json:"id"`
 
@@ -11381,6 +11502,28 @@ type Rule struct {
 	// environment and key item names the project it belongs to, which must be
 	// one of `projects`. A rule names at most 500 projects, environments and
 	// keys together.
+	//
+	// Environments are selected by name (revision 22): see
+	// `RuleEnvironmentAxis`.
+	//
+	// With `project_mode` `all` the rule reaches every project of the
+	// organisation, including projects created later. A response lists the
+	// organisation's current projects (a project listing: only that
+	// project), with the rule's folder items repeated under each, so
+	// `projects` is never empty; an organisation listing's or a create's
+	// `where` is a valid create request. A create lists exactly the organisation's current
+	// projects (otherwise 409), and repeats the same folder items, never
+	// single keys, under every project. Its environment axis selects by
+	// name like any rule's.
+	//
+	// The 500 bound counts the rule as it can be listed. A rule over named
+	// projects counts `projects × (1 + names) + key items`; a rule with
+	// `project_mode` `all` counts `projects × (1 + folders + names)` over
+	// every current project. A create that would list more is refused with
+	// 409 `limit_exceeded`. A project creation that
+	// would list an existing rule over all projects past it is refused with
+	// 409 `conflict`, whose detail names the blocking rules to a member
+	// manager. A listing is never truncated.
 	Where RuleWhere `json:"where"`
 }
 
@@ -11395,12 +11538,32 @@ type RuleAxisMode string
 // whole project.
 type RuleCapability string
 
-// RuleEnvironmentAxis defines model for RuleEnvironmentAxis.
+// RuleEnvironmentAxis Environments are selected by name (member-access-rules ADR D3,
+// revision 22): `names` match in every project the rule covers,
+// including environments created or renamed to a name later. A
+// response carries `names` and, in `items`, the environments they match
+// now in each listed project.
+//
+// A create may send `names` with `items` empty, or with `items` exactly
+// the environments those names match now in the rule's projects
+// (otherwise 409 `conflict` naming the difference). A create without
+// `names` (a client before revision 22) names environments by `items`
+// alone: their names become the rule's, and it is refused with 409
+// `conflict` unless those names match exactly `items` in the rule's
+// projects. An `all` create without `names`, for a principal whose
+// `all` rules except a name no environment of one of the create's
+// projects carries yet, is refused with 409 `conflict` naming them, so
+// a client before revision 22 cannot drop an exception silently.
 type RuleEnvironmentAxis struct {
 	Items []RuleEnvironmentItem `json:"items"`
 
 	// Mode `all` reads the axis's items as exceptions, `only` as the complete list.
 	Mode RuleAxisMode `json:"mode"`
+
+	// Names The environment names the axis lists (revision 22). Omitted on a
+	// create, the names of `items` (see above); a server before
+	// revision 22 refuses the property.
+	Names *[]EntityName `json:"names,omitzero"`
 }
 
 // RuleEnvironmentItem defines model for RuleEnvironmentItem.
@@ -11443,14 +11606,63 @@ type RuleList struct {
 	Items []Rule `json:"items"`
 }
 
+// RuleProjectMode `only` reaches the listed `projects`. `all` reaches every project of
+// the organisation, including projects created later; such a rule
+// narrows environments by name and keys by folder only. Omitted, a rule's
+// project mode is `only`. The default is stated here rather than as a
+// schema `default`, so generated clients never add the property to a
+// request: a server before revision 21 refuses it.
+type RuleProjectMode string
+
 // RuleWhere Where a rule reaches: projects, then environments, then keys. Every
 // environment and key item names the project it belongs to, which must be
 // one of `projects`. A rule names at most 500 projects, environments and
 // keys together.
+//
+// Environments are selected by name (revision 22): see
+// `RuleEnvironmentAxis`.
+//
+// With `project_mode` `all` the rule reaches every project of the
+// organisation, including projects created later. A response lists the
+// organisation's current projects (a project listing: only that
+// project), with the rule's folder items repeated under each, so
+// `projects` is never empty; an organisation listing's or a create's
+// `where` is a valid create request. A create lists exactly the organisation's current
+// projects (otherwise 409), and repeats the same folder items, never
+// single keys, under every project. Its environment axis selects by
+// name like any rule's.
+//
+// The 500 bound counts the rule as it can be listed. A rule over named
+// projects counts `projects × (1 + names) + key items`; a rule with
+// `project_mode` `all` counts `projects × (1 + folders + names)` over
+// every current project. A create that would list more is refused with
+// 409 `limit_exceeded`. A project creation that
+// would list an existing rule over all projects past it is refused with
+// 409 `conflict`, whose detail names the blocking rules to a member
+// manager. A listing is never truncated.
 type RuleWhere struct {
+	// Environments Environments are selected by name (member-access-rules ADR D3,
+	// revision 22): `names` match in every project the rule covers,
+	// including environments created or renamed to a name later. A
+	// response carries `names` and, in `items`, the environments they match
+	// now in each listed project.
+	//
+	// A create may send `names` with `items` empty, or with `items` exactly
+	// the environments those names match now in the rule's projects
+	// (otherwise 409 `conflict` naming the difference). A create without
+	// `names` (a client before revision 22) names environments by `items`
+	// alone: their names become the rule's, and it is refused with 409
+	// `conflict` unless those names match exactly `items` in the rule's
+	// projects. An `all` create without `names`, for a principal whose
+	// `all` rules except a name no environment of one of the create's
+	// projects carries yet, is refused with 409 `conflict` naming them, so
+	// a client before revision 22 cannot drop an exception silently.
 	Environments RuleEnvironmentAxis `json:"environments"`
 	Keys         RuleKeyAxis         `json:"keys"`
-	Projects     []ID                `json:"projects"`
+
+	// ProjectMode The project axis's mode; omitted, `only`.
+	ProjectMode *RuleProjectMode `json:"project_mode,omitzero"`
+	Projects    []ID             `json:"projects"`
 }
 
 // RunRotationNowRequest defines model for RunRotationNowRequest.
@@ -12195,7 +12407,7 @@ type SecurityMaintenancePublicStatus struct {
 	Mode              *string    `json:"mode,omitzero"`
 	Phase             string     `json:"phase"`
 
-	// ProtectionGap A known advisory stays unremediated and the installation is stuck, not waiting for a schedule.
+	// ProtectionGap A known advisory stays unremediated and the instance is stuck, not waiting for a schedule.
 	ProtectionGap  bool    `json:"protection_gap"`
 	Reason         *string `json:"reason,omitzero"`
 	RunningVersion *string `json:"running_version,omitzero"`
@@ -12868,9 +13080,9 @@ type UpdateFederationIssuerRequest struct {
 
 	// JwksMode Where the issuer's signing keys come from. `discovery` is the default:
 	// keys are fetched and cached with a bounded staleness window. `static` is
-	// the configured alternative for air-gapped installations and for
+	// the configured alternative for air-gapped instances and for
 	// deployments whose issuer discovery endpoint this instance cannot reach —
-	// deliberately not the default, because a static-only installation breaks
+	// deliberately not the default, because a static-only instance breaks
 	// silently on the day someone rotates the issuer's keys.
 	JwksMode         JWKSMode `json:"jwks_mode"`
 	RefusedAudiences []string `json:"refused_audiences"`
@@ -12930,9 +13142,10 @@ type UpdateKeyMetadataRequest struct {
 	// disclosure regime.
 	Classification *KeyClassification `json:"classification,omitzero"`
 
-	// ConfirmWidening The principal ids a key folder move gives access through their member
-	// access rules, confirming it (member-access-rules ADR D9). It must name
-	// exactly the people the refusal's `widening` names.
+	// ConfirmWidening The principal ids a key folder move, or an environment rename,
+	// creation or deletion, gives access through their member access rules, confirming
+	// it (member-access-rules ADR D9). It must name exactly the principals
+	// the refusal's `widening` names.
 	ConfirmWidening *ConfirmWidening `json:"confirm_widening,omitzero"`
 	Deprecated      *bool            `json:"deprecated,omitzero"`
 	DeprecationNote *string          `json:"deprecation_note,omitzero"`
@@ -13248,9 +13461,22 @@ type WhoAmI struct {
 	// recovery-code generation, `whoami`, and `logout` at the
 	// authorization chokepoint until a factor stands. Absent or false
 	// otherwise.
-	EnrolmentRequired *bool     `json:"enrolment_required,omitzero"`
-	Principal         Principal `json:"principal"`
-	Session           Session   `json:"session"`
+	EnrolmentRequired *bool `json:"enrolment_required,omitzero"`
+
+	// InstanceAuthorityWithheld Present when the principal holds instance-admin authority that this
+	// session cannot use. `instance-step-up`: present an authenticator
+	// code (or an ML-DSA passkey) in a step-up. `admin-channel`: the
+	// operator refuses instance authority to requests that are not local
+	// host access. Absent
+	// otherwise. In `compat` only `admin-channel` appears.
+	InstanceAuthorityWithheld *string `json:"instance_authority_withheld,omitzero"`
+
+	// InstanceStepUpPasskey Present and true when `instance_authority_withheld` is
+	// `instance-step-up` and the account holds a passkey (ML-DSA) whose
+	// step-up restores the authority.
+	InstanceStepUpPasskey *bool     `json:"instance_step_up_passkey,omitzero"`
+	Principal             Principal `json:"principal"`
+	Session               Session   `json:"session"`
 }
 
 // WideningGainer defines model for WideningGainer.
@@ -13263,17 +13489,34 @@ type WideningGainer struct {
 	// whole project.
 	Capability RuleCapability `json:"capability"`
 
-	// Environments The environment ids newly reached; empty for a project-wide capability only.
+	// EnvironmentNames The name of each environment in `environments` that the refused
+	// request creates, by id: that id rolls back with the refusal and
+	// matches no listed environment. Absent when it creates none.
+	EnvironmentNames *map[string]string `json:"environment_names,omitzero"`
+
+	// Environments The environment ids newly reached; empty when only the project
+	// is, as for a project-wide capability or a deletion that leaves no
+	// environment the rule excepts.
 	Environments []ID `json:"environments"`
+
+	// Keys Present when the gain reaches only the keys this selector names in
+	// the project, as for a rule narrowed to folders or keys, or for a
+	// definitions plan's key folder move, the moved key; absent, every
+	// key (in a key folder move's own refusal, the moved key). A
+	// principal gaining one environment over several selectors has one
+	// gainer per selector.
+	Keys *RuleKeyAxis `json:"keys,omitzero"`
 
 	// PrincipalId A prefixed UUIDv7, e.g. `org_0198…`.
 	PrincipalId   ID      `json:"principal_id"`
 	PrincipalName *string `json:"principal_name,omitzero"`
 }
 
-// WideningRefusal A key folder move that gives people access through their member access
-// rules (member-access-rules ADR D9). `count` is always present; the
-// people and what they gain are named only to a caller holding
+// WideningRefusal A key folder move (member-access-rules ADR D9), or an environment
+// rename, creation or deletion (revision 22), alone or in a definitions
+// plan, that gives principals access through their member access
+// rules. `count` is always present; the people and
+// machines and what they gain are named only to a caller holding
 // `manage-members` on the project, who confirms by resending the request
 // with `confirm_widening` listing exactly those principal ids.
 type WideningRefusal struct {
@@ -13576,13 +13819,16 @@ type ProviderSlug = string
 type ProviderSlugPath = string
 
 // RemoteName A display name for an organisation, project or environment. Identity is
-// the immutable id, so this is a label and a rename never breaks a
-// reference. The 128-byte bound is the one the organisation contract has
-// carried since the first slice, adopted for every entity so there is one
-// number rather than four; no ADR fixes a per-entity name length. The
-// grammar itself (non-empty, no control characters, no surrounding
-// whitespace) is enforced in the domain rather than restated as a pattern
-// here — two grammars would be two things to keep in sync.
+// the immutable id, so a rename never breaks a reference made by id. A
+// reference made by name follows the name: renaming an environment can
+// change the access a member access rule gives, because the rule's
+// `names` (`RuleEnvironmentAxis`) match environments by name. The
+// 128-byte bound is the one the organisation contract has carried since
+// the first slice, adopted for every entity so there is one number rather
+// than four; no ADR fixes a per-entity name length. The grammar itself
+// (non-empty, no control characters, no surrounding whitespace) is
+// enforced in the domain rather than restated as a pattern here — two
+// grammars would be two things to keep in sync.
 //
 // **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 // `maxLength` below counts Unicode code points, which is the only length
@@ -14170,6 +14416,15 @@ type DeleteDynamicProviderParams struct {
 	RevokeAll *bool `form:"revoke_all" json:"revoke_all,omitzero"`
 }
 
+// DeleteEnvironmentParams defines parameters for DeleteEnvironment.
+type DeleteEnvironmentParams struct {
+	// ConfirmWidening Revision 22: the principal ids the delete gives access through
+	// member access rules, comma-separated, confirming it
+	// (member-access-rules ADR D9). It must name exactly the principals
+	// the refusal's `widening` names. Omitted, no widening is confirmed.
+	ConfirmWidening *[]ID `form:"confirm_widening" json:"confirm_widening,omitzero"`
+}
+
 // ResolveAccessParams defines parameters for ResolveAccess.
 type ResolveAccessParams struct {
 	// Permission The permission to answer for.
@@ -14569,10 +14824,17 @@ type Oauth2StartJSONRequestBody = Oauth2StartRequest
 type OidcStartJSONRequestBody = OidcStartRequest
 
 // FinishRemotePairingJSONRequestBody defines body for FinishRemotePairing for application/json ContentType.
+//
+// Deprecated: this type has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 type FinishRemotePairingJSONRequestBody = FinishRemotePairingRequest
 
 // StartRemotePairingJSONRequestBody defines body for StartRemotePairing for application/json ContentType.
+//
+// Deprecated: this type has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 type StartRemotePairingJSONRequestBody = StartRemotePairingRequest
+
+// RedeemRemotePairingJSONRequestBody defines body for RedeemRemotePairing for application/json ContentType.
+type RedeemRemotePairingJSONRequestBody = RedeemRemotePairingRequest
 
 // SetPasswordJSONRequestBody defines body for SetPassword for application/json ContentType.
 type SetPasswordJSONRequestBody = SetPasswordRequest
@@ -16211,10 +16473,17 @@ type ServerInterface interface {
 	OidcStart(w http.ResponseWriter, r *http.Request, provider ProviderSlug)
 	// FinishRemotePairing finishRemotePairing.
 	// (POST /api/v1/auth/pairing/finish)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	FinishRemotePairing(w http.ResponseWriter, r *http.Request)
 	// StartRemotePairing startRemotePairing.
 	// (POST /api/v1/auth/pairing/start)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	StartRemotePairing(w http.ResponseWriter, r *http.Request)
+	// RedeemRemotePairing redeemRemotePairing.
+	// (POST /api/v1/auth/pairing/v2/redeem)
+	RedeemRemotePairing(w http.ResponseWriter, r *http.Request)
 	// SetPassword Set or change the caller's password; reissues the session.
 	// (PUT /api/v1/auth/password)
 	SetPassword(w http.ResponseWriter, r *http.Request)
@@ -16629,10 +16898,10 @@ type ServerInterface interface {
 	// RenameOrg Rename an organisation.
 	// (PATCH /api/v1/orgs/{org})
 	RenameOrg(w http.ResponseWriter, r *http.Request, org OrgID)
-	// QueryOrgAudit One bounded page of the organization's audit trail.
+	// QueryOrgAudit One bounded page of the organisation's audit trail.
 	// (GET /api/v1/orgs/{org}/audit)
 	QueryOrgAudit(w http.ResponseWriter, r *http.Request, org OrgID, params QueryOrgAuditParams)
-	// ExportOrgAudit Stream the organization's audit trail as JSONL.
+	// ExportOrgAudit Stream the organisation's audit trail as JSONL.
 	// (GET /api/v1/orgs/{org}/audit/export)
 	ExportOrgAudit(w http.ResponseWriter, r *http.Request, org OrgID, params ExportOrgAuditParams)
 	// ListOrgEmailInvitations List the organisation's live pending email invitations.
@@ -16844,7 +17113,7 @@ type ServerInterface interface {
 	ReorderEnvironments(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID)
 	// DeleteEnvironment Delete an environment.
 	// (DELETE /api/v1/orgs/{org}/projects/{project}/environments/{environment})
-	DeleteEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
+	DeleteEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params DeleteEnvironmentParams)
 	// GetEnvironment Read one environment.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment})
 	GetEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
@@ -17642,13 +17911,23 @@ func (_ Unimplemented) OidcStart(w http.ResponseWriter, r *http.Request, provide
 
 // FinishRemotePairing finishRemotePairing.
 // (POST /api/v1/auth/pairing/finish)
+//
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (_ Unimplemented) FinishRemotePairing(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
 // StartRemotePairing startRemotePairing.
 // (POST /api/v1/auth/pairing/start)
+//
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (_ Unimplemented) StartRemotePairing(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RedeemRemotePairing redeemRemotePairing.
+// (POST /api/v1/auth/pairing/v2/redeem)
+func (_ Unimplemented) RedeemRemotePairing(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -18480,13 +18759,13 @@ func (_ Unimplemented) RenameOrg(w http.ResponseWriter, r *http.Request, org Org
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// QueryOrgAudit One bounded page of the organization's audit trail.
+// QueryOrgAudit One bounded page of the organisation's audit trail.
 // (GET /api/v1/orgs/{org}/audit)
 func (_ Unimplemented) QueryOrgAudit(w http.ResponseWriter, r *http.Request, org OrgID, params QueryOrgAuditParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ExportOrgAudit Stream the organization's audit trail as JSONL.
+// ExportOrgAudit Stream the organisation's audit trail as JSONL.
 // (GET /api/v1/orgs/{org}/audit/export)
 func (_ Unimplemented) ExportOrgAudit(w http.ResponseWriter, r *http.Request, org OrgID, params ExportOrgAuditParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -18908,7 +19187,7 @@ func (_ Unimplemented) ReorderEnvironments(w http.ResponseWriter, r *http.Reques
 
 // DeleteEnvironment Delete an environment.
 // (DELETE /api/v1/orgs/{org}/projects/{project}/environments/{environment})
-func (_ Unimplemented) DeleteEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+func (_ Unimplemented) DeleteEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params DeleteEnvironmentParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -20861,6 +21140,20 @@ func (siw *ServerInterfaceWrapper) StartRemotePairing(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.StartRemotePairing(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RedeemRemotePairing operation middleware
+func (siw *ServerInterfaceWrapper) RedeemRemotePairing(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RedeemRemotePairing(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -27303,8 +27596,24 @@ func (siw *ServerInterfaceWrapper) DeleteEnvironment(w http.ResponseWriter, r *h
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteEnvironmentParams
+
+	// ------------- Optional query parameter "confirm_widening" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "confirm_widening", r.URL.Query(), &params.ConfirmWidening, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "confirm_widening"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "confirm_widening", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteEnvironment(w, r, org, project, environment)
+		siw.Handler.DeleteEnvironment(w, r, org, project, environment, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -37262,6 +37571,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/api/v1/auth/pairing/start", wrapper.StartRemotePairing)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/auth/pairing/v2/redeem", wrapper.RedeemRemotePairing)
+	})
+	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/api/v1/auth/password", wrapper.SetPassword)
 	})
 	r.Group(func(r chi.Router) {
@@ -41967,6 +42279,142 @@ func (response StartRemotePairing500JSONResponse) VisitStartRemotePairingRespons
 type StartRemotePairing503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
 func (response StartRemotePairing503JSONResponse) VisitStartRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairingRequestObject struct {
+	Body *RedeemRemotePairingJSONRequestBody
+}
+
+type RedeemRemotePairingResponseObject interface {
+	VisitRedeemRemotePairingResponse(w http.ResponseWriter) error
+}
+
+type RedeemRemotePairing201JSONResponse RemotePairingRedeemed
+
+func (response RedeemRemotePairing201JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RedeemRemotePairing400JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response RedeemRemotePairing401JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RedeemRemotePairing403JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RedeemRemotePairing404JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing409JSONResponse struct{ ConflictJSONResponse }
+
+func (response RedeemRemotePairing409JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response RedeemRemotePairing429JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing500JSONResponse struct{ InternalJSONResponse }
+
+func (response RedeemRemotePairing500JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response RedeemRemotePairing503JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -66027,6 +66475,7 @@ type DeleteEnvironmentRequestObject struct {
 	Org         OrgID         `json:"org"`
 	Project     ProjectID     `json:"project"`
 	Environment EnvironmentID `json:"environment"`
+	Params      DeleteEnvironmentParams
 }
 
 type DeleteEnvironmentResponseObject interface {
@@ -66039,6 +66488,20 @@ type DeleteEnvironment204Response struct {
 func (response DeleteEnvironment204Response) VisitDeleteEnvironmentResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
 	return nil
+}
+
+type DeleteEnvironment400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response DeleteEnvironment400JSONResponse) VisitDeleteEnvironmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type DeleteEnvironment401JSONResponse struct{ UnauthenticatedJSONResponse }
@@ -89165,10 +89628,17 @@ type StrictServerInterface interface {
 	OidcStart(ctx context.Context, request OidcStartRequestObject) (OidcStartResponseObject, error)
 	// FinishRemotePairing finishRemotePairing.
 	// (POST /api/v1/auth/pairing/finish)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	FinishRemotePairing(ctx context.Context, request FinishRemotePairingRequestObject) (FinishRemotePairingResponseObject, error)
 	// StartRemotePairing startRemotePairing.
 	// (POST /api/v1/auth/pairing/start)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	StartRemotePairing(ctx context.Context, request StartRemotePairingRequestObject) (StartRemotePairingResponseObject, error)
+	// RedeemRemotePairing redeemRemotePairing.
+	// (POST /api/v1/auth/pairing/v2/redeem)
+	RedeemRemotePairing(ctx context.Context, request RedeemRemotePairingRequestObject) (RedeemRemotePairingResponseObject, error)
 	// SetPassword Set or change the caller's password; reissues the session.
 	// (PUT /api/v1/auth/password)
 	SetPassword(ctx context.Context, request SetPasswordRequestObject) (SetPasswordResponseObject, error)
@@ -89583,10 +90053,10 @@ type StrictServerInterface interface {
 	// RenameOrg Rename an organisation.
 	// (PATCH /api/v1/orgs/{org})
 	RenameOrg(ctx context.Context, request RenameOrgRequestObject) (RenameOrgResponseObject, error)
-	// QueryOrgAudit One bounded page of the organization's audit trail.
+	// QueryOrgAudit One bounded page of the organisation's audit trail.
 	// (GET /api/v1/orgs/{org}/audit)
 	QueryOrgAudit(ctx context.Context, request QueryOrgAuditRequestObject) (QueryOrgAuditResponseObject, error)
-	// ExportOrgAudit Stream the organization's audit trail as JSONL.
+	// ExportOrgAudit Stream the organisation's audit trail as JSONL.
 	// (GET /api/v1/orgs/{org}/audit/export)
 	ExportOrgAudit(ctx context.Context, request ExportOrgAuditRequestObject) (ExportOrgAuditResponseObject, error)
 	// ListOrgEmailInvitations List the organisation's live pending email invitations.
@@ -91359,6 +91829,37 @@ func (sh *strictHandler) StartRemotePairing(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(StartRemotePairingResponseObject); ok {
 		if err := validResponse.VisitStartRemotePairingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RedeemRemotePairing operation middleware
+func (sh *strictHandler) RedeemRemotePairing(w http.ResponseWriter, r *http.Request) {
+	var request RedeemRemotePairingRequestObject
+
+	var body RedeemRemotePairingJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RedeemRemotePairing(ctx, request.(RedeemRemotePairingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RedeemRemotePairing")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RedeemRemotePairingResponseObject); ok {
+		if err := validResponse.VisitRedeemRemotePairingResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -97409,12 +97910,13 @@ func (sh *strictHandler) ReorderEnvironments(w http.ResponseWriter, r *http.Requ
 }
 
 // DeleteEnvironment operation middleware
-func (sh *strictHandler) DeleteEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+func (sh *strictHandler) DeleteEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params DeleteEnvironmentParams) {
 	var request DeleteEnvironmentRequestObject
 
 	request.Org = org
 	request.Project = project
 	request.Environment = environment
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.DeleteEnvironment(ctx, request.(DeleteEnvironmentRequestObject))

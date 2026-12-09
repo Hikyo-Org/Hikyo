@@ -90,18 +90,14 @@ func (c *Client) Directory(ctx context.Context, origin, pin, credential string) 
 	if err != nil {
 		return Listing{}, OutcomeUnreachable, err
 	}
-	// The credential leaves the process only here, inside TLS to the pinned
-	// remote, and only after VerifyPeerCertificate has accepted the key.
-	if err := applyDirectoryCredential(req, credential); err != nil {
-		return Listing{}, OutcomeCredentialRejected, err
-	}
+	// The credential leaves the process only here: inside TLS to the pinned
+	// remote, or for a v2 pairing as a token that is useless without the proof.
 	req.Header.Set("Accept", "application/json")
-
-	resp, err := c.httpClient(pin).Do(req)
+	resp, release, err := c.sendDirectory(req, pin, credential)
 	if err != nil {
 		return Listing{}, ClassifyError(err, 0), err
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer release()
 
 	if resp.StatusCode != http.StatusOK {
 		return Listing{}, ClassifyError(nil, resp.StatusCode),
@@ -117,15 +113,20 @@ func (c *Client) Directory(ctx context.Context, origin, pin, credential string) 
 			fmt.Errorf("remotefetch: response exceeds the %d-byte cap", c.cfg.ResponseCap)
 	}
 
-	var l Listing
+	var wire struct {
+		Listing
+		// Verified by the paired transport before this body is handed over.
+		PairingProof string `json:"pairing_proof"`
+	}
 	// Unknown fields are refused rather than ignored: the listing is a closed
 	// contract, and a peer sending something this revision does not know about
 	// is a version-skew signal, not a field to drop on the floor.
-	if err := json.Unmarshal(body, &l, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal(body, &wire, json.RejectUnknownMembers(true)); err != nil {
 		// Sanitized: the parse error is the caller's to log, never the
 		// operator's to read as foreign text on a card.
 		return Listing{}, OutcomeUnreachable, fmt.Errorf("remotefetch: listing did not parse: %w", err)
 	}
+	l := wire.Listing
 	if err := boundListing(l); err != nil {
 		return Listing{}, OutcomeUnreachable, err
 	}

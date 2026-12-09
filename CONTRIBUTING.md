@@ -36,8 +36,9 @@ activation and the nightly promotion from dev to main.
 ## Developer Certificate of Origin
 
 Every commit in a pull request must carry a Developer Certificate of Origin
-(DCO) sign-off. Dependabot's commits are the only exemption, including when a
-canonical `release/*` promotion or `main` backmerge carries them. It must also carry a cryptographic signature that GitHub reports
+(DCO) sign-off. Dependabot's commits are the only exemption: in PRs Dependabot
+opened, and when already on the base repository's `main` or `dev`, such as in a
+promotion or backmerge that carries them. It must also carry a cryptographic signature that GitHub reports
 as **Verified**.
 After completing the [signing setup](#commit-signing-setup), commit with:
 
@@ -144,7 +145,7 @@ After creating your contribution with `git commit -S -s`, run:
 
 ```sh
 git log -1 --format='%h %G? %s'
-scripts/ci/check-dco.sh hikyo-upstream/main HEAD
+DCO_MAIN_SHA=$(git rev-parse --verify --quiet 'hikyo-upstream/main^{commit}') DCO_DEV_SHA=$(git rev-parse --verify --quiet 'hikyo-upstream/dev^{commit}') scripts/ci/check-dco.sh hikyo-upstream/main HEAD
 scripts/ci/check-commit-signatures.sh hikyo-upstream/main HEAD
 ```
 
@@ -197,6 +198,13 @@ Before you request review, run the checks for what you touched:
   anything cross-cutting. Add or update tests for the behaviour you change.
   There is no numeric coverage gate, so reviewers, not an automated threshold,
   judge whether the tests cover the change.
+- `scripts/ci` tests and workflow changes: the tests run the workflow shell
+  guards with the `bash` on your `PATH` and refuse to start when it is older
+  than 4.1. macOS ships bash 3.2, which ignores `set -e` for a failed bare
+  `[[ ]]` or `(( ))`; run `brew install bash` and put it first on `PATH`.
+  Write such guards as `[[ ... ]] || exit 1` so they fail closed on any bash.
+  The package can run past Go's default 10 minute alarm on a loaded host, so run
+  it with `go test -timeout 40m ./scripts/ci`.
 - `web/` changes: `node --run typecheck` and `node --run test` in `web/`. Also
   run the affected Playwright flow specs (`web/e2e/flows/*.spec.ts`, see the
   browser flow tests below) and list them in the PR Evidence. The pre-push hook
@@ -277,6 +285,61 @@ type errors are always reported in full. Run it by hand with
 `scripts/ci/golangci-lint-new.sh hikyo-upstream/main`.
 Set `HIKYO_PREPUSH_GOLANGCI=skip` to skip it for a WIP push; the advisory
 `ci-advisory-golangci` check still runs it on the pull request.
+
+Last, the hook runs the Go tests your push can affect, and only those
+(`scripts/ci/go-affected-test.sh`, which runs the selection from
+`scripts/ci/go-affected-packages.sh`; run the latter by hand with
+`scripts/ci/go-affected-packages.sh "$(git merge-base hikyo-upstream/main HEAD)"`
+in a checkout of the pushed commit). Every changed or deleted file counts for the
+nearest ancestor directory that is a package, so embedded files (a migration
+`.sql` reaches `internal/store`) and files under `testdata`, `_*` and `.*`
+directories, `.go` fixtures included, select the owning package; files in a
+nested module (`desktop/`) select nothing. The selection adds packages that
+embed a changed file, packages that no longer load, every package whose test
+build depends on one of those, and all packages when `go.mod` or `go.sum`
+changes. Docs-only and frontend-only pushes select nothing.
+
+The runner executes the selection with `go test -p 2`, `internal/app` (two runs,
+as in CI) and `internal/lint` alone afterwards, with `CI` unset and the package
+count printed first. PostgreSQL tests run only when `HIKYO_TEST_POSTGRES_DSN` is
+set; otherwise the hook says they are skipped.
+
+Limits, all left to CI:
+
+- `internal/isolation` and `scripts/ci` are never run by the hook, even when
+  selected, and the hook names them. CI shards the first six ways with an 18m
+  timeout, and the second took over 600s locally. A break only those catch, such
+  as an isolation invariant like #1515, is found by CI, not by the push.
+- Tests that read repository files at runtime without embedding them are not
+  detected, except for the few explicit paths listed in the selector.
+- PostgreSQL tests are skipped without a DSN.
+
+How it runs: the tests use a detached worktree at the pushed commit, kept as
+`hikyo-gotest-tree` in the git directory and moved to each pushed commit (its
+files are reset and cleaned every time, and a dirty or broken tree is rebuilt),
+so the Go build and test caches, which key on the source path, stay warm between
+pushes. There is no `-trimpath`: tests find repository files through their own
+paths, and `-trimpath` made them fail. One push at a time uses the tree; a
+second push from another worktree waits for it, up to
+`HIKYO_PREPUSH_GOTEST_WAIT` seconds (default 3600), and then fails naming the
+holder's PID. A lock left by a killed push on the same host is taken over (one
+with no owner recorded yet never is), and a refusal prints the command that
+clears the lock. golangci-lint runs likewise queue on its own machine-wide lock
+(`--allow-serial-runners`) instead of failing. The SPA build is not needed: a
+placeholder stands in for `internal/webui/dist`.
+
+Git connects to the remote before it runs the hook, so over SSH a long hook can
+outlive the idle connection ("Connection to github.com closed by remote host.")
+and nothing is pushed even though every check passed. Keep the connection alive:
+
+```sh
+git config core.sshCommand 'ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10'
+```
+
+Expect about 25 minutes on a cold cache for a widely depended-on change. The
+measured warm figure (220s) is a re-run of the same commit; a push that changes a
+widely used package rebuilds and retests its dependents and takes longer. Set `HIKYO_PREPUSH_GOTEST=skip` to skip the
+step for a WIP push.
 
 ## Continuous integration
 

@@ -257,7 +257,7 @@ enforce NetworkPolicy, for example Flannel alone, ignores it. Choose one of
 these models for provider destinations:
 
 - **Public addresses only, when explicitly approved by the operator.** An
-  `ipBlock` can allow public TCP 443 while excluding the installation's
+  `ipBlock` can allow public TCP 443 while excluding the instance's
   private, link-local, node, pod and Service ranges. This is broad public
   egress, not a provider allowlist. Inventory both IP families, test the CNI's
   address-translation behavior, and preserve the server's separate outbound
@@ -278,7 +278,7 @@ does not isolate the separate operator pod's outbound Kubernetes API traffic.
 
 ### Migrate to restricted policies
 
-1. Keep the installation's existing values, exact image and upgrade custody.
+1. Keep the instance's existing values, exact image and upgrade custody.
    Both restriction flags default to false; omitting them preserves the
    ingress-only TCP 8080 rule and unrestricted egress. The TLS staging/watcher
    memory ceiling is now 128Mi, with the existing 50m CPU ceiling and requests.
@@ -367,6 +367,19 @@ spec:
 
 There is no credential field and no insecure TLS option. Create a new
 `HikyoInstance` to change its endpoint, CA bundle, or audience.
+
+If `caBundle` contains only ML-DSA-65 root certificates, the operator requires
+the whole server chain to be ML-DSA-65 and refuses a classical one. Point `url`
+at a name the server's
+[ML-DSA-65 chain](/docs/configuration/#post-quantum-server-authentication)
+covers. A purely classical bundle, or no bundle, keeps classical authentication,
+and the operator logs a `degraded` message once per `HikyoInstance`, and again if
+that name was post-quantum in between. This is a log line, not a status
+condition.
+
+The operator refuses a bundle that holds a damaged PEM block, a PEM block other
+than a certificate, a malformed certificate, or any ML-DSA certificate beside anything but ML-DSA-65
+roots. Check existing bundles for private keys or other blocks before upgrading.
 
 ## Credentials and designation
 
@@ -834,7 +847,8 @@ configuration publish and Apply flow.
 Use `federation-issuer update --id <issuer-id> --jwks discovery
 --refuse-audience <default-audience> --ca-bundle-file cluster-ca.pem` to replace
 the CA bundle. Omitting the bundle preserves current discovery trust;
-`--clear-ca-bundle` restores system roots. Changing or clearing trust forces a
-fresh discovery/JWKS fetch before that configuration authenticates tokens.
+`--clear-ca-bundle` restores system roots. Any update to an issuer drops its
+cached keys. In discovery mode it then needs a fresh discovery/JWKS fetch before
+it authenticates tokens, so tokens are refused while the issuer is unreachable.
 Switching to static mode clears the CA bundle, and `--ca-bundle-file` is refused
 with `--jwks static`. Static JWKS remains the offline option.

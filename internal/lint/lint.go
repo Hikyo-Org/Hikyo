@@ -10,10 +10,10 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/modroot"
 )
 
 // Module is the module path the analyzers reason about.
@@ -42,18 +42,22 @@ var Contexts = []BuildContext{
 
 // Env is the explicit environment for a build-system query under the context.
 // GOFLAGS is cleared so the ambient shell cannot change file selection, and
-// GOOS is pinned when the context names one.
+// GOOS is pinned when the context names one. A context that names a GOOS also
+// turns cgo off: Go does that for a cross build when it has no C compiler to
+// assume, but a toolchain built with a fixed one (Nix, for one) keeps it on and
+// then needs that target's C headers.
 func (c BuildContext) Env() []string {
-	env := make([]string, 0, len(os.Environ())+2)
+	env := make([]string, 0, len(os.Environ())+3)
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "GOFLAGS=") || strings.HasPrefix(kv, "GOOS=") {
+		if strings.HasPrefix(kv, "GOFLAGS=") || strings.HasPrefix(kv, "GOOS=") ||
+			(c.GOOS != "" && strings.HasPrefix(kv, "CGO_ENABLED=")) {
 			continue
 		}
 		env = append(env, kv)
 	}
 	env = append(env, "GOFLAGS=")
 	if c.GOOS != "" {
-		env = append(env, "GOOS="+c.GOOS)
+		env = append(env, "GOOS="+c.GOOS, "CGO_ENABLED=0")
 	}
 	return env
 }
@@ -65,27 +69,26 @@ func (c BuildContext) Env() []string {
 // the tree; embedded bytes never affect imports or types.
 const webuiDistPlaceholder = "internal/webui/dist/index.html"
 
-// moduleRoot is the module root, derived from this file's location so the
-// loaders work from any package directory.
-func moduleRoot() string {
-	_, file, _, _ := runtime.Caller(0)
-	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
-}
-
 // Overlay returns the build overlay the context needs: the webui dist
 // placeholder for the ui context when no dist file exists, otherwise nil.
+// It finds the module root from the working directory, so the working
+// directory must be inside the module.
 func (c BuildContext) Overlay() (map[string][]byte, error) {
 	if !c.needsWebuiPlaceholder() {
 		return nil, nil
 	}
-	entries, err := os.ReadDir(filepath.Join(moduleRoot(), "internal", "webui", "dist"))
+	root, err := modroot.Find()
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(filepath.Join(root, "internal", "webui", "dist"))
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
 	if len(entries) > 0 {
 		return nil, nil
 	}
-	return map[string][]byte{filepath.Join(moduleRoot(), filepath.FromSlash(webuiDistPlaceholder)): nil}, nil
+	return map[string][]byte{filepath.Join(root, filepath.FromSlash(webuiDistPlaceholder)): nil}, nil
 }
 
 // WriteOverlay materializes Overlay as a `go list -overlay` file inside dir and

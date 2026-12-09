@@ -16,6 +16,7 @@ import {
 } from '@hikyo/zod';
 import type { DefinitionsBundle, DefinitionsDiff } from '@hikyo/client';
 import { ApiError, parsed, transportRefusalText } from './client.ts';
+import { WideningReauthFailure, withWideningReauth } from './rules.ts';
 import { z } from 'zod';
 import { parseDocument } from 'yaml';
 import type { MatrixRef } from './keys.ts';
@@ -138,34 +139,48 @@ export async function applyBundle(
   acknowledgements: readonly string[] = [],
   confirmWidening: readonly string[] = [],
 ) {
-  // Recheck policy after impact review. The server intentionally allows CLI
-  // apply in Git mode; the browser must preserve its read-only governance.
-  const settings = await parsed(getDefinitionsSettingsOp, {
-    path: ref,
-    ...transport,
-    signal,
-  });
-  if (settings.definitions_source !== 'db')
-    throw new ApiError(
-      409,
-      'Git-managed project',
-      'This project is now Git-managed. Apply from the repository with definitions plan / definitions apply.',
-    );
-  return parsed(applyDefinitionsPlanOp, {
-    path: { ...ref, plan: plan.id },
-    ...transport,
-    signal,
-    body: {
-      digest: plan.digest,
-      allow_delete: allowDelete,
-      acknowledgements: [...acknowledgements],
-      // A plan whose key folder moves widen access through member access
-      // rules (ADR D9) is refused until resent naming exactly who gains.
-      ...(confirmWidening.length === 0 ? {} : { confirm_widening: [...confirmWidening] }),
-    },
+  // A plan that gives a machine newly reachable plaintext is refused once per
+  // such environment until the caller reauthenticates over it (#1447); each
+  // takes one passkey ceremony and the same plan is sent again.
+  return withWideningReauth(applyDefinitionsPlanOp, async () => {
+    // Recheck policy after impact review, and before every resend: the mode
+    // can change during a passkey ceremony. The server intentionally allows
+    // CLI apply in Git mode; the browser must preserve its read-only governance.
+    const settings = await parsed(getDefinitionsSettingsOp, {
+      path: ref,
+      ...transport,
+      signal,
+    });
+    if (settings.definitions_source !== 'db')
+      throw new ApiError(
+        409,
+        'Git-managed project',
+        'This project is now Git-managed. Apply from the repository with definitions plan / definitions apply.',
+      );
+    return parsed(applyDefinitionsPlanOp, {
+      path: { ...ref, plan: plan.id },
+      ...transport,
+      signal,
+      body: {
+        digest: plan.digest,
+        allow_delete: allowDelete,
+        acknowledgements: [...acknowledgements],
+        // A plan whose key folder moves widen access through member access
+        // rules (ADR D9) is refused until resent naming exactly who gains.
+        ...(confirmWidening.length === 0 ? {} : { confirm_widening: [...confirmWidening] }),
+      },
+    });
   });
 }
+
 export function bundleRefusalText(error: unknown, phase: 'check' | 'apply' = 'check'): string {
+  // Certain, not uncertain: the server refused the plan before the ceremony, and it was not resent.
+  if (error instanceof WideningReauthFailure) {
+    const why = 'Applying this plan gives a machine plaintext it could not read before, which needs a passkey reauthentication.';
+    return error.dismissed
+      ? `${why} The passkey prompt was dismissed or timed out. Nothing was applied.`
+      : `${why} The passkey reauthentication could not be completed. Nothing was applied.`;
+  }
   // A 4xx response is a definite refusal, including documented 400 details.
   // Keep its recovery guidance separate from uncertain transport/contract results.
   if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
