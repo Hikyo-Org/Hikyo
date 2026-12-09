@@ -189,6 +189,21 @@ func supplyChainTextMention(line, name string) string {
 	return ""
 }
 
+// supplyChainParityCallErrors returns how many `"$checker"` calls the parity fixture makes and the
+// calls that pass no registry of their own: none, or an empty one (`${1:-...}` treats an empty
+// argument as unset, so `"$checker" ""` reads the real api/parity.yaml).
+func supplyChainParityCallErrors(lines []string) (calls int, bad []string) {
+	for _, l := range lines {
+		if i := strings.Index(l, `"$checker"`); i >= 0 && !strings.HasPrefix(strings.TrimSpace(l), "checker=") {
+			calls++
+			if rest := l[i+len(`"$checker"`):]; !strings.HasPrefix(rest, ` "`) || regexp.MustCompile(`^ (?:""|'')(?:\s|$)`).MatchString(rest) {
+				bad = append(bad, strings.TrimSpace(l))
+			}
+		}
+	}
+	return calls, bad
+}
+
 // Each supplyChainNamedNotRead and supplyChainTextOnly exemption is true because of a fact about
 // the scripts, checked here; if the fact stops holding the path becomes an input again (drop the
 // exemption and list the path).
@@ -209,14 +224,9 @@ func TestSupplyChainExemptionsHoldStructurally(t *testing.T) {
 	if first(parity, "registry=${1:-") < 0 {
 		t.Errorf("%s no longer takes the registry from its first argument with a default", parity)
 	}
-	calls := 0
-	for _, l := range lines(parityTest) {
-		if i := strings.Index(l, `"$checker"`); i >= 0 && !strings.HasPrefix(strings.TrimSpace(l), "checker=") {
-			calls++
-			if !strings.HasPrefix(l[i+len(`"$checker"`):], ` "`) {
-				t.Errorf("%s calls the checker without a registry argument: %s", parityTest, strings.TrimSpace(l))
-			}
-		}
+	calls, bad := supplyChainParityCallErrors(lines(parityTest))
+	for _, l := range bad {
+		t.Errorf("%s calls the checker without a registry argument of its own: %s", parityTest, l)
 	}
 	if calls == 0 {
 		t.Errorf("%s no longer calls the checker through $checker", parityTest)
@@ -1004,5 +1014,23 @@ func TestSupplyChainDirectoryDefaultsAreInputs(t *testing.T) {
 	misses := supplyChainListMisses([]string{"scripts/ci/check-chart.sh", "scripts/ci/prose.sh"}, supplyChainExpandDirs(repo, d.inputs))
 	if !strings.Contains(strings.Join(misses, "\n"), "chart/hikyo/templates/networkpolicy.yaml") {
 		t.Errorf("a list without the directory must name the template: %v", misses)
+	}
+}
+
+// Mutation: the parity fixture with one more checker call that reaches the real registry (finding 1
+// of the #1748 re-review: `"$checker" ""` passed because the old check only required a quote).
+func TestSupplyChainParityCallGuardRejectsAnEmptyRegistry(t *testing.T) {
+	_, repo, _, _ := supplyChainDerived(t)
+	real := strings.Split(repo.files["scripts/ci/check-parity-issues_test.sh"], "\n")
+	if _, bad := supplyChainParityCallErrors(real); len(bad) != 0 {
+		t.Fatalf("the real fixture must pass: %v", bad)
+	}
+	for _, call := range []string{`"$checker" ""`, `"$checker" ''`, `"$checker"`, `"$checker" "" extra`, `"$checker" $registry`} {
+		if _, bad := supplyChainParityCallErrors(append(append([]string(nil), real...), call)); len(bad) != 1 {
+			t.Errorf("a call %s reaching the real registry was accepted: %v", call, bad)
+		}
+	}
+	if _, bad := supplyChainParityCallErrors(append(append([]string(nil), real...), `"$checker" "$tmp/own.yaml"`)); len(bad) != 0 {
+		t.Errorf("a call with its own registry was refused: %v", bad)
 	}
 }
