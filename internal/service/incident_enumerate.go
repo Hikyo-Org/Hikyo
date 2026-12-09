@@ -680,18 +680,20 @@ func (s *Incidents) collectOrg(ctx context.Context, r store.Repos, az *authz.TxA
 			}
 			listed++
 			c.add(domain.OwnerAccountContain, domain.ObjectKindAccount, string(p), scope, ok)
+			// A member's linked identities are listed too, as account scope lists them:
+			// release waits on their attestation whichever incident contains the member.
+			// An already contained account resolves to no account, so its identities
+			// were listed by the incident that contained it.
+			account, err := az.AccountByPrincipal(ctx, p)
+			if err != nil {
+				return err
+			}
+			identities, err := az.ExternalIdentitiesForAccount(ctx, account.ID)
+			if err != nil {
+				return err
+			}
+			idItems = c.addMemberIdentities(p, identities, idItems, scope)
 		}
-		// A member's linked identities are listed too, as account scope lists them:
-		// release waits on their attestation whichever incident contained the member.
-		account, err := az.AccountByPrincipal(ctx, p)
-		if err != nil {
-			return err
-		}
-		identities, err := az.ExternalIdentitiesForAccount(ctx, account.ID)
-		if err != nil {
-			return err
-		}
-		idItems = c.addMemberIdentities(p, identities, idItems, scope)
 		// Org scope inherits through the accounts it selects (#1471, option B).
 		if err := rotations.page(ctx, a, p, c); err != nil {
 			return err
