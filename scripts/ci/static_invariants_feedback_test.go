@@ -103,9 +103,11 @@ func TestStaticInvariantsNeverSelectDatabaseSuites(t *testing.T) {
 					continue
 				}
 				selected++
-				// invariants_test.go holds the source-only invariants; every
-				// database-backed isolation test lives in another file.
-				if file != "invariants_test.go" {
+				// invariants_test.go and cache_discipline_test.go hold the source-only
+				// invariants; every database-backed isolation test lives in another file.
+				// The cache-sweep feedback check compiles cache_discipline_test.go on its
+				// own, so it cannot reach the database helpers.
+				if file != "invariants_test.go" && file != "cache_discipline_test.go" {
 					t.Errorf("%s (%s) is selected for feedback but is not a source-only invariant", name, file)
 				}
 			}
