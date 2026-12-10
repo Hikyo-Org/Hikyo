@@ -49,14 +49,14 @@ operations:
 EOF
 
 expect_pass() {
-	if ! out=$("$checker" "$registry" 2>&1); then
+	if ! out=$("$checker" "$work/parity.yaml" 2>&1); then
 		printf 'parity fixture failed: %s\n%s\n' "$1" "$out" >&2
 		exit 1
 	fi
 }
 
 expect_fail() {
-	if out=$("$checker" "$registry" 2>&1); then
+	if out=$("$checker" "$work/parity.yaml" 2>&1); then
 		printf 'parity fixture failed: %s\n%s\n' "$1" "$out" >&2
 		exit 1
 	fi

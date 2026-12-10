@@ -580,12 +580,12 @@ func (a *countingAPI) write(ctx context.Context, method, path string, payload, r
 // k = attempt3PolicyFileCount, every devPolicyPaths file changed: the figure the hourly sizing pins for the plain pass.
 const (
 	attempt3PlainPassRequests       = 90
-	attempt3PassRequests            = 94
+	attempt3PassRequests            = 93
 	attempt3PerPolicyFileRequests   = 2
-	attempt3CIFileExtraRequests     = 2 // ci.yml among the changed files: supplyChainRefusal reads it at base and head
-	attempt3PolicyFilesPassRequests = 100
+	attempt3CIFileExtraRequests     = 1 // ci.yml among the changed files: supplyChainRefusal reads it at base, and shares the head read with devPolicyRefusal
+	attempt3PolicyFilesPassRequests = 99
 	attempt3PolicyFileCount         = 11
-	attempt3WorstPassRequests       = 114
+	attempt3WorstPassRequests       = 113
 )
 
 // attempt3FourPolicyFiles is the k = 4 overlay a reviewer probed.

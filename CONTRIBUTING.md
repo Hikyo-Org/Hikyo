@@ -361,8 +361,20 @@ separate `ci-feedback` job that dev admission requires. Dated exception to the
 four-minute deadline (2026-11-26, #1587): that job is slower, with its duration
 pending measurement, and the exact inputs select about 45% of dev merges (171 of
 382) and 58% of main merges (130 of 226) over the 60 days to 2026-11-26. The
-owner accepted these rates on 2026-11-26; follow-up #1608 narrows the fixtures
-to read fewer files, measured per fixture, and the trigger stays exact.
+owner accepted only these rates, on 2026-11-26. Later measurements are
+first-parent commit rates, in a different window (the one defined in
+`docs/development/ci.md`: first-parent commits from 2026-10-10 through 2026-12-09
+inclusive, merges and direct commits alike). The inputs now select 44.1% of
+first-parent dev commits (192 of 435) and 59.1% of first-parent main commits
+(152 of 257), after the derivation took in the directories, embedded files and
+`testdata` the selected Go tests read and every directory a derived script names,
+and dropped the corepack reads once `install-corepack.sh` became text-only (the same 44.1% and 59.1% before the directories, and 44.8%
+and 59.9% in between, while the corepack reads were still inputs; 36% and 53%
+before the data reads; 34% and 48% before every workflow became an input; main's
+own list measures 50.3% and 62.3% the same way). These later figures are
+measurements, not acceptances, and the main rate is above the accepted 58%. #1608
+narrowed the fixtures to read fewer files, measured per fixture in
+`docs/development/ci.md`, and the trigger stays exact.
 This feedback does not authorize merge or replace any full-suite coverage.
 
 When a feature is ready, merge its reviewed PR into dev after

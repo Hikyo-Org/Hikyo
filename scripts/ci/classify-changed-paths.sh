@@ -60,8 +60,8 @@ else
 		# it here in addition.
 		case "$path" in
 		api/openapi.yaml | api/parity.yaml | docs/release/measurements/derate.json | docs/operations/security-maintenance.md | \
-			desktop/build/darwin/Info.plist | desktop/build/darwin/entitlements.plist | web/e2e/fixtures/instance.ts | web/e2e/fixtures/mail.ts | \
-			api/testdata/freeze/delete-deprecated-endpoint-fails/base.yaml | api/testdata/freeze/delete-deprecated-endpoint-fails/revised.yaml)
+			desktop/build/darwin/Info.plist | desktop/build/darwin/entitlements.plist | web/e2e/fixtures/instance.ts | web/e2e/fixtures/mail.ts | web/e2e/flows/* | \
+			api/testdata/freeze/delete-deprecated-endpoint-fails/* | chart/hikyo/* | install/gitops/* | release/trust/*)
 			select_class supply-chain-data
 			;;
 		esac
