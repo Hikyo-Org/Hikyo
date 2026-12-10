@@ -367,8 +367,8 @@ first-parent commit rates, in a different window (the one defined in
 inclusive, merges and direct commits alike). The inputs now select 44.1% of
 first-parent dev commits (192 of 435) and 59.1% of first-parent main commits
 (152 of 257), after the derivation took in the directories, embedded files and
-`testdata` the selected Go tests read, the corepack reads and every directory a
-derived script names (the same 44.1% and 59.1% before the directories, and 44.8%
+`testdata` the selected Go tests read and every directory a derived script names,
+and dropped the corepack reads once `install-corepack.sh` became text-only (the same 44.1% and 59.1% before the directories, and 44.8%
 and 59.9% in between, while the corepack reads were still inputs; 36% and 53%
 before the data reads; 34% and 48% before every workflow became an input; main's
 own list measures 50.3% and 62.3% the same way). These later figures are

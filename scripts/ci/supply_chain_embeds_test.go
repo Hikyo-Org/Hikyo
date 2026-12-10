@@ -104,14 +104,20 @@ func supplyChainAddImportedEmbeds(t *testing.T, root string, r supplyChainRepo, 
 	if err != nil {
 		t.Fatal(err)
 	}
+	supplyChainSplitEmbeds(embeds, tested, d)
+}
+
+// supplyChainSplitEmbeds lists the embeds of tested packages as inputs and records those of
+// compiled-only packages as importedEmbeds.
+func supplyChainSplitEmbeds(embeds map[string]string, tested []string, d *supplyChainDerivation) {
 	d.importedEmbeds = map[string]string{}
 	for p, dir := range embeds {
-		if _, ok := d.inputs[p]; ok {
-			continue
-		}
 		if slices.Contains(tested, dir) {
-			d.inputs[p] = "go:embed of " + dir + ", which the job tests"
+			if _, ok := d.inputs[p]; !ok {
+				d.inputs[p] = "go:embed of " + dir + ", which the job tests"
+			}
 		} else {
+			// Also an input when a fixture reads it: it still needs the Go test routing.
 			d.importedEmbeds[p] = dir
 		}
 	}

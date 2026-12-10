@@ -234,6 +234,8 @@ func TestSupplyChainClassifierSendsImportedEmbedsToTest(t *testing.T) {
 	}
 }
 
+func supplyChainIsData(f string) bool { return !isCode(f) && path.Ext(f) != ".go" }
+
 // Every directory input that holds data has a sample the classifier guard probes.
 func TestSupplyChainDataDirectoriesHaveASample(t *testing.T) {
 	_, repo, _, derived := supplyChainDerived(t)
@@ -243,10 +245,10 @@ func TestSupplyChainDataDirectoriesHaveASample(t *testing.T) {
 		}
 		data := false
 		for _, f := range supplyChainFilesOf(repo, p) {
-			data = data || (!isCode(f) && path.Ext(f) != ".go")
+			data = data || supplyChainIsData(f)
 		}
 		sample := supplyChainConsumedData[p]
-		if _, tracked := repo.files[sample]; data && (!tracked || !strings.HasPrefix(sample, p+"/") || isCode(sample)) {
+		if _, tracked := repo.files[sample]; data && (!tracked || !strings.HasPrefix(sample, p+"/") || !supplyChainIsData(sample)) {
 			t.Errorf("supplyChainConsumedData[%q] = %q: name a tracked data file the job reads under it", p, sample)
 		}
 	}
@@ -286,5 +288,41 @@ func TestSupplyChainDataHelpersMustNotRunArguments(t *testing.T) {
 		if len(supplyChainDataHelperErrors(mutated)) == 0 {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// Every checker call on a line is checked, not only the first.
+func TestSupplyChainParityGuardChecksEveryCallOnALine(t *testing.T) {
+	if _, bad := supplyChainParityCallErrors([]string{`"$checker" "$work/a.yaml"; "$checker" "" || :`}); len(bad) != 1 {
+		t.Errorf("an empty second call on the line was accepted: %v", bad)
+	}
+}
+
+// A -run filter belongs to its own go test command; a second command on the line runs every test.
+func TestSupplyChainRunFilterStaysWithItsCommand(t *testing.T) {
+	if runs, err := supplyChainGoRuns(map[string]string{"s": "go test ./internal/app -run '^TestA$' && go test ./internal/app"}); err == nil {
+		t.Errorf("two go test commands on one filtered line were accepted: %v", runs)
+	}
+}
+
+// A directory pattern skips . and _ files unless it carries all:, as go:embed does.
+func TestSupplyChainEmbedDirectoryHonoursAll(t *testing.T) {
+	r := newSupplyChainRepo(map[string]string{"p/x.go": "", "p/data/visible.txt": "", "p/data/.hidden.txt": "", "p/data/sub/_skip.txt": ""})
+	for pattern, want := range map[string]int{"data": 1, "all:data": 3, "data/.hidden.txt": 1, "data/*": 2} {
+		if got := r.goEmbedFiles("p", pattern); len(got) != want {
+			t.Errorf("//go:embed %s: got %v, want %d files", pattern, got, want)
+		}
+	}
+}
+
+// A file both read by a fixture and embedded by a compiled-only package keeps both roles.
+func TestSupplyChainImportedEmbedKeepsRoutingWhenAlsoAnInput(t *testing.T) {
+	d := supplyChainDerivation{inputs: map[string]string{"internal/buildcompat/development.json": "read by a fixture"}}
+	supplyChainSplitEmbeds(map[string]string{"internal/buildcompat/development.json": "internal/buildcompat", "scripts/ci/x.json": "scripts/ci"}, []string{"scripts/ci"}, &d)
+	if d.importedEmbeds["internal/buildcompat/development.json"] != "internal/buildcompat" || d.inputs["internal/buildcompat/development.json"] != "read by a fixture" {
+		t.Errorf("imported embed lost a role: inputs %v imported %v", d.inputs, d.importedEmbeds)
+	}
+	if d.inputs["scripts/ci/x.json"] == "" || d.importedEmbeds["scripts/ci/x.json"] != "" {
+		t.Errorf("a tested package's embed is not an input only: inputs %v imported %v", d.inputs, d.importedEmbeds)
 	}
 }

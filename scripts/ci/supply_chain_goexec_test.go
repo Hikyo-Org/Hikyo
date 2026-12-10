@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -315,11 +316,14 @@ func goEmbedPatterns(args string) (out []string, err error) {
 // goEmbedFiles returns the tracked non-Go files a pattern of a file in dir embeds: those it names
 // or globs, and every file under a directory it names or globs.
 func (r supplyChainRepo) goEmbedFiles(dir, pattern string) (out []string) {
+	pattern, all := strings.CutPrefix(pattern, "all:")
 	p := path.Join(dir, pattern)
 	for f := range r.files {
 		for q := f; q != dir && q != "."; q = path.Dir(q) {
 			if ok, _ := path.Match(p, q); ok || q == p {
-				if path.Ext(f) != ".go" {
+				// Under a matched directory go:embed skips . and _ names, unless the pattern has all:.
+				hidden := slices.ContainsFunc(strings.Split(strings.TrimPrefix(f, q+"/"), "/"), func(e string) bool { return strings.HasPrefix(e, ".") || strings.HasPrefix(e, "_") })
+				if path.Ext(f) != ".go" && (all || q == f || !hidden) {
 					out = append(out, f)
 				}
 				break
@@ -361,7 +365,7 @@ func parseGoPackage(r supplyChainRepo, dir string) (*goPackage, error) {
 						return nil, fmt.Errorf("%s: //go:embed %s: %w", f, rest, err)
 					}
 					for _, pattern := range patterns {
-						pkg.embeds = append(pkg.embeds, goEmbed{f, strings.TrimPrefix(pattern, "all:")})
+						pkg.embeds = append(pkg.embeds, goEmbed{f, pattern})
 					}
 				}
 			}
@@ -805,6 +809,8 @@ func supplyChainGoRuns(runs map[string]string) (map[string]*regexp.Regexp, error
 			// go test applies the last -run, so two on a line cannot be told apart statically.
 			if ms := supplyChainRunFlag.FindAllStringSubmatchIndex(line, -1); len(ms) > 1 {
 				return nil, fmt.Errorf("step %q: go test line has %d -run flags; use one", step, len(ms))
+			} else if len(ms) == 1 && strings.Count(line, "go test") > 1 {
+				return nil, fmt.Errorf("step %q: a -run line holds more than one go test command; put each on its own line", step)
 			} else if len(ms) == 1 {
 				m := supplyChainRunFlag.FindStringSubmatch(line)
 				filter = m[1] + m[2] + m[3]

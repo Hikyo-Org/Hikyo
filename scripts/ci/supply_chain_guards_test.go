@@ -191,11 +191,14 @@ var supplyChainCheckerRef = regexp.MustCompile(`"?\$(?:checker\b|\{checker\})"?`
 // binding of it non-empty needs a shell parser.
 func supplyChainParityCallErrors(lines []string) (calls int, bad []string) {
 	for _, l := range lines {
-		if loc := supplyChainCheckerRef.FindStringIndex(l); loc != nil && !strings.HasPrefix(strings.TrimSpace(l), "checker=") {
+		if strings.HasPrefix(strings.TrimSpace(l), "checker=") {
+			continue
+		}
+		for _, loc := range supplyChainCheckerRef.FindAllStringIndex(l, -1) {
 			calls++
-			m := supplyChainQuotedArg.FindStringSubmatch(l[loc[1]:])
-			if m == nil || !supplyChainHasLiteralPath(m[1]) {
+			if m := supplyChainQuotedArg.FindStringSubmatch(l[loc[1]:]); m == nil || !supplyChainHasLiteralPath(m[1]) {
 				bad = append(bad, strings.TrimSpace(l))
+				break
 			}
 		}
 	}

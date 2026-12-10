@@ -55,7 +55,7 @@ hand once it lands: `dev-close-issues.yml` runs on `pull_request_target`, which 
   `//go:embed` patterns, package `testdata/`, const paths, helpers of any depth, methods,
   `Sprintf` formats, `ioutil` and `template.ParseFiles`, and an unresolved path in a read
   must be declared (`supplyChainGoUnresolved`); `install-corepack.sh` is no longer a
-  text-only exemption; `verify-docs.sh` mentions are checked in every derived input.
+  text-only exemption (superseded: the fail-closed follow-up below makes it text-only again); `verify-docs.sh` mentions are checked in every derived input.
 - Trigger rates, one window (first-parent commits 2026-10-10 through 2026-12-09 inclusive, dev 435,
   main 257, defined in `docs/development/ci.md`): 42% / 53% on the #1744 list, 34% /
   48% after #1608, 36% (157) / 53% (137) with every workflow derived, and 44% (192) /
@@ -99,6 +99,10 @@ hand once it lands: `dev-close-issues.yml` runs on `pull_request_target`, which 
   as `function expect_plan {` is seen. CodeRabbit then showed an unindented conditional
   assignment after `: "${x:=}"` still passed, so a parity argument must now carry a literal path
   part itself (`"$work/parity.yaml"`); variables are no longer followed.
+  CodeRabbit's second round on `ef4b5310d`: eight fixed (every checker call on a line, one
+  `go test` per `-run` line, `all:` embed directories, imported embeds that are also inputs keep
+  the Go routing, a Go file cannot be a data sample, and three doc wordings); five in code the
+  round did not change are #1761.
 
 ## Not done
 
