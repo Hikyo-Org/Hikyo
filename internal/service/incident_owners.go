@@ -175,6 +175,16 @@ func confirm(done bool) IncidentOwnerResult {
 // state, so nothing is deleted and no grant is removed.
 func (o *incidentOwners) accountContain(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
 	return o.inTx(ctx, actor, item, domain.ObjectKindAccount, func(ctx context.Context, w ownerRun) (IncidentOwnerResult, error) {
+		// The item is read again in the containment's own transaction: a concurrent
+		// resume can have finished it while this one waited, and the principal can
+		// have been released since, so a stale copy must not contain it again.
+		cur, err := w.az.IncidentItemByID(ctx, w.inc.ID, item.ID)
+		if err != nil {
+			return OwnerUnconfirmed, err
+		}
+		if !cur.Outcome.Open() || cur.RowVersion != item.RowVersion {
+			return OwnerUnconfirmed, nil
+		}
 		return o.s.containAccount(ctx, w, domain.PrincipalID(item.ObjectID))
 	})
 }

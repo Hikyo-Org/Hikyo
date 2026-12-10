@@ -36,11 +36,11 @@ const (
 	// maxScanPages bounds how many pages a filtered scan reads.
 	maxScanPages = 20
 	// maxLookups bounds the per-row follow-up reads one enumeration makes inside
-	// its authorizing transaction (a selection, containment, grant and footprint
-	// read per member, a credential read per service account, a read per page of
-	// a member's rotations, and an account check per member the rotation listing
-	// did not reach). When it is spent the source stops and records an
-	// enumeration_truncated item.
+	// its authorizing transaction (a selection, containment, grant, footprint,
+	// account and linked-identity read per member, a credential read per service
+	// account, a read per page of a member's rotations, and an account check per
+	// member the rotation listing did not reach). When it is spent the source
+	// stops and records an enumeration_truncated item.
 	maxLookups = 4000
 )
 
@@ -499,6 +499,24 @@ func (s *Incidents) memberCanContain(ctx context.Context, az *authz.TxAuthorizer
 	return c.holds(ctx, az, caller, authz.OpIncidentInstance, domain.Scope{})
 }
 
+// addMemberIdentities lists one member's linked identities while the org's identity
+// rows stay under the source cap. A member whose identities no longer fit gets one
+// truncation row keyed to that member, so release stays decidable per member:
+// attesting it covers that member's unlisted identities and holds no other member.
+// It returns the running count of identity rows.
+func (c *collector) addMemberIdentities(p domain.PrincipalID, identities []authz.ExternalIdentity, used int, scope domain.Scope) int {
+	if used+len(identities) > maxSourceItems {
+		if len(identities) > 0 {
+			c.truncated(domain.OwnerExternalIdentity, string(p), scope)
+		}
+		return used
+	}
+	for _, x := range identities {
+		c.noRevokeOwner(domain.OwnerExternalIdentity, domain.ObjectKindExternalIdentity, x.ID, scope)
+	}
+	return used + len(identities)
+}
+
 // tailCheckLookups is what one isAccount check of the truncation tail costs: one
 // read of the selection (selectedAccount).
 const tailCheckLookups = 1
@@ -625,13 +643,13 @@ func (s *Incidents) collectOrg(ctx context.Context, r store.Repos, az *authz.TxA
 	if err != nil {
 		return err
 	}
-	members, reached, listed := map[domain.PrincipalID]bool{}, map[domain.PrincipalID]bool{}, 0
+	members, reached, listed, idItems := map[domain.PrincipalID]bool{}, map[domain.PrincipalID]bool{}, 0, 0
 	for i, p := range candidates {
 		if members[p] {
 			continue
 		}
 		members[p] = true
-		if listed >= maxSourceItems || !c.spend(4) {
+		if listed >= maxSourceItems || !c.spend(6) {
 			c.truncated(domain.OwnerAccountContain, a.scopeID, scope)
 			// The unreached members are named by the listing's own selection.
 			isAccount := func(p domain.PrincipalID) (bool, error) { return selectedAccount(ctx, az, p) }
@@ -662,6 +680,19 @@ func (s *Incidents) collectOrg(ctx context.Context, r store.Repos, az *authz.TxA
 			}
 			listed++
 			c.add(domain.OwnerAccountContain, domain.ObjectKindAccount, string(p), scope, ok)
+			// A member's linked identities are listed too, as account scope lists them:
+			// release waits on their attestation whichever incident contains the member.
+			// An already contained account resolves to no account, so its identities
+			// were listed by the incident that contained it.
+			account, err := az.AccountByPrincipal(ctx, p)
+			if err != nil {
+				return err
+			}
+			identities, err := az.ExternalIdentitiesForAccount(ctx, account.ID)
+			if err != nil {
+				return err
+			}
+			idItems = c.addMemberIdentities(p, identities, idItems, scope)
 		}
 		// Org scope inherits through the accounts it selects (#1471, option B).
 		if err := rotations.page(ctx, a, p, c); err != nil {

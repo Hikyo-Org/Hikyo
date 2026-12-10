@@ -1173,6 +1173,13 @@ export type IncidentItem = {
      */
     attestable: boolean;
     /**
+     * On an account containment item, true while this incident still holds the
+     * account, read live when the page is built. A release ends it while the
+     * item stays `done`. Absent for other items.
+     *
+     */
+    held?: boolean;
+    /**
      * A rotation item's own state, read live when the page is built and never
      * stored: `active`, `paused`, `halted`, `disabled`, or `gone` when the
      * rotation no longer exists. Absent for other kinds and for a rotation the
@@ -1202,6 +1209,17 @@ export type IncidentResumeRequest = {
      * The open items you listed and confirmed: the lowercase hex SHA-256 of their ids sorted bytewise and joined by a newline. The call is a 409, and spends no proof, when the incident's open items are not exactly this set. It runs only the items of the set it checked.
      */
     items_digest: string;
+};
+
+export type IncidentReleaseRequest = {
+    /**
+     * The contained principal to release (its `usr_` id).
+     */
+    principal: string;
+    /**
+     * Your TOTP code, or your password if you have no confirmed factor. A one-time code is spent by this call; a password is checked fresh on each call.
+     */
+    proof: string;
 };
 
 /**
@@ -19579,6 +19597,75 @@ export type CloseIncidentResponses = {
 };
 
 export type CloseIncidentResponse = CloseIncidentResponses[keyof CloseIncidentResponses];
+
+export type ReleaseIncidentPrincipalData = {
+    body: IncidentReleaseRequest;
+    path: {
+        /**
+         * The incident id.
+         */
+        incident: Id;
+    };
+    query?: never;
+    url: '/api/v1/incidents/{incident}/release';
+};
+
+export type ReleaseIncidentPrincipalErrors = {
+    /**
+     * The request does not satisfy this document. Decided before any tenant
+     * resolution, so `detail` leaks nothing about tenancy; it is the only
+     * error response permitted to carry one.
+     *
+     */
+    400: Error;
+    /**
+     * No usable authentication artifact was presented. Uniform: absent,
+     * malformed, unknown, expired, revoked and epoch-superseded artifacts
+     * are indistinguishable.
+     *
+     */
+    401: Error;
+    /**
+     * The addressed object does not exist **or** the principal may not reach
+     * it: indistinguishable by design, byte-identical in status and body.
+     *
+     */
+    404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
+    /**
+     * The instance-wide admission budget or a per-source limit is
+     * exhausted. Uniform on every path, with no unbounded work performed.
+     *
+     */
+    429: Error;
+    /**
+     * An unexpected server fault. The cause is logged, never returned.
+     */
+    500: Error;
+    /**
+     * The owner is temporarily unable to serve this operation while configuration converges.
+     */
+    503: Error;
+};
+
+export type ReleaseIncidentPrincipalError = ReleaseIncidentPrincipalErrors[keyof ReleaseIncidentPrincipalErrors];
+
+export type ReleaseIncidentPrincipalResponses = {
+    /**
+     * The principal is released.
+     */
+    204: void;
+};
+
+export type ReleaseIncidentPrincipalResponse = ReleaseIncidentPrincipalResponses[keyof ReleaseIncidentPrincipalResponses];
 
 export type EnrolPasskeyStartData = {
     body: WebauthnEnrolStartRequest;

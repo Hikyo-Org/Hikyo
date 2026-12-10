@@ -75,7 +75,23 @@ func (w *incidentWorld) callOwnerErr(t *testing.T, actor domain.PrincipalID, inc
 	if fn == nil {
 		t.Fatalf("no owner registered for %s", owner)
 	}
-	return fn(t.Context(), w.as(actor), authz.IncidentItem{IncidentID: incident, OwnerFunction: owner, ObjectKind: kind, ObjectID: id, Scope: scope})
+	return fn(t.Context(), w.as(actor), w.ledgerItem(t, incident, owner, kind, id, scope))
+}
+
+// ledgerItem is the item an owner is handed: the incident's own ledger row for the
+// object when it has one (the account owner re-reads its row), else a bare item.
+func (w *incidentWorld) ledgerItem(t *testing.T, incident, owner, kind, id, scope string) authz.IncidentItem {
+	t.Helper()
+	item := authz.IncidentItem{IncidentID: incident, OwnerFunction: owner, ObjectKind: kind, ObjectID: id, Scope: scope}
+	where := ` FROM incident_items WHERE incident_id='` + incident + `' AND owner_function='` + owner + `' AND object_kind='` + kind + `' AND object_id='` + id + `'`
+	if queryInt(t, w.db, `SELECT COUNT(*)`+where) == 1 {
+		item.ID = queryString(t, w.db, `SELECT id`+where)
+		item.RowVersion = queryInt(t, w.db, `SELECT row_version`+where)
+		if item.Scope == "" {
+			item.Scope = queryString(t, w.db, `SELECT scope`+where)
+		}
+	}
+	return item
 }
 
 func (w *incidentWorld) openOrg(t *testing.T, actor domain.PrincipalID) string {

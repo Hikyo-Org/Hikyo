@@ -119,6 +119,26 @@ a conflict; have its owner resolve it or resume it. The account an incident was
 opened on cannot attest that incident's items. With `-o json`, `attest` prints
 `{"incident": …, "item": …, "outcome": "attested"}`.
 
+## Release
+
+```sh
+hikyo incident release INCIDENT PRINCIPAL --yes
+```
+
+Release ends the containment of one account the incident contained. It needs
+the same authenticator code (or password) as resume, spent once, and the release
+condition: for an account with a password, a credential establishment
+completed while this incident holds the account in its current containment, and
+an attested item for each linked identity. An establishment from an earlier
+containment, or from while another incident held the account, does not count:
+after a handover, run a new reset and establishment while the receiving incident
+holds it. Without `--yes` it stops. The server answers an unknown incident with not
+found before it verifies any proof (the CLI still asks for the code first); with a valid proof, an unknown account and an account the
+incident did not contain answer the same not found. Release restores no session, grant or
+delegation: the person signs in again. The web **Incidents** page has the same
+action. With `-o json` it prints
+`{"incident": …, "principal": …, "released": true}`.
+
 ## Close
 
 ```sh
@@ -126,7 +146,12 @@ hikyo incident close INCIDENT [--with-residuals]
 ```
 
 An incident with open items closes only with `--with-residuals`, which records
-the items still open as residuals.
+the items still open as residuals. Closing is refused while the incident still
+holds a contained account: release it first. When another open incident also
+recorded that account as contained, closing hands the account to that incident,
+still contained, and succeeds; the receiving incident then confirms the
+containment, attests the linked identities and, for a password account, sees a
+new reset and establishment through before it releases.
 
 ## Audit
 

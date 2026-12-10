@@ -61,6 +61,7 @@ func wireIncidentItem(v service.IncidentItemView) apigen.IncidentItem {
 		Id: v.ID, OwnerFunction: v.OwnerFunction, ObjectKind: v.ObjectKind, ObjectId: v.ObjectID,
 		Outcome: apigen.IncidentItemOutcome(v.Outcome), Refused: v.Refused, Attestable: v.Attestable,
 		Reason: optStr(string(v.Reason)), ObjectState: optStr(v.ObjectState),
+		Held:      optBool(v.Held),
 		UpdatedAt: v.UpdatedAt,
 	}
 	if v.AttestedBy != "" {
@@ -151,6 +152,16 @@ func (a *API) ResumeIncident(ctx context.Context, req apigen.ResumeIncidentReque
 		Examined: clamp32(int64(r.Examined)), Confirmed: clamp32(int64(r.Confirmed)), Unconfirmed: clamp32(int64(r.Unconfirmed)),
 		Failed: clamp32(int64(r.Failed)), Blocked: clamp32(int64(r.Blocked)), Stale: clamp32(int64(r.Stale)), Skipped: clamp32(int64(r.Skipped)),
 	}), nil
+}
+
+func (a *API) ReleaseIncidentPrincipal(ctx context.Context, req apigen.ReleaseIncidentPrincipalRequestObject) (apigen.ReleaseIncidentPrincipalResponseObject, error) {
+	if req.Body == nil {
+		return nil, domain.ErrInvalid
+	}
+	if err := a.Incidents.ReleasePrincipal(ctx, service.Bearer(bearer(ctx)), string(req.Incident), domain.PrincipalID(req.Body.Principal), req.Body.Proof); err != nil {
+		return nil, err
+	}
+	return apigen.ReleaseIncidentPrincipal204Response{}, nil
 }
 
 func (a *API) AttestIncidentItem(ctx context.Context, req apigen.AttestIncidentItemRequestObject) (apigen.AttestIncidentItemResponseObject, error) {

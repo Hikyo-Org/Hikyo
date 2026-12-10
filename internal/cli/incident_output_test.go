@@ -40,3 +40,38 @@ func TestIncidentAttestHonoursJSONOutput(t *testing.T) {
 		t.Fatalf("attest table stdout = %q, want %q", stdout, want)
 	}
 }
+
+// release answers with no body too; under -o json it prints one parseable JSON
+// acknowledgement, and the table output keeps its sentence.
+func TestIncidentReleaseHonoursJSONOutput(t *testing.T) {
+	t.Parallel()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/incidents/inc_one/release" {
+			t.Errorf("request = %s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	proof := func(string) (string, error) { return "123456", nil }
+	ios, stdout, stderr := definitionsTestIO(t, handler)
+	ios.ReadPassword = proof
+	if code := cli.Run(t.Context(), ios, []string{"incident", "release", "inc_one", "prn_a", "--yes", "--instance", "local", "-o", "json"}); code != cli.ExitOK {
+		t.Fatalf("release -o json exit=%d stderr=%s", code, stderr)
+	}
+	var ack struct {
+		Incident  string `json:"incident"`
+		Principal string `json:"principal"`
+		Released  bool   `json:"released"`
+	}
+	if err := jsonwire.Decode(bytes.NewReader(stdout.Bytes()), &ack); err != nil || ack.Incident != "inc_one" || ack.Principal != "prn_a" || !ack.Released {
+		t.Fatalf("release -o json stdout = %q (%v); want a JSON acknowledgement of prn_a released from inc_one", stdout, err)
+	}
+
+	ios, stdout, stderr = definitionsTestIO(t, handler)
+	ios.ReadPassword = proof
+	if code := cli.Run(t.Context(), ios, []string{"incident", "release", "inc_one", "prn_a", "--yes", "--instance", "local"}); code != cli.ExitOK {
+		t.Fatalf("release exit=%d stderr=%s", code, stderr)
+	}
+	if want := "released prn_a: it signs in again; no session, grant or delegation was restored\n"; stdout.String() != want {
+		t.Fatalf("release table stdout = %q, want %q", stdout, want)
+	}
+}

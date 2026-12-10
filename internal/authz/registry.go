@@ -2451,7 +2451,7 @@ var operationTable = map[Operation]opSpec{
 		formula:  Formula{{Cap: domain.CapCredentialReset, At: domain.LevelOrg}},
 		storeOps: map[StoreOp]bool{StoreDynamicLeaseExistsInInstance: true, StoreAdaptersTargetExistsInInstance: true},
 		events: []audit.EventType{
-			audit.EventIncidentOpened, audit.EventIncidentItemIntent, audit.EventIncidentItemOutcome, audit.EventIncidentClosed, audit.EventIncidentPrincipalContained,
+			audit.EventIncidentOpened, audit.EventIncidentItemIntent, audit.EventIncidentItemOutcome, audit.EventIncidentClosed, audit.EventIncidentPrincipalContained, audit.EventIncidentPrincipalReleased,
 		},
 	},
 	OpIncidentInstance: {
@@ -2461,7 +2461,7 @@ var operationTable = map[Operation]opSpec{
 		// resolves (owner decision B of the #1538 review).
 		storeOps: map[StoreOp]bool{StoreDynamicLeaseExistsInInstance: true, StoreAdaptersTargetExistsInInstance: true},
 		events: []audit.EventType{
-			audit.EventIncidentOpened, audit.EventIncidentItemIntent, audit.EventIncidentItemOutcome, audit.EventIncidentClosed, audit.EventIncidentPrincipalContained,
+			audit.EventIncidentOpened, audit.EventIncidentItemIntent, audit.EventIncidentItemOutcome, audit.EventIncidentClosed, audit.EventIncidentPrincipalContained, audit.EventIncidentPrincipalReleased,
 		},
 	},
 	// The project listing addresses the project and takes the org-level

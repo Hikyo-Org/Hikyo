@@ -28,7 +28,7 @@ func (w *incidentWorld) resumeOwner(t *testing.T, actor domain.PrincipalID, inci
 	t.Helper()
 	wire := audit.FromContext(t.Context())
 	wire.CorrelationID = incident
-	res, err := w.svc.Owners[owner](audit.WithContext(t.Context(), wire), w.as(actor), authz.IncidentItem{IncidentID: incident, OwnerFunction: owner, ObjectKind: kind, ObjectID: id, Scope: scope})
+	res, err := w.svc.Owners[owner](audit.WithContext(t.Context(), wire), w.as(actor), w.ledgerItem(t, incident, owner, kind, id, scope))
 	if err != nil {
 		t.Fatalf("%s on %s: %v", owner, id, err)
 	}
@@ -537,6 +537,7 @@ func TestIncidentOrgOwnersLeaveARestrictedMemberUntouched(t *testing.T) {
 func TestIncidentOrgClosesWithARestrictedMembersItemsAsResiduals(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		r := newRotationIncident(t, db)
+		r.w.releasableTarget(t)
 		inc := r.w.openOrg(t, incResponder)
 		keys := []string{"account.contain|account|" + string(alice), r.key()}
 		items := r.w.itemMap(t, incResponder, inc)
@@ -559,6 +560,7 @@ func TestIncidentOrgClosesWithARestrictedMembersItemsAsResiduals(t *testing.T) {
 		if _, err := r.w.svc.Close(t.Context(), r.w.as(incResponder), inc, false); !errors.Is(err, service.ErrIncidentOpenItems) {
 			t.Errorf("a clean close with open items = %v, want it refused", err)
 		}
+		r.w.releaseTarget(t, incResponder, inc)
 		v, err := r.w.svc.Close(t.Context(), r.w.as(incResponder), inc, true)
 		if err != nil {
 			t.Fatalf("close with residuals: %v", err)
@@ -690,17 +692,10 @@ func TestIncidentOrgOpenSkipsAnAlreadyContainedMember(t *testing.T) {
 		w := newIncidentWorld(t, db)
 		w.realOwners()
 		seedContainMember(t, db, "usr_member", [2]string{"read", "'org_a'"})
-		first := w.openOrg(t, incResponder)
-		if res := w.resumeOwner(t, incResponder, first, domain.OwnerAccountContain, domain.ObjectKindAccount, "usr_member", "org_a"); res != service.OwnerConfirmed {
-			t.Fatalf("contain = %v, want confirmed", res)
-		}
-		if _, err := w.svc.Close(t.Context(), w.as(incResponder), first, true); err != nil {
-			t.Fatal(err)
-		}
+		// An account incident contains the member and stays open: it holds the member,
+		// and an incident holding a contained principal does not close (#1039 S5).
+		w.containMember(t, incResponder, "usr_member")
 		second := w.openOrg(t, incResponder)
-		if second == first {
-			t.Fatal("the second open returned the first incident")
-		}
 		items := w.itemMap(t, incResponder, second)
 		if got, listed := items["account.contain|account|usr_member"]; listed {
 			t.Errorf("the second org incident lists the contained member: %q", got)
@@ -711,11 +706,12 @@ func TestIncidentOrgOpenSkipsAnAlreadyContainedMember(t *testing.T) {
 	})
 }
 
-// Each org member costs exactly four lookups (selection, containment, grants and
-// footprint) and each listed member's rotation page one more. org_b's candidates
-// are its responder and bob, who have no account row, and two members with
-// accounts: a budget of 4*4+2 lists everything and one lookup less truncates.
-func TestIncidentOrgEnumerationChargesFourLookupsPerMember(t *testing.T) {
+// Each org member costs exactly six lookups (selection, containment, grants,
+// footprint, account and linked identities) and each listed member's rotation
+// page one more. org_b's candidates are its responder and bob, who have no
+// account row, and two members with accounts: a budget of 4*6+2 lists everything
+// and one lookup less truncates.
+func TestIncidentOrgEnumerationChargesSixLookupsPerMember(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		w := newIncidentWorld(t, db)
 		seedContainMember(t, db, "usr_b1", [2]string{"read", "'org_b'"})
@@ -732,7 +728,7 @@ func TestIncidentOrgEnumerationChargesFourLookupsPerMember(t *testing.T) {
 		for _, c := range []struct {
 			budget    int
 			truncated bool
-		}{{4*4 + 2, false}, {4*4 + 1, true}} {
+		}{{4*6 + 2, false}, {4*6 + 1, true}} {
 			w.svc.MaxLookups = c.budget
 			v, err := w.svc.Open(t.Context(), w.as(incOrgB), service.IncidentTarget{Kind: domain.IncidentScopeOrg, Scope: domain.Scope{Org: "org_b"}})
 			if err != nil {
@@ -752,8 +748,8 @@ func TestIncidentOrgEnumerationChargesFourLookupsPerMember(t *testing.T) {
 // The truncation tail names an unreached member by the listing's own selection: a
 // member already contained is named, since its rotations would have been listed,
 // and a principal that has an account row but is no human is not. org_b's
-// candidates run usr_b1, usr_b2, usr_bob, then its responder: a budget of 6 lists
-// usr_b1 (four lookups and one rotation page), leaves usr_b2 to the tail (one
+// candidates run usr_b1, usr_b2, usr_bob, then its responder: a budget of 8 lists
+// usr_b1 (six lookups and one rotation page), leaves usr_b2 to the tail (one
 // lookup), and covers the rest with one scope row.
 func TestIncidentOrgTruncationTailNamesOnlyWhatTheListingNames(t *testing.T) {
 	for _, c := range []struct {
@@ -772,7 +768,7 @@ func TestIncidentOrgTruncationTailNamesOnlyWhatTheListingNames(t *testing.T) {
 				if c.setup != "" {
 					execRaw(t, db, c.setup)
 				}
-				w.svc.MaxLookups = 6
+				w.svc.MaxLookups = 8
 				v, err := w.svc.Open(t.Context(), w.as(incOrgB), service.IncidentTarget{Kind: domain.IncidentScopeOrg, Scope: domain.Scope{Org: "org_b"}})
 				if err != nil {
 					t.Fatal(err)
@@ -833,7 +829,7 @@ func (c *callerCtx) record() {
 func (w *incidentWorld) confirmsUnderTheTransactionsContext(t *testing.T, incident, owner, kind, id, scope string) {
 	t.Helper()
 	ctx := &callerCtx{Context: t.Context(), direct: map[string]bool{}}
-	res, err := w.svc.Owners[owner](ctx, w.as(incResponder), authz.IncidentItem{IncidentID: incident, OwnerFunction: owner, ObjectKind: kind, ObjectID: id, Scope: scope})
+	res, err := w.svc.Owners[owner](ctx, w.as(incResponder), w.ledgerItem(t, incident, owner, kind, id, scope))
 	if err != nil || res != service.OwnerConfirmed {
 		t.Fatalf("%s = %v, %v, want confirmed", owner, res, err)
 	}

@@ -28,11 +28,29 @@ func (w *incidentWorld) containMember(t *testing.T, actor, p domain.PrincipalID)
 	if res := w.resumeOwner(t, actor, v.Incident.ID, domain.OwnerAccountContain, domain.ObjectKindAccount, string(p), "instance"); res != service.OwnerConfirmed {
 		t.Fatalf("contain %s = %v, want confirmed", p, res)
 	}
-	if _, err := w.svc.Close(t.Context(), w.as(actor), v.Incident.ID, true); err != nil {
-		t.Fatal(err)
-	}
+	// The account incident stays open: it holds the member, and an incident
+	// holding a contained principal does not close until it is released (#1039 S5).
 	if got := w.containmentState(t, p); got != "contained" {
 		t.Fatalf("%s is %q, want contained", p, got)
+	}
+}
+
+// releasableTarget gives the incident target a linked identity, so an incident
+// that contains it can attest that identity and release it before it closes: an
+// incident holding a contained principal does not close (#1039 S5).
+func (w *incidentWorld) releasableTarget(t *testing.T) {
+	t.Helper()
+	execRaw(t, w.db, `INSERT INTO external_identities (id,account_id,kind,issuer,subject,provider_id,credential_epoch,created_at) VALUES ('xid_rel','acc_itarget','oidc','https://idp.example.test','subject-rel','',`+acctEpoch(t, w.db)+`,`+ts+`)`)
+}
+
+// releaseTarget attests the target's linked identity and releases the target.
+func (w *incidentWorld) releaseTarget(t *testing.T, actor domain.PrincipalID, id string) {
+	t.Helper()
+	if err := w.svc.Attest(t.Context(), w.as(actor), id, w.itemIDByKey(t, actor, id, "external_identity.remove|external_identity|xid_rel")); err != nil {
+		t.Fatalf("attest the target's identity: %v", err)
+	}
+	if err := w.svc.ReleasePrincipal(t.Context(), w.as(actor), id, incTarget, ""); err != nil {
+		t.Fatalf("release before close: %v", err)
 	}
 }
 
@@ -369,6 +387,7 @@ func TestIncidentOrgWithAContainedMembersRotationCloses(t *testing.T) {
 				if listsOperator {
 					execRaw(t, db, `INSERT INTO accounts (id, principal_id, username, display_name, email, email_verified_at, created_at) VALUES ('acc_iresp', '`+string(incResponder)+`', 'it-resp', 'Responder', 'it-resp@example.test', `+ts+`, `+ts+`)`)
 				}
+				r.w.releasableTarget(t)
 				r.w.containMember(t, incResponder, alice)
 				id := r.w.openOrg(t, incResponder)
 				if _, listed := r.w.itemMap(t, incResponder, id)[own]; listed != listsOperator {
@@ -378,10 +397,11 @@ func TestIncidentOrgWithAContainedMembersRotationCloses(t *testing.T) {
 					t.Errorf("clean close before the resume = %v, want open items", err)
 				}
 				r.w.resume(t, incResponder, id)
+				r.w.releaseTarget(t, incResponder, id)
 				open := []string{}
 				items := r.w.itemMap(t, incResponder, id)
 				for k, v := range items {
-					if !strings.HasPrefix(v, "done/") && !strings.HasPrefix(v, "out_of_scope/") {
+					if !strings.HasPrefix(v, "done/") && !strings.HasPrefix(v, "out_of_scope/") && !strings.HasPrefix(v, "attested/") {
 						open = append(open, k)
 					}
 				}
@@ -423,12 +443,14 @@ func TestIncidentCleanCloseRefusedWhenOnlyABlockedItemIsOpen(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		r := newRotationIncident(t, db)
 		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_m1','`+string(alice)+`','read','org_b',`+ts+`)`)
+		r.w.releasableTarget(t)
 		id := r.w.openOrg(t, incResponder)
 		r.w.resume(t, incResponder, id)
+		r.w.releaseTarget(t, incResponder, id)
 		contain := "account.contain|account|" + string(alice)
 		open := []string{}
 		for k, v := range r.w.itemMap(t, incResponder, id) {
-			if !strings.HasPrefix(v, "done/") && !strings.HasPrefix(v, "out_of_scope/") {
+			if !strings.HasPrefix(v, "done/") && !strings.HasPrefix(v, "out_of_scope/") && !strings.HasPrefix(v, "attested/") {
 				open = append(open, k+" "+v)
 			}
 		}

@@ -937,6 +937,7 @@ export const zIncidentItem = z.object({
     reason: z.string().optional(),
     refused: z.boolean(),
     attestable: z.boolean(),
+    held: z.boolean().optional(),
     object_state: z.string().optional(),
     attested_by: zId.optional(),
     attested_at: zTimestamp.optional(),
@@ -951,6 +952,11 @@ export const zIncidentItemList = z.object({
 export const zIncidentResumeRequest = z.object({
     proof: z.string().max(65536),
     items_digest: z.string().regex(/^[0-9a-f]{64}$/)
+});
+
+export const zIncidentReleaseRequest = z.object({
+    principal: z.string().max(256),
+    proof: z.string().max(65536)
 });
 
 /**
@@ -7752,6 +7758,17 @@ export const zCloseIncidentPath = z.object({
  * The closed incident.
  */
 export const zCloseIncidentResponse = zIncident;
+
+export const zReleaseIncidentPrincipalBody = zIncidentReleaseRequest;
+
+export const zReleaseIncidentPrincipalPath = z.object({
+    incident: zId
+});
+
+/**
+ * The principal is released.
+ */
+export const zReleaseIncidentPrincipalResponse = z.void();
 
 export const zEnrolPasskeyStartBody = zWebauthnEnrolStartRequest;
 

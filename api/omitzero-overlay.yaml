@@ -244,7 +244,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['IncidentItem']['properties']['reason','object_state','attested_by','attested_at']
+  - target: $['components']['schemas']['IncidentItem']['properties']['reason','held','object_state','attested_by','attested_at']
     update:
       x-omitempty: false
       x-omitzero: true
