@@ -10,7 +10,8 @@ before=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-client-generated.XXXXXX")
 trap 'rm -rf "$before"' EXIT
 cp -R "$generated/." "$before/"
 pnpm --dir clients/ts run generate
-if ! true; then
+# -r also reports files present on only one side, so leftovers and deletions fail too.
+if ! diff -ru "$before" "$generated" >&2; then
 	printf 'check-client-generated: %s is stale against api/openapi.yaml; run pnpm --dir clients/ts run generate and commit the result\n' "$generated" >&2
 	exit 1
 fi
