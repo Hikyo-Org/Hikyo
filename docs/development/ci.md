@@ -1570,7 +1570,7 @@ are not an atomic GitHub authority transaction.
 
 Race weights come from all `race-timings-*` JSON artifacts of one ci-dev run
 whose race invocations all passed (its timings check may be red), named by `raceWeightsSource` in the planner
-(currently run 48033472786 on dev 04bba3db3, 18 shards). Regenerate them with
+(currently run 48476977709 on dev 1c6213077, 18 shards). Regenerate them with
 the planner itself, never by hand:
 
 ```sh
@@ -1583,7 +1583,9 @@ go run ./scripts/ci/analysis-shards-go race-weights --root . --timings "$timings
 It sums package elapsed across shards, takes the top-level targets of split
 suites above one second, quarters paused targets, keeps unobserved prior
 weights, and refuses a run with any failed or unfinished invocation, or unless
-it holds exactly `race-timings-0` through one below ci.yml's `race_count`. The planner
+it holds exactly `race-timings-0` through one below ci.yml's `race_count`, so
+regenerate before changing `race_count` (the 19th shard was added after
+regenerating from an 18-shard run). The planner
 still weighs targets missing from its tables at one second, so each race shard
 ends with a `Check race timings against planner weights` step that runs
 `check-race-timings` under `always()`. It fails when one invocation spends more
@@ -1591,8 +1593,8 @@ than 60 seconds beyond the one-second fallback in untimed targets, or in an
 untimed package, listing them with the
 regenerate command. The scheduler streams `go test -json` to the timings file as
 it runs, so a shard cancelled at its job timeout is checked too (#1746). With
-these weights, 18 shards schedule at most 1040 seconds on the Linux inventory,
-1680 seconds with the margin below. Complete target discovery and database serialization are unchanged.
+these weights, 19 shards schedule at most 928 seconds on main and 1053 seconds on
+dev, 1512 and 1699 seconds with the margin below. Complete target discovery and database serialization are unchanged.
 The planner prefers shards where each package's modelled `go test` invocation
 stays within a 600-second budget, half of the 20-minute `-timeout`, before it
 balances shard totals. The budget is a preference, not a guarantee: when no

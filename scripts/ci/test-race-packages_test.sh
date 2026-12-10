@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# A race shard exports its scheduler state; drop it so this fixture's runs
+# never write into the outer shard's timing artifact.
+while IFS= read -r name; do unset "$name"; done < <(compgen -e | grep -E '^(RACE_|RUNNER_|GITHUB_)' || true)
+unset TMPDIR
 root=$(git rev-parse --show-toplevel)
 runner="$root/scripts/ci/test-race-packages.sh"
 work=$(mktemp -d)
@@ -16,6 +20,8 @@ if [[ "$1" == list ]]; then
     ./internal/store) printf 'example/internal/store\n' ;;
     ./internal/store/upgrade) printf 'example/internal/store/upgrade\n' ;;
     ./internal/upgradegate) printf 'example/internal/upgradegate\n' ;;
+    ./internal/upgradecustody) printf 'example/internal/upgradecustody\n' ;;
+    ./scripts/ci) printf 'example/scripts/ci\n' ;;
     ./...) cat "$RACE_TEST_INVENTORY" ;;
     *) exit 90 ;;
   esac
@@ -87,7 +93,7 @@ service_line=$(printf 'example/internal/service\t%s' "$RACE_TEST_SERVICE_FILTER"
 store_line=$(printf 'example/internal/store\t%s' "$RACE_TEST_STORE_FILTER")
 inventory() {
   printf '%s\n' example/internal/service example/internal/app example/internal/isolation example/internal/store \
-    example/internal/store/upgrade example/internal/upgradegate example/cmd/hikyo example/cmd/tool >"$RACE_TEST_INVENTORY"
+    example/internal/store/upgrade example/internal/upgradegate example/internal/upgradecustody example/scripts/ci example/cmd/hikyo example/cmd/tool >"$RACE_TEST_INVENTORY"
 }
 inventory
 for scope in mixed app-only service-only filtered-only peers-only; do
