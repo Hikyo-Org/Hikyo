@@ -211,8 +211,11 @@ func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Printl
 			}
 			// Recalibrated weights move the real planner's race targets between
 			// shards, so it must cover the same targets and match every other
-			// output. Legacy and weight-pinned sources must match exactly.
-			if bytes.Equal(scenario.source, newSource) {
+			// output. Weight-pinned sources may move them too: split suites now
+			// scale by every weighted entry, so legacy weights for tests this
+			// tree no longer has change the shares by design (#1746). The legacy
+			// source itself must match exactly.
+			if bytes.Equal(scenario.source, newSource) || bytes.Equal(scenario.source, pinnedSource) {
 				if !reflect.DeepEqual(raceTargetUnion(t, actual["race_plan"]), raceTargetUnion(t, expected["race_plan"])) {
 					t.Fatal("legacy and bulk race plans cover different targets on the same candidate inventory")
 				}

@@ -125,11 +125,12 @@ func supplyChainSelects(entries []string, path string) bool {
 // run the supply-chain fixtures: any changed file listed in the base commit's
 // input list, the list, the selector or ci-feedback.yml themselves, or a change
 // to the steps of ci.yml's job. The caller applies it when the fixtures job was
-// skipped, whatever the PR's own selection job reported. It costs one contents
-// read of the base list, plus two of ci.yml when ci.yml is in the file list.
-func (q *queueController) supplyChainRefusal(ctx context.Context, p pull, files []pullFile) (string, error) {
+// skipped, whatever the PR's own selection job reported. It costs one fresh
+// contents read of the base list; with ci.yml in the file list, one more at the base (the head read is
+// shared through passReads with devPolicyRefusal).
+func (q *queueController) supplyChainRefusal(ctx context.Context, p pull, files []pullFile, reads *passReads) (string, error) {
 	base := p.admission().SHA
-	raw, err := q.contents(ctx, supplyChainListPath, base)
+	raw, err := reads.contents(ctx, supplyChainListPath, base)
 	if err != nil {
 		return "", err
 	}
@@ -157,11 +158,11 @@ func (q *queueController) supplyChainRefusal(ctx context.Context, p pull, files 
 	if !ciChanged {
 		return "", nil
 	}
-	before, err := q.contents(ctx, supplyChainWorkflowPath, base)
+	before, err := reads.contents(ctx, supplyChainWorkflowPath, base)
 	if err != nil {
 		return "", err
 	}
-	after, err := q.contents(ctx, supplyChainWorkflowPath, p.Head.SHA)
+	after, err := reads.contents(ctx, supplyChainWorkflowPath, p.Head.SHA)
 	if err != nil {
 		return "", err
 	}
@@ -169,4 +170,34 @@ func (q *queueController) supplyChainRefusal(ctx context.Context, p pull, files 
 		return refusal(supplyChainWorkflowPath + " supply-chain-checks"), nil
 	}
 	return "", nil
+}
+
+// passReads memoizes file contents for one policy pass, keyed by (path, revision), so devPolicyRefusal and
+// supplyChainRefusal read ci.yml at the head once. A revision names immutable bytes; the memo lives only as
+// long as the pass, so run lists and refs are always read fresh.
+type passReads struct {
+	q    *queueController
+	key  func(path, revision string) [2]string
+	seen map[[2]string][]byte
+}
+
+func (q *queueController) newPassReads() *passReads {
+	key := q.passKey
+	if key == nil {
+		key = func(path, revision string) [2]string { return [2]string{path, revision} }
+	}
+	return &passReads{q: q, key: key, seen: map[[2]string][]byte{}}
+}
+
+func (r *passReads) contents(ctx context.Context, path, revision string) ([]byte, error) {
+	key := r.key(path, revision)
+	if data, ok := r.seen[key]; ok {
+		return data, nil
+	}
+	data, err := r.q.contents(ctx, path, revision)
+	if err != nil {
+		return nil, err
+	}
+	r.seen[key] = data
+	return data, nil
 }

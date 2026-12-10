@@ -482,6 +482,7 @@ func (q *queueController) devPolicyRefusal(ctx context.Context, p pull, fixtures
 	refusal := func(path string) string {
 		return "CI and publisher definitions land through main first, then a backmerge: " + path
 	}
+	reads := q.newPassReads()
 	for _, file := range files {
 		if devPolicyPaths[file.Previous] {
 			return refusal(file.Previous), nil
@@ -492,11 +493,11 @@ func (q *queueController) devPolicyRefusal(ctx context.Context, p pull, fixtures
 		if file.Status == "removed" {
 			return refusal(file.Name), nil
 		}
-		trusted, err := q.contents(ctx, file.Name, mainRef.Object.SHA)
+		trusted, err := reads.contents(ctx, file.Name, mainRef.Object.SHA)
 		if err != nil {
 			return "", err
 		}
-		candidate, err := q.contents(ctx, file.Name, p.Head.SHA)
+		candidate, err := reads.contents(ctx, file.Name, p.Head.SHA)
 		if err != nil {
 			return "", err
 		}
@@ -505,7 +506,7 @@ func (q *queueController) devPolicyRefusal(ctx context.Context, p pull, fixtures
 		}
 	}
 	if fixturesSkipped {
-		return q.supplyChainRefusal(ctx, p, files)
+		return q.supplyChainRefusal(ctx, p, files, reads)
 	}
 	return "", nil
 }

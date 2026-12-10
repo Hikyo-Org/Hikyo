@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,6 +47,7 @@ func requireSupplyChainFeedbackJobs(raw []byte) error {
 				If       string            `yaml:"if"`
 				With     map[string]string `yaml:"with"`
 				Continue bool              `yaml:"continue-on-error"`
+				Timeout  int               `yaml:"timeout-minutes"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
 	}
@@ -93,9 +95,27 @@ func requireSupplyChainFeedbackJobs(raw []byte) error {
 	if drop := fixtures.Steps[len(fixtures.Steps)-2]; drop.If != "" || drop.Run != supplyChainDropTooling {
 		return fmt.Errorf("the fixtures job must remove the feedback-tools checkout before the replay")
 	}
+	// The replayed job fetches Cosign and Helm, so the fixtures job restores both read-only, bounded, before the replay.
+	pinnedRestores := []string{"Restore pinned Cosign", "Restore pinned Helm archive"}
+	for _, name := range pinnedRestores {
+		found := false
+		for i, step := range fixtures.Steps[:len(fixtures.Steps)-2] {
+			if step.Name == name {
+				found = true
+				if !strings.HasPrefix(step.Uses, "actions/cache/restore@") || step.Timeout != 1 || i == 0 {
+					return fmt.Errorf("%q must be a read-only cache restore with timeout-minutes: 1 after the checkout", name)
+				}
+			}
+		}
+		if !found {
+			return fmt.Errorf("the fixtures job must run %q before the replay", name)
+		}
+	}
+	// Only the pinned-tool restores may fail open: a restore timeout then falls back to the download
+	// fetch-pinned-tool.sh verifies. Every other step, cleanup and replay included, fails the job.
 	for _, step := range fixtures.Steps {
-		if step.Continue || strings.Contains(step.Uses, "cache/save") {
-			return fmt.Errorf("the fixtures job must fail closed and write no cache")
+		if step.Continue != slices.Contains(pinnedRestores, step.Name) || strings.Contains(step.Uses, "cache/save") {
+			return fmt.Errorf("step %q: only the pinned-tool restores set continue-on-error, and no step writes a cache", step.Name)
 		}
 	}
 	return nil
@@ -111,6 +131,15 @@ func TestFeedbackSupplyChainJobsAndMutations(t *testing.T) {
 	}
 	job := func(w map[string]any, key string) map[string]any {
 		return w["jobs"].(map[string]any)[key].(map[string]any)
+	}
+	fixtureStep := func(w map[string]any, name string) map[string]any {
+		for _, s := range job(w, supplyChainFixturesKey)["steps"].([]any) {
+			if step := s.(map[string]any); step["name"] == name {
+				return step
+			}
+		}
+		t.Fatalf("the fixtures job has no step %q", name)
+		return nil
 	}
 	for name, mutation := range map[string]func(map[string]any){
 		"selection loses the metadata guard": func(w map[string]any) { delete(job(w, supplyChainSelectKey), "if") },
@@ -136,6 +165,36 @@ func TestFeedbackSupplyChainJobsAndMutations(t *testing.T) {
 			steps[1].(map[string]any)["run"] = "set -eu\ntest \"$(git rev-parse HEAD^2)\" = \"$PR_HEAD\"\n./scripts/ci/select-supply-chain-fixtures.sh | tee -a \"$GITHUB_OUTPUT\""
 		},
 		"selection not bound to the PR head": func(w map[string]any) { job(w, supplyChainSelectKey)["env"] = map[string]any{"PR_HEAD": "x"} },
+		"fixtures lose the Cosign restore": func(w map[string]any) {
+			steps := job(w, supplyChainFixturesKey)["steps"].([]any)
+			for _, s := range steps {
+				if s.(map[string]any)["name"] == "Restore pinned Cosign" {
+					s.(map[string]any)["name"] = "Something else"
+				}
+			}
+		},
+		"Cosign restore fails the job again": func(w map[string]any) {
+			delete(fixtureStep(w, "Restore pinned Cosign"), "continue-on-error")
+		},
+		"Helm restore fails the job again": func(w map[string]any) {
+			delete(fixtureStep(w, "Restore pinned Helm archive"), "continue-on-error")
+		},
+		"module cache restore fails open": func(w map[string]any) {
+			fixtureStep(w, "Restore shared Go module cache")["continue-on-error"] = true
+		},
+		"tooling cleanup fails open": func(w map[string]any) {
+			fixtureStep(w, "Remove the tooling checkout before the replay")["continue-on-error"] = true
+		},
+		"replay fails open": func(w map[string]any) {
+			fixtureStep(w, "Replay the supply-chain-checks job steps")["continue-on-error"] = true
+		},
+		"Helm restore unbounded": func(w map[string]any) {
+			for _, s := range job(w, supplyChainFixturesKey)["steps"].([]any) {
+				if s.(map[string]any)["name"] == "Restore pinned Helm archive" {
+					s.(map[string]any)["timeout-minutes"] = 10
+				}
+			}
+		},
 		"replay replaced": func(w map[string]any) {
 			steps := job(w, supplyChainFixturesKey)["steps"].([]any)
 			steps[len(steps)-1].(map[string]any)["run"] = "true"
