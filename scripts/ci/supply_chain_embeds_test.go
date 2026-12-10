@@ -3,7 +3,8 @@ package ci_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -49,13 +50,13 @@ func supplyChainImportedEmbeds(root string, r supplyChainRepo, tested, built []s
 			}
 			return nil, fmt.Errorf("go list of the job's packages: %w", err)
 		}
-		for dec := json.NewDecoder(bytes.NewReader(data)); ; {
+		for dec := jsontext.NewDecoder(bytes.NewReader(data)); ; {
 			var pkg struct {
 				ImportPath, Dir                             string
 				EmbedFiles, TestEmbedFiles, XTestEmbedFiles []string
 				Module                                      *struct{ Main bool }
 			}
-			if err := dec.Decode(&pkg); errors.Is(err, io.EOF) {
+			if err := json.UnmarshalDecode(dec, &pkg); errors.Is(err, io.EOF) {
 				break
 			} else if err != nil {
 				return nil, fmt.Errorf("go list output: %w", err)
