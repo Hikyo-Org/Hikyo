@@ -132,7 +132,7 @@ type Federation struct {
 	Admission *admission.Limiter
 	Now       func() time.Time
 	// OnValidated runs between the pre-transaction validation and the caller's
-	// authorizing transaction. It exists for exactly one fixture: the window an
+	// authorizing transaction. It exists for tests only: the window an
 	// administrator's issuer update can land in is real but unobservable from
 	// outside, and a test that raced it with goroutines would be flaky rather
 	// than a proof. Nil in production, and nothing else may use it.
@@ -511,7 +511,7 @@ func (s *Federation) CreateBinding(ctx context.Context, actor Actor, scope domai
 		if err != nil {
 			return err
 		}
-		actorGrants, err := az.GrantRowsForPrincipal(ctx, caller.Principal)
+		actorGrants, err := az.CallerGrantRows(ctx, caller)
 		if err != nil {
 			return err
 		}
@@ -761,7 +761,7 @@ func (s *Federation) Authenticate(ctx context.Context, presented string) (Federa
 
 	fedIssuer := oidcfed.Issuer{
 		ID: issuer.ID, Issuer: issuer.Issuer, Type: issuer.Type, KeySource: issuer.KeySource, CABundlePEM: issuer.CABundlePEM,
-		RefusedAudiences: issuer.RefusedAudiences,
+		UpdatedAt: issuer.UpdatedAt, RefusedAudiences: issuer.RefusedAudiences,
 	}
 	claims, state, err := s.Cache.Verify(ctx, fedIssuer, presented, now)
 	// The JWKS observations are recorded whatever the outcome: a tolerated
@@ -828,18 +828,18 @@ func (s *Federation) Authenticate(ctx context.Context, presented string) (Federa
 	}, nil
 }
 
-// issuerPolicyMoved reports whether any POLICY-RELEVANT field of an issuer
-// configuration differs between the snapshot validation ran under and the row in
+// issuerPolicyMoved reports whether the issuer was edited, or any POLICY-RELEVANT
+// field differs between the snapshot validation ran under and the row in
 // the authorizing transaction.
 //
-// It compares fields rather than an `updated_at` timestamp, and the reason is
-// that a timestamp is a proxy: it moves on changes that do not matter and, at
-// coarse clock granularity, can fail to move on ones that do. Every field named
-// here changes what a token may be. `created_at`/`created_by` and the id are
-// deliberately absent — they cannot change for a given row, and a difference in
-// them means the row was replaced, which the id comparison catches.
+// It compares the fields as well as `updated_at`. The timestamp catches an edit
+// that was undone mid-flight, which leaves equal fields; the fields catch an edit
+// that a coarse clock failed to stamp. Every other field compared here changes
+// what a token may be. `created_at` and `created_by` are
+// deliberately absent: they cannot change for a given row, and the id comparison
+// catches a replaced row.
 func issuerPolicyMoved(before, current authz.FederationIssuer) bool {
-	if before.ID != current.ID || before.Issuer != current.Issuer ||
+	if before.ID != current.ID || before.Issuer != current.Issuer || !before.UpdatedAt.Equal(current.UpdatedAt) ||
 		before.Type != current.Type || before.CABundlePEM != current.CABundlePEM || !before.KeySource.Equal(current.KeySource) {
 		return true
 	}

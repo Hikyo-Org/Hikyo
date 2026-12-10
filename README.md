@@ -1,37 +1,207 @@
-<div align="center">
-  <a href="https://hikyo.app/">
-    <img src="./docs/site/public/favicon.svg" alt="Hikyo" width="128" />
-  </a>
+<a href="https://hikyo.app/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/readme/hero-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/readme/hero-light.svg">
+    <img alt="Hikyo. Secrets and configuration you can reason about. A fully open-source, self-hosted control plane for explicit values across development, staging, and production. Tags: self-hosted, one Go binary, SQLite or PostgreSQL, no /ee, ever." src="./docs/assets/readme/hero-light.svg" width="100%">
+  </picture>
+</a>
 
-  <h1>Hikyo</h1>
+<p align="center">
+  <a href="https://github.com/Hikyo-Org/Hikyo/releases/latest"><img alt="Latest stable release" src="https://img.shields.io/github/v/release/Hikyo-Org/Hikyo?label=stable&color=f2611f" /></a>
+  <a href="https://github.com/Hikyo-Org/Hikyo/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Hikyo-Org/Hikyo/actions/workflows/ci.yml/badge.svg?branch=main" /></a>
+  <a href="./LICENSE"><img alt="Mozilla Public License 2.0" src="https://img.shields.io/badge/license-MPL--2.0-3b82f6" /></a>
+  <a href="https://app.codspeed.io/Hikyo-Org/Hikyo?utm_source=badge"><img src="https://img.shields.io/endpoint?url=https://codspeed.io/badge.json" alt="CodSpeed"/></a>
+</p>
 
-  <p><strong>Secrets and configuration you can reason about.</strong></p>
+<p align="center">
+  <a href="https://hikyo.app/docs/installation/"><strong>Install</strong></a> ·
+  <a href="https://hikyo.app/docs/getting-started/">Get started</a> ·
+  <a href="https://hikyo.app/docs/">Documentation</a> ·
+  <a href="https://hikyo.app/docs/self-hosting/">Self-host</a> ·
+  <a href="https://hikyo.app/docs/cli-reference/">CLI</a> ·
+  <a href="./CONTRIBUTING.md">Contribute</a>
+</p>
 
-  <p>
-    A fully open-source, self-hosted control plane for explicit values across
-    development, staging, and production.
-  </p>
+<table>
+  <tr><th align="left">Model</th><td>Every environment records each value as <code>set</code> or <code>absent</code>; nothing is inherited</td></tr>
+  <tr><th align="left">Server</th><td>One Go binary with an embedded web UI, CLI and API</td></tr>
+  <tr><th align="left">Storage</th><td>SQLite or PostgreSQL, encrypted under your own root key</td></tr>
+  <tr><th align="left">Clients</th><td>Web UI, CLI, API, and a macOS <a href="https://hikyo.app/docs/desktop-app/">desktop app</a> (not published yet)</td></tr>
+  <tr><th align="left">Delivery</th><td><code>hikyo run</code>, Compose, Kubernetes operator, Forgejo, GitHub Actions, GitLab, Cloudflare, AWS Secrets Manager, Vault/OpenBao</td></tr>
+  <tr><th align="left">License</th><td><a href="./LICENSE">MPL-2.0</a>, with no enterprise edition</td></tr>
+</table>
 
-  <p>
-    <a href="https://hikyo.app/docs/"><strong>Documentation</strong></a> ·
-    <a href="https://hikyo.app/docs/getting-started/">Getting started</a> ·
-    <a href="https://hikyo.app/docs/self-hosting/">Self-hosting</a> ·
-    <a href="./CONTRIBUTING.md">Contributing</a> ·
-    <a href="./docs/security-testing.md">Security checks</a>
-  </p>
+**Contents:** [Why Hikyo](#why-hikyo) · [Quick start](#quick-start) ·
+[Run in production](#run-in-production) · [CLI](#cli-at-a-glance) ·
+[Fully open](#fully-open-one-product) · [Status](#implementation-status)
 
-  <p>
-    <a href="https://github.com/Hikyo-Org/Hikyo/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Hikyo-Org/Hikyo/actions/workflows/ci.yml/badge.svg?branch=main" /></a>
-    <a href="./LICENSE"><img alt="Mozilla Public License 2.0" src="https://img.shields.io/badge/license-MPL--2.0-3b82f6" /></a>
-    <a href="https://app.codspeed.io/Hikyo-Org/Hikyo?utm_source=badge"><img src="https://img.shields.io/endpoint?url=https://codspeed.io/badge.json" alt="CodSpeed"/></a>
-  </p>
-</div>
+## Why Hikyo
+
+<picture>
+  <source media="(prefers-color-scheme: dark) and (max-width: 700px)" srcset="./docs/assets/readme/matrix-compact-dark.svg">
+  <source media="(max-width: 700px)" srcset="./docs/assets/readme/matrix-compact-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/readme/matrix-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/readme/matrix-light.svg">
+  <img alt="The Hikyo environment matrix for a payments-api project, with development, staging and production columns. DATABASE_URL is a secret set in every environment. LOG_LEVEL is debug in development and info in production, with a draft changing staging to warn. SENTRY_DSN is absent in development and set in staging and production. The checkout feature flag is true in development and staging and absent in production. Absent is a value: development never borrows staging's DSN." src="./docs/assets/readme/matrix-light.svg" width="100%">
+</picture>
+
+1. **Explicit state.** Empty never means “inherited,” “unknown,” or “use a
+   default.” Production never silently borrows a development value.
+2. **Declarations before values.** Define config vs. secret, validation and
+   presence rules first. Edits are staged as drafts, validated, then published.
+3. **Deliberate secret disclosure.** Normal reads return metadata and presence.
+   Reveal and copy require reauthentication and create audit events.
+4. **One authorization chokepoint.** Humans, machine identities and local
+   break-glass use the same capability-and-scope decision.
+5. **Self-hosting is the product.** One binary, an embedded UI, your database
+   and your root key.
+
+## Quick start
+
+### Try a published release
+
+On macOS, install the latest stable release with Homebrew:
+
+```bash
+brew install --cask hikyo-org/tap/hikyo
+```
+
+Homebrew checks the download against the cask's SHA-256, not against Hikyo's
+signing root. On Linux and Windows, or when you need that guarantee, use the
+[stable downloads and verification](https://hikyo.app/docs/installation/#stable-downloads).
+
+Start a local evaluation server on macOS or Linux:
+
+```bash
+mkdir -m 700 .hikyo-runtime
+hikyo server --dev --cli-socket "$PWD/.hikyo-runtime/hikyo.sock"
+```
+
+In another terminal, from the same directory, create the first administrator.
+`hikyo account establish-credential` asks you to record trust in the local
+socket, then for the printed single-use authority and a new password of at least
+12 characters:
+
+```bash
+hikyo admin --dev create --username admin --output-file ./hikyo-admin-authority
+cat ./hikyo-admin-authority
+hikyo account establish-credential --instance http://localhost:8080 --as admin \
+  --socket "$PWD/.hikyo-runtime/hikyo.sock"
+rm ./hikyo-admin-authority
+```
+
+Sign in at <http://localhost:8080/login>, or log in from the CLI over the same-user socket:
+
+```bash
+hikyo login http://localhost:8080 --local --as admin \
+  --socket "$PWD/.hikyo-runtime/hikyo.sock"
+```
+
+Then continue with [Getting started](https://hikyo.app/docs/getting-started/) and
+[Your first project](https://hikyo.app/docs/first-project/).
+
+> [!NOTE]
+> `--dev` is loopback-only and creates `hikyo-dev.db` plus a permission-`0600`
+> root key in the current directory. WebAuthn needs a hostname origin, so use
+> `localhost`, not an IP.
+
+### Build from source
+
+Requires Go 1.27.4+, Node.js 26.12.1
+([`.nvmrc`](./.nvmrc)), Corepack 0.35.0 and pnpm 12.21.0.
+
+```bash
+git clone https://github.com/Hikyo-Org/Hikyo.git && cd Hikyo
+
+npm install --global --ignore-scripts corepack@0.35.0
+corepack enable
+corepack install --global pnpm@12.21.0
+pnpm --dir clients/ts install --frozen-lockfile
+pnpm --dir web install --frozen-lockfile
+pnpm --dir web build
+go build -tags ui -o ./bin/hikyo ./cmd/hikyo
+```
+
+Then run the evaluation commands above with `./bin/hikyo` in place of `hikyo`.
+
+> [!NOTE]
+> Without `-tags ui`, `go build` produces an API-only binary.
+
+## Run in production
+
+Outside `--dev`, provide a datastore, native TLS certificate, external origin
+and root key:
+
+```bash
+HIKYO_DB=sqlite:/var/lib/hikyo/hikyo.db \
+HIKYO_EXTERNAL_ORIGIN=https://hikyo.example.com \
+./hikyo server --listen 0.0.0.0:8443 \
+  --operational-listen 127.0.0.1:8081 \
+  --tls-cert-file /etc/hikyo/tls.crt \
+  --tls-key-file /etc/hikyo/tls.key \
+  --root-key-file /etc/hikyo/root.key
+```
+
+- `HIKYO_DB` accepts `sqlite:PATH` or a PostgreSQL DSN.
+- The TLS pair is imported once at startup; renew it through [managed configuration](https://hikyo.app/docs/managed-configuration/), not by replacing files.
+- Reverse-proxy mode needs exact trusted proxy CIDRs; never expose its plaintext listener.
+- `HIKYO_EXTERNAL_ORIGIN` must be an HTTPS hostname; IP-address origins are rejected.
+
+Read [Self-hosting](https://hikyo.app/docs/self-hosting/) and
+[Configuration](https://hikyo.app/docs/configuration/) before deploying.
+
+## CLI at a glance
+
+Against a hosted instance, no local server is needed:
+`hikyo login <instance-url> --tls-mode system-ca`.
+
+<details>
+<summary>Show common commands</summary>
+
+```bash
+# Operate the instance
+hikyo server [--dev] [--listen ADDR] [--cli-socket PATH] [--root-key-file PATH]
+hikyo migrate [--dev]
+hikyo admin [--dev] create --username admin
+hikyo backup [--dev] export --out <dir> --recipient <age-recipient>
+hikyo restore [--dev] run --from <archive> --identity-file <path>
+sudo hikyo upgrade [--target VERSION]
+hikyo update channel stable|nightly|off
+hikyo update check
+
+# Create a scoped environment
+hikyo login <instance-url> --tls-mode system-ca --local --as <user>
+hikyo org create --name <name>
+hikyo project create --name <name> --org <org-id>
+hikyo env create --name <name> --org <org-id> --project <project-id>
+hikyo context create <name> --instance <url> --org <id> --project <id> --env <id>
+
+# Declare and manage values
+hikyo key create --context <ctx> --name NAME --classification config|secret \
+  --declaration '{"rule":{"type":"string"}}'
+hikyo values set NAME --context <ctx> --value-file PATH
+hikyo values get NAME --context <ctx>
+hikyo values get NAME --context <ctx> --reveal --output-file PATH
+hikyo values list --context <ctx>
+hikyo values diff --context <ctx> --left development --right production
+hikyo values copy --context <ctx> --from staging --to production --keys NAME
+```
+
+</details>
 
 > [!IMPORTANT]
-> [The latest stable Hikyo release](https://github.com/Hikyo-Org/Hikyo/releases/latest) is published.
-> Use the [installation guide](https://hikyo.app/docs/installation/) for verified
-> downloads. Distribution status and remaining qualification are recorded under
-> [`CAP-PUBLIC-RELEASE`](./docs/status/README.md#cap-public-release).
+> Secret values never belong in command-line arguments: use `--value-file` or
+> `--stdin`. New HTTPS trust needs an explicit `--tls-mode system-ca` or
+> `--tls-mode spki`. Every command answers `--help`; see the
+> [CLI reference](https://hikyo.app/docs/cli-reference/).
+
+## Fully open. One product.
+
+Every capability required to run Hikyo in production is and will remain open
+source; there is no `/ee` directory and there will never be one.
+
+The enforceable commitment and amendment process live in
+[GOVERNANCE.md](./GOVERNANCE.md#fully-open-pledge).
 
 <!-- implementation-status:start -->
 ## Implementation status
@@ -74,181 +244,20 @@ remain immutable evidence.
 
 | Feature | What works now | Needed for complete implementation |
 | --- | --- | --- |
-| [`CAP-MEMBER-ACCESS-RULES`](./docs/status/README.md#cap-member-access-rules) Member access rules | Operative human access rules with project, environment and key/folder selectors; rule-local exceptions and widening confirmation; selector-bound delegation and atomic replacement; per-key publish/history and definition checks; unified Members cards and client-side Who can...? over disclosed grants and rules; workload and automation rules in the API and CLI under the machine allowlists, depth and widening gate | The machine rule editor on Machine access, all/future-project rules with folder-only key narrowing (#1446), environment-name binding with widening confirmation on rename and create (#1447) and a server-side resolver operation (#1474), as decided on 2026-11-20. For #15 only, the owner accepted Astra-high verification plus independent Sol 6.1-high source review; the reconciliation preserves the skipped quota-gated pass and its limitations. |
+| [`CAP-MEMBER-ACCESS-RULES`](./docs/status/README.md#cap-member-access-rules) Member access rules | Operative human access rules with project, environment and key/folder selectors; rule-local exceptions and widening confirmation; selector-bound delegation and atomic replacement; per-key publish/history and definition checks; unified Members cards and client-side Who can...? over disclosed grants and rules, with machines marked, and the server-side `rule.resolve` API; workload and automation rules in the API, the CLI and the Machine access rule editor under the machine allowlists, depth and widening gate; all-projects human rules covering every project, later ones included, with environments selected by name and folder-only key narrowing, read-time project expansion, creation against the exact current project list and a kept last project (#1446); environment selection by name across a rule's projects, including all-projects rules, with confirmed and audited widening on environment rename, create, clone, delete and definitions apply, a delete that fails closed until its widening is confirmed, the machine widening gate, and the schema 104 upgrade that converts or splits id-bound rules and disables, with an audited reason, those it cannot keep exactly or that were invalid before it for a defect a split or conversion could remove (#1447) | The `hikyo access who-can` CLI verb (decided 2026-11-20; its name matching added 2026-11-28), its tests, and parity tests between the web resolver and `rule.resolve`, all in #1474. For #15 only, the owner accepted Astra-high verification plus independent Sol 6.1-high source review; the reconciliation preserves the skipped quota-gated pass and its limitations. |
 | [`CAP-PUBLIC-RELEASE`](./docs/status/README.md#cap-public-release) Public release and distribution | Latest stable v1.1.0 published 2026-11-08 from source c56b8b44820a6e088920759f974aabc456d737ef with 80 public assets, signed manifest, SBOMs, published image and chart, trust sync recorded in release/trust and a Homebrew cask. Immutable stable v1.0.0 (2026-11-01, source 2ac7bb36633d3ae0a99d7724968ca8c3cbf18334) established the API/CLI freeze; its canonical publication and public-manifest readback passed within the bounded software claim. | Wider normative acceptance remains partial: separate clean-Mac/Intel/Homebrew qualification; GitHub #1116 and owner-skipped GitLab #1119; MCP #651, collector #1037, alerts #1038 and per-installation #1055; PVR/acknowledgment receipts #1117. Each stable trust sync updates this entry. Existing result levels and future targets remain; publication alone does not close #79. |
 
 </details>
 <!-- implementation-status:end -->
 
-## One matrix. No hidden inheritance.
+## Project
 
-Hikyo makes every environment answer for itself. A value is explicitly `set`
-or `absent`; production never silently borrows a development default.
-
-| Key | development | staging | production |
-| --- | :---: | :---: | :---: |
-| `DATABASE_URL` | ● secret set | ● secret set | ● secret set |
-| `LOG_LEVEL` | `debug` | `info` | `info` |
-| `SENTRY_DSN` | ○ absent | ● secret set | ● secret set |
-
-The same model is available through the embedded web UI, CLI, API, and the
-macOS [desktop app](https://hikyo.app/docs/desktop-app/) (not published yet). The Hikyo server ships
-as one Go binary and supports both SQLite and PostgreSQL. The desktop app is a
-separate client for hosted instances and contains no server.
-
-## What makes Hikyo different
-
-- **Explicit state.** Empty never means “inherited,” “unknown,” or “use a
-  default.” Each environment records `set` or `absent`.
-- **Declarations before values.** Define config vs. secret, validation, and
-  presence rules first. Stage edits as drafts, then validate and publish them
-  before they change the delivered snapshot.
-- **Deliberate secret disclosure.** Normal reads return metadata and presence.
-  Reveal and copy require reauthentication and create dedicated audit events.
-- **One authorization chokepoint.** Humans, machine identities, and local
-  break-glass use the same capability-and-scope decision model.
-- **Self-hosting is the product.** One server binary, an embedded UI, your
-  database, your root key, and no enterprise-only implementation.
-
-## Quick start
-
-For a published binary, start with the
-[installation guide](https://hikyo.app/docs/installation/). The source-build
-steps below run a local evaluation instance.
-
-Requires Go 1.27.4+, Node.js 26.12.1 (see [`.nvmrc`](./.nvmrc)), Corepack 0.35.0,
-and pnpm 12.21.0.
-
-```bash
-git clone https://github.com/Hikyo-Org/Hikyo.git
-cd Hikyo
-
-npm install --global --ignore-scripts corepack@0.35.0
-corepack enable
-corepack install --global pnpm@12.21.0
-pnpm --dir clients/ts install --frozen-lockfile
-pnpm --dir web install --frozen-lockfile
-pnpm --dir web build
-go build -tags ui -o ./bin/hikyo ./cmd/hikyo
-
-mkdir -m 700 .hikyo-runtime
-./bin/hikyo server --dev --cli-socket "$PWD/.hikyo-runtime/cli.sock"
-```
-
-Open <http://localhost:8080>. The command creates `hikyo-dev.db` and a
-permission-`0600` root key in the current directory.
-
-Local CLI authentication uses the same-user Unix socket, not the browser's
-plaintext loopback TCP listener:
-
-```bash
-./bin/hikyo login http://localhost:8080 --local --as admin \
-  --socket "$PWD/.hikyo-runtime/cli.sock"
-```
-
-`--dev` is loopback-only and intended for evaluation. A `-tags ui` build embeds
-the browser app; a plain `go build` produces an API-only binary.
-
-WebAuthn requires a hostname in the public origin. Local development uses
-`localhost` even when the server binds a loopback IP. For a configured server,
-set `HIKYO_EXTERNAL_ORIGIN` to its HTTPS hostname; an explicit IP-address origin
-is rejected at startup.
-
-Next, follow [Getting started](https://hikyo.app/docs/getting-started/) to create
-the first administrator, then [Your first project](https://hikyo.app/docs/first-project/)
-to declare a key and set its first value.
-
-## CLI at a glance
-
-The `hikyo` binary handles both operator and day-to-day client workflows. Against
-a hosted instance the CLI needs no server on your Mac: run
-`hikyo login <instance-url> --tls-mode system-ca` (for a publicly trusted
-certificate) and go.
-
-```bash
-# Operate the instance
-hikyo server [--dev] [--listen ADDR] [--cli-socket PATH] [--root-key-file PATH]
-hikyo migrate [--dev]
-hikyo admin [--dev] create --username admin
-hikyo backup [--dev] export --out <dir> --recipient <age-recipient>
-hikyo restore [--dev] run --from <archive> --identity-file <path>
-sudo hikyo upgrade [--target VERSION]
-hikyo update channel stable|nightly|off
-hikyo update check
-
-# Create a scoped environment
-hikyo login <instance-url> --tls-mode system-ca --local --as <user>
-hikyo org create --name <name>
-hikyo project create --name <name> --org <org-id>
-hikyo env create --name <name> --org <org-id> --project <project-id>
-hikyo context create <name> --instance <url> --org <id> --project <id> --env <id>
-
-# Declare and manage values
-hikyo key create --context <ctx> --name NAME --classification config|secret \
-  --declaration '{"rule":{"type":"string"}}'
-hikyo values set NAME --context <ctx> --value-file PATH
-hikyo values get NAME --context <ctx>
-hikyo values get NAME --context <ctx> --reveal --output-file PATH
-hikyo values list --context <ctx>
-hikyo values diff --context <ctx> --left development --right production
-hikyo values copy --context <ctx> --from staging --to production --keys NAME
-```
-
-New HTTPS trust requires an explicit `--tls-mode system-ca` or `--tls-mode spki`
-choice before connecting. Existing stored and provisioned pins retain their
-behavior; a missing pin never enables CA verification.
-
-Secret values never belong in command-line arguments. Use `--value-file` or
-`--stdin`. Every command answers `--help` at any depth (`hikyo values set --help`,
-`hikyo help adapter target`). See the complete
-[CLI reference](https://hikyo.app/docs/cli-reference/).
-
-## Run in production
-
-Outside `--dev`, provide a datastore, native TLS certificate, external origin,
-and root key:
-
-```bash
-HIKYO_DB=sqlite:/var/lib/hikyo/hikyo.db \
-HIKYO_EXTERNAL_ORIGIN=https://hikyo.example.com \
-./hikyo server --listen 0.0.0.0:8443 \
-  --operational-listen 127.0.0.1:8081 \
-  --tls-cert-file /etc/hikyo/tls.crt \
-  --tls-key-file /etc/hikyo/tls.key \
-  --root-key-file /etc/hikyo/root.key
-```
-
-`HIKYO_DB` accepts `sqlite:PATH` or a PostgreSQL DSN. Native TLS reloads renewed
-files without restart. Reverse-proxy mode remains available when exact trusted
-proxy CIDRs are configured; never expose that plaintext listener directly.
-
-Read [Self-hosting](https://hikyo.app/docs/self-hosting/) before deployment and
-[Configuration](https://hikyo.app/docs/configuration/) for every flag and
-environment variable.
-
-## Fully open. One product.
-
-Every capability required to run Hikyo in production is and will remain open
-source; there is no `/ee` directory and there will never be one.
-
-The enforceable commitment and amendment process live in
-[GOVERNANCE.md](./GOVERNANCE.md#fully-open-pledge).
-
-## Explore the project
-
-| Goal | Start here |
+| Read | For |
 | --- | --- |
-| Learn the model | [Core concepts](https://hikyo.app/docs/core-concepts/) |
-| Build from source | [Installation](https://hikyo.app/docs/installation/) |
-| Operate an instance | [Self-hosting](https://hikyo.app/docs/self-hosting/) |
-| Use the terminal | [CLI reference](https://hikyo.app/docs/cli-reference/) |
-| Contribute code | [Contributing guide](./CONTRIBUTING.md) |
-| Read the design decisions | [Architecture decision records](./docs/adr/README.md) and [specification set](./docs/spec/README.md) |
-
-[Security](./SECURITY.md) · [Support](./SUPPORT.md) ·
-[Governance](./GOVERNANCE.md) · [Trademark](./TRADEMARK.md)
-
-## License
+| [Core concepts](https://hikyo.app/docs/core-concepts/) | The model in depth |
+| [Architecture decision records](./docs/adr/README.md) · [Specifications](./docs/spec/README.md) | Why it works this way |
+| [Contributing](./CONTRIBUTING.md) · [Governance](./GOVERNANCE.md) | How to take part |
+| [Security](./SECURITY.md) · [Support](./SUPPORT.md) · [Trademark](./TRADEMARK.md) | Policies |
 
 Hikyo is licensed under the [Mozilla Public License 2.0](./LICENSE).
 

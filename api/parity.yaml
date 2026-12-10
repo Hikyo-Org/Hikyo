@@ -161,6 +161,7 @@ operations:
   createRule:                  {webui: members, via: [replaceRules]}
   revokeRule:                  {webui: members, via: [replaceRules]}
   listProjectRules:            {webui: members}
+  resolveAccess:               {issue: 1474}
   applyOrgTemplate:            {webui: members}
   inviteInstanceMember:        {webui: instance-members}
   inviteOrgMember:             {webui: members}
@@ -207,6 +208,14 @@ operations:
   voteAccessRequest:           {webui: temporary-access}
   cancelAccessRequest:         {webui: temporary-access}
   revokeAccessRequest:         {webui: temporary-access}
+  # incident containment (#1039)
+  openIncident:                {webui: incidents}
+  getIncident:                 {webui: incidents}
+  listIncidentItems:           {webui: incidents}
+  resumeIncident:              {webui: incidents}
+  attestIncidentItem:          {webui: incidents}
+  closeIncident:               {webui: incidents}
+  releaseIncidentPrincipal:    {webui: incidents}
 
   # definitions
   # Browser bundle workflow uses each operation directly (#575).
@@ -602,3 +611,4 @@ operations:
   pairRemote: {webui: remotes}
   startRemotePairing: {exception: identity-protocol}
   finishRemotePairing: {exception: identity-protocol}
+  redeemRemotePairing: {exception: identity-protocol}

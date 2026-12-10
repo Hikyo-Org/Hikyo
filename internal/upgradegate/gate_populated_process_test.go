@@ -116,7 +116,12 @@ func TestGatePopulatedProcessCrashRoutes(t *testing.T) {
 						return raw
 					}
 					root := bytes.Repeat([]byte{37}, crypto.KeySize)
-					request := upgradegate.Request{Store: cfg, BundleDirectory: fixture.Directory, Pinned: fixture.Pinned, Migrations: store.MigrationsFS, MigrationDirectory: "migrations/" + string(engine), Mode: upgradegate.Boot, AllowMigrations: true, RootKey: root, Target: fixture.Identities[0], InitialOperatorPublicKey: fixture.Signer.PrimaryPublic}
+					stateDirectory := t.TempDir()
+					if err := os.Chmod(stateDirectory, 0o700); err != nil {
+						t.Fatal(err)
+					}
+					routeFile := filepath.Join(stateDirectory, "upgrade-route.json")
+					request := upgradegate.Request{StateDirectory: stateDirectory, Store: cfg, BundleDirectory: fixture.Directory, Pinned: fixture.Pinned, Migrations: store.MigrationsFS, MigrationDirectory: "migrations/" + string(engine), Mode: upgradegate.Boot, AllowMigrations: true, RootKey: root, Target: fixture.Identities[0], InitialOperatorPublicKey: fixture.Signer.PrimaryPublic}
 					booted, err := upgradegate.RunSignedGateProcessFixture(t, request, claim(0))
 					if err != nil {
 						t.Fatal(err)
@@ -219,6 +224,9 @@ func TestGatePopulatedProcessCrashRoutes(t *testing.T) {
 					request.Evidence = backupreceipt.EvidenceMaterial{Receipt: receipt, Attestation: drill.Attestation, Signature: trustfixture.Sign(t, fixture.Signer.PrimarySigner, drill.Attestation)}
 					if scenario == "multihop-backup-preparing" {
 						request.Mode = upgradegate.PrepareRoute
+						if err := os.Remove(routeFile); err != nil {
+							t.Fatal(err)
+						}
 						prepared, err := upgradegate.RunSignedGateProcessFixture(t, request, claim(target))
 						if err != nil {
 							t.Fatal(err)
@@ -248,6 +256,9 @@ func TestGatePopulatedProcessCrashRoutes(t *testing.T) {
 					}
 					if !crashed.Maintenance || crashed.Generation != booted.State.Generation+1 || crashed.Pending.RouteDigest != plan.Digest() {
 						t.Fatal("crash lost route/maintenance/generation")
+					}
+					if saved := upgradegate.ReadSavedRoute(t.Context(), routeFile); saved == nil || saved.Route != plan.Digest() || len(saved.Steps) != target {
+						t.Fatalf("saved route: %+v", saved)
 					}
 					if stale, err := store.Open(t.Context(), processStoreConfig(cfg), booted.Admission); err == nil {
 						stale.Close()
@@ -290,5 +301,112 @@ func TestGatePopulatedProcessCrashRoutes(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// An operator rotation invalidates the finished operation, and the next upgrade is admitted as after
+// a restore. The gate saves that route too.
+func TestGateSavesTheRouteItAdmitsAfterARestore(t *testing.T) {
+	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
+		t.Run(string(engine), func(t *testing.T) {
+			cfg := upgradegate.GateStoreForProcessTest(t, engine)
+			empty := releaseidentity.MigrationManifest{Engine: engine, Entries: []releaseidentity.Migration{}}
+			inspected, err := upgrade.Inspect(t.Context(), cfg, empty)
+			if err != nil {
+				t.Fatal(err)
+			}
+			manifest, err := releaseidentity.BuildMigrationManifest(store.MigrationsFS, "migrations/"+string(engine), engine)
+			if err != nil {
+				t.Fatal(err)
+			}
+			schema := upgradegate.GateCurrentSchemaForTest(t, engine)
+			fixture := bundlefixture.Write(t, upgradecompat.InstalledSource{Identity: releaseidentity.Source{Genesis: releaseidentity.FreshGenesisV1}, Migrations: empty, SchemaSHA256: inspected.CatalogDigest}, []bundlefixture.Target{
+				{Version: "1.0.1", Sequence: 1, Commit: strings.Repeat("a", 40), Migrations: manifest, SchemaSHA256: schema},
+				{Version: "1.0.2", Sequence: 2, Commit: strings.Repeat("b", 40), Migrations: manifest, SchemaSHA256: schema},
+			})
+			claim := func(index int) []byte {
+				raw, err := os.ReadFile(filepath.Join(fixture.Directory, "releases", string(fixture.Identities[index].ManifestSHA256), "upgrade-compatibility.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return raw
+			}
+			stateDirectory := t.TempDir()
+			if err := os.Chmod(stateDirectory, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			root, next := bytes.Repeat([]byte{37}, crypto.KeySize), trustfixture.New(t)
+			request := upgradegate.Request{StateDirectory: stateDirectory, Store: cfg, BundleDirectory: fixture.Directory, Pinned: fixture.Pinned, Migrations: store.MigrationsFS, MigrationDirectory: "migrations/" + string(engine), Mode: upgradegate.Boot, AllowMigrations: true, RootKey: root, Target: fixture.Identities[0], InitialOperatorPublicKey: fixture.Signer.PrimaryPublic}
+			booted, err := upgradegate.RunSignedGateProcessFixture(t, request, claim(0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			db, err := store.Open(t.Context(), processStoreConfig(cfg), booted.Admission)
+			if err != nil {
+				t.Fatal(err)
+			}
+			kr, err := crypto.LoadKeyring(t.Context(), &keyring.Store{DB: db}, bytes.Clone(root))
+			if err != nil {
+				t.Fatal(err)
+			}
+			populateProcessSource(t, db, kr)
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			rotated, err := upgradegate.RotateSignedGateFixtureOperator(t, request, booted.State, fixture.Signer, next)
+			if err != nil || !rotated.Pending.Invalidated {
+				t.Fatalf("rotation: %v", err)
+			}
+			plan, err := fixture.Bundle.Plan(upgradecompat.InstalledSource{Identity: rotated.Applied, Migrations: manifest, SchemaSHA256: schema}, fixture.Identities[1])
+			if err != nil {
+				t.Fatal(err)
+			}
+			identity, recipient, err := backup.GenerateIdentity()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var exported service.ExportResult
+			if err := upgrade.WithLock(t.Context(), cfg, func(session *upgrade.Session) error {
+				authority, err := session.PrepareExport(t.Context(), plan)
+				if err != nil {
+					return err
+				}
+				prepared, err := store.OpenPreparation(t.Context(), processStoreConfig(cfg), authority)
+				if err != nil {
+					return err
+				}
+				defer func() { _ = prepared.Close() }()
+				exported, err = service.ExportPreparedUpgrade(t.Context(), prepared, backup.Options{Recipients: []string{recipient}}, t.TempDir(), plan, nil)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			receipt, err := os.ReadFile(exported.ReceiptPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pinned, err := backupreceipt.PinCiphertext(t.Context(), exported.Path, t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = pinned.Close() }()
+			operator, err := backupreceipt.PinOperator(rotated.InstanceID, next.PrimaryPublic)
+			if err != nil {
+				t.Fatal(err)
+			}
+			drill, err := app.DrillUpgrade(t.Context(), app.UpgradeDrillRequest{Scratch: processStoreConfig(upgradegate.GateStoreForProcessTest(t, engine)), Ciphertext: pinned, Receipt: receipt, Plan: plan, Operator: operator, Unlock: backup.Unlock{Identity: identity}, RootKey: bytes.Clone(root), Principal: domain.PrincipalID("usr_process"), Scope: domain.Scope{Org: "org_process", Project: "prj_process"}, Now: time.Now().UTC(), Lifetime: time.Hour})
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Target, request.Ciphertext, request.InitialOperatorPublicKey = fixture.Identities[1], pinned, next.PrimaryPublic
+			request.Evidence = backupreceipt.EvidenceMaterial{Receipt: receipt, Attestation: drill.Attestation, Signature: trustfixture.Sign(t, next.PrimarySigner, drill.Attestation)}
+			result, err := upgradegate.RunSignedGateProcessFixture(t, request, claim(1))
+			if err != nil || !result.Admission.Valid() || result.State.Applied.Release != fixture.Identities[1] {
+				t.Fatalf("upgrade after the restore: %v", err)
+			}
+			if saved := upgradegate.ReadSavedRoute(t.Context(), filepath.Join(stateDirectory, "upgrade-route.json")); saved == nil || saved.Route != plan.Digest() {
+				t.Fatalf("saved route: %+v", saved)
+			}
+		})
 	}
 }

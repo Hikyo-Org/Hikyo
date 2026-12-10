@@ -17,6 +17,15 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
+// moduleDownloadReusePath is all of the Go module cache that the Actions entries archive: the
+// extracted tree is rebuilt from it on first use, which makes the entry about 44% smaller.
+const moduleDownloadReusePath = "~/go/pkg/mod/cache/download"
+
+// populateModuleReuseInline is the frozen run text of test_core's "Populate shared Go module cache"
+// step. It moved into scripts/ci/populate-go-module-cache.sh so the two go-mod-v2 writers share it;
+// the normaliser below requires the reviewed one-line call and restores this text for hashing.
+const populateModuleReuseInline = "go mod download\ntool_module_dir=\"$RUNNER_TEMP/go-tool-modules\"\nmkdir -p \"$tool_module_dir\"\ncd \"$tool_module_dir\"\ngo mod init ci-tools\nwhile IFS= read -r module; do\n  go mod edit -require=\"$module\"\ndone < \"$GITHUB_WORKSPACE/scripts/ci/go-tool-modules.txt\"\ngo mod download all\n"
+
 type coverageBaseline struct {
 	Version int               `json:"inventory_version"`
 	Source  string            `json:"source_commit"`
@@ -88,6 +97,10 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if err := yaml.Unmarshal(raw, &workflow); err != nil {
 		return err
 	}
+	// Before any normalizer deletes a step: see requireModuleOriginsPlacement.
+	if err := requireModuleOriginsPlacement(workflow.Jobs["supply-chain-checks"]); err != nil {
+		return err
+	}
 	// The explicit dev caller propagates a source-authority boolean only. Keep
 	// the frozen full-suite inventory and all measurement steps unchanged.
 	floorWith, ok := workflow.Jobs["floor-bench"]["with"].(map[string]any)
@@ -107,7 +120,13 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if err := normalizeRetiredDCOStep(workflow.Jobs["preflight"]); err != nil {
 		return err
 	}
+	if err := normalizeSelfConfigReportAddition(workflow.Jobs["preflight"]); err != nil {
+		return err
+	}
 	if err := normalizeRetiredGateFixtureNames(workflow.Jobs["supply-chain-checks"]); err != nil {
+		return err
+	}
+	if err := normalizeRetiredForkGateFixture(workflow.Jobs["supply-chain-checks"]); err != nil {
 		return err
 	}
 	if err := normalizeCompleteShardPlanning(workflow.Jobs["analysis_shards"]); err != nil {
@@ -125,13 +144,22 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if err := normalizeDynamicRenewalFixture(workflow.Jobs["isolation_shard"]); err != nil {
 		return err
 	}
+	if err := normalizeOldPostgresFixture(workflow.Jobs); err != nil {
+		return err
+	}
 	if err := normalizeFlociEmulatorAddition(workflow.Jobs["isolation_shard"]); err != nil {
+		return err
+	}
+	if err := normalizeRaceTimingsCheck(workflow.Jobs["race_shard"]); err != nil {
 		return err
 	}
 	if err := normalizeSharedRaceReuse(workflow.Jobs["race_shard"]); err != nil {
 		return err
 	}
 	if err := normalizeGoReuseDiskPreparation(workflow.Jobs); err != nil {
+		return err
+	}
+	if err := normalizeReleaseSnapshotReuseRemoval(workflow.Jobs["release-snapshot"]); err != nil {
 		return err
 	}
 	if err := normalizeAWSSandboxShellcheck(workflow.Jobs["lint"]); err != nil {
@@ -146,10 +174,13 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if err := normalizeTestCoreSerial(workflow.Jobs); err != nil {
 		return err
 	}
-	if err := normalizeDesktopJob(workflow.Jobs); err != nil {
+	if err := normalizeGitOpsFixtureAddition(workflow.Jobs["supply-chain-checks"]); err != nil {
 		return err
 	}
-	if err := normalizeGitOpsFixtureAddition(workflow.Jobs["supply-chain-checks"]); err != nil {
+	if err := normalizeModuleOriginsAddition(workflow.Jobs["supply-chain-checks"]); err != nil {
+		return err
+	}
+	if err := normalizeWindowsAppTestsAddition(workflow.Jobs["scan-xplat"]); err != nil {
 		return err
 	}
 	if err := normalizeWindowsVetAddition(workflow.Jobs["scan-xplat"]); err != nil {
@@ -258,6 +289,61 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 		}
 		workflow.Jobs[jobName]["steps"] = kept
 	}
+	// The Actions cache budget (docs/development/ci.md) moved two cache settings; neither changes what
+	// a job runs. Require the reviewed form, then restore the frozen one for hashing:
+	//   - every module cache step archives ~/go/pkg/mod/cache/download only, never the whole tree;
+	//   - the k8s-e2e job compiles without DWARF (a job-level GOFLAGS) and keys its build cache with
+	//     the nodwarf marker.
+	for name, job := range workflow.Jobs {
+		steps, _ := job["steps"].([]any)
+		for _, value := range steps {
+			step, ok := value.(map[string]any)
+			if !ok {
+				return fmt.Errorf("%s has malformed step configuration", name)
+			}
+			with, _ := step["with"].(map[string]any)
+			switch with["path"] {
+			case "~/go/pkg/mod":
+				return fmt.Errorf("%s archives the whole module tree; only the download cache is archived", name)
+			case moduleDownloadReusePath:
+				with["path"] = "~/go/pkg/mod"
+			}
+		}
+	}
+	if core, ok := workflow.Jobs["test_core"]; ok {
+		populate := 0
+		for _, value := range core["steps"].([]any) {
+			step, _ := value.(map[string]any)
+			if step["name"] != "Populate shared Go module cache" {
+				continue
+			}
+			populate++
+			if !reflect.DeepEqual(step, map[string]any{"name": "Populate shared Go module cache", "run": "./scripts/ci/populate-go-module-cache.sh"}) {
+				return fmt.Errorf("test_core must populate the module cache with exactly the shared script, unconditionally")
+			}
+			step["run"] = populateModuleReuseInline
+		}
+		if populate != 1 {
+			return fmt.Errorf("test_core must have exactly one module cache populate step, got %d", populate)
+		}
+	}
+	if k8s, ok := workflow.Jobs["k8s-e2e"]; ok {
+		if !reflect.DeepEqual(k8s["env"], map[string]any{"GOFLAGS": "-gcflags=all=-dwarf=false"}) {
+			return fmt.Errorf("k8s-e2e must compile without DWARF")
+		}
+		delete(k8s, "env")
+		for _, value := range k8s["steps"].([]any) {
+			step, _ := value.(map[string]any)
+			if with, _ := step["with"].(map[string]any); with != nil {
+				if key, _ := with["key"].(string); strings.HasPrefix(key, "go-k8s-e2e-v2-") {
+					if !strings.HasSuffix(key, "-nodwarf") {
+						return fmt.Errorf("k8s-e2e build cache key must carry the nodwarf marker")
+					}
+					with["key"] = strings.TrimSuffix(key, "-nodwarf")
+				}
+			}
+		}
+	}
 	// Accept only the reviewed action runtime upgrades, then restore their
 	// frozen pins for hashing. Every other step setting remains fingerprinted.
 	actionPins := map[string][2]string{
@@ -338,6 +424,34 @@ func normalizeRetiredGateFixtureNames(job map[string]any) error {
 		}
 	}
 	return fmt.Errorf("supply-chain-checks lost its gate and workflow trust fixtures")
+}
+
+// The reconciliation script served only the deleted ci-fork, ci-control and
+// ci-gate-reconcile workflows. Restore its fixture step for the frozen digest.
+func normalizeRetiredForkGateFixture(job map[string]any) error {
+	steps, ok := job["steps"].([]any)
+	if !ok {
+		return fmt.Errorf("supply-chain-checks has malformed steps")
+	}
+	frozen := map[string]any{"name": "Fork gate reconciliation fixture", "run": "./scripts/ci/reconcile-fork-gate_test.sh"}
+	at := -1
+	for i, value := range steps {
+		step, ok := value.(map[string]any)
+		if !ok {
+			return fmt.Errorf("supply-chain-checks has malformed step configuration")
+		}
+		switch step["name"] {
+		case frozen["name"]:
+			return fmt.Errorf("supply-chain-checks must not regain the retired fork gate fixture")
+		case "Completion-driven PR gate and workflow trust fixtures":
+			at = i
+		}
+	}
+	if at < 0 {
+		return fmt.Errorf("supply-chain-checks lost its gate and workflow trust fixtures")
+	}
+	job["steps"] = slices.Insert(steps, at, any(frozen))
+	return nil
 }
 
 var frozenDCOStep = map[string]any{
@@ -458,13 +572,9 @@ func TestFullValidationConservesBaselineCoverage(t *testing.T) {
 	if err = json.Unmarshal(data, &registry); err != nil {
 		t.Fatal(err)
 	}
-	// #1215 adds the macOS desktop domain. It is additive: every baseline domain
-	// must still be present, in order, and nothing else may join them.
-	if !slices.Contains(registry.Classes["full"], "desktop") {
-		t.Fatal("full validation lost the desktop domain")
-	}
-	baselineDomains := slices.DeleteFunc(slices.Clone(registry.Classes["full"]), func(domain string) bool { return domain == "desktop" })
-	if !reflect.DeepEqual(baselineDomains, baseline.Domains) {
+	// The desktop domain (#1215) left full validation on 2026-11-25; the baseline
+	// domains are exactly what remains.
+	if !reflect.DeepEqual(registry.Classes["full"], baseline.Domains) {
 		t.Fatal("full validation must preserve all baseline validation domains")
 	}
 	if err = requireBaselineCoverage(raw, baseline); err != nil {
@@ -585,6 +695,37 @@ func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
 		},
 		"use candidate planner": func(j map[string]map[string]any) {
 			mutateShardPlanningStep(j, "run", replaceShardPlanningRunText("git show \"$BASE_SHA:scripts/ci/analysis-shards-go/main.go\"", "git show \"HEAD:scripts/ci/analysis-shards-go/main.go\""))
+		},
+		"module cache archives the whole tree": func(j map[string]map[string]any) {
+			for _, step := range j["supply-chain-checks"]["steps"].([]any) {
+				if with, _ := step.(map[string]any)["with"].(map[string]any); with["path"] == moduleDownloadReusePath {
+					with["path"] = "~/go/pkg/mod"
+				}
+			}
+		},
+		"k8s-e2e compiles with DWARF": func(j map[string]map[string]any) { delete(j["k8s-e2e"], "env") },
+		"module cache populate is conditional": func(j map[string]map[string]any) {
+			for _, step := range j["test_core"]["steps"].([]any) {
+				if s := step.(map[string]any); s["name"] == "Populate shared Go module cache" {
+					s["if"] = "false"
+				}
+			}
+		},
+		"module cache populate is a private copy": func(j map[string]map[string]any) {
+			for _, step := range j["test_core"]["steps"].([]any) {
+				if s := step.(map[string]any); s["name"] == "Populate shared Go module cache" {
+					s["run"] = "go mod download\n"
+				}
+			}
+		},
+		"k8s-e2e build cache loses the marker": func(j map[string]map[string]any) {
+			for _, step := range j["k8s-e2e"]["steps"].([]any) {
+				if with, _ := step.(map[string]any)["with"].(map[string]any); with != nil {
+					if key, _ := with["key"].(string); strings.HasPrefix(key, "go-k8s-e2e-v2-") {
+						with["key"] = strings.TrimSuffix(key, "-nodwarf")
+					}
+				}
+			}
 		},
 		"fail open complete planning": func(j map[string]map[string]any) { mutateShardPlanningStep(j, "continue-on-error", true) },
 		"skip complete planning":      func(j map[string]map[string]any) { mutateShardPlanningStep(j, "if", "false") },
@@ -803,6 +944,13 @@ func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
 		"skip upstream demo gate":      func(j map[string]map[string]any) { mutateDemoStep(j, "if", "false") },
 		"fail open upstream demo gate": func(j map[string]map[string]any) { mutateDemoStep(j, "continue-on-error", true) },
 		"remove demo browser tests":    func(j map[string]map[string]any) { mutateDemoStep(j, "run", "pnpm run build:demo\n") },
+		// Another normalizer deletes this fixture, so only the as-written order catches these.
+		"candidate fixture between setup-go and module origin check": func(j map[string]map[string]any) {
+			moveFixtureBeforeModuleOrigins(j, 0)
+		},
+		"candidate fixture before setup-go": func(j map[string]map[string]any) {
+			moveFixtureBeforeModuleOrigins(j, 1)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var workflow struct {
@@ -963,4 +1111,14 @@ func mutateSerialCoreStep(j map[string]map[string]any, key string, value any) {
 			s[key] = value
 		}
 	}
+}
+
+// moveFixtureBeforeModuleOrigins moves the pinned-tool fixture to sit `back`
+// steps before the module origin check.
+func moveFixtureBeforeModuleOrigins(j map[string]map[string]any, back int) {
+	steps := j["supply-chain-checks"]["steps"].([]any)
+	fixture := slices.IndexFunc(steps, func(s any) bool { return s.(map[string]any)["name"] == "Pinned tool fetch fixture" })
+	moved := slices.Delete(slices.Clone(steps), fixture, fixture+1)
+	check := slices.IndexFunc(moved, func(s any) bool { return reflect.DeepEqual(s, moduleOriginsExpected) })
+	j["supply-chain-checks"]["steps"] = slices.Insert(moved, check-back, steps[fixture])
 }

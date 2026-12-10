@@ -156,7 +156,8 @@ SELECT id, org_id, project_id, environment_id, capabilities, max_duration_second
     min_approvals, allow_self_approval, request_ttl_seconds, enabled, version,
     created_by, created_at, updated_at
 FROM access_policies
-WHERE org_id = ? AND project_id = ? AND environment_id = ?
+WHERE org_id = ? AND project_id = ? AND environment_id IN (?, '')
+ORDER BY environment_id DESC LIMIT 1
 `
 
 type GetAccessPolicyForEnvironmentParams struct {
@@ -165,8 +166,8 @@ type GetAccessPolicyForEnvironmentParams struct {
 	EnvironmentID string
 }
 
-// GetAccessPolicyForEnvironment is the coverage lookup: the service asks for
-// the concrete environment first, then ” for the project-wide policy.
+// GetAccessPolicyForEnvironment is the coverage lookup: the concrete
+// environment's policy, else the project-wide ” one (DESC sorts ” last).
 // Disabled policies are returned too; the service refuses on them by name.
 func (q *Queries) GetAccessPolicyForEnvironment(ctx context.Context, arg GetAccessPolicyForEnvironmentParams) (AccessPolicy, error) {
 	row := q.db.QueryRowContext(ctx, getAccessPolicyForEnvironment, arg.OrgID, arg.ProjectID, arg.EnvironmentID)

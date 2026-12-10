@@ -1,12 +1,12 @@
 # Incident containment and credential recovery runbook (DRAFT)
 
 > **Draft, pending the implementation of the [accepted incident-containment ADR](../adr/incident-containment.md).**
-> It is for [#1039](https://github.com/Hikyo-Org/Hikyo/issues/1039). The ADR is not
-> accepted, so the owner has not approved any new containment state, capability or
-> command. This runbook uses only commands and behavior that exist on `dev` at
-> `426bf59ceb8787234d425f1d5bd2055569fd92d3`. It adds no incident state and no
-> bulk command. Parts that the ADR would automate are listed under
-> [What the ADR would change](#what-the-adr-would-change) and are not available today.
+> It is for [#1039](https://github.com/Hikyo-Org/Hikyo/issues/1039). The numbered
+> sections use only commands and behavior that exist on `dev` at
+> `426bf59ceb8787234d425f1d5bd2055569fd92d3`. The
+> [incident ledger commands](#the-incident-ledger-commands) now record an incident and
+> enumerate a scope; what they replace, and what is still manual, is listed under
+> [What the ADR changes, and what it does not yet](#what-the-adr-changes-and-what-it-does-not-yet).
 >
 > **Not executed against a deployed instance.** The commands are source-verified
 > against `internal/cli/testdata/help.txt` and the host usage strings, and their
@@ -262,6 +262,11 @@ For a confirmed compromise, revoke exposed authority promptly even if that inter
 service. For planned rotation, mint the replacement, deploy and test all consumers, then
 revoke the predecessor. Scheduled provider rotation belongs to
 [#148](https://github.com/Hikyo-Org/Hikyo/issues/148); this runbook is manual.
+Once the ledger ships, an incident on an account lists the account's scheduled rotations
+and halts each with `incident_contained`. An incident on an org halts only the rotations
+in that org whose recorded authority is an account it selects; the same account's
+rotations in other orgs are not touched. A release never resumes a halted rotation: resume
+each one yourself after the replacement credentials are in place.
 
 ## 6. Consumer adoption
 
@@ -334,6 +339,8 @@ compromise using independent evidence, because restore does not establish that f
    from before a containment action does not carry that action, so re-apply it from
    your journal.
 6. Complete the fresh recovery-incarnation evidence and admission before serving.
+7. `hikyo restore status` marks contained principals; `restore reconcile` re-asserts grants and
+   never lifts containment, so release each one through its incident (`hikyo incident release`).
 
 ## 9. Prove the outcome before reopening
 
@@ -353,16 +360,104 @@ compromise using independent evidence, because restore does not establish that f
    enhanced review for a period chosen from the exposure window and log coverage.
    Keep `HOLD` for any scope you could not verify.
 
-## What the ADR would change
+## The incident ledger commands
 
-None of the following exists yet. They are listed so the owner can see which manual
-steps the accepted decisions will replace once implemented.
+`hikyo incident` and the `/api/v1/incidents` routes record an incident and work its
+items through the owner functions. They need a human session that passed
+multi-factor sign-in, with `credential-reset` at the incident's organisation, or at
+the instance for an incident that spans several organisations or none. An account
+incident's organisation comes from the account's footprint: every organisation that
+holds any row about the account (a grant, an access grant, a rule, its service account,
+its developer credential or its SCIM provisioning), not its grants alone. An account
+whose footprint is one organisation needs that organisation's authority; a footprint of
+several organisations, or none, needs the instance's. An account that holds an
+instance-scope grant is host-local: its incident is refused as one that does not exist,
+and 4.1 applies. A
+session that did not pass multi-factor sign-in reads every incident as one that does
+not exist: run `hikyo account factor step-up` and retry.
 
-- An incident record with per-item `pending`, `done`, `unknown` and `out of scope`
-  outcomes, replacing the external journal for non-host incidents.
-- One enumeration of affected authority per scope, replacing the listing loop in
-  section 3.
-- A reversible account containment state, replacing the grant sweep in 4.1.
+- `hikyo incident open --scope account|org|project|adapter ...` only enumerates what
+  the scope leaves behind, as items, and performs nothing. Opening a scope that
+  already has an open incident adds only the missing objects.
+- `hikyo incident show <incident>` and `hikyo incident items <incident>` read the
+  ledger. The `items` table has the columns `ID`, `OBJECT`, `STATE`, `REASON`,
+  `ROTATION`, `OWNER` (the owner function that acts on the item) and `ATTESTABLE`
+  (`yes` or `no`); `-o json` carries the same fields as `owner_function` and
+  `attestable`. An item its owner refused reads apart from one that has not yet run,
+  and a rotation shows its own state as the server read it just now.
+- `hikyo incident resume <incident> --yes` does the work. It lists the open items and
+  stops unless you pass `--yes`, then asks for your authenticator code (or your
+  password if you have no authenticator) and runs each open item through its owner
+  function once. It cannot be undone. A one-time authenticator code is spent by that
+  call; a password is checked again on each call. The call names exactly the items its own
+  listing printed: `resume --yes` lists again, prints the list before the authenticator or
+  password prompt, and sends the digest of that list. If another operator reopens, adds or
+  settles items between that listing and the resume (even keeping the same number), the call
+  is refused with a conflict and spends nothing: list again and confirm the new set. Nothing
+  binds an earlier `resume` listing to a later `resume --yes` run, so check the list printed
+  before the prompt. It never runs an item you did not see. In the web dialog, a conflict
+  replaces the list with the current one and asks you to confirm again. An account that has
+  neither a password nor an authenticator (it signs in only through a linked identity) cannot
+  resume, and the server refuses with a `400` whose detail is `no_proof_credential`. Hand
+  the incident to another responder who has a password or an authenticator; federated
+  step-up is tracked in #1590.
+
+  Resume does not run every open item. An `enumeration_truncated` item marks a source
+  that held more objects than the ledger lists: resume skips it, it cannot be attested,
+  and the objects past it are not in the ledger, so the enumeration is incomplete. List
+  and contain them by hand with sections 3 and 4, then close with `--with-residuals`,
+  which records the marker as a residual. An open item no owner function acts on is
+  skipped the same way. Resume reports both in its `skipped` count.
+- `hikyo incident attest <incident> <item>` records your statement that an open item
+  was dealt with outside this system. It is a statement, not a confirmation. Only an
+  item whose outcome Hikyo cannot observe can be attested: an upstream secret, a
+  consumer's adoption, an external identity, or an item whose reason is
+  `upstream_not_observable`. The item list marks these `yes` under `ATTESTABLE`, and the web offers
+  Attest only on them. The server refuses any other item with a conflict, including a
+  blocked item, an enumeration marker, and work Hikyo observes itself, such as a
+  session, a developer credential, an account containment or a rotation halt: have the
+  item's owner resolve it, or another authorized operator resume it. The account the
+  incident was opened on cannot attest its own items.
+- `hikyo incident release <incident> <principal> --yes` ends the containment of one account
+  the incident contained. It needs the same authenticator code (or password) as resume, spent
+  once, and the release condition: for an account with a password, a credential
+  establishment completed while this incident holds the account in its current containment,
+  and an attested item for each linked identity. An establishment completed under an earlier
+  containment, or while another incident held the account, does not count: after a handover,
+  run a new reset and establishment while the receiving incident holds it. Without `--yes`
+  it stops. The server answers an unknown incident with not found before it verifies any
+  proof (the CLI still asks for the code first); with a valid proof, an unknown account and
+  an account the incident did not contain answer the same not found. The web Incidents page has the same action. Release revives nothing. With
+  `-o json` it prints `{"incident": …, "principal": …, "released": true}`.
+- `hikyo incident close <incident>` needs `--with-residuals` while items are open. It is
+  refused while the incident still holds a contained principal, with or without
+  residuals: release that principal first, because a closed incident can no longer release it.
+  When another open incident also recorded the principal as contained, closing hands the
+  principal to the open incident with the lowest id and closes. That incident's evidence for
+  the principal is reset: resume it again, attest the linked identities again and, for a
+  password account, complete a new reset and establishment while it holds the principal,
+  before release. The close answers `409` when no other incident holds it.
+
+An unknown incident and one outside your authority answer the same way. A machine
+credential or a developer credential is refused on every one of these routes.
+
+## What the ADR changes, and what it does not yet
+
+The incident commands above implement part of the accepted decisions:
+
+- The incident ledger records each item with its outcome (`pending`, `done`,
+  `unknown`, `blocked`, `attested` or `out of scope`), who attested it, and the
+  residuals left at close. For an incident that is not a host compromise, it replaces
+  the external journal.
+- `hikyo incident open` enumerates the affected authority of one scope. It replaces the
+  listing loop in section 3 for what it lists; an `enumeration_truncated` item marks
+  where it stopped, and the objects past it still need that loop.
+- Resuming an `account.contain` item puts the account in the reversible contained
+  state, and `hikyo incident release` lifts it. This runbook does not yet use it in
+  place of the grant sweep in 4.1.
+
+Not implemented yet:
+
 - A replace-before-clear guard for provider admin credentials.
 
 ## Evidence and limits

@@ -162,7 +162,7 @@ func TestDesiredRowsOrderSentinelsFirst(t *testing.T) {
 }
 
 func TestProviderKindsAreClosedAndRejectUnknownValues(t *testing.T) {
-	want := []Provider{ForgejoProvider, GitHubActionsProvider, SealedWebhookProvider, CloudflareProvider, VaultKVProvider, AWSSecretsManagerProvider, GitLabProvider}
+	want := []Provider{ForgejoProvider, GitHubActionsProvider, EncryptedWebhookProvider, CloudflareProvider, VaultKVProvider, AWSSecretsManagerProvider, GitLabProvider}
 	if got := SupportedProviders(); !slices.Equal(got, want) {
 		t.Fatalf("SupportedProviders() = %v, want %v", got, want)
 	}
@@ -172,7 +172,7 @@ func TestProviderKindsAreClosedAndRejectUnknownValues(t *testing.T) {
 			t.Fatalf("ParseProvider(%q) = %q, %v", provider, got, err)
 		}
 	}
-	for _, raw := range []string{"", "gitlab-ci", "GITLAB", "FORGEJO", "webhook", "sealed_webhook"} {
+	for _, raw := range []string{"", "gitlab-ci", "GITLAB", "FORGEJO", "webhook", "encrypted_webhook"} {
 		if _, err := ParseProvider(raw); err == nil {
 			t.Fatalf("ParseProvider(%q) accepted unknown provider", raw)
 		}
@@ -237,7 +237,7 @@ func TestDestinationKindsArePartitionedByProvider(t *testing.T) {
 	entries := []ManifestEntry{{KeyID: "key", CanonicalName: "TOKEN", Classification: SecretClassification, Value: "abcdefgh"}}
 	cases := map[Provider][]Destination{
 		GitLabProvider:            {{Kind: Repository, Owner: "o", Name: "r"}, {Kind: Organization, Owner: "o"}},
-		SealedWebhookProvider:     {{Kind: Organization, Owner: "receiver"}},
+		EncryptedWebhookProvider:  {{Kind: Organization, Owner: "receiver"}},
 		CloudflareProvider:        {{Kind: WorkersScript, Owner: "account", Name: "script"}, {Kind: PagesProject, Owner: "account", Name: "project", Environment: "preview"}},
 		VaultKVProvider:           {{Kind: Repository, Owner: "secret", Name: "app"}},
 		ForgejoProvider:           {{Kind: Repository, Owner: "o", Name: "r"}, {Kind: Organization, Owner: "o"}},
@@ -333,6 +333,15 @@ func TestGitLabManifestRefusesCanonicalAliasCollision(t *testing.T) {
 	}
 }
 
+func TestWebhookHasNoWorkflowUnderEitherName(t *testing.T) {
+	entries := []ManifestEntry{{CanonicalName: "TOKEN", Classification: SecretClassification}}
+	for _, name := range []string{EncryptedWebhookName, string(EncryptedWebhookProvider)} {
+		if got, err := WorkflowForProvider(name, "P_", entries); err != nil || got != "" {
+			t.Fatalf("%s workflow = %q, %v; want none", name, got, err)
+		}
+	}
+}
+
 func TestVaultWorkflowRequiresDestinationMapping(t *testing.T) {
 	entries := []ManifestEntry{{CanonicalName: "TOKEN", Classification: SecretClassification}}
 	if got, err := WorkflowForProvider("vault-kv", "P_", entries); err == nil || got != "" {
@@ -354,6 +363,15 @@ func TestGitLabManifestReservesSentinelCaseInsensitively(t *testing.T) {
 		}
 		if err := ValidateGitLabManifest(prefix, []ManifestEntry{{CanonicalName: "MANAGED_BY_HIKYO_OTHER", Classification: ConfigClassification}}, false); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestParseProviderMapsEncryptedWebhookToTheV1WireID(t *testing.T) {
+	for _, in := range []string{"encrypted-webhook", "sealed-webhook"} {
+		got, err := ParseProvider(in)
+		if err != nil || got != EncryptedWebhookProvider || string(got) != "sealed-webhook" {
+			t.Fatalf("ParseProvider(%s) = %q, %v; want sealed-webhook", in, got, err)
 		}
 	}
 }

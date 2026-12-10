@@ -38,6 +38,40 @@ func loadAuditExemptions(t *testing.T) auditExemptions {
 	return out
 }
 
+// An exemption that names audit events names registered ones, so an
+// investigation that follows it never looks for an event that does not exist.
+// A dotted name in a registered event family must be a registered event, an
+// operation (some exemptions name their audited-none reads), or, written with
+// a trailing *, a prefix of at least one registered event.
+func TestAuditExemptionsNameOnlyRegisteredEvents(t *testing.T) {
+	ex := loadAuditExemptions(t)
+	mappings := facts.AuditMappings()
+	families := map[string]bool{}
+	for _, e := range audit.Types() {
+		family, _, _ := strings.Cut(string(e), ".")
+		families[family] = true
+	}
+	registered := func(name string, prefix bool) bool {
+		if !prefix {
+			_, event := audit.Spec(audit.EventType(name))
+			_, op := mappings[authz.Operation(name)]
+			return event || op
+		}
+		return slices.ContainsFunc(audit.Types(), func(e audit.EventType) bool { return strings.HasPrefix(string(e), name) })
+	}
+	dotted := regexp.MustCompile(`\b([a-z_]+)\.[a-z_]+(\*?)`)
+	for _, set := range []map[string]string{ex.Wire, ex.Operations} {
+		for key, why := range set {
+			for _, m := range dotted.FindAllStringSubmatch(why, -1) {
+				name := strings.TrimSuffix(m[0], "*")
+				if families[m[1]] && !registered(name, m[2] == "*") {
+					t.Errorf("%s: the exemption names %s, which is not a registered audit event", key, m[0])
+				}
+			}
+		}
+	}
+}
+
 // TestInvariantAuditCompleteness is the audit-model ADR's CI invariant 2, wired
 // to the registry that is actually total: every operation and every wire
 // entry point maps to event type(s), carries `audited: none` under the

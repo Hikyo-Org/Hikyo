@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Hikyo-Org/hikyo/internal/crypto/sealedhook"
+	"github.com/Hikyo-Org/hikyo/internal/crypto/webhookenvelope"
+	"github.com/Hikyo-Org/hikyo/internal/encryptedreceiver"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
-	"github.com/Hikyo-Org/hikyo/internal/sealedreceiver"
 )
 
 func TestKeygenFingerprintAndConfigRoundTrip(t *testing.T) {
@@ -45,11 +45,11 @@ func TestKeygenFingerprintAndConfigRoundTrip(t *testing.T) {
 	if err := run([]string{"fingerprint", "-origin", "https://recv.example", "-recipient", recipient, "-ack-key", ack}, &out); err != nil {
 		t.Fatal(err)
 	}
-	want, _ := sealedhook.Fingerprint("https://recv.example", recipient, ack, 1)
+	want, _ := webhookenvelope.Fingerprint("https://recv.example", recipient, ack, 1)
 	if strings.TrimSpace(out.String()) != want {
 		t.Fatalf("fingerprint = %q, want %q", out.String(), want)
 	}
-	_, sender, _ := sealedhook.GenerateSigningKey()
+	_, sender, _ := webhookenvelope.GenerateSigningKey()
 	cfg, _ := json.Marshal(map[string]any{
 		"target_id": "payments", "instance_id": "hikyo", "generation": 1,
 		"identity_file": "identity.age", "ack_key_file": "ack.pem",
@@ -156,9 +156,9 @@ func TestProtocolTwoKeygenFingerprintAndPQRequiredReceiver(t *testing.T) {
 	if err := run([]string{"fingerprint", "-protocol", "2", "-origin", "https://recv.example", "-recipient", pub["recipient_key"], "-ack-key", pub["ack_key"], "-ack-key-mldsa65", pub["ack_key_mldsa65"], "-generation", "4"}, &out); err != nil {
 		t.Fatal(err)
 	}
-	ed, _ := sealedhook.ParsePublicKey(pub["ack_key"])
-	pq, _ := sealedhook.ParseMLDSAPublicKey(pub["ack_key_mldsa65"])
-	want, err := sealedhook.FingerprintV2("https://recv.example", pub["recipient_key"], ed, pq, 4)
+	ed, _ := webhookenvelope.ParsePublicKey(pub["ack_key"])
+	pq, _ := webhookenvelope.ParseMLDSAPublicKey(pub["ack_key_mldsa65"])
+	want, err := webhookenvelope.FingerprintV2("https://recv.example", pub["recipient_key"], ed, pq, 4)
 	if err != nil || strings.TrimSpace(out.String()) != want {
 		t.Fatalf("fingerprint = %q, want %q (%v)", out.String(), want, err)
 	}
@@ -191,14 +191,14 @@ func TestProtocolTwoKeygenFingerprintAndPQRequiredReceiver(t *testing.T) {
 	if loaded.Identity != "" || loaded.AckSigner != nil || loaded.AckSignerV2 == nil || len(loaded.SendersV2) != 2 || loaded.SendersV2[1].NotAfter.IsZero() {
 		t.Fatalf("loaded = %+v", loaded)
 	}
-	receiver, err := sealedreceiver.New(loaded)
+	receiver, err := encryptedreceiver.New(loaded)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The version 1 route does not exist on a PQ-required receiver.
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, sealedhook.SyncPath, strings.NewReader("{}"))
-	req.Header.Set("Content-Type", sealedhook.ContentType)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, webhookenvelope.SyncPath, strings.NewReader("{}"))
+	req.Header.Set("Content-Type", webhookenvelope.ContentType)
 	receiver.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("v1 route on a PQ-required receiver = %d", rec.Code)
@@ -213,6 +213,70 @@ func TestProtocolTwoKeygenFingerprintAndPQRequiredReceiver(t *testing.T) {
 	}
 	if _, err := loadReceiver(path); err == nil {
 		t.Fatal("missing ML-DSA ack key accepted")
+	}
+}
+
+func TestProtocolThreeKeyAndReceiverConfig(t *testing.T) {
+	dir := t.TempDir()
+	senderDir := t.TempDir()
+	var out bytes.Buffer
+	for _, args := range [][]string{{"keygen", "-protocol", "2", "-dir", dir}, {"sender-keygen", "-with-ed25519", "-dir", senderDir}} {
+		if err := run(args, &out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pub := map[string]string{}
+	for _, name := range []string{"signing-ed25519.pem", "signing-mldsa65.pem"} {
+		out.Reset()
+		if err := run([]string{"pubkey", "-pem", filepath.Join(senderDir, name)}, &out); err != nil {
+			t.Fatal(err)
+		}
+		pub[name] = kv(t, out.String())["public_key"]
+	}
+	out.Reset()
+	if err := run([]string{"psk-keygen", "-dir", dir}, &out); err != nil {
+		t.Fatal(err)
+	}
+	keyPath := filepath.Join(dir, "psk.key")
+	raw, err := os.ReadFile(keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(keyPath); info.Mode().Perm() != 0o600 {
+		t.Fatalf("psk.key mode = %v", info.Mode())
+	}
+	if !strings.HasPrefix(out.String(), "psk_id: psk256-sha256:") || strings.Contains(out.String(), strings.TrimSpace(string(raw))[len("psk256:"):]) {
+		t.Fatalf("psk-keygen output = %q", out.String())
+	}
+	senders := []map[string]string{{"key": pub["signing-ed25519.pem"], "key_mldsa65": pub["signing-mldsa65.pem"]}}
+	file := map[string]any{
+		"target_id": "payments", "instance_id": "hikyo", "generation": 1,
+		"hybrid_identity_file": "identity-hybrid.age", "ack_key_file": "ack.pem", "ack_key_mldsa65_file": "ack-mldsa65.pem",
+		"senders_v2": senders, "psks": []map[string]string{{"file": "psk.key"}}, "bindings": map[string]string{"prod": "token"},
+	}
+	path := filepath.Join(dir, "receiver.json")
+	load := func() (encryptedreceiver.Config, error) {
+		cfg, err := json.Marshal(file, jsonwire.Stable)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, cfg, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return loadReceiver(path)
+	}
+	loaded, err := load()
+	if err != nil || len(loaded.PreSharedKeys) != 1 || loaded.AllowEarlierProtocols {
+		t.Fatalf("load = %d keys, %v", len(loaded.PreSharedKeys), err)
+	}
+	if _, err := encryptedreceiver.New(loaded); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(keyPath, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := load(); err == nil {
+		t.Fatal("group-readable pre-shared key accepted")
 	}
 }
 

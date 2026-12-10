@@ -452,6 +452,7 @@ type AuthInstanceState struct {
 	UpdatedAt       pgtype.Timestamptz
 	RestoreEpoch    int64
 	ReactivatedAt   pgtype.Timestamptz
+	InstanceStepUp  string
 }
 
 type AuthRefusalWindow struct {
@@ -527,6 +528,7 @@ type CredentialAuthority struct {
 	ExpiresAt                 pgtype.Timestamptz
 	ConsumedAt                pgtype.Timestamptz
 	CreatedAt                 pgtype.Timestamptz
+	EstablishedInIncident     pgtype.Text
 }
 
 type CredentialEstablishEvidence struct {
@@ -826,9 +828,12 @@ type InstanceConnection struct {
 }
 
 type InstanceIdentity struct {
-	ID        int32
-	Identity  string
-	CreatedAt pgtype.Timestamptz
+	ID                int32
+	Identity          string
+	CreatedAt         pgtype.Timestamptz
+	FreshInstall      bool
+	InstallProfileAt  pgtype.Timestamptz
+	TlsDefaultProfile string
 }
 
 type Key struct {
@@ -1322,16 +1327,12 @@ type RemotePairedConnection struct {
 	PublicJwk    string
 	Thumbprint   string
 	Origin       string
+	Protocol     int64
+	PopKeySealed []byte
 }
 
-type RemotePairingExchange struct {
-	ID              string
-	InviteID        string
-	StateSealed     []byte
-	CredentialEpoch int64
-	CreatedAt       pgtype.Timestamptz
-	ExpiresAt       pgtype.Timestamptz
-	ConsumedAt      pgtype.Timestamptz
+type RemotePairingCode struct {
+	CodeVerifier []byte
 }
 
 type RemotePairingInvite struct {
@@ -1341,7 +1342,6 @@ type RemotePairingInvite struct {
 	SpkiPin             string
 	CapabilityVerifier  []byte
 	PakeSealed          []byte
-	Attempts            int64
 	CredentialEpoch     int64
 	CreatedBy           string
 	CreatedAt           pgtype.Timestamptz
@@ -1481,6 +1481,8 @@ type Rule struct {
 	KeyMode     string
 	CreatedBy   string
 	CreatedAt   pgtype.Timestamptz
+	ProjectMode string
+	EnvFault    pgtype.Text
 }
 
 type RuleItem struct {
@@ -1488,10 +1490,10 @@ type RuleItem struct {
 	RuleID     string
 	OrgID      string
 	Axis       string
-	ProjectID  string
-	EnvID      pgtype.Text
+	ProjectID  pgtype.Text
 	KeyID      pgtype.Text
 	FolderPath pgtype.Text
+	EnvName    pgtype.Text
 }
 
 type SamlProvider struct {
@@ -1785,6 +1787,7 @@ type Session struct {
 	EnrolmentRequired bool
 	Oauth2ProviderID  pgtype.Text
 	CliHandoffID      pgtype.Text
+	SteppedUpAt       pgtype.Timestamptz
 }
 
 type SingletonLease struct {

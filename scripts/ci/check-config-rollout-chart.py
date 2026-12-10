@@ -5,6 +5,7 @@ Run with --live-context kind-NAME only for a dedicated disposable test cluster.
 The live fixture owns a unique namespace and removes its resources on exit.
 """
 import argparse
+import base64
 import copy
 import json
 import os
@@ -87,11 +88,13 @@ values = {
         "deploymentUID": "fixture-deployment", "commandSecretUID": "fixture-command",
         "responseSecretUID": "fixture-response", "journalSecretUID": "fixture-journal",
         "leaseUID": "fixture-lease", "authorityPublicKey": "public-key-fixture",
+        "authority": {"compat": True},
         "authorityExistingSecret": "fixture-authority",
         "initialDatabaseSource": "current", "initialRootSource": "current",
         "initialUpgradeSource": "current",
         "upgradeSources": {"current": initial_upgrade, "next": next_upgrade},
         "upgradeStateAliases": ["next"],
+        "fileSources": {"HIKYO_BACKUP_DIR": {"primary": "/var/lib/hikyo/backups"}},
         "databaseSources": {"current": {"name": "fixture-db", "key": "HIKYO_DB"}, "next": {"name": "fixture-db-next", "key": "HIKYO_DB"}},
         "rootSources": {"current": {"name": "fixture-root", "key": "root-key"}, "next": {"name": "fixture-root-next", "key": "root-key"}},
     },
@@ -138,15 +141,26 @@ with tempfile.TemporaryDirectory(prefix="hikyo-rollout-chart-") as temporary:
     assert enrollment["target"]["upgrade_sources"] == values["rollout"]["upgradeSources"]
     assert enrollment["target"]["initial_upgrade_source"] == "current"
     assert enrollment["target"]["stable_node_id"] == name + "-server"
-    assert "authority" not in enrollment, "default enrollment must stay the Ed25519 compatibility profile"
-    # Helm --reuse-values replaces new chart defaults with the old coalesced map,
-    # so an install enrolled before rollout.authority existed must still render.
+    assert "authority" not in enrollment, "compat: true must render the Ed25519 compatibility enrollment"
+    # Enrollment defaults to the strict authority: without key ids or an explicit
+    # compat downgrade nothing renders.
+    undeclared = copy.deepcopy(values)
+    undeclared["rollout"].pop("authority")
+    settings.write_text(yaml.safe_dump(undeclared))
+    run("helm", "template", release, str(chart), "--namespace", namespace, "--kube-version", "1.36.1", "-f", str(settings), allowed=False)
+    # Helm --reuse-values replaces new chart defaults with the old coalesced map.
+    # An install enrolled before rollout.authority existed renders unchanged once
+    # it declares the downgrade.
     with tempfile.TemporaryDirectory() as reused:
         reused_chart = Path(reused) / "chart"
         shutil.copytree(chart, reused_chart)
         reused_values = yaml.safe_load((reused_chart / "values.yaml").read_text())
         reused_values["rollout"].pop("authority")
         (reused_chart / "values.yaml").write_text(yaml.safe_dump(reused_values, sort_keys=False))
+        settings.write_text(yaml.safe_dump(undeclared))
+        run("helm", "template", release, str(reused_chart), "--namespace", namespace,
+            "--kube-version", "1.36.1", "-f", str(settings), allowed=False)
+        settings.write_text(yaml.safe_dump(values))
         reused_raw = run("helm", "template", release, str(reused_chart), "--namespace", namespace,
                          "--kube-version", "1.36.1", "-f", str(settings))
         reused_config = next(d for d in yaml.safe_load_all(reused_raw)
@@ -160,6 +174,11 @@ with tempfile.TemporaryDirectory(prefix="hikyo-rollout-chart-") as temporary:
     assert strict_enrollment["authority"] == {"profile": "pqc-auth/1", "generation": 2, "required": ["ed25519", "mldsa65"], "key_ids": [ed_id, pq_id]}
     without_authority = {k: v for k, v in strict_enrollment.items() if k != "authority"}
     assert without_authority == enrollment, "strict profile must change only the authority object"
+    # The shipped default required set is the dual one.
+    by_default = copy.deepcopy(values)
+    by_default["rollout"]["authority"] = {"keyIDs": [ed_id, pq_id]}
+    default_enrollment = json.loads(next(d for d in render(by_default) if d["kind"] == "ConfigMap" and d["metadata"]["name"] == executor + "-enrollment")["data"]["enrollment.json"])
+    assert default_enrollment["authority"] == {"profile": "pqc-auth/1", "generation": 1, "required": ["ed25519", "mldsa65"], "key_ids": [ed_id, pq_id]}
     pq_only = copy.deepcopy(values)
     pq_only["rollout"]["authority"] = {"generation": 3, "required": ["mldsa65"], "keyIDs": [pq_id]}
     assert json.loads(next(d for d in render(pq_only) if d["kind"] == "ConfigMap" and d["metadata"]["name"] == executor + "-enrollment")["data"]["enrollment.json"])["authority"]["required"] == ["mldsa65"]
@@ -170,6 +189,8 @@ with tempfile.TemporaryDirectory(prefix="hikyo-rollout-chart-") as temporary:
         {"generation": 1, "required": ["ed25519", "mldsa65"], "keyIDs": [pq_id, ed_id]},
         {"generation": 1, "required": ["mldsa65"], "keyIDs": ["mldsa65-sha256:" + "B" * 64]},
         {"generation": 0, "required": ["mldsa65"], "keyIDs": [pq_id]},
+        {"generation": 1, "required": ["ed25519", "mldsa65"], "keyIDs": []},
+        {"compat": True, "keyIDs": [ed_id]},
         {"generation": 1, "required": ["mldsa65"], "keyIDs": [pq_id], "unknown": True},
     ]:
         bad = copy.deepcopy(values)
@@ -334,6 +355,51 @@ with tempfile.TemporaryDirectory(prefix="hikyo-rollout-chart-") as temporary:
         run("helm", "template", release, str(chart), "--kube-version", "1.36.1", "-f", str(settings), allowed=False)
     print("rollout chart: complete upgrade tuples, exact initial selection, closed paths and legacy startup pass")
 
+    secret_refusal = "Configuration Secret may only hold scalar settings and installed source paths."
+    selection_refusal = "Selection annotations may hold only a rollout digest or enrolled source aliases, each in its own annotation."
+
+    def admission(v, refusal, after):
+        spec = next(d["spec"] for d in render(v) if d["kind"] == "ValidatingAdmissionPolicy" and any(r.get("message") == refusal for r in d["spec"]["validations"]))
+        messages = [r.get("message") for r in spec["validations"]]
+        # The executor's startup check expects the earlier rule's message first.
+        assert messages.index(after) < messages.index(refusal)
+        rule = " ".join(spec["validations"][messages.index(refusal)]["expression"].split())
+        return {x["name"]: " ".join(x["expression"].split()) for x in spec["variables"]}, rule
+
+    custody_refusal = "Executor write must carry the current custody epoch."
+    container_refusal = "Container authority outside configuration fields is immutable."
+
+    def b64(text):
+        return base64.b64encode(text.encode()).decode()
+
+    odd = copy.deepcopy(values)
+    odd["rollout"]["fileSources"]["HIKYO_BACKUP_DIR"]["odd"] = "/srv/a 'b' \"c\" {{ d }}"
+    odd["rollout"]["rootSources"]["root-only"] = {"name": "fixture-root-other", "key": "root-key"}
+    for sources in [values, odd]:
+        variables, rule = admission(sources, secret_refusal, custody_refusal)
+        assert variables["configData"] == f'object.metadata.name == "{executor}-config" ? object.?data.orValue({{}}) : {{}}'
+        installed = json.loads(variables["sources"])
+        assert set(installed) == {"HIKYO_HA", "HIKYO_BACKUP_DIR"}
+        assert sorted(installed["HIKYO_HA"]) == sorted([b64("true"), b64("false")])
+        assert sorted(installed["HIKYO_BACKUP_DIR"]) == sorted(b64(v) for v in sources["rollout"]["fileSources"]["HIKYO_BACKUP_DIR"].values())
+        assert rule == ("variables.configData.all(k, k in ['HIKYO_ADMISSION_BUDGET_MIB','HIKYO_PG_POOL_MAX','HIKYO_LISTEN','HIKYO_OPERATIONAL_LISTEN'] || "
+                        "(k in variables.sources && dyn(variables.configData[k]) in variables.sources[k]))")
+        variables, rule = admission(sources, selection_refusal, container_refusal)
+        roots = json.dumps(sorted(sources["rollout"]["rootSources"]), separators=(",", ":"))
+        assert variables["selections"] == f"""{{'hikyo.dev/configuration-database-source': ["current","next"], 'hikyo.dev/configuration-root-source': {roots}}}"""
+        assert rule == ("object.spec.template.metadata.?annotations.orValue({}).all(k, !(k in variables.selections) || object.spec.template.metadata.annotations[k] in variables.selections[k]) && "
+                        "object.spec.template.metadata.?annotations.orValue({})[?'hikyo.dev/configuration-rollout'].orValue('').matches('^([0-9a-f]{64})?$')")
+    for empty in [{}, None]:
+        bare = copy.deepcopy(values)
+        bare["rollout"].update({"fileSources": empty, "databaseSources": empty, "rootSources": empty, "initialDatabaseSource": "", "initialRootSource": ""})
+        assert set(json.loads(admission(bare, secret_refusal, custody_refusal)[0]["sources"])) == {"HIKYO_HA"}
+        assert admission(bare, selection_refusal, container_refusal)[0]["selections"].count("[]") == 2
+    bad = copy.deepcopy(values)
+    bad["rollout"]["fileSources"]["HIKYO_HA"] = {"primary": "/unapproved"}
+    settings.write_text(yaml.safe_dump(bad))
+    run("helm", "template", release, str(chart), "--kube-version", "1.36.1", "-f", str(settings), allowed=False)
+    print("rollout chart: admission values are limited to enrolled sources")
+
     if not options.live_context:
         raise SystemExit(0)
 
@@ -432,6 +498,9 @@ printf 'same persistent custody object: %s = %s; device:inode %s; bidirectional 
         def env(obj, key):
             return next(e for e in server_of(obj)["env"] if e["name"] == key)
 
+        def annotate(obj, key, value):
+            obj["spec"]["template"]["metadata"].setdefault("annotations", {})[key] = value
+
         def root_volume(obj):
             return next(v for v in obj["spec"]["template"]["spec"]["volumes"] if v["name"] == "root-key-source")
 
@@ -452,6 +521,25 @@ printf 'same persistent custody object: %s = %s; device:inode %s; bidirectional 
             ("node-secret-reference", lambda o: (env(o, "HIKYO_NODE_ID").pop("value"), env(o, "HIKYO_NODE_ID").update({"valueFrom": {"secretKeyRef": {"name": executor + "-config", "key": "HIKYO_NODE_ID"}}})), False),
             ("singleton-ha", lambda o: server_of(o)["env"].append({"name": "HIKYO_HA", "value": "true"}), True),
             ("ha-secret-reference", lambda o: server_of(o)["env"].append({"name": "HIKYO_HA", "valueFrom": {"secretKeyRef": {"name": executor + "-config", "key": "HIKYO_HA"}}}), False),
+            ("rollout-stamp", lambda o: annotate(o, "hikyo.dev/configuration-rollout", "3" * 64), True),
+            ("stamp-content", lambda o: annotate(o, "hikyo.dev/configuration-rollout", "not-a-digest"), False),
+            ("database-annotation", lambda o: annotate(o, "hikyo.dev/configuration-database-source", "next"), True),
+            ("undeclared-database-annotation", lambda o: annotate(o, "hikyo.dev/configuration-database-source", "foreign"), False),
+            ("undeclared-root-annotation", lambda o: annotate(o, "hikyo.dev/configuration-root-source", "foreign"), False),
+            ("empty-database-annotation", lambda o: annotate(o, "hikyo.dev/configuration-database-source", ""), False),
+            ("empty-root-annotation", lambda o: annotate(o, "hikyo.dev/configuration-root-source", ""), False),
+        ]
+        selection_denials = {"stamp-content", "undeclared-database-annotation", "undeclared-root-annotation", "empty-database-annotation", "empty-root-annotation"}
+        secret_cases = [
+            ("empty", {}, True), ("approved-path", {"HIKYO_BACKUP_DIR": "/var/lib/hikyo/backups"}, True),
+            ("unapproved-path", {"HIKYO_BACKUP_DIR": "/unapproved"}, False),
+            ("undeclared-source", {"HIKYO_ADAPTER_EGRESS_POLICY_FILE": "/unapproved"}, False),
+            ("unknown-key", {"HIKYO_ROOT_KEY": "fixture-canary"}, False),
+            ("one-bad-of-two", {"HIKYO_HA": "true", "HIKYO_BACKUP_DIR": "/unapproved"}, False),
+            ("scalars", {"HIKYO_ADMISSION_BUDGET_MIB": "384", "HIKYO_PG_POOL_MAX": "5", "HIKYO_LISTEN": "0.0.0.0:9080", "HIKYO_OPERATIONAL_LISTEN": "[::]:9081"}, True),
+            ("ha", {"HIKYO_HA": "true"}, True), ("invalid-ha", {"HIKYO_HA": "maybe"}, False),
+            ("trailing-newline", {"HIKYO_BACKUP_DIR": "/var/lib/hikyo/backups\n"}, False),
+            ("node-identity", {"HIKYO_NODE_ID": name + "-server"}, False), ("database", {"HIKYO_DB": "sqlite:/tmp/x"}, False),
         ]
         def select_upgrade(obj, alias):
             source = values["rollout"]["upgradeSources"][alias]
@@ -493,8 +581,30 @@ printf 'same persistent custody object: %s = %s; device:inode %s; bidirectional 
             candidate = copy.deepcopy(deployment)
             mutate(candidate)
             # Raw PUT avoids kubectl replace rewriting last-applied annotation.
-            kube("--as", subject, "replace", "--raw", f"/apis/apps/v1/namespaces/{namespace}/deployments/{name}?dryRun=All", "-f", "-", data=json.dumps(candidate), allowed=allowed)
+            kube("--as", subject, "replace", "--raw", f"/apis/apps/v1/namespaces/{namespace}/deployments/{name}?dryRun=All", "-f", "-", data=json.dumps(candidate), allowed=allowed, refusal=selection_refusal if label in selection_denials else None)
             print("rollout admission: " + label + (" allowed" if allowed else " denied"))
+        # Wait for the Secret policy too: its cache activates separately.
+        config_path = f"/api/v1/namespaces/{namespace}/secrets/{executor}-config"
+        config = json.loads(kube("get", "--raw", config_path))
+        config["metadata"].setdefault("annotations", {})["hikyo.dev/rollout-custody"] = holder + ":1"
+        for _ in range(50):
+            result = subprocess.run([*kubectl, "--as", subject, "replace", "--raw", config_path + "?dryRun=All", "-f", "-"], input=json.dumps({**config, "data": {"HIKYO_ROOT_KEY": "eA=="}}), text=True, capture_output=True)
+            if secret_refusal in result.stderr:
+                break
+            time.sleep(0.1)
+        assert secret_refusal in result.stderr, "Secret admission policy was not active"
+        for label, data, allowed in secret_cases:
+            encoded = {k: base64.b64encode(v.encode()).decode() for k, v in data.items()}
+            refusal = None if allowed else secret_refusal
+            kube("--as", subject, "replace", "--raw", config_path + "?dryRun=All", "-f", "-", data=json.dumps({**config, "data": encoded}), allowed=allowed, refusal=refusal)
+            print("rollout admission: config-secret-" + label + (" allowed" if allowed else " denied"))
+        plain = {**config, "stringData": {"HIKYO_BACKUP_DIR": "/unapproved"}}
+        kube("--as", subject, "replace", "--raw", config_path + "?dryRun=All", "-f", "-", data=json.dumps(plain), allowed=False, refusal=secret_refusal)
+        # Protocol Secrets stay opaque to admission.
+        journal = json.loads(kube("get", "--raw", config_path.replace("-config", "-journal")))
+        journal["metadata"].setdefault("annotations", {})["hikyo.dev/rollout-custody"] = holder + ":1"
+        journal["data"] = {"journal.json": "e30="}
+        kube("--as", subject, "replace", "--raw", config_path.replace("-config", "-journal") + "?dryRun=All", "-f", "-", data=json.dumps(journal))
         # Exercise Restore admission with a different enrolled tuple as oldObject,
         # not merely a no-op carrying the initial tuple on the original object.
         def put_upgrade_selection(alias, dry_run=False):

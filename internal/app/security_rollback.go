@@ -14,6 +14,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto/backup"
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/securitydeployment"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
@@ -59,6 +60,19 @@ func rollbackSecurityImage(ctx context.Context, cfg *config.Config, expected rel
 	}
 	if journal != nil && journal.Format != containerJournalFormat {
 		return report, errors.New("a container rollback refuses a journal of another deployment kind")
+	}
+	if journal != nil && journal.Target.ManifestSHA256 == expected && journal.restartsPastFinalGate() {
+		// Before the journal's own answer: a target that finished in the moment before the stop says
+		// "complete", and the source would refuse its row. Unread, "complete" is not proof of nothing to undo;
+		// the other phases read the row again below.
+		state, err := upgrade.InspectControl(ctx, securityDatabase(cfg))
+		if err != nil && journal.Phase == "complete" {
+			return report, err
+		}
+		if err == nil && journal.passedFinalGate(state) {
+			report.Result, report.Reason = securitydeployment.RollbackPastFinalGate, "the target passed its final gate before it was stopped; nothing was restored"
+			return report, nil
+		}
 	}
 	if journal != nil && journal.Phase == "preparing" && journal.Aborted == rolledBackAborted {
 		if journal.Target.ManifestSHA256 != expected {
@@ -120,6 +134,27 @@ type securityRollbackRun struct {
 	// beforeRelease runs, once the live database is the fenced source, just before the
 	// journal is rewritten to a state the source accepts. Native reinstalls the source here.
 	beforeRelease func(context.Context) error
+	// trust replaces the build's pinned production trust. Only tests set it.
+	trust releasetrust.PinnedTrust
+	// revocations, when set, is attached to the loaded bundle. Only tests set it, to prove the
+	// rollback route ignores revocation.
+	revocations func() ([]releaseidentity.Digest, error)
+}
+
+// passedFinalGate is whether the row is this journal's own target past its final gate: it may have served.
+func (j *automaticJournal) passedFinalGate(state upgrade.State) bool {
+	return state.Pending != nil && !state.Pending.Invalidated && state.Pending.Phase == upgrade.Healthy && !state.Maintenance &&
+		state.Pending.Kind == upgrade.UpgradeOperation && state.Pending.RouteDigest == j.Route && state.InstanceID == j.Instance && state.Applied == (releaseidentity.Source{Release: j.Target})
+}
+
+// restartsPastFinalGate is whether the target boots again from this journal. At "restore-required" its
+// health had failed and it refuses; the earlier phases are before any write.
+func (j *automaticJournal) restartsPastFinalGate() bool {
+	switch j.Phase {
+	case "write-intent", "schema-applied", "hop-healthy", "complete":
+		return true
+	}
+	return false
 }
 
 // namesBackup is whether the journal still points at the evidence and ciphertext a rollback restores from.
@@ -149,16 +184,21 @@ func rollbackFencedSnapshot(ctx context.Context, cfg *config.Config, run securit
 	if err != nil {
 		return report, err
 	}
-	pinned, err := buildcompat.ProductionTrust()
-	if err != nil {
-		return report, err
+	pinned := run.trust
+	if len(pinned.Root) == 0 {
+		if pinned, err = buildcompat.ProductionTrust(); err != nil {
+			return report, err
+		}
 	}
 	bundle, err := upgradebundle.Load(ctx, journal.Runtime.BundleDirectory, pinned, floor)
 	if err != nil {
 		return report, err
 	}
-	plan, err := bundle.Plan(journal.Source, journal.Target)
-	if err != nil || plan.Digest() != journal.Route {
+	if run.revocations != nil {
+		bundle = bundle.WithBridgeRevocations(run.revocations)
+	}
+	plan, err := bundle.PlanRollback(journal.Source, journal.Target, journal.Route, upgradegate.ReadSavedRoute(ctx, operationRoutePath(run.journalPath)))
+	if err != nil {
 		return report, errors.Join(err, errors.New("journaled route differs from the authenticated bundle"))
 	}
 	receipt, err := backupreceipt.ReadPublicArtifact(filepath.Join(journal.Runtime.EvidenceDirectory, "receipt.json"), backupreceipt.MaxArtifactBytes)

@@ -1,20 +1,31 @@
 package ci_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 )
 
+// The signing cases spawn thousands of processes and share nothing but their
+// per-process fixture directory, so disjoint shards run at once.
 func TestAppleSigningFixtures(t *testing.T) {
-	cmd := exec.Command("sh", "../release/sign-apple-artifacts_test.sh")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Apple signing fixtures: %v\n%s", err, output)
+	const shards = 4
+	for shard := range shards {
+		t.Run(strconv.Itoa(shard), func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.CommandContext(t.Context(), "sh", "../release/sign-apple-artifacts_test.sh")
+			cmd.Env = append(os.Environ(), fmt.Sprintf("APPLE_FIXTURE_SHARD=%d/%d", shard, shards))
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("Apple signing fixtures: %v\n%s", err, output)
+			}
+		})
 	}
 }
 
@@ -63,9 +74,11 @@ func TestAppleSigningGatesFinalReleaseBytes(t *testing.T) {
 	}
 	for name, expected := range map[string][]string{
 		"build-artifacts":    {"validation", "docs", "floor-bench"},
-		"apple-sign":         {"build-artifacts"},
+		"apple-sign":         {"build-artifacts", "rebuild-verify"},
 		"apple-notarize":     {"build-artifacts", "apple-sign"},
-		"build-signed-draft": {"validation", "docs", "floor-bench", "build-artifacts", "apple-sign", "apple-notarize"},
+		"rebuild-verify":     {"build-artifacts"},
+		"desktop-draft":      {"rebuild-verify"},
+		"build-signed-draft": {"validation", "docs", "floor-bench", "build-artifacts", "rebuild-verify", "apple-sign", "apple-notarize"},
 	} {
 		needs, err := workflowNeeds(workflow.Jobs[name].Needs)
 		if err != nil {
@@ -91,7 +104,8 @@ func TestAppleSigningGatesFinalReleaseBytes(t *testing.T) {
 		for _, step := range job.Steps {
 			if strings.Contains(step.Uses, "goreleaser/goreleaser-action@") {
 				builds++
-				if name != "build-artifacts" {
+				// rebuild-verify only compares digests (rebuild_verify_workflow_test.go).
+				if name != "build-artifacts" && name != "rebuild-verify" {
 					t.Fatal("release bytes rebuilt after Apple signing")
 				}
 			}
@@ -134,7 +148,7 @@ func TestAppleSigningGatesFinalReleaseBytes(t *testing.T) {
 			}
 		}
 	}
-	if builds != 1 || appleSteps != 1 || notarySteps != 1 {
+	if builds != 2 || appleSteps != 1 || notarySteps != 1 {
 		t.Fatal("release requires one build and separate mandatory Apple signing and notarization stages")
 	}
 	if workflow.Jobs["build-artifacts"].Outputs["non_darwin_sha256"] != "${{ steps.input-digests.outputs.non_darwin_sha256 }}" {

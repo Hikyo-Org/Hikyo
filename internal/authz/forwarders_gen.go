@@ -161,8 +161,8 @@ func (a *TxAuthorizer) ClaimFederatedAuthority(ctx context.Context, id, kind str
 	return a.r.ClaimFederatedAuthority(ctx, id, kind, at)
 }
 
-func (a *TxAuthorizer) ClaimRemotePairingAttempt(ctx context.Context, id string, now time.Time) (bool, error) {
-	return a.r.ClaimRemotePairingAttempt(ctx, id, now)
+func (a *TxAuthorizer) ClaimRemotePairingCode(ctx context.Context, verifier []byte) (bool, error) {
+	return a.r.ClaimRemotePairingCode(ctx, verifier)
 }
 
 func (a *TxAuthorizer) ClaimRemotePairingReplay(ctx context.Context, thumbprint string, v []byte, expires time.Time) (bool, error) {
@@ -204,8 +204,8 @@ func (a *TxAuthorizer) ConfirmedTOTP(ctx context.Context, accountID string) (TOT
 
 // ConsumeAuthority claims an authority atomically; false means it was already
 // consumed and the caller must fail closed.
-func (a *TxAuthorizer) ConsumeAuthority(ctx context.Context, id string, at time.Time) (bool, error) {
-	return a.r.ConsumeCredentialAuthority(ctx, id, at)
+func (a *TxAuthorizer) ConsumeAuthority(ctx context.Context, id string, at time.Time, establishedInIncident string) (bool, error) {
+	return a.r.ConsumeCredentialAuthority(ctx, id, at, establishedInIncident)
 }
 
 func (a *TxAuthorizer) ConsumeCLILogin(ctx context.Context, id string, at time.Time) (bool, error) {
@@ -245,10 +245,6 @@ func (a *TxAuthorizer) ConsumeRegistrationSignup(ctx context.Context, id string,
 	return a.r.ConsumeRegistrationSignup(ctx, id, verifier)
 }
 
-func (a *TxAuthorizer) ConsumeRemotePairingExchange(ctx context.Context, id string, now time.Time, epoch int64) (bool, error) {
-	return a.r.ConsumeRemotePairingExchange(ctx, id, now, epoch)
-}
-
 func (a *TxAuthorizer) ConsumeRemotePairingInvite(ctx context.Context, id string, now time.Time, epoch int64) (bool, error) {
 	return a.r.ConsumeRemotePairingInvite(ctx, id, now, epoch)
 }
@@ -284,6 +280,13 @@ func (a *TxAuthorizer) ContainPrincipal(ctx context.Context, p domain.PrincipalI
 	return a.r.ContainPrincipal(ctx, p, at, incidentID)
 }
 
+// ContainedAccountID is the account id of a principal that containment may
+// have hidden from the ordinary lookups: the narrow read the release
+// preconditions use, so they need no recovery lookup of their own.
+func (a *TxAuthorizer) ContainedAccountID(ctx context.Context, p domain.PrincipalID) (string, error) {
+	return a.r.ContainedAccountID(ctx, p)
+}
+
 func (a *TxAuthorizer) CorrectPrivacyAccount(ctx context.Context, account, username, displayName string) error {
 	return a.r.CorrectPrivacyAccount(ctx, account, username, displayName)
 }
@@ -303,12 +306,13 @@ func (a *TxAuthorizer) CountLiveOrgEmailInvitations(ctx context.Context, org dom
 	return a.r.CountLiveOrgEmailInvitations(ctx, org, at)
 }
 
-func (a *TxAuthorizer) CountLiveRemotePairingExchanges(ctx context.Context, id string, now time.Time) (int64, error) {
-	return a.r.CountLiveRemotePairingExchanges(ctx, id, now)
-}
-
 func (a *TxAuthorizer) CountLiveRemotePairingInvites(ctx context.Context, now time.Time) (int64, error) {
 	return a.r.CountLiveRemotePairingInvites(ctx, now)
+}
+
+// CountPrincipalsContainedBy counts the principals an incident still holds contained.
+func (a *TxAuthorizer) CountPrincipalsContainedBy(ctx context.Context, incidentID string) (int64, error) {
+	return a.r.CountPrincipalsContainedBy(ctx, incidentID)
 }
 
 // CountRegistrationPolicyOrgs counts the live orgs a policy minted.
@@ -407,10 +411,6 @@ func (a *TxAuthorizer) CreateRegistrationSignup(ctx context.Context, n NewRegist
 	return a.r.CreateRegistrationSignup(ctx, n)
 }
 
-func (a *TxAuthorizer) CreateRemotePairingExchange(ctx context.Context, e RemotePairingExchange) error {
-	return a.r.CreateRemotePairingExchange(ctx, e)
-}
-
 func (a *TxAuthorizer) CreateRemotePairingInvite(ctx context.Context, i RemotePairingInvite) error {
 	return a.r.CreateRemotePairingInvite(ctx, i)
 }
@@ -468,6 +468,13 @@ func (a *TxAuthorizer) CredentialEpoch(ctx context.Context) (int64, error) {
 
 func (a *TxAuthorizer) CredentialEstablish(ctx context.Context, sessionID string, principal domain.PrincipalID, at time.Time) (CredentialEstablishEvidence, error) {
 	return a.r.CredentialEstablish(ctx, sessionID, principal, at)
+}
+
+// CredentialEstablishedIn, PrincipalHasPassword and PrincipalContainedIncident are the release
+// evidence (O4 A): whether a credential establishment completed for the account
+// while an incident held its principal contained, and which incident contained it.
+func (a *TxAuthorizer) CredentialEstablishedIn(ctx context.Context, p domain.PrincipalID, incidentID string) (bool, error) {
+	return a.r.CredentialEstablishedIn(ctx, p, incidentID)
 }
 
 func (a *TxAuthorizer) CredentialPolicy(ctx context.Context) (CredentialPolicy, error) {
@@ -634,6 +641,11 @@ func (a *TxAuthorizer) GrantLinesAtInstance(ctx context.Context) ([]GrantLine, e
 	return a.r.GrantLinesAtInstance(ctx)
 }
 
+// GrantLinesAtOrgLevel lists one org's org-scope grant lines of one capability.
+func (a *TxAuthorizer) GrantLinesAtOrgLevel(ctx context.Context, org string, capability domain.Capability) ([]GrantLine, error) {
+	return a.r.GrantLinesAtOrgLevel(ctx, org, capability)
+}
+
 // GrantLinesInOrg lists the membership surface for one org.
 func (a *TxAuthorizer) GrantLinesInOrg(ctx context.Context, org string) ([]GrantLine, error) {
 	return a.r.GrantLinesInOrg(ctx, org)
@@ -698,12 +710,22 @@ func (a *TxAuthorizer) GuardSAMLProviderForMint(ctx context.Context, id string, 
 	return a.r.GuardSAMLProviderForMint(ctx, id, rowVersion, entityID)
 }
 
+// HandOverContainedPrincipals passes the incident's held principals to another open incident that also recorded them contained.
+func (a *TxAuthorizer) HandOverContainedPrincipals(ctx context.Context, incidentID string, at time.Time) ([]authn.HandedOver, error) {
+	return a.r.HandOverContainedPrincipals(ctx, incidentID, at)
+}
+
 func (a *TxAuthorizer) HoldRestoredPKIIssuers(ctx context.Context) error {
 	return a.r.HoldRestoredPKIIssuers(ctx)
 }
 
 func (a *TxAuthorizer) HoldRestoredRotations(ctx context.Context, now time.Time) error {
 	return a.r.HoldRestoredRotations(ctx, now)
+}
+
+// HumanPrincipals names every human principal in lock order.
+func (a *TxAuthorizer) HumanPrincipals(ctx context.Context) ([]domain.PrincipalID, error) {
+	return a.r.HumanPrincipals(ctx)
 }
 
 func (a *TxAuthorizer) IncidentByID(ctx context.Context, id string) (Incident, error) {
@@ -720,6 +742,17 @@ func (a *TxAuthorizer) IncidentItemCounts(ctx context.Context, incidentID string
 
 func (a *TxAuthorizer) IncidentItems(ctx context.Context, incidentID, afterID string, limit int, openOnly bool) ([]IncidentItem, error) {
 	return a.r.IncidentItems(ctx, incidentID, afterID, limit, openOnly)
+}
+
+// IncidentMemberAccountExists reports whether a principal is a human with an
+// account row, and whether its privacy is active, whatever its containment: an
+// org incident's member selection, which its owners check after containing.
+func (a *TxAuthorizer) IncidentMemberAccountExists(ctx context.Context, p domain.PrincipalID) (account, active bool, err error) {
+	return a.r.IncidentMemberAccountExists(ctx, p)
+}
+
+func (a *TxAuthorizer) IncidentRefusedCount(ctx context.Context, incidentID string) (int64, error) {
+	return a.r.IncidentRefusedCount(ctx, incidentID)
 }
 
 // IncompatiblePasswordKDFCount is for startup/configuration admission, not a
@@ -789,6 +822,12 @@ func (a *TxAuthorizer) ListSAMLProviders(ctx context.Context) ([]SAMLProvider, e
 // LiveAccessGrants lists a principal's unexpired temporary grants.
 func (a *TxAuthorizer) LiveAccessGrants(ctx context.Context, p domain.PrincipalID, now time.Time) ([]AccessGrant, error) {
 	return a.r.LiveAccessGrants(ctx, p, now)
+}
+
+// LiveDeveloperCredentialInOrg reads one live delegation of the org by id; absent
+// or no longer live is ErrNotFound.
+func (a *TxAuthorizer) LiveDeveloperCredentialInOrg(ctx context.Context, org domain.OrgID, authority domain.PrincipalID, id string, now time.Time) (DeveloperCredential, error) {
+	return a.r.LiveDeveloperCredentialInOrg(ctx, org, authority, id, now)
 }
 
 // LiveDeveloperCredentialsInOrg pages the live delegations (not revoked, not
@@ -869,6 +908,18 @@ func (a *TxAuthorizer) LoginChallengeByID(ctx context.Context, id string) (Login
 	return a.r.LoginChallengeByID(ctx, id)
 }
 
+// MachineCredentialExistsInInstance reports whether a credential id is held by
+// any service account of the instance, revoked or not.
+func (a *TxAuthorizer) MachineCredentialExistsInInstance(ctx context.Context, id string) (bool, error) {
+	return a.r.MachineCredentialExistsInInstance(ctx, id)
+}
+
+// MachineCredentialInProject reads one credential by id when its service account
+// belongs to the project; none is ErrNotFound.
+func (a *TxAuthorizer) MachineCredentialInProject(ctx context.Context, scope domain.Scope, id string) (MachineCredential, error) {
+	return a.r.MachineCredentialInProject(ctx, scope, id)
+}
+
 func (a *TxAuthorizer) MachineCredentialsFor(ctx context.Context, serviceAccountID string) ([]MachineCredential, error) {
 	return a.r.MachineCredentialsFor(ctx, serviceAccountID)
 }
@@ -932,12 +983,23 @@ func (a *TxAuthorizer) OrgEmailInvitationByVerifier(ctx context.Context, verifie
 	return a.r.OrgEmailInvitationByVerifier(ctx, verifier)
 }
 
+// OrgEmailInvitationExistsInInstance reports whether an invitation id has a row
+// in any org of the instance.
+func (a *TxAuthorizer) OrgEmailInvitationExistsInInstance(ctx context.Context, id string) (bool, error) {
+	return a.r.OrgEmailInvitationExistsInInstance(ctx, id)
+}
+
 func (a *TxAuthorizer) OrgEmailInvitationInOrg(ctx context.Context, id string, org domain.OrgID) (EmailInvitation, error) {
 	return a.r.OrgEmailInvitationInOrg(ctx, id, org)
 }
 
 func (a *TxAuthorizer) OrgEmailInvitationOrgName(ctx context.Context, org domain.OrgID) (string, error) {
 	return a.r.OrgEmailInvitationOrgName(ctx, org)
+}
+
+// OtherOpenIncidentHolding names another open incident that also recorded the principal contained.
+func (a *TxAuthorizer) OtherOpenIncidentHolding(ctx context.Context, p domain.PrincipalID, incidentID string) (string, error) {
+	return a.r.OtherOpenIncidentHolding(ctx, p, incidentID)
 }
 
 // PasswordCredentialFor reads an account's verifier row.
@@ -971,6 +1033,10 @@ func (a *TxAuthorizer) PrincipalContainedAt(ctx context.Context, p domain.Princi
 	return a.r.PrincipalContainedAt(ctx, p)
 }
 
+func (a *TxAuthorizer) PrincipalContainedIncident(ctx context.Context, p domain.PrincipalID) (string, error) {
+	return a.r.PrincipalContainedIncident(ctx, p)
+}
+
 // PrincipalFootprintOrgs lists every org holding any row about a principal.
 func (a *TxAuthorizer) PrincipalFootprintOrgs(ctx context.Context, p domain.PrincipalID) ([]domain.OrgID, error) {
 	return a.r.PrincipalFootprintOrgs(ctx, p)
@@ -980,6 +1046,10 @@ func (a *TxAuthorizer) PrincipalFootprintOrgs(ctx context.Context, p domain.Prin
 // freshly minted session records the generation it was born under.
 func (a *TxAuthorizer) PrincipalGeneration(ctx context.Context, p domain.PrincipalID) (int64, error) {
 	return a.r.PrincipalGeneration(ctx, p)
+}
+
+func (a *TxAuthorizer) PrincipalHasPassword(ctx context.Context, p domain.PrincipalID) (bool, error) {
+	return a.r.PrincipalHasPassword(ctx, p)
 }
 
 // PrincipalPausedByContainment reports a principal held out of authority by
@@ -1101,29 +1171,30 @@ func (a *TxAuthorizer) ReleaseGrantOrigin(ctx context.Context, grantID string, p
 	return a.r.ReleaseGrantOrigin(ctx, grantID, p, o)
 }
 
-func (a *TxAuthorizer) ReleasePrincipalContainment(ctx context.Context, p domain.PrincipalID) error {
-	return a.r.ReleasePrincipalContainment(ctx, p)
+func (a *TxAuthorizer) ReleasePrincipalContainment(ctx context.Context, p domain.PrincipalID, incidentID string) error {
+	return a.r.ReleasePrincipalContainment(ctx, p, incidentID)
 }
 
 func (a *TxAuthorizer) RemotePairedConnectionByID(ctx context.Context, id string) (RemotePairedConnection, error) {
 	return a.r.RemotePairedConnectionByID(ctx, id)
 }
 
-func (a *TxAuthorizer) RemotePairingExchangeByID(ctx context.Context, id string) (RemotePairingExchange, error) {
-	return a.r.RemotePairingExchangeByID(ctx, id)
+func (a *TxAuthorizer) RemotePairingCodeClaimed(ctx context.Context, verifier []byte) (bool, error) {
+	return a.r.RemotePairingCodeClaimed(ctx, verifier)
 }
 
 func (a *TxAuthorizer) RemotePairingInviteByCapability(ctx context.Context, v []byte) (RemotePairingInvite, error) {
 	return a.r.RemotePairingInviteByCapability(ctx, v)
 }
 
-func (a *TxAuthorizer) RemotePairingInviteByID(ctx context.Context, id string) (RemotePairingInvite, error) {
-	return a.r.RemotePairingInviteByID(ctx, id)
-}
-
 // RemoveExternalIdentity removes a link (unlink).
 func (a *TxAuthorizer) RemoveExternalIdentity(ctx context.Context, id string) error {
 	return a.r.DeleteExternalIdentity(ctx, id)
+}
+
+// RemoveRecoveryCodes deletes an account's recovery batch.
+func (a *TxAuthorizer) RemoveRecoveryCodes(ctx context.Context, accountID string) error {
+	return a.r.DeleteRecoveryCodesForAccount(ctx, accountID)
 }
 
 // RemoveTOTPForAccount deletes every TOTP row of an account.
@@ -1239,6 +1310,12 @@ func (a *TxAuthorizer) SCIMCredentialByVerifier(ctx context.Context, presented [
 	return a.r.SCIMCredentialByVerifier(ctx, presented)
 }
 
+// SCIMCredentialExistsInInstance reports whether a SCIM credential id has a row
+// in any org of the instance, revoked or not.
+func (a *TxAuthorizer) SCIMCredentialExistsInInstance(ctx context.Context, id string) (bool, error) {
+	return a.r.SCIMCredentialExistsInInstance(ctx, id)
+}
+
 // ServiceAccountAt resolves one service account within an addressed project;
 // an id from another project answers domain.ErrNotFound.
 func (a *TxAuthorizer) ServiceAccountAt(ctx context.Context, scope domain.Scope, id string) (ServiceAccount, error) {
@@ -1266,6 +1343,17 @@ func (a *TxAuthorizer) ServiceAccountsCreatedBy(ctx context.Context, creator dom
 
 func (a *TxAuthorizer) ServiceAccountsIn(ctx context.Context, scope domain.Scope) ([]ServiceAccount, error) {
 	return a.r.ServiceAccountsIn(ctx, scope)
+}
+
+// SessionCount counts every session row on the instance.
+func (a *TxAuthorizer) SessionCount(ctx context.Context) (int64, error) {
+	return a.r.SessionCount(ctx)
+}
+
+// SessionExistsInInstance reports whether a session id has a row, whichever
+// principal holds it.
+func (a *TxAuthorizer) SessionExistsInInstance(ctx context.Context, id string) (bool, error) {
+	return a.r.SessionExistsInInstance(ctx, id)
 }
 
 // SessionsForPrincipal and RevokeSessionForPrincipal are the self-scoped
@@ -1369,6 +1457,11 @@ func (a *TxAuthorizer) TouchSCIMCredential(ctx context.Context, id string, at ti
 
 func (a *TxAuthorizer) TransitionIncidentItem(ctx context.Context, t ItemTransition) (bool, error) {
 	return a.r.TransitionIncidentItem(ctx, t)
+}
+
+// UnreconciledContainedPrincipals names the pending principals that containment holds.
+func (a *TxAuthorizer) UnreconciledContainedPrincipals(ctx context.Context) ([]domain.PrincipalID, error) {
+	return a.r.UnreconciledContainedPrincipals(ctx)
 }
 
 // UnreconciledPrincipals lists who is still inert.

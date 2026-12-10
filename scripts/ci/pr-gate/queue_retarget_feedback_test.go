@@ -89,14 +89,7 @@ func TestQueueRetargetFeedbackSelection(t *testing.T) {
 }
 
 func TestDevRetargetCallbackAdmitsFromRetargetFeedback(t *testing.T) {
-	f := newDevFixture(t)
-	t.Setenv("GITHUB_REF", "refs/heads/main")
-	f.c.repo = f.pr.Base.Repo
-	f.c.repo.DefaultBranch = "main"
-	f.c.expectedHead = f.pr.Head.SHA
-	r := retargetRun(f, 105)
-	f.retargetRefresh(r)
-	setJobs(f, r, job{Name: "retarget / feedback (go)", Status: "completed", Conclusion: "success"}, job{Name: "retarget / feedback (frontend)", Status: "completed", Conclusion: "success"}, job{Name: "retarget / feedback (tooling)", Status: "completed", Conclusion: "success"})
+	f, r := retargetDevFixture(t, "success")
 	e := event{Repository: f.c.repo, Run: r}
 	if err := f.q.executeDev(context.Background(), "workflow_run", e, f.pr.Number); err != nil {
 		t.Fatal(err)
@@ -108,6 +101,33 @@ func TestDevRetargetCallbackAdmitsFromRetargetFeedback(t *testing.T) {
 	if err := f.q.executeDev(context.Background(), "workflow_run", e, f.pr.Number); err == nil {
 		t.Fatal("dev callback accepted an unrelated workflow")
 	}
+}
+
+// A retarget run calls ci-feedback.yml, so its supply-chain jobs carry the
+// "retarget / " prefix and must be judged like the direct ones.
+func TestDevRetargetFeedbackJudgesPrefixedSupplyChainJobs(t *testing.T) {
+	f, r := retargetDevFixture(t, "failure")
+	_ = f.q.executeDev(context.Background(), "workflow_run", event{Repository: f.c.repo, Run: r}, f.pr.Number)
+	if admitted(f) {
+		t.Fatal("a retarget run whose supply-chain fixtures failed was admitted")
+	}
+}
+
+func retargetDevFixture(t *testing.T, fixtures string) (*queueFixture, run) {
+	t.Helper()
+	f := newDevFixture(t)
+	t.Setenv("GITHUB_REF", "refs/heads/main")
+	f.c.repo = f.pr.Base.Repo
+	f.c.repo.DefaultBranch = "main"
+	f.c.expectedHead = f.pr.Head.SHA
+	r := retargetRun(f, 105)
+	f.retargetRefresh(r)
+	supply := supplyChainJobs(r, "success", fixtures)
+	for i := range supply {
+		supply[i].Name = retargetJobName + " / " + supply[i].Name
+	}
+	setJobs(f, r, append([]job{{Name: "retarget / feedback (go)", Status: "completed", Conclusion: "success"}, {Name: "retarget / feedback (frontend)", Status: "completed", Conclusion: "success"}, {Name: "retarget / feedback (tooling)", Status: "completed", Conclusion: "success"}}, supply...)...)
+	return f, r
 }
 
 // A metadata edit after a retarget skips its newer run, so the older retarget

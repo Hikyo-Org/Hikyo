@@ -451,6 +451,7 @@ func (s *Adapters) Create(ctx context.Context, actor Actor, scope domain.Scope, 
 	if err != nil {
 		return AdapterView{}, err
 	}
+	request.Provider = string(provider) // store the v1 wire id even when the input used the current name
 	if scope.Project == "" || scope.Env != "" || request.Origin == "" || len(request.Credential) == 0 || request.Target.EnvironmentID == "" {
 		return AdapterView{}, fmt.Errorf("%w: adapter create requires project scope, credential, and first target", domain.ErrInvalid)
 	}
@@ -1457,6 +1458,34 @@ func (s *Adapters) SyncTarget(ctx context.Context, actor Actor, scope domain.Sco
 	return result, err
 }
 
+// TargetAbsentIfAuthorized reports whether a target no longer exists, in one
+// transaction that authorizes first. The authorizer masks a refusal as ErrNotFound,
+// which a read alone cannot tell from a target that is gone, so a caller whose
+// authority was lost is ErrUnauthorized, never "absent".
+func (s *Adapters) TargetAbsentIfAuthorized(ctx context.Context, actor Actor, scope domain.Scope, targetID string) (bool, error) {
+	if err := requireProjectScope(scope, "adapter target read requires project scope and target id", targetID); err != nil {
+		return false, err
+	}
+	absent := false
+	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+		absent = false
+		_, proof, err := authorize(ctx, az, actor, authz.OpAdapterConfigure, scope, store.CanonTime(s.now()))
+		if errors.Is(err, domain.ErrNotFound) {
+			return fmt.Errorf("%w: authority over the target was lost", domain.ErrUnauthorized)
+		}
+		if err != nil {
+			return err
+		}
+		_, err = r.Adapters().Target(ctx, proof, targetID)
+		absent = errors.Is(err, domain.ErrNotFound)
+		if absent {
+			return nil
+		}
+		return err
+	})
+	return absent, err
+}
+
 // PauseTarget stops every push for one target (#157). It narrows what Hikyo
 // does at the destination, so it carries manage-adapters alone and no
 // reauthentication ceremony, exactly like credential revocation. The ledger
@@ -1948,11 +1977,11 @@ func (s *Adapters) Adopt(ctx context.Context, actor Actor, scope domain.Scope, r
 			if err != nil {
 				return err
 			}
-			if target.Provider == string(adapter.SealedWebhookProvider) {
+			if target.Provider == string(adapter.EncryptedWebhookProvider) {
 				// The sealed protocol carries no adopt intent: a receiver never
 				// transfers an unowned name to a route, so adoption could only
 				// loop on conflict. The receiver releases the name instead.
-				return fmt.Errorf("%w: sealed-webhook conflicts resolve by releasing the name on the receiver or renaming, not adoption", domain.ErrInvalid)
+				return fmt.Errorf("%w: encrypted-webhook conflicts resolve by releasing the name on the receiver or renaming, not adoption", domain.ErrInvalid)
 			}
 			if target.Generation != request.ExpectedGeneration || target.RepositoryID != request.ExpectedRepositoryID || target.DestinationID != request.ExpectedDestinationID {
 				return fmt.Errorf("%w: adoption target no longer matches the selected artifact", domain.ErrConflict)

@@ -21,6 +21,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/securitydeployment"
 	"github.com/Hikyo-Org/hikyo/internal/securityfeed"
 	"github.com/Hikyo-Org/hikyo/internal/securitymaintenance"
@@ -195,7 +196,9 @@ func configuredSecurityEngine(c SecurityMaintenanceConfiguration, out io.Writer)
 		if err := os.MkdirAll(c.Deployment.StateDirectory, 0700); err != nil {
 			return nil, err
 		}
-		driver, err = newSecurityDeploymentDriver(*c.Deployment, cache)
+		driver, err = newSecurityDeploymentDriver(*c.Deployment, cache, func() (releasetrust.ReleaseTrustSettings, error) {
+			return coordinatorReleaseTrust(c, os.Getenv)
+		})
 	}
 	if err != nil {
 		return nil, err
@@ -360,6 +363,9 @@ func RunSecurityMaintenance(ctx context.Context, args []string, out io.Writer) e
 	}
 	follower := newCoordinatorFollower(c, deploymentDriverOf(engine.Driver))
 	for {
+		if action == "run" {
+			reportReleaseTrust(c)
+		}
 		state, runErr := engine.RunOnce(ctx, action == "run")
 		deploymentDriverOf(engine.Driver).PublishStatus(ctx, c.StatusFile)
 		if err := jsonwire.Encode(out, state); err != nil {

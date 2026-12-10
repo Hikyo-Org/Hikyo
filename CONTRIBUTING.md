@@ -36,8 +36,9 @@ activation and the nightly promotion from dev to main.
 ## Developer Certificate of Origin
 
 Every commit in a pull request must carry a Developer Certificate of Origin
-(DCO) sign-off. Dependabot's commits are the only exemption, including when a
-canonical `release/*` promotion or `main` backmerge carries them. It must also carry a cryptographic signature that GitHub reports
+(DCO) sign-off. Dependabot's commits are the only exemption: in PRs Dependabot
+opened, and when already on the base repository's `main` or `dev`, such as in a
+promotion or backmerge that carries them. It must also carry a cryptographic signature that GitHub reports
 as **Verified**.
 After completing the [signing setup](#commit-signing-setup), commit with:
 
@@ -144,7 +145,7 @@ After creating your contribution with `git commit -S -s`, run:
 
 ```sh
 git log -1 --format='%h %G? %s'
-scripts/ci/check-dco.sh hikyo-upstream/main HEAD
+DCO_MAIN_SHA=$(git rev-parse --verify --quiet 'hikyo-upstream/main^{commit}') DCO_DEV_SHA=$(git rev-parse --verify --quiet 'hikyo-upstream/dev^{commit}') scripts/ci/check-dco.sh hikyo-upstream/main HEAD
 scripts/ci/check-commit-signatures.sh hikyo-upstream/main HEAD
 ```
 
@@ -197,6 +198,28 @@ Before you request review, run the checks for what you touched:
   anything cross-cutting. Add or update tests for the behaviour you change.
   There is no numeric coverage gate, so reviewers, not an automated threshold,
   judge whether the tests cover the change.
+- `scripts/ci` tests and workflow changes: the tests run the workflow shell
+  guards with the `bash` on your `PATH` and refuse to start when it is older
+  than 4.1. macOS ships bash 3.2, which ignores `set -e` for a failed bare
+  `[[ ]]` or `(( ))`; run `brew install bash` and put it first on `PATH`.
+  Write such guards as `[[ ... ]] || exit 1` so they fail closed on any bash.
+  The package can run past Go's default 10 minute alarm on a loaded host, so run
+  it with `go test -timeout 40m ./scripts/ci`.
+- Python 3 with PyYAML, pinned in `scripts/ci/release-admission/requirements.txt`:
+  the `scripts/ci` tests (through `check-workflow-startup.sh`), the chart checks
+  and release admission parse YAML with it, through the `python3` first on
+  `PATH`; release admission refuses any other version than the pin. Check it
+  from the root:
+
+  ```sh
+  grep -qx "PyYAML==$(python3 -c 'import yaml, importlib.metadata as m; print(m.version("PyYAML"))' 2>/dev/null)" scripts/ci/release-admission/requirements.txt ||
+    echo 'PyYAML missing or not the pinned version'
+  ```
+
+  If it prints, create a virtual environment with
+  `python3 -m venv ~/.venvs/hikyo`, install the pin with
+  `~/.venvs/hikyo/bin/python -m pip install -r scripts/ci/release-admission/requirements.txt`
+  and put `~/.venvs/hikyo/bin` first on `PATH`.
 - `web/` changes: `node --run typecheck` and `node --run test` in `web/`. Also
   run the affected Playwright flow specs (`web/e2e/flows/*.spec.ts`, see the
   browser flow tests below) and list them in the PR Evidence. The pre-push hook
@@ -258,6 +281,10 @@ needs the pinned Chromium: run `pnpm --dir web run e2e:install` once. Set
 `HIKYO_PREPUSH_STORYBOOK=skip` to skip only that suite for a WIP push; CI still
 runs it, and signature checks cannot be skipped.
 
+The hook checks import grouping of the Go files a push changes
+(`scripts/ci/check-go-imports.sh`, pinned goimports, generated files excluded) in
+a temporary worktree at the pushed commit. It has no skip variable.
+
 The hook also runs `scripts/ci/golangci-lint-new.sh` when a push changes Go code
 (the first run builds the pinned golangci-lint; later runs take well under a
 minute). It applies the rules in `.golangci.yml`, chosen from findings that kept
@@ -278,12 +305,86 @@ type errors are always reported in full. Run it by hand with
 Set `HIKYO_PREPUSH_GOLANGCI=skip` to skip it for a WIP push; the advisory
 `ci-advisory-golangci` check still runs it on the pull request.
 
+Last, the hook runs the Go tests your push can affect, and only those
+(`scripts/ci/go-affected-test.sh`, which runs the selection from
+`scripts/ci/go-affected-packages.sh`; run the latter by hand with
+`scripts/ci/go-affected-packages.sh "$(git merge-base hikyo-upstream/main HEAD)"`
+in a checkout of the pushed commit). Every changed or deleted file counts for the
+nearest ancestor directory that is a package, so embedded files (a migration
+`.sql` reaches `internal/store`) and files under `testdata`, `_*` and `.*`
+directories, `.go` fixtures included, select the owning package; files in a
+nested module (`desktop/`) select nothing. The selection adds packages that
+embed a changed file, packages that no longer load, every package whose test
+build depends on one of those, and all packages when `go.mod` or `go.sum`
+changes. Docs-only and frontend-only pushes select nothing.
+
+The runner executes the selection with `go test -p 2`, `internal/app` (two runs,
+as in CI) and `internal/lint` alone afterwards, with `CI` unset and the package
+count printed first. PostgreSQL tests run only when `HIKYO_TEST_POSTGRES_DSN` is
+set; otherwise the hook says they are skipped.
+
+Limits, all left to CI:
+
+- `internal/isolation` and `scripts/ci` are never run by the hook, even when
+  selected, and the hook names them. CI shards the first six ways with an 18m
+  timeout, and the second took over 600s locally. A break only those catch, such
+  as an isolation invariant like #1515, is found by CI, not by the push.
+- Tests that read repository files at runtime without embedding them are not
+  detected, except for the few explicit paths listed in the selector.
+- PostgreSQL tests are skipped without a DSN.
+
+How it runs: the tests use a detached worktree at the pushed commit, kept as
+`hikyo-gotest-tree` in the git directory and moved to each pushed commit (its
+files are reset and cleaned every time, and a dirty or broken tree is rebuilt),
+so the Go build and test caches, which key on the source path, stay warm between
+pushes. There is no `-trimpath`: tests find repository files through their own
+paths, and `-trimpath` made them fail. One push at a time uses the tree; a
+second push from another worktree waits for it, up to
+`HIKYO_PREPUSH_GOTEST_WAIT` seconds (default 3600), and then fails naming the
+holder's PID. A lock left by a killed push on the same host is taken over (one
+with no owner recorded yet never is), and a refusal prints the command that
+clears the lock. golangci-lint runs likewise queue on its own machine-wide lock
+(`--allow-serial-runners`) instead of failing. The SPA build is not needed: a
+placeholder stands in for `internal/webui/dist`.
+
+Git connects to the remote before it runs the hook, so over SSH a long hook can
+outlive the idle connection ("Connection to github.com closed by remote host.")
+and nothing is pushed even though every check passed. Keep the connection alive:
+
+```sh
+git config core.sshCommand 'ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10'
+```
+
+Expect about 25 minutes on a cold cache for a widely depended-on change. The
+measured warm figure (220s) is a re-run of the same commit; a push that changes a
+widely used package rebuilds and retests its dependents and takes longer. Set `HIKYO_PREPUSH_GOTEST=skip` to skip the
+step for a WIP push.
+
 ## Continuous integration
 
 Each pushed commit receives fast `ci-feedback` using selected package checks.
 Its four-minute runner timeout includes setup; shared-runner queue time is extra.
 Application Go, tooling Go and frontend checks have independent runners with
-the same deadline. All three lanes must succeed before queue admission.
+the same deadline. All three lanes must succeed before queue admission. A PR
+that touches an input of the `supply-chain-checks` fixtures also runs them in a
+separate `ci-feedback` job that dev admission requires. Dated exception to the
+four-minute deadline (2026-11-26, #1587): that job is slower, with its duration
+pending measurement, and the exact inputs select about 45% of dev merges (171 of
+382) and 58% of main merges (130 of 226) over the 60 days to 2026-11-26. The
+owner accepted only these rates, on 2026-11-26. Later measurements are
+first-parent commit rates, in a different window (the one defined in
+`docs/development/ci.md`: first-parent commits from 2026-10-10 through 2026-12-09
+inclusive, merges and direct commits alike). The inputs now select 44.1% of
+first-parent dev commits (192 of 435) and 59.1% of first-parent main commits
+(152 of 257), after the derivation took in the directories, embedded files and
+`testdata` the selected Go tests read and every directory a derived script names,
+and dropped the corepack reads once `install-corepack.sh` became text-only (the same 44.1% and 59.1% before the directories, and 44.8%
+and 59.9% in between, while the corepack reads were still inputs; 36% and 53%
+before the data reads; 34% and 48% before every workflow became an input; main's
+own list measures 50.3% and 62.3% the same way). These later figures are
+measurements, not acceptances, and the main rate is above the accepted 58%. #1608
+narrowed the fixtures to read fewer files, measured per fixture in
+`docs/development/ci.md`, and the trigger stays exact.
 This feedback does not authorize merge or replace any full-suite coverage.
 
 When a feature is ready, merge its reviewed PR into dev after

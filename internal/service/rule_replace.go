@@ -64,6 +64,15 @@ func (s *Rules) Replace(ctx context.Context, actor Actor, spec ReplaceRulesSpec)
 			}
 			adds = append(adds, prepared)
 		}
+		revoked := make([]domain.Rule, 0, len(removes))
+		for _, remove := range removes {
+			revoked = append(revoked, remove.stored.Rule)
+		}
+		for _, add := range adds {
+			if err := checkOnlyNamesKept(add, revoked); err != nil {
+				return err
+			}
+		}
 		// A machine card change is judged whole: what the removals take away
 		// offsets what the additions bring, so a narrowing edit widens nothing.
 		var widened [][]audit.Payload
@@ -86,7 +95,7 @@ func (s *Rules) Replace(ctx context.Context, actor Actor, spec ReplaceRulesSpec)
 			return err
 		}
 		if len(existing)-len(removes)+len(adds) > MaxRulesPerOrg {
-			return fmt.Errorf("%w: an organization holds at most %d rules", domain.ErrLimitExceeded, MaxRulesPerOrg)
+			return fmt.Errorf("%w: an organisation holds at most %d rules", domain.ErrLimitExceeded, MaxRulesPerOrg)
 		}
 		name, err := newPrincipalNames().get(ctx, az, spec.Target)
 		if err != nil {
@@ -112,7 +121,7 @@ func (s *Rules) Replace(ctx context.Context, actor Actor, spec ReplaceRulesSpec)
 			if err := insertRuleCreated(ctx, r, add.proof, add.caller.Principal, add.rule, add.unheld, widened[i]); err != nil {
 				return err
 			}
-			out = append(out, RuleView{ID: id, Principal: spec.Target, PrincipalName: name, Capability: add.rule.Capability, Org: spec.Org, Where: add.rule.Where, CreatedBy: add.caller.Principal, CreatedAt: now})
+			out = append(out, RuleView{ID: id, Principal: spec.Target, PrincipalName: name, Capability: add.rule.Capability, Org: spec.Org, Where: add.rule.Where, Covers: add.covers, CreatedBy: add.caller.Principal, CreatedAt: now})
 		}
 		if len(adds) > 0 {
 			return invalidateGrantChange(ctx, az, spec.Target)

@@ -399,13 +399,14 @@ func assertFindings(t *testing.T, findings, wantSubstrings []string) {
 // --- redaction + append-only (audit-model ADR, #45) ---
 
 // The context environment is explicit: ambient GOFLAGS never leaks into the
-// build-system query, and the windows context pins GOOS.
+// build-system query, and a context naming a GOOS pins it with cgo off.
 func TestContextEnvClearsAmbientGOFLAGS(t *testing.T) {
 	t.Setenv("GOFLAGS", "-tags=hostile")
 	t.Setenv("GOOS", "plan9")
+	t.Setenv("CGO_ENABLED", "1")
 	for _, ctx := range Contexts {
 		env := ctx.Env()
-		if !slices.Contains(env, "GOFLAGS=") || slices.Contains(env, "GOFLAGS=-tags=hostile") {
+		if !slices.Contains(env, "GOFLAGS=-gcflags=all=-dwarf=false") || slices.Contains(env, "GOFLAGS=-tags=hostile") {
 			t.Fatalf("%s env keeps ambient GOFLAGS: %v", ctx.Name, env)
 		}
 		if slices.Contains(env, "GOOS=plan9") {
@@ -413,6 +414,12 @@ func TestContextEnvClearsAmbientGOFLAGS(t *testing.T) {
 		}
 		if ctx.GOOS != "" && !slices.Contains(env, "GOOS="+ctx.GOOS) {
 			t.Fatalf("%s env does not pin GOOS: %v", ctx.Name, env)
+		}
+		if ctx.GOOS != "" && (!slices.Contains(env, "CGO_ENABLED=0") || slices.Contains(env, "CGO_ENABLED=1")) {
+			t.Fatalf("%s env does not turn cgo off: %v", ctx.Name, env)
+		}
+		if ctx.GOOS == "" && !slices.Contains(env, "CGO_ENABLED=1") {
+			t.Fatalf("%s env drops the ambient CGO_ENABLED: %v", ctx.Name, env)
 		}
 	}
 }

@@ -32,6 +32,8 @@ type securityDeploymentDriver struct {
 	routes     map[releaseidentity.Identity]releaseidentity.Digest
 	sources    map[releaseidentity.Identity]securitymaintenance.Observation
 	timeout    time.Duration
+	// trust is read for each preparation, so a changed pin applies at once.
+	trust func() (releasetrust.ReleaseTrustSettings, error)
 }
 
 type securityDeploymentExecutor interface {
@@ -40,7 +42,7 @@ type securityDeploymentExecutor interface {
 	Apply(context.Context, securitydeployment.Target) error
 }
 
-func newSecurityDeploymentDriver(c securitydeployment.Config, cache string) (*securityDeploymentDriver, error) {
+func newSecurityDeploymentDriver(c securitydeployment.Config, cache string, trust func() (releasetrust.ReleaseTrustSettings, error)) (*securityDeploymentDriver, error) {
 	executor, err := securitydeployment.New(c)
 	if err != nil {
 		return nil, err
@@ -49,7 +51,7 @@ func newSecurityDeploymentDriver(c securitydeployment.Config, cache string) (*se
 	if timeout == 0 {
 		timeout = securitydeployment.DefaultTimeout
 	}
-	return &securityDeploymentDriver{executor: executor, cache: cache, repository: c.ImageRepository, prepared: map[releaseidentity.Identity]securitydeployment.Target{}, routes: map[releaseidentity.Identity]releaseidentity.Digest{}, sources: map[releaseidentity.Identity]securitymaintenance.Observation{}, timeout: timeout}, nil
+	return &securityDeploymentDriver{executor: executor, trust: trust, cache: cache, repository: c.ImageRepository, prepared: map[releaseidentity.Identity]securitydeployment.Target{}, routes: map[releaseidentity.Identity]releaseidentity.Digest{}, sources: map[releaseidentity.Identity]securitymaintenance.Observation{}, timeout: timeout}, nil
 }
 
 func maintenanceObservation(o securitydeployment.Observation) securitymaintenance.Observation {
@@ -101,7 +103,7 @@ func (d *securityDeploymentDriver) RestoreAborted(ctx context.Context, aborted s
 }
 
 // NoFinalGate proves it for an unobservable container target by reading the control row
-// through a one-off container or Pod, or from the journal of a rollback that already began.
+// through a one-off container or Pod, or from the journal of a rollback that already began, which is also finished past the gate.
 // An executor that cannot, or a row that cannot be read, leaves the pin for a person.
 func (d *securityDeploymentDriver) NoFinalGate(ctx context.Context, operation securitymaintenance.Operation) (bool, error) {
 	owner, ok := d.executor.(interface {
@@ -192,7 +194,7 @@ func readBounded(path string, limit int64) ([]byte, error) {
 	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err == nil && int64(len(raw)) > limit {
-		err = errors.New("status exceeds its size bound")
+		err = errors.New("file exceeds its size bound")
 	}
 	return raw, err
 }
@@ -209,12 +211,20 @@ func signedSecurityImage(release releasetrust.VerifiedRelease, target securityma
 	return errors.New("security image digest is absent from independently signed release inventory")
 }
 
+func (d *securityDeploymentDriver) prepareRelease(ctx context.Context, identity releaseidentity.Identity, directory string) (preparedSecurityRelease, error) {
+	trust, err := d.trust()
+	if err != nil {
+		return preparedSecurityRelease{}, err
+	}
+	return prepareSecurityRelease(ctx, identity, directory, trust)
+}
+
 func (d *securityDeploymentDriver) Prepare(ctx context.Context, target securitymaintenance.Target) (securitymaintenance.Preparation, error) {
 	var result securitymaintenance.Preparation
 	if !strings.HasPrefix(target.Image, d.repository+"@sha256:") {
 		return result, errors.New("security feed cannot change the installed image repository")
 	}
-	prepared, err := prepareSecurityRelease(ctx, target.Identity, d.cache)
+	prepared, err := d.prepareRelease(ctx, target.Identity, d.cache)
 	if err != nil {
 		return result, err
 	}
@@ -250,7 +260,7 @@ func (d *securityDeploymentDriver) Apply(ctx context.Context, target securitymai
 	}
 	// Revalidate executable authorization immediately before workload mutation,
 	// independently of the separate bulletin/TUF freshness check.
-	prepared, err := prepareSecurityRelease(ctx, target.Identity, d.cache)
+	prepared, err := d.prepareRelease(ctx, target.Identity, d.cache)
 	if err != nil {
 		return errors.Join(securitymaintenance.ErrNotStarted, err)
 	}
@@ -332,7 +342,7 @@ func (d *securityDeploymentDriver) rollBackAtDeadline(parent context.Context, so
 	if parent.Err() != nil {
 		return cause
 	}
-	// shortcut: a target can cross the gate between this read and the stop, and rule 2 then refuses with it stopped; upgrade by stopping under a lock that excludes the gate.
+	// shortcut: a target can cross the gate between this read and the stop, which interrupts it until the owner starts it again; upgrade by stopping under a lock that excludes the gate.
 	read, cancel := context.WithTimeout(parent, d.timeout)
 	observed, err := d.executor.Observe(read)
 	cancel()

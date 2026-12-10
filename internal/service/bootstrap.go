@@ -56,7 +56,7 @@ import (
 // `reveal-history` AT INSTANCE SCOPE, which is precisely the bundle the ADR
 // forbids: the first administrator held secret access over every org that
 // would ever exist, before any of them did.
-const BootstrapTemplate = domain.TemplateOperator
+const BootstrapTemplate = domain.TemplateInstanceAdmin
 
 // ErrInstanceAlreadyBootstrapped refuses a second first-administrator. It is
 // loud: silently minting another instance-wide admin because a command was
@@ -192,6 +192,11 @@ func (s *Auth) BootstrapAdmin(ctx context.Context, username, displayName, delive
 			if _, err := s.SelfConfig.provision(ctx, r, az, authz.Identity{Principal: domain.PrincipalID(principalID)}, configSeed, "bootstrap:"+configSeed.owner, now); err != nil {
 				return err
 			}
+		}
+		// DEC-24: a new install enforces the instance-admin step-up from its
+		// first administrator. Existing installs keep the migrated `compat`.
+		if err := az.SetInstanceStepUp(ctx, authz.InstanceStepUp{Required: true}); err != nil {
+			return err
 		}
 		if err := az.MintAuthority(ctx, authz.NewCredentialAuthority{
 			ID: authorityID, Verifier: verifier, AccountID: accountID,

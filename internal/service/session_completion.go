@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/admission"
@@ -131,6 +132,9 @@ type RotateSession struct {
 	session authz.Identity
 	account authz.Account
 	factors []string
+	// verifiedStepUp is set only by a step-up ceremony that has just verified
+	// a qualifying factor; it restarts the instance-admin window (DEC-24).
+	verifiedStepUp bool
 }
 
 func (RotateSession) sessionCompletion() {}
@@ -149,14 +153,23 @@ const (
 // caller's write transaction, whose tx.WriteResult return publishes only the
 // attempt that committed.
 func (s *Auth) completeSession(ctx context.Context, az *authz.TxAuthorizer, completion SessionCompletion, now time.Time) (LoginResult, error) {
+	var result LoginResult
+	var err error
 	switch value := completion.(type) {
 	case CreateSession:
-		return s.createCompletedSession(ctx, az, value, now)
+		result, err = s.createCompletedSession(ctx, az, value, now)
 	case RotateSession:
-		return s.rotateCompletedSession(ctx, az, value)
+		result, err = s.rotateCompletedSession(ctx, az, value, now)
 	default:
-		return LoginResult{}, fmt.Errorf("%w: unknown session completion variant", domain.ErrInvalid)
+		err = fmt.Errorf("%w: unknown session completion variant", domain.ErrInvalid)
 	}
+	if err == nil {
+		err = s.auditPublicAdminStepUp(ctx, az, result)
+	}
+	if err != nil {
+		return LoginResult{}, err
+	}
+	return result, nil
 }
 
 func (s *Auth) createCompletedSession(ctx context.Context, az *authz.TxAuthorizer, completion CreateSession, now time.Time) (LoginResult, error) {
@@ -226,6 +239,11 @@ func (s *Auth) createCompletedSession(ctx context.Context, az *authz.TxAuthorize
 		CLIHandoffID:      completion.cliHandoffID,
 		EnrolmentRequired: enrolmentRequired,
 	}
+	// A handoff mint (CLI login) carries another session's proof, so it never
+	// starts a step-up window.
+	if completion.cliHandoffID == "" && authz.QualifyingFactor(factors) {
+		session.SteppedUpAt = now
+	}
 	if err := az.MintSession(ctx, session); err != nil {
 		return LoginResult{}, err
 	}
@@ -239,10 +257,11 @@ func (s *Auth) createCompletedSession(ctx context.Context, az *authz.TxAuthorize
 			AuthenticatedAt: completion.assurance.AuthenticatedAt, CeremonyID: completion.assurance.CeremonyID,
 		},
 		CSRFToken: csrfValue,
+		SteppedUp: !session.SteppedUpAt.IsZero(),
 	}, nil
 }
 
-func (s *Auth) rotateCompletedSession(ctx context.Context, az *authz.TxAuthorizer, completion RotateSession) (LoginResult, error) {
+func (s *Auth) rotateCompletedSession(ctx context.Context, az *authz.TxAuthorizer, completion RotateSession, now time.Time) (LoginResult, error) {
 	artifact := Artifact(completion.session.Artifact)
 	if !artifact.Valid() || completion.session.SessionID == "" {
 		return LoginResult{}, fmt.Errorf("%w: rotation requires a live browser or CLI session", domain.ErrInvalid)
@@ -265,7 +284,13 @@ func (s *Auth) rotateCompletedSession(ctx context.Context, az *authz.TxAuthorize
 	if err := az.RotateSessionFactors(ctx, completion.session.SessionID, verifier, string(factorsJSON)); err != nil {
 		return LoginResult{}, err
 	}
+	if completion.verifiedStepUp {
+		if err := az.StampSessionStepUp(ctx, completion.session.SessionID, now); err != nil {
+			return LoginResult{}, err
+		}
+	}
 	return LoginResult{
+		SteppedUp:    completion.verifiedStepUp || completion.session.SteppedUp,
 		SessionToken: value, SessionID: completion.session.SessionID, Artifact: artifact,
 		CreatedAt: completion.session.CreatedAt, IdleExpires: completion.session.IdleExpiresAt,
 		AbsExpires: completion.session.AbsoluteExpiresAt, Principal: completion.session.Principal,
@@ -276,4 +301,21 @@ func (s *Auth) rotateCompletedSession(ctx context.Context, az *authz.TxAuthorize
 			CeremonyID:      completion.session.Assurance.CeremonyID,
 		},
 	}, nil
+}
+
+// derivedFactors is the factor set a session derived from another one may
+// carry. The ML-DSA marker records that this session's own ceremony verified
+// such a key, so it is not copied. The step-up window is never copied either.
+func derivedFactors(factors []string) []string {
+	return slices.DeleteFunc(slices.Clone(factors), func(f string) bool { return f == authz.FactorWebAuthnMLDSA })
+}
+
+// derivedFactorsJSON is derivedFactors over a stored factor record.
+func derivedFactorsJSON(raw string) (string, error) {
+	var factors []string
+	if err := json.Unmarshal([]byte(raw), &factors); err != nil {
+		return "", fmt.Errorf("service: stored session factors are unparseable: %w", err)
+	}
+	out, err := json.Marshal(derivedFactors(factors), jsonwire.Stable)
+	return string(out), err
 }

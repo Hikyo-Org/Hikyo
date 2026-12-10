@@ -73,7 +73,7 @@ func composeDoctorGather(ctx context.Context, ios IO, st *State, flags commonFla
 	// Sync has no pre-render network dependency: its render phase owns flush and
 	// can route an unavailable server into the authenticated offline path.
 	if includeServerAgreement {
-		if err := stack.flushOffline(ctx); err != nil {
+		if err := stack.flushOffline(ctx, ios); err != nil {
 			return nil, err
 		}
 	}

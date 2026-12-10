@@ -113,6 +113,12 @@ else
 	git diff --no-renames --name-only -z "$comparison" "$head" >"$work/changed"
 fi
 
+# The merge base, not the candidate, says whether the invariant 12 sweep exists.
+if [ -n "$(git ls-tree --name-only "$comparison" -- internal/isolation/cache_discipline_test.go)" ]; then
+	feedback_sweep_trusted=true
+else
+	feedback_sweep_trusted=false
+fi
 feedback_plan_build "$work/changed"
 
 if [ "$plan_only" = true ]; then
@@ -139,7 +145,8 @@ run() {
 			return "$status"
 		fi
 	else
-		"$@"
+		# set -e is off inside a "run ... || fail" caller, so return explicitly.
+		"$@" || return
 	fi
 	printf 'fast-feedback: completed in %ss\n' "$((SECONDS - check_started))"
 }
@@ -193,6 +200,7 @@ execute_check() {
 	case "$1" in
 		audit-collector) run python3 -I -B -m unittest discover -s scripts/ops/audit-collector -p 'test_*.py' ;;
 		docs-impact) run sh "$feedback_tooling_dir/check-docs-impact.sh" "$comparison" "$head" "$work/changed" ;;
+		self-config-report) run sh "$feedback_tooling_dir/check-self-config-report.sh" ;;
 		release-admission) run python3 -B scripts/ci/release-admission/run_checks.py --unit ;;
 		go-format)
 			gofmt="$(go env GOROOT)/bin/gofmt"
@@ -200,6 +208,8 @@ execute_check() {
 			[ -z "$unformatted" ] || { printf '%s\n' "$unformatted" >&2; fail 'changed Go files need gofmt'; }
 			printf 'fast-feedback: Go formatting passed (%s files)\n' "${#go_files[@]}"
 			;;
+		# The tooling copy, so a candidate cannot replace its own checker.
+		go-imports) run bash "$feedback_tooling_dir/check-go-imports.sh" "${go_files[@]}" ;;
 		# Full unchanged-consumer compatibility belongs to candidate CI.
 		go-mod-verify) run go mod verify ;;
 		go-compile)
@@ -207,6 +217,19 @@ execute_check() {
 			# duplicate package basenames. No test/init/TestMain executes. Omit
 			# DWARF and dependency vet; full validation still runs go vet ./...
 			run go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null "${go_packages[@]}"
+			;;
+		# A single-file build: only the sweep and its imports, not the isolation suite.
+		cache-sweep)
+			[ -f internal/isolation/cache_discipline_test.go ] || fail 'invariant 12 sweep file is missing from the candidate but exists on the base'
+			run go test -count=1 -vet=off -gcflags=all=-dwarf=false -ldflags=-w ./internal/isolation/cache_discipline_test.go
+			;;
+		# -diff reports and never writes. desktop/ replaces the root module with ../,
+		# so a root dependency bump leaves its go.mod or go.sum stale (#1599).
+		go-mod-tidy)
+			run go mod tidy -diff || fail 'root go.mod or go.sum is not tidy or could not be checked (see the error above); run "go mod tidy" at the repository root and commit the result'
+			if [ -f desktop/go.mod ]; then
+				run go -C desktop mod tidy -diff || fail 'desktop/go.mod or desktop/go.sum is not tidy or could not be checked (see the error above); run "go mod tidy" in desktop/ and commit the result'
+			fi
 			;;
 		# desktop/ is its own module. Its darwin-only files compile only on macOS;
 		# elsewhere this covers the shared shell logic and the stub main.

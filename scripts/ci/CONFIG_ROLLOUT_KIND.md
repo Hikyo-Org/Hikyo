@@ -2,7 +2,7 @@
 
 `check-config-rollout-kind.py` runs the actual server and executor from one
 candidate binary in a dedicated local, single-node Kubernetes 1.36 kind cluster.
-It requires Docker, kind, kubectl, Helm, OpenSSL, Python 3 and the repository Go
+It requires Docker, kind, kubectl, Helm, OpenSSL 3.5 or newer (for the ML-DSA-65 authority key), Python 3 and the repository Go
 version. Python uses only its standard library. No production credentials or
 resources participate.
 
@@ -11,6 +11,17 @@ checks its loopback API endpoint and CA, derives the Docker node with matching
 kind ownership, and checks the candidate Linux architecture. Every Kubernetes
 call names the context. It creates a random owned namespace, local registry and
 node-backed fixture volumes. It never creates or deletes the cluster.
+
+## Scheduled runs and the release gate
+
+`.github/workflows/config-rollout-rehearsal.yml` runs the baseline (not
+`--expanded`) procedure below on dispatch against one exact `revision`, on main
+or dev and only for a commit in that branch's history. Nightly, main's schedule
+dispatches it on dev for the dev head, so dev code runs only in dev's cache
+scope; that run needs the workflow on dev, so it starts after the backmerge. It fails unless the revision's harness enrolled the
+strict Ed25519 and ML-DSA-65 authority, and uploads only `evidence.json`.
+`scripts/release/require-config-rollout-rehearsal.sh` blocks a stable release
+whose latest dispatched run for its commit is not green. Until dev's strict enrollment (#1662) reaches main, every rehearsal dispatched on main fails its strict step, so stable releases from main, including security patch releases, are blocked (owner decision 2026-12-09).
 
 ## Build the signed candidate
 

@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	sqlite "modernc.org/sqlite"
 	sqlitelib "modernc.org/sqlite/lib"
 
@@ -333,6 +332,9 @@ func settleDenialResult(ctx context.Context, engine store.Engine, az *authz.TxAu
 		return fmt.Errorf("tx: denial audit record not durable — refusing to answer (flush: %w; suppressed outcome: %v)", flushErr, attemptErr)
 	}
 	for _, denial := range denials {
+		if denial.Recorded != nil {
+			denial.Recorded()
+		}
 		if audit.IsDedicatedRefusal(denial.Event) {
 			audit.MarkDedicatedRefusal(ctx)
 		}
@@ -387,8 +389,7 @@ func retryable(engine store.Engine, err error) bool {
 		return true
 	}
 	if engine == store.EnginePostgres {
-		var pgErr *pgconn.PgError
-		return errors.As(err, &pgErr) && (pgErr.Code == "40001" || pgErr.Code == "40P01")
+		return store.IsPostgresSerializationFailure(err)
 	}
 	var se *sqlite.Error
 	if errors.As(err, &se) {

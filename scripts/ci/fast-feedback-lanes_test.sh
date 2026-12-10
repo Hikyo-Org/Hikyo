@@ -6,7 +6,7 @@ owner=$(CDPATH='' cd -- "$script_dir/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-feedback-lanes.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/repo" "$work/bin" "$work/tools/scripts/ci" "$work/tools/docs/site/scripts"
-cp "$script_dir/feedback-plan.sh" "$script_dir/check-docs-impact.sh" "$work/tools/scripts/ci/"
+cp "$script_dir/feedback-plan.sh" "$script_dir/check-docs-impact.sh" "$script_dir/check-go-imports.sh" "$work/tools/scripts/ci/"
 cp "$owner/docs/site/scripts/prepare-content.mjs" "$work/tools/docs/site/scripts/"
 cd "$work/repo"
 git init -q
@@ -69,14 +69,41 @@ if [ "$1" = env ]; then
 fi
 case "$1" in
 	# The nested desktop module (api/openapi.yaml feeds it) is compiled from inside it.
-	-C) [ "$2" = desktop ] && [ "$3" = test ] || exit 34; printf 'desktop-compile\n' >>"$FIXTURE_WORK/checks" ;;
-	test) printf 'go-compile\n' >>"$FIXTURE_WORK/checks" ;;
-	mod) printf 'go-mod-verify\n' >>"$FIXTURE_WORK/checks" ;;
+	-C)
+		[ "$2" = desktop ] || exit 34
+		case "$3 ${4:-} ${5:-}" in
+			'mod tidy -diff') [ "${FIXTURE_FAILURE:-}" != desktop-tidy ] || exit 36 ;;
+			test\ *) printf 'desktop-compile\n' >>"$FIXTURE_WORK/checks"; [ "${FIXTURE_FAILURE:-}" != desktop-compile ] || exit 35 ;;
+			*) exit 34 ;;
+		esac
+		;;
+	test)
+		case "$*" in
+			*cache_discipline_test.go*)
+				printf 'cache-sweep\n' >>"$FIXTURE_WORK/checks"
+				[ "${FIXTURE_FAILURE:-}" != cache-sweep ] || exit 42
+				;;
+			*) printf 'go-compile\n' >>"$FIXTURE_WORK/checks" ;;
+		esac
+		;;
+	# The import check's pinned tool; like gofmt, it is a check, not a lane command.
+	run)
+		case "$2" in golang.org/x/tools/cmd/goimports@*) ;; *) exit 34 ;; esac
+		printf 'go-imports\n' >>"$FIXTURE_WORK/checks"
+		[ "${FIXTURE_FAILURE:-}" != go-imports ] || exit 41
+		exit
+		;;
+	mod)
+		case "$2 ${3:-}" in
+			'verify ') printf 'go-mod-verify\n' >>"$FIXTURE_WORK/checks" ;;
+			'tidy -diff') printf 'go-mod-tidy\n' >>"$FIXTURE_WORK/checks"; [ "${FIXTURE_FAILURE:-}" != root-tidy ] || exit 37 ;;
+			*) exit 34 ;;
+		esac
+		;;
 	*) exit 34 ;;
 esac
 printf 'go %s\n' "$*" >>"$FIXTURE_WORK/commands"
 [ "${FIXTURE_FAILURE:-}" != compile ] || exit 31
-[ "${FIXTURE_FAILURE:-}" != desktop-compile ] || [ "$1" != -C ] || exit 35
 STUB
 cat >"$work/bin/pnpm" <<'STUB'
 #!/usr/bin/env bash
@@ -136,6 +163,13 @@ set -eu
 printf 'client-generated\n' >>"$FIXTURE_WORK/commands"
 printf 'client-generated\n' >>"$FIXTURE_WORK/checks"
 STUB
+# The real script has its own fixture; this proves the driver runs it from the tooling copy and honors its status.
+cat >"$work/tools/scripts/ci/check-self-config-report.sh" <<'STUB'
+#!/bin/sh
+set -eu
+printf 'self-config-report\n' >>"$FIXTURE_WORK/checks"
+[ "${FIXTURE_FAILURE:-}" != self-config-report ] || exit 43
+STUB
 chmod +x "$work/bin/"* "$work/tools/scripts/ci/run-go-tool.sh"
 export PATH="$work/bin:$PATH" FAST_FEEDBACK_TOOLS_DIR="$work/tools/scripts/ci"
 run_lane() {
@@ -170,7 +204,7 @@ run_lane --lane=go --go-scope=tooling >"$work/tooling"
 assert_planned_checks tooling
 run_lane --lane=frontend >"$work/frontend"
 assert_planned_checks frontend
-diff -u <(printf '%s\n' 'go mod verify' 'go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null ./.' | sort) "$work/application"
+diff -u <(printf '%s\n' 'go mod tidy -diff' 'go mod verify' 'go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null ./.' | sort) "$work/application"
 if grep -F static-invariants "$work/application"; then exit 1; fi
 diff -u <(printf '%s\n' 'actionlint' 'docs' 'go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null ./scripts/tooling' 'shellcheck' 'static-invariants' | sort) "$work/tooling"
 compile_prefix='go test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null '
@@ -200,7 +234,7 @@ FIXTURE_FAILURE=compile FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 20)) refuse --la
 FIXTURE_FAILURE=compile FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 20)) refuse --lane=go --go-scope=application
 FIXTURE_FAILURE=compile FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 20)) refuse --lane=go --go-scope=tooling
 FIXTURE_FAILURE=frontend FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 20)) refuse --lane=frontend
-for failure in go-env go-format shellcheck-version actionlint docs node-version node-status; do
+for failure in go-env go-format go-imports shellcheck-version actionlint docs node-version node-status; do
 	FIXTURE_FAILURE=$failure refuse --lane=go --go-scope=tooling
 	case "$failure" in
 		shellcheck-version) grep -F 'ShellCheck 0.11.0 is required' "$work/output" >/dev/null ;;
@@ -241,4 +275,38 @@ grep -Fxq 'desktop-compile' "$work/checks"
 grep -Fxq 'go -C desktop test -c -vet=off -gcflags=all=-dwarf=false -ldflags=-w -o /dev/null ./...' "$work/desktop"
 # A desktop compile failure alone refuses the lane.
 FIXTURE_FAILURE=desktop-compile refuse --lane=go --go-scope=application
+# A manifest change checks both modules are tidy; either stale one names its fix.
+printf '// tidy selection\n' >>desktop/go.mod
+commit_fixture
+run_lane --lane=go --go-scope=application >"$work/tidy"
+grep -Fxq 'go-mod-tidy' "$work/checks"
+grep -Fxq 'go -C desktop mod tidy -diff' "$work/tidy"
+FIXTURE_FAILURE=root-tidy refuse --lane=go --go-scope=application
+grep -F 'run "go mod tidy" at the repository root' "$work/output" >/dev/null
+FIXTURE_FAILURE=desktop-tidy refuse --lane=go --go-scope=application
+grep -F 'run "go mod tidy" in desktop/' "$work/output" >/dev/null
+# The invariant 12 sweep and the self-configuration report run as the driver's own
+# commands. The merge base says whether the sweep exists, so a candidate that
+# deletes it fails closed, and a change confined to the nested desktop module
+# selects neither the sweep nor a root compile.
+mkdir -p internal/isolation
+printf 'package isolation\n' >internal/isolation/cache_discipline_test.go
+commit_fixture
+FAST_FEEDBACK_BASE=$(git rev-parse HEAD)
+printf 'package desktop\n' >desktop/fixture.go
+commit_fixture
+bash "$script_dir/fast-feedback.sh" --plan | jq -e '.lanes.go.checks | map(.id) | index("cache-sweep") == null' >/dev/null
+mkdir -p scripts/self-config-inventory
+printf 'package main\n' >scripts/self-config-inventory/main.go
+commit_fixture
+run_lane --lane=go --go-scope=application >"$work/sweep"
+grep -Fxq 'cache-sweep' "$work/checks"
+grep -Fxq 'self-config-report' "$work/checks"
+grep -Fxq 'go test -count=1 -vet=off -gcflags=all=-dwarf=false -ldflags=-w ./internal/isolation/cache_discipline_test.go' "$work/sweep"
+FIXTURE_FAILURE=cache-sweep refuse --lane=go --go-scope=application
+FIXTURE_FAILURE=self-config-report refuse --lane=go --go-scope=application
+git rm -q internal/isolation/cache_discipline_test.go
+commit_fixture
+refuse --lane=go --go-scope=application
+grep -F 'invariant 12 sweep file is missing from the candidate' "$work/output" >/dev/null
 printf 'fast-feedback lane fixtures: complete lane/scope unions, ownership, invalid selections and independent failure refusal passed\n'

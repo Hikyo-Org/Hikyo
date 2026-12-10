@@ -61,13 +61,16 @@ func (q *Queries) DeleteRuleRow(ctx context.Context, arg DeleteRuleRowParams) (i
 }
 
 const getRule = `-- name: GetRule :many
-SELECT r.id, r.principal_id, r.capability, r.org_id, r.env_mode, r.key_mode,
-  i.id AS item_id, i.axis, i.project_id,
-  CAST(COALESCE(i.env_id, '') AS TEXT) AS env_id,
+SELECT r.id, r.principal_id, r.capability, r.org_id, r.project_mode, r.env_mode, r.key_mode,
+  CAST(COALESCE(r.env_fault, '') AS TEXT) AS env_fault,
+  CAST(COALESCE(i.id, '') AS TEXT) AS item_id,
+  CAST(COALESCE(i.axis, '') AS TEXT) AS axis,
+  CAST(COALESCE(i.project_id, '') AS TEXT) AS project_id,
+  CAST(COALESCE(i.env_name, '') AS TEXT) AS env_name,
   CAST(COALESCE(i.key_id, '') AS TEXT) AS key_id,
   CAST(COALESCE(i.folder_path, '') AS TEXT) AS folder_path
 FROM rules AS r
-JOIN rule_items AS i ON i.rule_id = r.id
+LEFT JOIN rule_items AS i ON i.rule_id = r.id
 WHERE r.id = $1
 ORDER BY i.id
 `
@@ -77,18 +80,21 @@ type GetRuleRow struct {
 	PrincipalID string
 	Capability  string
 	OrgID       string
+	ProjectMode string
 	EnvMode     string
 	KeyMode     string
+	EnvFault    string
 	ItemID      string
 	Axis        string
 	ProjectID   string
-	EnvID       string
+	EnvName     string
 	KeyID       string
 	FolderPath  string
 }
 
 // One rule with its items, ungated: revocation and pruning act on the stored
-// row whatever state its principal is in.
+// row whatever state its principal is in. A rule the upgrade to environment
+// names disabled carries env_fault and is handed back as not evaluable.
 // hikyo:authn-resolution
 func (q *Queries) GetRule(ctx context.Context, id string) ([]GetRuleRow, error) {
 	rows, err := q.db.Query(ctx, getRule, id)
@@ -104,12 +110,14 @@ func (q *Queries) GetRule(ctx context.Context, id string) ([]GetRuleRow, error) 
 			&i.PrincipalID,
 			&i.Capability,
 			&i.OrgID,
+			&i.ProjectMode,
 			&i.EnvMode,
 			&i.KeyMode,
+			&i.EnvFault,
 			&i.ItemID,
 			&i.Axis,
 			&i.ProjectID,
-			&i.EnvID,
+			&i.EnvName,
 			&i.KeyID,
 			&i.FolderPath,
 		); err != nil {
@@ -124,9 +132,9 @@ func (q *Queries) GetRule(ctx context.Context, id string) ([]GetRuleRow, error) 
 }
 
 const insertRule = `-- name: InsertRule :exec
-INSERT INTO rules (id, principal_id, capability, org_id, env_mode, key_mode, created_by, created_at)
+INSERT INTO rules (id, principal_id, capability, org_id, project_mode, env_mode, key_mode, created_by, created_at)
 VALUES ($1, $2, $3, $4,
-  $5, $6, $7, $8)
+  $5, $6, $7, $8, $9)
 `
 
 type InsertRuleParams struct {
@@ -134,6 +142,7 @@ type InsertRuleParams struct {
 	PrincipalID string
 	Capability  string
 	OrgID       string
+	ProjectMode string
 	EnvMode     string
 	KeyMode     string
 	CreatedBy   string
@@ -147,6 +156,7 @@ func (q *Queries) InsertRule(ctx context.Context, arg InsertRuleParams) error {
 		arg.PrincipalID,
 		arg.Capability,
 		arg.OrgID,
+		arg.ProjectMode,
 		arg.EnvMode,
 		arg.KeyMode,
 		arg.CreatedBy,
@@ -156,7 +166,7 @@ func (q *Queries) InsertRule(ctx context.Context, arg InsertRuleParams) error {
 }
 
 const insertRuleItem = `-- name: InsertRuleItem :exec
-INSERT INTO rule_items (id, rule_id, org_id, axis, project_id, env_id, key_id, folder_path)
+INSERT INTO rule_items (id, rule_id, org_id, axis, project_id, env_name, key_id, folder_path)
 VALUES ($1, $2, $3, $4, $5,
   $6, $7, $8)
 `
@@ -166,8 +176,8 @@ type InsertRuleItemParams struct {
 	RuleID     string
 	OrgID      string
 	Axis       string
-	ProjectID  string
-	EnvID      pgtype.Text
+	ProjectID  pgtype.Text
+	EnvName    pgtype.Text
 	KeyID      pgtype.Text
 	FolderPath pgtype.Text
 }
@@ -180,23 +190,65 @@ func (q *Queries) InsertRuleItem(ctx context.Context, arg InsertRuleItemParams) 
 		arg.OrgID,
 		arg.Axis,
 		arg.ProjectID,
-		arg.EnvID,
+		arg.EnvName,
 		arg.KeyID,
 		arg.FolderPath,
 	)
 	return err
 }
 
+const listAllProjectsRuleItemCountsInOrg = `-- name: ListAllProjectsRuleItemCountsInOrg :many
+SELECT r.id,
+  (SELECT COUNT(*) FROM rule_items AS i WHERE i.rule_id = r.id AND i.axis = 'folder') AS folders,
+  (SELECT COUNT(*) FROM rule_items AS i WHERE i.rule_id = r.id AND i.axis = 'env') AS names
+FROM rules AS r WHERE r.org_id = $1 AND r.project_mode = 'all' ORDER BY r.id
+`
+
+type ListAllProjectsRuleItemCountsInOrgRow struct {
+	ID      string
+	Folders int64
+	Names   int64
+}
+
+// The all-projects rules of one org with their stored folder and
+// environment-name item counts: the
+// last-project deletion refusal names them, because a v1 rule response never
+// carries an empty project list, and a project creation that would list one
+// past the v1 bounds names them too.
+// hikyo:reason Project deletion and creation read the org's all-projects rules only after OpProjectDelete or OpProjectCreate authorized the caller in that org; ids and counts only, scoped to the org.
+// hikyo:authn-resolution
+func (q *Queries) ListAllProjectsRuleItemCountsInOrg(ctx context.Context, orgID string) ([]ListAllProjectsRuleItemCountsInOrgRow, error) {
+	rows, err := q.db.Query(ctx, listAllProjectsRuleItemCountsInOrg, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllProjectsRuleItemCountsInOrgRow
+	for rows.Next() {
+		var i ListAllProjectsRuleItemCountsInOrgRow
+		if err := rows.Scan(&i.ID, &i.Folders, &i.Names); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMachineRulesForPrincipal = `-- name: ListMachineRulesForPrincipal :many
-SELECT r.id, r.capability, r.org_id, r.env_mode, r.key_mode,
-  i.axis, i.project_id,
-  CAST(COALESCE(i.env_id, '') AS TEXT) AS env_id,
+SELECT r.id, r.capability, r.org_id, r.project_mode, r.env_mode, r.key_mode,
+  CAST(COALESCE(i.axis, '') AS TEXT) AS axis,
+  CAST(COALESCE(i.project_id, '') AS TEXT) AS project_id,
+  CAST(COALESCE(i.env_name, '') AS TEXT) AS env_name,
   CAST(COALESCE(i.key_id, '') AS TEXT) AS key_id,
   CAST(COALESCE(i.folder_path, '') AS TEXT) AS folder_path
 FROM rules AS r
 JOIN principals AS p ON p.id = r.principal_id
-JOIN rule_items AS i ON i.rule_id = r.id
+LEFT JOIN rule_items AS i ON i.rule_id = r.id
 WHERE r.principal_id = $1
+  AND r.env_fault IS NULL
   AND p.kind = 'machine'
   AND p.privacy_state = 'active'
   AND p.containment_state = 'none'
@@ -205,16 +257,17 @@ ORDER BY r.id, i.id
 `
 
 type ListMachineRulesForPrincipalRow struct {
-	ID         string
-	Capability string
-	OrgID      string
-	EnvMode    string
-	KeyMode    string
-	Axis       string
-	ProjectID  string
-	EnvID      string
-	KeyID      string
-	FolderPath string
+	ID          string
+	Capability  string
+	OrgID       string
+	ProjectMode string
+	EnvMode     string
+	KeyMode     string
+	Axis        string
+	ProjectID   string
+	EnvName     string
+	KeyID       string
+	FolderPath  string
 }
 
 // The machine twin of ListRulesForPrincipal: the same gates with kind =
@@ -235,11 +288,12 @@ func (q *Queries) ListMachineRulesForPrincipal(ctx context.Context, principalID 
 			&i.ID,
 			&i.Capability,
 			&i.OrgID,
+			&i.ProjectMode,
 			&i.EnvMode,
 			&i.KeyMode,
 			&i.Axis,
 			&i.ProjectID,
-			&i.EnvID,
+			&i.EnvName,
 			&i.KeyID,
 			&i.FolderPath,
 		); err != nil {
@@ -253,33 +307,72 @@ func (q *Queries) ListMachineRulesForPrincipal(ctx context.Context, principalID 
 	return items, nil
 }
 
-const listRuleIDsForEnvironment = `-- name: ListRuleIDsForEnvironment :many
-SELECT DISTINCT rule_id FROM rule_items
-WHERE org_id = $1 AND project_id = $2 AND env_id = $3
-ORDER BY rule_id
+const listRuleEnvRefsInOrg = `-- name: ListRuleEnvRefsInOrg :many
+SELECT project_id, id, name FROM environments WHERE org_id = $1 ORDER BY project_id, id
 `
 
-type ListRuleIDsForEnvironmentParams struct {
-	OrgID     string
+type ListRuleEnvRefsInOrgRow struct {
 	ProjectID string
-	EnvID     pgtype.Text
+	ID        string
+	Name      string
 }
 
-// The deletion paths' censuses: which rules name an object about to go.
+// The environments of an org, or of one project, by id and name: a rule's
+// environment items are names (#1447), bound to the environments carrying
+// them in each project the rule covers at every read, so an environment
+// created or renamed later is matched with no rule rewrite.
+// hikyo:reason Every read of a principal's rules not confined to one project binds its environment-name rule items to the environments of each rule's org: authorize() before it decides whether to mint a proof, so it runs even when authorization is then refused; the other authz checks reading one principal's rules, the caller's or another's, before or after the caller is authorized (rule delegation and listing, approval, developer, key-definition and personal-eligibility checks, the recorded-authority check of credential rotation, and the machine widening gates); and the organisation visibility of the org rail and its avatar read (OrgsForPrincipal, OrgVisibleTo), which reads the principal's own rules and authorizes nothing. A rule create over several or all projects binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved, and the org's rule listing binds the listed rules' items after the caller was authorized, only when a rule it shows names an environment; ids and names only, scoped to the org.
 // hikyo:authn-resolution
-func (q *Queries) ListRuleIDsForEnvironment(ctx context.Context, arg ListRuleIDsForEnvironmentParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listRuleIDsForEnvironment, arg.OrgID, arg.ProjectID, arg.EnvID)
+func (q *Queries) ListRuleEnvRefsInOrg(ctx context.Context, orgID string) ([]ListRuleEnvRefsInOrgRow, error) {
+	rows, err := q.db.Query(ctx, listRuleEnvRefsInOrg, orgID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []string
+	var items []ListRuleEnvRefsInOrgRow
 	for rows.Next() {
-		var rule_id string
-		if err := rows.Scan(&rule_id); err != nil {
+		var i ListRuleEnvRefsInOrgRow
+		if err := rows.Scan(&i.ProjectID, &i.ID, &i.Name); err != nil {
 			return nil, err
 		}
-		items = append(items, rule_id)
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRuleEnvRefsInProject = `-- name: ListRuleEnvRefsInProject :many
+SELECT project_id, id, name FROM environments WHERE org_id = $1 AND project_id = $2 ORDER BY id
+`
+
+type ListRuleEnvRefsInProjectParams struct {
+	OrgID     string
+	ProjectID string
+}
+
+type ListRuleEnvRefsInProjectRow struct {
+	ProjectID string
+	ID        string
+	Name      string
+}
+
+// hikyo:reason authorize() binds the caller's own environment-name rule items, and a rule target's selector, to the chain project's environments before it decides whether to mint a proof, so it runs even when authorization is then refused and returns nothing beyond that decision; a rule create over one project binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved; the project's rule listing (only when a rule it shows names an environment), who-can and the widening censuses bind rule items to one project's environments after the caller was authorized in that project. Ids and names only, scoped to the org and project.
+// hikyo:authn-resolution
+func (q *Queries) ListRuleEnvRefsInProject(ctx context.Context, arg ListRuleEnvRefsInProjectParams) ([]ListRuleEnvRefsInProjectRow, error) {
+	rows, err := q.db.Query(ctx, listRuleEnvRefsInProject, arg.OrgID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRuleEnvRefsInProjectRow
+	for rows.Next() {
+		var i ListRuleEnvRefsInProjectRow
+		if err := rows.Scan(&i.ProjectID, &i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -288,6 +381,7 @@ func (q *Queries) ListRuleIDsForEnvironment(ctx context.Context, arg ListRuleIDs
 }
 
 const listRuleIDsForKey = `-- name: ListRuleIDsForKey :many
+
 SELECT DISTINCT rule_id FROM rule_items
 WHERE org_id = $1 AND project_id = $2 AND key_id = $3
 ORDER BY rule_id
@@ -295,10 +389,13 @@ ORDER BY rule_id
 
 type ListRuleIDsForKeyParams struct {
 	OrgID     string
-	ProjectID string
+	ProjectID pgtype.Text
 	KeyID     pgtype.Text
 }
 
+// The deletion paths' censuses: which rules name an object about to go. An
+// environment is named by name, which outlives the environment, so its
+// deletion has none (#1447).
 // hikyo:authn-resolution
 func (q *Queries) ListRuleIDsForKey(ctx context.Context, arg ListRuleIDsForKeyParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listRuleIDsForKey, arg.OrgID, arg.ProjectID, arg.KeyID)
@@ -353,7 +450,7 @@ ORDER BY rule_id
 
 type ListRuleIDsForProjectParams struct {
 	OrgID     string
-	ProjectID string
+	ProjectID pgtype.Text
 }
 
 // hikyo:authn-resolution
@@ -378,13 +475,15 @@ func (q *Queries) ListRuleIDsForProject(ctx context.Context, arg ListRuleIDsForP
 }
 
 const listRuleLinesInOrg = `-- name: ListRuleLinesInOrg :many
-SELECT r.id, r.principal_id, r.capability, r.env_mode, r.key_mode, r.created_by, r.created_at,
-  i.axis, i.project_id,
-  CAST(COALESCE(i.env_id, '') AS TEXT) AS env_id,
+SELECT r.id, r.principal_id, r.capability, r.project_mode, r.env_mode, r.key_mode, r.created_by, r.created_at,
+  CAST(COALESCE(r.env_fault, '') AS TEXT) AS env_fault,
+  CAST(COALESCE(i.axis, '') AS TEXT) AS axis,
+  CAST(COALESCE(i.project_id, '') AS TEXT) AS project_id,
+  CAST(COALESCE(i.env_name, '') AS TEXT) AS env_name,
   CAST(COALESCE(i.key_id, '') AS TEXT) AS key_id,
   CAST(COALESCE(i.folder_path, '') AS TEXT) AS folder_path
 FROM rules AS r
-JOIN rule_items AS i ON i.rule_id = r.id
+LEFT JOIN rule_items AS i ON i.rule_id = r.id
 WHERE r.org_id = $1
 ORDER BY r.id, i.id
 `
@@ -393,13 +492,15 @@ type ListRuleLinesInOrgRow struct {
 	ID          string
 	PrincipalID string
 	Capability  string
+	ProjectMode string
 	EnvMode     string
 	KeyMode     string
 	CreatedBy   string
 	CreatedAt   pgtype.Timestamptz
+	EnvFault    string
 	Axis        string
 	ProjectID   string
-	EnvID       string
+	EnvName     string
 	KeyID       string
 	FolderPath  string
 }
@@ -420,13 +521,15 @@ func (q *Queries) ListRuleLinesInOrg(ctx context.Context, orgID string) ([]ListR
 			&i.ID,
 			&i.PrincipalID,
 			&i.Capability,
+			&i.ProjectMode,
 			&i.EnvMode,
 			&i.KeyMode,
 			&i.CreatedBy,
 			&i.CreatedAt,
+			&i.EnvFault,
 			&i.Axis,
 			&i.ProjectID,
-			&i.EnvID,
+			&i.EnvName,
 			&i.KeyID,
 			&i.FolderPath,
 		); err != nil {
@@ -441,20 +544,25 @@ func (q *Queries) ListRuleLinesInOrg(ctx context.Context, orgID string) ([]ListR
 }
 
 const listRuleLinesInProject = `-- name: ListRuleLinesInProject :many
-SELECT r.id, r.principal_id, r.capability, r.env_mode, r.key_mode, r.created_by, r.created_at,
-  i.axis, i.project_id,
-  CAST(COALESCE(i.env_id, '') AS TEXT) AS env_id,
+SELECT r.id, r.principal_id, r.capability, r.project_mode, r.env_mode, r.key_mode, r.created_by, r.created_at,
+  CAST(COALESCE(r.env_fault, '') AS TEXT) AS env_fault,
+  CAST(COALESCE(i.axis, '') AS TEXT) AS axis,
+  CAST(COALESCE(i.project_id, '') AS TEXT) AS project_id,
+  CAST(COALESCE(i.env_name, '') AS TEXT) AS env_name,
   CAST(COALESCE(i.key_id, '') AS TEXT) AS key_id,
   CAST(COALESCE(i.folder_path, '') AS TEXT) AS folder_path,
   (SELECT COUNT(*) FROM rule_items AS o WHERE o.rule_id = r.id AND o.project_id <> $1) AS other_items
 FROM rules AS r
-JOIN rule_items AS i ON i.rule_id = r.id
-WHERE r.org_id = $2 AND i.org_id = $2 AND i.project_id = $1
+LEFT JOIN rule_items AS i ON i.rule_id = r.id AND i.org_id = $2
+  AND (i.project_id = $1 OR i.project_id IS NULL)
+WHERE r.org_id = $2
+  AND (r.project_mode = 'all'
+    OR EXISTS (SELECT 1 FROM rule_items AS pi WHERE pi.rule_id = r.id AND pi.org_id = $2 AND pi.project_id = $1))
 ORDER BY r.id, i.id
 `
 
 type ListRuleLinesInProjectParams struct {
-	ProjectID string
+	ProjectID pgtype.Text
 	OrgID     string
 }
 
@@ -462,13 +570,15 @@ type ListRuleLinesInProjectRow struct {
 	ID          string
 	PrincipalID string
 	Capability  string
+	ProjectMode string
 	EnvMode     string
 	KeyMode     string
 	CreatedBy   string
 	CreatedAt   pgtype.Timestamptz
+	EnvFault    string
 	Axis        string
 	ProjectID   string
-	EnvID       string
+	EnvName     string
 	KeyID       string
 	FolderPath  string
 	OtherItems  int64
@@ -478,6 +588,12 @@ type ListRuleLinesInProjectRow struct {
 // project, so only that project's items are read (never a sibling project's
 // environments, keys or folders); other_items counts, without naming, the
 // items a rule holds elsewhere so the listing can say the rule spans more.
+// An all-projects rule names the project without an item: it is listed with
+// its project-less folder items, and the service decides other_projects from
+// the org's projects. Project-less items are rule-wide: a rule's environment
+// names (#1447) select in every project it covers, this one included, so
+// they are listed too; the service binds them to this project's
+// environments only.
 // hikyo:authn-resolution
 func (q *Queries) ListRuleLinesInProject(ctx context.Context, arg ListRuleLinesInProjectParams) ([]ListRuleLinesInProjectRow, error) {
 	rows, err := q.db.Query(ctx, listRuleLinesInProject, arg.ProjectID, arg.OrgID)
@@ -492,13 +608,15 @@ func (q *Queries) ListRuleLinesInProject(ctx context.Context, arg ListRuleLinesI
 			&i.ID,
 			&i.PrincipalID,
 			&i.Capability,
+			&i.ProjectMode,
 			&i.EnvMode,
 			&i.KeyMode,
 			&i.CreatedBy,
 			&i.CreatedAt,
+			&i.EnvFault,
 			&i.Axis,
 			&i.ProjectID,
-			&i.EnvID,
+			&i.EnvName,
 			&i.KeyID,
 			&i.FolderPath,
 			&i.OtherItems,
@@ -513,17 +631,48 @@ func (q *Queries) ListRuleLinesInProject(ctx context.Context, arg ListRuleLinesI
 	return items, nil
 }
 
+const listRuleOrgProjectIDs = `-- name: ListRuleOrgProjectIDs :many
+SELECT id FROM projects WHERE org_id = $1 ORDER BY id
+`
+
+// The org's current projects, ids only: what an all-projects rule covers
+// today. Authority over such a rule is proved in each of them (and in a
+// future-project witness), and a v1 rule response lists them at read time.
+// hikyo:reason A member access rule over all projects is authorized per current org project, so its create and revoke read these ids to choose the scopes to authorize, never returning them before that authorization; listings read them after it. Ids only.
+// hikyo:authn-resolution
+func (q *Queries) ListRuleOrgProjectIDs(ctx context.Context, orgID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listRuleOrgProjectIDs, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRulesForPrincipal = `-- name: ListRulesForPrincipal :many
 
-SELECT r.id, r.capability, r.org_id, r.env_mode, r.key_mode,
-  i.axis, i.project_id,
-  CAST(COALESCE(i.env_id, '') AS TEXT) AS env_id,
+SELECT r.id, r.capability, r.org_id, r.project_mode, r.env_mode, r.key_mode,
+  CAST(COALESCE(i.axis, '') AS TEXT) AS axis,
+  CAST(COALESCE(i.project_id, '') AS TEXT) AS project_id,
+  CAST(COALESCE(i.env_name, '') AS TEXT) AS env_name,
   CAST(COALESCE(i.key_id, '') AS TEXT) AS key_id,
   CAST(COALESCE(i.folder_path, '') AS TEXT) AS folder_path
 FROM rules AS r
 JOIN principals AS p ON p.id = r.principal_id
-JOIN rule_items AS i ON i.rule_id = r.id
+LEFT JOIN rule_items AS i ON i.rule_id = r.id
 WHERE r.principal_id = $1
+  AND r.env_fault IS NULL
   AND p.kind = 'human'
   AND p.privacy_state = 'active'
   AND p.containment_state = 'none'
@@ -532,16 +681,17 @@ ORDER BY r.id, i.id
 `
 
 type ListRulesForPrincipalRow struct {
-	ID         string
-	Capability string
-	OrgID      string
-	EnvMode    string
-	KeyMode    string
-	Axis       string
-	ProjectID  string
-	EnvID      string
-	KeyID      string
-	FolderPath string
+	ID          string
+	Capability  string
+	OrgID       string
+	ProjectMode string
+	EnvMode     string
+	KeyMode     string
+	Axis        string
+	ProjectID   string
+	EnvName     string
+	KeyID       string
+	FolderPath  string
 }
 
 // Member access rules (member-access-rules ADR). The rule tables live on the
@@ -554,7 +704,9 @@ type ListRulesForPrincipalRow struct {
 // carries (active privacy state, reconciled up to the restore epoch) plus
 // kind = 'human'. Machine rules have their own lookup below, so a machine row
 // is never read as a person's. One row per selector item; every rule
-// has at least its project items, so the inner join drops nothing real.
+// names its projects through project items, but an all-projects rule
+// (project_mode = 'all', #1446) may hold no item at all, so the items are
+// LEFT JOINed and an item-less row reads axis ”.
 // hikyo:authn-resolution
 func (q *Queries) ListRulesForPrincipal(ctx context.Context, principalID string) ([]ListRulesForPrincipalRow, error) {
 	rows, err := q.db.Query(ctx, listRulesForPrincipal, principalID)
@@ -569,11 +721,12 @@ func (q *Queries) ListRulesForPrincipal(ctx context.Context, principalID string)
 			&i.ID,
 			&i.Capability,
 			&i.OrgID,
+			&i.ProjectMode,
 			&i.EnvMode,
 			&i.KeyMode,
 			&i.Axis,
 			&i.ProjectID,
-			&i.EnvID,
+			&i.EnvName,
 			&i.KeyID,
 			&i.FolderPath,
 		); err != nil {
@@ -588,41 +741,49 @@ func (q *Queries) ListRulesForPrincipal(ctx context.Context, principalID string)
 }
 
 const listRulesForProject = `-- name: ListRulesForProject :many
-SELECT r.id, r.principal_id, r.capability, r.org_id, r.env_mode, r.key_mode,
-  i.axis, i.project_id,
-  CAST(COALESCE(i.env_id, '') AS TEXT) AS env_id,
+SELECT r.id, r.principal_id, p.kind AS principal_kind, r.capability, r.org_id, r.project_mode, r.env_mode, r.key_mode,
+  CAST(COALESCE(i.axis, '') AS TEXT) AS axis,
+  CAST(COALESCE(i.project_id, '') AS TEXT) AS project_id,
+  CAST(COALESCE(i.env_name, '') AS TEXT) AS env_name,
   CAST(COALESCE(i.key_id, '') AS TEXT) AS key_id,
   CAST(COALESCE(i.folder_path, '') AS TEXT) AS folder_path
 FROM rules AS r
 JOIN principals AS p ON p.id = r.principal_id
-JOIN rule_items AS i ON i.rule_id = r.id
+LEFT JOIN rule_items AS i ON i.rule_id = r.id
 WHERE r.org_id = $1
-  AND r.id IN (SELECT pi.rule_id FROM rule_items AS pi WHERE pi.org_id = $1 AND pi.project_id = $2)
-  AND p.kind = 'human'
+  AND (r.project_mode = 'all'
+    OR r.id IN (SELECT pi.rule_id FROM rule_items AS pi WHERE pi.org_id = $1 AND pi.project_id = $2))
+  AND r.env_fault IS NULL
 ORDER BY r.id, i.id
 `
 
 type ListRulesForProjectParams struct {
 	OrgID     string
-	ProjectID string
+	ProjectID pgtype.Text
 }
 
 type ListRulesForProjectRow struct {
-	ID          string
-	PrincipalID string
-	Capability  string
-	OrgID       string
-	EnvMode     string
-	KeyMode     string
-	Axis        string
-	ProjectID   string
-	EnvID       string
-	KeyID       string
-	FolderPath  string
+	ID            string
+	PrincipalID   string
+	PrincipalKind string
+	Capability    string
+	OrgID         string
+	ProjectMode   string
+	EnvMode       string
+	KeyMode       string
+	Axis          string
+	ProjectID     string
+	EnvName       string
+	KeyID         string
+	FolderPath    string
 }
 
-// Every rule of a human principal that names one project, for the
-// folder-move widening census (ADR D9). The census must be a SUPERSET of what
+// Every rule that names one project, or covers every project of the org (an
+// all-projects rule names every project), with its principal's kind, for the
+// widening censuses: the folder-move census (ADR D9) reads the human rules,
+// the environment rename, create and delete census (#1447) reads every rule,
+// a machine's unchecked by its class's live rule check (the machine widening
+// gate re-reads them through it). The census must be a SUPERSET of what
 // authorize() could ever honour, so it deliberately omits the chokepoint's
 // privacy and restore-epoch gates: a principal restricted today whose rule
 // gains on this move would otherwise regain that access later with nobody
@@ -640,19 +801,85 @@ func (q *Queries) ListRulesForProject(ctx context.Context, arg ListRulesForProje
 		if err := rows.Scan(
 			&i.ID,
 			&i.PrincipalID,
+			&i.PrincipalKind,
 			&i.Capability,
 			&i.OrgID,
+			&i.ProjectMode,
 			&i.EnvMode,
 			&i.KeyMode,
 			&i.Axis,
 			&i.ProjectID,
-			&i.EnvID,
+			&i.EnvName,
 			&i.KeyID,
 			&i.FolderPath,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockOrgProjectIDsForDelete = `-- name: LockOrgProjectIDsForDelete :many
+SELECT id FROM projects WHERE org_id = $1 ORDER BY id FOR UPDATE
+`
+
+// The org's projects for a project deletion or creation. FOR UPDATE, not FOR
+// SHARE: two deletions of an org's last two projects, or two creations at an
+// all-projects rule's expansion bound, queue on each other rather than
+// relying on a serialization failure, and it conflicts with a rule create's
+// FOR SHARE.
+// hikyo:reason Project deletion and creation lock the org's project ids to keep an all-projects rule from outliving the last project or outgrowing the v1 listing bound; runs after OpProjectDelete or OpProjectCreate authorized the caller, ids only.
+// hikyo:authn-resolution
+func (q *Queries) LockOrgProjectIDsForDelete(ctx context.Context, orgID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, lockOrgProjectIDsForDelete, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockRuleOrgProjectIDs = `-- name: LockRuleOrgProjectIDs :many
+SELECT id FROM projects WHERE org_id = $1 ORDER BY id FOR SHARE
+`
+
+// The same list, row-locked for the creating transaction (FOR SHARE). Write
+// transactions are SERIALIZABLE, which already aborts one of a rule create
+// and a last-project deletion (each reads what the other writes); the locks
+// make them queue instead of failing late: a deletion takes every org project
+// FOR UPDATE (LockOrgProjectIDsForDelete) before it counts the org's
+// all-projects rules. A project create takes the same FOR UPDATE lock, so it
+// queues behind a rule create whose expansion bound it could break.
+// hikyo:reason An all-projects rule create locks the org's current project ids it is proved against; runs after rule.create authorized the caller in each of them, ids only, scoped to the org.
+// hikyo:authn-resolution
+func (q *Queries) LockRuleOrgProjectIDs(ctx context.Context, orgID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, lockRuleOrgProjectIDs, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -679,6 +906,413 @@ DELETE FROM rules WHERE principal_id = $1
 func (q *Queries) PrivacyEraseRules(ctx context.Context, principalID string) error {
 	_, err := q.db.Exec(ctx, privacyEraseRules, principalID)
 	return err
+}
+
+const recoveryListMachineRulesBeforeAllProjects = `-- name: RecoveryListMachineRulesBeforeAllProjects :many
+SELECT r.id, r.capability, r.org_id, r.env_mode, r.key_mode,
+  i.axis, CAST(COALESCE(i.project_id, '') AS TEXT) AS project_id,
+  CAST(COALESCE(i.env_id, '') AS TEXT) AS env_id,
+  CAST(COALESCE(i.key_id, '') AS TEXT) AS key_id,
+  CAST(COALESCE(i.folder_path, '') AS TEXT) AS folder_path
+FROM rules AS r
+JOIN principals AS p ON p.id = r.principal_id
+JOIN rule_items AS i ON i.rule_id = r.id
+WHERE r.principal_id = $1
+  AND p.kind = 'machine'
+  AND p.privacy_state = 'active'
+  AND p.containment_state = 'none'
+  AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+ORDER BY r.id, i.id
+`
+
+type RecoveryListMachineRulesBeforeAllProjectsRow struct {
+	ID         string
+	Capability string
+	OrgID      string
+	EnvMode    string
+	KeyMode    string
+	Axis       string
+	ProjectID  string
+	EnvID      string
+	KeyID      string
+	FolderPath string
+}
+
+// hikyo:reason Historical recovery of source schema 89 through 98 reads a machine principal's member access rules without rules.project_mode, which that schema does not have; the machine kind, privacy, containment and restore-epoch gates stay and the caller applies the machine class's live rule check to every row.
+// hikyo:authn-resolution
+func (q *Queries) RecoveryListMachineRulesBeforeAllProjects(ctx context.Context, principalID string) ([]RecoveryListMachineRulesBeforeAllProjectsRow, error) {
+	rows, err := q.db.Query(ctx, recoveryListMachineRulesBeforeAllProjects, principalID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RecoveryListMachineRulesBeforeAllProjectsRow
+	for rows.Next() {
+		var i RecoveryListMachineRulesBeforeAllProjectsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Capability,
+			&i.OrgID,
+			&i.EnvMode,
+			&i.KeyMode,
+			&i.Axis,
+			&i.ProjectID,
+			&i.EnvID,
+			&i.KeyID,
+			&i.FolderPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recoveryListMachineRulesBeforeEnvNames = `-- name: RecoveryListMachineRulesBeforeEnvNames :many
+SELECT r.id, r.capability, r.org_id, r.project_mode, r.env_mode, r.key_mode,
+  CAST(COALESCE(i.axis, '') AS TEXT) AS axis,
+  CAST(COALESCE(i.project_id, '') AS TEXT) AS project_id,
+  CAST(COALESCE(i.env_id, '') AS TEXT) AS env_id,
+  CAST(COALESCE(i.key_id, '') AS TEXT) AS key_id,
+  CAST(COALESCE(i.folder_path, '') AS TEXT) AS folder_path
+FROM rules AS r
+JOIN principals AS p ON p.id = r.principal_id
+LEFT JOIN rule_items AS i ON i.rule_id = r.id
+WHERE r.principal_id = $1
+  AND p.kind = 'machine'
+  AND p.privacy_state = 'active'
+  AND p.containment_state = 'none'
+  AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+ORDER BY r.id, i.id
+`
+
+type RecoveryListMachineRulesBeforeEnvNamesRow struct {
+	ID          string
+	Capability  string
+	OrgID       string
+	ProjectMode string
+	EnvMode     string
+	KeyMode     string
+	Axis        string
+	ProjectID   string
+	EnvID       string
+	KeyID       string
+	FolderPath  string
+}
+
+// hikyo:reason Historical recovery of source schema 99 reads a machine principal's member access rules with environment items by id, which that schema stores; the machine kind, privacy, containment and restore-epoch gates stay, an environment item drops its rule and the caller applies the machine class's live rule check to every row.
+// hikyo:authn-resolution
+func (q *Queries) RecoveryListMachineRulesBeforeEnvNames(ctx context.Context, principalID string) ([]RecoveryListMachineRulesBeforeEnvNamesRow, error) {
+	rows, err := q.db.Query(ctx, recoveryListMachineRulesBeforeEnvNames, principalID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RecoveryListMachineRulesBeforeEnvNamesRow
+	for rows.Next() {
+		var i RecoveryListMachineRulesBeforeEnvNamesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Capability,
+			&i.OrgID,
+			&i.ProjectMode,
+			&i.EnvMode,
+			&i.KeyMode,
+			&i.Axis,
+			&i.ProjectID,
+			&i.EnvID,
+			&i.KeyID,
+			&i.FolderPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recoveryListRulesBeforeAllProjects = `-- name: RecoveryListRulesBeforeAllProjects :many
+SELECT r.id, r.capability, r.org_id, r.env_mode, r.key_mode,
+  i.axis, CAST(COALESCE(i.project_id, '') AS TEXT) AS project_id,
+  CAST(COALESCE(i.env_id, '') AS TEXT) AS env_id,
+  CAST(COALESCE(i.key_id, '') AS TEXT) AS key_id,
+  CAST(COALESCE(i.folder_path, '') AS TEXT) AS folder_path
+FROM rules AS r
+JOIN principals AS p ON p.id = r.principal_id
+JOIN rule_items AS i ON i.rule_id = r.id
+WHERE r.principal_id = $1
+  AND p.kind = 'human'
+  AND p.privacy_state = 'active'
+  AND p.containment_state = 'none'
+  AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+ORDER BY r.id, i.id
+`
+
+type RecoveryListRulesBeforeAllProjectsRow struct {
+	ID         string
+	Capability string
+	OrgID      string
+	EnvMode    string
+	KeyMode    string
+	Axis       string
+	ProjectID  string
+	EnvID      string
+	KeyID      string
+	FolderPath string
+}
+
+// Historical recovery of source schemas 89 through 98 (#1446): they hold the
+// containment columns but no rules.project_mode, and every rule_items row
+// names a project. The three readers below are ListRulesForPrincipal,
+// ListMachineRulesForPrincipal and ListRulesForProject without the column;
+// the caller reads every rule they return as project-bound ('only').
+// hikyo:reason Historical recovery of source schema 89 through 98 reads the principal's member access rules without rules.project_mode, which that schema does not have; the human kind, privacy, containment and restore-epoch gates stay.
+// hikyo:authn-resolution
+func (q *Queries) RecoveryListRulesBeforeAllProjects(ctx context.Context, principalID string) ([]RecoveryListRulesBeforeAllProjectsRow, error) {
+	rows, err := q.db.Query(ctx, recoveryListRulesBeforeAllProjects, principalID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RecoveryListRulesBeforeAllProjectsRow
+	for rows.Next() {
+		var i RecoveryListRulesBeforeAllProjectsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Capability,
+			&i.OrgID,
+			&i.EnvMode,
+			&i.KeyMode,
+			&i.Axis,
+			&i.ProjectID,
+			&i.EnvID,
+			&i.KeyID,
+			&i.FolderPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recoveryListRulesBeforeEnvNames = `-- name: RecoveryListRulesBeforeEnvNames :many
+SELECT r.id, r.capability, r.org_id, r.project_mode, r.env_mode, r.key_mode,
+  CAST(COALESCE(i.axis, '') AS TEXT) AS axis,
+  CAST(COALESCE(i.project_id, '') AS TEXT) AS project_id,
+  CAST(COALESCE(i.env_id, '') AS TEXT) AS env_id,
+  CAST(COALESCE(i.key_id, '') AS TEXT) AS key_id,
+  CAST(COALESCE(i.folder_path, '') AS TEXT) AS folder_path
+FROM rules AS r
+JOIN principals AS p ON p.id = r.principal_id
+LEFT JOIN rule_items AS i ON i.rule_id = r.id
+WHERE r.principal_id = $1
+  AND p.kind = 'human'
+  AND p.privacy_state = 'active'
+  AND p.containment_state = 'none'
+  AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+ORDER BY r.id, i.id
+`
+
+type RecoveryListRulesBeforeEnvNamesRow struct {
+	ID          string
+	Capability  string
+	OrgID       string
+	ProjectMode string
+	EnvMode     string
+	KeyMode     string
+	Axis        string
+	ProjectID   string
+	EnvID       string
+	KeyID       string
+	FolderPath  string
+}
+
+// Historical recovery of source schema 99 (#1447): rules.project_mode exists
+// but environment items name one environment id in one project and there is
+// no rules.env_fault. The caller reads every such item as an unknown axis, so
+// a rule holding one is dropped (fails closed) rather than guessed by name.
+// hikyo:reason Historical recovery of source schema 99 reads the principal's member access rules with environment items by id, which that schema stores; the human kind, privacy, containment and restore-epoch gates stay and an environment item drops its rule.
+// hikyo:authn-resolution
+func (q *Queries) RecoveryListRulesBeforeEnvNames(ctx context.Context, principalID string) ([]RecoveryListRulesBeforeEnvNamesRow, error) {
+	rows, err := q.db.Query(ctx, recoveryListRulesBeforeEnvNames, principalID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RecoveryListRulesBeforeEnvNamesRow
+	for rows.Next() {
+		var i RecoveryListRulesBeforeEnvNamesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Capability,
+			&i.OrgID,
+			&i.ProjectMode,
+			&i.EnvMode,
+			&i.KeyMode,
+			&i.Axis,
+			&i.ProjectID,
+			&i.EnvID,
+			&i.KeyID,
+			&i.FolderPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recoveryListRulesForProjectBeforeAllProjects = `-- name: RecoveryListRulesForProjectBeforeAllProjects :many
+SELECT r.id, r.principal_id, r.capability, r.org_id, r.env_mode, r.key_mode,
+  i.axis, CAST(COALESCE(i.project_id, '') AS TEXT) AS project_id,
+  CAST(COALESCE(i.env_id, '') AS TEXT) AS env_id,
+  CAST(COALESCE(i.key_id, '') AS TEXT) AS key_id,
+  CAST(COALESCE(i.folder_path, '') AS TEXT) AS folder_path
+FROM rules AS r
+JOIN principals AS p ON p.id = r.principal_id
+JOIN rule_items AS i ON i.rule_id = r.id
+WHERE r.org_id = $1
+  AND r.id IN (SELECT pi.rule_id FROM rule_items AS pi WHERE pi.org_id = $1 AND pi.project_id = $2)
+  AND p.kind = 'human'
+ORDER BY r.id, i.id
+`
+
+type RecoveryListRulesForProjectBeforeAllProjectsParams struct {
+	OrgID     string
+	ProjectID pgtype.Text
+}
+
+type RecoveryListRulesForProjectBeforeAllProjectsRow struct {
+	ID          string
+	PrincipalID string
+	Capability  string
+	OrgID       string
+	EnvMode     string
+	KeyMode     string
+	Axis        string
+	ProjectID   string
+	EnvID       string
+	KeyID       string
+	FolderPath  string
+}
+
+// hikyo:reason Historical recovery of source schema 89 through 98 reads the folder-move census without rules.project_mode, which that schema does not have; it reads human rules only, as that schema's folder-move census did, and omits the privacy, containment and restore-epoch gates so the census stays a superset. The superset is of the rows selected only: RulesForProject reads an environment item bound by id as an unknown axis and drops the whole rule holding it.
+// hikyo:authn-resolution
+func (q *Queries) RecoveryListRulesForProjectBeforeAllProjects(ctx context.Context, arg RecoveryListRulesForProjectBeforeAllProjectsParams) ([]RecoveryListRulesForProjectBeforeAllProjectsRow, error) {
+	rows, err := q.db.Query(ctx, recoveryListRulesForProjectBeforeAllProjects, arg.OrgID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RecoveryListRulesForProjectBeforeAllProjectsRow
+	for rows.Next() {
+		var i RecoveryListRulesForProjectBeforeAllProjectsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PrincipalID,
+			&i.Capability,
+			&i.OrgID,
+			&i.EnvMode,
+			&i.KeyMode,
+			&i.Axis,
+			&i.ProjectID,
+			&i.EnvID,
+			&i.KeyID,
+			&i.FolderPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recoveryListRulesForProjectBeforeEnvNames = `-- name: RecoveryListRulesForProjectBeforeEnvNames :many
+SELECT r.id, r.principal_id, r.capability, r.org_id, r.project_mode, r.env_mode, r.key_mode,
+  CAST(COALESCE(i.axis, '') AS TEXT) AS axis,
+  CAST(COALESCE(i.project_id, '') AS TEXT) AS project_id,
+  CAST(COALESCE(i.env_id, '') AS TEXT) AS env_id,
+  CAST(COALESCE(i.key_id, '') AS TEXT) AS key_id,
+  CAST(COALESCE(i.folder_path, '') AS TEXT) AS folder_path
+FROM rules AS r
+JOIN principals AS p ON p.id = r.principal_id
+LEFT JOIN rule_items AS i ON i.rule_id = r.id
+WHERE r.org_id = $1
+  AND (r.project_mode = 'all'
+    OR r.id IN (SELECT pi.rule_id FROM rule_items AS pi WHERE pi.org_id = $1 AND pi.project_id = $2))
+  AND p.kind = 'human'
+ORDER BY r.id, i.id
+`
+
+type RecoveryListRulesForProjectBeforeEnvNamesParams struct {
+	OrgID     string
+	ProjectID pgtype.Text
+}
+
+type RecoveryListRulesForProjectBeforeEnvNamesRow struct {
+	ID          string
+	PrincipalID string
+	Capability  string
+	OrgID       string
+	ProjectMode string
+	EnvMode     string
+	KeyMode     string
+	Axis        string
+	ProjectID   string
+	EnvID       string
+	KeyID       string
+	FolderPath  string
+}
+
+// hikyo:reason Historical recovery of source schema 99 reads the folder-move census with environment items by id, which that schema stores; it reads human rules only, as that schema's folder-move census did, and omits the privacy, containment and restore-epoch gates so the census stays a superset. Unlike today's ListRulesForProject it returns no machine rule, and that schema has no disabled rule to leave out. The superset is of the rows selected only: RulesForProject reads an environment item bound by id as an unknown axis and drops the whole rule holding it.
+// hikyo:authn-resolution
+func (q *Queries) RecoveryListRulesForProjectBeforeEnvNames(ctx context.Context, arg RecoveryListRulesForProjectBeforeEnvNamesParams) ([]RecoveryListRulesForProjectBeforeEnvNamesRow, error) {
+	rows, err := q.db.Query(ctx, recoveryListRulesForProjectBeforeEnvNames, arg.OrgID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RecoveryListRulesForProjectBeforeEnvNamesRow
+	for rows.Next() {
+		var i RecoveryListRulesForProjectBeforeEnvNamesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PrincipalID,
+			&i.Capability,
+			&i.OrgID,
+			&i.ProjectMode,
+			&i.EnvMode,
+			&i.KeyMode,
+			&i.Axis,
+			&i.ProjectID,
+			&i.EnvID,
+			&i.KeyID,
+			&i.FolderPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const resolveKeyByID = `-- name: ResolveKeyByID :one

@@ -28,9 +28,11 @@ case "$1:$2" in
 		cat "${FAKE_ARTIFACT_ZIP:?}"
 		;;
 	issue:list)
-		if [ "${FAKE_EXISTING_ISSUE:-0}" -eq 1 ]; then
-			printf '77\n'
-		fi
+		# Like the API: an issue someone else opened is hidden by the author filter.
+		case "${FAKE_EXISTING_ISSUE:-0}:$*" in
+			other:*'--author app/github-actions'*) ;;
+			1:*'--author app/github-actions'* | other:*) printf '77\n' ;;
+		esac
 		;;
 	issue:create | issue:comment | pr:comment)
 		printf '%s\n' "$*" >>"${FAKE_GH_LOG:?}"
@@ -100,6 +102,18 @@ if grep -F 'issue create' "$fixture_dir/gh.log" >/dev/null; then
 	printf 'fuzz issue fixture failed: duplicate issue created\n' >&2
 	exit 1
 fi
+
+# An issue with the same title that someone else opened receives nothing.
+: >"$fixture_dir/gh.log"
+FAKE_EXISTING_ISSUE=other FUZZ_CLASSIFICATION_OVERRIDE="$unrelated_classification" \
+	run_reporter 'PR #19' "$head_sha" "$run_url" 123 1 >/dev/null
+unset FAKE_EXISTING_ISSUE
+unset FUZZ_CLASSIFICATION_OVERRIDE
+if grep -F 'issue comment 77' "$fixture_dir/gh.log" >/dev/null; then
+	printf "fuzz issue fixture failed: findings went to an issue someone else opened\n" >&2
+	exit 1
+fi
+grep -F 'issue create' "$fixture_dir/gh.log" >/dev/null
 
 : >"$fixture_dir/gh.log"
 FAKE_NO_ARTIFACT=1 run_reporter main "$head_sha" "$run_url" 123 1 >/dev/null

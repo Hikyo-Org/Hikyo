@@ -523,9 +523,18 @@ func TestStorybookAdvisoryWorkflowIsNotARequiredContext(t *testing.T) {
 // advisory invariants workflow), not as a ci.yml step: coverage-conservation
 // tests freeze the steps of the supply-chain-checks job.
 func TestPrePushHookFixture(t *testing.T) {
+	t.Parallel()
 	output, err := exec.CommandContext(t.Context(), "sh", filepath.Join(repositoryRoot(t), "scripts/git/pre-push_test.sh")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("pre-push hook fixture failed: %v\n%s", err, output)
+	}
+}
+
+// The affected-package selector the pre-push hook runs its Go tests through.
+func TestGoAffectedPackagesFixture(t *testing.T) {
+	output, err := exec.CommandContext(t.Context(), "sh", filepath.Join(repositoryRoot(t), "scripts/ci/go-affected-packages_test.sh")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("go-affected-packages fixture failed: %v\n%s", err, output)
 	}
 }
 

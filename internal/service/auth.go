@@ -33,17 +33,17 @@ import (
 // sessions because a session lifetime is not a plaintext-exposure window —
 // disclosure is independently gated by the reveal ceremony and assurance.
 const (
-	CLISessionIdle     = 30 * 24 * time.Hour
-	CLISessionAbsolute = 90 * 24 * time.Hour
+	CLISessionIdle     = 7 * 24 * time.Hour
+	CLISessionAbsolute = 30 * 24 * time.Hour
 	// BrowserSessionIdle/Absolute are the browser artifact's clocks. Recorded
 	// here beside their sibling so the two are read together; the browser
 	// artifact itself is minted by #54's login page.
-	BrowserSessionIdle     = 7 * 24 * time.Hour
-	BrowserSessionAbsolute = 30 * 24 * time.Hour
+	BrowserSessionIdle     = 24 * time.Hour
+	BrowserSessionAbsolute = 7 * 24 * time.Hour
 	// SlideGranularity bounds how often a read request rewrites the idle
 	// clock. Without it every authenticated GET would issue a write; with it
-	// the clock is accurate to the minute, which is four orders of magnitude
-	// finer than the 30-day window it governs.
+	// the clock is accurate to the minute, which is three orders of magnitude
+	// finer than the one-day window it governs.
 	SlideGranularity = time.Minute
 	// PasswordMinLength is the ADR's length floor: no composition rules, no
 	// forced rotation. Composition rules produce `Password1!`.
@@ -238,6 +238,11 @@ type Identity struct {
 	// EnrolmentRequired mirrors the session flag (#760): whoami surfaces it so
 	// the SPA renders the enrolment gate a flagged session is confined to.
 	EnrolmentRequired bool
+	// InstanceAuthorityWithheld names why this session cannot use the
+	// instance-admin authority its principal holds (DEC-24), or "".
+	InstanceAuthorityWithheld string
+	// InstanceStepUpPasskey reports that a passkey step-up would restore it.
+	InstanceStepUpPasskey bool
 	// InstanceOperator is a disclosure-safe UI hint: the session can exercise the
 	// instance-config authority the operator-only reads (retention health, update
 	// status) require, the grant and its second factor. It is not an
@@ -294,6 +299,8 @@ type LoginResult struct {
 	// CSRFToken is the synchronizer token for a browser session, returned once
 	// at mint (A9). Empty for CLI sessions.
 	CSRFToken string
+	// SteppedUp reports that the session's instance-admin step-up window is open.
+	SteppedUp bool
 	// Challenge is set instead of a session when a browser password login lands
 	// on an account with an enrolled factor (#760): no session and no cookie
 	// exist until a finish op consumes the challenge. When it is non-nil every
@@ -846,6 +853,11 @@ func (s *Auth) EstablishCredential(ctx context.Context, authority, password stri
 		if err != nil {
 			return err
 		}
+		// The principal-row lock serializes this establishment with containment and
+		// release, which take it too: the two containment reads below see one state.
+		if err := az.LockTargetPrincipal(ctx, account.PrincipalID); err != nil {
+			return err
+		}
 		containedAt, contained, err := az.PrincipalContainedAt(ctx, account.PrincipalID)
 		if err != nil {
 			return err
@@ -860,7 +872,15 @@ func (s *Auth) EstablishCredential(ctx context.Context, authority, password stri
 
 		// The NULL guard is the atomic claim: two concurrent presentations
 		// cannot both establish a credential, and the loser fails closed.
-		claimed, err := az.ConsumeAuthority(ctx, live.ID, now)
+		// The establishment stamps the incident holding the principal, read in this
+		// transaction, so release compares incident ids and no node's clock.
+		var heldBy string
+		if contained {
+			if heldBy, err = az.PrincipalContainedIncident(ctx, account.PrincipalID); err != nil {
+				return err
+			}
+		}
+		claimed, err := az.ConsumeAuthority(ctx, live.ID, now, heldBy)
 		if err != nil {
 			return err
 		}
@@ -1035,6 +1055,14 @@ func (s *Auth) Identity(ctx context.Context, presented string) (Identity, error)
 		// false hint is indistinguishable from a real "not an operator", and on
 		// PostgreSQL a failed statement aborts this transaction anyway, so
 		// swallowing it here would only move the failure to commit.
+		if out.InstanceAuthorityWithheld, err = az.InstanceAuthorityWithheld(ctx, id); err != nil {
+			return err
+		}
+		if out.InstanceAuthorityWithheld == authz.WithheldStepUp {
+			if out.InstanceStepUpPasskey, err = holdsStepUpPasskey(ctx, az, id.Principal); err != nil {
+				return err
+			}
+		}
 		operator, err := az.HoldsInstanceCapability(ctx, id, authz.OpRetentionHealthRead)
 		if err != nil {
 			return err
@@ -1055,7 +1083,7 @@ func (s *Auth) Identity(ctx context.Context, presented string) (Identity, error)
 		// its report-delivery-status offer on this rather than probing the org
 		// membership listing, which is an audited read and, for a project-scope
 		// administrator, an audited denial. Same failure rule as above.
-		rows, err := az.GrantRowsForPrincipal(ctx, id.Principal)
+		rows, err := az.CallerGrantRows(ctx, id)
 		if err != nil {
 			return err
 		}

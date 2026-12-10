@@ -63,11 +63,13 @@ For native installation, Compose and Helm runtime inputs, continue with
 
 <Callout type="info" title="Publication and qualification">
   The [1.0.0 release notes](https://github.com/Hikyo-Org/Hikyo/releases/tag/v1.0.0)
-  list platform/install, provider, MCP and operational follow-ups; the
+  list platform/install, provider, MCP and operational follow-ups, and the
+  [1.1.0 publication record](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/release/1.1.0.md)
+  lists that release's artifacts and digests; the
   [implementation status](/implementation-status/) tracks what remains. A published
-  artifact does not establish acceptance of your deployment. Homebrew has a
-  separate tap publication step after each release; use the verified DMG until the
-  cask carries %STABLE_VERSION%.
+  artifact does not establish acceptance of your deployment. The stable
+  Homebrew cask is published, with a separate tap publication step after each
+  release; use the verified DMG until the cask carries %STABLE_VERSION%.
 </Callout>
 
 ## Verify a stable bundle
@@ -218,8 +220,9 @@ channels have separate casks and cannot be installed together:
 brew install --cask hikyo-org/tap/hikyo@nightly
 ```
 
-The stable `hikyo` cask has a separate protected tap PR. Once `Casks/hikyo.rb`
-is published on the tap's `main` branch, install it with:
+The stable `hikyo` cask is published as `Casks/hikyo.rb` on the tap's `main`
+branch. Each release updates it through a separate protected tap PR. Install it
+with:
 
 ```sh
 brew install --cask hikyo-org/tap/hikyo
@@ -342,7 +345,8 @@ defines the path from built bytes to an official Hikyo release.
 
 ## Local evaluation
 
-Use the source build with `hikyo server --dev`. Development mode creates its
+Use a release binary or the source build with `hikyo server --dev`; both work
+the same way. Development mode creates its
 SQLite database and root key in the working directory and listens only on
 `127.0.0.1:8080`.
 

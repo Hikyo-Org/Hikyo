@@ -1228,6 +1228,42 @@ test.describe('audit trail', () => {
       });
     }
   }
+
+  // Incident containment (#1039): the open form is the page's first control and
+  // needs no incident to exist, so the pinned set runs on a fresh instance.
+  for (const scheme of ['dark', 'light'] as const) {
+    for (const surface of surfacesForFlow('incidents')) {
+      test(`meets the pinned assertion set on ${surface.label} (${scheme})`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme: scheme });
+        try {
+          await page.goto(`/orgs/${seed.org}/incidents`);
+          const heading = page.getByRole('heading', { name: 'Incident containment', level: 1 });
+          const open = page.getByRole('button', { name: 'Open incident' });
+          const panel = page.locator('.panel').first();
+          await expect(open).toBeVisible();
+          await expectPinnedAssertionSet(page, {
+            flow: 'incidents',
+            surface: surface.id,
+            theme: scheme,
+            text: [heading],
+            radii: [
+              [panel, 'container'],
+              [open, 'control'],
+            ],
+            fonts: [[heading, 'ui']],
+            colours: [
+              [heading, 'color', '--tx'],
+              [panel, 'backgroundColor', '--bg-panel'],
+            ],
+            hairlines: [panel],
+            density: [],
+          });
+        } finally {
+          await page.emulateMedia({ colorScheme: null });
+        }
+      });
+    }
+  }
 });
 
 /**
@@ -1474,4 +1510,71 @@ test.describe('open registration at organisation scope', () => {
       }
     });
   }
+});
+
+// Incident containment (#1039): the whole operator flow on a real instance, at
+// both viewports the project matrix runs. Open an incident on a throwaway member,
+// read its ledger, resume the open items, and close it. The attest action is not
+// offered here because a plain member has no item Hikyo cannot observe; the
+// route and the gating are covered by the wire test and the story.
+test.describe('incident containment', () => {
+  test.use({ storageState: STORAGE_STATE });
+
+  test('opens an incident, works its ledger and closes it', async ({ page, browser }) => {
+    const account = await enrolledAccount(browser, 'incident-subject', 'org');
+    await page.goto(`/orgs/${seed.org}/incidents`);
+    await expect(page.getByRole('heading', { name: 'Incident containment', level: 1 })).toBeVisible();
+
+    await page.getByLabel('Account principal').fill(account.principal);
+    await page.getByRole('button', { name: 'Open incident' }).click();
+
+    // The ledger names the account and lists what its scope leaves behind.
+    const ledger = page.locator('#incident-ledger');
+    await expect(ledger.getByRole('heading', { name: 'Incident ledger' })).toBeVisible();
+    await expect(ledger).toContainText(account.principal);
+    const table = ledger.getByRole('table');
+    await expect(table).toContainText('account');
+    await expect(table).toContainText('Not yet run');
+    await expect(page).toHaveURL(/incident=inc_/);
+
+    // Resuming runs the open items through their owners: the account is contained.
+    // The dialog lists the open items and needs a fresh authenticator code.
+    await ledger.getByRole('button', { name: 'Resume open items' }).click();
+    const resume = page.getByRole('dialog', { name: 'Resume these items?' });
+    await expect(resume).toContainText(account.principal);
+    await resume.getByLabel('Code or password').fill(await nextTotpCode());
+    await resume.getByRole('button', { name: 'Run open items' }).click();
+    await expect(resume).toBeHidden();
+    await expect(ledger).toContainText(/Resume ran \d+ items/);
+    await expect(table).toContainText('Done');
+    await expect(table).not.toContainText('Not yet run');
+
+    // The incident now holds the contained account. A password account is released only
+    // after a credential was established during the incident, which this flow has not
+    // done, so the release is refused in plain words and spends its own fresh code.
+    await ledger.getByRole('button', { name: `Release ${account.principal}` }).click();
+    const release = page.getByRole('dialog', { name: 'Release this account?' });
+    await release.getByLabel('Code or password').fill(await nextTotpCode());
+    await release.getByRole('button', { name: 'Release account' }).click();
+    // The refusal is the dialog's alert; the dialog's own text names sessions too.
+    const refusal = release.getByRole('alert');
+    await expect(refusal).toContainText('This account cannot be released yet.');
+    await expect(refusal).not.toContainText('session');
+    await expect(release).toContainText('it restores no session, grant or delegation');
+    await release.getByRole('button', { name: 'Cancel' }).click();
+    await expect(release).toBeHidden();
+
+    // Closing is refused while the incident still holds the account, and says why.
+    await ledger.getByRole('button', { name: /^Close (incident|with residuals)$/ }).click();
+    const confirm = page.getByRole('dialog');
+    await confirm.getByRole('button', { name: /^Close (incident|with residuals)$/ }).click();
+    await expect(confirm).toContainText('still holds a contained account');
+    await confirm.getByRole('button', { name: 'Cancel' }).click();
+    await expect(confirm).toBeHidden();
+
+    // A reload reads the same ledger back from the server: still open, still holding it.
+    await page.reload();
+    await expect(page.locator('#incident-ledger')).toContainText('open');
+    await expect(page.locator('#incident-ledger').getByRole('button', { name: 'Resume open items' })).toBeVisible();
+  });
 });

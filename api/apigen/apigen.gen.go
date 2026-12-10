@@ -1021,6 +1021,7 @@ func (e CLILoginTransactionTransport) Valid() bool {
 
 // Defines values for CLIReauthStartRequestOperation.
 const (
+	CLIReauthStartRequestOperationAccessBypass            CLIReauthStartRequestOperation = "access.bypass"
 	CLIReauthStartRequestOperationAdapterAdopt            CLIReauthStartRequestOperation = "adapter.adopt"
 	CLIReauthStartRequestOperationAdapterConfigure        CLIReauthStartRequestOperation = "adapter.configure"
 	CLIReauthStartRequestOperationAdapterCredentialSet    CLIReauthStartRequestOperation = "adapter.credential-set"
@@ -1028,6 +1029,7 @@ const (
 	CLIReauthStartRequestOperationApprovalBypass          CLIReauthStartRequestOperation = "approval.bypass"
 	CLIReauthStartRequestOperationApprovalVote            CLIReauthStartRequestOperation = "approval.vote"
 	CLIReauthStartRequestOperationDeveloperCredentialMint CLIReauthStartRequestOperation = "developer-credential.mint"
+	CLIReauthStartRequestOperationIdentityCredentialMint  CLIReauthStartRequestOperation = "identity.credential-mint"
 	CLIReauthStartRequestOperationSelfConfigAdopt         CLIReauthStartRequestOperation = "self-config.adopt"
 	CLIReauthStartRequestOperationSelfConfigApply         CLIReauthStartRequestOperation = "self-config.apply"
 	CLIReauthStartRequestOperationSelfConfigTest          CLIReauthStartRequestOperation = "self-config.test"
@@ -1039,6 +1041,8 @@ const (
 // Valid indicates whether the value is a known member of the CLIReauthStartRequestOperation enum.
 func (e CLIReauthStartRequestOperation) Valid() bool {
 	switch e {
+	case CLIReauthStartRequestOperationAccessBypass:
+		return true
 	case CLIReauthStartRequestOperationAdapterAdopt:
 		return true
 	case CLIReauthStartRequestOperationAdapterConfigure:
@@ -1052,6 +1056,8 @@ func (e CLIReauthStartRequestOperation) Valid() bool {
 	case CLIReauthStartRequestOperationApprovalVote:
 		return true
 	case CLIReauthStartRequestOperationDeveloperCredentialMint:
+		return true
+	case CLIReauthStartRequestOperationIdentityCredentialMint:
 		return true
 	case CLIReauthStartRequestOperationSelfConfigAdopt:
 		return true
@@ -1072,11 +1078,13 @@ func (e CLIReauthStartRequestOperation) Valid() bool {
 
 // Defines values for CLIReauthStartRequestPurpose.
 const (
+	CLIReauthStartRequestPurposeAccess              CLIReauthStartRequestPurpose = "access"
 	CLIReauthStartRequestPurposeAdapter             CLIReauthStartRequestPurpose = "adapter"
 	CLIReauthStartRequestPurposeApprove             CLIReauthStartRequestPurpose = "approve"
 	CLIReauthStartRequestPurposeBypass              CLIReauthStartRequestPurpose = "bypass"
 	CLIReauthStartRequestPurposeCopy                CLIReauthStartRequestPurpose = "copy"
 	CLIReauthStartRequestPurposeDeveloperCredential CLIReauthStartRequestPurpose = "developer-credential"
+	CLIReauthStartRequestPurposeMint                CLIReauthStartRequestPurpose = "mint"
 	CLIReauthStartRequestPurposePublish             CLIReauthStartRequestPurpose = "publish"
 	CLIReauthStartRequestPurposeReject              CLIReauthStartRequestPurpose = "reject"
 	CLIReauthStartRequestPurposeReveal              CLIReauthStartRequestPurpose = "reveal"
@@ -1086,6 +1094,8 @@ const (
 // Valid indicates whether the value is a known member of the CLIReauthStartRequestPurpose enum.
 func (e CLIReauthStartRequestPurpose) Valid() bool {
 	switch e {
+	case CLIReauthStartRequestPurposeAccess:
+		return true
 	case CLIReauthStartRequestPurposeAdapter:
 		return true
 	case CLIReauthStartRequestPurposeApprove:
@@ -1095,6 +1105,8 @@ func (e CLIReauthStartRequestPurpose) Valid() bool {
 	case CLIReauthStartRequestPurposeCopy:
 		return true
 	case CLIReauthStartRequestPurposeDeveloperCredential:
+		return true
+	case CLIReauthStartRequestPurposeMint:
 		return true
 	case CLIReauthStartRequestPurposePublish:
 		return true
@@ -1111,6 +1123,7 @@ func (e CLIReauthStartRequestPurpose) Valid() bool {
 
 // Defines values for CLIReauthTransactionOperation.
 const (
+	CLIReauthTransactionOperationAccessBypass            CLIReauthTransactionOperation = "access.bypass"
 	CLIReauthTransactionOperationAdapterAdopt            CLIReauthTransactionOperation = "adapter.adopt"
 	CLIReauthTransactionOperationAdapterConfigure        CLIReauthTransactionOperation = "adapter.configure"
 	CLIReauthTransactionOperationAdapterCredentialSet    CLIReauthTransactionOperation = "adapter.credential-set"
@@ -1118,6 +1131,7 @@ const (
 	CLIReauthTransactionOperationApprovalBypass          CLIReauthTransactionOperation = "approval.bypass"
 	CLIReauthTransactionOperationApprovalVote            CLIReauthTransactionOperation = "approval.vote"
 	CLIReauthTransactionOperationDeveloperCredentialMint CLIReauthTransactionOperation = "developer-credential.mint"
+	CLIReauthTransactionOperationIdentityCredentialMint  CLIReauthTransactionOperation = "identity.credential-mint"
 	CLIReauthTransactionOperationSelfConfigAdopt         CLIReauthTransactionOperation = "self-config.adopt"
 	CLIReauthTransactionOperationSelfConfigApply         CLIReauthTransactionOperation = "self-config.apply"
 	CLIReauthTransactionOperationSelfConfigTest          CLIReauthTransactionOperation = "self-config.test"
@@ -1129,6 +1143,8 @@ const (
 // Valid indicates whether the value is a known member of the CLIReauthTransactionOperation enum.
 func (e CLIReauthTransactionOperation) Valid() bool {
 	switch e {
+	case CLIReauthTransactionOperationAccessBypass:
+		return true
 	case CLIReauthTransactionOperationAdapterAdopt:
 		return true
 	case CLIReauthTransactionOperationAdapterConfigure:
@@ -1142,6 +1158,8 @@ func (e CLIReauthTransactionOperation) Valid() bool {
 	case CLIReauthTransactionOperationApprovalVote:
 		return true
 	case CLIReauthTransactionOperationDeveloperCredentialMint:
+		return true
+	case CLIReauthTransactionOperationIdentityCredentialMint:
 		return true
 	case CLIReauthTransactionOperationSelfConfigAdopt:
 		return true
@@ -1162,11 +1180,13 @@ func (e CLIReauthTransactionOperation) Valid() bool {
 
 // Defines values for CLIReauthTransactionPurpose.
 const (
+	CLIReauthTransactionPurposeAccess              CLIReauthTransactionPurpose = "access"
 	CLIReauthTransactionPurposeAdapter             CLIReauthTransactionPurpose = "adapter"
 	CLIReauthTransactionPurposeApprove             CLIReauthTransactionPurpose = "approve"
 	CLIReauthTransactionPurposeBypass              CLIReauthTransactionPurpose = "bypass"
 	CLIReauthTransactionPurposeCopy                CLIReauthTransactionPurpose = "copy"
 	CLIReauthTransactionPurposeDeveloperCredential CLIReauthTransactionPurpose = "developer-credential"
+	CLIReauthTransactionPurposeMint                CLIReauthTransactionPurpose = "mint"
 	CLIReauthTransactionPurposePublish             CLIReauthTransactionPurpose = "publish"
 	CLIReauthTransactionPurposeReject              CLIReauthTransactionPurpose = "reject"
 	CLIReauthTransactionPurposeReveal              CLIReauthTransactionPurpose = "reveal"
@@ -1176,6 +1196,8 @@ const (
 // Valid indicates whether the value is a known member of the CLIReauthTransactionPurpose enum.
 func (e CLIReauthTransactionPurpose) Valid() bool {
 	switch e {
+	case CLIReauthTransactionPurposeAccess:
+		return true
 	case CLIReauthTransactionPurposeAdapter:
 		return true
 	case CLIReauthTransactionPurposeApprove:
@@ -1185,6 +1207,8 @@ func (e CLIReauthTransactionPurpose) Valid() bool {
 	case CLIReauthTransactionPurposeCopy:
 		return true
 	case CLIReauthTransactionPurposeDeveloperCredential:
+		return true
+	case CLIReauthTransactionPurposeMint:
 		return true
 	case CLIReauthTransactionPurposePublish:
 		return true
@@ -1937,6 +1961,36 @@ func (e ImpactChangeStatus) Valid() bool {
 	case ImpactChangeStatusNotEdited:
 		return true
 	case ImpactChangeStatusRemoved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IncidentItemOutcome.
+const (
+	IncidentItemOutcomeAttested   IncidentItemOutcome = "attested"
+	IncidentItemOutcomeBlocked    IncidentItemOutcome = "blocked"
+	IncidentItemOutcomeDone       IncidentItemOutcome = "done"
+	IncidentItemOutcomeOutOfScope IncidentItemOutcome = "out_of_scope"
+	IncidentItemOutcomePending    IncidentItemOutcome = "pending"
+	IncidentItemOutcomeUnknown    IncidentItemOutcome = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the IncidentItemOutcome enum.
+func (e IncidentItemOutcome) Valid() bool {
+	switch e {
+	case IncidentItemOutcomeAttested:
+		return true
+	case IncidentItemOutcomeBlocked:
+		return true
+	case IncidentItemOutcomeDone:
+		return true
+	case IncidentItemOutcomeOutOfScope:
+		return true
+	case IncidentItemOutcomePending:
+		return true
+	case IncidentItemOutcomeUnknown:
 		return true
 	default:
 		return false
@@ -3206,6 +3260,24 @@ func (e RuleCapability) Valid() bool {
 	case RuleCapabilityReveal:
 		return true
 	case RuleCapabilityRevealHistory:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RuleProjectMode.
+const (
+	RuleProjectModeAll  RuleProjectMode = "all"
+	RuleProjectModeOnly RuleProjectMode = "only"
+)
+
+// Valid indicates whether the value is a known member of the RuleProjectMode enum.
+func (e RuleProjectMode) Valid() bool {
+	switch e {
+	case RuleProjectModeAll:
+		return true
+	case RuleProjectModeOnly:
 		return true
 	default:
 		return false
@@ -4817,6 +4889,21 @@ func (e ChangeEnvironmentParameterJSONBodyAction) Valid() bool {
 // AccessCapability The closed set of capabilities temporary access may confer.
 type AccessCapability string
 
+// AccessExcept defines model for AccessExcept.
+type AccessExcept struct {
+	// Environments The excepted environments that leave this place out.
+	Environments []ID `json:"environments"`
+
+	// KeyLimited No key was named and the rule reaches only some keys of the environment.
+	KeyLimited bool `json:"key_limited"`
+
+	// Keys The excepted folders or keys that leave the named key out.
+	Keys []RuleKeyItem `json:"keys"`
+
+	// Rule A prefixed UUIDv7, e.g. `org_0198…`.
+	Rule ID `json:"rule"`
+}
+
 // AccessOffer What may be requested in this environment. The approver roster is deliberately absent.
 type AccessOffer struct {
 	// CallerMayBypass Whether the caller is a named emergency-access principal of this policy.
@@ -4881,6 +4968,27 @@ type AccessPolicyInput struct {
 // AccessPolicyList defines model for AccessPolicyList.
 type AccessPolicyList struct {
 	Items []AccessPolicy `json:"items"`
+}
+
+// AccessPrincipal defines model for AccessPrincipal.
+type AccessPrincipal struct {
+	// Excepts On `excepted`, each rule that would reach and what of it leaves this place out.
+	Excepts []AccessExcept `json:"excepts"`
+
+	// Grants The scopes of the grants that give the permission here.
+	Grants []GrantScope `json:"grants"`
+
+	// Kind Closed set — the human/machine distinction is structural in audit attribution.
+	Kind PrincipalKind `json:"kind"`
+
+	// PrincipalId A prefixed UUIDv7, e.g. `org_0198…`.
+	PrincipalId ID `json:"principal_id"`
+
+	// PrincipalName Current display name or username of the person, or the service account's name; not an identifier.
+	PrincipalName *string `json:"principal_name,omitzero"`
+
+	// Rules The ids of the rules that give the permission here.
+	Rules []ID `json:"rules"`
 }
 
 // AccessQueue defines model for AccessQueue.
@@ -4959,6 +5067,35 @@ type AccessRequestInput struct {
 
 	// Reason Why the access is needed. Recorded in the audit trail.
 	Reason string `json:"reason"`
+}
+
+// AccessResolution defines model for AccessResolution.
+type AccessResolution struct {
+	// Can Principals that hold the permission here. For `reveal` and `reveal-history` they also hold See.
+	Can []AccessPrincipal `json:"can"`
+
+	// Environment A prefixed UUIDv7, e.g. `org_0198…`.
+	Environment ID `json:"environment"`
+
+	// Excepted Principals a rule would reach, but an except of that rule leaves this place out.
+	Excepted []AccessPrincipal `json:"excepted"`
+
+	// Key A prefixed UUIDv7, e.g. `org_0198…`.
+	Key *ID `json:"key,omitzero"`
+
+	// NeedsSee Principals that hold `reveal` or `reveal-history` here but not `read`, so they cannot show a value.
+	NeedsSee []AccessPrincipal `json:"needs_see"`
+
+	// None Members of the project (by a project grant or a rule the caller may manage) that no grant or rule of theirs reaches here.
+	None []AccessPrincipal `json:"none"`
+
+	// Permission The capabilities a member access rule may carry (member-access-rules
+	// ADR D2). `read` ignores key limits; `pin` cannot be narrowed by keys.
+	// `publish` and `manage-members` accept key selectors. Member management
+	// delegates only within its selector and the caller's held capabilities.
+	// `manage-identities`, `manage-adapters` and `project-settings` need a
+	// whole project.
+	Permission RuleCapability `json:"permission"`
 }
 
 // AccessVoteRequest defines model for AccessVoteRequest.
@@ -5048,7 +5185,7 @@ type Adapter struct {
 	Id     ID     `json:"id"`
 	Origin string `json:"origin"`
 
-	// Provider Open provider discriminator. Clients preserve unknown response values; creation requires a provider supported by the receiving server. sealed-webhook binds only to an origin an instance admin activated in the server's sealed webhook registry.
+	// Provider Open provider discriminator. Clients preserve unknown response values; creation requires a provider supported by the receiving server. encrypted-webhook binds only to an origin an instance admin activated in the server's encrypted webhook registry. The v1 API carries it as sealed-webhook until v2: responses answer sealed-webhook, and creation accepts both sealed-webhook and encrypted-webhook (stored as sealed-webhook).
 	Provider AdapterProvider `json:"provider"`
 
 	// SpkiPin GitLab egress SPKI pin; empty when unpinned.
@@ -5251,7 +5388,7 @@ type AdapterPlan struct {
 	Warnings   []string        `json:"warnings"`
 }
 
-// AdapterProvider Open provider discriminator. Clients preserve unknown response values; creation requires a provider supported by the receiving server. sealed-webhook binds only to an origin an instance admin activated in the server's sealed webhook registry.
+// AdapterProvider Open provider discriminator. Clients preserve unknown response values; creation requires a provider supported by the receiving server. encrypted-webhook binds only to an origin an instance admin activated in the server's encrypted webhook registry. The v1 API carries it as sealed-webhook until v2: responses answer sealed-webhook, and creation accepts both sealed-webhook and encrypted-webhook (stored as sealed-webhook).
 type AdapterProvider = string
 
 // AdapterResume defines model for AdapterResume.
@@ -5440,13 +5577,16 @@ type AddRemoteRequest struct {
 	Credential string `json:"credential"`
 
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
-	// carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
-	// grammar itself (non-empty, no control characters, no surrounding
-	// whitespace) is enforced in the domain rather than restated as a pattern
-	// here — two grammars would be two things to keep in sync.
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The grammar itself
+	// (non-empty, no control characters, no surrounding whitespace) is
+	// enforced in the domain rather than restated as a pattern here — two
+	// grammars would be two things to keep in sync.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -5495,9 +5635,10 @@ type ApplyDefinitionsPlanRequest struct {
 	AllowDelete      bool              `json:"allow_delete"`
 	Commit           *string           `json:"commit,omitzero"`
 
-	// ConfirmWidening The principal ids a key folder move gives access through their member
-	// access rules, confirming it (member-access-rules ADR D9). It must name
-	// exactly the people the refusal's `widening` names.
+	// ConfirmWidening The principal ids a key folder move, or an environment rename,
+	// creation or deletion, gives access through their member access rules, confirming
+	// it (member-access-rules ADR D9). It must name exactly the principals
+	// the refusal's `widening` names.
 	ConfirmWidening *ConfirmWidening `json:"confirm_widening,omitzero"`
 	Digest          *string          `json:"digest,omitzero"`
 	Ref             *string          `json:"ref,omitzero"`
@@ -5516,7 +5657,8 @@ type ApplyTemplateRequest struct {
 	// Principal A prefixed UUIDv7, e.g. `org_0198…`.
 	Principal ID `json:"principal"`
 
-	// Template The closed v1 role template set.
+	// Template The closed v1 role template set. `operator` is the v1 wire name of the
+	// instance administrator template; it becomes `instance-admin` in v2.
 	Template RoleTemplate `json:"template"`
 }
 
@@ -6109,14 +6251,15 @@ type CLIReauthStart struct {
 }
 
 // CLIReauthStartRequest `adapter` carries an adapter-routing decision over an environment set.
-// Every non-adapter purpose carries an exact environment and key set. The
-// browser runs the same purpose-bound ceremony the UI runs, so `key_ids`
-// names exactly the unit the decision covers.
+// Every other purpose carries an exact environment and key set, except
+// `mint` and `access`, whose unit is their one environment and which carry
+// no keys. The browser runs the same purpose-bound ceremony the UI runs,
+// so `key_ids` names exactly the unit the decision covers.
 type CLIReauthStartRequest struct {
 	DeveloperCredential *DeveloperCredentialReauthIntent `json:"developer_credential,omitzero"`
 	EnvironmentIds      []ID                             `json:"environment_ids"`
 
-	// KeyIds The enumerated unit of a non-adapter purpose; absent or empty for `adapter`.
+	// KeyIds The enumerated unit of a non-adapter purpose; absent or empty for `adapter`, `mint` and `access`.
 	KeyIds        *[]ID                          `json:"key_ids,omitzero"`
 	Operation     CLIReauthStartRequestOperation `json:"operation"`
 	PkceChallenge string                         `json:"pkce_challenge"`
@@ -6153,7 +6296,7 @@ type CLIReauthTransaction struct {
 	// ExpiresAt RFC 3339 UTC, microsecond precision.
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// KeyIds The enumerated unit the ceremony binds; empty for `adapter`.
+	// KeyIds The enumerated unit the ceremony binds; empty for `adapter`, `mint` and `access`.
 	KeyIds      []ID                          `json:"key_ids"`
 	Operation   CLIReauthTransactionOperation `json:"operation"`
 	Purpose     CLIReauthTransactionPurpose   `json:"purpose"`
@@ -6353,14 +6496,22 @@ type CloneEnvironmentRequest struct {
 	// surplus token is rejected by name. There is no blanket ignore-all input.
 	Acknowledgements *Acknowledgements `json:"acknowledgements,omitzero"`
 
+	// ConfirmWidening Confirms the principals the new environment gives access through
+	// member access rules whose `only` list names its name (revision
+	// 22). Omitted, no widening is confirmed.
+	ConfirmWidening *ConfirmWidening `json:"confirm_widening,omitzero"`
+
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
-	// carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
-	// grammar itself (non-empty, no control characters, no surrounding
-	// whitespace) is enforced in the domain rather than restated as a pattern
-	// here — two grammars would be two things to keep in sync.
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The grammar itself
+	// (non-empty, no control characters, no surrounding whitespace) is
+	// enforced in the domain rather than restated as a pattern here — two
+	// grammars would be two things to keep in sync.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -6401,9 +6552,10 @@ type ConfigureTransitKeyRequest struct {
 	RotationPeriodSeconds *int64           `json:"rotation_period_seconds,omitzero"`
 }
 
-// ConfirmWidening The principal ids a key folder move gives access through their member
-// access rules, confirming it (member-access-rules ADR D9). It must name
-// exactly the people the refusal's `widening` names.
+// ConfirmWidening The principal ids a key folder move, or an environment rename,
+// creation or deletion, gives access through their member access rules, confirming
+// it (member-access-rules ADR D9). It must name exactly the principals
+// the refusal's `widening` names.
 type ConfirmWidening = []ID
 
 // CopyValuesRequest defines model for CopyValuesRequest.
@@ -6455,7 +6607,7 @@ type CreateAdapterRequest struct {
 	Credential string `json:"credential"`
 	Origin     string `json:"origin"`
 
-	// Provider Open provider discriminator. Clients preserve unknown response values; creation requires a provider supported by the receiving server. sealed-webhook binds only to an origin an instance admin activated in the server's sealed webhook registry.
+	// Provider Open provider discriminator. Clients preserve unknown response values; creation requires a provider supported by the receiving server. encrypted-webhook binds only to an origin an instance admin activated in the server's encrypted webhook registry. The v1 API carries it as sealed-webhook until v2: responses answer sealed-webhook, and creation accepts both sealed-webhook and encrypted-webhook (stored as sealed-webhook).
 	Provider AdapterProvider `json:"provider"`
 
 	// SpkiPin GitLab only. base64(sha256(SubjectPublicKeyInfo)) the server certificate chain must present, checked after normal chain verification. Immutable; recreate the adapter to change it.
@@ -6527,14 +6679,22 @@ type CreateEnvironmentRequest struct {
 	// surplus token is rejected by name. There is no blanket ignore-all input.
 	Acknowledgements *Acknowledgements `json:"acknowledgements,omitzero"`
 
+	// ConfirmWidening Confirms the principals the new environment gives access through
+	// member access rules whose `only` list names its name (revision
+	// 22). Omitted, no widening is confirmed.
+	ConfirmWidening *ConfirmWidening `json:"confirm_widening,omitzero"`
+
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
-	// carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
-	// grammar itself (non-empty, no control characters, no surrounding
-	// whitespace) is enforced in the domain rather than restated as a pattern
-	// here — two grammars would be two things to keep in sync.
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The grammar itself
+	// (non-empty, no control characters, no surrounding whitespace) is
+	// enforced in the domain rather than restated as a pattern here — two
+	// grammars would be two things to keep in sync.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -6567,9 +6727,9 @@ type CreateFederationIssuerRequest struct {
 
 	// JwksMode Where the issuer's signing keys come from. `discovery` is the default:
 	// keys are fetched and cached with a bounded staleness window. `static` is
-	// the configured alternative for air-gapped installations and for
+	// the configured alternative for air-gapped instances and for
 	// deployments whose issuer discovery endpoint this instance cannot reach —
-	// deliberately not the default, because a static-only installation breaks
+	// deliberately not the default, because a static-only instance breaks
 	// silently on the day someone rotates the issuer's keys.
 	JwksMode         JWKSMode `json:"jwks_mode"`
 	RefusedAudiences []string `json:"refused_audiences"`
@@ -6717,13 +6877,16 @@ type CreateProjectRequest struct {
 	Acknowledgements *Acknowledgements `json:"acknowledgements,omitzero"`
 
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
-	// carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
-	// grammar itself (non-empty, no control characters, no surrounding
-	// whitespace) is enforced in the domain rather than restated as a pattern
-	// here — two grammars would be two things to keep in sync.
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The grammar itself
+	// (non-empty, no control characters, no surrounding whitespace) is
+	// enforced in the domain rather than restated as a pattern here — two
+	// grammars would be two things to keep in sync.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -6733,7 +6896,7 @@ type CreateProjectRequest struct {
 	Name EntityName `json:"name"`
 }
 
-// CreateRemotePairingInviteRequest defines model for CreateRemotePairingInviteRequest.
+// CreateRemotePairingInviteRequest `phrase` carries the pairing code the requesting instance generated. A code opens one invitation.
 type CreateRemotePairingInviteRequest struct {
 	CredentialLifetimeSeconds int    `json:"credential_lifetime_seconds"`
 	InviteLifetimeSeconds     int    `json:"invite_lifetime_seconds"`
@@ -6776,6 +6939,28 @@ type CreateRuleRequest struct {
 	// environment and key item names the project it belongs to, which must be
 	// one of `projects`. A rule names at most 500 projects, environments and
 	// keys together.
+	//
+	// Environments are selected by name (revision 22): see
+	// `RuleEnvironmentAxis`.
+	//
+	// With `project_mode` `all` the rule reaches every project of the
+	// organisation, including projects created later. A response lists the
+	// organisation's current projects (a project listing: only that
+	// project), with the rule's folder items repeated under each, so
+	// `projects` is never empty; an organisation listing's or a create's
+	// `where` is a valid create request. A create lists exactly the organisation's current
+	// projects (otherwise 409), and repeats the same folder items, never
+	// single keys, under every project. Its environment axis selects by
+	// name like any rule's.
+	//
+	// The 500 bound counts the rule as it can be listed. A rule over named
+	// projects counts `projects × (1 + names) + key items`; a rule with
+	// `project_mode` `all` counts `projects × (1 + folders + names)` over
+	// every current project. A create that would list more is refused with
+	// 409 `limit_exceeded`. A project creation that
+	// would list an existing rule over all projects past it is refused with
+	// 409 `conflict`, whose detail names the blocking rules to a member
+	// manager. A listing is never truncated.
 	Where RuleWhere `json:"where"`
 }
 
@@ -6948,9 +7133,10 @@ type CredentialRotation struct {
 
 	// State `paused` is an operator or cascade pause (a deleted provider, a protected
 	// environment or an approval policy pauses the rotations it would break);
-	// `halted` is the executor's named stop (a failed authority or pre-publish
-	// gate, or an exhausted retry window); the rotation's `halt_reason` names
-	// which. Only a full resume authorization leaves either. `disabled` is the
+	// `halted` is a named stop by the executor (a failed authority or
+	// pre-publish gate, or an exhausted retry window) or by an incident's
+	// rotation halt, which stops an active or a paused rotation; the rotation's
+	// `halt_reason` names which. Only a full resume authorization leaves either. `disabled` is the
 	// soft delete.
 	State CredentialRotationState `json:"state"`
 
@@ -6971,9 +7157,10 @@ type CredentialRotationList struct {
 
 // CredentialRotationState `paused` is an operator or cascade pause (a deleted provider, a protected
 // environment or an approval policy pauses the rotations it would break);
-// `halted` is the executor's named stop (a failed authority or pre-publish
-// gate, or an exhausted retry window); the rotation's `halt_reason` names
-// which. Only a full resume authorization leaves either. `disabled` is the
+// `halted` is a named stop by the executor (a failed authority or
+// pre-publish gate, or an exhausted retry window) or by an incident's
+// rotation halt, which stops an active or a paused rotation; the rotation's
+// `halt_reason` names which. Only a full resume authorization leaves either. `disabled` is the
 // soft delete.
 type CredentialRotationState string
 
@@ -7548,10 +7735,15 @@ type DirectoryListing struct {
 	// Identity This instance's opaque, server-generated identity, minted with the
 	// schema and preserved by backup/restore — a restored instance IS the
 	// instance. Returned ONLY here, never pre-authentication.
-	Identity     string         `json:"identity"`
-	OrgCount     int            `json:"org_count"`
-	Orgs         []DirectoryOrg `json:"orgs"`
-	ProjectCount int            `json:"project_count"`
+	Identity string         `json:"identity"`
+	OrgCount int            `json:"org_count"`
+	Orgs     []DirectoryOrg `json:"orgs"`
+
+	// PairingProof Present only on answers to a protocol v2 paired request: this
+	// instance's proof of the pairing key over the connection's RFC 9266
+	// tls-exporter value. It proves the answerer and discloses nothing.
+	PairingProof *string `json:"pairing_proof,omitzero"`
+	ProjectCount int     `json:"project_count"`
 
 	// Version Display only. It never feeds a compatibility decision: a snapshot
 	// can race a downgrade or a restore, so the shell reads the pre-auth
@@ -7662,7 +7854,8 @@ type EmailInvitation struct {
 	// Id A prefixed UUIDv7, e.g. `org_0198…`.
 	Id ID `json:"id"`
 
-	// Template The closed v1 role template set.
+	// Template The closed v1 role template set. `operator` is the v1 wire name of the
+	// instance administrator template; it becomes `instance-admin` in v2.
 	Template RoleTemplate `json:"template"`
 }
 
@@ -7678,7 +7871,8 @@ type EmailInvitationAcceptance struct {
 	// the current one included, and they must sign in again.
 	SignedOut bool `json:"signed_out"`
 
-	// Template The closed v1 role template set.
+	// Template The closed v1 role template set. `operator` is the v1 wire name of the
+	// instance administrator template; it becomes `instance-admin` in v2.
 	Template RoleTemplate `json:"template"`
 }
 
@@ -7703,7 +7897,8 @@ type EmailInvitationListing struct {
 	// InvitedBy A prefixed UUIDv7, e.g. `org_0198…`.
 	InvitedBy ID `json:"invited_by"`
 
-	// Template The closed v1 role template set.
+	// Template The closed v1 role template set. `operator` is the v1 wire name of the
+	// instance administrator template; it becomes `instance-admin` in v2.
 	Template RoleTemplate `json:"template"`
 }
 
@@ -7716,7 +7911,8 @@ type EmailInvitationPreview struct {
 	Org     ID     `json:"org"`
 	OrgName string `json:"org_name"`
 
-	// Template The closed v1 role template set.
+	// Template The closed v1 role template set. `operator` is the v1 wire name of the
+	// instance administrator template; it becomes `instance-admin` in v2.
 	Template RoleTemplate `json:"template"`
 }
 
@@ -7726,7 +7922,8 @@ type EmailInvitationSendRequest struct {
 	// verified address of an existing account can be reached.
 	Email string `json:"email"`
 
-	// Template The closed v1 role template set.
+	// Template The closed v1 role template set. `operator` is the v1 wire name of the
+	// instance administrator template; it becomes `instance-admin` in v2.
 	Template RoleTemplate `json:"template"`
 }
 
@@ -7748,13 +7945,16 @@ type EmergencyAccessInput struct {
 }
 
 // EntityName A display name for an organisation, project or environment. Identity is
-// the immutable id, so this is a label and a rename never breaks a
-// reference. The 128-byte bound is the one the organisation contract has
-// carried since the first slice, adopted for every entity so there is one
-// number rather than four; no ADR fixes a per-entity name length. The
-// grammar itself (non-empty, no control characters, no surrounding
-// whitespace) is enforced in the domain rather than restated as a pattern
-// here — two grammars would be two things to keep in sync.
+// the immutable id, so a rename never breaks a reference made by id. A
+// reference made by name follows the name: renaming an environment can
+// change the access a member access rule gives, because the rule's
+// `names` (`RuleEnvironmentAxis`) match environments by name. The
+// 128-byte bound is the one the organisation contract has carried since
+// the first slice, adopted for every entity so there is one number rather
+// than four; no ADR fixes a per-entity name length. The grammar itself
+// (non-empty, no control characters, no surrounding whitespace) is
+// enforced in the domain rather than restated as a pattern here — two
+// grammars would be two things to keep in sync.
 //
 // **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 // `maxLength` below counts Unicode code points, which is the only length
@@ -7836,8 +8036,9 @@ type Error struct {
 
 		// Detail Present on `bad_request` and `unprocessable`, where it names
 		// the offending request member, and on a `conflict` whose refusal
-		// names the caller's own state or, for a key folder move that
-		// widens access, what `widening` carries. On
+		// names the caller's own state or, for a key folder move or an
+		// environment rename or creation that widens access, what
+		// `widening` carries. On
 		// `cli_login_factor_required`, it carries sign-in guidance.
 		// `null` and absent are
 		// equivalent; every other error code omits the member entirely.
@@ -7855,9 +8056,11 @@ type Error struct {
 		// refusals of the same class are byte-identical.
 		Message string `json:"message"`
 
-		// Widening A key folder move that gives people access through their member access
-		// rules (member-access-rules ADR D9). `count` is always present; the
-		// people and what they gain are named only to a caller holding
+		// Widening A key folder move (member-access-rules ADR D9), or an environment
+		// rename, creation or deletion (revision 22), alone or in a definitions
+		// plan, that gives principals access through their member access
+		// rules. `count` is always present; the people and
+		// machines and what they gain are named only to a caller holding
 		// `manage-members` on the project, who confirms by resending the request
 		// with `confirm_widening` listing exactly those principal ids.
 		Widening *WideningRefusal `json:"widening,omitzero"`
@@ -8023,9 +8226,9 @@ type FederationIssuer struct {
 
 	// JwksMode Where the issuer's signing keys come from. `discovery` is the default:
 	// keys are fetched and cached with a bounded staleness window. `static` is
-	// the configured alternative for air-gapped installations and for
+	// the configured alternative for air-gapped instances and for
 	// deployments whose issuer discovery endpoint this instance cannot reach —
-	// deliberately not the default, because a static-only installation breaks
+	// deliberately not the default, because a static-only instance breaks
 	// silently on the day someone rotates the issuer's keys.
 	JwksMode JWKSMode `json:"jwks_mode"`
 
@@ -8442,6 +8645,161 @@ type ImportValuesResult struct {
 	Skipped []KeyName `json:"skipped"`
 }
 
+// Incident defines model for Incident.
+type Incident struct {
+	// Added Items this open added to the ledger.
+	Added *int32 `json:"added,omitzero"`
+
+	// ClosedAt RFC 3339 UTC, microsecond precision.
+	ClosedAt *Timestamp `json:"closed_at,omitzero"`
+
+	// ClosedBy A prefixed UUIDv7, e.g. `org_0198…`.
+	ClosedBy *ID `json:"closed_by,omitzero"`
+
+	// Counts How many items sit in each ledger outcome.
+	Counts IncidentOutcomeCounts `json:"counts"`
+
+	// Id A prefixed UUIDv7, e.g. `org_0198…`.
+	Id ID `json:"id"`
+
+	// OpenedAt RFC 3339 UTC, microsecond precision.
+	OpenedAt Timestamp `json:"opened_at"`
+
+	// OpenedBy A prefixed UUIDv7, e.g. `org_0198…`.
+	OpenedBy ID `json:"opened_by"`
+
+	// Org A prefixed UUIDv7, e.g. `org_0198…`.
+	Org *ID `json:"org,omitzero"`
+
+	// Reopened True when the scope already had an open incident and this open added only the missing objects.
+	Reopened  *bool  `json:"reopened,omitzero"`
+	ScopeId   string `json:"scope_id"`
+	ScopeKind string `json:"scope_kind"`
+
+	// Status OPEN enum.
+	Status string `json:"status"`
+}
+
+// IncidentCloseRequest defines model for IncidentCloseRequest.
+type IncidentCloseRequest struct {
+	// WithResiduals Close although items are still open, recording the residuals.
+	WithResiduals *bool `json:"with_residuals,omitzero"`
+}
+
+// IncidentItem defines model for IncidentItem.
+type IncidentItem struct {
+	// Attestable True when attesting this item would be accepted now: it is open, in an open
+	// incident, of a kind Hikyo cannot observe, and not the caller's own containment.
+	Attestable bool `json:"attestable"`
+
+	// AttestedAt RFC 3339 UTC, microsecond precision.
+	AttestedAt *Timestamp `json:"attested_at,omitzero"`
+
+	// AttestedBy A prefixed UUIDv7, e.g. `org_0198…`.
+	AttestedBy *ID `json:"attested_by,omitzero"`
+
+	// Held On an account containment item, true while this incident still holds the
+	// account, read live when the page is built. A release ends it while the
+	// item stays `done`. Absent for other items.
+	Held *bool `json:"held,omitzero"`
+
+	// Id A prefixed UUIDv7, e.g. `org_0198…`.
+	Id         ID     `json:"id"`
+	ObjectId   string `json:"object_id"`
+	ObjectKind string `json:"object_kind"`
+
+	// ObjectState A rotation item's own state, read live when the page is built and never
+	// stored: `active`, `paused`, `halted`, `disabled`, or `gone` when the
+	// rotation no longer exists. Absent for other kinds and for a rotation the
+	// caller cannot read. OPEN enum.
+	ObjectState *string `json:"object_state,omitzero"`
+
+	// Outcome The ledger's closed outcome set. Pending, unknown and blocked are open.
+	Outcome       IncidentItemOutcome `json:"outcome"`
+	OwnerFunction string              `json:"owner_function"`
+
+	// Reason Why the item sits in its outcome, as a fixed word; absent when there is none.
+	// `owner_failed` on a pending item means its owner refused it. OPEN enum.
+	Reason *string `json:"reason,omitzero"`
+
+	// Refused An open item whose owner refused it, as opposed to one that has not run yet.
+	Refused bool `json:"refused"`
+
+	// UpdatedAt RFC 3339 UTC, microsecond precision.
+	UpdatedAt Timestamp `json:"updated_at"`
+}
+
+// IncidentItemOutcome The ledger's closed outcome set. Pending, unknown and blocked are open.
+type IncidentItemOutcome string
+
+// IncidentItemList defines model for IncidentItemList.
+type IncidentItemList struct {
+	Items []IncidentItem `json:"items"`
+
+	// NextAfter Pass as `after` to read the next page. Present after a full page, and that next page may be empty.
+	NextAfter *string `json:"next_after,omitzero"`
+}
+
+// IncidentOpenRequest What the incident is opened on. `principal` names an account; `org`, `project` and `adapter` name the other scopes.
+type IncidentOpenRequest struct {
+	// Adapter A prefixed UUIDv7, e.g. `org_0198…`.
+	Adapter *ID `json:"adapter,omitzero"`
+
+	// Org A prefixed UUIDv7, e.g. `org_0198…`.
+	Org *ID `json:"org,omitzero"`
+
+	// Principal A prefixed UUIDv7, e.g. `org_0198…`.
+	Principal *ID `json:"principal,omitzero"`
+
+	// Project A prefixed UUIDv7, e.g. `org_0198…`.
+	Project *ID `json:"project,omitzero"`
+
+	// ScopeKind What the incident is opened on. OPEN enum.
+	ScopeKind string `json:"scope_kind"`
+}
+
+// IncidentOutcomeCounts How many items sit in each ledger outcome.
+type IncidentOutcomeCounts struct {
+	Attested   int32 `json:"attested"`
+	Blocked    int32 `json:"blocked"`
+	Done       int32 `json:"done"`
+	OutOfScope int32 `json:"out_of_scope"`
+	Pending    int32 `json:"pending"`
+
+	// Refused Of the open items, how many an owner refused (the pending items that carry the `owner_failed` reason). They are counted in `pending` too, which also holds the items that have not run yet.
+	Refused int32 `json:"refused"`
+	Unknown int32 `json:"unknown"`
+}
+
+// IncidentReleaseRequest defines model for IncidentReleaseRequest.
+type IncidentReleaseRequest struct {
+	// Principal The contained principal to release (its `usr_` id).
+	Principal string `json:"principal"`
+
+	// Proof Your TOTP code, or your password if you have no confirmed factor. A one-time code is spent by this call; a password is checked fresh on each call.
+	Proof string `json:"proof"`
+}
+
+// IncidentResumeRequest defines model for IncidentResumeRequest.
+type IncidentResumeRequest struct {
+	// ItemsDigest The open items you listed and confirmed: the lowercase hex SHA-256 of their ids sorted bytewise and joined by a newline. The call is a 409, and spends no proof, when the incident's open items are not exactly this set. It runs only the items of the set it checked.
+	ItemsDigest string `json:"items_digest"`
+
+	// Proof Your TOTP code, or your password if you have no confirmed factor. A one-time code is spent by this call; a password is checked fresh on each call.
+	Proof string `json:"proof"`
+}
+
+// IncidentResumeResult What one resume pass did, in items.
+type IncidentResumeResult struct {
+	Blocked     int32 `json:"blocked"`
+	Confirmed   int32 `json:"confirmed"`
+	Examined    int32 `json:"examined"`
+	Failed      int32 `json:"failed"`
+	Skipped     int32 `json:"skipped"`
+	Stale       int32 `json:"stale"`
+	Unconfirmed int32 `json:"unconfirmed"`
+}
+
 // InstanceConfigAdoptRequest defines model for InstanceConfigAdoptRequest.
 type InstanceConfigAdoptRequest struct {
 	IdempotencyKey string `json:"idempotency_key"`
@@ -8711,9 +9069,9 @@ type IssuerType string
 
 // JWKSMode Where the issuer's signing keys come from. `discovery` is the default:
 // keys are fetched and cached with a bounded staleness window. `static` is
-// the configured alternative for air-gapped installations and for
+// the configured alternative for air-gapped instances and for
 // deployments whose issuer discovery endpoint this instance cannot reach —
-// deliberately not the default, because a static-only installation breaks
+// deliberately not the default, because a static-only instance breaks
 // silently on the day someone rotates the issuer's keys.
 type JWKSMode string
 
@@ -9673,12 +10031,15 @@ type PersonalOffboardingServiceAccount struct {
 
 // PersonalValueCount defines model for PersonalValueCount.
 type PersonalValueCount struct {
-	// Holders People holding a personal value for this key here.
+	// Holders Deprecated alias of `members`, kept until v2.
 	Holders int `json:"holders"`
 
 	// KeyId A prefixed UUIDv7, e.g. `org_0198…`.
-	KeyId ID     `json:"key_id"`
-	Name  string `json:"name"`
+	KeyId ID `json:"key_id"`
+
+	// Members Members with a value of their own for this key here.
+	Members *int   `json:"members,omitzero"`
+	Name    string `json:"name"`
 
 	// Notices People with an unacknowledged removal notice.
 	Notices int `json:"notices"`
@@ -9953,10 +10314,8 @@ type PkiProfileUpdateRequest struct {
 	RowVersion *int64 `json:"row_version,omitzero"`
 }
 
-// PrepareRemotePairingRequest Omit the body or both fields to generate six random words. Choose
-// either an explicit nonempty custom password/phrase, preserved exactly,
-// or a generated word count. Case and whitespace are significant.
-// Custom secrets are bounded to 4096 UTF-8 bytes by the service.
+// PrepareRemotePairingRequest Omit the body or send an empty object: protocol v2 generates a 256-bit
+// pairing code. The v1 choices `phrase` and `word_count` are refused.
 type PrepareRemotePairingRequest struct {
 	Phrase    *string `json:"phrase,omitzero"`
 	WordCount *int    `json:"word_count,omitzero"`
@@ -10203,6 +10562,13 @@ type RecoveryProofRequest struct {
 	Proof string `json:"proof"`
 }
 
+// RedeemRemotePairingRequest defines model for RedeemRemotePairingRequest.
+type RedeemRemotePairingRequest struct {
+	// ClientMac HMAC-SHA256, base64url without padding.
+	ClientMac        string `json:"client_mac"`
+	InviteCapability string `json:"invite_capability"`
+}
+
 // RedeemWorkspaceHandoffRequest defines model for RedeemWorkspaceHandoffRequest.
 type RedeemWorkspaceHandoffRequest struct {
 	Code         string `json:"code"`
@@ -10256,7 +10622,8 @@ type RegistrationLanding struct {
 	Cap  *int                    `json:"cap,omitzero"`
 	Kind RegistrationLandingKind `json:"kind"`
 
-	// Template The closed v1 role template set.
+	// Template The closed v1 role template set. `operator` is the v1 wire name of the
+	// instance administrator template; it becomes `instance-admin` in v2.
 	Template *RoleTemplate `json:"template,omitzero"`
 }
 
@@ -10349,13 +10716,16 @@ type Remote struct {
 	LastAttemptAt Timestamp `json:"last_attempt_at"`
 
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
-	// carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
-	// grammar itself (non-empty, no control characters, no surrounding
-	// whitespace) is enforced in the domain rather than restated as a pattern
-	// here — two grammars would be two things to keep in sync.
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The grammar itself
+	// (non-empty, no control characters, no surrounding whitespace) is
+	// enforced in the domain rather than restated as a pattern here — two
+	// grammars would be two things to keep in sync.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -10441,11 +10811,19 @@ type RemotePairingInviteList struct {
 	Origin string `json:"origin"`
 }
 
-// RemotePairingPrepared defines model for RemotePairingPrepared.
+// RemotePairingPrepared The generated pairing code is returned once, in `phrase`.
 type RemotePairingPrepared struct {
 	ExpiresAt      time.Time `json:"expires_at"`
 	Phrase         string    `json:"phrase"`
 	RequesterState string    `json:"requester_state"`
+}
+
+// RemotePairingRedeemed defines model for RemotePairingRedeemed.
+type RemotePairingRedeemed struct {
+	ConnectionId string `json:"connection_id"`
+
+	// ServerMac HMAC-SHA256, base64url without padding.
+	ServerMac string `json:"server_mac"`
 }
 
 // RemotePairingStarted defines model for RemotePairingStarted.
@@ -10507,13 +10885,16 @@ type RenameKeyRequest struct {
 // RenameRemoteRequest defines model for RenameRemoteRequest.
 type RenameRemoteRequest struct {
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
-	// carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
-	// grammar itself (non-empty, no control characters, no surrounding
-	// whitespace) is enforced in the domain rather than restated as a pattern
-	// here — two grammars would be two things to keep in sync.
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The grammar itself
+	// (non-empty, no control characters, no surrounding whitespace) is
+	// enforced in the domain rather than restated as a pattern here — two
+	// grammars would be two things to keep in sync.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -10532,14 +10913,23 @@ type RenameRequest struct {
 	// surplus token is rejected by name. There is no blanket ignore-all input.
 	Acknowledgements *Acknowledgements `json:"acknowledgements,omitzero"`
 
+	// ConfirmWidening Read only by an environment rename (revision 22): confirms the
+	// principals the rename gives access through member access rules,
+	// an `only` list naming the new name or an `all` list excepting the
+	// old one. Omitted, no widening is confirmed. Other renames ignore it.
+	ConfirmWidening *ConfirmWidening `json:"confirm_widening,omitzero"`
+
 	// Name A display name for an organisation, project or environment. Identity is
-	// the immutable id, so this is a label and a rename never breaks a
-	// reference. The 128-byte bound is the one the organisation contract has
-	// carried since the first slice, adopted for every entity so there is one
-	// number rather than four; no ADR fixes a per-entity name length. The
-	// grammar itself (non-empty, no control characters, no surrounding
-	// whitespace) is enforced in the domain rather than restated as a pattern
-	// here — two grammars would be two things to keep in sync.
+	// the immutable id, so a rename never breaks a reference made by id. A
+	// reference made by name follows the name: renaming an environment can
+	// change the access a member access rule gives, because the rule's
+	// `names` (`RuleEnvironmentAxis`) match environments by name. The
+	// 128-byte bound is the one the organisation contract has carried since
+	// the first slice, adopted for every entity so there is one number rather
+	// than four; no ADR fixes a per-entity name length. The grammar itself
+	// (non-empty, no control characters, no surrounding whitespace) is
+	// enforced in the domain rather than restated as a pattern here — two
+	// grammars would be two things to keep in sync.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -10908,7 +11298,8 @@ type RevisionPinResult struct {
 // RevisionPinResultAction defines model for RevisionPinResult.Action.
 type RevisionPinResultAction string
 
-// RoleTemplate The closed v1 role template set.
+// RoleTemplate The closed v1 role template set. `operator` is the v1 wire name of the
+// instance administrator template; it becomes `instance-admin` in v2.
 type RoleTemplate string
 
 // RollbackRequest defines model for RollbackRequest.
@@ -10988,8 +11379,12 @@ type RotateSSHCARequest struct {
 // credential is not extended. `authority_lost`: the recorded person no longer
 // holds the access the rotation needs, or one of its keys or its environment
 // is gone. `gate_failed`: a pre-publish gate refused, for example the
-// environment became protected, a key changed or a draft appeared. `unknown`: the stored reason is not one of the words the
-// server writes (a legacy or restored value). OPEN enum: a later release may
+// environment became protected, a key changed or a draft appeared.
+// `incident_contained`: an incident halted it, either one opened on the
+// recorded person's account or an org incident that selects that person, which
+// halts only a rotation in its own org. A release never resumes it. `unknown`: the stored reason is not one of
+// the words the server writes (a legacy or restored value). OPEN enum: a later
+// release may
 // add a word, so a client keeps an unrecognised one and says only that the
 // rotation is halted.
 type RotationHaltReason = string
@@ -11090,6 +11485,11 @@ type Rule struct {
 	// CreatedBy A prefixed UUIDv7, e.g. `org_0198…`.
 	CreatedBy ID `json:"created_by"`
 
+	// Fault Present only on a rule the upgrade to environment names
+	// (revision 22) could not keep exactly: why it was disabled. Such a
+	// rule reaches no environment; revoke it and create it again.
+	Fault *string `json:"fault,omitzero"`
+
 	// Id A prefixed UUIDv7, e.g. `org_0198…`.
 	Id ID `json:"id"`
 
@@ -11107,6 +11507,28 @@ type Rule struct {
 	// environment and key item names the project it belongs to, which must be
 	// one of `projects`. A rule names at most 500 projects, environments and
 	// keys together.
+	//
+	// Environments are selected by name (revision 22): see
+	// `RuleEnvironmentAxis`.
+	//
+	// With `project_mode` `all` the rule reaches every project of the
+	// organisation, including projects created later. A response lists the
+	// organisation's current projects (a project listing: only that
+	// project), with the rule's folder items repeated under each, so
+	// `projects` is never empty; an organisation listing's or a create's
+	// `where` is a valid create request. A create lists exactly the organisation's current
+	// projects (otherwise 409), and repeats the same folder items, never
+	// single keys, under every project. Its environment axis selects by
+	// name like any rule's.
+	//
+	// The 500 bound counts the rule as it can be listed. A rule over named
+	// projects counts `projects × (1 + names) + key items`; a rule with
+	// `project_mode` `all` counts `projects × (1 + folders + names)` over
+	// every current project. A create that would list more is refused with
+	// 409 `limit_exceeded`. A project creation that
+	// would list an existing rule over all projects past it is refused with
+	// 409 `conflict`, whose detail names the blocking rules to a member
+	// manager. A listing is never truncated.
 	Where RuleWhere `json:"where"`
 }
 
@@ -11121,12 +11543,32 @@ type RuleAxisMode string
 // whole project.
 type RuleCapability string
 
-// RuleEnvironmentAxis defines model for RuleEnvironmentAxis.
+// RuleEnvironmentAxis Environments are selected by name (member-access-rules ADR D3,
+// revision 22): `names` match in every project the rule covers,
+// including environments created or renamed to a name later. A
+// response carries `names` and, in `items`, the environments they match
+// now in each listed project.
+//
+// A create may send `names` with `items` empty, or with `items` exactly
+// the environments those names match now in the rule's projects
+// (otherwise 409 `conflict` naming the difference). A create without
+// `names` (a client before revision 22) names environments by `items`
+// alone: their names become the rule's, and it is refused with 409
+// `conflict` unless those names match exactly `items` in the rule's
+// projects. An `all` create without `names`, for a principal whose
+// `all` rules except a name no environment of one of the create's
+// projects carries yet, is refused with 409 `conflict` naming them, so
+// a client before revision 22 cannot drop an exception silently.
 type RuleEnvironmentAxis struct {
 	Items []RuleEnvironmentItem `json:"items"`
 
 	// Mode `all` reads the axis's items as exceptions, `only` as the complete list.
 	Mode RuleAxisMode `json:"mode"`
+
+	// Names The environment names the axis lists (revision 22). Omitted on a
+	// create, the names of `items` (see above); a server before
+	// revision 22 refuses the property.
+	Names *[]EntityName `json:"names,omitzero"`
 }
 
 // RuleEnvironmentItem defines model for RuleEnvironmentItem.
@@ -11169,14 +11611,63 @@ type RuleList struct {
 	Items []Rule `json:"items"`
 }
 
+// RuleProjectMode `only` reaches the listed `projects`. `all` reaches every project of
+// the organisation, including projects created later; such a rule
+// narrows environments by name and keys by folder only. Omitted, a rule's
+// project mode is `only`. The default is stated here rather than as a
+// schema `default`, so generated clients never add the property to a
+// request: a server before revision 21 refuses it.
+type RuleProjectMode string
+
 // RuleWhere Where a rule reaches: projects, then environments, then keys. Every
 // environment and key item names the project it belongs to, which must be
 // one of `projects`. A rule names at most 500 projects, environments and
 // keys together.
+//
+// Environments are selected by name (revision 22): see
+// `RuleEnvironmentAxis`.
+//
+// With `project_mode` `all` the rule reaches every project of the
+// organisation, including projects created later. A response lists the
+// organisation's current projects (a project listing: only that
+// project), with the rule's folder items repeated under each, so
+// `projects` is never empty; an organisation listing's or a create's
+// `where` is a valid create request. A create lists exactly the organisation's current
+// projects (otherwise 409), and repeats the same folder items, never
+// single keys, under every project. Its environment axis selects by
+// name like any rule's.
+//
+// The 500 bound counts the rule as it can be listed. A rule over named
+// projects counts `projects × (1 + names) + key items`; a rule with
+// `project_mode` `all` counts `projects × (1 + folders + names)` over
+// every current project. A create that would list more is refused with
+// 409 `limit_exceeded`. A project creation that
+// would list an existing rule over all projects past it is refused with
+// 409 `conflict`, whose detail names the blocking rules to a member
+// manager. A listing is never truncated.
 type RuleWhere struct {
+	// Environments Environments are selected by name (member-access-rules ADR D3,
+	// revision 22): `names` match in every project the rule covers,
+	// including environments created or renamed to a name later. A
+	// response carries `names` and, in `items`, the environments they match
+	// now in each listed project.
+	//
+	// A create may send `names` with `items` empty, or with `items` exactly
+	// the environments those names match now in the rule's projects
+	// (otherwise 409 `conflict` naming the difference). A create without
+	// `names` (a client before revision 22) names environments by `items`
+	// alone: their names become the rule's, and it is refused with 409
+	// `conflict` unless those names match exactly `items` in the rule's
+	// projects. An `all` create without `names`, for a principal whose
+	// `all` rules except a name no environment of one of the create's
+	// projects carries yet, is refused with 409 `conflict` naming them, so
+	// a client before revision 22 cannot drop an exception silently.
 	Environments RuleEnvironmentAxis `json:"environments"`
 	Keys         RuleKeyAxis         `json:"keys"`
-	Projects     []ID                `json:"projects"`
+
+	// ProjectMode The project axis's mode; omitted, `only`.
+	ProjectMode *RuleProjectMode `json:"project_mode,omitzero"`
+	Projects    []ID             `json:"projects"`
 }
 
 // RunRotationNowRequest defines model for RunRotationNowRequest.
@@ -11921,7 +12412,7 @@ type SecurityMaintenancePublicStatus struct {
 	Mode              *string    `json:"mode,omitzero"`
 	Phase             string     `json:"phase"`
 
-	// ProtectionGap A known advisory stays unremediated and the installation is stuck, not waiting for a schedule.
+	// ProtectionGap A known advisory stays unremediated and the instance is stuck, not waiting for a schedule.
 	ProtectionGap  bool    `json:"protection_gap"`
 	Reason         *string `json:"reason,omitzero"`
 	RunningVersion *string `json:"running_version,omitzero"`
@@ -12594,9 +13085,9 @@ type UpdateFederationIssuerRequest struct {
 
 	// JwksMode Where the issuer's signing keys come from. `discovery` is the default:
 	// keys are fetched and cached with a bounded staleness window. `static` is
-	// the configured alternative for air-gapped installations and for
+	// the configured alternative for air-gapped instances and for
 	// deployments whose issuer discovery endpoint this instance cannot reach —
-	// deliberately not the default, because a static-only installation breaks
+	// deliberately not the default, because a static-only instance breaks
 	// silently on the day someone rotates the issuer's keys.
 	JwksMode         JWKSMode `json:"jwks_mode"`
 	RefusedAudiences []string `json:"refused_audiences"`
@@ -12656,9 +13147,10 @@ type UpdateKeyMetadataRequest struct {
 	// disclosure regime.
 	Classification *KeyClassification `json:"classification,omitzero"`
 
-	// ConfirmWidening The principal ids a key folder move gives access through their member
-	// access rules, confirming it (member-access-rules ADR D9). It must name
-	// exactly the people the refusal's `widening` names.
+	// ConfirmWidening The principal ids a key folder move, or an environment rename,
+	// creation or deletion, gives access through their member access rules, confirming
+	// it (member-access-rules ADR D9). It must name exactly the principals
+	// the refusal's `widening` names.
 	ConfirmWidening *ConfirmWidening `json:"confirm_widening,omitzero"`
 	Deprecated      *bool            `json:"deprecated,omitzero"`
 	DeprecationNote *string          `json:"deprecation_note,omitzero"`
@@ -12974,9 +13466,22 @@ type WhoAmI struct {
 	// recovery-code generation, `whoami`, and `logout` at the
 	// authorization chokepoint until a factor stands. Absent or false
 	// otherwise.
-	EnrolmentRequired *bool     `json:"enrolment_required,omitzero"`
-	Principal         Principal `json:"principal"`
-	Session           Session   `json:"session"`
+	EnrolmentRequired *bool `json:"enrolment_required,omitzero"`
+
+	// InstanceAuthorityWithheld Present when the principal holds instance-admin authority that this
+	// session cannot use. `instance-step-up`: present an authenticator
+	// code (or an ML-DSA passkey) in a step-up. `admin-channel`: the
+	// operator refuses instance authority to requests that are not local
+	// host access. Absent
+	// otherwise. In `compat` only `admin-channel` appears.
+	InstanceAuthorityWithheld *string `json:"instance_authority_withheld,omitzero"`
+
+	// InstanceStepUpPasskey Present and true when `instance_authority_withheld` is
+	// `instance-step-up` and the account holds a passkey (ML-DSA) whose
+	// step-up restores the authority.
+	InstanceStepUpPasskey *bool     `json:"instance_step_up_passkey,omitzero"`
+	Principal             Principal `json:"principal"`
+	Session               Session   `json:"session"`
 }
 
 // WideningGainer defines model for WideningGainer.
@@ -12989,17 +13494,34 @@ type WideningGainer struct {
 	// whole project.
 	Capability RuleCapability `json:"capability"`
 
-	// Environments The environment ids newly reached; empty for a project-wide capability only.
+	// EnvironmentNames The name of each environment in `environments` that the refused
+	// request creates, by id: that id rolls back with the refusal and
+	// matches no listed environment. Absent when it creates none.
+	EnvironmentNames *map[string]string `json:"environment_names,omitzero"`
+
+	// Environments The environment ids newly reached; empty when only the project
+	// is, as for a project-wide capability or a deletion that leaves no
+	// environment the rule excepts.
 	Environments []ID `json:"environments"`
+
+	// Keys Present when the gain reaches only the keys this selector names in
+	// the project, as for a rule narrowed to folders or keys, or for a
+	// definitions plan's key folder move, the moved key; absent, every
+	// key (in a key folder move's own refusal, the moved key). A
+	// principal gaining one environment over several selectors has one
+	// gainer per selector.
+	Keys *RuleKeyAxis `json:"keys,omitzero"`
 
 	// PrincipalId A prefixed UUIDv7, e.g. `org_0198…`.
 	PrincipalId   ID      `json:"principal_id"`
 	PrincipalName *string `json:"principal_name,omitzero"`
 }
 
-// WideningRefusal A key folder move that gives people access through their member access
-// rules (member-access-rules ADR D9). `count` is always present; the
-// people and what they gain are named only to a caller holding
+// WideningRefusal A key folder move (member-access-rules ADR D9), or an environment
+// rename, creation or deletion (revision 22), alone or in a definitions
+// plan, that gives principals access through their member access
+// rules. `count` is always present; the people and
+// machines and what they gain are named only to a caller holding
 // `manage-members` on the project, who confirms by resending the request
 // with `confirm_widening` listing exactly those principal ids.
 type WideningRefusal struct {
@@ -13259,6 +13781,12 @@ type IdentityID = ID
 // IdentityImageVersion defines model for IdentityImageVersion.
 type IdentityImageVersion = string
 
+// IncidentID A prefixed UUIDv7, e.g. `org_0198…`.
+type IncidentID = ID
+
+// IncidentItemID A prefixed UUIDv7, e.g. `org_0198…`.
+type IncidentItemID = ID
+
 // InstanceUpdateJobID A prefixed UUIDv7, e.g. `org_0198…`.
 type InstanceUpdateJobID = ID
 
@@ -13296,13 +13824,16 @@ type ProviderSlug = string
 type ProviderSlugPath = string
 
 // RemoteName A display name for an organisation, project or environment. Identity is
-// the immutable id, so this is a label and a rename never breaks a
-// reference. The 128-byte bound is the one the organisation contract has
-// carried since the first slice, adopted for every entity so there is one
-// number rather than four; no ADR fixes a per-entity name length. The
-// grammar itself (non-empty, no control characters, no surrounding
-// whitespace) is enforced in the domain rather than restated as a pattern
-// here — two grammars would be two things to keep in sync.
+// the immutable id, so a rename never breaks a reference made by id. A
+// reference made by name follows the name: renaming an environment can
+// change the access a member access rule gives, because the rule's
+// `names` (`RuleEnvironmentAxis`) match environments by name. The
+// 128-byte bound is the one the organisation contract has carried since
+// the first slice, adopted for every entity so there is one number rather
+// than four; no ADR fixes a per-entity name length. The grammar itself
+// (non-empty, no control characters, no surrounding whitespace) is
+// enforced in the domain rather than restated as a pattern here — two
+// grammars would be two things to keep in sync.
 //
 // **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 // `maxLength` below counts Unicode code points, which is the only length
@@ -13438,6 +13969,18 @@ type OidcCallbackParams struct {
 	State *string `form:"state" json:"state,omitzero"`
 	Iss   *string `form:"iss" json:"iss,omitzero"`
 	Error *string `form:"error" json:"error,omitzero"`
+}
+
+// ListIncidentItemsParams defines parameters for ListIncidentItems.
+type ListIncidentItemsParams struct {
+	// Limit Maximum items on this page.
+	Limit *int `form:"limit" json:"limit,omitzero"`
+
+	// After The `next_after` a previous page returned. Absent reads the first page.
+	After *string `form:"after" json:"after,omitzero"`
+
+	// OpenOnly Keep only the items that still need work (pending, unknown or blocked).
+	OpenOnly *bool `form:"open_only" json:"open_only,omitzero"`
 }
 
 // QueryInstanceAuditParams defines parameters for QueryInstanceAudit.
@@ -13878,6 +14421,24 @@ type DeleteDynamicProviderParams struct {
 	RevokeAll *bool `form:"revoke_all" json:"revoke_all,omitzero"`
 }
 
+// DeleteEnvironmentParams defines parameters for DeleteEnvironment.
+type DeleteEnvironmentParams struct {
+	// ConfirmWidening Revision 22: the principal ids the delete gives access through
+	// member access rules, comma-separated, confirming it
+	// (member-access-rules ADR D9). It must name exactly the principals
+	// the refusal's `widening` names. Omitted, no widening is confirmed.
+	ConfirmWidening *[]ID `form:"confirm_widening" json:"confirm_widening,omitzero"`
+}
+
+// ResolveAccessParams defines parameters for ResolveAccess.
+type ResolveAccessParams struct {
+	// Permission The permission to answer for.
+	Permission RuleCapability `form:"permission" json:"permission"`
+
+	// Key One key of the project, by id. Absent asks about every key of the environment.
+	Key *ID `form:"key" json:"key,omitzero"`
+}
+
 // QueryEnvAuditParams defines parameters for QueryEnvAudit.
 type QueryEnvAuditParams struct {
 	// From Inclusive lower time bound (recorded-at). Absent means the epoch.
@@ -14268,10 +14829,17 @@ type Oauth2StartJSONRequestBody = Oauth2StartRequest
 type OidcStartJSONRequestBody = OidcStartRequest
 
 // FinishRemotePairingJSONRequestBody defines body for FinishRemotePairing for application/json ContentType.
+//
+// Deprecated: this type has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 type FinishRemotePairingJSONRequestBody = FinishRemotePairingRequest
 
 // StartRemotePairingJSONRequestBody defines body for StartRemotePairing for application/json ContentType.
+//
+// Deprecated: this type has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 type StartRemotePairingJSONRequestBody = StartRemotePairingRequest
+
+// RedeemRemotePairingJSONRequestBody defines body for RedeemRemotePairing for application/json ContentType.
+type RedeemRemotePairingJSONRequestBody = RedeemRemotePairingRequest
 
 // SetPasswordJSONRequestBody defines body for SetPassword for application/json ContentType.
 type SetPasswordJSONRequestBody = SetPasswordRequest
@@ -14338,6 +14906,18 @@ type RedeemWorkspaceHandoffJSONRequestBody = RedeemWorkspaceHandoffRequest
 
 // StartWorkspaceHandoffJSONRequestBody defines body for StartWorkspaceHandoff for application/json ContentType.
 type StartWorkspaceHandoffJSONRequestBody = StartWorkspaceHandoffRequest
+
+// OpenIncidentJSONRequestBody defines body for OpenIncident for application/json ContentType.
+type OpenIncidentJSONRequestBody = IncidentOpenRequest
+
+// CloseIncidentJSONRequestBody defines body for CloseIncident for application/json ContentType.
+type CloseIncidentJSONRequestBody = IncidentCloseRequest
+
+// ReleaseIncidentPrincipalJSONRequestBody defines body for ReleaseIncidentPrincipal for application/json ContentType.
+type ReleaseIncidentPrincipalJSONRequestBody = IncidentReleaseRequest
+
+// ResumeIncidentJSONRequestBody defines body for ResumeIncident for application/json ContentType.
+type ResumeIncidentJSONRequestBody = IncidentResumeRequest
 
 // AdoptInstanceConfigJSONRequestBody defines body for AdoptInstanceConfig for application/json ContentType.
 type AdoptInstanceConfigJSONRequestBody = InstanceConfigAdoptRequest
@@ -15898,10 +16478,17 @@ type ServerInterface interface {
 	OidcStart(w http.ResponseWriter, r *http.Request, provider ProviderSlug)
 	// FinishRemotePairing finishRemotePairing.
 	// (POST /api/v1/auth/pairing/finish)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	FinishRemotePairing(w http.ResponseWriter, r *http.Request)
 	// StartRemotePairing startRemotePairing.
 	// (POST /api/v1/auth/pairing/start)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	StartRemotePairing(w http.ResponseWriter, r *http.Request)
+	// RedeemRemotePairing redeemRemotePairing.
+	// (POST /api/v1/auth/pairing/v2/redeem)
+	RedeemRemotePairing(w http.ResponseWriter, r *http.Request)
 	// SetPassword Set or change the caller's password; reissues the session.
 	// (PUT /api/v1/auth/password)
 	SetPassword(w http.ResponseWriter, r *http.Request)
@@ -15989,6 +16576,27 @@ type ServerInterface interface {
 	// ShowWorkspaceHandoff Load the authoritative shape of a live workspace handoff.
 	// (GET /api/v1/auth/workspace/transactions/{state})
 	ShowWorkspaceHandoff(w http.ResponseWriter, r *http.Request, state string)
+	// OpenIncident Open an incident on an account, org, project or adapter, or reopen the open one.
+	// (POST /api/v1/incidents)
+	OpenIncident(w http.ResponseWriter, r *http.Request)
+	// GetIncident One incident with its outcome counts.
+	// (GET /api/v1/incidents/{incident})
+	GetIncident(w http.ResponseWriter, r *http.Request, incident IncidentID)
+	// CloseIncident Close the incident, with its residual items named when any are open.
+	// (POST /api/v1/incidents/{incident}/close)
+	CloseIncident(w http.ResponseWriter, r *http.Request, incident IncidentID)
+	// ListIncidentItems The incident's ledger items, in id order.
+	// (GET /api/v1/incidents/{incident}/items)
+	ListIncidentItems(w http.ResponseWriter, r *http.Request, incident IncidentID, params ListIncidentItemsParams)
+	// AttestIncidentItem State that an open item was resolved outside this system.
+	// (POST /api/v1/incidents/{incident}/items/{item}/attest)
+	AttestIncidentItem(w http.ResponseWriter, r *http.Request, incident IncidentID, item IncidentItemID)
+	// ReleaseIncidentPrincipal Release one contained principal the incident holds.
+	// (POST /api/v1/incidents/{incident}/release)
+	ReleaseIncidentPrincipal(w http.ResponseWriter, r *http.Request, incident IncidentID)
+	// ResumeIncident Run the open items and report what the pass did.
+	// (POST /api/v1/incidents/{incident}/resume)
+	ResumeIncident(w http.ResponseWriter, r *http.Request, incident IncidentID)
 	// QueryInstanceAudit One bounded page of the instance audit trail.
 	// (GET /api/v1/instance/audit)
 	QueryInstanceAudit(w http.ResponseWriter, r *http.Request, params QueryInstanceAuditParams)
@@ -16295,10 +16903,10 @@ type ServerInterface interface {
 	// RenameOrg Rename an organisation.
 	// (PATCH /api/v1/orgs/{org})
 	RenameOrg(w http.ResponseWriter, r *http.Request, org OrgID)
-	// QueryOrgAudit One bounded page of the organization's audit trail.
+	// QueryOrgAudit One bounded page of the organisation's audit trail.
 	// (GET /api/v1/orgs/{org}/audit)
 	QueryOrgAudit(w http.ResponseWriter, r *http.Request, org OrgID, params QueryOrgAuditParams)
-	// ExportOrgAudit Stream the organization's audit trail as JSONL.
+	// ExportOrgAudit Stream the organisation's audit trail as JSONL.
 	// (GET /api/v1/orgs/{org}/audit/export)
 	ExportOrgAudit(w http.ResponseWriter, r *http.Request, org OrgID, params ExportOrgAuditParams)
 	// ListOrgEmailInvitations List the organisation's live pending email invitations.
@@ -16510,13 +17118,16 @@ type ServerInterface interface {
 	ReorderEnvironments(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID)
 	// DeleteEnvironment Delete an environment.
 	// (DELETE /api/v1/orgs/{org}/projects/{project}/environments/{environment})
-	DeleteEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
+	DeleteEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params DeleteEnvironmentParams)
 	// GetEnvironment Read one environment.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment})
 	GetEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
 	// RenameEnvironment Rename an environment.
 	// (PATCH /api/v1/orgs/{org}/projects/{project}/environments/{environment})
 	RenameEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
+	// ResolveAccess Answer who can use one permission in an environment.
+	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/access)
+	ResolveAccess(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params ResolveAccessParams)
 	// ListAccessRequests The environment's temporary-access requests.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/access-requests)
 	ListAccessRequests(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
@@ -17305,13 +17916,23 @@ func (_ Unimplemented) OidcStart(w http.ResponseWriter, r *http.Request, provide
 
 // FinishRemotePairing finishRemotePairing.
 // (POST /api/v1/auth/pairing/finish)
+//
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (_ Unimplemented) FinishRemotePairing(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
 // StartRemotePairing startRemotePairing.
 // (POST /api/v1/auth/pairing/start)
+//
+// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 func (_ Unimplemented) StartRemotePairing(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RedeemRemotePairing redeemRemotePairing.
+// (POST /api/v1/auth/pairing/v2/redeem)
+func (_ Unimplemented) RedeemRemotePairing(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -17486,6 +18107,48 @@ func (_ Unimplemented) StartWorkspaceHandoff(w http.ResponseWriter, r *http.Requ
 // ShowWorkspaceHandoff Load the authoritative shape of a live workspace handoff.
 // (GET /api/v1/auth/workspace/transactions/{state})
 func (_ Unimplemented) ShowWorkspaceHandoff(w http.ResponseWriter, r *http.Request, state string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// OpenIncident Open an incident on an account, org, project or adapter, or reopen the open one.
+// (POST /api/v1/incidents)
+func (_ Unimplemented) OpenIncident(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetIncident One incident with its outcome counts.
+// (GET /api/v1/incidents/{incident})
+func (_ Unimplemented) GetIncident(w http.ResponseWriter, r *http.Request, incident IncidentID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CloseIncident Close the incident, with its residual items named when any are open.
+// (POST /api/v1/incidents/{incident}/close)
+func (_ Unimplemented) CloseIncident(w http.ResponseWriter, r *http.Request, incident IncidentID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListIncidentItems The incident's ledger items, in id order.
+// (GET /api/v1/incidents/{incident}/items)
+func (_ Unimplemented) ListIncidentItems(w http.ResponseWriter, r *http.Request, incident IncidentID, params ListIncidentItemsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AttestIncidentItem State that an open item was resolved outside this system.
+// (POST /api/v1/incidents/{incident}/items/{item}/attest)
+func (_ Unimplemented) AttestIncidentItem(w http.ResponseWriter, r *http.Request, incident IncidentID, item IncidentItemID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReleaseIncidentPrincipal Release one contained principal the incident holds.
+// (POST /api/v1/incidents/{incident}/release)
+func (_ Unimplemented) ReleaseIncidentPrincipal(w http.ResponseWriter, r *http.Request, incident IncidentID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ResumeIncident Run the open items and report what the pass did.
+// (POST /api/v1/incidents/{incident}/resume)
+func (_ Unimplemented) ResumeIncident(w http.ResponseWriter, r *http.Request, incident IncidentID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -18101,13 +18764,13 @@ func (_ Unimplemented) RenameOrg(w http.ResponseWriter, r *http.Request, org Org
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// QueryOrgAudit One bounded page of the organization's audit trail.
+// QueryOrgAudit One bounded page of the organisation's audit trail.
 // (GET /api/v1/orgs/{org}/audit)
 func (_ Unimplemented) QueryOrgAudit(w http.ResponseWriter, r *http.Request, org OrgID, params QueryOrgAuditParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ExportOrgAudit Stream the organization's audit trail as JSONL.
+// ExportOrgAudit Stream the organisation's audit trail as JSONL.
 // (GET /api/v1/orgs/{org}/audit/export)
 func (_ Unimplemented) ExportOrgAudit(w http.ResponseWriter, r *http.Request, org OrgID, params ExportOrgAuditParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -18529,7 +19192,7 @@ func (_ Unimplemented) ReorderEnvironments(w http.ResponseWriter, r *http.Reques
 
 // DeleteEnvironment Delete an environment.
 // (DELETE /api/v1/orgs/{org}/projects/{project}/environments/{environment})
-func (_ Unimplemented) DeleteEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+func (_ Unimplemented) DeleteEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params DeleteEnvironmentParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -18542,6 +19205,12 @@ func (_ Unimplemented) GetEnvironment(w http.ResponseWriter, r *http.Request, or
 // RenameEnvironment Rename an environment.
 // (PATCH /api/v1/orgs/{org}/projects/{project}/environments/{environment})
 func (_ Unimplemented) RenameEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ResolveAccess Answer who can use one permission in an environment.
+// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/access)
+func (_ Unimplemented) ResolveAccess(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params ResolveAccessParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -20485,6 +21154,20 @@ func (siw *ServerInterfaceWrapper) StartRemotePairing(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// RedeemRemotePairing operation middleware
+func (siw *ServerInterfaceWrapper) RedeemRemotePairing(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RedeemRemotePairing(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SetPassword operation middleware
 func (siw *ServerInterfaceWrapper) SetPassword(w http.ResponseWriter, r *http.Request) {
 
@@ -20942,6 +21625,227 @@ func (siw *ServerInterfaceWrapper) ShowWorkspaceHandoff(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ShowWorkspaceHandoff(w, r, state)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// OpenIncident operation middleware
+func (siw *ServerInterfaceWrapper) OpenIncident(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.OpenIncident(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetIncident operation middleware
+func (siw *ServerInterfaceWrapper) GetIncident(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "incident" -------------
+	var incident IncidentID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "incident", chi.URLParam(r, "incident"), &incident, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "incident", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetIncident(w, r, incident)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CloseIncident operation middleware
+func (siw *ServerInterfaceWrapper) CloseIncident(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "incident" -------------
+	var incident IncidentID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "incident", chi.URLParam(r, "incident"), &incident, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "incident", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CloseIncident(w, r, incident)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListIncidentItems operation middleware
+func (siw *ServerInterfaceWrapper) ListIncidentItems(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "incident" -------------
+	var incident IncidentID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "incident", chi.URLParam(r, "incident"), &incident, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "incident", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListIncidentItemsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "open_only" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "open_only", r.URL.Query(), &params.OpenOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "open_only"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "open_only", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListIncidentItems(w, r, incident, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AttestIncidentItem operation middleware
+func (siw *ServerInterfaceWrapper) AttestIncidentItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "incident" -------------
+	var incident IncidentID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "incident", chi.URLParam(r, "incident"), &incident, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "incident", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "item" -------------
+	var item IncidentItemID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "item", chi.URLParam(r, "item"), &item, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "item", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AttestIncidentItem(w, r, incident, item)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReleaseIncidentPrincipal operation middleware
+func (siw *ServerInterfaceWrapper) ReleaseIncidentPrincipal(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "incident" -------------
+	var incident IncidentID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "incident", chi.URLParam(r, "incident"), &incident, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "incident", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReleaseIncidentPrincipal(w, r, incident)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResumeIncident operation middleware
+func (siw *ServerInterfaceWrapper) ResumeIncident(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "incident" -------------
+	var incident IncidentID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "incident", chi.URLParam(r, "incident"), &incident, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "incident", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResumeIncident(w, r, incident)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -26697,8 +27601,24 @@ func (siw *ServerInterfaceWrapper) DeleteEnvironment(w http.ResponseWriter, r *h
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteEnvironmentParams
+
+	// ------------- Optional query parameter "confirm_widening" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "confirm_widening", r.URL.Query(), &params.ConfirmWidening, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "confirm_widening"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "confirm_widening", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteEnvironment(w, r, org, project, environment)
+		siw.Handler.DeleteEnvironment(w, r, org, project, environment, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -26787,6 +27707,79 @@ func (siw *ServerInterfaceWrapper) RenameEnvironment(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RenameEnvironment(w, r, org, project, environment)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResolveAccess operation middleware
+func (siw *ServerInterfaceWrapper) ResolveAccess(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org" -------------
+	var org OrgID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org", chi.URLParam(r, "org"), &org, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "project" -------------
+	var project ProjectID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project", chi.URLParam(r, "project"), &project, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "environment" -------------
+	var environment EnvironmentID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "environment", chi.URLParam(r, "environment"), &environment, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "environment", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ResolveAccessParams
+
+	// ------------- Required query parameter "permission" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "permission", r.URL.Query(), &params.Permission, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "permission"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "permission", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResolveAccess(w, r, org, project, environment, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -36583,6 +37576,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/api/v1/auth/pairing/start", wrapper.StartRemotePairing)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/auth/pairing/v2/redeem", wrapper.RedeemRemotePairing)
+	})
+	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/api/v1/auth/password", wrapper.SetPassword)
 	})
 	r.Group(func(r chi.Router) {
@@ -36668,6 +37664,27 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/auth/workspace/transactions/{state}", wrapper.ShowWorkspaceHandoff)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/incidents", wrapper.OpenIncident)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/incidents/{incident}", wrapper.GetIncident)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/incidents/{incident}/close", wrapper.CloseIncident)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/incidents/{incident}/items", wrapper.ListIncidentItems)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/incidents/{incident}/items/{item}/attest", wrapper.AttestIncidentItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/incidents/{incident}/release", wrapper.ReleaseIncidentPrincipal)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/incidents/{incident}/resume", wrapper.ResumeIncident)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/instance/audit", wrapper.QueryInstanceAudit)
@@ -37190,6 +38207,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/environments/{environment}", wrapper.RenameEnvironment)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/environments/{environment}/access", wrapper.ResolveAccess)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/environments/{environment}/access-requests", wrapper.ListAccessRequests)
@@ -41276,6 +42296,142 @@ func (response StartRemotePairing503JSONResponse) VisitStartRemotePairingRespons
 	return err
 }
 
+type RedeemRemotePairingRequestObject struct {
+	Body *RedeemRemotePairingJSONRequestBody
+}
+
+type RedeemRemotePairingResponseObject interface {
+	VisitRedeemRemotePairingResponse(w http.ResponseWriter) error
+}
+
+type RedeemRemotePairing201JSONResponse RemotePairingRedeemed
+
+func (response RedeemRemotePairing201JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RedeemRemotePairing400JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response RedeemRemotePairing401JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RedeemRemotePairing403JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RedeemRemotePairing404JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing409JSONResponse struct{ ConflictJSONResponse }
+
+func (response RedeemRemotePairing409JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response RedeemRemotePairing429JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing500JSONResponse struct{ InternalJSONResponse }
+
+func (response RedeemRemotePairing500JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemRemotePairing503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response RedeemRemotePairing503JSONResponse) VisitRedeemRemotePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetPasswordRequestObject struct {
 	Body *SetPasswordJSONRequestBody
 }
@@ -44395,6 +45551,811 @@ func (response ShowWorkspaceHandoff500JSONResponse) VisitShowWorkspaceHandoffRes
 type ShowWorkspaceHandoff503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
 func (response ShowWorkspaceHandoff503JSONResponse) VisitShowWorkspaceHandoffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenIncidentRequestObject struct {
+	Body *OpenIncidentJSONRequestBody
+}
+
+type OpenIncidentResponseObject interface {
+	VisitOpenIncidentResponse(w http.ResponseWriter) error
+}
+
+type OpenIncident200JSONResponse Incident
+
+func (response OpenIncident200JSONResponse) VisitOpenIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenIncident400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response OpenIncident400JSONResponse) VisitOpenIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenIncident401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response OpenIncident401JSONResponse) VisitOpenIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenIncident403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response OpenIncident403JSONResponse) VisitOpenIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenIncident404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response OpenIncident404JSONResponse) VisitOpenIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenIncident409JSONResponse struct{ ConflictJSONResponse }
+
+func (response OpenIncident409JSONResponse) VisitOpenIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenIncident429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response OpenIncident429JSONResponse) VisitOpenIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenIncident500JSONResponse struct{ InternalJSONResponse }
+
+func (response OpenIncident500JSONResponse) VisitOpenIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenIncident503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response OpenIncident503JSONResponse) VisitOpenIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetIncidentRequestObject struct {
+	Incident IncidentID `json:"incident"`
+}
+
+type GetIncidentResponseObject interface {
+	VisitGetIncidentResponse(w http.ResponseWriter) error
+}
+
+type GetIncident200JSONResponse Incident
+
+func (response GetIncident200JSONResponse) VisitGetIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetIncident401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response GetIncident401JSONResponse) VisitGetIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetIncident404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetIncident404JSONResponse) VisitGetIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetIncident429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response GetIncident429JSONResponse) VisitGetIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetIncident500JSONResponse struct{ InternalJSONResponse }
+
+func (response GetIncident500JSONResponse) VisitGetIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetIncident503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response GetIncident503JSONResponse) VisitGetIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloseIncidentRequestObject struct {
+	Incident IncidentID `json:"incident"`
+	Body     *CloseIncidentJSONRequestBody
+}
+
+type CloseIncidentResponseObject interface {
+	VisitCloseIncidentResponse(w http.ResponseWriter) error
+}
+
+type CloseIncident200JSONResponse Incident
+
+func (response CloseIncident200JSONResponse) VisitCloseIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloseIncident400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CloseIncident400JSONResponse) VisitCloseIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloseIncident401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response CloseIncident401JSONResponse) VisitCloseIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloseIncident404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CloseIncident404JSONResponse) VisitCloseIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloseIncident409JSONResponse struct{ ConflictJSONResponse }
+
+func (response CloseIncident409JSONResponse) VisitCloseIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloseIncident429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response CloseIncident429JSONResponse) VisitCloseIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloseIncident500JSONResponse struct{ InternalJSONResponse }
+
+func (response CloseIncident500JSONResponse) VisitCloseIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloseIncident503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response CloseIncident503JSONResponse) VisitCloseIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIncidentItemsRequestObject struct {
+	Incident IncidentID `json:"incident"`
+	Params   ListIncidentItemsParams
+}
+
+type ListIncidentItemsResponseObject interface {
+	VisitListIncidentItemsResponse(w http.ResponseWriter) error
+}
+
+type ListIncidentItems200JSONResponse IncidentItemList
+
+func (response ListIncidentItems200JSONResponse) VisitListIncidentItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIncidentItems400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListIncidentItems400JSONResponse) VisitListIncidentItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIncidentItems401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ListIncidentItems401JSONResponse) VisitListIncidentItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIncidentItems404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListIncidentItems404JSONResponse) VisitListIncidentItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIncidentItems429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response ListIncidentItems429JSONResponse) VisitListIncidentItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIncidentItems500JSONResponse struct{ InternalJSONResponse }
+
+func (response ListIncidentItems500JSONResponse) VisitListIncidentItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIncidentItems503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response ListIncidentItems503JSONResponse) VisitListIncidentItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AttestIncidentItemRequestObject struct {
+	Incident IncidentID     `json:"incident"`
+	Item     IncidentItemID `json:"item"`
+}
+
+type AttestIncidentItemResponseObject interface {
+	VisitAttestIncidentItemResponse(w http.ResponseWriter) error
+}
+
+type AttestIncidentItem204Response struct {
+}
+
+func (response AttestIncidentItem204Response) VisitAttestIncidentItemResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AttestIncidentItem401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response AttestIncidentItem401JSONResponse) VisitAttestIncidentItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AttestIncidentItem404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response AttestIncidentItem404JSONResponse) VisitAttestIncidentItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AttestIncidentItem409JSONResponse struct{ ConflictJSONResponse }
+
+func (response AttestIncidentItem409JSONResponse) VisitAttestIncidentItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AttestIncidentItem429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response AttestIncidentItem429JSONResponse) VisitAttestIncidentItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AttestIncidentItem500JSONResponse struct{ InternalJSONResponse }
+
+func (response AttestIncidentItem500JSONResponse) VisitAttestIncidentItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AttestIncidentItem503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response AttestIncidentItem503JSONResponse) VisitAttestIncidentItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseIncidentPrincipalRequestObject struct {
+	Incident IncidentID `json:"incident"`
+	Body     *ReleaseIncidentPrincipalJSONRequestBody
+}
+
+type ReleaseIncidentPrincipalResponseObject interface {
+	VisitReleaseIncidentPrincipalResponse(w http.ResponseWriter) error
+}
+
+type ReleaseIncidentPrincipal204Response struct {
+}
+
+func (response ReleaseIncidentPrincipal204Response) VisitReleaseIncidentPrincipalResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ReleaseIncidentPrincipal400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ReleaseIncidentPrincipal400JSONResponse) VisitReleaseIncidentPrincipalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseIncidentPrincipal401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ReleaseIncidentPrincipal401JSONResponse) VisitReleaseIncidentPrincipalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseIncidentPrincipal404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ReleaseIncidentPrincipal404JSONResponse) VisitReleaseIncidentPrincipalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseIncidentPrincipal409JSONResponse struct{ ConflictJSONResponse }
+
+func (response ReleaseIncidentPrincipal409JSONResponse) VisitReleaseIncidentPrincipalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseIncidentPrincipal429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response ReleaseIncidentPrincipal429JSONResponse) VisitReleaseIncidentPrincipalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseIncidentPrincipal500JSONResponse struct{ InternalJSONResponse }
+
+func (response ReleaseIncidentPrincipal500JSONResponse) VisitReleaseIncidentPrincipalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseIncidentPrincipal503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response ReleaseIncidentPrincipal503JSONResponse) VisitReleaseIncidentPrincipalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResumeIncidentRequestObject struct {
+	Incident IncidentID `json:"incident"`
+	Body     *ResumeIncidentJSONRequestBody
+}
+
+type ResumeIncidentResponseObject interface {
+	VisitResumeIncidentResponse(w http.ResponseWriter) error
+}
+
+type ResumeIncident200JSONResponse IncidentResumeResult
+
+func (response ResumeIncident200JSONResponse) VisitResumeIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResumeIncident400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ResumeIncident400JSONResponse) VisitResumeIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResumeIncident401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ResumeIncident401JSONResponse) VisitResumeIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResumeIncident404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ResumeIncident404JSONResponse) VisitResumeIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResumeIncident409JSONResponse struct{ ConflictJSONResponse }
+
+func (response ResumeIncident409JSONResponse) VisitResumeIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResumeIncident429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response ResumeIncident429JSONResponse) VisitResumeIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResumeIncident500JSONResponse struct{ InternalJSONResponse }
+
+func (response ResumeIncident500JSONResponse) VisitResumeIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResumeIncident503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response ResumeIncident503JSONResponse) VisitResumeIncidentResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -64519,6 +66480,7 @@ type DeleteEnvironmentRequestObject struct {
 	Org         OrgID         `json:"org"`
 	Project     ProjectID     `json:"project"`
 	Environment EnvironmentID `json:"environment"`
+	Params      DeleteEnvironmentParams
 }
 
 type DeleteEnvironmentResponseObject interface {
@@ -64531,6 +66493,20 @@ type DeleteEnvironment204Response struct {
 func (response DeleteEnvironment204Response) VisitDeleteEnvironmentResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
 	return nil
+}
+
+type DeleteEnvironment400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response DeleteEnvironment400JSONResponse) VisitDeleteEnvironmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type DeleteEnvironment401JSONResponse struct{ UnauthenticatedJSONResponse }
@@ -64828,6 +66804,131 @@ func (response RenameEnvironment500JSONResponse) VisitRenameEnvironmentResponse(
 type RenameEnvironment503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
 func (response RenameEnvironment503JSONResponse) VisitRenameEnvironmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveAccessRequestObject struct {
+	Org         OrgID         `json:"org"`
+	Project     ProjectID     `json:"project"`
+	Environment EnvironmentID `json:"environment"`
+	Params      ResolveAccessParams
+}
+
+type ResolveAccessResponseObject interface {
+	VisitResolveAccessResponse(w http.ResponseWriter) error
+}
+
+type ResolveAccess200JSONResponse AccessResolution
+
+func (response ResolveAccess200JSONResponse) VisitResolveAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveAccess400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ResolveAccess400JSONResponse) VisitResolveAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveAccess401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ResolveAccess401JSONResponse) VisitResolveAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveAccess403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ResolveAccess403JSONResponse) VisitResolveAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveAccess404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ResolveAccess404JSONResponse) VisitResolveAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveAccess429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response ResolveAccess429JSONResponse) VisitResolveAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveAccess500JSONResponse struct{ InternalJSONResponse }
+
+func (response ResolveAccess500JSONResponse) VisitResolveAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveAccess503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response ResolveAccess503JSONResponse) VisitResolveAccessResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -87532,10 +89633,17 @@ type StrictServerInterface interface {
 	OidcStart(ctx context.Context, request OidcStartRequestObject) (OidcStartResponseObject, error)
 	// FinishRemotePairing finishRemotePairing.
 	// (POST /api/v1/auth/pairing/finish)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	FinishRemotePairing(ctx context.Context, request FinishRemotePairingRequestObject) (FinishRemotePairingResponseObject, error)
 	// StartRemotePairing startRemotePairing.
 	// (POST /api/v1/auth/pairing/start)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	StartRemotePairing(ctx context.Context, request StartRemotePairingRequestObject) (StartRemotePairingResponseObject, error)
+	// RedeemRemotePairing redeemRemotePairing.
+	// (POST /api/v1/auth/pairing/v2/redeem)
+	RedeemRemotePairing(ctx context.Context, request RedeemRemotePairingRequestObject) (RedeemRemotePairingResponseObject, error)
 	// SetPassword Set or change the caller's password; reissues the session.
 	// (PUT /api/v1/auth/password)
 	SetPassword(ctx context.Context, request SetPasswordRequestObject) (SetPasswordResponseObject, error)
@@ -87623,6 +89731,27 @@ type StrictServerInterface interface {
 	// ShowWorkspaceHandoff Load the authoritative shape of a live workspace handoff.
 	// (GET /api/v1/auth/workspace/transactions/{state})
 	ShowWorkspaceHandoff(ctx context.Context, request ShowWorkspaceHandoffRequestObject) (ShowWorkspaceHandoffResponseObject, error)
+	// OpenIncident Open an incident on an account, org, project or adapter, or reopen the open one.
+	// (POST /api/v1/incidents)
+	OpenIncident(ctx context.Context, request OpenIncidentRequestObject) (OpenIncidentResponseObject, error)
+	// GetIncident One incident with its outcome counts.
+	// (GET /api/v1/incidents/{incident})
+	GetIncident(ctx context.Context, request GetIncidentRequestObject) (GetIncidentResponseObject, error)
+	// CloseIncident Close the incident, with its residual items named when any are open.
+	// (POST /api/v1/incidents/{incident}/close)
+	CloseIncident(ctx context.Context, request CloseIncidentRequestObject) (CloseIncidentResponseObject, error)
+	// ListIncidentItems The incident's ledger items, in id order.
+	// (GET /api/v1/incidents/{incident}/items)
+	ListIncidentItems(ctx context.Context, request ListIncidentItemsRequestObject) (ListIncidentItemsResponseObject, error)
+	// AttestIncidentItem State that an open item was resolved outside this system.
+	// (POST /api/v1/incidents/{incident}/items/{item}/attest)
+	AttestIncidentItem(ctx context.Context, request AttestIncidentItemRequestObject) (AttestIncidentItemResponseObject, error)
+	// ReleaseIncidentPrincipal Release one contained principal the incident holds.
+	// (POST /api/v1/incidents/{incident}/release)
+	ReleaseIncidentPrincipal(ctx context.Context, request ReleaseIncidentPrincipalRequestObject) (ReleaseIncidentPrincipalResponseObject, error)
+	// ResumeIncident Run the open items and report what the pass did.
+	// (POST /api/v1/incidents/{incident}/resume)
+	ResumeIncident(ctx context.Context, request ResumeIncidentRequestObject) (ResumeIncidentResponseObject, error)
 	// QueryInstanceAudit One bounded page of the instance audit trail.
 	// (GET /api/v1/instance/audit)
 	QueryInstanceAudit(ctx context.Context, request QueryInstanceAuditRequestObject) (QueryInstanceAuditResponseObject, error)
@@ -87929,10 +90058,10 @@ type StrictServerInterface interface {
 	// RenameOrg Rename an organisation.
 	// (PATCH /api/v1/orgs/{org})
 	RenameOrg(ctx context.Context, request RenameOrgRequestObject) (RenameOrgResponseObject, error)
-	// QueryOrgAudit One bounded page of the organization's audit trail.
+	// QueryOrgAudit One bounded page of the organisation's audit trail.
 	// (GET /api/v1/orgs/{org}/audit)
 	QueryOrgAudit(ctx context.Context, request QueryOrgAuditRequestObject) (QueryOrgAuditResponseObject, error)
-	// ExportOrgAudit Stream the organization's audit trail as JSONL.
+	// ExportOrgAudit Stream the organisation's audit trail as JSONL.
 	// (GET /api/v1/orgs/{org}/audit/export)
 	ExportOrgAudit(ctx context.Context, request ExportOrgAuditRequestObject) (ExportOrgAuditResponseObject, error)
 	// ListOrgEmailInvitations List the organisation's live pending email invitations.
@@ -88151,6 +90280,9 @@ type StrictServerInterface interface {
 	// RenameEnvironment Rename an environment.
 	// (PATCH /api/v1/orgs/{org}/projects/{project}/environments/{environment})
 	RenameEnvironment(ctx context.Context, request RenameEnvironmentRequestObject) (RenameEnvironmentResponseObject, error)
+	// ResolveAccess Answer who can use one permission in an environment.
+	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/access)
+	ResolveAccess(ctx context.Context, request ResolveAccessRequestObject) (ResolveAccessResponseObject, error)
 	// ListAccessRequests The environment's temporary-access requests.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/access-requests)
 	ListAccessRequests(ctx context.Context, request ListAccessRequestsRequestObject) (ListAccessRequestsResponseObject, error)
@@ -89709,6 +91841,37 @@ func (sh *strictHandler) StartRemotePairing(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// RedeemRemotePairing operation middleware
+func (sh *strictHandler) RedeemRemotePairing(w http.ResponseWriter, r *http.Request) {
+	var request RedeemRemotePairingRequestObject
+
+	var body RedeemRemotePairingJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RedeemRemotePairing(ctx, request.(RedeemRemotePairingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RedeemRemotePairing")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RedeemRemotePairingResponseObject); ok {
+		if err := validResponse.VisitRedeemRemotePairingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // SetPassword operation middleware
 func (sh *strictHandler) SetPassword(w http.ResponseWriter, r *http.Request) {
 	var request SetPasswordRequestObject
@@ -90566,6 +92729,219 @@ func (sh *strictHandler) ShowWorkspaceHandoff(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ShowWorkspaceHandoffResponseObject); ok {
 		if err := validResponse.VisitShowWorkspaceHandoffResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// OpenIncident operation middleware
+func (sh *strictHandler) OpenIncident(w http.ResponseWriter, r *http.Request) {
+	var request OpenIncidentRequestObject
+
+	var body OpenIncidentJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.OpenIncident(ctx, request.(OpenIncidentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "OpenIncident")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(OpenIncidentResponseObject); ok {
+		if err := validResponse.VisitOpenIncidentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetIncident operation middleware
+func (sh *strictHandler) GetIncident(w http.ResponseWriter, r *http.Request, incident IncidentID) {
+	var request GetIncidentRequestObject
+
+	request.Incident = incident
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetIncident(ctx, request.(GetIncidentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetIncident")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetIncidentResponseObject); ok {
+		if err := validResponse.VisitGetIncidentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CloseIncident operation middleware
+func (sh *strictHandler) CloseIncident(w http.ResponseWriter, r *http.Request, incident IncidentID) {
+	var request CloseIncidentRequestObject
+
+	request.Incident = incident
+
+	var body CloseIncidentJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CloseIncident(ctx, request.(CloseIncidentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CloseIncident")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CloseIncidentResponseObject); ok {
+		if err := validResponse.VisitCloseIncidentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListIncidentItems operation middleware
+func (sh *strictHandler) ListIncidentItems(w http.ResponseWriter, r *http.Request, incident IncidentID, params ListIncidentItemsParams) {
+	var request ListIncidentItemsRequestObject
+
+	request.Incident = incident
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListIncidentItems(ctx, request.(ListIncidentItemsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListIncidentItems")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListIncidentItemsResponseObject); ok {
+		if err := validResponse.VisitListIncidentItemsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AttestIncidentItem operation middleware
+func (sh *strictHandler) AttestIncidentItem(w http.ResponseWriter, r *http.Request, incident IncidentID, item IncidentItemID) {
+	var request AttestIncidentItemRequestObject
+
+	request.Incident = incident
+	request.Item = item
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AttestIncidentItem(ctx, request.(AttestIncidentItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AttestIncidentItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AttestIncidentItemResponseObject); ok {
+		if err := validResponse.VisitAttestIncidentItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReleaseIncidentPrincipal operation middleware
+func (sh *strictHandler) ReleaseIncidentPrincipal(w http.ResponseWriter, r *http.Request, incident IncidentID) {
+	var request ReleaseIncidentPrincipalRequestObject
+
+	request.Incident = incident
+
+	var body ReleaseIncidentPrincipalJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReleaseIncidentPrincipal(ctx, request.(ReleaseIncidentPrincipalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReleaseIncidentPrincipal")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReleaseIncidentPrincipalResponseObject); ok {
+		if err := validResponse.VisitReleaseIncidentPrincipalResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ResumeIncident operation middleware
+func (sh *strictHandler) ResumeIncident(w http.ResponseWriter, r *http.Request, incident IncidentID) {
+	var request ResumeIncidentRequestObject
+
+	request.Incident = incident
+
+	var body ResumeIncidentJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ResumeIncident(ctx, request.(ResumeIncidentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ResumeIncident")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ResumeIncidentResponseObject); ok {
+		if err := validResponse.VisitResumeIncidentResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -95539,12 +97915,13 @@ func (sh *strictHandler) ReorderEnvironments(w http.ResponseWriter, r *http.Requ
 }
 
 // DeleteEnvironment operation middleware
-func (sh *strictHandler) DeleteEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+func (sh *strictHandler) DeleteEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params DeleteEnvironmentParams) {
 	var request DeleteEnvironmentRequestObject
 
 	request.Org = org
 	request.Project = project
 	request.Environment = environment
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.DeleteEnvironment(ctx, request.(DeleteEnvironmentRequestObject))
@@ -95622,6 +97999,35 @@ func (sh *strictHandler) RenameEnvironment(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RenameEnvironmentResponseObject); ok {
 		if err := validResponse.VisitRenameEnvironmentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ResolveAccess operation middleware
+func (sh *strictHandler) ResolveAccess(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params ResolveAccessParams) {
+	var request ResolveAccessRequestObject
+
+	request.Org = org
+	request.Project = project
+	request.Environment = environment
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ResolveAccess(ctx, request.(ResolveAccessRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ResolveAccess")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ResolveAccessResponseObject); ok {
+		if err := validResponse.VisitResolveAccessResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

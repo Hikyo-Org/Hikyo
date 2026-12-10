@@ -24,8 +24,16 @@ import (
 // --only-env or --except-env, keys --only-folder/--only-key or
 // --except-folder/--except-key; one axis takes only-items or except-items,
 // never both. An environment or key id belongs to one project: qualify it as
-// PROJECT:ID when the rule names several. A folder applies to every project
-// of the rule unless qualified the same way.
+// PROJECT:ID when the rule names several. --only-env-name/--except-env-name
+// select environments by name in every project of the rule, including ones
+// created or renamed to that name later (#1447, API revision 22). A folder
+// applies to every project of the rule unless qualified the same way.
+//
+// --all-projects makes the rule cover every project of the org, including
+// projects created later (#1446). The CLI first lists the org's projects and
+// sends them with project_mode all; the server refuses the rule if that list
+// is stale. Such a rule selects environments by name only and narrows keys
+// by unqualified folders only.
 
 // ruleAxisFlags collects one axis's only- and except-items.
 type ruleAxisFlags struct{ only, except stringList }
@@ -43,16 +51,20 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 	var format, principal, capability string
+	var allProjects bool
 	var projects stringList
-	var envs, folders, keys ruleAxisFlags
+	var envs, envNames, folders, keys ruleAxisFlags
 	st, flags, err := parseCommon("access rule "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.StringVar(&format, "o", "table", "output format: table or json")
 		if sub == "add" {
 			fs.StringVar(&principal, "principal", "", "the person or machine principal receiving the rule")
 			fs.StringVar(&capability, "capability", "", "the capability the rule carries")
 			fs.Var(&projects, "in-project", "repeatable: a project the rule covers (default: the resolved project)")
+			fs.BoolVar(&allProjects, "all-projects", false, "cover every project of the org, including projects created later")
 			fs.Var(&envs.only, "only-env", "repeatable: cover only this environment ([PROJECT:]ENV)")
 			fs.Var(&envs.except, "except-env", "repeatable: cover every environment except this one ([PROJECT:]ENV)")
+			fs.Var(&envNames.only, "only-env-name", "repeatable: cover only environments with this name, in every project of the rule")
+			fs.Var(&envNames.except, "except-env-name", "repeatable: cover every environment except those with this name, in every project of the rule")
 			fs.Var(&folders.only, "only-folder", "repeatable: cover only keys in this folder ([PROJECT:]PATH)")
 			fs.Var(&folders.except, "except-folder", "repeatable: cover every key except this folder and its subfolders ([PROJECT:]PATH)")
 			fs.Var(&keys.only, "only-key", "repeatable: cover only this key ([PROJECT:]KEY)")
@@ -77,11 +89,21 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 	if sub == "add" {
 		switch {
 		case principal == "" || capability == "":
-			return failf(ExitUsage, "usage: hikyo access rule add --principal <id> --capability <atom> [--in-project P]... [--only-env|--except-env E]... [--only-folder|--except-folder F]... [--only-key|--except-key K]...")
-		case len(envs.only) > 0 && len(envs.except) > 0:
-			return failf(ExitUsage, "hikyo access rule add: --only-env and --except-env are two readings of one axis; choose one")
+			return failf(ExitUsage, "usage: hikyo access rule add --principal <id> --capability <atom> [--in-project P... | --all-projects] [--only-env|--except-env E]... [--only-folder|--except-folder F]... [--only-key|--except-key K]...")
+		case len(envs.only)+len(envNames.only) > 0 && len(envs.except)+len(envNames.except) > 0:
+			return failf(ExitUsage, "hikyo access rule add: --only-env/--only-env-name and --except-env/--except-env-name are two readings of one axis; choose one")
 		case (len(folders.only) > 0 || len(keys.only) > 0) && (len(folders.except) > 0 || len(keys.except) > 0):
 			return failf(ExitUsage, "hikyo access rule add: --only-folder/--only-key and --except-folder/--except-key are two readings of one axis; choose one")
+		case len(envs.only)+len(envs.except) > 0 && len(envNames.only)+len(envNames.except) > 0:
+			return failf(ExitUsage, "hikyo access rule add: select environments by id (--only-env/--except-env) or by name (--only-env-name/--except-env-name), not both")
+		case allProjects && len(projects) > 0:
+			return failf(ExitUsage, "hikyo access rule add: --all-projects and --in-project are two readings of the project axis; choose one")
+		case allProjects && len(envs.only)+len(envs.except) > 0:
+			return failf(ExitUsage, "hikyo access rule add: a rule over all projects selects environments by name; use --only-env-name/--except-env-name")
+		case allProjects && len(keys.only)+len(keys.except) > 0:
+			return failf(ExitUsage, "hikyo access rule add: a rule over all projects narrows keys by folder only; a key belongs to one project")
+		case allProjects && slices.ContainsFunc(append(slices.Clone(folders.only), folders.except...), func(v string) bool { return strings.HasPrefix(v, "prj_") && strings.Contains(v, ":") }):
+			return failf(ExitUsage, "hikyo access rule add: a rule over all projects applies its folders in every project; drop the PROJECT: qualifier")
 		}
 	}
 
@@ -96,7 +118,7 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 	base := api.PathPrefix + "/orgs/" + url.PathEscape(org)
 
 	var body apigen.CreateRuleRequest
-	if sub == "add" {
+	if sub == "add" && !allProjects {
 		if len(projects) == 0 {
 			project, err := resolved.Require(DimProject)
 			if err != nil {
@@ -112,6 +134,33 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 	client, artifact, _, err := authenticatedResolvedTarget(st, ios, flags, resolved)
 	if err != nil {
 		return err
+	}
+	if sub == "add" && allProjects {
+		if body, err = allProjectsRuleRequest(ctx, client, base, principal, capability, folders); err != nil {
+			return err
+		}
+	}
+	// Without --only-env/--except-env the rule is sent by name (an empty list
+	// for every environment), so the server can tell it from an old client
+	// that cannot show hidden exceptions (#1447).
+	if sub == "add" && len(envs.only)+len(envs.except) == 0 {
+		meta, err := client.Meta(ctx)
+		if err != nil {
+			return err
+		}
+		named := len(envNames.only)+len(envNames.except) > 0
+		if named && meta.ApiRevision < envNamesRevision {
+			// An all-projects rule takes no id flags, so it is not offered them.
+			fallback := "use --only-env/--except-env"
+			if allProjects {
+				fallback = "create one rule per project with --in-project and --only-env/--except-env"
+			}
+			return failf(ExitRefused, "this instance is running %s (API revision %d) and does not select environments by name, which needs revision %d. Upgrade the server, or %s.",
+				meta.ServerVersion, meta.ApiRevision, envNamesRevision, fallback)
+		}
+		if meta.ApiRevision >= envNamesRevision {
+			withEnvNames(&body, envNames)
+		}
 	}
 
 	switch sub {
@@ -134,7 +183,7 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 		var rule apigen.Rule
 		attempt := func() error { return client.Do(ctx, http.MethodPost, base+"/rules", body, &rule) }
 		projectBase := base + "/projects/" + url.PathEscape(body.Where.Projects[0])
-		if err := withWideningCeremony(ctx, client, st, ios, artifact, projectBase, attempt); err != nil {
+		if err := withWideningCeremony(ctx, client, st, ios, artifact, projectBase, disclosure{authorized: true}, attempt); err != nil {
 			return err
 		}
 		return Render(ios.Stdout, f, ruleTable(apigen.RuleList{Items: []apigen.Rule{rule}, Count: 1}))
@@ -147,8 +196,9 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 // reach. The server refuses such a widening once per environment without a
 // live reauthentication window, naming it; the ceremony opens the window
 // there and the write runs again. Every other outcome returns as it is.
+// d names the write for the ceremony's prompt and refusals.
 func withWideningCeremony(ctx context.Context, client *Client, st *State, ios IO, artifact AuthArtifact,
-	projectBase string, attempt func() error) error {
+	projectBase string, d disclosure, attempt func() error) error {
 	err := attempt()
 	var session *SessionArtifact
 	tried := map[string]bool{}
@@ -165,7 +215,7 @@ func withWideningCeremony(ctx context.Context, client *Client, st *State, ios IO
 			}
 			session = &s
 		}
-		if cerr := ensureRevealWindow(ctx, client, st, ios, session, projectBase, env, disclosure{authorized: true}, err); cerr != nil {
+		if cerr := ensureRevealWindow(ctx, client, st, ios, session, projectBase, env, d, err); cerr != nil {
 			return cerr
 		}
 		err = attempt()
@@ -189,6 +239,20 @@ func wideningEnv(err error) string {
 		return ""
 	}
 	return env
+}
+
+// envNamesRevision is the API revision that selects environments by name.
+const envNamesRevision = 22
+
+// withEnvNames selects a create body's environments by rule-wide names.
+func withEnvNames(body *apigen.CreateRuleRequest, names ruleAxisFlags) {
+	mode, items := names.mode()
+	body.Where.Environments.Mode = mode
+	list := make([]apigen.EntityName, 0, len(items))
+	for _, v := range items {
+		list = append(list, apigen.EntityName(v))
+	}
+	body.Where.Environments.Names = &list
 }
 
 // ruleRequest builds the create body from the flags, binding every item to
@@ -244,6 +308,30 @@ func ruleRequest(principal, capability string, projects []string, envs, folders,
 	return apigen.CreateRuleRequest{Principal: principal, Capability: apigen.RuleCapability(capability), Where: where}, nil
 }
 
+// allProjectsRuleRequest lists the org's current projects and builds an
+// all-projects create over exactly them, the folders repeated under each
+// (owner decision R2): the server refuses it if the list is stale by then.
+func allProjectsRuleRequest(ctx context.Context, client *Client, base, principal, capability string, folders ruleAxisFlags) (apigen.CreateRuleRequest, error) {
+	var list apigen.ProjectList
+	if err := client.Do(ctx, http.MethodGet, base+"/projects", nil, &list); err != nil {
+		return apigen.CreateRuleRequest{}, err
+	}
+	if len(list.Items) == 0 {
+		return apigen.CreateRuleRequest{}, failf(ExitUsage, "hikyo access rule add: the organisation has no project; create one before a rule over all projects")
+	}
+	projects := make([]string, 0, len(list.Items))
+	for _, p := range list.Items {
+		projects = append(projects, p.Id)
+	}
+	body, err := ruleRequest(principal, capability, projects, ruleAxisFlags{}, folders, ruleAxisFlags{})
+	if err != nil {
+		return apigen.CreateRuleRequest{}, err
+	}
+	mode := apigen.RuleProjectModeAll
+	body.Where.ProjectMode = &mode
+	return body, nil
+}
+
 // ruleItemProject resolves an environment or key item to its project: a
 // PROJECT:ID qualifier, or the rule's only project.
 func ruleItemProject(v string, projects []string, flagName string) (string, string, error) {
@@ -265,7 +353,10 @@ func ruleTable(list apigen.RuleList) Table {
 	rows := make([][]string, 0, len(list.Items))
 	for _, r := range list.Items {
 		w := r.Where
-		multi := len(w.Projects) > 1
+		// An all-projects rule reads back expanded over the org's current
+		// projects with its folders repeated under each; it shows once.
+		all := w.ProjectMode != nil && *w.ProjectMode == apigen.RuleProjectModeAll
+		multi := len(w.Projects) > 1 && !all
 		qualify := func(project, v string) string {
 			if multi {
 				return project + ":" + v
@@ -273,15 +364,28 @@ func ruleTable(list apigen.RuleList) Table {
 			return v
 		}
 		projects := strings.Join(w.Projects, ", ")
-		if r.OtherProjects {
+		if all {
+			projects = "all projects (now " + projects + ")"
+		}
+		if r.OtherProjects && !all {
 			projects += " (and other projects)"
 		}
 		envItems := make([]string, 0, len(w.Environments.Items))
 		for _, it := range w.Environments.Items {
 			envItems = append(envItems, qualify(it.Project, it.Environment))
 		}
+		if w.Environments.Names != nil {
+			// Names are the rule's selector (revision 22); ids are what they match now.
+			envItems = envItems[:0]
+			for _, name := range *w.Environments.Names {
+				envItems = append(envItems, "name:"+string(name))
+			}
+		}
 		keyItems := make([]string, 0, len(w.Keys.Items))
 		for _, it := range w.Keys.Items {
+			if all && len(w.Projects) > 0 && it.Project != w.Projects[0] {
+				continue
+			}
 			switch {
 			case it.Folder != nil && *it.Folder == "":
 				keyItems = append(keyItems, qualify(it.Project, "folder:(root)"))
@@ -291,9 +395,13 @@ func ruleTable(list apigen.RuleList) Table {
 				keyItems = append(keyItems, qualify(it.Project, "key:"+*it.Key))
 			}
 		}
+		envText := ruleAxisText(w.Environments.Mode, envItems)
+		if r.Fault != nil {
+			envText = "disabled: " + *r.Fault
+		}
 		rows = append(rows, []string{
 			r.Id, idWithName(r.PrincipalId, r.PrincipalName), string(r.Capability), projects,
-			ruleAxisText(w.Environments.Mode, envItems), ruleAxisText(w.Keys.Mode, keyItems),
+			envText, ruleAxisText(w.Keys.Mode, keyItems),
 		})
 	}
 	return Table{Columns: ruleColumns, Rows: rows, JSON: list}

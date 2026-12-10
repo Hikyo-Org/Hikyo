@@ -31,7 +31,6 @@ import (
 // package.
 type (
 	RemotePairingInvite                = authn.RemotePairingInvite
-	RemotePairingExchange              = authn.RemotePairingExchange
 	RemotePairedConnection             = authn.RemotePairedConnection
 	ServiceAccount                     = authn.ServiceAccount
 	MachineCredential                  = authn.MachineCredential

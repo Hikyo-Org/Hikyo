@@ -31,9 +31,9 @@ export function AccessGlossary() {
         <Terms
           terms={[
             ['Member', 'member', 'A person or machine (service account) in this organisation.'],
-            ['Machine', 'machine', 'A service account: its credential carries the identity. Machines keep their grants and are managed on Machine access; rules are for people.'],
+            ['Machine', 'machine', 'A service account: its credential carries the identity. Machines can also be bound by rules, which are managed on Machine access. A machine rule covers every key of its environments.'],
             ['Grant', 'grant', 'One permission on a whole organisation, project or environment, every key included.'],
-            ['Rule', 'rule', 'A set of permissions for one person, and where they apply. A person can have several rules; rules and grants add up.'],
+            ['Rule', 'rule', 'A set of permissions for one person or machine, and where they apply. A member can have several rules; rules and grants add up.'],
             ['Permission', 'permission', 'One thing a member may do, like See or Reveal. Listed below. Each is ticked on its own.'],
             ['Preset', 'preset', 'A shortcut that ticks a common set of permissions: Viewer, Editor, Publisher, Admin. Only the ticked permissions are saved; the preset name is shown when a rule matches one exactly.'],
           ]}
@@ -80,7 +80,7 @@ export function AccessGlossary() {
               </>,
             ],
             ['All, except…', 'all-except', 'Everything at this step, including things added later, minus what you tap.'],
-            ['Only…', 'only', 'Just what you tap. Things added later are not included.'],
+            ['Only…', 'only', 'Just what you tap; a project added later is not included. Environments are picked by name, so one created or renamed later to a picked name is included too, and a picked folder takes in keys added to it.'],
             ['Except', 'except', <>Leaves something out of <strong>this rule only</strong>. If another rule or grant of the member covers it, they still have it. It is not a ban.</>],
             ['Folder pick', 'folder-pick', 'A rule that names a folder covers whatever keys are in it right now: new keys join, keys moved out leave. Leaving a folder out also leaves out the folders inside it; picking only a folder picks just that folder.'],
             ['Single-key pick', 'single-key-pick', 'A rule that names one key follows that key by its id: it keeps covering it after a rename or a move to another folder.'],

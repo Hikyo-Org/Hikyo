@@ -29,6 +29,8 @@ elif [[ "$1" == test ]]; then
     shift
   done
   [[ "$#" -gt 0 ]] || exit 92
+  # The assigned set must be on disk before the first invocation starts.
+  [[ -s "$RUNNER_TEMP/hikyo-race-timings/assigned.json" ]] || exit 97
   printf '%s\n' "$*" >>"$RACE_TEST_EXECUTED"
   printf 'call\n' >>"$RACE_TEST_CALLS"
   package=${!#}
@@ -141,11 +143,16 @@ for scope in mixed app-only service-only filtered-only peers-only; do
     fi
     # Timings preserve target elapsed and process wall time on green and red.
     timing_dir="$RUNNER_TEMP/hikyo-race-timings"
-    [[ $(find "$timing_dir" -name '*.wall.json' | wc -l) -eq $(wc -l <"$RACE_TEST_CALLS") ]]
+    [[ $(find "$timing_dir" -name '*.wall.json' | wc -l) -eq $(wc -l <"$RACE_TEST_CALLS") ]] || exit 1
     jq -se 'all(.[]; .Test == "TestFixture" and .Elapsed == 1.25)' \
-      < <(jq -c 'select(.Test)' "$timing_dir"/*.json) >/dev/null
+      < <(jq -c 'select(.Test)' "$timing_dir"/invocation.*.json) >/dev/null
     jq -se 'all(.[]; (.WallSeconds | type) == "number" and (.ExitCode | type) == "number")' \
       "$timing_dir"/*.wall.json >/dev/null
+    # assigned.json lists exactly the shard's lines, and each has a wall record.
+    jq -Rsc 'split("\n") | map(select(length > 0) | split("\t") | {Package: .[0], Filter: (.[1] // "")})' "$work/shard" |
+      cmp - "$timing_dir/assigned.json"
+    jq -e --slurpfile walls <(jq -c '{Package, Filter}' "$timing_dir"/*.wall.json) \
+      'all(.[]; . as $entry | $walls | index($entry) != null)' "$timing_dir/assigned.json" >/dev/null
     grep -q 'fixture output' "$work/log"
     grep -q 'fixture compiler diagnostic' "$work/log"
     # Pool entries run concurrently in any order; app and service follow.
@@ -189,6 +196,6 @@ for invalid in empty duplicate isolation unknown option whitespace blank missing
     echo "race fixture: invalid $invalid inventory accepted" >&2
     exit 1
   fi
-  [[ ! -s "$RACE_TEST_EXECUTED" ]]
+  [[ ! -s "$RACE_TEST_EXECUTED" ]] || exit 1
 done
 echo 'race fixture: exact shard coverage, one-per-entry pool, sequential app/service ordering, unchanged flags, failure propagation and inventory refusals passed'

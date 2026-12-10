@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -64,19 +65,87 @@ func TestRaceSeedWorkflowTrustAndBounds(t *testing.T) {
 		return w["jobs"].(map[string]any)["seed"].(map[string]any)["steps"].([]any)[i].(map[string]any)
 	}
 	job := func(w map[string]any) map[string]any { return w["jobs"].(map[string]any)["seed"].(map[string]any) }
+	headroomJob := func(w map[string]any) map[string]any { return w["jobs"].(map[string]any)["headroom"].(map[string]any) }
+	// The headroom job's one script step (index 2): the race, feedback and module lanes together.
+	laneEnv := func(w map[string]any, i int) map[string]any {
+		return headroomJob(w)["steps"].([]any)[i].(map[string]any)["env"].(map[string]any)
+	}
 	for name, mutation := range map[string]func(map[string]any){
+		"top-level env": func(w map[string]any) { w["env"] = map[string]any{"GOFLAGS": "-race=false"} },
+		"top-level defaults": func(w map[string]any) {
+			w["defaults"] = map[string]any{"run": map[string]any{"shell": "sh"}}
+		},
 		"PR trigger":       func(w map[string]any) { w["on"].(map[string]any)["pull_request"] = nil },
 		"push trigger":     func(w map[string]any) { w["on"].(map[string]any)["push"] = nil },
 		"missing schedule": func(w map[string]any) { delete(w["on"].(map[string]any), "schedule") },
 		"write token":      func(w map[string]any) { w["permissions"] = map[string]any{"contents": "write"} },
 		"job write token":  func(w map[string]any) { job(w)["permissions"] = map[string]any{"actions": "write"} },
 		"cancelling group": func(w map[string]any) { w["concurrency"].(map[string]any)["cancel-in-progress"] = true },
-		"shared group":     func(w map[string]any) { w["concurrency"].(map[string]any)["group"] = "ci-${{ github.ref }}" },
+		"own group":        func(w map[string]any) { w["concurrency"].(map[string]any)["group"] = "ci-race-cache-main" },
+		"ref group":        func(w map[string]any) { w["concurrency"].(map[string]any)["group"] = "ci-${{ github.ref }}" },
 		"untrusted ref":    func(w map[string]any) { job(w)["if"] = "true" },
 		"any ref":          func(w map[string]any) { job(w)["if"] = "github.event_name == 'schedule'" },
 		"unbounded job":    func(w map[string]any) { job(w)["timeout-minutes"] = 360 },
 		"job env redirects cache": func(w map[string]any) {
 			job(w)["env"] = map[string]any{"GOCACHE": "${{ github.workspace }}/.ci-cache/go-race"}
+		},
+		"no prune after the save": func(w map[string]any) { delete(w["jobs"].(map[string]any), "prune") },
+		"prune widened": func(w map[string]any) {
+			w["jobs"].(map[string]any)["prune"].(map[string]any)["permissions"].(map[string]any)["contents"] = "write"
+		},
+		"prune without needs": func(w map[string]any) { delete(w["jobs"].(map[string]any)["prune"].(map[string]any), "needs") },
+		"prune of another workflow": func(w map[string]any) {
+			w["jobs"].(map[string]any)["prune"].(map[string]any)["uses"] = "./.github/workflows/ci.yml"
+		},
+		"prune runs on a cancelled seed": func(w map[string]any) {
+			w["jobs"].(map[string]any)["prune"].(map[string]any)["if"] = "${{ always() }}"
+		},
+		"seed job holds the token": func(w map[string]any) { job(w)["permissions"] = map[string]any{"actions": "write"} },
+		"seed job holds the token with contents": func(w map[string]any) {
+			job(w)["permissions"] = map[string]any{"contents": "read", "actions": "write"}
+		},
+		"seed does not wait for headroom": func(w map[string]any) { delete(job(w), "needs") },
+		"no headroom job":                 func(w map[string]any) { delete(w["jobs"].(map[string]any), "headroom") },
+		"headroom runs repository code": func(w map[string]any) {
+			h := headroomJob(w)
+			h["steps"] = append(h["steps"].([]any), map[string]any{"run": "go test -race ./..."})
+		},
+		"headroom fails the run":   func(w map[string]any) { delete(headroomJob(w), "continue-on-error") },
+		"headroom from any ref":    func(w map[string]any) { delete(headroomJob(w), "if") },
+		"headroom without a token": func(w map[string]any) { headroomJob(w)["permissions"] = map[string]any{"contents": "read"} },
+		"headroom token widened": func(w map[string]any) {
+			headroomJob(w)["permissions"] = map[string]any{"contents": "write", "actions": "write"}
+		},
+		"headroom skips the module save on a race hit": func(w map[string]any) {
+			laneEnv(w, 2)["HEADROOM_SKIP_KEY"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum') }}"
+		},
+		"module headroom is a second call": func(w map[string]any) {
+			h := headroomJob(w)
+			env := laneEnv(w, 2)
+			env["HEADROOM_PREFIXES"] = strings.TrimSuffix(env["HEADROOM_PREFIXES"].(string), " go-mod-v2-${{ runner.os }}-")
+			h["steps"] = append(h["steps"].([]any), map[string]any{"name": "Make room in the Actions cache for the module cache", "env": map[string]any{
+				"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}", "HEADROOM_PREFIXES": "go-mod-v2-${{ runner.os }}-"}, "run": "./scripts/ci/cache-prune.sh"})
+		},
+		"module lane dropped from the headroom": func(w map[string]any) {
+			env := laneEnv(w, 2)
+			env["HEADROOM_PREFIXES"] = strings.TrimSuffix(env["HEADROOM_PREFIXES"].(string), " go-mod-v2-${{ runner.os }}-")
+		},
+		"race lane names the runner image": func(w map[string]any) {
+			laneEnv(w, 2)["HEADROOM_PREFIXES"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}- go-feedback-v1-${{ runner.os }}-${{ runner.arch }}-"
+		},
+		"feedback lane names the runner image": func(w map[string]any) {
+			laneEnv(w, 2)["HEADROOM_PREFIXES"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}- go-feedback-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-"
+		},
+		"headroom without its lane": func(w map[string]any) {
+			laneEnv(w, 2)["HEADROOM_PREFIXES"] = ""
+		},
+		"headroom reads the PR head": func(w map[string]any) {
+			steps := headroomJob(w)["steps"].([]any)
+			steps[len(steps)-1].(map[string]any)["env"].(map[string]any)["GH_REPO"] = "${{ github.event.pull_request.head.repo.full_name }}"
+		},
+		"headroom dropped from the steps": func(w map[string]any) {
+			h := headroomJob(w)
+			h["steps"] = h["steps"].([]any)[:2]
 		},
 		"second job": func(w map[string]any) {
 			w["jobs"].(map[string]any)["extra"] = map[string]any{"runs-on": "ubuntu-latest"}
@@ -141,6 +210,19 @@ func TestRaceSeedWorkflowTrustAndBounds(t *testing.T) {
 			seedStep(w, 6)["with"].(map[string]any)["path"] = "~/go/pkg/mod"
 		},
 		"save fail open": func(w map[string]any) { seedStep(w, 6)["continue-on-error"] = true },
+		"module save loses the main guard": func(w map[string]any) {
+			seedStep(w, 8)["if"] = "success() && steps.go-module-cache.outputs.cache-hit != 'true'"
+		},
+		"module save on a hit": func(w map[string]any) {
+			seedStep(w, 8)["if"] = strings.Replace(seedStep(w, 8)["if"].(string), " && steps.go-module-cache.outputs.cache-hit != 'true'", "", 1)
+		},
+		"module save fail open":  func(w map[string]any) { seedStep(w, 8)["continue-on-error"] = true },
+		"module save wrong path": func(w map[string]any) { seedStep(w, 8)["with"].(map[string]any)["path"] = "~/go/pkg/mod" },
+		"module save wrong key": func(w map[string]any) {
+			seedStep(w, 8)["with"].(map[string]any)["key"] = "${{ steps.race-seed.outputs.cache-primary-key }}"
+		},
+		"module populate is a private copy": func(w map[string]any) { seedStep(w, 7)["run"] = "go mod download\n" },
+		"module restore unnamed":            func(w map[string]any) { delete(seedStep(w, 2), "id") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			var changed map[string]any
@@ -155,33 +237,94 @@ func TestRaceSeedWorkflowTrustAndBounds(t *testing.T) {
 	}
 }
 
-func requireRaceSeed(workflow map[string]any) error {
+// reuseSeedSpec names what differs between the trusted-main build cache seeds;
+// requireReuseSeed holds the trust rules they share.
+type reuseSeedSpec struct {
+	label, group, bootstrap, lookupID, key, restoreKeys, compile string
+	// generationID and generation, when set, pin a step between the ABI and
+	// the lookup whose output rotates the key.
+	generationID, generation string
+	// generationSeed is the seed job's version of that step: the generation the headroom job published, and its own
+	// only when that output is empty (never a failure or a skip).
+	generationSeed string
+	maxTimeout     int
+	// headroomName names the script step of the headroom job for this seed's own lane.
+	headroomName string
+	// moduleWriter pins the daily trusted-main save of the shared module cache
+	// after the build-cache save, so an evicted go-mod-v2 refills within a day.
+	moduleWriter bool
+}
+
+var raceSeedSpec = reuseSeedSpec{
+	label:       "race seed",
+	group:       "ci-cache-seed-writers",
+	bootstrap:   "${{ runner.temp }}/race-bootstrap",
+	lookupID:    "race-seed",
+	key:         sharedRaceReuseKey,
+	restoreKeys: sharedRaceReuseRestoreKeys,
+	compile:     "cache=\"$HOME/.cache/go-build\"\ntest ! -e \"$cache\"\ntest \"$(go env GOCACHE)\" = \"$cache\"\ngo list -deps -test -export -race ./... >/dev/null\ndu -sh \"$cache\"\n",
+	maxTimeout:  30,
+
+	moduleWriter: true,
+	headroomName: "Make room in the Actions cache for the race seed and the module cache",
+}
+
+const moduleWriterPopulate = "./scripts/ci/populate-go-module-cache.sh"
+
+func requireRaceSeed(workflow map[string]any) error { return requireReuseSeed(workflow, raceSeedSpec) }
+
+func requireReuseSeed(workflow map[string]any, spec reuseSeedSpec) error {
+	// No top-level env or defaults: either would change what the seed compiles
+	// without touching the reviewed steps.
+	top := make([]string, 0, len(workflow))
+	for key := range workflow {
+		top = append(top, key)
+	}
+	sort.Strings(top)
+	if !reflect.DeepEqual(top, []string{"concurrency", "jobs", "name", "on", "permissions"}) {
+		return fmt.Errorf("%s must set only name, triggers, permissions, concurrency and jobs (got %v)", spec.label, top)
+	}
 	triggers, ok := workflow["on"].(map[string]any)
 	if !ok || len(triggers) != 2 {
-		return fmt.Errorf("race seed must run only daily or manually")
+		return fmt.Errorf("%s must run only daily or manually", spec.label)
 	}
 	if _, ok := triggers["workflow_dispatch"]; !ok {
-		return fmt.Errorf("missing manual race seed")
+		return fmt.Errorf("missing manual %s", spec.label)
 	}
 	if _, ok := triggers["schedule"]; !ok {
-		return fmt.Errorf("missing daily race seed")
+		return fmt.Errorf("missing daily %s", spec.label)
 	}
 	if !reflect.DeepEqual(workflow["permissions"], map[string]any{"contents": "read"}) {
-		return fmt.Errorf("race seed must be read-only")
+		return fmt.Errorf("%s must be read-only", spec.label)
 	}
-	if !reflect.DeepEqual(workflow["concurrency"], map[string]any{"group": "ci-race-cache-main", "cancel-in-progress": false}) {
-		return fmt.Errorf("race seed runs must queue behind each other, never cancel a publisher")
+	if !reflect.DeepEqual(workflow["concurrency"], map[string]any{"group": spec.group, "cancel-in-progress": false}) {
+		return fmt.Errorf("%s runs must queue behind each other, never cancel a publisher", spec.label)
 	}
 	jobs, ok := workflow["jobs"].(map[string]any)
-	if !ok || len(jobs) != 1 {
-		return fmt.Errorf("race seed must have exactly one job")
+	if !ok || len(jobs) != 3 {
+		return fmt.Errorf("%s must have exactly its headroom job, its seed job and its prune job", spec.label)
+	}
+	// The prune is the shared ci-cache-prune.yml run as a called workflow right after the save, so a
+	// rotation never coexists with its predecessor for longer than a job takes to start. Its token is
+	// actions: write and nothing else, in a job of its own; the seed job holds none.
+	if !reflect.DeepEqual(jobs["prune"], map[string]any{
+		"needs":       "seed",
+		"if":          "${{ !cancelled() && needs.seed.result != 'skipped' }}",
+		"permissions": map[string]any{"actions": "write"},
+		"uses":        "./.github/workflows/ci-cache-prune.yml",
+	}) {
+		return fmt.Errorf("%s must prune right after its save through the shared prune workflow, with actions: write only", spec.label)
 	}
 	job, ok := jobs["seed"].(map[string]any)
 	if !ok {
-		return fmt.Errorf("race seed job is missing")
+		return fmt.Errorf("%s job is missing", spec.label)
+	}
+	headroom, _ := jobs["headroom"].(map[string]any)
+	if err := requireReuseHeadroom(headroom, job, spec); err != nil {
+		return err
 	}
 	if job["if"] != "(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'" {
-		return fmt.Errorf("only trusted main may populate the race seed")
+		return fmt.Errorf("only trusted main may populate the %s", spec.label)
 	}
 	// No job-level env, permissions, container, or defaults: the cache location
 	// and token authority stay the runner defaults the steps assert.
@@ -189,15 +332,23 @@ func requireRaceSeed(workflow map[string]any) error {
 	for key := range job {
 		keys = append(keys, key)
 	}
-	if len(keys) != 4 || job["runs-on"] != "ubuntu-latest" || job["steps"] == nil {
-		return fmt.Errorf("race seed job must set only its guard, runner, timeout, and steps (got %v)", keys)
+	if len(keys) != 5 || job["needs"] != "headroom" || job["runs-on"] != "ubuntu-latest" || job["steps"] == nil {
+		return fmt.Errorf("%s job must set only its guard, headroom dependency, runner, timeout, and steps (got %v)", spec.label, keys)
 	}
-	if timeout, ok := job["timeout-minutes"].(int); !ok || timeout < 1 || timeout > 30 {
-		return fmt.Errorf("race seed needs an explicit bounded timeout")
+	if timeout, ok := job["timeout-minutes"].(int); !ok || timeout < 1 || timeout > spec.maxTimeout {
+		return fmt.Errorf("%s needs an explicit bounded timeout", spec.label)
+	}
+	next := 4
+	if spec.generation != "" {
+		next = 5
 	}
 	steps, ok := job["steps"].([]any)
-	if !ok || len(steps) != 7 {
-		return fmt.Errorf("unexpected race seed preparation or publication")
+	want := next + 3
+	if spec.moduleWriter {
+		want += 2
+	}
+	if !ok || len(steps) != want {
+		return fmt.Errorf("unexpected %s preparation or publication", spec.label)
 	}
 	step := func(i int) map[string]any {
 		s, _ := steps[i].(map[string]any)
@@ -206,48 +357,132 @@ func requireRaceSeed(workflow map[string]any) error {
 	checkout := step(0)
 	if uses, _ := checkout["uses"].(string); !strings.HasPrefix(uses, "actions/checkout@") ||
 		!reflect.DeepEqual(checkout["with"], map[string]any{"ref": "${{ github.sha }}", "persist-credentials": false}) {
-		return fmt.Errorf("race seed must use the immutable main SHA without credentials")
+		return fmt.Errorf("%s must use the immutable main SHA without credentials", spec.label)
 	}
 	setup := step(1)
 	if uses, _ := setup["uses"].(string); !strings.HasPrefix(uses, "actions/setup-go@") ||
-		!reflect.DeepEqual(setup["env"], map[string]any{"GOCACHE": "${{ runner.temp }}/race-bootstrap"}) {
+		!reflect.DeepEqual(setup["env"], map[string]any{"GOCACHE": spec.bootstrap}) {
 		return fmt.Errorf("setup diagnostics must use a separate temporary bootstrap cache")
 	}
 	if !reflect.DeepEqual(setup["with"], map[string]any{"go-version-file": "go.mod", "cache": false}) {
-		return fmt.Errorf("race seed must select pinned Go without implicit caches")
+		return fmt.Errorf("%s must select pinned Go without implicit caches", spec.label)
 	}
 	modules := step(2)
+	if spec.moduleWriter && modules["id"] != "go-module-cache" {
+		return fmt.Errorf("%s must name its module restore so it can save a miss", spec.label)
+	}
 	if modules["uses"] != reuseRestoreAction || !reflect.DeepEqual(modules["with"], map[string]any{
-		"path":         "~/go/pkg/mod",
+		"path":         moduleDownloadReusePath,
 		"key":          "go-mod-v2-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}",
 		"restore-keys": "go-mod-v2-${{ runner.os }}-",
 	}) {
-		return fmt.Errorf("race seed must read the shared module cache with the standard reader")
+		return fmt.Errorf("%s must read the shared module cache with the standard reader", spec.label)
 	}
 	abi := step(3)
 	if abi["id"] != "runner-cache-abi" || abi["run"] != "./scripts/ci/export-runner-cache-abi.sh" {
-		return fmt.Errorf("race seed must select the runner cache ABI")
+		return fmt.Errorf("%s must select the runner cache ABI", spec.label)
 	}
-	lookup := step(4)
-	if lookup["id"] != "race-seed" || lookup["uses"] != reuseRestoreAction || lookup["if"] != nil || lookup["continue-on-error"] != nil ||
+	if spec.generation != "" {
+		generation := step(4)
+		if len(generation) != 4 || generation["name"] == nil || generation["id"] != spec.generationID || generation["run"] != spec.generationSeed ||
+			!reflect.DeepEqual(generation["env"], map[string]any{"HEADROOM_GENERATION": "${{ needs.headroom.outputs.generation }}"}) {
+			return fmt.Errorf("%s must rotate its key with exactly the reviewed generation step", spec.label)
+		}
+	}
+	lookup := step(next)
+	if lookup["id"] != spec.lookupID || lookup["uses"] != reuseRestoreAction || lookup["if"] != nil || lookup["continue-on-error"] != nil ||
 		!reflect.DeepEqual(lookup["with"], map[string]any{
 			"path":         "~/.cache/go-build",
-			"key":          sharedRaceReuseKey,
-			"restore-keys": sharedRaceReuseRestoreKeys,
+			"key":          spec.key,
+			"restore-keys": spec.restoreKeys,
 			"lookup-only":  true,
 		}) {
-		return fmt.Errorf("race seed lookup must use the shared key and never restore historical entries")
+		return fmt.Errorf("%s lookup must use the shared key and never restore historical entries", spec.label)
 	}
-	compile := step(5)
-	wantCompile := "cache=\"$HOME/.cache/go-build\"\ntest ! -e \"$cache\"\ntest \"$(go env GOCACHE)\" = \"$cache\"\ngo list -deps -test -export -race ./... >/dev/null\ndu -sh \"$cache\"\n"
-	if compile["run"] != wantCompile || compile["if"] != "steps.race-seed.outputs.cache-hit != 'true'" || compile["continue-on-error"] != nil || compile["env"] != nil {
-		return fmt.Errorf("fresh race seed must compile every race dependency without executing tests")
+	miss := "steps." + spec.lookupID + ".outputs.cache-hit != 'true'"
+	compile := step(next + 1)
+	if compile["run"] != spec.compile || compile["if"] != miss || compile["continue-on-error"] != nil || compile["env"] != nil {
+		return fmt.Errorf("fresh %s must run exactly its reviewed compile into an empty default cache", spec.label)
 	}
-	save := step(6)
+	save := step(next + 2)
 	if save["uses"] != reuseSaveAction || save["continue-on-error"] != nil ||
-		save["if"] != "success() && steps.race-seed.outputs.cache-hit != 'true' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'" ||
-		!reflect.DeepEqual(save["with"], map[string]any{"path": "~/.cache/go-build", "key": "${{ steps.race-seed.outputs.cache-primary-key }}"}) {
+		save["if"] != "success() && "+miss+" && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'" ||
+		!reflect.DeepEqual(save["with"], map[string]any{"path": "~/.cache/go-build", "key": "${{ steps." + spec.lookupID + ".outputs.cache-primary-key }}"}) {
 		return fmt.Errorf("only a successful main seed may publish, once per exact key")
+	}
+	if spec.moduleWriter {
+		moduleMiss := "steps.go-module-cache.outputs.cache-hit != 'true'"
+		populate := step(next + 3)
+		if populate["run"] != moduleWriterPopulate || populate["if"] != moduleMiss || populate["continue-on-error"] != nil || populate["env"] != nil {
+			return fmt.Errorf("%s must fully populate a missed module cache before saving it", spec.label)
+		}
+		moduleSave := step(next + 4)
+		if moduleSave["uses"] != reuseSaveAction || moduleSave["continue-on-error"] != nil ||
+			moduleSave["if"] != "success() && "+moduleMiss+" && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'" ||
+			!reflect.DeepEqual(moduleSave["with"], map[string]any{"path": moduleDownloadReusePath, "key": "${{ steps.go-module-cache.outputs.cache-primary-key }}"}) {
+			return fmt.Errorf("only a successful main seed may publish the module cache, once per exact key")
+		}
+	}
+	return nil
+}
+
+// requireReuseHeadroom pins the job that frees room before a seed's saves. It holds actions: write, so it is
+// a job of its own that runs no repository dependency and no Go code (only the checked-out script of the
+// immutable commit); the seed job, which compiles repository code, keeps the read-only workflow token. It
+// is best effort (continue-on-error) so the seed never waits on its success, and an exact hit of the seed's
+// key (the save will be skipped) makes it delete nothing.
+func requireReuseHeadroom(job, seed map[string]any, spec reuseSeedSpec) error {
+	seedSteps, _ := seed["steps"].([]any)
+	need := 4
+	if spec.generation != "" {
+		need = 5
+	}
+	if len(seedSteps) < need {
+		return fmt.Errorf("%s seed steps are missing", spec.label)
+	}
+	script := func(name, prefix, key string) map[string]any {
+		env := map[string]any{"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}", "HEADROOM_PREFIXES": prefix}
+		if key != "" {
+			env["HEADROOM_SKIP_KEY"] = key
+		}
+		return map[string]any{"name": name, "env": env, "run": "./scripts/ci/cache-prune.sh"}
+	}
+	steps := []any{
+		seedSteps[0], // the same immutable, credential-free checkout as the seed
+		seedSteps[3], // the same runner ABI selection, whose output names the lanes
+	}
+	if spec.generation != "" {
+		// The headroom job computes the generation; the seed reads it from this job's output.
+		generation, _ := seedSteps[4].(map[string]any)
+		steps = append(steps, map[string]any{"name": generation["name"], "id": spec.generationID, "run": spec.generation})
+	}
+	// The daily go-feedback-v1 save lands between the headroom job and the seed's save (the model's
+	// 12:58), so its room is reserved with the seed's own.
+	// The lanes carry no runner image or ABI: the selector's lane key drops the image, so a prefix that named
+	// one would find no entry after an image bump and size the save as nothing. The skip key is the exact key.
+	lane := strings.Replace(strings.TrimSpace(spec.restoreKeys), "${{ steps.runner-cache-abi.outputs.value }}-", "", 1)
+	feedbackLane := "go-feedback-v1-${{ runner.os }}-${{ runner.arch }}-"
+	prefixes, key := lane+" "+feedbackLane, spec.key
+	if spec.moduleWriter {
+		// One call sums every save of the run (two calls would each judge their own against the room the other still
+		// needs). No skip key: an exact key hit says nothing about the module save, whose cache version (it includes
+		// the path) the headroom job cannot compute, so the save is sized every day (ci.md, "Module cache").
+		prefixes, key = prefixes+" go-mod-v2-${{ runner.os }}-", ""
+	}
+	steps = append(steps, script(spec.headroomName, prefixes, key))
+	want := map[string]any{
+		"if":                "(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'",
+		"runs-on":           "ubuntu-latest",
+		"timeout-minutes":   10,
+		"continue-on-error": true,
+		"permissions":       map[string]any{"contents": "read", "actions": "write"},
+		"steps":             steps,
+	}
+	if spec.generation != "" {
+		want["outputs"] = map[string]any{"generation": "${{ steps." + spec.generationID + ".outputs.value }}"}
+	}
+	if !reflect.DeepEqual(job, want) {
+		return fmt.Errorf("%s headroom job differs from the reviewed one (main only, actions: write here and nowhere else, checkout, ABI, the script, no repository code): %v", spec.label, job)
 	}
 	return nil
 }
@@ -373,10 +608,25 @@ func TestRaceReuseReaderRejectsPerShardKeysAndWriters(t *testing.T) {
 // it reports. Run the real compile guard with the workflow's environment scopes
 // to prove the bootstrap cache never occupies the directory the seed will save.
 func TestRaceSeedGuardRequiresFreshDefaultDirectory(t *testing.T) {
-	workflow, _ := readWorkflowFile(t, "ci-race-cache.yml")
+	// The lint seed guards before its disk script, which creates the directory.
+	for file, guardEnd := range map[string]string{"ci-race-cache.yml": "go list -deps", "ci-lint-cache.yml": "./scripts/ci/prepare-go-cache-disk.sh"} {
+		t.Run(file, func(t *testing.T) { testSeedGuardRequiresFreshDefaultDirectory(t, file, guardEnd) })
+	}
+}
+
+func testSeedGuardRequiresFreshDefaultDirectory(t *testing.T, file, guardEnd string) {
+	workflow, _ := readWorkflowFile(t, file)
 	steps := workflowJobSteps(t, workflow, "seed")
-	compile := steps[5].(map[string]any)["run"].(string)
-	prefix, _, found := strings.Cut(compile, "go list -deps")
+	// The compile step is the one run step holding the guard's end marker.
+	var prefix string
+	found := false
+	for _, raw := range steps {
+		if run, ok := raw.(map[string]any)["run"].(string); ok {
+			if before, _, ok := strings.Cut(run, guardEnd); ok {
+				prefix, found = before, true
+			}
+		}
+	}
 	if !found {
 		t.Fatal("actual compile guard missing")
 	}

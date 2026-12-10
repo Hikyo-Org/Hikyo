@@ -1,5 +1,9 @@
 # Scoped incident containment and credential recovery (ADR, accepted 2026-11-12)
 
+> **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("installation" to instance); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
+
+> **Declared amendment (2026-11-23, [#1471](https://github.com/Hikyo-Org/Hikyo/issues/1471), owner decision B; operative when the slice 4 pull request ([#1549](https://github.com/Hikyo-Org/Hikyo/issues/1549)) wires the incident owner functions into the running server; slice 3 adds them, undispatched):** scheduled rotations become an account-scope ledger object kind. A contained account's live rotations are listed by authority principal and halted with the dedicated halt word `incident_contained`, independently of the `account.contain` item. Org scope inherits through the accounts it selects, including one contained before the incident opened (owner answer of 2026-12-03), project and adapter scopes select no account and list no rotation, and release never resumes a halt. The normative text is the [amendment below](#amendment-scheduled-rotations-are-an-account-scope-object-kind-1471). Independent Standards and Spec review ran in rounds on the implementation pull request, which records each round and its repairs; cross-provider review did not run and is not CLEAN. Maintainer security review and the human merge gate remain required. Historical text below is preserved.
+
 > **Status: accepted by the owner on 2026-11-12 as recommended, options O1 to O8 as listed in the [Decision record](#decision-record). Operative per scope only when the implementation pull requests merge.**
 > Accepting this ADR selects the options. It adds no command, capability or schema today,
 > and it authorizes no implementation, release or production change. The amendments it
@@ -62,7 +66,7 @@ These come from locked ADRs and the issue. Every option below respects them.
 - Hikyo does not claim to recall delivered plaintext, caches or live consumers, and does
   not claim an upstream revocation it did not observe.
 - Host or database compromise is contained outside Hikyo (isolation) and recovered on a
-  clean installation. An in-product state in a datastore the attacker can write is not
+  clean instance. An in-product state in a datastore the attacker can write is not
   containment evidence ([threat-model ADR](./threat-model.md)).
 
 ## Vocabulary
@@ -123,8 +127,10 @@ and the ledger (O5). Only the account needs a state.
   opened by an org-scope holder for the owning org; a project owner without it acts through
   the individual owners, as today. Reset's other refusals do not all carry over:
   containment sets no password, so an account with a linked identity is containable over the
-  network, and its release waits on an attested outcome for the identity (O4). A target with
-  grants in several orgs or none needs instance scope, as for reset. Every fan-out item needs its
+  network, and its release waits on an attested outcome for the identity (O4). A target whose
+  footprint is several orgs or none needs instance scope, as for reset. Session revocation on an
+  account incident re-applies that test to the account's current footprint, as containment does,
+  and is blocked for a caller who does not pass it. Every fan-out item needs its
   existing owner's capability (`manage-identities`, `manage-adapters`, `manage-members`,
   `scim-provision`, instance-config, and so on). An item the caller is not authorized for
   is recorded `blocked: needs another operator` and is never performed on the caller's
@@ -258,7 +264,7 @@ not yet verified. Detail by credential class, with the owner and evidence per ro
 | **Organisation** | The accounts selected from the enumerated footprint (each as above); org SCIM binding credentials revoked | Everything in the account row, per account; provisioners; consumers. Remote credentials and invitations are instance-scoped, so they appear only under Instance | Each item under its owner's capability |
 | **Project** | Selected service-account credentials and federation bindings revoked; machine-reveal opt-in off; project developer delegations revoked; adapter targets paused | Adapter and provider upstream secrets; leases; project DEK rotation and re-encryption; consumers | Org-scope `credential-reset` opens the incident; project owners' capabilities for the items |
 | **Adapter** (or dynamic provider) | Targets paused, credential jobs retired; local credential cleared only after the replace-before-clear checks | Upstream PAT revocation (attested); remote name scrub; leases to a verified terminal state; existing database sessions | `manage-adapters` / dynamic-provider owner |
-| **Instance** | Nothing automatic in product. Fan-out across every org under one ledger; selected remote credentials and invitations revoked by instance-scope holders | The external fence; host-local resets; root, master and DEK rotation order; recovery on a clean installation | Instance-scope holders and the host operator |
+| **Instance** | Nothing automatic in product. Fan-out across every org under one ledger; selected remote credentials and invitations revoked by instance-scope holders | The external fence; host-local resets; root, master and DEK rotation order; recovery on a clean instance | Instance-scope holders and the host operator |
 
 Irreversible by design: session and delegation revocation, machine, SCIM, remote and
 adapter credential revocation, and local credential clearing. Reversible: the `contained`
@@ -309,6 +315,11 @@ Replacement stays with the existing owners, and the ledger orders and records it
   transaction begins after the commit sees the principal contained. A request already
   authorized before it may have delivered plaintext, and the ledger lists that as
   `out_of_scope` rather than implying it was fenced.
+- **Open-time permission clarification (2026-12-03):** a source permission the opener loses
+  after that source was read does not change the rows Open writes. Of the opener's
+  permissions, the transaction that writes the ledger checks only the authority to open
+  again. Resume checks incident authority again, and each owner must check its own
+  capability before acting. This records the existing rule; no decision changed.
 - A multi-principal batch locks principals in sorted order and checks the last-manager
   census once, after all locks are held.
 - A ledger resume is idempotent per item. A crash between an owner commit and the ledger
@@ -340,6 +351,23 @@ Replacement stays with the existing owners, and the ledger orders and records it
 - Effective authority needs both states active. Privacy release does not lift
   containment, and containment release does not lift a privacy restriction. Privacy
   erasure of a contained account wins; the ledger keeps pseudonymous references only.
+- An org incident selects a member only while its privacy is active. A member restricted
+  after the listing is left as privacy holds it: the `account.contain` and `rotation.halt`
+  owners write nothing to it, and a resume confirms only what is already in place (an
+  account already contained, a rotation already halted with the incident reason) and a
+  rotation with no row left in the instance, so a crash that lost the ledger update still
+  ends `done`. A rotation records its halt reason, not the incident that halted it, so one
+  an earlier incident halted is confirmed too. Short of the `blocked` answers below, any
+  other `account.contain` or `rotation.halt` item of such a member answers not found and
+  stays open as `unknown`. It cannot be attested, so while it stays open the incident can
+  close only with residuals. The member's developer delegations follow their own owner, which
+  does not check the restriction: a privacy restriction already revokes them, so their items
+  end `done` when that owner authorizes the caller.
+- A restricted member keeps the authority gates of `account.contain`. One that holds an
+  instance capability, or whose footprint spans several orgs while an org-level operator
+  resumes, answers `blocked` rather than not found, whether or not it is already contained
+  (owner decision of 2026-12-03). The footprint is every org with a grant, an access grant
+  (expired or not), a rule or a SCIM user for the member.
 - One census. A contained or restricted principal is not a `manage-members` holder, so
   containing one manager reduces the count the other safeguard sees, and the second
   refusal is correct.
@@ -361,7 +389,9 @@ incident until the operator closes it, and closing with open items requires an e
 ## Declared amendments
 
 Per the [oss-mechanics ADR](./oss-mechanics.md), each is recorded as a declared-amendment
-banner on the amended ADR, operative when the implementation pull request merges.
+banner on the amended ADR, operative when the implementation pull request merges. The
+scheduled-rotation amendment below is operative when slice 4 (#1549) wires the incident owner
+functions into the running server; slice 3 adds them, undispatched.
 
 - [human-auth](./human-auth.md): a contained account cannot sign in, which is a
   narrower form of the privacy restriction already accepted. The "local accounts can never
@@ -383,11 +413,255 @@ banner on the amended ADR, operative when the implementation pull request merges
   and [remote-instance-pairing](./remote-instance-pairing.md): no change to their owners;
   they gain a correlated invocation from the ledger.
 
+## Amendment: scheduled rotations are an account-scope object kind (#1471)
+
+Declared amendment, owner decision of 2026-11-23 (option B), operative when the slice 4
+pull request (#1549) wires the incident owner functions into the running server; slice 3
+adds them, undispatched. [Credential rotation](../handoff/148-credential-rotation.md)
+records an authority principal on each rotation. Containing that principal does not change
+the rotation itself: an active one stays scheduled until the executor next checks that
+principal (before a run starts, before it publishes, or before it extends a delivered
+credential) and halts it, and a paused one stays paused. So a principal released before
+that check would find the rotation still running, and a paused rotation could be resumed
+after the release, with nothing on the rotation to show the incident.
+
+- `rotation` is an account-scope ledger object kind, owned by the `rotation.halt` owner
+  function. The ledger lists the live (not disabled) rotations whose authority principal is
+  a selected account, and halts each one. An active or a paused rotation is halted, or
+  stays open while a restore holds it. A blocked item (the caller
+  lacks the capability) needs an operator who holds it, and an unconfirmed one needs a
+  successful resume; neither can be attested. An item whose placement org no longer resolves
+  follows the deleted-org rule below, so for a caller without instance-scope
+  `credential-reset` it is blocked, not unconfirmed.
+- **Deleted placement org** (owner decision B of the #1538 review, 2026-12-06). An item
+  whose placement org no longer resolves cannot be authorized at that org. A caller holding
+  instance-scope `credential-reset` settles it under the instance operation, authorized
+  before anything at the org, and records no denial: the item is confirmed when the object
+  is gone from the whole instance, and stays unconfirmed (not found) when the object is held
+  elsewhere. Any other caller sees the item blocked. The rule is the same for rotations and
+  for the tenant owners (machine credentials, email invitations, SCIM credentials, leases and
+  adapter targets) when the org is gone before the owner runs. For machine credentials, email
+  invitations and SCIM credentials it also holds when the org is deleted between the owner's
+  first read and its confirming re-read; the incident's own checks record no denial then, but
+  an owner service's revoke that reaches the deleted org still records its own refusal.
+  The rule reaches only items of an incident that can still be opened, in practice an
+  instance-scope account incident. An org-owned incident whose org was deleted cannot be
+  opened by anyone, an instance holder included: `incidentByID` authorizes at the incident's
+  stored org, so the caller gets not found. Such an incident stays open (#1714).
+- Scope matrix. Account scope lists the account's rotations. Org scope inherits through the
+  accounts it selects: each selected member's rotations are listed within the same lookup
+  budget, whether or not the member was already contained when the incident opened (owner
+  answer of 2026-12-03; the contained account itself is not listed again), and a member the budget cannot reach is an open `enumeration_truncated` row (past the
+  source's item cap, or once the budget cannot pay for checking the members left, one such row
+  at the org covers them). That row can be neither
+  attested nor resumed past, and opening again lists with the same budget and order, so the
+  operator pauses or deletes the unreached members' rotations through their own owners and
+  closes the incident with residuals. Project
+  and adapter scopes select no account (see the scope matrix above), so they list no rotation
+  of their own. An account incident bounded to one org lists that org's rotations; a rotation
+  in an org the account no longer belongs to has lost its recorded authority and halts by
+  effect at its next gate.
+- A rotation already halted under another reason (`authority_lost`, `retries_exhausted`) is listed
+  and confirmed as it stands; its reason and generation are not rewritten. A restricted
+  member's rotation is the exception (below).
+- Halting uses the dedicated word `incident_contained`. The halt reason enum is open
+  (`x-extensible-enum`), so the word is an additive growth that the API freeze permits.
+  Reusing `authority_lost` would have made an incident halt indistinguishable from the
+  executor's own authority check, which this ADR does not want. The halt bumps the rotation
+  generation, which stops a run that has not yet published (on PostgreSQL a halt inside the
+  publish transaction aborts that publish). A run already past its publish is not undone: an
+  in-flight revoke finishes under the executor's own fence and the credential already
+  delivered keeps its expiry, with one exception. Before it extends a delivered credential
+  the executor checks the rotation and its authority, and then calls the provider. A halt
+  that lands between that check and the extend call does not stop the call, so one extension
+  of 24 hours can still go through. After that the halted rotation is not extended again.
+- The halt does not depend on the `account.contain` item. Items are independent owners that
+  each read their own state (Concurrency and fencing), so the rotation halt may run before,
+  after or without the containment. The owner refuses an incident that is not an account or
+  org incident, and a rotation whose authority is not an account the incident selects.
+  An org member restricted by privacy after the incident listed it is no longer selected:
+  the owner writes nothing to it and confirms the item only when the rotation is already
+  halted with the incident reason, by this incident or an earlier one (the rotation records
+  the reason, not the incident; owner decision of 2026-12-03), or has no row left in the
+  instance, and answers not found otherwise.
+- Release never resumes a halted rotation (O4). An operator resumes it through the
+  rotation's own owner, as for any halt.
+- Authority is the authority of the incident: `credential-reset` at the incident's org, or at
+  instance scope for an incident no single org owns. For an account incident that is the
+  account-scope containment authority. For an org incident it is not: the halt does not ask
+  for authority over the whole account. An org incident halts its own org's rotations of a
+  selected member who also belongs to other orgs or holds an instance capability, even when
+  its operator may not contain that member. That person's rotations in another org are
+  never touched. This departs from O2 for org incidents; see the owner decisions.
+- Audit: the halt event joins the incident through the incident id as its correlation id,
+  like every other owner event.
+
+### Operator surface (slice 4)
+
+- An owner that refuses a pending item records the closed reason `owner_failed` on the row, so
+  `pending/owner_failed` (refused) differs from `pending/` (not yet run). An unknown or blocked
+  item keeps the reason it has. Resume still runs a refused item again and a later confirmation
+  writes `done` with no reason. The reason vocabulary already held the word, so there is no
+  migration.
+- A rotation item's state is read from the live rotation when the page is built and is never
+  stored, so it cannot go stale. A rotation the caller cannot read shows no state, and one that
+  no longer exists shows `gone`.
+- The API adds six operations (revision 22): open, show, list items, resume, attest and close.
+  Each dispatches between the org and instance incident operations inside the service, like
+  credential reset, so the routes are human-session only and carry no single contract operation.
+  The CLI verb is `hikyo incident` and the web surface is Incidents at `/orgs/:org/incidents`.
+- Probe class: the routes carry `x-hikyo-class: unauthenticated` with
+  `x-hikyo-artifacts: [human-session]`, the credential-reset precedent. Only part of the surface is
+  dynamic. Opening an org, project or adapter incident names its `org` in the body, and every
+  `{incident}` route authorizes on the organisation stored on the incident, so those paths could
+  be classed like any tenant route. What no path or body field names is the authority for an
+  account incident (credential-reset at the account's single org, or at the instance when its
+  footprint spans several orgs or none) and for an instance incident, which has no org at all;
+  only the service can resolve those from the target. One class per route cannot differ by
+  request, so all six routes carry the dynamic class. It is a declaration that authority is
+  dynamic, not that the routes are open: every route needs a human session that passed
+  multi-factor sign-in, and each service call authorizes inside its own transaction. Because the harness does not reach them, `TestIncidentWireRefusalsAreUniformAcrossTenants`
+  is their probe: an operator of another org and a caller with no capability get a byte-identical
+  `404` for a foreign incident and a nonexistent one on get, items, resume, attest, close and open,
+  and the ledger does not move. `TestIncidentAuthorizationRefusals` covers the same at the service,
+  including the item views.
+- Resume is the one operation here that acts on the incident's objects, so it needs a fresh
+  account-security proof of its own, bound to that call and checked in its first write
+  transaction: the operator's TOTP code, or the password for an account with no confirmed factor
+  (the account-security reauth `proof` field, declared as `x-hikyo-reauth` on the operation). A
+  one-time code is spent by that call, so it cannot open a second resume; a password is not
+  spent and is checked fresh on each call. The CLI lists the open items and stops unless `--yes`
+  confirms them; the web asks the same in a dialog that lists them. The request also carries
+  `items_digest`, the SHA-256 of the sorted ids of the open items the operator listed and
+  confirmed. In the transaction that spends the proof the server reads every open item id and
+  compares the digest; when another operator has reopened, added or settled items since, the set
+  differs (even at the same size) and the call is a `409` that spends no proof. A matching call
+  runs exactly the ids it checked, never an item added after, and an item settled meanwhile is
+  skipped. A set the CLI cannot list in full (over 40 pages) is refused before the call. Open only enumerates and performs nothing. A
+  caller who cannot see the incident gets the uniform not-found before any proof is verified.
+- Limitation: an account with neither a password nor a confirmed factor (for example one that
+  only signs in through a linked identity) has no pre-existing credential to prove with and
+  cannot resume (`ErrNoProofCredential`, a `400`). The browser-approval reauthentication of #1539
+  is a closed set of operations and does not include resume. Owner decision: the refusal stays,
+  with no proof-less path. A federated-only responder cannot resume and must hand the incident
+  to another responder who has a password or a confirmed authenticator; federated step-up is
+  tracked in #1590. The refusal carries the `400` detail `no_proof_credential`, which the web
+  dialog words as such.
+- The incident and item views carry `refused`, the count (and per-item flag) of pending items
+  whose owner refused, apart from pending items that have not run.
+- `attestable` on an item is the server's own verdict (open item, open incident, a kind Hikyo
+  cannot observe, not the caller's own containment), so a surface offers Attest only where the
+  server would accept it.
+
+### Slice 5: release and restore (O4 A)
+
+- Release is `Incidents.ReleasePrincipal(incident, principal)`, a separate audited act
+  (`incident.principal_released`, correlated to the incident) and never part of closing. It
+  names the incident that contained the principal; a principal another incident (or none)
+  contained, an unknown principal and the incident's own account all answer not found.
+- It needs the O4 A evidence: for an account with a local password, a credential
+  establishment during the containment episode (an establishment stamps the authority it consumes; a
+  sweep, whether containment's or a newer reset's, consumes without stamping, so it never
+  counts); and every linked identity of the target attested in the containing incident.
+  An account with neither a password nor a linked identity is refused, because nothing then records a replaced way to sign in. An unmet condition is a conflict
+  (`ErrReleaseNotReady`) and the principal stays contained.
+- The ways back for a contained account are the operator reset (refused for a linked
+  account, so a linked one needs the host-local reset) and the break-glass reset. Each mints an
+  authority row after containment. Recovery-code consumption and a federated claim are not
+  reachable for a contained account: their lookups are containment-gated and refuse before
+  anything is spent or minted (tests: `TestIncidentContainedAccountRefusesRecoveryCodeEstablishment`,
+  `TestIncidentContainedAccountRefusesFederatedClaim`). Containment retires outstanding
+  authorities and establishment refuses one minted before it, and password and factor writes of a
+  signed-in session need a session a contained account cannot hold. An establishment stamps
+  the id of the incident that holds the principal contained,
+  `credential_authorities.established_in_incident`, on the authority it consumes (migration
+  00106). The establishment transaction reads the principal's
+  containing incident itself, so the stamp is decided by database state under the same
+  serialization as containment and release compares incident ids; no clock, whether of the node
+  that minted, consumed or contained, is read. A password established before containment carries
+  no stamp however far ahead its node's clock ran, and one stamped for another incident does not
+  count. A sweep consumes without stamping, so neither containment's sweep nor a newer reset's
+  ever reads as an establishment. Only a credential authority's consumption by a password
+  establishment stamps it; a federated claim does not. The migration backfills nothing: an
+  authority consumed earlier has no stamp, so release fails closed for a password account
+  contained across the upgrade until it establishes a credential again (owner decision, #1039).
+  (The existing recovery lookup's refusal of an authority minted before containment still
+  compares the authority's `created_at` with `contained_at`; it only refuses, so a skewed clock
+  can at worst refuse an establishment, never admit a release.)
+  Release also binds the containing incident in the same UPDATE that clears the state.
+  Evidence belongs to one containment episode: containment clears the establishment stamps of
+  the account in its own transaction (a re-containment inside the same incident otherwise
+  would let the first episode's establishment release the second), and release also waits for
+  the incident's own `account.contain` item to be terminal, so a later resume cannot contain
+  the account again.
+- Closing is refused (a conflict) while the incident still holds a contained principal, with
+  or without residuals: release runs through the incident's ledger and nothing else, so a
+  close would leave the account contained with no way back (attestation needs an open
+  incident, and no other incident or host-local path lifts it). The operator releases first,
+  then closes; a release on an already closed incident answers with its own conflict, not a
+  request to attest.
+- Release lifts containment, so it needs the same fresh account-security proof as Resume
+  (O2): the incident is authorized first (a caller who cannot see it gets not found, never a
+  request for a proof), a session actor must present a valid proof (`ErrReauthProofRequired`
+  when none, `no_proof_credential` for an account with no proof credential), the evidence
+  is consumed in the release write transaction so a refused release spends no code, and
+  only a host-local actor, which has no session, is exempt.
+- Release is authorized as containment was: the same target classification applies, so a
+  target in several orgs needs instance scope and an instance-capability target is refused. The
+  linked-identity condition reads the target's own identities and needs an attested item for each
+  in the containing incident; an org incident lists every member's identities for that purpose.
+  An org incident that cuts a member's identities records one truncation row keyed to that
+  member: unattested it holds that member's release only. Attesting it lists each
+  identity the member holds at that moment and the ledger does not list as its own open
+  `unknown` item, and never attests one: every identity needs its own explicit attestation.
+  Coverage is database state, never a comparison of clocks. An identity linked after the
+  listing has no item and holds the release; the refused release lists it as an open item
+  (in a transaction of its own, after the refusal, and only while the incident still holds
+  the principal and the caller may still release it), and an operator attests it before the
+  next attempt. Each item listed this way records an `incident.item_outcome` event
+  (outcome unknown) naming the acting principal, in the listing's own transaction. A member with an identity and no password is released once its identities are
+  attested. Release is also refused while another open incident recorded the principal as
+  contained (its ledger item reads done though the state belongs to the first incident); the
+  refusal names that incident to a caller who can read it, and gives a generic reason to one who
+  cannot, and closing it lets the release proceed.
+- Release revives and regrants nothing. The store setter advances the session generation
+  again and retires pending proofs, and a revoked delegation stays revoked.
+- A restore lists the contained principals among the unreconciled (`Status.Contained`, shown
+  by `hikyo restore status`). Reconciling a principal re-asserts its grants and never lifts
+  containment: the two acts stay apart. A restore from an archive that predates a
+  containment shows no containment, so the operator re-opens the incident for that account.
+- Handover on close: when the closing incident holds a contained principal that another
+  open incident also recorded as done, Close hands the principal to the open incident with
+  the lowest id in the same write transaction, instead of refusing, so two incidents that
+  recorded the same account can both close. The handover moves only the record of which
+  incident holds the state: it never lifts containment, writes an `incident.principal_contained`
+  event correlated to the receiving incident, and a conflict rolls it back. Every refusal of
+  Close rolls the transaction back, so a refused close commits nothing: open items without
+  residuals and a stale version are checked before the handover, and a held principal nobody
+  else holds is found after it, which undoes the handovers already made. The receiving incident's claim may come from an earlier containment episode, so the
+  handover resets its evidence in the same transaction: its `account.contain` item for the
+  principal reopens (resume re-confirms it, idempotently) and its attested identity items and
+  cut row for that account become `unknown`, so the operator attests them again. A password
+  establishment stays stamped with the incident that held the principal when it completed, so
+  the receiver needs a new reset and establishment while it holds the principal. Close still refuses
+  when no other open incident holds the principal.
+- The operator surface is `POST /api/v1/incidents/{incident}/release`
+  (`releaseIncidentPrincipal`, body `{principal, proof}`, `x-hikyo-min-revision: 22`, `204`),
+  `hikyo incident release <incident> <principal> [--yes]` and the web Incidents release action.
+  Authorization of the incident comes before the proof, and the proof before the principal:
+  an unknown incident answers `404` with no proof, and with a valid proof an unknown account
+  and an account the incident did not contain answer the same `404`, so no caller learns which
+  principals exist without a proof. A wrong proof is `401`, a
+  missing proof is the proof refusal, an account with no proof credential is `400` with detail
+  `no_proof_credential`, and a release condition not met is `409`. Each proof is spent once.
+  The CLI is unauthenticated (like resume) and needs a human session, and prompts for the proof
+  only after `--yes`.
+
 ## Not decided here
 
 - Alert-driven or automatic containment. F3 ([#1038](https://github.com/Hikyo-Org/Hikyo/issues/1038))
   owns detection and escalation and must not add a global trigger without a new decision.
-- Scheduled rotation and overlap ([#148](https://github.com/Hikyo-Org/Hikyo/issues/148)).
+- Scheduled rotation and overlap ([#148](https://github.com/Hikyo-Org/Hikyo/issues/148)), except where the amendment above overlaps: the halt of a contained account's rotations.
 - Independent evidence retention and export completeness
   ([#1035](https://github.com/Hikyo-Org/Hikyo/issues/1035),
   [#1036](https://github.com/Hikyo-Org/Hikyo/issues/1036),
@@ -429,6 +703,7 @@ The owner accepted every recommendation on 2026-11-12 ("as recommended").
 | O6 upstream reach | A: local outcomes plus attestation, with replace-before-clear |
 | O7 instance scope | A: no in-product lockdown |
 | O8 personal values | A: pause the personal-values deletion clock |
+| #1471 rotations | B: account-scope object kind, halt word `incident_contained` (declared amendment, 2026-11-23) |
 
 The elaborations under O2 and O3 (containing a linked-identity account over the network,
 an org-scope holder opening a project or adapter incident, the credential-retention
@@ -442,9 +717,53 @@ delegation failure tests, adversarial remint during containment, restart and con
 tests, an interface exercise on desktop, mobile and CLI, and an isolated recovery rehearsal)
 remain to be delivered by the implementation.
 
+## Owner decisions
+
+- **Self-containment stays refused.** The owner functions refuse containing the operator's
+  own account. This keeps the lockout guard of O3. An override would need its own decision.
+- **An org incident that lists the operator hands off.** Such an incident yields a contain
+  item for the operator that the operator's own run always refuses. That account item stays
+  open, so the incident cannot close clean while it is, whatever state the operator's
+  rotations are in. Another authorized responder must handle that item for a clean close;
+  nothing requires a rotation to be resumed. The operator hands the incident to another
+  responder.
+- **An org incident halts its org's own rotation; the same person's rotation in another org
+  is not touched** (2026-12-03). The owner was told that this departs from O2 and accepted
+  it. The amendment above states the authority.
+- **An org incident lists the rotations of members contained earlier** (2026-12-03),
+  following option B of 2026-11-23. The contained account is not listed again.
+- **An object outside the item stays live.** An owner whose item names an object outside
+  the incident, or one placed elsewhere than the item says (another project, environment
+  or org), answers not found and leaves the object live.
+- **Gone means gone from the whole instance** (2026-11-27, option A of the #1538 review).
+  An object absent from the item's placement is confirmed only when no row for it exists
+  anywhere in the instance. This holds for machine credentials, email invitations, SCIM
+  credentials, leases, adapter targets and rotations; an id found in another org answers
+  not found and stays live. A session is confirmed only when no principal holds it, so
+  another principal's live session answers not found and stays live. The probes run after
+  the owner authorizes at the incident's own scope and answer only confirmed or not found.
+  A tenant item whose project or environment no longer resolves when the owner runs is
+  settled the same way, under the incident's org operation, for every tenant owner; only a
+  lost grant at a placement that still resolves leaves the item blocked. When the item's
+  org no longer resolves either, the deleted-org rule above applies.
+- **A delegation id with no row stays unknown.** A developer delegation the item names but
+  no row holds at the item's placement is not confirmed: the item stays open as unknown.
+
 ## Review record
+
+Disposition for the #1471 amendment (task-level): cross-model review not run; the owner
+policy of 2026-10-29 makes it optional; independent same-provider Standards and Spec review
+done (claude-opus-5-5), findings repaired; not CLEAN for cross-model.
 
 Independent Spec review ran in two rounds against issue #1039; its findings were
 addressed in the text. Independent Standards review is recorded on the pull request.
 Cross-provider review did not run and is not CLEAN. Maintainer security review and the
+human merge gate remain required.
+
+Accepted owner decision (slice 4, #1549): keep the six `/api/v1/incidents` routes on
+`x-hikyo-class: unauthenticated` with `x-hikyo-artifacts: [human-session]`, the credential-reset
+precedent recorded under the tenant-isolation ADR's dynamic-authority exception. The follow-up to
+class the routes that name an org (org, project and adapter opens and every `{incident}` route)
+with the tenant probe harness, leaving the dynamic class to account and instance incidents, is
+[#1569](https://github.com/Hikyo-Org/Hikyo/issues/1569). The maintainer security review and the
 human merge gate remain required.

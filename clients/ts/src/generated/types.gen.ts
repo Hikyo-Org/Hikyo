@@ -5,10 +5,8 @@ export type ClientOptions = {
 };
 
 /**
- * Omit the body or both fields to generate six random words. Choose
- * either an explicit nonempty custom password/phrase, preserved exactly,
- * or a generated word count. Case and whitespace are significant.
- * Custom secrets are bounded to 4096 UTF-8 bytes by the service.
+ * Omit the body or send an empty object: protocol v2 generates a 256-bit
+ * pairing code. The v1 choices `phrase` and `word_count` are refused.
  *
  */
 export type PrepareRemotePairingRequest = {
@@ -16,12 +14,18 @@ export type PrepareRemotePairingRequest = {
     word_count?: number;
 };
 
+/**
+ * The generated pairing code is returned once, in `phrase`.
+ */
 export type RemotePairingPrepared = {
     phrase: string;
     requester_state: string;
     expires_at: string;
 };
 
+/**
+ * `phrase` carries the pairing code the requesting instance generated. A code opens one invitation.
+ */
 export type CreateRemotePairingInviteRequest = {
     phrase: string;
     label: string;
@@ -72,6 +76,22 @@ export type RemotePairingFinished = {
     server_message: string;
     credential: string;
     connection: InstanceConnection;
+};
+
+export type RedeemRemotePairingRequest = {
+    invite_capability: string;
+    /**
+     * HMAC-SHA256, base64url without padding.
+     */
+    client_mac: string;
+};
+
+export type RemotePairingRedeemed = {
+    connection_id: string;
+    /**
+     * HMAC-SHA256, base64url without padding.
+     */
+    server_mac: string;
 };
 
 export type RemotePairingInviteList = {
@@ -446,7 +466,7 @@ export type AdapterDestinationKind = 'repository' | 'organization' | 'environmen
 export type AdapterVisibility = 'all' | 'private' | 'selected';
 
 /**
- * Open provider discriminator. Clients preserve unknown response values; creation requires a provider supported by the receiving server. sealed-webhook binds only to an origin an instance admin activated in the server's sealed webhook registry.
+ * Open provider discriminator. Clients preserve unknown response values; creation requires a provider supported by the receiving server. encrypted-webhook binds only to an origin an instance admin activated in the server's encrypted webhook registry. The v1 API carries it as sealed-webhook until v2: responses answer sealed-webhook, and creation accepts both sealed-webhook and encrypted-webhook (stored as sealed-webhook).
  */
 export type AdapterProvider = string;
 
@@ -879,9 +899,10 @@ export type DynamicLeaseList = {
 /**
  * `paused` is an operator or cascade pause (a deleted provider, a protected
  * environment or an approval policy pauses the rotations it would break);
- * `halted` is the executor's named stop (a failed authority or pre-publish
- * gate, or an exhausted retry window); the rotation's `halt_reason` names
- * which. Only a full resume authorization leaves either. `disabled` is the
+ * `halted` is a named stop by the executor (a failed authority or
+ * pre-publish gate, or an exhausted retry window) or by an incident's
+ * rotation halt, which stops an active or a paused rotation; the rotation's
+ * `halt_reason` names which. Only a full resume authorization leaves either. `disabled` is the
  * soft delete.
  *
  */
@@ -894,8 +915,12 @@ export type CredentialRotationState = 'active' | 'paused' | 'halted' | 'disabled
  * credential is not extended. `authority_lost`: the recorded person no longer
  * holds the access the rotation needs, or one of its keys or its environment
  * is gone. `gate_failed`: a pre-publish gate refused, for example the
- * environment became protected, a key changed or a draft appeared. `unknown`: the stored reason is not one of the words the
- * server writes (a legacy or restored value). OPEN enum: a later release may
+ * environment became protected, a key changed or a draft appeared.
+ * `incident_contained`: an incident halted it, either one opened on the
+ * recorded person's account or an org incident that selects that person, which
+ * halts only a rotation in its own org. A release never resumes it. `unknown`: the stored reason is not one of
+ * the words the server writes (a legacy or restored value). OPEN enum: a later
+ * release may
  * add a word, so a client keeps an unrecognised one and says only that the
  * rotation is halted.
  *
@@ -1059,6 +1084,155 @@ export type RotationRunList = {
      * Pass as `after` to read the next page. Absent on the last page.
      */
     next_after?: string;
+};
+
+/**
+ * What the incident is opened on. `principal` names an account; `org`, `project` and `adapter` name the other scopes.
+ */
+export type IncidentOpenRequest = {
+    /**
+     * What the incident is opened on. OPEN enum.
+     */
+    scope_kind: string;
+    principal?: Id;
+    org?: Id;
+    project?: Id;
+    adapter?: Id;
+};
+
+export type IncidentCloseRequest = {
+    /**
+     * Close although items are still open, recording the residuals.
+     */
+    with_residuals?: boolean;
+};
+
+/**
+ * How many items sit in each ledger outcome.
+ */
+export type IncidentOutcomeCounts = {
+    pending: number;
+    /**
+     * Of the open items, how many an owner refused (the pending items that carry the `owner_failed` reason). They are counted in `pending` too, which also holds the items that have not run yet.
+     */
+    refused: number;
+    done: number;
+    unknown: number;
+    attested: number;
+    blocked: number;
+    out_of_scope: number;
+};
+
+export type Incident = {
+    id: Id;
+    scope_kind: string;
+    scope_id: string;
+    org?: Id;
+    /**
+     * OPEN enum.
+     */
+    status: string;
+    opened_by: Id;
+    opened_at: Timestamp;
+    closed_by?: Id;
+    closed_at?: Timestamp;
+    counts: IncidentOutcomeCounts;
+    /**
+     * True when the scope already had an open incident and this open added only the missing objects.
+     */
+    reopened?: boolean;
+    /**
+     * Items this open added to the ledger.
+     */
+    added?: number;
+};
+
+export type IncidentItem = {
+    id: Id;
+    owner_function: string;
+    object_kind: string;
+    object_id: string;
+    /**
+     * The ledger's closed outcome set. Pending, unknown and blocked are open.
+     */
+    outcome: 'pending' | 'done' | 'unknown' | 'attested' | 'blocked' | 'out_of_scope';
+    /**
+     * Why the item sits in its outcome, as a fixed word; absent when there is none.
+     * `owner_failed` on a pending item means its owner refused it. OPEN enum.
+     *
+     */
+    reason?: string;
+    /**
+     * An open item whose owner refused it, as opposed to one that has not run yet.
+     */
+    refused: boolean;
+    /**
+     * True when attesting this item would be accepted now: it is open, in an open
+     * incident, of a kind Hikyo cannot observe, and not the caller's own containment.
+     *
+     */
+    attestable: boolean;
+    /**
+     * On an account containment item, true while this incident still holds the
+     * account, read live when the page is built. A release ends it while the
+     * item stays `done`. Absent for other items.
+     *
+     */
+    held?: boolean;
+    /**
+     * A rotation item's own state, read live when the page is built and never
+     * stored: `active`, `paused`, `halted`, `disabled`, or `gone` when the
+     * rotation no longer exists. Absent for other kinds and for a rotation the
+     * caller cannot read. OPEN enum.
+     *
+     */
+    object_state?: string;
+    attested_by?: Id;
+    attested_at?: Timestamp;
+    updated_at: Timestamp;
+};
+
+export type IncidentItemList = {
+    items: Array<IncidentItem>;
+    /**
+     * Pass as `after` to read the next page. Present after a full page, and that next page may be empty.
+     */
+    next_after?: string;
+};
+
+export type IncidentResumeRequest = {
+    /**
+     * Your TOTP code, or your password if you have no confirmed factor. A one-time code is spent by this call; a password is checked fresh on each call.
+     */
+    proof: string;
+    /**
+     * The open items you listed and confirmed: the lowercase hex SHA-256 of their ids sorted bytewise and joined by a newline. The call is a 409, and spends no proof, when the incident's open items are not exactly this set. It runs only the items of the set it checked.
+     */
+    items_digest: string;
+};
+
+export type IncidentReleaseRequest = {
+    /**
+     * The contained principal to release (its `usr_` id).
+     */
+    principal: string;
+    /**
+     * Your TOTP code, or your password if you have no confirmed factor. A one-time code is spent by this call; a password is checked fresh on each call.
+     */
+    proof: string;
+};
+
+/**
+ * What one resume pass did, in items.
+ */
+export type IncidentResumeResult = {
+    examined: number;
+    confirmed: number;
+    unconfirmed: number;
+    failed: number;
+    blocked: number;
+    stale: number;
+    skipped: number;
 };
 
 export type MintLeaseRequest = {
@@ -1392,8 +1566,9 @@ export type Error = {
         /**
          * Present on `bad_request` and `unprocessable`, where it names
          * the offending request member, and on a `conflict` whose refusal
-         * names the caller's own state or, for a key folder move that
-         * widens access, what `widening` carries. On
+         * names the caller's own state or, for a key folder move or an
+         * environment rename or creation that widens access, what
+         * `widening` carries. On
          * `cli_login_factor_required`, it carries sign-in guidance.
          * `null` and absent are
          * equivalent; every other error code omits the member entirely.
@@ -1671,6 +1846,23 @@ export type WhoAmI = {
      *
      */
     enrolment_required?: boolean;
+    /**
+     * Present when the principal holds instance-admin authority that this
+     * session cannot use. `instance-step-up`: present an authenticator
+     * code (or an ML-DSA passkey) in a step-up. `admin-channel`: the
+     * operator refuses instance authority to requests that are not local
+     * host access. Absent
+     * otherwise. In `compat` only `admin-channel` appears.
+     *
+     */
+    instance_authority_withheld?: string;
+    /**
+     * Present and true when `instance_authority_withheld` is
+     * `instance-step-up` and the account holds a passkey (ML-DSA) whose
+     * step-up restores the authority.
+     *
+     */
+    instance_step_up_passkey?: boolean;
 };
 
 /**
@@ -1744,7 +1936,7 @@ export type SecurityMaintenancePublicStatus = {
     phase: string;
     reason?: string;
     /**
-     * A known advisory stays unremediated and the installation is stuck, not waiting for a schedule.
+     * A known advisory stays unremediated and the instance is stuck, not waiting for a schedule.
      */
     protection_gap: boolean;
     applicable: Array<string>;
@@ -1900,11 +2092,11 @@ export type CliReauthStartRequest = ({
 }) & {
     developer_credential?: DeveloperCredentialReauthIntent;
     self_config?: SelfConfigReauthIntent;
-    purpose: 'adapter' | 'reveal' | 'copy' | 'publish' | 'approve' | 'reject' | 'bypass' | 'self-config' | 'developer-credential';
-    operation: 'adapter.configure' | 'adapter.credential-set' | 'adapter.adopt' | 'adapter.sync' | 'value.reveal' | 'value.copy-source' | 'value.copy-destination' | 'approval.vote' | 'approval.bypass' | 'self-config.adopt' | 'self-config.apply' | 'self-config.test' | 'developer-credential.mint';
+    purpose: 'adapter' | 'reveal' | 'copy' | 'publish' | 'approve' | 'reject' | 'bypass' | 'mint' | 'access' | 'self-config' | 'developer-credential';
+    operation: 'adapter.configure' | 'adapter.credential-set' | 'adapter.adopt' | 'adapter.sync' | 'value.reveal' | 'value.copy-source' | 'value.copy-destination' | 'approval.vote' | 'approval.bypass' | 'identity.credential-mint' | 'access.bypass' | 'self-config.adopt' | 'self-config.apply' | 'self-config.test' | 'developer-credential.mint';
     environment_ids: Array<Id>;
     /**
-     * The enumerated unit of a non-adapter purpose; absent or empty for `adapter`.
+     * The enumerated unit of a non-adapter purpose; absent or empty for `adapter`, `mint` and `access`.
      */
     key_ids?: Array<Id>;
     pkce_challenge: string;
@@ -1953,11 +2145,11 @@ export type CliReauthTransaction = {
     developer_credential?: DeveloperCredentialReauthIntent;
     self_config?: SelfConfigReauthIntent;
     state: string;
-    purpose: 'adapter' | 'reveal' | 'copy' | 'publish' | 'approve' | 'reject' | 'bypass' | 'self-config' | 'developer-credential';
-    operation: 'adapter.configure' | 'adapter.credential-set' | 'adapter.adopt' | 'adapter.sync' | 'value.reveal' | 'value.copy-source' | 'value.copy-destination' | 'approval.vote' | 'approval.bypass' | 'self-config.adopt' | 'self-config.apply' | 'self-config.test' | 'developer-credential.mint';
+    purpose: 'adapter' | 'reveal' | 'copy' | 'publish' | 'approve' | 'reject' | 'bypass' | 'mint' | 'access' | 'self-config' | 'developer-credential';
+    operation: 'adapter.configure' | 'adapter.credential-set' | 'adapter.adopt' | 'adapter.sync' | 'value.reveal' | 'value.copy-source' | 'value.copy-destination' | 'approval.vote' | 'approval.bypass' | 'identity.credential-mint' | 'access.bypass' | 'self-config.adopt' | 'self-config.apply' | 'self-config.test' | 'developer-credential.mint';
     environments: Array<CliReauthEnvironmentPolicy>;
     /**
-     * The enumerated unit the ceremony binds; empty for `adapter`.
+     * The enumerated unit the ceremony binds; empty for `adapter`, `mint` and `access`.
      */
     key_ids: Array<Id>;
     redirect_uri: string;
@@ -2293,13 +2485,16 @@ export type MyOrgList = {
 
 /**
  * A display name for an organisation, project or environment. Identity is
- * the immutable id, so this is a label and a rename never breaks a
- * reference. The 128-byte bound is the one the organisation contract has
- * carried since the first slice, adopted for every entity so there is one
- * number rather than four; no ADR fixes a per-entity name length. The
- * grammar itself (non-empty, no control characters, no surrounding
- * whitespace) is enforced in the domain rather than restated as a pattern
- * here — two grammars would be two things to keep in sync.
+ * the immutable id, so a rename never breaks a reference made by id. A
+ * reference made by name follows the name: renaming an environment can
+ * change the access a member access rule gives, because the rule's
+ * `names` (`RuleEnvironmentAxis`) match environments by name. The
+ * 128-byte bound is the one the organisation contract has carried since
+ * the first slice, adopted for every entity so there is one number rather
+ * than four; no ADR fixes a per-entity name length. The grammar itself
+ * (non-empty, no control characters, no surrounding whitespace) is
+ * enforced in the domain rather than restated as a pattern here — two
+ * grammars would be two things to keep in sync.
  *
  * **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
  * `maxLength` below counts Unicode code points, which is the only length
@@ -2313,6 +2508,14 @@ export type EntityName = string;
 export type RenameRequest = {
     name: EntityName;
     acknowledgements?: Acknowledgements;
+    /**
+     * Read only by an environment rename (revision 22): confirms the
+     * principals the rename gives access through member access rules,
+     * an `only` list naming the new name or an `all` list excepting the
+     * old one. Omitted, no widening is confirmed. Other renames ignore it.
+     *
+     */
+    confirm_widening?: ConfirmWidening;
 };
 
 export type CreateProjectRequest = {
@@ -2347,12 +2550,26 @@ export type ProjectList = {
 export type CreateEnvironmentRequest = {
     name: EntityName;
     acknowledgements?: Acknowledgements;
+    /**
+     * Confirms the principals the new environment gives access through
+     * member access rules whose `only` list names its name (revision
+     * 22). Omitted, no widening is confirmed.
+     *
+     */
+    confirm_widening?: ConfirmWidening;
 };
 
 export type CloneEnvironmentRequest = {
     name: EntityName;
     source_environment_id: Id;
     acknowledgements?: Acknowledgements;
+    /**
+     * Confirms the principals the new environment gives access through
+     * member access rules whose `only` list names its name (revision
+     * 22). Omitted, no widening is confirmed.
+     *
+     */
+    confirm_widening?: ConfirmWidening;
 };
 
 export type ClonedEnvironment = {
@@ -3263,7 +3480,11 @@ export type PersonalValueCount = {
     key_id: Id;
     name: string;
     /**
-     * People holding a personal value for this key here.
+     * Members with a value of their own for this key here.
+     */
+    members?: number;
+    /**
+     * Deprecated alias of `members`, kept until v2.
      */
     holders: number;
     /**
@@ -3944,9 +4165,9 @@ export type IssuerType = 'kubernetes' | 'forgejo' | 'github-actions';
 /**
  * Where the issuer's signing keys come from. `discovery` is the default:
  * keys are fetched and cached with a bounded staleness window. `static` is
- * the configured alternative for air-gapped installations and for
+ * the configured alternative for air-gapped instances and for
  * deployments whose issuer discovery endpoint this instance cannot reach —
- * deliberately not the default, because a static-only installation breaks
+ * deliberately not the default, because a static-only instance breaks
  * silently on the day someone rotates the issuer's keys.
  *
  */
@@ -4613,7 +4834,9 @@ export type CredentialPolicyResult = {
 export type Capability = string;
 
 /**
- * The closed v1 role template set.
+ * The closed v1 role template set. `operator` is the v1 wire name of the
+ * instance administrator template; it becomes `instance-admin` in v2.
+ *
  */
 export type RoleTemplate = 'viewer' | 'editor' | 'publisher' | 'revealer' | 'historian' | 'maintainer' | 'admin' | 'operator';
 
@@ -4655,20 +4878,83 @@ export type RuleCapability = 'read' | 'edit' | 'publish' | 'pin' | 'reveal' | 'r
 export type RuleAxisMode = 'all' | 'only';
 
 /**
+ * `only` reaches the listed `projects`. `all` reaches every project of
+ * the organisation, including projects created later; such a rule
+ * narrows environments by name and keys by folder only. Omitted, a rule's
+ * project mode is `only`. The default is stated here rather than as a
+ * schema `default`, so generated clients never add the property to a
+ * request: a server before revision 21 refuses it.
+ *
+ */
+export type RuleProjectMode = 'all' | 'only';
+
+/**
  * Where a rule reaches: projects, then environments, then keys. Every
  * environment and key item names the project it belongs to, which must be
  * one of `projects`. A rule names at most 500 projects, environments and
  * keys together.
  *
+ * Environments are selected by name (revision 22): see
+ * `RuleEnvironmentAxis`.
+ *
+ * With `project_mode` `all` the rule reaches every project of the
+ * organisation, including projects created later. A response lists the
+ * organisation's current projects (a project listing: only that
+ * project), with the rule's folder items repeated under each, so
+ * `projects` is never empty; an organisation listing's or a create's
+ * `where` is a valid create request. A create lists exactly the organisation's current
+ * projects (otherwise 409), and repeats the same folder items, never
+ * single keys, under every project. Its environment axis selects by
+ * name like any rule's.
+ *
+ * The 500 bound counts the rule as it can be listed. A rule over named
+ * projects counts `projects × (1 + names) + key items`; a rule with
+ * `project_mode` `all` counts `projects × (1 + folders + names)` over
+ * every current project. A create that would list more is refused with
+ * 409 `limit_exceeded`. A project creation that
+ * would list an existing rule over all projects past it is refused with
+ * 409 `conflict`, whose detail names the blocking rules to a member
+ * manager. A listing is never truncated.
+ *
  */
 export type RuleWhere = {
+    /**
+     * The project axis's mode; omitted, `only`.
+     */
+    project_mode?: RuleProjectMode;
     projects: Array<Id>;
     environments: RuleEnvironmentAxis;
     keys: RuleKeyAxis;
 };
 
+/**
+ * Environments are selected by name (member-access-rules ADR D3,
+ * revision 22): `names` match in every project the rule covers,
+ * including environments created or renamed to a name later. A
+ * response carries `names` and, in `items`, the environments they match
+ * now in each listed project.
+ *
+ * A create may send `names` with `items` empty, or with `items` exactly
+ * the environments those names match now in the rule's projects
+ * (otherwise 409 `conflict` naming the difference). A create without
+ * `names` (a client before revision 22) names environments by `items`
+ * alone: their names become the rule's, and it is refused with 409
+ * `conflict` unless those names match exactly `items` in the rule's
+ * projects. An `all` create without `names`, for a principal whose
+ * `all` rules except a name no environment of one of the create's
+ * projects carries yet, is refused with 409 `conflict` naming them, so
+ * a client before revision 22 cannot drop an exception silently.
+ *
+ */
 export type RuleEnvironmentAxis = {
     mode: RuleAxisMode;
+    /**
+     * The environment names the axis lists (revision 22). Omitted on a
+     * create, the names of `items` (see above); a server before
+     * revision 22 refuses the property.
+     *
+     */
+    names?: Array<EntityName>;
     items: Array<RuleEnvironmentItem>;
 };
 
@@ -4694,6 +4980,65 @@ export type RuleKeyItem = {
     key?: Id;
 };
 
+export type AccessResolution = {
+    permission: RuleCapability;
+    environment: Id;
+    key?: Id;
+    /**
+     * Principals that hold the permission here. For `reveal` and `reveal-history` they also hold See.
+     */
+    can: Array<AccessPrincipal>;
+    /**
+     * Principals a rule would reach, but an except of that rule leaves this place out.
+     */
+    excepted: Array<AccessPrincipal>;
+    /**
+     * Principals that hold `reveal` or `reveal-history` here but not `read`, so they cannot show a value.
+     */
+    needs_see: Array<AccessPrincipal>;
+    /**
+     * Members of the project (by a project grant or a rule the caller may manage) that no grant or rule of theirs reaches here.
+     */
+    none: Array<AccessPrincipal>;
+};
+
+export type AccessPrincipal = {
+    principal_id: Id;
+    /**
+     * Current display name or username of the person, or the service account's name; not an identifier.
+     */
+    principal_name?: string;
+    kind: PrincipalKind;
+    /**
+     * The scopes of the grants that give the permission here.
+     */
+    grants: Array<GrantScope>;
+    /**
+     * The ids of the rules that give the permission here.
+     */
+    rules: Array<Id>;
+    /**
+     * On `excepted`, each rule that would reach and what of it leaves this place out.
+     */
+    excepts: Array<AccessExcept>;
+};
+
+export type AccessExcept = {
+    rule: Id;
+    /**
+     * The excepted environments that leave this place out.
+     */
+    environments: Array<Id>;
+    /**
+     * The excepted folders or keys that leave the named key out.
+     */
+    keys: Array<RuleKeyItem>;
+    /**
+     * No key was named and the rule reaches only some keys of the environment.
+     */
+    key_limited: boolean;
+};
+
 export type Rule = {
     id: Id;
     principal_id: Id;
@@ -4711,6 +5056,13 @@ export type Rule = {
     other_projects: boolean;
     created_by: Id;
     created_at: Timestamp;
+    /**
+     * Present only on a rule the upgrade to environment names
+     * (revision 22) could not keep exactly: why it was disabled. Such a
+     * rule reaches no environment; revoke it and create it again.
+     *
+     */
+    fault?: string;
 };
 
 export type RuleList = {
@@ -4722,9 +5074,11 @@ export type RuleList = {
 };
 
 /**
- * A key folder move that gives people access through their member access
- * rules (member-access-rules ADR D9). `count` is always present; the
- * people and what they gain are named only to a caller holding
+ * A key folder move (member-access-rules ADR D9), or an environment
+ * rename, creation or deletion (revision 22), alone or in a definitions
+ * plan, that gives principals access through their member access
+ * rules. `count` is always present; the people and
+ * machines and what they gain are named only to a caller holding
  * `manage-members` on the project, who confirms by resending the request
  * with `confirm_widening` listing exactly those principal ids.
  *
@@ -4739,15 +5093,38 @@ export type WideningGainer = {
     principal_name?: string;
     capability: RuleCapability;
     /**
-     * The environment ids newly reached; empty for a project-wide capability only.
+     * The environment ids newly reached; empty when only the project
+     * is, as for a project-wide capability or a deletion that leaves no
+     * environment the rule excepts.
+     *
      */
     environments: Array<Id>;
+    /**
+     * The name of each environment in `environments` that the refused
+     * request creates, by id: that id rolls back with the refusal and
+     * matches no listed environment. Absent when it creates none.
+     *
+     */
+    environment_names?: {
+        [key: string]: string;
+    };
+    /**
+     * Present when the gain reaches only the keys this selector names in
+     * the project, as for a rule narrowed to folders or keys, or for a
+     * definitions plan's key folder move, the moved key; absent, every
+     * key (in a key folder move's own refusal, the moved key). A
+     * principal gaining one environment over several selectors has one
+     * gainer per selector.
+     *
+     */
+    keys?: RuleKeyAxis;
 };
 
 /**
- * The principal ids a key folder move gives access through their member
- * access rules, confirming it (member-access-rules ADR D9). It must name
- * exactly the people the refusal's `widening` names.
+ * The principal ids a key folder move, or an environment rename,
+ * creation or deletion, gives access through their member access rules, confirming
+ * it (member-access-rules ADR D9). It must name exactly the principals
+ * the refusal's `widening` names.
  *
  */
 export type ConfirmWidening = Array<Id>;
@@ -6363,6 +6740,13 @@ export type DirectoryListing = {
     orgs: Array<DirectoryOrg>;
     org_count: number;
     project_count: number;
+    /**
+     * Present only on answers to a protocol v2 paired request: this
+     * instance's proof of the pairing key over the connection's RFC 9266
+     * tls-exporter value. It proves the answerer and discloses nothing.
+     *
+     */
+    pairing_proof?: string;
 };
 
 export type DirectoryOrg = {
@@ -7144,9 +7528,10 @@ export type AccessQueueWritable = {
 };
 
 /**
- * The principal ids a key folder move gives access through their member
- * access rules, confirming it (member-access-rules ADR D9). It must name
- * exactly the people the refusal's `widening` names.
+ * The principal ids a key folder move, or an environment rename,
+ * creation or deletion, gives access through their member access rules, confirming
+ * it (member-access-rules ADR D9). It must name exactly the principals
+ * the refusal's `widening` names.
  *
  */
 export type ConfirmWideningWritable = Array<Id>;
@@ -7283,6 +7668,16 @@ export type IdentityId = Id;
  * Enrolled passkey credential identifier.
  */
 export type WebauthnCredentialId = Id;
+
+/**
+ * The incident id.
+ */
+export type IncidentId = Id;
+
+/**
+ * The incident item id.
+ */
+export type IncidentItemId = Id;
 
 /**
  * The target principal whose credential is being reset.
@@ -10808,11 +11203,27 @@ export type DeleteEnvironmentData = {
          */
         environment: Id;
     };
-    query?: never;
+    query?: {
+        /**
+         * Revision 22: the principal ids the delete gives access through
+         * member access rules, comma-separated, confirming it
+         * (member-access-rules ADR D9). It must name exactly the principals
+         * the refusal's `widening` names. Omitted, no widening is confirmed.
+         *
+         */
+        confirm_widening?: Array<Id>;
+    };
     url: '/api/v1/orgs/{org}/projects/{project}/environments/{environment}';
 };
 
 export type DeleteEnvironmentErrors = {
+    /**
+     * The request does not satisfy this document. Decided before any tenant
+     * resolution, so `detail` leaks nothing about tenancy; it is the only
+     * error response permitted to carry one.
+     *
+     */
+    400: Error;
     /**
      * No usable authentication artifact was presented. Uniform: absent,
      * malformed, unknown, expired, revoked and epoch-superseded artifacts
@@ -13705,6 +14116,100 @@ export type ListProjectRulesResponses = {
 };
 
 export type ListProjectRulesResponse = ListProjectRulesResponses[keyof ListProjectRulesResponses];
+
+export type ResolveAccessData = {
+    body?: never;
+    path: {
+        /**
+         * Organisation identifier.
+         */
+        org: Id;
+        /**
+         * Project identifier.
+         */
+        project: Id;
+        /**
+         * Environment identifier.
+         */
+        environment: Id;
+    };
+    query: {
+        /**
+         * The permission to answer for.
+         */
+        permission: RuleCapability;
+        /**
+         * One key of the project, by id. Absent asks about every key of the environment.
+         */
+        key?: Id;
+    };
+    url: '/api/v1/orgs/{org}/projects/{project}/environments/{environment}/access';
+};
+
+export type ResolveAccessErrors = {
+    /**
+     * The request does not satisfy this document. Decided before any tenant
+     * resolution, so `detail` leaks nothing about tenancy; it is the only
+     * error response permitted to carry one.
+     *
+     */
+    400: Error;
+    /**
+     * No usable authentication artifact was presented. Uniform: absent,
+     * malformed, unknown, expired, revoked and epoch-superseded artifacts
+     * are indistinguishable.
+     *
+     */
+    401: Error;
+    /**
+     * Either the principal does not hold the operation's formula at instance
+     * scope (instance-class operations have no tenant object whose
+     * nonexistence could be mimicked, so the probe contract there is grant
+     * refusal, not tenancy) or the principal DOES hold it and the acting
+     * session's assurance is inadequate for an MFA-mandatory operation.
+     *
+     * The second case is why two tenant-scoped operations (`renameOrg`,
+     * `deleteOrg`) declare this status: their formula atom `instance-config`
+     * is MFA-mandatory, and the refusal fires only AFTER the grant check
+     * succeeded. A caller who reaches it can already reach the object, so
+     * naming the step-up discloses nothing the uniform 404 was protecting,
+     * and hiding it would tell a capability holder the object is missing.
+     * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     */
+    403: Error;
+    /**
+     * The addressed object does not exist **or** the principal may not reach
+     * it: indistinguishable by design, byte-identical in status and body.
+     *
+     */
+    404: Error;
+    /**
+     * The instance-wide admission budget or a per-source limit is
+     * exhausted. Uniform on every path, with no unbounded work performed.
+     *
+     */
+    429: Error;
+    /**
+     * An unexpected server fault. The cause is logged, never returned.
+     */
+    500: Error;
+    /**
+     * The owner is temporarily unable to serve this operation while configuration converges.
+     */
+    503: Error;
+};
+
+export type ResolveAccessError = ResolveAccessErrors[keyof ResolveAccessErrors];
+
+export type ResolveAccessResponses = {
+    /**
+     * The answer, in four groups.
+     */
+    200: AccessResolution;
+};
+
+export type ResolveAccessResponse = ResolveAccessResponses[keyof ResolveAccessResponses];
 
 export type ApplyProjectTemplateData = {
     body: ApplyTemplateRequest;
@@ -17304,7 +17809,7 @@ export type ListPersonalValueMembersError = ListPersonalValueMembersErrors[keyof
 
 export type ListPersonalValueMembersResponses = {
     /**
-     * The holders.
+     * The members with a value.
      */
     200: PersonalValueHolderList;
 };
@@ -18681,6 +19186,486 @@ export type ResetCredentialResponses = {
 };
 
 export type ResetCredentialResponse = ResetCredentialResponses[keyof ResetCredentialResponses];
+
+export type OpenIncidentData = {
+    body: IncidentOpenRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/incidents';
+};
+
+export type OpenIncidentErrors = {
+    /**
+     * The request does not satisfy this document. Decided before any tenant
+     * resolution, so `detail` leaks nothing about tenancy; it is the only
+     * error response permitted to carry one.
+     *
+     */
+    400: Error;
+    /**
+     * No usable authentication artifact was presented. Uniform: absent,
+     * malformed, unknown, expired, revoked and epoch-superseded artifacts
+     * are indistinguishable.
+     *
+     */
+    401: Error;
+    /**
+     * Either the principal does not hold the operation's formula at instance
+     * scope (instance-class operations have no tenant object whose
+     * nonexistence could be mimicked, so the probe contract there is grant
+     * refusal, not tenancy) or the principal DOES hold it and the acting
+     * session's assurance is inadequate for an MFA-mandatory operation.
+     *
+     * The second case is why two tenant-scoped operations (`renameOrg`,
+     * `deleteOrg`) declare this status: their formula atom `instance-config`
+     * is MFA-mandatory, and the refusal fires only AFTER the grant check
+     * succeeded. A caller who reaches it can already reach the object, so
+     * naming the step-up discloses nothing the uniform 404 was protecting,
+     * and hiding it would tell a capability holder the object is missing.
+     * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     */
+    403: Error;
+    /**
+     * The addressed object does not exist **or** the principal may not reach
+     * it: indistinguishable by design, byte-identical in status and body.
+     *
+     */
+    404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
+    /**
+     * The instance-wide admission budget or a per-source limit is
+     * exhausted. Uniform on every path, with no unbounded work performed.
+     *
+     */
+    429: Error;
+    /**
+     * An unexpected server fault. The cause is logged, never returned.
+     */
+    500: Error;
+    /**
+     * The owner is temporarily unable to serve this operation while configuration converges.
+     */
+    503: Error;
+};
+
+export type OpenIncidentError = OpenIncidentErrors[keyof OpenIncidentErrors];
+
+export type OpenIncidentResponses = {
+    /**
+     * The incident with its outcome counts.
+     */
+    200: Incident;
+};
+
+export type OpenIncidentResponse = OpenIncidentResponses[keyof OpenIncidentResponses];
+
+export type GetIncidentData = {
+    body?: never;
+    path: {
+        /**
+         * The incident id.
+         */
+        incident: Id;
+    };
+    query?: never;
+    url: '/api/v1/incidents/{incident}';
+};
+
+export type GetIncidentErrors = {
+    /**
+     * No usable authentication artifact was presented. Uniform: absent,
+     * malformed, unknown, expired, revoked and epoch-superseded artifacts
+     * are indistinguishable.
+     *
+     */
+    401: Error;
+    /**
+     * The addressed object does not exist **or** the principal may not reach
+     * it: indistinguishable by design, byte-identical in status and body.
+     *
+     */
+    404: Error;
+    /**
+     * The instance-wide admission budget or a per-source limit is
+     * exhausted. Uniform on every path, with no unbounded work performed.
+     *
+     */
+    429: Error;
+    /**
+     * An unexpected server fault. The cause is logged, never returned.
+     */
+    500: Error;
+    /**
+     * The owner is temporarily unable to serve this operation while configuration converges.
+     */
+    503: Error;
+};
+
+export type GetIncidentError = GetIncidentErrors[keyof GetIncidentErrors];
+
+export type GetIncidentResponses = {
+    /**
+     * The incident.
+     */
+    200: Incident;
+};
+
+export type GetIncidentResponse = GetIncidentResponses[keyof GetIncidentResponses];
+
+export type ListIncidentItemsData = {
+    body?: never;
+    path: {
+        /**
+         * The incident id.
+         */
+        incident: Id;
+    };
+    query?: {
+        /**
+         * Maximum items on this page.
+         */
+        limit?: number;
+        /**
+         * The `next_after` a previous page returned. Absent reads the first page.
+         */
+        after?: string;
+        /**
+         * Keep only the items that still need work (pending, unknown or blocked).
+         */
+        open_only?: boolean;
+    };
+    url: '/api/v1/incidents/{incident}/items';
+};
+
+export type ListIncidentItemsErrors = {
+    /**
+     * The request does not satisfy this document. Decided before any tenant
+     * resolution, so `detail` leaks nothing about tenancy; it is the only
+     * error response permitted to carry one.
+     *
+     */
+    400: Error;
+    /**
+     * No usable authentication artifact was presented. Uniform: absent,
+     * malformed, unknown, expired, revoked and epoch-superseded artifacts
+     * are indistinguishable.
+     *
+     */
+    401: Error;
+    /**
+     * The addressed object does not exist **or** the principal may not reach
+     * it: indistinguishable by design, byte-identical in status and body.
+     *
+     */
+    404: Error;
+    /**
+     * The instance-wide admission budget or a per-source limit is
+     * exhausted. Uniform on every path, with no unbounded work performed.
+     *
+     */
+    429: Error;
+    /**
+     * An unexpected server fault. The cause is logged, never returned.
+     */
+    500: Error;
+    /**
+     * The owner is temporarily unable to serve this operation while configuration converges.
+     */
+    503: Error;
+};
+
+export type ListIncidentItemsError = ListIncidentItemsErrors[keyof ListIncidentItemsErrors];
+
+export type ListIncidentItemsResponses = {
+    /**
+     * Item page.
+     */
+    200: IncidentItemList;
+};
+
+export type ListIncidentItemsResponse = ListIncidentItemsResponses[keyof ListIncidentItemsResponses];
+
+export type ResumeIncidentData = {
+    body: IncidentResumeRequest;
+    path: {
+        /**
+         * The incident id.
+         */
+        incident: Id;
+    };
+    query?: never;
+    url: '/api/v1/incidents/{incident}/resume';
+};
+
+export type ResumeIncidentErrors = {
+    /**
+     * The request does not satisfy this document. Decided before any tenant
+     * resolution, so `detail` leaks nothing about tenancy; it is the only
+     * error response permitted to carry one.
+     *
+     */
+    400: Error;
+    /**
+     * No usable authentication artifact was presented. Uniform: absent,
+     * malformed, unknown, expired, revoked and epoch-superseded artifacts
+     * are indistinguishable.
+     *
+     */
+    401: Error;
+    /**
+     * The addressed object does not exist **or** the principal may not reach
+     * it: indistinguishable by design, byte-identical in status and body.
+     *
+     */
+    404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
+    /**
+     * The instance-wide admission budget or a per-source limit is
+     * exhausted. Uniform on every path, with no unbounded work performed.
+     *
+     */
+    429: Error;
+    /**
+     * An unexpected server fault. The cause is logged, never returned.
+     */
+    500: Error;
+    /**
+     * The owner is temporarily unable to serve this operation while configuration converges.
+     */
+    503: Error;
+};
+
+export type ResumeIncidentError = ResumeIncidentErrors[keyof ResumeIncidentErrors];
+
+export type ResumeIncidentResponses = {
+    /**
+     * What the pass did.
+     */
+    200: IncidentResumeResult;
+};
+
+export type ResumeIncidentResponse = ResumeIncidentResponses[keyof ResumeIncidentResponses];
+
+export type AttestIncidentItemData = {
+    body?: never;
+    path: {
+        /**
+         * The incident id.
+         */
+        incident: Id;
+        /**
+         * The incident item id.
+         */
+        item: Id;
+    };
+    query?: never;
+    url: '/api/v1/incidents/{incident}/items/{item}/attest';
+};
+
+export type AttestIncidentItemErrors = {
+    /**
+     * No usable authentication artifact was presented. Uniform: absent,
+     * malformed, unknown, expired, revoked and epoch-superseded artifacts
+     * are indistinguishable.
+     *
+     */
+    401: Error;
+    /**
+     * The addressed object does not exist **or** the principal may not reach
+     * it: indistinguishable by design, byte-identical in status and body.
+     *
+     */
+    404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
+    /**
+     * The instance-wide admission budget or a per-source limit is
+     * exhausted. Uniform on every path, with no unbounded work performed.
+     *
+     */
+    429: Error;
+    /**
+     * An unexpected server fault. The cause is logged, never returned.
+     */
+    500: Error;
+    /**
+     * The owner is temporarily unable to serve this operation while configuration converges.
+     */
+    503: Error;
+};
+
+export type AttestIncidentItemError = AttestIncidentItemErrors[keyof AttestIncidentItemErrors];
+
+export type AttestIncidentItemResponses = {
+    /**
+     * The item is attested.
+     */
+    204: void;
+};
+
+export type AttestIncidentItemResponse = AttestIncidentItemResponses[keyof AttestIncidentItemResponses];
+
+export type CloseIncidentData = {
+    body?: IncidentCloseRequest;
+    path: {
+        /**
+         * The incident id.
+         */
+        incident: Id;
+    };
+    query?: never;
+    url: '/api/v1/incidents/{incident}/close';
+};
+
+export type CloseIncidentErrors = {
+    /**
+     * The request does not satisfy this document. Decided before any tenant
+     * resolution, so `detail` leaks nothing about tenancy; it is the only
+     * error response permitted to carry one.
+     *
+     */
+    400: Error;
+    /**
+     * No usable authentication artifact was presented. Uniform: absent,
+     * malformed, unknown, expired, revoked and epoch-superseded artifacts
+     * are indistinguishable.
+     *
+     */
+    401: Error;
+    /**
+     * The addressed object does not exist **or** the principal may not reach
+     * it: indistinguishable by design, byte-identical in status and body.
+     *
+     */
+    404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
+    /**
+     * The instance-wide admission budget or a per-source limit is
+     * exhausted. Uniform on every path, with no unbounded work performed.
+     *
+     */
+    429: Error;
+    /**
+     * An unexpected server fault. The cause is logged, never returned.
+     */
+    500: Error;
+    /**
+     * The owner is temporarily unable to serve this operation while configuration converges.
+     */
+    503: Error;
+};
+
+export type CloseIncidentError = CloseIncidentErrors[keyof CloseIncidentErrors];
+
+export type CloseIncidentResponses = {
+    /**
+     * The closed incident.
+     */
+    200: Incident;
+};
+
+export type CloseIncidentResponse = CloseIncidentResponses[keyof CloseIncidentResponses];
+
+export type ReleaseIncidentPrincipalData = {
+    body: IncidentReleaseRequest;
+    path: {
+        /**
+         * The incident id.
+         */
+        incident: Id;
+    };
+    query?: never;
+    url: '/api/v1/incidents/{incident}/release';
+};
+
+export type ReleaseIncidentPrincipalErrors = {
+    /**
+     * The request does not satisfy this document. Decided before any tenant
+     * resolution, so `detail` leaks nothing about tenancy; it is the only
+     * error response permitted to carry one.
+     *
+     */
+    400: Error;
+    /**
+     * No usable authentication artifact was presented. Uniform: absent,
+     * malformed, unknown, expired, revoked and epoch-superseded artifacts
+     * are indistinguishable.
+     *
+     */
+    401: Error;
+    /**
+     * The addressed object does not exist **or** the principal may not reach
+     * it: indistinguishable by design, byte-identical in status and body.
+     *
+     */
+    404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
+    /**
+     * The instance-wide admission budget or a per-source limit is
+     * exhausted. Uniform on every path, with no unbounded work performed.
+     *
+     */
+    429: Error;
+    /**
+     * An unexpected server fault. The cause is logged, never returned.
+     */
+    500: Error;
+    /**
+     * The owner is temporarily unable to serve this operation while configuration converges.
+     */
+    503: Error;
+};
+
+export type ReleaseIncidentPrincipalError = ReleaseIncidentPrincipalErrors[keyof ReleaseIncidentPrincipalErrors];
+
+export type ReleaseIncidentPrincipalResponses = {
+    /**
+     * The principal is released.
+     */
+    204: void;
+};
+
+export type ReleaseIncidentPrincipalResponse = ReleaseIncidentPrincipalResponses[keyof ReleaseIncidentPrincipalResponses];
 
 export type EnrolPasskeyStartData = {
     body: WebauthnEnrolStartRequest;
@@ -25832,6 +26817,87 @@ export type FinishRemotePairingResponses = {
 };
 
 export type FinishRemotePairingResponse = FinishRemotePairingResponses[keyof FinishRemotePairingResponses];
+
+export type RedeemRemotePairingData = {
+    body: RedeemRemotePairingRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/pairing/v2/redeem';
+};
+
+export type RedeemRemotePairingErrors = {
+    /**
+     * The request does not satisfy this document. Decided before any tenant
+     * resolution, so `detail` leaks nothing about tenancy; it is the only
+     * error response permitted to carry one.
+     *
+     */
+    400: Error;
+    /**
+     * No usable authentication artifact was presented. Uniform: absent,
+     * malformed, unknown, expired, revoked and epoch-superseded artifacts
+     * are indistinguishable.
+     *
+     */
+    401: Error;
+    /**
+     * Either the principal does not hold the operation's formula at instance
+     * scope (instance-class operations have no tenant object whose
+     * nonexistence could be mimicked, so the probe contract there is grant
+     * refusal, not tenancy) or the principal DOES hold it and the acting
+     * session's assurance is inadequate for an MFA-mandatory operation.
+     *
+     * The second case is why two tenant-scoped operations (`renameOrg`,
+     * `deleteOrg`) declare this status: their formula atom `instance-config`
+     * is MFA-mandatory, and the refusal fires only AFTER the grant check
+     * succeeded. A caller who reaches it can already reach the object, so
+     * naming the step-up discloses nothing the uniform 404 was protecting,
+     * and hiding it would tell a capability holder the object is missing.
+     * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     */
+    403: Error;
+    /**
+     * The addressed object does not exist **or** the principal may not reach
+     * it: indistinguishable by design, byte-identical in status and body.
+     *
+     */
+    404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
+    /**
+     * The instance-wide admission budget or a per-source limit is
+     * exhausted. Uniform on every path, with no unbounded work performed.
+     *
+     */
+    429: Error;
+    /**
+     * An unexpected server fault. The cause is logged, never returned.
+     */
+    500: Error;
+    /**
+     * The owner is temporarily unable to serve this operation while configuration converges.
+     */
+    503: Error;
+};
+
+export type RedeemRemotePairingError = RedeemRemotePairingErrors[keyof RedeemRemotePairingErrors];
+
+export type RedeemRemotePairingResponses = {
+    /**
+     * The invitation was redeemed.
+     */
+    201: RemotePairingRedeemed;
+};
+
+export type RedeemRemotePairingResponse = RedeemRemotePairingResponses[keyof RedeemRemotePairingResponses];
 
 export type ServeDirectoryData = {
     body?: never;

@@ -137,7 +137,7 @@ func TestSelfConfigOriginRecovery(t *testing.T) {
 							if err != nil {
 								return err
 							}
-							if err := s.requireOriginRecovery(ctx, az, caller, binding, job, intent, now); err != nil {
+							if _, err := s.requireOriginRecovery(ctx, az, caller, binding, job, intent, now); err != nil {
 								return err
 							}
 							return s.Auth.ConsumeSelfConfigReauth(ctx, az, caller, intent, now)
@@ -232,7 +232,7 @@ func TestSelfConfigOriginReviewCannotCrossDecisionBoundary(t *testing.T) {
 			review := &selfConfigOriginReview{owner: "owner", incarnation: "incarnation", oldSnapshot: "old", generation: 2, candidateSnapshot: "candidate", candidateRevision: 3}
 			change.mutate(review)
 			s.originReview.Store(review)
-			if err := s.requireOriginRecovery(t.Context(), nil, authz.Identity{}, binding, job, ReauthIntent{}, time.Now()); !errors.Is(err, domain.ErrConflict) {
+			if _, err := s.requireOriginRecovery(t.Context(), nil, authz.Identity{}, binding, job, ReauthIntent{}, time.Now()); !errors.Is(err, domain.ErrConflict) {
 				t.Fatalf("changed %s reused review: %v", change.name, err)
 			}
 		})

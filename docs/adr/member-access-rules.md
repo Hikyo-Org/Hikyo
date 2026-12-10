@@ -1,5 +1,7 @@
 # Hikyo member access rules: scoped rules, rule-local exceptions, key-level limits (ADR, decisions owner-approved 2026-09-28)
 
+> **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("organization" to organisation); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
+
 > **Status: declared amendment to [permission-model.md](./permission-model.md), operative with the
 > implementing PR ([#838](https://github.com/Hikyo-Org/Hikyo/pull/838)).** The owner took every decision below on
 > 2026-09-28 while iterating the [member-access prototype](../site/public/prototypes/member-access/)
@@ -25,6 +27,10 @@
 > recorded on that pull request).** The owner settled four open points; see
 > [Owner decisions, 2026-11-20](#owner-decisions-2026-11-20). They decide what this ADR left open
 > or to an implementing ticket and change no D1 to D11 clause.
+>
+> **Owner decision record (2026-11-25, [#1446](https://github.com/Hikyo-Org/Hikyo/issues/1446);
+> operative when the implementing pull request merges).** The owner chose how all-projects rules
+> ship (options A, S1 and R2); see [Owner decisions, 2026-11-25](#owner-decisions-2026-11-25).
 
 ## Context
 
@@ -92,7 +98,8 @@ human-auth ADR require.
 - **Environments:** *all, except* named environments (including environments
   created later) or *only* named environments. Names match across the chosen
   projects: "all environments except `prod`" on `payments, web` excludes both
-  `prod` environments.
+  `prod` environments. Rules store the names, so they also match
+  environments created or renamed later (owner decisions, 2026-11-26).
 - **Keys:** *all, except* folders or single keys (including keys added later)
   or *only* folders or single keys.
 
@@ -225,14 +232,233 @@ on these points describe, continues.
   ([permission-model.md](./permission-model.md)). A workload rule therefore names explicit
   environments; an automation rule may also use *all* or *all, except* in its project. Without key
   narrowing, the machine widening gate's per-environment count stays exact when a rule is written;
-  whether the gate's reauthentication conjunct also applies to a later environment rename is left to
-  #1473. Key narrowing for machines would need the gate to count per key and is not decided. The
+  whether the gate's reauthentication conjunct also applies to a later environment rename was
+  settled 2026-11-26, below: it does. Key narrowing for machines would need the gate to count per key and is not decided. The
   permission ADR's machine allowlists are unchanged, and D11's placement on Machine access stands.
 - **The resolver gets a server-side operation
   ([#1474](https://github.com/Hikyo-Org/Hikyo/issues/1474)).** D10's "Who can…?" becomes an additive `/api/v1`
   operation with a CLI spelling, declared as an amendment to
   [api-cli-surface.md](./api-cli-surface.md) in its implementing pull request. Its evaluation is the
-  `authorize()` chokepoint's, so the answer cannot drift from enforcement.
+  `authorize()` chokepoint's, so the answer cannot drift from enforcement. It is gated by
+  `manage-members@project` and lists the project's grant lines, organisation-level grant lines of the asked
+  permission, and the project rules the caller may manage; never sibling projects, unmanageable rules or
+  instance operators. Showing organisation-level holders to a project manager is decided in #1481 and
+  confirmed by the owner 2026-11-23; see the api-cli-surface amendment.
+
+## Owner decisions, 2026-11-25
+
+The owner chose options A, S1 and R2 for all-projects rules
+([#1446](https://github.com/Hikyo-Org/Hikyo/issues/1446)). Each applies when the implementing pull
+request merges.
+
+- **Environment axis, option A.** A rule over all projects covers every environment. Environment
+  items (*only* or *except*) are refused on such a rule until environment selectors bind by name
+  ([#1447](https://github.com/Hikyo-Org/Hikyo/issues/1447)); #1447 lifts this restriction. Folder
+  *only* and *except* items stay allowed, and single-key items stay refused (2026-11-20 above).
+  Machine principals never hold an all-projects rule: a machine rule names its owning project.
+- **API spelling, option S1, additive only.** A rule's `where` gains an optional
+  `project_mode: all|only`, default `only`. Storage keeps only the mode and never expands it into a
+  project list. A response for an all-projects rule lists the organisation's current projects in
+  `projects` at read time, with its folder items repeated under each; an older client that saves
+  that list back gets a narrower rule, which fails closed. The API revision is 21.
+- **Create spelling, option R2.** `POST /orgs/{org}/rules` (and the creates of a rule replacement)
+  keeps the single `where` shape; `where.project_mode: all` is its only addition, and no schema
+  reference changes, so the frozen v1 document stays valid. The client sends `project_mode: all`
+  with the organisation's current projects in `projects`, environment axis `all` without items,
+  and the same folder items repeated under every listed project. The server compares the list with
+  the organisation's project set inside the create transaction, and refuses anything but the exact
+  set (a missing, extra, deleted or duplicated project) with a conflict whose detail names the
+  difference. The set is read again under a project-row lock once Manage access is proved in every
+  current project, so the detail discloses nothing new; write transactions are serializable on
+  PostgreSQL and serialized on SQLite, so the comparison cannot race a project deletion. Storage
+  keeps only the mode. The `where` of an organisation listing or of a create response is therefore
+  itself a valid create request; a project listing shows only its own project, so its `where` fails
+  closed as a stale list. A project created concurrently is covered as any later project is, under
+  the future-project authority below. The CLI's `access rule add --all-projects` and the
+  Members editor's "All projects" choice list the projects first.
+- **Zero projects.** No v1 response may carry an empty `projects`, so the frozen `minItems: 1`
+  stays true for older clients. Creating an all-projects rule in an organisation with no project is
+  refused with a conflict. Deleting an organisation's last project while an all-projects rule exists
+  there is refused with a conflict naming the blocking rule ids, so they can be revoked first.
+  Project deletion is the only path that removes a project; an organisation is deleted only once
+  empty. The deletion locks the organisation's projects so concurrent deletions cannot both pass.
+- **Listing bound (owner principle extended, 2026-11-25).** The zero-projects principle, refusing
+  the change that would make a v1 response invalid, also covers the frozen 500 bound of a rule's
+  `where` (`domain.MaxRuleItems`, projects, environments and keys together). An all-projects rule is
+  listed as the organisation's current projects plus its folder items repeated under each, so its
+  listing counts projects × (1 + folders). A create that would list more than 500 is refused with
+  `limit_exceeded`. A project creation that would list any existing all-projects rule past 500 is
+  refused with a conflict naming the blocking rule ids to a member manager, as the last-project
+  deletion is (a `limit_exceeded` body carries no detail). The project creation takes the same
+  project-row lock as a deletion, within the same serializable transaction, so it cannot race a rule
+  create. A listing is never truncated and never leaves a rule out.
+- **Authority (D7).** Creating or revoking an all-projects rule needs Manage access over the
+  complete selector in every current project and over projects created later. Only an
+  organisation- or instance-scope grant, or another all-projects rule, covers a future project, so a
+  manager holding `manage-members` in each current project only, by grants or by project-bound
+  Manage-access rules, is refused. The conferred capability follows the same bound, with the
+  unheld-capability allowance of organisation authority.
+- **Project listings.** On a project's Members page an all-projects rule is listed as manageable
+  when the viewer manages that project, the same as any rule over several projects. The listing
+  only offers the action: every create, revoke or replacement is proved again on the server over
+  all current projects and the future-project witness (D7).
+- **Key moves and pruning.** The D9 move-widening census includes all-projects rules. Deleting a
+  project, environment or key never revokes an all-projects rule, which names none of them.
+
+## Owner decisions, 2026-11-26
+
+Environment selectors bind by name ([#1447](https://github.com/Hikyo-Org/Hikyo/issues/1447)). These
+apply when the implementing pull request merges.
+
+- **Names are stored and matched.** A rule's environment axis stores names, not environment ids. A
+  name matches in every project the rule covers, including environments created or renamed to it
+  later. Matching happens only in the `authorize()` chokepoint, reading the current environments
+  in the same transaction, with no cache. An API response still lists, under each listed project,
+  the environments the names match at read time.
+  A rule-authorized check reads environments once to bind names: a project-level check that names
+  no rule, outside navigation, reads only the checked project's, once whatever orgs the caller's
+  rules are in, and any other check the org's. That one read per check is accepted as the price
+  of binding by name (owner, 2026-11-28). A rule create
+  binds its names once before the caller is proved: over one named project it reads only that
+  project's environments, and the org's otherwise.
+- **Option A lifted.** A rule over all projects may carry environment names, *only* or *except*, as
+  any rule may. Single-key items stay refused on such a rule, and machines never hold one. The 500
+  bound counts the rule as a v1 response can list it: projects × (1 + folders + names), names
+  being a revision-22 field with their own bound. A rule over named projects counts
+  projects × (1 + names) + key items. The upgrade faults any rule over named projects that stores
+  more than 500 items, so no named-projects rule it converts or splits goes over this bound. The
+  implementer and the coordinating agent chose how the upgrade applies the bound; the owner did not.
+- **D7 with names.** Only an organisation- or instance-scope grant, or another all-projects rule
+  whose selector holds the names, covers a future project. A manager holding Manage access only
+  through project-bound rules, or holding an all-projects rule over other names, is refused.
+- **Widening renames and creates (2026-11-20 decision).** An environment rename, create or clone,
+  or a definitions apply that renames or creates environments, is refused with a conflict while it
+  gives any principal, person or machine, a permission through a name match. It commits only when
+  `confirm_widening` names exactly those principals and the caller holds legacy `manage-members`
+  on the project. It is audited as `rule.env_widening_confirmed`, with the environment, its old
+  and new names and the confirmed set. Self-configuration provisioning carries no confirmation, so
+  a widening refuses it. A new environment that an *all* or *all, except* rule reaches because it
+  does not name it needs no confirmation, and nor does a change that only narrows.
+- **Machines that gain (#1473, #1480).** Each confirmed machine gainer also passes the machine
+  widening gate. Where it newly reaches secret plaintext (`read` with `reveal` or
+  `reveal-history`), the gate asks for `manage-identities` on the project, disclosure authority,
+  and a live reauthentication window over every such environment, audited as
+  `identity.grant_widened`. This settles the 2026-11-20 question: the reauthentication conjunct
+  applies to a later rename. **Limitation, disclosed:** a create or clone whose name gives a machine
+  secret plaintext in the *new* environment through an *only* rule always fails closed: for want
+  of `manage-identities` or disclosure authority, or else of reauthentication. A machine
+  whose `all` rule reaches it because it does not except the name gains nothing by name, so that
+  create needs no confirmation and no workaround. The window must name the new
+  environment's id, and no session can hold one before the environment exists. The way through is
+  to create the environment under a name no *only* list names and rename it.
+  A gain that reaches no secret plaintext passes
+  the gate with nothing to reauthenticate: a machine's `edit`, and also its `read` without `reveal`
+  or `reveal-history`, which delivers config values but no secret plaintext (that config gap is
+  the follow-up #1630). One option for a later decision: exempt a plain create, since an empty
+  environment holds no plaintext. A clone copies values and cannot take that exemption.
+- **Deleting an environment** no longer touches rules: a name stays the rule's. An *only* list
+  whose environment is deleted keeps the name and reaches nothing there, where id binding revoked
+  an emptied list. A recreated environment of that name is a create, confirmed as above.
+  Deleting an environment fails closed only when it removes the project's last environment an
+  *all, except* rule excepts: see the owner decision of 2026-11-27, which replaces the limitation
+  first disclosed here.
+- **Migration, option (c) (owner, 2026-11-26).** The upgrade (schema 104, both engines) keeps
+  the reach of every rule it converts or splits exactly, and fails closed on the rest, which can
+  remove access. The owner chose option (c). Except where a line cites the owner, the implementer
+  and the coordinating agent chose how it applies:
+  - A rule whose projects all select the same names, and whose names in every project it covers
+    match only its own items, is converted in place, with one name per distinct name.
+  - Any other rule is split into one rule per project. A project where it reached nothing gets
+    no rule. Each split is audited as `rule.split`, with the old rule id and the new rule ids.
+    Projects selecting different names split even when name matching would reach the same
+    environments: converted, each project would carry a name none of its environments has, and a
+    manager whose grants cover only the rule's environments could no longer revoke it.
+  - A rule that did not validate before the upgrade (`Rule.Validate`, and `CheckMachineRule` for a
+    machine's) reached nothing, since resolution drops it; a split part could validate and widen its
+    reach. Such a rule over named projects, with a defect that a split or conversion could remove,
+    fails closed as below, before any split or conversion. Unless an earlier check already gave it a
+    fault, its fault says it never formed a valid rule. The fault covers more than `MaxRuleItems`
+    items, a project named twice, an item naming an empty project, environment or key id, a key or
+    folder named twice in a project, a key or folder item outside the rule's projects, `key_mode`
+    *only* with no key, key narrowing on `pin` or a whole-project capability, and a machine rule
+    over more than one project. Every other rejection cannot be stored (a `CHECK` constraint), or
+    holds in every split part and in the converted or unchanged row; the handoff tabulates each with
+    its proof and test. An all-projects rule without environment items is left unchanged, and
+    current validation still rejects whatever was rejected before. Only a corrupted database, or a
+    row written past validation, holds such a rule. With equal name sets a valid rule lists as many
+    items by name as it did by id, so no converted rule passes the cap.
+  - A rule that cannot be split deterministically fails closed. It loses its environment items and
+    reaches no environment. It carries a manager-facing `fault` naming the reason, and is audited as
+    `rule.disabled`, which lists the removed items' first 1,000 ids and names and counts them all
+    in `env_items`. This covers items naming a missing environment, a project outside the rule, or
+    the same name twice in a project, and an all-projects rule with environment items. It also
+    covers a rule whose capability needs a whole project (`project-settings`, `manage-identities`,
+    `manage-adapters`) that holds environment items. Such a rule never validated and reached
+    nothing; split, a project without items would get a valid whole-project rule, so it fails
+    closed before the split or the conversion. Only a corrupted database holds such a rule.
+    A faulted rule over listed projects keeps a project item for each project its environment items
+    named, so the projects revoking it needs are those of before the upgrade.
+    A rule carrying a `fault` is treated as invalid whatever its selector (owner, 2026-11-28), so
+    revoking it takes the invalid-rule path: `OpRuleRevoke` on every project of the rule (the
+    organisation's current projects, for an all-projects rule), plus, for an all-projects rule, a
+    `manage-members` grant at organisation or instance scope. Unlike D7, another all-projects rule
+    does not cover it, since a faulted selector is never evaluated.
+  - The split does not check the 1,000-rule `MaxRulesPerOrg` cap, so an org may be above it after
+    the upgrade. A create, or a replacement that leaves the org above the cap, is refused until
+    rules are removed, and no access changes (owner, 2026-11-28).
+
+  The id columns and the id-matching code are removed. A historical recovery below schema 104
+  drops id-bound environment rules rather than read them by name, which fails closed.
+- **API.** Additive under the v1.0.0 freeze, revision 22, with no schema `default:` on a new field:
+  - `names` on the environment axis;
+  - `fault` on a rule;
+  - `confirm_widening` on environment create, rename and clone, with `widening` on their refusal;
+    on environment deletion it is a query parameter (2026-11-27).
+
+  A client before revision 22 still creates by `items`; their names become the rule's. Such a
+  create is refused (`ErrRuleEnvItemsStale`) when the items are not exactly the environments their
+  names match in the rule's projects, and an `all` create or replacement sent without names is
+  refused (`ErrRuleUnmatchedNamesDropped`) while the principal's `all` rules except a name no
+  environment of the project carries, which the old client cannot show. An `only` replacement sent
+  without names is refused the same way while a rule it replaces lists such a name; any `only` rule
+  the replacement revokes counts, whatever its capability.
+
+## Owner decisions, 2026-11-27
+
+Deleting an environment an *all, except* rule names
+([#1447](https://github.com/Hikyo-Org/Hikyo/issues/1447)). This applies when the implementing pull
+request merges. It replaces the limitation the 2026-11-26 decisions disclosed. Deleting an
+environment must fail closed: it must never widen a rule silently.
+
+- **Refuse unless confirmed (option a).** A delete is refused with a conflict while it gives any
+  principal, person or machine, a permission through its rules. Once no environment of the
+  project carries a name the rule excepts, the rule reaches the project-wide atoms. The refusal is
+  the rename's widening refusal, worded for a delete. It names the principals who gain only to a
+  caller holding legacy `manage-members` on the project, and gives anyone else only their count.
+  The delete commits only when `confirm_widening` names exactly those principals and the caller
+  holds `manage-members`. It is audited as `rule.env_widening_confirmed`, with the environment, its
+  name as `from_name` and an empty `to_name`. Each machine gainer also passes the machine widening
+  gate (#1473, #1480). A delete makes no remaining environment newly plaintext-reachable, so the
+  gate asks for no reauthentication, but a machine must still be confirmed. The rule identifiers are not listed: the principals are what the manager
+  confirms, as for a rename. This covers the single delete (`DELETE …/environments/{env}`, with
+  `confirm_widening` as a query parameter), the CLI (`hikyo env delete --confirm-widening`), the
+  web settings page, and a definitions apply that deletes environments (its `confirm_widening`).
+- **Why not disable the rules (option b).** Disabling would remove every permission the rule
+  gives across all its projects in order to stop a gain in one project. It would also discard the
+  intent the rule states. A confirmation keeps both, and it is the mechanism a widening rename
+  already uses, so delete and rename behave the same.
+- **A later environment with the same name.** A confirmed delete changes no rule: the rule keeps
+  the name it excepts. An environment later created, cloned or renamed to that name is excepted
+  again, so it widens nothing through that rule. Other rules are counted as for any create or
+  rename: an *only* rule naming it still needs a confirmation for its gainers. This is the reason to confirm
+  rather than to make the manager remove the exception first: removing it would let the later
+  environment be reached.
+- **Sibling paths.** Only an environment delete removes an `environments` row: the service delete
+  and the definitions apply delete, through the one store query on each engine. Both are covered.
+  A project or organisation deletion never cascades. It is refused while the project holds
+  environments, so each environment goes first through a covered delete. A backup restore
+  replaces rules and environments together and changes no binding. A rename was already
+  confirmed.
 
 ## First implementation slice (2026-09-29, historical)
 
@@ -268,19 +494,25 @@ this slice is narrower than D1 to D11:
 - **Publishing stays environment-wide:** a rule carrying Publish cannot be narrowed by keys (refused on write), and a folder-scoped
   Define keys rule cannot yet create or delete keys in a project that has environments unless publish is
   held environment-wide.
-- **No "all projects" on rules** in this slice; a rule names its projects.
+- **No "all projects" on rules** in this slice; a rule names its projects. *Superseded by the
+  [owner decisions of 2026-11-25](#owner-decisions-2026-11-25).*
 - **The move-widening confirmation (D9)** counts gains through rules only (legacy grants are
   folder-blind), so it may name someone who already had access through a grant, never fewer people.
   Only a holder of legacy `manage-members` on the project is told who gains and may confirm; anyone
   else learns the count and cannot confirm, even with the exact set. A machine plan therefore cannot
   commit a widening move; a member manager has to.
 - **Resolver (D10)** answers in the web client over the org's grants, rules and key catalogue; a
-  server-side resolver operation is owed.
+  server-side resolver operation is owed. (2026-11-20: `rule.resolve` adds it to `/api/v1`, see the
+  api-cli-surface amendment of that date; the CLI verb follows in #1474.)
+  (2026-11-28, owner: name matching in the `hikyo access who-can` verb belongs to #1474, not
+  [#1447](https://github.com/Hikyo-Org/Hikyo/issues/1447).) The web model, which "Who can…?" asks through
+  `resolve`, and the server's `rule.resolve` match by name; `model.test.ts` and
+  `TestRuleResolveMatchesNamesAcrossProjects` cover it.
 
 ## Machine rules (2026-11-20)
 
-This settles the machine open point above for the API and CLI; the editor on
-Machine access (D11) follows separately.
+This settles the machine open point above for the API, the CLI and the
+editor on Machine access (D11).
 
 - **Who and what.** Workload and automation principals may hold rules. The
   capability must be on the class's allowlist (`MachineMayHold`). `reveal` and
@@ -312,6 +544,14 @@ Machine access (D11) follows separately.
   rule that fails it reaches nothing. Delivery's per-key projection and SSH
   stay blind to rules, as for people; federation's binding gate counts a
   machine's rules in the reach it checks, as the mint gate does.
+- **Editor (D11).** A service account's side panel on Machine access lists its
+  rules and opens the Members rule editor for its class. The editor disables
+  each permission the class may not hold and shows the reason on the row. It
+  does not offer key limits, and for a workload it offers only "Only..."
+  environments. A save that the widening gate refuses for a missing
+  reauthentication runs one passkey reauthentication over the named
+  environment and sends the same change again. Members and "Who can...?" show
+  machine rules with the machine mark, read-only, and point to Machine access.
 - **Environment rename (decided in #1480, confirmed by the owner
   2026-11-23).** While rule items bind environments by id, a rename cannot
   widen a machine's reach, so the reauthentication step does not apply to it.

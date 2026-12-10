@@ -50,21 +50,28 @@ else
 			select_class compose
 			;;
 		esac
-		# desktop/ is its own module, built and tested only by the desktop job. It
-		# compiles these root packages (check-desktop-deps.sh fails when one is missing
-		# from this list; it does not detect stale extras) and derives its refusal list from api/openapi.yaml.
-		case "$path" in
-		desktop/* | api/openapi.yaml | api/*.go | internal/audit/* | internal/clientauth/* | internal/clienterr/* | internal/clienttrust/* | internal/crypto/* | internal/delivery/* | internal/domain/* | internal/filedurability/* | internal/freetext/* | internal/jsonwire/* | internal/operation/* | internal/securefile/* | internal/tlspolicy/*)
-			select_class desktop
-			;;
-		esac
 		case "$path" in
 		cmd/hikyo/main.go | cmd/hikyo/rootkey_stage.go | internal/crypto/rootkey_stage.go | internal/crypto/rootkey_stage_test.go | internal/securefile/atomic.go | internal/securefile/atomic_test.go)
 			select_class chart-runtime
 			;;
 		esac
+		# Data the supply-chain-checks fixtures read from the real tree. Their own
+		# classes (api, floor-bench) do not run that job, so select
+		# it here in addition.
 		case "$path" in
-		# Only the desktop job builds this nested module; the root Go lanes cannot.
+		api/openapi.yaml | api/parity.yaml | docs/release/measurements/derate.json | docs/operations/security-maintenance.md | \
+			desktop/build/darwin/Info.plist | desktop/build/darwin/entitlements.plist | web/e2e/fixtures/instance.ts | web/e2e/fixtures/mail.ts | web/e2e/flows/* | \
+			api/testdata/freeze/delete-deprecated-endpoint-fails/* | chart/hikyo/* | install/gitops/* | release/trust/*)
+			select_class supply-chain-data
+			;;
+		esac
+		case "$path" in
+		# No root lane builds the nested module, but its pins reach the released
+		# desktop app, so the queue still checks them against their origins.
+		desktop/go.mod | desktop/go.sum)
+			select_class module-pins
+			;;
+		# Only the nightly-desktop workflow builds this nested module; no root lane can.
 		desktop/*)
 			;;
 		.github/workflows/*)
@@ -76,8 +83,10 @@ else
 			all_jobs
 			;;
 		# These documents are executable Go-test inputs owned by
-		# api/acceptance_ledger_test.go, not only site content.
-		docs/adr/mvp-boundary.md | docs/adr/saml-sp.md | docs/adr/scim-provisioning.md | docs/adr/secret-scanning.md | docs/release/acceptance-1.0.md)
+		# api/acceptance_ledger_test.go and internal/config/variables_test.go,
+		# not only site content.
+		docs/adr/mvp-boundary.md | docs/adr/saml-sp.md | docs/adr/scim-provisioning.md | docs/adr/secret-scanning.md | docs/release/acceptance-1.0.md | \
+			docs/reports/self-configuration/variable-inventory.json)
 			all_jobs
 			;;
 		# Dependency manifests and build/tool configuration can affect more than
@@ -100,6 +109,10 @@ else
 		release/repository/fallback-channel-test.json)
 			select_class release-policy
 			;;
+		# The preflight freshness check rebuilds this report (#1692).
+		docs/reports/self-configuration/*)
+			select_class self-config-report
+			;;
 		docs/* | README.md | CONTRIBUTING.md | GOVERNANCE.md | SECURITY.md | SUPPORT.md | TRADEMARK.md)
 			select_class docs
 			;;
@@ -113,8 +126,9 @@ else
 			select_class client
 			;;
 		# The operator (Go under test by the kind e2e) and the kind e2e test
-		# itself carry the *.go integration set PLUS the k8s_e2e job.
-		internal/operator/* | internal/isolation/k8s_*)
+		# itself carry the *.go integration set PLUS the k8s_e2e job. The rotation
+		# rollout subtest reuses the two rotation fixtures below.
+		internal/operator/* | internal/isolation/k8s_* | internal/isolation/rotation_e2e_test.go | internal/isolation/rotation_executor_e2e_test.go)
 			select_class operator
 			;;
 		# Generated CRDs feed the generated-freshness diff and chart validation,
@@ -129,7 +143,7 @@ else
 		scripts/ci/check_gitops_kind.py | scripts/deploy/* | install/gitops/*)
 			select_class gitops
 			;;
-		scripts/ci/chart-kind.sh | scripts/ci/chart-network-policy.sh | scripts/ci/chartfixture/* | scripts/ci/networkpolicyfixture/* | internal/isolation/network_policy_cleanup_test.go)
+		scripts/ci/chart-kind.sh | scripts/ci/chart-network-policy.sh | scripts/ci/chartfixture/* | scripts/ci/hybridget/* | scripts/ci/networkpolicyfixture/* | internal/isolation/network_policy_cleanup_test.go)
 			select_class chart-kind-script
 			;;
 		chart/*)

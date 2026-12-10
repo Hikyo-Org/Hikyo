@@ -178,6 +178,7 @@ case "${1:-help}" in
 		"$script_dir/require-synced-trust.sh" "$repository" release/trust/metadata.json
 		commit=$(git rev-parse HEAD)
 		"$script_dir/require-green-main.sh" "$repository" "$commit"
+		"$script_dir/require-config-rollout-rehearsal.sh" "$repository" "$commit"
 		mkdir -p "$state_root"
 		candidate_dir=$(mktemp -d "$state_root/candidate.XXXXXX")
 		go run ./scripts/release/stable candidate --trust release/trust --version "$version" --commit "$commit" --out "$candidate_dir/release-candidate.json"

@@ -120,7 +120,7 @@ try {
   assert.ok(slashlessDocsResponse?.ok(), 'slashless docs route did not load successfully');
   assert.equal(
     await page.title(),
-    'Getting started — Hikyo',
+    'Getting started | Hikyo',
     'service worker navigation fallback replaced the slashless docs route',
   );
 
@@ -183,7 +183,7 @@ try {
   const offlineFailures = [];
   page.on('requestfailed', (request) => offlineFailures.push(request.url()));
   await page.goto(`${origin}/docs/architecture/`, { waitUntil: 'domcontentloaded' });
-  assert.equal(await page.title(), 'Architecture — Hikyo');
+  assert.equal(await page.title(), 'Architecture | Hikyo');
   assert.match(await page.locator('body').innerText(), /Architecture/);
   await page.evaluate(() => document.fonts.ready);
   await page.waitForFunction(() => document.querySelector('astro-island[client="load"][ssr]') === null);
