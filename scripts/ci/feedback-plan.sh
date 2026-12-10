@@ -31,7 +31,7 @@ feedback_plan_build() {
 	if [ -z "$sweep_trusted" ] && [ -f internal/isolation/cache_discipline_test.go ]; then sweep_trusted=true; fi
 	web=false client=false workflows=false docs=false all_go=false
 	release_admission=false audit_collector=false docs_impact=false desktop=false mod_tidy=false cache_sweep=false
-	self_config_report=false
+	self_config_report=false static_invariants=false client_generated=false
 	feedback_go_files=() feedback_go_packages=() shell_files=()
 	while IFS= read -r -d '' path; do
 		case "$path" in
@@ -54,12 +54,18 @@ feedback_plan_build() {
 			internal/cli/testdata/help.txt | api/openapi.yaml | internal/config/variables.go) docs_impact=true ;;
 			desktop/main_darwin.go | desktop/internal/shell/shellroutes.go) docs_impact=true ;;
 		esac
+		# The static suites read Go sources and the store's query files (the isolation pin
+		# tests). desktop/ is a nested module they never load.
+		case "$path" in
+			desktop/*) ;;
+			*.go | go.mod | go.sum | internal/store/*) static_invariants=true ;;
+		esac
 		case "$path" in
 			docs/reports/self-configuration/* | internal/config/variables.go | scripts/self-config-inventory/* | scripts/ci/check-self-config-report.sh) self_config_report=true ;;
 		esac
 		case "$path" in
 			web/*) web=true ;;
-			clients/ts/* | api/openapi.yaml) client=true; web=true ;;
+			clients/ts/* | api/openapi.yaml) client=true; client_generated=true; web=true ;;
 			.nvmrc | package.json | pnpm-lock.yaml | pnpm-workspace.yaml) client=true; web=true ;;
 		esac
 		case "$path" in
@@ -138,9 +144,16 @@ feedback_plan_select() {
 				if [ "${#shell_files[@]}" -gt 0 ]; then feedback_checks+=(shellcheck); fi
 				if [ "$workflows" = true ]; then feedback_checks+=(actionlint); fi
 				if [ "$docs" = true ]; then feedback_checks+=(docs); fi
+				# Last, so the cheap checks report first. It rides the tooling runner, which the
+				# application lane's compile never waits for: the lane's critical path is unchanged.
+				if [ "$static_invariants" = true ]; then feedback_checks+=(static-invariants); fi
 			fi
 			;;
 		frontend)
+			# The generator reads api/openapi.yaml and everything under clients/ts (config,
+			# scripts, lockfile), and nothing else; a Go-only change cannot make it stale.
+			# First: a stale tree makes the typecheck below say nothing useful.
+			if [ "$client_generated" = true ]; then feedback_checks+=(client-generated); fi
 			if [ "$client" = true ]; then feedback_checks+=(client-typecheck client-test); fi
 			if [ "$web" = true ]; then feedback_checks+=(web-typecheck web-lint web-test); fi
 			;;
@@ -163,8 +176,9 @@ feedback_check_prerequisites() {
 		shellcheck) feedback_check_needs=(shellcheck) ;;
 		actionlint) feedback_check_needs=(go shellcheck) ;;
 		docs) feedback_check_needs=(node) ;;
+		static-invariants) feedback_check_needs=(go) ;;
 		self-config-report) feedback_check_needs=(go node) ;;
-		client-typecheck | client-test) feedback_check_needs=(clientDependencies node pnpm jq) ;;
+		client-generated | client-typecheck | client-test) feedback_check_needs=(clientDependencies node pnpm jq) ;;
 		web-typecheck | web-lint | web-test) feedback_check_needs=(clientDependencies webDependencies node pnpm jq) ;;
 		*) fail "unknown feedback check: $1" ;;
 	esac
