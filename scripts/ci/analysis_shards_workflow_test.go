@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -102,6 +103,10 @@ func TestCompleteShardWorkflowProvenanceAndMigration(t *testing.T) {
 		t.Fatal("embedded trusted legacy source differs from the migration allowlist")
 	}
 	pinnedSource := withLegacyRaceWeights(t, newSource, oldSource)
+	// Recalibration may also split more suites (#1746). The frozen planner,
+	// given the current split set, decides which targets those suites hold,
+	// so the code under test never defines its own reference.
+	splitUnion := legacyRaceUnion(t, withCurrentRaceTargets(t, oldSource, newSource), metadata)
 	const badBulk = `package main
 import ("fmt"; "os")
 func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Println("analysis-shards-all-v1"); return }; os.Exit(2) }
@@ -190,10 +195,10 @@ func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Printl
 	// subtest. A failed legacy execution must stop the parent comparison test.
 	expected := runScenario(t, workflowScenario{
 		name: "fixed legacy reference", event: "merge_group", source: oldSource,
-		wantSuccess: true, wantCalls: 30,
+		wantSuccess: true, wantCalls: 31,
 	})
 	for _, scenario := range []workflowScenario{
-		{"known legacy base", "merge_group", "", oldSource, true, 30},
+		{"known legacy base", "merge_group", "", oldSource, true, 31},
 		{"new trusted base", "merge_group", "", pinnedSource, true, 1},
 		{"trusted main", "workflow_dispatch", "refs/heads/main", pinnedSource, true, 1},
 		{"authenticated release tag", "push", "refs/tags/v1.2.3", pinnedSource, true, 1},
@@ -216,7 +221,11 @@ func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Printl
 			// tree no longer has change the shares by design (#1746). The legacy
 			// source itself must match exactly.
 			if bytes.Equal(scenario.source, newSource) || bytes.Equal(scenario.source, pinnedSource) {
-				if !reflect.DeepEqual(raceTargetUnion(t, actual["race_plan"]), raceTargetUnion(t, expected["race_plan"])) {
+				want := raceTargetUnion(t, expected["race_plan"])
+				if bytes.Equal(scenario.source, newSource) {
+					want = splitUnion
+				}
+				if !reflect.DeepEqual(raceTargetUnion(t, actual["race_plan"]), want) {
 					t.Fatal("legacy and bulk race plans cover different targets on the same candidate inventory")
 				}
 				actual["race_plan"] = expected["race_plan"]
@@ -256,6 +265,63 @@ func raceTargetUnion(t *testing.T, plan jsontext.Value) []string {
 	}
 	sort.Strings(union)
 	return union
+}
+
+// withCurrentRaceTargets gives the frozen planner the current planner's split
+// suites, keeping its own discovery and placement code.
+func withCurrentRaceTargets(t *testing.T, legacy, current []byte) []byte {
+	t.Helper()
+	pattern := regexp.MustCompile(`(?s)\nvar raceTargetSeconds = map\[string\]map\[string\]float64\{\n.*?\n\}\n`)
+	table := pattern.FindAll(current, -1)
+	if len(table) != 1 || len(pattern.FindAll(legacy, -1)) != 1 {
+		t.Fatal("race target table must occur once in each planner")
+	}
+	return pattern.ReplaceAllLiteral(legacy, table[0])
+}
+
+// legacyRaceUnion runs a legacy-protocol planner over the candidate inventory
+// for every race shard the workflow plans and returns its race-target union.
+func legacyRaceUnion(t *testing.T, source, inventory []byte) []string {
+	t.Helper()
+	count := regexp.MustCompile(`(?m)^race_count=(\d+)$`).FindStringSubmatch(completeShardPlanningRun)
+	if count == nil {
+		t.Fatal("planning step sets no race_count")
+	}
+	work := t.TempDir()
+	planner, sourcePath, inventoryPath, goStub := filepath.Join(work, "planner"), filepath.Join(work, "planner.go"), filepath.Join(work, "inventory.json"), filepath.Join(work, "go-list")
+	for path, contents := range map[string][]byte{
+		sourcePath: source, inventoryPath: inventory,
+		goStub: []byte("#!/bin/sh\nset -eu\ntest \"$*\" = 'list -json ./...'\ncat \"$PLANNER_INVENTORY\"\n"),
+	} {
+		if err := os.WriteFile(path, contents, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	build := exec.Command("go", "build", "-o", planner, sourcePath)
+	build.Dir = work
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build reference planner: %v\n%s", err, out)
+	}
+	shards, err := strconv.Atoi(count[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan [][]string
+	for shard := range shards {
+		command := exec.Command(planner, "race", "--root", ".", "--shard", fmt.Sprint(shard), "--shards", count[1])
+		command.Dir = work
+		command.Env = append(os.Environ(), "GO_BIN="+goStub, "PLANNER_INVENTORY="+inventoryPath)
+		out, err := command.Output()
+		if err != nil {
+			t.Fatalf("reference planner shard %d: %v", shard, err)
+		}
+		plan = append(plan, strings.Split(strings.TrimSuffix(string(out), "\n"), "\n"))
+	}
+	encoded, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raceTargetUnion(t, encoded)
 }
 
 // withLegacyRaceWeights splices the frozen planner's race weight tables into
