@@ -66,6 +66,10 @@ done <"$work/shard"
 # are uploaded even on a failed shard; no test flags or filters are relaxed.
 export RACE_TIMINGS_DIR="${RACE_TIMINGS_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/hikyo-race-timings}"
 mkdir -p "$RACE_TIMINGS_DIR"
+# The assigned set, written before anything runs and uploaded with the timings:
+# race-weights takes a shard only when every entry has a passing wall record.
+jq -Rsc 'split("\n") | map(select(length > 0) | split("\t") | {Package: .[0], Filter: (.[1] // "")})' \
+  "$work/shard" >"$RACE_TIMINGS_DIR/assigned.json"
 run_race() {
   local timing started elapsed filter='' result=0
   timing=$(mktemp "$RACE_TIMINGS_DIR/invocation.XXXXXX") || return

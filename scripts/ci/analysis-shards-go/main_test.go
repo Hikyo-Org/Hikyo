@@ -216,15 +216,7 @@ func raceShardWallSeconds(shard raceShard, relative map[string]string) float64 {
 // planner in ci.yml.
 func raceShardCount(t *testing.T) int {
 	t.Helper()
-	workflow, err := os.ReadFile("../../../.github/workflows/ci.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	matches := regexp.MustCompile(`(?m)^\s*race_count=(\d+)$`).FindAllSubmatch(workflow, -1)
-	if len(matches) != 1 {
-		t.Fatal("ci.yml must set race_count exactly once")
-	}
-	count, err := strconv.Atoi(string(matches[0][1]))
+	count, err := workflowRaceShardCount("../../..")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,5 +350,77 @@ func TestRaceShardWallSecondsFollowsTheScheduler(t *testing.T) {
 	// Lanes: a 470, b 420, then c joins b (780) and d joins a (610).
 	if got, want := raceShardWallSeconds(shard, relative), 780.0+320; got != want {
 		t.Fatalf("scheduled wall = %v, want %v", got, want)
+	}
+}
+
+// A split suite's weights scale to its CI total over every weighted entry, so
+// targets absent from this tree (deleted, or not yet merged here) cannot
+// inflate the ones that remain: half the weighted targets are absent below,
+// and the present ones keep their own weights instead of doubling past the
+// invocation budget.
+func TestRacePlanDoesNotInflateTargetsBesideAbsentOnes(t *testing.T) {
+	dir := t.TempDir()
+	source := "package split\n\nimport \"testing\"\n\n"
+	for _, name := range []string{"TestA", "TestB", "TestC", "TestD"} {
+		source += "func " + name + "(t *testing.T) {}\n"
+	}
+	if err := os.WriteFile(filepath.Join(dir, "split_test.go"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const rel = "fixture/split"
+	racePackageSeconds[rel] = 800
+	raceTargetSeconds[rel] = map[string]float64{
+		"TestA": 450, "TestB": 50, "TestC": 50, "TestD": 50,
+		"TestE": 50, "TestF": 50, "TestG": 50, "TestH": 50,
+	}
+	t.Cleanup(func() {
+		delete(racePackageSeconds, rel)
+		delete(raceTargetSeconds, rel)
+	})
+	pkg := packageInfo{ImportPath: "example/" + rel, Dir: dir, TestGoFiles: []string{"split_test.go"}, relativePath: rel}
+	shards, err := planRace([]packageInfo{pkg}, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0.0
+	for index, shard := range shards {
+		seconds := shard.seconds[pkg.ImportPath]
+		total += seconds
+		if seconds+raceProcessSetupSeconds > raceInvocationBudgetSeconds {
+			t.Errorf("shard %d plans %.0fs for the split suite, over the %.0fs invocation budget", index, seconds+raceProcessSetupSeconds, raceInvocationBudgetSeconds)
+		}
+	}
+	if total != 600 {
+		t.Errorf("the present targets plan %.0fs, want their own 600s", total)
+	}
+}
+
+// A recalibration can drop every target of a split suite (each measured at a
+// second or less) while keeping the suite split. Its discovered targets then
+// keep the one-second fallback instead of dividing the package total by zero.
+func TestRacePlanKeepsTheFallbackWhenASplitSuiteHasNoWeights(t *testing.T) {
+	dir := t.TempDir()
+	source := "package split\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\nfunc TestB(t *testing.T) {}\n"
+	if err := os.WriteFile(filepath.Join(dir, "split_test.go"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const rel = "fixture/emptysplit"
+	racePackageSeconds[rel] = 800
+	raceTargetSeconds[rel] = map[string]float64{}
+	t.Cleanup(func() {
+		delete(racePackageSeconds, rel)
+		delete(raceTargetSeconds, rel)
+	})
+	pkg := packageInfo{ImportPath: "example/" + rel, Dir: dir, TestGoFiles: []string{"split_test.go"}, relativePath: rel}
+	shards, err := planRace([]packageInfo{pkg}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0.0
+	for _, shard := range shards {
+		total += shard.seconds[pkg.ImportPath]
+	}
+	if total != 2 {
+		t.Errorf("two unweighted targets plan %vs, want the 1 s fallback each", total)
 	}
 }
