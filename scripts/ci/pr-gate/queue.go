@@ -68,7 +68,9 @@ func (q *queueController) contents(ctx context.Context, path, revision string) (
 
 type queueController struct {
 	*controller
-	dco      queueDCOVerifier
+	dco queueDCOVerifier
+	// passKey names a pass-memo entry; nil means (path, revision). Tests set it to prove the revision matters.
+	passKey  func(path, revision string) [2]string
 	targeted bool
 	// The failed pass ended on the GitHub rate limit, so no attempt count may turn it into a terminal refusal.
 	rateLimited bool

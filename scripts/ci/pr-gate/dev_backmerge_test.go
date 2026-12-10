@@ -110,10 +110,10 @@ func TestDevPublisherBackmergeRequiresSameRepository(t *testing.T) {
 // All are the dearest pass for their k, whose supply-chain fixtures were skipped.
 const (
 	backmergePassReads                       = 44
-	attempt3BackmergePassRequests            = 95
+	attempt3BackmergePassRequests            = 94
 	attempt3BackmergePlainPassRequests       = 91
-	attempt3BackmergePolicyFilesPassRequests = 101
-	attempt3BackmergeWorstPassRequests       = 115
+	attempt3BackmergePolicyFilesPassRequests = 100
+	attempt3BackmergeWorstPassRequests       = 114
 )
 
 func backmergeAdmission(t *testing.T) *queueFixture {

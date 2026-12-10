@@ -7,9 +7,13 @@
 # their inputs. The gate requires that job and its selection job by name
 # (scripts/ci/pr-gate) and recomputes the selection itself. The exact inputs
 # select about 45% of dev merges (171 of 382) and 58% of main merges (130 of
-# 226) over the 60 days to 2026-11-26 (on the 217-entry list of that day; it
-# has since grown, see #1744), accepted by the owner that day; #1608
-# narrows the fixtures to read fewer files. The trigger stays exact.
+# 226) over the 60 days to 2026-11-26 (on the 217-entry list of that day),
+# accepted by the owner that day; re-measured 2026-12-09 on the 227-entry list at
+# 44.1% of first-parent dev commits (192 of 435) and 59.1% of first-parent main
+# commits (152 of 257) in the window docs/development/ci.md defines. The dev rate
+# is within the accepted 45%; the main rate (59.1%) exceeds the owner-accepted
+# 58%, and is a measurement, not an acceptance (main's own 335-entry list is
+# 50.3% and 62.3% the same way). The trigger stays exact.
 name: ci-feedback
 
 on:
@@ -268,8 +272,11 @@ jobs:
           cache: false
       # The module cache follows the feedback cache policy: restore only, keyed
       # over the immutable feedback-tools checkout like the lanes. No Go build
-      # cache is restored. Cosign and Helm are fetched by the replayed steps
-      # (checksum-pinned, bounded retry).
+      # cache is restored. Cosign and Helm are restored read-only from the
+      # seeded pinned-tool entries (same keys as ci.yml, hashed over the immutable
+      # feedback-tools pins); the replayed steps still verify the checksum and
+      # download on a miss. A restore that times out must not fail the job either,
+      # so those two steps alone set continue-on-error.
       - name: Check out immutable feedback tooling without credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 1
@@ -285,6 +292,20 @@ jobs:
           path: ~/go/pkg/mod/cache/download
           key: go-mod-v2-${{ runner.os }}-${{ hashFiles('feedback-tools/go.mod', 'feedback-tools/go.sum', 'feedback-tools/scripts/ci/go-tool-modules.txt') }}
           restore-keys: go-mod-v2-${{ runner.os }}-
+      - name: Restore pinned Cosign
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: ~/.cache/hikyo-pinned-tools/cosign-linux-amd64
+          key: pinned-tool-v1-${{ runner.os }}-cosign-linux-amd64-${{ hashFiles('feedback-tools/scripts/ci/pinned-tools/cosign-linux-amd64.pin') }}
+      - name: Restore pinned Helm archive
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: ~/.cache/hikyo-pinned-tools/helm-linux-amd64
+          key: pinned-tool-v1-${{ runner.os }}-helm-linux-amd64-${{ hashFiles('feedback-tools/scripts/ci/pinned-tools/helm-linux-amd64.pin') }}
       # The tooling checkout only keys the restore. The ci.yml job starts from a
       # clean tree, and fixtures such as floor_test.sh refuse a dirty one in CI.
       - name: Remove the tooling checkout before the replay
