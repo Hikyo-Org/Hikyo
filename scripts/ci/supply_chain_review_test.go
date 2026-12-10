@@ -109,12 +109,13 @@ func TestSupplyChainParityCallGuardRequiresANonEmptyArgument(t *testing.T) {
 		{`( x="$work/a.yaml" )`, `"$checker" "$x"`},
 		{`"$checker" "$x"`, `x="$work/a.yaml"`},
 		{`	x="$work/a.yaml"`, `"$checker" "$x"`},
+		{`: "${x:=}"`, `if false; then`, `x="$work/a.yaml"`, `fi`, `"$checker" "$x"`},
 	} {
 		if _, bad := supplyChainParityCallErrors(append(append([]string(nil), real...), probe...)); len(bad) != 1 {
 			t.Errorf("%q: an argument that may be empty was accepted: %v", probe, bad)
 		}
 	}
-	for _, probe := range [][]string{{`"$checker" "$work/own.yaml"`}, {`"$checker" "${work}/own.yaml" extra`}, {`x="$work/a.yaml"`, `"$checker" "${x}" >/dev/null`}} {
+	for _, probe := range [][]string{{`"$checker" "$work/own.yaml"`}, {`"$checker" "${work}/own.yaml" extra`}} {
 		if _, bad := supplyChainParityCallErrors(append(append([]string(nil), real...), probe...)); len(bad) != 0 {
 			t.Errorf("%q: a non-empty argument was refused: %v", probe, bad)
 		}

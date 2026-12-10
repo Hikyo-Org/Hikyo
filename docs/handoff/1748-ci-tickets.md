@@ -96,7 +96,9 @@ hand once it lands: `dev-close-issues.yml` runs on `pull_request_target`, which 
   A targeted re-check closed three more spellings: `-run $'...'`, `$"..."` and a backslash the
   shell removes; a parity variable must be bound by an unindented stand-alone assignment before
   the call (prefix, conditional, subshell and later assignments fail); and a data helper defined
-  as `function expect_plan {` is seen.
+  as `function expect_plan {` is seen. CodeRabbit then showed an unindented conditional
+  assignment after `: "${x:=}"` still passed, so a parity argument must now carry a literal path
+  part itself (`"$work/parity.yaml"`); variables are no longer followed.
 
 ## Not done
 
