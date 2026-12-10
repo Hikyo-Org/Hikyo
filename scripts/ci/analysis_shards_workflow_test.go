@@ -297,7 +297,7 @@ func legacyRaceUnion(t *testing.T, source, inventory []byte) []string {
 			t.Fatal(err)
 		}
 	}
-	build := exec.Command("go", "build", "-o", planner, sourcePath)
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", planner, sourcePath)
 	build.Dir = work
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build reference planner: %v\n%s", err, out)
@@ -308,7 +308,7 @@ func legacyRaceUnion(t *testing.T, source, inventory []byte) []string {
 	}
 	var plan [][]string
 	for shard := range shards {
-		command := exec.Command(planner, "race", "--root", ".", "--shard", fmt.Sprint(shard), "--shards", count[1])
+		command := exec.CommandContext(t.Context(), planner, "race", "--root", ".", "--shard", fmt.Sprint(shard), "--shards", count[1])
 		command.Dir = work
 		command.Env = append(os.Environ(), "GO_BIN="+goStub, "PLANNER_INVENTORY="+inventoryPath)
 		out, err := command.Output()
