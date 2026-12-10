@@ -37,9 +37,9 @@ cat >scripts/ci/source-fixture.sh <<'EOF'
 fixture_message() { printf 'source fixture reached\n'; }
 fixture_invalid() {
 EOF
-# The packages static-invariants.sh runs. Its selection is exact: every TestInvariant*
-# in isolation runs and lint gets the changed packages; a test outside those (a database
-# suite, the whole-module vet pass) must stay unselected.
+# The packages static-invariants.sh runs. Its selection is exact: the numbered
+# TestInvariant<N> tests in isolation run and lint gets the changed packages; a test outside
+# those (an unnumbered invariant, a database suite, the whole-module vet pass) must stay unselected.
 mkdir -p internal/boundary internal/isolation internal/lint
 printf 'package boundary\n\nimport "testing"\n\nfunc TestBoundary(t *testing.T) {}\n' >internal/boundary/boundary_test.go
 cat >internal/isolation/invariants_test.go <<'EOF'
@@ -48,6 +48,8 @@ package isolation
 import "testing"
 
 func TestInvariant01Fixture(t *testing.T) {}
+
+func TestInvariantUnnumberedFixture(t *testing.T) { t.Fatal("unnumbered invariants stay in the full runs") }
 
 func TestDatabaseSuiteFixture(t *testing.T) { t.Fatal("database suites must not run in feedback") }
 EOF

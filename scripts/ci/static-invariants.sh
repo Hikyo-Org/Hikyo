@@ -6,8 +6,10 @@
 # static failures on the PR head, before merge. Run from the checkout under test with Go on PATH.
 #
 #   internal/boundary   whole package: TestForbiddenEdges and the import/package fences
-#   internal/isolation  TestInvariant* (route/CLI classification, registry, cache
-#                       discipline = invariant 12, pinning) and their helpers
+#   internal/isolation  the numbered TestInvariant<N> suites (route/CLI classification,
+#                       registry, cache discipline = invariant 12, pinning) plus
+#                       TestCacheDeclarationFindings and TestPackageScopeNames; unnumbered
+#                       ones such as TestInvariantAuditCompleteness stay in the full runs
 #   internal/lint       TestVetDriverChangedPackages: the per-package analyzers (driver handles,
 #                       fence, ...) in the default build context over the changed packages
 #                       only, named in HIKYO_VET_PACKAGES. The whole-module parts and the other
