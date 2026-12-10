@@ -30,14 +30,14 @@ func TestInspectTarRejectsInstallHook(t *testing.T) {
 func TestInspectTarRequiresExactPayload(t *testing.T) {
 	t.Parallel()
 
+	// Every entry has a valid 0644 mode, so the allowlist, not the mode check, must refuse.
 	archive := makeTar(t, map[string][]byte{
-		binaryPath:       []byte("binary"),
 		licensePath:      []byte("license"),
 		"etc/hikyo.conf": []byte("unsafe"),
 	})
 	inspection := newTarInspection()
-	if err := inspectTar(tar.NewReader(bytes.NewReader(archive)), inspection, nil, false); err == nil {
-		t.Fatal("inspectTar accepted a payload outside the exact allowlist")
+	if err := inspectTar(tar.NewReader(bytes.NewReader(archive)), inspection, nil, false); err == nil || !strings.Contains(err.Error(), "unexpected package payload") {
+		t.Fatalf("inspectTar error = %v, want the exact-allowlist refusal", err)
 	}
 }
 

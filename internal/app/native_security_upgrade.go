@@ -234,10 +234,6 @@ func prepareExactAutomaticRelease(ctx context.Context, source automaticReleaseSo
 	return prepared, nil
 }
 
-func automaticReleaseHandoff(target selfupdate.PreparedNightly, configuration string, expected *releaseidentity.Identity) (*AutomaticHandoff, error) {
-	return automaticReleaseHandoffWithAuthorization(target, configuration, expected, nativeSecurityAuthorization{})
-}
-
 func automaticReleaseHandoffWithAuthorization(target selfupdate.PreparedNightly, configuration string, expected *releaseidentity.Identity, authorization nativeSecurityAuthorization) (*AutomaticHandoff, error) {
 	if target.Identity.Validate() != nil || target.BinaryPath == "" {
 		return nil, errors.New("automatic handoff requires a verified exact release executable")

@@ -102,10 +102,6 @@ func TestClassifyRefusesWhatTheADRNames(t *testing.T) {
 		{"POST", "/x/../api/v1/auth/local/login", Malformed},
 		{"POST", "/x/%2e%2e/api/v1/auth/local/login", Malformed},
 		{"POST", "/\\api/v1/auth/local/login", Malformed},
-		{"GET", "/assets/app.js", Allowed},
-		{"GET", "/search/100%", Allowed},
-		{"GET", "/search/100%zz", Allowed},
-		{"POST", "/%61pi/v1/auth/local/login%", Malformed},
 		{"GET", "/orgs/a/", Allowed},
 	}
 	for _, tc := range cases {

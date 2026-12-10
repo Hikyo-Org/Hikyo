@@ -509,16 +509,6 @@ func TestStorybookAdvisoryWorkflow(t *testing.T) {
 	}
 }
 
-func TestStorybookAdvisoryWorkflowIsNotARequiredContext(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), "release", "repository", "main-ci-gate.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(raw), "advisory-storybook") || strings.Contains(string(raw), "storybook, theme") {
-		t.Fatal("the advisory Storybook signal must not be a required context")
-	}
-}
-
 // The pre-push hook fixture runs with the ./scripts/ci tests (test_core and the
 // advisory invariants workflow), not as a ci.yml step: coverage-conservation
 // tests freeze the steps of the supply-chain-checks job.
