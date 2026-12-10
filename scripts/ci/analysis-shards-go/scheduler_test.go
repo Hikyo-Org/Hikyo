@@ -17,6 +17,10 @@ import (
 // order raceShardWallSeconds models.
 func TestRaceSchedulerAcceptsEveryPlannedSplitSuite(t *testing.T) {
 	work := t.TempDir()
+	// Inside a race shard the outer scheduler exports its own timing directory;
+	// the nested run must never write synthetic records into that artifact.
+	outer := t.TempDir()
+	t.Setenv("RACE_TIMINGS_DIR", outer)
 	const module = "example.com/hikyo"
 	inventory := []string{module + "/internal/isolation", module + "/cmd/whole"}
 	shard := []string{}
@@ -47,14 +51,26 @@ esac
 		t.Fatal(err)
 	}
 	command := exec.CommandContext(t.Context(), "bash", "../test-race-packages.sh", filepath.Join(work, "shard"))
-	command.Env = append(os.Environ(),
+	command.Env = append(schedulerFreeEnvironment(),
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"RUNNER_TEMP="+work,
+		"TMPDIR="+work,
+		"RACE_TIMINGS_DIR="+filepath.Join(work, "timings"),
 		"SCHEDULER_INVENTORY="+filepath.Join(work, "inventory"),
 		"SCHEDULER_EXECUTED="+filepath.Join(work, "executed"),
 	)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("scheduler rejected a planned split suite: %v\n%s", err, output)
+	}
+	if leaked, err := os.ReadDir(outer); err != nil || len(leaked) != 0 {
+		t.Fatalf("nested scheduler wrote %d entries into the outer timing directory (%v)", len(leaked), err)
+	}
+	walls, err := filepath.Glob(filepath.Join(work, "timings", "*.wall.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(work, "timings", "assigned.json")); err != nil || len(walls) != len(shard) {
+		t.Fatalf("timing records: assigned.json %v, %d wall records, want %d under %s", err, len(walls), len(shard), work)
 	}
 	raw, err := os.ReadFile(filepath.Join(work, "executed"))
 	if err != nil {
@@ -77,6 +93,18 @@ esac
 			t.Errorf("invocation %q ran in the wrong phase; sequential suites %v run after the pool", call, slices.Sorted(maps.Keys(raceSequentialSuites)))
 		}
 	}
+}
+
+// schedulerFreeEnvironment drops the state test-race-packages.sh reads or a race
+// shard exports (RACE_*, runner and GitHub job variables, the temporary directory
+// and the database its go test would reach), so a nested run cannot inherit the
+// outer shard's scheduler state.
+func schedulerFreeEnvironment() []string {
+	return slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return name == "TMPDIR" || name == "HIKYO_TEST_POSTGRES_DSN" ||
+			strings.HasPrefix(name, "RACE_") || strings.HasPrefix(name, "RUNNER_") || strings.HasPrefix(name, "GITHUB_")
+	})
 }
 
 func writeSchedulerFile(t *testing.T, path string, lines []string) {

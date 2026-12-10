@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# A race shard exports its scheduler state; drop it so this fixture's runs
+# never write into the outer shard's timing artifact.
+while IFS= read -r name; do unset "$name"; done < <(compgen -e | grep -E '^(RACE_|RUNNER_|GITHUB_)' || true)
+unset TMPDIR
 root=$(git rev-parse --show-toplevel)
 runner="$root/scripts/ci/test-race-packages.sh"
 work=$(mktemp -d)
