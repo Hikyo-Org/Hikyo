@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Each shard retains its assigned packages. Run filtered app/service suites
 # sequentially after peers to avoid PostgreSQL checkpoint/fsync contention.
-# Peers, including filtered store and upgrade suites, share a two-wide pool
+# Peers, including the other filtered split suites, share a two-wide pool
 # with one go test per entry, in the planner's longest-first order.
 set -euo pipefail
 if [[ "$#" != 1 || ! -f "$1" || ! -r "$1" ]]; then
@@ -17,10 +17,13 @@ service_package=$(go list ./internal/service)
 store_package=$(go list ./internal/store)
 store_upgrade_package=$(go list ./internal/store/upgrade)
 upgradegate_package=$(go list ./internal/upgradegate)
+upgradecustody_package=$(go list ./internal/upgradecustody)
+scripts_ci_package=$(go list ./scripts/ci)
 go list ./... >"$work/all"
-printf '%s\n' "$isolation_package" "$app_package" "$service_package" "$store_package" "$store_upgrade_package" "$upgradegate_package" >"$work/expected"
+printf '%s\n' "$isolation_package" "$app_package" "$service_package" "$store_package" "$store_upgrade_package" "$upgradegate_package" \
+  "$upgradecustody_package" "$scripts_ci_package" >"$work/expected"
 if [[ -n $(sort "$work/expected" | uniq -d) || -n $(sort "$work/all" | uniq -d) ]] ||
-  [[ $(grep -Fxc -f "$work/expected" "$work/all" || true) != 6 ]]; then
+  [[ $(grep -Fxc -f "$work/expected" "$work/all" || true) != 8 ]]; then
   echo 'test race: package inventory is missing or duplicates an expected package' >&2
   exit 1
 fi
@@ -43,8 +46,11 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   fi
   if [[ "$package" == "$app_package" || "$package" == "$service_package" ||
     "$package" == "$store_package" || "$package" == "$store_upgrade_package" ||
-    "$package" == "$upgradegate_package" ]]; then
-    # Only these suites may carry an anchored alternation of target names.
+    "$package" == "$upgradegate_package" || "$package" == "$upgradecustody_package" ||
+    "$package" == "$scripts_ci_package" ]]; then
+    # Only the planner's split suites (raceTargetSeconds) may carry an anchored
+    # alternation of target names; TestRaceSchedulerAcceptsEveryPlannedSplitSuite
+    # keeps this list and the planner's in step.
     if [[ ! "$filter" =~ ^\^\([A-Za-z0-9_]+(\|[A-Za-z0-9_]+)*\)\$$ ]]; then
       echo 'test race: split suite requires exactly one anchored target-name filter' >&2
       exit 1
