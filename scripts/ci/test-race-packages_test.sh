@@ -16,6 +16,8 @@ if [[ "$1" == list ]]; then
     ./internal/store) printf 'example/internal/store\n' ;;
     ./internal/store/upgrade) printf 'example/internal/store/upgrade\n' ;;
     ./internal/upgradegate) printf 'example/internal/upgradegate\n' ;;
+    ./internal/upgradecustody) printf 'example/internal/upgradecustody\n' ;;
+    ./scripts/ci) printf 'example/scripts/ci\n' ;;
     ./...) cat "$RACE_TEST_INVENTORY" ;;
     *) exit 90 ;;
   esac
@@ -87,7 +89,7 @@ service_line=$(printf 'example/internal/service\t%s' "$RACE_TEST_SERVICE_FILTER"
 store_line=$(printf 'example/internal/store\t%s' "$RACE_TEST_STORE_FILTER")
 inventory() {
   printf '%s\n' example/internal/service example/internal/app example/internal/isolation example/internal/store \
-    example/internal/store/upgrade example/internal/upgradegate example/cmd/hikyo example/cmd/tool >"$RACE_TEST_INVENTORY"
+    example/internal/store/upgrade example/internal/upgradegate example/internal/upgradecustody example/scripts/ci example/cmd/hikyo example/cmd/tool >"$RACE_TEST_INVENTORY"
 }
 inventory
 for scope in mixed app-only service-only filtered-only peers-only; do
