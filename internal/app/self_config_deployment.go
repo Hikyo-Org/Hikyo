@@ -10,6 +10,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -63,6 +64,24 @@ type deploymentSourceProof struct {
 }
 
 var _ service.BootstrapDeployment = (*bootstrapDeployment)(nil)
+
+// compatRolloutAuthority reports whether the installed enrollment is the
+// Ed25519-only compatibility authority. A deployment without a rollout
+// enrollment has no authority to report.
+func compatRolloutAuthority(deployment service.BootstrapDeployment) bool {
+	installed, ok := deployment.(*bootstrapDeployment)
+	return ok && installed.enrollment.Authority == nil
+}
+
+// reportCompatRolloutAuthority warns about and audits the compatibility
+// authority. Boot calls it once; a downgrade that cannot be audited fails boot.
+func reportCompatRolloutAuthority(ctx context.Context, log *slog.Logger, db *store.DB, deployment service.BootstrapDeployment) error {
+	if !compatRolloutAuthority(deployment) {
+		return nil
+	}
+	log.Warn(configrollout.CompatWarning)
+	return service.RecordCompatRolloutAuthority(ctx, db, deployment.Identity())
+}
 
 func configureBootstrapDeployment(ctx context.Context, cfg *config.Config, db *store.DB, kr *crypto.Keyring) (service.BootstrapDeployment, error) {
 	if cfg == nil {

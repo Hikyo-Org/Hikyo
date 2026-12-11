@@ -54,6 +54,17 @@ type PostgresStorage struct {
 	Node       string
 }
 
+// ReleaseTrustSettings are the release-trust variables as read, unvalidated:
+// config is a leaf, so callers convert to releasetrust.ReleaseTrustSettings
+// (the conversion breaks the build if the fields drift) and validate there.
+type ReleaseTrustSettings struct {
+	Mode           string // HIKYO_RELEASE_TRUST
+	PQRootFile     string // HIKYO_PQ_ROOT_FILE
+	PQRootSHA256   string // HIKYO_PQ_ROOT_SHA256
+	PQEvidenceDir  string // HIKYO_PQ_EVIDENCE_DIR
+	ApprovedSHA256 string // HIKYO_RELEASE_APPROVED_SHA256
+}
+
 // UpgradeConfiguration holds installation paths, public evidence and the
 // dedicated scratch database connection. Private custody keys stay in the vault.
 type UpgradeConfiguration struct {
@@ -66,8 +77,34 @@ type UpgradeConfiguration struct {
 	OperatorPublicKeyFile string
 	OperatorInstanceID    string
 	TargetManifestSHA256  string
-	LegacyWritersStopped  bool
+	RevocationCheck       string
+	RevocationURL         string
+	// RevocationProxy, when set, supplies the proxy settings the revocation fetcher honours
+	// instead of the process environment. `hikyo upgrade` and the native security service
+	// pass the host's own file here. It is never read from the environment itself.
+	RevocationProxy *ProxySettings
+	// RevocationDirectory, when set, holds the revocation list and floor instead of
+	// StateDirectory, and RevocationPeer names the service's own folder, which is read before
+	// the service stops. `hikyo upgrade` and the native security service set both from the host
+	// configuration. Neither is ever read from the environment.
+	RevocationDirectory  string
+	RevocationPeer       *RevocationPeer
+	LegacyWritersStopped bool
 }
+
+// RevocationPeer is the service's revocation folder and the user that owns it.
+type RevocationPeer struct {
+	Directory string
+	UID, GID  int
+	// Owner is "user:group", for the command that hands a file back.
+	Owner string
+	// Repair decides about root's own revocation files left in Directory; see
+	// bridgerevocation.Peer.Repair. Nil leaves them, and the check refuses with the steps.
+	Repair func(files []string, handOver func() ([]string, error)) error
+}
+
+// ProxySettings are the HTTP_PROXY, HTTPS_PROXY and NO_PROXY values of one environment.
+type ProxySettings struct{ HTTP, HTTPS, None string }
 
 type Config struct {
 	// ManagedInputs are unvalidated one-time seed inputs. The owning service
@@ -76,6 +113,9 @@ type Config struct {
 	ManagedInputs     map[string]string
 	ManagedNodeInputs map[string]string
 	Upgrade           UpgradeConfiguration
+	// ReleaseTrust is the operator's local release-trust posture (DEC-14). It is
+	// bootstrap-only: nothing managed or downloaded may set a trust anchor.
+	ReleaseTrust ReleaseTrustSettings
 	// Applied upgrade selection is external bootstrap metadata, never user paths.
 	UpgradeSource         string
 	UpgradeMaterialDigest string
@@ -90,25 +130,44 @@ type Config struct {
 	SecurityMaintenanceStatusFile string
 	TLSCertFile                   string
 	TLSKeyFile                    string
+	TLSPQCertFile                 string
+	TLSPQKeyFile                  string
 	ConfigRolloutEnrollment       string
 	ConfigRolloutSigningKey       string
 	// TLS PEM contents are consumed only after managed node activation. Runtime
 	// callers must never reopen the original bootstrap file paths.
-	TLSCertPEM        string
-	TLSKeyPEM         string
+	TLSCertPEM string
+	TLSKeyPEM  string
+	// TLSPQCertPEM and TLSPQKeyPEM are the optional second listener pair, an
+	// ML-DSA-65 chain served to clients that offer that scheme (DEC-23).
+	TLSPQCertPEM      string
+	TLSPQKeyPEM       string
 	TrustedProxyCIDRs []string
-	AutoMigrate       bool
-	Store             Datastore
+	// RefusePublicAdmin is HIKYO_ADMIN_PUBLIC_CHANNEL=refuse: under the
+	// instance-admin step-up, only local host access may use instance authority.
+	RefusePublicAdmin bool
+	// LoopbackIsHost is HIKYO_ADMIN_LOOPBACK_IS_HOST=true: direct loopback TCP
+	// counts as host access. A proxy on the same host that adds no forwarding
+	// header is then indistinguishable from the operator.
+	LoopbackIsHost bool
+	AutoMigrate    bool
+	Store          Datastore
 
 	// DirectoryProxy is the OPTIONAL forward proxy the outbound directory
 	// client tunnels through, from HIKYO_DIRECTORY_PROXY. Empty is the default
 	// and means direct egress.
 	//
-	// It is EXPLICIT CONFIGURATION and nothing else: http.ProxyFromEnvironment
-	// is deliberately not consulted anywhere, because ambient HTTP_PROXY
-	// discovery would let a process's environment redirect authenticated fleet
-	// traffic. https only — the CONNECT request names the remote host, so a
-	// plaintext proxy publishes the fleet topology to the path.
+	// It is EXPLICIT CONFIGURATION and nothing else for fleet traffic:
+	// http.ProxyFromEnvironment is deliberately not consulted by the directory,
+	// pairing or operator clients, because ambient HTTP_PROXY discovery would let
+	// a process's environment redirect authenticated fleet traffic. Clients that
+	// carry no fleet credentials do honour the proxy environment: the recovery
+	// bridge revocation fetcher (internal/bridgerevocation), because a proxy-only
+	// host would otherwise see the endpoint as unreachable and fall back to the
+	// bridge's not_after, and the CLI and desktop shell transports. Whatever a
+	// proxy returns is still verified against the pinned recovery key. https only:
+	// the CONNECT request names the remote host, so a plaintext proxy publishes the
+	// fleet topology to the path.
 	DirectoryProxy string
 	// PairingSPKIPin optionally states the externally served TLS public key.
 	// Managed owner configuration is its authority after adoption.
@@ -175,12 +234,17 @@ type Config struct {
 	// runtimeconfig migration so an existing instance's posture is unchanged.
 	SecondFactor string
 	// TLSProfile is the native listener's transport key-exchange policy (#1127):
-	// "compat" is today's behavior and the default; "strict" requires TLS 1.3 and
+	// "compat" is the parse default and what existing installs keep; a new
+	// install's unset value is raised at boot (TLSInstallDefault). "strict" requires TLS 1.3 and
 	// the hybrid X25519MLKEM768 group (handshake confidentiality only, not
 	// post-quantum authentication). Owner-managed: an adopted value outranks the
 	// bootstrap environment, which only seeds it. Vocabulary is owned by
 	// tlspolicy.ParseProfile; config stays a leaf package and mirrors the names.
 	TLSProfile string
+	// TLSInstallDefault is read from the datastore at boot, never from the
+	// environment: the profile this install was initialized with. It decides
+	// what an unselected profile means on a listener with a certificate.
+	TLSInstallDefault string
 	// MaxKeysPerProject is shared owner policy, reloaded through managed config.
 	MaxKeysPerProject     int
 	DefaultKeysPerProject int
@@ -297,6 +361,7 @@ const (
 // knownEnv is the closed set of HIKYO_* keys this build understands.
 var knownEnv = map[string]bool{
 	"HIKYO_AUDIT_ACCESS_RETAIN_DAYS":         true,
+	"HIKYO_ADMIN_LOOPBACK_IS_HOST":           true,
 	"HIKYO_AUDIT_SECURITY_RETAIN_DAYS":       true,
 	"HIKYO_DB":                               true,
 	"HIKYO_PG_STORAGE_KUBELET_URL":           true,
@@ -309,6 +374,8 @@ var knownEnv = map[string]bool{
 	"HIKYO_CLI_SOCKET":                       true,
 	"HIKYO_TLS_CERT_FILE":                    true,
 	"HIKYO_TLS_KEY_FILE":                     true,
+	"HIKYO_TLS_PQ_CERT_FILE":                 true,
+	"HIKYO_TLS_PQ_KEY_FILE":                  true,
 	"HIKYO_SECURITY_MAINTENANCE_STATUS_FILE": true,
 	"HIKYO_TLS_PROFILE":                      true,
 	"HIKYO_EXTERNAL_ORIGIN":                  true,
@@ -319,8 +386,14 @@ var knownEnv = map[string]bool{
 	"HIKYO_DEFAULT_KEYS_PER_PROJECT":         true,
 	"HIKYO_MCP_ALLOWED_ORIGINS":              true,
 	"HIKYO_TRUSTED_PROXY_CIDRS":              true,
+	"HIKYO_ADMIN_PUBLIC_CHANNEL":             true,
 	"HIKYO_ROOT_KEY_FILE":                    true,
 	"HIKYO_ROOT_KEY":                         true,
+	"HIKYO_RELEASE_TRUST":                    true,
+	"HIKYO_PQ_ROOT_FILE":                     true,
+	"HIKYO_PQ_ROOT_SHA256":                   true,
+	"HIKYO_PQ_EVIDENCE_DIR":                  true,
+	"HIKYO_RELEASE_APPROVED_SHA256":          true,
 	"HIKYO_UPGRADE_BUNDLE":                   true,
 	"HIKYO_UPGRADE_UNATTENDED":               true,
 	"HIKYO_UPGRADE_SCRATCH_POSTGRES_DSN":     true,
@@ -330,6 +403,8 @@ var knownEnv = map[string]bool{
 	"HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY":      true,
 	"HIKYO_UPGRADE_OPERATOR_INSTANCE":        true,
 	"HIKYO_UPGRADE_TARGET_MANIFEST":          true,
+	"HIKYO_UPGRADE_REVOCATION_CHECK":         true,
+	"HIKYO_UPGRADE_REVOCATION_URL":           true,
 	"HIKYO_UPGRADE_LEGACY_WRITERS_STOPPED":   true,
 	"HIKYO_NEW_ROOT_KEY_FILE":                true,
 	"HIKYO_DIRECTORY_PROXY":                  true,
@@ -390,6 +465,20 @@ var knownEnv = map[string]bool{
 }
 
 const devSQLitePath = "hikyo-dev.db"
+
+// UpgradePolicyVariables are the operator-owned upgrade settings (the revocation
+// policy) that every process launched on the installation's behalf inherits, as
+// opposed to the per-upgrade evidence variables each launcher sets itself. A
+// launcher that filters HIKYO_UPGRADE_* must carry exactly these through.
+var UpgradePolicyVariables = []string{"HIKYO_UPGRADE_REVOCATION_CHECK", "HIKYO_UPGRADE_REVOCATION_URL"}
+
+// PolicyEnvironment is the configured value of each UpgradePolicyVariables entry.
+func (u UpgradeConfiguration) PolicyEnvironment() map[string]string {
+	return map[string]string{
+		"HIKYO_UPGRADE_REVOCATION_CHECK": u.RevocationCheck,
+		"HIKYO_UPGRADE_REVOCATION_URL":   u.RevocationURL,
+	}
+}
 
 // Load parses configuration for a subcommand. getenv supplies single keys;
 // environ (os.Environ() shape) is scanned for unknown HIKYO_* keys and may be
@@ -460,6 +549,13 @@ func loadWithOptions(subcommand string, args []string, getenv func(string) strin
 	}
 
 	cfg := &Config{
+		ReleaseTrust: ReleaseTrustSettings{
+			Mode:           getenv("HIKYO_RELEASE_TRUST"),
+			PQRootFile:     getenv("HIKYO_PQ_ROOT_FILE"),
+			PQRootSHA256:   getenv("HIKYO_PQ_ROOT_SHA256"),
+			PQEvidenceDir:  getenv("HIKYO_PQ_EVIDENCE_DIR"),
+			ApprovedSHA256: getenv("HIKYO_RELEASE_APPROVED_SHA256"),
+		},
 		Upgrade: UpgradeConfiguration{
 			Unattended:            *unattended,
 			ScratchPostgresDSN:    getenv("HIKYO_UPGRADE_SCRATCH_POSTGRES_DSN"),
@@ -470,6 +566,8 @@ func loadWithOptions(subcommand string, args []string, getenv func(string) strin
 			OperatorPublicKeyFile: getenv("HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY"),
 			OperatorInstanceID:    getenv("HIKYO_UPGRADE_OPERATOR_INSTANCE"),
 			TargetManifestSHA256:  getenv("HIKYO_UPGRADE_TARGET_MANIFEST"),
+			RevocationCheck:       getenv("HIKYO_UPGRADE_REVOCATION_CHECK"),
+			RevocationURL:         getenv("HIKYO_UPGRADE_REVOCATION_URL"),
 		},
 		Dev:                     *dev,
 		AutoMigrate:             *autoMigrate,
@@ -644,8 +742,29 @@ func loadWithOptions(subcommand string, args []string, getenv func(string) strin
 		if (cfg.TLSCertFile == "") != (cfg.TLSKeyFile == "") {
 			return nil, nil, fmt.Errorf("HIKYO_TLS_CERT_FILE and HIKYO_TLS_KEY_FILE must be configured together")
 		}
+		cfg.TLSPQCertFile, cfg.TLSPQKeyFile = getenv("HIKYO_TLS_PQ_CERT_FILE"), getenv("HIKYO_TLS_PQ_KEY_FILE")
+		if (cfg.TLSPQCertFile == "") != (cfg.TLSPQKeyFile == "") {
+			return nil, nil, fmt.Errorf("HIKYO_TLS_PQ_CERT_FILE and HIKYO_TLS_PQ_KEY_FILE must be configured together")
+		}
+		if cfg.TLSPQCertFile != "" && cfg.TLSCertFile == "" {
+			return nil, nil, fmt.Errorf("HIKYO_TLS_PQ_CERT_FILE is a second chain and requires the HIKYO_TLS_CERT_FILE pair")
+		}
 		if cfg.OperationalListen == cfg.Listen {
 			return nil, nil, fmt.Errorf("operational listen %q must differ from public listen", cfg.OperationalListen)
+		}
+		switch raw := getenv("HIKYO_ADMIN_PUBLIC_CHANNEL"); raw {
+		case "", "allow":
+		case "refuse":
+			cfg.RefusePublicAdmin = true
+		default:
+			return nil, nil, fmt.Errorf("HIKYO_ADMIN_PUBLIC_CHANNEL: want allow or refuse, got %q", raw)
+		}
+		switch raw := getenv("HIKYO_ADMIN_LOOPBACK_IS_HOST"); raw {
+		case "", "false":
+		case "true":
+			cfg.LoopbackIsHost = true
+		default:
+			return nil, nil, fmt.Errorf("HIKYO_ADMIN_LOOPBACK_IS_HOST: want true or false, got %q", raw)
 		}
 		trustedProxyCIDRs, err := parseTrustedProxyCIDRs(getenv("HIKYO_TRUSTED_PROXY_CIDRS"))
 		if err != nil {
@@ -1441,12 +1560,14 @@ func loadAuditRetention(cfg *Config, getenv func(string) string) error {
 	return nil
 }
 
+var errStrictWithoutCertificate = errors.New("HIKYO_TLS_PROFILE=strict requires a TLS certificate pair; this listener would serve plaintext")
+
 // requireStrictTLS fails closed: a strict profile on a listener that serves
 // plaintext (trusted-proxy mode or loopback development) would claim a
 // protection no connection has. Compat is never refused.
 func requireStrictTLS(profile string, hasCertificate bool) error {
 	if profile == TLSProfileStrict && !hasCertificate {
-		return errors.New("HIKYO_TLS_PROFILE=strict requires a TLS certificate pair; this listener would serve plaintext")
+		return errStrictWithoutCertificate
 	}
 	return nil
 }

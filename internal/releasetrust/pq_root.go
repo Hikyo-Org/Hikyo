@@ -1,8 +1,11 @@
 package releasetrust
 
 import (
+	"bytes"
+	"encoding/json/v2"
 	"slices"
 
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 )
 
@@ -54,16 +57,28 @@ func NewPQPin(rootRaw []byte, keyFiles map[string][]byte) (PQPin, error) {
 	if root.Schema != PQRootSchema {
 		return PQPin{}, pqErr(ErrPQUnsupported, "root schema")
 	}
-	if !validRootKey(root.Recovery) || !validRootKey(root.BootstrapPrimary) || root.PQ.Profile != PQProfile || root.PQ.Generation < 1 || len(root.PQ.Recovery) != 2 {
+	// The pin digest is the published fingerprint of the whole root set, so only
+	// one byte encoding of a root may exist.
+	if canonical, err := json.Marshal(root, jsonwire.Stable); err != nil || !bytes.Equal(canonical, rootRaw) {
+		return PQPin{}, pqErr(ErrPQMalformed, "root is not canonically encoded")
+	}
+	if !validRootKey(root.Recovery) || !validRootKey(root.BootstrapPrimary) || root.PQ.Profile != PQProfile || root.PQ.Generation < 1 || len(root.PQ.Recovery) != 3 {
 		return PQPin{}, pqErr(ErrPQMalformed, "root fields")
 	}
-	classical, post := root.PQ.Recovery[0], root.PQ.Recovery[1]
-	if classical.Algorithm != AlgorithmECDSAP256 || post.Algorithm != AlgorithmMLDSA65 ||
+	classical, lattice, hashBased := root.PQ.Recovery[0], root.PQ.Recovery[1], root.PQ.Recovery[2]
+	if classical.Algorithm != AlgorithmECDSAP256 || lattice.Algorithm != AlgorithmMLDSA65 || hashBased.Algorithm != AlgorithmSLHDSA128s ||
 		classical.ID != root.Recovery.ID || classical.PublicKey != root.Recovery.PublicKey || classical.SHA256 != root.Recovery.SHA256 {
-		return PQPin{}, pqErr(ErrPQScope, "recovery set must be the v1 recovery key plus one ML-DSA-65 key")
+		return PQPin{}, pqErr(ErrPQScope, "recovery set must be the v1 recovery key, one ML-DSA-65 key and one SLH-DSA-SHA2-128s key")
 	}
-	if post.ID == classical.ID || post.PublicKey == classical.PublicKey || post.ID == root.BootstrapPrimary.ID || !validRootKey(RootKey{ID: post.ID, PublicKey: post.PublicKey, SHA256: post.SHA256}) {
-		return PQPin{}, pqErr(ErrPQScope, "ML-DSA recovery key must be distinct")
+	for i, post := range []PQRootKey{lattice, hashBased} {
+		for _, earlier := range root.PQ.Recovery[:i+1] {
+			if post.ID == earlier.ID || post.PublicKey == earlier.PublicKey {
+				return PQPin{}, pqErr(ErrPQScope, "post-quantum recovery keys must be distinct")
+			}
+		}
+		if post.ID == root.BootstrapPrimary.ID || !validRootKey(RootKey{ID: post.ID, PublicKey: post.PublicKey, SHA256: post.SHA256}) {
+			return PQPin{}, pqErr(ErrPQScope, "post-quantum recovery keys must be distinct")
+		}
 	}
 	pin := PQPin{digest: releaseidentity.Hash(rootRaw), generation: root.PQ.Generation, root: root.Root}
 	for _, entry := range root.PQ.Recovery {
@@ -168,6 +183,22 @@ func VerifyPQKeyset(pin PQPin, floor PQFloor, keysetRaw, setRaw []byte, keyFiles
 	next := floor.withPin(pin)
 	next.KeysetSequence, next.KeysetSHA256, next.KeysetPinSHA256 = keyset.Sequence, digest, pin.digest
 	return VerifiedPQKeyset{state: state}, next, nil
+}
+
+// manifestSet is the required set of one release manifest: the covering
+// release key AND the pinned SLH-DSA root key, so release authenticity does not
+// rest on delegated ML-DSA keys alone (DEC-02 amended).
+func (k VerifiedPQKeyset) manifestSet(pin PQPin, sequence int64) ([]pqRequired, error) {
+	signers, err := k.releaseSet(sequence)
+	if err != nil {
+		return nil, err
+	}
+	for _, member := range pin.recovery {
+		if member.algorithm == AlgorithmSLHDSA128s {
+			return append(signers, member), nil
+		}
+	}
+	return nil, pqErr(ErrPQScope, "pinned root has no hash-based key")
 }
 
 // releaseSet returns the one release key covering sequence. Exactly one entry

@@ -63,6 +63,8 @@ func TestCLIStrictProfileAgainstRealPeers(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, profile := range []string{"", "compat", "strict"} {
+				// A strict SPKI entry needs an ML-DSA-65 leaf, which TLS 1.2 cannot carry.
+				tc.peer.PQ = tc.peer.MaxVersion != tls.VersionTLS12
 				peer := tlstest.StartPeer(t, tc.peer)
 				resp, err := cliGet(t, pinnedEntry(t, peer, profile))
 				want := tc.compatOK
@@ -92,7 +94,7 @@ func TestCLIStrictProfileAgainstRealPeers(t *testing.T) {
 }
 
 func TestCLIStrictKeepsThePinCheckAndReconnectsFreshly(t *testing.T) {
-	peer := tlstest.StartPeer(t, tlstest.PeerOptions{Tickets: true})
+	peer := tlstest.StartPeer(t, tlstest.PeerOptions{Tickets: true, PQ: true})
 	wrong := pinnedEntry(t, peer, "strict")
 	wrong.SPKIPin = SPKIFingerprint(leafOf(t, func() []byte { c, _, _ := tlstest.MintServerCert(t, "127.0.0.1"); return c }()))
 	if _, err := cliGet(t, wrong); err == nil || !strings.Contains(err.Error(), "does not match the pin") {
@@ -163,7 +165,7 @@ func TestCLIProvisionedBundleCarriesTheProfile(t *testing.T) {
 }
 
 func TestCLIReportsObservedNegotiationUnderDiagnostics(t *testing.T) {
-	peer := tlstest.StartPeer(t, tlstest.PeerOptions{})
+	peer := tlstest.StartPeer(t, tlstest.PeerOptions{PQ: true})
 	var out strings.Builder
 	ctx := diagnostics.With(t.Context(), 2, &out)
 	client, err := NewClient(pinnedEntry(t, peer, "strict"), cliCanary)

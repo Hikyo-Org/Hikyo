@@ -98,7 +98,7 @@ func runNativeSecurityUpgrade(ctx context.Context, target releaseidentity.Identi
 	if err != nil {
 		return err
 	}
-	return RunAutomaticUpgrade(ctx, args, out, nil)
+	return RunAutomaticUpgrade(ctx, args, out, nil, nil)
 }
 
 func parseAutomaticRouteDigest(raw string, supplied bool, expected *releaseidentity.Identity) (releaseidentity.Digest, error) {

@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
@@ -165,6 +167,7 @@ func runIncidentEnumeratesAccount(t *testing.T, db *store.DB) {
 	}
 	got := w.itemMap(t, incResponder, v.Incident.ID)
 	want := map[string]string{
+		"account.contain|account|usr_itarget":                      "pending/",
 		"session.revoke|session|ses_it_1":                          "pending/",
 		"developer_credential.revoke|developer_credential|devc_it": "pending/",
 		"service_account.review|service_account|sa_it":             "pending/",
@@ -179,7 +182,7 @@ func runIncidentEnumeratesAccount(t *testing.T, db *store.DB) {
 	if len(got) != len(want) {
 		t.Errorf("ledger holds %d items, want exactly %d: %v", len(got), len(want), got)
 	}
-	if v.Counts[domain.ItemPending] != 3 || v.Counts[domain.ItemOutOfScope] != 5 {
+	if v.Counts[domain.ItemPending] != 4 || v.Counts[domain.ItemOutOfScope] != 5 {
 		t.Errorf("counts = %v", v.Counts)
 	}
 	// Grants are census context, never revoke work: containment keeps them and
@@ -215,6 +218,92 @@ func TestIncidentBlockedForLimitedResponder(t *testing.T) {
 		wantItems(t, w.itemMap(t, incLimited, org.Incident.ID), map[string]string{
 			"scim_credential.revoke|org|org_a": "blocked/needs_another_operator",
 		})
+	})
+}
+
+// openLosing opens the project incident as the responder and removes one of its
+// capabilities inside the open: the adapter source has been read and the
+// dynamic-provider source has not (Dynamic.List reads its clock before it begins
+// its transaction).
+func (w *incidentWorld) openLosing(t *testing.T, capability string) (service.IncidentView, error) {
+	t.Helper()
+	lost := false
+	w.svc.Dynamic.Now = func() time.Time {
+		if !lost {
+			lost = true
+			dropGrants(t, w.db, incResponder, capability)
+		}
+		return time.Now()
+	}
+	v, err := w.svc.Open(t.Context(), w.as(incResponder), service.IncidentTarget{Kind: domain.IncidentScopeProject, Scope: domain.Scope{Org: orgA, Project: prjA1}})
+	if !lost {
+		t.Fatalf("open = %v, want the capability lost inside it", err)
+	}
+	return v, err
+}
+
+// Losing a source's capability after its read leaves the same ledger as an open
+// that loses nothing.
+func TestIncidentCapabilityLostAfterItsSourceRead(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		seedAdapterWork(t, db)
+		scope := domain.Scope{Org: orgA, Project: prjA1}
+		before, err := w.svc.Open(t.Context(), w.as(incResponder), service.IncidentTarget{Kind: domain.IncidentScopeProject, Scope: scope})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := w.itemMap(t, incLimited, before.Incident.ID)
+		execRaw(t, db, `DELETE FROM incident_items`)
+		execRaw(t, db, `DELETE FROM incidents`)
+
+		v, err := w.openLosing(t, "manage-adapters")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := w.itemMap(t, incLimited, v.Incident.ID)
+		if !maps.Equal(got, want) {
+			t.Errorf("ledger = %v, want the one an earlier open writes, %v", got, want)
+		}
+		wantItems(t, got, map[string]string{"adapter_move.resume|adapter_move|arm_w1": "pending/"})
+		if _, err := w.svc.Adapters.List(t.Context(), w.as(incResponder), scope); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("listing adapters after the loss = %v, want not found", err)
+		}
+	})
+}
+
+// Losing a source's capability before its read leaves the source blocked and
+// writes none of its ids.
+func TestIncidentCapabilityLostBeforeItsSourceRead(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		seedIncidentLeases(t, db)
+		v, err := w.openLosing(t, "manage-identities")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := w.itemMap(t, incLimited, v.Incident.ID)
+		wantItems(t, got, map[string]string{"dynamic_provider.credential_clear|project|prj_a1": "blocked/needs_another_operator"})
+		for k := range got {
+			if strings.Contains(k, "dpr_it_a1") {
+				t.Errorf("a source that was not read left %s", k)
+			}
+		}
+	})
+}
+
+// Losing the authority to open before the ledger is written writes nothing.
+func TestIncidentOpenAuthorityLostBeforeTheWrite(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		if _, err := w.openLosing(t, "credential-reset"); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("open = %v, want not found", err)
+		}
+		for _, from := range []string{"incidents", "incident_items", "audit_instance_events WHERE type = 'incident.opened'"} {
+			if n := queryInt(t, db, `SELECT COUNT(*) FROM `+from); n != 0 {
+				t.Errorf("a refused open left %d rows in %s", n, from)
+			}
+		}
 	})
 }
 
@@ -421,7 +510,7 @@ func TestIncidentResumeRunsOnlyOpenItemsAndOnlyConfirmedIsDone(t *testing.T) {
 		owner := newFakeOwner()
 		w.withOwner(owner)
 
-		res, err := w.svc.Resume(t.Context(), w.as(incResponder), id)
+		res, err := w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -429,8 +518,8 @@ func TestIncidentResumeRunsOnlyOpenItemsAndOnlyConfirmedIsDone(t *testing.T) {
 			t.Fatalf("resume = %+v, owner actions = %d, want the session and developer credential items examined and confirmed", res, owner.actions)
 		}
 		// Items whose owner is not registered are skipped and never become done.
-		if res.Skipped != 1 {
-			t.Errorf("skipped = %d, want 1 (service account)", res.Skipped)
+		if res.Skipped != 2 {
+			t.Errorf("skipped = %d, want 2 (service account, contain)", res.Skipped)
 		}
 		got := w.itemMap(t, incResponder, id)
 		wantItems(t, got, map[string]string{
@@ -441,7 +530,7 @@ func TestIncidentResumeRunsOnlyOpenItemsAndOnlyConfirmedIsDone(t *testing.T) {
 		})
 
 		// A second resume re-reads the ledger and runs nothing: done is final.
-		again, err := w.svc.Resume(t.Context(), w.as(incResponder), id)
+		again, err := w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -466,7 +555,7 @@ func TestIncidentUnconfirmedOwnerNeverWritesDone(t *testing.T) {
 		step := func(name string, f func(authz.IncidentItem) (service.IncidentOwnerResult, error), want map[string]string) {
 			t.Helper()
 			owner.result = f
-			if _, err := w.svc.Resume(t.Context(), w.as(incResponder), id); err != nil {
+			if _, err := w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil); err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
 			got := w.itemMap(t, incResponder, id)
@@ -539,7 +628,7 @@ func TestIncidentResumeAfterCrashBetweenOwnerCommitAndLedgerUpdate(t *testing.T)
 				execRaw(t, db, `UPDATE incident_items SET row_version = row_version + 1 WHERE id = '`+item.ID+`'`)
 			}
 		}
-		res, err := w.svc.Resume(t.Context(), w.as(incResponder), id)
+		res, err := w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -560,7 +649,7 @@ func TestIncidentResumeAfterCrashBetweenOwnerCommitAndLedgerUpdate(t *testing.T)
 		// Resume asks the owner again; the owner sees its object already in the
 		// target state, repeats nothing, and its confirmation writes done.
 		owner.afterApply = nil
-		if _, err := w.svc.Resume(t.Context(), w.as(incResponder), id); err != nil {
+		if _, err := w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil); err != nil {
 			t.Fatal(err)
 		}
 		if owner.actions != 2 {
@@ -592,7 +681,7 @@ func TestIncidentResumeAfterProcessCrash(t *testing.T) {
 					t.Fatal("the simulated crash did not propagate")
 				}
 			}()
-			_, _ = w.svc.Resume(t.Context(), w.as(incResponder), id)
+			_, _ = w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil)
 		}()
 		key := keySession
 		if got := w.itemMap(t, incResponder, id)[key]; got != "pending/" {
@@ -603,7 +692,7 @@ func TestIncidentResumeAfterProcessCrash(t *testing.T) {
 		}
 
 		owner.afterApply = nil
-		res, err := w.svc.Resume(t.Context(), w.as(incResponder), id)
+		res, err := w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -827,7 +916,7 @@ func TestIncidentCloseResiduals(t *testing.T) {
 		if want := fmt.Sprintf(`"residuals_omitted":%d`, open-1000); !strings.Contains(payload, want) {
 			t.Errorf("closed event does not report %d omitted residuals (%d open): %s", open-1000, open, payload)
 		}
-		if _, err := w.svc.Resume(ctx, w.as(incResponder), id); !errors.Is(err, domain.ErrConflict) {
+		if _, err := w.svc.Resume(ctx, w.as(incResponder), id, "", nil); !errors.Is(err, domain.ErrConflict) {
 			t.Fatalf("resume of a closed incident = %v, want a conflict", err)
 		}
 		if _, err := w.svc.Close(ctx, w.as(incResponder), id, true); !errors.Is(err, domain.ErrConflict) {
@@ -853,9 +942,10 @@ func TestIncidentCleanCloseNeedsEveryObservableItemConfirmed(t *testing.T) {
 		owner := newFakeOwner()
 		w.withOwner(owner)
 		w.svc.Owners[domain.OwnerServiceAccountReview] = owner.run
-		res, err := w.svc.Resume(ctx, w.as(incResponder), id)
-		if err != nil || res.Confirmed != 3 {
-			t.Fatalf("resume = %+v, %v, want the three observable items confirmed", res, err)
+		w.svc.Owners[domain.OwnerAccountContain] = owner.run
+		res, err := w.svc.Resume(ctx, w.as(incResponder), id, "", nil)
+		if err != nil || res.Confirmed != 4 {
+			t.Fatalf("resume = %+v, %v, want the four observable items confirmed", res, err)
 		}
 		closed, err := w.svc.Close(ctx, w.as(incResponder), id, false)
 		if err != nil {
@@ -1057,7 +1147,9 @@ func TestIncidentAuthorizationRefusals(t *testing.T) {
 			assertUniformNotFound(t, getErr, errGhostID)
 			_, itemsErr := w.svc.Items(ctx, a, v.Incident.ID, "", 10, false)
 			assertUniformNotFound(t, itemsErr, errGhostID)
-			_, resumeErr := w.svc.Resume(ctx, a, v.Incident.ID)
+			_, viewsErr := w.svc.ItemViews(ctx, a, v.Incident.ID, "", 10, false)
+			assertUniformNotFound(t, viewsErr, errGhostID)
+			_, resumeErr := w.svc.Resume(ctx, a, v.Incident.ID, "", nil)
 			assertUniformNotFound(t, resumeErr, errGhostID)
 			_, closeErr := w.svc.Close(ctx, a, v.Incident.ID, true)
 			assertUniformNotFound(t, closeErr, errGhostID)
@@ -1082,9 +1174,11 @@ func TestIncidentAuthorizationRefusals(t *testing.T) {
 func runIncidentAuditLifecycle(t *testing.T, db *store.DB) {
 	t.Helper()
 	w := newIncidentWorld(t, db)
-	id := w.openAccount(t, incResponder).Incident.ID
-	w.withOwner(newFakeOwner())
-	if _, err := w.svc.Resume(t.Context(), w.as(incResponder), id); err != nil {
+	id := w.containedIncident(t, true)
+	if err := w.svc.Attest(t.Context(), w.as(incResponder), id, w.itemIDByKey(t, incResponder, id, "external_identity.remove|external_identity|xid_rel")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.svc.ReleasePrincipal(t.Context(), w.as(incResponder), id, incTarget, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.svc.Close(t.Context(), w.as(incResponder), id, true); err != nil {
@@ -1098,7 +1192,7 @@ func TestIncidentAuditTrail(t *testing.T) {
 		v := w.openAccount(t, incResponder)
 		id := v.Incident.ID
 		w.withOwner(newFakeOwner())
-		if _, err := w.svc.Resume(t.Context(), w.as(incResponder), id); err != nil {
+		if _, err := w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := w.svc.Close(t.Context(), w.as(incResponder), id, true); err != nil {
@@ -1531,7 +1625,7 @@ func TestIncidentListsAdapterMovesAndScrubs(t *testing.T) {
 
 		// With no owner registered, resume asks nobody and nothing becomes done;
 		// the incident cannot close clean while the moves and scrubs are open.
-		res, err := w.svc.Resume(ctx, w.as(incResponder), adapterInc.Incident.ID)
+		res, err := w.svc.Resume(ctx, w.as(incResponder), adapterInc.Incident.ID, "", nil)
 		if err != nil || res.Confirmed != 0 {
 			t.Fatalf("resume = %+v, %v, want nothing confirmed", res, err)
 		}
@@ -1552,7 +1646,7 @@ func TestIncidentListsAdapterMovesAndScrubs(t *testing.T) {
 				return service.OwnerUnconfirmed, nil
 			},
 		}
-		if _, err := w.svc.Resume(ctx, w.as(incResponder), adapterInc.Incident.ID); err != nil {
+		if _, err := w.svc.Resume(ctx, w.as(incResponder), adapterInc.Incident.ID, "", nil); err != nil {
 			t.Fatal(err)
 		}
 		for k, v := range w.itemMap(t, incResponder, adapterInc.Incident.ID) {
@@ -1630,7 +1724,7 @@ func TestIncidentFailedScrubAndStoredOrphansStayOpenUntilAttested(t *testing.T) 
 			}
 			// No owner function confirms what Hikyo cannot observe, so resume
 			// leaves these open.
-			if res, err := w.svc.Resume(ctx, w.as(incResponder), id); err != nil || res.Confirmed != 0 {
+			if res, err := w.svc.Resume(ctx, w.as(incResponder), id, "", nil); err != nil || res.Confirmed != 0 {
 				t.Fatalf("resume = %+v, %v, want nothing confirmed", res, err)
 			}
 			if _, err := w.svc.Close(ctx, w.as(incResponder), id, false); !errors.Is(err, service.ErrIncidentOpenItems) {

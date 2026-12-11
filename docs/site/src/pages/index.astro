@@ -1,6 +1,7 @@
 ---
 import PostHog from '../components/posthog.astro';
 import PwaHead from '../components/PwaHead.astro';
+import SocialCard from '../components/SocialCard.astro';
 import sunMoonSvg from '../assets/polymorphing-dark-light.svg?raw';
 import {
   environments,
@@ -144,12 +145,9 @@ const stackList = ['Go', 'SQLite', 'PostgreSQL', 'Helm', 'OpenAPI'];
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content="https://hikyo.app/" />
-    <meta property="og:image" content="https://hikyo.app/pwa-512x512.png" />
-    <meta property="og:image:alt" content="Hikyo logo" />
-    <meta name="twitter:card" content="summary" />
+    <SocialCard />
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
-    <meta name="twitter:image" content="https://hikyo.app/pwa-512x512.png" />
     <PwaHead />
     <link rel="canonical" href="https://hikyo.app/" />
     <title>{title}</title>

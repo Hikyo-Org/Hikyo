@@ -35,7 +35,7 @@ safe_public_key_name() {
 	# Public keys share the trust directory with pinned bootstrap files. Never
 	# let unauthenticated metadata select an executable or JSON document path.
 	case "$1" in
-		'' | *[!A-Za-z0-9._-]* | *..*) return 1 ;;
+		'' | *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]* | *..*) return 1 ;;
 		*.pub) return 0 ;;
 		*) return 1 ;;
 	esac
@@ -56,13 +56,35 @@ case "$(uname -m)" in
 	*) fail "unsupported architecture $(uname -m)" ;;
 esac
 
+# Release trust (DEC-14). This script cannot verify post-quantum signatures, so
+# under strict trust (or with a pinned PQ root) it installs only a release
+# manifest whose SHA-256 the operator supplied. The manifest carries the release
+# sequence and every artifact digest.
+pq_pinned=0
+[ -z "${HIKYO_PQ_ROOT_FILE:-}${HIKYO_PQ_ROOT_SHA256:-}" ] || pq_pinned=1
+case "${HIKYO_RELEASE_TRUST:-}" in
+	'') strict=$pq_pinned ;;
+	strict) strict=1 ;;
+	compat)
+		[ "$pq_pinned" = 0 ] || fail 'a pinned PQ root cannot run under HIKYO_RELEASE_TRUST=compat'
+		strict=0
+		;;
+	*) fail 'HIKYO_RELEASE_TRUST must be compat or strict' ;;
+esac
+[ "$strict" = 1 ] || printf 'warning: release trust is compat: this release is accepted on classical signatures only (DEC-05, DEC-14)\n' >&2
+
 install_dir=${HIKYO_INSTALL_DIR:-/usr/local/bin}
-state_dir=${XDG_STATE_HOME:-"$HOME/.local/state"}/hikyo
+# Resolved as the CLI resolves it, so `hikyo update` and this script share the
+# remembered release.
+state_dir=${HIKYO_STATE_DIR:-"${XDG_STATE_HOME:-"$HOME/.local/state"}/hikyo"}
+case "$state_dir" in /*) ;; *) fail 'the state directory must be absolute' ;; esac
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-install.XXXXXX")
 staged=''
+staged_mark=''
 cleanup() {
 	rm -rf "$scratch"
 	[ -z "$staged" ] || rm -f "$staged"
+	[ -z "$staged_mark" ] || rm -f "$staged_mark"
 }
 trap cleanup EXIT HUP INT TERM
 
@@ -127,6 +149,36 @@ bundle="$scratch/bundle"
 mkdir -p "$bundle" "$state_dir"
 download "$base_url/release-manifest.json" "$bundle/release-manifest.json" "$trust_budget"
 download "$base_url/release-manifest.sigstore.json" "$bundle/release-manifest.sigstore.json" "$trust_budget"
+# Refuse before any artifact download or trust-state write. The format of the
+# remembered release is shared with `hikyo update`.
+installed_mark="$state_dir/release-trust-installed.json"
+if [ "$strict" = 1 ]; then
+	manifest_sha=$(sha256_file "$bundle/release-manifest.json")
+	case ",$(printf '%s' "${HIKYO_RELEASE_APPROVED_SHA256:-}" | tr -d '[:space:]')," in
+		*",$manifest_sha,"*) ;;
+		*) fail "strict release trust: set HIKYO_RELEASE_APPROVED_SHA256 to the release manifest SHA-256 obtained from a second channel (this download is $manifest_sha)" ;;
+	esac
+	sequence=$(jq -er '.release_sequence | select(type == "number" and . >= 1 and . == floor)' "$bundle/release-manifest.json") \
+		|| fail 'release manifest has no valid release sequence'
+	if [ -e "$installed_mark" ]; then
+		jq -e --argjson sequence "$sequence" --arg manifest "$manifest_sha" \
+			'(.sequence | type) == "number" and (.sequence < $sequence or (.sequence == $sequence and .manifest_sha256 == $manifest))' \
+			"$installed_mark" >/dev/null \
+			|| fail 'strict release trust: a digest cannot approve a lower or equal release sequence'
+	fi
+	pq_floor="$state_dir/release-trust-pq.json"
+	if [ "$pq_pinned" = 1 ] && [ -e "$pq_floor" ]; then
+		# The floor holds no manifest digest, so at its own sequence only the
+		# installed release (matched against the mark above) is approved.
+		refusal='strict release trust: a digest cannot approve a release below, or in place of, the PQ-verified release'
+		pq_sequence=$(jq -er '.release_sequence | select(type == "number")' "$pq_floor") || fail "$refusal"
+		if [ "$pq_sequence" -eq "$sequence" ] && [ -e "$installed_mark" ]; then
+			jq -e --argjson sequence "$sequence" '.sequence == $sequence' "$installed_mark" >/dev/null || fail "$refusal"
+		else
+			[ "$pq_sequence" -lt "$sequence" ] || fail "$refusal"
+		fi
+	fi
+fi
 if [ "$stable_verifiers" != '{}' ]; then
 	for trust_file in metadata.json metadata.sigstore.json catalog.json catalog.sigstore.json; do
 		download "$base_url/$trust_file" "$bundle/$trust_file" "$trust_budget"
@@ -196,6 +248,15 @@ binary_size=$(awk '
 # Extract to stdout, never to an archive-controlled filesystem path.
 LC_ALL=C tar -xOf "$scratch/archive.tar" hikyo >"$scratch/hikyo" || fail 'cannot extract hikyo member'
 [ "$(wc -c <"$scratch/hikyo")" -eq "$binary_size" ] || fail 'hikyo member size mismatch'
+if [ "$strict" = 1 ]; then
+	printf '{"sequence":%s,"manifest_sha256":"%s"}\n' "$sequence" "$manifest_sha" >"$scratch/installed.json"
+	# Staged and renamed: a truncated mark would refuse every later strict install.
+	staged_mark=$(mktemp "$state_dir/.installed.XXXXXX") || fail 'cannot remember the installed release'
+	if ! cp "$scratch/installed.json" "$staged_mark" || ! mv -f "$staged_mark" "$installed_mark"; then
+		fail 'cannot remember the installed release'
+	fi
+	staged_mark=''
+fi
 mkdir -p "$install_dir"
 # Publish the way internal/selfupdate/replace_unix.go does: stage beside the
 # target, then rename. rename(2) is atomic on one filesystem, so a reader sees

@@ -209,7 +209,11 @@ func TestInvariant06OperationRegistryCompleteness(t *testing.T) {
 		}
 		if viaOperation && viaSite {
 			for _, site := range systemRegistered[op] {
-				if (site != authz.SiteScheduler || !sharedSchedulerOps[op]) && !(site == authz.SiteEscrow && op == authz.StoreAuditInstanceInsert) && !((site == authz.SiteSelfConfigRuntime || site == authz.SiteSelfConfigRecovery) && selfConfigSharedDoors[op]) && !(site == authz.SiteSelfConfigSeed && op == authz.StoreSelfConfigSeedInputs) {
+				allowed := (site == authz.SiteScheduler && sharedSchedulerOps[op]) ||
+					((site == authz.SiteEscrow || site == authz.SiteBoot) && op == authz.StoreAuditInstanceInsert) ||
+					((site == authz.SiteSelfConfigRuntime || site == authz.SiteSelfConfigRecovery) && selfConfigSharedDoors[op]) ||
+					(site == authz.SiteSelfConfigSeed && op == authz.StoreSelfConfigSeedInputs)
+				if !allowed {
 					t.Errorf("store method %q is registered both to an operation and to system site %q without a reviewed shared-door pin", method, site)
 				} else {
 					seenShared[op] = true
@@ -283,7 +287,7 @@ func TestInvariant11SystemProofEnumeration(t *testing.T) {
 		t.Errorf("system mint sites = %d entries, want exactly %d — amending the set reopens the tenant-isolation ADR", len(sites), len(want))
 	}
 	// Boot's set is the keyring surface the ADR names verbatim ("boot to its
-	// pragma/keyring checks"); the other three sites stay empty until
+	// pragma/keyring checks") plus the one compat audit door (DEC-05); the other three sites stay empty until
 	// recovery mode and break-glass land (#54/#55). Both directions are
 	// pinned, so widening any set fails the build.
 	wantBoot := map[authz.StoreOp]bool{
@@ -295,6 +299,7 @@ func TestInvariant11SystemProofEnumeration(t *testing.T) {
 		authz.StoreKeysInsertMaster:               true,
 		authz.StoreKeysInsertTier3:                true,
 		authz.StoreKeysInsertScopeGeneration:      true,
+		authz.StoreAuditInstanceInsert:            true, // config_rollout.authority_compat only
 	}
 	wantScheduler := map[authz.StoreOp]bool{
 		authz.StoreOpsDiagnosticsRead:      true,
@@ -405,7 +410,7 @@ func TestInvariant11SystemProofEnumeration(t *testing.T) {
 		}
 		if site == authz.SiteBoot {
 			if len(ops) != len(wantBoot) {
-				t.Errorf("boot's operation set = %v, want exactly the keyring surface", ops)
+				t.Errorf("boot's operation set = %v, want exactly the keyring surface plus the compat audit insert", ops)
 			}
 			for _, op := range ops {
 				if !wantBoot[op] {

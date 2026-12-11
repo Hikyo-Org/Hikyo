@@ -67,6 +67,30 @@ type Request struct {
 	RootKey                  []byte
 	StateDirectory           string
 	InitialOperatorPublicKey []byte
+	// BridgeRevocation returns the recovery bridge statements a verified
+	// revocation list withdrew, or an error that refuses every bridge route.
+	// It is called at most once per run, and only for a route that uses a
+	// bridge. A nil hook refuses bridge routes; callers with nothing to check
+	// pass an explicit no-op.
+	BridgeRevocation func(context.Context, releasetrust.Snapshot) ([]releaseidentity.Digest, error)
+	// Clock, when set, is the time new admissions are judged at (a bridge's
+	// not_after). It exists so tests cross the expiry without sleeping; nil is the wall clock.
+	Clock func() time.Time
+	// ReleaseTrust is the operator's local posture (DEC-14). The zero value
+	// keeps classical admission.
+	ReleaseTrust releasetrust.ReleaseTrustSettings
+}
+
+// bridgeRevocations is the lookup Bundle.Plan runs for routes that use a
+// recovery bridge. Without a configured lookup a bridge route is refused: a
+// missing check is never a silent skip.
+func (r Request) bridgeRevocations(ctx context.Context, snapshot releasetrust.Snapshot) func() ([]releaseidentity.Digest, error) {
+	return func() ([]releaseidentity.Digest, error) {
+		if r.BridgeRevocation == nil {
+			return nil, errors.New("no revocation check is configured")
+		}
+		return r.BridgeRevocation(ctx, snapshot)
+	}
 }
 
 // Result is operational evidence, not permission to open a datastore. F3's
@@ -135,11 +159,19 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 	if err != nil {
 		return Result{}, err
 	}
+	bundle = bundle.WithBridgeRevocations(request.bridgeRevocations(ctx, bundle.Snapshot()))
+	if request.Clock != nil {
+		bundle = bundle.WithClock(request.Clock)
+	}
 	node, err := bundle.MatchBuild(build)
 	if err != nil {
 		return Result{}, err
 	}
 	if err := verifyBuild(node); err != nil {
+		return Result{}, err
+	}
+	// control is zero when the datastore has no enrolled release yet.
+	if err := admitRelease(request, bundle, node.Identity(), control.Applied, false); err != nil {
 		return Result{}, err
 	}
 	manifest, err := releaseidentity.BuildMigrationManifest(request.Migrations, request.MigrationDirectory, request.Store.Engine)
@@ -210,6 +242,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 				return err
 			}
 			operation := operationFor(plan, 0, 1, incarnation, backup, acceptance)
+			request.saveRoute(ctx, plan)
 			current, err = session.Bootstrap(ctx, source.Migrations, operation, domain)
 			if err != nil {
 				return err
@@ -293,6 +326,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			if plan.Steps()[0].Target != node.Identity() {
 				return ErrNextBinary
 			}
+			request.saveRoute(ctx, plan)
 			current, err = session.PrepareAfterRestore(ctx, current, operationFor(plan, 0, current.Generation+1, incarnation, backup, acceptance))
 			if err != nil {
 				return err
@@ -303,15 +337,14 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			return ErrRestoreRequired
 		}
 		if current.Pending.Kind == upgrade.RecoveryOperation && current.Pending.Phase != upgrade.Healthy {
-			source, err := routeSource(bundle, current.Pending.RouteSource, request.Store.Engine)
+			plan, err := planJournaled(bundle, current.Pending.RouteSource, request.Store.Engine, desiredTarget(request, node), current.Pending.RouteDigest, request.savedRoute(ctx))
+			if errors.Is(err, upgradecompat.ErrJournaledRoute) {
+				return fmt.Errorf("%w: %w", upgrade.ErrConflict, err)
+			}
 			if err != nil {
 				return err
 			}
-			plan, err := bundle.Plan(source, desiredTarget(request, node))
-			if err != nil {
-				return err
-			}
-			if len(plan.Steps()) != 0 || plan.Digest() != current.Pending.RouteDigest {
+			if len(plan.Steps()) != 0 {
 				return upgrade.ErrConflict
 			}
 			return executeRecovery(ctx, session, request, node, current, root, &result)
@@ -352,6 +385,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			if err != nil {
 				return err
 			}
+			request.saveRoute(ctx, plan)
 			current, err = session.Prepare(ctx, current, operationFor(plan, 0, current.Generation+1, incarnation, backup, acceptance))
 			if err != nil {
 				return err
@@ -360,15 +394,14 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 		}
 		// Resume derives the original complete route from authenticated source
 		// declarations; current post-write schema is checked against this hop.
-		source, err := routeSource(bundle, current.Pending.RouteSource, request.Store.Engine)
+		plan, err := planJournaled(bundle, current.Pending.RouteSource, request.Store.Engine, desiredTarget(request, node), current.Pending.RouteDigest, request.savedRoute(ctx))
+		if errors.Is(err, upgradecompat.ErrJournaledRoute) {
+			return fmt.Errorf("%w: %w", upgrade.ErrConflict, err)
+		}
 		if err != nil {
 			return err
 		}
-		plan, err := bundle.Plan(source, desiredTarget(request, node))
-		if err != nil {
-			return err
-		}
-		if plan.Digest() != current.Pending.RouteDigest || int64(len(plan.Steps())) != current.Pending.RouteLength {
+		if int64(len(plan.Steps())) != current.Pending.RouteLength {
 			return upgrade.ErrConflict
 		}
 		if current.Pending.Phase == upgrade.Healthy {
@@ -419,13 +452,39 @@ func inspectSource(ctx context.Context, cfg upgrade.Config, bundle upgradebundle
 	return observed, matched, nil
 }
 
-func routeSource(bundle upgradebundle.Bundle, identity releaseidentity.Source, engine releaseidentity.Engine) (upgradecompat.InstalledSource, error) {
+// errRouteSourceAbsent: no authenticated source has the journaled identity.
+var errRouteSourceAbsent = errors.New("original route source absent from authenticated bundle")
+
+// planJournaled re-derives an admitted route from its journaled source identity and digest.
+// Authenticated sources can share an identity and differ in schema or migrations, so each one
+// is tried: only the journaled route's own source reproduces its digest. The revocation lookup
+// runs once per run, so the extra tries are cheap.
+func planJournaled(bundle upgradebundle.Bundle, identity releaseidentity.Source, engine releaseidentity.Engine, target releaseidentity.Identity, digest releaseidentity.Digest, saved *upgradecompat.SavedRoute) (upgradecompat.Plan, error) {
+	var plan upgradecompat.Plan
+	var refusals []error
+	found := false
 	for _, candidate := range bundle.Sources(engine) {
-		if candidate.Identity == identity {
-			return candidate, nil
+		if candidate.Identity != identity {
+			continue
 		}
+		admitted, err := bundle.PlanAdmitted(candidate, target, digest, saved)
+		if err != nil {
+			refusals = append(refusals, err)
+			continue
+		}
+		if found {
+			return upgradecompat.Plan{}, fmt.Errorf("%w: more than one authenticated source reproduces it", upgradecompat.ErrJournaledRoute)
+		}
+		plan, found = admitted, true
 	}
-	return upgradecompat.InstalledSource{}, errors.New("original route source absent from authenticated bundle")
+	if found {
+		return plan, nil
+	}
+	if len(refusals) == 0 {
+		return upgradecompat.Plan{}, errRouteSourceAbsent
+	}
+	// Every cause is kept: a revoked bridge must still read as revoked.
+	return upgradecompat.Plan{}, errors.Join(refusals...)
 }
 
 func operationFor(plan upgradecompat.Plan, hop, generation int64, incarnation upgrade.Incarnation, backup string, acceptance upgrade.Acceptance) upgrade.Operation {

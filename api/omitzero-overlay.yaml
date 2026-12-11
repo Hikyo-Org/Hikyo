@@ -12,6 +12,10 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
+  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}']['delete']['parameters'][0]
+    update:
+      x-omitempty: false
+      x-omitzero: true
   - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}/access']['get']['parameters'][1]
     update:
       x-omitempty: false
@@ -29,6 +33,10 @@ actions:
       x-omitempty: false
       x-omitzero: true
   - target: $['paths']['/api/v1/auth/oauth2/{provider}/callback']['get']['parameters'][0,1,2,3]
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['paths']['/api/v1/incidents/{incident}/items']['get']['parameters'][0,1,2]
     update:
       x-omitempty: false
       x-omitzero: true
@@ -224,6 +232,26 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
+  - target: $['components']['schemas']['IncidentOpenRequest']['properties']['principal','org','project','adapter']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['IncidentCloseRequest']['properties']['with_residuals']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['Incident']['properties']['org','closed_by','closed_at','reopened','added']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['IncidentItem']['properties']['reason','held','object_state','attested_by','attested_at']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['IncidentItemList']['properties']['next_after']
+    update:
+      x-omitempty: false
+      x-omitzero: true
   - target: $['components']['schemas']['RenewLeaseRequest']['properties']['max_ttl_seconds']
     update:
       x-omitempty: false
@@ -288,7 +316,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['WhoAmI']['properties']['enrolment_required']
+  - target: $['components']['schemas']['WhoAmI']['properties']['enrolment_required','instance_authority_withheld','instance_step_up_passkey']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -368,7 +396,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['RenameRequest']['properties']['acknowledgements']
+  - target: $['components']['schemas']['RenameRequest']['properties']['acknowledgements','confirm_widening']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -380,11 +408,11 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['CreateEnvironmentRequest']['properties']['acknowledgements']
+  - target: $['components']['schemas']['CreateEnvironmentRequest']['properties']['acknowledgements','confirm_widening']
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['CloneEnvironmentRequest']['properties']['acknowledgements']
+  - target: $['components']['schemas']['CloneEnvironmentRequest']['properties']['acknowledgements','confirm_widening']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -672,6 +700,10 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
+  - target: $['components']['schemas']['RuleEnvironmentAxis']['properties']['names']
+    update:
+      x-omitempty: false
+      x-omitzero: true
   - target: $['components']['schemas']['RuleKeyItem']['properties']['folder','key']
     update:
       x-omitempty: false
@@ -684,7 +716,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['Rule']['properties']['principal_name']
+  - target: $['components']['schemas']['Rule']['properties']['principal_name','fault']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -692,7 +724,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['WideningGainer']['properties']['principal_name']
+  - target: $['components']['schemas']['WideningGainer']['properties']['principal_name','environment_names','keys']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -937,6 +969,10 @@ actions:
       x-omitempty: false
       x-omitzero: true
   - target: $['components']['schemas']['ScimMappingRequest']['properties']['project_id','environment_id']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['DirectoryListing']['properties']['pairing_proof']
     update:
       x-omitempty: false
       x-omitzero: true

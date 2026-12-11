@@ -9,6 +9,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// ContainmentMigration is the migration that adds principals.containment_state;
+// a recovery source older than it takes the containment-free projections.
+const ContainmentMigration = 89
+
 // RecoveryRead and RecoveryWrite are confined to an authenticated operator
 // scratch database. Ordinary service constructors cannot accept RecoveryDB.
 // Callbacks retain ordinary repository proofs and cannot escape an attempt.

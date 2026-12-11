@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json/v2"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -48,7 +49,8 @@ func TestConfigDurationsKeepNanosecondIntegers(t *testing.T) {
 // TestEncryptedWebhookTargetDurationExactBytes pins a whole standalone target,
 // including through a pointer and with default options.
 func TestEncryptedWebhookTargetDurationExactBytes(t *testing.T) {
-	target := EncryptedWebhookTarget{ID: "t", Timeout: 5 * time.Second, Protocol: 1}
+	// The pre-shared key must never reach JSON.
+	target := EncryptedWebhookTarget{ID: "t", Timeout: 5 * time.Second, Protocol: 1, PreSharedKey: []byte("psk256:secret")}
 	const want = `{"ID":"t","Origin":"","RecipientKey":"","AckKey":"","Generation":0,"Timeout":5000000000,"MaxResponseBytes":0,"ConfirmedFingerprint":"","Protocol":1,"AckKeyMLDSA65":""}`
 	for name, value := range map[string]any{"value": target, "pointer": &target} {
 		got, err := json.Marshal(value)
@@ -57,7 +59,8 @@ func TestEncryptedWebhookTargetDurationExactBytes(t *testing.T) {
 		}
 	}
 	var back EncryptedWebhookTarget
-	if err := json.Unmarshal([]byte(want), &back); err != nil || back != target {
+	target.PreSharedKey = nil // dropped by design; it comes only from psk_file
+	if err := json.Unmarshal([]byte(want), &back); err != nil || !reflect.DeepEqual(back, target) {
 		t.Fatalf("round trip: %v %+v", err, back)
 	}
 }

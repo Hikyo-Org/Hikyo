@@ -103,7 +103,38 @@ snapshot:
 
 The maximum is 7 days and can only be shortened. Before releasing cached
 plaintext, Hikyo fsyncs one local disclosure record per key and later reconciles
-those records before the next fetch. Every cached delivery prints exactly:
+those records before the next fetch, at most 60 per upload. The server accepts
+60 records per minute for each service account, so a larger backlog makes the
+next fetch wait about one minute per 60 records. Every offline render adds one
+record per key: 20 keys rendered every 5 minutes for 24 hours need about 96
+minutes. `compose render` and `compose sync` hold the project lock while they
+wait, and an interrupted upload continues where it stopped. Clients that share a service account share
+this limit. With a large backlog they can keep serving the snapshot, so give each
+client its own service account.
+
+If the server refuses a record's receipt, for example after `rotate-token-key`
+or when the client clock was slow, the client prints a `WARNING`, moves that
+whole upload to `offline-records-kept` in its state directory, names the file, and fetches. The
+server may have no audit entry for those uses, so keep the files as evidence and
+keep them private. Delete them only when you no longer need that evidence. A
+receipt is also refused when you reuse one `slug` or file-sync target name for
+another environment. In that case, restore the old configuration, move only the files
+named in that warning back to `offline-records`, and fetch again.
+
+A refused upload stays pending, and the fetch is refused, while one of its
+records is dated less than 5 seconds before and at most 5 minutes after the
+server's time, or when the answer has no valid `Date` header. Try again a few
+seconds later. If the client clock is ahead, correct it and wait until the
+server's time has passed the record's time. If `Date` is missing, fix the proxy
+that removes it.
+
+Records also stay pending, and the fetch is refused, when they belong to another
+service account. Use a token of that account. If it no longer exists, move the
+files from `offline-records` to `offline-records-kept` yourself. Servers up to
+1.1.0 cannot report this case, so there the records move to
+`offline-records-kept`.
+
+Every cached delivery prints exactly:
 
 ```text
 serving stale from <issued_at RFC3339>, generation <stamp>

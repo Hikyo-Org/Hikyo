@@ -72,6 +72,19 @@ func (q *Queries) CountIncidentItemsByOutcome(ctx context.Context, incidentID st
 	return items, nil
 }
 
+const countRefusedIncidentItems = `-- name: CountRefusedIncidentItems :one
+SELECT COUNT(*) AS refused_count FROM incident_items WHERE incident_id = $1 AND outcome = 'pending' AND reason = 'owner_failed'
+`
+
+// hikyo:reason The opened, read and closed views count the open items an owner refused (pending with the owner_failed reason) after the operation authorized credential-reset at the incident scope.
+// hikyo:authn-resolution
+func (q *Queries) CountRefusedIncidentItems(ctx context.Context, incidentID string) (int64, error) {
+	row := q.db.QueryRow(ctx, countRefusedIncidentItems, incidentID)
+	var refused_count int64
+	err := row.Scan(&refused_count)
+	return refused_count, err
+}
+
 const getIncident = `-- name: GetIncident :one
 SELECT id, scope_kind, scope_id, org_id, status, opened_by, opened_at, closed_by, closed_at, row_version
 FROM incidents WHERE id = $1
@@ -341,6 +354,39 @@ func (q *Queries) ListOpenIncidentItems(ctx context.Context, arg ListOpenInciden
 		return nil, err
 	}
 	return items, nil
+}
+
+const reopenHandedOverIncidentItems = `-- name: ReopenHandedOverIncidentItems :execrows
+UPDATE incident_items
+SET outcome = CASE WHEN incident_items.outcome = 'done' THEN 'pending' ELSE 'unknown' END,
+    reason = CASE WHEN incident_items.outcome = 'done' THEN '' ELSE 'owner_unconfirmed' END,
+    attested_by = NULL, attested_at = NULL,
+    row_version = row_version + 1, updated_at = $1
+WHERE incident_items.incident_id = $2
+  AND ((incident_items.outcome = 'done' AND incident_items.owner_function = 'account.contain' AND incident_items.object_id = $3)
+    OR (incident_items.outcome = 'attested' AND incident_items.owner_function = 'external_identity.remove'
+        AND (incident_items.object_id = $3
+          OR incident_items.object_id IN (SELECT external_identities.id FROM external_identities JOIN accounts ON accounts.id = external_identities.account_id WHERE accounts.principal_id = $3))))
+`
+
+type ReopenHandedOverIncidentItemsParams struct {
+	At          pgtype.Timestamptz
+	IncidentID  string
+	PrincipalID string
+}
+
+// A handover gives the receiving incident a principal whose claim may predate the
+// current containment episode, so its evidence is reset: the account.contain item
+// reopens (resume re-confirms it, idempotently) and each attested identity item and
+// cut row for the account becomes unknown, so the operator attests them again.
+// hikyo:reason Close reopens the receiving incident's account.contain item and its attested identity items for one handed-over principal, so no evidence recorded before the handover counts toward a release; the closing caller was authorized at the closing incident and only the receiving incident's rows for that principal change.
+// hikyo:authn-resolution
+func (q *Queries) ReopenHandedOverIncidentItems(ctx context.Context, arg ReopenHandedOverIncidentItemsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reopenHandedOverIncidentItems, arg.At, arg.IncidentID, arg.PrincipalID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const transitionIncidentItem = `-- name: TransitionIncidentItem :execrows

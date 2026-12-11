@@ -49,6 +49,9 @@ func (i *Installer) ReplaceWithPrepared(ctx context.Context, prepared PreparedNi
 	if prepared.BinarySHA256.Validate() != nil || releaseidentity.Hash(binary) != prepared.BinarySHA256 {
 		return errors.New("selfupdate: prepared executable changed after verification")
 	}
+	if err := i.recordInstall(prepared.Identity); err != nil {
+		return err
+	}
 	if err := replaceBinary(ctx, target, binary, mode); err != nil {
 		return fmt.Errorf("selfupdate: replace %s: %w", target, err)
 	}

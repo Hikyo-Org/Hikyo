@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
@@ -288,6 +287,9 @@ type SCIMRepo interface {
 	// beside a caller-controlled id.
 	CreateCredential(ctx context.Context, p authz.Proof, c NewSCIMCredential) error
 	Credential(ctx context.Context, p authz.Proof, bindingID, id string) (SCIMCredential, error)
+	// CredentialInOrg reads one credential of the proof's org by id, whatever
+	// its binding, for incident confirmation.
+	CredentialInOrg(ctx context.Context, p authz.Proof, id string) (SCIMCredential, error)
 	Credentials(ctx context.Context, p authz.Proof, bindingID string) ([]SCIMCredential, error)
 	RevokeCredential(ctx context.Context, p authz.Proof, bindingID, id string, at time.Time) (bool, error)
 	RevokeCredentialsForBinding(ctx context.Context, p authz.Proof, bindingID string, at time.Time) (int64, error)
@@ -418,7 +420,7 @@ func (r scimRepo) Binding(ctx context.Context, p authz.Proof, id string) (SCIMBi
 	row, err := r.pg.GetSCIMBinding(ctx, pggen.GetSCIMBindingParams{
 		ChainOrgID: string(chain.Org), ID: id,
 	})
-	if noRows(err) {
+	if isNoRows(err) {
 		return SCIMBinding{}, ErrNotFound
 	}
 	if err != nil {
@@ -564,7 +566,7 @@ func (r scimRepo) Mapping(ctx context.Context, p authz.Proof, id string) (SCIMMa
 	row, err := r.pg.GetSCIMMapping(ctx, pggen.GetSCIMMappingParams{
 		ChainOrgID: string(chain.Org), ID: id,
 	})
-	if noRows(err) {
+	if isNoRows(err) {
 		return SCIMMapping{}, ErrNotFound
 	}
 	if err != nil {
@@ -1501,13 +1503,42 @@ func (r scimRepo) Credential(ctx context.Context, p authz.Proof, bindingID, id s
 	row, err := r.pg.GetSCIMCredential(ctx, pggen.GetSCIMCredentialParams{
 		OrgID: string(chain.Org), BindingID: bindingID, ID: id,
 	})
-	if noRows(err) {
+	if isNoRows(err) {
 		return SCIMCredential{}, ErrNotFound
 	}
 	if err != nil {
 		return SCIMCredential{}, err
 	}
 	return pgCredential(row), nil
+}
+
+func (r scimRepo) CredentialInOrg(ctx context.Context, p authz.Proof, id string) (SCIMCredential, error) {
+	chain, err := authz.Verify(p, authz.StoreSCIMCredentialInOrg, r.tok)
+	if err != nil {
+		return SCIMCredential{}, err
+	}
+	if chain.Org == "" || chain.Project != "" || id == "" {
+		return SCIMCredential{}, ErrNotFound
+	}
+	arg := sqlitegen.GetSCIMCredentialInOrgParams{OrgID: string(chain.Org), ID: id}
+	if r.sq != nil {
+		row, err := r.sq.GetSCIMCredentialInOrg(ctx, arg)
+		if errors.Is(err, sql.ErrNoRows) {
+			return SCIMCredential{}, ErrNotFound
+		}
+		if err != nil {
+			return SCIMCredential{}, err
+		}
+		return sqliteCredential(sqlitegen.GetSCIMCredentialRow(row))
+	}
+	row, err := r.pg.GetSCIMCredentialInOrg(ctx, pggen.GetSCIMCredentialInOrgParams(arg))
+	if isNoRows(err) {
+		return SCIMCredential{}, ErrNotFound
+	}
+	if err != nil {
+		return SCIMCredential{}, err
+	}
+	return pgCredential(pggen.GetSCIMCredentialRow(row)), nil
 }
 
 func (r scimRepo) Credentials(ctx context.Context, p authz.Proof, bindingID string) ([]SCIMCredential, error) {
@@ -1685,8 +1716,6 @@ func boolInt(b bool) int64 {
 	return 0
 }
 
-func noRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
-
 func sqliteBinding(row sqlitegen.ScimBinding) (SCIMBinding, error) {
 	created, err := parseTime("scim_binding", row.ID, row.CreatedAt)
 	if err != nil {
@@ -1792,7 +1821,7 @@ func sqliteUserOrNotFound(row sqlitegen.ScimUser, err error) (SCIMUser, error) {
 }
 
 func pgUserOrNotFound(row pggen.ScimUser, err error) (SCIMUser, error) {
-	if noRows(err) {
+	if isNoRows(err) {
 		return SCIMUser{}, ErrNotFound
 	}
 	if err != nil {
@@ -1837,7 +1866,7 @@ func sqliteGroupOrNotFound(row sqlitegen.ScimGroup, err error) (SCIMGroup, error
 }
 
 func pgGroupOrNotFound(row pggen.ScimGroup, err error) (SCIMGroup, error) {
-	if noRows(err) {
+	if isNoRows(err) {
 		return SCIMGroup{}, ErrNotFound
 	}
 	if err != nil {

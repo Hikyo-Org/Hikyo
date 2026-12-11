@@ -123,7 +123,9 @@ func TestParseEncryptedWebhookConfigProtocolTwo(t *testing.T) {
 func TestParseEncryptedWebhookConfigProtocolTwoFailsClosed(t *testing.T) {
 	key := func(string) ([]byte, error) { return []byte("PEM"), nil }
 	cases := map[string]string{
-		"protocol 3":                        strings.Replace(encryptedWebhookJSONV2, `"protocol": 2`, `"protocol": 3`, 1),
+		"protocol 4":                        strings.Replace(encryptedWebhookJSONV2, `"protocol": 2`, `"protocol": 4`, 1),
+		"v3 without psk_file":               strings.Replace(encryptedWebhookJSONV2, `"protocol": 2`, `"protocol": 3`, 1),
+		"psk_file on a v2 target":           strings.Replace(encryptedWebhookJSONV2, `"protocol": 2`, `"protocol": 2, "psk_file": "psk.key"`, 1),
 		"protocol 0":                        strings.Replace(encryptedWebhookJSONV2, `"protocol": 2`, `"protocol": 0`, 1),
 		"v2 without the ml-dsa ack key":     strings.Replace(encryptedWebhookJSONV2, `"ack_key_mldsa65": "mldsa65:z", `, ``, 1),
 		"v2 without the ml-dsa signing key": strings.Replace(encryptedWebhookJSONV2, `"signing_key_file_mldsa65": "signing-mldsa65.pem",`, ``, 1),
@@ -170,5 +172,26 @@ func TestEncryptedWebhookFileEnvAcceptsDeprecatedNameWithWarning(t *testing.T) {
 	same := func(key string) string { return "/same.json" }
 	if got, err := getenvDeprecatedAlias(same, "HIKYO_ENCRYPTED_WEBHOOK_FILE", "HIKYO_SEALED_WEBHOOK_FILE", &warnings); err != nil || got != "/same.json" {
 		t.Fatalf("equal values = %q, %v", got, err)
+	}
+}
+
+func TestParseEncryptedWebhookConfigProtocolThree(t *testing.T) {
+	raw := strings.Replace(encryptedWebhookJSONV2, `"protocol": 2`, `"protocol": 3, "psk_file": "payments.psk"`, 1)
+	cfg, err := parseEncryptedWebhookConfig([]byte(raw), "/etc/hikyo", func(p string) ([]byte, error) { return []byte("FILE:" + filepath.Base(p)), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Targets[0]; got.Protocol != 3 || string(got.PreSharedKey) != "FILE:payments.psk" || cfg.SigningKeyMLDSA65PEM == nil {
+		t.Fatalf("cfg = %+v", got.Protocol)
+	}
+	// An unreadable key file fails the whole load: no earlier protocol is tried.
+	_, err = parseEncryptedWebhookConfig([]byte(raw), "/etc/hikyo", func(p string) ([]byte, error) {
+		if strings.HasSuffix(p, ".psk") {
+			return nil, os.ErrNotExist
+		}
+		return []byte("PEM"), nil
+	})
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing pre-shared key file = %v", err)
 	}
 }

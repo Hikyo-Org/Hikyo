@@ -20,6 +20,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/storagehealth"
+	"github.com/Hikyo-Org/hikyo/internal/webauthntest"
 )
 
 type opsDoctorReport struct {
@@ -48,6 +49,20 @@ func TestOpsFloorDoctor(t *testing.T) {
 	auth := authWithRoot(t, db, c.rootKey(t))
 	token := stepUpPasskey(t, auth, t.Context(), artifacts.session, artifacts.passkey)
 	configureSAMLProvider(t, auth, artifacts.adminPrin)
+	// A healthy instance enforces the step-up and refuses public admin
+	// channels: the session steps up with ML-DSA, offered only under
+	// enforcement, and doctor uses the CLI socket.
+	setInstanceStepUp(t, db, true)
+	// The drill administrator holds an authenticator, so a code is the only
+	// proof its enrolment accepts. The fixture spent steps up to a minute
+	// ahead of its own start, so this one is further ahead still.
+	next := time.Now().UTC().Add(90 * time.Second)
+	auth.Now = func() time.Time { return next }
+	pq := webauthntest.NewMLDSA(waRPID, waOrigin)
+	token = enrolPasskeyWithCode(t, auth, t.Context(), token, totpCode(t, "otpauth://totp/x?secret="+artifacts.totpSecret, next), pq)
+	auth.Now = nil
+	token = stepUpPasskey(t, auth, t.Context(), token, pq)
+	target.cfg.RefusePublicAdmin = true
 	target.cfg.Dev = true
 	target.cfg.Listen, target.cfg.OperationalListen = "127.0.0.1:0", "localhost:0"
 	target.cfg.CLISocket = localCLISocketPath(t)
@@ -169,7 +184,7 @@ func TestOpsFloorDoctor(t *testing.T) {
 		for _, finding := range report.Findings {
 			codes[finding.Code] = finding.Severity
 		}
-		for _, required := range []string{"retention-prune", "project-storage", "backup-rpo", "restore-drill", "adapter-targets", "data-volume", "root-escrow", "pin-expiry", "root-rotation", "reencrypt", "database-durability", "argon2-floor"} {
+		for _, required := range []string{"retention-prune", "project-storage", "backup-rpo", "restore-drill", "adapter-targets", "data-volume", "root-escrow", "pin-expiry", "root-rotation", "reencrypt", "database-durability", "argon2-floor", "pairing-protocol", "instance-step-up", "admin-channel"} {
 			if codes[required] == "" {
 				t.Fatalf("%s: doctor omitted %s", name, required)
 			}

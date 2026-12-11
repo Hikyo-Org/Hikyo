@@ -14,61 +14,61 @@ import (
 
 const maxBundlePayloadBytes int64 = 8 << 30
 
-func (r *documentReader) release(snapshot releasetrust.Snapshot, entry ReleaseEntry) (releasetrust.VerifiedRelease, []byte, error) {
+func (r *documentReader) release(snapshot releasetrust.Snapshot, entry ReleaseEntry) (releasetrust.VerifiedRelease, []byte, []byte, error) {
 	dir := "releases/" + string(entry.ManifestSHA256) + "/"
 	manifest, err := r.read(dir + "manifest.json")
 	if err != nil {
-		return releasetrust.VerifiedRelease{}, nil, err
+		return releasetrust.VerifiedRelease{}, nil, nil, err
 	}
 	if releaseidentity.Hash(manifest) != entry.ManifestSHA256 {
-		return releasetrust.VerifiedRelease{}, nil, errors.New("offline manifest directory digest mismatch")
+		return releasetrust.VerifiedRelease{}, nil, nil, errors.New("offline manifest directory digest mismatch")
 	}
 	signature, err := r.read(dir + "manifest.sigstore.json")
 	if err != nil {
-		return releasetrust.VerifiedRelease{}, nil, err
+		return releasetrust.VerifiedRelease{}, nil, nil, err
 	}
 	compatibility, err := r.read(dir + "upgrade-compatibility.json")
 	if err != nil {
-		return releasetrust.VerifiedRelease{}, nil, err
+		return releasetrust.VerifiedRelease{}, nil, nil, err
 	}
 	var release releasetrust.VerifiedRelease
 	switch entry.Profile {
 	case releaseidentity.StableV1:
 		candidate, err := r.read(dir + "release-candidate.json")
 		if err != nil {
-			return releasetrust.VerifiedRelease{}, nil, err
+			return releasetrust.VerifiedRelease{}, nil, nil, err
 		}
 		var provenance, provenanceSignature []byte
 		var claim releasetrust.Manifest
 		if err := definitions.DecodeStrict(manifest, &claim); err != nil {
-			return releasetrust.VerifiedRelease{}, nil, err
+			return releasetrust.VerifiedRelease{}, nil, nil, err
 		}
 		if claim.SigningKeyID == releasetrust.StableWorkflowSigner {
 			provenance, err = r.read(dir + "build-provenance.json")
 			if err != nil {
-				return releasetrust.VerifiedRelease{}, nil, err
+				return releasetrust.VerifiedRelease{}, nil, nil, err
 			}
 			provenanceSignature, err = r.read(dir + "build-provenance.json.sigstore.json")
 			if err != nil {
-				return releasetrust.VerifiedRelease{}, nil, err
+				return releasetrust.VerifiedRelease{}, nil, nil, err
 			}
 		}
 		release, err = releasetrust.VerifyStable(snapshot, releasetrust.StableMaterial{Manifest: manifest, ManifestSignature: signature, Candidate: candidate, Compatibility: compatibility, Provenance: provenance, ProvenanceSignature: provenanceSignature})
 		if err != nil {
-			return releasetrust.VerifiedRelease{}, nil, fmt.Errorf("authenticate offline stable release: %w", err)
+			return releasetrust.VerifiedRelease{}, nil, nil, fmt.Errorf("authenticate offline stable release: %w", err)
 		}
 	case releaseidentity.NightlyV1:
 		policy, err := r.read(dir + "policy.json")
 		if err != nil {
-			return releasetrust.VerifiedRelease{}, nil, err
+			return releasetrust.VerifiedRelease{}, nil, nil, err
 		}
 		trustedRoot, err := r.read(dir + "trusted-root.json")
 		if err != nil {
-			return releasetrust.VerifiedRelease{}, nil, err
+			return releasetrust.VerifiedRelease{}, nil, nil, err
 		}
 		assets, closers, err := r.payloads(dir + "payloads")
 		if err != nil {
-			return releasetrust.VerifiedRelease{}, nil, err
+			return releasetrust.VerifiedRelease{}, nil, nil, err
 		}
 		defer func() {
 			for _, closer := range closers {
@@ -77,12 +77,12 @@ func (r *documentReader) release(snapshot releasetrust.Snapshot, entry ReleaseEn
 		}()
 		release, err = releasetrust.VerifyNightly(snapshot, releasetrust.NightlyMaterial{Manifest: manifest, Bundle: signature, Policy: policy, TrustedRoot: trustedRoot, Compatibility: compatibility, Artifacts: assets, Platform: r.nightlyPlatform})
 		if err != nil {
-			return releasetrust.VerifiedRelease{}, nil, fmt.Errorf("authenticate offline nightly release: %w", err)
+			return releasetrust.VerifiedRelease{}, nil, nil, fmt.Errorf("authenticate offline nightly release: %w", err)
 		}
 	default:
-		return releasetrust.VerifiedRelease{}, nil, errors.New("unknown offline release profile")
+		return releasetrust.VerifiedRelease{}, nil, nil, errors.New("unknown offline release profile")
 	}
-	return release, compatibility, nil
+	return release, compatibility, manifest, nil
 }
 
 func (r *documentReader) payloads(directory string) (map[string]io.Reader, []*payloadReader, error) {

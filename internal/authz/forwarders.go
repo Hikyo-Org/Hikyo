@@ -14,18 +14,14 @@ import (
 // Additions require review of the transaction authority boundary.
 type txForwarded interface {
 	UpdateRequestRefusals(ctx context.Context, sample *audit.RefusalSample) (int64, error)
-	ClaimRemotePairingAttempt(ctx context.Context, id string, now time.Time) (bool, error)
 	CreateRemotePairingInvite(ctx context.Context, i RemotePairingInvite) error
 	RemotePairingInviteByCapability(ctx context.Context, v []byte) (RemotePairingInvite, error)
-	RemotePairingInviteByID(ctx context.Context, id string) (RemotePairingInvite, error)
 	ListRemotePairingInvites(ctx context.Context) ([]RemotePairingInvite, error)
 	CountLiveRemotePairingInvites(ctx context.Context, now time.Time) (int64, error)
 	RevokeRemotePairingInvite(ctx context.Context, id string, now time.Time) (bool, error)
 	ConsumeRemotePairingInvite(ctx context.Context, id string, now time.Time, epoch int64) (bool, error)
-	CreateRemotePairingExchange(ctx context.Context, e RemotePairingExchange) error
-	RemotePairingExchangeByID(ctx context.Context, id string) (RemotePairingExchange, error)
-	CountLiveRemotePairingExchanges(ctx context.Context, id string, now time.Time) (int64, error)
-	ConsumeRemotePairingExchange(ctx context.Context, id string, now time.Time, epoch int64) (bool, error)
+	ClaimRemotePairingCode(ctx context.Context, verifier []byte) (bool, error)
+	RemotePairingCodeClaimed(ctx context.Context, verifier []byte) (bool, error)
 	BindRemotePairedConnection(ctx context.Context, c RemotePairedConnection) error
 	RemotePairedConnectionByID(ctx context.Context, id string) (RemotePairedConnection, error)
 	ClaimRemotePairingReplay(ctx context.Context, thumbprint string, v []byte, expires time.Time) (bool, error)
@@ -70,7 +66,7 @@ type txForwarded interface {
 	// authorities, so nothing minted before containment survives it. They revoke
 	// no session row and remove no grant.
 	ContainPrincipal(ctx context.Context, p domain.PrincipalID, at time.Time, incidentID string) error
-	ReleasePrincipalContainment(ctx context.Context, p domain.PrincipalID) error
+	ReleasePrincipalContainment(ctx context.Context, p domain.PrincipalID, incidentID string) error
 
 	// The incident ledger (O5): mutable state apart from the append-only trail.
 	// OpenIncident is idempotent per scope; AddIncidentItem never overwrites a
@@ -83,11 +79,34 @@ type txForwarded interface {
 	IncidentItems(ctx context.Context, incidentID, afterID string, limit int, openOnly bool) ([]IncidentItem, error)
 	IncidentItemByID(ctx context.Context, incidentID, id string) (IncidentItem, error)
 	IncidentItemCounts(ctx context.Context, incidentID string) (map[domain.ItemOutcome]int64, error)
+	IncidentRefusedCount(ctx context.Context, incidentID string) (int64, error)
 	TransitionIncidentItem(ctx context.Context, t ItemTransition) (bool, error)
 	// LiveDeveloperCredentialsInOrg pages the live delegations (not revoked, not
 	// expired, current credential epoch) minted inside one org, in id order; a
 	// non-empty authority narrows it to one human.
 	LiveDeveloperCredentialsInOrg(ctx context.Context, org domain.OrgID, authority domain.PrincipalID, afterID string, limit int, now time.Time) ([]DeveloperCredential, error)
+	// LiveDeveloperCredentialInOrg reads one live delegation of the org by id; absent
+	// or no longer live is ErrNotFound.
+	LiveDeveloperCredentialInOrg(ctx context.Context, org domain.OrgID, authority domain.PrincipalID, id string, now time.Time) (DeveloperCredential, error)
+	// MachineCredentialInProject reads one credential by id when its service account
+	// belongs to the project; none is ErrNotFound.
+	MachineCredentialInProject(ctx context.Context, scope domain.Scope, id string) (MachineCredential, error)
+	// MachineCredentialExistsInInstance reports whether a credential id is held by
+	// any service account of the instance, revoked or not.
+	MachineCredentialExistsInInstance(ctx context.Context, id string) (bool, error)
+	// OrgEmailInvitationExistsInInstance reports whether an invitation id has a row
+	// in any org of the instance.
+	OrgEmailInvitationExistsInInstance(ctx context.Context, id string) (bool, error)
+	// SCIMCredentialExistsInInstance reports whether a SCIM credential id has a row
+	// in any org of the instance, revoked or not.
+	SCIMCredentialExistsInInstance(ctx context.Context, id string) (bool, error)
+	// SessionExistsInInstance reports whether a session id has a row, whichever
+	// principal holds it.
+	SessionExistsInInstance(ctx context.Context, id string) (bool, error)
+	// IncidentMemberAccountExists reports whether a principal is a human with an
+	// account row, and whether its privacy is active, whatever its containment: an
+	// org incident's member selection, which its owners check after containing.
+	IncidentMemberAccountExists(ctx context.Context, p domain.PrincipalID) (account, active bool, err error)
 	// ServiceAccountsCreatedBy pages the service accounts a principal created
 	// (the offboarding report's created-by relation), in id order.
 	ServiceAccountsCreatedBy(ctx context.Context, creator domain.PrincipalID, org domain.OrgID, afterID string, limit int) ([]ServiceAccount, error)
@@ -96,9 +115,27 @@ type txForwarded interface {
 	// containment alone, for the personal-value retention clock.
 	PrincipalPausedByContainment(ctx context.Context, p domain.PrincipalID) (bool, error)
 
+	// ContainedAccountID is the account id of a principal that containment may
+	// have hidden from the ordinary lookups: the narrow read the release
+	// preconditions use, so they need no recovery lookup of their own.
+	ContainedAccountID(ctx context.Context, p domain.PrincipalID) (string, error)
+
 	// PrincipalContainedAt answers when the principal was contained, false when
 	// it is not. Establishment refuses an authority minted before that moment.
 	PrincipalContainedAt(ctx context.Context, p domain.PrincipalID) (time.Time, bool, error)
+
+	// CredentialEstablishedIn, PrincipalHasPassword and PrincipalContainedIncident are the release
+	// evidence (O4 A): whether a credential establishment completed for the account
+	// while an incident held its principal contained, and which incident contained it.
+	CredentialEstablishedIn(ctx context.Context, p domain.PrincipalID, incidentID string) (bool, error)
+	PrincipalHasPassword(ctx context.Context, p domain.PrincipalID) (bool, error)
+	PrincipalContainedIncident(ctx context.Context, p domain.PrincipalID) (string, error)
+	// HandOverContainedPrincipals passes the incident's held principals to another open incident that also recorded them contained.
+	HandOverContainedPrincipals(ctx context.Context, incidentID string, at time.Time) ([]authn.HandedOver, error)
+	// CountPrincipalsContainedBy counts the principals an incident still holds contained.
+	CountPrincipalsContainedBy(ctx context.Context, incidentID string) (int64, error)
+	// OtherOpenIncidentHolding names another open incident that also recorded the principal contained.
+	OtherOpenIncidentHolding(ctx context.Context, p domain.PrincipalID, incidentID string) (string, error)
 
 	// AccountCount answers the bootstrap path's one question. It has no network
 	// route: `hikyo admin create` runs on the server's own host.
@@ -169,7 +206,7 @@ type txForwarded interface {
 	// ConsumeAuthority claims an authority atomically; false means it was already
 	// consumed and the caller must fail closed.
 	//hikyo:forward ConsumeCredentialAuthority
-	ConsumeAuthority(ctx context.Context, id string, at time.Time) (bool, error)
+	ConsumeAuthority(ctx context.Context, id string, at time.Time, establishedInIncident string) (bool, error)
 	ConsumeCLIReauthHandoff(ctx context.Context, id string, at time.Time) (bool, error)
 
 	// ConsumeLoginChallenge claims a login challenge atomically; false means it was
@@ -555,6 +592,10 @@ type txForwarded interface {
 	//hikyo:forward DeleteExternalIdentity
 	RemoveExternalIdentity(ctx context.Context, id string) error
 
+	// RemoveRecoveryCodes deletes an account's recovery batch.
+	//hikyo:forward DeleteRecoveryCodesForAccount
+	RemoveRecoveryCodes(ctx context.Context, accountID string) error
+
 	// RemoveTOTPForAccount deletes every TOTP row of an account.
 	//hikyo:forward DeleteTOTPForAccount
 	RemoveTOTPForAccount(ctx context.Context, accountID string) error
@@ -592,6 +633,11 @@ type txForwarded interface {
 	// RestoreState reads the instance's restore posture.
 	RestoreState(ctx context.Context) (RestoreState, error)
 	RestrictPrivacyPrincipal(ctx context.Context, p, state string) error
+
+	// HumanPrincipals names every human principal in lock order.
+	HumanPrincipals(ctx context.Context) ([]domain.PrincipalID, error)
+	// SessionCount counts every session row on the instance.
+	SessionCount(ctx context.Context) (int64, error)
 
 	// RevokeAllSessionsFor deletes every session of a principal.
 	//hikyo:forward DeleteSessionsForPrincipal
@@ -696,6 +742,8 @@ type txForwarded interface {
 	TouchMachineCredential(ctx context.Context, id string, at time.Time) error
 	TouchSCIMCredential(ctx context.Context, id string, at time.Time) error
 
+	// UnreconciledContainedPrincipals names the pending principals that containment holds.
+	UnreconciledContainedPrincipals(ctx context.Context) ([]domain.PrincipalID, error)
 	// UnreconciledPrincipals lists who is still inert.
 	UnreconciledPrincipals(ctx context.Context) ([]PrincipalRef, error)
 	UpdateAccountProfile(ctx context.Context, accountID string, profile AccountProfile) error

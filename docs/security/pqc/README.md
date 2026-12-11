@@ -24,6 +24,7 @@ implementation becomes operative when #1158 or #1156 merges, although those tick
 | [External compatibility](external-compatibility.md) | #1134 register: external routes, classification, owners, recheck triggers, allowed capability statement, the F-09 strict-route narrowing and the F-01, F-04 and F-05 decisions |
 | [Qualification](qualification.md) | Requirement-to-test matrix, scope, estimates, critical path |
 | [Qualification packet](qualification-packet.md) | #1135: integrated packet for one candidate: requirement and exception maps, per-child acceptance, ladder, rollback, budgets, contradictions, capability statement. Verdict HOLD |
+| [Pairing protocol v2](pairing-v2.md) | #1130: design of the pre-shared-key pairing protocol under the amended DEC-13 |
 | [Pairing feasibility](pairing-feasibility.md) | #1130: threat analysis, feasibility survey, separable blockers and owner options for pairing (HOLD under E-01; option A decided 2026-11-04) |
 | [Proposed ADR](../../adr/post-quantum-migration.md) | Decision register DEC-01 to DEC-20 (the owner's decisions), waiver and governance route, proposed amendment text |
 | [Handoff](../../handoff/1124-pqc-contract.md) | Acceptance-criterion map, dated PR state, evidence, HOLD and NOTRUN, next steps |

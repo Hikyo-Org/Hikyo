@@ -25,6 +25,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/securefile"
 	"github.com/Hikyo-Org/hikyo/internal/securitymaintenance"
 	"github.com/Hikyo-Org/hikyo/internal/selfupdate"
@@ -35,6 +36,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecustody"
+	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
 	"github.com/gofrs/flock"
 )
 
@@ -66,11 +68,16 @@ type automaticJournal struct {
 	// Only that phase carries it; the final rewrite to "preparing" drops it so the
 	// source image, which does not know the field, can still read the journal.
 	RollbackDatabase string `json:"rollback_database,omitempty"`
+
+	// saved is the route hint beside the journal. It is not part of the journal, which older programs
+	// read strictly.
+	saved *upgradecompat.SavedRoute
 }
 
 // RunAutomaticUpgrade is the root operator entrypoint. It is deliberately
 // separate from the retired remotely callable updater and server boot path.
-func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, readPassword func(string) (string, error)) (err error) {
+// confirm asks a yes/no question on the operator's terminal; it is nil without one.
+func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, readPassword func(string) (string, error), confirm func(string) (bool, error)) (err error) {
 	fs := flag.NewFlagSet("hikyo upgrade", flag.ContinueOnError)
 	fs.SetOutput(out)
 	configuration := fs.String("config", hostupgrade.ConfigPath, "root-owned deployment configuration")
@@ -218,7 +225,11 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	}
 	if previous != nil && previous.Phase == "rolling-back" {
 		return refetchNativeRollbackSource(ctx, c.StateDirectory, expected, func(ctx context.Context, identity releaseidentity.Identity) error {
-			installer, err := newSecurityImageInstaller(filepath.Join(c.StateDirectory, "downloads"), pinned)
+			trust, err := hostReleaseTrust(host)
+			if err != nil {
+				return err
+			}
+			installer, err := newSecurityImageInstaller(filepath.Join(c.StateDirectory, "downloads"), pinned, trust)
 			if err != nil {
 				return err
 			}
@@ -244,9 +255,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	if expectedRoute != "" && previous != nil && previous.Phase != "complete" && previous.Route != expectedRoute {
 		return errors.New("unfinished upgrade pins a different exact route")
 	}
-	environment := host.Environment()
-	getenv := func(key string) string { return environment[key] }
-	cfg, _, err := config.Load("upgrade", nil, getenv, nil)
+	cfg, err := applyConfiguration(host, sourceGuard, confirm)
 	if err != nil {
 		return err
 	}
@@ -261,7 +270,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		}
 	}
 	cache := filepath.Join(c.StateDirectory, "downloads")
-	installer, err := newSecurityImageInstaller(cache, pinned)
+	installer, err := newSecurityImageInstaller(cache, pinned, releasetrust.ReleaseTrustSettings(cfg.ReleaseTrust))
 	if err != nil {
 		return err
 	}
@@ -300,6 +309,10 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 			if readErr != nil || (currentJournal != nil && currentJournal.Phase != "complete") {
 				err = errors.Join(err, readErr, installer.PruneNightlyScratch(ctx))
 			} else {
+				if currentJournal != nil {
+					// A target started again completed its journal although the run failed.
+					keep = append(keep, currentJournal.Target)
+				}
 				err = errors.Join(err, installer.PruneNightlyCache(ctx, keep...))
 			}
 		}
@@ -350,11 +363,12 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		return next
 	}
 	diagnostics.Printf(ctx, 1, "  Resolving the migration route from the installed release.")
+	previous.readSavedRoute(ctx, journalPath)
 	var route automaticRoute
 	if expected != nil {
-		route, err = discoverReleaseRoute(ctx, unattendedRouteInstaller{installer}, source, target, pinned, automaticStore{database}, database.Engine, previous, true)
+		route, err = discoverReleaseRoute(ctx, cfg, unattendedRouteInstaller{installer}, source, target, pinned, automaticStore{database}, database.Engine, previous, true)
 	} else {
-		route, err = prepareAutomaticRoute(ctx, installer, source, target, pinned, database, previous)
+		route, err = prepareAutomaticRoute(ctx, cfg, installer, source, target, pinned, database, previous)
 	}
 	if err != nil {
 		return err
@@ -435,6 +449,9 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 			return err
 		}
 		journal = &automaticJournal{Format: hostJournalFormat, Phase: "preparing", Target: target.Identity, Source: upgradecompat.InstalledSource{Identity: route.Plan.Source(), Migrations: manifest, SchemaSHA256: route.Plan.SourceSchemaDigest()}, Instance: route.Instance, Route: route.Plan.Digest(), Runtime: hostupgrade.RuntimeEvidence{BundleDirectory: publicBundle, OperatorPublicKey: publicKey, TargetManifest: string(target.Identity.ManifestSHA256), LegacyWritersStopped: route.Plan.Source().Genesis == releaseidentity.LegacyGenesisV1}}
+		if err := saveOperationRoute(journalPath, route.Plan); err != nil {
+			return err
+		}
 		var sourceEvidence hostupgrade.RuntimeEvidence
 		if sourceGuard != nil {
 			sourceEvidence, err = nativeSourceEvidence(host, previous)
@@ -507,7 +524,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 			return err
 		}
 		// This process is the target's own executable, the one that wrote the archive.
-		fmt.Fprintln(out, "The update did not complete; rolling the database back to the fenced snapshot.")
+		_, _ = fmt.Fprintln(out, "The update did not complete; checking whether the database must be rolled back to the fenced snapshot.")
 		served, snapshotRestored, rollbackErr := newNativeRollback(host, c, database, journalPath).run(ctx)
 		if !served {
 			return errors.Join(err, rollbackErr)
@@ -757,6 +774,26 @@ func writeAutomaticJournal(path string, journal *automaticJournal) error {
 	return writeAutomaticFile(path, raw, 0600)
 }
 
+// saveOperationRoute writes the admitted route beside the journal, so that a resume and a rollback can
+// follow it. Both coordinators call it while a refusal still leaves everything as it was.
+func saveOperationRoute(journalPath string, plan upgradecompat.Plan) error {
+	if err := upgradegate.WriteSavedRoute(operationRoutePath(journalPath), plan); err != nil {
+		return fmt.Errorf("save the upgrade route: %w", err)
+	}
+	return nil
+}
+
+func operationRoutePath(journalPath string) string {
+	return filepath.Join(filepath.Dir(journalPath), "operation-route.json")
+}
+
+// readSavedRoute looks up the route of an unfinished upgrade.
+func (j *automaticJournal) readSavedRoute(ctx context.Context, journalPath string) {
+	if j != nil && j.Phase != "complete" {
+		j.saved = upgradegate.ReadSavedRoute(ctx, operationRoutePath(journalPath))
+	}
+}
+
 func readAutomaticJournal(path string) (*automaticJournal, error) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -782,4 +819,29 @@ func readAutomaticJournal(path string) (*automaticJournal, error) {
 		return nil, errors.New("unknown upgrade journal phase")
 	}
 	return &journal, nil
+}
+
+// applyConfiguration is the configuration RunAutomaticUpgrade applies with, for a manual `sudo
+// hikyo upgrade` and for native security maintenance alike: the host's own, with what root does
+// with its revocation files left in the service folder. A run with a source guard
+// (--maintenance-source) is unattended and repairs them; a manual run asks through confirm, and
+// without a terminal (no confirm) prints the steps and stops.
+func applyConfiguration(host revocationHost, sourceGuard *nativeSecuritySourceGuard, confirm func(string) (bool, error)) (*config.Config, error) {
+	cfg, err := loadAutomaticConfiguration(host)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Upgrade.RevocationPeer.Repair = serviceFileRepair(sourceGuard != nil, confirm, cfg.Upgrade.RevocationPeer.Owner)
+	return cfg, nil
+}
+
+// loadAutomaticConfiguration reads the host's own configuration file. The revocation check
+// follows hostRevocationState: the caller's environment has no effect on it.
+func loadAutomaticConfiguration(host revocationHost) (*config.Config, error) {
+	environment := host.Environment()
+	cfg, _, err := config.Load("upgrade", nil, func(key string) string { return environment[key] }, nil)
+	if err == nil {
+		hostRevocationState(&cfg.Upgrade, host)
+	}
+	return cfg, err
 }

@@ -342,6 +342,24 @@ func Encrypt(dst io.Writer, o Options) (io.WriteCloser, error) {
 	return w, nil
 }
 
+// Rewrap re-encrypts the container in src to o's recipients, streaming so no
+// plaintext reaches disk. On error dst holds a partial container and must be
+// discarded: only a nil error means the whole source authenticated.
+func Rewrap(dst io.Writer, src io.Reader, u Unlock, o Options) error {
+	w, err := Encrypt(dst, o)
+	if err != nil {
+		return err
+	}
+	// Not deferred: Close writes the final chunk, which must never seal a prefix.
+	if err := ExtractTo(w, src, u); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return fmt.Errorf("backup: seal container: %w", err)
+	}
+	return nil
+}
+
 // ExtractTo decrypts src into dst, verifying the container through to its
 // final chunk. It returns only after the WHOLE archive has authenticated, so
 // a caller that applies dst's contents only on a nil error cannot commit a

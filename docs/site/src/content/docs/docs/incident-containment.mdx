@@ -1,0 +1,161 @@
+---
+title: Incident containment
+description: Open an incident on a compromised scope, see what it leaves behind, and contain it item by item.
+editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs/docs/incident-containment.mdx
+---
+
+When an account, an organisation, a project or a deployment adapter may be
+compromised, an **incident** records what that scope leaves behind and tracks
+each piece until it is dealt with. Opening an incident changes nothing: it only
+lists the work, as items. Resuming it does the work, after you confirm the
+listed items and prove your account again. The full procedure, including the
+manual steps the incident does not cover, is the
+[incident containment runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/incident-containment.md).
+
+## Who can work an incident
+
+Every incident command needs a signed-in person whose session passed
+multi-factor sign-in. A machine or developer credential is refused. A session
+that did not pass multi-factor sign-in sees every incident as one that does not
+exist; run `hikyo account factor step-up` and try again.
+
+The authority is `credential-reset` at the incident's organisation, or at the
+instance for an incident that spans several organisations or none. For an
+account, the organisation comes from the account's footprint: every
+organisation that holds any row about it (a grant, an access grant, a rule, its
+service account, its developer credential or its SCIM provisioning). A footprint
+of one organisation needs that organisation's authority; several or none need
+the instance's. An account that holds an instance-scope grant is host-local and
+is handled with the runbook, not an incident.
+
+An unknown incident and one outside your authority give the same answer.
+
+## Open an incident
+
+```sh
+hikyo incident open --scope account --account PRINCIPAL
+hikyo incident open --scope org --org ORG
+hikyo incident open --scope project --org ORG --project PROJECT
+hikyo incident open --scope adapter --org ORG --project PROJECT --adapter ADAPTER
+```
+
+The organisation and project resolve like any other command's: from the flags,
+`HIKYO_ORG` and `HIKYO_PROJECT`, the pin file or a context. Opening a scope
+that already has an open incident enumerates it again and adds only the objects
+that are missing, to the same incident.
+
+In the web app, **Incidents** in the organisation section opens an incident
+and shows its ledger, with the same resume, attest and close actions.
+
+## Read the ledger
+
+```sh
+hikyo incident show INCIDENT
+hikyo incident items INCIDENT [--open] [--limit N] [--after ITEM]
+```
+
+`show` prints the incident and its counts. `items` prints a table with these
+columns:
+
+- `ID`: the item.
+- `OBJECT`: the object it acts on, as `kind:id`.
+- `STATE`: its outcome: `pending` (shown as `not yet run`), `unknown`,
+  `blocked`, `done`, `attested` or `out_of_scope`. An item its owner refused is
+  shown as `refused`, apart from one that has not run yet.
+- `REASON`: why it is in that state, or `-`.
+- `ROTATION`: for a rotation item, the rotation's state as the server read it
+  just now, or `-`.
+- `OWNER`: the owner function that acts on it.
+- `ATTESTABLE`: `yes` if you can attest it, otherwise `no`.
+
+With `-o json` the same fields appear as `owner_function` and `attestable`.
+When more items follow, `items` prints the `--after` value to continue with.
+
+## Resume
+
+```sh
+hikyo incident resume INCIDENT --yes
+```
+
+Resume runs each open item through its owner function once, and cannot be
+undone. It first lists the open items it will run; without `--yes` that listing
+is all it does. With `--yes` it asks for an **account-security proof**: your
+authenticator code, or your password if you have no authenticator. A one-time
+code is spent by the call. An account that signs in only through a linked
+identity has neither, and is refused with `no_proof_credential`: hand the
+incident to a responder who has one.
+
+The call carries a digest of exactly the items that were listed. If another
+operator opens, adds or settles items in between, even keeping the same number,
+the server refuses the call with a conflict and spends nothing. List the items
+again, check them, and resume again. In the web dialog, a conflict replaces the
+list with the current items and asks you to confirm again.
+
+Resume skips two kinds of open item and counts them as skipped:
+
+- An `enumeration_truncated` item marks a source that held more objects than
+  the incident lists. Those objects are not in the ledger, so the incident is
+  incomplete. Handle them by hand with the runbook, then close with
+  `--with-residuals`.
+- An item that no owner function acts on.
+
+A resume can halt a rotation whose recorded person the incident selects, with
+the reason `incident_contained`; see
+[Scheduled credential rotation](/docs/rotation/).
+
+## Attest
+
+```sh
+hikyo incident attest INCIDENT ITEM
+```
+
+An attestation is your statement that an open item was dealt with outside
+Hikyo, such as an upstream credential revoked at its provider or a consumer that
+adopted a new value. It is a statement, not a confirmation, and it records who
+made it. Only an item whose outcome Hikyo cannot observe can be attested: the
+item list shows `yes` under `ATTESTABLE`, and the web offers **Attest** only there. Any
+other item, including a blocked item and an enumeration marker, is refused with
+a conflict; have its owner resolve it or resume it. The account an incident was
+opened on cannot attest that incident's items. With `-o json`, `attest` prints
+`{"incident": …, "item": …, "outcome": "attested"}`.
+
+## Release
+
+```sh
+hikyo incident release INCIDENT PRINCIPAL --yes
+```
+
+Release ends the containment of one account the incident contained. It needs
+the same authenticator code (or password) as resume, spent once, and the release
+condition: for an account with a password, a credential establishment
+completed while this incident holds the account in its current containment, and
+an attested item for each linked identity. An establishment from an earlier
+containment, or from while another incident held the account, does not count:
+after a handover, run a new reset and establishment while the receiving incident
+holds it. Without `--yes` it stops. The server answers an unknown incident with not
+found before it verifies any proof (the CLI still asks for the code first); with a valid proof, an unknown account and an account the
+incident did not contain answer the same not found. Release restores no session, grant or
+delegation: the person signs in again. The web **Incidents** page has the same
+action. With `-o json` it prints
+`{"incident": …, "principal": …, "released": true}`.
+
+## Close
+
+```sh
+hikyo incident close INCIDENT [--with-residuals]
+```
+
+An incident with open items closes only with `--with-residuals`, which records
+the items still open as residuals. Closing is refused while the incident still
+holds a contained account: release it first. When another open incident also
+recorded that account as contained, closing hands the account to that incident,
+still contained, and succeeds; the receiving incident then confirms the
+containment, attests the linked identities and, for a password account, sees a
+new reset and establishment through before it releases.
+
+## Audit
+
+Opening writes `incident.opened`. Each item that resume runs or an operator
+attests writes `incident.item_intent` and `incident.item_outcome`; an
+attestation's outcome has the result `attested`. Containing an account writes
+`incident.principal_contained`, and closing writes `incident.closed`.

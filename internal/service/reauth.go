@@ -132,6 +132,11 @@ func (s *Auth) ConsumeAdapterReauthWindow(ctx context.Context, az *authz.TxAutho
 
 func (s *Auth) consumeReauthWindow(ctx context.Context, az *authz.TxAuthorizer, sessionID string,
 	binding reauthIntentBinding, now time.Time) error {
+	// Callers capture now when the request starts and do their authority
+	// reads after it; the window must still be live when it is consumed.
+	if clock := s.now(); clock.After(now) {
+		now = clock
+	}
 	w, err := az.ReauthWindowFor(ctx, sessionID, binding.environmentID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return ErrNoReauthWindow
@@ -818,6 +823,18 @@ func (s *Auth) VerifyReauthProof(ctx context.Context, presented, proof string) (
 	}
 	if proof == "" {
 		return ReauthEvidence{}, ErrReauthProofRequired
+	}
+	_, ev, err := s.verifyAccountSecurityProof(ctx, presented, proof, proof)
+	return ev, err
+}
+
+// VerifyReauthProofNamingNoCredential is VerifyReauthProof for a caller that must
+// tell an account with no proof credential from one that omitted its proof: the
+// empty proof reaches the credential selection, which answers ErrNoProofCredential
+// first and otherwise ErrReauthProofRequired, before any throttle or spend.
+func (s *Auth) VerifyReauthProofNamingNoCredential(ctx context.Context, presented, proof string) (ReauthEvidence, error) {
+	if presented == "" {
+		return ReauthEvidence{kind: reauthEvidenceExempt}, nil
 	}
 	_, ev, err := s.verifyAccountSecurityProof(ctx, presented, proof, proof)
 	return ev, err

@@ -3,10 +3,8 @@
 import * as z from 'zod';
 
 /**
- * Omit the body or both fields to generate six random words. Choose
- * either an explicit nonempty custom password/phrase, preserved exactly,
- * or a generated word count. Case and whitespace are significant.
- * Custom secrets are bounded to 4096 UTF-8 bytes by the service.
+ * Omit the body or send an empty object: protocol v2 generates a 256-bit
+ * pairing code. The v1 choices `phrase` and `word_count` are refused.
  *
  */
 export const zPrepareRemotePairingRequest = z.object({
@@ -14,12 +12,18 @@ export const zPrepareRemotePairingRequest = z.object({
     word_count: z.int().gte(1).lte(128).optional()
 });
 
+/**
+ * The generated pairing code is returned once, in `phrase`.
+ */
 export const zRemotePairingPrepared = z.object({
     phrase: z.string().min(1).max(4096),
     requester_state: z.string().min(1).max(65536),
     expires_at: z.iso.datetime()
 });
 
+/**
+ * `phrase` carries the pairing code the requesting instance generated. A code opens one invitation.
+ */
 export const zCreateRemotePairingInviteRequest = z.object({
     phrase: z.string().min(1).max(4096),
     label: z.string().min(1).max(200),
@@ -64,6 +68,16 @@ export const zFinishRemotePairingRequest = z.object({
     exchange: z.string().min(1).max(256),
     client_message: z.string().min(1).max(16384),
     proof: z.string().min(1).max(8192)
+});
+
+export const zRedeemRemotePairingRequest = z.object({
+    invite_capability: z.string().min(1).max(256),
+    client_mac: z.string().length(43)
+});
+
+export const zRemotePairingRedeemed = z.object({
+    connection_id: z.string().min(1).max(128),
+    server_mac: z.string().length(43)
 });
 
 export const zRemotePairingInviteList = z.object({
@@ -732,9 +746,10 @@ export const zDynamicLeaseList = z.object({
 /**
  * `paused` is an operator or cascade pause (a deleted provider, a protected
  * environment or an approval policy pauses the rotations it would break);
- * `halted` is the executor's named stop (a failed authority or pre-publish
- * gate, or an exhausted retry window); the rotation's `halt_reason` names
- * which. Only a full resume authorization leaves either. `disabled` is the
+ * `halted` is a named stop by the executor (a failed authority or
+ * pre-publish gate, or an exhausted retry window) or by an incident's
+ * rotation halt, which stops an active or a paused rotation; the rotation's
+ * `halt_reason` names which. Only a full resume authorization leaves either. `disabled` is the
  * soft delete.
  *
  */
@@ -752,8 +767,12 @@ export const zCredentialRotationState = z.enum([
  * credential is not extended. `authority_lost`: the recorded person no longer
  * holds the access the rotation needs, or one of its keys or its environment
  * is gone. `gate_failed`: a pre-publish gate refused, for example the
- * environment became protected, a key changed or a draft appeared. `unknown`: the stored reason is not one of the words the
- * server writes (a legacy or restored value). OPEN enum: a later release may
+ * environment became protected, a key changed or a draft appeared.
+ * `incident_contained`: an incident halted it, either one opened on the
+ * recorded person's account or an org incident that selects that person, which
+ * halts only a rotation in its own org. A release never resumes it. `unknown`: the stored reason is not one of
+ * the words the server writes (a legacy or restored value). OPEN enum: a later
+ * release may
  * add a word, so a client keeps an unrecognised one and says only that the
  * rotation is halted.
  *
@@ -857,6 +876,100 @@ export const zRotationRun = z.object({
 export const zRotationRunList = z.object({
     items: z.array(zRotationRun),
     next_after: z.string().max(128).optional()
+});
+
+/**
+ * What the incident is opened on. `principal` names an account; `org`, `project` and `adapter` name the other scopes.
+ */
+export const zIncidentOpenRequest = z.object({
+    scope_kind: z.string(),
+    principal: zId.optional(),
+    org: zId.optional(),
+    project: zId.optional(),
+    adapter: zId.optional()
+});
+
+export const zIncidentCloseRequest = z.object({
+    with_residuals: z.boolean().optional()
+});
+
+/**
+ * How many items sit in each ledger outcome.
+ */
+export const zIncidentOutcomeCounts = z.object({
+    pending: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    refused: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    done: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    unknown: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    attested: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    blocked: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    out_of_scope: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' })
+});
+
+export const zIncident = z.object({
+    id: zId,
+    scope_kind: z.string(),
+    scope_id: z.string().max(128),
+    org: zId.optional(),
+    status: z.string(),
+    opened_by: zId,
+    opened_at: zTimestamp,
+    closed_by: zId.optional(),
+    closed_at: zTimestamp.optional(),
+    counts: zIncidentOutcomeCounts,
+    reopened: z.boolean().optional(),
+    added: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).optional()
+});
+
+export const zIncidentItem = z.object({
+    id: zId,
+    owner_function: z.string().max(128),
+    object_kind: z.string().max(64),
+    object_id: z.string().max(128),
+    outcome: z.enum([
+        'pending',
+        'done',
+        'unknown',
+        'attested',
+        'blocked',
+        'out_of_scope'
+    ]),
+    reason: z.string().optional(),
+    refused: z.boolean(),
+    attestable: z.boolean(),
+    held: z.boolean().optional(),
+    object_state: z.string().optional(),
+    attested_by: zId.optional(),
+    attested_at: zTimestamp.optional(),
+    updated_at: zTimestamp
+});
+
+export const zIncidentItemList = z.object({
+    items: z.array(zIncidentItem),
+    next_after: z.string().max(128).optional()
+});
+
+export const zIncidentResumeRequest = z.object({
+    proof: z.string().max(65536),
+    items_digest: z.string().regex(/^[0-9a-f]{64}$/)
+});
+
+export const zIncidentReleaseRequest = z.object({
+    principal: z.string().max(256),
+    proof: z.string().max(65536)
+});
+
+/**
+ * What one resume pass did, in items.
+ */
+export const zIncidentResumeResult = z.object({
+    examined: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    confirmed: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    unconfirmed: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    failed: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    blocked: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    stale: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    skipped: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' })
 });
 
 export const zMintLeaseRequest = z.object({
@@ -1714,7 +1827,9 @@ export const zWhoAmI = z.object({
     session: zSession,
     principal: zPrincipal,
     capabilities: zPrincipalCapabilities,
-    enrolment_required: z.boolean().optional()
+    enrolment_required: z.boolean().optional(),
+    instance_authority_withheld: z.string().optional(),
+    instance_step_up_passkey: z.boolean().optional()
 });
 
 export const zRecoveryCodesResult = z.object({
@@ -1782,13 +1897,16 @@ export const zMyOrgList = z.object({
 
 /**
  * A display name for an organisation, project or environment. Identity is
- * the immutable id, so this is a label and a rename never breaks a
- * reference. The 128-byte bound is the one the organisation contract has
- * carried since the first slice, adopted for every entity so there is one
- * number rather than four; no ADR fixes a per-entity name length. The
- * grammar itself (non-empty, no control characters, no surrounding
- * whitespace) is enforced in the domain rather than restated as a pattern
- * here — two grammars would be two things to keep in sync.
+ * the immutable id, so a rename never breaks a reference made by id. A
+ * reference made by name follows the name: renaming an environment can
+ * change the access a member access rule gives, because the rule's
+ * `names` (`RuleEnvironmentAxis`) match environments by name. The
+ * 128-byte bound is the one the organisation contract has carried since
+ * the first slice, adopted for every entity so there is one number rather
+ * than four; no ADR fixes a per-entity name length. The grammar itself
+ * (non-empty, no control characters, no surrounding whitespace) is
+ * enforced in the domain rather than restated as a pattern here — two
+ * grammars would be two things to keep in sync.
  *
  * **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
  * `maxLength` below counts Unicode code points, which is the only length
@@ -2193,24 +2311,8 @@ export const zCreateOrgRequest = z.object({
     acknowledgements: zAcknowledgements.optional()
 });
 
-export const zRenameRequest = z.object({
-    name: zEntityName,
-    acknowledgements: zAcknowledgements.optional()
-});
-
 export const zCreateProjectRequest = z.object({
     name: zEntityName,
-    acknowledgements: zAcknowledgements.optional()
-});
-
-export const zCreateEnvironmentRequest = z.object({
-    name: zEntityName,
-    acknowledgements: zAcknowledgements.optional()
-});
-
-export const zCloneEnvironmentRequest = z.object({
-    name: zEntityName,
-    source_environment_id: zId,
     acknowledgements: zAcknowledgements.optional()
 });
 
@@ -3084,8 +3186,8 @@ export const zRuleAxisMode = z.enum(['all', 'only']);
 
 /**
  * `only` reaches the listed `projects`. `all` reaches every project of
- * the organisation, including projects created later; such a rule covers
- * every environment and narrows keys by folder only. Omitted, a rule's
+ * the organisation, including projects created later; such a rule
+ * narrows environments by name and keys by folder only. Omitted, a rule's
  * project mode is `only`. The default is stated here rather than as a
  * schema `default`, so generated clients never add the property to a
  * request: a server before revision 21 refuses it.
@@ -3098,56 +3200,58 @@ export const zRuleEnvironmentItem = z.object({
     environment: zId
 });
 
+/**
+ * Environments are selected by name (member-access-rules ADR D3,
+ * revision 22): `names` match in every project the rule covers,
+ * including environments created or renamed to a name later. A
+ * response carries `names` and, in `items`, the environments they match
+ * now in each listed project.
+ *
+ * A create may send `names` with `items` empty, or with `items` exactly
+ * the environments those names match now in the rule's projects
+ * (otherwise 409 `conflict` naming the difference). A create without
+ * `names` (a client before revision 22) names environments by `items`
+ * alone: their names become the rule's, and it is refused with 409
+ * `conflict` unless those names match exactly `items` in the rule's
+ * projects. An `all` create without `names`, for a principal whose
+ * `all` rules except a name no environment of one of the create's
+ * projects carries yet, is refused with 409 `conflict` naming them, so
+ * a client before revision 22 cannot drop an exception silently.
+ *
+ */
 export const zRuleEnvironmentAxis = z.object({
     mode: zRuleAxisMode,
+    names: z.array(zEntityName).max(500).optional(),
     items: z.array(zRuleEnvironmentItem).max(500)
 });
 
-export const zWideningGainer = z.object({
-    principal_id: zId,
-    principal_name: z.string().optional(),
-    capability: zRuleCapability,
-    environments: z.array(zId)
-});
-
 /**
- * A key folder move that gives people access through their member access
- * rules (member-access-rules ADR D9). `count` is always present; the
- * people and what they gain are named only to a caller holding
- * `manage-members` on the project, who confirms by resending the request
- * with `confirm_widening` listing exactly those principal ids.
- *
- */
-export const zWideningRefusal = z.object({
-    count: z.int().gte(1),
-    gainers: z.array(zWideningGainer).optional()
-});
-
-export const zError = z.object({
-    error: z.object({
-        code: zErrorCode,
-        message: z.string(),
-        detail: z.string().nullish(),
-        widening: zWideningRefusal.optional(),
-        findings: z.array(zScanFinding).optional()
-    })
-});
-
-/**
- * RFC 8628 protocol errors or the shared malformed-request refusal.
- */
-export const zCliDeviceErrorResponse = z.union([
-    zCliDeviceError,
-    zError
-]);
-
-/**
- * The principal ids a key folder move gives access through their member
- * access rules, confirming it (member-access-rules ADR D9). It must name
- * exactly the people the refusal's `widening` names.
+ * The principal ids a key folder move, or an environment rename,
+ * creation or deletion, gives access through their member access rules, confirming
+ * it (member-access-rules ADR D9). It must name exactly the principals
+ * the refusal's `widening` names.
  *
  */
 export const zConfirmWidening = z.array(zId).max(1000);
+
+export const zRenameRequest = z.object({
+    name: zEntityName,
+    acknowledgements: zAcknowledgements.optional(),
+    confirm_widening: zConfirmWidening.optional()
+});
+
+export const zCreateEnvironmentRequest = z.object({
+    name: zEntityName,
+    acknowledgements: zAcknowledgements.optional(),
+    confirm_widening: zConfirmWidening.optional()
+});
+
+export const zCloneEnvironmentRequest = z.object({
+    name: zEntityName,
+    source_environment_id: zId,
+    acknowledgements: zAcknowledgements.optional(),
+    confirm_widening: zConfirmWidening.optional()
+});
 
 export const zApplyDefinitionsPlanRequest = z.object({
     allow_delete: z.boolean(),
@@ -3763,19 +3867,24 @@ export const zRuleKeyAxis = z.object({
  * one of `projects`. A rule names at most 500 projects, environments and
  * keys together.
  *
+ * Environments are selected by name (revision 22): see
+ * `RuleEnvironmentAxis`.
+ *
  * With `project_mode` `all` the rule reaches every project of the
  * organisation, including projects created later. A response lists the
  * organisation's current projects (a project listing: only that
  * project), with the rule's folder items repeated under each, so
  * `projects` is never empty; an organisation listing's or a create's
  * `where` is a valid create request. A create lists exactly the organisation's current
- * projects (otherwise 409), keeps the environment axis `all` without
- * items, and repeats the same folder items, never single keys, under
- * every project.
+ * projects (otherwise 409), and repeats the same folder items, never
+ * single keys, under every project. Its environment axis selects by
+ * name like any rule's.
  *
- * The 500 bound counts the rule as it is listed: every current project
- * plus its folder items repeated under each. A create that would list
- * more is refused with 409 `limit_exceeded`. A project creation that
+ * The 500 bound counts the rule as it can be listed. A rule over named
+ * projects counts `projects × (1 + names) + key items`; a rule with
+ * `project_mode` `all` counts `projects × (1 + folders + names)` over
+ * every current project. A create that would list more is refused with
+ * 409 `limit_exceeded`. A project creation that
  * would list an existing rule over all projects past it is refused with
  * 409 `conflict`, whose detail names the blocking rules to a member
  * manager. A listing is never truncated.
@@ -3841,13 +3950,56 @@ export const zRule = z.object({
     where: zRuleWhere,
     other_projects: z.boolean(),
     created_by: zId,
-    created_at: zTimestamp
+    created_at: zTimestamp,
+    fault: z.string().optional()
 });
 
 export const zRuleList = z.object({
     items: z.array(zRule),
     count: z.int().gte(0)
 });
+
+export const zWideningGainer = z.object({
+    principal_id: zId,
+    principal_name: z.string().optional(),
+    capability: zRuleCapability,
+    environments: z.array(zId),
+    environment_names: z.record(z.string(), z.string()).optional(),
+    keys: zRuleKeyAxis.optional()
+});
+
+/**
+ * A key folder move (member-access-rules ADR D9), or an environment
+ * rename, creation or deletion (revision 22), alone or in a definitions
+ * plan, that gives principals access through their member access
+ * rules. `count` is always present; the people and
+ * machines and what they gain are named only to a caller holding
+ * `manage-members` on the project, who confirms by resending the request
+ * with `confirm_widening` listing exactly those principal ids.
+ *
+ */
+export const zWideningRefusal = z.object({
+    count: z.int().gte(1),
+    gainers: z.array(zWideningGainer).optional()
+});
+
+export const zError = z.object({
+    error: z.object({
+        code: zErrorCode,
+        message: z.string(),
+        detail: z.string().nullish(),
+        widening: zWideningRefusal.optional(),
+        findings: z.array(zScanFinding).optional()
+    })
+});
+
+/**
+ * RFC 8628 protocol errors or the shared malformed-request refusal.
+ */
+export const zCliDeviceErrorResponse = z.union([
+    zCliDeviceError,
+    zError
+]);
 
 /**
  * One primitive type declaration with its constraints. Each constraint
@@ -4763,7 +4915,8 @@ export const zDirectoryListing = z.object({
     version: z.string().max(64),
     orgs: z.array(zDirectoryOrg).max(1000),
     org_count: z.int().gte(0),
-    project_count: z.int().gte(0)
+    project_count: z.int().gte(0),
+    pairing_proof: z.string().max(64).optional()
 });
 
 /**
@@ -5430,9 +5583,10 @@ export const zAccessQueueWritable = z.object({
 });
 
 /**
- * The principal ids a key folder move gives access through their member
- * access rules, confirming it (member-access-rules ADR D9). It must name
- * exactly the people the refusal's `widening` names.
+ * The principal ids a key folder move, or an environment rename,
+ * creation or deletion, gives access through their member access rules, confirming
+ * it (member-access-rules ADR D9). It must name exactly the principals
+ * the refusal's `widening` names.
  *
  */
 export const zConfirmWideningWritable = z.array(zId).max(1000);
@@ -5569,6 +5723,16 @@ export const zIdentityId = zId;
  * Enrolled passkey credential identifier.
  */
 export const zWebauthnCredentialId = zId;
+
+/**
+ * The incident id.
+ */
+export const zIncidentId = zId;
+
+/**
+ * The incident item id.
+ */
+export const zIncidentItemId = zId;
 
 /**
  * The target principal whose credential is being reset.
@@ -6321,6 +6485,10 @@ export const zDeleteEnvironmentPath = z.object({
     org: zId,
     project: zId,
     environment: zId
+});
+
+export const zDeleteEnvironmentQuery = z.object({
+    confirm_widening: z.array(zId).max(1000).optional()
 });
 
 /**
@@ -7528,6 +7696,80 @@ export const zResetCredentialPath = z.object({
  */
 export const zResetCredentialResponse = zCredentialResetResult;
 
+export const zOpenIncidentBody = zIncidentOpenRequest;
+
+/**
+ * The incident with its outcome counts.
+ */
+export const zOpenIncidentResponse = zIncident;
+
+export const zGetIncidentPath = z.object({
+    incident: zId
+});
+
+/**
+ * The incident.
+ */
+export const zGetIncidentResponse = zIncident;
+
+export const zListIncidentItemsPath = z.object({
+    incident: zId
+});
+
+export const zListIncidentItemsQuery = z.object({
+    limit: z.int().gte(1).lte(500).optional().default(100),
+    after: z.string().max(128).optional(),
+    open_only: z.boolean().optional().default(false)
+});
+
+/**
+ * Item page.
+ */
+export const zListIncidentItemsResponse = zIncidentItemList;
+
+export const zResumeIncidentBody = zIncidentResumeRequest;
+
+export const zResumeIncidentPath = z.object({
+    incident: zId
+});
+
+/**
+ * What the pass did.
+ */
+export const zResumeIncidentResponse = zIncidentResumeResult;
+
+export const zAttestIncidentItemPath = z.object({
+    incident: zId,
+    item: zId
+});
+
+/**
+ * The item is attested.
+ */
+export const zAttestIncidentItemResponse = z.void();
+
+export const zCloseIncidentBody = zIncidentCloseRequest;
+
+export const zCloseIncidentPath = z.object({
+    incident: zId
+});
+
+/**
+ * The closed incident.
+ */
+export const zCloseIncidentResponse = zIncident;
+
+export const zReleaseIncidentPrincipalBody = zIncidentReleaseRequest;
+
+export const zReleaseIncidentPrincipalPath = z.object({
+    incident: zId
+});
+
+/**
+ * The principal is released.
+ */
+export const zReleaseIncidentPrincipalResponse = z.void();
+
 export const zEnrolPasskeyStartBody = zWebauthnEnrolStartRequest;
 
 /**
@@ -8443,6 +8685,13 @@ export const zFinishRemotePairingBody = zFinishRemotePairingRequest;
  * Pairing operation completed.
  */
 export const zFinishRemotePairingResponse = zRemotePairingFinished;
+
+export const zRedeemRemotePairingBody = zRedeemRemotePairingRequest;
+
+/**
+ * The invitation was redeemed.
+ */
+export const zRedeemRemotePairingResponse = zRemotePairingRedeemed;
 
 /**
  * The served listing.

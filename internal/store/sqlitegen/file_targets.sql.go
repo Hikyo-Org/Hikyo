@@ -8,6 +8,7 @@ package sqlitegen
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 const bumpFileTargetGeneration = `-- name: BumpFileTargetGeneration :execrows
@@ -301,32 +302,48 @@ func (q *Queries) ListFileTargetCatalogue(ctx context.Context, arg ListFileTarge
 	return items, nil
 }
 
-const listFileTargetKeyIDs = `-- name: ListFileTargetKeyIDs :many
-SELECT key_id FROM file_target_keys
+const listFileTargetKeysIn = `-- name: ListFileTargetKeysIn :many
+SELECT target_id, key_id FROM file_target_keys
 WHERE org_id = ?1 AND project_id = ?2
-  AND target_id = ?3
-ORDER BY key_id
+  AND target_id IN (/*SLICE:target_ids*/?)
 `
 
-type ListFileTargetKeyIDsParams struct {
+type ListFileTargetKeysInParams struct {
 	ChainOrgID     string
 	ChainProjectID string
-	TargetID       string
+	TargetIds      []string
 }
 
-func (q *Queries) ListFileTargetKeyIDs(ctx context.Context, arg ListFileTargetKeyIDsParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listFileTargetKeyIDs, arg.ChainOrgID, arg.ChainProjectID, arg.TargetID)
+type ListFileTargetKeysInRow struct {
+	TargetID string
+	KeyID    string
+}
+
+func (q *Queries) ListFileTargetKeysIn(ctx context.Context, arg ListFileTargetKeysInParams) ([]ListFileTargetKeysInRow, error) {
+	query := listFileTargetKeysIn
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.ChainOrgID)
+	queryParams = append(queryParams, arg.ChainProjectID)
+	if len(arg.TargetIds) > 0 {
+		for _, v := range arg.TargetIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:target_ids*/?", strings.Repeat(",?", len(arg.TargetIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:target_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []string
+	var items []ListFileTargetKeysInRow
 	for rows.Next() {
-		var key_id string
-		if err := rows.Scan(&key_id); err != nil {
+		var i ListFileTargetKeysInRow
+		if err := rows.Scan(&i.TargetID, &i.KeyID); err != nil {
 			return nil, err
 		}
-		items = append(items, key_id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
