@@ -11,17 +11,23 @@ Create the root-key and database Secrets before installing. The root key is a
 
   openssl rand -hex 32 > root-key
   kubectl create secret generic hikyo-root-key --from-file=root-key=./root-key
-  kubectl create secret generic hikyo-database \
-    --from-literal=HIKYO_DB='postgres://...?...sslmode=verify-full'
+  # Put the PostgreSQL DSN (postgres://...?...sslmode=verify-full) in ./database-url
+  # with an editor: a --from-literal value would appear in the process list.
+  kubectl create secret generic hikyo-database --from-file=HIKYO_DB=./database-url
 
-Then name both Secrets, the canonical external origin, and either a TLS Secret
-or the reverse proxy's exact trusted CIDRs:
+Then name both Secrets, the canonical external origin, the two upgrade volume
+claims (the schema requires both; see the manual upgrade artifacts below), and
+either a TLS Secret or the reverse proxy's exact trusted CIDRs:
 
   helm install {{ .Release.Name }} . \
     --set database.existingSecret=hikyo-database \
     --set rootKey.existingSecret=hikyo-root-key \
     --set externalOrigin=https://hikyo.example.com \
+    --set upgrade.existingClaim=YOUR_PUBLIC_BUNDLE_PVC \
+    --set upgrade.stateExistingClaim=YOUR_CUSTODY_PVC \
     --set tls.existingSecret=YOUR_TLS_SECRET
+
+With upgrade.unattended.enabled=true, leave upgrade.existingClaim empty.
 
 The chart ships no Ingress. Whatever terminates TLS in front of the Service
 must forward the app's response headers unchanged: with an https

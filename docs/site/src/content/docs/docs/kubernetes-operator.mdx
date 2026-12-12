@@ -790,6 +790,22 @@ An upstream External Secrets Operator provider is the named future direction
 after the Hikyo API freezes. It is not a v1 integration; ESO's latest-minor
 support policy brings an ongoing monthly upstream release cost.
 
+If you use External Secrets Operator today and move a workload to a
+`HikyoSecret`, the fields map as follows:
+
+| ExternalSecret | HikyoSecret |
+| --- | --- |
+| `spec.secretStoreRef` | `spec.instanceRef` and `spec.auth.secretRef` |
+| `spec.data[].remoteRef.key` | `spec.mapping[].key` (a Hikyo key name) |
+| `spec.data[].secretKey` | `spec.mapping[].secretKey` |
+| `spec.target.name`, `spec.target.creationPolicy` | `spec.target.name`, `spec.target.creationPolicy` |
+| `spec.refreshInterval` | `spec.resyncInterval` |
+
+The ExternalSecret has no equivalent of `spec.scope`: a HikyoSecret names the
+organisation, project and environment it reads. ExternalSecret `dataFrom`
+corresponds to [`spec.allKeys`](#deliver-all-authorized-keys); there is no
+template field, so shape values in Hikyo before delivery.
+
 ## In-cluster Kubernetes issuers
 
 Discovery-mode federation can follow Kubernetes ServiceAccount signing-key

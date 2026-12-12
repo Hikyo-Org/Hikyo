@@ -1,0 +1,49 @@
+---
+title: Git-governed definitions
+description: Review key declarations in Git and apply them with the CLI, while values stay in Hikyo and never enter the repository.
+editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs/docs/git-governed-definitions.mdx
+---
+
+A project's definitions are its shape: which keys exist, their classification
+and their declarations. Its values are the contents of each cell. A project can
+be Git-governed for its shape and still edited through the UI, CLI or API for
+its contents.
+
+**Values never live in Git.** Neither `definitions export` nor the bundle that
+`definitions apply` reads carries a value, and Hikyo cannot see your repository.
+
+## The two modes
+
+Every project has a definitions source, `db` by default.
+
+- `db`: definitions are edited through the browser, CLI or API. `export`, `check`,
+  `plan` and `apply` still work; Git is optional.
+- `git`: definition writes are accepted only through `definitions apply`. The
+  project's definitions are read-only in the web app, with a notice that points at
+  the reviewed bundle. Value editing is unaffected.
+
+Switch the mode under the project's settings in the browser (Definitions source,
+`db` or `git`). The CLI has no command for it today.
+
+## The loop
+
+```bash
+hikyo definitions export --context <ctx> --output-file definitions-bundle.json   # commit this file
+hikyo definitions check --context <ctx> --file definitions-bundle.json           # in CI
+hikyo definitions plan --context <ctx> --file definitions-bundle.json
+hikyo definitions apply --context <ctx> --plan <plan-id> --file definitions-bundle.json \
+  --commit "$GIT_COMMIT" --ref "$GIT_REF"
+```
+
+`check` exits `0` when the file equals the database, `1` when they differ and `2`
+on error, so a pipeline can gate on it. `plan` refuses a bundle whose base
+revision is not current: re-export and rebase. `--commit`, `--ref` and `--actor`
+are labels shown in the revision history and audit trail; they never influence a
+decision. To start from an existing `.env`, scaffold a first bundle as described
+in [value workflows](/docs/values-workflows/#import-an-existing-env).
+
+In a `git` project, a database that is ahead of the file means a definition
+write reached it by some path other than `apply`; treat that as a defect to
+alert on, not something to reconcile.
+
+For the command surface see the [CLI reference](/docs/cli-reference/#definitions).

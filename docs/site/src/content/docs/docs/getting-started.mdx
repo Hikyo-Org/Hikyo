@@ -73,7 +73,10 @@ binds to an IP address.
 On Linux and macOS, the owner-only socket directory lets the CLI authenticate
 the local server by operating-system identity before sending credentials over
 loopback HTTP. The directory must have mode `0700`; the server refuses wider
-permissions. Keep it out of version control. Windows CLI connections require
+permissions. Unix socket paths are
+limited to about 100 characters, and the server fails to start with
+`bind: invalid argument` when `$PWD/.hikyo-runtime/hikyo.sock` is longer: use a
+shorter working directory. Keep it out of version control. Windows CLI connections require
 HTTPS rather than this Unix-socket evaluation path.
 
 Check the server from another terminal:
