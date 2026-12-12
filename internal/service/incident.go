@@ -271,6 +271,22 @@ func validIncidentObjectID(id string) bool {
 	return true
 }
 
+// incidentAuthorityOrg is the org an incident operation on an incident of org is
+// authorized at: org while it resolves, and none (the instance operation) once it
+// does not. No org operation can be authorized at a deleted org, so without this
+// an incident that outlives its org could be opened by nobody (the ADR's
+// deleted-org rule).
+func incidentAuthorityOrg(ctx context.Context, az *authz.TxAuthorizer, org domain.OrgID) (domain.OrgID, error) {
+	if org == "" {
+		return "", nil
+	}
+	_, err := az.ResolveChain(ctx, domain.Scope{Org: org})
+	if errors.Is(err, domain.ErrNotFound) {
+		return "", nil
+	}
+	return org, err
+}
+
 // incidentByID loads an incident and authorizes the caller for it. Every
 // failure answers not found, so an incident id is not an existence oracle.
 func (s *Incidents) incidentByID(ctx context.Context, az *authz.TxAuthorizer, actor Actor, id string, now time.Time) (authz.Identity, authz.Incident, error) {
@@ -291,7 +307,11 @@ func (s *Incidents) incidentByID(ctx context.Context, az *authz.TxAuthorizer, ac
 	if err != nil {
 		return authz.Identity{}, authz.Incident{}, err
 	}
-	if _, err := authorizeIncidentOp(ctx, az, caller, inc.OrgID); err != nil {
+	owning, err := incidentAuthorityOrg(ctx, az, inc.OrgID)
+	if err != nil {
+		return authz.Identity{}, authz.Incident{}, err
+	}
+	if _, err := authorizeIncidentOp(ctx, az, caller, owning); err != nil {
 		if errors.Is(err, domain.ErrUnauthorized) {
 			return authz.Identity{}, authz.Incident{}, domain.ErrNotFound
 		}

@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 // settleGone at an org that no longer resolves (owner decision B of the #1538
@@ -57,10 +59,28 @@ func TestIncidentSettleGoneAtADeletedOrgTakesTheInstanceOperation(t *testing.T) 
 			}
 			const ts = `'2026-08-17T00:00:00Z'`
 			exec(`INSERT INTO orgs (id,name,active,metadata,created_at) VALUES ('org_live','Live',TRUE,'{}',` + ts + `)`)
+			exec(`INSERT INTO orgs (id,name,active,metadata,created_at) VALUES ('org_other','Other',TRUE,'{}',` + ts + `)`)
 			exec(`INSERT INTO principals (id,kind,created_at) VALUES ('usr_gone_inst','human',` + ts + `)`)
 			exec(`INSERT INTO principals (id,kind,created_at) VALUES ('usr_gone_org','human',` + ts + `)`)
 			exec(`INSERT INTO grants (id,principal_id,capability,org_id,created_at) VALUES ('gr_gone_inst','usr_gone_inst','credential-reset',NULL,` + ts + `)`)
 			exec(`INSERT INTO grants (id,principal_id,capability,org_id,created_at) VALUES ('gr_gone_org','usr_gone_org','credential-reset','org_live',` + ts + `)`)
+			// The rotation owner's org operation refuses like the tenant owners' does:
+			// blocked (ErrUnauthorized), not the masked not found. No owner reaches this
+			// today (incidentByID takes the same capability first), so it is driven here.
+			if err := tx.Write(ctx, db, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+				caller, err := LocalPrincipal("usr_gone_org").resolve(ctx, az, time.Now())
+				if err != nil {
+					return err
+				}
+				az.SetClock(time.Now())
+				_, err = ownerRun{r: r, az: az, caller: caller, scope: domain.Scope{Org: "org_other"}}.rotationAbsent(ctx, "rot_none")
+				if !errors.Is(err, domain.ErrUnauthorized) {
+					t.Errorf("rotationAbsent refused at a live org = %v, want ErrUnauthorized", err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
 			o := &incidentOwners{s: &Incidents{DB: db}}
 			for _, tc := range []struct {
 				name      string

@@ -1453,7 +1453,10 @@ func (s *Adapters) SyncTarget(ctx context.Context, actor Actor, scope domain.Sco
 // TargetAbsentIfAuthorized reports whether a target no longer exists, in one
 // transaction that authorizes first. The authorizer masks a refusal as ErrNotFound,
 // which a read alone cannot tell from a target that is gone, so a caller whose
-// authority was lost is ErrUnauthorized, never "absent".
+// authority was lost is ErrUnauthorized, never "absent". A scope that no longer
+// resolves holds no target and cannot be authorized at, so it reads absent with no
+// authorization and no denial: the caller must settle that with an authority check
+// of its own (incidentOwners.goneFromInstance).
 func (s *Adapters) TargetAbsentIfAuthorized(ctx context.Context, actor Actor, scope domain.Scope, targetID string) (bool, error) {
 	if err := requireProjectScope(scope, "adapter target read requires project scope and target id", targetID); err != nil {
 		return false, err
@@ -1461,6 +1464,12 @@ func (s *Adapters) TargetAbsentIfAuthorized(ctx context.Context, actor Actor, sc
 	absent := false
 	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
 		absent = false
+		if _, err := az.ResolveChain(ctx, scope); errors.Is(err, domain.ErrNotFound) {
+			absent = true
+			return nil
+		} else if err != nil {
+			return err
+		}
 		_, proof, err := authorize(ctx, az, actor, authz.OpAdapterConfigure, scope, store.CanonTime(s.now()))
 		if errors.Is(err, domain.ErrNotFound) {
 			return fmt.Errorf("%w: authority over the target was lost", domain.ErrUnauthorized)

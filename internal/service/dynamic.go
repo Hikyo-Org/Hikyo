@@ -709,14 +709,22 @@ func (s *Dynamic) GetLease(ctx context.Context, actor Actor, scope domain.Scope,
 // LeaseStateIfAuthorized reads a lease's state in one transaction that authorizes
 // first, so an absent lease is told apart from a caller whose authority is gone:
 // the authorizer masks a refusal as ErrNotFound, which GetLease cannot separate
-// from a lease that does not exist. A lost authority is ErrUnauthorized; absent is
-// true only when the caller was authorized and the lease is not there.
+// from a lease that does not exist. A lost authority is ErrUnauthorized. A scope
+// that no longer resolves holds no lease and cannot be authorized at, so it reads
+// absent with no authorization and no denial: the caller must settle that with an
+// authority check of its own (incidentOwners.goneFromInstance).
 func (s *Dynamic) LeaseStateIfAuthorized(ctx context.Context, actor Actor, scope domain.Scope, leaseID string) (state string, absent bool, err error) {
 	if scope.Project == "" || scope.Env == "" || leaseID == "" {
 		return "", false, fmt.Errorf("%w: lease show requires environment scope and lease id", domain.ErrInvalid)
 	}
 	err = tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
 		state, absent = "", false
+		if _, err := az.ResolveChain(ctx, scope); errors.Is(err, domain.ErrNotFound) {
+			absent = true
+			return nil
+		} else if err != nil {
+			return err
+		}
 		_, proof, err := authorize(ctx, az, actor, authz.OpLeaseInspect, scope, s.now())
 		if errors.Is(err, domain.ErrNotFound) {
 			return fmt.Errorf("%w: authority over the lease was lost", domain.ErrUnauthorized)

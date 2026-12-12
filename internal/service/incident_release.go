@@ -197,10 +197,14 @@ func otherHolderRefusal(ctx context.Context, az *authz.TxAuthorizer, caller auth
 		// A probe that records nothing: authorizing would write a false denial into the
 		// other org's tenant audit.
 		var holds bool
-		if o.OrgID == "" {
+		owning, err := incidentAuthorityOrg(ctx, az, o.OrgID)
+		if err != nil {
+			return err
+		}
+		if owning == "" {
 			holds, err = az.HoldsInstanceCapability(ctx, caller, authz.OpIncidentInstance)
 		} else {
-			holds, err = az.CallerHolds(ctx, caller, authz.OpIncidentOrg, domain.Scope{Org: o.OrgID})
+			holds, err = az.CallerHolds(ctx, caller, authz.OpIncidentOrg, domain.Scope{Org: owning})
 		}
 		if err != nil {
 			return err

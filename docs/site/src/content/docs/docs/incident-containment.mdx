@@ -30,6 +30,14 @@ is handled with the runbook, not an incident.
 
 An unknown incident and one outside your authority give the same answer.
 
+An organisation incident outlives its organisation. Once the organisation is
+deleted, only a holder of instance-scope `credential-reset` can open the
+incident; everyone else gets the same answer as for an unknown one. An item
+whose organisation, project or environment was deleted is `done` when its object
+is gone from the whole instance, and stays open when the object exists
+elsewhere. An account containment item of a deleted organisation stays open, so
+close that incident with `--with-residuals`.
+
 ## Open an incident
 
 ```sh

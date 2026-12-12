@@ -592,17 +592,21 @@ func absenceAuthorizer(ctx context.Context, az *authz.TxAuthorizer, org domain.O
 // the instance, it schedules nothing and is confirmed; placed anywhere else
 // (another environment or org), it is outside the item and stays live (not found).
 // The check is authorized as absenceAuthorizer picks, under the org rotation operation, or the
-// instance one at a placement org that no longer resolves. A refusal of the org
-// operation (masked as not found) or a failed lookup leaves the item unconfirmed;
-// a refusal of the instance operation is ErrUnauthorized, which inTx reports as
-// blocked.
+// instance one at a placement org that no longer resolves. A refusal of either is
+// ErrUnauthorized, which inTx reports as blocked (the org operation's refusal is
+// masked as not found, as authorizeOwnerOp undoes for the tenant owners); a failed
+// lookup leaves the item unconfirmed.
 func (w ownerRun) rotationAbsent(ctx context.Context, id string) (IncidentOwnerResult, error) {
 	authorize, err := absenceAuthorizer(ctx, w.az, w.scope.Org,
 		func() (authz.Proof, error) {
 			return w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationsInstance, domain.Scope{})
 		},
 		func() (authz.Proof, error) {
-			return w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationsOrg, domain.Scope{Org: w.scope.Org})
+			proof, err := w.az.Authorize(ctx, w.caller, authz.OpIncidentRotationsOrg, domain.Scope{Org: w.scope.Org})
+			if errors.Is(err, domain.ErrNotFound) {
+				err = fmt.Errorf("%w: authority over the org's rotations was lost", domain.ErrUnauthorized)
+			}
+			return proof, err
 		})
 	if err != nil {
 		return OwnerUnconfirmed, err
