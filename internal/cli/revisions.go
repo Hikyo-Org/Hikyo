@@ -166,8 +166,8 @@ func runRevision(ctx context.Context, ios IO, args []string) error {
 			versions = append(versions, change.VersionId)
 		}
 		if out.Preview.Token != "" {
-			fmt.Fprintf(ios.Stderr, "impact preview; publish with: hikyo values publish --versions %s --preview-token %s\n",
-				strings.Join(versions, ","), out.Preview.Token)
+			fmt.Fprintf(ios.Stderr, "impact preview; publish with: hikyo values publish --versions %s --preview-token %s%s\n",
+				strings.Join(versions, ","), out.Preview.Token, flags.Targeting())
 		}
 		return Render(ios.Stdout, f, rollbackTable(out, environmentLabeler(ctx, client, project, f)))
 	}

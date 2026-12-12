@@ -279,23 +279,44 @@ func validateCredentialTransport(entry TrustEntry) error {
 }
 
 // Lookup resolves a reference. A missing reference is ErrUntrusted, never a
-// silent trust-on-first-use.
+// silent trust-on-first-use. A reference that is an instance URL selects the
+// one existing entry whose origin equals it; it never creates or re-pins one.
 func (s *TrustStore) Lookup(name string) (TrustEntry, error) {
 	entries, err := s.Load()
 	if err != nil {
 		return TrustEntry{}, err
 	}
 	e, ok := entries[name]
-	if !ok {
-		// Exit 4, refused: a trust-store refusal is a policy decision this
-		// client made, not an internal fault and not a missing object. The
-		// exit-code matrix pins that so a script can tell the difference.
-		return TrustEntry{}, &Error{Code: ExitRefused, Err: fmt.Errorf(
-			"%w: %q. Establish it interactively with `hikyo login <url>` or `hikyo context create --instance <url>`, "+
-				"or provision it with --trust-file / HIKYO_TRUST_BUNDLE through the same protected channel as the credential",
-			ErrUntrusted, name)}
+	if ok {
+		return e, nil
 	}
-	return e, nil
+	if strings.Contains(name, "://") {
+		if origin, err := CanonicalOrigin(name); err == nil {
+			var names []string
+			for n, candidate := range entries {
+				if candidate.Origin == origin {
+					names = append(names, n)
+				}
+			}
+			slices.Sort(names)
+			switch len(names) {
+			case 1:
+				return entries[names[0]], nil
+			case 0:
+			default:
+				return TrustEntry{}, &Error{Code: ExitRefused, Err: fmt.Errorf(
+					"%s matches several trust entries (%s); pass one of those names instead",
+					origin, strings.Join(names, ", "))}
+			}
+		}
+	}
+	// Exit 4, refused: a trust-store refusal is a policy decision this
+	// client made, not an internal fault and not a missing object. The
+	// exit-code matrix pins that so a script can tell the difference.
+	return TrustEntry{}, &Error{Code: ExitRefused, Err: fmt.Errorf(
+		"%w: %q. Establish it interactively with `hikyo login <url>`, or provision it with "+
+			"`hikyo context create <name> --instance <url> --trust-file <bundle>`",
+		ErrUntrusted, name)}
 }
 
 // Put records an entry. Rewriting an existing origin or pin is refused: a
