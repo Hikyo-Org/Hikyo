@@ -2,7 +2,7 @@
 
 This file gives each Hikyo term one meaning. Use these terms in specs, ADRs, UI copy and documentation.
 
-The owner settled round 1 on 2026-11-19 and rounds 2 and 3 on 2026-11-27, and round 4 on 2026-12-03, in [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334). The terms for day-to-day use of a Sealed org were settled on 2026-12-07 in [#1619](https://github.com/Hikyo-Org/Hikyo/issues/1619).
+The owner settled round 1 on 2026-11-19 and rounds 2 and 3 on 2026-11-27, and round 4 on 2026-12-03, in [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334). The terms for day-to-day use of a Sealed org were settled on 2026-12-07 in [#1619](https://github.com/Hikyo-Org/Hikyo/issues/1619), which also widened Rotation due and Guided rotation.
 
 A retired word is a word that Hikyo's own copy no longer uses for that meaning. Locked ADRs and shipped code can still contain retired words. Read them with the meaning that this glossary gives. Shipped identifiers follow these terms. A renamed identifier keeps its old name as a deprecated alias until v2.
 
@@ -97,18 +97,17 @@ A retired word is a word that Hikyo's own copy no longer uses for that meaning. 
 
 ## Settled terms (day-to-day use of a Sealed org)
 
-The owner settled these on 2026-12-07 in [#1619](https://github.com/Hikyo-Org/Hikyo/issues/1619).
-
 | Term | Meaning | Retired words |
 |---|---|---|
-| **Member key** | A person's own key for one org. | None |
+| **Member key** | A person's own key for one org. It is that person's holder key in the org. | None |
 | **Enrolled device** | A copy of the CLI on one machine, a desktop app or a browser that holds a copy of a person's member keys. | None |
 | **Key agent** | The local process that keeps a person's unlocked member keys during the unlock window. | None |
 | **Unlock window** | The time during which an unlocked member key is used without another prompt. | None |
-| **Unlock required** | The key required cause in which the member key is on this device but not unlocked. | "locked" |
+| **Unlock required** | The key required cause in which the member key is on this device but not unlocked. | "locked" for keys not unlocked on this device |
 | **Protection status** | The one status of an environment, shown the same way everywhere. | "protection state" |
 | **Key holders only** | The protection status of an environment that its key holders can open but the instance cannot. | None |
 | **Unattended** | The protection status of an environment that the instance can also open, with no person present. | None |
-| **Schema pending** | The state of an environment that still uses the old schema while a newer one waits for one of its key holders. | None |
+| **Key holders needed** | The protection status of an environment that fewer than two key holders can open, so publishes to it are blocked. | None |
+| **Schema pending** | The state of an environment that still uses the old schema while a newer one waits for one of its key holders who is a person. | None |
 | **Pairing code** | The short code a new device shows so that an enrolled device can find it and approve it. | None |
-| **Check code** | The code both devices show while a member key is copied, which the person compares before continuing. | "short authentication code" in user copy |
+| **Check code** | The code both devices show while a member key is copied, which the person compares before continuing. | "short authentication code" in Hikyo's own copy |
