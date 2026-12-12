@@ -1,0 +1,49 @@
+---
+title: Rotate the root key
+description: Replace the root key in three crash-safe phases, choose the new root source before and after managed adoption, and keep old backups restorable.
+editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs/docs/root-key-rotation.mdx
+---
+
+The root key wraps the master key that protects every other key. Rotating it
+replaces that wrapper; no value is re-encrypted. Run the three phases one per
+invocation, in order, so a crash between them leaves a state you can resume:
+
+```bash
+hikyo rotate-root-key --prepare --yes
+# install the new root at the primary source, then restart the server
+hikyo rotate-root-key --verify --yes
+hikyo rotate-root-key --finalize --yes
+```
+
+`--prepare` seals the master under the new root. `--verify` confirms the new
+root is installed at the primary source. `--finalize` retires the old root
+wrapper; afterwards the old root no longer boots the instance, so verify first.
+Run `--prepare` before `--verify`: verifying with nothing prepared is refused.
+Master rotation is refused while a root rotation is in flight.
+
+## Where the new root comes from
+
+Before the instance has adopted its own configuration, the server reads the
+new root from `HIKYO_NEW_ROOT_KEY_FILE`: a file holding 64 hexadecimal
+characters, not readable by group or other. Set it in the server's environment
+and restart before `--prepare`.
+
+After adoption, [managed configuration](/docs/managed-configuration/#candidate-root-source)
+owns that setting and the environment variable is ignored. The new root must be
+an enrolled, mounted root source, selected with `HIKYO_NEW_ROOT_SOURCE` in the
+node override and applied through the browser-authorized apply. Install the
+enrollment first, then select the alias, then run `--prepare`.
+
+## Backups and the old root
+
+A backup archive is encrypted to your backup identity, and the root key decrypts
+the values inside it. An archive taken before `--finalize` therefore needs the
+root key that was current when it was written to start the restored server: keep
+the retired root, separately from the backup identity, for as long as you may
+restore those archives. See [backup and restore](/docs/backup-and-restore/) and the
+[worst-case rotation runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/worst-case-rotation.md).
+Take a fresh backup and drill it after finalizing.
+
+A host that upgrades with `sudo hikyo upgrade` keeps its operator vault wrapped
+under the root key, which this rotation does not re-encrypt: see
+[upgrades](/docs/upgrades/#one-command-nightly-upgrade).

@@ -27,7 +27,7 @@
   <tr><th align="left">Server</th><td>One Go binary with an embedded web UI, CLI and API</td></tr>
   <tr><th align="left">Storage</th><td>SQLite or PostgreSQL, encrypted under your own root key</td></tr>
   <tr><th align="left">Clients</th><td>Web UI, CLI, API, and a macOS <a href="https://hikyo.app/docs/desktop-app/">desktop app</a> (not published yet)</td></tr>
-  <tr><th align="left">Delivery</th><td><code>hikyo run</code>, Compose, Kubernetes operator, Forgejo, GitHub Actions, GitLab, Cloudflare, AWS Secrets Manager, Vault/OpenBao</td></tr>
+  <tr><th align="left">Delivery</th><td><code>hikyo run</code>, Compose, Kubernetes operator, Forgejo, GitHub Actions, GitLab, Vault/OpenBao, encrypted webhook; Cloudflare and AWS Secrets Manager are implemented but not production-qualified (<a href="https://hikyo.app/docs/deployment-adapters/#release-qualification">details</a>)</td></tr>
   <tr><th align="left">License</th><td><a href="./LICENSE">MPL-2.0</a>, with no enterprise edition</td></tr>
 </table>
 
@@ -97,6 +97,10 @@ hikyo login http://localhost:8080 --local --as admin \
   --socket "$PWD/.hikyo-runtime/hikyo.sock"
 ```
 
+This terminal login works until you enrol a second factor. After that, and
+whenever a command you run ends your session, sign in again with
+`hikyo login http://localhost:8080 --device`.
+
 Then continue with [Getting started](https://hikyo.app/docs/getting-started/) and
 [Your first project](https://hikyo.app/docs/first-project/).
 
@@ -129,12 +133,19 @@ Then run the evaluation commands above with `./bin/hikyo` in place of `hikyo`.
 
 ## Run in production
 
-Outside `--dev`, provide a datastore, native TLS certificate, external origin
-and root key:
+Outside `--dev`, provide a datastore, native TLS certificate, external origin,
+root key and the release inputs below. A binary without the authenticated
+release bundle, the operator public key and the installation state directory
+refuses to serve (`HIKYO_UPGRADE_BUNDLE must name the authenticated offline
+release bundle`), and a source build is refused for production serving. Follow
+[Installation](https://hikyo.app/docs/installation/) to verify a release first:
 
 ```bash
 HIKYO_DB=sqlite:/var/lib/hikyo/hikyo.db \
 HIKYO_EXTERNAL_ORIGIN=https://hikyo.example.com \
+HIKYO_UPGRADE_BUNDLE=/srv/hikyo-public/bundle \
+HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY=/srv/hikyo-public/operator.pub \
+HIKYO_UPGRADE_STATE_DIR=/var/lib/hikyo-installation \
 ./hikyo server --listen 0.0.0.0:8443 \
   --operational-listen 127.0.0.1:8081 \
   --tls-cert-file /etc/hikyo/tls.crt \
@@ -142,7 +153,7 @@ HIKYO_EXTERNAL_ORIGIN=https://hikyo.example.com \
   --root-key-file /etc/hikyo/root.key
 ```
 
-- `HIKYO_DB` accepts `sqlite:PATH` or a PostgreSQL DSN.
+- `HIKYO_DB` accepts `sqlite:PATH` or a PostgreSQL DSN; PostgreSQL must be version 18 or later.
 - The TLS pair is imported once at startup; renew it through [managed configuration](https://hikyo.app/docs/managed-configuration/), not by replacing files.
 - Reverse-proxy mode needs exact trusted proxy CIDRs; never expose its plaintext listener.
 - `HIKYO_EXTERNAL_ORIGIN` must be an HTTPS hostname; IP-address origins are rejected.
@@ -165,7 +176,7 @@ hikyo migrate [--dev]
 hikyo admin [--dev] create --username admin
 hikyo backup [--dev] export --out <dir> --recipient <age-recipient>
 hikyo restore [--dev] run --from <archive> --identity-file <path>
-sudo hikyo upgrade [--target VERSION]
+sudo hikyo upgrade [--target VERSION]   # nightly releases, one systemd host, SQLite only
 hikyo update channel stable|nightly|off
 hikyo update check
 
@@ -183,8 +194,8 @@ hikyo values set NAME --context <ctx> --value-file PATH
 hikyo values get NAME --context <ctx>
 hikyo values get NAME --context <ctx> --reveal --output-file PATH
 hikyo values list --context <ctx>
-hikyo values diff --context <ctx> --left development --right production
-hikyo values copy --context <ctx> --from staging --to production --keys NAME
+hikyo values diff --context <ctx> --left <env-id> --right <env-id>
+hikyo values copy --context <ctx> --from <env-id> --to <env-id> --keys NAME
 ```
 
 </details>
