@@ -261,7 +261,7 @@ func registerWithOptions[In, Out any](registry *Registry, spec ToolSpec, schemaO
 			// (mcp-server ADR). A mutating operation is neither read-only nor
 			// idempotent and is reported destructive, conservatively.
 			closedWorld := false
-			destructive := !policy.ReadOnly
+			destructive := policy.Destructive
 			mcp.AddTool(server, &mcp.Tool{
 				Name: spec.Name, Title: spec.Title, Description: spec.Description,
 				InputSchema: jsontext.Value(inputSchemaJSON), OutputSchema: jsontext.Value(outputSchemaJSON),

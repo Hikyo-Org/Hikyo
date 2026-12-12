@@ -3357,13 +3357,13 @@ var operationTable = map[Operation]opSpec{
 	// top (declared amendment 3, mvp-boundary): staging is still `edit@env`
 	// only; a covering policy gates the PUBLISH, never the stage.
 	OpValueStage: {
-		class:   ClassTenant,
-		level:   domain.LevelEnv,
-		formula: Formula{{Cap: domain.CapEdit, At: domain.LevelEnv}},
+		class:      ClassTenant,
+		level:      domain.LevelEnv,
+		formula:    Formula{{Cap: domain.CapEdit, At: domain.LevelEnv}},
 		storeOps: map[StoreOp]bool{
-			StoreProjectsLock: true, StoreCatalogueList: true,
-			StoreValuesGet: true, StoreSnapshotsLatest: true,
-			StorePendingStage: true, StoreAuditTenantInsert: true,
+			StoreProjectsLock:        true, StoreCatalogueList: true,
+			StoreValuesGet:           true, StoreSnapshotsLatest: true,
+			StorePendingStage:        true, StoreAuditTenantInsert: true,
 			StorePendingCountForProjectExcludingCell: true,
 			// The environment-scoped Surface-1 config-value ingress is where the
 			// scanner runs (#74, ADR section 7 warn transaction): the sticky-match
@@ -3374,7 +3374,8 @@ var operationTable = map[Operation]opSpec{
 			StoreScanningDismissalsExists: true, StoreScanningDismissalsInsert: true,
 			StoreKeysAssertActiveDEKVersion: true,
 		},
-		events: []audit.EventType{audit.EventValueStaged, audit.EventScanningFindingWarned, audit.EventScanningFindingDismissed},
+		Destructive: true,
+		events:    []audit.EventType{audit.EventValueStaged, audit.EventScanningFindingWarned, audit.EventScanningFindingDismissed},
 	},
 	// `value.validate` runs the publish-time schema and presence checks and
 	// the Surface-1 scanner over a caller-supplied proposed change and reports
@@ -3382,15 +3383,16 @@ var operationTable = map[Operation]opSpec{
 	// dismissal. Its only write is its own audit event, which is why it derives
 	// ReadOnly=false rather than being pinned read-only (mcp-write ADR).
 	OpValueValidate: {
-		class:   ClassTenant,
-		level:   domain.LevelEnv,
-		formula: Formula{{Cap: domain.CapEdit, At: domain.LevelEnv}},
+		class:      ClassTenant,
+		level:      domain.LevelEnv,
+		formula:    Formula{{Cap: domain.CapEdit, At: domain.LevelEnv}},
 		storeOps: map[StoreOp]bool{
-			StoreCatalogueList: true, StoreCataloguePresenceList: true,
+			StoreCatalogueList:        true, StoreCataloguePresenceList: true,
 			StoreCataloguePersonalRequiredList: true,
 			StoreEnvironmentParametersGet:      true, StoreAuditTenantInsert: true,
 		},
-		events: []audit.EventType{audit.EventValueChangeValidated},
+		Destructive: false,
+		events:    []audit.EventType{audit.EventValueChangeValidated},
 	},
 	// `publish` alone commits. It reaches everything a materialization touches
 	// because it IS the materialization: the published cells, the immutable
@@ -6063,9 +6065,10 @@ type RegistryFacts struct{}
 // adapters to prove that their compiled contract matches the authorization
 // registry. It contains no handler or datastore authority.
 type NetworkOperationPolicy struct {
-	Formula     []string
-	AuditedNone bool
-	ReadOnly    bool
+	Formula      []string
+	AuditedNone  bool
+	ReadOnly     bool
+	Destructive  bool
 }
 
 // LookupNetworkOperationPolicy returns the registered formula and successful
@@ -6075,7 +6078,7 @@ func LookupNetworkOperationPolicy(name string) (NetworkOperationPolicy, bool) {
 	if !ok {
 		return NetworkOperationPolicy{}, false
 	}
-	policy := NetworkOperationPolicy{AuditedNone: spec.auditedNone, ReadOnly: true}
+	policy := NetworkOperationPolicy{AuditedNone: spec.auditedNone, ReadOnly: true, Destructive: spec.Destructive}
 	for _, atom := range spec.formula {
 		policy.Formula = append(policy.Formula, string(atom.Cap)+"@"+levelNames[atom.At])
 	}
