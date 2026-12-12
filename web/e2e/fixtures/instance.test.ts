@@ -38,6 +38,25 @@ describe('security fixture child environment', () => {
   });
 });
 
+describe('stories fixture child environment', () => {
+  const dsn = 'postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test?sslmode=disable';
+
+  it('serves from the supplied PostgreSQL datastore with its own state directory and CLI socket', () => {
+    const environment = fixtureEnvironment('stories', '/fixture/owned', 'http://localhost:28789', {
+      PATH: '/fixture/toolchain/bin', HIKYO_DB: 'sqlite:hostile.db', HIKYO_STORIES_POSTGRES_DSN: dsn,
+    });
+    expect(environment).toMatchObject({
+      HIKYO_DB: dsn, HIKYO_UPGRADE_STATE_DIR: '/fixture/owned', HIKYO_CLI_SOCKET: '/fixture/owned/cli.sock',
+      HIKYO_EXTERNAL_ORIGIN: 'http://localhost:28789', HIKYO_DEV_ADMISSION_PER_IP_PER_MINUTE: '2000',
+    });
+  });
+
+  it('refuses to start without a datastore', () => {
+    expect(() => fixtureEnvironment('stories', '/fixture/owned', 'http://localhost:28789', {}))
+      .toThrow('HIKYO_STORIES_POSTGRES_DSN is required');
+  });
+});
+
 describe('fake IdP issuer binding', () => {
   it('accepts the actual loopback port when the OS assigns it', () => {
     expect(idpIssuerMatchesRequestedPort('http://127.0.0.1:54321', 0)).toBe(true);

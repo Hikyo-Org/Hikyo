@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createServer as createHttpsServer, type Server } from 'node:https';
 import { connect } from 'node:net';
@@ -13,6 +13,9 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
+import { zLoginResult } from '@hikyo/zod';
+
+import { browserApi } from './api.ts';
 import { seedTenant, totpCode } from './seed.ts';
 import { startMailSink } from './mail.ts';
 import { SECURITY_SEEDED, seedSecurityTenant, type SecuritySeed } from '../security/seed.ts';
@@ -688,7 +691,7 @@ function portTaken(host: string, port: number): Promise<boolean> {
  * seeded and takes a passkey, B enrols TOTP), and folding both into one
  * function would mean a flag deciding half the body.
  */
-type InstanceProfile = 'flows' | 'security';
+type InstanceProfile = 'flows' | 'security' | 'stories';
 
 /** The security app and operator commands receive only this owned environment.
  * Source compilation remains a separate host operation with its normal Go cache.
@@ -697,6 +700,18 @@ export function fixtureEnvironment(
   profile: InstanceProfile, directory: string, base: string,
   ambient: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
+  if (profile === 'stories') {
+    // User stories run on PostgreSQL, the engine the flows do not cover. The
+    // CLI socket is what lets a loopback http origin be trusted by `hikyo login`.
+    const dsn = ambient['HIKYO_STORIES_POSTGRES_DSN'];
+    if (dsn === undefined || dsn === '') {
+      throw new Error('HIKYO_STORIES_POSTGRES_DSN is required for the stories profile');
+    }
+    return {
+      ...fixtureEnvironment('flows', directory, base, ambient),
+      HIKYO_DB: dsn, HIKYO_UPGRADE_STATE_DIR: directory, HIKYO_CLI_SOCKET: join(directory, 'cli.sock'),
+    };
+  }
   if (profile === 'security') {
     return {
       ...(ambient['PATH'] === undefined ? {} : { PATH: ambient['PATH'] }),
@@ -751,7 +766,8 @@ async function startInstanceAt(
     );
   }
 
-  const dir = mkdtempSync(join(tmpdir(), 'hikyo-e2e-'));
+  // Canonical: HIKYO_CLI_SOCKET must be a canonical path and macOS tmpdir is a symlink.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'hikyo-e2e-')));
   const prebuiltBinary = preparedBinary;
   const binary = prebuiltBinary ?? join(dir, 'hikyo');
   // `-tags ui` is what embeds the bundle. A binary built without it serves the
@@ -858,7 +874,8 @@ async function startInstanceAt(
 function adminEnv(instance: Instance): NodeJS.ProcessEnv {
   return {
     ...(instance.profile === 'security' ? instance.environment : {}),
-    HIKYO_DB: 'sqlite:hikyo-dev.db',
+    ...(instance.profile === 'stories' ? { HIKYO_UPGRADE_STATE_DIR: instance.dir } : {}),
+    HIKYO_DB: instance.profile === 'stories' ? instance.environment['HIKYO_DB'] : 'sqlite:hikyo-dev.db',
     HIKYO_ROOT_KEY: readFileSync(join(instance.dir, 'hikyo-dev.rootkey'), 'utf8').trim(),
   };
 }
@@ -1224,6 +1241,72 @@ export async function startSecurityInstance(prepare?: (page: Page, seed: Securit
     await prepare?.(page, seeded);
     writeFileSync(SECURITY_SEEDED, JSON.stringify(seeded));
     await context.storageState({ path: STORAGE_STATE });
+  } finally {
+    await browser.close();
+  }
+}
+
+/** The seeded story instance, written by global setup and read by workers. */
+export const STORIES_SEEDED = fileURLToPath(new URL('../.auth/stories-seed.json', import.meta.url));
+const zStorySeed = z.object({
+  org: z.string(), otpauth: z.string(), lastTotpStep: z.number(),
+  binary: z.string(), cliSocket: z.string(), origin: z.string(),
+});
+export type StorySeed = z.infer<typeof zStorySeed>;
+
+export function readStorySeed(): StorySeed {
+  return zStorySeed.parse(JSON.parse(readFileSync(STORIES_SEEDED, 'utf8')));
+}
+
+/** One native-auth instance on PostgreSQL for the user-story suite: the bootstrap
+ * administrator holds a TOTP factor and a stepped-up browser session (STORAGE_STATE)
+ * and owns one organisation, which story personas are invited into.
+ */
+export async function startStoryInstance(): Promise<StorySeed> {
+  if (process.env['HIKYO_E2E_BINARY'] === undefined &&
+      !existsSync(join(repoRoot, 'internal', 'webui', 'dist', 'index.html'))) {
+    throw new Error('build the production SPA before running user stories');
+  }
+  const instance = await startInstanceAt(HOST, PORT, PORT_OPERATIONAL, BASE_URL, 'stories');
+  const document = await fetch(BASE_URL, { headers: { Accept: 'text/html' } });
+  const html = await document.text();
+  if (!document.ok || !document.headers.get('content-type')?.includes('text/html') ||
+      !/<script\b[^>]*\btype="module"[^>]*\bsrc="\/assets\//.test(html)) {
+    throw new Error('the tested binary does not serve an embedded production SPA');
+  }
+  await establishCredential(instance);
+  mkdirSync(fileURLToPath(new URL('../.auth', import.meta.url)), { recursive: true });
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    let otpauth = '';
+    let lastStep = -1;
+    const draw = async (): Promise<string> => {
+      const step = () => Math.floor(Date.now() / 30_000);
+      const want = Math.max(step(), lastStep + 1);
+      // A TOTP code is single-use per step and at most one step ahead is accepted.
+      while (want - step() > 1) await new Promise((resolve) => setTimeout(resolve, 250));
+      lastStep = want;
+      return totpCode(otpauth, new Date(want * 30_000 + 1_000));
+    };
+    await establishChallengeSession(page, draw);
+    const started = await browserApi(page, 'POST', '/api/v1/auth/totp/enrol/start',
+      z.object({ otpauth_uri: z.string() }), { password: ADMIN.password });
+    otpauth = started.otpauth_uri;
+    for (const path of ['/api/v1/auth/totp/enrol/confirm', '/api/v1/auth/totp/step-up']) {
+      await browserApi(page, 'POST', path, zLoginResult, { code: await draw() });
+    }
+    const { id: org } = await browserApi(page, 'POST', '/api/v1/orgs', z.object({ id: z.string() }), { name: 'stories' });
+    // Org creation grants its creator admin and ends the session; sign in again.
+    await establishChallengeSession(page, draw);
+    await context.storageState({ path: STORAGE_STATE });
+    const seed: StorySeed = {
+      org, otpauth, lastTotpStep: lastStep, binary: instance.binary,
+      cliSocket: instance.environment['HIKYO_CLI_SOCKET'] ?? '', origin: BASE_URL,
+    };
+    writeFileSync(STORIES_SEEDED, JSON.stringify(seed));
+    return seed;
   } finally {
     await browser.close();
   }
