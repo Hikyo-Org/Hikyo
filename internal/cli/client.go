@@ -51,6 +51,8 @@ type Client struct {
 	warned bool
 	// machine is true when Bearer is a machine credential rather than a session.
 	machine bool
+	// noHints suppresses auth hints, so the whoami probe cannot recurse.
+	noHints bool
 	// Capability metadata is scoped to this command's origin-bound client.
 	// It contains no authorization state; grants are still checked server-side.
 	meta       *apigen.Meta
@@ -247,7 +249,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		return failf(ExitUnavailable, "reading the response: %v", err)
 	}
 	if resp.StatusCode >= 400 {
-		return errorFromResponse(resp.StatusCode, resp.Header, payload)
+		return c.withAuthHint(ctx, path, resp.StatusCode, errorFromResponse(resp.StatusCode, resp.Header, payload))
 	}
 	c.lastStatus = resp.StatusCode
 	if out == nil || len(payload) == 0 {
