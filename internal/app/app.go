@@ -157,7 +157,7 @@ func (s rootKeySource) Current(context.Context) ([]byte, error) {
 
 func (s rootKeySource) Next(context.Context) ([]byte, error) {
 	if s.cfg.NewRootKeyFile == "" {
-		return nil, errors.New("no new root key source configured; set HIKYO_NEW_ROOT_KEY_FILE to the new root before --prepare")
+		return nil, service.ErrNoNewRootSource
 	}
 	// Same file-source validation as the primary root — 64 hex chars, and the
 	// file must not be group/world readable.

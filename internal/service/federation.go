@@ -1001,6 +1001,12 @@ func checkRefusedAudiences(refused []string) error {
 	return nil
 }
 
+// bindingDetail returns the sentinel with a reason for the caller, who supplied
+// the pins and addressed the issuer; the detail names only claim names.
+func bindingDetail(sentinel error, detail string) error {
+	return &detailErr{detail: detail, err: fmt.Errorf("%w: %s", sentinel, detail)}
+}
+
 // checkBindingAgainstIssuer enforces the two per-issuer binding rules at
 // CREATION time, which is the first of their two enforcement points (the second
 // is oidcfed.CheckBinding, at every validation). Both exist because they answer
@@ -1008,7 +1014,7 @@ func checkRefusedAudiences(refused []string) error {
 // validation refuses a token that is not what the binding named.
 func checkBindingAgainstIssuer(issuer authz.FederationIssuer, audience, claimsJSON string) error {
 	if issuer.Type == domain.IssuerForgejo {
-		return fmt.Errorf("%w: Forgejo Actions tokens do not expose an immutable repository identity", ErrBindingImmutableID)
+		return bindingDetail(ErrBindingImmutableID, "Forgejo Actions tokens do not expose an immutable repository identity, so a binding to a Forgejo issuer is refused")
 	}
 	for _, refused := range issuer.RefusedAudiences {
 		if audience == refused {
@@ -1029,7 +1035,7 @@ func checkBindingAgainstIssuer(issuer authz.FederationIssuer, audience, claimsJS
 	// workflow yields a token bearing it.
 	if domain.IsCIIssuerType(issuer.Type) {
 		if _, ok := pinned[oidcfed.EventNameClaim]; !ok {
-			return ErrBindingEventName
+			return bindingDetail(ErrBindingEventName, "a Forgejo or GitHub Actions binding must pin event_name")
 		}
 	}
 	// THE IMMUTABLE IDENTIFIERS THIS PLATFORM EXPOSES. The ADR reads as a MUST —
@@ -1039,14 +1045,13 @@ func checkBindingAgainstIssuer(issuer authz.FederationIssuer, audience, claimsJS
 	// occupies the old path" — so it is enforced here rather than left to
 	// operator diligence. There is no override flag; see oidcfed.RequiredPins.
 	if missing := oidcfed.MissingRequiredPins(issuer.Type, pinned); len(missing) > 0 {
-		return fmt.Errorf("%w: %s requires %s", ErrBindingImmutableID,
-			issuer.Type, strings.Join(missing, ", "))
+		return bindingDetail(ErrBindingImmutableID, fmt.Sprintf("%s requires %s", issuer.Type, strings.Join(missing, ", ")))
 	}
 	// A required pin must be a JSON string: these issuers emit the claim as one,
 	// and a number or boolean pin would never match a real token.
 	if wrong := oidcfed.NonStringRequiredPins(issuer.Type, pinned); len(wrong) > 0 {
-		return fmt.Errorf("%w: %s emits %s as a string, so pin it as a string (name=value), not a number or boolean",
-			ErrBindingPinKind, issuer.Type, strings.Join(wrong, ", "))
+		return bindingDetail(ErrBindingPinKind, fmt.Sprintf("%s emits %s as a string, so pin it as a string (name=value), not a number or boolean",
+			issuer.Type, strings.Join(wrong, ", ")))
 	}
 	return nil
 }

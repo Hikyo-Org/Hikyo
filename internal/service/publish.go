@@ -234,6 +234,15 @@ var ErrStalePending = fmt.Errorf("%w: service: pending change is stale", domain.
 
 var ErrStalePreview = fmt.Errorf("%w: service: publish preview is missing or stale", domain.ErrConflict)
 
+// errStalePreviewDetail is ErrStalePreview with the way out, for the caller who
+// staged the restore.
+func errStalePreviewDetail() error {
+	return &detailErr{
+		detail: "the publish preview is missing or stale; re-run with the --preview-token printed by `hikyo revision rollback`",
+		err:    ErrStalePreview,
+	}
+}
+
 // pendingApply is one draft's effect on one cell during a materialization.
 type pendingApply struct {
 	versionID  string
@@ -493,7 +502,7 @@ func (s *Revisions) PublishPlanned(ctx context.Context, actor Actor, scope domai
 				return err
 			}
 			if request.PreviewToken == "" || subtle.ConstantTimeCompare([]byte(request.PreviewToken), []byte(token)) != 1 {
-				return ErrStalePreview
+				return errStalePreviewDetail()
 			}
 		}
 
@@ -919,7 +928,7 @@ func refuseCoveredEnvironment(ctx context.Context, r store.Repos, p authz.Proof,
 		return err
 	}
 	if covered {
-		return ErrApprovalRequired
+		return errApprovalRequiredFor(env)
 	}
 	return nil
 }
