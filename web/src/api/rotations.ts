@@ -297,6 +297,13 @@ export function releaseHoldCommand(rotation: Rotation): string {
   return `hikyo rotation release-hold ${rotation.id}`;
 }
 
+/** possiblyUntilNote qualifies an expiry while an extend of the credential is unsettled, in the CLI's words. */
+export function possiblyUntilNote(rotation: Rotation): string {
+  return rotation.credential_expires_possibly_until === undefined || rotation.credential_expires_possibly_until === null
+    ? ''
+    : `, possibly until ${rfc3339(rotation.credential_expires_possibly_until)}: an extend of it is unsettled`;
+}
+
 /** restoreHoldText is the RESTORE HOLD sentence for a rotation a restore holds. */
 export function restoreHoldText(rotation: Rotation): string {
   return `${restoreHoldState(rotation)}; reconcile its grants and provider credential, then run: ${releaseHoldCommand(rotation)}`;
@@ -307,7 +314,7 @@ export function restoreHoldState(rotation: Rotation): string {
   const until =
     rotation.credential_expires_at === undefined || rotation.credential_expires_at === null
       ? 'no recorded expiry'
-      : `the delivered credential lapses at ${rfc3339(rotation.credential_expires_at)}`;
+      : `the delivered credential lapses at ${rfc3339(rotation.credential_expires_at)}${possiblyUntilNote(rotation)}`;
   return `RESTORE HOLD: rotation ${rotation.id} is held after a restore and starts no run (${until})`;
 }
 

@@ -747,6 +747,20 @@ it('pauses without a ceremony, carrying the generation it read, and says the cre
   }
 });
 
+it('names the later expiry while an extend of the credential is unsettled', async () => {
+  actStub(reads([{ ...rotationList().items[0], credential_expires_possibly_until: '2099-02-01T00:00:00Z' }]));
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    await click(buttonNamed(container, 'Pause DATABASE_PASSWORD'));
+    expect(dialog().textContent).toContain(
+      'stays valid until 2099-01-31T00:00:00Z, possibly until 2099-02-01T00:00:00Z: an extend of it is unsettled; this revokes nothing.',
+    );
+  } finally {
+    await unmount();
+  }
+});
+
 it('resumes only after the publish ceremony over the environment and both keys', async () => {
   const sent = actStub({
     ...reads([haltedRotation()]),

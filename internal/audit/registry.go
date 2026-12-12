@@ -3938,6 +3938,9 @@ var registry = map[EventType]TypeSpec{
 		// credential_expires_at is the delivered role's VALID UNTIL when one is
 		// known, so a pause or delete says when the live credential lapses.
 		"credential_expires_at": {Kind: KindString},
+		// credential_expires_possibly_until is set while an extend is unsettled:
+		// the delivered role may then stay valid this long.
+		"credential_expires_possibly_until": {Kind: KindString},
 	}),
 	EventRotationRunNow: {
 		SchemaVersion: 1, Retention: RetentionSecurity,

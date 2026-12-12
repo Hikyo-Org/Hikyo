@@ -7098,6 +7098,9 @@ type CredentialRotation struct {
 	// CredentialExpiresAt When the credential currently delivered into the keys lapses (the delivered role's VALID UNTIL, from the latest published run). Null until a run has published, or when the role never expires. Pausing or deleting the rotation does not revoke it.
 	CredentialExpiresAt *time.Time `json:"credential_expires_at,omitzero"`
 
+	// CredentialExpiresPossiblyUntil Set while an extend of the delivered credential has not settled: it stays valid until credential_expires_at at least, and possibly until this. Absent otherwise.
+	CredentialExpiresPossiblyUntil *time.Time `json:"credential_expires_possibly_until,omitzero"`
+
 	// EnvironmentId A prefixed UUIDv7, e.g. `org_0198…`.
 	EnvironmentId ID    `json:"environment_id"`
 	Generation    int64 `json:"generation"`

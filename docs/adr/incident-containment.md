@@ -472,9 +472,14 @@ after the release, with nothing on the rotation to show the incident.
   publish transaction aborts that publish). A run already past its publish is not undone: an
   in-flight revoke finishes under the executor's own fence and the credential already
   delivered keeps its expiry, with one exception. Before it extends a delivered credential
-  the executor checks the rotation and its authority, and then calls the provider. A halt
-  that lands between that check and the extend call does not stop the call, so one extension
-  of 24 hours can still go through. After that the halted rotation is not extended again.
+  the executor checks the rotation and its authority, opens the provider, and checks both
+  again right before the extend call. A halt that lands between the two checks stops the call
+  and the extend intent closes as skipped. The gap that remains is from the second check until
+  the provider applies the call: the provider is another system, so a halt that lands there
+  does not stop it, and one extension of 24 hours can still go through. After that the halted
+  rotation is not extended again. A halt, pause or delete recorded while an extend is
+  unsettled reports, besides the recorded expiry, the one that extend may set
+  (`credential_expires_possibly_until`).
 - The halt does not depend on the `account.contain` item. Items are independent owners that
   each read their own state (Concurrency and fencing), so the rotation halt may run before,
   after or without the containment. The owner refuses an incident that is not an account or

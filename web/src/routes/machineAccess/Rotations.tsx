@@ -11,6 +11,7 @@ import {
   owedSummaryText,
   owesDrop,
   owesDropSummary,
+  possiblyUntilNote,
   restoreHoldState,
   restoreHoldText,
   VERSIONS_CHANGED_CODE,
@@ -228,7 +229,7 @@ function RotationList({
           the server stopped {halted.length === 1 ? 'it' : 'them'} and starts no run until a person
           resumes {halted.length === 1 ? 'it' : 'them'} with Resume on {halted.length === 1 ? 'its row' : 'their rows'} or{' '}
           <code>hikyo rotation resume</code>. A
-          halted rotation does not extend the credential already delivered.
+          halted rotation is not extended again.
           {halted.map((rotation) => (
             <span key={`cause-${rotation.id}`}>
               {' '}
@@ -365,6 +366,7 @@ function RotationList({
                         </Fact>
                         <Fact label="Delivered credential expires">
                           {at(rotation.credential_expires_at, 'No run has published yet')}
+                          {possiblyUntilNote(rotation)}
                         </Fact>
                         <Fact label="Authority principal">
                           <span className="mono rotations__id">{rotation.authority_principal_id}</span>
@@ -500,7 +502,7 @@ function ceremonyKeys(catalogue: readonly CatalogueKey[], ids: readonly string[]
 function expiryNote(rotation: Rotation): string {
   return rotation.credential_expires_at === undefined || rotation.credential_expires_at === null
     ? 'No run has published a credential yet.'
-    : `The credential already delivered stays valid until ${rfc3339(rotation.credential_expires_at)}; this revokes nothing.`;
+    : `The credential already delivered stays valid until ${rfc3339(rotation.credential_expires_at)}${possiblyUntilNote(rotation)}; this revokes nothing.`;
 }
 
 /**
