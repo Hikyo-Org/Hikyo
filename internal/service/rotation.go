@@ -346,15 +346,22 @@ func (s *Rotation) RotateRootKey(ctx context.Context, actor Actor, phase RootKey
 	}
 }
 
+// ErrNoNewRootSource is what a RootKeySource returns from Next when no new root
+// source is configured: a precondition the operator can fix, not a server fault.
+var ErrNoNewRootSource = errors.New("service: no new root key source configured")
+
 func (s *Rotation) rootRotatePrepare(ctx context.Context, actor Actor) (RootKeyRotation, error) {
 	newRoot, err := s.RootKey.Next(ctx)
+	if errors.Is(err, ErrNoNewRootSource) {
+		return RootKeyRotation{}, conflictDetail("no new root source is configured; set HIKYO_NEW_ROOT_KEY_FILE, or enrol a new root source and select it with HIKYO_NEW_ROOT_SOURCE, before --prepare")
+	}
 	if err != nil {
 		return RootKeyRotation{}, fmt.Errorf("service: read new root key: %w", err)
 	}
 	defer crypto.Zero(newRoot)
 	wrapper, err := s.Keyring.PrepareRootKeyRotation(ctx, newRoot)
 	if errors.Is(err, crypto.ErrRootRotationBlocked) {
-		return RootKeyRotation{}, fmt.Errorf("%w: %s", domain.ErrConflict, err)
+		return RootKeyRotation{}, conflictDetail("a root rotation is already in flight; verify and finalize it first")
 	}
 	if err != nil {
 		return RootKeyRotation{}, err
@@ -376,7 +383,7 @@ func (s *Rotation) rootRotatePrepare(ctx context.Context, actor Actor) (RootKeyR
 			return r.Keys().RootKeyRotatePrepare(ctx, p, wrapper)
 		})
 	if errors.Is(err, store.ErrRotationSuperseded) || errors.Is(err, crypto.ErrRootRotationBlocked) {
-		return RootKeyRotation{}, fmt.Errorf("%w: %s", domain.ErrConflict, err)
+		return RootKeyRotation{}, conflictDetail("a root rotation is already in flight or was superseded; verify and finalize it first")
 	}
 	if err != nil {
 		return RootKeyRotation{}, err
@@ -404,10 +411,10 @@ func (s *Rotation) rootRotateVerify(ctx context.Context, actor Actor) (RootKeyRo
 	defer crypto.Zero(primary)
 	epoch, err := s.Keyring.VerifyRootKeyRotation(ctx, primary)
 	if errors.Is(err, crypto.ErrNotDualWrapped) {
-		return RootKeyRotation{}, fmt.Errorf("%w: %s", domain.ErrConflict, err)
+		return RootKeyRotation{}, conflictDetail("no root rotation is in flight; run --prepare before --verify")
 	}
 	if errors.Is(err, crypto.ErrRootKeyMismatch) {
-		return RootKeyRotation{}, fmt.Errorf("%w: the primary root source does not hold the new root yet; install it before verifying", domain.ErrConflict)
+		return RootKeyRotation{}, conflictDetail("the primary root source does not hold the new root yet; install it before verifying")
 	}
 	if err != nil {
 		return RootKeyRotation{}, err
@@ -432,9 +439,9 @@ func (s *Rotation) rootRotateFinalize(ctx context.Context, actor Actor) (RootKey
 	}
 	defer crypto.Zero(primary)
 	if _, err := s.Keyring.VerifyRootKeyRotation(ctx, primary); errors.Is(err, crypto.ErrNotDualWrapped) {
-		return RootKeyRotation{}, fmt.Errorf("%w: %s", domain.ErrConflict, err)
+		return RootKeyRotation{}, conflictDetail("no root rotation is in flight; run --prepare before finalizing")
 	} else if errors.Is(err, crypto.ErrRootKeyMismatch) {
-		return RootKeyRotation{}, fmt.Errorf("%w: the primary root source does not hold the new root; install it and verify before finalizing", domain.ErrConflict)
+		return RootKeyRotation{}, conflictDetail("the primary root source does not hold the new root; install it and verify before finalizing")
 	} else if err != nil {
 		return RootKeyRotation{}, err
 	}

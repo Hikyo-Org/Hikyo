@@ -285,7 +285,8 @@ func checkKeySpec(spec KeySpec) error {
 func checkClassifiedDeclaration(classification string, d schema.Declaration, p schema.PresenceRules) (*schema.Compiled, error) {
 	compiled, err := schema.CompileClassified(schema.Classification(classification), d)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s", domain.ErrInvalid, err)
+		// The refusal names only what the caller declared and the vocabulary.
+		return nil, invalidDetail("%s", err)
 	}
 	if err := checkPresenceRules(p); err != nil {
 		return nil, err
@@ -295,7 +296,7 @@ func checkClassifiedDeclaration(classification string, d schema.Declaration, p s
 
 func checkPresenceRules(p schema.PresenceRules) error {
 	if err := schema.CheckPresence(p.Required, p.Forbidden); err != nil {
-		return fmt.Errorf("%w: %s", domain.ErrInvalid, err)
+		return invalidDetail("%s", err)
 	}
 	return nil
 }

@@ -135,7 +135,7 @@ func (s *Dynamic) Configure(ctx context.Context, actor Actor, scope domain.Scope
 	}
 	kind, err := dynamic.ParseKind(req.Kind)
 	if err != nil {
-		return DynamicProviderView{}, fmt.Errorf("%w: %v", domain.ErrInvalid, err)
+		return DynamicProviderView{}, invalidDetail("unsupported provider kind %q; only postgres is supported", req.Kind)
 	}
 	tlsMode := req.TLSMode
 	tlsMode = cmp.Or(tlsMode, "verify-full")

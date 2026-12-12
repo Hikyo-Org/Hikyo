@@ -99,11 +99,11 @@ type (
 	acknowledgementsInput []string
 
 	changeInput struct {
-		OrgID         string               `json:"org_id" jsonschema:"required,the organisation immutable id"`
-		ProjectID     string               `json:"project_id" jsonschema:"required,the project immutable id"`
-		EnvironmentID string               `json:"environment_id" jsonschema:"required,the environment immutable id"`
-		KeyName       string               `json:"key_name" jsonschema:"required,the declared key name"`
-		Operation     changeOperationInput `json:"operation" jsonschema:"required,set proposes a value; unset proposes a clear"`
+		OrgID         string               `json:"org_id" jsonschema:"the organisation immutable id"`
+		ProjectID     string               `json:"project_id" jsonschema:"the project immutable id"`
+		EnvironmentID string               `json:"environment_id" jsonschema:"the environment immutable id"`
+		KeyName       string               `json:"key_name" jsonschema:"the declared key name"`
+		Operation     changeOperationInput `json:"operation" jsonschema:"set proposes a value; unset proposes a clear"`
 		Value         valueInput           `json:"value,omitzero" jsonschema:"the proposed plaintext for set; omitted for unset"`
 	}
 	stageInput struct {
@@ -329,6 +329,7 @@ func registerValidateChange(registry *Registry, services WriteServices) error {
 	if err != nil {
 		return err
 	}
+	spec.NonDestructive = true
 	return registerWrite(registry, spec, func(ctx context.Context, bearer Bearer, in changeInput) (validateOutput, error) {
 		verdict, err := runChange(ctx, bearer, services.Admission, in, authz.OpValueValidate,
 			func(ctx context.Context, actor service.Actor, scope domain.Scope) (service.ValidatedChange, error) {

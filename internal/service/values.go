@@ -1374,7 +1374,7 @@ func authorizeDestination(ctx context.Context, r store.Repos, az *authz.TxAuthor
 					return err
 				}
 				if covered {
-					return ErrApprovalRequired
+					return errApprovalRequiredFor(destScope.Env)
 				}
 			}
 			return nil
