@@ -409,7 +409,11 @@ func runAdapterCeremony(ctx context.Context, ios IO, client *Client, st *State, 
 	if len(environments) == 0 {
 		return failf(ExitRefused, "adapter reauthentication requires at least one target environment")
 	}
-	return runCLIAdapterReauth(ctx, client, st, session, operation, environments, ios.OpenURL)
+	open, err := browserOnlyOpener(ios, client.Entry.Name, operation)
+	if err != nil {
+		return err
+	}
+	return runCLIAdapterReauth(ctx, client, st, session, operation, environments, open)
 }
 
 func runAdapter(ctx context.Context, ios IO, args []string) error {

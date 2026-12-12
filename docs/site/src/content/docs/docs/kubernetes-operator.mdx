@@ -406,7 +406,9 @@ kubectl --namespace payments label secret hikyo-payments-credential \
 ```
 
 The bootstrap Secret must be in the same namespace as the `HikyoSecret`. Its
-data key is `hikyo-token` and both designation labels are required.
+data key is `hikyo-token` and both designation labels are required. Trailing
+whitespace and newlines in the token (as `hikyo sa credential mint --output-file`
+writes) are ignored.
 
 The same three Hikyo-side steps are available in the browser: Machine access →
 *Create service account*, *Add environment grant*, and *Mint credential*
@@ -691,7 +693,7 @@ The operator uses this closed reason set:
 | `Ready=False` | `Blocked` | A refusal or failure is active. |
 | `Synced=True` | `Delivered` | Full delivery was written. |
 | `Synced=True` | `Current` | The conditional cursor was current; nothing was written. |
-| `Synced=False` | `FetchFailed` | Network, 5xx, 429, 401, TokenRequest, or federation failure; retain and retry. |
+| `Synced=False` | `FetchFailed` | Network, 5xx, 429, 401, TokenRequest, or federation failure; retain and retry. A rejected credential (401) and an untrusted server certificate say so in the condition message, with the remedy (mint a new credential; check `caBundle`). |
 | `Synced=False` | `NotMaterialized` | No published revision exists; retain or remain empty and retry. |
 | `Designation=False` | `SecretNotDesignated` | Bootstrap Secret lacks the required designation. |
 | `Designation=False` | `ServiceAccountNotDesignated` | ServiceAccount lacks the required designation. |

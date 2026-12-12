@@ -113,6 +113,23 @@ func chosenBrowserOpener(ios IO, st *State, instance string) (func(string) error
 	}, nil
 }
 
+// browserOnlyOpener is the opener for ceremonies that have no typed-code path
+// (adapter and instance-config approvals). It refuses at once on a host with no
+// graphical session and announces the wait; the handoff URL stays unprinted.
+func browserOnlyOpener(ios IO, instance, operation string) (func(string) error, error) {
+	if noGraphicalSession(cmp.Or(ios.HostOS, runtime.GOOS), ios.Env.Getenv) {
+		return nil, failf(ExitAuth, "approving %s on %s needs a browser, but this host has no graphical session (DISPLAY, WAYLAND_DISPLAY and BROWSER are all empty); run the command from a host with a browser or set BROWSER", operation, instance)
+	}
+	open := ios.OpenURL
+	if open == nil {
+		open = OpenBrowser
+	}
+	return func(target string) error {
+		_, _ = fmt.Fprintf(ios.Stderr, "Opening a browser to approve %s on %s; waiting (Ctrl-C to cancel).\n", operation, instance)
+		return open(target)
+	}, nil
+}
+
 // redeemCLIReauth completes a browser-approved handoff and replaces the local
 // bearer without returning it to any rendering or logging path.
 func redeemCLIReauth(ctx context.Context, client *Client, state *State, artifact SessionArtifact, code string, verifier []byte) error {

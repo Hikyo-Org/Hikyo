@@ -1,8 +1,10 @@
 package operator
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"unicode"
 
 	authnv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -52,8 +54,11 @@ func (m clientsetMinter) Mint(ctx context.Context, namespace, serviceAccount, au
 // usable delivery credential — reported as SecretNotDesignated so the message
 // names the missing token rather than surfacing as an opaque fetch failure.
 func bootstrapToken(secret *corev1.Secret) (string, error) {
-	raw, ok := secret.Data[hikyov1.BootstrapTokenKey]
-	if !ok || len(raw) == 0 {
+	// `hikyo sa credential mint --output-file` ends the file with a newline, which
+	// would make an invalid Authorization header; trailing whitespace is not part
+	// of the token.
+	raw := bytes.TrimRightFunc(secret.Data[hikyov1.BootstrapTokenKey], unicode.IsSpace)
+	if len(raw) == 0 {
 		return "", fmt.Errorf("bootstrap secret %s/%s has no %q data key", secret.Namespace, secret.Name, hikyov1.BootstrapTokenKey)
 	}
 	return string(raw), nil

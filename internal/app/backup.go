@@ -765,6 +765,7 @@ func runRestoreDrill(ctx context.Context, cfg *config.Config, log *slog.Logger, 
 
 	manifest, drillErr := runDrillSteps(ctx, cfg, scratch, *from, unlock, rootKey, domain.PrincipalID(*principal), scope, &report)
 	report.Engine = manifest.Engine
+	report.BackupCreatedAt = manifest.CreatedAt
 	report.SchemaVersion = manifest.SchemaVersion
 	report.Elapsed = time.Since(start)
 	// Every functional step passed but the recovery blew the RTO budget: name
@@ -807,7 +808,7 @@ func runRestoreDrill(ctx context.Context, cfg *config.Config, log *slog.Logger, 
 		}
 	}
 
-	if err := printDrillReport(stderr, *format, report); err != nil {
+	if err := printDrillReport(drillReportOut(*format, stderr), *format, report); err != nil {
 		return err
 	}
 	if drillErr != nil {
@@ -958,6 +959,18 @@ func fileDigest(path string) (string, error) {
 	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// drillStdout receives the drill's JSON report; tests replace it.
+var drillStdout io.Writer = os.Stdout
+
+// drillReportOut routes the report: JSON is the command's result and goes to
+// stdout; the human summary stays on stderr with the other diagnostics.
+func drillReportOut(format string, stderr io.Writer) io.Writer {
+	if format == "json" {
+		return drillStdout
+	}
+	return stderr
+}
+
 func printDrillReport(w io.Writer, format string, r service.DrillReport) error {
 	if format == "json" {
 		return writeDrillJSON(w, r)
@@ -986,19 +999,20 @@ func rtoVerdict(r service.DrillReport) string {
 
 func writeDrillJSON(w io.Writer, r service.DrillReport) error {
 	return jsonwire.Encode(w, map[string]any{
-		"archive":         r.Archive,
-		"archive_digest":  r.ArchiveDigest,
-		"engine":          string(r.Engine),
-		"schema_version":  r.SchemaVersion,
-		"binary_version":  r.BinaryVersion,
-		"elapsed_ms":      r.Elapsed.Milliseconds(),
-		"rto_target_ms":   r.RTOTarget.Milliseconds(),
-		"rto_met":         r.Elapsed <= r.RTOTarget,
-		"values_readable": r.ValuesReadable,
-		"principal":       r.Principal,
-		"credential":      r.Minted,
-		"ok":              r.OK(),
-		"failed_step":     r.FailedStep,
+		"archive":           r.Archive,
+		"archive_digest":    r.ArchiveDigest,
+		"backup_created_at": r.BackupCreatedAt,
+		"engine":            string(r.Engine),
+		"schema_version":    r.SchemaVersion,
+		"binary_version":    r.BinaryVersion,
+		"elapsed_ms":        r.Elapsed.Milliseconds(),
+		"rto_target_ms":     r.RTOTarget.Milliseconds(),
+		"rto_met":           r.OK(),
+		"values_readable":   r.ValuesReadable,
+		"principal":         r.Principal,
+		"credential":        r.Minted,
+		"ok":                r.OK(),
+		"failed_step":       r.FailedStep,
 	})
 }
 

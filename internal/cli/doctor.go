@@ -29,9 +29,11 @@ type doctorResult struct {
 func runDoctor(ctx context.Context, ios IO, args []string) error {
 	var format string
 	var evidence bool
+	var doctorFlags *flag.FlagSet
 	st, flags, err := parseCommon("doctor", ios, args, func(fs *flag.FlagSet) {
+		doctorFlags = fs
 		fs.StringVar(&format, "o", "table", "output format: table or json")
-		fs.BoolVar(&evidence, "evidence", false, "include collection metadata and unassessed controls; requires -o json")
+		fs.BoolVar(&evidence, "evidence", false, "include collection metadata and unassessed controls; implies -o json")
 	})
 	if err != nil {
 		return err
@@ -39,12 +41,17 @@ func runDoctor(ctx context.Context, ios IO, args []string) error {
 	if err := flags.checkNoPositionals("doctor"); err != nil {
 		return err
 	}
+	explicitFormat := false
+	doctorFlags.Visit(func(fl *flag.Flag) { explicitFormat = explicitFormat || fl.Name == "o" })
+	if evidence && !explicitFormat {
+		format = "json"
+	}
 	f, err := ParseFormat(format)
 	if err != nil {
 		return err
 	}
 	if evidence && f != FormatJSON {
-		return failf(ExitUsage, "doctor --evidence requires -o json")
+		return failf(ExitUsage, "doctor --evidence cannot be combined with -o %s; it emits JSON", format)
 	}
 	client, _, err := authenticatedClient(st, ios, flags)
 	if err != nil {
@@ -306,6 +313,8 @@ func formatBytesGiB(bytes int) string {
 // how a cron-driven check notices), and the quarterly restore drill as a
 // warning when stale or never run. The server owns both verdicts; doctor
 // renders them.
+const backupDocsURL = "https://hikyo.app/docs/backup-and-restore/"
+
 func doctorBackupFindings(b apigen.BackupHealth, now time.Time) []doctorFinding {
 	age := func(at *time.Time) (string, time.Duration) {
 		if at == nil {
@@ -323,7 +332,7 @@ func doctorBackupFindings(b apigen.BackupHealth, now time.Time) []doctorFinding 
 	switch {
 	case !b.Scheduled:
 		rpo.Severity = "warn"
-		rpo.Message = "no export schedule: set HIKYO_BACKUP_RECIPIENTS and HIKYO_BACKUP_DIR"
+		rpo.Message = "no export schedule: set HIKYO_BACKUP_RECIPIENTS and HIKYO_BACKUP_INTERVAL in instance configuration and HIKYO_BACKUP_DIR in HIKYO_NODE_OVERRIDES (" + backupDocsURL + ")"
 	case b.RpoExceeded && b.LastSuccessAt == nil:
 		rpo.Severity = "error"
 		rpo.Message = fmt.Sprintf("no successful export has ever been recorded (RPO %s)", time.Duration(b.RpoSeconds)*time.Second)
@@ -368,6 +377,7 @@ func doctorBackupFindings(b apigen.BackupHealth, now time.Time) []doctorFinding 
 		if b.LastPruneAttemptAt == nil {
 			retention.Message = "no managed backup retention schedule is configured; retention has not been checked"
 		}
+		retention.Message += "; to schedule it set HIKYO_BACKUP_RECIPIENTS and HIKYO_BACKUP_INTERVAL in instance configuration and HIKYO_BACKUP_DIR in HIKYO_NODE_OVERRIDES (" + backupDocsURL + ")"
 	}
 	return []doctorFinding{rpo, drill, retention}
 }

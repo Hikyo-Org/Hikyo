@@ -477,16 +477,19 @@ func (s *Backup) LastPruneSuccess(ctx context.Context) (time.Time, bool, error) 
 // of the archive, the versions involved, the clock, and the step verdicts.
 // It carries no secret material by construction: there is no field for one.
 type DrillReport struct {
-	Archive        string
-	ArchiveDigest  string
-	Engine         store.Engine
-	SchemaVersion  int64
-	BinaryVersion  string
-	Elapsed        time.Duration
-	RTOTarget      time.Duration
-	ValuesReadable bool
-	Principal      string
-	Minted         bool
+	Archive       string
+	ArchiveDigest string
+	Engine        store.Engine
+	SchemaVersion int64
+	// BackupCreatedAt is when the archive was taken (its manifest); zero when
+	// the manifest was unreadable.
+	BackupCreatedAt time.Time
+	BinaryVersion   string
+	Elapsed         time.Duration
+	RTOTarget       time.Duration
+	ValuesReadable  bool
+	Principal       string
+	Minted          bool
 	// FailedStep names the first step that did not complete; empty when
 	// every step passed. A recorded failure is still a completed drill: the
 	// operator learns the recovery path is broken while it is still a drill.
