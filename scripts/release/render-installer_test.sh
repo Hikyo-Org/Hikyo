@@ -320,6 +320,16 @@ fi
 grep -F 'set HIKYO_RELEASE_APPROVED_SHA256' "$fixture_dir/install-error" >/dev/null
 [ ! -e "$install_dir/hikyo" ] || { printf 'refused release was installed\n' >&2; exit 1; }
 export HIKYO_RELEASE_APPROVED_SHA256="$approved"
+# Another installer, `hikyo update` or `hikyo upgrade` holds the same flock(2).
+mkdir -p "$fixture_dir/state/hikyo"
+exec 8>>"$fixture_dir/state/hikyo/release-trust-installed.lock"
+perl -e 'use Fcntl qw(:flock); open(my $lock, ">>&=", 8) or die "open: $!"; flock($lock, LOCK_EX) or die "lock: $!"'
+if run_installer; then
+	printf 'installer fixture failed: ran beside another installer\n' >&2; exit 1
+fi
+grep -F 'another Hikyo process is installing a release' "$fixture_dir/install-error" >/dev/null
+[ ! -e "$install_dir/hikyo" ] || { printf 'locked out release was installed\n' >&2; exit 1; }
+exec 8>&-
 run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: approved release refused\n' >&2; exit 1; }
 jq -nc --arg name "$archive" '{release_sequence:4,artifacts:[{name:$name,kind:"binary",sha256:"0"}]}' >"$fixture_dir/release-manifest.json"
 older=$(sha256_file "$fixture_dir/release-manifest.json")

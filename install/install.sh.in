@@ -153,6 +153,16 @@ download "$base_url/release-manifest.sigstore.json" "$bundle/release-manifest.si
 # remembered release is shared with `hikyo update`.
 installed_mark="$state_dir/release-trust-installed.json"
 if [ "$strict" = 1 ]; then
+	# One installer at a time from the check below until the executable is
+	# published. `hikyo update` and `hikyo upgrade` take the same flock(2) lock,
+	# which belongs to the open file and so lasts until this shell exits. macOS
+	# has no flock(1), hence perl first.
+	exec 9>>"$state_dir/release-trust-installed.lock"
+	if command -v perl >/dev/null 2>&1; then
+		perl -e 'use Fcntl qw(:flock); open(my $lock, ">>&=", 9) or exit 1; flock($lock, LOCK_EX | LOCK_NB) or exit 1'
+	else
+		flock -n 9
+	fi || fail 'strict release trust: another Hikyo process is installing a release, or neither flock nor perl is available'
 	manifest_sha=$(sha256_file "$bundle/release-manifest.json")
 	case ",$(printf '%s' "${HIKYO_RELEASE_APPROVED_SHA256:-}" | tr -d '[:space:]')," in
 		*",$manifest_sha,"*) ;;
@@ -261,9 +271,9 @@ mkdir -p "$install_dir"
 # Publish the way internal/selfupdate/replace_unix.go does: stage beside the
 # target, then rename. rename(2) is atomic on one filesystem, so a reader sees
 # the old executable or the new one, never a partial write. Two known gaps:
-# the Go updater also takes "$install_dir/hikyo.update.lock" via flock, which
-# POSIX sh cannot honour portably, so a concurrent hikyo self-update can race
-# this rename; and sync(1) has no single-directory form on macOS, so a plain
+# the Go updater also takes "$install_dir/hikyo.update.lock", which this script
+# does not, so under compat a concurrent hikyo self-update can race this rename
+# (strict trust holds the lock above); and sync(1) has no single-directory form on macOS, so a plain
 # sync flushes everything instead of just the directory entry.
 staged=$(mktemp "$install_dir/.hikyo-install.XXXXXX") || fail "cannot stage executable in $install_dir"
 cp "$scratch/hikyo" "$staged"

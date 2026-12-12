@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
@@ -40,6 +41,31 @@ func TestStrictReleaseTrustGatesPreparationAndReplacement(t *testing.T) {
 	}
 	unchanged()
 	installer.config.ReleaseTrust.ApprovedSHA256 = string(identity.ManifestSHA256)
+	// Another installer holding the lock stops both replacing paths.
+	policy, statePath, err := installer.releaseTrust()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := policy.LockInstall(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := status
+	older.CurrentVersion = "0.9.0" // Apply only installs a newer release.
+	for name, replace := range map[string]func() error{
+		"update": func() error { return installer.Apply(t.Context(), older) },
+		"prepared replacement": func() error {
+			return installer.ReplaceWithPrepared(t.Context(), prepared, func(string) error { return nil })
+		},
+	} {
+		if err := replace(); err == nil || !strings.Contains(err.Error(), "another Hikyo process is installing a release") {
+			t.Fatalf("%s ran beside another installer: %v", name, err)
+		}
+		unchanged()
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
 	newer := prepared
 	newer.Identity.Sequence++
 	if err := installer.recordInstall(newer.Identity); err != nil {

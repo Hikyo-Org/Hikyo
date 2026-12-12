@@ -377,6 +377,15 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	if err := requireAutomaticRouteDigest(route, expectedRoute); err != nil {
 		return err
 	}
+	unlockInstall, err := lockUpgradeInstall(trust)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if unlockErr := unlockInstall(); unlockErr != nil {
+			err = errors.Join(err, unlockErr)
+		}
+	}()
 	if len(route.Plan.Steps()) == 0 {
 		// Also gives a host upgraded before this command recorded releases its mark.
 		if err := recordUpgradeInstall(trust, target.Identity); err != nil {
@@ -567,24 +576,40 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 // that tests can point it elsewhere.
 var rootCLIStateDirectory = "/root/.local/state/hikyo"
 
+// lockUpgradeInstall excludes `hikyo update` and install.sh from the moment the
+// upgrade records its target until it has replaced the server executable.
+func lockUpgradeInstall(settings releasetrust.ReleaseTrustSettings) (func() error, error) {
+	policy, statePath, err := upgradeInstallTrust(settings)
+	if err != nil {
+		return nil, err
+	}
+	unlock, err := policy.LockInstall(statePath)
+	if err != nil {
+		return nil, fmt.Errorf("release trust: %w", err)
+	}
+	return unlock, nil
+}
+
 // recordUpgradeInstall gates replacing the server executable with target and
 // remembers it under strict release trust, like `hikyo update`.
 func recordUpgradeInstall(settings releasetrust.ReleaseTrustSettings, target releaseidentity.Identity) error {
-	if !settings.Strict() {
-		return nil
-	}
-	policy, err := releasetrust.LoadReleasePolicy(settings)
+	policy, statePath, err := upgradeInstallTrust(settings)
 	if err != nil {
-		return fmt.Errorf("release trust settings: %w", err)
-	}
-	if err := os.MkdirAll(rootCLIStateDirectory, 0o700); err != nil {
 		return err
 	}
 	mark := releasetrust.ReleaseMark{Sequence: target.Sequence, Manifest: target.ManifestSHA256}
-	if err := policy.RecordInstall(mark, filepath.Join(rootCLIStateDirectory, "release-trust.json")); err != nil {
+	if err := policy.RecordInstall(mark, statePath); err != nil {
 		return fmt.Errorf("release trust: %w", err)
 	}
 	return nil
+}
+
+func upgradeInstallTrust(settings releasetrust.ReleaseTrustSettings) (releasetrust.ReleasePolicy, string, error) {
+	policy, err := releasetrust.LoadReleasePolicy(settings)
+	if err != nil {
+		return policy, "", fmt.Errorf("release trust settings: %w", err)
+	}
+	return policy, filepath.Join(rootCLIStateDirectory, "release-trust.json"), nil
 }
 
 type nativeSourceHost interface {

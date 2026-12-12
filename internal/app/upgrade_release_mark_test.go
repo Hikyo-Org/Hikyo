@@ -29,6 +29,18 @@ func TestRecordUpgradeInstall(t *testing.T) {
 	}
 
 	strict := releasetrust.ReleaseTrustSettings{Mode: releasetrust.ReleaseTrustStrict}
+	unlock, err := lockUpgradeInstall(strict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lockUpgradeInstall(strict); err == nil {
+		t.Fatal("two installers held the lock")
+	}
+	defer func() {
+		if err := unlock(); err != nil {
+			t.Error(err)
+		}
+	}()
 	if err := recordUpgradeInstall(strict, release(7, "a")); err != nil {
 		t.Fatal(err)
 	}
