@@ -1,0 +1,74 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/Hikyo-Org/hikyo/api"
+	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/crypto"
+)
+
+// withAuthHint appends one next-step hint to a 401/403/404 refusal, derived
+// only from the artifact this client holds. The server's message stays first
+// and unchanged; the server's uniform answers are not touched.
+func (c *Client) withAuthHint(ctx context.Context, path string, status int, err error) error {
+	var ce *Error
+	if c.noHints || c.Bearer == "" || (status != http.StatusUnauthorized && status != http.StatusForbidden && status != http.StatusNotFound) || !errors.As(err, &ce) {
+		return err
+	}
+	hint := c.authHint(ctx, path, status)
+	if hint == "" {
+		return err
+	}
+	hinted := *ce
+	hinted.Err = fmt.Errorf("%w\nhint: %s", ce.Err, hint)
+	return &hinted
+}
+
+func (c *Client) authHint(ctx context.Context, path string, status int) string {
+	developer := crypto.ParseArtifact(c.Bearer, crypto.ArtifactDeveloperCredential) == nil
+	machine := c.machine || crypto.ParseArtifact(c.Bearer, crypto.ArtifactWorkload) == nil ||
+		crypto.ParseArtifact(c.Bearer, crypto.ArtifactAutomation) == nil
+	human := !machine && !developer && crypto.ParseArtifact(c.Bearer, crypto.ArtifactCLISession) == nil
+	switch {
+	case status == http.StatusUnauthorized && developer:
+		return "this developer credential was rejected; run `hikyo dev session revoke <id>`, then `hikyo dev session`"
+	case status == http.StatusUnauthorized && machine:
+		return "the machine credential was rejected (invalid, expired or revoked; the server does not say which); mint a new one with `hikyo sa credential mint`"
+	case !human:
+		return "" // unrecognised token shape: no claim about it
+	case status == http.StatusUnauthorized:
+		return "your session ended (signed out, expired, or ended by a change to your access); run `hikyo login <url>`"
+	}
+	// A human session on 403/404: the instance step-up may be withholding authority.
+	if hint := c.stepUpHint(ctx); hint != "" {
+		return hint
+	}
+	if status == http.StatusNotFound && (strings.Contains(path, "/audit") || strings.Contains(path, "offboarding")) {
+		return "not found can also mean you lack audit-read on this scope"
+	}
+	return ""
+}
+
+// stepUpHint asks whoami about this session. Any probe failure yields no hint,
+// never a replacement of the original error.
+func (c *Client) stepUpHint(ctx context.Context) string {
+	probe := *c
+	probe.noHints = true
+	var who apigen.WhoAmI
+	if err := probe.Do(ctx, http.MethodGet, api.PathPrefix+"/auth/whoami", nil, &who); err != nil {
+		return ""
+	}
+	if who.InstanceAuthorityWithheld == nil || *who.InstanceAuthorityWithheld != "instance-step-up" {
+		return ""
+	}
+	hint := "this session cannot use instance authority until you run `hikyo account factor step-up`"
+	if who.InstanceStepUpPasskey != nil && *who.InstanceStepUpPasskey {
+		hint += " (use a passkey)"
+	}
+	return hint
+}
