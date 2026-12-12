@@ -68,7 +68,7 @@ A retired word is a word that Hikyo's own copy no longer uses for that meaning. 
 | **Floor** | The oldest state a server or client still accepts; anything older is refused as a rollback. | None |
 | **Org checkpoint** | The signed per-org record that commits to all of an org's security state and environment records. | "org head" |
 | **Environment record** | The per-environment entry an org checkpoint commits to: key version, key holders, slots, values and rotation due. | "state record" |
-| **Rotation due** | The environment state in which nothing new is encrypted under the old key until a key holder rotates it. It follows a key holder leaving, a leaked or lost key, an incident or a restore. | None |
+| **Rotation due** | The environment state in which nothing new is encrypted under the old key until a key holder rotates it. It follows a key holder leaving, a leaked or lost key, an incident, or a restore that lost changes to the environment. | None |
 | **Restore epoch** | A signed record that starts a new timeline after a restore, so older checkpoints are refused. | None |
 | **Genesis entry** | The first evidence-store entry for an org, written before its first change. | None |
 | **Evidence store** | The off-instance write-once store that holds audit copies, chain heads and floors. | "off-host store" |
@@ -104,10 +104,10 @@ A retired word is a word that Hikyo's own copy no longer uses for that meaning. 
 | **Key agent** | The local process that keeps a person's unlocked member keys during the unlock window. | None |
 | **Unlock window** | The time during which an unlocked member key is used without another prompt. | None |
 | **Unlock required** | The key required cause in which the member key is on this device but not unlocked. | "locked" for keys not unlocked on this device |
-| **Protection status** | The one status of an environment, shown the same way everywhere. | "protection state" |
-| **Key holders only** | The protection status of an environment that its key holders can open but the instance cannot. | None |
+| **Protection status** | The one status of an environment, shown the same way everywhere. When several apply, the strictest is shown. | "protection state" |
+| **Key holders only** | The protection status of an environment that its key holders can open but the instance cannot. An environment that had unattended access reaches it only after a key holder rotates its key. | None |
 | **Unattended** | The protection status of an environment that the instance can also open, with no person present. | None |
 | **Key holders needed** | The protection status of an environment that fewer than two key holders can open, so publishes to it are blocked. | None |
 | **Schema pending** | The state of an environment that still uses the old schema while a newer one waits for one of its key holders who is a person. | None |
-| **Pairing code** | The short code a new device shows so that an enrolled device can find it and approve it. | None |
+| **Device pairing code** | The short code a new device shows so that an enrolled device can find it and approve it. It is not the remote-instance pairing code. | None |
 | **Check code** | The code both devices show while a member key is copied, which the person compares before continuing. | "short authentication code" in Hikyo's own copy |
