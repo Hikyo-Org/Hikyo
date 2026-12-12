@@ -183,15 +183,6 @@ func (c *Config) SeedNodeValues() (map[string]string, error) {
 	return values, nil
 }
 
-// ApplyManagedNodeValues applies a complete node projection while retaining the
-// supplied owner's effective policy. It performs no filesystem or network I/O.
-func ApplyManagedNodeValues(base *Config, values map[string]string) (*Config, error) {
-	if base == nil {
-		return nil, errors.New("managed node configuration requires explicit bootstrap context")
-	}
-	return ApplyManagedOwnerAndNodeValues(base, base.ManagedOwnerValues(), values)
-}
-
 // ApplyManagedOwnerAndNodeValues validates one candidate's owner and local-node
 // settings together, so a simultaneous destination/policy or TLS/listener change
 // is judged against its own complete configuration rather than an older graph.
@@ -397,53 +388,36 @@ func parseManagedEgress(raw, kind string) (map[string][]netip.Prefix, error) {
 	return policy, nil
 }
 
-// validateManagedJSON uses the standard JSON tokenizer to reject duplicate
-// object names at every level. Unmarshal alone silently accepts duplicates.
+// validateManagedJSON rejects duplicate object names at every level, which
+// Unmarshal alone silently accepts, and bounds nesting.
 func validateManagedJSON(raw string) error {
 	if !utf8.ValidString(raw) || len(raw) == 0 || len(raw) > MaxManagedNodeValueBytes {
 		return errors.New("invalid managed JSON size")
 	}
-	decoder := jsontext.NewDecoder(strings.NewReader(raw), jsontext.AllowDuplicateNames(true))
-	var value func(int) error
-	value = func(depth int) error {
-		if depth > 16 {
-			return errors.New("managed JSON nesting limit")
-		}
+	const maxDepth = 16
+	decoder := jsontext.NewDecoder(strings.NewReader(raw))
+	for {
 		token, err := decoder.ReadToken()
+		if errors.Is(err, jsontext.ErrDuplicateName) {
+			return errors.New("duplicate managed JSON member")
+		}
 		if err != nil {
 			return err
 		}
+		// StackDepth counts the container a '{' or '[' has just opened.
+		limit := maxDepth
 		switch token.Kind() {
-		case '{':
-			seen := make(map[string]bool)
-			for decoder.PeekKind() != '}' {
-				token, err := decoder.ReadToken()
-				if err != nil {
-					return err
-				}
-				name := token.String()
-				if token.Kind() != '"' || seen[name] {
-					return errors.New("duplicate managed JSON member")
-				}
-				seen[name] = true
-				if err := value(depth + 1); err != nil {
-					return err
-				}
-			}
-		case '[':
-			for decoder.PeekKind() != ']' {
-				if err := value(depth + 1); err != nil {
-					return err
-				}
-			}
-		default:
-			return nil
+		case '{', '[':
+			limit++
+		case '}', ']':
+			limit = decoder.StackDepth()
 		}
-		_, err = decoder.ReadToken()
-		return err
-	}
-	if err := value(0); err != nil {
-		return err
+		if decoder.StackDepth() > limit {
+			return errors.New("managed JSON nesting limit")
+		}
+		if decoder.StackDepth() == 0 {
+			break
+		}
 	}
 	if _, err := decoder.ReadToken(); !errors.Is(err, io.EOF) {
 		return errors.New("trailing managed JSON input")

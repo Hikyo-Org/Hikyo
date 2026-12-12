@@ -123,10 +123,7 @@ func rotationBackoff(attempt int64) time.Duration {
 	for i := int64(1); i < attempt && delay < rotationRetryWindow; i++ {
 		delay *= 2
 	}
-	if delay > rotationRetryWindow {
-		delay = rotationRetryWindow
-	}
-	return delay
+	return min(delay, rotationRetryWindow)
 }
 
 // rotationRetry decides what follows the attempt-th failed attempt (counting the

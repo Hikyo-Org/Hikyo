@@ -14,6 +14,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
+	"github.com/Hikyo-Org/hikyo/internal/upgradeassembly"
 	"github.com/Masterminds/semver/v3"
 	"github.com/gofrs/flock"
 )
@@ -109,7 +110,7 @@ func (i *Installer) prepareStableRelease(ctx context.Context, status updatecheck
 		}
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return PreparedNightly{}, statErr
-	} else if err := publishNightlyDirectory(stage, destination); err != nil {
+	} else if err := upgradeassembly.PublishDirectory(stage, destination); err != nil {
 		return PreparedNightly{}, err
 	}
 	if err := filedurability.SyncDirectory(i.config.StateDir); err != nil {

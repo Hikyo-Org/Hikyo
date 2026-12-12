@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"embed"
 	"errors"
@@ -338,9 +339,7 @@ func (s *Auth) VerifySignup(ctx context.Context, in SignupVerification) error {
 		if e != nil {
 			return e
 		}
-		if cause == "" {
-			cause = c
-		}
+		cause = cmp.Or(cause, c)
 		if cause == "" && p.ID != live.PolicyID {
 			cause = "closed"
 		}

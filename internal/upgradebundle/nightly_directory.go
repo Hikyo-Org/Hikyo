@@ -59,15 +59,6 @@ func (r *documentReader) flatNightly(snapshot releasetrust.Snapshot, platform st
 	return release, documents, err
 }
 
-// CopyNightlyRelease writes beneath a private assembler staging directory.
-// Payloads on the same filesystem share storage with the download cache. They
-// must be treated as immutable; removing either directory keeps the other valid.
-// Each payload is rehashed through the verified envelope. The caller
-// authenticates the complete staged bundle before atomic public publication.
-func CopyNightlyRelease(ctx context.Context, directory, releasesDirectory string, snapshot releasetrust.Snapshot) (releasetrust.VerifiedRelease, error) {
-	return CopyNightlyPlatformRelease(ctx, directory, releasesDirectory, snapshot, "")
-}
-
 // CopyNightlyPlatformRelease retains only the verified platform selection.
 func CopyNightlyPlatformRelease(ctx context.Context, directory, releasesDirectory string, snapshot releasetrust.Snapshot, platform string) (releasetrust.VerifiedRelease, error) {
 	root, err := os.OpenRoot(directory)

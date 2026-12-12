@@ -172,13 +172,6 @@ func SignCommand(ctx context.Context, signer crypto.Signer, command Command) (Si
 	return SignedCommand{Command: command, Signature: sig}, nil
 }
 
-// VerifySignedCommand authenticates a persisted command against enrollment.
-// TTL is enforced at first acceptance; fresh submits need fresh source proofs.
-// It holds only an Ed25519 key, so it accepts only the compatibility profile.
-func VerifySignedCommand(signed SignedCommand, e Enrollment, public ed25519.PublicKey) bool {
-	return verifyCommand(signed, e, PublicKeys{Ed25519: public})
-}
-
 // VerifySignedCommandKeys authenticates a persisted command under the
 // enrollment's trust state, compatibility or strict.
 func VerifySignedCommandKeys(signed SignedCommand, e Enrollment, keys PublicKeys) bool {

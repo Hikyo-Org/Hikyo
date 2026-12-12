@@ -39,7 +39,7 @@ func EncodeNameID(id NameID) ([]byte, error) {
 
 	capHint := len(id.Value) + 20
 	encoded := make([]byte, 0, capHint)
-	encoded = appendPresentField(encoded, id.Value)
+	encoded = appendField(encoded, true, id.Value)
 	encoded = appendOptionalField(encoded, id.Format)
 	encoded = appendOptionalField(encoded, id.NameQualifier)
 	encoded = appendOptionalField(encoded, id.SPNameQualifier)
@@ -51,10 +51,6 @@ func appendOptionalField(dst []byte, value *string) []byte {
 		return appendField(dst, false, nil)
 	}
 	return appendField(dst, true, []byte(*value))
-}
-
-func appendPresentField(dst, value []byte) []byte {
-	return appendField(dst, true, value)
 }
 
 func appendField(dst []byte, present bool, value []byte) []byte {

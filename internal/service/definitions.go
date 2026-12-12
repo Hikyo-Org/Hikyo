@@ -275,18 +275,24 @@ func (s *Definitions) GetSettings(ctx context.Context, actor Actor, scope domain
 			return err
 		}
 		out.CanDeclareKeys, out.CanEditDefinitions = &canDeclare, &canEdit
-		last, err := r.Definitions().LatestAppliedPlan(ctx, p)
-		if errors.Is(err, store.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		out.LastApply = lastApplyOf(last)
-		out.LastApply.AppliedByName, err = newPrincipalNames().label(ctx, az, domain.PrincipalID(last.AppliedBy))
-		return err
+		return fillLastApply(ctx, r.Definitions(), az, p, &out)
 	})
 	return out, err
+}
+
+// fillLastApply sets out.LastApply from the newest applied plan, leaving it nil
+// when the project has none.
+func fillLastApply(ctx context.Context, definitions store.DefinitionsReader, az *authz.TxAuthorizer, p authz.Proof, out *DefinitionsSettings) error {
+	last, err := definitions.LatestAppliedPlan(ctx, p)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	out.LastApply = lastApplyOf(last)
+	out.LastApply.AppliedByName, err = newPrincipalNames().label(ctx, az, domain.PrincipalID(last.AppliedBy))
+	return err
 }
 
 // SetSettings writes the project's definitions source. It rides
@@ -323,16 +329,7 @@ func (s *Definitions) SetSettings(ctx context.Context, actor Actor, scope domain
 			}
 		}
 		out.Source = source
-		last, err := r.Definitions().LatestAppliedPlan(ctx, p)
-		if errors.Is(err, store.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		out.LastApply = lastApplyOf(last)
-		out.LastApply.AppliedByName, err = newPrincipalNames().label(ctx, az, domain.PrincipalID(last.AppliedBy))
-		return err
+		return fillLastApply(ctx, r.Definitions(), az, p, &out)
 	})
 	return out, err
 }

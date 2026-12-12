@@ -229,7 +229,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 			if err != nil {
 				return err
 			}
-			installer, err := newSecurityImageInstaller(filepath.Join(c.StateDirectory, "downloads"), pinned, trust)
+			installer, err := newSecurityImageInstaller(downloadCache(c.StateDirectory), pinned, trust)
 			if err != nil {
 				return err
 			}
@@ -269,7 +269,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 			return err
 		}
 	}
-	cache := filepath.Join(c.StateDirectory, "downloads")
+	cache := downloadCache(c.StateDirectory)
 	installer, err := newSecurityImageInstaller(cache, pinned, releasetrust.ReleaseTrustSettings(cfg.ReleaseTrust))
 	if err != nil {
 		return err

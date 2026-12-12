@@ -285,7 +285,7 @@ func nightlyProcessInputs(t *testing.T) (string, releasetrust.PinnedTrust, []str
 		}
 		putNightly(t, filepath.Join(directory, "release-manifest.json"), material.Manifest)
 		putNightly(t, filepath.Join(directory, "release-manifest.sigstore.json"), material.Bundle)
-		release, err := upgradebundle.CopyNightlyRelease(t.Context(), directory, filepath.Join(work, "bundle", "releases"), snapshot)
+		release, err := upgradebundle.CopyNightlyPlatformRelease(t.Context(), directory, filepath.Join(work, "bundle", "releases"), snapshot, "")
 		if err != nil {
 			t.Fatal(err)
 		}

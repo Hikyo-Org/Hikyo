@@ -1232,7 +1232,7 @@ func TestComposeApplyStateDetectsCommittedGenerationWithoutPendingMarker(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !stampsNeedApply(current, applied) {
+	if maps.Equal(current, applied) {
 		t.Fatal("missing last-applied record must force apply after a post-commit crash")
 	}
 	if err := writeAppliedStamps(stateDir, current); err != nil {
@@ -1242,11 +1242,11 @@ func TestComposeApplyStateDetectsCommittedGenerationWithoutPendingMarker(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stampsNeedApply(current, applied) {
+	if !maps.Equal(current, applied) {
 		t.Fatal("matching last-applied record should not force a redundant apply")
 	}
 	current["api"] = "v1-22222222222222222222222222222222"
-	if !stampsNeedApply(current, applied) {
+	if maps.Equal(current, applied) {
 		t.Fatal("changed active stamps must force apply without relying on apply-pending")
 	}
 }
@@ -1277,7 +1277,7 @@ func TestComposeApplyPendingWriteFailureRemainsRetryVisible(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !stampsNeedApply(published.Stamps, applied) {
+	if maps.Equal(published.Stamps, applied) {
 		t.Fatal("missing last-applied record must force retry after marker-write recovery")
 	}
 }

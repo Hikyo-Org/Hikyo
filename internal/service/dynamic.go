@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -137,9 +138,7 @@ func (s *Dynamic) Configure(ctx context.Context, actor Actor, scope domain.Scope
 		return DynamicProviderView{}, fmt.Errorf("%w: %v", domain.ErrInvalid, err)
 	}
 	tlsMode := req.TLSMode
-	if tlsMode == "" {
-		tlsMode = "verify-full"
-	}
+	tlsMode = cmp.Or(tlsMode, "verify-full")
 	if tlsMode != "verify-full" {
 		return DynamicProviderView{}, fmt.Errorf("%w: only tls_mode verify-full is accepted", domain.ErrInvalid)
 	}

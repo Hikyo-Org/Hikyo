@@ -151,7 +151,7 @@ func NewClient(entry TrustEntry, bearer string) (*Client, error) {
 		} else {
 			transport.TLSClientConfig = clienttrust.TLSConfig(entry.Origin, entry.TLSMode, entry.SPKIPin, entry.TLSProfile)
 		}
-	} else if !isLoopbackOrigin(entry.Origin) {
+	} else if !clienttrust.IsLoopbackOrigin(entry.Origin) {
 		// http to anywhere but loopback would put the bearer on the wire in
 		// clear. There is no flag for this.
 		return nil, failf(ExitRefused,
@@ -186,8 +186,6 @@ func NewClient(entry TrustEntry, bearer string) (*Client, error) {
 		UserAgent: "hikyo-cli",
 	}, nil
 }
-
-func isLoopbackOrigin(origin string) bool { return clienttrust.IsLoopbackOrigin(origin) }
 
 // Do performs a request against the bound origin and decodes the result.
 //
@@ -236,7 +234,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		// A refusal raised by CheckRedirect or the pin check arrives wrapped
 		// in a url.Error; unwrap so its exit code survives.
 		var ce *Error
-		if ok := asCLIError(err, &ce); ok {
+		if errors.As(err, &ce) {
 			return ce
 		}
 		return failf(ExitUnavailable, "%s %s: %v", method, path, err)

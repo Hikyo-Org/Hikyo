@@ -84,8 +84,8 @@ func (c SecurityMaintenanceConfiguration) inCluster() bool {
 	return c.Kind == "kubernetes" && c.Deployment != nil && c.Deployment.Kubernetes != nil && c.Deployment.Kubernetes.Kubeconfig == ""
 }
 
-func (c SecurityMaintenanceConfiguration) downloadCache() string {
-	return filepath.Join(c.StateDirectory, "downloads")
+func downloadCache(stateDirectory string) string {
+	return filepath.Join(stateDirectory, "downloads")
 }
 
 func (c SecurityMaintenanceConfiguration) Validate() error {
@@ -189,7 +189,7 @@ func configuredSecurityEngine(c SecurityMaintenanceConfiguration, out io.Writer)
 		return nil, err
 	}
 	var driver securitymaintenance.Driver
-	cache := c.downloadCache()
+	cache := downloadCache(c.StateDirectory)
 	if c.Kind == "native" {
 		driver, err = newNativeSecurityDriver(c.NativeConfig, out)
 	} else {

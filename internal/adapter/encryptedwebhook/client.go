@@ -143,25 +143,13 @@ func newClient(cfg ClientConfig, resolver netpolicy.Resolver, dialer netpolicy.D
 	if minimum := minResponseBytes(protocol); cfg.MaxResponseBytes < minimum {
 		return nil, fmt.Errorf("encrypted-webhook: protocol %d needs max response bytes of at least %d", protocol, minimum)
 	}
-	publicDialer, err := netpolicy.NewPublicDialer(cfg.AllowedCIDRs, resolver, dialer)
+	httpClient, err := adapter.EgressHTTPClient("encrypted-webhook", cfg.AllowedCIDRs, resolver, dialer, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, cfg.Timeout, true)
 	if err != nil {
-		return nil, fmt.Errorf("encrypted-webhook: egress policy: %w", err)
-	}
-	transport := &http.Transport{
-		Proxy:             nil,
-		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
-		DialContext:       publicDialer.DialContext,
-		ForceAttemptHTTP2: true,
+		return nil, err
 	}
 	return &Client{
 		origin: origin, ackKey: cfg.AckKey, ackPQ: cfg.AckKeyMLDSA65, psk: cfg.PSK, protocol: protocol, maxBytes: cfg.MaxResponseBytes,
-		http: &http.Client{
-			Transport: transport,
-			Timeout:   cfg.Timeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return errors.New("encrypted-webhook: redirects are refused")
-			},
-		},
+		http: httpClient,
 	}, nil
 }
 

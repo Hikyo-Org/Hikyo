@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -154,7 +155,7 @@ func (e *Executor) ecsTasks(ctx context.Context, arns []string) ([]ecsTask, erro
 	if len(response.Failures) != 0 || len(response.Tasks) != len(arns) {
 		missing := len(response.Tasks)+len(response.Failures) == len(arns)
 		for _, failure := range response.Failures {
-			missing = missing && failure.Reason == "MISSING" && contains(arns, failure.ARN)
+			missing = missing && failure.Reason == "MISSING" && slices.Contains(arns, failure.ARN)
 		}
 		if missing {
 			return nil, errors.Join(ErrConflict, errECSTaskMissing)
@@ -163,7 +164,7 @@ func (e *Executor) ecsTasks(ctx context.Context, arns []string) ([]ecsTask, erro
 	}
 	seen := map[string]bool{}
 	for _, task := range response.Tasks {
-		if !e.c.ECS.taskARN(task.ARN) || task.Cluster != e.c.ECS.ClusterARN || seen[task.ARN] || !contains(arns, task.ARN) {
+		if !e.c.ECS.taskARN(task.ARN) || task.Cluster != e.c.ECS.ClusterARN || seen[task.ARN] || !slices.Contains(arns, task.ARN) {
 			return nil, ErrConflict
 		}
 		seen[task.ARN] = true
@@ -174,15 +175,6 @@ func (e *Executor) ecsTasks(ctx context.Context, arns []string) ([]ecsTask, erro
 // errECSTaskMissing marks requested tasks as absent from describe-tasks, which
 // is how ECS reports a task it no longer retains and also one it has not yet indexed.
 var errECSTaskMissing = errors.New("security deployment: ECS does not report the task")
-
-func contains(values []string, value string) bool {
-	for _, candidate := range values {
-		if candidate == value {
-			return true
-		}
-	}
-	return false
-}
 
 func (e *Executor) ecsServiceTasks(ctx context.Context) ([]ecsTask, error) {
 	var response struct {

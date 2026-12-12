@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	scanbench "github.com/Hikyo-Org/hikyo/internal/scanning/bench"
 )
 
@@ -129,7 +130,6 @@ type Evidence struct {
 }
 
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
-var digestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Validate checks measurements, provenance and declared bounds. There is no
 // passing path for an absent metric, a raw calibration run or stale operator
@@ -142,20 +142,20 @@ func (e *Evidence) Validate() error {
 		return errors.New("native floor limits or memory evidence differ")
 	}
 	p := e.Provenance
-	if !commitPattern.MatchString(p.SourceCommit) || !digestPattern.MatchString(p.SourceDiffSHA256) || p.RunURL == "" || p.Image == "" {
+	if !commitPattern.MatchString(p.SourceCommit) || releaseidentity.Digest(p.SourceDiffSHA256).Validate() != nil || p.RunURL == "" || p.Image == "" {
 		return errors.New("source/run provenance missing")
 	}
 	for _, name := range []string{"hikyo", "isolation.test", "floor.test", "bench-scan"} {
-		if !digestPattern.MatchString(p.BinarySHA256[name]) {
+		if releaseidentity.Digest(p.BinarySHA256[name]).Validate() != nil {
 			return fmt.Errorf("missing binary identity: %s", name)
 		}
 	}
 	o := e.Operator
-	if o.Schema != "hikyo.dev/operator-floor-evidence/v1" || !o.Passed || o.SourceCommit != p.SourceCommit || o.SourceDiffSHA256 != p.SourceDiffSHA256 || !digestPattern.MatchString(o.BinarySHA256) || o.BinarySHA256 != p.BinarySHA256["hikyo"] || o.Architecture != "arm64" || o.OuterCPU != 4 || o.OuterMemory != 4<<30 || o.CPU != 200 || o.MemoryLimit != 128<<20 || o.MemoryPeak <= 0 || o.RSSPeak <= 0 || o.RSSPeak >= 128<<20 || o.Swap != 0 {
+	if o.Schema != "hikyo.dev/operator-floor-evidence/v1" || !o.Passed || o.SourceCommit != p.SourceCommit || o.SourceDiffSHA256 != p.SourceDiffSHA256 || releaseidentity.Digest(o.BinarySHA256).Validate() != nil || o.BinarySHA256 != p.BinarySHA256["hikyo"] || o.Architecture != "arm64" || o.OuterCPU != 4 || o.OuterMemory != 4<<30 || o.CPU != 200 || o.MemoryLimit != 128<<20 || o.MemoryPeak <= 0 || o.RSSPeak <= 0 || o.RSSPeak >= 128<<20 || o.Swap != 0 {
 		return errors.New("same-source real operator floor evidence missing or failed")
 	}
 	op := o.RSSMeasurement.Process
-	if op.PID == 0 || op.StartTime == 0 || !digestPattern.MatchString(op.ContainerID) || op.BinarySHA256 != o.BinarySHA256 || op.RSS <= 0 || op.RSS > op.PeakRSS || op.PeakRSS != o.RSSPeak {
+	if op.PID == 0 || op.StartTime == 0 || releaseidentity.Digest(op.ContainerID).Validate() != nil || op.BinarySHA256 != o.BinarySHA256 || op.RSS <= 0 || op.RSS > op.PeakRSS || op.PeakRSS != o.RSSPeak {
 		return errors.New("operator process RSS identity or high-water measurement missing")
 	}
 	if e.BootMS <= 0 || e.IdleRSS <= 0 || e.IdleRSS >= 4<<30 || e.IdleSampleSeconds < 5 {

@@ -328,7 +328,7 @@ func (e *Executor) observeCompose(ctx context.Context) (Observation, error) {
 		return Observation{}, err
 	}
 	ids := strings.Fields(string(raw))
-	if len(ids) != 1 || len(ids[0]) != 64 || releaseidentity.Digest(ids[0]).Validate() != nil {
+	if len(ids) != 1 || releaseidentity.Digest(ids[0]).Validate() != nil {
 		return Observation{}, ErrNotReady
 	}
 	raw, err = e.run(ctx, e.c.Compose.Docker, []string{"inspect", "--type", "container", "--format", inspectContainer, ids[0]}, nil)

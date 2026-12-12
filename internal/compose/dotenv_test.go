@@ -75,10 +75,7 @@ func loadCorpus(t *testing.T) []corpusFile {
 func TestEncodeRawCorpus(t *testing.T) {
 	for _, cf := range loadCorpus(t) {
 		t.Run(cf.Name, func(t *testing.T) {
-			b, refusals, err := EncodeRaw(cf.Rows)
-			if err != nil {
-				t.Fatalf("EncodeRaw error: %v", err)
-			}
+			b, refusals := EncodeRaw(cf.Rows)
 			if len(cf.ExpectRefusals) > 0 {
 				if b != nil {
 					t.Errorf("refusal case wrote a file (%d bytes); want none", len(b))
@@ -118,9 +115,9 @@ func equalRefusals(a, b []Refusal) bool {
 }
 
 func TestEncodeRawEmptyInput(t *testing.T) {
-	b, refusals, err := EncodeRaw(nil)
-	if err != nil || refusals != nil || len(b) != 0 {
-		t.Fatalf("empty input: b=%q refusals=%v err=%v", b, refusals, err)
+	b, refusals := EncodeRaw(nil)
+	if refusals != nil || len(b) != 0 {
+		t.Fatalf("empty input: b=%q refusals=%v", b, refusals)
 	}
 }
 
@@ -132,10 +129,7 @@ func FuzzEncodeRawRoundTrip(f *testing.F) {
 	f.Add("BAD", "has\nnewline")
 	f.Add("1bad", "x")
 	f.Fuzz(func(t *testing.T, name, value string) {
-		b, refusals, err := EncodeRaw([]Row{{Name: name, Value: value}})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		b, refusals := EncodeRaw([]Row{{Name: name, Value: value}})
 		if len(refusals) > 0 {
 			if b != nil {
 				t.Fatalf("refused but wrote a file")

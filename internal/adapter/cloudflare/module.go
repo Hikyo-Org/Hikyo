@@ -330,7 +330,7 @@ func (m *Module) Sync(ctx context.Context, req adapter.SyncRequest, journal adap
 		}
 		err = m.write(ctx, req.Target.Destination, row)
 		if err != nil {
-			outcome, finalState := failureCompletion(state, err)
+			outcome, finalState := adapter.FailureCompletion(state, definite4xx(err), err)
 			completion := adapter.Completion{Outcome: outcome, State: finalState, ProviderStatus: providerStatus(err)}
 			if finalState == "" {
 				completion.ReleaseLedger = true
@@ -417,7 +417,7 @@ func (m *Module) prune(ctx context.Context, req adapter.SyncRequest, journal ada
 		}
 		err := m.remove(ctx, req.Target.Destination, row.EffectiveName)
 		if err != nil && !IsStatus(err, http.StatusNotFound) {
-			outcome, state := failureCompletion(row.State, err)
+			outcome, state := adapter.FailureCompletion(row.State, definite4xx(err), err)
 			completion := adapter.Completion{Outcome: outcome, State: state, ProviderStatus: providerStatus(err)}
 			if state == "" {
 				completion.ReleaseLedger = true
@@ -444,19 +444,6 @@ func (m *Module) prune(ctx context.Context, req adapter.SyncRequest, journal ada
 func definite4xx(err error) bool {
 	var response *ResponseError
 	return errors.As(err, &response) && response.Status >= 400 && response.Status < 500
-}
-
-// failureCompletion keeps ownership honest: a definite refusal or rate limit
-// did not land, so a fresh reservation is released; anything else (network
-// error, 5xx, ambiguous envelope) may have landed and stays dispatched.
-func failureCompletion(prior adapter.LedgerState, err error) (adapter.Outcome, adapter.LedgerState) {
-	if definite4xx(err) || errors.Is(err, adapter.ErrRateLimited) {
-		if prior == adapter.Reserved {
-			return adapter.OutcomeFailure, ""
-		}
-		return adapter.OutcomeFailure, prior
-	}
-	return adapter.OutcomeUnknown, adapter.Dispatched
 }
 
 // providerStatus returns 200 for success, 429 for adapter.ErrRateLimited,

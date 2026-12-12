@@ -30,7 +30,7 @@ func TestRevealingDiffIsRefusedBeforeAnyRequestWithoutASink(t *testing.T) {
 	err := runValues(context.Background(), ios,
 		[]string{"diff", "--left", "dev", "--right", "prod", "--reveal"})
 	var ce *Error
-	if !asCLIError(err, &ce) || ce.Code != ExitRefused {
+	if !errors.As(err, &ce) || ce.Code != ExitRefused {
 		t.Fatalf("err = %v, want an ExitRefused pre-request refusal", err)
 	}
 	if !strings.Contains(err.Error(), "nowhere to go") {
@@ -48,7 +48,7 @@ func TestReadValueUsesCommandTerminalSession(t *testing.T) {
 		t.Fatalf("err = %v, want preserved terminal construction error", err)
 	}
 	var cliErr *Error
-	if !asCLIError(err, &cliErr) || cliErr.Code != ExitRefused {
+	if !errors.As(err, &cliErr) || cliErr.Code != ExitRefused {
 		t.Fatalf("err = %v, want terminal refusal rather than usage", err)
 	}
 }

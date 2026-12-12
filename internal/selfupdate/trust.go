@@ -23,7 +23,6 @@ import (
 )
 
 var (
-	sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
@@ -236,7 +235,7 @@ func validateStableRelease(status updatecheck.Status, metadata trustMetadata, ma
 	seenArtifacts := map[string]bool{}
 	archiveMatches, candidateMatches := 0, 0
 	for _, artifact := range manifest.Artifacts {
-		if !releaseidentity.SafeName(artifact.Name) || artifact.Kind == "" || !sha256Pattern.MatchString(artifact.SHA256) || seenArtifacts[artifact.Name] {
+		if !releaseidentity.SafeName(artifact.Name) || artifact.Kind == "" || releaseidentity.Digest(artifact.SHA256).Validate() != nil || seenArtifacts[artifact.Name] {
 			return trustPrimary{}, errors.New("selfupdate: release manifest artifact list is invalid")
 		}
 		seenArtifacts[artifact.Name] = true

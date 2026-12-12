@@ -432,14 +432,6 @@ func (s *PKI) settleLeaf(ctx context.Context, actor Actor, op authz.Operation, s
 	return settled, issued, err
 }
 
-// authorizeTenant is the cheap pre-pass before key generation.
-func (s *PKI) authorizeTenant(ctx context.Context, actor Actor, op authz.Operation, scope domain.Scope) error {
-	return tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
-		_, _, err := authorize(ctx, az, actor, op, scope, s.now())
-		return err
-	})
-}
-
 func envScopeRequired(scope domain.Scope, what string) error {
 	if scope.Org == "" || scope.Project == "" || scope.Env == "" {
 		return fmt.Errorf("%w: %s requires an environment scope", domain.ErrInvalid, what)
@@ -488,7 +480,7 @@ func (s *PKI) IssueCertificate(ctx context.Context, actor Actor, scope domain.Sc
 				return CertificateIssueResult{}, pkiInvalid(err)
 			}
 		}
-		if err := s.authorizeTenant(ctx, actor, authz.OpCertificateIssue, scope); err != nil {
+		if err := preflightAuthorize(ctx, s.DB, actor, authz.OpCertificateIssue, scope, s.now); err != nil {
 			return CertificateIssueResult{}, err
 		}
 		if err := s.algorithmEnabled(algorithm); err != nil {

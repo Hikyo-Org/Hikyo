@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -301,9 +302,7 @@ func checkPresenceRules(p schema.PresenceRules) error {
 
 // normalPersonal reads an absent personal_required_in as `none`.
 func normalPersonal(p schema.Presence) schema.Presence {
-	if p.Mode == "" {
-		p.Mode = schema.PresenceNone
-	}
+	p.Mode = cmp.Or(p.Mode, schema.PresenceNone)
 	return p
 }
 
@@ -919,20 +918,7 @@ func (s *Keys) Rename(ctx context.Context, actor Actor, scope domain.Scope, id, 
 	}
 	var rateCharged bool
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
-		caller, p, err := authorizeKey(ctx, az, actor, authz.OpKeyRename, scope, keyTarget, time.Now().UTC())
-		if err != nil {
-			return err
-		}
-		if err := requireBoundKey(p, id); err != nil {
-			return err
-		}
-		if err := r.Projects().Lock(ctx, p); err != nil {
-			return err
-		}
-		if err := requireDBManagedDefinitions(ctx, r, p); err != nil {
-			return err
-		}
-		before, err := r.Catalogue().Get(ctx, p, id)
+		caller, p, before, err := lockedKeyForMutation(ctx, r, az, actor, authz.OpKeyRename, scope, keyTarget, id)
 		if err != nil {
 			return err
 		}
@@ -1043,7 +1029,7 @@ func (s *Keys) UpdateMetadata(ctx context.Context, actor Actor, scope domain.Sco
 		merged := store.KeyMetadata{
 			FolderPath:      pick(m.FolderPath, before.FolderPath),
 			Description:     pick(m.Description, before.Description),
-			Deprecated:      pickBool(m.Deprecated, before.Deprecated),
+			Deprecated:      pick(m.Deprecated, before.Deprecated),
 			DeprecationNote: pick(m.DeprecationNote, before.DeprecationNote),
 		}
 		if merged.FolderPath == before.FolderPath && merged.Description == before.Description &&
@@ -1121,16 +1107,31 @@ func refuseAdapterPinnedKey(ctx context.Context, catalogue store.CatalogueRepo, 
 	return fmt.Errorf("%w: key %s is pinned by %s; remove it from those targets, make this edit, then re-add it through the adapter widening ceremony", domain.ErrConflict, key.Name, strings.Join(parts, ", "))
 }
 
-// pick and pickBool are the PATCH merge: an absent member keeps the stored
-// value. They exist so the merge reads as one rule rather than four ifs.
-func pick(update *string, stored string) string {
-	if update == nil {
-		return stored
+// lockedKeyForMutation is the shared opening of every key mutation. The project
+// lock is taken before the definitions source is read.
+func lockedKeyForMutation(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, actor Actor, op authz.Operation,
+	scope domain.Scope, target authz.KeyTarget, id string,
+) (authz.Identity, authz.Proof, store.CatalogueKey, error) {
+	caller, p, err := authorizeKey(ctx, az, actor, op, scope, target, time.Now().UTC())
+	if err == nil {
+		err = requireBoundKey(p, id)
 	}
-	return *update
+	if err == nil {
+		err = r.Projects().Lock(ctx, p)
+	}
+	if err == nil {
+		err = requireDBManagedDefinitions(ctx, r, p)
+	}
+	if err != nil {
+		return caller, p, store.CatalogueKey{}, err
+	}
+	before, err := r.Catalogue().Get(ctx, p, id)
+	return caller, p, before, err
 }
 
-func pickBool(update *bool, stored bool) bool {
+// pick is the PATCH merge: an absent member keeps the stored
+// value. It exists so the merge reads as one rule rather than four ifs.
+func pick[T any](update *T, stored T) T {
 	if update == nil {
 		return stored
 	}
@@ -1189,20 +1190,7 @@ func (s *Keys) UpdateDeclaration(ctx context.Context, actor Actor, scope domain.
 	}
 	var rateCharged bool
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
-		caller, p, err := authorizeKey(ctx, az, actor, authz.OpKeyUpdateDeclaration, scope, keyTarget, time.Now().UTC())
-		if err != nil {
-			return err
-		}
-		if err := requireBoundKey(p, id); err != nil {
-			return err
-		}
-		if err := r.Projects().Lock(ctx, p); err != nil {
-			return err
-		}
-		if err := requireDBManagedDefinitions(ctx, r, p); err != nil {
-			return err
-		}
-		before, err := r.Catalogue().Get(ctx, p, id)
+		caller, p, before, err := lockedKeyForMutation(ctx, r, az, actor, authz.OpKeyUpdateDeclaration, scope, keyTarget, id)
 		if err != nil {
 			return err
 		}
@@ -1395,20 +1383,7 @@ func (s *Keys) Reclassify(ctx context.Context, actor Actor, scope domain.Scope, 
 	var rateCharged bool
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		findings = nil
-		caller, p, err := authorizeKey(ctx, az, actor, authz.OpKeyReclassify, scope, keyTarget, time.Now().UTC())
-		if err != nil {
-			return err
-		}
-		if err := requireBoundKey(p, id); err != nil {
-			return err
-		}
-		if err := r.Projects().Lock(ctx, p); err != nil {
-			return err
-		}
-		if err := requireDBManagedDefinitions(ctx, r, p); err != nil {
-			return err
-		}
-		before, err := r.Catalogue().Get(ctx, p, id)
+		caller, p, before, err := lockedKeyForMutation(ctx, r, az, actor, authz.OpKeyReclassify, scope, keyTarget, id)
 		if err != nil {
 			return err
 		}
@@ -1568,20 +1543,7 @@ func (s *Keys) SetGroup(ctx context.Context, actor Actor, scope domain.Scope, id
 	}
 	var rateCharged bool
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
-		caller, p, err := authorizeKey(ctx, az, actor, authz.OpKeySetGroup, scope, keyTarget, time.Now().UTC())
-		if err != nil {
-			return err
-		}
-		if err := requireBoundKey(p, id); err != nil {
-			return err
-		}
-		if err := r.Projects().Lock(ctx, p); err != nil {
-			return err
-		}
-		if err := requireDBManagedDefinitions(ctx, r, p); err != nil {
-			return err
-		}
-		before, err := r.Catalogue().Get(ctx, p, id)
+		caller, p, before, err := lockedKeyForMutation(ctx, r, az, actor, authz.OpKeySetGroup, scope, keyTarget, id)
 		if err != nil {
 			return err
 		}
@@ -1693,20 +1655,7 @@ func (s *Keys) Delete(ctx context.Context, actor Actor, scope domain.Scope, id s
 	}
 	var rateCharged bool
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
-		caller, p, err := authorizeKey(ctx, az, actor, authz.OpKeyDelete, scope, keyTarget, time.Now().UTC())
-		if err != nil {
-			return err
-		}
-		if err := requireBoundKey(p, id); err != nil {
-			return err
-		}
-		if err := r.Projects().Lock(ctx, p); err != nil {
-			return err
-		}
-		if err := requireDBManagedDefinitions(ctx, r, p); err != nil {
-			return err
-		}
-		before, err := r.Catalogue().Get(ctx, p, id)
+		caller, p, before, err := lockedKeyForMutation(ctx, r, az, actor, authz.OpKeyDelete, scope, keyTarget, id)
 		if err != nil {
 			return err
 		}
