@@ -69,3 +69,32 @@ func TestTightenAdvisoryMatchesWeb(t *testing.T) {
 		t.Fatalf("CLI advisory drifted from web TIGHTEN_ADVISORY:\n cli %q\n web %q", tightenAdvisory, web.String())
 	}
 }
+
+func TestDefinitionsApplyPrintsTightenAdvisoryOnStderrOnly(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tightened *[]string
+		stderr    string
+	}{
+		"tightened":    {&[]string{"API_TOKEN", "DB_PASSWORD"}, "Reclassified API_TOKEN, DB_PASSWORD as secret. " + tightenAdvisory + "\n"},
+		"nothing":      {&[]string{}, ""},
+		"older server": {nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := apigen.ApplyDefinitionsPlanResult{PlanId: "pln_1", Revision: 3, Published: []string{"production"}, Tightened: tc.tightened}
+			var stdout, stderr, plain bytes.Buffer
+			if err := renderDefinitionsApply(IO{Stdout: &stdout, Stderr: &stderr}, FormatTable, result); err != nil {
+				t.Fatal(err)
+			}
+			if stderr.String() != tc.stderr {
+				t.Fatalf("stderr = %q, want %q", stderr.String(), tc.stderr)
+			}
+			result.Tightened = nil
+			if err := Render(&plain, FormatTable, definitionsApplyTable(result)); err != nil {
+				t.Fatal(err)
+			}
+			if stdout.String() != plain.String() {
+				t.Fatalf("stdout changed:\n got %q\nwant %q", stdout.String(), plain.String())
+			}
+		})
+	}
+}

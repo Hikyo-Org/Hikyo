@@ -604,6 +604,10 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
+  - target: $['components']['schemas']['ApplyDefinitionsPlanResult']['properties']['tightened']
+    update:
+      x-omitempty: false
+      x-omitzero: true
   - target: $['components']['schemas']['DefinitionsLastApply']['properties']['applied_by_name','commit','ref','actor']
     update:
       x-omitempty: false

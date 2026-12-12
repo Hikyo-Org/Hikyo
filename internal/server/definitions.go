@@ -83,7 +83,7 @@ func (a *API) ApplyDefinitionsPlan(ctx context.Context, req apigen.ApplyDefiniti
 		return nil, err
 	}
 	return apigen.ApplyDefinitionsPlan200JSONResponse{
-		Revision: got.Revision, Published: got.Published, PlanId: got.PlanID,
+		Revision: got.Revision, Published: got.Published, PlanId: got.PlanID, Tightened: &got.Tightened,
 	}, nil
 }
 

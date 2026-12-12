@@ -1343,7 +1343,7 @@ func (s stubDefinitions) GetPlan(context.Context, service.Actor, domain.Scope, s
 }
 
 func (s stubDefinitions) Apply(context.Context, service.Actor, domain.Scope, string, service.ApplyOptions) (service.ApplyResult, error) {
-	return service.ApplyResult{Revision: 8, Published: []string{"production"}, PlanID: testDefinitionsPlanID}, s.err
+	return service.ApplyResult{Revision: 8, Published: []string{"production"}, PlanID: testDefinitionsPlanID, Tightened: []string{}}, s.err
 }
 
 func (s stubDefinitions) GetSettings(context.Context, service.Actor, domain.Scope) (service.DefinitionsSettings, error) {
