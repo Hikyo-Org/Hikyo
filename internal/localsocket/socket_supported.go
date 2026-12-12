@@ -40,6 +40,11 @@ func validatePath(path, volume string, worldWritableVolume bool) error {
 	if path == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return errors.New("local CLI socket path must be absolute and canonical")
 	}
+	// bind needs room for the terminating NUL inside sun_path (104 bytes on
+	// darwin, 108 on Linux), so a path of that length or more cannot be bound.
+	if limit := len(unix.RawSockaddrUnix{}.Path); len(path) >= limit {
+		return fmt.Errorf("local CLI socket path is %d bytes but the platform limit is %d (including the terminator); choose a shorter path such as /tmp/hikyo-<name>.sock", len(path), limit)
+	}
 	parent := filepath.Dir(path)
 	info, err := os.Lstat(parent)
 	if err != nil {

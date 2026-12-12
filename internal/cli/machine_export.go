@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -60,6 +61,9 @@ func machineExport(ctx context.Context, client *Client, stderr io.Writer, base s
 			return apigen.ExportedValues{}, failf(ExitRefused, "machine export cannot reveal all delivered secrets; check reveal grants and project machine-reveal settings")
 		}
 		out.Items = append(out.Items, apigen.ExportedValue{Name: key.Name, Classification: key.Classification, Value: key.Value, Revealed: key.Value != nil})
+	}
+	if !reveal {
+		fmt.Fprintln(stderr, "secret keys are not included without --reveal (needs a reveal grant and project machine-reveal)")
 	}
 	out.Count = len(out.Items)
 	out.Revision = fetched.Revision

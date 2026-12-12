@@ -187,9 +187,10 @@ func runAdminCreate(ctx context.Context, cfg *config.Config, log *slog.Logger, a
 		"created administrator %q (principal %s); authority delivered to the %s and expires %s\n",
 		result.Username, result.PrincipalID, dest, result.ExpiresAt.Format("2006-01-02 15:04 MST"))
 	fmt.Fprintf(stderr,
-		"next: on the administrator's own machine, run\n"+
-			"    hikyo login <instance-url> --local --as %s\n"+
-			"after establishing the credential with the authority above.\n", result.Username)
+		"next: on the administrator's own machine, establish the credential with the authority above, then sign in\n"+
+			"in the browser at %s or run `hikyo login %s --device`, which also works from outside this container.\n"+
+			"`hikyo login %s --local --as %s` needs the local CLI socket, which a container does not expose.\n",
+		cfg.ExternalOrigin, cfg.ExternalOrigin, cfg.ExternalOrigin, result.Username)
 	return nil
 }
 

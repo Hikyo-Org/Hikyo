@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/testutil/socketdir"
+	"golang.org/x/sys/unix"
 )
 
 func TestSameUserSocketRoundTripAndCustody(t *testing.T) {
@@ -58,7 +59,7 @@ func TestSameUserSocketRoundTripAndCustody(t *testing.T) {
 func TestSocketRefusesReplaceableAncestorsBeforeCreatingFiles(t *testing.T) {
 	for _, mode := range []os.FileMode{0o777, 0o770} {
 		t.Run(mode.String(), func(t *testing.T) {
-			ancestor := t.TempDir()
+			ancestor := socketdir.New(t)
 			if err := os.Chmod(ancestor, mode); err != nil {
 				t.Fatal(err)
 			}
@@ -80,7 +81,7 @@ func TestSocketRefusesReplaceableAncestorsBeforeCreatingFiles(t *testing.T) {
 }
 
 func TestSocketAllowsTrustedStickyAncestor(t *testing.T) {
-	ancestor := t.TempDir()
+	ancestor := socketdir.New(t)
 	if err := os.Chmod(ancestor, 0o777|os.ModeSticky); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,7 @@ func TestSocketAllowsTrustedStickyAncestor(t *testing.T) {
 // Kubelet leaves a volume root group-writable (fsGroup). Only the named volume
 // root is exempt, never another ancestor, and its owner is still checked.
 func TestVolumeRootIsTheOnlyExemptWritableAncestor(t *testing.T) {
-	base, err := filepath.EvalSymlinks(t.TempDir())
+	base, err := filepath.EvalSymlinks(socketdir.New(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +143,7 @@ func TestVolumeRootIsTheOnlyExemptWritableAncestor(t *testing.T) {
 // A world-writable volume root without the sticky bit lets another local user
 // rename the state directory, so it needs the explicit override; sticky does not.
 func TestWorldWritableVolumeRootNeedsTheOverride(t *testing.T) {
-	base, err := filepath.EvalSymlinks(t.TempDir())
+	base, err := filepath.EvalSymlinks(socketdir.New(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +170,7 @@ func TestWorldWritableVolumeRootNeedsTheOverride(t *testing.T) {
 }
 
 func TestSocketRefusesHiddenReplaceableSymlinkHop(t *testing.T) {
-	base := t.TempDir()
+	base := socketdir.New(t)
 	safe := filepath.Join(base, "safe")
 	shared := filepath.Join(base, "shared")
 	parent := filepath.Join(safe, "private")
@@ -334,5 +335,20 @@ func TestSocketRefusesWeakParentExistingPathAndWrongPeer(t *testing.T) {
 	server.Close()
 	if err := <-clientDone; err == nil || !strings.Contains(err.Error(), "does not match") {
 		t.Fatalf("wrong peer error = %v", err)
+	}
+}
+
+func TestValidatePathRefusesAPathBeyondTheSunPathLimit(t *testing.T) {
+	limit := len(unix.RawSockaddrUnix{}.Path)
+	long := "/" + strings.Repeat("a", limit)
+	err := ValidatePath(long)
+	if err == nil || !strings.Contains(err.Error(), "platform limit is") || !strings.Contains(err.Error(), "/tmp/hikyo-<name>.sock") {
+		t.Fatalf("path of %d bytes: %v", len(long), err)
+	}
+	// One byte under the limit passes the length check; it then fails on the
+	// missing parent, which proves the length gate is not what refused it.
+	short := "/" + strings.Repeat("a", limit-2)
+	if err := ValidatePath(short); err == nil || strings.Contains(err.Error(), "platform limit") {
+		t.Fatalf("path of %d bytes: %v", len(short), err)
 	}
 }

@@ -212,6 +212,41 @@ func TestLoginDeviceNotifyMatchesPrintedPrompt(t *testing.T) {
 	}
 }
 
+// originMismatchTransport issues a verification URL on another origin, as a
+// server reached by IP address does when it advertises its configured name.
+type originMismatchTransport struct {
+	deviceTransport
+	uri string
+}
+
+func (o *originMismatchTransport) PostForm(ctx context.Context, path string, v url.Values) (int, http.Header, []byte, error) {
+	status, header, body, err := o.deviceTransport.PostForm(ctx, path, v)
+	return status, header, []byte(strings.Replace(string(body), "https://hikyo.example/login/cli?device=1", o.uri, 1)), err
+}
+
+func TestLoginDeviceNamesTheServersSignInOriginOnMismatch(t *testing.T) {
+	for _, tc := range []struct {
+		uri, want string
+	}{
+		{"https://localhost:8443/login/cli?device=1", "the server's sign-in address is https://localhost:8443 but you used https://hikyo.example; log in with https://localhost:8443"},
+		{"https://hikyo.example/other?device=1", "server returned an invalid device authorization response"},
+		{"https://localhost:8443/login/cli?device=2", "server returned an invalid device authorization response"},
+	} {
+		var out strings.Builder
+		_, err := LoginDeviceNotify(t.Context(), &originMismatchTransport{deviceTransport{fakeTransport{t: t}}, tc.uri}, &out, "", nil)
+		if tc.want == "server returned an invalid device authorization response" {
+			// Only the origin mismatch is explained; a bad path or query stays generic.
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("%s: err %v, want generic refusal", tc.uri, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err %v, want %q", tc.uri, err, tc.want)
+		}
+	}
+}
+
 // throttledTransport answers the first token poll with a 429 and the second with
 // an approval; its ResponseError never returns a clienterr.RateLimitedError.
 type throttledTransport struct {

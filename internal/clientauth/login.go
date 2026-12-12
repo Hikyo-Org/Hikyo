@@ -224,7 +224,15 @@ func LoginDeviceNotify(ctx context.Context, tr Transport, prompt io.Writer, prov
 		return apigen.LoginResult{}, clienterr.Failf(clienterr.ExitInternal, "server returned an invalid device authorization response")
 	}
 	verificationQuery, queryErr := url.ParseQuery(verification.RawQuery)
-	if verification.Scheme+"://"+verification.Host != tr.Origin() || verification.User != nil || verification.Path != "/login/cli" || verification.RawPath != "" || verification.Fragment != "" || queryErr != nil || len(verificationQuery) != 1 || len(verificationQuery["device"]) != 1 || verificationQuery.Get("device") != "1" || started.DeviceCode == "" || len(started.DeviceCode) > 512 || !validInterval || interval < 5*time.Second || !validLifetime || lifetime > 15*time.Minute || !validDeviceUserCode(started.UserCode) || started.ExpiresAt.IsZero() {
+	origin := verification.Scheme + "://" + verification.Host
+	shapeValid := verification.User == nil && verification.Path == "/login/cli" && verification.RawPath == "" && verification.Fragment == "" && queryErr == nil && len(verificationQuery) == 1 && len(verificationQuery["device"]) == 1 && verificationQuery.Get("device") == "1" && started.DeviceCode != "" && len(started.DeviceCode) <= 512 && validInterval && interval >= 5*time.Second && validLifetime && lifetime <= 15*time.Minute && validDeviceUserCode(started.UserCode) && !started.ExpiresAt.IsZero()
+	// A sign-in address on another origin is the one malformed shape a user can
+	// fix, so name both origins; every other shape keeps the generic refusal.
+	if shapeValid && verification.Host != "" && origin != tr.Origin() {
+		return apigen.LoginResult{}, clienterr.Failf(clienterr.ExitInternal,
+			"the server's sign-in address is %s but you used %s; log in with %s", origin, tr.Origin(), origin)
+	}
+	if !shapeValid || origin != tr.Origin() {
 		return apigen.LoginResult{}, clienterr.Failf(clienterr.ExitInternal, "server returned an invalid device authorization response")
 	}
 	// RFC 8628 expires_in supplies the local monotonic budget. The server's
