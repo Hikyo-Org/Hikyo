@@ -239,7 +239,7 @@ func TestResolutionTightenedNamesConfigToSecretOnly(t *testing.T) {
 		update("LOG_LEVEL", "config", "config"),
 		update("DB_PASSWORD", "secret", "secret"),
 		update("PUBLIC_URL", "secret", "config"),
-		update("SIGNING_KEY", "config", "secret"),
+		{PrevName: "OLD_KEY", Desired: Key{Name: "SIGNING_KEY", Classification: "secret"}, PrevClassification: "config"},
 	}}
 	if got, want := res.Tightened(), []string{"API_TOKEN", "SIGNING_KEY"}; !slices.Equal(got, want) {
 		t.Fatalf("Tightened() = %v, want %v", got, want)
