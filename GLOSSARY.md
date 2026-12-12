@@ -107,7 +107,7 @@ A retired word is a word that Hikyo's own copy no longer uses for that meaning. 
 | **Protection status** | The one status of an environment, shown the same way everywhere. When several apply, the strictest is shown. It is not the protection state, which is an environment's protected setting. | None |
 | **Key holders only** | The protection status of an environment that its key holders can open but the instance cannot. An environment that had unattended access reaches it only after a key holder rotates its key. | None |
 | **Unattended** | The protection status of an environment that the instance can also open, with no person present. | None |
-| **Key holders needed** | The protection status of an environment that fewer than two key holders can open, so publishes to it are blocked. A recovery key counts; the instance key holder does not. | None |
+| **Key holders needed** | The protection status of an environment that has too few key holders, so publishes to it are blocked. | None |
 | **Schema pending** | The state of an environment that still uses the old schema while a newer one waits for one of its key holders who is a person. | None |
 | **Device pairing code** | The short code a new device shows so that an enrolled device can find it and approve it. It is not the remote-instance pairing code. | None |
 | **Check code** | The code both devices show while a member key is copied, which the person compares before continuing. | "short authentication code" in Hikyo's own copy |
