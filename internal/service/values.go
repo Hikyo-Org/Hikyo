@@ -1270,11 +1270,11 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 		// Resolve every named source key ONCE into a metadata-only plan under
 		// the source read. Destination authorization consumes that metadata
 		// before the same plan is handed to the opener below.
-		prep.plan, err = resolveCopySourcePlan(ctx, r, az, caller, sourceScope, req.KeyNames)
+		plan, err := resolveCopySourcePlan(ctx, r, az, caller, sourceScope, req.KeyNames)
 		if err != nil {
 			return copyPrepared{}, err
 		}
-		plan := prep.plan
+		prep.keyIDs, prep.secretKeyIDs, prep.hasConfig = plan.keyIDs, plan.secretKeyIDs, plan.hasConfig
 		// PREFLIGHT every destination (the copy formula and the protected-
 		// destination ceremony) BEFORE any source secret is opened. A
 		// destination refused here lands ahead of openSourceMaterial's ceremony
@@ -1283,6 +1283,10 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 		// phase 2 must not re-run it, so it records which destinations passed.
 		for _, destID := range req.DestinationEnvironmentIDs {
 			destScope := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(destID)}
+			// Phase 2 publishes each destination, so that is refused here too.
+			if _, err := az.Authorize(ctx, caller, authz.OpValuePublish, destScope); err != nil {
+				return copyPrepared{}, err
+			}
 			gate := ceremonyGate(ctx, s.Auth, az, caller, disclosureIntent(PurposePublish, destID))
 			if err := authorizeDestination(ctx, r, az, caller, destScope,
 				req.ConfirmProtected, plan.hasConfig, len(plan.secretKeyIDs) > 0, plan.keyIDs,
@@ -1298,24 +1302,14 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 		}
 		// Copy reads live cells, so template preflight uses the live declarations
 		// and config values too. A delivery snapshot can predate either one.
-		templateKey, err := copySourceTemplateKey(ctx, r, sealer, plan)
+		prep.templateKey, err = copySourceTemplateKey(ctx, r, sealer, plan)
 		if err != nil {
 			return copyPrepared{}, err
 		}
-		if templateKey != "" {
-			for _, destID := range req.DestinationEnvironmentIDs {
-				destScope := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(destID)}
-				p, err := az.Authorize(ctx, caller, authz.OpValueCopyDestinationConfig, destScope)
-				if err != nil {
-					return copyPrepared{}, err
-				}
-				declarations, err := environmentParameters(ctx, r.Environments(), p)
-				if err != nil {
-					return copyPrepared{}, err
-				}
-				if len(declarations) == 0 {
-					return copyPrepared{}, invalidDetail("key %q uses template syntax; declare destination environment parameters before copying", templateKey)
-				}
+		for _, destID := range req.DestinationEnvironmentIDs {
+			destScope := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(destID)}
+			if err := requireDestinationParameters(ctx, r, az, caller, destScope, prep.templateKey); err != nil {
+				return copyPrepared{}, err
 			}
 		}
 		// The SOURCE ceremony. A copy carries `reveal(source E)` in the locked
@@ -1336,6 +1330,28 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 					return checkMaterial(ctx, r, p, destID, material)
 				})
 			}); err != nil {
+				return copyPrepared{}, err
+			}
+		}
+		// Run every publish check on each destination's resulting state too, so
+		// a refusal that depends on the whole environment (a key group's
+		// all-or-none presence, the parameter contract and render caps, the
+		// storage high-water) refuses before any destination is written.
+		applies := make([]pendingApply, 0, len(prep.material.config)+len(prep.material.secret))
+		for _, m := range slices.Concat(prep.material.config, prep.material.secret) {
+			applies = append(applies, pendingApply{keyID: m.key.ID, set: true, value: m.plaintext})
+		}
+		for _, destID := range req.DestinationEnvironmentIDs {
+			destScope := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(destID)}
+			p, err := az.Authorize(ctx, caller, authz.OpValuePublish, destScope)
+			if err != nil {
+				return copyPrepared{}, err
+			}
+			groups, err := (&groupIndexPhase{}).snapshot(ctx, r.Catalogue(), p)
+			if err != nil {
+				return copyPrepared{}, err
+			}
+			if _, err := resolvePublish(ctx, r, p, sealer, destScope, applies, MaxProjectStorageBytes, groups, nil); err != nil {
 				return copyPrepared{}, err
 			}
 		}
@@ -1361,7 +1377,9 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 	}
 
 	// Phase 2. Each destination commits on its own; a failure leaves earlier
-	// destinations written, and repeating the request is safe.
+	// destinations written, and a repeat copies to every destination again.
+	// It refuses only on a change made since phase 1, a fault, or the storage
+	// high-water crossed by this copy's own earlier destinations.
 	var out CopyResult
 	findingCount := 0 // MaxRequestFindings stays a per-request bound across destinations.
 	for _, destID := range req.DestinationEnvironmentIDs {
@@ -1381,7 +1399,7 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 			if err != nil {
 				return copyDestinationResult{}, err
 			}
-			if !slices.Equal(plan.keyIDs, prep.plan.keyIDs) || !slices.Equal(plan.secretKeyIDs, prep.plan.secretKeyIDs) {
+			if !slices.Equal(plan.keyIDs, prep.keyIDs) || !slices.Equal(plan.secretKeyIDs, prep.secretKeyIDs) {
 				return copyDestinationResult{}, fmt.Errorf("%w: a copied key changed while the copy ran; repeat the request", domain.ErrConflict)
 			}
 			// Write under the keys as they are now, so the destination checks
@@ -1407,13 +1425,17 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 			// The ceremony is not run again: a destination that became protected
 			// after phase 1 cleared it unprotected is refused instead.
 			if err := authorizeDestination(ctx, r, az, caller, destScope,
-				req.ConfirmProtected, prep.plan.hasConfig, len(prep.plan.secretKeyIDs) > 0, prep.plan.keyIDs,
+				req.ConfirmProtected, prep.hasConfig, len(prep.secretKeyIDs) > 0, prep.keyIDs,
 				func([]string) error {
 					if cleared {
 						return nil
 					}
 					return ProtectedDestinationRefusal(destScope.Env)
 				}); err != nil {
+				return copyDestinationResult{}, err
+			}
+			// Without declared parameters a template would publish as a literal.
+			if err := requireDestinationParameters(ctx, r, az, caller, destScope, prep.templateKey); err != nil {
 				return copyDestinationResult{}, err
 			}
 			result.copied, result.findings, err = applyMaterial(ctx, r, az, caller, sealer, s.Keyring, s.Scan, destScope,
@@ -1440,9 +1462,14 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 }
 
 // copyPrepared is what Copy's first phase hands to its per-destination writes.
+// It holds no proof: each destination's transaction authorizes again.
 type copyPrepared struct {
-	plan     copySourcePlan
-	material materialSet
+	keyIDs       []string
+	secretKeyIDs []string
+	hasConfig    bool
+	material     materialSet
+	// templateKey names a copied config key that uses template syntax, "" when none does.
+	templateKey string
 	// protectedCleared names the protected destinations whose ceremony passed.
 	protectedCleared map[string]bool
 }
@@ -1453,6 +1480,28 @@ type copyDestinationResult struct {
 	findings     []Finding
 	findingCount int
 	published    PublishedEnvironment
+}
+
+// requireDestinationParameters refuses a copy carrying templateKey, a config
+// key that uses template syntax, into a destination that declares no
+// environment parameters. An empty templateKey passes.
+func requireDestinationParameters(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity,
+	destScope domain.Scope, templateKey string) error {
+	if templateKey == "" {
+		return nil
+	}
+	p, err := az.Authorize(ctx, caller, authz.OpValueCopyDestinationConfig, destScope)
+	if err != nil {
+		return err
+	}
+	declarations, err := environmentParameters(ctx, r.Environments(), p)
+	if err != nil {
+		return err
+	}
+	if len(declarations) == 0 {
+		return invalidDetail("key %q uses template syntax; declare destination environment parameters before copying", templateKey)
+	}
+	return nil
 }
 
 // authorizeDestination clears one copy destination up front: the destination

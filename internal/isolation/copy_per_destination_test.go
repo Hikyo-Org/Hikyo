@@ -215,3 +215,50 @@ func TestCopyFindingCapRefusesBeforeWriting(t *testing.T) {
 		}
 	})
 }
+
+// A refusal that depends on a destination's whole state refuses before any
+// destination is written too: copying one member of a key group into a
+// destination that holds neither leaves that group partly set there.
+func TestCopyRefusesAPartialKeyGroupBeforeWriting(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		identityFixtures(t, db)
+		seedDeliveryCatalogue(t, db)
+		actor := service.LocalPrincipal(identAdmin)
+		projectScope := domain.Scope{Org: orgA, Project: prjA1}
+		group, err := (&service.KeyGroups{DB: db}).Create(t.Context(), actor, projectScope, "copy-pair", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, name := range []string{"PAIR_X", "PAIR_Y"} {
+			execRaw(t, db, fmt.Sprintf(`INSERT INTO keys (id, org_id, project_id, name, folder_path, classification, description, deprecated, deprecation_note, declaration, required_mode, forbidden_mode, group_id, created_at)
+				VALUES ('key_pair_%d', 'org_a', 'prj_a1', '%s', '', 'config', '', FALSE, '', '{"rule":{"type":"string"}}', 'none', 'none', '%s', %s)`, i, name, group.ID, ts))
+		}
+		publishDeliveryValues(t, db, envA1, map[string]string{"PAIR_X": "x-source", "PAIR_Y": "y-source"})
+		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
+		both, err := envs.Create(t.Context(), actor, projectScope, "copy-pair-both", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		publishDeliveryValues(t, db, domain.EnvID(both.ID), map[string]string{"PAIR_X": "x-old", "PAIR_Y": "y-old"})
+		neither, err := envs.Create(t.Context(), actor, projectScope, "copy-pair-neither", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		revisions := fmt.Sprintf(`SELECT COUNT(*) FROM snapshots WHERE environment_id='%s'`, both.ID)
+		before := queryInt(t, db, revisions)
+
+		_, err = valueSvc(t, db).Copy(t.Context(), actor, projectScope, service.CopyRequest{
+			SourceEnvironmentID: string(envA1), KeyNames: []string{"PAIR_X"},
+			DestinationEnvironmentIDs: []string{both.ID, neither.ID},
+		})
+		if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "all-or-none") {
+			t.Fatalf("copy = %v, want the key group refusal", err)
+		}
+		if got := queryInt(t, db, revisions); got != before {
+			t.Fatalf("refused copy published %d new revisions in the first destination", got-before)
+		}
+		if got := queryInt(t, db, fmt.Sprintf(`SELECT COUNT(*) FROM value_entries WHERE environment_id='%s'`, neither.ID)); got != 0 {
+			t.Fatalf("refused copy wrote %d values into the second destination", got)
+		}
+	})
+}
