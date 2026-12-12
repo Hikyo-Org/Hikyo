@@ -270,7 +270,8 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		}
 	}
 	cache := downloadCache(c.StateDirectory)
-	installer, err := newSecurityImageInstaller(cache, pinned, releasetrust.ReleaseTrustSettings(cfg.ReleaseTrust))
+	trust := releasetrust.ReleaseTrustSettings(cfg.ReleaseTrust)
+	installer, err := newSecurityImageInstaller(cache, pinned, trust)
 	if err != nil {
 		return err
 	}
@@ -377,6 +378,10 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		return err
 	}
 	if len(route.Plan.Steps()) == 0 {
+		// Also gives a host upgraded before this command recorded releases its mark.
+		if err := recordUpgradeInstall(trust, target.Identity); err != nil {
+			return err
+		}
 		if err := errors.Join(installer.PruneNightlyCache(ctx, target.Identity), host.PruneCandidates()); err != nil {
 			return fmt.Errorf("Hikyo %s is already installed; temporary artifact cleanup failed: %w", target.Identity.Version, err)
 		}
@@ -448,6 +453,10 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		if err != nil {
 			return err
 		}
+		// Before the service stops and the binary is replaced, as `hikyo update` does.
+		if err := recordUpgradeInstall(trust, target.Identity); err != nil {
+			return err
+		}
 		journal = &automaticJournal{Format: hostJournalFormat, Phase: "preparing", Target: target.Identity, Source: upgradecompat.InstalledSource{Identity: route.Plan.Source(), Migrations: manifest, SchemaSHA256: route.Plan.SourceSchemaDigest()}, Instance: route.Instance, Route: route.Plan.Digest(), Runtime: hostupgrade.RuntimeEvidence{BundleDirectory: publicBundle, OperatorPublicKey: publicKey, TargetManifest: string(target.Identity.ManifestSHA256), LegacyWritersStopped: route.Plan.Source().Genesis == releaseidentity.LegacyGenesisV1}}
 		if err := saveOperationRoute(journalPath, route.Plan); err != nil {
 			return err
@@ -513,6 +522,9 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		if err := authorizeMutation(); err != nil {
 			return err
 		}
+		if err := recordUpgradeInstall(trust, target.Identity); err != nil {
+			return err
+		}
 		maintenanceStarted = true
 		if err := host.FenceAndStop(ctx); err != nil {
 			return err
@@ -546,6 +558,32 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		return fmt.Errorf("Hikyo %s is upgraded and ready; temporary artifact cleanup failed: %w", target.Identity.Version, err)
 	}
 	fmt.Fprintf(out, "Hikyo %s is upgraded and ready. Encrypted backup retained at %s.\n", target.Identity.Version, journal.Runtime.CiphertextPath)
+	return nil
+}
+
+// rootCLIStateDirectory is where `sudo hikyo update` remembers the installed
+// release and where the nightly bridge always looks for it. Fixed, so that the
+// HOME or HIKYO_STATE_DIR kept by sudo cannot move the mark. A variable only so
+// that tests can point it elsewhere.
+var rootCLIStateDirectory = "/root/.local/state/hikyo"
+
+// recordUpgradeInstall gates replacing the server executable with target and
+// remembers it under strict release trust, like `hikyo update`.
+func recordUpgradeInstall(settings releasetrust.ReleaseTrustSettings, target releaseidentity.Identity) error {
+	if !settings.Strict() {
+		return nil
+	}
+	policy, err := releasetrust.LoadReleasePolicy(settings)
+	if err != nil {
+		return fmt.Errorf("release trust settings: %w", err)
+	}
+	if err := os.MkdirAll(rootCLIStateDirectory, 0o700); err != nil {
+		return err
+	}
+	mark := releasetrust.ReleaseMark{Sequence: target.Sequence, Manifest: target.ManifestSHA256}
+	if err := policy.RecordInstall(mark, filepath.Join(rootCLIStateDirectory, "release-trust.json")); err != nil {
+		return fmt.Errorf("release trust: %w", err)
+	}
 	return nil
 }
 

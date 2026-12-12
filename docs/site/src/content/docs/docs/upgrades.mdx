@@ -567,10 +567,15 @@ directory (`HIKYO_STATE_DIR`, else `$XDG_STATE_HOME/hikyo`, else
 `~/.local/state/hikyo`) and, with a pinned root, also the PQ-verified sequence
 there. The bridge reads that directory and root's, and under a pinned root the PQ
 record in each. The bridge refuses a deployment configuration or environment file
-over 1 MiB. `sudo hikyo upgrade` writes no
-such file, so a native host that was never installed or updated through those two
-has none; the startup gate still refuses to start below the release the database
-runs.
+over 1 MiB. Under strict trust, `sudo hikyo
+upgrade` writes the same file to `/root/.local/state/hikyo`, whatever `HOME` or
+`HIKYO_STATE_DIR` sudo keeps, and also refuses a release below what that
+directory remembers. It records the target before it stops the service, so an
+upgrade that fails afterwards still leaves the higher release recorded. Under
+`compat` no path writes it. A host upgraded by an older release has no mark
+until `sudo hikyo upgrade` runs again under strict trust; remove old digests
+from `HIKYO_RELEASE_APPROVED_SHA256` until then. The startup gate still refuses
+to start below the release the database runs.
 
 Limits: startup checks that the running build belongs to the approved release
 manifest, but it does not hash the executable on disk again. Replacing an image or
