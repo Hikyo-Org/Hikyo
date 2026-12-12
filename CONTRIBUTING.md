@@ -240,6 +240,12 @@ trailer block next to `Signed-off-by`.
 You do not need to reproduce the full release gate locally; CI is the source of
 truth for that.
 
+User stories, the cross-surface journeys of one persona on PostgreSQL, live in
+`web/e2e/stories/`. Start `./scripts/ci/start-ci-postgres.sh`, then
+`pnpm --dir web run stories`; `pnpm --dir web run stories:check` verifies that the
+story catalogue and its specs agree. The [stories README](web/e2e/stories/README.md)
+covers the story format, known gaps and how to add a story.
+
 For browser flow tests, run `pnpm --dir web run e2e:install`, then
 `pnpm --dir web run e2e` from the repository root. Local development can leave
 `HIKYO_E2E_MAIL_BINARY` unset: the fixture builds its TLS SMTP helper from the

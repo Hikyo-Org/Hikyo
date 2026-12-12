@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+
+import { catalogProblems, expectedCriteria, listingProblems, loadCatalog, parseStory } from './catalog.ts';
+
+const FILE = 'US-DEV-05-publish-a-value.md';
+const front = (extra: string, status = 'active', criteria = '  - { id: AC1, text: Works, check: auto }') =>
+  `---\nid: US-DEV-05\ntitle: T\npersona: developer\npriority: P1\nstatus: ${status}\nsurfaces: [web]\ncriteria:\n${criteria}\n${extra}---\nAs a developer, I want X.\n`;
+
+describe('story front matter', () => {
+  it('accepts a complete story', () => {
+    expect(parseStory(FILE, front('')).front.criteria).toHaveLength(1);
+  });
+
+  it.each([
+    ['an id outside the catalogue scheme', front('').replace('US-DEV-05', 'US-5')],
+    ['an unknown priority', front('').replace('P1', 'P3')],
+    ['a manual criterion without a reason', front('', 'active', '  - { id: AC1, text: T, check: manual }')],
+    ['a known-gap criterion without an issue number', front('', 'active', '  - { id: AC1, text: T, check: known-gap }')],
+    ['a known-gap criterion with a non-numeric issue', front('', 'active', '  - { id: AC1, text: T, check: known-gap, issue: soon }')],
+    ['a todo criterion in an active story', front('', 'active', '  - { id: AC1, text: T, check: todo }')],
+    ['a duplicate criterion id', front('', 'active', '  - { id: AC1, text: A, check: auto }\n  - { id: AC1, text: B, check: auto }')],
+    ['an unknown key', front('colour: red\n')],
+  ])('rejects %s', (_name, source) => {
+    expect(() => parseStory(FILE, source)).toThrow(FILE);
+  });
+
+  it('allows todo in a draft story', () => {
+    expect(() => parseStory(FILE, front('', 'draft', '  - { id: AC1, text: T, check: todo }'))).not.toThrow();
+  });
+
+  it('requires the file name to be <id>-<kebab-slug>.md', () => {
+    expect(() => parseStory('US-DEV-06-x.md', front(''))).toThrow('must be US-DEV-05-<kebab-slug>.md');
+    expect(() => parseStory('US-DEV-05-Not_Kebab.md', front(''))).toThrow('kebab-slug');
+  });
+});
+
+describe('catalogue consistency', () => {
+  const active = parseStory(FILE, front(''));
+  const draft = parseStory(FILE, front('', 'draft', '  - { id: AC1, text: T, check: todo }'));
+
+  it('pairs each active story with a spec of the same stem', () => {
+    expect(catalogProblems([active], [FILE, 'US-DEV-05-publish-a-value.spec.ts'])).toEqual([]);
+    expect(catalogProblems([active], [FILE])).toEqual([`${FILE}: active story has no US-DEV-05-publish-a-value.spec.ts`]);
+    expect(catalogProblems([active], [FILE, 'US-DEV-05-publish-a-value.spec.ts', 'US-DEV-09-x.spec.ts']))
+      .toEqual(['US-DEV-09-x.spec.ts has no story US-DEV-09-x.md']);
+  });
+
+  it('keeps draft stories out of the run', () => {
+    expect(catalogProblems([draft], [FILE])).toEqual([]);
+    expect(catalogProblems([draft], [FILE, 'US-DEV-05-publish-a-value.spec.ts'])).toHaveLength(1);
+    expect(expectedCriteria([draft])).toEqual([]);
+  });
+
+  it('rejects duplicate story ids', () => {
+    expect(catalogProblems([active, active], [FILE, 'US-DEV-05-publish-a-value.spec.ts'])[0]).toContain('duplicate story id');
+  });
+
+  it('runs auto and known-gap criteria only', () => {
+    const mixed = parseStory(FILE, front('', 'active',
+      '  - { id: AC1, text: A, check: auto }\n  - { id: AC2, text: B, check: manual, reason: mobile flow }\n  - { id: AC3, text: C, check: known-gap, issue: 12 }'));
+    expect(expectedCriteria([mixed])).toEqual(['US-DEV-05/AC1', 'US-DEV-05/AC3']);
+  });
+});
+
+describe('listing drift', () => {
+  it('accepts exactly the expected tests', () => {
+    expect(listingProblems(['US-DEV-05/AC1'], ['US-DEV-05/AC1: Works'])).toEqual([]);
+  });
+
+  it('reports missing, extra, repeated and untitled tests', () => {
+    expect(listingProblems(['US-DEV-05/AC1', 'US-DEV-05/AC2'], ['US-DEV-05/AC1: a', 'US-DEV-05/AC1: a', 'US-DEV-07/AC1: b', 'loose']))
+      .toEqual([
+        'test "loose" is not titled US-XXX-NN/ACn: <criterion>',
+        'US-DEV-05/AC1 runs 2 times',
+        'US-DEV-05/AC2 is in the catalogue but no spec runs it',
+        'US-DEV-07/AC1 runs but the catalogue does not list it as auto or known-gap',
+      ]);
+  });
+});
+
+describe('the committed catalogue', () => {
+  it('loads and is internally consistent', () => {
+    expect(loadCatalog().length).toBeGreaterThan(0);
+  });
+});

@@ -1,0 +1,111 @@
+# User stories
+
+A story is one user goal with acceptance criteria, written as Markdown with YAML
+front matter, and checked by a Playwright spec that drives the real product the way
+that user would: a browser page, the CLI binary, and the API. The runner starts one
+server with `server --dev` on PostgreSQL, seeds an organisation, and runs each
+story as its own persona. The flow suite covers the same product on SQLite; stories
+add the PostgreSQL path and the cross-surface journeys.
+
+## Run
+
+```sh
+./scripts/ci/start-ci-postgres.sh                     # disposable PostgreSQL on 127.0.0.1:5432
+pnpm --dir web run e2e:install                        # once: the browser
+pnpm --dir web build                                  # the SPA the server embeds
+pnpm --dir web run stories                            # all stories; add a spec path or --grep @P0
+pnpm --dir web run stories:check                      # drift between catalogue and specs
+docker container rm --force hikyo-ci-postgres         # when done
+```
+
+- `HIKYO_STORIES_POSTGRES_DSN` selects another PostgreSQL. It defaults to the DSN
+  `start-ci-postgres.sh` provides and the run fails fast, naming that script, when
+  nothing answers there.
+- The database must be empty. A run bootstraps the instance and creates a root key
+  in a fresh state directory, so a second run against the same database cannot
+  start. Remove the container between runs (it is started with `--rm`).
+- `HIKYO_E2E_BINARY` runs a prebuilt `-tags ui` binary instead of building one.
+- `HIKYO_E2E_PORT` and `HIKYO_E2E_PORT_OPERATIONAL` move the instance beside a flow run.
+- `stories:check --issues` also fails when a known-gap issue is closed. It needs `gh`
+  and a network, so it is a manual check (run it before closing a gap issue), not part of the pull-request job.
+
+## Story file
+
+`US-<AREA>-NN-<kebab-slug>.md`, for example `US-DEV-05-publish-a-value.md`, with a
+spec of the same stem, `US-DEV-05-publish-a-value.spec.ts`. IDs are never reused.
+
+```markdown
+---
+id: US-DEV-05
+title: Publish a value in the web UI and read it from the CLI
+persona: app developer
+priority: P1                 # P0 | P1 | P2
+status: active               # draft | active
+surfaces: [web, cli, api]
+criteria:
+  - id: AC1
+    text: A staged value appears as a draft in the environment matrix.
+    check: auto
+  - id: AC2
+    text: The value is readable from a phone-sized viewport.
+    check: manual
+    reason: covered by the mobile flow project
+  - id: AC3
+    text: <behaviour that is broken today>
+    check: known-gap
+    issue: 1234
+---
+As a <persona>, I want <goal>, so that <benefit>.
+
+## Context
+```
+
+| `check` | Meaning | Needs |
+| --- | --- | --- |
+| `auto` | A test in the spec asserts it | a `criterion('ACn', ...)` |
+| `manual` | A person verifies it elsewhere | `reason` |
+| `known-gap` | Broken today; the test must fail | `issue` (an open issue number) |
+| `todo` | Not yet written | draft stories only |
+
+A `draft` story is not run and has no spec. Promote it to `active` in the PR that adds
+its spec; `todo` is then no longer allowed.
+
+## Spec
+
+```ts
+const s = story('US-DEV-05');
+s.criterion('AC1', async ({ page }) => { /* ... */ });
+```
+
+`criterion` creates one test titled `US-DEV-05/AC1: <text>`, tagged `@US-DEV-05` and
+`@P1`. It throws at load for an unknown, duplicated, `manual` or `todo` criterion.
+
+- Do not touch the instance at module scope. `stories:check` loads every spec with
+  `--list`, which runs no global setup, so the seed does not exist yet. Read it in `beforeAll`.
+- Make each story its own persona and CLI home: `enrolledAccount(browser, label, 'org',
+  false, seed.org)` and `newCliHome()`. Do not share accounts between stories.
+- `cli.ts` runs verbs without a terminal (`hikyo`) and runs `hikyo login` on a
+  pseudo-terminal, which it requires by design (`startDeviceLogin`, using `script`).
+  Secrets never go in argv: pass credentials with `--token-file`.
+
+## Known gaps
+
+`criterion` applies `test.fail` to a `known-gap` criterion. The test passes while the
+behaviour is broken and Playwright fails the run once it works ("Expected to fail, but
+passed"), which is the cue to change the criterion to `auto` and close the issue in
+the same PR.
+
+`test.fail` accepts any failure, so the test must only be able to fail for the reason
+the issue names:
+
+1. Do all setup outside the criterion body: `beforeAll`, helpers, or earlier criteria.
+2. Make the gap the last and only assertion in the body, with a short timeout, for
+   example `await expect(row, 'issue #1234').toBeVisible({ timeout: 2_000 })`.
+
+Anything that breaks in setup would otherwise count as the expected failure.
+
+## Adding a story
+
+1. Pick the next free `US-<AREA>-NN` in the catalogue and write the `.md`.
+2. For `active`, add the spec with one `criterion` per `auto` and `known-gap` criterion.
+3. `pnpm --dir web exec vitest run --project unit e2e/stories`, `pnpm --dir web run stories:check`, then run the story.
