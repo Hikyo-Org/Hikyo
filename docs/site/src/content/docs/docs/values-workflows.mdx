@@ -164,7 +164,8 @@ destination writes nothing. Each destination then commits on its own: a
 request that fails part-way can leave earlier destinations written.
 Repeating the request copies the current source values to every named
 destination again, including ones already written, so it overwrites any edit
-made there in between.
+made there in between. Before repeating, check which destinations already hold
+the copied values, and repeat with only the destinations that do not.
 
 `values import` and `values copy` draw on the 60-per-minute default rate one
 unit per started 1,000 written values (import: entries; copy: keys times
