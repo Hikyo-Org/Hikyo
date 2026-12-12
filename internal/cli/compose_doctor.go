@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -73,13 +74,20 @@ func composeDoctorGather(ctx context.Context, ios IO, st *State, flags commonFla
 	// Doctor performs network checks, so it must flush disclosure records first.
 	// Sync has no pre-render network dependency: its render phase owns flush and
 	// can route an unavailable server into the authenticated offline path.
+	var findings []compose.Finding
 	if includeServerAgreement {
 		if err := stack.flushOffline(ctx, ios); err != nil {
-			return nil, err
+			if !isUnavailable(err) {
+				return nil, err
+			}
+			// Offline is when doctor is needed most: run the local checks and
+			// make no network call (the flush-before-network invariant holds
+			// because nothing below reaches the server).
+			includeServerAgreement = false
+			findings = append(findings, compose.Finding{Severity: compose.SeverityWarn, Code: "server_unreachable",
+				Message: fmt.Sprintf("could not reach the server, so server checks were skipped: %v", err)})
 		}
 	}
-
-	var findings []compose.Finding
 
 	// Docker version + resolved config.
 	dockerFindings, version, resolvedConfig := doctorDocker(ctx, ios, stack.cfgDir)
@@ -127,6 +135,7 @@ func composeDoctorGather(ctx context.Context, ios IO, st *State, flags commonFla
 		in.RuntimeDir = stack.runtimeDir
 		in.RuntimeTmpfs = doctorRuntimeTmpfs(stack.runtimeDir)
 		in.RuntimeCustody = compose.RuntimeDirCustody(stack.runtimeDir)
+		findings = append(findings, tmpfsUnverifiableFinding(runtime.GOOS)...)
 	}
 
 	// Server agreement: feed compose.Doctor the per-target server stamps it needs
@@ -232,9 +241,21 @@ func (s *composeStack) doctorServerStamps(ctx context.Context, managed map[strin
 		Message: "the server's current manifest is not the one this box rendered — run `hikyo compose render`"}}, false
 }
 
+// tmpfsUnverifiableFinding warns where IsTmpfs cannot tell: it answers true off
+// Linux, so without this a runtime dir on a disk-backed filesystem (APFS) would
+// pass as "no findings".
+func tmpfsUnverifiableFinding(goos string) []compose.Finding {
+	if goos == "linux" {
+		return nil
+	}
+	return []compose.Finding{{Severity: compose.SeverityWarn, Code: "runtime_tmpfs_unverifiable",
+		Message: "tmpfs not verifiable on this platform: the runtime directory may be disk-backed, so rendered plaintext may be written to disk"}}
+}
+
 // doctorRuntimeTmpfs reports whether the runtime dir (or its nearest existing
 // ancestor, since the dir may not exist yet) is tmpfs-backed. On non-Linux
-// IsTmpfs returns true, so this never falsely flags there.
+// IsTmpfs returns true, so this never falsely flags there; doctor warns that
+// tmpfs cannot be verified off Linux instead.
 func doctorRuntimeTmpfs(dir string) bool {
 	for dir != "" {
 		if ok, err := compose.IsTmpfs(dir); err == nil {
@@ -428,8 +449,12 @@ func runCapture(ctx context.Context, ios IO, bin, dir string, args ...string) (s
 	cmd.Env = sanitizedEnviron()
 	var out bytes.Buffer
 	cmd.Stdout = &out
-	cmd.Stderr = io.Discard
+	var errOut bytes.Buffer
+	cmd.Stderr = &errOut
 	if err := cmd.Run(); err != nil {
+		if msg := strings.TrimSpace(errOut.String()); msg != "" {
+			return "", fmt.Errorf("%w: %s", err, msg)
+		}
 		return "", err
 	}
 	return out.String(), nil

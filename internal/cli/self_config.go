@@ -126,7 +126,11 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 		return failf(ExitUsage, "unknown configuration action %q", sub)
 	}
 	fmt.Fprintf(ios.Stderr, "Authorize %s on owner %s, revision %d, generation %d in the browser.\n", target.Action, target.OwnerInstanceId, target.Revision, target.ExpectedGeneration)
-	if err := runCLIReauthHandoffTarget(ctx, client, state, human, "self-config", operation, nil, nil, &target, ios.OpenURL); err != nil {
+	open, err := browserOnlyOpener(ios, client.Entry.Name, operation)
+	if err != nil {
+		return err
+	}
+	if err := runCLIReauthHandoffTarget(ctx, client, state, human, "self-config", operation, nil, nil, &target, open); err != nil {
 		return err
 	}
 	switch sub {
@@ -155,11 +159,13 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 }
 
 func renderSelfConfig(ios IO, format Format, status apigen.InstanceConfigStatus) error {
-	desired := "none"
-	if status.DesiredRevision != nil {
-		desired = strconv.FormatInt(*status.DesiredRevision, 10)
+	revision := func(r *int64) string {
+		if r == nil {
+			return "none"
+		}
+		return strconv.FormatInt(*r, 10)
 	}
-	return Render(ios.Stdout, format, Table{Columns: []string{"OWNER", "STATE", "GENERATION", "DESIRED REVISION"}, Rows: [][]string{{status.OwnerInstanceId, string(status.State), strconv.FormatInt(status.Generation, 10), desired}}, JSON: status})
+	return Render(ios.Stdout, format, Table{Columns: []string{"OWNER", "STATE", "GENERATION", "DESIRED REVISION", "LATEST REVISION"}, Rows: [][]string{{status.OwnerInstanceId, string(status.State), strconv.FormatInt(status.Generation, 10), revision(status.DesiredRevision), revision(status.LatestRevision)}}, JSON: status})
 }
 func adoptionRows(preview apigen.InstanceConfigAdoptionPreview) [][]string {
 	rows := make([][]string, 0, len(preview.ConfiguredKeys))

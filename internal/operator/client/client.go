@@ -386,6 +386,10 @@ func (c *Client) Fetch(ctx context.Context, r FetchRequest) (*DeliveryResponse, 
 	resp, err := c.http.Do(req)
 	if err != nil {
 		// Transport error (including the redirect refusal) → retain + backoff.
+		var verify *tls.CertificateVerificationError
+		if errors.As(err, &verify) {
+			return nil, OutcomeFetchFailed, fmt.Errorf("operator client: fetch: %w; the server certificate was not trusted: check the HikyoInstance spec.caBundle", err)
+		}
 		return nil, OutcomeFetchFailed, fmt.Errorf("operator client: fetch: %w", err)
 	}
 	defer resp.Body.Close()
@@ -447,8 +451,11 @@ func (c *Client) Fetch(ctx context.Context, r FetchRequest) (*DeliveryResponse, 
 		return nil, OutcomeFetchFailed, errors.New("operator client: unverified 404 response; retaining delivered data")
 	case resp.StatusCode == http.StatusConflict:
 		return nil, OutcomeNotMaterialized, fmt.Errorf("operator client: no published revision (409)")
-	case resp.StatusCode == http.StatusUnauthorized,
-		resp.StatusCode == http.StatusTooManyRequests,
+	case resp.StatusCode == http.StatusUnauthorized:
+		// The reason stays FetchFailed (the condition vocabulary is closed and
+		// versioned); the message carries the remedy.
+		return nil, OutcomeFetchFailed, errors.New("operator client: fetch failed with status 401: the server rejected the credential; mint a new one with `hikyo sa credential mint` and update the bootstrap Secret")
+	case resp.StatusCode == http.StatusTooManyRequests,
 		resp.StatusCode >= 500:
 		return nil, OutcomeFetchFailed, fmt.Errorf("operator client: fetch failed with status %d", resp.StatusCode)
 	default:

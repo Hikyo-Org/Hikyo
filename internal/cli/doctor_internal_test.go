@@ -65,7 +65,7 @@ func TestDoctorBackupFindings(t *testing.T) {
 		drillMessage  string
 	}{
 		{"healthy", healthyBackup(now), "ok", "newest export is 1h0m0s old (RPO 26h0m0s)", "ok", "last successful restore drill is 24h0m0s old"},
-		{"unscheduled", apigen.BackupHealth{DrillStale: true}, "warn", "no export schedule: set HIKYO_BACKUP_RECIPIENTS and HIKYO_BACKUP_DIR",
+		{"unscheduled", apigen.BackupHealth{DrillStale: true}, "warn", "no export schedule: set HIKYO_BACKUP_RECIPIENTS and HIKYO_BACKUP_INTERVAL in instance configuration and HIKYO_BACKUP_DIR in HIKYO_NODE_OVERRIDES (" + backupDocsURL + ")",
 			"warn", "no restore drill has ever been recorded: run `hikyo restore drill` quarterly"},
 		{"never exported", apigen.BackupHealth{Scheduled: true, RpoSeconds: 26 * 3600, RpoExceeded: true, DrillStale: true},
 			"error", "no successful export has ever been recorded (RPO 26h0m0s)",
@@ -326,5 +326,14 @@ func TestDoctorBackupRetentionWithoutSchedulePreservesEvidence(t *testing.T) {
 				t.Fatalf("unexpected doctor refusal: %+v", result)
 			}
 		})
+	}
+}
+
+func TestDoctorUnscheduledRetentionNamesItsFix(t *testing.T) {
+	got := doctorBackupFindings(apigen.BackupHealth{}, time.Now())[2]
+	for _, want := range []string{"HIKYO_BACKUP_INTERVAL", "instance configuration", "HIKYO_NODE_OVERRIDES", backupDocsURL} {
+		if got.Severity != "warn" || !strings.Contains(got.Message, want) {
+			t.Fatalf("retention finding lacks %q: %+v", want, got)
+		}
 	}
 }

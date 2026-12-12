@@ -188,6 +188,66 @@ func TestOpenComposeStackRuntimeDirUnresolved(t *testing.T) {
 	}
 }
 
+// An unreachable server during the flush must not hide the local checks: doctor
+// reports server_unreachable as a warning and still runs them.
+func TestComposeDoctorRunsLocalChecksWhenTheServerIsUnreachable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("runtime-dir refusal requires a non-root process")
+	}
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	st, stateDir := machineState(t, server.URL, SPKIFingerprint(server.Certificate()))
+	origin := server.URL
+	server.Close() // refuse every connection
+
+	projectDir := t.TempDir()
+	content := "version: 1\ninstance: " + origin + "\norg: org_1\nproject: prj_1\nenvironment: env_1\nslug: acme\ntargets:\n  api:\n    keys: [key_1]\n    services: [api]\n"
+	if err := os.WriteFile(filepath.Join(projectDir, composeConfigName), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ios, _, _ := composeIO(stateDir, projectDir, "wl_token", map[string]string{"HIKYO_COMPOSE_DOCKER": "/usr/bin/false"})
+	flags := composeCommonFlags(t, "compose doctor")
+	stack, err := openComposeStack(st, ios, flags, composeStackOptions{requireConfig: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A pending record makes the flush reach for the network.
+	if err := compose.Append(stack.stateDir, []compose.OfflineRecord{{
+		RecordID: "rec_0", KeyID: "key_1", KeyName: "TOKEN", Classification: "config", CredentialID: "cred_1",
+		OccurredAt: time.Now().Add(-time.Minute).Format(time.RFC3339Nano), ServedFrom: time.Now().Add(-time.Hour).Format(time.RFC3339Nano),
+		Generation: "v1-00000000000000000000000000000000", SnapshotReceipt: "receipt",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	findings, err := composeDoctorGather(t.Context(), ios, st, flags, "", true)
+	if err != nil {
+		t.Fatalf("an unreachable server aborted doctor: %v", err)
+	}
+	var unreachable *compose.Finding
+	for i := range findings {
+		if findings[i].Code == "server_unreachable" {
+			unreachable = &findings[i]
+		}
+	}
+	if unreachable == nil || unreachable.Severity != compose.SeverityWarn {
+		t.Fatalf("findings = %+v, want a server_unreachable warning", findings)
+	}
+	if !hasCode(findings, "docker_missing") && !hasCode(findings, "docker_config_failed") {
+		t.Fatalf("local docker checks did not run: %+v", findings)
+	}
+}
+
+func TestTmpfsUnverifiableFindingIsPerPlatform(t *testing.T) {
+	if got := tmpfsUnverifiableFinding("linux"); len(got) != 0 {
+		t.Fatalf("linux can verify tmpfs: %+v", got)
+	}
+	for _, goos := range []string{"darwin", "windows", "freebsd"} {
+		got := tmpfsUnverifiableFinding(goos)
+		if len(got) != 1 || got[0].Severity != compose.SeverityWarn || !strings.Contains(got[0].Message, "tmpfs not verifiable on this platform") {
+			t.Fatalf("%s: %+v", goos, got)
+		}
+	}
+}
+
 func TestRunRefusesWithoutMachineCredential(t *testing.T) {
 	// A stored human session exists; run must not use it.
 	stateDir := t.TempDir()

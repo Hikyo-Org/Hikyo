@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/Hikyo-Org/hikyo/api/apigen"
 )
 
 func TestSelfConfigApplyExposesGeneratedRetryKeyBeforePreparation(t *testing.T) {
@@ -57,11 +59,25 @@ func TestSelfConfigApplyExposesGeneratedRetryKeyBeforePreparation(t *testing.T) 
 					return stateDir
 				}
 				return ""
-			}}, OpenURL: func(string) error { return errors.New("browser unavailable") }}
+			}}, HostOS: "darwin", OpenURL: func(string) error { return errors.New("browser unavailable") }}
 			err := runSelfConfig(t.Context(), ios, "apply", []string{"--instance", "local", "--revision", "2", "--expected-generation", "1"})
 			if err == nil || dispatchedKey == "" || !strings.Contains(announcedBeforeDispatch, "--idempotency-key "+dispatchedKey) {
 				t.Fatalf("retry key unavailable before durable preparation: key=%q err=%v stderr=%s", dispatchedKey, err, stderr.String())
 			}
 		})
+	}
+}
+
+func TestRenderSelfConfigShowsLatestRevision(t *testing.T) {
+	desired, latest := int64(2), int64(5)
+	var out strings.Builder
+	status := apigen.InstanceConfigStatus{OwnerInstanceId: "own_1", DesiredRevision: &desired, LatestRevision: &latest}
+	if err := renderSelfConfig(IO{Stdout: &out}, FormatTable, status); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"LATEST REVISION", "2", "5"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("status lacks %q:\n%s", want, out.String())
+		}
 	}
 }
