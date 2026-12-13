@@ -250,7 +250,7 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 		// claims). Any other resolver error is a loud bug, not a probe
 		// outcome, and mints no event.
 		if errors.Is(err, domain.ErrNotFound) {
-			if workErr := a.missingScopeRefusalWork(ctx, caller, op, spec, key, targetRule); workErr != nil {
+			if workErr := a.missingScopeRefusalWork(ctx, caller, op, spec, scope, key, targetRule); workErr != nil {
 				return nil, workErr
 			}
 			a.captureDenial(ctx, principal, op, spec, resolutionUnresolvable, domain.Scope{}, scope)
@@ -468,9 +468,10 @@ func rulesWithinProject(op Operation, spec authorizationSpec, targetRule *domain
 // missingScopeRefusalWork equalizes application-controlled query work with a
 // resolvable grant denial. Only the authenticated caller's grants/rules are
 // read; key metadata uses an empty decoy chain, never caller-asserted ancestry.
+// The asserted scope only picks, in memory, how many key reads to repeat.
 // All results are discarded. The caller retains the original missing result
 // and cannot enter formula evaluation or proof construction from this helper.
-func (a *TxAuthorizer) missingScopeRefusalWork(ctx context.Context, caller Identity, op Operation, spec authorizationSpec, key *KeyTarget, targetRule *domain.Rule) error {
+func (a *TxAuthorizer) missingScopeRefusalWork(ctx context.Context, caller Identity, op Operation, spec authorizationSpec, scope domain.Scope, key *KeyTarget, targetRule *domain.Rule) error {
 	if _, err := a.callerGrants(ctx, caller); err != nil {
 		return err
 	}
@@ -488,7 +489,8 @@ func (a *TxAuthorizer) missingScopeRefusalWork(ctx context.Context, caller Ident
 		if rulesWithinProject(op, spec, targetRule) {
 			within = decoyProject
 		}
-		if _, err := a.callerRules(ctx, caller, "", within); err != nil {
+		rules, err := a.callerRules(ctx, caller, "", within)
+		if err != nil {
 			return err
 		}
 		// A rule target binds its environment names against the project's
@@ -498,6 +500,12 @@ func (a *TxAuthorizer) missingScopeRefusalWork(ctx context.Context, caller Ident
 		if targetRule != nil {
 			if _, err := a.r.RuleEnvRefs(ctx, "", decoyProject); err != nil {
 				return err
+			}
+			for _, id := range selectorKeyIDs(rules, domain.CapManageMembers, scope, delegatedWhere(*targetRule)) {
+				_, err := a.r.ResolveRuleKey(ctx, "", decoyProject, id, "")
+				if err != nil && !errors.Is(err, domain.ErrNotFound) {
+					return err
+				}
 			}
 		}
 		if key != nil {
