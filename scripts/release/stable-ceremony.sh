@@ -60,7 +60,7 @@ signed_pr() (
 			[ "$(git rev-parse "$branch")" = "$(git rev-parse "refs/remotes/origin/$branch")" ] || fail 'local and remote trust branch differ; inspect them before retrying'
 		fi
 		base=$(git merge-base origin/main "$branch")
-		git diff --name-only "$base" "$branch" >"$pr_state/changed"
+		git diff --no-renames --name-only "$base" "$branch" >"$pr_state/changed"
 		for name do printf 'release/trust/%s\n' "$name"; done >"$pr_state/allowed"
 		# The coordinator's required ledger commit must not block a sync-trust retry.
 		case "$branch" in release/sync-trust-*)

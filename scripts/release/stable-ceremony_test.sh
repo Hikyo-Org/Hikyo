@@ -54,7 +54,14 @@ case "$*" in
   'rev-parse refs/remotes/'*) printf '2222222222222222222222222222222222222222\n' ;;
   'rev-parse release/'*) if [ "$FIXTURE_MODE" = diverged ]; then printf '3333333333333333333333333333333333333333\n'; else printf '2222222222222222222222222222222222222222\n'; fi ;;
   'rev-parse '*|'merge-base '*) printf '1111111111111111111111111111111111111111\n' ;;
-  'diff --name-only '*)
+  'diff --name-only '*|'diff --no-renames --name-only '*)
+    if [ "$FIXTURE_MODE" = existing-rename ]; then
+      # Real git, so the ceremony's own flag decides whether the source path is listed.
+      renames=--find-renames
+      [ "$2" != --no-renames ] || renames=--no-renames
+      "$REAL_GIT" -C "$RENAME_REPO" diff "$renames" --name-only HEAD~1 HEAD
+      exit
+    fi
     case "$FIXTURE_MODE" in
       sync-*) printf 'release/trust/metadata.json\nrelease/trust/catalog.json\ndocs/status/ledger.json\ndocs/status/README.md\nREADME.md\n' ;;
       *) printf 'release/trust/stable-policy.json\nrelease/trust/stable-policy.sigstore.json\nrelease/trust/stable-trusted-root.json\n' ;;
@@ -116,6 +123,18 @@ printf 'signer called\n' >>"$FIXTURE_LOG"
 printf 'fixture signature\n' >"$4"
 SH
 chmod +x "$fixture/bin/"*
+# A trust branch that renames an unrelated file onto an allowed path, content equal to the proposal.
+REAL_GIT=$(command -v git)
+RENAME_REPO="$fixture/rename"
+rename_git() { "$REAL_GIT" -C "$RENAME_REPO" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+"$REAL_GIT" init -q "$RENAME_REPO"
+cp "$fixture/repo/release/trust/nightly/trusted-root.json" "$RENAME_REPO/user-file"
+rename_git add user-file
+rename_git commit -qm base
+mkdir -p "$RENAME_REPO/release/trust"
+rename_git mv user-file release/trust/stable-trusted-root.json
+rename_git commit -qm rename
+export REAL_GIT RENAME_REPO
 export PATH="$fixture/bin:$PATH" FIXTURE_LOG="$fixture/log" FIXTURE_SOURCE="$fixture/repo"
 export HIKYO_RELEASE_STATE_DIR="$fixture/state" HIKYO_RECOVERY_SIGNER="$fixture/bin/signer"
 ceremony="$fixture/repo/scripts/release/stable-ceremony.sh"
@@ -163,7 +182,7 @@ export FIXTURE_MODE=invalid-signature
 if printf 'authorize stable release workflow\n' | "$ceremony" setup >"$fixture/output" 2>&1; then exit 1; fi
 [ ! -e "$fixture/repo/release/trust/stable-policy.json" ] || exit 1
 if grep -E '^git (commit|push|tag)|^gh' "$FIXTURE_LOG" >/dev/null; then exit 1; fi
-for FIXTURE_MODE in unrelated setup-ledger different-policy diverged existing-push-fails existing; do
+for FIXTURE_MODE in unrelated existing-rename setup-ledger different-policy diverged existing-push-fails existing; do
   export FIXTURE_MODE
   : >"$FIXTURE_LOG"
   if "$ceremony" setup >"$fixture/output" 2>&1; then
@@ -171,6 +190,8 @@ for FIXTURE_MODE in unrelated setup-ledger different-policy diverged existing-pu
   else
     [ "$FIXTURE_MODE" != existing ] || { cat "$fixture/output" >&2; exit 1; }
   fi
+  [ "$FIXTURE_MODE" != existing-rename ] || grep -F 'existing trust branch contains unrelated changes' "$fixture/output" >/dev/null ||
+    { printf 'ceremony fixture: a rename onto an allowed path passed the trust-branch check\n' >&2; cat "$fixture/output" >&2; exit 1; }
   if grep -E '^signer|^git (commit|add|switch|reset|tag)|^gh pr create|--force' "$FIXTURE_LOG" >/dev/null; then
     printf 'ceremony fixture: retry signed, overwrote, or duplicated work\n' >&2; exit 1
   fi
