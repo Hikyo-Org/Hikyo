@@ -201,7 +201,7 @@ func resolveMachineConfigTarget(st *State, ios IO, flags commonFlags, cfg *machi
 	if flags.Auth == "human" {
 		hint := "this operation requires a machine credential"
 		if flags.operation == "run" {
-			hint = "pass --use-human-session for run's gated human-session exception"
+			hint = fmt.Sprintf("pass --use-human-session for run's gated human-session exception, or mint a developer credential with `hikyo dev session%s`", resolved.targetingFlags())
 		}
 		return nil, TrustEntry{}, Resolved{}, "", failf(ExitRefused, "hikyo %s cannot use --auth=human: %s", flags.operation, hint)
 	}
@@ -245,7 +245,11 @@ func resolveMachineConfigTarget(st *State, ios IO, flags commonFlags, cfg *machi
 		// no human path at all (api-cli-surface ADR line 96).
 		hint := "render and sync have no human path"
 		if verb == "run" {
-			hint = "pass --use-human-session to run under the stored human session (a TTY, an enumerated confirmation, and a live disclosure window are required)"
+			targeting := resolved.targetingFlags()
+			if resolved.Get(DimInstance) == "" && entry.Name != "" {
+				targeting += " --instance " + entry.Name
+			}
+			hint = fmt.Sprintf("run `hikyo dev session%s` to mint a developer credential for this environment (a stored human session is required), or pass --use-human-session to run under the stored human session (a TTY, an enumerated confirmation, and a live disclosure window are required)", targeting)
 		}
 		return nil, TrustEntry{}, Resolved{}, "", failf(ExitAuth,
 			"hikyo %s accepts only a machine credential (--token-file or HIKYO_TOKEN); %s", verb, hint)

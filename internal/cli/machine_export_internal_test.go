@@ -81,6 +81,9 @@ func TestMachineExportUsesAuthorizedDelivery(t *testing.T) {
 			if strings.Contains(stdout.String(), "export-secret") != tc.secret {
 				t.Fatal("secret disclosure did not match explicit request")
 			}
+			if got := strings.Contains(stderr.String(), "secret keys are not included without --reveal"); got != (tc.projection == "config-only") {
+				t.Fatalf("secret-omission notice present=%v, want %v; stderr=%s", got, tc.projection == "config-only", stderr)
+			}
 		})
 	}
 }

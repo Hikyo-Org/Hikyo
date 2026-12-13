@@ -238,7 +238,7 @@ func selectAuthKind(operation AuthOperation, kinds AuthKinds, choice string, hum
 	case humanPresent && !kinds.Allows(AuthKindHumanSession):
 		return "", failf(ExitRefused, "hikyo %s requires a machine credential; stored human sessions are not eligible", operation)
 	case kinds.Allows(AuthKindHumanSession):
-		return "", failf(ExitAuth, "no human session is available for hikyo %s: run `hikyo login <url> --local --as <user>`", operation)
+		return "", failf(ExitAuth, "no human session is available for hikyo %s: run `hikyo login <url>`, or `hikyo login <url> --device` for an enrolled account", operation)
 	default:
 		return "", failf(ExitAuth, "hikyo %s requires --token-file or HIKYO_TOKEN", operation)
 	}

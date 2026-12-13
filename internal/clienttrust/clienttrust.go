@@ -230,9 +230,11 @@ func TLSConfig(origin string, mode Mode, pin string, profile Profile) *tls.Confi
 				return fmt.Errorf(
 					"certificate identity for %s does not match the pin recorded at establishment (%s). "+
 						"This is what an interception looks like; it is also what a re-keyed certificate looks like. "+
-						"If the change is legitimate, re-establish the instance deliberately. "+
+						"If the change is legitimate, re-establish the instance deliberately: remove the stored trust entry "+
+						"(CLI: `hikyo context delete --instance <name>`), confirm the new identity out of band, then establish it again "+
+						"(CLI: `hikyo login %s --tls-mode spki` or `hikyo context create <name> --instance %s --tls-mode spki`). "+
 						"An origin behind a TLS-terminating proxy or CDN that re-keys on renewal needs system CA (system-ca) trust, not a leaf pin",
-					origin, ShortPin(pin))
+					origin, ShortPin(pin), origin, origin)
 			},
 			// Chain verification is intentionally replaced by the exact leaf
 			// SPKI check above so operator-issued certificates remain usable.

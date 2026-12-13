@@ -127,7 +127,8 @@ func runDeveloper(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 	if existing.ID != "" {
-		return failf(ExitRefused, "a live developer credential already matches this environment; revoke it before minting another")
+		return failf(ExitRefused, "a live developer credential already matches this environment (credential %s, expires %s); revoke it with `hikyo dev session revoke --id %s%s` before minting another",
+			existing.ID, existing.ExpiresAt.Format(time.RFC3339), existing.ID, resolved.targetingFlags())
 	}
 	var revision apigen.RevisionDetail
 	if err := client.Do(ctx, http.MethodGet, base+"/environments/"+url.PathEscape(env)+"/revisions/latest", nil, &revision); err != nil {

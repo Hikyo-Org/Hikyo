@@ -162,7 +162,7 @@ func RunUpgrade(ctx context.Context, ios IO, args []string) error {
 	flags.Usage = func() {
 		fmt.Fprintln(flags.Output(), "Usage: hikyo [-v|-vv|-vvv] upgrade")
 		fmt.Fprintln(flags.Output(), "Installs the newest verified release on this CLI's update channel over the running executable.")
-		fmt.Fprintln(flags.Output(), "Server hosts upgrade with sudo hikyo upgrade on Linux.")
+		fmt.Fprintln(flags.Output(), "Server hosts upgrade with sudo hikyo upgrade on Linux (nightly releases, SQLite only).")
 	}
 	// Requested help is the payload and goes to stdout; a malformed
 	// invocation is a usage error on stderr.

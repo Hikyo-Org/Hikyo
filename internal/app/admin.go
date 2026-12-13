@@ -169,8 +169,9 @@ func runAdminCreate(ctx context.Context, cfg *config.Config, log *slog.Logger, a
 		result.Username, result.PrincipalID, dest, result.ExpiresAt.Format("2006-01-02 15:04 MST"))
 	fmt.Fprintf(stderr,
 		"next: on the administrator's own machine, run\n"+
-			"    hikyo login <instance-url> --local --as %s\n"+
-			"after establishing the credential with the authority above.\n", result.Username)
+			"    hikyo login <instance-url>\n"+
+			"after establishing the credential with the authority above "+
+			"(use --device instead if the account is enrolled).\n")
 	return nil
 }
 

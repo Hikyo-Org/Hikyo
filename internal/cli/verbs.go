@@ -397,7 +397,7 @@ secret scanning:                                   local only: nothing is sent t
   hikyo scan --range A..B                           the commits of an explicit range
       [--config FILE] [--suppressions FILE] [--exclude-path GLOB]... [--exclude-rule ID]...
       [--timeout 10m]
-      exits 0 clean, 1 findings, 2 usage or config, 4 refused or failed, 6 no git
+      exits 0 clean, 1 findings, 2 usage or config, 4 refused or failed, 6 git unavailable
 
   the ruleset is the server's value-entry ruleset. Output never carries the
   matched text; a finding is path:line, rule and fingerprint. Suppress one
@@ -1428,8 +1428,8 @@ func runEstablishCredential(ctx context.Context, ios IO, args []string) error {
 	// who expects to be logged in now would otherwise read the silence as a
 	// failure.
 	fmt.Fprintf(ios.Stderr,
-		"credential established at %s. It creates no session: log in with\n    hikyo login %s --local --as %s\n",
-		entry.Origin, entry.Origin, cmp.Or(as, "<username>"))
+		"credential established at %s. It creates no session: log in with\n    hikyo login %s\n",
+		entry.Origin, entry.Origin)
 	return nil
 }
 

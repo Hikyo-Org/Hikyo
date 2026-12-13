@@ -153,6 +153,37 @@ func (r Resolved) Echo() string {
 	return strings.Join(parts, " ")
 }
 
+// targetingFlags renders the explicit targeting flags a printed next-step
+// command must carry to resolve the same target when pasted: the named
+// context, when one contributed, and every dimension a flag supplied or a
+// client-local config file folded in (a later verb does not read that file).
+// Dimensions that came from the environment or the pin file need no flag:
+// pasting in the same shell and directory re-resolves them. The result is
+// either empty or space-prefixed, ready to append to a command.
+func (r Resolved) targetingFlags() string {
+	var parts []string
+	if r.ContextName != "" {
+		parts = append(parts, "--context "+r.ContextName)
+	}
+	for _, d := range []Dimension{DimInstance, DimOrg, DimProject, DimEnv} {
+		switch r.Sources[d] {
+		case SourceFlag, SourceConfig:
+			parts = append(parts, "--"+string(d)+" "+r.Values[d])
+		case SourceEnv, SourcePinFile, SourceContext, "":
+			// Re-resolved from the shell or directory, or carried by
+			// --context above.
+		default:
+			// A client-local config file (its name is the source) folded
+			// this dimension in; the next verb will not read that file.
+			parts = append(parts, "--"+string(d)+" "+r.Values[d])
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " " + strings.Join(parts, " ")
+}
+
 // Flags carries the per-dimension flag values.
 type Flags struct {
 	Context  string

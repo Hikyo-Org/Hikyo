@@ -80,7 +80,7 @@ upgrade changes what the rule matches.
 | `0` | Clean: no unsuppressed finding. |
 | `1` | Unsuppressed findings. This is a verdict, not an error, and prints no `hikyo:` diagnostic. |
 | `2` | Invalid usage or configuration. |
-| `4` | The scan was refused or failed: a budget was exceeded, the repository is malformed, or a root could not be read. |
+| `4` | The scan was refused or failed: a budget was exceeded, the repository is malformed, a root could not be read, or the path is not inside a Git work tree. |
 | `6` | Git is absent or older than 2.45 (Git modes only). |
 
 A scan that could not finish never exits `0`. These codes are stable, so CI

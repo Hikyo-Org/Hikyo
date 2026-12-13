@@ -286,8 +286,8 @@ func (s *TrustStore) Lookup(name string) (TrustEntry, error) {
 		// client made, not an internal fault and not a missing object. The
 		// exit-code matrix pins that so a script can tell the difference.
 		return TrustEntry{}, &Error{Code: ExitRefused, Err: fmt.Errorf(
-			"%w: %q. Establish it interactively with `hikyo login <url>` or `hikyo context create --instance <url>`, "+
-				"or provision it with --trust-file / HIKYO_TRUST_BUNDLE through the same protected channel as the credential",
+			"%w: %q. Establish it first with `hikyo login <url>` or `hikyo context create <name> --instance <url> --trust-file <bundle>`, "+
+				"then re-run the command; HIKYO_TRUST_BUNDLE alone does not provision trust for data commands",
 			ErrUntrusted, name)}
 	}
 	return e, nil
@@ -320,13 +320,22 @@ func (s *TrustStore) Put(e TrustEntry) error {
 	}
 	if prior, ok := entries[e.Name]; ok {
 		if prior.Origin != e.Origin || effectiveTLSMode(prior) != effectiveTLSMode(e) || prior.SPKIPin != e.SPKIPin || prior.CLISocket != e.CLISocket || effectiveTLSProfile(prior) != effectiveTLSProfile(e) {
+			establish := "hikyo login " + e.Origin
+			if e.SPKIPin != "" {
+				establish += " --tls-mode spki"
+			} else if effectiveTLSMode(e) != "" {
+				establish += " --tls-mode " + string(effectiveTLSMode(e))
+			}
+			if e.CLISocket != "" {
+				establish += " --socket " + e.CLISocket
+			}
 			return failf(ExitRefused,
 				"instance %q is already established with a different identity\n"+
 					"  recorded: %s (mode %s, pin %s)\n"+
 					"  offered:  %s (mode %s, pin %s)\n"+
 					"A changed origin, mode, TLS profile or identity requires deliberate re-establishment. If the change is legitimate, "+
-					"remove the entry deliberately with `hikyo context delete --instance %s` and establish it again.",
-				e.Name, prior.Origin, effectiveTLSMode(prior), shortPin(prior.SPKIPin), e.Origin, effectiveTLSMode(e), shortPin(e.SPKIPin), e.Name)
+					"remove the entry deliberately with `hikyo context delete --instance %s` and establish it again with `%s`.",
+				e.Name, prior.Origin, effectiveTLSMode(prior), shortPin(prior.SPKIPin), e.Origin, effectiveTLSMode(e), shortPin(e.SPKIPin), e.Name, establish)
 		}
 		return nil
 	}
