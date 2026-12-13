@@ -794,6 +794,18 @@ func TestIncidentAbsencePredicatesAuthorizeFirst(t *testing.T) {
 			t.Errorf("a missing target for a caller without authority = absent=%v, %v; want ErrUnauthorized and not absent", absent, err)
 		}
 
+		// A scope that no longer resolves cannot be authorized at: neither a holder nor
+		// a stranger is told the object is absent.
+		goneScope := domain.Scope{Org: "org_a", Project: "prj_a1", Env: "env_gone"}
+		for name, a := range map[string]service.Actor{"holder": holder, "stranger": stranger} {
+			if _, absent, err := dyn.LeaseStateIfAuthorized(t.Context(), a, goneScope, "lse_it_01"); absent || !errors.Is(err, domain.ErrNotFound) {
+				t.Errorf("a %s lease read at a gone environment = absent=%v, %v; want not found and not absent", name, absent, err)
+			}
+			if absent, err := adp.TargetAbsentIfAuthorized(t.Context(), a, domain.Scope{Org: "org_a", Project: "prj_gone"}, "tgt_it"); absent || !errors.Is(err, domain.ErrNotFound) {
+				t.Errorf("a %s target read at a gone project = absent=%v, %v; want not found and not absent", name, absent, err)
+			}
+		}
+
 		// A store failure on the read is neither absence nor a lost grant.
 		execRaw(t, db, "ALTER TABLE dynamic_leases RENAME TO dynamic_leases_broken")
 		_, absent, err := lease(holder, "lse_it_01")

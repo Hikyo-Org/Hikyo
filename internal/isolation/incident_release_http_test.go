@@ -189,6 +189,21 @@ func TestIncidentReleaseNamesTheOtherHolderOnlyToACallerWhoCanReadIt(t *testing.
 		if got := queryString(t, db, `SELECT containment_state FROM principals WHERE id='`+releaseMember+`'`); got != "contained" {
 			t.Fatalf("containment_state = %q after the refusals, want contained", got)
 		}
+
+		// A holder whose org was deleted is readable under instance authority alone
+		// (#1714), so only such a caller is told its ID.
+		execRaw(t, db, `UPDATE incidents SET status='closed', closed_at=`+ts+`, closed_by='usr_resume_member' WHERE id='inc_foreign_holder'`)
+		execRaw(t, db, `INSERT INTO orgs (id, name, active, metadata, created_at) VALUES ('org_it_del', 'it-del', TRUE, '{}', `+ts+`)`)
+		hold("inc_deleted_holder", "org_it_del")
+		execRaw(t, db, `DELETE FROM orgs WHERE id='org_it_del'`)
+		if status, body := release(); status != http.StatusConflict || strings.Contains(body, "inc_deleted_holder") {
+			t.Fatalf("release by an org holder, held by a deleted org's incident = %d %s, want an unnamed 409", status, body)
+		}
+		operator := queryString(t, db, `SELECT principal_id FROM grants WHERE id='g_resume_reauth'`)
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_resume_instance', '`+operator+`', 'credential-reset', NULL, `+ts+`)`)
+		if status, body := release(); status != http.StatusConflict || !strings.Contains(body, "inc_deleted_holder") {
+			t.Fatalf("release by an instance holder, held by a deleted org's incident = %d %s, want 409 naming it", status, body)
+		}
 	})
 }
 

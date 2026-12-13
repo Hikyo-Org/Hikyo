@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 // settleGone at an org that no longer resolves (owner decision B of the #1538
@@ -93,6 +95,49 @@ func TestIncidentSettleGoneAtADeletedOrgTakesTheInstanceOperation(t *testing.T) 
 						}
 					}
 				})
+			}
+		})
+	}
+}
+
+// The rotation owner's org operation refuses like the tenant owners' does: blocked
+// (ErrUnauthorized), not the masked not found. No owner reaches this today
+// (incidentByID takes the same capability first), so it is driven here.
+func TestIncidentRotationAbsentIsBlockedByARefusedOrgOperation(t *testing.T) {
+	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
+		t.Run(string(engine), func(t *testing.T) {
+			db, err := openServiceFixture(t, preparationDatabase(t, engine))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			ctx := t.Context()
+			for _, q := range []string{
+				`INSERT INTO orgs (id,name,active,metadata,created_at) VALUES ('org_live','Live',TRUE,'{}','2026-08-17T00:00:00Z')`,
+				`INSERT INTO principals (id,kind,created_at) VALUES ('usr_no_grant','human','2026-08-17T00:00:00Z')`,
+			} {
+				if db.Engine() == store.EnginePostgres {
+					_, err = db.PG().Exec(ctx, q)
+				} else {
+					_, err = db.SQLiteWrite().ExecContext(ctx, q)
+				}
+				if err != nil {
+					t.Fatalf("%s: %v", q, err)
+				}
+			}
+			if err := tx.Write(ctx, db, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+				caller, err := LocalPrincipal("usr_no_grant").resolve(ctx, az, time.Now())
+				if err != nil {
+					return err
+				}
+				az.SetClock(time.Now())
+				_, err = ownerRun{r: r, az: az, caller: caller, scope: domain.Scope{Org: "org_live"}}.rotationAbsent(ctx, "rot_none")
+				if !errors.Is(err, domain.ErrUnauthorized) {
+					t.Errorf("rotationAbsent refused at a live org = %v, want ErrUnauthorized", err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
