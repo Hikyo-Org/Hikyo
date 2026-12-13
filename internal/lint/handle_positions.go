@@ -194,7 +194,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/rotation_summary_test.go":                        true, // binds generated rotation summary queries to the raw pools to prove last-run bounds and owed-drop counts
 	"internal/isolation/rule_env_names_migration_test.go":                true, // raw SQLite/pgx handles build pre-00104 archives and read migrated rows and audit events to prove migration 00104 keeps every rule's reach
 	"internal/isolation/rule_env_widening_test.go":                       true, // read-only PG()/SQLiteRead resolvers read each principal's rules as the chokepoint does to prove name-bound reach after renames
-	"internal/isolation/rule_refusal_querywork_test.go":                  true, // read-only transactions through PG()/SQLiteRead measure the query work of rule-management refusals
+	"internal/isolation/rule_refusal_querywork_test.go":                  true, // read-only transactions through PG()/SQLiteRead measure the query work of rule-management refusals and of the incident membership read
 	"internal/isolation/rules_historical_test.go":                        true, // raw SQLite/pgx handles build a schema-98 archive to prove recovery reads rules before rules.project_mode
 	"internal/isolation/scim_page_bound_test.go":                         true, // pins Postgres pool connections and a nil-checked PG() to measure SCIM page materialization bounds
 	"internal/isolation/scim_retirement_generated_scope_test.go":         true, // binds generated SCIM retirement queries to the raw pools to prove they preserve live owners within scope
@@ -207,7 +207,7 @@ var driverFiles = map[string]bool{
 	"internal/service/adapters_vaultkv_test.go":                          true, // one SQLite write-pool statement seeds the Vault KV adapter create test
 	"internal/service/developer_credentials_test.go":                     true, // SQLite pool statements seed principals and observe credential rows for developer-credential mint, cap and revocation tests
 	"internal/service/email_invitation_dispatch_test.go":                 true, // reads dispatch outcome rows through PG()/SQLiteRead
-	"internal/service/incident_census_test.go":                           true, // SQLite write-pool statements seed rules of a gated target for the incident census
+	"internal/service/incident_census_test.go":                           true, // SQLite write-pool statements seed rules of a gated target for the incident census, and the membership benchmark's org
 	"internal/service/incident_owner_gone_test.go":                       true, // pool statements seed principals and grants on both engines and count grant.denied for the deleted-org incident rule
 	"internal/service/incident_unit_test.go":                             true, // one SQLite write-pool statement seeds the incident ownership unit fixture
 	"internal/service/rotation_preflight_test.go":                        true, // SQLite write-pool transactions seed rotation state for root-rotation preflight refusals
