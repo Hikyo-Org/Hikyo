@@ -95,8 +95,8 @@ HIKYO_INSTALL_DIR="$HOME/.local/bin" sh install.sh
 ```
 
 Read the script before you run it, and optionally verify it first with the
-Cosign command in the next section (`install.sh` is a signed release asset). Without a pinned post-quantum root the script
-verifies the release on classical signatures only and prints a `compat` warning.
+Cosign command in the next section (`install.sh` is a signed release asset). Without a pinned post-quantum root
+the script verifies the release on classical signatures only and prints a `compat` warning.
 Set `HIKYO_RELEASE_TRUST=strict` and `HIKYO_RELEASE_APPROVED_SHA256` to the
 release manifest digest obtained from a second channel to require that digest.
 
@@ -265,9 +265,9 @@ use an earlier release that includes the pair, or build from source. A missing
 DMG is not a reason to disable Gatekeeper or remove quarantine.
 
 Homebrew installs the executable from the same DMG. Only the stable cask is
-published; no nightly cask is published yet. The stable `hikyo` cask is published
-as `Casks/hikyo.rb` on the tap's `main` branch. Each release updates it through a separate protected tap PR. Install it
-with:
+published; no nightly cask is published yet. The stable `hikyo` cask is
+published as `Casks/hikyo.rb` on the tap's `main` branch. Each release updates it
+through a separate protected tap PR. Install it with:
 
 ```sh
 brew install --cask hikyo-org/tap/hikyo
