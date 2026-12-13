@@ -3,7 +3,7 @@ id: US-EVAL-03
 title: "Follow the first-project guide literally and end with a published value"
 persona: "evaluator"
 priority: P0
-status: draft
+status: active
 surfaces: [cli, web]
 criteria:
   - id: AC1
@@ -12,22 +12,29 @@ criteria:
     issue: 1784
   - id: AC2
     text: "For an account without an enrolled factor, `org create` names `hikyo account factor enrol-totp`."
-    check: todo
+    check: manual
+    reason: "gap pending issue: today it prints only `hikyo: not found`"
   - id: AC3
     text: "When the session ends after org creation, the CLI says why and how to continue."
     check: known-gap
     issue: 1780
   - id: AC4
     text: "The guide gives a copy-paste minimal declaration for a plain string key; a malformed declaration is refused with the failing JSON location."
-    check: todo
+    check: auto
   - id: AC5
-    text: "After `values set` without publish, `values get` and the matrix both show the value as a draft, and the `values set` output names the version id and the exact `values publish --versions` command."
+    text: "After `values set` without publish, `values get` shows the value as a draft."
     check: known-gap
     issue: 1801
   - id: AC6
     text: "The CLI reference documents the `login` / `context create` trust flags used in the guide (#1677)."
     check: known-gap
     issue: 1677
+  - id: AC7
+    text: "After `values set` without publish, the `values set` output names the version id and the `values publish --versions` command, and the matrix shows the value as a draft."
+    check: auto
+  - id: AC8
+    text: "After publishing, `values get`, `values diff` and the matrix show the value as live in development and absent in production."
+    check: auto
 ---
 As an evaluator, I want to copy the README / getting-started commands top to bottom and end with a value that `hikyo values get` and the UI both show as live so that I trust the docs and understand the model.
 
@@ -55,3 +62,11 @@ As an evaluator, I want to copy the README / getting-started commands top to bot
 - AC4: WORKS (syntax); CONFUSING (semantic)
 - AC5: `set` CONFUSING; `get` BROKEN; matrix WORKS. (gap: #1801)
 - AC6: MISSING (#1677 open)
+
+## Activation notes (2026-12-13)
+
+- The spec runs the guide's commands as written on this branch (`first-project.mdx`), answering the prompts the guide leaves implicit (record trust, password, authenticator code), with the instance origin and CLI socket of the stories instance. The first command that fails is the guide's own re-login after `org create` (`--local` is refused once TOTP is enrolled), recorded under AC1. The branch `stories/fix-docs-quickstart` changes the guide; AC1 flips there.
+- To continue past that failure the spec signs in by device approval, which the CLI error itself recommends, then follows steps 3 to 6 unchanged.
+- AC2 stays manual until an issue exists: for an account with no factor, `hikyo org create` prints only `hikyo: not found`.
+- AC5 is narrowed to `values get` (#1801). AC7 and AC8 hold what already works: the `values set` hand-over line, the matrix draft marker, and the published state in `get`, `diff` and the matrix.
+- The matrix URL uses ids (`/orgs/<org>/projects/<project>/matrix`), not names.

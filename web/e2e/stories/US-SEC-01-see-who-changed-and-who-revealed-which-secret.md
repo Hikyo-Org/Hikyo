@@ -3,25 +3,32 @@ id: US-SEC-01
 title: "See who changed and who revealed which secret"
 persona: "security reviewer / org admin"
 priority: P0
-status: draft
+status: active
 surfaces: [web, cli, api]
 criteria:
   - id: AC1
-    text: "A refusal names the exact grant(s) and scope required, including the stricter self-config gate."
-    check: todo
+    text: "A refusal names the grant and scope required (audit-read on this organisation) and the second factor the session needs."
+    check: auto
   - id: AC2
     text: "After granting `audit-read` and reauthenticating, the audit is visible without further steps."
-    check: todo
+    check: auto
   - id: AC3
     text: "Filters apply server-side; no empty pages in filtered results."
-    check: todo
+    check: auto
   - id: AC4
-    text: "Reveals, exports and machine fetches of secrets each produce an entry with actor name."
+    text: "A developer-credential delivery of values produces an entry that names the person, not only a credential id."
     check: known-gap
     issue: 1828
   - id: AC5
     text: "Browser export over 64 MiB is refused with the CLI command to use instead."
-    check: todo
+    check: manual
+    reason: "needs a trail larger than 64 MiB, which the stories instance does not hold"
+  - id: AC6
+    text: "A person's reveal of a secret and a machine credential's fetch each produce an entry with the actor's name."
+    check: auto
+  - id: AC7
+    text: "Reading the audit is itself recorded, with the reader's name."
+    check: auto
 ---
 As a reviewer, I want to filter the audit trail by key, actor and action (change, reveal, export, machine fetch) and export it so that I can answer "who saw the production DB password last month?".
 
@@ -44,3 +51,10 @@ As a reviewer, I want to filter the audit trail by key, actor and action (change
 - AC3: WORKS (`?operation=identity.disclosure` sent to server); key-name filter MISSING.
 - AC4: BROKEN for developer credentials. (gap: #1828)
 - AC5: NOT-TESTED (volume)
+
+## Activation notes (2026-12-13)
+
+- AC1 drops "the stricter self-config gate": the refusal names audit-read on the scope and the second factor, which is what is checked.
+- AC4 is narrowed to the broken case, a developer credential minted with `hikyo dev session` and used by `hikyo run`: its delivery entry carries `actor_class machine` and no actor name (#1828, which also asks for a key-name filter). AC6 covers the working cases: a person's reveal and a machine credential's fetch name the actor.
+- AC7 adds step 5 of the journey: reading the audit is recorded under the reader's name.
+- AC3 filters by operation, which the server applies. A filter by key name does not exist; it is part of #1828.
