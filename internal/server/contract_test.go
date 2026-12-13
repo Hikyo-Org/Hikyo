@@ -1053,6 +1053,32 @@ func TestEnumRefusalListsTheAllowedValues(t *testing.T) {
 	}
 }
 
+type approvalRequiredRefusal struct{}
+
+func (approvalRequiredRefusal) Error() string { return service.ErrApprovalRequired.Error() }
+func (approvalRequiredRefusal) Unwrap() error { return service.ErrApprovalRequired }
+func (approvalRequiredRefusal) SafeDetail() string {
+	return "environment " + testEnvID2 + " requires an approved change request; stage the change as a draft and publish it through an approval request"
+}
+
+// An approval-required refusal that carries a SafeDetail reaches the wire as the 409 detail.
+func TestApprovalRequiredConflictDetailReachesTheWire(t *testing.T) {
+	refusal := approvalRequiredRefusal{}
+	srv := newValueServer(t, stubEnvs{}, stubValues{stubHierarchy{err: refusal}})
+	resp, payload := call(t, srv, http.MethodPost, api.PathPrefix+copyRoutePath, "hik_1_cli_x",
+		map[string]any{
+			"source_environment_id":       testEnvID,
+			"keys":                        []string{"TOKEN"},
+			"destination_environment_ids": []string{testEnvID2},
+		})
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("status %d, want 409", resp.StatusCode)
+	}
+	if d := decodeError(t, payload).Error.Detail; d == nil || !strings.Contains(*d, "requires an approved change request") || !strings.Contains(*d, testEnvID2) {
+		t.Fatalf("detail = %v, want the approval-required reason naming %q", d, testEnvID2)
+	}
+}
+
 func TestUnknownRequestMembersAreRefused(t *testing.T) {
 	// additionalProperties:false on every request body, enforced at runtime:
 	// silently dropping an unknown member hides a client that believes

@@ -353,7 +353,7 @@ var ErrNoNewRootSource = errors.New("service: no new root key source configured"
 func (s *Rotation) rootRotatePrepare(ctx context.Context, actor Actor) (RootKeyRotation, error) {
 	newRoot, err := s.RootKey.Next(ctx)
 	if errors.Is(err, ErrNoNewRootSource) {
-		return RootKeyRotation{}, conflictDetail("no new root source is configured. Before managed adoption, set HIKYO_NEW_ROOT_KEY_FILE; after adoption that variable is ignored and the managed next-root step is not yet available from the CLI (see issue #1779)")
+		return RootKeyRotation{}, conflictDetail("no new root source is configured: select an enrolled root source with the HIKYO_NEW_ROOT_SOURCE node override (see managed configuration); before managed adoption, set HIKYO_NEW_ROOT_KEY_FILE")
 	}
 	if err != nil {
 		return RootKeyRotation{}, fmt.Errorf("service: read new root key: %w", err)
