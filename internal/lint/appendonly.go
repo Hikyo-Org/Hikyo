@@ -120,10 +120,12 @@ func syncCommitPattern() string {
 		gap   = space + `*`
 		name  = `synchronous_commit`
 		ident = `"?` // an optional identifier quote
-		quote = `(?:(?:E|N|U&)?'|\$\w*\$)`
+		// a dollar-quote delimiter; its tag is PostgreSQL's dolq_start dolq_cont*
+		dollar = `\$(?:[A-Za-z_\x{80}-\x{10FFFF}][A-Za-z0-9_\x{80}-\x{10FFFF}]*)?\$`
+		quote  = `(?:(?:E|N|U&)?'|` + dollar + `)`
 		// the name as a value: in parentheses, a CAST or a typed literal
 		// The closing quote keeps a custom name such as synchronous_commit.x apart.
-		value = `(?:` + gap + `(?:CAST` + gap + `)?\()*` + gap + `(?:[A-Za-z_][\w.]*` + gap + `)*` + quote + name + `(?:'|\$\w*\$)`
+		value = `(?:` + gap + `(?:CAST` + gap + `)?\()*` + gap + `(?:[A-Za-z_][\w.]*` + gap + `)*` + quote + name + `(?:'|` + dollar + `)`
 	)
 	return `(?i)(?:` + strings.Join([]string{
 		// SET [SESSION | LOCAL] name {= | TO | FROM CURRENT}
@@ -135,7 +137,7 @@ func syncCommitPattern() string {
 		// UPDATE pg_settings calls set_config underneath. The span stays inside
 		// one statement, passing escapes and quoted identifiers.
 		`UPDATE` + space + `+(?:ONLY` + space + `+)?(?:` + ident + `pg_catalog` + ident + gap + `\.` + gap + `)?` +
-			ident + `pg_settings\b` + ident + `(?:\\.|"\w+"|[^;"\x60\\])*?` + name + `(?:\$\w*\$|[^\w.$]|$)`,
+			ident + `pg_settings\b` + ident + `(?:\\.|"\w+"|[^;"\x60\\])*?` + name + `(?:` + dollar + `|[^\w.$]|$)`,
 	}, `|`) + `)`
 }
 

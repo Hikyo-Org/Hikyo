@@ -12,3 +12,4 @@ SELECT set_config('synchronous_commit.custom', 'off', true);
 SELECT set_config(setting_name => 'synchronous_commit.custom', new_value => 'off', is_local => true);
 UPDATE pg_settings SET setting = '1' WHERE name = 'synchronous_commit.custom';
 UPDATE pg_settings SET setting = '1' WHERE name = $$synchronous_commit.custom$$;
+SELECT set_config($1a$synchronous_commit$1a$, 'off', true);
