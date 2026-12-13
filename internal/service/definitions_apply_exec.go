@@ -114,7 +114,7 @@ func (s *Definitions) Apply(ctx context.Context, actor Actor, scope domain.Scope
 			return err
 		}
 		if res.Empty() {
-			result = ApplyResult{Revision: cur.SchemaRevision, Published: []string{}, PlanID: planID}
+			result = ApplyResult{Revision: cur.SchemaRevision, Published: []string{}, PlanID: planID, Tightened: []string{}}
 			return nil
 		}
 
@@ -204,7 +204,7 @@ func (s *Definitions) Apply(ctx context.Context, actor Actor, scope domain.Scope
 		for _, e := range published {
 			names = append(names, e.Name)
 		}
-		result = ApplyResult{Revision: newRevision, Published: names, PlanID: planID}
+		result = ApplyResult{Revision: newRevision, Published: names, PlanID: planID, Tightened: res.Tightened()}
 		return nil
 	})
 	if err == nil {

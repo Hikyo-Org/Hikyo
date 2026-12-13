@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { continueInBrowserReason, dismissContinueInBrowser } from '../app/shell.ts';
 import { ApiError } from '../api/client.ts';
+import { TIGHTEN_ADVISORY } from '../api/matrix.ts';
 import { WideningReauthFailure } from '../api/rules.ts';
 import { GIT_DEFINITIONS_NOTICE } from '../api/definitions.ts';
 import { renderForm, settle } from '../testkit/renderForm.tsx';
@@ -238,6 +239,21 @@ describe('applying a plan that widens access', () => {
     const dialog = wideningDialog(view.container);
     expect(dialog.textContent).toMatch(/Dana Ruiz ID ending …\S{6}: Reveal \(preview\)/);
     expect(dialog.textContent).not.toContain(created);
+    await view.unmount();
+  });
+
+  it('states the tighten advisory naming the keys the apply made secret (#1571)', async () => {
+    mocks.apply.mockResolvedValueOnce({ revision: 3n, published: ['production'], plan_id: plan.id, tightened: ['API_TOKEN', 'DB_PASSWORD'] });
+    const view = await applyOnce();
+    expect(view.container.textContent).toContain(`Reclassified API_TOKEN, DB_PASSWORD as secret. ${TIGHTEN_ADVISORY}`);
+    await view.unmount();
+  });
+
+  it('states no tighten advisory when the apply tightened nothing (#1571)', async () => {
+    mocks.apply.mockResolvedValueOnce({ revision: 3n, published: ['production'], plan_id: plan.id, tightened: [] });
+    const view = await applyOnce();
+    expect(view.container.textContent).toContain('Definitions applied at revision 3');
+    expect(view.container.textContent).not.toContain(TIGHTEN_ADVISORY);
     await view.unmount();
   });
 

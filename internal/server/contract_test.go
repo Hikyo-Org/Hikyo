@@ -1343,7 +1343,7 @@ func (s stubDefinitions) GetPlan(context.Context, service.Actor, domain.Scope, s
 }
 
 func (s stubDefinitions) Apply(context.Context, service.Actor, domain.Scope, string, service.ApplyOptions) (service.ApplyResult, error) {
-	return service.ApplyResult{Revision: 8, Published: []string{"production"}, PlanID: testDefinitionsPlanID}, s.err
+	return service.ApplyResult{Revision: 8, Published: []string{"production"}, PlanID: testDefinitionsPlanID, Tightened: []string{"API_TOKEN"}}, s.err
 }
 
 func (s stubDefinitions) GetSettings(context.Context, service.Actor, domain.Scope) (service.DefinitionsSettings, error) {
@@ -1416,6 +1416,9 @@ func TestDefinitionsRoutesSatisfyContractAndPreserveRawBundle(t *testing.T) {
 		resp, payload := call(t, srv, tc.method, tc.path, "hik_1_cli_x", tc.body)
 		if resp.StatusCode != tc.status {
 			t.Fatalf("%s %s: status %d, want %d: %s", tc.method, tc.path, resp.StatusCode, tc.status, payload)
+		}
+		if strings.HasSuffix(tc.path, "/apply") && !bytes.Contains(payload, []byte(`"tightened":["API_TOKEN"]`)) {
+			t.Fatalf("apply response lost the tightened keys: %s", payload)
 		}
 	}
 	if !bytes.Equal(seen, bundle) {

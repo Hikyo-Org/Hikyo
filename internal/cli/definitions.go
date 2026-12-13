@@ -199,7 +199,7 @@ func runDefinitionsVerb(ctx context.Context, ios IO, sub string, args []string) 
 		if err := client.Do(ctx, http.MethodPost, base+"/plans/"+url.PathEscape(planID)+"/apply", body, &result); err != nil {
 			return err
 		}
-		return Render(ios.Stdout, f, definitionsApplyTable(result))
+		return renderDefinitionsApply(ios, f, result)
 	}
 	return failf(ExitInternal, "hikyo definitions: unhandled subverb %q", sub)
 }
@@ -308,6 +308,15 @@ func definitionsPlanTable(result apigen.DefinitionsPlanResponse) Table {
 		rows = append(rows, []string{"reveal_required", name})
 	}
 	return Table{Columns: []string{"FIELD", "VALUE"}, Rows: rows, JSON: result}
+}
+
+// renderDefinitionsApply states the tighten advisory on stderr, so stdout
+// stays the result alone.
+func renderDefinitionsApply(ios IO, f Format, result apigen.ApplyDefinitionsPlanResult) error {
+	if result.Tightened != nil && len(*result.Tightened) > 0 {
+		_, _ = fmt.Fprintf(ios.Stderr, "Reclassified %s as secret. %s\n", strings.Join(*result.Tightened, ", "), tightenAdvisory)
+	}
+	return Render(ios.Stdout, f, definitionsApplyTable(result))
 }
 
 func definitionsApplyTable(result apigen.ApplyDefinitionsPlanResult) Table {

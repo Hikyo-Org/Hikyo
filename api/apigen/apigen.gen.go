@@ -5650,6 +5650,11 @@ type ApplyDefinitionsPlanResult struct {
 	PlanId    ID       `json:"plan_id"`
 	Published []string `json:"published"`
 	Revision  int64    `json:"revision"`
+
+	// Tightened Names of the keys this apply reclassified from `config` to
+	// `secret`. Their values were readable as config: treat them as
+	// exposed and rotate them. Empty when nothing was tightened.
+	Tightened *[]string `json:"tightened,omitzero"`
 }
 
 // ApplyTemplateRequest defines model for ApplyTemplateRequest.

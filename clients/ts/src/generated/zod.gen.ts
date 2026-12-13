@@ -2500,7 +2500,8 @@ export const zDefinitionsPlanResponse = z.object({
 export const zApplyDefinitionsPlanResult = z.object({
     revision: z.coerce.bigint().gte(BigInt(0)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     published: z.array(z.string()),
-    plan_id: zId
+    plan_id: zId,
+    tightened: z.array(z.string()).optional()
 });
 
 export const zDefinitionsLastApply = z.object({

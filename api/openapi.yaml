@@ -22918,6 +22918,13 @@ components:
         revision: {type: integer, format: int64, minimum: 0}
         published: {type: array, items: {type: string}}
         plan_id: {$ref: "#/components/schemas/ID"}
+        tightened:
+          type: array
+          items: {type: string}
+          description: |
+            Names of the keys this apply reclassified from `config` to
+            `secret`. Their values were readable as config: treat them as
+            exposed and rotate them. Empty when nothing was tightened.
 
     DefinitionsLastApply:
       type: object

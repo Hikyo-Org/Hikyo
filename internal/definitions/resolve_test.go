@@ -2,6 +2,7 @@ package definitions
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -225,5 +226,25 @@ func TestClassifyDrift(t *testing.T) {
 	foreign := equalBundle(99, bKey("id-1", "A", "config"))
 	if _, err := Classify(foreign, cur); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("base ahead must be ErrInvalid: %v", err)
+	}
+}
+
+// Only an update that moves config -> secret is a tighten (#1571).
+func TestResolutionTightenedNamesConfigToSecretOnly(t *testing.T) {
+	update := func(name, from, to string) KeyUpdate {
+		return KeyUpdate{Desired: Key{Name: name, Classification: to}, PrevClassification: from}
+	}
+	res := Resolution{KeyUpdates: []KeyUpdate{
+		update("API_TOKEN", "config", "secret"),
+		update("LOG_LEVEL", "config", "config"),
+		update("DB_PASSWORD", "secret", "secret"),
+		update("PUBLIC_URL", "secret", "config"),
+		{PrevName: "OLD_KEY", Desired: Key{Name: "SIGNING_KEY", Classification: "secret"}, PrevClassification: "config"},
+	}}
+	if got, want := res.Tightened(), []string{"API_TOKEN", "SIGNING_KEY"}; !slices.Equal(got, want) {
+		t.Fatalf("Tightened() = %v, want %v", got, want)
+	}
+	if got := (Resolution{}).Tightened(); got == nil || len(got) != 0 {
+		t.Fatalf("Tightened() of nothing = %#v, want an empty non-nil slice", got)
 	}
 }

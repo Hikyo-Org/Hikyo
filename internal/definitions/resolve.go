@@ -244,6 +244,18 @@ func (k Key) PersonalRequired() Presence {
 	return *k.PersonalRequiredIn
 }
 
+// Tightened names the keys the resolution moves from config to secret, under
+// the name each has afterwards. Never nil: it is served as a JSON array.
+func (r Resolution) Tightened() []string {
+	names := []string{}
+	for _, u := range r.KeyUpdates {
+		if u.PrevClassification == string(schema.Config) && u.Desired.Classification == string(schema.Secret) {
+			names = append(names, u.Desired.Name)
+		}
+	}
+	return names
+}
+
 // NeedsReveal mirrors the two locked reveal gates: a value-dependent rule change
 // on a currently-secret key (schema ADR), and declassification secret→config
 // (reclassification ceremony). Presence-driven reveal — an environment begins

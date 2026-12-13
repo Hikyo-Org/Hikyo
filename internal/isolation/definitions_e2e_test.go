@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ func TestDefinitions(t *testing.T) {
 
 func runDefinitions(t *testing.T, db *store.DB) {
 	t.Run("export plan apply round trip", func(t *testing.T) { definitionsRoundTrip(t, db) })
+	t.Run("apply names tightened keys", func(t *testing.T) { definitionsTightened(t, db) })
 	t.Run("all plan pins reject without side effects", func(t *testing.T) { definitionsPins(t, db) })
 	t.Run("key deletion requires acknowledgement", func(t *testing.T) { definitionsKeyDeletion(t, db) })
 	t.Run("live environment deletion is unconditional", func(t *testing.T) { definitionsEnvironmentDeletion(t, db) })
@@ -127,6 +129,22 @@ func definitionsRoundTrip(t *testing.T, db *store.DB) {
 	}
 	if check.State != string(definitions.DriftEqual) {
 		t.Fatalf("re-export check = %s, want equal", check.State)
+	}
+}
+
+// The apply result names a tightened key under its new name (#1571).
+func definitionsTightened(t *testing.T, db *store.DB) {
+	f := seedDefinitionsProject(t, db, "tightened", true)
+	svc := definitionsService(t, db)
+	bundle := parseDefinitions(t, exportDefinitions(t, svc, f))
+	bundle.Keys[0].Name, bundle.Keys[0].Classification = "TIGHTENED_KEY", "secret"
+	plan := planDefinitions(t, svc, f, encodeDefinitions(t, bundle))
+	result, err := svc.Apply(t.Context(), service.LocalPrincipal(alice), f.scope(), plan.ID, service.ApplyOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"TIGHTENED_KEY"}; !slices.Equal(result.Tightened, want) {
+		t.Fatalf("tightened = %v, want %v", result.Tightened, want)
 	}
 }
 
