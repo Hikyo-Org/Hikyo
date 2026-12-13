@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"net/http/httptest"
@@ -100,4 +101,67 @@ func TestTrustLookupByURL(t *testing.T) {
 			t.Fatalf("err %v", err)
 		}
 	})
+}
+
+// A URL reference selects a trust entry, but sessions and settings are keyed by
+// the entry's name, so the same login state must answer to the URL.
+func TestInstanceURLUsesTheEntryNameForSessionsAndSettings(t *testing.T) {
+	stateDir := t.TempDir()
+	st := &State{dir: stateDir}
+	const origin = "https://local.example"
+	if err := st.Trust().Put(TrustEntry{Name: "local", Origin: origin, SPKIPin: pinnedTestFingerprint}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutSession(SessionArtifact{
+		Instance: "local", Origin: origin, Token: "hik_1_human-secret", SessionID: "ses_1",
+		Principal: "usr_1", ExpiresAt: "2030-01-01T00:00:00Z",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	newIO := func(instanceEnv string) IO {
+		return IO{
+			Stdin: strings.NewReader(""), Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, Workdir: t.TempDir(),
+			Env: Env{Getenv: func(key string) string {
+				switch key {
+				case "HIKYO_STATE_DIR":
+					return stateDir
+				case "HIKYO_INSTANCE":
+					return instanceEnv
+				}
+				return ""
+			}},
+		}
+	}
+	for _, tc := range []struct{ name, flag, env string }{
+		{"flag", origin, ""},
+		{"HIKYO_INSTANCE", "", origin},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			flags := commonFlags{Flags: Flags{Instance: tc.flag}, operation: "values list", kinds: humanOnly}
+			ios := newIO(tc.env)
+			_, artifact, _, err := authenticatedTarget(st, ios, flags)
+			if err != nil {
+				t.Fatalf("authenticatedTarget: %v", err)
+			}
+			if _, ok := artifact.(HumanSession); !ok {
+				t.Fatalf("artifact = %T, want HumanSession", artifact)
+			}
+			args := []string{"config", "set", "reauth.method", "browser"}
+			if tc.flag != "" {
+				args = append(args, "--instance", tc.flag)
+			}
+			if code := Run(context.Background(), ios, args); code != 0 {
+				t.Fatalf("config set exit %d: %s", code, ios.Stderr)
+			}
+			if m, err := st.ReauthMethodFor("local"); err != nil || m != ReauthBrowser {
+				t.Fatalf("setting under the entry name = %v, %v; want browser", m, err)
+			}
+			if m, err := st.ReauthMethodFor(origin); err != nil || m != ReauthAuto {
+				t.Fatalf("setting leaked under the URL key: %v, %v", m, err)
+			}
+			if err := st.SetReauthMethod("local", ReauthAuto); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }

@@ -345,6 +345,11 @@ func TestValidatePathRefusesAPathBeyondTheSunPathLimit(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "platform limit is") || !strings.Contains(err.Error(), "/tmp/hikyo-<name>.sock") {
 		t.Fatalf("path of %d bytes: %v", len(long), err)
 	}
+	// Exactly the limit is refused too: no room for the terminating NUL.
+	exact := "/" + strings.Repeat("a", limit-1)
+	if err := ValidatePath(exact); err == nil || !strings.Contains(err.Error(), "platform limit is") {
+		t.Fatalf("path of %d bytes: %v", len(exact), err)
+	}
 	// One byte under the limit passes the length check; it then fails on the
 	// missing parent, which proves the length gate is not what refused it.
 	short := "/" + strings.Repeat("a", limit-2)

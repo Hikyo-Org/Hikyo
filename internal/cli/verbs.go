@@ -895,7 +895,9 @@ oidc federation:
     github-actions  repository_id, repository_owner_id, event_name,
                     ref_protected, runner_environment, job_workflow_ref
     kubernetes      /kubernetes.io/serviceaccount/uid
-    Forgejo issuers are refused: Forgejo exposes no immutable repository id.
+    forgejo         none: a Forgejo issuer can be registered, but creating a
+                    binding on it is refused, since Forgejo exposes no immutable
+                    repository id.
   pinning a name where an id exists lets a renamed-and-reused path inherit the
   binding, so there is no override.
   these required pins are JSON strings, which is how GitHub and Kubernetes emit
@@ -2269,6 +2271,8 @@ func authenticatedResolvedTarget(st *State, ios IO, flags commonFlags, resolved 
 	if err != nil {
 		return nil, nil, Resolved{}, err
 	}
+	// A URL reference selects an entry; sessions and settings are keyed by its name.
+	instance = entry.Name
 	sessions, err := st.Sessions()
 	if err != nil {
 		return nil, nil, Resolved{}, err
