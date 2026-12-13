@@ -1,4 +1,4 @@
-import { expect, test, type Cookie } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { z } from 'zod';
 
 import { enrolledAccount, signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
@@ -21,9 +21,9 @@ let target: Project;
 let envs = { staging: '', qa: '', production: '' };
 // Setup for the known-gap criterion AC8, computed in beforeAll so it runs alone.
 let byName: CliResult;
-// The browser session beforeAll signed in with. AC6 reuses it: a second sign-in would wait for the
-// account's fourth TOTP step, most of a step away, and with the gap's failing assertion overrun the test timeout.
-let session: Cookie[] = [];
+// What the web form said after saving a first value that looks like a reference (AC6), captured in beforeAll with
+// the session it signed in with: a second sign-in would wait for the account's next TOTP step.
+let referenceSaved = '';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -55,7 +55,17 @@ test.beforeAll(async ({ browser }) => {
     // Sign in first: the account's next TOTP step can be up to 30 s away, longer than a device code waits.
     await signInAs(page, developer);
     await approve(page, await startDeviceLogin(home, seed.origin));
-    session = await context.cookies();
+    // AC6: the New key form with a first value that looks like a reference. The control (the key was declared) must hold.
+    await page.goto(`/orgs/${target.org}/projects/${target.project}/matrix`);
+    await page.getByRole('button', { name: 'New key' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New key' });
+    await dialog.getByLabel('Group').fill('app');
+    await dialog.getByLabel('Key name').fill(REF_KEY);
+    await dialog.getByLabel('First value (optional)').fill('${API_HOST}/v1');
+    await dialog.getByLabel('staging').check();
+    await dialog.getByRole('button', { name: 'Declare', exact: true }).click();
+    await expect(page.getByText(REF_KEY, { exact: true }).first(), 'setup: the key was declared').toBeVisible();
+    referenceSaved = await page.locator('body').innerText();
   } finally {
     await context.close();
   }
@@ -94,18 +104,8 @@ s.criterion('AC4', async () => {
 });
 
 // #1804 is a web-form gap: the New key form saves a `${...}` first value without saying references are literal.
-s.criterion('AC6', async ({ page }) => {
-  await page.context().addCookies(session);
-  await page.goto(`/orgs/${target.org}/projects/${target.project}/matrix`);
-  await page.getByRole('button', { name: 'New key' }).click();
-  const dialog = page.getByRole('dialog', { name: 'New key' });
-  await dialog.getByLabel('Group').fill('app');
-  await dialog.getByLabel('Key name').fill(REF_KEY);
-  await dialog.getByLabel('First value (optional)').fill('${API_HOST}/v1');
-  await dialog.getByLabel('staging').check();
-  await dialog.getByRole('button', { name: 'Declare', exact: true }).click();
-  await expect(page.getByText(REF_KEY, { exact: true }).first(), 'the key was declared, so the control passed').toBeVisible();
-  await expect(page.locator('body'), 'issue #1804: saving a ${...} value says nothing about references being literal').toContainText(/literal|not expanded/i);
+s.criterion('AC6', async () => {
+  expect(referenceSaved, 'issue #1804: saving a ${...} value says nothing about references being literal').toMatch(/literal|not expanded/i);
 });
 
 s.criterion('AC8', async () => {

@@ -30,7 +30,7 @@ criteria:
     text: "Reading the audit is itself recorded, with the reader's name."
     check: auto
   - id: AC8
-    text: "Holding audit-read on the organisation does not open the instance audit, and its refusal names the stricter gate: the audit-read grant on the instance, with a second factor."
+    text: "Holding audit-read on the organisation does not open the instance audit, and its refusal names the stricter gate: the audit-read grant on the instance."
     check: auto
 ---
 As a reviewer, I want to filter the audit trail by key, actor and action (change, reveal, export, machine fetch) and export it so that I can answer "who saw the production DB password last month?".

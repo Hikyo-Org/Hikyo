@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import type { EnrolledAccount } from '../fixtures/accounts.ts';
 import { readStorySeed } from '../fixtures/instance.ts';
 import type { CliHome, CliResult } from './cli.ts';
+import { ptyScript } from './pty-command.ts';
 
 /** The CLI's environment: a minimal one, so an ambient `HIKYO_*` variable or token on the host never reaches the binary under test. */
 export function cliEnvironment(home: CliHome, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -23,12 +24,12 @@ export type Answer = { when: string; send: string | (() => Promise<string>) };
  * arrives on one stream, and the exit status comes from a sentinel line after the child exits.
  */
 export function onTerminal(home: CliHome, args: readonly string[], answers: readonly Answer[], cwd?: string, extraEnv: Record<string, string> = {}): Promise<CliResult> {
-  const words = [readStorySeed().binary, ...args].map((word) => `'${word.replaceAll("'", "'\\''")}'`).join(' ');
-  const pty = process.platform === 'darwin' ? `script -q /dev/null ${words}` : `script -qec "${words.replaceAll('"', '\\"')}" /dev/null`;
+  const words = [readStorySeed().binary, ...args];
+  const pty = ptyScript(process.platform, words);
   // `cat` holds the pipeline open until its input ends, so the sentinel tells us when to close it.
-  const child = spawn('sh', ['-c', `cat | { ${pty}; echo "__EXIT__$?"; }`], {
+  const child = spawn('sh', ['-c', `cat | { ${pty.script}; echo "__EXIT__$?"; }`, 'sh', ...words], {
     cwd,
-    env: cliEnvironment(home, extraEnv),
+    env: cliEnvironment(home, { ...extraEnv, ...pty.env }),
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   return new Promise((resolve, reject) => {
@@ -45,11 +46,12 @@ export function onTerminal(home: CliHome, args: readonly string[], answers: read
     child.stdout.on('data', (chunk: Buffer) => {
       stdout += chunk.toString();
       if (stdout.includes('__EXIT__')) child.stdin.end();
-      const index = pending.findIndex((answer) => stdout.slice(consumed).includes(answer.when));
-      const answer = pending[index];
-      if (answer !== undefined) {
-        pending.splice(index, 1);
-        consumed = stdout.length;
+      // Prompts that arrive in one chunk are answered in the order they appear, each from the end of the previous.
+      const next = (): number => pending.findIndex((answer) => stdout.slice(consumed).includes(answer.when));
+      for (let at = next(); at >= 0; at = next()) {
+        const answer = pending.splice(at, 1)[0];
+        if (answer === undefined) break;
+        consumed += stdout.slice(consumed).indexOf(answer.when) + answer.when.length;
         type(answer);
       }
     });

@@ -26,8 +26,12 @@ criteria:
     check: known-gap
     issue: 1805
   - id: AC6
-    text: "A deprecated key is marked in the web UI: its declaration page, opened from the matrix, says that it is deprecated and why."
+    text: "A deprecated key's declaration page, opened from the matrix, says that it is deprecated and why."
     check: auto
+  - id: AC7
+    text: "A deprecated key is marked in the matrix grid itself."
+    check: manual
+    reason: "gap pending issue: the matrix grid shows no deprecation marker (hands-on 2026-12-12); no open issue describes it yet"
 ---
 As a maintainer cleaning up, I want to rename or deprecate a key and delete an environment or project so that the matrix reflects reality, without breaking consumers or losing data by surprise.
 

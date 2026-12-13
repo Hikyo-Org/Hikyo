@@ -18,6 +18,8 @@ let home: CliHome;
 let developer: Cookie[] = [];
 // Setup for the known-gap criteria, computed in beforeAll so each runs alone.
 let pem: CliResult;
+/** What `values export` holds for the PEM key after declaring and importing it; the refusal text while the scaffold is refused (AC1). */
+let pemExported = '';
 let stripeClassification = '';
 let emptyImport: CliResult;
 let undeclaredImport: CliResult;
@@ -55,7 +57,20 @@ test.beforeAll(async ({ browser }) => {
   const account = dev.account;
 
   // AC1: a multi-line double-quoted value, as a Doppler export writes a PEM key.
-  pem = await hikyo(home, ['definitions', 'scaffold', '--from', secretFile(PEM)]);
+  const pemFile = secretFile(PEM);
+  pem = await hikyo(home, ['definitions', 'scaffold', '--from', pemFile]);
+  pemExported = said(pem);
+  if (pem.code === 0) {
+    // Fixed: carry the key through declare, import and export, so the newlines are checked where they matter.
+    const pemProject = await blankProject(account, seed.org);
+    try {
+      await declareFromDotenv(pemFile, pemProject);
+      await hikyoOk(home, ['values', 'import', '--from-dotenv', pemFile, ...scope(pemProject)]);
+      pemExported = (await hikyoOk(home, ['values', 'export', '--format', 'json', ...scope(pemProject)])).stdout;
+    } catch (error) {
+      pemExported = error instanceof Error ? error.message : String(error);
+    }
+  }
 
   // AC6: the CLI's default classification for a credential-shaped key.
   const secrets = await hikyoOk(home, ['definitions', 'scaffold', '--from', secretFile('STRIPE_SECRET_KEY=sk_test_51HxYz0123456789\nHOST=db.internal\n')]);
@@ -78,7 +93,8 @@ test.beforeAll(async ({ browser }) => {
   const changed = await blankProject(account, seed.org);
   await declareKey(account, changed, 'PORT', { type: 'integer' }, '3000');
   const changedFile = secretFile('PORT=4000\n');
-  changedImport = await hikyoOk(home, ['values', 'import', '--from-dotenv', changedFile, ...scope(changed)]);
+  // Status-agnostic: a fix may report the conflict with a non-zero exit. The control below proves nothing was overwritten.
+  changedImport = await hikyo(home, ['values', 'import', '--from-dotenv', changedFile, ...scope(changed)]);
   // Nothing was overwritten silently: the first import left the published value alone.
   const kept = await hikyoOk(home, ['values', 'export', '--format', 'json', ...scope(changed)]);
   if (!kept.stdout.includes('"value": "3000"')) throw new Error(`setup: the changed import altered PORT:\n${kept.stdout}`);
@@ -169,11 +185,13 @@ async function walkWizard(browser: Browser): Promise<void> {
 }
 
 s.criterion('AC1', async () => {
-  expect(pem.code, `issue #1794: ${said(pem)}`).toBe(0);
+  // JSON escapes a newline as `\n`; the PEM must arrive as three lines, not be refused or flattened.
+  expect(pemExported, 'issue #1794: the multi-line value is refused').toContain('-----BEGIN KEY-----\\nabc\\n-----END KEY-----');
 });
 
 s.criterion('AC2', async () => {
-  expect(reviewText, 'issue #1796: the review shows the key but not its value').toContain('smtp.example.test');
+  const review = reviewText.toLowerCase();
+  expect(['smtp.example.test', 'folder'].filter((shown) => !review.includes(shown)), 'issue #1796: the review shows the key but not its value or target folder').toEqual([]);
 });
 
 s.criterion('AC3', async () => {

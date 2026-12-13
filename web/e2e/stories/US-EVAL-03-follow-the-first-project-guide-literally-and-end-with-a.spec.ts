@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { expect, test, type Browser } from '@playwright/test';
 import { z } from 'zod';
 
@@ -16,7 +17,10 @@ import { story } from './story.ts';
 const s = story('US-EVAL-03');
 const zId = z.object({ id: z.string() });
 const zWhoami = z.object({ principal: z.object({ id: z.string() }) });
-const GUIDE = new URL('../../../docs/site/src/content/docs/docs/first-project.mdx', import.meta.url);
+// HIKYO_STORIES_GUIDE_PAGE points AC1's walk at another copy of the page; it exists only to prove that a corrected page flips AC1.
+const GUIDE = process.env['HIKYO_STORIES_GUIDE_PAGE'] === undefined
+  ? new URL('../../../docs/site/src/content/docs/docs/first-project.mdx', import.meta.url)
+  : pathToFileURL(process.env['HIKYO_STORIES_GUIDE_PAGE']);
 const CLI_REFERENCE = new URL('../../../docs/site/src/content/docs/docs/cli-reference.mdx', import.meta.url);
 
 let seed: StorySeed;
@@ -76,9 +80,9 @@ test.beforeAll(async ({ browser }) => {
   home = newCliHome(new URL(seed.origin).host);
   work = mkdtempSync(join(tmpdir(), 'hikyo-guide-'));
   // AC1: the page itself, followed command by command in a home and with an account of its own.
-  guideHome = newCliHome('guide');
+  guideHome = newCliHome(new URL(seed.origin).host);
   guideWork = mkdtempSync(join(tmpdir(), 'hikyo-guide-literal-'));
-  guideFailure = await followGuide(GUIDE, guideHome, seed, guideWork, await plainOperator(browser));
+  guideFailure = await followGuide(GUIDE, guideHome, seed, guideWork, await plainOperator(browser), browser);
 
   const user = await plainOperator(browser);
   // A retried worker re-runs this hook against the same instance, so names carry a suffix.
@@ -184,7 +188,8 @@ s.criterion('AC5', async () => {
 
 s.criterion('AC6', async () => {
   const reference = readFileSync(CLI_REFERENCE, 'utf8');
-  for (const flag of ['--socket', '--local', '--trust-file']) expect(reference, `issue #1677: ${flag}`).toContain(flag);
+  const missing = ['--local', '--socket', '--trust-file', '--ca-file', '--tls-profile', 'system-ca', 'pq-ca'].filter((flag) => !reference.includes(flag));
+  expect(missing, 'issue #1677: trust flags the CLI reference does not document').toEqual([]);
 });
 
 s.criterion('AC7', async () => {
