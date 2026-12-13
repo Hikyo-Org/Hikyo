@@ -181,6 +181,7 @@
   "IncidentRefusedCount": "func(ctx context.Context, incidentID string) (int64, error)",
   "IncidentItems": "func(ctx context.Context, incidentID, afterID string, limit int, openOnly bool) ([]IncidentItem, error)",
   "IncidentMemberAccountExists": "func(ctx context.Context, p domain.PrincipalID) (account, active bool, err error)",
+  "IncidentRuleCount": "func(ctx context.Context, org domain.OrgID, p domain.PrincipalID) (int64, error)",
   "IncompatiblePasswordKDFCount": "func(ctx context.Context, kdf KDFParams) (int64, error)",
   "IndefiniteCredentials": "func(ctx context.Context) ([]AffectedCredential, error)",
   "InstanceAdminPasskeys": "func(ctx context.Context) ([][]byte, error)",

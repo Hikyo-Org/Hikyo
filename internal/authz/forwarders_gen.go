@@ -761,6 +761,11 @@ func (a *TxAuthorizer) IncidentRefusedCount(ctx context.Context, incidentID stri
 	return a.r.IncidentRefusedCount(ctx, incidentID)
 }
 
+// IncidentRuleCount counts one principal's rules in one org.
+func (a *TxAuthorizer) IncidentRuleCount(ctx context.Context, org domain.OrgID, p domain.PrincipalID) (int64, error) {
+	return a.r.IncidentRuleCount(ctx, org, p)
+}
+
 // IncompatiblePasswordKDFCount is for startup/configuration admission, not a
 // public authentication route. It exposes only aggregate parameter metadata.
 func (a *TxAuthorizer) IncompatiblePasswordKDFCount(ctx context.Context, kdf KDFParams) (int64, error) {

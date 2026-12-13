@@ -1571,6 +1571,26 @@ func (q *Queries) IncidentOrgMemberExists(ctx context.Context, arg IncidentOrgMe
 	return member, err
 }
 
+const incidentRuleCount = `-- name: IncidentRuleCount :one
+SELECT COUNT(*) FROM rules WHERE principal_id = $1 AND org_id = $2
+`
+
+type IncidentRuleCountParams struct {
+	PrincipalID string
+	OrgID       string
+}
+
+// Incident account census: how many rules one principal holds in one org,
+// counted from the stored rows whatever its privacy or containment.
+// hikyo:reason The incident account census reads only how many rules the incident's own target holds in one org of its footprint, inside the incident's own authorized transaction; only a count is returned.
+// hikyo:authn-resolution
+func (q *Queries) IncidentRuleCount(ctx context.Context, arg IncidentRuleCountParams) (int64, error) {
+	row := q.db.QueryRow(ctx, incidentRuleCount, arg.PrincipalID, arg.OrgID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const insertAccount = `-- name: InsertAccount :exec
 INSERT INTO accounts (id, principal_id, username, display_name, created_at)
 VALUES ($1, $2, $3, $4, $5)

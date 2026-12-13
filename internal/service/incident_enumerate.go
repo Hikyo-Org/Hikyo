@@ -326,26 +326,21 @@ func (s *Incidents) collectAccount(ctx context.Context, az *authz.TxAuthorizer, 
 	if err != nil {
 		return err
 	}
-	// Rules are counted from the stored rule lines of the footprint orgs, which
-	// are not gated on privacy or containment: a contained or restricted target is
-	// exactly when the count matters, and the gated rule reader answers none then.
-	// A line is one rule item, so rules are counted by distinct rule id.
-	ruleIDs := map[string]bool{}
+	// Rules are counted from the stored rows of the footprint orgs, which are not
+	// gated on privacy or containment: a contained or restricted target is exactly
+	// when the count matters, and the gated rule reader answers none then.
+	rules := 0
 	for _, org := range a.footprint {
 		if org == "" || (a.org != "" && org != a.org) {
 			continue
 		}
-		lines, err := az.RuleLinesInOrg(ctx, org)
+		n, err := az.IncidentRuleCount(ctx, org, target)
 		if err != nil {
 			return err
 		}
-		for _, l := range lines {
-			if l.Principal == target {
-				ruleIDs[l.ID] = true
-			}
-		}
+		rules += int(n)
 	}
-	c.census = IncidentCensus{Grants: len(grants), Rules: len(ruleIDs)}
+	c.census = IncidentCensus{Grants: len(grants), Rules: rules}
 
 	// The target itself is contained first: the principal state is what fences
 	// sign-in and every later mint, and release never revives the rest.
@@ -615,6 +610,9 @@ func selectedAccount(ctx context.Context, az *authz.TxAuthorizer, p domain.Princ
 // an owner's cost does not grow with the org's membership. It is read per item:
 // a cached answer could be stale.
 func incidentMember(ctx context.Context, az *authz.TxAuthorizer, org domain.OrgID, p domain.PrincipalID) (member, selected bool, err error) {
+	// shortcut: reads this principal's grant and rule rows in every org via
+	// grants_principal/rules_principal; add an (org_id, principal_id) index if a
+	// principal's cross-org row count becomes observable.
 	candidate, err := az.IncidentOrgMemberExists(ctx, org, p)
 	if err != nil || !candidate {
 		return false, false, err
@@ -749,15 +747,11 @@ func (s *Incidents) collectProject(ctx context.Context, r store.Repos, az *authz
 	scope := a.scope
 
 	// The project's grants and rules are census: counted, never revoked.
-	lines, err := az.GrantLinesInOrg(ctx, string(a.org))
+	lines, err := az.GrantLinesInProject(ctx, string(a.org), string(scope.Project))
 	if err != nil {
 		return err
 	}
-	for _, l := range lines {
-		if l.Grant.Scope.Project == scope.Project {
-			c.census.Grants++
-		}
-	}
+	c.census.Grants = len(lines)
 	rules, err := az.RulesForProject(ctx, a.org, scope.Project)
 	if err != nil {
 		return err

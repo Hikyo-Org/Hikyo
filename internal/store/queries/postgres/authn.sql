@@ -172,6 +172,13 @@ SELECT CASE WHEN EXISTS (
   WHERE r.principal_id = sqlc.arg(principal_id) AND r.org_id = sqlc.arg(org_id)
 ) THEN 1 ELSE 0 END AS member;
 
+-- Incident account census: how many rules one principal holds in one org,
+-- counted from the stored rows whatever its privacy or containment.
+-- hikyo:reason The incident account census reads only how many rules the incident's own target holds in one org of its footprint, inside the incident's own authorized transaction; only a count is returned.
+-- hikyo:authn-resolution
+-- name: IncidentRuleCount :one
+SELECT COUNT(*) FROM rules WHERE principal_id = sqlc.arg(principal_id) AND org_id = sqlc.arg(org_id);
+
 -- hikyo:authn-resolution
 -- name: GetCredentialAuthorityByVerifier :one
 SELECT id, account_id, verifier, purpose, issued_by, credential_epoch, expires_at,

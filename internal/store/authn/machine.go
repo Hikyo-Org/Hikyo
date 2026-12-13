@@ -1196,6 +1196,14 @@ func (r *Resolver) IncidentOrgMemberExists(ctx context.Context, org domain.OrgID
 	return n > 0, err
 }
 
+// IncidentRuleCount counts one principal's rules in one org.
+func (r *Resolver) IncidentRuleCount(ctx context.Context, org domain.OrgID, p domain.PrincipalID) (int64, error) {
+	if r.sq != nil {
+		return r.sq.IncidentRuleCount(ctx, sqlitegen.IncidentRuleCountParams{PrincipalID: string(p), OrgID: string(org)})
+	}
+	return r.pg.IncidentRuleCount(ctx, pggen.IncidentRuleCountParams{PrincipalID: string(p), OrgID: string(org)})
+}
+
 // IncidentMemberAccountExists reports whether a principal is a human with an
 // account row, and whether its privacy is active, whatever its containment.
 func (r *Resolver) IncidentMemberAccountExists(ctx context.Context, p domain.PrincipalID) (account, active bool, err error) {

@@ -1870,6 +1870,13 @@
   },
   {
     "engine": "postgres",
+    "name": "IncidentRuleCount",
+    "annotation": "authn-resolution",
+    "hash": "62e39e8007d51e771c44e746b99e11e213218aff9be5326b8e2a31f9a2156293",
+    "reason": "The incident account census reads only how many rules the incident's own target holds in one org of its footprint, inside the incident's own authorized transaction; only a count is returned."
+  },
+  {
+    "engine": "postgres",
     "name": "InsertAccessGrant",
     "annotation": "authn-resolution",
     "hash": "f577672c33b3e0c1eaab66675e4733c8d0009222648c6728a8c80650d9cfa139"
@@ -6017,6 +6024,13 @@
     "annotation": "authn-resolution",
     "hash": "7be21dbee83e255dbbaae74ad47228b4bf566fa57d0f0ccab3a21d3609634d33",
     "reason": "Incident member candidacy reads only whether one principal has a grant or a rule in the incident's own org, inside the incident's own authorized transaction; only a flag is returned."
+  },
+  {
+    "engine": "sqlite",
+    "name": "IncidentRuleCount",
+    "annotation": "authn-resolution",
+    "hash": "62e39e8007d51e771c44e746b99e11e213218aff9be5326b8e2a31f9a2156293",
+    "reason": "The incident account census reads only how many rules the incident's own target holds in one org of its footprint, inside the incident's own authorized transaction; only a count is returned."
   },
   {
     "engine": "sqlite",
