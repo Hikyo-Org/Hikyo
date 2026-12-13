@@ -224,7 +224,7 @@ func TestRootRotationPreconditionsAreConflictsWithTheirReason(t *testing.T) {
 		want   string
 	}{
 		{"prepare without a new root source", RootRotatePrepare,
-			&rotationSourceProbe{next: func(context.Context) ([]byte, error) { return nil, ErrNoNewRootSource }}, "issue #1779"},
+			&rotationSourceProbe{next: func(context.Context) ([]byte, error) { return nil, ErrNoNewRootSource }}, "select an enrolled root source with the HIKYO_NEW_ROOT_SOURCE node override"},
 		{"verify before prepare", RootRotateVerify, &rotationSourceProbe{current: key}, "run --prepare before --verify"},
 		{"finalize before prepare", RootRotateFinalize, &rotationSourceProbe{current: key}, "run --prepare before finalizing"},
 	} {
