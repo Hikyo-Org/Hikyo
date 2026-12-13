@@ -497,7 +497,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 				}
 			}
 			retainPublicBundle = true
-			fmt.Fprintln(out, "2/5 Stopping writers and creating the encrypted backup.")
+			_, _ = fmt.Fprintln(out, "2/5 Stopping writers and creating the encrypted backup.")
 			if err := authorizeMutation(); err != nil {
 				return err
 			}
