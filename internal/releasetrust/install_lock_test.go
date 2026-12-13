@@ -159,6 +159,41 @@ func TestRecordAdmittedInstallRecoversALegacyFloor(t *testing.T) {
 	class(t, policy.RecordAdmittedInstall(twin, state), releasetrust.ErrPQRollback)
 }
 
+// Preparation raises the PQ floor, so it must also name the release there, or
+// the prepared release can never be installed.
+func TestPreparedReleaseRaisingTheFloorStaysInstallable(t *testing.T) {
+	fx := testfixture.NewPQStableWorkflow(t)
+	state := filepath.Join(t.TempDir(), "release-trust.json")
+	a := admission(t, fx, state)
+	a.Preparation = true
+	policy := load(t, pinFiles(t, fx, a.Release))
+	if err := policy.Admit(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := policy.RecordInstall(a.Mark, state); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A preparation never renames a higher verified release.
+func TestPreparationKeepsAHigherVerifiedRelease(t *testing.T) {
+	fx := testfixture.NewPQStableWorkflow(t)
+	state := filepath.Join(t.TempDir(), "release-trust.json")
+	a := admission(t, fx, state)
+	a.Preparation = true
+	path := filepath.Join(filepath.Dir(state), "release-trust-pq-release.json")
+	higher := `{"sequence":5,"manifest_sha256":"` + string(a.Mark.Manifest) + `"}` + "\n"
+	if err := os.WriteFile(path, []byte(higher), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := load(t, pinFiles(t, fx, a.Release)).Admit(a); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(path); err != nil || string(raw) != higher {
+		t.Fatalf("verified release = %q, %v", raw, err)
+	}
+}
+
 func installsAsRoot(t *testing.T) string {
 	t.Helper()
 	directory, asRoot := releasetrust.RootStateDirectory, releasetrust.InstallsAsRoot

@@ -161,8 +161,13 @@ func TestLockRecordAndFenceKeepsTheServiceRunningOnRefusal(t *testing.T) {
 			_, strict, _, _ := upgradeMarkFixture(t)
 			_, _, fixture, _ := automaticApplyFixture(t, 1)
 			host := lockProbeHost{fixture, func(step string) { t.Errorf("service stopped after a refused %s", name) }}
-			if _, err := lockRecordAndFence(t.Context(), host, strict, steps.record, steps.prepare); !errors.Is(err, refused) {
+			refusedUnlock, err := lockRecordAndFence(t.Context(), host, strict, steps.record, steps.prepare)
+			if !errors.Is(err, refused) {
 				t.Fatalf("error = %v", err)
+			}
+			// RunAutomaticUpgrade has already deferred this call.
+			if err := refusedUnlock(); err != nil {
+				t.Fatal(err)
 			}
 			policy, statePath, err := upgradeInstallTrust(strict)
 			if err != nil {

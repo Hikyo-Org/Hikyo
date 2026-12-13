@@ -379,7 +379,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	}
 	record := func() error { return recordUpgradeInstall(trust, targetBundle, target.Identity) }
 	// Assigned once the lock is held; released only after the replacement.
-	unlockInstall := func() error { return nil }
+	unlockInstall := noUnlock
 	defer func() {
 		if unlockErr := unlockInstall(); unlockErr != nil {
 			err = errors.Join(err, unlockErr)
@@ -571,19 +571,22 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	return nil
 }
 
+func noUnlock() error { return nil }
+
 // lockAndRecord excludes `hikyo update` and install.sh, then records the
-// target. The caller releases the lock once the executable is replaced.
+// target. The caller releases the lock once the executable is replaced. On
+// failure the returned unlock is a no-op, never nil: the caller has deferred it.
 func lockAndRecord(settings releasetrust.ReleaseTrustSettings, record func() error) (func() error, error) {
 	policy, statePath, err := upgradeInstallTrust(settings)
 	if err != nil {
-		return nil, err
+		return noUnlock, err
 	}
 	unlock, err := policy.LockInstall(statePath)
 	if err != nil {
-		return nil, fmt.Errorf("release trust: %w", err)
+		return noUnlock, fmt.Errorf("release trust: %w", err)
 	}
 	if err := record(); err != nil {
-		return nil, errors.Join(err, unlock())
+		return noUnlock, errors.Join(err, unlock())
 	}
 	return unlock, nil
 }
@@ -594,14 +597,14 @@ func lockAndRecord(settings releasetrust.ReleaseTrustSettings, record func() err
 func lockRecordAndFence(ctx context.Context, host interface{ FenceAndStop(context.Context) error }, settings releasetrust.ReleaseTrustSettings, record, prepare func() error) (func() error, error) {
 	unlock, err := lockAndRecord(settings, record)
 	if err != nil {
-		return nil, err
+		return noUnlock, err
 	}
 	err = prepare()
 	if err == nil {
 		err = host.FenceAndStop(ctx)
 	}
 	if err != nil {
-		return nil, errors.Join(err, unlock())
+		return noUnlock, errors.Join(err, unlock())
 	}
 	return unlock, nil
 }

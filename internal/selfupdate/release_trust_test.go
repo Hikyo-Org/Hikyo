@@ -113,3 +113,20 @@ func TestUpdateAsRootExcludesUpgradeInRootStateDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The CLI reports a staging notice as success.
+func TestInstallLockFailureIsNotHiddenInAStagingNotice(t *testing.T) {
+	failed := errors.New("unlock failed")
+	unlock := func() error { return failed }
+	var staged *StagedNightly
+	if err := releaseInstallLock(&StagedNightly{}, unlock); !errors.Is(err, failed) || errors.As(err, &staged) {
+		t.Fatalf("error = %v", err)
+	}
+	refused := errors.New("refused")
+	if err := releaseInstallLock(refused, unlock); !errors.Is(err, failed) || !errors.Is(err, refused) {
+		t.Fatalf("error = %v", err)
+	}
+	if err := releaseInstallLock(&StagedNightly{}, func() error { return nil }); !errors.As(err, &staged) {
+		t.Fatalf("notice lost: %v", err)
+	}
+}

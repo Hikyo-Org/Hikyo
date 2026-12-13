@@ -1,6 +1,7 @@
 package selfupdate
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -30,6 +31,17 @@ func (i *Installer) lockInstall() (func() error, error) {
 		return nil, fmt.Errorf("selfupdate: release trust: %w", err)
 	}
 	return unlock, nil
+}
+
+// releaseInstallLock unlocks and returns what Apply should report after err.
+func releaseInstallLock(err error, unlock func() error) error {
+	unlockErr := unlock()
+	var staged *StagedNightly
+	// The CLI treats a staging notice as success: a lock failure replaces it.
+	if unlockErr != nil && errors.As(err, &staged) {
+		return fmt.Errorf("selfupdate: release install lock: %w", unlockErr)
+	}
+	return errors.Join(err, unlockErr)
 }
 
 // admit applies strict release trust to a classically verified release, before

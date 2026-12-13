@@ -592,9 +592,21 @@ func (p ReleasePolicy) verifyEvidence(a ReleaseAdmission, manifestSet []byte) (e
 		return errors.Join(err, persist(next))
 	}
 	// Before the floor, so RecordInstall never sees the new floor without it.
-	if !a.Preparation && a.StatePath != "" && !a.ReadOnly {
-		if err := writeMark(verifiedReleasePath(a.StatePath), a.Mark); err != nil {
-			return err
+	if a.StatePath != "" && !a.ReadOnly {
+		name := !a.Preparation
+		// A preparation names its release too when that release is, or raises,
+		// the floor: it could not be installed otherwise. It never renames one.
+		if !name && !floor.above(a.Mark.Sequence) {
+			previous, err := readMark(verifiedReleasePath(a.StatePath), "PQ-verified release")
+			if err != nil {
+				return err
+			}
+			name = a.Mark.Sequence > previous.Sequence
+		}
+		if name {
+			if err := writeMark(verifiedReleasePath(a.StatePath), a.Mark); err != nil {
+				return err
+			}
 		}
 	}
 	return persist(released)

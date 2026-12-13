@@ -123,7 +123,7 @@ func (i *Installer) Apply(ctx context.Context, status updatecheck.Status) (err e
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, unlock()) }()
+	defer func() { err = releaseInstallLock(err, unlock) }()
 
 	var binary []byte
 	if isPrerelease {
