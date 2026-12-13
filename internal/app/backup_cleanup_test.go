@@ -112,13 +112,10 @@ func TestFailedRestoreDrillCleanupPreservesExistingTarget(t *testing.T) {
 // not reported as meeting the RTO.
 func TestDrillJSONReportGoesToStdout(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	old := drillStdout
-	drillStdout = &stdout
-	defer func() { drillStdout = old }()
 	created := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
 	// Fast but failed: the elapsed time alone would say the RTO was met.
 	report := service.DrillReport{Elapsed: time.Second, RTOTarget: time.Minute, BackupCreatedAt: created, FailedStep: "restore"}
-	if err := printDrillReport(drillReportOut("json", &stderr), "json", report); err != nil {
+	if err := printDrillReport(drillReportOut("json", &stdout, &stderr), "json", report); err != nil {
 		t.Fatal(err)
 	}
 	var got struct {
@@ -132,7 +129,7 @@ func TestDrillJSONReportGoesToStdout(t *testing.T) {
 	if got.OK || got.RTOMet || !got.BackupCreatedAt.Equal(created) || stderr.Len() != 0 {
 		t.Fatalf("report=%+v stderr=%q", got, stderr.String())
 	}
-	if drillReportOut("", &stderr) != io.Writer(&stderr) {
+	if drillReportOut("", &stdout, &stderr) != io.Writer(&stderr) {
 		t.Fatal("the human summary must stay on stderr")
 	}
 }

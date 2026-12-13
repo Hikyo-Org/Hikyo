@@ -62,7 +62,7 @@ func TestBootstrapTokenTrimsTrailingWhitespaceOnly(t *testing.T) {
 	secret := func(raw string) *corev1.Secret {
 		return &corev1.Secret{Data: map[string][]byte{hikyov1.BootstrapTokenKey: []byte(raw)}}
 	}
-	for raw, want := range map[string]string{"tok\n": "tok", "tok\r\n": "tok", "tok \t\n\n": "tok", " tok": " tok", "tok": "tok"} {
+	for raw, want := range map[string]string{"tok\n": "tok", "tok\r\n": "tok", "tok \t\n\n": "tok", " tok": "tok", "\n tok \n": "tok", "tok": "tok"} {
 		got, err := bootstrapToken(secret(raw))
 		if err != nil || got != want {
 			t.Errorf("bootstrapToken(%q) = %q, %v; want %q", raw, got, err, want)

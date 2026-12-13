@@ -25,9 +25,15 @@ func TestNoGraphicalSessionByPlatform(t *testing.T) {
 		{"linux", func(k string) string { return map[string]string{"DISPLAY": ":0"}[k] }, false},
 		// xdg-open and VS Code Remote honour BROWSER, so a host with it can complete the handoff.
 		{"linux", func(k string) string { return map[string]string{"BROWSER": "/usr/bin/true"}[k] }, false},
-		// `open` over SSH still targets the GUI session; do not refuse there.
 		{"darwin", none, false},
 		{"windows", none, false},
+		// An SSH session is headless everywhere unless BROWSER is set.
+		{"darwin", func(k string) string { return map[string]string{"SSH_CONNECTION": "1.2.3.4 1 5.6.7.8 22"}[k] }, true},
+		{"windows", func(k string) string { return map[string]string{"SSH_TTY": "/dev/pts/0"}[k] }, true},
+		{"linux", func(k string) string { return map[string]string{"SSH_TTY": "/dev/pts/0", "DISPLAY": ":0"}[k] }, true},
+		{"darwin", func(k string) string {
+			return map[string]string{"SSH_TTY": "/dev/pts/0", "BROWSER": "/usr/bin/true"}[k]
+		}, false},
 	} {
 		if got := noGraphicalSession(tc.goos, tc.env); got != tc.want {
 			t.Errorf("%s: noGraphicalSession = %v, want %v", tc.goos, got, tc.want)

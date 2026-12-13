@@ -75,6 +75,7 @@ func composeDoctorGather(ctx context.Context, ios IO, st *State, flags commonFla
 	// Sync has no pre-render network dependency: its render phase owns flush and
 	// can route an unavailable server into the authenticated offline path.
 	var findings []compose.Finding
+	serverSkipped := false
 	if includeServerAgreement {
 		if err := stack.flushOffline(ctx, ios); err != nil {
 			if !isUnavailable(err) {
@@ -83,7 +84,7 @@ func composeDoctorGather(ctx context.Context, ios IO, st *State, flags commonFla
 			// Offline is when doctor is needed most: run the local checks and
 			// make no network call (the flush-before-network invariant holds
 			// because nothing below reaches the server).
-			includeServerAgreement = false
+			includeServerAgreement, serverSkipped = false, true
 			findings = append(findings, compose.Finding{Severity: compose.SeverityWarn, Code: "server_unreachable",
 				Message: fmt.Sprintf("could not reach the server, so server checks were skipped: %v", err)})
 		}
@@ -148,6 +149,9 @@ func composeDoctorGather(ctx context.Context, ios IO, st *State, flags commonFla
 	if includeServerAgreement {
 		serverStamps, serverFindings, haveServerStamps = stack.doctorServerStamps(ctx, managed)
 		in.ServerStamps = serverStamps
+	} else if serverSkipped && stack.eligibleCursor(managed) == "" {
+		// Purely local, so it still runs when the server checks were skipped.
+		serverFindings = []compose.Finding{neverRenderedFinding()}
 	}
 
 	findings = append(findings, compose.Doctor(in)...)
@@ -216,8 +220,7 @@ func (s *composeStack) doctorServerStamps(ctx context.Context, managed map[strin
 		// No eligible cursor: never rendered, the local render is gone, or the
 		// cursor predates the loader-acknowledgement binding. A full
 		// fetch would be a disclosure, so doctor does not do one.
-		return nil, []compose.Finding{{Severity: compose.SeverityError, Code: "never_rendered",
-			Message: "no eligible cursor: this box has not rendered, its render is gone, or its cursor predates this version; run `hikyo compose render`"}}, false
+		return nil, []compose.Finding{neverRenderedFinding()}, false
 	}
 	resp, err := s.fetchDelivery(ctx, renderAcknowledged(s.cfg), present)
 	if err != nil {
@@ -239,6 +242,11 @@ func (s *composeStack) doctorServerStamps(ctx context.Context, managed map[strin
 	// report the drift directly and leave the stamps unknown.
 	return nil, []compose.Finding{{Severity: compose.SeverityError, Code: "server_manifest_drift",
 		Message: "the server's current manifest is not the one this box rendered — run `hikyo compose render`"}}, false
+}
+
+func neverRenderedFinding() compose.Finding {
+	return compose.Finding{Severity: compose.SeverityError, Code: "never_rendered",
+		Message: "no eligible cursor: this box has not rendered, its render is gone, or its cursor predates this version; run `hikyo compose render`"}
 }
 
 // tmpfsUnverifiableFinding warns where IsTmpfs cannot tell: it answers true off
@@ -319,6 +327,11 @@ func doctorExistingKeyIDs(ctx context.Context, client *Client, org, project stri
 		if isNotFound(err) {
 			// Uniform 404/unauthorized: unanswerable from this credential, no-op.
 			return allExist(), nil
+		}
+		if isUnavailable(err) {
+			// An unreachable server is a warning everywhere, as in the agreement check.
+			return allExist(), &compose.Finding{Severity: compose.SeverityWarn, Code: "server_unreachable",
+				Message: fmt.Sprintf("could not reach the server, so the key catalogue check was skipped: %v", err)}
 		}
 		return allExist(), &compose.Finding{Severity: compose.SeverityError, Code: "catalogue_unavailable",
 			Message: fmt.Sprintf("could not read the key catalogue to confirm target key ids: %v", err)}
@@ -452,8 +465,11 @@ func runCapture(ctx context.Context, ios IO, bin, dir string, args ...string) (s
 	var errOut bytes.Buffer
 	cmd.Stderr = &errOut
 	if err := cmd.Run(); err != nil {
-		if msg := strings.TrimSpace(errOut.String()); msg != "" {
-			return "", fmt.Errorf("%w: %s", err, msg)
+		// First line only, capped: compose's parser errors can quote a line of
+		// an env file, and this text reaches the findings output.
+		msg, _, _ := strings.Cut(strings.TrimSpace(errOut.String()), "\n")
+		if msg != "" {
+			return "", fmt.Errorf("%w: %s", err, msg[:min(len(msg), 200)])
 		}
 		return "", err
 	}

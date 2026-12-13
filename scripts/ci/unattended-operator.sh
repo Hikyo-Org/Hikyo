@@ -302,9 +302,9 @@ helper "head -c 21 /data/ops/backup/$archive" | grep -Fxq 'age-encryption.org/v1
 archive=/var/lib/hikyo/data/ops/backup/$archive
 op restore drill --from "$archive" --identity-file /var/lib/hikyo/data/ops/identity --root-key-file /var/lib/hikyo/upgrade/root.key \
 	--principal "$principal" --project "$org/$project" "${drill_target[@]}" -o json >"$work/drill.out" 2>"$work/drill.err" || fail "restore drill: $(cat "$work/drill.err")"
-# The report is the one JSON object on stderr that carries a verdict.
-grep -F '"values_readable"' "$work/drill.err" | jq -e '.ok == true and .values_readable == true and .credential == true' >/dev/null ||
-	fail "restore drill did not prove readable values: $(cat "$work/drill.err")"
+# The report is the one JSON object on stdout; stderr carries diagnostics.
+jq -e '.ok == true and .values_readable == true and .credential == true' "$work/drill.out" >/dev/null ||
+	fail "restore drill did not prove readable values: $(cat "$work/drill.out") $(cat "$work/drill.err")"
 printf 'unattended operator (%s): diagnostics, encrypted backup and readable restore drill passed\n' "$engine"
 
 # 6. Repeated calls ran no second updater and did not change the selected release.

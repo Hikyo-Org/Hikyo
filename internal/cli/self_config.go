@@ -64,6 +64,10 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 	}
 	operation := "self-config.apply"
 	var applyRequest *apigen.InstanceConfigApplyRequest
+	// Refused on a headless host before any durable request, so no prepared
+	// job is created for a ceremony that cannot be approved here.
+	var open func(string) error
+	var openErr error
 	if idempotency == "" {
 		idempotency = rand.Text()
 	}
@@ -84,6 +88,9 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 		target.PreviewToken = preview.PreviewToken
 		target.To = ""
 		operation = "self-config.adopt"
+		if open, openErr = browserOnlyOpener(ios, client.Entry.Name, operation); openErr != nil {
+			return openErr
+		}
 	case "apply", "test-email":
 		if !status.Managed || revision < 1 || expected < 1 {
 			return failf(ExitUsage, "%s needs a managed project, --revision N and --expected-generation N", sub)
@@ -94,9 +101,15 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 			}
 			target.Action = "mail-test"
 			operation = "self-config.test"
+			if open, openErr = browserOnlyOpener(ios, client.Entry.Name, operation); openErr != nil {
+				return openErr
+			}
 		} else if to != "" {
 			return failf(ExitUsage, "--to is only valid for test-email")
 		} else {
+			if open, openErr = browserOnlyOpener(ios, client.Entry.Name, operation); openErr != nil {
+				return openErr
+			}
 			// Emit the exact retry key before the first durable request. A
 			// preparation or browser failure must not hide a live job's key.
 			fmt.Fprintf(ios.Stderr, "Apply retry key: --idempotency-key %s (revision %d, expected generation %d).\n", idempotency, revision, expected)
@@ -126,10 +139,6 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 		return failf(ExitUsage, "unknown configuration action %q", sub)
 	}
 	fmt.Fprintf(ios.Stderr, "Authorize %s on owner %s, revision %d, generation %d in the browser.\n", target.Action, target.OwnerInstanceId, target.Revision, target.ExpectedGeneration)
-	open, err := browserOnlyOpener(ios, client.Entry.Name, operation)
-	if err != nil {
-		return err
-	}
 	if err := runCLIReauthHandoffTarget(ctx, client, state, human, "self-config", operation, nil, nil, &target, open); err != nil {
 		return err
 	}
