@@ -67,12 +67,7 @@ func (a *TxAuthorizer) Authorize(ctx context.Context, caller Identity, op Operat
 	if !ok {
 		return nil, fmt.Errorf("authz: operation %q is not in the operation registry", op)
 	}
-	a.developerDenialIdentity = Identity{}
-	if caller.Class == domain.ClassDeveloper {
-		a.developerDenialIdentity = caller
-	}
-	if caller.Class == domain.ClassDeveloper && (op != OpDeliveryFetch || scope != caller.DeveloperScope) {
-		a.captureDenial(ctx, caller.Principal, op, spec, resolutionUnresolvable, domain.Scope{}, scope)
+	if a.refuseDeveloperReach(ctx, caller, op, spec, scope) {
 		return nil, domain.ErrNotFound
 	}
 	if caller.Principal == "" {
@@ -108,6 +103,24 @@ func (a *TxAuthorizer) Authorize(ctx context.Context, caller Identity, op Operat
 	default:
 		return nil, fmt.Errorf("authz: operation %q (class %d) does not mint proofs via Authorize", op, spec.class)
 	}
+}
+
+// refuseDeveloperReach refuses a developer credential anything but delivery of
+// its own environment, and records the denial. It decides from the asserted
+// scope before any read, so a foreign existing scope and a missing one cost the
+// same query work (#1713). Every path that takes a developer to a tenant scope
+// must pass through it before resolving the chain.
+func (a *TxAuthorizer) refuseDeveloperReach(ctx context.Context, caller Identity, op Operation, spec authorizationSpec, scope domain.Scope) bool {
+	a.developerDenialIdentity = Identity{}
+	if caller.Class != domain.ClassDeveloper {
+		return false
+	}
+	a.developerDenialIdentity = caller
+	if op == OpDeliveryFetch && scope == caller.DeveloperScope {
+		return false
+	}
+	a.captureDenial(ctx, caller.Principal, op, spec, resolutionUnresolvable, domain.Scope{}, scope)
+	return true
 }
 
 // AuthorizeFirst authorizes the first of ops, in order, that the caller holds and
@@ -221,6 +234,10 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 	if (op == OpKeySchemaPublishEmpty || op == OpValueInitialize) && key == nil {
 		return nil, errors.New("authz: empty-cell operation requires a key target")
 	}
+	// AuthorizeKey and AuthorizeRule enter here without passing Authorize.
+	if a.refuseDeveloperReach(ctx, caller, op, spec, scope) {
+		return nil, domain.ErrNotFound
+	}
 
 	chain, err := a.r.ResolveChain(ctx, scope)
 	if err != nil {
@@ -242,6 +259,7 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 
 	grantPrincipal := principal
 	if caller.Class == domain.ClassDeveloper {
+		// The resolved chain must still be the credential's own.
 		if op != OpDeliveryFetch || chain != caller.DeveloperScope {
 			return nil, domain.ErrNotFound
 		}
