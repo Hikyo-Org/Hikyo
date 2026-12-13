@@ -1,8 +1,8 @@
 {
   "actualConfiguration": null,
   "executionAuthorityGranted": false,
-  "implementationManifestRawSHA256": "5a543b57ce11f246036674f9f0699f25a97f3c3c5798aef5d58bc42100333b2d",
-  "implementationManifestSHA256": "832aadf68dc3c0c1a8a88a88af97ef0c4540e9f3ca3dc229e55d8e21227827a1",
+  "implementationManifestRawSHA256": "9d284a756401da2f61f607653755e25487041417198efdef33c6cb05313c5566",
+  "implementationManifestSHA256": "19cfad664c14358ddf15c196d34251076cb19f945d60eb2812546ea800c24ec7",
   "modules": {
     "collector": {
       "bytes": 51723,
@@ -64,7 +64,7 @@
     },
     "adapters/DESCRIPTOR-CONTRACT.json": {
       "bytes": 13324,
-      "rawSHA256": "02f109f671769b6f913a9d3b3edcc9ef69c44ed2bfc5defccd6723db31bda881"
+      "rawSHA256": "cc98a1be9bc726a2abd3dc567846e5542454dd99035068f5db64b6a70831a9b4"
     },
     "adapters/ORIGINS.json": {
       "bytes": 11281,
@@ -72,11 +72,11 @@
     },
     "adapters/SOURCE-PINS.json": {
       "bytes": 20384,
-      "rawSHA256": "fe54e6b89ebc72e46d8cbed0cf313f6b662dcf54a035ff82ceaf8546ff2dd00c"
+      "rawSHA256": "29dbedce640109df7d19bbf415548f6b91b7d0046005a99af782d46f46095249"
     },
     "adapters/STAGE-SOURCE-PINS.json": {
       "bytes": 610,
-      "rawSHA256": "764a28f182501996cee4ecaa7975be4ce03312f78fc13d3cec3adc9bde539b3e"
+      "rawSHA256": "b781e91c8ca8b74cc123cbd50084305e333182cf3e12c78719bf9f0d9a9914d2"
     },
     "adapters/TRANSPORT-CODE-PINS.json": {
       "bytes": 4232,
@@ -320,7 +320,7 @@
     },
     "adapters/reviewed-scripts/native-create-install-v1.js": {
       "bytes": 32560,
-      "rawSHA256": "2b4cf33da6bd12db193f98603389247d1f6d2beddbc43e8f9590b2d53db2e45e"
+      "rawSHA256": "ac2c257139097ba556940595e9bfd7a089fd6c4ea2795fa2fffe2cf9487f4da2"
     },
     "adapters/reviewed-scripts/native-create-status-v1.js": {
       "bytes": 2133,
@@ -368,7 +368,7 @@
     },
     "adapters/stage-registry.json": {
       "bytes": 91890,
-      "rawSHA256": "6a7f35cca0ecefd71dfd9b2b05b30911692f12bd98e3599baaf2e70d3281a8ca"
+      "rawSHA256": "0c5d8dd7443cde92dc1b33c94392ec8c2071fba8f8f516795f412d1495e8072e"
     },
     "adapters/stage_build.cjs": {
       "bytes": 11206,
