@@ -76,3 +76,40 @@ func TestStrictReleaseTrustGatesPreparationAndReplacement(t *testing.T) {
 	}
 	unchanged()
 }
+
+// Under sudo with a kept HOME, update's state directory is not the one
+// `sudo hikyo upgrade` records in.
+func TestUpdateAsRootExcludesUpgradeInRootStateDirectory(t *testing.T) {
+	directory, asRoot := releasetrust.RootStateDirectory, releasetrust.InstallsAsRoot
+	t.Cleanup(func() { releasetrust.RootStateDirectory, releasetrust.InstallsAsRoot = directory, asRoot })
+	releasetrust.RootStateDirectory = t.TempDir()
+	releasetrust.InstallsAsRoot = func() bool { return true }
+	settings := releasetrust.ReleaseTrustSettings{Mode: releasetrust.ReleaseTrustStrict}
+	upgrade, err := releasetrust.LoadReleasePolicy(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootState := filepath.Join(releasetrust.RootStateDirectory, "release-trust.json")
+	update := &Installer{config: Config{StateDir: t.TempDir(), ReleaseTrust: settings}}
+
+	unlock, err := upgrade.LockInstall(rootState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := update.lockInstall(); err == nil {
+		t.Fatal("update ran beside upgrade")
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err = update.lockInstall()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := upgrade.LockInstall(rootState); err == nil {
+		t.Fatal("upgrade ran beside update")
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -3,6 +3,7 @@ package releasetrust_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -131,4 +132,78 @@ func TestRecordInstallAppliesTheFloorSequenceRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	class(t, policy.RecordInstall(twin, state), releasetrust.ErrPQRollback)
+}
+
+// A floor written before the verified-release record existed, with no mark.
+func TestRecordAdmittedInstallRecoversALegacyFloor(t *testing.T) {
+	fx := testfixture.NewPQStableWorkflow(t)
+	state := filepath.Join(t.TempDir(), "release-trust.json")
+	a := admission(t, fx, state)
+	settings := pinFiles(t, fx, a.Release)
+	raw := []byte(`{"release_sequence":1,"name":"twin"}`)
+	twin := releasetrust.ReleaseAdmission{Mark: releasetrust.ReleaseMark{Sequence: 1, Manifest: releaseidentity.Hash(raw)}, ManifestRaw: raw}
+	settings.ApprovedSHA256 = string(twin.Mark.Manifest) + "," + string(a.Mark.Manifest)
+	policy := load(t, settings)
+	if err := policy.Admit(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(filepath.Dir(state), "release-trust-pq-release.json")); err != nil {
+		t.Fatal(err)
+	}
+	class(t, policy.RecordInstall(a.Mark, state), releasetrust.ErrPQRollback)
+	// A digest approval never passes at the floor sequence.
+	class(t, policy.RecordAdmittedInstall(twin, state), releasetrust.ErrPQRollback)
+	if err := policy.RecordAdmittedInstall(a, state); err != nil {
+		t.Fatal(err)
+	}
+	class(t, policy.RecordAdmittedInstall(twin, state), releasetrust.ErrPQRollback)
+}
+
+func installsAsRoot(t *testing.T) string {
+	t.Helper()
+	directory, asRoot := releasetrust.RootStateDirectory, releasetrust.InstallsAsRoot
+	t.Cleanup(func() { releasetrust.RootStateDirectory, releasetrust.InstallsAsRoot = directory, asRoot })
+	releasetrust.RootStateDirectory = filepath.Join(t.TempDir(), "root")
+	releasetrust.InstallsAsRoot = func() bool { return true }
+	return filepath.Join(releasetrust.RootStateDirectory, "release-trust.json")
+}
+
+// `sudo hikyo update` with a kept HOME and `sudo hikyo upgrade`.
+func TestLockInstallAsRootExcludesOtherStateDirectories(t *testing.T) {
+	root := installsAsRoot(t)
+	strict := load(t, releasetrust.ReleaseTrustSettings{Mode: releasetrust.ReleaseTrustStrict})
+	home := filepath.Join(t.TempDir(), "release-trust.json")
+	for _, order := range [][2]string{{root, home}, {home, root}} {
+		unlock, err := strict.LockInstall(order[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := strict.LockInstall(order[1]); err == nil {
+			t.Fatalf("%s and %s installed at once", order[0], order[1])
+		}
+		if err := unlock(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestLockFilesArePrivate(t *testing.T) {
+	dir := t.TempDir()
+	lock := filepath.Join(dir, "release-trust-installed.lock")
+	if err := os.WriteFile(lock, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(lock, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	strict := load(t, releasetrust.ReleaseTrustSettings{Mode: releasetrust.ReleaseTrustStrict})
+	unlock, err := strict.LockInstall(filepath.Join(dir, "release-trust.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = unlock() }()
+	info, err := os.Stat(lock)
+	if err != nil || info.Mode().Perm() != 0o600 && runtime.GOOS != "windows" {
+		t.Fatalf("lock mode = %v, %v", info.Mode(), err)
+	}
 }

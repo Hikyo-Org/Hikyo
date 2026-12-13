@@ -9,10 +9,13 @@ package releasetrust
 import (
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
@@ -307,31 +310,71 @@ func installedMarkPath(statePath string) string {
 	return filepath.Join(filepath.Dir(statePath), strings.TrimSuffix(filepath.Base(statePath), ".json")+"-installed.json")
 }
 
+// RootStateDirectory is where `sudo hikyo upgrade` records and where the
+// nightly bridge always looks. Fixed, so that the HOME or HIKYO_STATE_DIR kept
+// by sudo cannot move it. A variable only so that tests can point it elsewhere.
+var RootStateDirectory = "/root/.local/state/hikyo"
+
+// InstallsAsRoot reports whether installs also take the root lock. Linux only:
+// there is no `hikyo upgrade`, and no writable /root, elsewhere. A variable
+// only so that tests can set it.
+var InstallsAsRoot = func() bool { return runtime.GOOS == "linux" && os.Geteuid() == 0 }
+
 // LockInstall excludes every other writer of the installed-release mark beside
 // statePath, install.sh included. A path that replaces an executable holds it
 // from before RecordInstall until the replacement is done, so that two runs
-// cannot leave the mark and the executable disagreeing. It does not wait, and
-// under compat, where nothing is recorded, it locks nothing.
+// cannot leave the mark and the executable disagreeing. As root it also takes
+// the lock in RootStateDirectory, so that `sudo hikyo update` with a kept HOME
+// excludes `sudo hikyo upgrade`; the root lock always comes first. It does not
+// wait, so it cannot deadlock, and under compat, where nothing is recorded, it
+// locks nothing.
 func (p ReleasePolicy) LockInstall(statePath string) (unlock func() error, err error) {
+	var held []*flock.Flock
+	unlock = func() (err error) {
+		for _, lock := range slices.Backward(held) {
+			err = errors.Join(err, lock.Unlock())
+		}
+		return err
+	}
 	if !p.strict {
-		return func() error { return nil }, nil
+		return unlock, nil
 	}
-	lock, err := stateLock(strings.TrimSuffix(installedMarkPath(statePath), ".json") + ".lock")
-	if err != nil {
-		return nil, err
+	paths := []string{installLockPath(statePath)}
+	if root := installLockPath(filepath.Join(RootStateDirectory, "release-trust.json")); InstallsAsRoot() && root != paths[0] {
+		paths = []string{root, paths[0]}
 	}
-	locked, err := lock.TryLock()
-	if err != nil {
-		return nil, err
+	for _, path := range paths {
+		lock, err := stateLock(path)
+		if err != nil {
+			return nil, errors.Join(err, unlock())
+		}
+		locked, err := lock.TryLock()
+		if err != nil || !locked {
+			if err == nil {
+				err = errors.New("another Hikyo process is installing a release")
+			}
+			return nil, errors.Join(err, unlock())
+		}
+		held = append(held, lock)
 	}
-	if !locked {
-		return nil, errors.New("another Hikyo process is installing a release")
-	}
-	return lock.Unlock, nil
+	return unlock, nil
 }
 
+func installLockPath(statePath string) string {
+	return strings.TrimSuffix(installedMarkPath(statePath), ".json") + ".lock"
+}
+
+// stateLock prepares a lock file only its owner can open, so that no other
+// local user can hold it and block every install.
 func stateLock(path string) (*flock.Flock, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := errors.Join(file.Chmod(0o600), file.Close()); err != nil {
 		return nil, err
 	}
 	return flock.New(path), nil
@@ -381,13 +424,35 @@ func (p ReleasePolicy) RecordInstall(mark ReleaseMark, statePath string) error {
 	if err != nil {
 		return err
 	}
+	// Every ancestor: an earlier run may have created one and failed here. One
+	// this user cannot open may hold a new entry too, so it is an error.
 	for _, ancestor := range ancestry[1:] {
-		// One this user may not open is not one this process created.
-		if err := syncDirectory(ancestor); err != nil && !errors.Is(err, fs.ErrPermission) {
-			return err
+		if err := syncDirectory(ancestor); err != nil {
+			return fmt.Errorf("make the installed-release record durable: %w", err)
 		}
 	}
 	return nil
+}
+
+// RecordAdmittedInstall is RecordInstall for a caller that holds the release
+// material but did not verify it against this state directory. A floor written
+// before the verified-release record existed names no manifest, so a refusal
+// there is settled by PQ verification of this release; a digest approval never
+// passes at the floor sequence.
+func (p ReleasePolicy) RecordAdmittedInstall(a ReleaseAdmission, statePath string) error {
+	refusal := p.RecordInstall(a.Mark, statePath)
+	if !errors.Is(refusal, ErrPQRollback) {
+		return refusal
+	}
+	verified, err := readMark(verifiedReleasePath(statePath), "PQ-verified release")
+	if err != nil || verified != (ReleaseMark{}) {
+		return errors.Join(refusal, err)
+	}
+	a.StatePath, a.Installed, a.ReadOnly, a.Preparation = statePath, ReleaseMark{}, false, false
+	if err := p.Admit(a); err != nil {
+		return errors.Join(refusal, err)
+	}
+	return p.RecordInstall(a.Mark, statePath)
 }
 
 var syncDirectory = filedurability.SyncDirectory

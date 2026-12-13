@@ -186,7 +186,7 @@ run_installer() {
 	: >"$fixture_dir/downloads"
 	: >"$fixture_dir/mv-args"
 	rm -f "$fixture_dir/verified" "$fixture_dir/synced"
-	PATH="$fixture_dir/bin:$PATH" INSTALLER_FIXTURE="$fixture_dir" \
+	PATH="$fixture_dir/bin:${installer_tools:-$PATH}" INSTALLER_FIXTURE="$fixture_dir" \
 		INSTALLER_LIBRARY="$script_dir/../lib/release.sh" \
 		HIKYO_INSTALL_DIR="$install_dir" XDG_STATE_HOME="$fixture_dir/state" \
 		sh "$fixture_dir/stable-install.sh" >"$fixture_dir/install-error" 2>&1
@@ -331,6 +331,50 @@ grep -F 'another Hikyo process is installing a release' "$fixture_dir/install-er
 [ ! -e "$install_dir/hikyo" ] || { printf 'locked out release was installed\n' >&2; exit 1; }
 exec 8>&-
 run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: approved release refused\n' >&2; exit 1; }
+case "$(ls -l "$fixture_dir/state/hikyo/release-trust-installed.lock")" in
+	-rw-------*) ;;
+	*) printf 'installer fixture failed: the install lock is not private\n' >&2; exit 1 ;;
+esac
+# As root with a HOME that is not root's, root's lock is taken too.
+mkdir -p "$fixture_dir/root/.local/state/hikyo"
+printf '#!/bin/sh\necho 0\n' >"$fixture_dir/bin/id"
+chmod +x "$fixture_dir/bin/id"
+sed "s#/root/.local/state/hikyo#$fixture_dir/root/.local/state/hikyo#" "$fixture_dir/stable-install.sh" >"$fixture_dir/as-root-install.sh"
+cp "$fixture_dir/stable-install.sh" "$fixture_dir/plain-install.sh"
+cp "$fixture_dir/as-root-install.sh" "$fixture_dir/stable-install.sh"
+exec 8>>"$fixture_dir/root/.local/state/hikyo/release-trust-installed.lock"
+perl -e 'use Fcntl qw(:flock); open(my $lock, ">>&=", 8) or die "open: $!"; flock($lock, LOCK_EX) or die "lock: $!"'
+if run_installer; then
+	printf 'installer fixture failed: ran beside a root installer\n' >&2; exit 1
+fi
+grep -F 'another Hikyo process is installing a release' "$fixture_dir/install-error" >/dev/null
+exec 8>&-
+run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: root install refused\n' >&2; exit 1; }
+cp "$fixture_dir/plain-install.sh" "$fixture_dir/stable-install.sh"
+rm "$fixture_dir/bin/id"
+# Without perl, flock(1) takes the lock. macOS has neither.
+if command -v flock >/dev/null 2>&1; then
+	mkdir "$fixture_dir/noperl"
+	printf '%s' "$PATH" | tr ':' '\n' | while IFS= read -r directory; do
+		for tool in "$directory"/*; do
+			case "${tool##*/}" in perl*) continue ;; esac
+			[ -e "$fixture_dir/noperl/${tool##*/}" ] || [ ! -x "$tool" ] || ln -s "$tool" "$fixture_dir/noperl/${tool##*/}"
+		done
+	done
+	exec 8>>"$fixture_dir/state/hikyo/release-trust-installed.lock"
+	flock -n 8
+	installer_tools="$fixture_dir/noperl"
+	if run_installer; then
+		printf 'installer fixture failed: flock fallback ran beside another installer\n' >&2; exit 1
+	fi
+	grep -F 'another Hikyo process is installing a release' "$fixture_dir/install-error" >/dev/null
+	exec 8>&-
+	run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: flock fallback refused\n' >&2; exit 1; }
+	installer_tools=''
+	printf 'installer fixture: flock(1) fallback takes the install lock\n'
+else
+	printf 'installer fixture: flock(1) unavailable, fallback not exercised\n'
+fi
 jq -nc --arg name "$archive" '{release_sequence:4,artifacts:[{name:$name,kind:"binary",sha256:"0"}]}' >"$fixture_dir/release-manifest.json"
 older=$(sha256_file "$fixture_dir/release-manifest.json")
 export HIKYO_RELEASE_APPROVED_SHA256="$older"

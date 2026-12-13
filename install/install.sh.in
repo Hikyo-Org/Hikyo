@@ -157,12 +157,25 @@ if [ "$strict" = 1 ]; then
 	# published. `hikyo update` and `hikyo upgrade` take the same flock(2) lock,
 	# which belongs to the open file and so lasts until this shell exits. macOS
 	# has no flock(1), hence perl first.
-	exec 9>>"$state_dir/release-trust-installed.lock"
-	if command -v perl >/dev/null 2>&1; then
-		perl -e 'use Fcntl qw(:flock); open(my $lock, ">>&=", 9) or exit 1; flock($lock, LOCK_EX | LOCK_NB) or exit 1'
-	else
-		flock -n 9
-	fi || fail 'strict release trust: another Hikyo process is installing a release, or neither flock nor perl is available'
+	# The lock file is private, or any local user could hold it and block installs.
+	lock_install() {
+		mkdir -p "$1" || fail "strict release trust: cannot prepare the install lock in $1"
+		exec 9>>"$1/release-trust-installed.lock"
+		chmod 600 "$1/release-trust-installed.lock" || fail "strict release trust: cannot protect the install lock in $1"
+		if command -v perl >/dev/null 2>&1; then
+			perl -e 'use Fcntl qw(:flock); open(my $lock, ">>&=", 9) or exit 1; flock($lock, LOCK_EX | LOCK_NB) or exit 1'
+		else
+			flock -n 9
+		fi || fail 'strict release trust: another Hikyo process is installing a release, or neither flock nor perl is available'
+	}
+	# As root also take root's lock first: `sudo` may keep a HOME that is not
+	# root's. It stays held on descriptor 7.
+	root_state=/root/.local/state/hikyo
+	if [ "$(id -u)" = 0 ] && [ -d "${root_state%/.local/state/hikyo}" ] && [ "$state_dir" != "$root_state" ]; then
+		lock_install "$root_state"
+		exec 7>&9
+	fi
+	lock_install "$state_dir"
 	manifest_sha=$(sha256_file "$bundle/release-manifest.json")
 	case ",$(printf '%s' "${HIKYO_RELEASE_APPROVED_SHA256:-}" | tr -d '[:space:]')," in
 		*",$manifest_sha,"*) ;;
@@ -266,6 +279,8 @@ if [ "$strict" = 1 ]; then
 		fail 'cannot remember the installed release'
 	fi
 	staged_mark=''
+	# The mark must be on disk before the executable it gates.
+	sync
 fi
 mkdir -p "$install_dir"
 # Publish the way internal/selfupdate/replace_unix.go does: stage beside the

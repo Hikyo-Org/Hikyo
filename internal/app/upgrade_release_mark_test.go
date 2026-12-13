@@ -1,10 +1,13 @@
 package app
 
 import (
+	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,46 +15,45 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 )
 
-func TestRecordUpgradeInstall(t *testing.T) {
-	previous := rootCLIStateDirectory
-	t.Cleanup(func() { rootCLIStateDirectory = previous })
-	rootCLIStateDirectory = filepath.Join(t.TempDir(), "root", "hikyo")
-	mark := filepath.Join(rootCLIStateDirectory, "release-trust-installed.json")
-	release := func(sequence uint64, manifest string) releaseidentity.Identity {
-		return releaseidentity.Identity{Sequence: sequence, ManifestSHA256: releaseidentity.Digest(strings.Repeat(manifest, 64))}
+// upgradeMarkFixture points root's state directory at a temporary one and
+// approves, by digest, the two releases of a signed two-hop bundle.
+func upgradeMarkFixture(t *testing.T) (automaticRoute, releasetrust.ReleaseTrustSettings, []releaseidentity.Identity, string) {
+	t.Helper()
+	previous := releasetrust.RootStateDirectory
+	t.Cleanup(func() { releasetrust.RootStateDirectory = previous })
+	releasetrust.RootStateDirectory = filepath.Join(t.TempDir(), "root", "hikyo")
+	route, _, _, _ := automaticApplyFixture(t, 2)
+	var releases []releaseidentity.Identity
+	var digests []string
+	for _, step := range route.Plan.Steps() {
+		releases = append(releases, step.Target)
+		digests = append(digests, string(step.Target.ManifestSHA256))
 	}
+	strict := releasetrust.ReleaseTrustSettings{Mode: releasetrust.ReleaseTrustStrict, ApprovedSHA256: strings.Join(digests, ",")}
+	return route, strict, releases, filepath.Join(releasetrust.RootStateDirectory, "release-trust-installed.json")
+}
 
-	if err := recordUpgradeInstall(releasetrust.ReleaseTrustSettings{}, release(7, "a")); err != nil {
+func TestRecordUpgradeInstall(t *testing.T) {
+	route, strict, releases, mark := upgradeMarkFixture(t)
+	if err := recordUpgradeInstall(releasetrust.ReleaseTrustSettings{}, route.Bundle, releases[1]); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(mark); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("compat trust wrote a mark: %v", err)
 	}
-
-	strict := releasetrust.ReleaseTrustSettings{Mode: releasetrust.ReleaseTrustStrict}
-	unlock, err := lockUpgradeInstall(strict)
+	unlock, err := lockAndRecord(strict, func() error { return recordUpgradeInstall(strict, route.Bundle, releases[1]) })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lockUpgradeInstall(strict); err == nil {
-		t.Fatal("two installers held the lock")
-	}
-	defer func() {
-		if err := unlock(); err != nil {
-			t.Error(err)
-		}
-	}()
-	if err := recordUpgradeInstall(strict, release(7, "a")); err != nil {
+	if err := unlock(); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(mark)
-	if want := `{"sequence":7,"manifest_sha256":"` + strings.Repeat("a", 64) + `"}` + "\n"; err != nil || string(raw) != want {
+	if want := `{"sequence":2,"manifest_sha256":"` + string(releases[1].ManifestSHA256) + `"}` + "\n"; err != nil || string(raw) != want {
 		t.Fatalf("mark = %q, %v", raw, err)
 	}
-	for _, refused := range []releaseidentity.Identity{release(6, "b"), release(7, "b")} {
-		if err := recordUpgradeInstall(strict, refused); !errors.Is(err, releasetrust.ErrPQRollback) {
-			t.Fatalf("sequence %d: %v", refused.Sequence, err)
-		}
+	if err := recordUpgradeInstall(strict, route.Bundle, releases[0]); !errors.Is(err, releasetrust.ErrPQRollback) {
+		t.Fatalf("older release recorded: %v", err)
 	}
 }
 
@@ -61,7 +63,88 @@ func TestRecordUpgradeInstallPathIsReadByNightlyBridge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `installed_marks="` + rootCLIStateDirectory + "/release-trust-installed.json\n"; !strings.Contains(string(bridge), want) {
+	if want := `installed_marks="` + releasetrust.RootStateDirectory + "/release-trust-installed.json\n"; !strings.Contains(string(bridge), want) {
 		t.Fatalf("upgrade-nightly.sh does not read %q", want)
+	}
+}
+
+type lockProbeHost struct {
+	*automaticTestHost
+	probe func(step string)
+}
+
+func (h lockProbeHost) FenceAndStop(ctx context.Context) error {
+	h.probe("fence")
+	return h.automaticTestHost.FenceAndStop(ctx)
+}
+
+func (h lockProbeHost) InstallBinary(ctx context.Context, candidate, digest string) error {
+	h.probe("install")
+	return h.automaticTestHost.InstallBinary(ctx, candidate, digest)
+}
+
+func TestLockRecordAndFence(t *testing.T) {
+	_, strict, _, mark := upgradeMarkFixture(t)
+	route, journal, fixture, staged := automaticApplyFixture(t, 1)
+	target := route.Plan.Steps()[0].Target
+	strict.ApprovedSHA256 = string(target.ManifestSHA256)
+	policy, statePath, err := upgradeInstallTrust(strict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps []string
+	host := lockProbeHost{fixture, func(step string) {
+		steps = append(steps, step)
+		if _, err := os.Stat(mark); err != nil {
+			t.Errorf("%s before the release was recorded: %v", step, err)
+		}
+		if _, err := policy.LockInstall(statePath); err == nil {
+			t.Errorf("%s without the install lock", step)
+		}
+	}}
+	unlock, err := lockRecordAndFence(t.Context(), host, strict, func() error {
+		steps = append(steps, "record")
+		return recordUpgradeInstall(strict, route.Bundle, target)
+	}, func() error { steps = append(steps, "prepare"); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := applyAutomaticRoute(t.Context(), host, fixture.db, route, staged, journal, fixture.path, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"record", "prepare", "fence", "install"}; !slices.Equal(steps, want) {
+		t.Fatalf("steps = %v, want %v", steps, want)
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLockRecordAndFenceKeepsTheServiceRunningOnRefusal(t *testing.T) {
+	refused := errors.New("refused")
+	ok := func() error { return nil }
+	for name, steps := range map[string]struct{ record, prepare func() error }{
+		"record":  {func() error { return refused }, ok},
+		"prepare": {ok, func() error { return refused }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, strict, _, _ := upgradeMarkFixture(t)
+			_, _, fixture, _ := automaticApplyFixture(t, 1)
+			host := lockProbeHost{fixture, func(step string) { t.Errorf("service stopped after a refused %s", name) }}
+			if _, err := lockRecordAndFence(t.Context(), host, strict, steps.record, steps.prepare); !errors.Is(err, refused) {
+				t.Fatalf("error = %v", err)
+			}
+			policy, statePath, err := upgradeInstallTrust(strict)
+			if err != nil {
+				t.Fatal(err)
+			}
+			unlock, err := policy.LockInstall(statePath)
+			if err != nil {
+				t.Fatalf("lock kept after a refusal: %v", err)
+			}
+			if err := unlock(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
