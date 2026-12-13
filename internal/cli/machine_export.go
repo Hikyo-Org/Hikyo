@@ -63,7 +63,7 @@ func machineExport(ctx context.Context, client *Client, stderr io.Writer, base s
 		out.Items = append(out.Items, apigen.ExportedValue{Name: key.Name, Classification: key.Classification, Value: key.Value, Revealed: key.Value != nil})
 	}
 	if !reveal {
-		fmt.Fprintln(stderr, "secret keys are not included without --reveal (needs a reveal grant and project machine-reveal)")
+		_, _ = fmt.Fprintln(stderr, "secret keys are not included without --reveal (needs a reveal grant and project machine-reveal)")
 	}
 	out.Count = len(out.Items)
 	out.Revision = fetched.Revision

@@ -186,7 +186,7 @@ func runAdminCreate(ctx context.Context, cfg *config.Config, log *slog.Logger, a
 	fmt.Fprintf(stderr,
 		"created administrator %q (principal %s); authority delivered to the %s and expires %s\n",
 		result.Username, result.PrincipalID, dest, result.ExpiresAt.Format("2006-01-02 15:04 MST"))
-	fmt.Fprint(stderr, adminCreateNextSteps(cfg.ExternalOrigin, result.Username))
+	_, _ = fmt.Fprint(stderr, adminCreateNextSteps(cfg.ExternalOrigin, result.Username))
 	return nil
 }
 
