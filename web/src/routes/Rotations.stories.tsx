@@ -92,11 +92,11 @@ export const HaltedWithReason: Story = {
     // The reason's code is its own word (it breaks only after an underscore), so the sentence spans elements.
     await expect(row).toHaveTextContent('retries_exhausted: the retry window ran out');
     await expect(canvasElement).toHaveTextContent('is halted (retries_exhausted): the retry window ran out');
+    await expect(canvasElement).toHaveTextContent('A halted rotation is not extended again.');
   },
 };
 
-// S4: a rotation that owes a drop says so in words. When a restore refused one of them the
-// badge and line say not to drop it, and no row anywhere reads "drop it" for that case.
+// An unsettled extend shows the later expiry beside the recorded one.
 export const ExpiryPossiblyLater: Story = {
   parameters: {
     app: {
@@ -115,6 +115,8 @@ export const ExpiryPossiblyLater: Story = {
   },
 };
 
+// S4: a rotation that owes a drop says so in words. When a restore refused one of them the
+// badge and line say not to drop it, and no row anywhere reads "drop it" for that case.
 export const OwedDropSummary: Story = {
   play: async ({ canvas }) => {
     const table = await canvas.findByRole('table', { name: /credential rotations/ });

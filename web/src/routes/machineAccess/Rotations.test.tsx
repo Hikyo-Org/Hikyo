@@ -109,6 +109,7 @@ it('names why a rotation halted, in the CLI sentence, on the notice and on the r
     await settleTask();
     const notice = container.querySelector('.notice')?.textContent ?? '';
     expect(notice).toContain(`Rotation ${HALTED_ROTATION} is halted (retries_exhausted): the retry window ran out before a run could publish or extend the credential.`);
+    expect(notice).toContain('A halted rotation is not extended again.');
     const row = container.querySelector(`[data-rotation="${HALTED_ROTATION}"]`)!;
     expect(row.textContent).toContain('Halt reason');
     expect(row.textContent).toContain('retries_exhausted: the retry window ran out');
