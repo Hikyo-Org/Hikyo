@@ -1,6 +1,6 @@
 module github.com/Hikyo-Org/hikyo/desktop
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/Hikyo-Org/hikyo v0.0.0
