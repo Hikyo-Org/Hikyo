@@ -45,7 +45,7 @@ origin to be HTTPS. Plain HTTP is accepted only when the external host is a
 loopback literal or `localhost` and development mode is explicitly enabled.
 The route is disabled unless MCP is explicitly enabled.
 
-The server uses `github.com/modelcontextprotocol/go-sdk` at exactly `v1.9.0`.
+The server uses `github.com/modelcontextprotocol/go-sdk` at exactly `v1.9.1`.
 Dependency upgrades require a reviewed changelog and the same protocol,
 security, and interoperability tests as the initial pin. A floating version or
 an SDK default is not policy.
@@ -64,6 +64,13 @@ On 3 December 2026 the owner accepted three changes that come with v1.9.0: a too
 whose output does not match its schema answers JSON-RPC `-32603` instead of `0`;
 large whole numbers in results are exact; and refusal texts may spell numbers
 differently. HTTP status and acceptance do not change.
+
+The [v1.9.1 patch](https://github.com/modelcontextprotocol/go-sdk/releases/tag/v1.9.1)
+changes one non-test source file, `mcp/tool.go`: a whole-number tool argument
+written as `3.0` or `1e2` is rewritten to a plain integer after schema
+validation, so it decodes into a Go integer field as it did in v1.8.0. Hikyo's
+only integer argument, `page_size`, already accepted every such spelling, so
+clients see no change.
 
 The normative and only accepted protocol is `2026-07-28`. The migration policy
 is explicit refusal, not accidental partial compatibility: `2025-11-25` and

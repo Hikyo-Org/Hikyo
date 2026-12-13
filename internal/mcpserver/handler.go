@@ -265,7 +265,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeRPCError(w, http.StatusBadRequest, envelope.ID, -32020, "protocol mirror headers do not match request", nil)
 			return
 		}
-		// Leave the header as sent. The pinned SDK v1.9.0 validator decodes
+		// Leave the header as sent. The pinned SDK v1.9.1 validator decodes
 		// Mcp-Name itself (mcp/streamable_headers.go, validateMcpHeaders), so a
 		// decoded write-back would be decoded twice when the name looks encoded.
 	}
