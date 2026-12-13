@@ -215,7 +215,7 @@ func TestVetDriverEveryInputAnalyzerRefusesStaleDigest(t *testing.T) {
 		for _, finding := range findingMessages(out.Findings, f.analyzer) {
 			// appendonly's per-package scan reads the package's own Go files, not
 			// declared inputs, so it still reports under a stale digest.
-			perPackage := f.analyzer == "appendonly" && strings.HasPrefix(finding, "appendonly: sync.go issues SET synchronous_commit")
+			perPackage := f.analyzer == "appendonly" && strings.HasPrefix(finding, "appendonly: sync.go changes synchronous_commit")
 			if !strings.HasPrefix(finding, "inputs refused:") && !perPackage {
 				t.Errorf("%s analyzed despite a stale digest: %s", f.analyzer, finding)
 			}

@@ -101,7 +101,7 @@ func checkAuditQueries(src source, repoRoot string) []string {
 }
 
 // syncCommitRe catches any attempt to downgrade commit durability at
-// session or transaction level: the audit-model ADR's boot check verifies
+// any level: the audit-model ADR's boot check verifies
 // the server setting, and this ban keeps the store from quietly overriding
 // it (CI invariant 7). It reads SQL files and Go source alike, hence the
 // literal \n and \" escapes of an interpreted Go string.
@@ -113,21 +113,24 @@ var syncCommitRe = regexp.MustCompile(syncCommitPattern())
 
 func syncCommitPattern() string {
 	const (
-		space = `(?:\s|\\[nrt]|/\*(?s:.*?)\*/|--[^\n]*\n)`
+		space = `(?:\s|\\[nrt]|/\*(?s:.*?)\*/|--[^\n]*(?:\n|\\n))` // a comment also ends at a Go \n escape
 		gap   = space + `*`
 		name  = `synchronous_commit`
 		ident = `\\?"?` // an optional, possibly Go-escaped, identifier quote
 		quote = `(?:(?:E|N|U&)?'|\$\w*\$)`
+		// the name as a value: in parentheses, a CAST or a typed literal
+		value = `(?:` + gap + `(?:CAST` + gap + `)?\()*` + gap + `(?:[A-Za-z_][\w.]*` + gap + `)*` + quote + name + `\b`
 	)
 	return `(?i)(?:` + strings.Join([]string{
 		// SET [SESSION | LOCAL] name {= | TO | FROM CURRENT}
 		`SET` + space + `+(?:(?:SESSION|LOCAL)` + space + `+)?` + ident + name + ident + gap + `(?:=|TO\b|FROM` + space + `+CURRENT)`,
 		// set_config('name', ...), schema-qualified or not
-		`set_config` + ident + gap + `\(` + `(?:` + gap + `\()*` + gap + quote + name,
+		`set_config` + ident + gap + `\(` + value,
 		// set_config(setting_name => 'name', ...), arguments in any order
-		`setting_name` + gap + `(?:=>|:=)` + gap + quote + name,
-		// UPDATE pg_settings calls set_config underneath
-		`UPDATE` + space + `+(?:pg_catalog\.)?pg_settings\b[^;]*?` + name,
+		`setting_name` + gap + `(?:=>|:=)` + value,
+		// UPDATE pg_settings calls set_config underneath. The span stays inside
+		// one statement and Go string, passing escapes and quoted identifiers.
+		`UPDATE` + space + `+(?:pg_catalog\.)?pg_settings\b(?:\\.|"\w+"|[^;"\x60\\])*?` + name + `\b`,
 	}, `|`) + `)`
 }
 
@@ -141,7 +144,7 @@ func syncCommitFinding(root, path string, body []byte) (string, bool) {
 		rel = path
 	}
 	return fmt.Sprintf(
-		"appendonly: %s issues SET synchronous_commit: durability is a boot-verified server setting, never a session downgrade (audit-model ADR CI invariant 7)",
+		"appendonly: %s changes synchronous_commit: durability is a boot-verified server setting, never a session downgrade (audit-model ADR CI invariant 7)",
 		filepath.ToSlash(rel)), true
 }
 
