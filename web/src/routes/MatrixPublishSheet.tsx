@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { isDemo, demoRole } from '../demo/config.ts';
+import { isDemo, demoPreviewable, demoRole } from '../demo/config.ts';
 import type { EnvironmentList } from '../api/values.ts';
 import { Alert } from '../ui/Alert.tsx';
 import { Badge } from '../ui/Badge.tsx';
@@ -67,7 +67,7 @@ export function MatrixPublishSheet({
   protectedEnvironmentIds,
   busy,
   mutationError,
-  demo = isDemo,
+  demo: demoProp = isDemo,
   onPublish,
   onClose,
 }: {
@@ -85,6 +85,7 @@ export function MatrixPublishSheet({
   /** Closes the sheet; the caller returns focus to the drafts button. */
   onClose: () => void;
 }) {
+  const demo = (isDemo || demoPreviewable) && demoProp;
   const pendingEnvironmentIds = environments
     .filter((environment) => (pendingByEnvironment.get(environment.id)?.length ?? 0) > 0)
     .map((environment) => environment.id);
@@ -222,9 +223,9 @@ export function MatrixPublishSheet({
                     .join('; ')}. This environment has violations or missing required keys.`}
                   {demo ? (
                     <p className="hint-wrap">
-                      {`This block is deliberate: the demo leaves ${environmentProblems
+                      {`The demo leaves ${environmentProblems
                         .map((problem) => problem.keyName)
-                        .join(', ')} missing or invalid in ${environment.name}, so you can see Hikyo refuse to publish it. Fix the value, or stage changes only in development or staging.`}
+                        .join(', ')} missing or invalid in ${environment.name}, so Hikyo refuses to publish it. Fix the value, or stage changes only in development or staging.`}
                     </p>
                   ) : null}
                 </div>

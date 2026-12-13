@@ -110,7 +110,7 @@ export const DemoBlocked: Story = {
   },
   play: async ({ canvas }) => {
     await expect(canvas.getByRole('alert')).toHaveTextContent('Publish blocked: AUTH_SECRET in preview');
-    await expect(canvas.getByText(/This block is deliberate: the demo leaves AUTH_SECRET missing or invalid in preview/)).toBeVisible();
+    await expect(canvas.getByText(/The demo leaves AUTH_SECRET missing or invalid in preview/)).toBeVisible();
   },
 };
 

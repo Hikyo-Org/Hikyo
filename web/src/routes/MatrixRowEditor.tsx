@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { generatePath, Link } from 'react-router';
 
-import { isDemo, demoRole, demoCanEdit } from '../demo/config.ts';
+import { isDemo, demoPreviewable, demoRole, demoCanEdit } from '../demo/config.ts';
 import { useSensitiveState } from '../api/sensitiveMutation.ts';
 import { historyHref } from '../api/history.ts';
 import type { MatrixKeyList, MatrixSignalCell } from '../api/matrix.ts';
@@ -78,7 +78,7 @@ export function MatrixRowEditor({
   rows,
   busy,
   mutationError,
-  demo = isDemo,
+  demo: demoProp = isDemo,
   onClose,
   onApply,
   onCopy,
@@ -95,6 +95,7 @@ export function MatrixRowEditor({
   onApply: (changes: readonly MatrixEditorChange[]) => Promise<void>;
   onCopy: (destinations: readonly string[], confirmProtected: boolean) => void;
 }) {
+  const demo = (isDemo || demoPreviewable) && demoProp;
   const initialDrafts = useMemo(
     () =>
       new Map(

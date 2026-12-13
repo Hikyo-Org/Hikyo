@@ -16,7 +16,7 @@ type Story = StoryObj<typeof meta>;
 // The install link is a control-shaped link, so it keeps the touch floor.
 export const InstallLink: Story = {
   play: async ({ canvas }) => {
-    const link = canvas.getByRole('link', { name: 'Install Hikyo' });
+    const link = canvas.getByRole('link', { name: 'Install Hikyo (opens in a new tab)' });
     await expect(link).toHaveAttribute('href', 'https://hikyo.app/docs/installation/');
     await expect(link).toHaveClass('btn');
   },

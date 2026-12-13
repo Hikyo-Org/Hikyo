@@ -1,5 +1,7 @@
 /** Build-time boundary. Demo fixtures and startup are imported only in demo mode. */
 export const isDemo = import.meta.env.MODE === 'demo';
+/** Demo-only copy is compiled out of the normal build; stories (dev server) can still show it through a `demo` prop. */
+export const demoPreviewable = import.meta.env.DEV;
 
 export type DemoRole = 'viewer' | 'developer' | 'admin';
 
