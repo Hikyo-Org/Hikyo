@@ -262,3 +262,69 @@ func TestCopyRefusesAPartialKeyGroupBeforeWriting(t *testing.T) {
 		}
 	})
 }
+
+// A machine's protected-destination confirmation covers only destinations
+// already protected when the copy checked them. A trigger protects the second
+// destination in the first destination's write transaction, so it becomes
+// protected exactly between the two phases and the copy must refuse it.
+func TestCopyRefusesADestinationProtectedAfterItWasChecked(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		identityFixtures(t, db)
+		seedDeliveryCatalogue(t, db)
+		publishDeliveryValues(t, db, envA1, map[string]string{"DATABASE_URL": "postgres://copy-source"})
+		actor := service.LocalPrincipal(identAdmin) // no session: the machine path
+		projectScope := domain.Scope{Org: orgA, Project: prjA1}
+		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
+		create := func(name string) string {
+			env, err := envs.Create(t.Context(), actor, projectScope, name, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return env.ID
+		}
+		copyTo := func(ids ...string) error {
+			_, err := valueSvc(t, db).Copy(t.Context(), actor, projectScope, service.CopyRequest{
+				SourceEnvironmentID: string(envA1), KeyNames: []string{"DATABASE_URL"},
+				DestinationEnvironmentIDs: ids, ConfirmProtected: true,
+			})
+			return err
+		}
+		count := func(id string) int64 {
+			return queryInt(t, db, fmt.Sprintf(`SELECT COUNT(*) FROM value_entries WHERE environment_id='%s'`, id))
+		}
+
+		// Control: a destination protected before the copy, and confirmed, is written.
+		already := create("copy-already-protected")
+		execRaw(t, db, fmt.Sprintf(`UPDATE environments SET protected = %s WHERE id = '%s'`, sqlTrue(db), already))
+		if err := copyTo(already); err != nil {
+			t.Fatalf("confirmed copy into an already protected destination = %v", err)
+		}
+
+		first, second := create("copy-first-written"), create("copy-protected-meanwhile")
+		if db.Engine() == store.EngineSQLite {
+			execRaw(t, db, fmt.Sprintf(`CREATE TRIGGER protect_second AFTER INSERT ON value_entries WHEN NEW.environment_id='%s'
+				BEGIN UPDATE environments SET protected = 1 WHERE id = '%s'; END`, first, second))
+		} else {
+			execRaw(t, db, fmt.Sprintf(`CREATE FUNCTION protect_second() RETURNS trigger LANGUAGE plpgsql AS $$
+				BEGIN UPDATE environments SET protected = TRUE WHERE id = '%s'; RETURN NEW; END $$`, second))
+			execRaw(t, db, fmt.Sprintf(`CREATE TRIGGER protect_second AFTER INSERT ON value_entries FOR EACH ROW
+				WHEN (NEW.environment_id = '%s') EXECUTE FUNCTION protect_second()`, first))
+		}
+		if err := copyTo(first, second); !errors.Is(err, service.ErrProtectedDestination) {
+			t.Fatalf("copy into a destination protected after its check = %v, want ErrProtectedDestination", err)
+		}
+		if got := count(first); got != 1 {
+			t.Fatalf("first destination holds %d values, want 1 committed before the refusal", got)
+		}
+		if got := count(second); got != 0 {
+			t.Fatalf("second destination holds %d values, want 0", got)
+		}
+	})
+}
+
+func sqlTrue(db *store.DB) string {
+	if db.Engine() == store.EngineSQLite {
+		return "1"
+	}
+	return "TRUE"
+}
