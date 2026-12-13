@@ -26,3 +26,54 @@ func TestSyncCommitForms(t *testing.T) {
 		t.Errorf("allowed form reported: %s", finding)
 	}
 }
+
+func TestChangesSyncCommit(t *testing.T) {
+	const update = "UPDATE pg_settings SET setting = 'off' WHERE "
+	goSource := func(literal string) string { return "package store\n\nconst q = " + literal + "\n" }
+	for _, test := range []struct {
+		name, path, source string
+		want               bool
+	}{
+		{"set", "a.sql", "SET synchronous_commit = off", true},
+		{"set local to", "a.sql", "set LOCAL \"Synchronous_Commit\" TO off", true},
+		{"set from current", "a.sql", "ALTER ROLE r SET synchronous_commit FROM CURRENT", true},
+		{"nested comment", "a.sql", "SET /* a /* b */ c */ synchronous_commit = off", true},
+		{"set custom name", "a.sql", "SET synchronous_commit.custom = off", false},
+		{"reset", "a.sql", "RESET synchronous_commit", false},
+		{"commented out", "a.sql", "-- SET synchronous_commit = off\n/* SET synchronous_commit = off */", false},
+		{"inside a string", "a.sql", "SELECT 'SET synchronous_commit = off'", false},
+
+		{"set_config", "a.sql", "SELECT set_config('synchronous_commit', 'off', true)", true},
+		{"escape string", "a.sql", "SELECT set_config(E'synchronous_commit', 'off', true)", true},
+		{"dollar", "a.sql", "SELECT set_config($$synchronous_commit$$, 'off', true)", true},
+		{"tagged dollar", "a.sql", "SELECT set_config($tag$synchronous_commit$tag$, 'off', true)", true},
+		{"non-ASCII dollar tag", "a.sql", "SELECT set_config($é$synchronous_commit$é$, 'off', true)", true},
+		{"digit-leading tag is no quote", "a.sql", "SELECT set_config($1a$synchronous_commit$1a$, 'off', true)", false},
+		{"named argument", "a.sql", "SELECT set_config(new_value => 'off', setting_name := 'synchronous_commit')", true},
+		{"dotted name", "a.sql", "SELECT set_config('synchronous_commit.custom', 'off', true)", false},
+		{"longer name", "a.sql", "SELECT set_config('synchronous_commit_foo', 'off', true)", false},
+		{"other argument", "a.sql", "SELECT set_config(setting, 'synchronous_commit', true)", false},
+
+		{"update", "a.sql", update + "name = 'synchronous_commit';", true},
+		{"update dollar", "a.sql", update + "name = $$synchronous_commit$$;", true},
+		{"update tagged dollar", "a.sql", update + "name = $tag$synchronous_commit$tag$;", true},
+		{"update non-ASCII tag", "a.sql", update + "name = $é$synchronous_commit$é$;", true},
+		{"update in list", "a.sql", update + "name IN ('lock_timeout', 'synchronous_commit');", true},
+		{"quoted relation", "a.sql", `UPDATE ONLY "pg_catalog" . "pg_settings" SET "setting" = 'off' WHERE name = 'synchronous_commit'`, true},
+		{"quoted alias", "a.go", goSource(`"UPDATE pg_settings AS \"current settings\" SET setting='off' WHERE name='synchronous_commit';"`), true},
+		{"qualified value", "a.sql", update + "name = $$other.synchronous_commit$$;", false},
+		{"dotted value", "a.sql", update + "name = 'synchronous_commit.custom';", false},
+		{"read", "a.sql", "SELECT setting FROM pg_settings WHERE name = 'synchronous_commit'", false},
+		{"next statement", "a.sql", update + "name = 'lock_timeout'; SELECT 1 WHERE 'synchronous_commit' <> ''", false},
+
+		{"go escapes", "a.go", goSource(`"SET\n\tLOCAL\n\t\"synchronous_commit\"\n\t= off"`), true},
+		{"go hex escape", "a.go", goSource(`"SELECT set_config(\x27synchronous\x5fcommit', 'off', true)"`), true},
+		{"go raw literal", "a.go", goSource("`SET synchronous_commit = off`"), true},
+		{"go string then comment", "a.go", goSource(`"UPDATE pg_settings"`) + "\n// synchronous_commit is boot-verified.\n", false},
+		{"go comment", "a.go", "package store\n\n// SET synchronous_commit = off\n", false},
+	} {
+		if _, got := syncCommitFinding(".", test.path, []byte(test.source)); got != test.want {
+			t.Errorf("%s: reported = %v, want %v", test.name, got, test.want)
+		}
+	}
+}
