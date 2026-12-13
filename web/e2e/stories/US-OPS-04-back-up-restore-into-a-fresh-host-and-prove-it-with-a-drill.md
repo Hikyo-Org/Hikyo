@@ -5,34 +5,35 @@ persona: "instance operator"
 priority: P0
 status: draft
 surfaces: [cli]
+targets: [dev]
 criteria:
   - id: AC1
     text: "A restore on a new host with only the backup file, the backup identity and documented key material brings back all orgs, values and audit."
-    check: known-gap
+    mode: known-gap
     issue: 1791
   - id: AC2
     text: "The docs state every custody item a fresh host needs (root key, backup identity, operator pin, installation state) and what is lost without each."
-    check: known-gap
+    mode: known-gap
     issue: 1791
   - id: AC3
     text: "A schedule exists (the in-process scheduler) and `doctor` reports its health."
-    check: todo
+    mode: todo
   - id: AC4
     text: "Restoring into a non-empty target is refused with a named error."
-    check: todo
+    mode: todo
   - id: AC5
     text: "A drill reports pass/fail with the backup timestamp, without touching production data."
-    check: known-gap
+    mode: known-gap
     issue: 1792
   - id: AC6
     text: "A corrupted or wrong-key backup fails with a named error, not partial data."
-    check: todo
+    mode: todo
   - id: AC7
     text: "Restored scheduled rotations come back held and `rotation list` says so."
-    check: todo
+    mode: todo
   - id: AC8
     text: "`escrow verify` either passes or names the fix; its warning does not persist after a passing verify."
-    check: todo
+    mode: todo
 ---
 As an operator, I want scheduled encrypted backups and a restore that works on a brand-new host so that losing a disk, or one key, does not lose every secret.
 

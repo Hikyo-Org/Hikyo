@@ -5,20 +5,21 @@ persona: "instance operator"
 priority: P2
 status: draft
 surfaces: [cli, web]
+targets: [dev]
 criteria:
   - id: AC1
     text: "Every step names which artifact to paste where; a wrong artifact is refused with the one expected."
-    check: todo
+    mode: todo
   - id: AC2
     text: "Pairing needs no remote-access request over the API."
-    check: todo
+    mode: todo
   - id: AC3
     text: "The remotes list shows whether each remote is paired (#1681)."
-    check: known-gap
+    mode: known-gap
     issue: 1681
   - id: AC4
     text: "Update notices for remotes the user administers appear in the UI."
-    check: todo
+    mode: todo
 ---
 As someone who runs two instances (say home and a client), I want to pair them with a short out-of-band code and see each one's status and updates so that I do not juggle separate logins blind.
 

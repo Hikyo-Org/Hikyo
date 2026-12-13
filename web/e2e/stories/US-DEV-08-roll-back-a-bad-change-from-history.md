@@ -5,19 +5,20 @@ persona: "app developer"
 priority: P1
 status: draft
 surfaces: [web, cli]
+targets: [dev]
 criteria:
   - id: AC1
     text: "History shows actor display names, not IDs."
-    check: todo
+    mode: todo
   - id: AC2
     text: "Restore makes clear that it creates a draft that must be published (or offers restore-and-publish)."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Whole-environment rollback restores all keys to the chosen revision atomically."
-    check: todo
+    mode: todo
   - id: AC4
     text: "A consumer pinned to an old revision without `reveal-history` gets a named refusal."
-    check: todo
+    mode: todo
 ---
 As a developer who published a broken value, I want to see the history and restore the previous version of one key or the whole environment in one action so that I can recover in seconds.
 

@@ -5,29 +5,30 @@ persona: "org admin"
 priority: P0
 status: active
 surfaces: [web, cli]
+targets: [dev]
 criteria:
   - id: AC1
     text: "The email-invitation dialog says up front that it reaches only an account that already signed up with a verified email."
-    check: auto
+    mode: auto
   - id: AC2
     text: "Without mail configured, an email invitation is refused saying mail is not set up and naming Invite instead, and Members, Invite offers a copyable one-time setup authority (not a link) with the establish page and the CLI command."
-    check: auto
+    mode: auto
   - id: AC3
     text: "Self-registration stays closed by default on self-hosted instances; invitations still work."
-    check: auto
+    mode: auto
   - id: AC4
     text: "The members page shows display names and roles, never raw IDs, and the permission banner matches the admin's real rights."
-    check: auto
+    mode: auto
   - id: AC5
     text: "An expired or revoked invitation shows a clear message."
-    check: known-gap
+    mode: known-gap
     issue: 1829
   - id: AC6
     text: "An invitee who follows the hand-over (establish a password, enrol a second factor) lands in the organisation with the invited role."
-    check: auto
+    mode: auto
   - id: AC7
     text: "With mail configured, an email invitation is delivered to the account it names."
-    check: manual
+    mode: manual
     reason: "needs real SMTP delivery and an account with a verified email; the stories instance has no mail sink and the mail settings need a TLS-trusted server"
 ---
 As an org admin, I want to invite a colleague by email with a role, have them accept with Google or a password, and land in our project with the right access so that onboarding takes minutes.

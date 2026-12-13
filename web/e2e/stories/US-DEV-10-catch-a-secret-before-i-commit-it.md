@@ -5,19 +5,20 @@ persona: "app developer"
 priority: P2
 status: draft
 surfaces: [cli]
+targets: [dev]
 criteria:
   - id: AC1
     text: "Nothing is sent to any server."
-    check: todo
+    mode: todo
   - id: AC2
     text: "Output shows path, line, rule and fingerprint, never the matched text."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Exit codes follow the help (0 clean, 1 findings, 2 usage, 4 refused, 6 no git)."
-    check: todo
+    mode: todo
   - id: AC4
     text: "A fingerprint suppression silences only that finding."
-    check: todo
+    mode: todo
 ---
 As a developer, I want a local scan of my working tree and staged changes that uses the same rules as the server so that I find a pasted token before it reaches Git.
 

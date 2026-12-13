@@ -10,10 +10,9 @@ import { BASE_URL, readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '
 import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, type CliHome } from './cli.ts';
 import { publishSecret } from './helpers-deva.ts';
 import { mintDeveloperSession } from './helpers-terminal.ts';
-import { story } from './story.ts';
+import { criterion } from './story.ts';
 import { publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
 
-const s = story('US-SEC-01');
 const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
 const zAccount = z.object({ id: z.string(), principal_id: z.string() });
@@ -146,7 +145,7 @@ test.afterAll(() => {
   if (home !== undefined) removeCliHome(home);
 });
 
-s.criterion('AC1', async ({ page }) => {
+criterion('US-SEC-01/AC1', async ({ page }) => {
   await signInAs(page, outsider);
   await page.goto(`/orgs/${seed.org}/audit`);
   const refusal = page.getByRole('alert').filter({ hasText: 'audit-read' });
@@ -154,7 +153,7 @@ s.criterion('AC1', async ({ page }) => {
   await expect(refusal).toContainText('second factor in this session');
 });
 
-s.criterion('AC2', async ({ browser }) => {
+criterion('US-SEC-01/AC2', async ({ browser }) => {
   const context = await browser.newContext({ storageState: reviewerState });
   try {
     const page = await context.newPage();
@@ -167,7 +166,7 @@ s.criterion('AC2', async ({ browser }) => {
   }
 });
 
-s.criterion('AC3', async ({ browser }) => {
+criterion('US-SEC-01/AC3', async ({ browser }) => {
   const context = await browser.newContext({ storageState: reviewerState });
   try {
     const page = await context.newPage();
@@ -189,11 +188,11 @@ s.criterion('AC3', async ({ browser }) => {
   }
 });
 
-s.criterion('AC4', async () => {
-  expect(developerDeliveries[0]?.actor_name ?? '', 'issue #1828: the delivery names only the credential, not the person').toContain(developer.username);
+criterion('US-SEC-01/AC4', async () => {
+  expect(developerDeliveries[0]?.actor_name ?? '', 'known gap #1828: the delivery names only the credential, not the person').toContain(developer.username);
 });
 
-s.criterion('AC6', async () => {
+criterion('US-SEC-01/AC6', async () => {
   // A retried worker re-runs beforeAll with fresh accounts, so look for this run's own events.
   const reveals = operation('disclosure.value_revealed').filter((event) => event.payload['name'] === SECRET && event.object_id === secretKeyId);
   const bySurface = (surface: string) => reveals.find((event) => event.payload['surface'] === surface)?.actor_name;
@@ -205,13 +204,13 @@ s.criterion('AC6', async () => {
   expect(machine.length, 'a machine credential\'s fetch of the secret').toBeGreaterThan(0);
 });
 
-s.criterion('AC7', async () => {
+criterion('US-SEC-01/AC7', async () => {
   // Reading the trail is itself recorded, with the reader's name.
   const reads = operation('audit.query').filter((event) => event.actor_name === reviewer.username);
   expect(reads.length).toBeGreaterThan(0);
 });
 
-s.criterion('AC8', async ({ browser }) => {
+criterion('US-SEC-01/AC8', async ({ browser }) => {
   // The reviewer holds audit-read on the organisation and has signed in again: the instance trail (which holds the
   // instance's own configuration events) is a stricter gate, and the refusal must name it.
   const context = await browser.newContext({ storageState: reviewerState });

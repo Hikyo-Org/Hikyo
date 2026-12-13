@@ -4,10 +4,9 @@ import { z } from 'zod';
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
 import { blankProject, declareKey, hikyoOk, said, scopeFor, signedInDeveloper } from './helpers-deva.ts';
-import { story } from './story.ts';
+import { criterion } from './story.ts';
 import { removeSecretFiles, secretFile, type Project } from './tenant.ts';
 
-const s = story('US-DEV-01');
 
 const PEM = 'JWT_PRIVATE_KEY="-----BEGIN KEY-----\nabc\n-----END KEY-----"\n';
 const zBundle = z.object({ keys: z.array(z.object({ name: z.string(), classification: z.string() })) });
@@ -184,33 +183,33 @@ async function walkWizard(browser: Browser): Promise<void> {
   }
 }
 
-s.criterion('AC1', async () => {
+criterion('US-DEV-01/AC1', async () => {
   // JSON escapes a newline as `\n`; the PEM must arrive as three lines, not be refused or flattened.
-  expect(pemExported, 'issue #1794: the multi-line value is refused').toContain('-----BEGIN KEY-----\\nabc\\n-----END KEY-----');
+  expect(pemExported, 'known gap #1794: the multi-line value is refused').toContain('-----BEGIN KEY-----\\nabc\\n-----END KEY-----');
 });
 
-s.criterion('AC2', async () => {
+criterion('US-DEV-01/AC2', async () => {
   const review = reviewText.toLowerCase();
-  expect(['smtp.example.test', 'folder'].filter((shown) => !review.includes(shown)), 'issue #1796: the review shows the key but not its value or target folder').toEqual([]);
+  expect(['smtp.example.test', 'folder'].filter((shown) => !review.includes(shown)), 'known gap #1796: the review shows the key but not its value or target folder').toEqual([]);
 });
 
-s.criterion('AC3', async () => {
+criterion('US-DEV-01/AC3', async () => {
   expect(reviewText).toContain('Import publishes values immediately.');
 });
 
-s.criterion('AC4', async () => {
-  expect(said(changedImport), 'issue #1796: the changed value is reported as one of the skipped, not as a conflict').toMatch(/(?=[\s\S]*conflict)(?=[\s\S]*--overwrite PORT)/i);
+criterion('US-DEV-01/AC4', async () => {
+  expect(said(changedImport), 'known gap #1796: the changed value is reported as one of the skipped, not as a conflict').toMatch(/(?=[\s\S]*conflict)(?=[\s\S]*--overwrite PORT)/i);
 });
 
-s.criterion('AC5', async () => {
-  expect(said(undeclaredImport), 'issue #1852: the refusal is a generic contract error').toMatch(/definitions scaffold/);
+criterion('US-DEV-01/AC5', async () => {
+  expect(said(undeclaredImport), 'known gap #1852: the refusal is a generic contract error').toMatch(/definitions scaffold/);
 });
 
-s.criterion('AC6', async () => {
-  expect(stripeClassification, 'issue #1797: scaffold classifies a credential as config, the web wizard as secret').toBe('secret');
+criterion('US-DEV-01/AC6', async () => {
+  expect(stripeClassification, 'known gap #1797: scaffold classifies a credential as config, the web wizard as secret').toBe('secret');
 });
 
-s.criterion('AC7', async ({ page }) => {
+criterion('US-DEV-01/AC7', async ({ page }) => {
   await page.context().addCookies(developer);
   await page.goto(matrixPath(cleanup));
   await page.getByRole('button', { name: 'Cleanup', exact: true }).click();
@@ -221,19 +220,19 @@ s.criterion('AC7', async ({ page }) => {
   await expect(dialog.getByRole('combobox', { name: 'Folder for SMTP_PASSWORD' })).toHaveValue('Smtp');
 });
 
-s.criterion('AC8', async () => {
+criterion('US-DEV-01/AC8', async () => {
   expect(said(noteImport)).toMatch(/still plaintext on disk/);
 });
 
-s.criterion('AC9', async () => {
-  expect(wizardTargets, 'issue #1793: every environment is preselected as an import target').toBeLessThanOrEqual(1);
+criterion('US-DEV-01/AC9', async () => {
+  expect(wizardTargets, 'known gap #1793: every environment is preselected as an import target').toBeLessThanOrEqual(1);
 });
 
-s.criterion('AC10', async () => {
-  expect(emptyImport.code, `issue #1793: ${said(emptyImport)}`).toBe(0);
+criterion('US-DEV-01/AC10', async () => {
+  expect(emptyImport.code, `known gap #1793: ${said(emptyImport)}`).toBe(0);
 });
 
-s.criterion('AC11', async () => {
+criterion('US-DEV-01/AC11', async () => {
   const file = secretFile('export EXPORTED=exported value\nDOUBLE="two words"\nSINGLE=\'a b "c"\'\nHASH="x#y"\n');
   await declareFromDotenv(file, quoted);
   await hikyoOk(home, ['values', 'import', '--from-dotenv', file, ...scope(quoted)]);
@@ -244,22 +243,22 @@ s.criterion('AC11', async () => {
   });
 });
 
-s.criterion('AC12', async () => {
-  expect(said(noteImport), 'issue #1795: `# note` is kept in the value and nobody is told').toMatch(/quote it|remove the comment|inline comment/i);
+criterion('US-DEV-01/AC12', async () => {
+  expect(said(noteImport), 'known gap #1795: `# note` is kept in the value and nobody is told').toMatch(/quote it|remove the comment|inline comment/i);
 });
 
-s.criterion('AC13', async () => {
-  expect(`${importHelpLine}\n${said(noteImport)}`, 'issue #1795: help says the import stages, and the import never says it publishes live').toMatch(/\b(publish(es|ed)?|live|immediately)\b/i);
+criterion('US-DEV-01/AC13', async () => {
+  expect(`${importHelpLine}\n${said(noteImport)}`, 'known gap #1795: help says the import stages, and the import never says it publishes live').toMatch(/\b(publish(es|ed)?|live|immediately)\b/i);
 });
 
-s.criterion('AC14', async () => {
-  expect(said(coveredImport), 'issue #1777: an approval-covered environment refuses with a generic message').toMatch(/approval|approved/i);
+criterion('US-DEV-01/AC14', async () => {
+  expect(said(coveredImport), 'known gap #1777: an approval-covered environment refuses with a generic message').toMatch(/approval|approved/i);
 });
 
-s.criterion('AC16', async () => {
-  expect(resultText, 'issue #1793: the result step has no plaintext-file reminder').toMatch(/plaintext/i);
+criterion('US-DEV-01/AC16', async () => {
+  expect(resultText, 'known gap #1793: the result step has no plaintext-file reminder').toMatch(/plaintext/i);
 });
 
-s.criterion('AC17', async () => {
-  expect(reviewText, 'issue #1796: the review does not say that the value was trimmed (`SMTP_HOST =  smtp.example.test  `)').toMatch(/trim/i);
+criterion('US-DEV-01/AC17', async () => {
+  expect(reviewText, 'known gap #1796: the review does not say that the value was trimmed (`SMTP_HOST =  smtp.example.test  `)').toMatch(/trim/i);
 });

@@ -5,22 +5,23 @@ persona: "platform engineer / CI pipeline"
 priority: P2
 status: draft
 surfaces: [cli, api]
+targets: [dev]
 criteria:
   - id: AC1
     text: "The clone reports which keys it carried; it never carries values the CI credential could not deliver."
-    check: todo
+    mode: todo
   - id: AC2
     text: "Changes in staging after cloning do not affect the preview, and the clone output says it is a snapshot."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Teardown removes the environment and its credential bindings; a leftover adapter binding blocks with a named reason (#1525)."
-    check: todo
+    mode: todo
   - id: AC4
     text: "Cloning or deleting an environment that widens someone's access asks for `--confirm-widening` naming the principals."
-    check: todo
+    mode: todo
   - id: AC5
     text: "Enhancement, owner decision: preview environments are visually separated from long-lived ones in the matrix."
-    check: todo
+    mode: todo
 ---
 As a platform engineer, I want each pull request to get a throwaway environment cloned from staging with a few overrides so that preview deploys have correct config and disappear when the PR closes.
 

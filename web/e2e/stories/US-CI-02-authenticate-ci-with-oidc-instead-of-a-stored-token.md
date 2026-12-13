@@ -5,28 +5,29 @@ persona: "CI pipeline"
 priority: P1
 status: draft
 surfaces: [cli, api, web]
+targets: [dev]
 criteria:
   - id: AC1
     text: "A matching job gets a short-lived credential without any stored Hikyo secret."
-    check: todo
+    mode: todo
   - id: AC2
     text: "An instance admin can diagnose the failed claim without the tenant audit revealing it."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Creating a binding without every required immutable pin is refused and names the missing pin."
-    check: known-gap
+    mode: known-gap
     issue: 1777
   - id: AC4
     text: "Registering a Forgejo issuer is refused with the reason (no immutable repository id) and a pointer to the stored-credential path (US-CI-01)."
-    check: known-gap
+    mode: known-gap
     issue: 1777
   - id: AC5
     text: "Docs give a copy-paste GitHub Actions workflow example."
-    check: known-gap
+    mode: known-gap
     issue: 1822
   - id: AC6
     text: "Enhancement, owner decision: the UI warns when a binding reaches a production environment."
-    check: todo
+    mode: todo
 ---
 As a CI pipeline on GitHub Actions, I want to exchange my job's OIDC token for short-lived Hikyo access bound to repository, workflow and protected ref so that a leaked repo secret or a stolen GitHub credential cannot pull production secrets.
 

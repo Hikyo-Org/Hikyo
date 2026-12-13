@@ -269,16 +269,16 @@ Left out on purpose: the commit-SHA exemption ([#1778](https://github.com/Hikyo-
 
 A story is one Markdown file, `web/e2e/stories/US-<AREA>-NN-<slug>.md`, with YAML front matter: `id`, `title`, `persona`, `priority` (P0, P1 or P2), `status` (`draft` or `active`), `surfaces` (`web`, `cli`, `api`, `mcp`, `operator`, `compose`, `install`, `desktop`) and a list of criteria. The body states the story, the assumptions users bring, the journey, clash notes and the hands-on result. IDs are never reused.
 
-Each criterion has a `check`:
+Each criterion has a `mode`, and each story lists its `targets` (`[dev]`, the one instance the suite provisions):
 
-| `check` | Meaning |
+| `mode` | Meaning |
 |---|---|
 | `auto` | A test in the spec asserts it. |
 | `manual` | A person verifies it elsewhere; needs a `reason`. |
 | `known-gap` | Broken today; the test must fail; needs an open `issue`. |
 | `todo` | Not yet written, or awaiting an owner decision. Allowed only in draft stories. |
 
-An active story has a spec of the same stem. `story('US-DEV-05').criterion('AC1', ...)` creates one Playwright test titled `US-DEV-05/AC1: <text>`, tagged with the story and its priority. Each story uses its own persona and CLI home and cleans up in `afterAll`. The runner drives the browser, the CLI binary and the API; the other surfaces are documented journeys.
+An active story has a spec of the same stem. `criterion('US-DEV-05/AC1', ...)` creates one Playwright test titled `US-DEV-05/AC1: <text>`, tagged with the story and its priority. Each story uses its own persona and CLI home and cleans up in `afterAll`. The runner drives the browser, the CLI binary and the API; the other surfaces are documented journeys.
 
 ### Running stories
 
@@ -287,6 +287,10 @@ The README in `web/e2e/stories/` has the full steps: start the disposable Postgr
 ### Known-gap semantics
 
 A `known-gap` criterion runs under `test.fail`. It passes while the behaviour is broken; when someone fixes the behaviour, Playwright fails the run with "Expected to fail, but passed". That is the cue to change the criterion to `auto` and close the issue in the same pull request. Because `test.fail` accepts any failure, all setup happens outside the criterion body and the gap is the last and only assertion, so a setup failure cannot pass as the expected one. Each of the three known-gap tests was proved locally both ways: with the expectation removed it fails at the gap assertion, and with the assertion flipped it reports "Expected to fail, but passed".
+
+### Storyward compatibility
+
+The catalogue format follows the catalogue specification of storyward, a unified user-story platform whose core binary owns the catalogue, verdicts and run log while tests stay in their own framework. `web/storyward.yaml` declares the `dev` target and the `stories` suite, so `storyward check --config web/storyward.yaml` validates the catalogue and the one-literal-key-per-source rule, and `storyward run --config web/storyward.yaml --target dev` produces verdicts and a run log. Criteria are declared with their full key (`criterion('US-DEV-05/AC1', ...)`) for that reason. Known gaps run in dual mode: under `storyward run` the test fails normally with `known gap #<issue>` in its message and storyward judges it (`gap-open`, or `gap-fixed` which fails the run); standalone, `test.fail` keeps the suite green. The dual mode is a shortcut until a storyward release can be installed in CI. The stories README has the commands.
 
 ### Drift check
 

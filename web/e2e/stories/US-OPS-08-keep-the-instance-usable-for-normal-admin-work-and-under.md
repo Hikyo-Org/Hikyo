@@ -5,20 +5,21 @@ persona: "instance operator"
 priority: P1
 status: draft
 surfaces: [web, api, compose]
+targets: [dev]
 criteria:
   - id: AC1
     text: "Normal UI use by one admin produces no 429 responses."
-    check: known-gap
+    mode: known-gap
     issue: 1788
   - id: AC2
     text: "A 429 carries a retry time and the UI shows a readable message, not a broken page."
-    check: todo
+    mode: todo
   - id: AC3
     text: "A tab reconnects with backoff after a restart and stops retrying when the session is gone."
-    check: todo
+    mode: todo
   - id: AC4
     text: "A burst of unauthenticated logins does not OOM a 256 MiB-limited instance; legitimate sign-in works afterwards."
-    check: known-gap
+    mode: known-gap
     issue: 1789
 ---
 As an operator, I want normal use of the UI never to hit rate limits or reconnect loops, and a burst of failed logins never to take the instance down, so that I can fix things when it matters.

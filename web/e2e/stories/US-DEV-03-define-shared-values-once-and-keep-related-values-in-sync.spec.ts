@@ -5,10 +5,9 @@ import { enrolledAccount, signInAs, type EnrolledAccount } from '../fixtures/acc
 import { fixtureApiCall } from '../fixtures/api.ts';
 import { readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
 import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
-import { story } from './story.ts';
+import { criterion } from './story.ts';
 import { publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
 
-const s = story('US-DEV-03');
 const zId = z.object({ id: z.string() });
 const KEY = 'API_HOST';
 const REF_KEY = 'API_URL';
@@ -24,8 +23,6 @@ let byName: CliResult;
 // What the web form said after saving a first value that looks like a reference (AC6), captured in beforeAll with
 // the session it signed in with: a second sign-in would wait for the account's next TOTP step.
 let referenceSaved = '';
-
-test.describe.configure({ mode: 'serial' });
 
 const api = <T>(method: string, path: string, schema: z.ZodType<T>, body?: Record<string, unknown>) =>
   fixtureApiCall(developer.bearer, method, path, schema, body);
@@ -83,7 +80,7 @@ test.afterAll(() => {
   if (home !== undefined) removeCliHome(home);
 });
 
-s.criterion('AC1', async () => {
+criterion('US-DEV-03/AC1', async () => {
   const value = secretFile('api.internal');
   const declared = await hikyo(home, ['values', 'declare', KEY, '--envs', `${envs.staging},${envs.qa}`, '--value-file', value, ...scope(envs.staging)]);
   expect(declared.code, declared.stderr).toBe(0);
@@ -94,7 +91,7 @@ s.criterion('AC1', async () => {
   }
 });
 
-s.criterion('AC4', async () => {
+criterion('US-DEV-03/AC4', async () => {
   const listed = await hikyo(home, ['values', 'list', '-o', 'json', ...scope(envs.production)]);
   expect(listed.code, listed.stderr).toBe(0);
   expect(listed.stdout).not.toContain('api.internal');
@@ -104,10 +101,10 @@ s.criterion('AC4', async () => {
 });
 
 // #1804 is a web-form gap: the New key form saves a `${...}` first value without saying references are literal.
-s.criterion('AC6', async () => {
-  expect(referenceSaved, 'issue #1804: saving a ${...} value says nothing about references being literal').toMatch(/literal|not expanded/i);
+criterion('US-DEV-03/AC6', async () => {
+  expect(referenceSaved, 'known gap #1804: saving a ${...} value says nothing about references being literal').toMatch(/literal|not expanded/i);
 });
 
-s.criterion('AC8', async () => {
-  expect(byName.code, 'issue #1776: the CLI refuses an environment name that the ID satisfies').toBe(0);
+criterion('US-DEV-03/AC8', async () => {
+  expect(byName.code, 'known gap #1776: the CLI refuses an environment name that the ID satisfies').toBe(0);
 });

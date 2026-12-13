@@ -5,22 +5,23 @@ persona: app developer
 priority: P0
 status: active
 surfaces: [cli, web, api]
+targets: [dev]
 criteria:
   - id: AC1
     text: "`hikyo login <origin> --device --trust-file F` prints a one-time code to approve in the browser."
-    check: auto
+    mode: auto
   - id: AC2
     text: Approving that code in the developer's own browser, at the CLI approval page, completes the login.
-    check: auto
+    mode: auto
   - id: AC3
     text: "`hikyo whoami -o json` then shows the developer as the signed-in principal."
-    check: auto
+    mode: auto
   - id: AC4
     text: "After `hikyo logout`, the server refuses the session the CLI held."
-    check: auto
+    mode: auto
   - id: AC5
     text: "Errors after sign-in name the next step (step-up, re-login)."
-    check: manual
+    mode: manual
     reason: "needs a human session whose instance authority is withheld pending step-up (a two-hour-old TOTP verification); every session the harness can create has just verified a factor, so the step-up hint of #1780 cannot be reproduced here"
 ---
 As an app developer, I want to sign in to the CLI by approving a short code in my browser,

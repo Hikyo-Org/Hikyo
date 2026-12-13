@@ -5,19 +5,20 @@ persona: "instance operator / security reviewer"
 priority: P2
 status: draft
 surfaces: [cli, web]
+targets: [dev]
 criteria:
   - id: AC1
     text: "Each DEK, token and master-key rotation phase is resumable after interruption and reports progress."
-    check: todo
+    mode: todo
   - id: AC2
     text: "Running a phase out of order is refused, naming the expected phase."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Consumers keep working through rotation with no restart wave."
-    check: todo
+    mode: todo
   - id: AC4
     text: "Docs state that backups taken before rotation stay decryptable with the old key, and say to re-back up and destroy old ones."
-    check: todo
+    mode: todo
 ---
 As an operator who fears the root key or a data key leaked, I want to rotate keys and re-encrypt data in resumable steps so that old key material becomes useless without downtime.
 

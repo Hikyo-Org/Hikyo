@@ -5,28 +5,29 @@ persona: "evaluator / first-time self-hoster"
 priority: P0
 status: draft
 surfaces: [install, cli, web]
+targets: [dev]
 criteria:
   - id: AC1
     text: "Install and verify with `install.sh` or Homebrew plus documented cosign or verifier commands; no source build."
-    check: known-gap
+    mode: known-gap
     issue: 1809
   - id: AC2
     text: "Startup output names the URL to open and the next command to run."
-    check: known-gap
+    mode: known-gap
     issue: 1811
   - id: AC3
     text: "The first-admin step is discoverable from the startup output or the login page; a user who skips it gets a message telling them how to create the first admin, not a bare login form."
-    check: known-gap
+    mode: known-gap
     issue: 1811
   - id: AC4
     text: "The released binary serves the web UI (built with `-tags ui`); if a build lacks the UI, `/` says so instead of 404."
-    check: todo
+    mode: todo
   - id: AC5
     text: "Opening the URL by IP (`http://127.0.0.1:8080`) still allows sign-in, or explains that passkeys need `localhost`."
-    check: todo
+    mode: todo
   - id: AC6
     text: "Homebrew install works from the documented tap."
-    check: todo
+    mode: todo
 ---
 As a self-hoster trying Hikyo on my laptop or a spare VM, I want to install a signed release with one command or package and sign in to the web UI so that I can evaluate it without installing Go, Node and pnpm.
 

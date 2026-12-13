@@ -9,10 +9,9 @@ import { readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixture
 import { newCliHome, removeCliHome, type CliHome, type CliResult } from './cli.ts';
 import { apiAs, publishSecret } from './helpers-deva.ts';
 import { hikyoIn } from './helpers-dev-b.ts';
-import { story } from './story.ts';
+import { criterion } from './story.ts';
 import { publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
 
-const s = story('US-CI-01');
 const SECRET_NAME = 'DB_PASSWORD';
 const CANARY = 'canary-3f9a61c07b2d';
 const zId = z.object({ id: z.string() });
@@ -87,7 +86,7 @@ test.afterAll(() => {
   if (home !== undefined) removeCliHome(home);
 });
 
-s.criterion('AC4', async () => {
+criterion('US-CI-01/AC4', async () => {
   for (const flag of ['--insecure', '--insecure-skip-verify', '--skip-tls-verify', '--no-verify-tls']) {
     const result = await exportWith(token.file, flag);
     expect(result.code, `${flag}: ${result.stderr}`).not.toBe(0);
@@ -106,7 +105,7 @@ s.criterion('AC4', async () => {
   }
 });
 
-s.criterion('AC5', async () => {
+criterion('US-CI-01/AC5', async () => {
   // Secrets reach a log only through stdout, so stdout must refuse them: --reveal needs a file or an explicit opt-in.
   const toStdout = await exportWith(token.file, '--reveal');
   expect(toStdout.code).not.toBe(0);
@@ -120,7 +119,7 @@ s.criterion('AC5', async () => {
   }
 });
 
-s.criterion('AC6', async () => {
+criterion('US-CI-01/AC6', async () => {
   const outputFile = join(dirname(secretFile('')), 'exported.json');
   const refused = await exportWith(token.file, '--reveal', '--output-file', outputFile);
   expect(refused.code, refused.stdout).not.toBe(0);
@@ -130,15 +129,15 @@ s.criterion('AC6', async () => {
   expect(existsSync(outputFile) ? readFileSync(outputFile, 'utf8') : '').not.toContain(SECRET_NAME);
 });
 
-s.criterion('AC3', async () => {
+criterion('US-CI-01/AC3', async () => {
   // Both halves are required: that the credential was rejected, and how to mint a new one.
-  expect(revokedRefusal.stderr, 'issue #1780').toMatch(/rejected[\s\S]*mint|mint[\s\S]*rejected/i);
+  expect(revokedRefusal.stderr, 'known gap #1780').toMatch(/rejected[\s\S]*mint|mint[\s\S]*rejected/i);
 });
 
-s.criterion('AC7', async () => {
-  expect(bundleExport.code, `issue #1822: ${bundleExport.stderr}`).toBe(0);
+criterion('US-CI-01/AC7', async () => {
+  expect(bundleExport.code, `known gap #1822: ${bundleExport.stderr}`).toBe(0);
 });
 
-s.criterion('AC8', async () => {
-  expect(silentExport.stderr, 'issue #1781: the omitted secret key is reported').toMatch(/not included|omitted|withheld|without --reveal/i);
+criterion('US-CI-01/AC8', async () => {
+  expect(silentExport.stderr, 'known gap #1781: the omitted secret key is reported').toMatch(/not included|omitted|withheld|without --reveal/i);
 });

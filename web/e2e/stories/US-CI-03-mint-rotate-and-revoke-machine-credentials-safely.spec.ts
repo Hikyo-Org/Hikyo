@@ -5,10 +5,9 @@ import { enrolledAccount, type EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall } from '../fixtures/api.ts';
 import { readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, type CliHome } from './cli.ts';
-import { story } from './story.ts';
+import { criterion } from './story.ts';
 import { publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
 
-const s = story('US-CI-03');
 const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
 const zAccount = z.object({ id: z.string(), principal_id: z.string() });
@@ -72,14 +71,14 @@ test.afterAll(() => {
   if (home !== undefined) removeCliHome(home);
 });
 
-s.criterion('AC2', async () => {
+criterion('US-CI-03/AC2', async () => {
   const doomed = await api('POST', `${target.path}/service-accounts`, zAccount, { name: 'scratch', kind: 'workload' });
   await api('DELETE', `${target.path}/service-accounts/${doomed.id}`, zAny);
   const listed = await api('GET', `${target.path}/service-accounts`, zList);
   expect(listed.items.map((item) => item.id)).not.toContain(doomed.id);
 });
 
-s.criterion('AC3', async () => {
+criterion('US-CI-03/AC3', async () => {
   const [one, two] = await Promise.all([fetchAs(old.file), fetchAs(next.file)]);
   expect(one.code, one.stderr).toBe(0);
   expect(two.code, two.stderr).toBe(0);
@@ -91,7 +90,7 @@ s.criterion('AC3', async () => {
   expect(new Set(listed.items.map((item) => item.prefix_hint)).size).toBe(listed.items.length);
 });
 
-s.criterion('AC4', async () => {
+criterion('US-CI-03/AC4', async () => {
   await api('DELETE', `${target.path}/service-accounts/${account.id}/credentials/${old.id}`, zAny);
   const refused = await fetchAs(old.file);
   expect(refused.code).not.toBe(0);
@@ -100,7 +99,7 @@ s.criterion('AC4', async () => {
   expect(sibling.code, sibling.stderr).toBe(0);
 });
 
-s.criterion('AC6', async () => {
+criterion('US-CI-03/AC6', async () => {
   // Both halves are required: that the credential was rejected, and how to mint a new one.
-  expect(revokedRefusal, 'issue #1780').toMatch(/(?=[\s\S]*rejected)(?=[\s\S]*mint)/i);
+  expect(revokedRefusal, 'known gap #1780').toMatch(/(?=[\s\S]*rejected)(?=[\s\S]*mint)/i);
 });

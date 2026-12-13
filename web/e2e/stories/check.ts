@@ -35,7 +35,7 @@ function closedGaps(stories: ReturnType<typeof loadCatalog>): string[] {
   const problems: string[] = [];
   for (const { front } of stories) {
     for (const criterion of front.criteria) {
-      if (criterion.check !== 'known-gap') continue;
+      if (criterion.mode !== 'known-gap') continue;
       const run = spawnSync('gh', ['issue', 'view', String(criterion.issue), '-R', repo, '--json', 'state'], { encoding: 'utf8' });
       const state = run.status === 0 ? zIssue.parse(JSON.parse(run.stdout)).state : `unreadable (${run.stderr.trim()})`;
       if (state !== 'OPEN') problems.push(`${front.id}/${criterion.id}: known-gap #${String(criterion.issue)} is ${state}; re-evaluate the criterion`);

@@ -5,25 +5,26 @@ persona: "platform engineer"
 priority: P1
 status: draft
 surfaces: [operator]
+targets: [dev]
 criteria:
   - id: AC1
     text: "A published change appears in the Secret within the documented interval."
-    check: todo
+    mode: todo
   - id: AC2
     text: "Rollout triggers restart the target workload without Reloader."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Failures (auth, trust, missing reveal grant) appear as `HikyoSecret` conditions with a reason."
-    check: todo
+    mode: todo
   - id: AC4
     text: "An unpublished draft never reaches the Secret."
-    check: todo
+    mode: todo
   - id: AC5
     text: "Docs state the ESO status and map ExternalSecret fields to HikyoSecret."
-    check: todo
+    mode: todo
   - id: AC6
     text: "An operator-only install (Hikyo running elsewhere) needs no dummy server values."
-    check: known-gap
+    mode: known-gap
     issue: 1818
 ---
 As a platform engineer, I want published values to land in a Kubernetes Secret and my Deployment to roll when they change so that apps get new config without manual restarts.

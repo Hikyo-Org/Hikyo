@@ -5,36 +5,37 @@ persona: "evaluator"
 priority: P0
 status: active
 surfaces: [cli, web]
+targets: [dev]
 criteria:
   - id: AC1
     text: "Every command in the first-project guide succeeds in order on a fresh instance; any required extra step (TOTP, step-up, re-login, key declaration) is in the doc where it is needed."
-    check: known-gap
+    mode: known-gap
     issue: 1784
   - id: AC2
     text: "For an account without an enrolled factor, `org create` names `hikyo account factor enrol-totp`."
-    check: known-gap
+    mode: known-gap
     issue: 1853
   - id: AC3
     text: "When the session ends after org creation, the CLI says why and how to continue."
-    check: known-gap
+    mode: known-gap
     issue: 1780
   - id: AC4
     text: "The guide gives a copy-paste minimal declaration for a plain string key; a malformed declaration is refused with the failing JSON location."
-    check: auto
+    mode: auto
   - id: AC5
     text: "After `values set` without publish, `values get` shows the value as a draft."
-    check: known-gap
+    mode: known-gap
     issue: 1801
   - id: AC6
     text: "The CLI reference documents the `login` / `context create` trust flags, including those the guide uses (`--local`, `--socket`, `--trust-file`) (#1677)."
-    check: known-gap
+    mode: known-gap
     issue: 1677
   - id: AC7
     text: "After `values set` without publish, the `values set` output names the version id and the `values publish --versions` command, and the matrix shows the value as a draft."
-    check: auto
+    mode: auto
   - id: AC8
     text: "After publishing, `values get`, `values diff` and the matrix show the value as live in development and absent in production."
-    check: auto
+    mode: auto
 ---
 As an evaluator, I want to copy the README / getting-started commands top to bottom and end with a value that `hikyo values get` and the UI both show as live so that I trust the docs and understand the model.
 

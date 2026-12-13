@@ -5,27 +5,28 @@ persona: "org admin / CI owner"
 priority: P1
 status: active
 surfaces: [web, cli, api]
+targets: [dev]
 criteria:
   - id: AC1
     text: "The display-once modal cannot be dismissed by Esc or outside click before the user confirms copy."
-    check: manual
+    mode: manual
     reason: "covered by the machine-access flow (flows/machine-access.spec.ts)"
   - id: AC2
     text: "A deleted service account does not reappear."
-    check: auto
+    mode: auto
   - id: AC3
     text: "Two credentials can be active for overlap; each has a visible name/prefix and expiry."
-    check: auto
+    mode: auto
   - id: AC4
     text: "The revoked credential is refused at the next fetch, while its live sibling keeps working."
-    check: auto
+    mode: auto
   - id: AC5
     text: "Machine identities are listed apart from human members."
-    check: manual
+    mode: manual
     reason: "covered by the machine-access flow (flows/machine-access.spec.ts)"
   - id: AC6
     text: "The CLI says the machine credential was rejected (invalid, expired or revoked) and how to mint a new one."
-    check: known-gap
+    mode: known-gap
     issue: 1780
 ---
 As the person who owns CI credentials, I want to mint a credential with a lifetime, copy it once, rotate with overlap and revoke the old one so that routine re-minting does not break pipelines.

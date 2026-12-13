@@ -5,22 +5,23 @@ persona: "security reviewer / platform engineer"
 priority: P2
 status: draft
 surfaces: [cli, web]
+targets: [dev]
 criteria:
   - id: AC1
     text: "During overlap both credentials work; after it, the old one is revoked."
-    check: todo
+    mode: todo
   - id: AC2
     text: "Pause, delete and halt report the correct expiry time."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Halt text says the credential is \"not extended again\"."
-    check: todo
+    mode: todo
   - id: AC4
     text: "A halt issued during an extension stops that extension."
-    check: todo
+    mode: todo
   - id: AC5
     text: "Unsupported targets (non-PostgreSQL) are refused with a named message."
-    check: todo
+    mode: todo
 ---
 As a security owner, I want a PostgreSQL credential rotated on a schedule, with the old one valid for an overlap window, so that rotation never breaks running apps.
 

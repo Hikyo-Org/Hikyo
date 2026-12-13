@@ -5,26 +5,27 @@ persona: "platform engineer"
 priority: P1
 status: draft
 surfaces: [cli, web, api]
+targets: [dev]
 criteria:
   - id: AC1
     text: "Plan shows name changes without reading values."
-    check: todo
+    mode: todo
   - id: AC2
     text: "Adopting existing names does not create duplicate conflicts."
-    check: todo
+    mode: todo
   - id: AC3
     text: "A deleted adapter can be recreated at the same origin."
-    check: todo
+    mode: todo
   - id: AC4
     text: "Deleting an environment bound to an adapter either works or explains exactly what must be removed first."
-    check: known-gap
+    mode: known-gap
     issue: 1525
   - id: AC5
     text: "Docs mark each adapter's qualification status consistently with the README."
-    check: todo
+    mode: todo
   - id: AC6
     text: "For the encrypted webhook, a released reference receiver or a documented receiver contract exists."
-    check: todo
+    mode: todo
 ---
 As a platform engineer, I want Hikyo to push published values into GitHub Actions, Forgejo, GitLab, Vault KV or a webhook so that third-party platforms stay in sync without anyone copying secrets.
 

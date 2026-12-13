@@ -6,9 +6,8 @@ import { enrolledAccount, signInAs, type EnrolledAccount } from '../fixtures/acc
 import { fixtureApiCall } from '../fixtures/api.ts';
 import { BASE_URL, passEnrolmentGate, readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
 import { publishedProject, type Project } from './tenant.ts';
-import { story } from './story.ts';
+import { criterion } from './story.ts';
 
-const s = story('US-ORG-01');
 const DISPLAY_NAME = 'Dana Developer';
 const PASSWORD = 'a password long enough for dana';
 
@@ -77,7 +76,7 @@ test.beforeAll(async ({ browser }) => {
   }
 });
 
-s.criterion('AC1', async ({ browser }) => {
+criterion('US-ORG-01/AC1', async ({ browser }) => {
   const context = await adminContext(browser);
   try {
     const page = await context.newPage();
@@ -90,7 +89,7 @@ s.criterion('AC1', async ({ browser }) => {
   }
 });
 
-s.criterion('AC2', async ({ browser }) => {
+criterion('US-ORG-01/AC2', async ({ browser }) => {
   const context = await adminContext(browser);
   try {
     const page = await context.newPage();
@@ -119,7 +118,7 @@ s.criterion('AC2', async ({ browser }) => {
   }
 });
 
-s.criterion('AC3', async ({ browser }) => {
+criterion('US-ORG-01/AC3', async ({ browser }) => {
   // Registration is closed unless an administrator opens it, and the invitee in beforeAll joined anyway.
   const response = await fetch(`${BASE_URL}/api/v1/auth/methods?org=${seed.org}`);
   expect(response.status).toBe(200);
@@ -136,7 +135,7 @@ s.criterion('AC3', async ({ browser }) => {
   }
 });
 
-s.criterion('AC4', async ({ browser }) => {
+criterion('US-ORG-01/AC4', async ({ browser }) => {
   const context = await adminContext(browser);
   try {
     const page = await context.newPage();
@@ -163,12 +162,12 @@ s.criterion('AC4', async ({ browser }) => {
   }
 });
 
-s.criterion('AC5', async () => {
+criterion('US-ORG-01/AC5', async () => {
   // Revoked, replaced and expired all read alike today; the invitee should be told which causes are possible.
-  expect(refusedInvitation, 'issue #1829').toMatch(/revoked/i);
+  expect(refusedInvitation, 'known gap #1829').toMatch(/revoked/i);
 });
 
-s.criterion('AC6', async ({ browser }) => {
+criterion('US-ORG-01/AC6', async ({ browser }) => {
   const context = await browser.newContext({ storageState: inviteeState });
   try {
     const page = await context.newPage();

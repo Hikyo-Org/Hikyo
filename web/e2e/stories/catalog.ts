@@ -10,16 +10,19 @@ const criterionId = z.string().regex(/^AC\d+$/, 'criterion ids look like AC1');
 const base = { id: criterionId, text: z.string().min(1) };
 
 /** `todo` is a draft-only placeholder; the other three are what an active story may carry. */
-export const zCriterion = z.discriminatedUnion('check', [
-  z.strictObject({ ...base, check: z.literal('auto') }),
-  z.strictObject({ ...base, check: z.literal('manual'), reason: z.string().min(1) }),
-  z.strictObject({ ...base, check: z.literal('known-gap'), issue: z.number().int().positive() }),
-  z.strictObject({ ...base, check: z.literal('todo') }),
+export const zCriterion = z.discriminatedUnion('mode', [
+  z.strictObject({ ...base, mode: z.literal('auto') }),
+  z.strictObject({ ...base, mode: z.literal('manual'), reason: z.string().min(1) }),
+  z.strictObject({ ...base, mode: z.literal('known-gap'), issue: z.number().int().positive() }),
+  z.strictObject({ ...base, mode: z.literal('todo') }),
 ]);
 export type Criterion = z.infer<typeof zCriterion>;
 
 /** Where a story's user meets the product. Executable stories drive only web, cli and api; the rest are documented journeys. */
 export const SURFACES = ['web', 'cli', 'api', 'mcp', 'operator', 'compose', 'install', 'desktop'] as const;
+
+/** The one deployment the suite provisions for itself; storyward.yaml declares the same name. */
+export const TARGETS = ['dev'] as const;
 
 export const zFrontMatter = z.strictObject({
   id: z.string().regex(/^US-[A-Z]+-\d{2}$/, 'story ids look like US-DEV-05'),
@@ -28,6 +31,7 @@ export const zFrontMatter = z.strictObject({
   priority: z.enum(['P0', 'P1', 'P2']),
   status: z.enum(['draft', 'active']),
   surfaces: z.array(z.enum(SURFACES)).min(1),
+  targets: z.array(z.enum(TARGETS)).min(1),
   criteria: z.array(zCriterion).min(1),
 }).superRefine((story, context) => {
   const seen = new Set<string>();
@@ -36,8 +40,8 @@ export const zFrontMatter = z.strictObject({
       context.addIssue({ code: 'custom', path: ['criteria', index, 'id'], message: `duplicate criterion ${criterion.id}` });
     }
     seen.add(criterion.id);
-    if (story.status === 'active' && criterion.check === 'todo') {
-      context.addIssue({ code: 'custom', path: ['criteria', index, 'check'], message: 'todo is only allowed in draft stories' });
+    if (story.status === 'active' && criterion.mode === 'todo') {
+      context.addIssue({ code: 'custom', path: ['criteria', index, 'mode'], message: 'todo is only allowed in draft stories' });
     }
   }
 });
@@ -78,7 +82,7 @@ export function catalogProblems(stories: readonly Story[], files: readonly strin
   const specs = new Set(files.filter((f) => f.endsWith('.spec.ts')).map((f) => f.slice(0, -'.spec.ts'.length)));
   for (const { front, file } of stories) {
     const stem = basename(file, '.md');
-    const runs = front.criteria.some((c) => c.check === 'auto' || c.check === 'known-gap');
+    const runs = front.criteria.some((c) => c.mode === 'auto' || c.mode === 'known-gap');
     if (front.status === 'active' && runs && !specs.has(stem)) problems.push(`${file}: active story has no ${stem}.spec.ts`);
     if (front.status === 'draft' && specs.has(stem)) problems.push(`${file}: draft stories do not run, remove ${stem}.spec.ts`);
     specs.delete(stem);
@@ -90,7 +94,7 @@ export function catalogProblems(stories: readonly Story[], files: readonly strin
 /** Criteria a run must execute exactly once: auto and known-gap criteria of active stories. */
 export function expectedCriteria(stories: readonly Story[]): string[] {
   return stories.filter((s) => s.front.status === 'active').flatMap((s) =>
-    s.front.criteria.filter((c) => c.check === 'auto' || c.check === 'known-gap').map((c) => `${s.front.id}/${c.id}`));
+    s.front.criteria.filter((c) => c.mode === 'auto' || c.mode === 'known-gap').map((c) => `${s.front.id}/${c.id}`));
 }
 
 export function loadCatalog(dir = STORIES_DIR): Story[] {
@@ -108,16 +112,16 @@ export function loadStory(id: string, dir = STORIES_DIR): Story {
   return found;
 }
 
-type RunnableCriterion = Extract<Criterion, { check: 'auto' | 'known-gap' }>;
+type RunnableCriterion = Extract<Criterion, { mode: 'auto' | 'known-gap' }>;
 
-/** The catalogue criterion a spec may attach a test to; throws for an unknown, manual, todo or already declared one. */
+/** The catalogue criterion a spec may attach a test to; throws for an unknown, manual, todo or already declared one (`declared` holds full keys). */
 export function runnableCriterion(front: FrontMatter, acId: string, declared: ReadonlySet<string>): RunnableCriterion {
   const criterion = front.criteria.find((c) => c.id === acId);
   if (criterion === undefined) throw new Error(`${front.id} has no criterion ${acId}`);
-  if (criterion.check !== 'auto' && criterion.check !== 'known-gap') {
-    throw new Error(`${front.id}/${acId} is ${criterion.check}, so it has no test`);
+  if (criterion.mode !== 'auto' && criterion.mode !== 'known-gap') {
+    throw new Error(`${front.id}/${acId} is ${criterion.mode}, so it has no test`);
   }
-  if (declared.has(acId)) throw new Error(`${front.id}/${acId} is declared twice`);
+  if (declared.has(`${front.id}/${acId}`)) throw new Error(`${front.id}/${acId} is declared twice`);
   return criterion;
 }
 
@@ -141,4 +145,12 @@ export function listingProblems(expected: readonly string[], titles: readonly st
     if (!expected.includes(key)) problems.push(`${key} runs but the catalogue does not list it as auto or known-gap`);
   }
   return problems;
+}
+
+/**
+ * Under `storyward run` the core judges a known gap from the test's own failure
+ * (contract §3: tests never invert their result). Standalone, the test inverts itself.
+ */
+export function invertsKnownGap(env: Readonly<Record<string, string | undefined>>): boolean {
+  return env['STORYWARD_RUN_ID'] === undefined;
 }

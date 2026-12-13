@@ -4,10 +4,9 @@ import { z } from 'zod';
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
 import { apiAs, declareKey, hikyoOk, said, scopeFor, signedInDeveloper, type Developer } from './helpers-deva.ts';
-import { story } from './story.ts';
+import { criterion } from './story.ts';
 import { publishedProject, type Project } from './tenant.ts';
 
-const s = story('US-DEV-11');
 const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
 
@@ -54,7 +53,7 @@ test.afterAll(() => {
   if (home !== undefined) removeCliHome(home);
 });
 
-s.criterion('AC4', async () => {
+criterion('US-DEV-11/AC4', async () => {
   const legacy = await apiAs(developer.account)('POST', `/api/v1/orgs/${target.org}/projects`, z.object({ id: z.string(), name: z.string() }), { name: `legacy-${Date.now().toString(36)}` });
   const base = ['project', 'delete', legacy.id, '--instance', 'stories', '--org', target.org];
   // The project is readable until it is deleted; the API answers 404 afterwards.
@@ -75,20 +74,20 @@ s.criterion('AC4', async () => {
   expect(await exists()).toBe(false);
 });
 
-s.criterion('AC1', async () => {
-  expect(said(exported), 'issue #1805: deprecation is shown where values are delivered').toMatch(/deprecat/i);
+criterion('US-DEV-11/AC1', async () => {
+  expect(said(exported), 'known gap #1805: deprecation is shown where values are delivered').toMatch(/deprecat/i);
 });
 
-s.criterion('AC2', async () => {
-  expect(said(renamed), 'issue #1805: rename names the consumers and adapter targets that read the old name').toMatch(/consumer|adapter|referenc/i);
+criterion('US-DEV-11/AC2', async () => {
+  expect(said(renamed), 'known gap #1805: rename names the consumers and adapter targets that read the old name').toMatch(/consumer|adapter|referenc/i);
 });
 
-s.criterion('AC5', async () => {
+criterion('US-DEV-11/AC5', async () => {
   // Refused without a typed confirmation, and the refusal says what would be lost.
-  expect(envDeleted.code === 0 ? 'deleted with no confirmation' : said(envDeleted), 'issue #1805').toMatch(/confirm[\s\S]*(values|history)|(values|history)[\s\S]*confirm/i);
+  expect(envDeleted.code === 0 ? 'deleted with no confirmation' : said(envDeleted), 'known gap #1805').toMatch(/confirm[\s\S]*(values|history)|(values|history)[\s\S]*confirm/i);
 });
 
-s.criterion('AC6', async ({ page }) => {
+criterion('US-DEV-11/AC6', async ({ page }) => {
   await page.context().addCookies(developer.session);
   await page.goto(`/orgs/${target.org}/projects/${target.project}/matrix`);
   await page.getByRole('link', { name: 'Declaration of OLD_FLAG' }).click();

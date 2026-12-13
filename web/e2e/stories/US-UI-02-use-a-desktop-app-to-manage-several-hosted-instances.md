@@ -5,19 +5,20 @@ persona: "operator / developer on macOS, Windows or Linux"
 priority: P2
 status: draft
 surfaces: [desktop]
+targets: [dev]
 criteria:
   - id: AC1
     text: "The app is downloadable from a documented channel and signed/notarized."
-    check: todo
+    mode: todo
   - id: AC2
     text: "The app connects to a released server that advertises `desktop-app/1`."
-    check: todo
+    mode: todo
   - id: AC3
     text: "The active instance is always visible."
-    check: todo
+    mode: todo
   - id: AC4
     text: "On Windows/Linux, the download page says the app is macOS-only for now."
-    check: todo
+    mode: todo
 ---
 As someone with two Hikyo instances, I want a desktop app that connects to both without installing a server locally so that I can switch between them like accounts.
 

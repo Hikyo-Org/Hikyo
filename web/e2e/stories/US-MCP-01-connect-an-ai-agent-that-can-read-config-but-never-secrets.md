@@ -5,27 +5,28 @@ persona: "AI agent (and the developer configuring it)"
 priority: P1
 status: draft
 surfaces: [mcp, install]
+targets: [dev]
 criteria:
   - id: AC1
     text: "With MCP disabled, `/mcp` returns a clear \"MCP disabled\" error, not a 404 or bare 503."
-    check: known-gap
+    mode: known-gap
     issue: 1824
   - id: AC2
     text: "Config values are visible to the agent; secret values are reported as present/absent only."
-    check: todo
+    mode: todo
   - id: AC3
     text: "The agent cannot see projects or environments outside the credential's scope."
-    check: todo
+    mode: todo
   - id: AC4
     text: "Agent calls appear in the audit with the service account name."
-    check: known-gap
+    mode: known-gap
     issue: 1825
   - id: AC5
     text: "Docs give copy-paste setup for at least Claude Code and Codex."
-    check: todo
+    mode: todo
   - id: AC6
     text: "Exceeding admission caps returns a named \"too many concurrent requests\" error."
-    check: todo
+    mode: todo
 ---
 As a developer using Claude Code or Codex, I want to connect my agent to Hikyo with a scoped credential so that it can list environments and inspect config, see which secrets exist, and never see a secret value.
 

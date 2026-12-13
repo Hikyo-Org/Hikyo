@@ -5,32 +5,33 @@ persona: "instance operator"
 priority: P1
 status: draft
 surfaces: [web, cli]
+targets: [dev]
 criteria:
   - id: AC1
     text: "Applied settings take effect without a process restart, and the UI shows which settings need a restart if any."
-    check: todo
+    mode: todo
   - id: AC2
     text: "`instance-config status` prints the revision and generation that `apply` and `test-email` need."
-    check: todo
+    mode: todo
   - id: AC3
     text: "A test email is sent without exposing verification links."
-    check: todo
+    mode: todo
   - id: AC4
     text: "An invalid setting is refused at validation, before apply."
-    check: todo
+    mode: todo
   - id: AC5
     text: "Hitting the key limit is refused with a message naming the capacity setting."
-    check: todo
+    mode: todo
   - id: AC6
     text: "The built-in org explains why machine access, adapters and extra projects are unavailable there."
-    check: todo
+    mode: todo
   - id: AC7
     text: "Changing the public origin after first boot works."
-    check: known-gap
+    mode: known-gap
     issue: 1786
   - id: AC8
     text: "An abandoned apply does not block further applies for five minutes."
-    check: known-gap
+    mode: known-gap
     issue: 1786
 ---
 As an operator, I want to change mail and notification settings in the web UI and apply them live so that I do not have to edit env files and restart containers for routine config.

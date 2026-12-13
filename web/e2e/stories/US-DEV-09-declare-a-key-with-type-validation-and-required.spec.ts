@@ -7,10 +7,9 @@ import { enrolledAccount, signInAs } from '../fixtures/accounts.ts';
 import { readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
 import { apiAs, blankProject, declareKey, hikyoOk, said, scopeFor, signedInDeveloper } from './helpers-deva.ts';
-import { story } from './story.ts';
+import { criterion } from './story.ts';
 import { removeSecretFiles, secretFile, type Project } from './tenant.ts';
 
-const s = story('US-DEV-09');
 const VALUES_DOC = new URL('../../../docs/site/src/content/docs/docs/values-and-secrets.mdx', import.meta.url);
 
 let seed: StorySeed;
@@ -91,23 +90,23 @@ const openNewKey = async (page: Page, cookies: Cookie[]) => {
 };
 
 // #1804: the New key form keeps Type=string for a value like 42; only the import wizard suggests a type.
-s.criterion('AC1', async ({ page }) => {
+criterion('US-DEV-09/AC1', async ({ page }) => {
   const dialog = await openNewKey(page, developer);
   await dialog.getByLabel('Group').fill('app');
   await dialog.getByLabel('Key name').fill('RETRY_LIMIT');
   await dialog.getByLabel('First value (optional)').fill('42');
-  await expect(dialog.getByLabel('Type'), 'issue #1804: the form does not suggest a type from the example value').toHaveValue('integer', { timeout: 2_000 });
+  await expect(dialog.getByLabel('Type'), 'known gap #1804: the form does not suggest a type from the example value').toHaveValue('integer', { timeout: 2_000 });
 });
 
-s.criterion('AC2', async () => {
-  expect(declarationGuidance, 'issue #1804: neither `key --help` nor the values guide gives a minimal integer declaration').toMatch(/"type"\s*:\s*"integer"/);
+criterion('US-DEV-09/AC2', async () => {
+  expect(declarationGuidance, 'known gap #1804: neither `key --help` nor the values guide gives a minimal integer declaration').toMatch(/"type"\s*:\s*"integer"/);
 });
 
-s.criterion('AC3', async () => {
-  expect(invalid.code, 'issue #1799: staging PORT=abc against an integer rule is accepted').not.toBe(0);
+criterion('US-DEV-09/AC3', async () => {
+  expect(invalid.code, 'known gap #1799: staging PORT=abc against an integer rule is accepted').not.toBe(0);
 });
 
-s.criterion('AC4', async () => {
+criterion('US-DEV-09/AC4', async () => {
   const cleared = await hikyoOk(home, ['values', 'set', 'NEEDED', '--clear', ...scope(required)]);
   const publish = await hikyo(home, ['values', 'publish', '--versions', version(cleared.stdout), ...scope(required)]);
   expect(publish.code).not.toBe(0);
@@ -115,12 +114,12 @@ s.criterion('AC4', async () => {
   expect(said(publish)).toContain(required.env);
 });
 
-s.criterion('AC5', async () => {
+criterion('US-DEV-09/AC5', async () => {
   const reclassified = await hikyoOk(home, ['key', 'reclassify', secretableKey, '--classification', 'secret', ...scope(secretable)]);
   expect(said(reclassified)).toContain('Tightening cannot un-disclose');
 });
 
-s.criterion('AC8', async () => {
+criterion('US-DEV-09/AC8', async () => {
   // Classification is written only by the reclassification ceremony: an ordinary update has no such flag and changes nothing.
   const update = await hikyo(home, ['key', 'update', ordinaryKey, '--classification', 'secret', ...scope(secretable)]);
   expect(update.code, said(update)).not.toBe(0);
@@ -128,14 +127,14 @@ s.criterion('AC8', async () => {
   expect(shown.stdout).toMatch(/"classification":\s*"config"/);
 });
 
-s.criterion('AC6', async ({ page }) => {
+criterion('US-DEV-09/AC6', async ({ page }) => {
   const dialog = await openNewKey(page, developer);
   await dialog.getByLabel('Group').fill('app');
   await dialog.getByLabel('Key name').fill('DATABSE_URL');
   await expect(dialog.getByText('Similar to existing key DATABASE_URL. Continue if this is intentional.')).toBeVisible();
 });
 
-s.criterion('AC7', async ({ page }) => {
+criterion('US-DEV-09/AC7', async ({ page }) => {
   const matrixPath = `/orgs/${matrix.org}/projects/${matrix.project}/matrix`;
   // The grid has rendered its rows, so an absent button below is a decision the page made, not a page still loading.
   const loaded = page.getByRole('button', { name: /DATABASE_URL in staging:/ });

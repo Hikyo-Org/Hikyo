@@ -5,19 +5,20 @@ persona: "developer or operator using the CLI"
 priority: P2
 status: draft
 surfaces: [cli]
+targets: [dev]
 criteria:
   - id: AC1
     text: "`hikyo update check` shows the installed version, the latest version for the channel and a link to the release."
-    check: todo
+    mode: todo
   - id: AC2
     text: "`hikyo upgrade` on a workstation verifies the signed release and updates the binary in place."
-    check: todo
+    mode: todo
   - id: AC3
     text: "The update downloads only the artifact for the host platform and leaves no working files behind."
-    check: todo
+    mode: todo
   - id: AC4
     text: "At `-vv` the update prints each phase and the artifact sizes that the docs promise."
-    check: todo
+    mode: todo
 ---
 As someone who runs the hikyo CLI on a workstation, I want one command to move it to the latest verified release, so that my client does not fall behind the server.
 

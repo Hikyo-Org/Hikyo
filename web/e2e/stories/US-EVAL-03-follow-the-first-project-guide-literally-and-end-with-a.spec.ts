@@ -12,9 +12,8 @@ import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDevice
 import { followGuide } from './helpers-guide.ts';
 import { plainOperator } from './helpers-org-c.ts';
 import { onTerminal, type Answer } from './helpers-terminal.ts';
-import { story } from './story.ts';
+import { criterion } from './story.ts';
 
-const s = story('US-EVAL-03');
 const zId = z.object({ id: z.string() });
 const zWhoami = z.object({ principal: z.object({ id: z.string() }) });
 // HIKYO_STORIES_GUIDE_PAGE points AC1's walk at another copy of the page; it exists only to prove that a corrected page flips AC1.
@@ -163,42 +162,42 @@ test.afterAll(() => {
   if (work !== '') rmSync(work, { recursive: true, force: true });
 });
 
-s.criterion('AC1', async () => {
-  expect(guideFailure, 'issue #1784: the first command of first-project.mdx that fails when followed literally').toBeUndefined();
+criterion('US-EVAL-03/AC1', async () => {
+  expect(guideFailure, 'known gap #1784: the first command of first-project.mdx that fails when followed literally').toBeUndefined();
 });
 
-s.criterion('AC2', async () => {
-  expect(seen.noFactorOrgCreate.text, 'issue #1853: the refusal says only "not found"').toMatch(/enrol-totp/);
+criterion('US-EVAL-03/AC2', async () => {
+  expect(seen.noFactorOrgCreate.text, 'known gap #1853: the refusal says only "not found"').toMatch(/enrol-totp/);
 });
 
-s.criterion('AC3', async () => {
+criterion('US-EVAL-03/AC3', async () => {
   // The refusal must say the session ended and name the login that continues; today it is a bare "authentication required".
-  expect(seen.afterOrgCreate, 'issue #1780').toMatch(/(session|signed out|ended)[\s\S]*hikyo login/i);
+  expect(seen.afterOrgCreate, 'known gap #1780').toMatch(/(session|signed out|ended)[\s\S]*hikyo login/i);
 });
 
-s.criterion('AC4', async () => {
+criterion('US-EVAL-03/AC4', async () => {
   expect(seen.goodDeclaration.code, seen.goodDeclaration.text).toBe(0);
   expect(seen.malformedDeclaration.code).not.toBe(0);
   expect(seen.malformedDeclaration.text).toContain('/rule');
 });
 
-s.criterion('AC5', async () => {
-  expect(seen.getBeforePublish, 'issue #1801').toMatch(/draft|pending|staged|unpublished/i);
+criterion('US-EVAL-03/AC5', async () => {
+  expect(seen.getBeforePublish, 'known gap #1801').toMatch(/draft|pending|staged|unpublished/i);
 });
 
-s.criterion('AC6', async () => {
+criterion('US-EVAL-03/AC6', async () => {
   const reference = readFileSync(CLI_REFERENCE, 'utf8');
   const missing = ['--local', '--socket', '--trust-file', '--ca-file', '--tls-profile', 'system-ca', 'pq-ca'].filter((flag) => !reference.includes(flag));
-  expect(missing, 'issue #1677: trust flags the CLI reference does not document').toEqual([]);
+  expect(missing, 'known gap #1677: trust flags the CLI reference does not document').toEqual([]);
 });
 
-s.criterion('AC7', async () => {
+criterion('US-EVAL-03/AC7', async () => {
   // `values set` hands over the pending version and the command that publishes it; the matrix marks the draft.
   expect(seen.set).toMatch(/publish it with: .*hikyo values publish --versions \S+/);
   expect(seen.matrixBeforePublish).toMatch(/^draft$/m);
 });
 
-s.criterion('AC8', async () => {
+criterion('US-EVAL-03/AC8', async () => {
   expect(seen.publish.code, seen.publish.text).toBe(0);
   expect(seen.get).toMatch(/LOG_LEVEL\s+config\s+set\s+debug/);
   expect(seen.diff).toMatch(/LOG_LEVEL.*different.*set.*debug.*absent/);

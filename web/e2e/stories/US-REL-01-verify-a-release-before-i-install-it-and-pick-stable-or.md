@@ -5,22 +5,23 @@ persona: "contributor / release consumer"
 priority: P1
 status: draft
 surfaces: [install, cli]
+targets: [dev]
 criteria:
   - id: AC1
     text: "Docs give exact verification commands and the expected signer identity."
-    check: todo
+    mode: todo
   - id: AC2
     text: "A tampered artifact fails verification with a clear message; `install.sh` aborts."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Release notes group changes by type."
-    check: todo
+    mode: todo
   - id: AC4
     text: "Nightly and stable are distinguishable in version strings and `/api/v1/meta`."
-    check: todo
+    mode: todo
   - id: AC5
     text: "Homebrew install of the latest stable works on release day."
-    check: todo
+    mode: todo
 ---
 As a cautious adopter, I want to verify signatures, SBOMs and provenance of a release offline, and choose stable or nightly knowingly, so that I trust what I run.
 

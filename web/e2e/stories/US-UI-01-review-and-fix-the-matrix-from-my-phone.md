@@ -5,26 +5,27 @@ persona: "app developer / org admin on mobile"
 priority: P1
 status: draft
 surfaces: [web]
+targets: [dev]
 criteria:
   - id: AC1
     text: "Key names are readable on a 390 px viewport after widening the first column."
-    check: todo
+    mode: todo
   - id: AC2
     text: "Set/absent/draft states are distinguishable without color."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Publish with a passkey works on mobile Safari and Chrome."
-    check: todo
+    mode: todo
   - id: AC4
     text: "At 200% zoom no action becomes unreachable."
-    check: known-gap
+    mode: known-gap
     issue: 1802
   - id: AC5
     text: "Long values do not break table layout."
-    check: todo
+    mode: todo
   - id: AC6
     text: "The widen control is labelled and discoverable, or key names are visible by default."
-    check: known-gap
+    mode: known-gap
     issue: 1802
 ---
 As someone on call with only a phone, I want to read the matrix, see which keys are missing where, and stage a fix so that I do not need a laptop for small changes.

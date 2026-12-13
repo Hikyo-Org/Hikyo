@@ -5,25 +5,26 @@ persona: "org admin / instance operator"
 priority: P1
 status: draft
 surfaces: [web, cli]
+targets: [dev]
 criteria:
   - id: AC1
     text: "A user with MFA enrolled cannot complete CLI login without it."
-    check: todo
+    mode: todo
   - id: AC2
     text: "While enrolment is required, a session without a factor can only enrol, view recovery codes, `whoami` and sign out."
-    check: todo
+    mode: todo
   - id: AC3
     text: "TOTP enrolment shows a QR code and a manual key."
-    check: todo
+    mode: todo
   - id: AC4
     text: "Passkey sign-in failure shows a passkey error, not a TOTP error."
-    check: todo
+    mode: todo
   - id: AC5
     text: "Browser approval of a CLI action is bound to that action, single-use and expires in 5 minutes."
-    check: todo
+    mode: todo
   - id: AC6
     text: "A machine credential cannot satisfy a presence approval."
-    check: todo
+    mode: todo
 ---
 As an admin, I want MFA (TOTP or passkeys) enforced for every human sign-in, including the CLI, with recovery that cannot be abused, so that one leaked password cannot take over an account.
 

@@ -5,22 +5,23 @@ persona: "security reviewer / developer"
 priority: P1
 status: draft
 surfaces: [web, cli]
+targets: [dev]
 criteria:
   - id: AC1
     text: "Reveal requires a recent reauthentication; within a reveal window, further reveals do not re-prompt until it expires."
-    check: todo
+    mode: todo
   - id: AC2
     text: "The value re-masks after the stated timeout."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Each reveal and copy creates an audit entry."
-    check: todo
+    mode: todo
   - id: AC4
     text: "Write-only replace works without reveal rights."
-    check: todo
+    mode: todo
   - id: AC5
     text: "Without reveal rights, the reveal action is not shown."
-    check: todo
+    mode: todo
 ---
 As a developer who needs to see a secret, I want to reauthenticate, see it briefly and have it re-mask, and as a reviewer I want each reveal recorded, so that secrets are not casually exposed on screens.
 

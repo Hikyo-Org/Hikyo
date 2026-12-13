@@ -3,10 +3,9 @@ import { expect, test, type Cookie } from '@playwright/test';
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
 import { blankProject, declareKey, hikyoOk, said, scopeFor, signedInDeveloper } from './helpers-deva.ts';
-import { story } from './story.ts';
+import { criterion } from './story.ts';
 import { removeSecretFiles, secretFile, type Project } from './tenant.ts';
 
-const s = story('US-DEV-02');
 
 let seed: StorySeed;
 let home: CliHome;
@@ -65,7 +64,7 @@ test.afterAll(() => {
   if (home !== undefined) removeCliHome(home);
 });
 
-s.criterion('AC1', async ({ page }) => {
+criterion('US-DEV-02/AC1', async ({ page }) => {
   await page.context().addCookies(session);
   await page.goto(`/orgs/${target.org}/projects/${target.project}/matrix`);
   // Words, not just colour: the cell's accessible name and the review button both say it.
@@ -73,7 +72,7 @@ s.criterion('AC1', async ({ page }) => {
   await expect(page.getByRole('button', { name: /1 unpublished edit/ })).toBeVisible();
 });
 
-s.criterion('AC2', async ({ page }) => {
+criterion('US-DEV-02/AC2', async ({ page }) => {
   // CLI: the staged output carries the version id and the exact publish command.
   expect(stagedVersion).not.toBe('');
   expect(staged.stderr).toContain(`hikyo values publish --versions ${stagedVersion}`);
@@ -85,7 +84,7 @@ s.criterion('AC2', async ({ page }) => {
   await expect(sheet.getByRole('button', { name: /Publish selected/ })).toBeEnabled();
 });
 
-s.criterion('AC3', async () => {
+criterion('US-DEV-02/AC3', async () => {
   const before = await hikyoOk(home, ['values', 'export', '--format', 'json', ...scope(consumed)]);
   expect(before.stdout).toContain('"value": "old"');
   const set = await hikyoOk(home, ['values', 'set', 'CONSUMED', '--value-file', secretFile('new'), ...scope(consumed)]);
@@ -100,11 +99,11 @@ s.criterion('AC3', async () => {
   expect(after.stdout).toContain('"value": "new"');
 });
 
-s.criterion('AC4', async () => {
-  expect(said(declared), 'issue #1801: values declare writes live and never says so').toMatch(/\b(published|live)\b/i);
+criterion('US-DEV-02/AC4', async () => {
+  expect(said(declared), 'known gap #1801: values declare writes live and never says so').toMatch(/\b(published|live)\b/i);
 });
 
-s.criterion('AC5', async () => {
+criterion('US-DEV-02/AC5', async () => {
   // A required key whose staged clear would leave it absent: publishing it is refused and names the key.
   const cleared = await hikyoOk(home, ['values', 'set', 'NEEDED', '--clear', ...scope(guarded)]);
   const publish = await hikyo(home, ['values', 'publish', '--versions', version(cleared.stdout), ...scope(guarded)]);
@@ -112,10 +111,10 @@ s.criterion('AC5', async () => {
   expect(said(publish)).toContain('NEEDED');
 });
 
-s.criterion('AC6', async () => {
-  expect(invalid.code, 'issue #1799: staging PORT=abc against an integer rule is accepted').not.toBe(0);
+criterion('US-DEV-02/AC6', async () => {
+  expect(invalid.code, 'known gap #1799: staging PORT=abc against an integer rule is accepted').not.toBe(0);
 });
 
-s.criterion('AC7', async () => {
-  expect(said(afterDraft), 'issue #1801: values get shows the old value with no sign that a draft is pending').toMatch(/draft|pending|unpublished|staged/i);
+criterion('US-DEV-02/AC7', async () => {
+  expect(said(afterDraft), 'known gap #1801: values get shows the old value with no sign that a draft is pending').toMatch(/draft|pending|unpublished|staged/i);
 });

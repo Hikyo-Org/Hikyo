@@ -5,23 +5,24 @@ persona: "instance operator"
 priority: P1
 status: draft
 surfaces: [api, cli, web]
+targets: [dev]
 criteria:
   - id: AC1
     text: "During migrations `/readyz` reports not-ready with a reason while `/healthz` stays live, so probes do not kill the pod."
-    check: known-gap
+    mode: known-gap
     issue: 1790
   - id: AC2
     text: "`/metrics` is scrapeable without credentials on the operational listener only."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Every warning shown in UI or CLI names a remedy or a doc link, including \"Unmeasured: PostgreSQL volume capacity\"."
-    check: todo
+    mode: todo
   - id: AC4
     text: "`doctor --evidence` output contains no secret values."
-    check: todo
+    mode: todo
   - id: AC5
     text: "`doctor` works for a freshly logged-in operator or names `hikyo account factor step-up`."
-    check: known-gap
+    mode: known-gap
     issue: 1780
 ---
 As an operator, I want health, readiness and metrics endpoints plus actionable warnings so that my monitoring catches problems and I know what to do when it does.

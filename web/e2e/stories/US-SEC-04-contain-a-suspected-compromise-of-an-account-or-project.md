@@ -5,25 +5,26 @@ persona: "security reviewer / org admin"
 priority: P1
 status: draft
 surfaces: [web, cli]
+targets: [dev]
 criteria:
   - id: AC1
     text: "`incident open` performs nothing and lists every item; `resume` is refused, spending nothing, if the items changed since the listing."
-    check: todo
+    mode: todo
   - id: AC2
     text: "A contained account's sessions and tokens are refused at the next request."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Emergency access is time-boxed, notifies other admins and appears in audit."
-    check: todo
+    mode: todo
   - id: AC4
     text: "A session without multi-factor sign-in gets the same answer as for a missing incident; the UI and docs tell the user to step up first."
-    check: todo
+    mode: todo
   - id: AC5
     text: "A deleted org or project mid-flight does not keep leases or adapter targets running (#1714)."
-    check: todo
+    mode: todo
   - id: AC6
     text: "Where safe automatic repair is impossible, Hikyo refuses and prints steps."
-    check: todo
+    mode: todo
 ---
 As an org admin who suspects a leak, I want to contain the affected account, project or adapter, get emergency access if the normal approver is away, and work through a list of what still needs rotating so that I contain the incident in minutes.
 

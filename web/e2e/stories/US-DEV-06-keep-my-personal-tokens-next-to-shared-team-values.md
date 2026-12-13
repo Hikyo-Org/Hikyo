@@ -5,22 +5,23 @@ persona: "app developer"
 priority: P1
 status: draft
 surfaces: [cli, web]
+targets: [dev]
 criteria:
   - id: AC1
     text: "With a `--personal` session, `run` delivers the owner's personal value for those keys and reports which keys came from personal values."
-    check: todo
+    mode: todo
   - id: AC2
     text: "Without `--personal`, `run` refuses the keys the user holds a personal value for and names `--personal`, rather than silently serving the shared value."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Admins see who has a value, never the value; deleting another member's value (`personal set --clear --member`) is audited."
-    check: todo
+    mode: todo
   - id: AC4
     text: "The offboarding report lists the shared keys the person received and the service accounts they created."
-    check: todo
+    mode: todo
   - id: AC5
     text: "The personal-values page states the precedence rule."
-    check: todo
+    mode: todo
 ---
 As a developer, I want my own value for a few keys (my GitHub token, my local DB) that only I see and that my CLI uses when I ask for it so that I do not need a separate `.env.local`.
 

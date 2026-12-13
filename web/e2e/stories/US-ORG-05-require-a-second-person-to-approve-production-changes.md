@@ -5,26 +5,27 @@ persona: "org admin"
 priority: P1
 status: draft
 surfaces: [web, cli]
+targets: [dev]
 criteria:
   - id: AC1
     text: "A publish to a covered environment becomes a request, not a publish."
-    check: todo
+    mode: todo
   - id: AC2
     text: "The approver sees display names and the keys changed (values masked), not IDs."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Self-approval is refused unless the policy allows it."
-    check: todo
+    mode: todo
   - id: AC4
     text: "Bypass needs a reason, is audited and cannot change the policy."
-    check: todo
+    mode: todo
   - id: AC5
     text: "Copy, import, bulk set and multi-environment publish into a covered environment are refused with a named reason."
-    check: known-gap
+    mode: known-gap
     issue: 1833
   - id: AC6
     text: "A request expires after the policy TTL and says so."
-    check: known-gap
+    mode: known-gap
     issue: 1833
 ---
 As an org admin, I want production publishes to need another person's approval, with a logged emergency bypass, so that no single person can change production alone.

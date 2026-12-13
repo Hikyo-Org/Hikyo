@@ -5,24 +5,25 @@ persona: "instance operator (dogfooding)"
 priority: P1
 status: draft
 surfaces: [cli, install, web]
+targets: [dev]
 criteria:
   - id: AC1
     text: "A nightly is published for each green main/dev commit within a stated window, or the channel page explains why not."
-    check: known-gap
+    mode: known-gap
     issue: 1813
   - id: AC2
     text: "Instance operators see the update notice; other members do not; after dismissal a persistent indicator remains until the update is applied."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Switching from `1.1.0-nightly` to stable `1.1.0` either works or is refused with a clear explanation."
-    check: todo
+    mode: todo
   - id: AC4
     text: "The web UI either offers the upgrade to instance admins only, or says upgrades are CLI-only and shows the exact command."
-    check: known-gap
+    mode: known-gap
     issue: 1814
   - id: AC5
     text: "During the upgrade lock the UI shows a maintenance notice instead of generic errors."
-    check: todo
+    mode: todo
 ---
 As an operator running a nightly in a production-like homelab, I want to switch channel, be told when an update exists, and see a maintenance notice while it applies so that I can run nightlies without fear.
 

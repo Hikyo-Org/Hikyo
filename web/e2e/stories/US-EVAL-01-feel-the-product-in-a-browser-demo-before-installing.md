@@ -5,34 +5,35 @@ persona: "evaluator"
 priority: P2
 status: draft
 surfaces: [web]
+targets: [dev]
 criteria:
   - id: AC1
     text: "The demo loads without an account or server and works on desktop and on a 390 px phone viewport."
-    check: todo
+    mode: todo
   - id: AC2
     text: "As demo admin I can declare a key and set a value."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Switching to a read-only role hides edit and publish actions rather than showing them and failing."
-    check: todo
+    mode: todo
   - id: AC4
     text: "A clear banner says the data is sample data and that nothing is sent unless the visitor opts in to session recording."
-    check: todo
+    mode: todo
   - id: AC5
     text: "The \"install\" call-to-action links to a released-binary path, not a source build."
-    check: known-gap
+    mode: known-gap
     issue: 1808
   - id: AC6
     text: "A newly declared key can be published."
-    check: known-gap
+    mode: known-gap
     issue: 1808
   - id: AC7
     text: "Key names are identifiable at a 390 px viewport."
-    check: known-gap
+    mode: known-gap
     issue: 1802
   - id: AC8
     text: "Reveal explains the real reauthentication step."
-    check: known-gap
+    mode: known-gap
     issue: 1808
 ---
 As an evaluator comparing Hikyo with Infisical and Doppler, I want to click through a realistic demo with role switching in my browser so that I can judge the matrix, publishing and reveal model before I spend time installing anything.

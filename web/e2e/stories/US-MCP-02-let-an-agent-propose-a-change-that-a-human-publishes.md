@@ -5,26 +5,27 @@ persona: "AI agent / developer"
 priority: P1
 status: draft
 surfaces: [mcp, web]
+targets: [dev]
 criteria:
   - id: AC1
     text: "Without the write flag, write tools are not listed."
-    check: todo
+    mode: todo
   - id: AC2
     text: "No MCP tool can publish or reveal."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Staged drafts show the agent identity as author."
-    check: known-gap
+    mode: known-gap
     issue: 1800
   - id: AC4
     text: "An invalid change is refused by validate with the rule shown."
-    check: todo
+    mode: todo
   - id: AC5
     text: "A staged secret value is accepted write-only and never echoed back."
-    check: todo
+    mode: todo
   - id: AC6
     text: "A human can publish or discard the agent's staged change."
-    check: known-gap
+    mode: known-gap
     issue: 1800
 ---
 As a developer, I want my agent to stage a config change and validate it, then let me review and publish it so that agents help without being able to change production on their own.

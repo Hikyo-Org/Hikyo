@@ -11,10 +11,9 @@ import { newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResu
 import { apiAs, publishSecret, signedInDeveloper } from './helpers-deva.ts';
 import { hikyoIn, parseEnv, pinnedDirectory, removeDirectory, treeContains } from './helpers-dev-b.ts';
 import { mintDeveloperSession, onTerminal } from './helpers-terminal.ts';
-import { story } from './story.ts';
+import { criterion } from './story.ts';
 import { publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
 
-const s = story('US-DEV-05');
 const SECRET = 'STRIPE_SECRET_KEY';
 const ONE = 'canary-one-71c0e5a9';
 const TWO = 'canary-two-4be2d8f3';
@@ -95,7 +94,7 @@ test.afterAll(() => {
   if (home !== undefined) removeCliHome(home);
 });
 
-s.criterion('AC1', async () => {
+criterion('US-DEV-05/AC1', async () => {
   expect(delivered.code, delivered.stderr).toBe(0);
   const injected = parseEnv(delivered.stdout);
   expect(injected.get('LOG_LEVEL')).toBe('info');
@@ -105,14 +104,14 @@ s.criterion('AC1', async () => {
   expect(treeContains(home.root, ONE)).toBe(false);
 });
 
-s.criterion('AC3', async () => {
+criterion('US-DEV-05/AC3', async () => {
   // A directory with no .hikyo.json, no context and no flags: nothing resolves, and the refusal lists where it looked.
   const refused = await hikyoIn(home, ['run', '--', 'env'], { cwd: bare });
   expect(refused.code).not.toBe(0);
   expect(refused.stderr).toContain('.hikyo.json');
 });
 
-s.criterion('AC4', async () => {
+criterion('US-DEV-05/AC4', async () => {
   expect(personalRefusal.code).not.toBe(0);
   expect(personalRefusal.stdout, 'the app did not start').not.toContain('LOG_LEVEL');
   // The refusal names the withheld key and why.
@@ -120,7 +119,7 @@ s.criterion('AC4', async () => {
   expect(personalRefusal.stderr).toMatch(/personal value/);
 });
 
-s.criterion('AC5', async () => {
+criterion('US-DEV-05/AC5', async () => {
   expect(deliveredTwo.code, deliveredTwo.stderr).toBe(0);
   const injected = parseEnv(deliveredTwo.stdout);
   expect(injected.get('LOG_LEVEL')).toBe('debug');
@@ -128,11 +127,11 @@ s.criterion('AC5', async () => {
   expect(deliveredTwo.stdout).not.toContain(ONE);
 });
 
-s.criterion('AC2', async () => {
+criterion('US-DEV-05/AC2', async () => {
   // Both halves are required: the dev session, and the gated exception.
-  expect(withoutCredential.stderr, 'issue #1781').toMatch(/hikyo dev session[\s\S]*--use-human-session|--use-human-session[\s\S]*hikyo dev session/);
+  expect(withoutCredential.stderr, 'known gap #1781').toMatch(/hikyo dev session[\s\S]*--use-human-session|--use-human-session[\s\S]*hikyo dev session/);
 });
 
-s.criterion('AC6', async () => {
-  expect(invalidated.stderr, 'issue #1780: the message names the command that mints a new session').toContain('hikyo dev session');
+criterion('US-DEV-05/AC6', async () => {
+  expect(invalidated.stderr, 'known gap #1780: the message names the command that mints a new session').toContain('hikyo dev session');
 });

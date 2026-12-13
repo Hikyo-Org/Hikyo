@@ -5,19 +5,20 @@ persona: "member / org admin / instance operator"
 priority: P1
 status: draft
 surfaces: [web, cli]
+targets: [dev]
 criteria:
   - id: AC1
     text: "A recovery code works once, is audited and prompts regeneration."
-    check: todo
+    mode: todo
   - id: AC2
     text: "Admin reset needs the admin's own step-up, issues a display-once authority and ends the target's sessions."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Host reset needs host access and is audited."
-    check: todo
+    mode: todo
   - id: AC4
     text: "There is no email-only recovery that bypasses the second factor."
-    check: todo
+    mode: todo
 ---
 As a user who lost my phone, I want a recovery path that gets me back in, and as an admin I want to help a locked-out colleague, so that nobody is locked out and nobody can abuse recovery.
 

@@ -5,22 +5,23 @@ persona: "app developer"
 priority: P1
 status: draft
 surfaces: [cli]
+targets: [dev]
 criteria:
   - id: AC1
     text: "Export produces valid dotenv with multi-line and special characters round-tripping through `values import --from-dotenv`."
-    check: todo
+    mode: todo
   - id: AC2
     text: "Exporting secrets requires `--reveal`, the same grant and reauthentication as reveal, and is audited."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Without reveal rights, export refuses (or exports config only) with a message naming the missing grant, never writing empty strings for secrets."
-    check: todo
+    mode: todo
   - id: AC4
     text: "Docs state the formats (table, json, dotenv) and say YAML is not offered."
-    check: todo
+    mode: todo
   - id: AC5
     text: "Docs describe a full-project migration-out procedure (catalogue plus per-environment values)."
-    check: known-gap
+    mode: known-gap
     issue: 1807
 ---
 As a developer, I want to export an environment as `.env` or JSON so that I can use it with tools that do not know Hikyo and so that I am never locked in.

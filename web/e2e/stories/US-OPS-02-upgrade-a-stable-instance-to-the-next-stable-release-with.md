@@ -5,35 +5,36 @@ persona: "instance operator"
 priority: P0
 status: draft
 surfaces: [cli, install]
+targets: [dev]
 criteria:
   - id: AC1
     text: "From every stable release there is a mechanically verified route to the next stable release (#1422)."
-    check: known-gap
+    mode: known-gap
     issue: 1422
   - id: AC2
     text: "On a single Linux systemd host, `sudo hikyo upgrade` takes a stable install to the next stable release on SQLite and on PostgreSQL."
-    check: known-gap
+    mode: known-gap
     issue: 1422
   - id: AC3
     text: "On Compose, Kubernetes or any unsupported combination, the command refuses with a named message pointing to the exact procedure for that install type."
-    check: todo
+    mode: todo
   - id: AC4
     text: "Server upgrade output names the current phase and progress at default verbosity, with more detail at `-v`/`-vv`."
-    check: todo
+    mode: todo
   - id: AC5
     text: "The server upgrader downloads only the artifact for the host platform, checks free disk space first and cleans up its working files."
-    check: todo
+    mode: todo
   - id: AC6
     text: "After success, the installed-release mark records the new version (#1667)."
-    check: known-gap
+    mode: known-gap
     issue: 1667
   - id: AC7
     text: "A failed migration stops with the exact recovery steps and the previous binary restorable; data intact."
-    check: known-gap
+    mode: known-gap
     issue: 1814
   - id: AC8
     text: "Upgrading across an unsupported major gap is refused and names the intermediate version."
-    check: manual
+    mode: manual
     reason: "unit and fixture level: no major gap exists between published releases"
 ---
 As an operator on a stable release, I want `hikyo upgrade` (or my package manager) to take me to the next stable release safely, with a backup taken first and exact recovery steps if a migration fails, so that upgrading is as boring as `apt upgrade`.

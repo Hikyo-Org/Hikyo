@@ -5,32 +5,33 @@ persona: "app developer / org admin"
 priority: P0
 status: active
 surfaces: [cli, web]
+targets: [dev]
 criteria:
   - id: AC1
     text: "A deprecated key is flagged where values are delivered: `values export` (and `run`) print a deprecation warning."
-    check: known-gap
+    mode: known-gap
     issue: 1805
   - id: AC2
     text: "Rename states which consumers and adapter targets reference the old name."
-    check: known-gap
+    mode: known-gap
     issue: 1805
   - id: AC3
     text: "Deleting an adapter-bound environment is refused, naming the blocking adapter (#1525)."
-    check: manual
+    mode: manual
     reason: "needs a deployment adapter, which the story instance cannot create: adding one validates against a live Forgejo, GitHub or GitLab origin"
   - id: AC4
     text: "Project delete states that it is irreversible (key shredded) and needs the typed name."
-    check: auto
+    mode: auto
   - id: AC5
     text: "Deleting an environment asks for confirmation naming what is lost."
-    check: known-gap
+    mode: known-gap
     issue: 1805
   - id: AC6
     text: "A deprecated key's declaration page, opened from the matrix, says that it is deprecated and why."
-    check: auto
+    mode: auto
   - id: AC7
     text: "A deprecated key is marked in the matrix grid itself."
-    check: manual
+    mode: manual
     reason: "gap tracked in #1868: the matrix grid shows no deprecation marker (hands-on 2026-12-12); the browser assertion is not written yet"
 ---
 As a maintainer cleaning up, I want to rename or deprecate a key and delete an environment or project so that the matrix reflects reality, without breaking consumers or losing data by surprise.

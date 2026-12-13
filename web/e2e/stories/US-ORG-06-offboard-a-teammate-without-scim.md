@@ -5,23 +5,24 @@ persona: "org admin"
 priority: P1
 status: draft
 surfaces: [web, cli]
+targets: [dev]
 criteria:
   - id: AC1
     text: "Removal ends the person's sessions and developer credentials at the next request."
-    check: todo
+    mode: todo
   - id: AC2
     text: "The report lists shared keys they received and service accounts they created, by name."
-    check: todo
+    mode: todo
   - id: AC3
     text: "Their personal values are removed or listed for removal, never shown."
-    check: known-gap
+    mode: known-gap
     issue: 1832
   - id: AC4
     text: "Service accounts they created keep working, and the report and members page flag them."
-    check: todo
+    mode: todo
   - id: AC5
     text: "The members page shows names, not IDs."
-    check: todo
+    mode: todo
 ---
 As an org admin of a small team without an identity provider, I want to remove a leaving developer and get a list of what they could see so that their access ends today and I know what to rotate.
 

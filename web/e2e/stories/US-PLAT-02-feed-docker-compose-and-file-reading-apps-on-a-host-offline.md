@@ -5,22 +5,23 @@ persona: "platform engineer / homelab operator"
 priority: P1
 status: draft
 surfaces: [cli, compose]
+targets: [dev]
 criteria:
   - id: AC1
     text: "Rendered env files live on tmpfs and are not world-readable."
-    check: todo
+    mode: todo
   - id: AC2
     text: "A published change restarts only affected services."
-    check: todo
+    mode: todo
   - id: AC3
     text: "With the server unreachable, apps start from the last encrypted snapshot, and output says the snapshot age."
-    check: todo
+    mode: todo
   - id: AC4
     text: "`compose doctor` names misconfiguration with a fix."
-    check: todo
+    mode: todo
   - id: AC5
     text: "Existing compose `.env` adoption: no `compose adopt` in this build; docs say how to migrate."
-    check: todo
+    mode: todo
 ---
 As someone running apps with Docker Compose, I want Hikyo to render env files or config files on the host and keep apps starting if Hikyo is briefly down so that my stack does not depend on the secrets server's uptime.
 

@@ -1,0 +1,28 @@
+# storyward configuration for the user-story catalogue (see e2e/stories/README.md, "storyward compatibility").
+# Paths are relative to this file's directory (web/), which is also the working directory of every suite.
+catalogue: e2e/stories
+idPattern: '^US-[A-Z]+-\d{2}$'
+surfaces: [web, cli, api, mcp, operator, compose, install, desktop]
+allowTodoInActive: false
+issues: { provider: github, repo: Hikyo-Org/Hikyo }
+secretEnv: [HIKYO_STORIES_POSTGRES_DSN]
+targets:
+  # The stories suite provisions its own instance (global setup starts `server --dev` on the harness
+  # port, on a database it requires to be empty), so `dev` is not a deployment to point at: baseURL
+  # only names where that instance listens (HIKYO_E2E_PORT, default 28789) and the suite ignores
+  # STORYWARD_BASE_URL.
+  dev: { baseURL: 'http://localhost:28789', writes: allow, disposable: true }
+suites:
+  stories:
+    command:
+      - env
+      - PLAYWRIGHT_JUNIT_OUTPUT_FILE=test-results/stories/junit.xml
+      - pnpm
+      - exec
+      - playwright
+      - test
+      - --config
+      - e2e/stories.config.ts
+      - --reporter=list,junit
+    results: { format: junit, path: test-results/stories/junit.xml }
+    sources: ['e2e/stories/*.spec.ts']

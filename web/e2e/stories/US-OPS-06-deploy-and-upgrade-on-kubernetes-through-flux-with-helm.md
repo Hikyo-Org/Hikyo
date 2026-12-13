@@ -5,19 +5,20 @@ persona: "instance operator / platform engineer"
 priority: P1
 status: draft
 surfaces: [operator, install]
+targets: [dev]
 criteria:
   - id: AC1
     text: "Default chart values reconcile under Flux and Argo CD without disabling features by hand."
-    check: todo
+    mode: todo
   - id: AC2
     text: "An upgrade that needs a migration waits for the documented approval, then completes; probes do not restart pods mid-migration."
-    check: todo
+    mode: todo
   - id: AC3
     text: "The chart does not install the cluster-wide operator unless asked, or the default is stated with its RBAC footprint (`values.yaml operator.enabled: true`; external feedback \"a cluster wide operator default can be an issue\")."
-    check: todo
+    mode: todo
   - id: AC4
     text: "An unattended upgrade path exists only behind an explicit flag and refuses when no local recovery custody is configured."
-    check: todo
+    mode: todo
 ---
 As a platform engineer, I want to install and upgrade Hikyo through my GitOps repo with the signed Helm chart so that it is managed like every other workload on my cluster.
 

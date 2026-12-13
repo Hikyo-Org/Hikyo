@@ -51,17 +51,18 @@ persona: app developer
 priority: P1                 # P0 | P1 | P2
 status: active               # draft | active
 surfaces: [web, cli, api]
+targets: [dev]            # the one deployment the suite provisions for itself
 criteria:
   - id: AC1
     text: A staged value appears as a draft in the environment matrix.
-    check: auto
+    mode: auto
   - id: AC2
     text: The value is readable from a phone-sized viewport.
-    check: manual
+    mode: manual
     reason: covered by the mobile flow project
   - id: AC3
     text: <behaviour that is broken today>
-    check: known-gap
+    mode: known-gap
     issue: 1234
 ---
 As a <persona>, I want <goal>, so that <benefit>.
@@ -69,9 +70,9 @@ As a <persona>, I want <goal>, so that <benefit>.
 ## Context
 ```
 
-| `check` | Meaning | Needs |
+| `mode` | Meaning | Needs |
 | --- | --- | --- |
-| `auto` | A test in the spec asserts it | a `criterion('ACn', ...)` |
+| `auto` | A test in the spec asserts it | a `criterion('US-XXX-NN/ACn', ...)` |
 | `manual` | A person verifies it elsewhere | `reason` |
 | `known-gap` | Broken today; the test must fail | `issue` (an open issue number) |
 | `todo` | Not yet written, or an enhancement awaiting an owner decision | draft stories only |
@@ -87,11 +88,10 @@ its spec; `todo` is then no longer allowed.
 ## Spec
 
 ```ts
-const s = story('US-DEV-05');
-s.criterion('AC1', async ({ page }) => { /* ... */ });
+criterion('US-DEV-05/AC1', async ({ page }) => { /* ... */ });
 ```
 
-`criterion` creates one test titled `US-DEV-05/AC1: <text>`, tagged `@US-DEV-05` and
+`criterion` takes the full key, written literally (storyward's source scan needs it), and creates one test titled `US-DEV-05/AC1: <text>`, tagged `@US-DEV-05` and
 `@P1`. It throws at load for an unknown, duplicated, `manual` or `todo` criterion.
 
 - Do not touch the instance at module scope. `stories:check` loads every spec with
@@ -114,19 +114,51 @@ the first failure and rerun. A `known-gap` criterion stays independent of that c
 
 ## Known gaps
 
-`criterion` applies `test.fail` to a `known-gap` criterion. The test passes while the
-behaviour is broken and Playwright fails the run once it works ("Expected to fail, but
-passed"), which is the cue to change the criterion to `auto` and close the issue in
-the same PR.
+Standalone (`pnpm run stories`), `criterion` applies `test.fail` to a `known-gap` criterion. The
+test passes while the behaviour is broken and Playwright fails the run once it works ("Expected to
+fail, but passed"), which is the cue to change the criterion to `auto` and close the issue in the
+same PR. Under `storyward run` the test fails normally and storyward judges it (see
+Storyward compatibility).
 
-`test.fail` accepts any failure, so the test must only be able to fail for the reason
-the issue names:
+A failure of any kind would satisfy `test.fail`, so the test must only be able to fail for the
+reason the issue names:
 
 1. Do all setup outside the criterion body: `beforeAll`, helpers, or earlier criteria.
-2. Make the gap the last and only assertion in the body, with a short timeout, for
-   example `await expect(row, 'issue #1234').toBeVisible({ timeout: 2_000 })`.
+2. Make the gap the last and only assertion in the body, with a short timeout, and put
+   `known gap #<issue>` at the start of its message, for example
+   `await expect(row, 'known gap #1234: the row is missing').toBeVisible({ timeout: 2_000 })`.
+   Storyward reads the issue number from that message.
 
 Anything that breaks in setup would otherwise count as the expected failure.
+
+## Storyward compatibility
+
+The catalogue format (front matter fields, `mode`, `targets`, the `US-<AREA>-NN/ACn` keys) follows
+the catalogue specification of storyward, a unified user-story platform that owns the catalogue,
+verdicts and the run log while tests stay in their own framework. `web/storyward.yaml` configures it:
+one target `dev` and one suite `stories` that runs this Playwright config with a JUnit reporter.
+
+```sh
+cd web
+./scripts/ci/start-ci-postgres.sh         # from the repository root; an empty database, as above
+storyward check --config storyward.yaml   # static: front matter, and every runnable key in exactly one spec
+storyward run --config storyward.yaml --target dev   # verdicts and storyward-results/<run>/run.jsonl
+```
+
+- The suite provisions its own instance (global setup), so `dev` is only a name; `baseURL` is
+  the harness default port and is not used to reach another deployment.
+- Under `storyward run` (`STORYWARD_RUN_ID` is set) a known-gap test is not inverted: it fails with
+  `known gap #<issue>` in its message and storyward reports `gap-open`; `gap-fixed` fails the run.
+  Standalone, `test.fail` keeps the suite green.
+  This dual mode is a shortcut until a storyward release can be installed in CI; then `test.fail`
+  goes and stories run through storyward only.
+- Storyward does not select tests for this suite: `--story` only filters the verdicts, and Playwright
+  still runs every test. Use `--grep` on `pnpm run stories` to run a subset.
+- A failing test makes Playwright restart its worker, which runs `beforeAll` again. Standalone, a known
+  gap never fails, so nothing restarts; under storyward every open gap does, and a spec with an
+  expensive or non-repeatable `beforeAll` (account enrolment waits for a TOTP step) gets slower. Keep
+  setup repeatable, and keep a known gap out of a `serial` group, where its failure would skip the
+  steps after it (US-DEV-03 is therefore not serial).
 
 ## Catalogue
 

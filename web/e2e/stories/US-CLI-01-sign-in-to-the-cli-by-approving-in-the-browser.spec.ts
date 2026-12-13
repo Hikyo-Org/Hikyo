@@ -4,9 +4,8 @@ import { z } from 'zod';
 import { enrolledAccount, signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
 import { readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
 import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, storedToken, type CliHome, type DeviceLogin } from './cli.ts';
-import { story } from './story.ts';
+import { criterion } from './story.ts';
 
-const s = story('US-CLI-01');
 const zWhoami = z.object({ principal: z.object({ id: z.string() }) });
 
 // Specs are loaded by `--list` before any instance exists: touch the seed only in hooks.
@@ -31,12 +30,12 @@ test.afterAll(() => {
   if (home !== undefined) removeCliHome(home);
 });
 
-s.criterion('AC1', async () => {
+criterion('US-CLI-01/AC1', async () => {
   login = await startDeviceLogin(home, seed.origin);
   expect(login.userCode).toMatch(/^[0-9A-Z]{8}$/);
 });
 
-s.criterion('AC2', async ({ page }) => {
+criterion('US-CLI-01/AC2', async ({ page }) => {
   await signInAs(page, developer);
   await approve(page, login);
   const done = await login.finished;
@@ -44,13 +43,13 @@ s.criterion('AC2', async ({ page }) => {
   token = storedToken(home, 'stories');
 });
 
-s.criterion('AC3', async () => {
+criterion('US-CLI-01/AC3', async () => {
   const who = await hikyo(home, ['whoami', '-o', 'json']);
   expect(who.code, who.stderr).toBe(0);
   expect(zWhoami.parse(JSON.parse(who.stdout)).principal.id).toBe(developer.principal);
 });
 
-s.criterion('AC4', async () => {
+criterion('US-CLI-01/AC4', async () => {
   const out = await hikyo(home, ['logout']);
   expect(out.code, out.stderr).toBe(0);
   const old = await fetch(`${seed.origin}/api/v1/auth/whoami`, { headers: { Authorization: `Bearer ${token}` } });

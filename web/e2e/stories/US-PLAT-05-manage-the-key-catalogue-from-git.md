@@ -5,22 +5,23 @@ persona: "platform engineer"
 priority: P2
 status: draft
 surfaces: [cli, web]
+targets: [dev]
 criteria:
   - id: AC1
     text: "`check` exits 0 when equal, 1 when different, 2 on error."
-    check: todo
+    mode: todo
   - id: AC2
     text: "The bundle never contains values."
-    check: todo
+    mode: todo
   - id: AC3
     text: "`apply` records commit, ref and actor in the audit."
-    check: todo
+    mode: todo
   - id: AC4
     text: "In Git mode the UI shows a read-only banner and hides declaration edits."
-    check: todo
+    mode: todo
   - id: AC5
     text: "A docs page describes the Git workflow and states plainly that values never live in Git."
-    check: known-gap
+    mode: known-gap
     issue: 1807
 ---
 As a platform engineer, I want key declarations to live in my repo and change through pull requests so that config structure gets the same review as code.

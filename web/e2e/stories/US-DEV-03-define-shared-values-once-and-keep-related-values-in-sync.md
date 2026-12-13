@@ -5,36 +5,37 @@ persona: "app developer"
 priority: P1
 status: active
 surfaces: [web, cli]
+targets: [dev]
 criteria:
   - id: AC1
     text: "One `values declare` sets a value in several environments in a single action."
-    check: auto
+    mode: auto
   - id: AC2
     text: "An environment under an approval policy refuses bulk set or copy with a named reason (they cannot be reviewed)."
-    check: manual
+    mode: manual
     reason: "no automated check yet: it needs an environment under an approval policy, and the 2026-12-12 hunt found the refusal reason generic"
   - id: AC3
     text: "Copy between environments does not reveal secrets to the actor beyond their grants."
-    check: manual
+    mode: manual
     reason: "not covered yet: the 2026-12-12 hunt copied as an admin, so a persona without reveal rights is unverified"
   - id: AC4
     text: "An absent value is shown as absent, not as an empty string, and delivery never substitutes one."
-    check: auto
+    mode: auto
   - id: AC5
     text: "The docs and UI explain \"absent means absent, no fallback, no references\" where users look for inheritance (empty cell, key detail, a docs page findable by \"inheritance\")."
-    check: manual
+    mode: manual
     reason: "documentation wording, reviewed by hand"
   - id: AC6
     text: "A value containing `${...}` is delivered literally, and saving it shows a non-blocking hint that references are not resolved (small product change)."
-    check: known-gap
+    mode: known-gap
     issue: 1804
   - id: AC7
     text: "Enhancement, owner decision: the matrix flags keys whose values are identical across all environments."
-    check: manual
+    mode: manual
     reason: "enhancement awaiting an owner decision; nothing to verify yet"
   - id: AC8
     text: "Environments are addressed by name where the docs use names, for example `values list --env <name>`."
-    check: known-gap
+    mode: known-gap
     issue: 1776
 ---
 As a developer with five environments, I want to set `LOG_LEVEL` and `API_HOST` in all of them in one action, and keep `DATABASE_URL` in step with `DB_HOST`, so that I am not retyping the same value five times.
