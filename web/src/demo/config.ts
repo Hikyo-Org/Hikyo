@@ -1,7 +1,11 @@
 /** Build-time boundary. Demo fixtures and startup are imported only in demo mode. */
 export const isDemo = import.meta.env.MODE === 'demo';
-/** Demo-only copy is compiled out of the normal build; stories (dev server) can still show it through a `demo` prop. */
-export const demoPreviewable = import.meta.env.DEV;
+/**
+ * Demo-only copy is compiled out of the normal build; stories can still show it through a `demo` prop.
+ * Dev/test Storybook has DEV; the published (production-mode) Storybook sets HIKYO_STORYBOOK in
+ * `.storybook/main.ts` `viteFinal`, a define the app build never sees, so it folds to false there.
+ */
+export const demoPreviewable = import.meta.env.DEV || import.meta.env.HIKYO_STORYBOOK === 'true';
 
 export type DemoRole = 'viewer' | 'developer' | 'admin';
 
