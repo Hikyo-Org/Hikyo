@@ -92,8 +92,7 @@ var reviewedWireExtras = wireExtras{
 		// its own operation.
 		"http:GET /api/v1/orgs/{org}/scim/v2/{binding}/ServiceProviderConfig": {Events: []string{"EventSCIMCredentialRefused"}},
 		"http:PATCH /api/v1/me/profile":                                       {Events: []string{"EventAuthProfileUpdated", "EventAuthThrottleCrossed"}},
-		// Credential reset (#54), dynamic class (over the frozen contract label; see
-		// frozenDynamic in main.go). ONE route dispatches at runtime
+		// Credential reset (#54), dynamic class. ONE route dispatches at runtime
 		// between the org-scoped and instance-scoped credential-reset operations by
 		// the target's grant classification, resolved under the target-row lock
 		// inside the handler's tx, so no single operation is named. Both are mapped
@@ -104,7 +103,7 @@ var reviewedWireExtras = wireExtras{
 		// authority (its own record, factors MEDIUM-7) and records the issuance
 		// naming the tier; its audit events ride Events, like the account-security
 		// surface.
-		"http:POST /api/v1/accounts/{principal}/credential-reset": {Class: "ClassDynamic", Ops: []string{"OpCredentialReset", "OpCredentialResetInstance"}, Events: []string{"EventAuthCredentialResetIssued", "EventAuthAuthorityMinted"}, NoPrimary: "Credential reset selects OpCredentialReset or OpCredentialResetInstance by target principal scope; OpenAPI has no single x-hikyo-operation."},
+		"http:POST /api/v1/accounts/{principal}/credential-reset": {Ops: []string{"OpCredentialReset", "OpCredentialResetInstance"}, Events: []string{"EventAuthCredentialResetIssued", "EventAuthAuthorityMinted"}, NoPrimary: "Credential reset selects OpCredentialReset or OpCredentialResetInstance by target principal scope; OpenAPI has no single x-hikyo-operation."},
 		// The incident ledger (#1039). Each route dispatches at runtime between the
 		// org-scoped and instance-scoped incident operations by the incident's owning
 		// org, resolved inside the handler's transaction, so no single operation is named.

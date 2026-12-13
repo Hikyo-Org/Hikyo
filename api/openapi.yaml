@@ -17,8 +17,6 @@
 #                     must equal internal/authz's wire-registry entry.
 #                     `dynamic`: the service chooses the required authority from
 #                     the target; human-session only, no single operation.
-#                     credential-reset is dynamic in the registry but keeps
-#                     its frozen v1.0.0 value `unauthenticated` here.
 #   x-hikyo-operation  the registered authz operation this route reaches;
 #                     absent for routes that reach none.
 #   x-hikyo-formula    the authorization formula, spelled `cap@level`; must
@@ -6530,7 +6528,7 @@ paths:
         holding an instance capability (break-glass only) — answers a single
         uniform `401`; the true cause is durable in the audit trail, never on the
         wire.
-      x-hikyo-class: unauthenticated
+      x-hikyo-class: dynamic
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:

@@ -65,6 +65,19 @@ var AccessReauthEnumLocations = map[string]string{
 	"/components/schemas/CLIReauthTransaction/properties/operation/enum":  accessReauthOperation,
 }
 
+// FrozenClassChange is one permitted change of a frozen x-hikyo-class value.
+type FrozenClassChange struct{ From, To string }
+
+// DynamicClassAmendment is the api-cli-surface ADR banner of 2026-12-13
+// (#1569): credential reset moves from `unauthenticated` to `dynamic`, the
+// tenant-isolation ADR's dynamic-authority class. One document coordinate and
+// one value pair; every other class change is refused. oasdiff reports nothing
+// for extensions, so this exception exists only at this layer. Adding to it is
+// an ADR amendment, not a code edit.
+var DynamicClassAmendment = map[string]FrozenClassChange{
+	"/paths/~1api~1v1~1accounts~1{principal}~1credential-reset/post/x-hikyo-class": {From: "unauthenticated", To: "dynamic"},
+}
+
 // contractCtx records whether a schema is read by clients (response), written
 // by them (request), or both. It decides which `required` edits are additive.
 type contractCtx uint8
@@ -512,11 +525,12 @@ func (w *contractWalker) pathItem(l loc, b, r map[string]any) {
 func (w *contractWalker) operation(l loc, b, r map[string]any, bp, rp any) {
 	w.parameters(l, b, r, bp, rp)
 	w.keywords(l, b, r, map[string]rule{
-		"parameters":  noop,
-		"requestBody": w.obj(func(l loc, b, r map[string]any) { w.requestBody(l, b, r, ctxRequest) }),
-		"responses":   w.names(nameOpts{add: true, ext: true}, w.obj(func(l loc, b, r map[string]any) { w.response(l, b, r, ctxResponse) })),
-		"callbacks":   w.names(nameOpts{add: true}, w.callback),
-		"servers":     w.servers(),
+		"parameters":    noop,
+		"x-hikyo-class": w.probeClass,
+		"requestBody":   w.obj(func(l loc, b, r map[string]any) { w.requestBody(l, b, r, ctxRequest) }),
+		"responses":     w.names(nameOpts{add: true, ext: true}, w.obj(func(l loc, b, r map[string]any) { w.response(l, b, r, ctxResponse) })),
+		"callbacks":     w.names(nameOpts{add: true}, w.callback),
+		"servers":       w.servers(),
 		"operationId": func(l loc, b, r any, hb, hr bool) {
 			if hb || !hr {
 				w.strict(l, b, r, hb, hr)
@@ -539,6 +553,14 @@ func (w *contractWalker) operation(l loc, b, r map[string]any, bp, rp any) {
 }
 
 // callback compares an existing callback strictly, after normalization.
+// probeClass is strict apart from the exact changes of DynamicClassAmendment.
+func (w *contractWalker) probeClass(l loc, b, r any, hb, hr bool) {
+	if want, ok := DynamicClassAmendment[l.String()]; ok && hb && hr && b == want.From && r == want.To {
+		return
+	}
+	w.strict(l, b, r, hb, hr)
+}
+
 func (w *contractWalker) callback(l loc, b, r any, _, _ bool) {
 	w.strict(l, w.normalizeCallback(w.base, b), w.normalizeCallback(w.revised, r), true, true)
 }

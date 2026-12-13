@@ -28,6 +28,8 @@ target, so no tenant or instance class fits those; the ADRs record it. The route
 `TestIncidentWireRefusalsAreUniformAcrossTenants`: byte-identical `404` for a foreign and a
 nonexistent incident on get, items, resume, attest, close, and for opening a foreign account.
 
+Superseded by [#1569](https://github.com/Hikyo-Org/Hikyo/issues/1569): the routes are now `x-hikyo-class: dynamic`.
+
 ## Resume
 
 - Resume performs the containment the ledger enumerated, so it needs a fresh account-security

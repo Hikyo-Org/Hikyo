@@ -381,11 +381,6 @@ func readCatalog(root string) (catalog, error) {
 	return cat, nil
 }
 
-// frozenDynamic lists routes that are dynamic-class although the v1.0.0 API
-// freeze pins their x-hikyo-class at unauthenticated (tenant-isolation ADR).
-// Closed: a new dynamic route declares `x-hikyo-class: dynamic` instead.
-var frozenDynamic = map[string]bool{"http:POST /api/v1/accounts/{principal}/credential-reset": true}
-
 func renderWire(ops map[string]api.Operation, extras wireExtras, cat catalog) ([]byte, error) {
 	if extras.Version != 1 {
 		return nil, fmt.Errorf("wire: unsupported manifest version")
@@ -401,8 +396,7 @@ func renderWire(ops map[string]api.Operation, extras wireExtras, cat catalog) ([
 	extensions := map[string]wireRow{}
 	for key, row := range extras.Extensions {
 		row.Key = key
-		override := row.Class == "ClassDynamic" && frozenDynamic[row.Key]
-		if row.Key == "" || extensions[row.Key].Key != "" || (row.Class != "" && !override) {
+		if row.Key == "" || extensions[row.Key].Key != "" || row.Class != "" {
 			return nil, fmt.Errorf("wire: duplicate or conflicting extension %q", row.Key)
 		}
 		extensions[row.Key] = row
@@ -419,12 +413,6 @@ func renderWire(ops map[string]api.Operation, extras wireExtras, cat catalog) ([
 		row := wireRow{Key: key, Class: class}
 		extra, present := extensions[key]
 		delete(extensions, key)
-		if extra.Class != "" {
-			if class != "ClassUnauthenticated" {
-				return nil, fmt.Errorf("wire: stale frozen-dynamic override %s", key)
-			}
-			class, row.Class = extra.Class, extra.Class
-		}
 		if op.AuthzOp != "" {
 			primary := byValue[op.AuthzOp]
 			if primary == "" || cat.Classes[primary] != class {
