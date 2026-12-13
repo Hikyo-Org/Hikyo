@@ -183,3 +183,131 @@ func TestLockRecordAndFenceKeepsTheServiceRunningOnRefusal(t *testing.T) {
 		})
 	}
 }
+
+type refusingFenceHost struct{ err error }
+
+func (h refusingFenceHost) FenceAndStop(context.Context) error { return h.err }
+
+// RunAutomaticUpgrade defers the install unlock before it takes the lock, so a
+// refused lock, record, preparation or fence must leave a callable unlock. It
+// needs Linux, root and systemd, so its wiring is read from the source and its
+// deferred shape is run here against the same helpers.
+func TestRunAutomaticUpgradeRefusedInstallLockDoesNotPanic(t *testing.T) {
+	parsed, err := parser.ParseFile(token.NewFileSet(), "automatic_upgrade.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var assigned []string
+	var deferredAt token.Pos
+	var fenced []*ast.CallExpr
+	var mutations []token.Pos
+	for _, declaration := range parsed.Decls {
+		function, ok := declaration.(*ast.FuncDecl)
+		if !ok || function.Name.Name != "RunAutomaticUpgrade" {
+			continue
+		}
+		ast.Inspect(function.Body, func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.CallExpr:
+				if types.ExprString(node.Fun) == "lockRecordAndFence" {
+					fenced = append(fenced, node)
+				}
+			case *ast.AssignStmt:
+				switch types.ExprString(node.Lhs[0]) {
+				case "unlockInstall":
+					source := types.ExprString(node.Rhs[0])
+					if call, ok := node.Rhs[0].(*ast.CallExpr); ok {
+						source = types.ExprString(call.Fun)
+					}
+					if source == "noUnlock" {
+						deferredAt = node.Pos()
+					}
+					assigned = append(assigned, source)
+				case "maintenanceStarted":
+					if types.ExprString(node.Rhs[0]) == "true" {
+						mutations = append(mutations, node.Pos())
+					}
+				}
+			}
+			return true
+		})
+	}
+	if want := []string{"noUnlock", "lockAndRecord", "lockRecordAndFence", "lockRecordAndFence"}; !slices.Equal(assigned, want) {
+		t.Fatalf("unlockInstall is assigned from %v, want %v", assigned, want)
+	}
+	// Past the deferred unlock, only a prepare step that lockRecordAndFence runs
+	// may end the "nothing was changed" classification.
+	for _, at := range mutations {
+		inside := slices.ContainsFunc(fenced, func(call *ast.CallExpr) bool { return call.Pos() < at && at < call.End() })
+		if at > deferredAt && !inside {
+			t.Errorf("maintenanceStarted is set at offset %d, outside the install lock's prepare step", at)
+		}
+	}
+
+	refused := errors.New("refused")
+	succeed := func() error { return nil }
+	refuse := func() error { return refused }
+	for name, test := range map[string]struct {
+		record      func() error
+		fence       error
+		held        bool
+		wantPrepare bool
+	}{
+		"lock":    {record: succeed, held: true},
+		"record":  {record: refuse},
+		"prepare": {record: succeed, wantPrepare: true},
+		"fence":   {record: succeed, fence: refused, wantPrepare: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, strict, _, _ := upgradeMarkFixture(t)
+			if test.held {
+				policy, statePath, err := upgradeInstallTrust(strict)
+				if err != nil {
+					t.Fatal(err)
+				}
+				unlock, err := policy.LockInstall(statePath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() {
+					if err := unlock(); err != nil {
+						t.Error(err)
+					}
+				}()
+			}
+			prepared := false
+			prepare := func() error {
+				prepared = true
+				if name == "prepare" {
+					return refused
+				}
+				return nil
+			}
+			upgrade := func() (err error) {
+				unlockInstall := noUnlock
+				defer func() {
+					if unlockErr := unlockInstall(); unlockErr != nil {
+						err = errors.Join(err, unlockErr)
+					}
+				}()
+				unlockInstall, err = lockRecordAndFence(t.Context(), refusingFenceHost{test.fence}, strict, test.record, prepare)
+				return err
+			}
+			defer func() {
+				if panicked := recover(); panicked != nil {
+					t.Fatalf("deferred unlock panicked: %v", panicked)
+				}
+			}()
+			err := upgrade()
+			if test.held && (err == nil || !strings.Contains(err.Error(), "another Hikyo process is installing a release")) {
+				t.Fatalf("error = %v", err)
+			}
+			if !test.held && !errors.Is(err, refused) {
+				t.Fatalf("error = %v", err)
+			}
+			if prepared != test.wantPrepare {
+				t.Fatalf("prepare ran = %v, want %v", prepared, test.wantPrepare)
+			}
+		})
+	}
+}
