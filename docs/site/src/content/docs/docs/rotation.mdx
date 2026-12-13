@@ -185,14 +185,19 @@ Pausing or deleting a rotation, or an incident halting it, stops future rotation
 but the credential it last delivered keeps its expiry. `show` and `list` report it
 as `credential_expires_at` (the `CREDENTIAL EXPIRES` column in the CLI), and
 `pause` and `delete` name it in their response and on stderr, so stopping a
-rotation never silently schedules an outage. The expiry can still move once: a run
-that has already checked the rotation and is about to extend the credential still
-extends it, by 24 hours, and no further extension follows while the rotation stays
-paused, deleted or halted. The expiry named by `pause` or `delete` is then the one
-from before that extension. Once the server records the extension, `show` reports
-the new expiry for a paused rotation, and `list --include-disabled` reports it for
-a deleted one; an extension the provider made but the server has not recorded does
-not change the expiry they report. A credential that was already in the keys before the first rotation
+rotation never silently schedules an outage. The expiry can still move once. The server checks the
+rotation again right before the extend call, but a pause, delete or halt that lands
+while the call is under way does not stop it: the credential then stays valid 24
+hours longer, and no further extension follows while the rotation stays paused,
+deleted or halted. While an extension is unsettled, `show`, `list` and the `pause`
+and `delete` responses also carry `credential_expires_possibly_until`, the expiry
+that extension may set, and the `CREDENTIAL EXPIRES` column and stderr say
+"possibly until". The `rotation.configured`
+audit events for a pause, delete or incident halt carry the same field. Treat that
+later time as the real deadline for a credential you are trying to get rid of. It
+disappears once the server records a successful extension, which then moves
+`credential_expires_at`. An extension with an unknown outcome keeps the field.
+A credential that was already in the keys before the first rotation
 ran is the operator's own and is never revoked by a rotation.
 
 ## Create and manage

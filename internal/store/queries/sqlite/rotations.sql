@@ -187,6 +187,11 @@ SELECT id,candidate_valid_until FROM rotation_runs WHERE candidate_handle=sqlc.a
 -- name: RotationRunExtendUncertain :one
 SELECT COUNT(*) FROM rotation_effects WHERE run_id=sqlc.arg(run_id) AND org_id=sqlc.arg(chain_org) AND project_id=sqlc.arg(chain_project) AND environment_id=sqlc.arg(chain_env) AND kind='extend' AND (outcome IS NULL OR outcome='unknown');
 
+-- The extends of the delivered runs of a page, oldest first: the store reads from them whether one may
+-- still move a run's VALID UNTIL. One query for the whole page, never one per rotation.
+-- name: RotationExtendOutcomes :many
+SELECT run_id,outcome FROM rotation_effects WHERE org_id=sqlc.arg(chain_org) AND project_id=sqlc.arg(chain_project) AND environment_id=sqlc.arg(chain_env) AND kind='extend' AND run_id IN (sqlc.slice('run_ids')) ORDER BY created_at,id;
+
 -- Clears the restore hold of one rotation. The generation is not bumped: a run in
 -- flight asserts the generation it started under, and a release must not
 -- invalidate it. Zero rows means the rotation is gone or was not held.

@@ -29,14 +29,19 @@ func (c *countingRotationQueries) list(_ context.Context, _ domain.Scope, q Rota
 	return rows, nil
 }
 
-func (c *countingRotationQueries) credentialExpiry(context.Context, domain.Scope, string) (string, error) {
+func (c *countingRotationQueries) credentialExpiry(context.Context, domain.Scope, string) (deliveredExpiry, error) {
 	c.calls["credentialExpiry"]++
-	return "", nil
+	return deliveredExpiry{}, nil
 }
 
-func (c *countingRotationQueries) credentialExpiries(context.Context, domain.Scope, []string) (map[string]string, error) {
+func (c *countingRotationQueries) credentialExpiries(context.Context, domain.Scope, []string) (map[string]deliveredExpiry, error) {
 	c.calls["credentialExpiries"]++
-	return map[string]string{}, nil
+	return map[string]deliveredExpiry{"key_000": {stamp: "2030-01-01T00:00:00Z", runID: "run_x"}}, nil
+}
+
+func (c *countingRotationQueries) extendOutcomes(context.Context, domain.Scope, []string) ([]extendOutcome, error) {
+	c.calls["extendOutcomes"]++
+	return nil, nil
 }
 
 func (c *countingRotationQueries) lastRuns(_ context.Context, _ domain.Scope, ids []string) (map[string]RotationLastRun, error) {
@@ -77,6 +82,9 @@ func TestRotationSummaryCostsTwoReadsPerPageAndGetListPayNothing(t *testing.T) {
 
 		if err := r.summarize(ctx, chain, page); err != nil {
 			t.Fatal(err)
+		}
+		if counting.calls["extendOutcomes"] != 1 {
+			t.Fatalf("a page of %d rotations cost %d extend reads, want one: %v", n, counting.calls["extendOutcomes"], counting.calls)
 		}
 		if counting.calls["lastRuns"] != 1 || counting.calls["owedDropCounts"] != 1 {
 			t.Fatalf("a page of %d rotations cost %d last-run and %d owed-count reads, want one each: %v", n, counting.calls["lastRuns"], counting.calls["owedDropCounts"], counting.calls)
