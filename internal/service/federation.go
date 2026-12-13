@@ -1018,15 +1018,15 @@ func checkBindingAgainstIssuer(issuer authz.FederationIssuer, audience, claimsJS
 	}
 	for _, refused := range issuer.RefusedAudiences {
 		if audience == refused {
-			return fmt.Errorf("%w (%q)", ErrBindingAudience, refused)
+			return bindingDetail(ErrBindingAudience, fmt.Sprintf("audience %q is refused for this issuer", refused))
 		}
 	}
 	pinned, err := oidcfed.ParseRequiredClaims(claimsJSON)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrBindingClaims, err)
+		return bindingDetail(ErrBindingClaims, err.Error())
 	}
 	if len(pinned) == 0 {
-		return ErrBindingClaims
+		return bindingDetail(ErrBindingClaims, "at least one pinned claim is required")
 	}
 	// EVERY CI binding must pin `event_name`, and it is named first because it
 	// has its own refusal: without it a `pull_request_target` token carries the
@@ -1062,18 +1062,18 @@ func checkBindingAgainstIssuer(issuer authz.FederationIssuer, audience, claimsJS
 // compared, logged and rendered back.
 func encodeClaimPins(pins []ClaimPin) (string, error) {
 	if len(pins) == 0 {
-		return "", ErrBindingClaims
+		return "", bindingDetail(ErrBindingClaims, "at least one pinned claim is required")
 	}
 	out := map[string]jsontext.Value{}
 	for _, pin := range pins {
 		if pin.Claim == "" {
-			return "", ErrBindingClaims
+			return "", bindingDetail(ErrBindingClaims, "a pin must name a claim")
 		}
 		if _, dup := out[pin.Claim]; dup {
 			// Two pins for one claim is two different requirements for one
 			// value, and a precedence rule on a security predicate is exactly
 			// the quiet ambiguity fail-loud exists to prevent.
-			return "", fmt.Errorf("%w: %q is pinned twice", ErrBindingClaims, pin.Claim)
+			return "", bindingDetail(ErrBindingClaims, fmt.Sprintf("%q is pinned twice", pin.Claim))
 		}
 		set := 0
 		var raw jsontext.Value
@@ -1096,7 +1096,7 @@ func encodeClaimPins(pins []ClaimPin) (string, error) {
 		if set != 1 {
 			// Exactly one, never a precedence rule. A pin naming both a string
 			// and a number names two different claim values.
-			return "", fmt.Errorf("%w: %q names %d values", ErrBindingClaims, pin.Claim, set)
+			return "", bindingDetail(ErrBindingClaims, fmt.Sprintf("%q must name exactly one value, not %d", pin.Claim, set))
 		}
 		out[pin.Claim] = raw
 	}

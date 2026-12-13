@@ -174,7 +174,7 @@ func compileRule(r Rule) (compiledRule, error) {
 			out.schema = sch
 		}
 	default:
-		return out, declErr("unknown rule type %q; allowed: string, integer, boolean, enum, url, json", r.Type)
+		return out, declErr("type %q is not one of the six primitives (string, integer, boolean, enum, url, json)", r.Type)
 	}
 	return out, nil
 }

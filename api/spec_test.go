@@ -504,3 +504,16 @@ func validateRequest(r *http.Request) (*api.ValidatedRequest, error) {
 	}
 	return match.Validate()
 }
+
+func TestEnumViolationReportsTheAllowedValues(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, api.PathPrefix+"/orgs/org_0198a0a0-0000-7000-8000-000000000001/projects/prj_0198a0a0-0000-7000-8000-000000000001/dynamic-providers",
+		strings.NewReader(`{"kind":"mysql","origin":"h:1/d","grant_role":"r","credential":"x"}`))
+	req.Header.Set("Content-Type", "application/json")
+	var verr *api.ValidationError
+	if _, err := validateRequest(req); !errors.As(err, &verr) {
+		t.Fatal("unknown provider kind accepted")
+	}
+	if verr.Member != "kind" || len(verr.Allowed) != 1 || verr.Allowed[0] != "postgres" {
+		t.Fatalf("member %q allowed %v, want kind [postgres]", verr.Member, verr.Allowed)
+	}
+}

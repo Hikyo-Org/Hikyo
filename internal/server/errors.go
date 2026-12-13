@@ -113,10 +113,11 @@ func wirePolicyForCode(code apigen.ErrorCode) WireError {
 // detail ONLY ever arrives from an explicit SafeDetail-carrying error (see
 // writeHandlerError). A plain conflict — one that wraps domain.ErrConflict with
 // no SafeDetail — carries no detail and stays byte-identical to every other
-// conflict. Two conflicts opt in, both post-authorization so naming them
-// discloses nothing: the protected-destination refusal, whose detail is the
-// caller's OWN destination id, and the delivery-target ordering refusal, whose
-// detail names the ordering rule the caller's own report broke.
+// conflict. Conflicts opt in only post-authorization, where naming the
+// refusal discloses nothing: the protected-destination refusal (the caller's OWN
+// destination id), the delivery-target ordering refusal (the rule the caller's
+// own report broke), approval-required and stale-preview refusals, federation
+// binding pins, and the root-rotation preconditions.
 func errorBody(code apigen.ErrorCode, detail string) apigen.Error {
 	return wirePolicyForCode(code).bodyWithDetail(detail)
 }

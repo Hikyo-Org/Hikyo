@@ -99,7 +99,7 @@ func (s *Definitions) Apply(ctx context.Context, actor Actor, scope domain.Scope
 		}
 
 		if bundle.Additive() && opts.AllowDelete {
-			return fmt.Errorf("%w: additive bundle derives no deletion; --allow-delete is meaningless", domain.ErrInvalid)
+			return invalidDetail("additive bundle derives no deletion; --allow-delete is meaningless")
 		}
 		res, err := definitions.Resolve(bundle, cur)
 		if err != nil {
@@ -164,7 +164,7 @@ func (s *Definitions) Apply(ctx context.Context, actor Actor, scope domain.Scope
 			return err
 		}
 		if !applied {
-			return fmt.Errorf("%w: plan %s is already applied", domain.ErrConflict, planID)
+			return conflictDetail("plan %s is already applied", planID)
 		}
 
 		ev, err := domainEvent(ctx, audit.EventDefinitionsApplied, caller.Principal,
@@ -1236,7 +1236,7 @@ func resolvePresenceRule(p definitions.Presence, envIDByName map[string]string) 
 	for _, name := range p.Environments {
 		id, ok := envIDByName[name]
 		if !ok {
-			return schema.Presence{}, fmt.Errorf("%w: presence references unknown environment %q", domain.ErrInvalid, name)
+			return schema.Presence{}, invalidDetail("presence references unknown environment %q", name)
 		}
 		out.Environments = append(out.Environments, id)
 	}
