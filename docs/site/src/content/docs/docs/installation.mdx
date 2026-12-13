@@ -79,9 +79,12 @@ For native installation, Compose and Helm runtime inputs, continue with
 Each stable release publishes `install.sh` (about 11 KB, with its
 `install.sh.sigstore.json` bundle) as a release asset. It needs `curl`, `jq` and
 `cosign` on a Linux or macOS host (x86_64 or arm64), fetches the pinned trust
-root and the platform verifier (about 30 MB), verifies the release bundle and
-installs `hikyo` into `/usr/local/bin`, or into `HIKYO_INSTALL_DIR`. It refuses
-to install when verification fails.
+root, then downloads and verifies the complete release: every archive, package,
+verifier and SBOM with its signature bundle. That is about 900 MB for 1.1.0, and
+the script prints no progress while it runs (tracked in
+[#1810](https://github.com/Hikyo-Org/Hikyo/issues/1810)). It installs `hikyo`
+into `/usr/local/bin`, or into `HIKYO_INSTALL_DIR`, and refuses to install when
+verification fails.
 
 ```sh
 curl --fail --location --proto '=https' --tlsv1.2 \
@@ -91,7 +94,8 @@ less install.sh
 HIKYO_INSTALL_DIR="$HOME/.local/bin" sh install.sh
 ```
 
-Read the script before you run it. Without a pinned post-quantum root the script
+Read the script before you run it, and optionally verify it first with the
+Cosign command in the next section (`install.sh` is a signed release asset). Without a pinned post-quantum root the script
 verifies the release on classical signatures only and prints a `compat` warning.
 Set `HIKYO_RELEASE_TRUST=strict` and `HIKYO_RELEASE_APPROVED_SHA256` to the
 release manifest digest obtained from a second channel to require that digest.
@@ -261,8 +265,8 @@ use an earlier release that includes the pair, or build from source. A missing
 DMG is not a reason to disable Gatekeeper or remove quarantine.
 
 Homebrew installs the executable from the same DMG. Only the stable cask is
-published; there is no nightly cask. The stable `hikyo` cask is published as `Casks/hikyo.rb` on the tap's `main`
-branch. Each release updates it through a separate protected tap PR. Install it
+published; no nightly cask is published yet. The stable `hikyo` cask is published
+as `Casks/hikyo.rb` on the tap's `main` branch. Each release updates it through a separate protected tap PR. Install it
 with:
 
 ```sh

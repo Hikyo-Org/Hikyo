@@ -36,9 +36,10 @@ read-only container filesystem and without a Docker socket.
 
 Provision separate persistent data and upgrade directories, owned by UID/GID
 65532 with mode 0700. The upgrade filesystem must support private modes, durable
-file operations and execution of verified intermediate binaries. Generate the root key once (`openssl rand -hex 32` prints 64 hexadecimal
-characters), store it in a file readable only by UID 65532, and retain that file through
-every image change. Never regenerate it during restart.
+file operations and execution of verified intermediate binaries. Generate the
+root key once (`openssl rand -hex 32` prints 64 hexadecimal characters), store it
+in a file readable only by UID 65532, and retain that file through every image
+change. Never regenerate it during restart.
 
 Create a protected environment file naming existing paths and nonsecret
 deployment inputs:

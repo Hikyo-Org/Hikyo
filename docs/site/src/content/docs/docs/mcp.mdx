@@ -61,8 +61,10 @@ HIKYO_MCP_WRITE_ENABLED=true
 | `hikyo_stage_change` | `value.stage` | `edit` on the environment | Stages one `set` or `unset` as the caller's own pending draft. Returns the version id and any secret-scanner findings. |
 | `hikyo_validate_change` | `value.validate` | `edit` on the environment | Reports what publish would refuse for a proposed `set` or `unset`, plus scanner findings. Stages nothing. |
 
-These variables set the flags for an instance that has not adopted managed
-configuration. After adoption the environment variables are ignored: the flags
+These variables set the flags only for an instance that has not adopted managed
+configuration. Creating the first administrator provisions managed configuration,
+so on a new instance they count only if set before that step; changing them later
+has no effect. After adoption the environment variables are ignored: the flags
 live in [managed configuration](/docs/managed-configuration/) as owner settings
 `HIKYO_MCP_ENABLED` and `HIKYO_MCP_WRITE_ENABLED`, changed by publishing the
 protected project and applying it with a browser-authorized reauthentication.

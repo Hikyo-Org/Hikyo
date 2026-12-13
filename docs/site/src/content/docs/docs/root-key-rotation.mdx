@@ -1,6 +1,6 @@
 ---
 title: Rotate the root key
-description: Replace the root key in three crash-safe phases, choose the new root source before and after managed adoption, and keep old backups restorable.
+description: Replace the root key in three crash-safe phases, state which deployments can supply the new root source, and keep old backups restorable.
 editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs/docs/root-key-rotation.mdx
 ---
 
@@ -23,16 +23,29 @@ Master rotation is refused while a root rotation is in flight.
 
 ## Where the new root comes from
 
-Before the instance has adopted its own configuration, the server reads the
-new root from `HIKYO_NEW_ROOT_KEY_FILE`: a file holding 64 hexadecimal
-characters, not readable by group or other. Set it in the server's environment
-and restart before `--prepare`.
+<Callout type="warn" title="No supported path on single-host installs yet">
+  Creating the first administrator provisions managed configuration, so every new
+  instance counts as adopted. Once adopted, the environment variable
+  `HIKYO_NEW_ROOT_KEY_FILE` is ignored, and `--prepare` fails unless the new root
+  is an enrolled, mounted root source. A single-host, Compose or systemd install
+  has no supported way to enroll one yet; this is tracked in
+  [#1779](https://github.com/Hikyo-Org/Hikyo/issues/1779). Do not plan a root
+  rotation on such an instance until that issue is resolved.
+</Callout>
 
-After adoption, [managed configuration](/docs/managed-configuration/#candidate-root-source)
-owns that setting and the environment variable is ignored. The new root must be
-an enrolled, mounted root source, selected with `HIKYO_NEW_ROOT_SOURCE` in the
-node override and applied through the browser-authorized apply. Install the
-enrollment first, then select the alias, then run `--prepare`.
+What works today applies to deployments that use
+[managed configuration](/docs/managed-configuration/#candidate-root-source) with a
+deployment enrollment:
+
+1. Enroll the candidate root source in the enrollment's `rollout.rootSources` and
+   mount it at `/run/hikyo/rollout/sources/root/<alias>/root-key`.
+2. Select the alias with `HIKYO_NEW_ROOT_SOURCE` in the node override and apply it
+   through the browser-authorized apply.
+3. Run the three phases above.
+
+`HIKYO_NEW_ROOT_KEY_FILE` is accepted only at initial import, and only when it
+names that enrolled projection. On a fresh instance without an enrollment, setting
+it makes the server refuse to start: leave it unset.
 
 ## Backups and the old root
 
@@ -45,5 +58,7 @@ restore those archives. See [backup and restore](/docs/backup-and-restore/) and 
 Take a fresh backup and drill it after finalizing.
 
 A host that upgrades with `sudo hikyo upgrade` keeps its operator vault wrapped
-under the root key, which this rotation does not re-encrypt: see
-[upgrades](/docs/upgrades/#one-command-nightly-upgrade).
+under the root key, which this rotation does not re-encrypt: keep the retired
+root key, as described in [upgrades](/docs/upgrades/#one-command-nightly-upgrade).
+A container vault is different: `--prepare` re-encrypts it, as described in
+[container upgrades](/docs/container-upgrades/).

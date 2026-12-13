@@ -11,8 +11,9 @@ Create the root-key and database Secrets before installing. The root key is a
 
   openssl rand -hex 32 > root-key
   kubectl create secret generic hikyo-root-key --from-file=root-key=./root-key
-  # Put the PostgreSQL DSN (postgres://...?...sslmode=verify-full) in ./database-url
-  # with an editor: a --from-literal value would appear in the process list.
+  # Write the PostgreSQL DSN (postgres://...?...sslmode=verify-full) to ./database-url
+  # with no trailing newline; the shell builtins keep it out of the process list.
+  umask 077; IFS= read -rs dsn; printf '%s' "$dsn" > database-url
   kubectl create secret generic hikyo-database --from-file=HIKYO_DB=./database-url
 
 Then name both Secrets, the canonical external origin, the two upgrade volume
@@ -23,11 +24,12 @@ either a TLS Secret or the reverse proxy's exact trusted CIDRs:
     --set database.existingSecret=hikyo-database \
     --set rootKey.existingSecret=hikyo-root-key \
     --set externalOrigin=https://hikyo.example.com \
-    --set upgrade.existingClaim=YOUR_PUBLIC_BUNDLE_PVC \
-    --set upgrade.stateExistingClaim=YOUR_CUSTODY_PVC \
+    --set upgrade.existingClaim=hikyo-upgrade-public \
+    --set upgrade.stateExistingClaim=hikyo-upgrade-custody \
     --set tls.existingSecret=YOUR_TLS_SECRET
 
-With upgrade.unattended.enabled=true, leave upgrade.existingClaim empty.
+With upgrade.unattended.enabled=true, leave upgrade.existingClaim empty and also
+set upgrade.unattended.scratchDatabaseExistingSecret.
 
 The chart ships no Ingress. Whatever terminates TLS in front of the Service
 must forward the app's response headers unchanged: with an https
@@ -38,7 +40,8 @@ headers with different lifetimes; configure it to pass through, or to strip
 Hikyo's and own the value entirely.
 
 Required production values: database.existingSecret, rootKey.existingSecret,
-externalOrigin, image.digest, and one of tls.existingSecret or
+externalOrigin, image.digest, upgrade.existingClaim, upgrade.stateExistingClaim,
+and one of tls.existingSecret or
 network.trustedProxyCIDRs. The read-only root filesystem makes PostgreSQL the
 supported chart datastore. For a private PostgreSQL CA, also set
 database.tls.existingSecret and put its key name in database.tls.key.

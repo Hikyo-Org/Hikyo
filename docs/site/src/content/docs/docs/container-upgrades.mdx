@@ -69,8 +69,9 @@ it out with `docker compose ... cp server:/var/lib/hikyo/admin-authority <path>`
 then establish the password from a machine that reaches your HTTPS origin with
 `hikyo context create admin --instance https://hikyo.example.com --tls-mode system-ca`
 and `hikyo account establish-credential --instance https://hikyo.example.com --as admin`.
-Ignore the `login --local` hint that `admin create` prints: `--local` needs the
-server's same-user socket and does not apply in a container.
+Then log in with `hikyo login https://hikyo.example.com --local --as admin`.
+That works until you enroll a second factor; afterwards use browser or `--device`
+login. Delete `admin-authority` from the data directory once you have copied it out.
 
 `hikyo admin`, `backup` and `restore` read back the release and operator pin the
 server admitted and pass the same signed-release and custody gate. They never

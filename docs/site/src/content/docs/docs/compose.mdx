@@ -70,8 +70,9 @@ labels:
 `format: raw` preserves `$`, quotes, backslashes, and surrounding whitespace;
 it requires Docker Compose 2.30.0 or newer. Write the literal
 `runtime_dir` from the project file in the path, as above: Hikyo sets no
-`HIKYO_RUNTIME_DIR` variable, so a path built from it does not resolve. `${HIKYO_GEN_API:?message}` makes an absent generation a startup error. The stamp label moves Compose's
-service hash, while the same generation in the absolute path keeps values and
+`HIKYO_RUNTIME_DIR` variable, so a path built from it does not resolve.
+`${HIKYO_GEN_API:?message}` makes an absent generation a startup error. The stamp
+label moves Compose's service hash, while the same generation in the absolute path keeps values and
 stamp inseparable.
 
 Embedded newlines cannot be represented safely and are refused by key name
