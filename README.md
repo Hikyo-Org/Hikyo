@@ -62,7 +62,7 @@
 > To install a published release instead, follow the
 > [installation guide](https://hikyo.app/docs/installation/).
 
-Build and run a local evaluation server. Requires Go 1.27.4+, Node.js 26.12.1
+Build and run a local evaluation server. Requires Go 1.27.5+, Node.js 26.12.1
 ([`.nvmrc`](./.nvmrc)), Corepack 0.35.0 and pnpm 12.21.0.
 
 ```bash
