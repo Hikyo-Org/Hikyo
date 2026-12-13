@@ -3,32 +3,33 @@ id: US-DEV-05
 title: "Run my app locally with `hikyo run` after a browser login"
 persona: "app developer"
 priority: P0
-status: draft
+status: active
 surfaces: [cli, web]
 criteria:
   - id: AC1
     text: "After login, a `.hikyo.json` and one `dev session`, `hikyo run -- cmd` in that directory injects config and the secrets the developer may read, with no plaintext written to disk."
-    check: todo
+    check: auto
   - id: AC2
     text: "`run` without a developer credential refuses and names `hikyo dev session` (and the `--use-human-session` exception) as the next step."
     check: known-gap
     issue: 1781
   - id: AC3
     text: "When no target resolves, the refusal mentions `.hikyo.json` as an option."
-    check: todo
+    check: auto
   - id: AC4
-    text: "If secret values are withheld, `run` says which keys were withheld and why, instead of starting the app with them missing."
-    check: todo
+    text: "If a secret value is withheld because the developer holds a personal value for it, `run` says which keys were withheld and why, instead of starting the app with them missing."
+    check: auto
   - id: AC5
     text: "A second repo bound to another project uses its own `.hikyo.json` without flags."
-    check: todo
+    check: auto
   - id: AC6
-    text: "An expired developer session gives a message naming the command to renew."
+    text: "A developer session that has expired, or that the server ended after a change to the developer's access, gives a message naming the command to renew."
     check: known-gap
     issue: 1780
   - id: AC7
     text: "A user who signs in only through an identity provider is told to add a passkey or authenticator under Settings > Security before minting."
-    check: todo
+    check: manual
+    reason: "needs an external identity provider (OIDC) and an IdP-only account, which the story instance does not have"
 ---
 As a developer, I want to `hikyo login`, bind my repo directory to a project and environment once, and then `hikyo run -- npm start` so that secrets are injected without ever touching disk.
 

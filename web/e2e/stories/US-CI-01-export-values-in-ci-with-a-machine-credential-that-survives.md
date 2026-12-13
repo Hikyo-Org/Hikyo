@@ -3,30 +3,32 @@ id: US-CI-01
 title: "Export values in CI with a machine credential that survives cert renewals"
 persona: "CI pipeline"
 priority: P0
-status: draft
+status: active
 surfaces: [cli]
 criteria:
   - id: AC1
     text: "With `system-ca` trust, a routine certificate renewal does not break the job."
-    check: todo
+    check: manual
+    reason: "needs a TLS listener: the story instance serves plain http on loopback, and system-ca trust is the operating system store a test cannot change; the pq-ca re-key was proven by hand (see Hands-on result) and the chain-verification path by `TestTLSConfigSystemCAKeepsChainVerification`"
   - id: AC2
     text: "With SPKI pinning, a re-key fails closed with a message naming how to re-establish trust; it never auto-accepts."
-    check: todo
+    check: manual
+    reason: "needs a TLS listener the story instance lacks (plain http on loopback), so a certificate cannot be re-keyed under a running CLI; proven by hand (see Hands-on result)"
   - id: AC3
     text: "The CLI says the machine credential was rejected (invalid, expired or revoked) and how to mint a new one."
     check: known-gap
     issue: 1780
   - id: AC4
     text: "There is no flag that silently skips TLS verification; insecure mode needs an explicit, loud opt-in."
-    check: todo
+    check: auto
   - id: AC5
     text: "Secret values are not echoed in CI logs by the CLI."
-    check: todo
+    check: auto
   - id: AC6
     text: "Exporting secrets with a credential lacking machine-reveal names the missing setting instead of writing empty values."
-    check: todo
+    check: auto
   - id: AC7
-    text: "Trust can be provisioned without a TTY."
+    text: "On a fresh runner, `HIKYO_TRUST_BUNDLE` provisions trust for data commands without a TTY, as the trust-store error says."
     check: known-gap
     issue: 1822
   - id: AC8
@@ -35,7 +37,8 @@ criteria:
     issue: 1781
   - id: AC9
     text: "A renewed certificate is picked up without manual steps."
-    check: todo
+    check: manual
+    reason: "needs a TLS listener to renew a certificate under a running server; the story instance serves plain http on loopback"
 ---
 As a CI pipeline, I want to authenticate non-interactively, trust the server's TLS through renewals, and export values for my target environment so that deploys do not break when the proxy re-keys.
 
