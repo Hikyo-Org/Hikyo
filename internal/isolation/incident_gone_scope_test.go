@@ -55,6 +55,7 @@ func TestIncidentLeaseAndTargetOwnersSettleAPlacementDeletedAfterThePreflight(t 
 	}{
 		{"project-gone", "org_a", incResponder, objects + dropProject, service.OwnerConfirmed, nil, map[string]int64{domain.OwnerAdapterTargetPause: 1}},
 		{"project-elsewhere", "org_a", incResponder, moved + dropProject, service.OwnerUnconfirmed, domain.ErrNotFound, map[string]int64{domain.OwnerAdapterTargetPause: 1}},
+		{"env-gone", "org_a", incResponder, objects + `DELETE FROM environments WHERE id='env_it_gone';`, service.OwnerConfirmed, nil, nil},
 		{"org-gone", "org_it_del", incInstance, objects + dropOrg, service.OwnerConfirmed, nil, map[string]int64{domain.OwnerAdapterTargetPause: 1}},
 		{"org-elsewhere", "org_it_del", incInstance, moved + dropOrg, service.OwnerUnconfirmed, domain.ErrNotFound, map[string]int64{domain.OwnerAdapterTargetPause: 1}},
 		{"org-caller", "org_it_del", incResponder, objects + dropOrg, service.OwnerBlocked, nil, nil},
@@ -63,6 +64,10 @@ func TestIncidentLeaseAndTargetOwnersSettleAPlacementDeletedAfterThePreflight(t 
 			{domain.OwnerLeaseRevoke, domain.ObjectKindLease, "lse_it_gone", "/prj_it_gone/env_it_gone"},
 			{domain.OwnerAdapterTargetPause, domain.ObjectKindAdapterTarget, "tgt_it_gone", "/prj_it_gone"},
 		} {
+			// A target has no environment.
+			if tc.name == "env-gone" && o.owner != domain.OwnerLeaseRevoke {
+				continue
+			}
 			t.Run(tc.name+"/"+o.owner, func(t *testing.T) {
 				forEngines(t, func(t *testing.T, db *store.DB) {
 					w := newIncidentWorld(t, db)
@@ -124,7 +129,7 @@ func TestIncidentLeaseAndTargetOwnersSettleAPlacementDeletedAfterThePreflight(t 
 					}
 					denials := grantDenials(t, db)
 					res, err := w.callOwnerErr(t, tc.caller, inc, o.owner, o.kind, o.id, tc.org+o.scope)
-					if n := queryInt(t, db, `SELECT COUNT(*) FROM projects WHERE id='prj_it_gone'`); n != 0 {
+					if n := queryInt(t, db, `SELECT COUNT(*) FROM environments WHERE id='env_it_gone'`); n != 0 {
 						t.Fatalf("the placement was not deleted during the owner (%v, %v)", res, err)
 					}
 					if res != tc.want || !errors.Is(err, tc.err) {

@@ -17,6 +17,11 @@ import (
 // object again. A service that answers not found is read again, since the
 // object may already be gone, which is the target state.
 
+// errPlacementGone is an owner service's re-read at a scope that no longer
+// resolves: nothing was authorized, so it says nothing about the object. The
+// owner settles it under its own authority (goneFromInstance).
+var errPlacementGone = fmt.Errorf("%w: the placement no longer resolves", domain.ErrNotFound)
+
 // tenantPreflight is what tenantScope found at the item's placement.
 type tenantPreflight int
 
@@ -376,6 +381,9 @@ func (o *incidentOwners) leaseRevoke(ctx context.Context, actor Actor, item auth
 	return revokeLeaseFlow(
 		func() (string, bool, error) {
 			state, absent, err := o.svc.Dynamic.LeaseStateIfAuthorized(ctx, actor, scope, item.ObjectID)
+			if errors.Is(err, errPlacementGone) {
+				absent, err = true, nil
+			}
 			if err == nil && absent {
 				err = o.goneFromInstance(ctx, actor, scope.Org, exists)
 			}
@@ -452,6 +460,9 @@ func (o *incidentOwners) targetPause(ctx context.Context, actor Actor, item auth
 		},
 		func() (bool, error) {
 			absent, err := o.svc.Adapters.TargetAbsentIfAuthorized(ctx, actor, scope, item.ObjectID)
+			if errors.Is(err, errPlacementGone) {
+				absent, err = true, nil
+			}
 			if err == nil && absent {
 				err = o.goneFromInstance(ctx, actor, scope.Org, exists)
 			}

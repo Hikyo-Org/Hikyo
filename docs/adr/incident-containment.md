@@ -445,12 +445,12 @@ after the release, with nothing on the rotation to show the incident.
   the incident's own checks record no denial then, but an owner service's own revoke or pause
   that reaches the deleted org still records its own refusal. The lease and adapter-target
   re-reads apply the same order to a project or environment deleted mid-flight (#1682): a
-  placement that no longer resolves reads as absent, with nothing authorized at it, and the
-  incident's existence check settles the item.
+  placement that no longer resolves is reported as gone, never as absent, with nothing
+  authorized at it, and the incident's existence check settles the item.
 - **Incident of a deleted org** (#1714). An org-owned incident outlives its org. Once the org
   no longer resolves, `incidentByID` authorizes the instance incident operation instead of the
-  org one: a caller holding instance-scope `credential-reset` opens it and works it like any
-  other incident, and everyone else gets not found, as for an unknown id. An account
+  org one: a caller holding instance-scope `credential-reset` reads, resumes and closes it
+  like any other incident (no new incident opens at a deleted org), and everyone else gets not found, as for an unknown id. An account
   containment item of such an incident finds no member of the org, so it stays open and the
   operator closes the incident with residuals.
 - Scope matrix. Account scope lists the account's rotations. Org scope inherits through the

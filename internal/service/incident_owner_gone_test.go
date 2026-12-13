@@ -59,28 +59,10 @@ func TestIncidentSettleGoneAtADeletedOrgTakesTheInstanceOperation(t *testing.T) 
 			}
 			const ts = `'2026-08-17T00:00:00Z'`
 			exec(`INSERT INTO orgs (id,name,active,metadata,created_at) VALUES ('org_live','Live',TRUE,'{}',` + ts + `)`)
-			exec(`INSERT INTO orgs (id,name,active,metadata,created_at) VALUES ('org_other','Other',TRUE,'{}',` + ts + `)`)
 			exec(`INSERT INTO principals (id,kind,created_at) VALUES ('usr_gone_inst','human',` + ts + `)`)
 			exec(`INSERT INTO principals (id,kind,created_at) VALUES ('usr_gone_org','human',` + ts + `)`)
 			exec(`INSERT INTO grants (id,principal_id,capability,org_id,created_at) VALUES ('gr_gone_inst','usr_gone_inst','credential-reset',NULL,` + ts + `)`)
 			exec(`INSERT INTO grants (id,principal_id,capability,org_id,created_at) VALUES ('gr_gone_org','usr_gone_org','credential-reset','org_live',` + ts + `)`)
-			// The rotation owner's org operation refuses like the tenant owners' does:
-			// blocked (ErrUnauthorized), not the masked not found. No owner reaches this
-			// today (incidentByID takes the same capability first), so it is driven here.
-			if err := tx.Write(ctx, db, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
-				caller, err := LocalPrincipal("usr_gone_org").resolve(ctx, az, time.Now())
-				if err != nil {
-					return err
-				}
-				az.SetClock(time.Now())
-				_, err = ownerRun{r: r, az: az, caller: caller, scope: domain.Scope{Org: "org_other"}}.rotationAbsent(ctx, "rot_none")
-				if !errors.Is(err, domain.ErrUnauthorized) {
-					t.Errorf("rotationAbsent refused at a live org = %v, want ErrUnauthorized", err)
-				}
-				return nil
-			}); err != nil {
-				t.Fatal(err)
-			}
 			o := &incidentOwners{s: &Incidents{DB: db}}
 			for _, tc := range []struct {
 				name      string
@@ -113,6 +95,49 @@ func TestIncidentSettleGoneAtADeletedOrgTakesTheInstanceOperation(t *testing.T) 
 						}
 					}
 				})
+			}
+		})
+	}
+}
+
+// The rotation owner's org operation refuses like the tenant owners' does: blocked
+// (ErrUnauthorized), not the masked not found. No owner reaches this today
+// (incidentByID takes the same capability first), so it is driven here.
+func TestIncidentRotationAbsentIsBlockedByARefusedOrgOperation(t *testing.T) {
+	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
+		t.Run(string(engine), func(t *testing.T) {
+			db, err := openServiceFixture(t, preparationDatabase(t, engine))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			ctx := t.Context()
+			for _, q := range []string{
+				`INSERT INTO orgs (id,name,active,metadata,created_at) VALUES ('org_live','Live',TRUE,'{}','2026-08-17T00:00:00Z')`,
+				`INSERT INTO principals (id,kind,created_at) VALUES ('usr_no_grant','human','2026-08-17T00:00:00Z')`,
+			} {
+				if db.Engine() == store.EnginePostgres {
+					_, err = db.PG().Exec(ctx, q)
+				} else {
+					_, err = db.SQLiteWrite().ExecContext(ctx, q)
+				}
+				if err != nil {
+					t.Fatalf("%s: %v", q, err)
+				}
+			}
+			if err := tx.Write(ctx, db, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+				caller, err := LocalPrincipal("usr_no_grant").resolve(ctx, az, time.Now())
+				if err != nil {
+					return err
+				}
+				az.SetClock(time.Now())
+				_, err = ownerRun{r: r, az: az, caller: caller, scope: domain.Scope{Org: "org_live"}}.rotationAbsent(ctx, "rot_none")
+				if !errors.Is(err, domain.ErrUnauthorized) {
+					t.Errorf("rotationAbsent refused at a live org = %v, want ErrUnauthorized", err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
