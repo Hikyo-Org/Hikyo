@@ -397,3 +397,43 @@ func TestWriteToolErrorsCollapseExceptSafeDetail(t *testing.T) {
 		t.Fatal("service reached without admission")
 	}
 }
+
+func TestWriteToolInputSchemaDescriptions(t *testing.T) {
+	registry := NewRegistry()
+	if err := RegisterWriteTools(registry, WriteServices{Admission: fakeAdmission{}, Staging: &fakeValues{}, Validation: &fakeValues{}}); err != nil {
+		t.Fatal(err)
+	}
+	rows := registry.Rows()
+	t.Logf("registry has %d rows", len(rows))
+	for _, row := range rows {
+		schema := string(row.InputSchema)
+		for _, id := range []string{"org_id", "project_id", "environment_id"} {
+			if !strings.Contains(schema, `"`+id+`"`) {
+				t.Fatalf("%s input schema missing %s: %s", row.Name, id, schema)
+			}
+		}
+		for _, desc := range []string{"the organisation immutable id", "the project immutable id", "the environment immutable id"} {
+			if !strings.Contains(schema, desc) {
+				t.Fatalf("%s input schema missing description %q: %s", row.Name, desc, schema)
+			}
+		}
+	}
+}
+
+func TestWriteToolInputSchemaRequiredArrays(t *testing.T) {
+	registry := NewRegistry()
+	if err := RegisterWriteTools(registry, WriteServices{Admission: fakeAdmission{}, Staging: &fakeValues{}, Validation: &fakeValues{}}); err != nil {
+		t.Fatal(err)
+	}
+	rows := registry.Rows()
+	t.Logf("registry has %d rows", len(rows))
+	for _, row := range rows {
+		schema := string(row.InputSchema)
+		if strings.Contains(schema, `"required":true`) {
+			t.Fatalf("%s input schema should not have required fields true after removing required, prefix", row.Name)
+		}
+		if strings.Contains(schema, `"required":[") {
+			t.Fatalf("%s input schema should not have required array after removing required, prefix", row.Name)
+		}
+	}
+}
