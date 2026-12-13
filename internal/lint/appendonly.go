@@ -106,8 +106,8 @@ func checkAuditQueries(src source, repoRoot string) []string {
 // syncCommitRe catches any attempt to downgrade commit durability at
 // any level: the audit-model ADR's boot check verifies
 // the server setting, and this ban keeps the store from quietly overriding
-// it (CI invariant 7). It reads SQL files and Go source alike, hence the
-// literal \n and \" escapes of an interpreted Go string.
+// it (CI invariant 7). SQL files are matched as text; in Go source only string
+// literals are, each on its own and decoded, so no match leaves its literal.
 // Every form requires an assignment, so prose merely naming the setting (like
 // this comment) does not trip it. RESET is allowed: it restores the default.
 // shortcut: a setting name that is bound, concatenated or SQL-escaped (E'\x..',
@@ -116,10 +116,10 @@ var syncCommitRe = regexp.MustCompile(syncCommitPattern())
 
 func syncCommitPattern() string {
 	const (
-		space = `(?:\s|\\[nrt]|/\*(?s:.*?)\*/|--[^\n]*(?:\n|\\n))` // a comment also ends at a Go \n escape
+		space = `(?:\s|/\*(?s:.*?)\*/|--[^\n]*\n)`
 		gap   = space + `*`
 		name  = `synchronous_commit`
-		ident = `\\?"?` // an optional, possibly Go-escaped, identifier quote
+		ident = `"?` // an optional identifier quote
 		quote = `(?:(?:E|N|U&)?'|\$\w*\$)`
 		// the name as a value: in parentheses, a CAST or a typed literal
 		// The closing quote keeps a custom name such as synchronous_commit.x apart.
@@ -133,7 +133,7 @@ func syncCommitPattern() string {
 		// set_config(setting_name => 'name', ...), arguments in any order
 		`setting_name` + gap + `(?:=>|:=)` + value,
 		// UPDATE pg_settings calls set_config underneath. The span stays inside
-		// one statement and Go string, passing escapes and quoted identifiers.
+		// one statement, passing escapes and quoted identifiers.
 		`UPDATE` + space + `+(?:ONLY` + space + `+)?(?:` + ident + `pg_catalog` + ident + gap + `\.` + gap + `)?` +
 			ident + `pg_settings\b` + ident + `(?:\\.|"\w+"|[^;"\x60\\])*?` + name + `(?:\$\w*\$|[^\w.$]|$)`,
 	}, `|`) + `)`
@@ -141,7 +141,12 @@ func syncCommitPattern() string {
 
 // syncCommitFinding is the finding for a file that issues the banned statement.
 func syncCommitFinding(root, path string, body []byte) (string, bool) {
-	banned := syncCommitRe.Match(body) || filepath.Ext(path) == ".go" && goStringChangesSyncCommit(body)
+	var banned bool
+	if filepath.Ext(path) == ".go" {
+		banned = goStringChangesSyncCommit(body)
+	} else {
+		banned = syncCommitRe.Match(body)
+	}
 	if !banned {
 		return "", false
 	}
