@@ -416,10 +416,11 @@ func scopeLabel(s domain.Scope) string {
 }
 
 // adminCreateNextSteps is right for containers and systemd hosts alike: --device
-// works anywhere, --local only where the local CLI socket is reachable.
+// works anywhere, --local signs in with the password over HTTPS (containers
+// included) but only while the account has no enrolled factor.
 func adminCreateNextSteps(origin, username string) string {
 	return fmt.Sprintf("next: on the administrator's own machine, establish the credential with the authority above, then sign in\n"+
 		"in the browser at %s or run `hikyo login %s --device`, which also works from another machine.\n"+
-		"`hikyo login %s --local --as %s` needs the local CLI socket; if this server runs in a container, the container does not expose it.\n",
+		"`hikyo login %s --local --as %s` signs in with the account password over HTTPS, in containers too, until the account enrolls a factor.\n",
 		origin, origin, origin, username)
 }
