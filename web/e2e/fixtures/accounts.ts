@@ -62,8 +62,10 @@ export type EnrolledAccount = {
 export type AccountGrant = 'org' | 'org-admin' | 'instance';
 
 /** Run `work` on a page holding the suite's shared, stepped-up administrator session. */
-export async function withSharedAdmin<T>(browser: Browser, work: (page: Page) => Promise<T>): Promise<T> {
-  const admin = await browser.newContext({ storageState: STORAGE_STATE });
+export async function withSharedAdmin<T>(
+  browser: Browser, work: (page: Page) => Promise<T>, storageState = STORAGE_STATE,
+): Promise<T> {
+  const admin = await browser.newContext({ storageState });
   try {
     return await work(await admin.newPage());
   } finally {
@@ -77,25 +79,26 @@ export async function withSharedAdmin<T>(browser: Browser, work: (page: Page) =>
  * establishes its password and enrols an authenticator. `stepUp` steps its CLI
  * session up with the second code, for a flow that acts as a bearer; a flow
  * that drives the account in a browser leaves it off and spends the second
- * code on `signInAs` instead, so its proofs start at the third. `org` defaults
- * to the flow fixture's; the user stories pass their own.
+ * code on `signInAs` instead, so its proofs start at the third. `tenant` defaults
+ * to the flow fixture's organisation and session; the user stories pass their own.
  */
 export async function enrolledAccount(
   browser: Browser,
   label: string,
   grant: AccountGrant,
   stepUp = grant === 'instance',
-  org = readSeed().org,
+  tenant: { org: string; storageState: string } = { org: readSeed().org, storageState: STORAGE_STATE },
 ): Promise<EnrolledAccount> {
   const username = `${label}-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
   const password = randomBytes(24).toString('base64url');
   const invitation = await withSharedAdmin(browser, (page) =>
     grant === 'instance'
       ? browserApi(page, 'POST', '/api/v1/instance/invitations', zInvitationResult, { username, template: 'operator' })
-      : browserApi(page, 'POST', `/api/v1/orgs/${org}/invitations`, zInvitationResult, {
+      : browserApi(page, 'POST', `/api/v1/orgs/${tenant.org}/invitations`, zInvitationResult, {
           username,
           ...(grant === 'org-admin' ? { template: 'admin' } : {}),
         }),
+    tenant.storageState,
   );
   const established = await fetch(`${BASE_URL}/api/v1/auth/credential/establish`, {
     method: 'POST',

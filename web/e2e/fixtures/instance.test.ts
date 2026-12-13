@@ -44,10 +44,13 @@ describe('stories fixture child environment', () => {
   it('serves from the supplied PostgreSQL datastore with its own state directory and CLI socket', () => {
     const environment = fixtureEnvironment('stories', '/fixture/owned', 'http://localhost:28789', {
       PATH: '/fixture/toolchain/bin', HIKYO_DB: 'sqlite:hostile.db', HIKYO_STORIES_POSTGRES_DSN: dsn,
+      HOME: '/hostile/home', HIKYO_DEV_ADAPTER_FAKE_PROVIDER: 'true',
     });
-    expect(environment).toMatchObject({
+    expect(environment).toEqual({
+      PATH: '/fixture/toolchain/bin', HOME: '/fixture/owned', TMPDIR: '/fixture/owned',
+      XDG_CACHE_HOME: '/fixture/owned/cache', HIKYO_EXTERNAL_ORIGIN: 'http://localhost:28789',
+      HIKYO_DEV_ADMISSION_PER_IP_PER_MINUTE: '2000',
       HIKYO_DB: dsn, HIKYO_UPGRADE_STATE_DIR: '/fixture/owned', HIKYO_CLI_SOCKET: '/fixture/owned/cli.sock',
-      HIKYO_EXTERNAL_ORIGIN: 'http://localhost:28789', HIKYO_DEV_ADMISSION_PER_IP_PER_MINUTE: '2000',
     });
   });
 

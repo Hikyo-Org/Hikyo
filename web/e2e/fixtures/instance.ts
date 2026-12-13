@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 import { zLoginResult } from '@hikyo/zod';
 
+// api.ts imports this module back; safe because it reads BASE_URL/ADMIN only inside functions.
 import { browserApi } from './api.ts';
 import { seedTenant, totpCode } from './seed.ts';
 import { startMailSink } from './mail.ts';
@@ -707,8 +708,14 @@ export function fixtureEnvironment(
     if (dsn === undefined || dsn === '') {
       throw new Error('HIKYO_STORIES_POSTGRES_DSN is required for the stories profile');
     }
+    // Hermetic like `security`: no fake adapters and no disabled budgets, so a
+    // story sees product behaviour. The one override is the per-IP pre-auth
+    // allowance (10/min by default): the administrator and each persona sign in
+    // and enrol from this single loopback address, and with the default the
+    // second persona's TOTP enrolment answers 429 (measured on the pilot story).
     return {
-      ...fixtureEnvironment('flows', directory, base, ambient),
+      ...fixtureEnvironment('security', directory, base, ambient),
+      HIKYO_DEV_ADMISSION_PER_IP_PER_MINUTE: '2000',
       HIKYO_DB: dsn, HIKYO_UPGRADE_STATE_DIR: directory, HIKYO_CLI_SOCKET: join(directory, 'cli.sock'),
     };
   }
@@ -856,14 +863,14 @@ async function startInstanceAt(
     binary,
     ['admin', '--dev', 'create', '--username', ADMIN.username, '--display-name', ADMIN.displayName,
       '--output-file', authorityFile],
-    { cwd: dir, env: adminEnv(instance), inheritEnv: profile !== 'security' },
+    { cwd: dir, env: adminEnv(instance), inheritEnv: profile === 'flows' },
   );
   // The flows step up with the browser's virtual ES256 passkey, which a new
   // install's instance-admin step-up (DEC-24) does not accept.
   run(binary, ['admin', '--dev', 'instance-step-up', '--mode', 'compat'], {
     cwd: dir,
     env: adminEnv(instance),
-    inheritEnv: profile !== 'security',
+    inheritEnv: profile === 'flows',
   });
   await waitForManagedRuntime(instance);
 
@@ -873,8 +880,7 @@ async function startInstanceAt(
 /** adminEnv is what the `admin` verb needs to address this instance's store. */
 function adminEnv(instance: Instance): NodeJS.ProcessEnv {
   return {
-    ...(instance.profile === 'security' ? instance.environment : {}),
-    ...(instance.profile === 'stories' ? { HIKYO_UPGRADE_STATE_DIR: instance.dir } : {}),
+    ...(instance.profile === 'flows' ? {} : instance.environment),
     HIKYO_DB: instance.profile === 'stories' ? instance.environment['HIKYO_DB'] : 'sqlite:hikyo-dev.db',
     HIKYO_ROOT_KEY: readFileSync(join(instance.dir, 'hikyo-dev.rootkey'), 'utf8').trim(),
   };
@@ -1211,22 +1217,28 @@ function repointRemoteAtB(instance: Instance): void {
   }
 }
 
-/** One genuine native-auth instance for the compiled SPA security campaign.
- * It uses the same operator bootstrap and issued TOTP session as the flows,
- * without remote-directory or fake external-provider setup.
- */
-export async function startSecurityInstance(prepare?: (page: Page, seed: SecuritySeed) => Promise<void>): Promise<void> {
+/** Start an instance and prove that it serves the embedded production SPA. */
+async function startEmbeddedSpaInstance(suite: string, profile: 'security' | 'stories'): Promise<Instance> {
   if (process.env['HIKYO_E2E_BINARY'] === undefined &&
       !existsSync(join(repoRoot, 'internal', 'webui', 'dist', 'index.html'))) {
-    throw new Error('build the production SPA before running browser security');
+    throw new Error(`build the production SPA before running ${suite}`);
   }
-  const instance = await startInstanceAt(HOST, PORT, PORT_OPERATIONAL, BASE_URL, 'security');
+  const instance = await startInstanceAt(HOST, PORT, PORT_OPERATIONAL, BASE_URL, profile);
   const document = await fetch(BASE_URL, { headers: { Accept: 'text/html' } });
   const html = await document.text();
   if (!document.ok || !document.headers.get('content-type')?.includes('text/html') ||
       !/<script\b[^>]*\btype="module"[^>]*\bsrc="\/assets\//.test(html)) {
     throw new Error('the tested binary does not serve an embedded production SPA');
   }
+  return instance;
+}
+
+/** One genuine native-auth instance for the compiled SPA security campaign.
+ * It uses the same operator bootstrap and issued TOTP session as the flows,
+ * without remote-directory or fake external-provider setup.
+ */
+export async function startSecurityInstance(prepare?: (page: Page, seed: SecuritySeed) => Promise<void>): Promise<void> {
+  const instance = await startEmbeddedSpaInstance('browser security', 'security');
   await establishCredential(instance);
   mkdirSync(fileURLToPath(new URL('../.auth', import.meta.url)), { recursive: true });
   const browser = await chromium.launch();
@@ -1247,6 +1259,7 @@ export async function startSecurityInstance(prepare?: (page: Page, seed: Securit
 }
 
 /** The seeded story instance, written by global setup and read by workers. */
+export const STORIES_STORAGE_STATE = fileURLToPath(new URL('../.auth/stories-state.json', import.meta.url));
 export const STORIES_SEEDED = fileURLToPath(new URL('../.auth/stories-seed.json', import.meta.url));
 const zStorySeed = z.object({
   org: z.string(), otpauth: z.string(), lastTotpStep: z.number(),
@@ -1259,21 +1272,14 @@ export function readStorySeed(): StorySeed {
 }
 
 /** One native-auth instance on PostgreSQL for the user-story suite: the bootstrap
- * administrator holds a TOTP factor and a stepped-up browser session (STORAGE_STATE)
+ * administrator holds a TOTP factor and a stepped-up browser session (STORIES_STORAGE_STATE,
+ * separate from the flows' STORAGE_STATE so both suites can run side by side)
  * and owns one organisation, which story personas are invited into.
  */
 export async function startStoryInstance(): Promise<StorySeed> {
-  if (process.env['HIKYO_E2E_BINARY'] === undefined &&
-      !existsSync(join(repoRoot, 'internal', 'webui', 'dist', 'index.html'))) {
-    throw new Error('build the production SPA before running user stories');
-  }
-  const instance = await startInstanceAt(HOST, PORT, PORT_OPERATIONAL, BASE_URL, 'stories');
-  const document = await fetch(BASE_URL, { headers: { Accept: 'text/html' } });
-  const html = await document.text();
-  if (!document.ok || !document.headers.get('content-type')?.includes('text/html') ||
-      !/<script\b[^>]*\btype="module"[^>]*\bsrc="\/assets\//.test(html)) {
-    throw new Error('the tested binary does not serve an embedded production SPA');
-  }
+  const instance = await startEmbeddedSpaInstance('user stories', 'stories');
+  const cliSocket = instance.environment['HIKYO_CLI_SOCKET'];
+  if (cliSocket === undefined) throw new Error('the stories profile did not configure HIKYO_CLI_SOCKET');
   await establishCredential(instance);
   mkdirSync(fileURLToPath(new URL('../.auth', import.meta.url)), { recursive: true });
   const browser = await chromium.launch();
@@ -1300,10 +1306,10 @@ export async function startStoryInstance(): Promise<StorySeed> {
     const { id: org } = await browserApi(page, 'POST', '/api/v1/orgs', z.object({ id: z.string() }), { name: 'stories' });
     // Org creation grants its creator admin and ends the session; sign in again.
     await establishChallengeSession(page, draw);
-    await context.storageState({ path: STORAGE_STATE });
+    await context.storageState({ path: STORIES_STORAGE_STATE });
     const seed: StorySeed = {
       org, otpauth, lastTotpStep: lastStep, binary: instance.binary,
-      cliSocket: instance.environment['HIKYO_CLI_SOCKET'] ?? '', origin: BASE_URL,
+      cliSocket, origin: BASE_URL,
     };
     writeFileSync(STORIES_SEEDED, JSON.stringify(seed));
     return seed;
