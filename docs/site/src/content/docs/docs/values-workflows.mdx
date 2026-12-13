@@ -159,6 +159,20 @@ require the purpose-bound reauthentication ceremony; `--confirm-protected` does
 not replace that ceremony. Machine copies require the explicit protected-target
 confirmation in addition to their authorization.
 
+Every destination is checked before any is written, so a refusal during those
+initial checks writes nothing. Each destination then commits on its own, and a
+later refusal or failure (for example a destination that became protected in
+the meantime) can leave earlier destinations written.
+Repeating the request copies the current source values to every named
+destination again, including ones already written, so it overwrites any edit
+made there in between. Before repeating, check which destinations already hold
+the copied values, and repeat with only the destinations that do not.
+
+`values import` and `values copy` draw on the 60-per-minute default rate one
+unit per started 1,000 written values (import: entries; copy: keys times
+destinations). A larger batch therefore uses more of the minute's allowance and
+can answer `429` sooner.
+
 ## Reveal one secret
 
 ```bash
