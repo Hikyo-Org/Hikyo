@@ -19,7 +19,7 @@ Slice 4 (#1549) is a draft and has not merged, so this PR stays a draft until it
   reads no clock.
 - Release needs the Resume step-up proof (`incidentProof`, shared with Resume): the incident is
   authorized first, evidence is consumed in the release write transaction, host-local actors
-  are exempt. The service is the only entry point; no route or CLI verb carries a proof yet.
+  are exempt. The HTTP route and the CLI verb pass the proof to the service, which checks it.
 - Coverage of linked identities reads no clock: attesting an enumeration cut lists each
   unlisted identity as an open `unknown` item (never attested automatically); an identity
   linked later holds release, and the refused release lists it as an open item to attest. Establishment
@@ -96,7 +96,10 @@ CodeRabbit's review of 469331f5b raised 1 Major, 7 Minor and 2 Trivial inline fi
 - `accountContain` re-reads its item in the containment transaction, so a stale resume cannot contain a released account.
 - Item views carry `held`, a live read of current ownership. The web offers Release only when it is true.
 - Restore status reads unreconciled containment with one statement (`ListUnreconciledContainedPrincipals`).
-- Release, close and missing-proof copy were corrected. The release 404 guarantee covers incident authorization only, because release stays proof-first.
+- Release, close and missing-proof copy were corrected. Release answers 404 at two stages, because it stays
+  proof-first. Before the proof: an incident that is unknown or that the caller cannot act on. After a valid
+  proof: an unknown target, a target this incident did not contain, a caller who is the incident's own account,
+  and a target the caller has no authority over (including an instance-capability target, which is host-local).
 - Local checks on b87e89de1 passed: fast-feedback for all lanes, the incident Go packages, isolation on SQLite (plus the incident and restore set on Postgres 18), and the members e2e (36/36).
 
 ## Not done
