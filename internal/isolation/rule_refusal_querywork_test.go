@@ -79,7 +79,7 @@ func TestRulesManageableSharesCallerAndKeyMetadata(t *testing.T) {
 			targets[i] = domain.Rule{Org: orgA, Capability: domain.CapEdit, Where: where}
 		}
 		targets[100].Where = whereIn(domain.AxisAll, nil, domain.AxisOnly, domain.RuleKeyItem{KeyID: f.strKeyID})
-		held, err := authz.NewTxAuthorizer(resolver, token).RulesManageable(t.Context(), authz.Identity{Principal: frank, Class: domain.ClassHuman}, targets, prjA1)
+		held, err := authz.NewTxAuthorizer(resolver, token).RulesManageable(t.Context(), authz.Identity{Principal: frank, Class: domain.ClassHuman}, targets, domain.Scope{Org: orgA, Project: prjA1})
 		if err != nil {
 			t.Fatal(err)
 		}

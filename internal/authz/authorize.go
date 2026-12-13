@@ -299,7 +299,7 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 		// whether or not any rule needs it: the denial's query count then
 		// depends on the operation, never on which rules or keys exist.
 		within := domain.ProjectID("")
-		if rulesWithinProject(op, spec, targetRule) {
+		if rulesWithinProject(op, spec) {
 			within = chain.Project
 		}
 		rules, err := a.callerRules(ctx, caller, chain.Org, within)
@@ -458,11 +458,12 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 // rather than the org's. It holds for an ordinary project or environment
 // check: Reaches consults the chain's project only, and a rule bound within
 // it reaches nothing elsewhere, so the narrower read cannot widen reach.
-// Delegation compares complete selectors across projects and navigation
-// lists every project, so both keep the org-wide binding. It depends on the
-// operation alone, never on the chain, so a missing scope chooses the same.
-func rulesWithinProject(op Operation, spec authorizationSpec, targetRule *domain.Rule) bool {
-	return spec.level >= domain.LevelProject && targetRule == nil && !ruleNavigationOperation(op)
+// Delegation compares selectors within the chain's project alone, so it binds
+// there too (#1656). Navigation lists every project and keeps the org-wide
+// binding. It depends on the operation alone, never on the chain, so a missing
+// scope chooses the same.
+func rulesWithinProject(op Operation, spec authorizationSpec) bool {
+	return spec.level >= domain.LevelProject && !ruleNavigationOperation(op)
 }
 
 // missingScopeRefusalWork equalizes application-controlled query work with a
@@ -486,7 +487,7 @@ func (a *TxAuthorizer) missingScopeRefusalWork(ctx context.Context, caller Ident
 		// when that path would bind within the chain's, which holds no
 		// environment, so the statements match and nothing is learned.
 		within := domain.ProjectID("")
-		if rulesWithinProject(op, spec, targetRule) {
+		if rulesWithinProject(op, spec) {
 			within = decoyProject
 		}
 		rules, err := a.callerRules(ctx, caller, "", within)
