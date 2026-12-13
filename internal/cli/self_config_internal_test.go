@@ -81,3 +81,40 @@ func TestRenderSelfConfigShowsLatestRevision(t *testing.T) {
 		}
 	}
 }
+
+// A headless host is refused before any durable request: no prepared job is
+// created for a ceremony that cannot be approved here.
+func TestSelfConfigApplyRefusesHeadlessBeforePreparing(t *testing.T) {
+	var posts int
+	server := newRevisionAwareFixtureServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost {
+			posts++
+		}
+		if r.URL.Path == "/api/v1/instance/config" {
+			_, _ = io.WriteString(w, `{"owner_instance_id":"inst_one","managed":true,"generation":1,"binding":{"schema_version":1}}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	stateDir := t.TempDir()
+	state := &State{dir: stateDir}
+	if err := state.Trust().Put(pinnedTestEntry("local", server)); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.PutSession(SessionArtifact{Instance: "local", Origin: server.URL, Token: "session-secret", SessionID: "ses_one", Principal: "usr_one", ExpiresAt: "2030-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	ios := IO{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: &stderr, HostOS: "linux", Env: Env{Getenv: func(name string) string {
+		if name == "HIKYO_STATE_DIR" {
+			return stateDir
+		}
+		return ""
+	}}}
+	err := runSelfConfig(t.Context(), ios, "apply", []string{"--instance", "local", "--revision", "2", "--expected-generation", "1"})
+	if err == nil || !strings.Contains(err.Error(), "no graphical session") || posts != 0 {
+		t.Fatalf("err=%v posts=%d stderr=%s", err, posts, stderr.String())
+	}
+}

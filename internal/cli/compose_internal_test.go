@@ -234,6 +234,40 @@ func TestComposeDoctorRunsLocalChecksWhenTheServerIsUnreachable(t *testing.T) {
 	if !hasCode(findings, "docker_missing") && !hasCode(findings, "docker_config_failed") {
 		t.Fatalf("local docker checks did not run: %+v", findings)
 	}
+	// The local never_rendered check still runs offline (nothing was rendered).
+	if !hasCode(findings, "never_rendered") {
+		t.Fatalf("never_rendered skipped offline: %+v", findings)
+	}
+}
+
+// With no pending records the flush makes no call, but an unreachable server is
+// still a warning, not an error, so the exit does not depend on pending state.
+func TestComposeDoctorUnreachableServerWithoutPendingRecordsIsAWarning(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("runtime-dir refusal requires a non-root process")
+	}
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	st, stateDir := machineState(t, server.URL, SPKIFingerprint(server.Certificate()))
+	origin := server.URL
+	server.Close()
+	projectDir := t.TempDir()
+	content := "version: 1\ninstance: " + origin + "\norg: org_1\nproject: prj_1\nenvironment: env_1\nslug: acme\ntargets:\n  api:\n    keys: [key_1]\n    services: [api]\n"
+	if err := os.WriteFile(filepath.Join(projectDir, composeConfigName), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ios, _, _ := composeIO(stateDir, projectDir, "wl_token", map[string]string{"HIKYO_COMPOSE_DOCKER": "/usr/bin/false"})
+	findings, err := composeDoctorGather(t.Context(), ios, st, composeCommonFlags(t, "compose doctor"), "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasCode(findings, "catalogue_unavailable") || !hasCode(findings, "server_unreachable") {
+		t.Fatalf("findings = %+v", findings)
+	}
+	for _, f := range findings {
+		if f.Code == "server_unreachable" && f.Severity != compose.SeverityWarn {
+			t.Fatalf("server_unreachable must warn: %+v", f)
+		}
+	}
 }
 
 func TestTmpfsUnverifiableFindingIsPerPlatform(t *testing.T) {

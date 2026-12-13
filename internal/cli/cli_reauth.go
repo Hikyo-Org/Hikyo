@@ -50,18 +50,25 @@ func runCLIReauthHandoffIntents(ctx context.Context, client *Client, state *Stat
 // OpenBrowser launches the platform browser for the CLI front channel.
 func OpenBrowser(target string) error { return clientauth.OpenBrowser(target) }
 
-// noGraphicalSession reports a host where a browser cannot be shown: any OS but
-// macOS and Windows with none of DISPLAY, WAYLAND_DISPLAY and BROWSER. Launchers such as xdg-open start
-// fine there and then never show anything, so the handoff would wait out its
-// five minutes. macOS and Windows are not checked: `open` over SSH still targets
-// the GUI session. A set BROWSER is honoured by xdg-open and VS Code Remote, so
-// a host with it can complete the handoff without a display.
+// noGraphicalSession reports a host where a browser cannot be shown. An SSH
+// session (SSH_CONNECTION or SSH_TTY) is headless on every platform: `open` and
+// xdg-open over SSH either target another screen or start fine and never show
+// anything, so the handoff would wait out its five minutes. Otherwise only a
+// non-macOS, non-Windows host with none of DISPLAY and WAYLAND_DISPLAY is
+// headless. A set BROWSER is honoured by xdg-open and VS Code Remote, so a host
+// with it can complete the handoff without a display.
 func noGraphicalSession(goos string, getenv func(string) string) bool {
+	if getenv("BROWSER") != "" {
+		return false
+	}
+	if getenv("SSH_CONNECTION") != "" || getenv("SSH_TTY") != "" {
+		return true
+	}
 	switch goos {
 	case "darwin", "windows":
 		return false
 	}
-	return getenv("DISPLAY") == "" && getenv("WAYLAND_DISPLAY") == "" && getenv("BROWSER") == ""
+	return getenv("DISPLAY") == "" && getenv("WAYLAND_DISPLAY") == ""
 }
 
 // browserChoice says which control made the browser the ceremony and what undoes
@@ -118,7 +125,7 @@ func chosenBrowserOpener(ios IO, st *State, instance string) (func(string) error
 // graphical session and announces the wait; the handoff URL stays unprinted.
 func browserOnlyOpener(ios IO, instance, operation string) (func(string) error, error) {
 	if noGraphicalSession(cmp.Or(ios.HostOS, runtime.GOOS), ios.Env.Getenv) {
-		return nil, failf(ExitAuth, "approving %s on %s needs a browser, but this host has no graphical session (DISPLAY, WAYLAND_DISPLAY and BROWSER are all empty); run the command from a host with a browser or set BROWSER", operation, instance)
+		return nil, failf(ExitAuth, "approving %s on %s needs a browser, but this host has no graphical session (an SSH session, or no DISPLAY or WAYLAND_DISPLAY, and BROWSER is empty); run the command from a host with a browser or set BROWSER", operation, instance)
 	}
 	open := ios.OpenURL
 	if open == nil {
