@@ -94,6 +94,18 @@ For cloud VMs, use the [deployment-specific upgrade guide](/docs/cloud-upgrades/
 For a fresh Docker nightly and its image replacement commands, use
 [cloud nightlies](/docs/cloud-nightlies/).
 
+## Rekor signing shard upgrade notes
+
+The public Sigstore transparency log moved to a new shard on 2026-12-11, and
+release trust is re-pinned to it with the release after v1.1.0. From then on
+v1.0.0 and v1.1.0 verify new releases only, not releases signed on the old shard.
+
+- `hikyo upgrade` from those versions still works: it verifies the new target,
+  then hands off to it.
+- A container on v1.0.0 or v1.1.0 with `HIKYO_UPGRADE_UNATTENDED` and no cached
+  release evidence cannot verify its own image and does not start. Move it to the
+  newer image.
+
 ## One-command nightly upgrade
 
 For the explicit first-deployment Docker/Kubernetes opt-in, see

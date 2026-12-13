@@ -97,7 +97,7 @@ tag_pattern = re.compile(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9
 sha_pattern = re.compile(r'[0-9a-f]{64}')
 
 # Public Rekor v1 rotated shards on 2026-12-11 (same log key and trusted root).
-# Nightlies exist on both sides; the stable policy still pins the old shard.
+# A policy names the active shard; releases signed on the frozen one stay valid.
 old_checkpoint_origin = 'rekor.sigstore.dev - 1193050959916656506'
 nightly_checkpoint_origins = ('rekor.sigstore.dev - 4550998590437189948', old_checkpoint_origin)
 identity_policy = {
@@ -134,6 +134,8 @@ def stable_policy(directory):
     recovery_signature(directory, 'stable-policy')
     policy = document(directory / 'stable-policy.json')
     expected = dict(identity_policy, schema='hikyo.dev/stable-policy/v1', workflow_path='.github/workflows/release.yml', protected_ref='refs/tags/v*')
+    if isinstance(policy, dict) and policy.get('checkpoint_origin') in nightly_checkpoint_origins:
+        expected['checkpoint_origin'] = policy['checkpoint_origin']
     if not isinstance(policy, dict) or set(policy) != set(expected) | {'revoked_manifests', 'minimum_release_sequence', 'primary_keys_sha256', 'nightly_policies', 'bridges'} or any(type(policy[key]) is not type(value) or policy[key] != value for key, value in expected.items()):
         fail('stable policy differs from this bootstrap verifier')
     if type(policy['minimum_release_sequence']) is not int or policy['minimum_release_sequence'] < 1 or not isinstance(policy['primary_keys_sha256'], str) or not sha_pattern.fullmatch(policy['primary_keys_sha256']) or not digest_inventory(policy['revoked_manifests'], 256) or not digest_inventory(policy['nightly_policies'], 256) or not digest_inventory(policy['bridges'], 1024):
@@ -188,7 +190,7 @@ def stable_workflow_signature(cosign, directory, name, policy, tag, commit):
     result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
     if result.returncode != 0:
         fail('stable workflow signature verification failed: ' + name)
-    certificate_policy(bundle, commit, ref, policy['workflow_path'], (policy['checkpoint_origin'],))
+    certificate_policy(bundle, commit, ref, policy['workflow_path'], (policy['checkpoint_origin'], old_checkpoint_origin))
 
 def recovery_authorization(directory, manifest_path, state_directory, cosign=None):
     directory, state_directory = pathlib.Path(directory), pathlib.Path(state_directory)

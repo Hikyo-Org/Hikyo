@@ -322,7 +322,7 @@ bootstrap script.
 
 Sigstore splits the public Rekor v1 log into shards and periodically freezes the
 active one. The signed checkpoint origin names the shard's tree ID, and
-`checkpoint_origin` pins it exactly, so every publication after a rotation fails
+`checkpoint_origin` names exactly one, so every publication after a rotation fails
 `nightly verify` with `nightly checkpoint identity or tree size differs from
 pinned evidence` until the policy is re-pinned.
 
@@ -347,16 +347,28 @@ The pin is stale when its tree ID appears under `frozen`. To re-pin:
    entry, and confirm the trusted root and log ID are unchanged.
 2. Change only `checkpoint_origin` in `nightly/policy.json`, to
    `rekor.sigstore.dev - <active tree ID>`.
-3. In `install/upgrade-nightly.sh`, add the new origin to
-   `nightly_checkpoint_origins` and keep the earlier ones, so older nightlies
-   still install.
+3. Add the outgoing origin to `retiredCheckpointOrigins` in
+   `internal/releasetrust/nightly.go`, and the new one to
+   `nightly_checkpoint_origins` in `install/upgrade-nightly.sh`, keeping the
+   earlier ones, so releases signed before the rotation still verify.
 4. Keep the old policy digest listed beside the new one in `nightly_policies`
    and [re-authorize trust](#re-authorize-trust-over-workflow-signed-metadata).
    Older nightlies verify against their own bundled policy.
 
-The stable policy pins its own `checkpoint_origin`. It still names the frozen
-shard, so a stable release signed after the rotation does not verify until that
-pin is updated too.
+The stable policy has its own `checkpoint_origin`, and a stable release signed
+on the new shard verifies only once it names that shard. Stable releases are
+verified against the current stable policy, so the re-pin and the compiled list
+in step 3 go together.
+
+Never add a member to a `v1` policy to carry more origins. v1.0.0 and v1.1.0
+refuse unknown members and read `stable-policy.json` from `main`, so one added
+member ends `hikyo upgrade` on every installation of them.
+
+After a re-pin those releases verify new-shard releases only. `hikyo upgrade`
+on them still hands off to a new-shard target, which verifies the older source.
+Verifying any release signed on the frozen shard with an old binary no longer
+works, and that includes an unattended container on an old image that has no
+cached evidence: move it to the newer image.
 
 ## Bridge existing unsigned installations once
 

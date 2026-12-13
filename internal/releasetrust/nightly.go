@@ -240,6 +240,19 @@ func (p NightlyPolicy) Validate() error {
 	return digestInventory(p.RevokedManifests, 256)
 }
 
+// retiredCheckpointOrigins names the frozen shards of each Rekor v1 log. A
+// policy pins the one active origin, and releases signed before a rotation must
+// keep verifying. This stays compiled in: v1.0.0 and v1.1.0 decode the policies
+// strictly, so a member listing old origins would lock them out of upgrading.
+var retiredCheckpointOrigins = map[releaseidentity.Digest][]string{
+	"c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d": {"rekor.sigstore.dev - 1193050959916656506"}, // frozen 2026-12-11
+}
+
+// acceptsCheckpointOrigin assumes the entry's log ID already matched the policy.
+func (p NightlyPolicy) acceptsCheckpointOrigin(origin string) bool {
+	return origin == p.CheckpointOrigin || slices.Contains(retiredCheckpointOrigins[p.RekorLogID], origin)
+}
+
 func decimalID(value string) bool {
 	if value == "" || value[0] == '0' || len(value) > 20 {
 		return false
@@ -290,7 +303,7 @@ func verifyWorkflowEnvelopeReader(policy NightlyPolicy, trustedRoot, rawBundle [
 	if err := checkpoint.UnmarshalText([]byte(proof.GetCheckpoint().GetEnvelope())); err != nil {
 		return err
 	}
-	if hex.EncodeToString(entries[0].GetLogId().GetKeyId()) != string(policy.RekorLogID) || checkpoint.Origin != policy.CheckpointOrigin || proof.GetTreeSize() < 1 || checkpoint.Size != uint64(proof.GetTreeSize()) {
+	if hex.EncodeToString(entries[0].GetLogId().GetKeyId()) != string(policy.RekorLogID) || !policy.acceptsCheckpointOrigin(checkpoint.Origin) || proof.GetTreeSize() < 1 || checkpoint.Size != uint64(proof.GetTreeSize()) { //nolint:gosec // G115: the tree size is checked positive first
 		return errors.New("nightly checkpoint identity or tree size differs from pinned evidence")
 	}
 	// Rekor v1's SET authenticates a global index, but its Merkle proof uses

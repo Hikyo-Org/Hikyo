@@ -167,12 +167,31 @@ class BootstrapBoundaries(unittest.TestCase):
         def delegate(value):
             current = hashlib.sha256((self.root / 'policy.json').read_bytes()).hexdigest()
             value['nightly_policies'] = sorted(set(value['nightly_policies']) | {current})
+            # State the old-shard delegation here: the committed policy gets re-pinned.
+            value['checkpoint_origin'] = old_origin
         manifest = self.delegated_variant(policy=delegate)
         self.assertEqual(json.loads((self.root / 'policy.json').read_text())['checkpoint_origin'], new_origin)
         self.run_verify('authorize', self.root, manifest, self.state, self.cosign)
         metadata = json.loads((self.root / 'metadata.json').read_text())
         self.certificate_bundle(self.root / 'metadata.sigstore.json', commit=metadata['source_commit'], ref='refs/tags/' + metadata['release_tag'], workflow_path='.github/workflows/release.yml', origin=new_origin)
         self.refuse(manifest, 'transparency checkpoint differs from pinned nightly policy')
+
+    def test_repinned_stable_policy_accepts_both_shards_and_no_other(self):
+        for origin, accepted in ((new_origin, True), (old_origin, True), ('rekor.sigstore.dev - 1', False)):
+            with self.subTest(origin):
+                self.setUp()
+                def delegate(value):
+                    current = hashlib.sha256((self.root / 'policy.json').read_bytes()).hexdigest()
+                    value['nightly_policies'] = sorted(set(value['nightly_policies']) | {current})
+                    value['checkpoint_origin'] = new_origin
+                manifest = self.delegated_variant(policy=delegate)
+                metadata = json.loads((self.root / 'metadata.json').read_text())
+                for name in ('metadata', 'catalog'):
+                    self.certificate_bundle(self.root / (name + '.sigstore.json'), commit=metadata['source_commit'], ref='refs/tags/' + metadata['release_tag'], workflow_path='.github/workflows/release.yml', origin=origin)
+                if accepted:
+                    self.run_verify('authorize', self.root, manifest, self.state, self.cosign)
+                else:
+                    self.refuse(manifest, 'transparency checkpoint differs from pinned nightly policy')
 
     def test_signature_failure_stops_before_policy_or_download(self):
         # Execute the production shell's signature-verification section with a

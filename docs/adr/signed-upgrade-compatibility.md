@@ -117,6 +117,8 @@ and an independently trusted target. Revoked artifacts are never reinstalled.
 Plans pin all manifests and
 artifacts before the first stop, and revalidate immediately before application.
 
+> **Declared checkpoint-origin amendment (2026-12-13). Owner approved option (b) on 2026-12-13.** The "checkpoint identity" a policy pins is one Rekor log ID and the active shard's origin; verifiers also accept the compiled-in frozen shards of that log. Policy shapes are unchanged. Reason, scope and the cost to older binaries are recorded in [stable workflow signing](./stable-workflow-signing.md#decision).
+
 Nightly uses a separate, explicitly weaker `nightly/v1` keyless trust profile.
 Its versioned policy pins the Fulcio trust roots, Rekor public keys/checkpoint
 identity, OIDC issuer, canonical repository identity, exact workflow path and
