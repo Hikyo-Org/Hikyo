@@ -135,7 +135,7 @@ func syncCommitPattern() string {
 		// UPDATE pg_settings calls set_config underneath. The span stays inside
 		// one statement and Go string, passing escapes and quoted identifiers.
 		`UPDATE` + space + `+(?:ONLY` + space + `+)?(?:` + ident + `pg_catalog` + ident + gap + `\.` + gap + `)?` +
-			ident + `pg_settings\b` + ident + `(?:\\.|"\w+"|[^;"\x60\\])*?` + name + `(?:[^\w.$]|$)`,
+			ident + `pg_settings\b` + ident + `(?:\\.|"\w+"|[^;"\x60\\])*?` + name + `(?:\$\w*\$|[^\w.$]|$)`,
 	}, `|`) + `)`
 }
 
