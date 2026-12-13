@@ -294,15 +294,15 @@ A `known-gap` criterion runs under `test.fail`. It passes while the behaviour is
 
 ### CI job
 
-The `stories` job runs on web and web-Go changes against the exact app build of the run, with a disposable PostgreSQL. It runs `stories:check` and then the stories, and uploads the results. It is **not required**: it is registered as `indirect`, no job needs it, and it does not gate `ci-required`. It stays non-required until it is promoted (see next steps).
+The `stories` job is not in this change. Dev admission refuses CI definition changes: they land through `main` first and reach `dev` through the `nightly-promote` backmerge. The job also needs the stories framework on `main`. It is tracked, with its reviewed patch, in [#1872](https://github.com/Hikyo-Org/Hikyo/issues/1872): it lands after this PR reaches `main` through a promotion, as a non-required (`indirect`) job that reuses the app build and a disposable PostgreSQL. Until then, run the stories locally (see the stories README); `stories:check` and the catalogue unit tests already run in the web unit lane.
 
 One flake was found and fixed at its root cause before delivery: US-DEV-03 AC6 signed in a second time and spent one TOTP time step waiting, which pushed the known-gap test past the default timeout in two of five runs. The test now reuses the session from `beforeAll`; no timeout or retry was changed. Three runs after the fix passed.
 
 ## Remaining work and next steps
 
-1. **Land the branches.** Push the nine branches and open the pull requests: `stories/harness-postgres`, then `stories/framework`, then `stories/catalogue` (stacked in that order), and the six fix branches against `dev`. Confirm hosted CI, including the new `stories` job, on each.
-2. **Promote the `stories` job to required** after 10 consecutive green runs on `dev` with no unexplained failure. Change its registry entry from `indirect` to a required gate in one pull request, and record the run links in it.
-3. **Activate more stories, P0 first.** Promote draft stories whose criteria the runner can drive (web, CLI, API), adding a spec in the same pull request: US-EVAL-03, US-DEV-02, US-DEV-05, US-DEV-01, US-DEV-09, US-DEV-11, US-SEC-01, US-CI-01 and US-ORG-01, then the P1 stories in catalogue order. Run `pnpm --dir web exec vitest run --project unit e2e/stories`, `pnpm --dir web run stories:check` and the story before opening each pull request.
+1. **Land the pull requests.** [#1865](https://github.com/Hikyo-Org/Hikyo/pull/1865) (CLI, server, ops and docs fixes), [#1856](https://github.com/Hikyo-Org/Hikyo/pull/1856) (web fixes) and this PR (framework, catalogue and 12 executable stories) into `dev`.
+2. **Add the `stories` CI job through `main`** once this PR is promoted, then promote it to required after 10 consecutive green runs on `dev` ([#1872](https://github.com/Hikyo-Org/Hikyo/issues/1872)).
+3. **Activate more stories.** The nine runnable P0 stories are active in this PR. Next: a Compose or container fixture so the install and operate P0 stories (US-EVAL-02, US-EVAL-04, US-OPS-01, US-OPS-02, US-OPS-04) can run, then the P1 stories in catalogue order. Run `pnpm --dir web exec vitest run --project unit e2e/stories`, `pnpm --dir web run stories:check` and the story itself before activating.
 4. **Flip known gaps as issues close.** When a fix lands, run `stories:check --issues`, change the matching `known-gap` criteria to `auto`, and close the issue in the same pull request.
 5. **Take owner decisions.** The open product calls, each with its recommendation in the table above, in suggested order:
    1. [#1800](https://github.com/Hikyo-Org/Hikyo/issues/1800) agent-draft publish: recommend option A (explicit publish of named versions after a masked diff).
@@ -341,6 +341,6 @@ The hunt notes hold, per story and criterion, the exact commands, output excerpt
 
 ### Not yet verified
 
-- Hosted CI has not run on any of the nine branches at the time of writing, including the new `stories` job.
+- The `stories` CI job has not run on hosted CI yet; it lands through `main` (#1872).
 - The prebuilt binary used for the catalogue runs was built from an earlier `dev`, not from the catalogue branch itself.
 - The hunt verdicts reflect the 12 December build; criteria marked `todo` were not re-tested against later commits.

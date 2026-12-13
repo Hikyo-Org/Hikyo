@@ -36,7 +36,7 @@ docker container rm --force hikyo-ci-postgres         # when done
   or a lowered override, or they would pass or fail wrongly here. The flows' fake adapters and disabled
   budgets are not used.
 - `stories:check --issues` also fails when a known-gap issue is closed. It needs `gh`
-  and a network, so it is a manual check (run it before closing a gap issue), not part of the pull-request job.
+  and a network, so it is a manual check (run it before closing a gap issue); the `stories` CI job lands separately through `main` (#1872).
 
 ## Story file
 

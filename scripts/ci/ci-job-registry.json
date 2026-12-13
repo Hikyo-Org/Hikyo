@@ -117,7 +117,6 @@
     "web": {"required_gate": "planned", "plan_jobs": ["web"]},
     "web-closure": {"required_gate": "planned", "plan_jobs": ["web"]},
     "storybook": {"required_gate": "indirect", "plan_jobs": ["web"]},
-    "stories": {"required_gate": "indirect", "plan_jobs": ["web", "web-go"]},
     "web-go": {"required_gate": "planned", "plan_jobs": ["web-go"]},
     "source-artifact-security": {"required_gate": "planned", "plan_jobs": ["web-go"]},
     "k8s-e2e": {
