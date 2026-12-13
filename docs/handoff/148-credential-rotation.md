@@ -1465,7 +1465,7 @@ key was deleted (the key lookup answers not-found); an environment-wide holder c
   so nothing changes: no state, no run, no audit row. Pause stays allowed while held; delete and
   abandon are refused until release. The clear on disable stays and is now unreachable for a held
   row. Tests: `TestRotationDeleteRefusedWhileRestoreHeld` (delete and abandon, run left minting),
-  `TestRotationDeleteSucceedsAfterRelease`, `TestRotationPauseAllowedWhileRestoreHeld` and
+  `TestRotationDeleteClearsRestoreHold` (delete after release), `TestRotationPauseAllowedWhileRestoreHeld` and
   `TestRotationDisabledRowNeverKeepsAHold`, the first two failing before the change on both engines.
   **Owner decision, flagged:** A (built): refuse until `release-hold`. B: keep the hold through
   the delete and let `release-hold` accept a deleted rotation (needs the claim to filter on state or

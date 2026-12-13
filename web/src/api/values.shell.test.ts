@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { reauthPasskeyFinishOp, reauthPasskeyStartOp } from '@hikyo/operations';
+import { reauthPasskeyStartOp } from '@hikyo/operations';
 
 import { ContinueInBrowserError, dismissContinueInBrowser } from '../app/shell.ts';
 import { settleSessionEpoch } from './sessionEpoch.ts';
@@ -79,7 +79,6 @@ describe('in a browser', () => {
     await expect(runPasskeyCeremony({ operation: 'reveal', environmentId: 'env', keyIds: ['k'] })).rejects.toThrow('stop after start');
     expect(request).toHaveBeenCalledWith(reauthPasskeyStartOp, { body: { operation: 'reveal', environment_id: 'env', key_ids: ['k'] } });
     expect(shell.reauth).not.toHaveBeenCalled();
-    expect(reauthPasskeyFinishOp).toBeDefined();
   });
 
   it('runs the adapter ceremony per environment as before', async () => {

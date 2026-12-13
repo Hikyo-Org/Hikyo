@@ -20,12 +20,15 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
 
-// This consumer belongs to the producer. #1035 owns the reader implementation.
-// Run it on the combined source before claiming supported-interface acceptance.
+// This consumer belongs to the producer. #1035 owns the reader implementation,
+// which has landed, so a missing route fails rather than skipping silently.
 func TestRequestRefusalSupportedInstanceConsumers(t *testing.T) {
 	match, err := api.MatchRequest(httptest.NewRequest(http.MethodGet, api.PathPrefix+"/instance/audit", nil))
-	if err != nil || match.Operation().ID != "queryInstanceAudit" {
-		t.Skip("NOTRUN: #1035 instance reader is absent; run on the pinned combined source")
+	if err != nil {
+		t.Fatalf("instance audit route: %v", err)
+	}
+	if id := match.Operation().ID; id != "queryInstanceAudit" {
+		t.Fatalf("instance audit route = %s, want queryInstanceAudit", id)
 	}
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		identityFixtures(t, db)
