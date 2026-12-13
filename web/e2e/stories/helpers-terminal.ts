@@ -23,6 +23,17 @@ export type Answer = { when: string; send: string | (() => Promise<string>) };
  * `cat |` makes the input a pipe, which BSD `script` accepts (it refuses a socket). Output (stderr included)
  * arrives on one stream, and the exit status comes from a sentinel line after the child exits.
  */
+/** Index of the pending answer whose prompt appears earliest in `rest`, or -1 when none has appeared. */
+export function nextPrompt(rest: string, pending: readonly Pick<Answer, 'when'>[]): number {
+  let best = -1;
+  let bestPos = Infinity;
+  pending.forEach((answer, i) => {
+    const pos = rest.indexOf(answer.when);
+    if (pos >= 0 && pos < bestPos) { best = i; bestPos = pos; }
+  });
+  return best;
+}
+
 export function onTerminal(home: CliHome, args: readonly string[], answers: readonly Answer[], cwd?: string, extraEnv: Record<string, string> = {}): Promise<CliResult> {
   const words = [readStorySeed().binary, ...args];
   const pty = ptyScript(process.platform, words);
@@ -47,7 +58,7 @@ export function onTerminal(home: CliHome, args: readonly string[], answers: read
       stdout += chunk.toString();
       if (stdout.includes('__EXIT__')) child.stdin.end();
       // Prompts that arrive in one chunk are answered in the order they appear, each from the end of the previous.
-      const next = (): number => pending.findIndex((answer) => stdout.slice(consumed).includes(answer.when));
+      const next = (): number => nextPrompt(stdout.slice(consumed), pending);
       for (let at = next(); at >= 0; at = next()) {
         const answer = pending.splice(at, 1)[0];
         if (answer === undefined) break;
