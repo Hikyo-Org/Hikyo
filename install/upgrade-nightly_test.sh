@@ -20,6 +20,8 @@ import unittest
 script = pathlib.Path(sys.argv[1]).read_text()
 helper = script.split('# BEGIN BOOTSTRAP VERIFIER\n', 1)[1].split('# END BOOTSTRAP VERIFIER', 1)[0]
 tag = 'v0.0.1-nightly.20260907.27.gaaaaaaaa'
+old_origin = 'rekor.sigstore.dev - 1193050959916656506'
+new_origin = 'rekor.sigstore.dev - 4550998590437189948'
 
 class BootstrapBoundaries(unittest.TestCase):
     def setUp(self):
@@ -123,23 +125,54 @@ class BootstrapBoundaries(unittest.TestCase):
         path.write_text(json.dumps([release]))
         self.assertEqual(self.run_verify('release', path), future)
 
+    # Synthetic certificate bytes test policy decoding only. The production
+    # shell must first pass Cosign; the signature-failure test proves that order.
+    def certificate_bundle(self, path, commit='a' * 40, ref='refs/heads/main', workflow_path='.github/workflows/nightly.yml', origin=old_origin, claims=None):
+        workflow = 'https://github.com/Hikyo-Org/Hikyo/' + workflow_path + '@' + ref
+        values = {8: 'https://token.actions.githubusercontent.com', 9: workflow, 10: commit, 11: 'github-hosted', 12: 'https://github.com/Hikyo-Org/Hikyo', 13: commit, 14: ref, 15: '1316165429', 16: 'https://github.com/Hikyo-Org', 17: '316726515', 18: workflow, 19: commit, **(claims or {})}
+        args = ['openssl', 'req', '-new', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', str(self.root / 'fixture.key'), '-outform', 'DER', '-out', str(self.root / 'fixture.der'), '-subj', '/CN=policy-parser-fixture', '-days', '1']
+        for number, value in values.items():
+            args.extend(['-addext', '1.3.6.1.4.1.57264.1.' + str(number) + '=ASN1:UTF8String:' + value])
+        subprocess.run(args, check=True, capture_output=True)
+        bundle = {'mediaType': 'application/vnd.dev.sigstore.bundle.v0.3+json', 'verificationMaterial': {'certificate': {'rawBytes': base64.b64encode((self.root / 'fixture.der').read_bytes()).decode()}, 'tlogEntries': [{'logId': {'keyId': base64.b64encode(bytes.fromhex('c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d')).decode()}, 'inclusionProof': {'treeSize': '1', 'checkpoint': {'envelope': origin + '\n1\nfixture\n'}}, 'inclusionPromise': {'signedEntryTimestamp': 'fixture'}, 'integratedTime': '1'}]}}
+        path.write_text(json.dumps(bundle))
+
     def test_full_certificate_claim_policy_before_execution(self):
-        workflow = 'https://github.com/Hikyo-Org/Hikyo/.github/workflows/nightly.yml@refs/heads/main'
-        values = {8: 'https://token.actions.githubusercontent.com', 9: workflow, 10: 'a' * 40, 11: 'github-hosted', 12: 'https://github.com/Hikyo-Org/Hikyo', 13: 'a' * 40, 14: 'refs/heads/main', 15: '1316165429', 16: 'https://github.com/Hikyo-Org', 17: '316726515', 18: workflow, 19: 'a' * 40}
-        for replacement in (None, (11, 'self-hosted'), (15, '999'), (17, '999')):
-            claims = dict(values)
-            if replacement:
-                claims[replacement[0]] = replacement[1]
-            args = ['openssl', 'req', '-new', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', str(self.root / 'fixture.key'), '-outform', 'DER', '-out', str(self.root / 'fixture.der'), '-subj', '/CN=policy-parser-fixture', '-days', '1']
-            for number, value in claims.items():
-                args.extend(['-addext', '1.3.6.1.4.1.57264.1.' + str(number) + '=ASN1:UTF8String:' + value])
-            subprocess.run(args, check=True, capture_output=True)
-            # These synthetic bytes test policy decoding only. The production
-            # shell must first pass Cosign; the prior test proves that order.
-            bundle = {'mediaType': 'application/vnd.dev.sigstore.bundle.v0.3+json', 'verificationMaterial': {'certificate': {'rawBytes': base64.b64encode((self.root / 'fixture.der').read_bytes()).decode()}, 'tlogEntries': [{'logId': {'keyId': base64.b64encode(bytes.fromhex('c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d')).decode()}, 'inclusionProof': {'treeSize': '1', 'checkpoint': {'envelope': 'rekor.sigstore.dev - 1193050959916656506\n1\nfixture\n'}}, 'inclusionPromise': {'signedEntryTimestamp': 'fixture'}, 'integratedTime': '1'}]}}
-            path = self.root / 'certificate.sigstore.json'
-            path.write_text(json.dumps(bundle))
-            self.run_verify('certificate-policy', path, 'a' * 40, success=replacement is None)
+        path = self.root / 'certificate.sigstore.json'
+        for claims in (None, {11: 'self-hosted'}, {15: '999'}, {17: '999'}):
+            self.certificate_bundle(path, claims=claims)
+            self.run_verify('certificate-policy', path, 'a' * 40, success=claims is None)
+
+    def test_new_shard_nightly_is_accepted_and_unknown_shard_refused(self):
+        path = self.root / 'certificate.sigstore.json'
+        self.certificate_bundle(path, origin=new_origin)
+        self.run_verify('certificate-policy', path, 'a' * 40)
+        self.certificate_bundle(path, origin='rekor.sigstore.dev - 1')
+        self.run_verify('certificate-policy', path, 'a' * 40, success=False)
+
+    def test_old_shard_nightly_stays_accepted_under_the_repinned_policy(self):
+        manifest = self.authorization_fixture()
+        self.assertEqual(self.policy['checkpoint_origin'], new_origin)
+        self.sign_authorization()
+        self.run_verify('authorize', self.root, manifest, self.state)
+        path = self.root / 'certificate.sigstore.json'
+        self.certificate_bundle(path, origin=old_origin)
+        self.run_verify('certificate-policy', path, 'a' * 40)
+        self.policy['checkpoint_origin'] = 'rekor.sigstore.dev - 1'
+        self.catalog['sequence'] += 1
+        self.sign_authorization()
+        self.run_verify('authorize', self.root, manifest, self.state, success=False)
+
+    def test_stable_trust_stays_on_old_shard_beside_the_repinned_nightly_policy(self):
+        def delegate(value):
+            current = hashlib.sha256((self.root / 'policy.json').read_bytes()).hexdigest()
+            value['nightly_policies'] = sorted(set(value['nightly_policies']) | {current})
+        manifest = self.delegated_variant(policy=delegate)
+        self.assertEqual(json.loads((self.root / 'policy.json').read_text())['checkpoint_origin'], new_origin)
+        self.run_verify('authorize', self.root, manifest, self.state, self.cosign)
+        metadata = json.loads((self.root / 'metadata.json').read_text())
+        self.certificate_bundle(self.root / 'metadata.sigstore.json', commit=metadata['source_commit'], ref='refs/tags/' + metadata['release_tag'], workflow_path='.github/workflows/release.yml', origin=new_origin)
+        self.refuse(manifest, 'transparency checkpoint differs from pinned nightly policy')
 
     def test_signature_failure_stops_before_policy_or_download(self):
         # Execute the production shell's signature-verification section with a
@@ -256,12 +289,28 @@ class BootstrapBoundaries(unittest.TestCase):
         for name in ('recovery-1.pub', 'metadata.json', 'metadata.sigstore.json', 'catalog.json', 'catalog.sigstore.json', 'stable-policy.json', 'stable-policy.sigstore.json', 'stable-trusted-root.json'):
             shutil.copy(trust / name, self.root / name)
         shutil.copy(trust / 'nightly/policy.json', self.root / 'policy.json')
+        if self.committed()['event']['signed_by'] != 'github-actions-stable':
+            self.as_workflow_signed()
         self.state = self.root / 'state'
         self.state.mkdir(mode=0o700)
         self.cosign = self.root / 'cosign'
         self.cosign.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >>"$0.argv"\nprintf -- "--\\n" >>"$0.argv"\nexit ' + str(cosign_status) + '\n')
         self.cosign.chmod(0o700)
         return self.manifest()
+
+    # Between a recovery re-authorization and the next stable release there is no
+    # committed workflow signature: shape one for the recording Cosign stand-in.
+    # The committed, recovery-signed stable policy stays byte-exact.
+    def as_workflow_signed(self):
+        def delegate(value):
+            value['event']['signed_by'] = 'github-actions-stable'
+            value['release_tag'], value['source_commit'] = 'v' + value['highest_release'], 'a' * 40
+        self.edit('metadata.json', delegate)
+        digest = hashlib.sha256((self.root / 'metadata.json').read_bytes()).hexdigest()
+        self.edit('catalog.json', lambda value: value.update(stable_metadata_sha256=digest))
+        metadata = json.loads((self.root / 'metadata.json').read_text())
+        for name in ('metadata', 'catalog'):
+            self.certificate_bundle(self.root / (name + '.sigstore.json'), commit=metadata['source_commit'], ref='refs/tags/' + metadata['release_tag'], workflow_path='.github/workflows/release.yml')
 
     def edit(self, name, change):
         path = self.root / name
@@ -274,10 +323,21 @@ class BootstrapBoundaries(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(message, result.stderr)
 
-    def test_workflow_signed_committed_trust_authorizes_with_exact_cosign_argv(self):
+    def test_committed_trust_authorizes(self):
         manifest = self.stable_fixture()
-        self.run_verify('authorize', self.root, manifest, self.state, self.cosign)
         metadata, catalog = self.committed(), self.committed('catalog')
+        workflow = metadata['event']['signed_by'] == 'github-actions-stable'
+        if not workflow:
+            # Recovery-signed: the real committed signatures, no stand-in shaping.
+            for name in ('metadata', 'catalog'):
+                for suffix in ('.json', '.sigstore.json'):
+                    shutil.copy(self.committed_path() / (name + suffix), self.root / (name + suffix))
+        self.run_verify('authorize', self.root, manifest, self.state, self.cosign)
+        floor = json.loads((self.state / 'bootstrap-trust.json').read_text())
+        self.assertEqual((floor['metadata_sequence'], floor['catalog_sequence']), (metadata['sequence'], catalog['sequence']))
+        if not workflow:
+            self.assertFalse((self.root / 'cosign.argv').exists())
+            return
         ref = 'refs/tags/' + metadata['release_tag']
         identity = 'https://github.com/Hikyo-Org/Hikyo/.github/workflows/release.yml@' + ref
         expected = []
@@ -287,8 +347,6 @@ class BootstrapBoundaries(unittest.TestCase):
                 '--certificate-github-workflow-repository', 'Hikyo-Org/Hikyo', '--certificate-github-workflow-ref', ref,
                 '--certificate-github-workflow-sha', metadata['source_commit'], str(self.root / (name + '.json')), '--']
         self.assertEqual((self.root / 'cosign.argv').read_text().splitlines(), expected)
-        floor = json.loads((self.state / 'bootstrap-trust.json').read_text())
-        self.assertEqual((floor['metadata_sequence'], floor['catalog_sequence']), (metadata['sequence'], catalog['sequence']))
 
     def test_workflow_path_refuses_failed_cosign_without_state(self):
         manifest = self.stable_fixture(cosign_status=1)
@@ -340,6 +398,8 @@ class BootstrapBoundaries(unittest.TestCase):
     # CI installs pinned Cosign in this job (supply-chain-checks); skip only on hosts without it.
     @unittest.skipUnless(shutil.which('cosign'), 'cosign is not on PATH; only the recording stand-in ran')
     def test_workflow_path_with_real_cosign(self):
+        if self.committed()['event']['signed_by'] != 'github-actions-stable':
+            self.skipTest('committed trust is recovery-signed; no real workflow signature exists')
         manifest = self.stable_fixture()
         self.cosign = pathlib.Path(shutil.which('cosign'))
         self.run_verify('authorize', self.root, manifest, self.state, self.cosign)

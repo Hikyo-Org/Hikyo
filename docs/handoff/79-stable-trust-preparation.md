@@ -61,6 +61,12 @@ policy; it does not query GitHub to detect a transfer or rename.
 
 ## Exact unsigned delegation
 
+This block records the delegation as first signed. Since the 2026-12-11
+[Rekor shard rotation](../operations/signed-nightlies.md#rekor-shard-rotation),
+the nightly policy pins a newer shard and authorizes a second policy digest, so
+the reproduction below no longer matches. The committed
+`release/trust/stable-policy.json` is authoritative.
+
 The following JSON block is the byte-for-byte proposal produced by
 `scripts/release/stable policy`. Preserve UTF-8, two-space indentation and one
 terminal LF. It is embedded here so documentation remains Markdown and no

@@ -318,6 +318,46 @@ release is published with newer trust. Historical verification keeps passing.
 acceptance and refusal; it does not exercise `install.sh`, `--latest` or the
 bootstrap script.
 
+## Rekor shard rotation
+
+Sigstore splits the public Rekor v1 log into shards and periodically freezes the
+active one. The signed checkpoint origin names the shard's tree ID, and
+`checkpoint_origin` pins it exactly, so every publication after a rotation fails
+`nightly verify` with `nightly checkpoint identity or tree size differs from
+pinned evidence` until the policy is re-pinned.
+
+On 2026-12-11 tree `1193050959916656506` was frozen at 4225160524 entries and
+tree `4550998590437189948` became active. The last old entry (log index
+4347064785) was integrated at 14:03:40Z and the first new one (4347064786) at
+14:18:56Z. A shard rotation keeps the log key, so `rekor_log_id`, the Sigstore
+trusted root and `trusted_root_sha256` are unchanged. If either changes, this is
+a key or service transition, not a shard rotation: stop and review it as one.
+
+To detect a rotation, compare the pinned origin with the live log:
+
+```sh
+curl -s https://rekor.sigstore.dev/api/v1/log |
+  jq '{active: .treeID, frozen: [.inactiveShards[] | {treeID, treeSize}]}'
+jq -r .checkpoint_origin release/trust/nightly/policy.json
+```
+
+The pin is stale when its tree ID appears under `frozen`. To re-pin:
+
+1. Confirm the new tree ID from the live log and from the checkpoint of a recent
+   entry, and confirm the trusted root and log ID are unchanged.
+2. Change only `checkpoint_origin` in `nightly/policy.json`, to
+   `rekor.sigstore.dev - <active tree ID>`.
+3. In `install/upgrade-nightly.sh`, add the new origin to
+   `nightly_checkpoint_origins` and keep the earlier ones, so older nightlies
+   still install.
+4. Keep the old policy digest listed beside the new one in `nightly_policies`
+   and [re-authorize trust](#re-authorize-trust-over-workflow-signed-metadata).
+   Older nightlies verify against their own bundled policy.
+
+The stable policy pins its own `checkpoint_origin`. It still names the frozen
+shard, so a stable release signed after the rotation does not verify until that
+pin is updated too.
+
 ## Bridge existing unsigned installations once
 
 A pre-ledger database remains `legacy/v1`, identified by its inspected schema

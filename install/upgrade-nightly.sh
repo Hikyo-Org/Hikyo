@@ -96,6 +96,10 @@ def digest(path):
 tag_pattern = re.compile(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-nightly\.[0-9]{8}\.([1-9][0-9]*)\.g[0-9a-f]{8}')
 sha_pattern = re.compile(r'[0-9a-f]{64}')
 
+# Public Rekor v1 rotated shards on 2026-12-11 (same log key and trusted root).
+# Nightlies exist on both sides; the stable policy still pins the old shard.
+old_checkpoint_origin = 'rekor.sigstore.dev - 1193050959916656506'
+nightly_checkpoint_origins = ('rekor.sigstore.dev - 4550998590437189948', old_checkpoint_origin)
 identity_policy = {
     'trusted_root_sha256': '6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66',
     'issuer': 'https://token.actions.githubusercontent.com',
@@ -103,7 +107,7 @@ identity_policy = {
     'repository_id': '1316165429', 'repository_owner_uri': 'https://github.com/Hikyo-Org',
     'repository_owner_id': '316726515', 'runner_environment': 'github-hosted', 'require_sct': True,
     'rekor_log_id': 'c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d',
-    'checkpoint_origin': 'rekor.sigstore.dev - 1193050959916656506',
+    'checkpoint_origin': old_checkpoint_origin,
 }
 stable_tag_pattern = re.compile(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?')
 key_name_pattern = re.compile(r'[A-Za-z0-9._-]+')
@@ -184,7 +188,7 @@ def stable_workflow_signature(cosign, directory, name, policy, tag, commit):
     result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
     if result.returncode != 0:
         fail('stable workflow signature verification failed: ' + name)
-    certificate_policy(bundle, commit, ref, policy['workflow_path'])
+    certificate_policy(bundle, commit, ref, policy['workflow_path'], (policy['checkpoint_origin'],))
 
 def recovery_authorization(directory, manifest_path, state_directory, cosign=None):
     directory, state_directory = pathlib.Path(directory), pathlib.Path(state_directory)
@@ -225,6 +229,8 @@ def recovery_authorization(directory, manifest_path, state_directory, cosign=Non
     if digest(directory / 'policy.json') not in catalog['nightly_policies']:
         fail('nightly policy is not currently authorized by the trust catalog')
     expected_policy = dict(identity_policy, schema='hikyo.dev/nightly-policy/v1', workflow_path='.github/workflows/nightly.yml', protected_ref='refs/heads/main')
+    if isinstance(policy, dict) and policy.get('checkpoint_origin') in nightly_checkpoint_origins:
+        expected_policy['checkpoint_origin'] = policy['checkpoint_origin']
     if not isinstance(policy, dict) or set(policy) != set(expected_policy) | {'revoked_manifests'} or any(type(policy[key]) is not type(value) or policy[key] != value for key, value in expected_policy.items()):
         fail('authorized nightly policy differs from this bootstrap verifier')
     revoked = policy['revoked_manifests']
@@ -280,7 +286,7 @@ def recovery_authorization(directory, manifest_path, state_directory, cosign=Non
     if digest(manifest_path) in revoked:
         fail('nightly manifest revoked by current authorized nightly policy')
 
-def certificate_policy(bundle_path, commit, ref='refs/heads/main', workflow_path='.github/workflows/nightly.yml'):
+def certificate_policy(bundle_path, commit, ref='refs/heads/main', workflow_path='.github/workflows/nightly.yml', origins=nightly_checkpoint_origins):
     # Cosign has already authenticated this bundle's exact leaf certificate.
     # OpenSSL owns X.509/ASN.1 decoding; this code only compares decoded policy
     # claims. Never use this operation in place of signature verification.
@@ -299,7 +305,7 @@ def certificate_policy(bundle_path, commit, ref='refs/heads/main', workflow_path
         fail('transparency log differs from pinned nightly policy')
     proof = entry['inclusionProof']
     checkpoint = proof['checkpoint']['envelope'].splitlines()
-    if len(checkpoint) < 3 or checkpoint[0] != 'rekor.sigstore.dev - 1193050959916656506' or not re.fullmatch(r'[1-9][0-9]*', str(proof['treeSize'])) or checkpoint[1] != str(proof['treeSize']):
+    if len(checkpoint) < 3 or checkpoint[0] not in origins or not re.fullmatch(r'[1-9][0-9]*', str(proof['treeSize'])) or checkpoint[1] != str(proof['treeSize']):
         fail('transparency checkpoint differs from pinned nightly policy')
     if not entry['inclusionPromise']['signedEntryTimestamp'] or not re.fullmatch(r'[1-9][0-9]*', str(entry['integratedTime'])):
         fail('authenticated integrated timestamp is required')
