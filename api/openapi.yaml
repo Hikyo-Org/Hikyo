@@ -15,6 +15,8 @@
 # document cannot drift from the code it describes:
 #   x-hikyo-class      probe classification (tenant-isolation ADR invariant 1);
 #                     must equal internal/authz's wire-registry entry.
+#                     `dynamic`: the service chooses the required authority from
+#                     the target; human-session only, no single operation.
 #   x-hikyo-operation  the registered authz operation this route reaches;
 #                     absent for routes that reach none.
 #   x-hikyo-formula    the authorization formula, spelled `cap@level`; must
@@ -6526,7 +6528,7 @@ paths:
         holding an instance capability (break-glass only) — answers a single
         uniform `401`; the true cause is durable in the audit trail, never on the
         wire.
-      x-hikyo-class: unauthenticated
+      x-hikyo-class: dynamic
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
@@ -6563,7 +6565,7 @@ paths:
         instance for an incident that spans orgs. This route dispatches between the
         two by the target. Every failure that could enumerate an account target
         answers the same `404`.
-      x-hikyo-class: unauthenticated
+      x-hikyo-class: dynamic
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 22
       requestBody:
@@ -6599,7 +6601,7 @@ paths:
       description: |
         The incident and how many of its items sit in each outcome. Gated like the
         rest of the ledger; an incident the caller may not work answers `404`.
-      x-hikyo-class: unauthenticated
+      x-hikyo-class: dynamic
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 22
       responses:
@@ -6629,7 +6631,7 @@ paths:
         the rotation is now (`gone` when it no longer exists). An account containment
         item carries `held` while this incident still holds the account. `refused`
         separates an open item whose owner refused it from one that has not run yet.
-      x-hikyo-class: unauthenticated
+      x-hikyo-class: dynamic
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 22
       parameters:
@@ -6687,7 +6689,7 @@ paths:
         detail `no_proof_credential` and spends nothing. Such a responder must hand
         the incident to another responder who has a proof credential; federated
         step-up is tracked in #1590.
-      x-hikyo-class: unauthenticated
+      x-hikyo-class: dynamic
       x-hikyo-artifacts: [human-session]
       x-hikyo-reauth: {class: account-security, proof: [proof], presence: required}
       x-hikyo-min-revision: 22
@@ -6726,7 +6728,7 @@ paths:
         An attestation is not a confirmation: it is a distinct outcome that names
         who stated it. An operator cannot attest an item of an incident on their
         own account.
-      x-hikyo-class: unauthenticated
+      x-hikyo-class: dynamic
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 22
       responses:
@@ -6757,7 +6759,7 @@ paths:
         contained: release it first (`releaseIncidentPrincipal`), because a closed
         incident can no longer release it. A principal another open incident also
         recorded as contained is handed to that incident, still contained.
-      x-hikyo-class: unauthenticated
+      x-hikyo-class: dynamic
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 22
       requestBody:
@@ -6810,7 +6812,7 @@ paths:
         neither a password nor a confirmed authenticator gets `400` with the detail
         `no_proof_credential` and spends nothing; hand the release to another responder
         who has a proof credential (federated step-up is tracked in #1590).
-      x-hikyo-class: unauthenticated
+      x-hikyo-class: dynamic
       x-hikyo-artifacts: [human-session]
       x-hikyo-reauth: {class: account-security, proof: [proof], presence: required}
       x-hikyo-min-revision: 22
