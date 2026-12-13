@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
@@ -612,12 +611,12 @@ func selectedAccount(ctx context.Context, az *authz.TxAuthorizer, p domain.Princ
 // (privacy erasure of a contained account wins). An item left open is a residual
 // when the incident closes: it is not attestable.
 //
-// shortcut: reads the org's grant and rule lines per item, so the cost grows with
-// the org's membership; upgrade to a per-principal read of the same predicate when
-// org incidents list many items in large orgs.
+// Candidacy is read for this principal alone (orgMemberCandidates' predicate), so
+// an owner's cost does not grow with the org's membership. It is read per item:
+// a cached answer could be stale.
 func incidentMember(ctx context.Context, az *authz.TxAuthorizer, org domain.OrgID, p domain.PrincipalID) (member, selected bool, err error) {
-	_, _, candidates, err := orgMemberCandidates(ctx, az, org)
-	if err != nil || !slices.Contains(candidates, p) {
+	candidate, err := az.IncidentOrgMemberExists(ctx, org, p)
+	if err != nil || !candidate {
 		return false, false, err
 	}
 	account, active, err := az.IncidentMemberAccountExists(ctx, p)

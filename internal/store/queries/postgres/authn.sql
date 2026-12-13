@@ -159,6 +159,19 @@ SELECT COUNT(*) AS accounts, COUNT(CASE WHEN principals.privacy_state = 'active'
 FROM accounts JOIN principals ON principals.id = accounts.principal_id
 WHERE accounts.principal_id = sqlc.arg(id) AND principals.kind = 'human';
 
+-- Incident member candidacy for ONE principal: the same grant-with-origin or
+-- rule rows the org listing selects from, without reading the org's membership.
+-- hikyo:reason Incident member candidacy reads only whether one principal has a grant or a rule in the incident's own org, inside the incident's own authorized transaction; only a flag is returned.
+-- hikyo:authn-resolution
+-- name: IncidentOrgMemberExists :one
+SELECT CASE WHEN EXISTS (
+  SELECT 1 FROM grants AS g INNER JOIN grant_origins AS o ON o.grant_id = g.id
+  WHERE g.principal_id = sqlc.arg(principal_id) AND g.org_id = sqlc.arg(org_id)
+) OR EXISTS (
+  SELECT 1 FROM rules AS r
+  WHERE r.principal_id = sqlc.arg(principal_id) AND r.org_id = sqlc.arg(org_id)
+) THEN 1 ELSE 0 END AS member;
+
 -- hikyo:authn-resolution
 -- name: GetCredentialAuthorityByVerifier :one
 SELECT id, account_id, verifier, purpose, issued_by, credential_epoch, expires_at,

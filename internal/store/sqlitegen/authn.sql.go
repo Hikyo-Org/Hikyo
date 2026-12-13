@@ -1547,6 +1547,32 @@ func (q *Queries) IncidentMemberAccountExists(ctx context.Context, id string) (I
 	return i, err
 }
 
+const incidentOrgMemberExists = `-- name: IncidentOrgMemberExists :one
+SELECT CASE WHEN EXISTS (
+  SELECT 1 FROM grants AS g INNER JOIN grant_origins AS o ON o.grant_id = g.id
+  WHERE g.principal_id = ?1 AND g.org_id = ?2
+) OR EXISTS (
+  SELECT 1 FROM rules AS r
+  WHERE r.principal_id = ?1 AND r.org_id = ?2
+) THEN 1 ELSE 0 END AS member
+`
+
+type IncidentOrgMemberExistsParams struct {
+	PrincipalID string
+	OrgID       sql.NullString
+}
+
+// Incident member candidacy for ONE principal: the same grant-with-origin or
+// rule rows the org listing selects from, without reading the org's membership.
+// hikyo:reason Incident member candidacy reads only whether one principal has a grant or a rule in the incident's own org, inside the incident's own authorized transaction; only a flag is returned.
+// hikyo:authn-resolution
+func (q *Queries) IncidentOrgMemberExists(ctx context.Context, arg IncidentOrgMemberExistsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, incidentOrgMemberExists, arg.PrincipalID, arg.OrgID)
+	var member int64
+	err := row.Scan(&member)
+	return member, err
+}
+
 const insertAccount = `-- name: InsertAccount :exec
 INSERT INTO accounts (id, principal_id, username, display_name, created_at)
 VALUES (?, ?, ?, ?, ?)

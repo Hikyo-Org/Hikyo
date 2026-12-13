@@ -1985,3 +1985,23 @@ func TestIncidentSessionRevokeAppliesTheAccountsCurrentFootprint(t *testing.T) {
 		})
 	}
 }
+
+// An org incident's account owner answers a principal of another org exactly as
+// it answers no principal: not found, with no audit row on either trail.
+func TestIncidentAccountContainRefusesForeignAndMissingPrincipalsAlike(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		inc := w.openOrg(t, incResponder)
+		events := func() int64 {
+			return queryInt(t, db, `SELECT (SELECT COUNT(*) FROM audit_tenant_events) + (SELECT COUNT(*) FROM audit_instance_events)`)
+		}
+		for _, p := range []domain.PrincipalID{incOrgB, "usr_missing"} {
+			before := events()
+			w.ownerRefusedNotFound(t, incResponder, inc, domain.OwnerAccountContain, domain.ObjectKindAccount, string(p), "org_a")
+			if n := events() - before; n != 0 {
+				t.Errorf("refusing %s wrote %d audit events, want 0", p, n)
+			}
+		}
+	})
+}
