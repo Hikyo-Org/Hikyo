@@ -20,8 +20,8 @@ criteria:
     check: auto
   - id: AC5
     text: "Errors after sign-in name the next step (step-up, re-login)."
-    check: known-gap
-    issue: 1780
+    check: manual
+    reason: "needs a human session whose instance authority is withheld pending step-up (a two-hour-old TOTP verification); every session the harness can create has just verified a factor, so the step-up hint of #1780 cannot be reproduced here"
 ---
 As an app developer, I want to sign in to the CLI by approving a short code in my browser,
 so that my terminal acts as me without my password or second factor ever touching it.

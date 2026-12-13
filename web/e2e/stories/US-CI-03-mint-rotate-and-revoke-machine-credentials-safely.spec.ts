@@ -102,5 +102,6 @@ s.criterion('AC4', async () => {
 
 s.criterion('AC6', async () => {
   // Both halves are required: that the credential was rejected, and how to mint a new one.
-  expect(revokedRefusal, 'issue #1780').toMatch(/rejected[\s\S]*mint/i);
+  expect(revokedRefusal, 'issue #1780').toMatch(/rejected/i);
+  expect(revokedRefusal, 'issue #1780').toMatch(/mint/i);
 });

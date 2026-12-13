@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { enrolledAccount, signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall } from '../fixtures/api.ts';
 import { readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
-import { hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
+import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
 import { story } from './story.ts';
 import { publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
 
@@ -19,9 +19,8 @@ let home: CliHome;
 let developer: EnrolledAccount;
 let target: Project;
 let envs = { staging: '', qa: '', production: '' };
-// Setup for the known-gap criteria (AC6, AC8), computed in beforeAll so each runs alone.
+// Setup for the known-gap criterion AC8, computed in beforeAll so it runs alone.
 let byName: CliResult;
-let referenceSave = '';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -48,29 +47,20 @@ test.beforeAll(async ({ browser }) => {
 
   // The developer signs the CLI in by approving a device code, as in US-CLI-01.
   const context = await browser.newContext();
-  const page = await context.newPage();
-  // Sign in first: the account's next TOTP step can be up to 30 s away, longer than a device code waits.
-  await signInAs(page, developer);
-  const login = await startDeviceLogin(home, seed.origin);
-  await page.goto('/login/cli?device=1');
-  await page.getByLabel('Device code').fill(login.userCode);
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Authorize sign-in', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Sign-in approved' })).toBeVisible();
-  const done = await login.finished;
-  expect(done.code, done.stdout).toBe(0);
-  await context.close();
+  try {
+    const page = await context.newPage();
+    // Sign in first: the account's next TOTP step can be up to 30 s away, longer than a device code waits.
+    await signInAs(page, developer);
+    await approve(page, await startDeviceLogin(home, seed.origin));
+  } finally {
+    await context.close();
+  }
 
   // AC8: the same read by environment name, which the docs use. The control by ID must work, or the gap proves nothing.
   const byId = await hikyo(home, ['values', 'list', ...scope(envs.staging)]);
   expect(byId.code, byId.stderr).toBe(0);
   byName = await hikyo(home, ['values', 'list', ...scope('staging')]);
 
-  // AC6: save a value that looks like a reference and capture everything the CLI said.
-  await api('POST', `${target.path}/keys`, zId, { name: REF_KEY, classification: 'config', folder_path: 'app', declaration: { rule: { type: 'string' } } });
-  const saved = await hikyo(home, ['values', 'declare', REF_KEY, '--envs', envs.qa, '--value-file', secretFile('${API_HOST}/v1'), ...scope(envs.qa)]);
-  expect(saved.code, saved.stderr).toBe(0);
-  referenceSave = saved.stdout + saved.stderr;
 });
 
 test.afterAll(() => {
@@ -99,8 +89,19 @@ s.criterion('AC4', async () => {
   expect(cell?.value).toBeUndefined();
 });
 
-s.criterion('AC6', async () => {
-  expect(referenceSave, 'issue #1804: saving a ${...} value says nothing about references being literal').toMatch(/literal|not expanded/i);
+// #1804 is a web-form gap: the New key form saves a `${...}` first value without saying references are literal.
+s.criterion('AC6', async ({ page }) => {
+  await signInAs(page, developer);
+  await page.goto(`/orgs/${target.org}/projects/${target.project}/matrix`);
+  await page.getByRole('button', { name: 'New key' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New key' });
+  await dialog.getByLabel('Group').fill('app');
+  await dialog.getByLabel('Key name').fill(REF_KEY);
+  await dialog.getByLabel('First value (optional)').fill('${API_HOST}/v1');
+  await dialog.getByLabel('staging').check();
+  await dialog.getByRole('button', { name: 'Declare', exact: true }).click();
+  await expect(page.getByText(REF_KEY, { exact: true }).first(), 'the key was declared, so the control passed').toBeVisible();
+  await expect(page.locator('body'), 'issue #1804: saving a ${...} value says nothing about references being literal').toContainText(/literal|not expanded/i);
 });
 
 s.criterion('AC8', async () => {

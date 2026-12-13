@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { expect, type Page } from '@playwright/test';
 import { z } from 'zod';
 
 import { readStorySeed } from '../fixtures/instance.ts';
@@ -104,4 +105,15 @@ export function storedToken(home: CliHome, instance: string): string {
   const token = zSessions.parse(JSON.parse(readFileSync(join(home.stateDir, 'sessions.json'), 'utf8')))[instance]?.token;
   if (token === undefined) throw new Error(`the CLI holds no session for ${instance}`);
   return token;
+}
+
+/** Approve a device-code login in a browser signed in as `account`, and wait for the CLI to finish. */
+export async function approve(page: Page, device: DeviceLogin): Promise<void> {
+  await page.goto('/login/cli?device=1');
+  await page.getByLabel('Device code').fill(device.userCode);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Authorize sign-in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sign-in approved' })).toBeVisible();
+  const done = await device.finished;
+  expect(done.code, done.stdout).toBe(0);
 }

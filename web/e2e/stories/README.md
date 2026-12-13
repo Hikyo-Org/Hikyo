@@ -30,8 +30,11 @@ docker container rm --force hikyo-ci-postgres         # when done
   do not overwrite each other. Known limit: stories have no `refreshSharedSession`, so a story that
   grants or revokes the administrator's own access leaves that session dead for later stories.
 - The instance runs hermetically, as the security suite does: the datastore, state directory
-  and CLI socket are set, plus the raised per-IP pre-auth allowance (personas share one loopback
-  address). The flows' fake adapters and disabled budgets are not used.
+  and CLI socket are set, plus the per-IP pre-auth allowance raised to 2000 per minute: personas share one
+  loopback address, and enrolling the second persona's TOTP hit a 429 at the default of 10. Criteria about
+  rate limits or admission caps (for example US-OPS-08 AC1, US-MCP-01 AC6) therefore need their own instance
+  or a lowered override, or they would pass or fail wrongly here. The flows' fake adapters and disabled
+  budgets are not used.
 - `stories:check --issues` also fails when a known-gap issue is closed. It needs `gh`
   and a network, so it is a manual check (run it before closing a gap issue), not part of the pull-request job.
 
