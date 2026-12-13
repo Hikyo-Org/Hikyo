@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Cookie } from '@playwright/test';
 import { z } from 'zod';
 
 import { enrolledAccount, signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
@@ -21,6 +21,9 @@ let target: Project;
 let envs = { staging: '', qa: '', production: '' };
 // Setup for the known-gap criterion AC8, computed in beforeAll so it runs alone.
 let byName: CliResult;
+// The browser session beforeAll signed in with. AC6 reuses it: a second sign-in would wait for the
+// account's fourth TOTP step, most of a step away, and with the gap's failing assertion overrun the test timeout.
+let session: Cookie[] = [];
 
 test.describe.configure({ mode: 'serial' });
 
@@ -52,6 +55,7 @@ test.beforeAll(async ({ browser }) => {
     // Sign in first: the account's next TOTP step can be up to 30 s away, longer than a device code waits.
     await signInAs(page, developer);
     await approve(page, await startDeviceLogin(home, seed.origin));
+    session = await context.cookies();
   } finally {
     await context.close();
   }
@@ -91,7 +95,7 @@ s.criterion('AC4', async () => {
 
 // #1804 is a web-form gap: the New key form saves a `${...}` first value without saying references are literal.
 s.criterion('AC6', async ({ page }) => {
-  await signInAs(page, developer);
+  await page.context().addCookies(session);
   await page.goto(`/orgs/${target.org}/projects/${target.project}/matrix`);
   await page.getByRole('button', { name: 'New key' }).click();
   const dialog = page.getByRole('dialog', { name: 'New key' });
