@@ -8,11 +8,11 @@
     },
     "CONTRACTS.json": {
       "bytes": 27915,
-      "rawSHA256": "6b73182ba0cdc1ca65aee4c0bdc4a278278c01baf116a26f98c8c3c6c64df30e"
+      "rawSHA256": "81434e7cf9277cfd67bfd6d149da481614fa09f0f79bed0834b1c124d37e61d5"
     },
     "POLICY.md": {
       "bytes": 32456,
-      "rawSHA256": "e6f62e0c0e0c315521c81e112253ef85bd15bcbaacbfab69c9bc776c90299a23"
+      "rawSHA256": "ef20ca8f44089a4ea226c8ba8384a3d2c382dc1e51b06395982d765e374215b2"
     }
   }
 }

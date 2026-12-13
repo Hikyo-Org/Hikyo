@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 # Copied reviewed S coordinator; only truthful inventory derivation is changed.
-PINS = {'model': '410c94bea656d2a9b9f00d6499d7c600a08a934dc9f2316c66454603e196f78c', 'executor': 'a87f74395193c15e4bd5062827470bc658d9ebf7e06ea300e2082341c5952f2b', 'ledger': 'c93ebd62f4304b880d29eb24812ccbf4c567d803970db1b11f27ff834f55a297', 'runtime': '3d6b06a07efce32ffc482fd130b042d53f45470c7e54cbd6c2438899df97275f', 'finalizer': 'ae89cb4ab528ada59bda7840c19b7e531e8ffc0129b5f98cdb405914e25d3021', 'operator': '14b768de93c0ae6c6bc520d1ab4f32460d9b8f16a21e6bf733711ea17242e54d', 'metadata': '79940fc3d90ce8bb553c90f67eec679ff692536e53279dff2ab08099094a692b', 'keyFacts': 'a9e601cfe1eb2b929ebcadc6f18bc66bad77b625acd25f1c1e5e6f58ca359366', 'stdout': '973dad118360b38f1ee9d722fc1a37c6db195e9567d4ecf7c4417d50b748593a'}
+PINS = {'model': '4d8bda25df75d221019e9774cfc1fcab1077b2c387f44a7ac153ec3191ee686f', 'executor': 'f12ba4045f45c9a0219ffb6f1ec43dfdb5a70e390f26757bcba58589c8304924', 'ledger': 'c93ebd62f4304b880d29eb24812ccbf4c567d803970db1b11f27ff834f55a297', 'runtime': '0b59825831d7faad82e81ffe871d46261a9573bb9c65f88a749185be40b8ad3c', 'finalizer': '306c316e90ab3b04ec8901ce3fc72808791075c8fac05af1028e0a7a9f76e10d', 'operator': 'fcc06ec68da6af4a1d09dc13e7c852b6e1b5e9b644809bce78aea3a91b10ff70', 'metadata': '79940fc3d90ce8bb553c90f67eec679ff692536e53279dff2ab08099094a692b', 'keyFacts': '2d38ff1d6724a9d7e9fb6fdbfb1028d1e6d0f1fecfffc46a3bf0bd4b763bf431', 'stdout': '11ca132d716f8ed1ff992b6810ff93ad99703b7835316a49dc26628b22c28b32'}
 OPERATIONS = ('ScheduleKeyDeletion', 'DeletePolicy', 'SetDefaultPolicyVersion')
 
 

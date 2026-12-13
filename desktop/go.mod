@@ -1,12 +1,12 @@
 module github.com/Hikyo-Org/hikyo/desktop
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/Hikyo-Org/hikyo v0.0.0
 	github.com/getkin/kin-openapi v0.153.0
 	github.com/wailsapp/wails/v3 v3.1.0
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.51.0
 )
 

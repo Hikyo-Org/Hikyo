@@ -111,7 +111,8 @@ func TestHandshakeMatrix(t *testing.T) {
 	}{
 		{"hybrid peer", tlstest.PeerOptions{}, true, tls.X25519MLKEM768, true},
 		{"TLS 1.3 only classical peer", tlstest.PeerOptions{MinVersion: tls.VersionTLS13, Curves: []tls.CurveID{tls.X25519, tls.CurveP256}}, true, tls.X25519, false},
-		{"TLS 1.2 only peer", tlstest.PeerOptions{MaxVersion: tls.VersionTLS12}, true, tls.X25519, false},
+		// Go 1.27.5 orders the default classical groups P-384 first (GODEBUG tlsdemote256ecc).
+		{"TLS 1.2 only peer", tlstest.PeerOptions{MaxVersion: tls.VersionTLS12}, true, tls.CurveP384, false},
 		// The client's first key share is hybrid, so the server's own preference order does not downgrade it.
 		{"peer prefers classical but offers hybrid", tlstest.PeerOptions{Curves: []tls.CurveID{tls.X25519, tls.X25519MLKEM768}}, true, tls.X25519MLKEM768, true},
 	}
