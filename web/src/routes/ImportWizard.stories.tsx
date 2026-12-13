@@ -214,6 +214,8 @@ export const Result: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Import' }));
     await expect(await canvas.findByText(/Declared 3 new keys/)).toBeVisible();
     await expect(canvas.getByText(/skipped 1 \(EXISTING\); secret-scanning warnings: postgres-uri/)).toBeVisible();
+    // The source file still holds the plaintext: the result says to delete it.
+    await expect(canvas.getByText(/source file still holds these values in plaintext/)).toBeVisible();
   },
 };
 

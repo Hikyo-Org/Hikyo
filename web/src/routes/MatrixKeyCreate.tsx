@@ -191,8 +191,10 @@ export function MatrixKeyCreate({
     return trimmed !== '' && zJSONText.safeParse(trimmed).success;
   }, [value]);
 
-  // Offered, never applied unasked: only while Type is still the default.
-  const suggestedType = type === 'string' && normalizedValue !== '' ? suggestType([normalizedValue]) : 'string';
+  // Offered, never applied unasked: only while Type is still the default and
+  // the value is visible (a masked secret value is never inspected).
+  const suggestedType = type === 'string' && !secret && normalizedValue !== '' ? suggestType([normalizedValue]) : 'string';
+  const suggestedTypeLabel = TYPE_OPTIONS.find((option) => option.type === suggestedType)?.label ?? suggestedType;
 
   const inferFromValue = () => {
     if (secret) return;
@@ -387,14 +389,6 @@ export function MatrixKeyCreate({
               </option>
             ))}
           </Select>
-          {suggestedType === 'string' ? null : (
-            <p className="matrix-editor__hint" role="status">
-              {`The first value looks like ${suggestedType === 'integer' ? 'an integer' : `a ${suggestedType}`}. `}
-              <Button type="button" onClick={() => setType(suggestedType)}>
-                {`Use ${suggestedType === 'integer' ? 'int' : suggestedType === 'boolean' ? 'bool' : suggestedType}`}
-              </Button>
-            </p>
-          )}
           <Checkbox
             label="secret"
             checked={secret}
@@ -417,6 +411,14 @@ export function MatrixKeyCreate({
             }}
           />
         </div>
+        {suggestedType === 'string' ? null : (
+          <p className="matrix-editor__hint" role="status">
+            {`The first value looks like ${suggestedType === 'integer' ? 'an integer' : suggestedType === 'json' ? 'JSON' : 'a boolean'}. `}
+            <Button type="button" onClick={() => setType(suggestedType)}>
+              {`Use ${suggestedTypeLabel}`}
+            </Button>
+          </p>
+        )}
 
         {type === 'string' ? (
           <fieldset className="matrix-key-create__constraints">

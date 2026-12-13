@@ -92,6 +92,28 @@ export const Blocked: Story = {
   },
 };
 
+// In the hosted demo a blocked environment says the block is deliberate and
+// names the key that is missing, whichever key the demo admin made required.
+export const DemoBlocked: Story = {
+  args: {
+    demo: true,
+    problems: [
+      {
+        keyId: 'key_a',
+        keyName: 'AUTH_SECRET',
+        groupId: '',
+        environmentId: 'env_a',
+        kind: 'required-absent',
+        message: 'AUTH_SECRET is required in preview',
+      },
+    ],
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('alert')).toHaveTextContent('Publish blocked: AUTH_SECRET in preview');
+    await expect(canvas.getByText(/This block is deliberate: the demo leaves AUTH_SECRET missing or invalid in preview/)).toBeVisible();
+  },
+};
+
 // A protected environment gates Publish behind an explicit confirmation; ticking
 // it enables the button. We stop at enabling — clicking would open the reveal
 // ceremony and fetch, which this pure-props story does not stub.

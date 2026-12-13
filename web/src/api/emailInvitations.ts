@@ -125,7 +125,7 @@ export function revokeFailureText(error: unknown): string {
   );
 }
 
-export const INVALID_INVITATION_TEXT = 'This invitation is not valid, expired, revoked or replaced. Ask the sender for a new one.';
+export const INVALID_INVITATION_TEXT = 'This invitation is not valid for this account, or it has expired, been revoked or been replaced. Check you are signed in with the invited address, or ask the sender for a new one.';
 
 /** Preview and accept share one sentence for every uniform 404. */
 export function acceptanceFailureText(error: unknown): string {

@@ -67,6 +67,7 @@ export function MatrixPublishSheet({
   protectedEnvironmentIds,
   busy,
   mutationError,
+  demo = isDemo,
   onPublish,
   onClose,
 }: {
@@ -78,6 +79,8 @@ export function MatrixPublishSheet({
   protectedEnvironmentIds: readonly string[];
   busy: boolean;
   mutationError: string | null;
+  /** The hosted demo's extra explanations; defaults to the build mode so a story can show them. */
+  demo?: boolean;
   onPublish: (environmentIds: readonly string[]) => void;
   /** Closes the sheet; the caller returns focus to the drafts button. */
   onClose: () => void;
@@ -217,6 +220,13 @@ export function MatrixPublishSheet({
                   {`Publish blocked: ${environmentProblems
                     .map((problem) => `${problem.keyName} in ${environment.name}`)
                     .join('; ')}. This environment has violations or missing required keys.`}
+                  {demo ? (
+                    <p className="hint-wrap">
+                      {`This block is deliberate: the demo leaves ${environmentProblems
+                        .map((problem) => problem.keyName)
+                        .join(', ')} missing or invalid in ${environment.name}, so you can see Hikyo refuse to publish it. Fix the value, or stage changes only in development or staging.`}
+                    </p>
+                  ) : null}
                 </div>
               ) : (
                 <div>
@@ -240,7 +250,7 @@ export function MatrixPublishSheet({
             onChange={(event) => setProtectedConfirmed(event.target.checked)}
           />
         ) : null}
-        {isDemo && demoRole() !== 'admin' ? <p className="hint-wrap">Publishing is available to the Demo admin account. This account can stage drafts only.</p> : null}
+        {demo && demoRole() !== 'admin' ? <p className="hint-wrap">Publishing is available to the Demo admin account. This account can stage drafts only.</p> : null}
         {protectedGuard.error === null ? null : (
           <Alert>{protectedGuard.error}</Alert>
         )}
@@ -248,7 +258,7 @@ export function MatrixPublishSheet({
           type="button"
           variant="primary"
           disabled={
-            (isDemo && demoRole() !== 'admin') ||
+            (demo && demoRole() !== 'admin') ||
             busy ||
             selectedEnvironmentIds.length === 0 ||
             (protectedConfirmationRequired && !protectedConfirmed)
@@ -274,13 +284,6 @@ export function MatrixPublishSheet({
         {mutationError === null ? null : (
           <Alert>{mutationError}</Alert>
         )}
-        {isDemo && mutationError?.includes('publish is vetoed') === true ? (
-          <p className="hint-wrap">
-            This refusal is deliberate. The demo leaves AUTH_SECRET required in production but unset, so you can see
-            Hikyo refuse to publish an environment that is missing a required value. Set it in production, or stage a
-            change only in development or staging, to publish.
-          </p>
-        ) : null}
         <p>Invalid environments cannot publish. Templates are also checked with each caller's parameters before delivery.</p>
       </section>
       {protectedGuard.request === null ? null : (
