@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -9,6 +11,11 @@ import (
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+)
+
+var (
+	wireCode = map[int]string{401: "unauthenticated", 403: "forbidden", 404: "not_found", 500: "internal"}
+	wantExit = map[int]int{401: ExitAuth, 403: ExitRefused, 404: ExitNotFound, 500: ExitInternal}
 )
 
 func TestAuthHints(t *testing.T) {
@@ -22,25 +29,30 @@ func TestAuthHints(t *testing.T) {
 	human := artifact(crypto.ArtifactCLISession)
 	withheld, passkey := "instance-step-up", true
 	for _, tc := range []struct {
-		name    string
-		bearer  string
-		machine bool
-		status  int
-		path    string
-		who     *apigen.WhoAmI // nil: the probe fails
-		want    string         // "" means no hint
-		probes  int
+		name        string
+		bearer      string
+		machine     bool
+		status      int
+		path        string
+		who         *apigen.WhoAmI // nil: the probe answers probeStatus
+		probeStatus int
+		want        string // "" means no hint
+		probes      int
 	}{
-		{"step-up on 403", human, false, 403, "/api/v1/instance/audit", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld}, "hikyo account factor step-up", 1},
-		{"step-up on 404 with passkey", human, false, 404, "/api/v1/orgs/o", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld, InstanceStepUpPasskey: &passkey}, "use a passkey", 1},
-		{"403 without withheld authority", human, false, 403, "/api/v1/orgs/o", &apigen.WhoAmI{}, "", 1},
-		{"failing probe keeps the error bare", human, false, 403, "/api/v1/orgs/o", nil, "", 1},
-		{"audit 404", human, false, 404, "/api/v1/orgs/o/audit", &apigen.WhoAmI{}, "audit-read", 1},
-		{"human 401", human, false, 401, "/api/v1/orgs", nil, "hikyo login", 0},
-		{"machine 401", "machine", true, 401, "/api/v1/orgs", nil, "hikyo sa credential mint", 0},
-		{"machine 403 is never probed", "machine", true, 403, "/api/v1/orgs", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld}, "", 0},
-		{"developer 401", artifact(crypto.ArtifactDeveloperCredential), false, 401, "/api/v1/orgs", nil, "hikyo dev session revoke", 0},
-		{"500 gets nothing", human, false, 500, "/api/v1/orgs", nil, "", 0},
+		{"step-up on 403", human, false, 403, "/api/v1/instance/audit", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld}, 0, "hikyo account factor step-up", 1},
+		{"step-up on 404 with passkey", human, false, 404, "/api/v1/orgs/o", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld, InstanceStepUpPasskey: &passkey}, 0, "use a passkey", 1},
+		{"403 without withheld authority", human, false, 403, "/api/v1/orgs/o", &apigen.WhoAmI{}, 0, "", 1},
+		{"failing probe keeps the error bare", human, false, 403, "/api/v1/orgs/o", nil, 500, "", 1},
+		{"audit 404", human, false, 404, "/api/v1/orgs/o/audit", &apigen.WhoAmI{}, 0, "audit-read", 1},
+		{"machine audit 404", "machine", true, 404, "/api/v1/orgs/o/audit", nil, 0, "credential lacks audit read", 0},
+		{"human 401 with ended session", human, false, 401, "/api/v1/orgs", nil, 401, "hikyo login " + "{origin}", 1},
+		{"uniform 401 on a live session", human, false, 401, "/api/v1/orgs", &apigen.WhoAmI{}, 0, "", 1},
+		{"human 401 with failing probe", human, false, 401, "/api/v1/orgs", nil, 500, "", 1},
+		{"machine 401", "machine", true, 401, "/api/v1/orgs", nil, 0, "hikyo sa credential mint", 0},
+		{"machine 403 is never probed", "machine", true, 403, "/api/v1/orgs", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld}, 0, "", 0},
+		{"developer 401", artifact(crypto.ArtifactDeveloperCredential), false, 401, "/api/v1/orgs", nil, 0, "hikyo dev session revoke", 0},
+		{"developer 403 is never probed", artifact(crypto.ArtifactDeveloperCredential), false, 403, "/api/v1/orgs", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld}, 0, "", 0},
+		{"500 gets nothing", human, false, 500, "/api/v1/orgs", nil, 0, "", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			probes := 0
@@ -49,14 +61,15 @@ func TestAuthHints(t *testing.T) {
 				if r.URL.Path == api.PathPrefix+"/auth/whoami" {
 					probes++
 					if tc.who == nil {
-						w.WriteHeader(http.StatusInternalServerError)
+						w.WriteHeader(tc.probeStatus)
+						_, _ = fmt.Fprintf(w, `{"error":{"code":%q,"message":"probe"}}`, wireCode[tc.probeStatus])
 						return
 					}
 					_ = jsonwire.Encode(w, tc.who)
 					return
 				}
 				w.WriteHeader(tc.status)
-				_, _ = w.Write([]byte(`{"error":{"code":"forbidden","message":"original refusal"}}`))
+				_, _ = fmt.Fprintf(w, `{"error":{"code":%q,"message":"original refusal"}}`, wireCode[tc.status])
 			}))
 			defer srv.Close()
 			client, err := NewClient(pinnedTestEntry("test", srv), tc.bearer)
@@ -69,13 +82,16 @@ func TestAuthHints(t *testing.T) {
 				t.Fatalf("err=%v", err)
 			}
 			msg := err.Error()
-			if tc.want == "" && strings.Contains(msg, "hint:") || tc.want != "" && !strings.Contains(msg, tc.want) {
-				t.Fatalf("message %q, want hint %q", msg, tc.want)
+			want := strings.ReplaceAll(tc.want, "{origin}", client.Entry.Origin)
+			if want == "" && strings.Contains(msg, "hint:") || want != "" && !strings.Contains(msg, want) {
+				t.Fatalf("message %q, want hint %q", msg, want)
 			}
-			if tc.status == 403 || tc.status == 404 {
-				if !strings.Contains(msg, "original refusal") {
-					t.Fatalf("original message lost: %q", msg)
-				}
+			if tc.status < 500 && !strings.HasPrefix(msg, "original refusal") {
+				t.Fatalf("original message not first: %q", msg)
+			}
+			var ce *Error
+			if !errors.As(err, &ce) || ce.Code != wantExit[tc.status] {
+				t.Fatalf("exit code %v, want %d", ce, wantExit[tc.status])
 			}
 			if probes != tc.probes {
 				t.Fatalf("probes=%d, want %d", probes, tc.probes)

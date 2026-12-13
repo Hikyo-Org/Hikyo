@@ -63,6 +63,20 @@ Run `hikyo whoami`. Exit code `3` means the credential is absent, expired, or
 invalid. Log in again for a human session, or rotate and redistribute the
 machine credential.
 
+When the server answers `401`, `403` or `404`, the CLI prints its message
+first, then at most one `hint:` line derived from the credential you hold:
+
+| Hint says… | Meaning | Fix |
+| --- | --- | --- |
+| your session ended | A human session and `hikyo whoami` also answers `401`. | `hikyo login <url>`. Without this hint, a `401` does not mean your session ended: some routes answer a uniform `401` to a live session, such as a wrong step-up code. |
+| cannot use instance authority | The session is withholding instance authority until step-up. | `hikyo account factor step-up` (use a passkey if the hint says so). |
+| the machine or developer credential was rejected | A `401` for a machine or developer credential, without saying why. | Mint a new machine credential with `hikyo sa credential mint`, or revoke and recreate the developer session. |
+| lacks audit read | A `404` on an audit or offboarding path can also mean no audit-read grant. | Ask an owner for audit read on the scope. |
+
+Hints are client-side only, never change the server response, and appear only
+for credentials the CLI recognises. A human session costs one extra `whoami`
+request when the hint needs it.
+
 After a restore, every restored authenticator is intentionally inert. Use
 `hikyo restore status`, reconcile approved humans, and re-mint machine tokens.
 
