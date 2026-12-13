@@ -11,7 +11,7 @@ criteria:
     check: known-gap
     issue: 1794
   - id: AC2
-    text: "The review shows every key with its classification and value (masked for secrets) before anything is written."
+    text: "The review shows every key with its classification, value (masked for secrets) and target folder before anything is written."
     check: known-gap
     issue: 1796
   - id: AC3
@@ -66,6 +66,10 @@ criteria:
     text: "After a web import, the user is reminded that the source `.env` is still plaintext on disk."
     check: known-gap
     issue: 1793
+  - id: AC17
+    text: "The review makes trimming visible: a value stored without its surrounding whitespace says so before the import writes it."
+    check: known-gap
+    issue: 1796
 ---
 As a developer moving off `.env` files, I want to paste or upload my `.env.development` and `.env.production` and get them into the matching environments, grouped sensibly, so that migrating takes minutes.
 

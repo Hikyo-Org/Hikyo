@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { expect, test, type BrowserContext } from '@playwright/test';
 import { z } from 'zod';
 
@@ -5,7 +8,8 @@ import { enrolledAccount, signInAs, type EnrolledAccount } from '../fixtures/acc
 import { fixtureApiCall } from '../fixtures/api.ts';
 import { BASE_URL, readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
 import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, type CliHome } from './cli.ts';
-import { mintDeveloperCredential } from './helpers-org-c.ts';
+import { publishSecret } from './helpers-deva.ts';
+import { mintDeveloperSession } from './helpers-terminal.ts';
 import { story } from './story.ts';
 import { publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
 
@@ -14,7 +18,6 @@ const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
 const zAccount = z.object({ id: z.string(), principal_id: z.string() });
 const zMinted = z.object({ value: z.string(), credential: zId });
-const zStaged = z.object({ version_id: z.string() });
 const zReauth = z.object({ session_token: z.string() });
 const zEvents = z.object({
   next_after_seq: z.number(),
@@ -31,6 +34,7 @@ const zEvents = z.object({
 type AuditEvent = z.infer<typeof zEvents>['items'][number];
 
 const SECRET = 'DB_PASSWORD';
+const SECRET_VALUE = 'hunter2-hunter2';
 const MACHINE = 'deploy';
 
 let seed: StorySeed;
@@ -44,6 +48,8 @@ let secretKeyId = '';
 let reviewerState: Awaited<ReturnType<BrowserContext['storageState']>>;
 /** The events the criteria read, fetched once through the reviewer's own session. */
 let trail: AuditEvent[] = [];
+/** The delivery events of the developer credential, checked to exist before AC4 asks who they name. */
+let developerDeliveries: AuditEvent[] = [];
 
 const orgApi = <T>(who: EnrolledAccount, method: string, path: string, schema: z.ZodType<T>, body?: Record<string, unknown>) =>
   fixtureApiCall(who.bearer, method, path, schema, body);
@@ -62,27 +68,34 @@ test.beforeAll(async ({ browser }) => {
 
   // A project with a published config value and a published secret.
   project = await publishedProject(revealer, seed.org);
-  const key = await orgApi(revealer, 'POST', `${project.path}/keys`, zId,
-    { name: SECRET, classification: 'secret', folder_path: 'app', declaration: { rule: { type: 'string' } } });
-  secretKeyId = key.id;
-  const staged = await orgApi(revealer, 'PUT', `${project.path}/environments/${project.env}/values/${SECRET}`, zStaged, { value: 'hunter2-hunter2' });
-  await orgApi(revealer, 'POST', `${project.path}/environments/${project.env}/publish`, zAny, { version_ids: [staged.version_id] });
+  secretKeyId = await publishSecret(revealer, project, SECRET, SECRET_VALUE);
 
-  // A machine credential fetches the environment, as a CI job does.
+  // A machine credential, as a CI job holds one, with the project's machine-reveal opt-in on.
   const account = await orgApi(revealer, 'POST', `${project.path}/service-accounts`, zAccount, { name: MACHINE, kind: 'workload' });
   await orgApi(revealer, 'POST', `${project.path}/environments/${project.env}/grants`, zAny, { principal: account.principal_id, capability: 'read' });
   const minted = await orgApi(revealer, 'POST', `${project.path}/service-accounts/${account.id}/credentials`, zMinted, {});
-  const trust = await hikyo(home, ['context', 'create', 'stories', '--instance', 'stories', '--trust-file', home.trustFile]);
-  expect(trust.code, trust.stderr).toBe(0);
-  const fetched = await hikyo(home, ['values', 'export', '--format', 'json', '--instance', 'stories', '--org', project.org,
-    '--project', project.project, '--env', project.env, '--token-file', secretFile(minted.value)]);
-  expect(fetched.code, fetched.stderr).toBe(0);
+  await orgApi(revealer, 'PUT', `${project.path}/machine-reveal`, zAny, { enabled: true });
 
-  // A person reveals the secret in the browser's ceremony: a code opens the window, then the reveal itself.
+  // A person opens a reveal window with a fresh code, then reveals the secret, exports with reveal,
+  // and lets the machine reveal too. The window replaces the session, so every call below uses its token.
   const window = await orgApi(revealer, 'POST', '/api/v1/auth/reauth/totp', zReauth,
     { environment_id: project.env, code: await revealer.ledger.next() });
-  const revealed = await fixtureApiCall(window.session_token, 'POST', `${project.path}/environments/${project.env}/values/${SECRET}/reveal`, zAny);
+  const underWindow = <T>(method: string, path: string, schema: z.ZodType<T>, body?: Record<string, unknown>) =>
+    fixtureApiCall(window.session_token, method, path, schema, body);
+  const revealed = await underWindow('POST', `${project.path}/environments/${project.env}/values/${SECRET}/reveal`, zAny);
   expect(revealed['revealed']).toBe(true);
+  const exported = await underWindow('POST', `${project.path}/environments/${project.env}/values/export`, zAny, { reveal: true });
+  expect(JSON.stringify(exported)).toContain(SECRET_VALUE);
+  await underWindow('POST', `${project.path}/environments/${project.env}/grants`, zAny, { principal: account.principal_id, capability: 'reveal' });
+
+  // The machine fetches the environment with its secrets, written to a file as a CI job does.
+  const trust = await hikyo(home, ['context', 'create', 'stories', '--instance', 'stories', '--trust-file', home.trustFile]);
+  expect(trust.code, trust.stderr).toBe(0);
+  const outputFile = join(home.root, 'machine-export.json');
+  const fetched = await hikyo(home, ['values', 'export', '--format', 'json', '--instance', 'stories', '--org', project.org,
+    '--project', project.project, '--env', project.env, '--token-file', secretFile(minted.value), '--reveal', '--output-file', outputFile]);
+  expect(fetched.code, fetched.stderr).toBe(0);
+  expect(readFileSync(outputFile, 'utf8'), 'the machine fetched the secret value itself').toContain(SECRET_VALUE);
 
   // A developer runs the application with a developer credential, which reads the same values.
   const context = await browser.newContext();
@@ -94,7 +107,7 @@ test.beforeAll(async ({ browser }) => {
     await context.close();
   }
   const target = ['--instance', 'stories', '--org', project.org, '--project', project.project, '--env', project.env];
-  const mint = await mintDeveloperCredential(home, target, await developer.ledger.next());
+  const mint = await mintDeveloperSession(home, developer, target);
   expect(mint.code, mint.stdout).toBe(0);
   const run = await hikyo(home, ['run', ...target, '--', 'env']);
   expect(run.code, run.stderr).toBe(0);
@@ -123,6 +136,8 @@ test.beforeAll(async ({ browser }) => {
   } finally {
     await own.close();
   }
+  developerDeliveries = trail.filter((event) => event.type === 'identity.delivery_fetched' && event.payload['credential_kind'] === 'dev' && event.object_id === project.env);
+  if (developerDeliveries.length === 0) throw new Error('setup: the developer credential delivery is not in the trail');
 });
 
 test.afterAll(() => {
@@ -162,12 +177,12 @@ s.criterion('AC3', async ({ browser }) => {
     await page.getByLabel('Operation').fill('disclosure.value_revealed');
     await page.getByRole('button', { name: 'Apply filter' }).click();
     await filtered;
-    const rows = page.locator('.audit__row-op');
+    const rows = page.getByRole('list', { name: /^Audit events/ }).getByRole('button');
     await expect(rows.first()).toBeVisible();
     // The server did the filtering: every row on the first page is a reveal, and the page is not empty.
     const kinds = await rows.allTextContents();
     expect(kinds.length).toBeGreaterThan(0);
-    expect(new Set(kinds)).toEqual(new Set(['disclosure.value_revealed']));
+    expect(kinds.every((row) => row.includes('disclosure.value_revealed'))).toBe(true);
     await expect(page.getByText('No matches in the pages scanned so far')).toHaveCount(0);
   } finally {
     await context.close();
@@ -175,22 +190,37 @@ s.criterion('AC3', async ({ browser }) => {
 });
 
 s.criterion('AC4', async () => {
-  const delivered = trail.filter((event) => event.type === 'identity.delivery_fetched' && event.payload['credential_kind'] === 'dev' && event.object_id === project.env);
-  expect(delivered.length, 'the developer credential delivery is in the trail').toBeGreaterThan(0);
-  const shown = delivered[0]?.actor_name ?? '';
-  expect(shown, 'issue #1828').toContain(developer.username);
+  expect(developerDeliveries[0]?.actor_name ?? '', 'issue #1828: the delivery names only the credential, not the person').toContain(developer.username);
 });
 
 s.criterion('AC6', async () => {
   // A retried worker re-runs beforeAll with fresh accounts, so look for this run's own events.
-  const reveal = operation('disclosure.value_revealed').find((event) => event.payload['name'] === SECRET && event.object_id === secretKeyId);
-  expect(reveal?.actor_name).toBe(revealer.username);
-  const machine = operation('identity.delivery_fetched').filter((event) => event.payload['credential_kind'] === 'hikyo-token' && event.actor_name === MACHINE && event.object_id === project.env);
-  expect(machine.length).toBeGreaterThan(0);
+  const reveals = operation('disclosure.value_revealed').filter((event) => event.payload['name'] === SECRET && event.object_id === secretKeyId);
+  const bySurface = (surface: string) => reveals.find((event) => event.payload['surface'] === surface)?.actor_name;
+  expect(bySurface('cell'), 'a person\'s reveal').toBe(revealer.username);
+  expect(bySurface('export'), 'a person\'s export with reveal').toBe(revealer.username);
+  // The machine fetched the secret itself, so its delivery is the full projection and names the credential's account.
+  const machine = operation('identity.delivery_fetched').filter((event) =>
+    event.payload['credential_kind'] === 'hikyo-token' && event.actor_name === MACHINE && event.object_id === project.env && event.payload['projection'] === 'full');
+  expect(machine.length, 'a machine credential\'s fetch of the secret').toBeGreaterThan(0);
 });
 
 s.criterion('AC7', async () => {
   // Reading the trail is itself recorded, with the reader's name.
   const reads = operation('audit.query').filter((event) => event.actor_name === reviewer.username);
   expect(reads.length).toBeGreaterThan(0);
+});
+
+s.criterion('AC8', async ({ browser }) => {
+  // The reviewer holds audit-read on the organisation and has signed in again: the instance trail (which holds the
+  // instance's own configuration events) is a stricter gate, and the refusal must name it.
+  const context = await browser.newContext({ storageState: reviewerState });
+  try {
+    const page = await context.newPage();
+    await page.goto('/instance/audit');
+    await expect(page.getByRole('heading', { name: 'Instance audit', level: 1 })).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'audit-read' })).toContainText('audit-read grant on this instance');
+  } finally {
+    await context.close();
+  }
 });

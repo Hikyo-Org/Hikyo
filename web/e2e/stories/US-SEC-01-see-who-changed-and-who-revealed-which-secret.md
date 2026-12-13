@@ -24,10 +24,13 @@ criteria:
     check: manual
     reason: "needs a trail larger than 64 MiB, which the stories instance does not hold"
   - id: AC6
-    text: "A person's reveal of a secret and a machine credential's fetch each produce an entry with the actor's name."
+    text: "A person's reveal of a secret, a person's export with reveal, and a machine credential's fetch of secrets each produce an entry with the actor's name."
     check: auto
   - id: AC7
     text: "Reading the audit is itself recorded, with the reader's name."
+    check: auto
+  - id: AC8
+    text: "Holding audit-read on the organisation does not open the instance audit, and its refusal names the stricter gate: the audit-read grant on the instance, with a second factor."
     check: auto
 ---
 As a reviewer, I want to filter the audit trail by key, actor and action (change, reveal, export, machine fetch) and export it so that I can answer "who saw the production DB password last month?".
@@ -54,7 +57,7 @@ As a reviewer, I want to filter the audit trail by key, actor and action (change
 
 ## Activation notes (2026-12-13)
 
-- AC1 drops "the stricter self-config gate": the refusal names audit-read on the scope and the second factor, which is what is checked.
-- AC4 is narrowed to the broken case, a developer credential minted with `hikyo dev session` and used by `hikyo run`: its delivery entry carries `actor_class machine` and no actor name (#1828, which also asks for a key-name filter). AC6 covers the working cases: a person's reveal and a machine credential's fetch name the actor.
+- AC1 checks the organisation trail's refusal (audit-read on this organisation, and the second factor). "The stricter self-config gate" the owner hit is AC8: the instance trail needs an instance-scope audit-read grant, which an organisation grant does not reach.
+- AC4 is narrowed to the broken case, a developer credential minted with `hikyo dev session` and used by `hikyo run`: its delivery entry carries `actor_class machine` and no actor name (#1828, which also asks for a key-name filter). AC6 covers the working cases: a person's reveal, a person's export with reveal, and a machine credential's fetch of secrets (the project's machine-reveal opt-in on, a reveal grant, `--reveal --output-file`) name the actor.
 - AC7 adds step 5 of the journey: reading the audit is recorded under the reader's name.
 - AC3 filters by operation, which the server applies. A filter by key name does not exist; it is part of #1828.

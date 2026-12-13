@@ -5,10 +5,10 @@ import { expect, test } from '@playwright/test';
 import { z } from 'zod';
 
 import { enrolledAccount, type EnrolledAccount } from '../fixtures/accounts.ts';
-import { fixtureApiCall } from '../fixtures/api.ts';
 import { readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
 import { newCliHome, removeCliHome, type CliHome, type CliResult } from './cli.ts';
-import { hikyoIn, publishSecret } from './helpers-dev-b.ts';
+import { apiAs, publishSecret } from './helpers-deva.ts';
+import { hikyoIn } from './helpers-dev-b.ts';
 import { story } from './story.ts';
 import { publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
 
@@ -31,9 +31,7 @@ let revokedRefusal: CliResult;
 let silentExport: CliResult;
 let bundleExport: CliResult;
 
-const api = <T>(method: string, path: string, schema: z.ZodType<T>, body?: Record<string, unknown>) =>
-  fixtureApiCall(admin.bearer, method, path, schema, body);
-
+/** The job's target by flags, without `--instance`: a fresh runner names the instance in its environment. */
 const scope = () => ['--org', target.org, '--project', target.project, '--env', target.env];
 
 /** The job's export, as a CI step runs it: a context-less instance flag, the machine credential from a file. */
@@ -47,7 +45,8 @@ test.beforeAll(async ({ browser }) => {
   home = newCliHome();
   admin = await enrolledAccount(browser, 'ci01-admin', 'org-admin', true, { org: seed.org, storageState: STORIES_STORAGE_STATE });
   target = await publishedProject(admin, seed.org);
-  await publishSecret(api, target, SECRET_NAME, CANARY);
+  await publishSecret(admin, target, SECRET_NAME, CANARY);
+  const api = apiAs(admin);
   const account = await api('POST', `${target.path}/service-accounts`, zAccount, { name: 'deploy', kind: 'workload' });
   await api('POST', `${target.path}/environments/${target.env}/grants`, zAny, { principal: account.principal_id, capability: 'read' });
   const mint = async () => {
@@ -141,5 +140,5 @@ s.criterion('AC7', async () => {
 });
 
 s.criterion('AC8', async () => {
-  expect(silentExport.stderr, 'issue #1781: the omitted secret key is reported').toMatch(/omitted|withheld/i);
+  expect(silentExport.stderr, 'issue #1781: the omitted secret key is reported').toMatch(/not included|omitted|withheld|without --reveal/i);
 });

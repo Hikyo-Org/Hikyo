@@ -7,7 +7,7 @@ status: active
 surfaces: [cli, web]
 criteria:
   - id: AC1
-    text: "A deprecated key is marked where values are delivered (`values list`, `values export`, `run`)."
+    text: "A deprecated key is flagged where values are delivered: `values export` (and `run`) print a deprecation warning."
     check: known-gap
     issue: 1805
   - id: AC2
@@ -25,6 +25,9 @@ criteria:
     text: "Deleting an environment asks for confirmation naming what is lost."
     check: known-gap
     issue: 1805
+  - id: AC6
+    text: "A deprecated key is marked in the web UI: its declaration page, opened from the matrix, says that it is deprecated and why."
+    check: auto
 ---
 As a maintainer cleaning up, I want to rename or deprecate a key and delete an environment or project so that the matrix reflects reality, without breaking consumers or losing data by surprise.
 
@@ -41,7 +44,7 @@ As a maintainer cleaning up, I want to rename or deprecate a key and delete an e
 
 ## Hands-on result (2026-12-12)
 
-- AC1: MISSING (delivery): `key update <id> --deprecated` works; `run`, `values list`, `values export` show nothing. The web key editor already warns (`MatrixRowEditor.tsx`, `KeyDeclarationDetail.tsx`); the criterion now names the delivery output only. (gap: #1805)
+- AC1: MISSING (delivery): `key update <id> --deprecated` works; `run`, `values list`, `values export` show nothing. The web key editor already warns (`MatrixRowEditor.tsx`, `KeyDeclarationDetail.tsx`); AC1 names the delivery output (`values export`, `run`) and AC6 the web UI. The matrix grid itself carries no deprecation marker. (gap: #1805)
 - AC2: MISSING: `key rename <id> --name CACHE_REDIS_URL` is live immediately, no warning, `run` now delivers only the new name. (gap: #1805)
 - AC3: NOT-TESTED: No adapter set up.
 - AC4: WORKS: `deleting a project is irreversible: it shreds the project key. Re-run with --confirm <project-name>`.

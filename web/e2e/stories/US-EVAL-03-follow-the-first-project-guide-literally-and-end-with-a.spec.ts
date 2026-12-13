@@ -8,24 +8,29 @@ import { z } from 'zod';
 import { signInAs, TotpLedger, type EnrolledAccount } from '../fixtures/accounts.ts';
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
-import { onTerminal, plainOperator, type Answer } from './helpers-org-c.ts';
+import { followGuide } from './helpers-guide.ts';
+import { plainOperator } from './helpers-org-c.ts';
+import { onTerminal, type Answer } from './helpers-terminal.ts';
 import { story } from './story.ts';
 
 const s = story('US-EVAL-03');
 const zId = z.object({ id: z.string() });
 const zWhoami = z.object({ principal: z.object({ id: z.string() }) });
+const GUIDE = new URL('../../../docs/site/src/content/docs/docs/first-project.mdx', import.meta.url);
 const CLI_REFERENCE = new URL('../../../docs/site/src/content/docs/docs/cli-reference.mdx', import.meta.url);
 
 let seed: StorySeed;
 let home: CliHome;
 let work = '';
+let guideHome: CliHome | undefined;
+let guideWork = '';
+/** AC1: the first command of the guide, as written, that failed; `undefined` when every one succeeded. */
+let guideFailure: string | undefined;
 let account: EnrolledAccount;
 let ledger: TotpLedger;
 
 /** What the guide's reader sees, captured while following it once in beforeAll. */
 const seen = {
-  /** The first command of the guide, as written, that failed; `undefined` when every one succeeded. */
-  literalFailure: undefined as string | undefined,
   afterOrgCreate: '',
   noFactorOrgCreate: { code: -1, text: '' },
   goodDeclaration: { code: -1, text: '' },
@@ -65,11 +70,16 @@ async function matrixText(browser: Browser, org: string, project: string): Promi
 
 test.beforeAll(async ({ browser }) => {
   // Three TOTP codes, two sign-ins and a device login: each later code waits for the next 30-second step.
-  test.setTimeout(480_000);
+  test.setTimeout(900_000);
   seed = readStorySeed();
   // The trust entry the socket login records is named by the origin's host and port; the device login reuses it.
   home = newCliHome(new URL(seed.origin).host);
   work = mkdtempSync(join(tmpdir(), 'hikyo-guide-'));
+  // AC1: the page itself, followed command by command in a home and with an account of its own.
+  guideHome = newCliHome('guide');
+  guideWork = mkdtempSync(join(tmpdir(), 'hikyo-guide-literal-'));
+  guideFailure = await followGuide(GUIDE, guideHome, seed, guideWork, await plainOperator(browser));
+
   const user = await plainOperator(browser);
   // A retried worker re-runs this hook against the same instance, so names carry a suffix.
   const tag = randomBytes(3).toString('hex');
@@ -83,6 +93,7 @@ test.beforeAll(async ({ browser }) => {
   // AC2: the same account, signed in but with no factor yet, tries `org create` the way the guide's reader might.
   const early = first.code !== 0 ? first : await guide(['org', 'create', '--name', `early-${tag}`]);
   seen.noFactorOrgCreate = { code: early.code, text: text(early) };
+  if (early.code === 0) throw new Error(`setup: org create was accepted without a second factor:\n${text(early)}`);
   const enrol = first.code !== 0 ? first : await guide(['account', 'factor', 'enrol-totp', '--output-file', uriFile], [password]);
   if (first.code === 0 && enrol.code === 0) ledger = new TotpLedger(readFileSync(uriFile, 'utf8').trim(), new Date());
   const confirm = enrol.code !== 0 ? enrol : await guide(['account', 'factor', 'confirm-totp'], [{ when: 'ode', send: await code() }]);
@@ -94,10 +105,7 @@ test.beforeAll(async ({ browser }) => {
   const principal = zWhoami.parse(JSON.parse(whoami.stdout)).principal.id;
   account = { username: user.username, password: user.password, principal, ledger, bearer: '' };
 
-  // The guide says: log in and step up again. Its command, as written, is the next one.
-  const relogin = await guide(login, [password]);
-  seen.literalFailure = relogin.code === 0 ? undefined : `${login.join(' ')} exited ${String(relogin.code)}: ${text(relogin)}`;
-  // Without the re-login, the next command is the one the person types next.
+  // Creating the organisation ended the session: the next command is the one the person types next.
   const afterOrg = await guide(['project', 'create', '--org', org, '--name', 'checkout', '-o', 'json']);
   seen.afterOrgCreate = text(afterOrg);
 
@@ -146,16 +154,17 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(() => {
   stopDeviceLogins();
   if (home !== undefined) removeCliHome(home);
+  if (guideHome !== undefined) removeCliHome(guideHome);
+  if (guideWork !== '') rmSync(guideWork, { recursive: true, force: true });
   if (work !== '') rmSync(work, { recursive: true, force: true });
 });
 
 s.criterion('AC1', async () => {
-  expect(seen.literalFailure, 'issue #1784').toBeUndefined();
+  expect(guideFailure, 'issue #1784: the first command of first-project.mdx that fails when followed literally').toBeUndefined();
 });
 
 s.criterion('AC2', async () => {
-  expect(seen.noFactorOrgCreate.code, 'setup: org create is refused without a factor').not.toBe(0);
-  expect(seen.noFactorOrgCreate.text, 'issue #1853: the refusal says only "not found"').toMatch(/enrol-totp|second factor/i);
+  expect(seen.noFactorOrgCreate.text, 'issue #1853: the refusal says only "not found"').toMatch(/enrol-totp/);
 });
 
 s.criterion('AC3', async () => {

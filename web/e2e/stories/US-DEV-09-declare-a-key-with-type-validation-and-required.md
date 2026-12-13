@@ -31,9 +31,12 @@ criteria:
     text: "A member without `definitions-edit` does not see \"+ New key\"."
     check: auto
   - id: AC8
-    text: "Reclassifying to secret needs the ceremony."
+    text: "A key's classification changes only through the reclassification ceremony (`key reclassify`); an ordinary `key update` cannot change it."
+    check: auto
+  - id: AC9
+    text: "Reclassifying a key from secret to config needs current reveal on that key; tightening to secret does not."
     check: manual
-    reason: "The ceremony is a fresh second-factor or passkey proof that stories cannot present; the flow suite covers it (matrix.spec.ts, scanning.spec.ts)."
+    reason: "an administrator's stepped-up session already holds reveal, so a refusal needs a persona with definitions-edit but no reveal, which the stories do not provision; the flow suite covers the ceremony (matrix.spec.ts, scanning.spec.ts)"
 ---
 As a developer adding a new setting, I want to declare it as secret or config, give an example value, and mark where it is required so that bad values and missing production keys are caught before deploy, without writing JSON Schema myself.
 

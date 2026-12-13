@@ -15,7 +15,6 @@ const PASSWORD = 'a password long enough for dana';
 let seed: StorySeed;
 let admin: EnrolledAccount;
 let project: Project;
-let invitee = { username: '', principal: '' };
 let inviteeState: State;
 /** What the invitee's browser showed for an invitation token the server does not know: AC5's own setup. */
 let refusedInvitation = '';
@@ -50,7 +49,6 @@ test.beforeAll(async ({ browser }) => {
   const issued = await fixtureApiCall(admin.bearer, 'POST', `/api/v1/orgs/${seed.org}/invitations`,
     z.object({ authority: z.string(), principal_id: z.string() }),
     { username, display_name: DISPLAY_NAME, template: 'editor' });
-  invitee = { username, principal: issued.principal_id };
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
@@ -143,11 +141,12 @@ s.criterion('AC4', async ({ browser }) => {
   try {
     const page = await context.newPage();
     await page.goto(MEMBERS());
-    const row = page.locator('.access-person').filter({ has: page.locator(`.member-name[title="${invitee.principal}"]`) });
-    await expect(row.locator('.member-name')).toHaveText(DISPLAY_NAME);
-    await expect(row).toContainText('edit');
+    // The person's card is the outermost list item that carries the name.
+    const name = page.getByText(DISPLAY_NAME, { exact: true });
+    await expect(name).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ has: name }).first()).toContainText('edit');
     // No raw identifier is visible text on the page; ids live only in tooltips.
-    expect(await page.locator('#members-list').innerText()).not.toMatch(/\b(?:usr|prn|mch|sa)_[0-9a-f-]{8,}/);
+    expect(await page.getByRole('main').innerText()).not.toMatch(/\b(?:usr|prn|mch|sa)_[0-9a-f-]{8,}/);
     // The administrator holds manage-members, so no "you hold no manage-members" banner.
     await expect(page.getByText('You hold no manage-members here')).toHaveCount(0);
   } finally {

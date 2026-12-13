@@ -1,14 +1,17 @@
+import { readFileSync } from 'node:fs';
+
 import { expect, test, type Cookie, type Page } from '@playwright/test';
 import { z } from 'zod';
 
 import { enrolledAccount, signInAs } from '../fixtures/accounts.ts';
 import { readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
-import { apiAs, blankProject, declareConfigKey, hikyoOk, said, scopeFor, signedInDeveloper } from './helpers-deva.ts';
+import { apiAs, blankProject, declareKey, hikyoOk, said, scopeFor, signedInDeveloper } from './helpers-deva.ts';
 import { story } from './story.ts';
 import { removeSecretFiles, secretFile, type Project } from './tenant.ts';
 
 const s = story('US-DEV-09');
+const VALUES_DOC = new URL('../../../docs/site/src/content/docs/docs/values-and-secrets.mdx', import.meta.url);
 
 let seed: StorySeed;
 let home: CliHome;
@@ -17,8 +20,8 @@ let developer: Cookie[] = [];
 let publisher: Cookie[] = [];
 // The matrix project for the New key form; it declares DATABASE_URL so a near-miss can be typed.
 let matrix: Project;
-// AC2: the CLI's own help for `key`.
-let keyHelp: CliResult;
+// AC2: what a developer can read about declarations: the CLI's own help for `key`, then the values guide.
+let declarationGuidance = '';
 // AC3: an integer key PORT; `abc` is staged against it.
 let portProject: Project;
 let invalid: CliResult;
@@ -27,6 +30,8 @@ let required: Project;
 // AC5: the key `key reclassify` tightens.
 let secretable: Project;
 let secretableKey = '';
+// AC8: a key an ordinary update tries to turn into a secret.
+let ordinaryKey = '';
 
 const scope = (project: Project) => scopeFor(project);
 const version = (output: string) => /pcv_[0-9a-f-]+/.exec(output)?.[0] ?? '';
@@ -41,20 +46,23 @@ test.beforeAll(async ({ browser }) => {
   const call = apiAs(dev.account);
 
   matrix = await blankProject(dev.account, seed.org);
-  await declareConfigKey(dev.account, matrix, 'DATABASE_URL', { type: 'string' }, 'postgres://db/app');
+  await declareKey(dev.account, matrix, 'DATABASE_URL', { type: 'string' }, 'postgres://db/app');
 
-  keyHelp = await hikyoOk(home, ['key', '--help']);
+  const keyHelp = await hikyoOk(home, ['key', '--help']);
+  if (!said(keyHelp).includes('key create')) throw new Error(`setup: key --help no longer lists key create:\n${said(keyHelp)}`);
+  declarationGuidance = `${said(keyHelp)}\n${readFileSync(VALUES_DOC, 'utf8')}`;
 
   portProject = await blankProject(dev.account, seed.org);
-  await declareConfigKey(dev.account, portProject, 'PORT', { type: 'integer' }, '3000');
+  await declareKey(dev.account, portProject, 'PORT', { type: 'integer' }, '3000');
   invalid = await hikyo(home, ['values', 'set', 'PORT', '--value-file', secretFile('abc'), ...scope(portProject)]);
 
   required = await blankProject(dev.account, seed.org);
-  const needed = await declareConfigKey(dev.account, required, 'NEEDED', { type: 'string' }, 'present');
+  const needed = await declareKey(dev.account, required, 'NEEDED', { type: 'string' }, 'present');
   await hikyoOk(home, ['key', 'declare', needed, '--declaration', '{"rule":{"type":"string"}}', '--required-in', required.env, ...scope(required)]);
 
   secretable = await blankProject(dev.account, seed.org);
-  secretableKey = await declareConfigKey(dev.account, secretable, 'API_TOKEN', { type: 'string' }, 'abc');
+  secretableKey = await declareKey(dev.account, secretable, 'API_TOKEN', { type: 'string' }, 'abc');
+  ordinaryKey = await declareKey(dev.account, secretable, 'PLAIN_NAME', { type: 'string' }, 'abc');
 
   // AC7: a member who may publish but not declare, signed in on the web (the CLI is not needed).
   const member = await enrolledAccount(browser, 'member09', 'org', false, { org: seed.org, storageState: STORIES_STORAGE_STATE });
@@ -92,8 +100,7 @@ s.criterion('AC1', async ({ page }) => {
 });
 
 s.criterion('AC2', async () => {
-  expect(said(keyHelp)).toContain('key create');
-  expect(said(keyHelp), 'issue #1804: `key --help` gives no minimal declaration for integer, URL or JSON').toMatch(/"type"\s*:\s*"integer"/);
+  expect(declarationGuidance, 'issue #1804: neither `key --help` nor the values guide gives a minimal integer declaration').toMatch(/"type"\s*:\s*"integer"/);
 });
 
 s.criterion('AC3', async () => {
@@ -111,6 +118,14 @@ s.criterion('AC4', async () => {
 s.criterion('AC5', async () => {
   const reclassified = await hikyoOk(home, ['key', 'reclassify', secretableKey, '--classification', 'secret', ...scope(secretable)]);
   expect(said(reclassified)).toContain('Tightening cannot un-disclose');
+});
+
+s.criterion('AC8', async () => {
+  // Classification is written only by the reclassification ceremony: an ordinary update has no such flag and changes nothing.
+  const update = await hikyo(home, ['key', 'update', ordinaryKey, '--classification', 'secret', ...scope(secretable)]);
+  expect(update.code, said(update)).not.toBe(0);
+  const shown = await hikyoOk(home, ['key', 'show', ordinaryKey, '-o', 'json', ...scope(secretable)]);
+  expect(shown.stdout).toMatch(/"classification":\s*"config"/);
 });
 
 s.criterion('AC6', async ({ page }) => {

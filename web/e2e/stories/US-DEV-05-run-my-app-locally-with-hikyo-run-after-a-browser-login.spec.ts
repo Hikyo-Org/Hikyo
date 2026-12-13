@@ -5,11 +5,12 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { z } from 'zod';
 
-import { enrolledAccount, signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
-import { fixtureApiCall } from '../fixtures/api.ts';
-import { readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
-import { approve, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
-import { hikyoIn, mintDeveloperSession, onTerminal, parseEnv, pinnedDirectory, publishSecret, removeDirectory, treeContains } from './helpers-dev-b.ts';
+import type { EnrolledAccount } from '../fixtures/accounts.ts';
+import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
+import { newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
+import { apiAs, publishSecret, signedInDeveloper } from './helpers-deva.ts';
+import { hikyoIn, parseEnv, pinnedDirectory, removeDirectory, treeContains } from './helpers-dev-b.ts';
+import { mintDeveloperSession, onTerminal } from './helpers-terminal.ts';
 import { story } from './story.ts';
 import { publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
 
@@ -36,9 +37,6 @@ let deliveredTwo: CliResult;
 let personalRefusal: CliResult;
 let invalidated: CliResult;
 
-const call = <T>(method: string, path: string, schema: z.ZodType<T>, body?: Record<string, unknown>) =>
-  fixtureApiCall(developer.bearer, method, path, schema, body);
-
 const pin = (project: Project) => ({ instance: 'stories', org: project.org, project: project.project, env: project.env });
 const run = (cwd: string, ...more: string[]) => hikyoIn(home, [...more, 'run', '--', 'env'], { cwd });
 
@@ -47,27 +45,18 @@ test.beforeAll(async ({ browser }) => {
   test.setTimeout(420_000);
   seed = readStorySeed();
   home = newCliHome();
-  developer = await enrolledAccount(browser, 'dev05', 'org-admin', true, { org: seed.org, storageState: STORIES_STORAGE_STATE });
+  // One device login for the story: the browser approves it, so it needs the account's own sign-in first.
+  developer = (await signedInDeveloper(browser, seed, home, 'dev05')).account;
   first = await publishedProject(developer, seed.org);
-  await publishSecret(call, first, SECRET, ONE);
-  await publishSecret(call, first, PERSONAL, 'shared-value');
+  await publishSecret(developer, first, SECRET, ONE);
+  await publishSecret(developer, first, PERSONAL, 'shared-value');
   const second = await publishedProject(developer, seed.org, 'LOG_LEVEL', 'debug');
-  await publishSecret(call, second, SECRET, TWO);
+  await publishSecret(developer, second, SECRET, TWO);
   const third = await publishedProject(developer, seed.org);
   repoOne = pinnedDirectory(pin(first));
   repoTwo = pinnedDirectory(pin(second));
   repoThree = pinnedDirectory(pin(third));
   bare = mkdtempSync(join(tmpdir(), 'hikyo-story-bare-'));
-
-  const context = await browser.newContext();
-  try {
-    const page = await context.newPage();
-    // Sign in first: the account's next TOTP step can be up to 30 s away, longer than a device code waits.
-    await signInAs(page, developer);
-    await approve(page, await startDeviceLogin(home, seed.origin));
-  } finally {
-    await context.close();
-  }
 
   // AC2: the first thing a developer tries, with a binding and a login but no developer credential.
   withoutCredential = await run(repoOne);
@@ -84,7 +73,9 @@ test.beforeAll(async ({ browser }) => {
   deliveredTwo = await run(repoTwo);
 
   // AC4: the developer now holds a personal value for a key, and the session was minted without --personal.
-  const personal = await onTerminal(home, developer, ['personal', 'set', PERSONAL, '--env', first.env, '--value-file', secretFile('mine'), '--instance', 'stories', '--org', first.org, '--project', first.project], repoOne);
+  const personal = await onTerminal(home, ['personal', 'set', PERSONAL, '--env', first.env, '--value-file', secretFile('mine'), '--instance', 'stories', '--org', first.org, '--project', first.project], [
+        { when: 'your authenticator: ', send: () => developer.ledger.next() },
+  ], repoOne);
   expect(personal.code, personal.stdout).toBe(0);
   personalRefusal = await run(repoOne);
 
@@ -92,7 +83,7 @@ test.beforeAll(async ({ browser }) => {
   const mintedThree = await mintDeveloperSession(home, developer, [], repoThree);
   expect(mintedThree.code, mintedThree.stdout).toBe(0);
   expect((await run(repoThree)).code, 'the control: the credential works before the change').toBe(0);
-  await call('POST', `${third.path}/environments/${third.env}/grants`, zAny, { principal: developer.principal, capability: 'publish' });
+  await apiAs(developer)('POST', `${third.path}/environments/${third.env}/grants`, zAny, { principal: developer.principal, capability: 'publish' });
   invalidated = await run(repoThree);
   expect(invalidated.code, 'the server ended the credential').not.toBe(0);
 });

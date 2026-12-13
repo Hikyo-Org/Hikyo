@@ -43,18 +43,22 @@ export async function blankProject(account: EnrolledAccount, org: string, more: 
   return { org, project, env, path };
 }
 
-/** Declare a config key (in `folder`, '' for the root) and, when `value` is given, publish it in `target.env`. Returns the key id. */
-export async function declareConfigKey(
-  account: EnrolledAccount, target: Project, name: string, rule: Record<string, unknown>, value?: string, folder = 'app',
+/** Declare a key (in `folder`, '' for the root) and, when `value` is given, publish it in `target.env`. Returns the key id. */
+export async function declareKey(
+  account: EnrolledAccount, target: Project, name: string, rule: Record<string, unknown>, value?: string, folder = 'app', classification: 'config' | 'secret' = 'config',
 ): Promise<string> {
   const call = apiAs(account);
-  const { id } = await call('POST', `${target.path}/keys`, zId, { name, classification: 'config', folder_path: folder, declaration: { rule } });
+  const { id } = await call('POST', `${target.path}/keys`, zId, { name, classification, folder_path: folder, declaration: { rule } });
   if (value !== undefined) {
     const staged = await call('PUT', `${target.path}/environments/${target.env}/values/${name}`, zFixtureStaged, { value });
     await call('POST', `${target.path}/environments/${target.env}/publish`, zAny, { version_ids: [staged.version_id] });
   }
   return id;
 }
+
+/** `declareKey` for a secret with a published value, as a CI or developer story needs one. */
+export const publishSecret = (account: EnrolledAccount, target: Project, name: string, value: string) =>
+  declareKey(account, target, name, { type: 'string' }, value, 'app', 'secret');
 
 /** Name the target the way a developer's shell would: flags, not a context. */
 export const scopeFor = (target: Project, env: string = target.env): string[] =>
