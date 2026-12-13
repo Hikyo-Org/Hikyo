@@ -21,6 +21,7 @@ import {
 import { MAX_RUN_PAGES } from '../../api/rotations.ts';
 import { ReadOnlyContext } from '../../ui/ReadOnlyContext.ts';
 import type { CeremonyRequest } from '../Ceremony.tsx';
+import { formatWhen } from '../../lib/formatWhen.ts';
 import { RotationsPanel } from './Rotations.tsx';
 
 // The modal needs the auth provider; the act's wiring is what these tests own, so
@@ -756,6 +757,33 @@ it('names the later expiry while an extend of the credential is unsettled', asyn
     expect(dialog().textContent).toContain(
       'stays valid until 2099-01-31T00:00:00Z, possibly until 2099-02-01T00:00:00Z: an extend of it is unsettled; this revokes nothing.',
     );
+  } finally {
+    await unmount();
+  }
+});
+
+it.each(['pause', 'delete'] as const)('words the %s done message from the reply, not the list', async (verb) => {
+  const reply = { ...rotationList().items[0], generation: 2, credential_expires_possibly_until: '2099-02-01T00:00:00Z' };
+  const route = verb === 'pause' ? `POST ${rotationPath(ROTATION)}/pause` : `DELETE ${rotationPath(ROTATION)}`;
+  actStub({ ...reads(rotationList().items), [route]: () => Response.json({ ...reply, state: verb === 'pause' ? 'paused' : 'disabled' }) });
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    const label = verb === 'pause' ? 'Pause' : 'Delete';
+    await click(buttonNamed(container, `${label} DATABASE_PASSWORD`));
+    await click(buttonNamed(dialog(), label));
+    expect(container.querySelector('.rotations__done')?.textContent).toContain('possibly until 2099-02-01T00:00:00Z');
+  } finally {
+    await unmount();
+  }
+});
+
+it('shows the later expiry on the row while an extend is unsettled', async () => {
+  actStub(reads([{ ...rotationList().items[0], credential_expires_possibly_until: '2099-02-01T00:00:00Z' }]));
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    expect(container.textContent).toContain(`, possibly until ${formatWhen('2099-02-01T00:00:00Z')}: an extend of it is unsettled`);
   } finally {
     await unmount();
   }

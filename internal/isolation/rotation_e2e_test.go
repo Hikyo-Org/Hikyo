@@ -742,15 +742,18 @@ func TestRotationProviderLifecyclePausesRotations(t *testing.T) {
 
 func runRotationProviderLifecyclePausesRotations(t *testing.T, db *store.DB) {
 	ctx := tctx(t)
-	f := newRotationFixture(t, db)
+	x := newRotExec(t, db)
+	f := x.rotationFixture
 	revoked := f.create(rotPasswordKey, rotUsernameKey)
+	// A published credential, so the pause audit rows have an expiry to name.
+	x.cycle(revoked.ID)
 	if err := f.dyn.RevokeCredential(ctx, service.LocalPrincipal(alice), prjScope(), f.provider); err != nil {
 		t.Fatalf("revoke provider credential: %v", err)
 	}
 	if got := f.state(revoked.ID); got.State != store.RotationStatePaused || got.NextRunAt != "" {
 		t.Fatalf("rotation after the provider credential was revoked = %+v", got)
 	}
-	if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type='rotation.configured' AND payload LIKE '%"reason":"provider_credential_revoked"%' AND payload LIKE '%"action":"paused"%'`); n != 1 {
+	if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type='rotation.configured' AND payload LIKE '%"reason":"provider_credential_revoked"%' AND payload LIKE '%"action":"paused"%' AND payload LIKE '%"credential_expires_at":%'`); n != 1 {
 		t.Fatalf("revoke pause audit rows = %d, want 1", n)
 	}
 	if _, err := f.transition(f.actor, "resume", revoked.ID); !errors.Is(err, service.ErrRotationProviderInactive) {
@@ -770,7 +773,7 @@ func runRotationProviderLifecyclePausesRotations(t *testing.T, db *store.DB) {
 	if got := f.state(revoked.ID); got.State != store.RotationStatePaused {
 		t.Fatalf("rotation after the provider was deleted = %+v", got)
 	}
-	if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type='rotation.configured' AND payload LIKE '%"reason":"provider_deleted"%'`); n != 1 {
+	if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type='rotation.configured' AND payload LIKE '%"reason":"provider_deleted"%' AND payload LIKE '%"credential_expires_at":%'`); n != 1 {
 		t.Fatalf("delete pause audit rows = %d, want 1", n)
 	}
 	if _, err := f.transition(f.actor, "resume", revoked.ID); !errors.Is(err, service.ErrRotationProviderInactive) {

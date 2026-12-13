@@ -26,32 +26,52 @@ func (x *rotExec) untilExtend(reached func() bool) {
 // A halt, pause or hold that lands after the extend's first check, while the
 // provider is being opened, stops the call and closes the intent as skipped (#1649).
 func TestRotationExtendStopsForAHaltWhileTheProviderOpens(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
-		x := newRotExec(t, db)
-		rot := x.create(rotPasswordKey, rotUsernameKey)
-		x.cycle(rot.ID)
-		halted := false
-		inner := x.exec.ProviderFactory
-		x.exec.ProviderFactory = func(kind dynamic.Kind, origin, mode, secret string) (dynamic.Provider, error) {
-			if !halted && x.effects("extend", "open") == 1 {
-				halted = true
-				execRaw(t, db, "UPDATE rotations SET state='halted', halt_reason='incident_contained', generation=generation+1, next_run_at=NULL WHERE id='"+rot.ID+"'")
-			}
-			return inner(kind, origin, mode, secret)
-		}
-		x.untilExtend(func() bool { return halted })
-		x.advance(100 * time.Hour)
-		x.drain()
-		if n := x.ctl.count("extend:"); n != 0 {
-			t.Fatalf("%d extend calls after the halt, want none", n)
-		}
-		if x.effects("extend", "open") != 0 || x.effects("extend", "failure") != 1 {
-			t.Fatal("the extend intent was not closed as skipped")
-		}
-		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE payload LIKE '%"error_code":"extend_skipped"%'`); n != 1 {
-			t.Fatalf("%d skipped outcomes, want 1", n)
-		}
-	})
+	for name, set := range map[string]string{
+		"halt":  "state='halted', halt_reason='incident_contained', generation=generation+1, next_run_at=NULL",
+		"pause": "state='paused', generation=generation+1, next_run_at=NULL",
+		"hold":  "restore_hold=TRUE",
+	} {
+		t.Run(name, func(t *testing.T) {
+			forEngines(t, func(t *testing.T, db *store.DB) {
+				x := newRotExec(t, db)
+				rot := x.create(rotPasswordKey, rotUsernameKey)
+				x.cycle(rot.ID)
+				stopped := false
+				inner := x.exec.ProviderFactory
+				x.exec.ProviderFactory = func(kind dynamic.Kind, origin, mode, secret string) (dynamic.Provider, error) {
+					if !stopped && x.effects("extend", "open") == 1 {
+						stopped = true
+						execRaw(t, db, "UPDATE rotations SET "+set+" WHERE id='"+rot.ID+"'")
+					}
+					return inner(kind, origin, mode, secret)
+				}
+				x.untilExtend(func() bool { return stopped })
+				if n := x.ctl.count("extend:"); n != 0 {
+					t.Fatalf("%d extend calls after the %s, want none", n, name)
+				}
+				if x.effects("extend", "open") != 0 || x.effects("extend", "failure") != 1 {
+					t.Fatal("the extend intent was not closed as skipped")
+				}
+				if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE payload LIKE '%"error_code":"extend_skipped"%'`); n != 1 {
+					t.Fatalf("%d skipped outcomes, want 1", n)
+				}
+				if name == "hold" {
+					// The run stayed due: the release alone brings the extension.
+					execRaw(t, db, "UPDATE rotations SET restore_hold=FALSE WHERE id='"+rot.ID+"'")
+					x.drain()
+					if n := x.ctl.count("extend:"); n != 1 {
+						t.Fatalf("%d extend calls after the release, want 1", n)
+					}
+					return
+				}
+				x.advance(100 * time.Hour)
+				x.drain()
+				if n := x.ctl.count("extend:"); n != 0 {
+					t.Fatalf("%d extend calls later, want none", n)
+				}
+			})
+		})
+	}
 }
 
 // assertPossiblyUntil requires a view that names the recorded expiry and, a slack

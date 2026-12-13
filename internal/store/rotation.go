@@ -695,8 +695,11 @@ func (r rotationQueries) pauseAll(ctx context.Context, chain domain.Scope, activ
 		rec.NextRunAt = ""
 		rec.Generation++
 		rec.UpdatedAt = CanonTime(at).Format(timeFormat)
-		// The pause audit names when the delivered credential lapses.
-		rec, err = r.withExpiry(ctx, chain, rec)
+		// The pause audit names when the delivered credential lapses. A cascade's proof
+		// may name only the project, so the runs are read in the rotation's environment.
+		own := chain
+		own.Env = domain.EnvID(rec.EnvironmentID)
+		rec, err = r.withExpiry(ctx, own, rec)
 		if err != nil {
 			return nil, err
 		}

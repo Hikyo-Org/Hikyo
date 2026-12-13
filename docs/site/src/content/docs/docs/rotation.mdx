@@ -191,7 +191,8 @@ while the call is under way does not stop it: the credential then stays valid 24
 hours longer, and no further extension follows while the rotation stays paused,
 deleted or halted. While an extension is unsettled, `show`, `list` and the `pause`
 and `delete` responses also carry `credential_expires_possibly_until`, the expiry
-that extension may set, and stderr says "possibly until". The `rotation.configured`
+that extension may set, and the `CREDENTIAL EXPIRES` column and stderr say
+"possibly until". The `rotation.configured`
 audit events for a pause, delete or incident halt carry the same field. Treat that
 later time as the real deadline for a credential you are trying to get rid of. It
 disappears once the server records a successful extension, which then moves

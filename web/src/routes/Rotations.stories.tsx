@@ -3,6 +3,7 @@ import { expect, userEvent, within } from 'storybook/test';
 
 import { topLayerDocs } from '../../.storybook/topLayerDocs.ts';
 import type { MockRoute } from '../../.storybook/withApp.tsx';
+import { formatWhen } from '../lib/formatWhen.ts';
 import { ORG, PRJ, PROD, STAGING } from '../testkit/ids.ts';
 import { dynamicProvider } from '../testkit/machineAccess.ts';
 import {
@@ -96,6 +97,24 @@ export const HaltedWithReason: Story = {
 
 // S4: a rotation that owes a drop says so in words. When a restore refused one of them the
 // badge and line say not to drop it, and no row anywhere reads "drop it" for that case.
+export const ExpiryPossiblyLater: Story = {
+  parameters: {
+    app: {
+      responses: [
+        keys,
+        list([{ ...rotationList().items[0], credential_expires_possibly_until: '2099-02-01T00:00:00Z' }]),
+        runs(ROTATION, { items: [] }),
+      ],
+    },
+  },
+  play: async ({ canvas }) => {
+    const table = await canvas.findByRole('table', { name: /credential rotations/ });
+    await expect(table).toHaveTextContent(
+      `${formatWhen('2099-01-31T00:00:00Z')}, possibly until ${formatWhen('2099-02-01T00:00:00Z')}: an extend of it is unsettled`,
+    );
+  },
+};
+
 export const OwedDropSummary: Story = {
   play: async ({ canvas }) => {
     const table = await canvas.findByRole('table', { name: /credential rotations/ });

@@ -24,6 +24,9 @@ func credentialRotationTable(list apigen.CredentialRotationList) Table {
 		if r.CredentialExpiresAt != nil {
 			expires = r.CredentialExpiresAt.UTC().Format(time.RFC3339)
 		}
+		if r.CredentialExpiresPossiblyUntil != nil {
+			expires += ", possibly until " + r.CredentialExpiresPossiblyUntil.UTC().Format(time.RFC3339)
+		}
 		// The cell follows the state, like the HALTED line: a halted rotation always
 		// says why, a missing reason reading as unknown.
 		halt := "-"

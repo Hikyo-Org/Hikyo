@@ -366,7 +366,7 @@ function RotationList({
                         </Fact>
                         <Fact label="Delivered credential expires">
                           {at(rotation.credential_expires_at, 'No run has published yet')}
-                          {possiblyUntilNote(rotation)}
+                          {possiblyUntilNote(rotation, formatWhen)}
                         </Fact>
                         <Fact label="Authority principal">
                           <span className="mono rotations__id">{rotation.authority_principal_id}</span>
@@ -592,16 +592,16 @@ function RotationActDialog({
       : verb === 'delete'
         ? { verb, rotation, abandon }
         : { verb, rotation };
-  const DONE: Record<ActVerb, string> = {
-    pause: `Rotation ${rotation.id} paused. ${expiryNote(rotation)}`,
+  const done = (reply: Rotation): Record<ActVerb, string> => ({
+    pause: `Rotation ${rotation.id} paused. ${expiryNote(reply)}`,
     resume: `Rotation ${rotation.id} resumed; its next run is scheduled again.`,
     'release-hold':
       rotation.state === 'active'
         ? `Rotation ${rotation.id} released: the executor may now settle the runs the hold left alone, and its schedule publishes again.`
         : `Rotation ${rotation.id} released: the executor may now settle the runs the hold left alone. It was not resumed.`,
     'run-now': `A run of rotation ${rotation.id} was requested; the executor starts it shortly. Show its runs to follow it.`,
-    delete: `Rotation ${rotation.id} deleted. ${expiryNote(rotation)}`,
-  };
+    delete: `Rotation ${rotation.id} deleted. ${expiryNote(reply)}`,
+  });
 
   const submit = () => {
     setFailure(null);
@@ -612,7 +612,7 @@ function RotationActDialog({
       }
       mutation.mutate(act, {
         onSettled: settled,
-        onSuccess: () => onDone(DONE[verb]),
+        onSuccess: (reply) => onDone(done(reply ?? rotation)[verb]),
         onError: (error) => setFailure(rotationActRefusalText(error, verb)),
       });
     });

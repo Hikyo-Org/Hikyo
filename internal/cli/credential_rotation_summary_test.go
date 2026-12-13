@@ -249,3 +249,32 @@ func TestRotationPauseNamesThePossiblyUntilExpiry(t *testing.T) {
 		t.Errorf("stderr lacks %q:\n%s", want, stderr)
 	}
 }
+
+// The CREDENTIAL EXPIRES cell of list and show carries the later expiry too.
+func TestRotationTableNamesThePossiblyUntilExpiry(t *testing.T) {
+	rotation := summaryRotation("rot_a", apigen.CredentialRotationStateActive, func(r *apigen.CredentialRotation) {
+		r.CredentialExpiresAt = ptr(time.Date(2030, 2, 3, 4, 5, 6, 0, time.UTC))
+		r.CredentialExpiresPossiblyUntil = ptr(time.Date(2030, 2, 4, 4, 5, 6, 0, time.UTC))
+	})
+	for _, verb := range [][]string{{"list"}, {"show", "rot_a"}} {
+		ios, stdout, stderr := definitionsTestIO(t, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			rw.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case rotationListPath:
+				_ = jsonwire.Encode(rw, apigen.CredentialRotationList{Items: []apigen.CredentialRotation{rotation}})
+			case rotationListPath + "/rot_a":
+				_ = jsonwire.Encode(rw, rotation)
+			default:
+				_ = jsonwire.Encode(rw, apigen.RotationRunList{Items: []apigen.RotationRun{}})
+			}
+		}))
+		args := append(append([]string{"rotation"}, verb...), rotationScope...)
+		if code := cli.Run(t.Context(), ios, args); code != cli.ExitOK {
+			t.Fatalf("%s: exit %d; stderr=%s", verb[0], code, stderr)
+		}
+		want := "2030-02-03T04:05:06Z, possibly until 2030-02-04T04:05:06Z"
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("%s: stdout lacks %q:\n%s", verb[0], want, stdout)
+		}
+	}
+}
