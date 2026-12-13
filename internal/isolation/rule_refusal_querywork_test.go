@@ -185,3 +185,50 @@ func TestRuleCreateRefusalDoesNotProbeEnvironmentIDs(t *testing.T) {
 		}
 	})
 }
+
+// A caller holding a manage rule with key items learns nothing from query work
+// about a project or organisation it is refused in (#1611): an existing one,
+// named by the rule or not, costs what a missing one does, and a foreign
+// organisation what a missing one does, whether or not the key ids it sends
+// exist.
+func TestRuleDelegationRefusalWorkHidesProjectExistence(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		f := seedRulesFixture(t, db)
+		f.create(t, orgAdmin, service.RuleSpec{Target: frank, Capability: domain.CapManageMembers, Org: orgA,
+			Where: whereIn(domain.AxisAll, nil, domain.AxisOnly, domain.RuleKeyItem{KeyID: f.dbKeyID})})
+		scopes := []domain.Scope{
+			{Org: orgA, Project: prjA1}, {Org: orgA, Project: prjA2}, {Org: orgA, Project: "missing-project"},
+			{Org: orgB, Project: prjB1}, {Org: "missing-org", Project: prjA1},
+		}
+		for _, keys := range [][]string{{f.strKeyID}, {"key_no_such", f.strKeyID}} {
+			// Per organisation class: one the caller holds the rule in, and one
+			// it does not, foreign or missing.
+			wants := map[bool]int{}
+			for _, scope := range scopes {
+				var items []domain.RuleKeyItem
+				for _, id := range keys {
+					items = append(items, domain.RuleKeyItem{KeyID: id})
+				}
+				rule := domain.Rule{Org: scope.Org, Capability: domain.CapEdit, Where: domain.Where{
+					Projects: []domain.ProjectID{scope.Project}, EnvMode: domain.AxisAll, KeyMode: domain.AxisOnly,
+					Keys: map[domain.ProjectID][]domain.RuleKeyItem{scope.Project: items}}}
+				var err error
+				count := countedResolver(t, t.Context(), db, func(r *authn.Resolver) {
+					token := authz.NewTxToken()
+					defer token.Invalidate()
+					_, err = authz.NewTxAuthorizer(r, token).AuthorizeRule(t.Context(), authz.Identity{Principal: frank, Class: domain.ClassHuman}, authz.OpRuleCreate, scope, rule)
+				})
+				if !errors.Is(err, domain.ErrNotFound) {
+					t.Fatalf("scope %+v keys %v: %v, want uniform not found", scope, keys, err)
+				}
+				held := scope.Org == orgA
+				if wants[held] == 0 {
+					wants[held] = count
+				}
+				if count != wants[held] {
+					t.Errorf("scope %+v keys %v: %d statements, want %d as the first such organisation scope", scope, keys, count, wants[held])
+				}
+			}
+		}
+	})
+}

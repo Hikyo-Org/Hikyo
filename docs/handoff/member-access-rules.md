@@ -380,10 +380,7 @@ Branch `feat/1447-env-name-binding`. The decisions are recorded in the ADR's
   `ProjectSettings.test.tsx` "confirms a delete that widens access", web `model.test.ts`
   "environments by name (#1447)" and the AccessRules stories.
 - **Open.** An owner may later exempt machine create and clone from the
-  fail-closed reauthentication (ADR option). #1474 remains. Found in review, older than #1447:
-  a delegation check resolves each key item of a held manage rule in an
-  existing project, which the missing-project decoy does not, so a caller
-  holding such a rule can tell the two apart by query work.
+  fail-closed reauthentication (ADR option). #1474 remains.
 - **Known limits, fail-closed by design.** Each of these asks for a
   confirmation, or refuses, where an exact check would not. Loosening any of
   them would admit something refused today, so they stay.
@@ -408,7 +405,8 @@ Branch `feat/1447-env-name-binding`. The decisions are recorded in the ADR's
   request (one stand-in name per sent environment id); a refused caller gets
   the same not-found whatever ids exist
   (`TestRuleCreateRefusalDoesNotProbeEnvironmentIDs`). The missing-scope decoy
-  runs the same per-project environment read a refusal does.
+  runs the same per-project environment read a refusal does, and repeats its
+  key reads (`TestRuleDelegationRefusalWorkHidesProjectExistence`).
 
 ### 00104 and pre-upgrade validity
 
