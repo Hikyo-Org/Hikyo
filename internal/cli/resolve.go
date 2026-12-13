@@ -181,7 +181,8 @@ func (f Flags) Targeting() string {
 
 // shellWord quotes a value for a pasted command only when it needs it.
 func shellWord(v string) string {
-	if strings.Trim(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.:/@=") != "" {
+	// A leading `=` expands to a command path in zsh, so it is quoted too.
+	if strings.HasPrefix(v, "=") || strings.Trim(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.:/@=") != "" {
 		return shellQuote(v)
 	}
 	return v

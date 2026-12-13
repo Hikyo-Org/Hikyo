@@ -212,9 +212,10 @@ func runVetArgs(t *testing.T, bin string, ctx BuildContext, goFlags, flags, patt
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("go %s under %s: %v\n%s", strings.Join(args, " "), ctx.Name, err, excerpt(stdout.String()+stderr.String()))
 	}
-	outcome, err := decodeVetOutput(append(stdout.Bytes(), withoutDownloadProgress(stderr.Bytes())...))
+	filtered := append(stdout.Bytes(), withoutDownloadProgress(stderr.Bytes())...)
+	outcome, err := decodeVetOutput(filtered)
 	if err != nil {
-		t.Fatalf("go %s under %s: %v\n%s", strings.Join(args, " "), ctx.Name, err, excerpt(stdout.String()+stderr.String()))
+		t.Fatalf("go %s under %s: %v\n%s", strings.Join(args, " "), ctx.Name, err, excerpt(string(filtered)))
 	}
 	outcome.Context, outcome.Flags = ctx.Name, flags
 	return outcome

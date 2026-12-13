@@ -38,6 +38,16 @@ func (c *Client) instanceFlag() string {
 	return " --instance " + shellWord(c.Entry.Name)
 }
 
+// loginCommand re-establishes the session under the refused request's trust
+// entry name, which login would otherwise derive from the host.
+func (c *Client) loginCommand() string {
+	cmd := "hikyo login " + c.Entry.Origin
+	if c.Entry.Name != "" {
+		cmd += " --name " + shellWord(c.Entry.Name)
+	}
+	return cmd
+}
+
 func (c *Client) authHint(ctx context.Context, path string, status int) string {
 	developer := crypto.ParseArtifact(c.Bearer, crypto.ArtifactDeveloperCredential) == nil
 	machine := c.machine || crypto.ParseArtifact(c.Bearer, crypto.ArtifactWorkload) == nil ||
@@ -60,7 +70,7 @@ func (c *Client) authHint(ctx context.Context, path string, status int) string {
 		// code, a credential reset), so only whoami can say the session ended.
 		var ce *Error
 		if errors.As(err, &ce) && ce.Code == ExitAuth {
-			return "your session ended (signed out, expired, or ended by a change to your access); run `hikyo login " + c.Entry.Origin + "`"
+			return "your session ended (signed out, expired, or ended by a change to your access); run `" + c.loginCommand() + "`"
 		}
 		return ""
 	}
@@ -91,7 +101,7 @@ func (c *Client) stepUpHint(who apigen.WhoAmI) string {
 	// `account factor step-up` proves only a TOTP code; a passkey account
 	// proves it by signing in again, which the browser login carries.
 	if who.InstanceStepUpPasskey != nil && *who.InstanceStepUpPasskey {
-		return "this session cannot use instance authority until you sign in again with a passkey: `hikyo login " + c.Entry.Origin + "`"
+		return "this session cannot use instance authority until you sign in again with a passkey: `" + c.loginCommand() + "`"
 	}
 	return "this session cannot use instance authority until you run `hikyo account factor step-up" + c.instanceFlag() + "`"
 }

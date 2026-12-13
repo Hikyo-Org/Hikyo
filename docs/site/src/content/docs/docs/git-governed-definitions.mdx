@@ -50,8 +50,9 @@ in [value workflows](/docs/values-workflows/#import-an-existing-env).
 `apply` raises the database revision but does not rewrite the file's
 `base_revision`, so the first `check` after a successful `apply` reports the
 database as ahead (`db_ahead`, exit `1`) even though the definitions match.
-That is expected: run `export` again, commit the refreshed bundle, and `check`
-exits `0`.
+That is expected: run `export` to a new path (`--output-file` never overwrites
+an existing file), move it over `definitions-bundle.json` once the export
+succeeds, commit the refreshed bundle, and `check` exits `0`.
 
 In a `git` project, a database that is still ahead of a freshly exported file
 means a definition write reached it by some path other than `apply`; treat that
