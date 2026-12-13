@@ -320,6 +320,10 @@ func classifyExec(err error) error {
 	return fmt.Errorf("%w: %v", dynamic.ErrAmbiguous, err)
 }
 
+// validUntilLayout keeps the microseconds Hikyo records: a role must not expire
+// before the time Hikyo reports for it.
+const validUntilLayout = "2006-01-02T15:04:05.000000Z"
+
 // createRoleSQL renders the mint DDL. Identifiers are sanitized (pgx doubles
 // embedded quotes and wraps them); the password is charset-validated by the
 // caller and additionally escaped as a literal here; IN ROLE inherits the
@@ -339,14 +343,14 @@ func createRoleSQL(req dynamic.CreateRoleRequest) string {
 		"CREATE ROLE %s LOGIN PASSWORD %s VALID UNTIL %s IN ROLE %s",
 		pgx.Identifier{req.Name}.Sanitize(),
 		quoteLiteral(req.Password),
-		quoteLiteral(req.ValidUntil.UTC().Format(time.RFC3339)),
+		quoteLiteral(req.ValidUntil.UTC().Format(validUntilLayout)),
 		pgx.Identifier{req.GrantRole}.Sanitize(),
 	)
 }
 
 func extendRoleSQL(name string, validUntil time.Time) string {
 	return fmt.Sprintf("ALTER ROLE %s VALID UNTIL %s",
-		pgx.Identifier{name}.Sanitize(), quoteLiteral(validUntil.UTC().Format(time.RFC3339)))
+		pgx.Identifier{name}.Sanitize(), quoteLiteral(validUntil.UTC().Format(validUntilLayout)))
 }
 
 func dropRoleSQL(name string) string {

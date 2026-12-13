@@ -3,10 +3,13 @@ package lint
 import (
 	"fmt"
 	"go/ast"
+	"go/scanner"
+	"go/token"
 	"go/types"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -107,8 +110,8 @@ func checkAuditQueries(src source, repoRoot string) []string {
 // literal \n and \" escapes of an interpreted Go string.
 // Every form requires an assignment, so prose merely naming the setting (like
 // this comment) does not trip it. RESET is allowed: it restores the default.
-// shortcut: a setting name that is bound, concatenated or escaped (U&'...')
-// is invisible to a text scan; that needs a SQL parser and constant folding.
+// shortcut: a setting name that is bound, concatenated or SQL-escaped (E'\x..',
+// U&'...') is invisible to a text scan; that needs a SQL parser and constant folding.
 var syncCommitRe = regexp.MustCompile(syncCommitPattern())
 
 func syncCommitPattern() string {
@@ -119,7 +122,8 @@ func syncCommitPattern() string {
 		ident = `\\?"?` // an optional, possibly Go-escaped, identifier quote
 		quote = `(?:(?:E|N|U&)?'|\$\w*\$)`
 		// the name as a value: in parentheses, a CAST or a typed literal
-		value = `(?:` + gap + `(?:CAST` + gap + `)?\()*` + gap + `(?:[A-Za-z_][\w.]*` + gap + `)*` + quote + name + `\b`
+		// The closing quote keeps a custom name such as synchronous_commit.x apart.
+		value = `(?:` + gap + `(?:CAST` + gap + `)?\()*` + gap + `(?:[A-Za-z_][\w.]*` + gap + `)*` + quote + name + `(?:'|\$\w*\$)`
 	)
 	return `(?i)(?:` + strings.Join([]string{
 		// SET [SESSION | LOCAL] name {= | TO | FROM CURRENT}
@@ -130,13 +134,15 @@ func syncCommitPattern() string {
 		`setting_name` + gap + `(?:=>|:=)` + value,
 		// UPDATE pg_settings calls set_config underneath. The span stays inside
 		// one statement and Go string, passing escapes and quoted identifiers.
-		`UPDATE` + space + `+(?:pg_catalog\.)?pg_settings\b(?:\\.|"\w+"|[^;"\x60\\])*?` + name + `\b`,
+		`UPDATE` + space + `+(?:ONLY` + space + `+)?(?:` + ident + `pg_catalog` + ident + gap + `\.` + gap + `)?` +
+			ident + `pg_settings\b` + ident + `(?:\\.|"\w+"|[^;"\x60\\])*?` + name + `(?:[^\w.$]|$)`,
 	}, `|`) + `)`
 }
 
 // syncCommitFinding is the finding for a file that issues the banned statement.
 func syncCommitFinding(root, path string, body []byte) (string, bool) {
-	if !syncCommitRe.Match(body) {
+	banned := syncCommitRe.Match(body) || filepath.Ext(path) == ".go" && goStringChangesSyncCommit(body)
+	if !banned {
 		return "", false
 	}
 	rel, err := filepath.Rel(root, path)
@@ -146,6 +152,24 @@ func syncCommitFinding(root, path string, body []byte) (string, bool) {
 	return fmt.Sprintf(
 		"appendonly: %s changes synchronous_commit: durability is a boot-verified server setting, never a session downgrade (audit-model ADR CI invariant 7)",
 		filepath.ToSlash(rel)), true
+}
+
+// goStringChangesSyncCommit matches each Go string literal as the server
+// receives it, so an escape such as \x27 cannot hide a quote or a letter.
+func goStringChangesSyncCommit(body []byte) bool {
+	var s scanner.Scanner
+	s.Init(token.NewFileSet().AddFile("", -1, len(body)), body, nil, 0)
+	for {
+		_, tok, lit := s.Scan()
+		switch tok {
+		case token.EOF:
+			return false
+		case token.STRING:
+			if sql, err := strconv.Unquote(lit); err == nil && syncCommitRe.MatchString(sql) {
+				return true
+			}
+		}
+	}
 }
 
 // checkNoSyncCommitDowngrade scans the files with the given extensions under
