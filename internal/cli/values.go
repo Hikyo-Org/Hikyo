@@ -311,7 +311,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 			apigen.SetValueRequest{Value: value, Acknowledgements: acksPtr(acknowledge)}, &staged); err != nil {
 			return err
 		}
-		fmt.Fprintf(ios.Stderr, "staged %s (%s); publish it with: hikyo values publish --versions %s%s\n",
+		_, _ = fmt.Fprintf(ios.Stderr, "staged %s (%s); publish it with: hikyo values publish --versions %s%s\n",
 			staged.Name, staged.Operation, staged.VersionId, flags.Targeting())
 		warnFindings(ios, staged.Findings)
 		return Render(ios.Stdout, f, pendingTable(staged))
