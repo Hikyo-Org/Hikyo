@@ -39,7 +39,7 @@ func (a *TxAuthorizer) AuthorizeRuleList(ctx context.Context, caller Identity, s
 		return a.Authorize(ctx, caller, OpRuleListProject, scope)
 	}
 	if rulesApply(caller) {
-		rules, err := a.r.Rules(ctx, caller.Principal)
+		rules, err := a.r.RulesWithin(ctx, caller.Principal, scope.Org, scope.Project)
 		if err != nil {
 			return nil, err
 		}
@@ -54,14 +54,17 @@ func (a *TxAuthorizer) AuthorizeRuleList(ctx context.Context, caller Identity, s
 
 // RulesManageable evaluates a listing against one live authorization snapshot.
 // Key metadata is shared only inside this call, never across later mutations.
-func (a *TxAuthorizer) RulesManageable(ctx context.Context, caller Identity, targets []domain.Rule, project domain.ProjectID) ([]bool, error) {
+// Every target belongs to scope's project, and the caller's rules are bound
+// within it, so rules of other organisations cost no environment read (#1656).
+func (a *TxAuthorizer) RulesManageable(ctx context.Context, caller Identity, targets []domain.Rule, scope domain.Scope) ([]bool, error) {
+	project := scope.Project
 	grants, err := a.callerGrants(ctx, caller)
 	if err != nil {
 		return nil, err
 	}
 	var rules []domain.Rule
 	if rulesApply(caller) {
-		rules, err = a.r.Rules(ctx, caller.Principal)
+		rules, err = a.r.RulesWithin(ctx, caller.Principal, scope.Org, project)
 		if err != nil {
 			return nil, err
 		}
