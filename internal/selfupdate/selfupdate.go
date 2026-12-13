@@ -83,7 +83,7 @@ func newInstaller(client *http.Client, executablePath func() (string, error)) *I
 }
 
 // Apply replaces the resolved current executable with the selected release.
-func (i *Installer) Apply(ctx context.Context, status updatecheck.Status) error {
+func (i *Installer) Apply(ctx context.Context, status updatecheck.Status) (err error) {
 	if i == nil || i.client == nil || i.executablePath == nil {
 		return errors.New("selfupdate: installer is not configured")
 	}
@@ -116,6 +116,14 @@ func (i *Installer) Apply(ctx context.Context, status updatecheck.Status) error 
 	if err != nil {
 		return err
 	}
+
+	// Held until the executable is replaced: both channels record the release
+	// while verifying it.
+	unlock, err := i.lockInstall()
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, unlock()) }()
 
 	var binary []byte
 	if isPrerelease {

@@ -55,9 +55,11 @@ func testOwnerRuntimeJoinsCanceledSQLiteSettlement(t *testing.T, skipRollbackHoo
 		defer close(workerReturned)
 		transaction, err := srv.db.BeginSQLite(ctx, false)
 		if err != nil {
+			t.Errorf("begin probe transaction: %v", err)
 			return err
 		}
 		if _, err := transaction.ExecContext(ctx, "INSERT INTO cleanup_probe VALUES ('pending')"); err != nil {
+			t.Errorf("write probe row: %v", err)
 			_ = transaction.Rollback()
 			return err
 		}
@@ -93,10 +95,15 @@ func testOwnerRuntimeJoinsCanceledSQLiteSettlement(t *testing.T, skipRollbackHoo
 			t.Error("serve returned with SQLite connections still in use")
 		}
 	}()
+	// No private deadline: how long a loaded host takes to run the startup job
+	// is not under test, and go test's timeout bounds a hang.
 	select {
 	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("worker did not start")
+	case <-workerReturned:
+		t.Fatal("worker returned before it started")
+	case err := <-served:
+		served <- err // The unconditional cleanup still joins this result.
+		t.Fatalf("serve returned before the worker started: %v", err)
 	}
 	if skipRollbackHook {
 		// Exercise the same deferred teardown as a failed assertion when the
@@ -106,13 +113,19 @@ func testOwnerRuntimeJoinsCanceledSQLiteSettlement(t *testing.T, skipRollbackHoo
 	cancel()
 	select {
 	case <-rollbackEntered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("rollback did not start")
+	case <-workerReturned:
+		t.Fatal("worker returned before rollback started")
+	case err := <-served:
+		served <- err
+		t.Fatalf("serve returned before rollback started: %v", err)
 	}
 	select {
 	case <-finalizing:
-	case <-time.After(5 * time.Second):
-		t.Fatal("worker did not attempt settlement")
+	case <-workerReturned:
+		t.Fatal("worker returned without attempting settlement")
+	case err := <-served:
+		served <- err
+		t.Fatalf("serve returned before the worker attempted settlement: %v", err)
 	}
 	select {
 	case err := <-served:

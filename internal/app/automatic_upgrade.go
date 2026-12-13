@@ -270,7 +270,8 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		}
 	}
 	cache := downloadCache(c.StateDirectory)
-	installer, err := newSecurityImageInstaller(cache, pinned, releasetrust.ReleaseTrustSettings(cfg.ReleaseTrust))
+	trust := releasetrust.ReleaseTrustSettings(cfg.ReleaseTrust)
+	installer, err := newSecurityImageInstaller(cache, pinned, trust)
 	if err != nil {
 		return err
 	}
@@ -376,7 +377,20 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	if err := requireAutomaticRouteDigest(route, expectedRoute); err != nil {
 		return err
 	}
+	record := func() error { return recordUpgradeInstall(trust, targetBundle, target.Identity) }
+	// Assigned once the lock is held; released only after the replacement.
+	unlockInstall := func() error { return nil }
+	defer func() {
+		if unlockErr := unlockInstall(); unlockErr != nil {
+			err = errors.Join(err, unlockErr)
+		}
+	}()
 	if len(route.Plan.Steps()) == 0 {
+		// Also gives a host upgraded before this command recorded releases its mark.
+		unlockInstall, err = lockAndRecord(trust, record)
+		if err != nil {
+			return err
+		}
 		if err := errors.Join(installer.PruneNightlyCache(ctx, target.Identity), host.PruneCandidates()); err != nil {
 			return fmt.Errorf("Hikyo %s is already installed; temporary artifact cleanup failed: %w", target.Identity.Version, err)
 		}
@@ -453,39 +467,44 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 			return err
 		}
 		var sourceEvidence hostupgrade.RuntimeEvidence
-		if sourceGuard != nil {
-			sourceEvidence, err = nativeSourceEvidence(host, previous)
-			if err != nil {
-				return err
+		sourceAttempt := false
+		defer func() {
+			if sourceAttempt && err != nil && !maintenanceStarted {
+				err = errors.Join(err, clearNativeAttempt(journalPath, previous, c.StateDirectory))
+				retainPublicBundle = false
 			}
-			defer func() {
-				if err != nil && !maintenanceStarted {
-					err = errors.Join(err, clearNativeAttempt(journalPath, previous, c.StateDirectory))
-					retainPublicBundle = false
+		}()
+		unlockInstall, err = lockRecordAndFence(ctx, host, trust, record, func() error {
+			if sourceGuard != nil {
+				evidence, err := nativeSourceEvidence(host, previous)
+				if err != nil {
+					return err
 				}
-			}()
-			// Durable before the journal: a journal past "preparing" without it can never be rolled back.
-			if err = recordNativeSource(c.StateDirectory, journal, *sourceGuard, sourceEvidence); err != nil {
+				sourceEvidence, sourceAttempt = evidence, true
+				// Durable before the journal: a journal past "preparing" without it can never be rolled back.
+				if err := recordNativeSource(c.StateDirectory, journal, *sourceGuard, sourceEvidence); err != nil {
+					return err
+				}
+			}
+			if err := writeAutomaticJournal(journalPath, journal); err != nil {
 				return err
 			}
-		}
-		if err := writeAutomaticJournal(journalPath, journal); err != nil {
-			return err
-		}
-		if sourceGuard == nil {
-			// A manual upgrade must not bind to an earlier guarded attempt's kept record. Only now:
-			// until its own journal replaced it, that record was still the earlier journal's.
-			if err := removeNativeSourceRecord(c.StateDirectory); err != nil {
+			if sourceGuard == nil {
+				// A manual upgrade must not bind to an earlier guarded attempt's kept record. Only now:
+				// until its own journal replaced it, that record was still the earlier journal's.
+				if err := removeNativeSourceRecord(c.StateDirectory); err != nil {
+					return err
+				}
+			}
+			retainPublicBundle = true
+			_, _ = fmt.Fprintln(out, "2/5 Stopping writers and creating the encrypted backup.")
+			if err := authorizeMutation(); err != nil {
 				return err
 			}
-		}
-		retainPublicBundle = true
-		fmt.Fprintln(out, "2/5 Stopping writers and creating the encrypted backup.")
-		if err := authorizeMutation(); err != nil {
-			return err
-		}
-		maintenanceStarted = true
-		if err := host.FenceAndStop(ctx); err != nil {
+			maintenanceStarted = true
+			return nil
+		})
+		if err != nil {
 			return err
 		}
 		// Every error after the full stop leaves the durable startup fence. A
@@ -510,11 +529,14 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		}
 	} else {
 		journal.Runtime.BundleDirectory = publicBundle
-		if err := authorizeMutation(); err != nil {
-			return err
-		}
-		maintenanceStarted = true
-		if err := host.FenceAndStop(ctx); err != nil {
+		unlockInstall, err = lockRecordAndFence(ctx, host, trust, record, func() error {
+			if err := authorizeMutation(); err != nil {
+				return err
+			}
+			maintenanceStarted = true
+			return nil
+		})
+		if err != nil {
 			return err
 		}
 	}
@@ -547,6 +569,69 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	}
 	fmt.Fprintf(out, "Hikyo %s is upgraded and ready. Encrypted backup retained at %s.\n", target.Identity.Version, journal.Runtime.CiphertextPath)
 	return nil
+}
+
+// lockAndRecord excludes `hikyo update` and install.sh, then records the
+// target. The caller releases the lock once the executable is replaced.
+func lockAndRecord(settings releasetrust.ReleaseTrustSettings, record func() error) (func() error, error) {
+	policy, statePath, err := upgradeInstallTrust(settings)
+	if err != nil {
+		return nil, err
+	}
+	unlock, err := policy.LockInstall(statePath)
+	if err != nil {
+		return nil, fmt.Errorf("release trust: %w", err)
+	}
+	if err := record(); err != nil {
+		return nil, errors.Join(err, unlock())
+	}
+	return unlock, nil
+}
+
+// lockRecordAndFence is the only way an upgrade stops the service: the target
+// is recorded under the install lock first, as `hikyo update` records before it
+// replaces the executable. prepare runs between the record and the stop.
+func lockRecordAndFence(ctx context.Context, host interface{ FenceAndStop(context.Context) error }, settings releasetrust.ReleaseTrustSettings, record, prepare func() error) (func() error, error) {
+	unlock, err := lockAndRecord(settings, record)
+	if err != nil {
+		return nil, err
+	}
+	err = prepare()
+	if err == nil {
+		err = host.FenceAndStop(ctx)
+	}
+	if err != nil {
+		return nil, errors.Join(err, unlock())
+	}
+	return unlock, nil
+}
+
+// recordUpgradeInstall gates replacing the server executable with target and
+// remembers it under strict release trust, like `hikyo update`.
+func recordUpgradeInstall(settings releasetrust.ReleaseTrustSettings, bundle upgradebundle.Bundle, target releaseidentity.Identity) error {
+	if !settings.Strict() {
+		return nil
+	}
+	policy, statePath, err := upgradeInstallTrust(settings)
+	if err != nil {
+		return err
+	}
+	admission, err := bundle.Admission(target)
+	if err != nil {
+		return err
+	}
+	if err := policy.RecordAdmittedInstall(admission, statePath); err != nil {
+		return fmt.Errorf("release trust: %w", err)
+	}
+	return nil
+}
+
+func upgradeInstallTrust(settings releasetrust.ReleaseTrustSettings) (releasetrust.ReleasePolicy, string, error) {
+	policy, err := releasetrust.LoadReleasePolicy(settings)
+	if err != nil {
+		return policy, "", fmt.Errorf("release trust settings: %w", err)
+	}
+	return policy, filepath.Join(releasetrust.RootStateDirectory, "release-trust.json"), nil
 }
 
 type nativeSourceHost interface {
