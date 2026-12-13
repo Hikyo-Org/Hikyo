@@ -129,7 +129,10 @@ func TestWriteCatalogAdvertisesExactlyTheTwoWriteTools(t *testing.T) {
 			}
 		}
 		annotations := entry["annotations"].(map[string]any)
-		if annotations["readOnlyHint"] != false || annotations["idempotentHint"] != false || annotations["destructiveHint"] != true || annotations["openWorldHint"] != false {
+		// Staging is destructive; validation is a dry run and only writes its
+		// audit event, so it is not advertised as destructive.
+		destructive := name == ToolStageChange
+		if annotations["readOnlyHint"] != false || annotations["idempotentHint"] != false || annotations["destructiveHint"] != destructive || annotations["openWorldHint"] != false {
 			t.Fatalf("%s annotations = %v", name, annotations)
 		}
 		schema := entry["inputSchema"].(map[string]any)

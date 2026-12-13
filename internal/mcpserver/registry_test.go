@@ -91,16 +91,17 @@ func TestRegistryGateKeysOffDeclaredToolClass(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name     string
-		class    ToolClass
-		audit    AuditDisposition
-		contract operation.Contract
-		want     string
-		readOnly bool
+		name        string
+		class       ToolClass
+		audit       AuditDisposition
+		contract    operation.Contract
+		want        string
+		readOnly    bool
+		destructive bool
 	}{
 		{name: "read tool on audited-none read", class: ToolClassRead, audit: AuditDispositionNone, contract: readContract, readOnly: true},
 		{name: "undeclared class defaults to read", class: "", audit: AuditDispositionNone, contract: readContract, readOnly: true},
-		{name: "write-surface tool on events-emitting mutation", class: ToolClassWriteSurface, audit: AuditDispositionEvents, contract: stageContract},
+		{name: "write-surface tool on events-emitting mutation", class: ToolClassWriteSurface, audit: AuditDispositionEvents, contract: stageContract, destructive: true},
 		{name: "write-surface tool on events-emitting validate", class: ToolClassWriteSurface, audit: AuditDispositionEvents, contract: validateContract},
 		{name: "write-surface tool on audited-none read", class: ToolClassWriteSurface, audit: AuditDispositionEvents, contract: readContract, want: "audited-none"},
 		{name: "read tool on events-emitting mutation", class: ToolClassRead, audit: AuditDispositionNone, contract: stageContract, want: "not an audited-none read"},
@@ -132,13 +133,14 @@ func TestRegistryGateKeysOffDeclaredToolClass(t *testing.T) {
 				t.Fatalf("row audit = %q", row.AuditDisposition)
 			}
 			// Annotations derive from the registry policy: a mutating operation
-			// is neither read-only nor idempotent.
+			// is neither read-only nor idempotent, and destructive only when the
+			// authorization operation declares it.
 			h := testHandler(t, registry)
 			response := decodeResponse(t, serve(t, h, request(http.MethodPost, "https://hikyo.example.com/mcp", "tools/list", "", modernBody(1, "tools/list", "", ""))))
 			tool := response["result"].(map[string]any)["tools"].([]any)[0].(map[string]any)
 			annotations := tool["annotations"].(map[string]any)
-			if annotations["readOnlyHint"] != tc.readOnly || annotations["idempotentHint"] != tc.readOnly || annotations["destructiveHint"] != !tc.readOnly {
-				t.Fatalf("annotations = %v, want derived from readOnly=%v", annotations, tc.readOnly)
+			if annotations["readOnlyHint"] != tc.readOnly || annotations["idempotentHint"] != tc.readOnly || annotations["destructiveHint"] != tc.destructive {
+				t.Fatalf("annotations = %v, want readOnly=%v destructive=%v", annotations, tc.readOnly, tc.destructive)
 			}
 		})
 	}

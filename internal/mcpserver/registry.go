@@ -259,7 +259,9 @@ func registerWithOptions[In, Out any](registry *Registry, spec ToolSpec, schemaO
 			// Annotations are derived from the registry's policy, never
 			// hand-set, and remain defense-in-depth, never authorization
 			// (mcp-server ADR). A mutating operation is neither read-only nor
-			// idempotent and is reported destructive, conservatively.
+			// idempotent, and is reported destructive only when its
+			// authorization operation declares it: a dry run such as validate
+			// writes its audit event but destroys nothing.
 			closedWorld := false
 			destructive := policy.Destructive
 			mcp.AddTool(server, &mcp.Tool{
