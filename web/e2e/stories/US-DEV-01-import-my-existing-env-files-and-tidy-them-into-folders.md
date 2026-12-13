@@ -35,10 +35,12 @@ criteria:
     check: todo
   - id: AC9
     text: "The default import target is one environment."
-    check: todo
+    check: known-gap
+    issue: 1793
   - id: AC10
     text: "Empty values import."
-    check: todo
+    check: known-gap
+    issue: 1793
 ---
 As a developer moving off `.env` files, I want to paste or upload my `.env.development` and `.env.production` and get them into the matching environments, grouped sensibly, so that migrating takes minutes.
 
@@ -61,13 +63,13 @@ As a developer moving off `.env` files, I want to paste or upload my `.env.devel
 
 ## Hands-on result (2026-12-12)
 
-- AC1: BROKEN (gap: #1794)
-- AC2: CONFUSING
-- AC3: CONFUSING
-- AC4: BROKEN (gap: #1796)
-- AC5: NOT-TESTED
-- AC6: BROKEN (gap: #1797)
-- AC7: WORKS
-- AC8: CONFUSING
-- AC9: not exercised in the hunt
-- AC10: not exercised in the hunt
+- AC1: BROKEN: `export`, quotes, `=` spacing and quoted `#` work. Multi-line double-quoted values are refused by both parsers. Unquoted inline comments are kept in the value without any notice. (gap: #1794)
+- AC2: CONFUSING: Step 3 lists keys + secret checkbox + type; no values, no trimming, no folder.
+- AC3: CONFUSING: Web step 4: "Import publishes values immediately" (works). CLI: no confirmation, `values --help` says import "stage[s] a plaintext .env". Approval-covered env refusal is generic. Protected-env ceremony NOT-TESTED (needs a passkey).
+- AC4: BROKEN: Changed value is reported as "skipped (already set)" alongside identical ones; `--overwrite` is rejected with `--from-dotenv`. Nothing is overwritten silently (good). (gap: #1796)
+- AC5: NOT-TESTED: Keys had been declared by the web import first. Docs and matrix empty state do point to scaffold.
+- AC6: BROKEN: Web: all secret. CLI scaffold: all config, `definitions plan` shows no warning. A credential-shaped value imported into a config key only warns and goes live. (gap: #1797)
+- AC7: WORKS: Proposed `Aws/`, `Db/`, `Smtp/`, `Stripe/`; no stripping.
+- AC8: CONFUSING: CLI prints it (works, also on "imported 0 value(s)"). Web step 5 has no reminder.
+- AC9: BROKEN: the web wizard preselects every environment as an import target (all three ticked at step 2), so a user importing one file writes to all of them unless they untick. (gap: #1793)
+- AC10: BROKEN: an empty value aborts the whole import after the keys are declared: `Refused: value for "EMPTY_VALUE" is invalid (allow_empty: value is empty and allow_empty is not declared)`. (gap: #1793)

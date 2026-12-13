@@ -21,7 +21,8 @@ criteria:
     check: todo
   - id: AC5
     text: "`doctor` works for a freshly logged-in operator or names `hikyo account factor step-up`."
-    check: todo
+    check: known-gap
+    issue: 1780
 ---
 As an operator, I want health, readiness and metrics endpoints plus actionable warnings so that my monitoring catches problems and I know what to do when it does.
 
@@ -38,8 +39,8 @@ As an operator, I want health, readiness and metrics endpoints plus actionable w
 
 ## Hands-on result (2026-12-12)
 
-- AC1: MISSING (gap: #1790)
-- AC2: WORKS
-- AC3: CONFUSING
-- AC4: WORKS
-- AC5: not exercised in the hunt
+- AC1: MISSING: Probe at 50 ms during a fresh PostgreSQL boot: `healthz=down readyz=down` (connection refused) for ~3.6 s, then both 200. The operational listener is bound only after migrations (`internal/app/app.go:446-454`). Chart compensates with a `startupProbe` on `/readyz` of 30x5 s (`chart/hikyo/templates/deployment.yaml:266-279`), so a migration longer than 150 s gets the pod killed. Log. (gap: #1790)
+- AC2: WORKS: `:18121/metrics` 200 (475 lines, no auth); `:18120/metrics` 404.
+- AC3: CONFUSING: `backup-retention`: `no managed backup retention schedule is configured; retention has not been checked` (no remedy). `backup-rpo`: `set HIKYO_BACKUP_RECIPIENTS and HIKYO_BACKUP_DIR`, but `HIKYO_BACKUP_DIR` is not a key in the managed config project; it lives inside the `HIKYO_NODE_OVERRIDES` JSON (managed-configuration.mdx:140-145) (`internal/cli/doctor.go:326,369`). PostgreSQL volume text names a vague remedy without a link (`internal/service/diagnostics.go:71`). Root-escrow and drill warnings name their command (good).
+- AC4: WORKS: Canary secret and config value absent from `doctor --evidence -o json`. `--evidence` alone errors `doctor --evidence requires -o json` although help lists them as independent options (minor).
+- AC5: CONFUSING: Password-only CLI session: `hikyo doctor` prints `hikyo: not found` (404 concealment of `/instance/retention-health`, `internal/cli/doctor.go:54`). Device-login session with TOTP: `hikyo: not permitted`. Works only after `hikyo account factor step-up`; no message says so. (gap: #1780)

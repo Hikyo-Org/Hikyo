@@ -33,7 +33,7 @@ As an org admin who suspects a leak, I want to contain the affected account, pro
 
 ## Journey
 
-1. With a multi-factor session, open `/orgs/acme/incidents` or `hikyo incident open --scope account --account <principal>` and review the listed items (nothing is done yet).
+1. With a multi-factor session, open the organisation's Incidents page or `hikyo incident open --scope account --account <principal>` and review the listed items (nothing is done yet).
 2. `hikyo incident resume <id> --yes`, confirm with TOTP; items run once.
 3. `hikyo access request emergency --env production --capability C --reason R`.
 4. Rotate the secrets the incident items list; `hikyo incident attest` items handled outside Hikyo.
@@ -47,9 +47,9 @@ As an org admin who suspects a leak, I want to contain the affected account, pro
 
 ## Hands-on result (2026-12-12)
 
-- AC1: PARTIAL
-- AC2: WORKS
-- AC3: NOT-TESTED
-- AC4: WORKS (UI text + docs); CONFUSING for authority
-- AC5: NOT-TESTED
-- AC6: CONFUSING (out_of_scope items show only a reason code)
+- AC1: PARTIAL: account containment lists the items and `resume` runs them. Project containment snapshots the listed items only: a credential minted after `open` kept fetching production secrets after `resume`.
+- AC2: WORKS: the contained account's session stayed valid until `resume --yes` plus TOTP, then `whoami` answered 401 and sign-in was refused.
+- AC3: NOT-TESTED.
+- AC4: WORKS (UI text and docs). CONFUSING for authority: `incident open --scope account --account <erin>` answers `not found` with an MFA session because Erin is in two organisations and needs instance-scope `credential-reset`.
+- AC5: NOT-TESTED.
+- AC6: CONFUSING: out_of_scope items show only a reason code; no item lists the secrets to rotate, and `delivered_plaintext` is out_of_scope with no key list.

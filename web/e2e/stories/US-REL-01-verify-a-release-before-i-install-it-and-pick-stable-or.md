@@ -38,8 +38,8 @@ As a cautious adopter, I want to verify signatures, SBOMs and provenance of a re
 
 ## Hands-on result (2026-12-12)
 
-- AC1: CONFUSING
-- AC2: Cosign WORKS; `install.sh` abort NOT-TESTED
-- AC3: WORKS
-- AC4: WORKS; ordering CONFUSING
-- AC5: NOT-TESTED (install); cask correct for 1.1.0
+- AC1: CONFUSING: there are no user-facing verification commands. The installation docs need a trusted checkout plus Go, the release notes link to a maintainer runbook, and the signer identity appears only in `desktop-app.mdx`. A plain `cosign verify-blob` with the signer identity prints `Verified OK`.
+- AC2: Cosign WORKS: a copy with one byte appended fails with `invalid signature when validating ASN.1 encoded signature`. The `install.sh` abort is NOT-TESTED because it needs a MITM and another 890 MB download.
+- AC3: WORKS.
+- AC4: WORKS; ordering CONFUSING.
+- AC5: NOT-TESTED (install); cask correct for 1.1.0.

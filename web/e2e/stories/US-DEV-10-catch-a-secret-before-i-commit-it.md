@@ -34,7 +34,7 @@ As a developer, I want a local scan of my working tree and staged changes that u
 
 ## Hands-on result (2026-12-12)
 
-- AC1: WORKS
-- AC2: WORKS
-- AC3: CONFUSING
-- AC4: WORKS (staged)
+- AC1: WORKS: Ran with the server stopped behaviour not tested, but help states local only, and scans ran in a repo with no context.
+- AC2: WORKS: SARIF 2.1.0 had 3 results, 0 occurrences of the tokens.
+- AC3: CONFUSING: 0/1/2 correct. Outside a Git repo: exit 4 `scan refused: git rev-parse failed`; help says `6 no git`, source says 6 means git not installed.
+- AC4: WORKS (staged): 2 findings, 1 suppressed. `--history` fingerprints differ, so the same suppression does not apply to history.

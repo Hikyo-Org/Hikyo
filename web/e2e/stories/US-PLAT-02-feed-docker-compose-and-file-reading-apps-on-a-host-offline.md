@@ -41,8 +41,8 @@ As someone running apps with Docker Compose, I want Hikyo to render env files or
 
 ## Hands-on result (2026-12-12)
 
-- AC1: Permissions WORK (dirs 0700, files 0600)
-- AC2: WORKS
-- AC3: WORKS
-- AC4: WORKS for missing render and label mismatch
-- AC5: CONFUSING
+- AC1: Permissions WORK (dirs 0700, files 0600). CONFUSING: on macOS `compose render` wrote plaintext to APFS and `compose doctor` reported no findings, because the tmpfs check returns true on non-Linux.
+- AC2: WORKS. A `DB_PASSWORD` change recreated `api` only; `side` kept its creation timestamp.
+- AC3: WORKS. With the server killed and the runtime dir wiped (reboot simulation), `compose render` and `compose sync` printed `serving stale from 2026-12-12T20:24:24.254805Z, generation v1-...` and started both services. The output gives the issue time, not the age. Records reconciled after restart.
+- AC4: WORKS for missing render and label mismatch. BROKEN offline. Minor: `docker_config_failed` says only `exit status 1` and drops the compose stderr (`internal/cli/compose_doctor.go:184-187`).
+- AC5: CONFUSING: the migration route exists (`definitions scaffold --from .env`, `values import --from-dotenv`), but `compose.mdx` only says to author the project file by hand and links to neither.

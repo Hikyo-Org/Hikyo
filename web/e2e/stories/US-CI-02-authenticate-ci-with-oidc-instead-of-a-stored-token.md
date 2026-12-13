@@ -26,8 +26,7 @@ criteria:
     issue: 1822
   - id: AC6
     text: "Enhancement, owner decision: the UI warns when a binding reaches a production environment."
-    check: known-gap
-    issue: 1822
+    check: todo
 ---
 As a CI pipeline on GitHub Actions, I want to exchange my job's OIDC token for short-lived Hikyo access bound to repository, workflow and protected ref so that a leaked repo secret or a stolen GitHub credential cannot pull production secrets.
 
@@ -50,9 +49,9 @@ As a CI pipeline on GitHub Actions, I want to exchange my job's OIDC token for s
 
 ## Hands-on result (2026-12-12)
 
-- AC1: WORKS: the GitHub-shaped JWT is presented directly as `HIKYO_TOKEN`; export succeeds
-- AC2: Refusal WORKS ...
-- AC3: BROKEN: refused, but CLI and API say only `the request does not satisfy the API contract` ... (gap: #1777)
-- AC4: BROKEN: `federation-issuer add --type forgejo` succeeds ... (gap: #1777)
-- AC5: MISSING: `machine-identities.mdx` covers issuer/binding flags but never shows ... (gap: #1822)
-- AC6: MISSING: binding dialog has no environment warning (gap: #1822)
+- AC1: WORKS: the GitHub-shaped JWT is presented directly as `HIKYO_TOKEN`; export succeeds. A trust bundle is still a stored (non-secret) input.
+- AC2: Refusal WORKS (event_name=pull_request_target, ref_protected=false, other workflow, repository_id change, wrong aud, self-hosted: all refused). Audit MISSING detail: every row is `identity.federation_refused {"cause":"unbound"}`.
+- AC3: BROKEN: refused, but CLI and API say only `the request does not satisfy the API contract` (`{"code":"bad_request","detail":"body"}` on the wire). Same opaque text for a numeric pin, a refused audience and a Forgejo binding. (gap: #1777)
+- AC4: BROKEN: `federation-issuer add --type forgejo` succeeds (`fis_…`, type forgejo) although `--help` lists only `kubernetes|github-actions` and says "Forgejo issuers are refused". The binding is refused, but the CLI shows the opaque contract error. The web binding dialog does explain it ("Forgejo Actions is unavailable … Deployment adapters remain supported"), pointing at adapters, not at the bearer path. (gap: #1777)
+- AC5: MISSING: `machine-identities.mdx` covers issuer/binding flags but never shows `permissions: id-token: write`, requesting the token with the binding audience, passing it as `HIKYO_TOKEN`, or provisioning the trust bundle. (gap: #1822)
+- AC6: MISSING: the binding dialog has no environment warning. Enhancement, owner decision (#1822).

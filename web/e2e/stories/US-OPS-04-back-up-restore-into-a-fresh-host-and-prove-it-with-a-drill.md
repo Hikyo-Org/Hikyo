@@ -52,11 +52,11 @@ As an operator, I want scheduled encrypted backups and a restore that works on a
 
 ## Hands-on result (2026-12-12)
 
-- AC1: BROKEN (gap: #1791)
-- AC2: BROKEN (gap: #1791)
-- AC3: WORKS
-- AC4: WORKS
-- AC5: BROKEN (minor) (gap: #1792)
-- AC6: WORKS
-- AC7: NOT-TESTED
-- AC8: WORKS
+- AC1: BROKEN: (1) Fresh host R with its own dev custody: `restore --dev run` printed `publishing data and invalidating previous credentials`, then failed `hikyo restore: backup release trust differs from installation` (rc=1) with the data already written to `hik_b` (155 tables). The trust check runs after publish (`internal/app/backup.go:500-521`, check in `backup_admission.go:43`). (2) After copying P's custody and root key into R: restore rc=0, reconcile OK, then `hikyo server` refuses: `boot: refusing to serve: invalid closed upgrade artifact` (generic decoder error, `internal/backupreceipt/artifacts.go:256`). Booting needs `backup upgrade-export` + `upgrade-drill` with an operator attestation key and `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` (`upgrade-export` refused: `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY must name the separately pinned operator public key`). backup-and-restore.mdx steps 4-5 only say "Use the original root key when starting the restored server". Values never became readable on R. (gap: #1791)
+- AC2: BROKEN: "Custody separation" names root key + backup identity only. The later section says "keep the current external installation state and operator pin" (backup-and-restore.mdx:494-503), which a lost host no longer has; no list of that material or what happens without it. (gap: #1791)
+- AC3: WORKS: In-process schedule `HIKYO_BACKUP_INTERVAL/RPO/RETAIN_*` (backup-and-restore.mdx:176-190), keys present in the managed config project. Doctor remedy is misleading, see.
+- AC4: WORKS: Second drill into the used DB: `restore target is not an empty datastore: PostgreSQL restore requires an empty schema: upgrade: stale or changed operation` (odd trailing clause; the failed drill JSON also says `"rto_met":true`).
+- AC5: BROKEN (minor): Drill passed in 5.8 s (`ok:true, values_readable:true, credential:true, rto_met:true`). But `-o json` writes the report to stderr; stdout is empty, so `> report.json` captures nothing (`internal/app/backup.go:810` passes `stderr` to `printDrillReport`). No explicit backup timestamp field (only the archive filename). (gap: #1792)
+- AC6: WORKS: Flipped byte and truncated: `container failed to authenticate: ... corrupted or tampered with`; wrong identity: `identity did not match any of the recipients`. No target file created.
+- AC7: NOT-TESTED: No rotations configured; doctor's rotation line mentions `held by a restore (release with hikyo rotation release-hold)`.
+- AC8: WORKS: `escrow --dev verify --root-key-file <copy> --assert-separate-custody` passed; doctor `root-escrow` flipped from warn to ok; UI banner gone. Without `--dev`: `no datastore configured: set HIKYO_DB ... or pass --dev`.

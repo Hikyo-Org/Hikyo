@@ -35,6 +35,6 @@ As a user who lost my phone, I want a recovery path that gets me back in, and as
 ## Hands-on result (2026-12-12)
 
 - AC1: WORKS (username accounts) / BROKEN (email accounts)
-- AC2: WORKS after granting `credential-reset`; CONFUSING before
-- AC3: WORKS
-- AC4: WORKS
+- AC2: WORKS after granting `credential-reset`; CONFUSING before.
+- AC3: WORKS.
+- AC4: WORKS.

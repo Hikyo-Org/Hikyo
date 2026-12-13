@@ -32,14 +32,14 @@ As an org admin of a small team without an identity provider, I want to remove a
 ## Journey
 
 1. Run `hikyo personal offboarding-report <NAME>` (or open `/offboarding-report`).
-2. Remove the member on `/orgs/acme/members` or `hikyo access member remove --principal <id>`.
+2. Remove the member on the organisation's Members page or `hikyo access member remove --principal <id>`.
 3. Rotate the shared secrets the report lists.
 4. Decide about service accounts they created.
 
 ## Hands-on result (2026-12-12)
 
 - AC1: WORKS (CLI)
-- AC2: WORKS (CLI); UI shows project ID
-- AC3: BROKEN (gap: #1832)
-- AC4: PARTIAL: work + report yes; members page MISSING
-- AC5: WORKS (web); CLI `member list` shows raw scope IDs
+- AC2: WORKS (CLI); UI shows project ID.
+- AC3: BROKEN. (gap: #1832)
+- AC4: PARTIAL: work + report yes; members page MISSING.
+- AC5: WORKS (web); CLI `member list` shows raw scope IDs.

@@ -35,7 +35,7 @@ As someone with two Hikyo instances, I want a desktop app that connects to both 
 
 ## Hands-on result (2026-12-12)
 
-- AC1: MISSING (known)
-- AC2: CONFUSING
-- AC3: WORKS by source, runtime NOT-TESTED
-- AC4: CONFUSING
+- AC1: MISSING (known): desktop-app.mdx: "Download location: not published yet"; verification steps documented. Known #1215.
+- AC2: CONFUSING: Needs `desktop-app/1` in `/api/v1/meta`. Docs call #1458 "planned … not released yet"; #1458 is merged and this `dev` server advertises `desktop-app/1`. No released version confirmed (gh release list has no desktop entry).
+- AC3: WORKS by source, runtime NOT-TESTED: One window per connection titled `"Hikyo: "+name` (desktop/internal/shell/manager.go:223); connections list in store.go:56. Several instances are supported by design.
+- AC4: CONFUSING: Stated only at the end of desktop-app.mdx ("Windows and Linux are not supported"); installation.mdx:20 table row does not say macOS-only.

@@ -49,7 +49,7 @@ As an org admin, I want production publishes to need another person's approval, 
 
 - AC1: WORKS (`202 … state:open`, "Submitted for approval in production")
 - AC2: WORKS (vote list shows an ID ending, minor)
-- AC3: WORKS, but message misleading
-- AC4: WORKS (reason required, `approval.bypassed` with reason); "cannot change policy" NOT-TESTED
+- AC3: WORKS, but message misleading.
+- AC4: WORKS (reason required, `approval.bypassed` with reason); "cannot change policy" NOT-TESTED.
 - AC5: BROKEN (refused, reason not named) (gap: #1833)
-- AC6: BROKEN (gap: #1833)
+- AC6: BROKEN. (gap: #1833)

@@ -45,9 +45,9 @@ As a platform engineer, I want Hikyo to push published values into GitHub Action
 
 ## Hands-on result (2026-12-12)
 
-- AC1: WORKS (fake provider)
-- AC2: WORKS with `--artifact apl_...`; the plan then showed `update` for both names
-- AC3: WORKS (#744 regression check)
-- AC4: BROKEN (gap: #1525)
-- AC5: CONFUSING
-- AC6: WORKS on paper: `docs/spec/encrypted-webhook.md` plus `cmd/hikyo-receiver-example`
+- AC1: WORKS (fake provider). `adapter plan` listed `secret DB_PASSWORD create`, `variable LOG_LEVEL unknown-until-sync`, with no values.
+- AC2: WORKS with `--artifact apl_...`; the plan then showed `update` for both names. CONFUSING: adopting by names alone fails with `adoption requires exactly one eligible exact-match artifact; found 0`, while `adapter plan` shows both names as conflicts.
+- AC3: WORKS (#744 regression check). `adapter delete` then `adapter create` at `https://git.example.com` converged at revision 8. Publish auto-pushed (revision 7 to 8). Pause and resume work; resume queued a catch-up job.
+- AC4: BROKEN: an environment with any adapter history can never be deleted. After `adapter target remove` the refusal is unchanged and names target ids but no remedy. (gap: #1525)
+- AC5: CONFUSING: the README lists Cloudflare and AWS Secrets Manager as fully implemented while `deployment-adapters.mdx` says neither is production-qualified, and the README delivery row and `hikyo adapter --help` omit `encrypted-webhook`.
+- AC6: WORKS on paper: `docs/spec/encrypted-webhook.md` plus `cmd/hikyo-receiver-example`. Its own header says "not a release artifact". Runtime delivery NOT-TESTED.

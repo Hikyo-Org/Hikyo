@@ -27,10 +27,12 @@ criteria:
     check: todo
   - id: AC7
     text: "First-boot memory and egress requirements are stated."
-    check: todo
+    check: known-gap
+    issue: 1789
   - id: AC8
     text: "Documented commands use the real service and container name."
-    check: todo
+    check: known-gap
+    issue: 1812
 ---
 As a homelabber, I want one Docker Compose file that starts Hikyo with persistent storage and comes back by itself after a power cut so that I never have to run an unseal ceremony at 2 a.m. like with Vault.
 
@@ -42,7 +44,7 @@ As a homelabber, I want one Docker Compose file that starts Hikyo with persisten
 ## Journey
 
 1. Generate the root key file with the documented command and copy it somewhere safe.
-2. Fill a `.env` with image digest, origin, datastore, trusted proxy CIDRs and root key path.
+2. Fill a `.env` with image tag (or digest), origin, datastore, trusted proxy CIDRs and root key path.
 3. `docker compose up -d`.
 4. Create the first admin through the documented container path (`hikyo admin create --username ...`), then establish the credential.
 5. Sign in at the configured origin.
@@ -52,11 +54,11 @@ As a homelabber, I want one Docker Compose file that starts Hikyo with persisten
 
 ## Hands-on result (2026-12-12)
 
-- AC1: CONFUSING
-- AC2: Missing input WORKS; digest pin N/A by design
-- AC3: WORKS (sign-in); delivery after reboot NOT-TESTED
-- AC4: BROKEN on stable 1.1.0; WORKS on nightly; doc command wrong (gap: #1633)
-- AC5: CONFUSING (no command); missing key WORKS
+- AC1: CONFUSING: the site has no "run Hikyo with Compose" page. The path runs from installation through container-upgrades.mdx and a GitHub runbook to `server-unattended.yaml`, which needs six inputs (image, data dir, upgrade dir, root-key file, HTTPS origin, trusted proxy CIDRs) and a reverse proxy that it does not include. `docker compose config` does name each missing variable.
+- AC2: Missing input WORKS; digest pin N/A by design.
+- AC3: WORKS (sign-in); delivery after reboot NOT-TESTED.
+- AC4: BROKEN on stable 1.1.0; WORKS on nightly; doc command wrong. (gap: #1633)
+- AC5: CONFUSING (no command); missing key WORKS.
 - AC6: NOT-TESTED (no hardware)
-- AC7: not exercised in the hunt
-- AC8: not exercised in the hunt
+- AC7: BROKEN: at `mem_limit: 256m` the first unattended boot was OOM-killed in a loop (exit 137, no log lines), leaving a partial `.stable-download-*` directory each time (7 directories, 438 MB). At 640m the first boot took about 96 s with no log output during the download and verification. First boot also needs GitHub egress to download the release. (gap: #1789)
+- AC8: BROKEN: the documented `docker exec -it hikyo …` fails with `No such container: hikyo`; the Compose service is `server` with no `container_name`, so the real name is `<project>-server-1`. The success hint `run hikyo login <instance-url> --local --as admin` is also wrong in a container, which has no socket. (gap: #1812)

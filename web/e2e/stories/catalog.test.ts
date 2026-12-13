@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { catalogProblems, expectedCriteria, listingProblems, loadCatalog, parseStory, runnableCriterion } from './catalog.ts';
+import { SURFACES, catalogProblems, expectedCriteria, listingProblems, loadCatalog, parseStory, runnableCriterion } from './catalog.ts';
 
 const FILE = 'US-DEV-05-publish-a-value.md';
 const front = (extra: string, status = 'active', criteria = '  - { id: AC1, text: Works, check: auto }') =>
@@ -92,7 +92,8 @@ describe('story file names', () => {
       ]);
   });
 
-  it('rejects a surface the framework does not drive', () => {
+  it('accepts every documented surface and rejects an unknown one', () => {
+    for (const surface of SURFACES) expect(() => parseStory(FILE, front('').replace('[web]', `[${surface}]`))).not.toThrow();
     expect(() => parseStory(FILE, front('').replace('[web]', '[mobile]'))).toThrow(FILE);
   });
 });

@@ -37,7 +37,7 @@ As someone who runs two instances (say home and a client), I want to pair them w
 
 ## Hands-on result (2026-12-12)
 
-- AC1: CONFUSING
-- AC2: WORKS
-- AC3: MISSING (gap: #1681)
-- AC4: NOT-TESTED
+- AC1: CONFUSING: Swapped files: `the request file must contain the JSON saved by remote-pairing prepare` (good). Pairing code pasted as the invitation file: `hikyo: authentication required` (server `pairRemote code=unauthenticated`) while logged in; this is exactly the "phrase or the invite jwt?" frustration. Invite without origin: `Set this instance's public HTTPS address in instance settings before creating an invitation.` (good). `remote-invite create` synopsis omits `--lifetime`/`--credential-lifetime` that the runbook uses.
+- AC2: WORKS: prepare/invite/accept only; invitation not consumed by the bad attempt.
+- AC3: MISSING: CLI `remote list` shows `STATE ok` (JSON has no paired field); UI card shows `REACHABLE` and, at the same time, `https://localhost:18122 could not be reached, or it does not allow this origin to talk to it.` (browser workspace check). #1681 open. Before granting `instance-directory`, `remote list` says only `hikyo: not permitted` (the UI explains it).
+- AC4: NOT-TESTED: Both dev builds report no update. Code: `FleetUpdateNotice` covers remotes.

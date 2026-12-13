@@ -47,9 +47,9 @@ As a developer, I want to edit a value and have my app see it the next time it s
 
 ## Hands-on result (2026-12-12)
 
-- AC1: CONFUSING
-- AC2: CONFUSING
-- AC3: WORKS
-- AC4: CONFUSING
-- AC5: WORKS
-- AC6: BROKEN (gap: #1799)
+- AC1: CONFUSING: Draft is an icon plus "unpublished draft" accessible text and a "N unpublished edits · Publish drafts" button (good). But a staged clear on a required key replaces the visible value with "required · absent" while the published value is still set. MCP output NOT-TESTED (`mcp_enabled=false` in `--dev`).
+- AC2: CONFUSING: CLI works: `staged LOG_LEVEL (set); publish it with: hikyo values publish --versions pcv_…`. Web needs 2 (open sheet, "Publish selected").
+- AC3: WORKS: `run` returned `LOG_LEVEL=debug …` until publish, then `info`. `values pending` lists every key, drafts marked by version.
+- AC4: CONFUSING: `set` and restore say staged; `import`, `copy`, `declare` never say published/live.
+- AC5: WORKS: `key "NODE_ENV" is required_in environment env_… and resolves to absent: publish is vetoed` (env shown as ID only). Web sheet: `BLOCKED Publish blocked: NODE_ENV in development`.
+- AC6: BROKEN: CLI stages `PORT=abc` with no warning; refused only at publish. Web shows "Enter a base-10 integer." but Save stays enabled and stages the draft. (gap: #1799)

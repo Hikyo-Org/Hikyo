@@ -41,9 +41,9 @@ As an admin, I want MFA (TOTP or passkeys) enforced for every human sign-in, inc
 
 ## Hands-on result (2026-12-12)
 
-- AC1: WORKS
-- AC2: WORKS
-- AC3: WORKS
+- AC1: WORKS.
+- AC2: WORKS.
+- AC3: WORKS.
 - AC4: NOT-TESTED (no virtual authenticator run)
 - AC5: NOT-TESTED (no reauth prompt triggered within the fresh window)
-- AC6: WORKS
+- AC6: WORKS.

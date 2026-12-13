@@ -54,10 +54,10 @@ As a developer, I want to `hikyo login`, bind my repo directory to a project and
 
 ## Hands-on result (2026-12-12)
 
-- AC1: WORKS (with IDs)
-- AC2: BROKEN (gap: #1781)
-- AC3: WORKS
-- AC4: NOT-TESTED
-- AC5: WORKS
-- AC6: BROKEN (gap: #1780)
-- AC7: NOT-TESTED
+- AC1: WORKS (with IDs): `run -- env` had STRIPE_SECRET_KEY, JWT_PRIVATE_KEY etc. With the documented name-based pin: `developer credential organisation must be an immutable org ID`.
+- AC2: BROKEN: `hikyo run accepts only a machine credential (--token-file or HIKYO_TOKEN); pass --use-human-session …`. (gap: #1781)
+- AC3: WORKS: `no org resolved. Looked at, in order: --org, HIKYO_ORG, the .hikyo.json pin file, and the named context`.
+- AC4: NOT-TESTED: Needs a member without reveal. Personal-value refusal (US-DEV-06) does name keys.
+- AC5: WORKS: a second checkout with its own `.hikyo.json` bound to project `billing` ran without flags.
+- AC6: BROKEN: After a grant change silently invalidated the credential: `run` → `hikyo: authentication required`; `dev session list` still shows it; minting refuses until you revoke. (gap: #1780)
+- AC7: NOT-TESTED: No IdP in `--dev`.

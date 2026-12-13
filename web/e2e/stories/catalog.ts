@@ -18,13 +18,16 @@ export const zCriterion = z.discriminatedUnion('check', [
 ]);
 export type Criterion = z.infer<typeof zCriterion>;
 
+/** Where a story's user meets the product. Executable stories drive only web, cli and api; the rest are documented journeys. */
+export const SURFACES = ['web', 'cli', 'api', 'mcp', 'operator', 'compose', 'install', 'desktop'] as const;
+
 export const zFrontMatter = z.strictObject({
   id: z.string().regex(/^US-[A-Z]+-\d{2}$/, 'story ids look like US-DEV-05'),
   title: z.string().min(1),
   persona: z.string().min(1),
   priority: z.enum(['P0', 'P1', 'P2']),
   status: z.enum(['draft', 'active']),
-  surfaces: z.array(z.enum(['web', 'cli', 'api'])).min(1),
+  surfaces: z.array(z.enum(SURFACES)).min(1),
   criteria: z.array(zCriterion).min(1),
 }).superRefine((story, context) => {
   const seen = new Set<string>();

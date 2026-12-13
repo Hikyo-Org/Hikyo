@@ -22,6 +22,10 @@ criteria:
   - id: AC5
     text: "A staged secret value is accepted write-only and never echoed back."
     check: todo
+  - id: AC6
+    text: "A human can publish or discard the agent's staged change."
+    check: known-gap
+    issue: 1800
 ---
 As a developer, I want my agent to stage a config change and validate it, then let me review and publish it so that agents help without being able to change production on their own.
 
@@ -34,8 +38,8 @@ As a developer, I want my agent to stage a config change and validate it, then l
 1. Operator enables `HIKYO_MCP_WRITE_ENABLED`.
 2. Agent calls `hikyo_validate_change` then `hikyo_stage_change`.
 3. Agent calls `hikyo_list_pending_changes` and reports.
-4. Human opens the matrix, sees the draft attributed to the agent's identity.
-5. Human publishes or discards.
+4. Human opens the matrix and should see the draft attributed to the agent's identity.
+5. Human publishes or discards the agent's staged change.
 
 ## Clash notes
 
@@ -43,8 +47,9 @@ As a developer, I want my agent to stage a config change and validate it, then l
 
 ## Hands-on result (2026-12-12)
 
-- AC1: WORKS (instance 1: 5 read tools only)
-- AC2: WORKS (7 tools with flag on; none publishes/reveals)
-- AC3: MISSING: matrix cell says only "another editor has a draft here" ... (gap: #1800)
-- AC4: WORKS:
-- AC5: WORKS: stage returns version id only; `list_pending_changes` omits the secret value; canary absent
+- AC1: WORKS (instance 1: 5 read tools only).
+- AC2: WORKS (7 tools with flag on; none publishes/reveals).
+- AC3: MISSING: matrix cell says only "another editor has a draft here"; `hikyo values pending` shows `OTHERS PENDING yes`; no author, no value, no version id. (gap: #1800)
+- AC4: WORKS: e.g. `value is not one of the 3 declared enum members`, `above the declared max of 65535`, `shorter than the declared min_length of 8`; `valid:false`.
+- AC5: WORKS: stage returns version id only; `list_pending_changes` omits the secret value; canary absent.
+- AC6: BROKEN: a human running `hikyo values publish --versions <the agent's pcv_…>` is refused with `the current state of this resource refuses the request`. Drafts are per principal and nobody else can merge another person's staged drafts (`values-workflows.mdx:79-80`). (gap: #1800)

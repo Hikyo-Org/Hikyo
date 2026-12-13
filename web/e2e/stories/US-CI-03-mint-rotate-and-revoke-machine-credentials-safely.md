@@ -4,7 +4,7 @@ title: "Mint, rotate and revoke machine credentials safely"
 persona: "org admin / CI owner"
 priority: P1
 status: active
-surfaces: [web, cli]
+surfaces: [web, cli, api]
 criteria:
   - id: AC1
     text: "The display-once modal cannot be dismissed by Esc or outside click before the user confirms copy."
@@ -45,9 +45,9 @@ As the person who owns CI credentials, I want to mint a credential with a lifeti
 
 ## Hands-on result (2026-12-12)
 
-- AC1: WORKS: dialog still open after Esc and after an outside click
-- AC2: WORKS in CLI (`sa list` right after and 3 s after delete;)
-- AC3: WORKS (`sa credential list`: `hik_1_wl_h1gRHQ` + `hik_1_wl_7Fii48`, both live, EXPIRES and STATUS incl
-- AC4: Refusal WORKS immediately; reason BROKEN
-- AC5: WORKS (Machine access page,)
+- AC1: WORKS: dialog still open after Esc and after an outside click.
+- AC2: WORKS in CLI (`sa list` right after and 3 s after delete). Not re-checked in the browser.
+- AC3: WORKS (`sa credential list`: `hik_1_wl_…` twice, both live, EXPIRES and STATUS incl. `expiring-soon`/`expired`/`revoked`). No free-text name, prefix only.
+- AC4: Refusal WORKS immediately; reason BROKEN vs AC.
+- AC5: WORKS (Machine access page).
 - AC6: BROKEN: the rejection prints `authentication required` only (gap: #1780)

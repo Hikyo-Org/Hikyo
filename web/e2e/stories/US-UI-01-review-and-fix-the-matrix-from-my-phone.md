@@ -43,9 +43,9 @@ As someone on call with only a phone, I want to read the matrix, see which keys 
 
 ## Hands-on result (2026-12-12)
 
-- AC1: WORKS, CONFUSING default
-- AC2: WORKS
-- AC3: NOT-TESTED (passkey)
-- AC4: BROKEN (gap: #1802)
-- AC5: WORKS
+- AC1: WORKS, CONFUSING default: Default shows icon-only rows; tapping the unlabeled 44x59 separator fits the names.
+- AC2: WORKS: `· absent` text, draft icon, accessible "unpublished draft".
+- AC3: NOT-TESTED (passkey): Tap absent cell → value → Save (44 px targets) → Publish drafts → Publish selected worked on emulated mobile Chromium for an unprotected env ("Published atomically: staging r35"). No passkey, no WebKit.
+- AC4: BROKEN: At 195x422 CSS px (390x844 at 200%) and at 844x390 landscape the table renders only its header: 0 value cells. 320x568 and 195x844 work. (gap: #1802)
+- AC5: WORKS: Values ellipsised in cells.
 - AC6: found broken or missing in the hunt (extra check) (gap: #1802)

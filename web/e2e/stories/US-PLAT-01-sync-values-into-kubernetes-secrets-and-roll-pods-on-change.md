@@ -23,7 +23,8 @@ criteria:
     check: todo
   - id: AC6
     text: "An operator-only install (Hikyo running elsewhere) needs no dummy server values."
-    check: todo
+    check: known-gap
+    issue: 1818
 ---
 As a platform engineer, I want published values to land in a Kubernetes Secret and my Deployment to roll when they change so that apps get new config without manual restarts.
 
@@ -47,9 +48,9 @@ As a platform engineer, I want published values to land in a Kubernetes Secret a
 
 ## Hands-on result (2026-12-12)
 
-- AC1: WORKS
-- AC2: WORKS
-- AC3: WORKS for missing reveal ...
-- AC4: WORKS
-- AC5: CONFUSING
-- AC6: not exercised in the hunt
+- AC1: WORKS. `LOG_LEVEL` publish reached `shop-env` in 10 s (`resyncInterval: 1m`).
+- AC2: WORKS. Deployment annotated `hikyo.dev/secrets: shop-env`, pod template got `stamp.hikyo.dev/shop-env: v1:<hex>`, new pod rolled.
+- AC3: WORKS for missing reveal (`Delivery=False UndeliveredSecrets` naming `DB_PASSWORD` and the exact remedy) and no scope (`AuthorizationWithdrawn`). CONFUSING for auth and trust. BROKEN for the documented credential path.
+- AC4: WORKS. Staged `DB_PASSWORD=draft-only`; the Secret kept `s3cret-2`.
+- AC5: CONFUSING. `kubernetes-operator.mdx:787-789` says it is a "future direction". There is no ExternalSecret to HikyoSecret migration mapping.
+- AC6: BROKEN: `helm lint chart/hikyo` with defaults fails on `database.existingSecret`, `rootKey.existingSecret`, `externalOrigin`, `upgrade.existingClaim` and `upgrade.stateExistingClaim`. An operator-only install against an external Hikyo needed `replicaCount: 0` plus dummy Secret and claim names, which still renders a server Deployment, Service and NetworkPolicy. (gap: #1818)

@@ -71,7 +71,12 @@ As a <persona>, I want <goal>, so that <benefit>.
 | `auto` | A test in the spec asserts it | a `criterion('ACn', ...)` |
 | `manual` | A person verifies it elsewhere | `reason` |
 | `known-gap` | Broken today; the test must fail | `issue` (an open issue number) |
-| `todo` | Not yet written | draft stories only |
+| `todo` | Not yet written, or an enhancement awaiting an owner decision | draft stories only |
+
+`surfaces` lists where the user meets the product: `web`, `cli`, `api`, `mcp`, `operator`
+(Kubernetes operator and chart), `compose`, `install` (release, installer, host) and `desktop`. The runner
+drives only `web`, `cli` and `api`, so an executable spec asserts those parts of a story; the other surfaces
+are documented journeys that a person or another suite covers.
 
 A `draft` story is not run and has no spec. Promote it to `active` in the PR that adds
 its spec; `todo` is then no longer allowed.
@@ -122,7 +127,7 @@ Anything that breaks in setup would otherwise count as the expected failure.
 
 ## Catalogue
 
-The catalogue lists 49 stories. Most are `draft`: the journey, the criteria and the result of
+The catalogue lists 50 stories. Most are `draft`: the journey, the criteria and the result of
 a hands-on pass (2026-12-12) are written down, with `known-gap` criteria pointing at the open
 issue for each broken or missing behaviour. `draft` stories do not run. Promote one by adding its spec.
 

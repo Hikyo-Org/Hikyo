@@ -41,7 +41,7 @@ As an org admin, I want to connect Okta/Keycloak/Clerk/Entra for sign-in and SCI
 ## Hands-on result (2026-12-12)
 
 - AC1: CONFUSING (OIDC guides exist; no IdP-side SCIM guides; OIDC provider has no CLI create)
-- AC2: BROKEN vs story / DECISION in code (gap: #1831)
-- AC3: NOT-TESTED conclusively
-- AC4: WORKS
+- AC2: BROKEN vs story / DECISION in code. (gap: #1831)
+- AC3: NOT-TESTED conclusively.
+- AC4: WORKS.
 - AC5: MISSING (lists only what was received)

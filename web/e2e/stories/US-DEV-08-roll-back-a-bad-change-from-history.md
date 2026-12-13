@@ -40,7 +40,7 @@ As a developer who published a broken value, I want to see the history and resto
 
 ## Hands-on result (2026-12-12)
 
-- AC1: WORKS
-- AC2: WORKS
-- AC3: WORKS
-- AC4: NOT-TESTED
+- AC1: WORKS: "Published by admin".
+- AC2: WORKS: "Stages drafts reproducing r28 … history is never rewritten", then "Staged 1 draft from r28. Nothing is published yet." with a "Publish this restore" button.
+- AC3: WORKS: `hikyo revision rollback 29` printed versions + `--preview-token`; publish produced one revision (r32, 2 changes).
+- AC4: NOT-TESTED: Needs a machine principal.

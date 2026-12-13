@@ -41,7 +41,7 @@ As an org admin, I want to give a team lead edit and publish rights on one folde
 ## Hands-on result (2026-12-12)
 
 - AC1: BROKEN (UI) (gap: #1803)
-- AC2: BROKEN (UI incomplete) / MISSING (CLI, #1474) (gap: #1474)
+- AC2: BROKEN (UI incomplete) / MISSING (CLI, #1474)
 - AC3: NOT-TESTED (no protected env set up; #1541 for machines)
 - AC4: WORKS (404)
-- AC5: WORKS (375x667, both in viewport,)
+- AC5: WORKS (375x667, both in viewport)

@@ -40,7 +40,7 @@ As a platform engineer, I want to install and upgrade Hikyo through my GitOps re
 
 ## Hands-on result (2026-12-12)
 
-- AC1: The previously reported Flux-breaking default is fixed: the security-maintenance coordinator now ...
-- AC2: DECISION and NOT-TESTED
-- AC3: CONFUSING
-- AC4: WORKS at schema level
+- AC1: WORKS for the reported default: the security-maintenance coordinator now renders only when `upgrade.unattended.enabled=true`, and with `examples/singleton-manual.yaml` the chart lints clean and renders only NetworkPolicy, ConfigMap, Service and Deployment. CONFUSING: the cluster-wide operator is still on by default, and the GitOps generator refuses anything but `operator.enabled=false`, so the supported Flux path disables a default feature by hand.
+- AC2: DECISION and NOT-TESTED. Migration is out of band, so the probes (startup `/readyz`, 30×5 s) never see it. There is no in-cluster "wait for approval" state.
+- AC3: CONFUSING: the cluster-wide operator is on by default (`operator.enabled: true`, `namespaces: []`). That renders a ClusterRole with `secrets` get/create/update/patch cluster-wide and workload patch, and the only note is "Empty watches cluster-wide".
+- AC4: WORKS at schema level: default `false`, and enabling it without `upgrade.stateExistingClaim` fails the schema. CONFUSING: enabling `upgrade.unattended.enabled=true` renders no coordinator, and the NOTES say the chart ships no feed trust root, so a source checkout cannot test the unattended path.

@@ -53,11 +53,11 @@ As an evaluator comparing Hikyo with Infisical and Doppler, I want to click thro
 
 ## Hands-on result (2026-12-12)
 
-- AC1: CONFUSING
-- AC2: WORKS (declare); BROKEN on hikyo.app when publishing that key
-- AC3: WORKS
-- AC4: CONFUSING
-- AC5: MISSING (gap: #1808)
-- AC6: found broken or missing in the hunt (extra check) (gap: #1808)
-- AC7: found broken or missing in the hunt (extra check) (gap: #1802)
-- AC8: found broken or missing in the hunt (extra check) (gap: #1808)
+- AC1: CONFUSING: the page loads without an account or server and does not scroll sideways at 390 px, but the key column collapses to type icons and shows no key names, so rows cannot be identified. The demo controls also take about a third of the screen.
+- AC2: WORKS (declare); BROKEN on hikyo.app when publishing that key.
+- AC3: WORKS.
+- AC4: CONFUSING: the controls say `Sample data only. Changes reset on reload.` and offer opt-in session recording to PostHog, so the story's "nothing is sent anywhere" does not match the product. Only the wording needs an owner decision.
+- AC5: MISSING: the demo UI has no install or "try it for real" link. The landing page links `Install Hikyo` to docs that open with a Go and checkout verification flow. (gap: #1808)
+- AC6: BROKEN on the hosted demo: New key, Declare, then Publish drafts answers `Publish refused: The selected drafts have changed. Reload the pending changes.` On a dev build the publish succeeds, but production stays blocked because the demo seed carries a required-but-absent `AUTH_SECRET`. (gap: #1808)
+- AC7: BROKEN at 390 px: the key column shows only type icons and no key names, so a visitor cannot tell which row is which. (gap: #1802)
+- AC8: MISSING: Reveal on `DATABASE_URL` shows the value at once with `Disclosure recorded`; nothing explains that the real product requires reauthentication. (gap: #1808)

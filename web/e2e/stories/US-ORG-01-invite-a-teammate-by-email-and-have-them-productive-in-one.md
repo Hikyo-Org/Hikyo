@@ -31,8 +31,8 @@ As an org admin, I want to invite a colleague by email with a role, have them ac
 ## Journey
 
 1. Configure mail (`/instance/mail`, test send).
-2. `/orgs/acme/members` → invite by email with role Developer.
-3. Invitee opens the link at `/invitations/accept`.
+2. Open the organisation's Members page and invite with role Developer (a setup authority to hand over), or point the colleague at open registration.
+3. The invitee follows the hand-over (the setup authority at `/establish`, or the signup mail).
 4. Signs in with Google (if configured) or sets a password, enrols MFA.
 5. Lands in the project matrix with Developer access.
 6. Admin sees the new member by name.
@@ -43,8 +43,8 @@ As an org admin, I want to invite a colleague by email with a role, have them ac
 
 ## Hands-on result (2026-12-12)
 
-- AC1: CONFUSING
+- AC1: CONFUSING: the email invite dialog says it invites a person who already has an account here. A new address gets a `202` and a pending row but no mail is sent, so an admin coming from Doppler or Infisical will think the colleague was invited.
 - AC2: WORKS (source + story; not exercised live)
-- AC3: WORKS
-- AC4: WORKS
-- AC5: CONFUSING
+- AC3: WORKS.
+- AC4: WORKS.
+- AC5: CONFUSING: a revoked invitation opened by the right account says `This invitation is not valid for this account or has expired`, never revoked or replaced, so the invitee blames their account.

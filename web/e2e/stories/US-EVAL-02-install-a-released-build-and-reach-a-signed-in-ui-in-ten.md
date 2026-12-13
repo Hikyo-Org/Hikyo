@@ -45,9 +45,9 @@ As a self-hoster trying Hikyo on my laptop or a spare VM, I want to install a si
 
 ## Hands-on result (2026-12-12)
 
-- AC1: BROKEN (gap: #1809)
-- AC2: MISSING (gap: #1811)
-- AC3: MISSING (gap: #1811)
-- AC4: WORKS
-- AC5: WORKS for password+TOTP; CONFUSING for passkey and the CLI device flow
-- AC6: NOT-TESTED (install writes to `/opt/homebrew`); cask content verified
+- AC1: BROKEN. (gap: #1809)
+- AC2: MISSING. (gap: #1811)
+- AC3: MISSING. (gap: #1811)
+- AC4: WORKS.
+- AC5: WORKS for password+TOTP; CONFUSING for passkey and the CLI device flow.
+- AC6: NOT-TESTED (install writes to `/opt/homebrew`); cask content verified.

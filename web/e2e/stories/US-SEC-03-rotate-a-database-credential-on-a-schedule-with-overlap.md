@@ -37,10 +37,14 @@ As a security owner, I want a PostgreSQL credential rotated on a schedule, with 
 4. Pause and resume; release a hold.
 5. Inspect `hikyo rotation runs`.
 
+## Clash notes
+
+- Scheduled rotation is refused in environments under an approval policy, so this story and US-ORG-05 exclude each other until #1834 lands.
+
 ## Hands-on result (2026-12-12)
 
-- AC1: NOT-TESTED
+- AC1: NOT-TESTED: the provider needs PostgreSQL with TLS `verify-full` and a managed egress allowance, and setup exceeded the time box.
 - AC2: NOT-TESTED (#1661)
 - AC3: NOT-TESTED (#1660)
 - AC4: NOT-TESTED (#1649)
-- AC5: CONFUSING
+- AC5: CONFUSING: `dynamic-provider create --provider mysql` and a PostgreSQL provider with a disallowed origin both answer `the request does not satisfy the API contract`, naming neither the supported kind nor the egress or TLS cause.

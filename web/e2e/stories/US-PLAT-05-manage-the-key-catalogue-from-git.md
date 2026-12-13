@@ -43,8 +43,8 @@ As a platform engineer, I want key declarations to live in my repo and change th
 
 ## Hands-on result (2026-12-12)
 
-- AC1: WORKS: equal 0, added key 1, malformed JSON 2, missing file 2
-- AC2: WORKS
-- AC3: `--ref refs/heads/main --actor ci-bot` WORKS; the audit `definitions.applied` payload carries them
-- AC4: WORKS
-- AC5: MISSING (gap: #1807)
+- AC1: WORKS: equal 0, added key 1, malformed JSON 2, missing file 2.
+- AC2: WORKS. The exported bundle has no `debug` or `s3cret` strings.
+- AC3: `--ref refs/heads/main --actor ci-bot` WORKS; the audit `definitions.applied` payload carries them. `--commit <40-hex SHA>` is BROKEN.
+- AC4: WORKS. Banner on the matrix, key detail ("Declarations are read-only") and settings; "New key" hidden; CLI `key create` refused. Cosmetic: the banner shows literal backticks. Minor: Git mode can only be switched in the UI (Project settings, Policy tab); the API exists but there is no CLI verb.
+- AC5: MISSING. (gap: #1807)

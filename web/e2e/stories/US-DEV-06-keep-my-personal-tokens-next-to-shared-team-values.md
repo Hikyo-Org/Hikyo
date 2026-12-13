@@ -43,8 +43,8 @@ As a developer, I want my own value for a few keys (my GitHub token, my local DB
 
 ## Hands-on result (2026-12-12)
 
-- AC1: WORKS
-- AC2: WORKS, CONFUSING follow-up
-- AC3: WORKS / NOT-TESTED
-- AC4: WORKS after grant
-- AC5: WORKS
+- AC1: WORKS: `hikyo run: using your personal value for GITHUB_TOKEN`.
+- AC2: WORKS, CONFUSING follow-up: Refusal is clear, but its advice "mint a new one with hikyo dev session --personal" fails with `a live developer credential already matches this environment; revoke it before minting another`.
+- AC3: WORKS / NOT-TESTED: `personal counts` / `members` show presence only. Delete-another-member needs a second user: NOT-TESTED.
+- AC4: WORKS after grant: Without `audit-read` it says `hikyo: not found`. With it: received keys with timestamps and clear limits text.
+- AC5: WORKS: "each one replaces the shared value for you only … mint a developer credential with hikyo dev session --personal".

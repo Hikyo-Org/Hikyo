@@ -2,7 +2,7 @@
 id: US-DEV-11
 title: "Rename or retire a key and remove an environment safely"
 persona: "app developer / org admin"
-priority: P1
+priority: P0
 status: draft
 surfaces: [cli, web]
 criteria:
@@ -40,8 +40,8 @@ As a maintainer cleaning up, I want to rename or deprecate a key and delete an e
 
 ## Hands-on result (2026-12-12)
 
-- AC1: MISSING (delivery) (gap: #1805)
-- AC2: MISSING (gap: #1805)
-- AC3: NOT-TESTED
-- AC4: WORKS
-- AC5: found broken or missing in the hunt (extra check) (gap: #1805)
+- AC1: MISSING (delivery): `key update <id> --deprecated` works; `run`, `values list`, `values export` show nothing. Matrix not checked in detail. (gap: #1805)
+- AC2: MISSING: `key rename <id> --name CACHE_REDIS_URL` is live immediately, no warning, `run` now delivers only the new name. (gap: #1805)
+- AC3: NOT-TESTED: No adapter set up.
+- AC4: WORKS: `deleting a project is irreversible: it shreds the project key. Re-run with --confirm <project-name>`.
+- AC5: BROKEN: `hikyo env delete <id>` deletes an environment with its values and history and no confirmation or warning, unlike `project delete --confirm`. (gap: #1805)

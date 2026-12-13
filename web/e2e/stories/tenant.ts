@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -26,9 +26,19 @@ export async function publishedProject(admin: EnrolledAccount, org: string, key 
   return { org, project, env, path };
 }
 
-/** Write a secret to a 0600 file: credentials never travel in argv. */
+/** Directories `secretFile` created in this worker, removed by `removeSecretFiles`. */
+const secretDirs: string[] = [];
+
+/** Write a secret to a 0600 file: credentials never travel in argv. Call `removeSecretFiles` from `afterAll`. */
 export function secretFile(content: string): string {
-  const file = join(mkdtempSync(join(tmpdir(), 'hikyo-story-secret-')), 'token');
+  const dir = mkdtempSync(join(tmpdir(), 'hikyo-story-secret-'));
+  secretDirs.push(dir);
+  const file = join(dir, 'token');
   writeFileSync(file, content, { mode: 0o600 });
   return file;
+}
+
+/** Remove every directory `secretFile` created. */
+export function removeSecretFiles(): void {
+  for (const dir of secretDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 }

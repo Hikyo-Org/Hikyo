@@ -4,7 +4,7 @@ title: "Export values as .env or JSON at any time"
 persona: "app developer"
 priority: P1
 status: draft
-surfaces: [cli, api]
+surfaces: [cli]
 criteria:
   - id: AC1
     text: "Export produces valid dotenv with multi-line and special characters round-tripping through `values import --from-dotenv`."
@@ -38,8 +38,8 @@ As a developer, I want to export an environment as `.env` or JSON so that I can 
 
 ## Hands-on result (2026-12-12)
 
-- AC1: WORKS
-- AC2: WORKS
-- AC3: WORKS (with grant)
-- AC4: CONFUSING
-- AC5: MISSING (gap: #1807)
+- AC1: WORKS: dev → `rt.env` → import into `qa` → export: `diff` identical (escaped `\n`, quotes, `#`, JSON). Exported `${DB_HOST}` is unquoted, so Compose/shell loaders would interpolate it.
+- AC2: WORKS: Reauth prompt; audit has `disclosure.value_revealed` events.
+- AC3: WORKS (with grant): `omitted 1 secret(s); re-run with --reveal to include them`. Missing-grant message NOT-TESTED (needs second user). Non-TTY reveal error lists `--dangerously-print` as a fix even when passed.
+- AC4: CONFUSING: Formats stated; YAML not mentioned.
+- AC5: MISSING: Only `definitions export` in cli-reference. (gap: #1807)

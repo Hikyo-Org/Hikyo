@@ -31,7 +31,7 @@ As a reviewer, I want to filter the audit trail by key, actor and action (change
 
 ## Journey
 
-1. Open `/orgs/acme/audit`; if refused, the message names the grant needed.
+1. Open the organisation's Audit page; if refused, the message names the grant needed.
 2. Grant self `audit-read` on the members page; re-sign in.
 3. Filter by key `DB_PASSWORD`, action reveal, last 30 days.
 4. Export to file; for large ranges use `hikyo audit export`.
@@ -40,7 +40,7 @@ As a reviewer, I want to filter the audit trail by key, actor and action (change
 ## Hands-on result (2026-12-12)
 
 - AC1: WORKS ("needs the audit-read grant on this organisation with a second factor in this session")
-- AC2: WORKS
-- AC3: WORKS (`?operation=identity.disclosure` sent to server); key-name filter MISSING
-- AC4: BROKEN for developer credentials (gap: #1828)
+- AC2: WORKS.
+- AC3: WORKS (`?operation=identity.disclosure` sent to server); key-name filter MISSING.
+- AC4: BROKEN for developer credentials. (gap: #1828)
 - AC5: NOT-TESTED (volume)

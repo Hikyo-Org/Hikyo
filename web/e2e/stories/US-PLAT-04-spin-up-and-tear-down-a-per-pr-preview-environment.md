@@ -20,8 +20,7 @@ criteria:
     check: todo
   - id: AC5
     text: "Enhancement, owner decision: preview environments are visually separated from long-lived ones in the matrix."
-    check: known-gap
-    issue: 1821
+    check: todo
 ---
 As a platform engineer, I want each pull request to get a throwaway environment cloned from staging with a few overrides so that preview deploys have correct config and disappear when the PR closes.
 
@@ -43,8 +42,8 @@ As a platform engineer, I want each pull request to get a throwaway environment 
 
 ## Hands-on result (2026-12-12)
 
-- AC1: WORKS in JSON (`"copied": ["LOG_LEVEL","DB_PASSWORD"], "uncopied_secrets": []`)
-- AC2: Isolation WORKS: staging `LOG_LEVEL=error` published, pr-124 still `warn`
-- AC3: WORKS: env deleted and the env-scoped `read` grant for the workload SA removed
-- AC4: NOT-TESTED
-- AC5: MISSING (enhancement, DECISION) (gap: #1821)
+- AC1: WORKS in JSON (`"copied": ["LOG_LEVEL","DB_PASSWORD"], "uncopied_secrets": []`). CONFUSING in table mode, which prints only the environment row.
+- AC2: Isolation WORKS: staging `LOG_LEVEL=error` published, pr-124 still `warn`. "Says snapshot" is MISSING.
+- AC3: WORKS: env deleted and the env-scoped `read` grant for the workload SA removed. The adapter block names the ids but is permanent (#1525).
+- AC4: NOT-TESTED. No name-selecting access rules were set up.
+- AC5: MISSING (enhancement, DECISION). Environments carry no preview or ephemeral attribute.

@@ -27,10 +27,12 @@ criteria:
     check: todo
   - id: AC7
     text: "Trust can be provisioned without a TTY."
-    check: todo
+    check: known-gap
+    issue: 1822
   - id: AC8
     text: "A secret omitted silently is reported by the CLI."
-    check: todo
+    check: known-gap
+    issue: 1781
   - id: AC9
     text: "A renewed certificate is picked up without manual steps."
     check: todo
@@ -53,12 +55,12 @@ As a CI pipeline, I want to authenticate non-interactively, trust the server's T
 
 ## Hands-on result (2026-12-12)
 
-- AC1: WORKS for `pq-ca` (hands-on re-key through the proxy,)
-- AC2: WORKS (exit 6, message names interception vs re-key and recommends `system-ca`)
-- AC3: BROKEN: revoked, expired and garbage tokens all print `hikyo: authentication required` (exit 3) (gap: #1780)
-- AC4: WORKS: no bypass flag or env exists (`--insecure` → "flag provided but not defined")
-- AC5: WORKS: `--reveal` refuses stdout without `--output-file`/`--dangerously-print` ...
-- AC6: CONFUSING: with `--reveal` it refuses and names "reveal grants and project machine-reveal settings" (good)
-- AC7: not exercised in the hunt
-- AC8: not exercised in the hunt
+- AC1: WORKS for `pq-ca` (hands-on re-key through the proxy). `system-ca` NOT-TESTED hands-on (would need a CA in the macOS keychain); by source it is plain Go chain+hostname verification, no pin: `internal/clienttrust/clienttrust.go:226-229`.
+- AC2: WORKS (exit 6, message names interception vs re-key and recommends `system-ca`). Minor CONFUSING: "re-establish the instance deliberately" names no command and no bundle field.
+- AC3: BROKEN vs AC: revoked, expired and garbage tokens all print `hikyo: authentication required` (exit 3). (gap: #1780)
+- AC4: WORKS: no bypass flag or env exists (`--insecure` → "flag provided but not defined").
+- AC5: WORKS: `--reveal` refuses stdout without `--output-file`/`--dangerously-print`; `-vvv` output contains neither token nor canary values.
+- AC6: CONFUSING: with `--reveal` it refuses and names "reveal grants and project machine-reveal settings" (good). Without `--reveal` (the Doppler-style default) secrets are silently omitted, exit 0, `count: 2`, no note.
+- AC7: BROKEN: `context create --tls-mode … </dev/null` prints the secret-disclosure triad (`--output-file`/`--dangerously-print`) twice plus `open /dev/tty: device not configured`. The trust-store error tells CI to provision with `--trust-file` or `HIKYO_TRUST_BUNDLE`, but data verbs ignore both; only `context create --trust-file` imports a bundle. (gap: #1822)
+- AC8: BROKEN: `values export` without `--reveal` requests `projection=config-only` and silently drops the secret keys: exit 0, `count: 2`, and no note that keys were omitted. (gap: #1781)
 - AC9: not exercised in the hunt

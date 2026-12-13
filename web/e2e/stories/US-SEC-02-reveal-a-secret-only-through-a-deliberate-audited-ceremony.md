@@ -39,8 +39,8 @@ As a developer who needs to see a secret, I want to reauthenticate, see it brief
 
 ## Hands-on result (2026-12-12)
 
-- AC1: WORKS
+- AC1: WORKS.
 - AC2: WORKS ("re-masks in 10 seconds"; remasked at ~10 s)
-- AC3: WORKS for reveal; copy NOT-TESTED
+- AC3: WORKS for reveal; copy NOT-TESTED.
 - AC4: WORKS (Erin replaced DB_PASSWORD in staging)
-- AC5: WORKS ("No reveal for your role here
+- AC5: WORKS ("No reveal for your role here. Write-only replacement only")

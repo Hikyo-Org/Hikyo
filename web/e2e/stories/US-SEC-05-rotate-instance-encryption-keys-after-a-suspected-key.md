@@ -41,4 +41,4 @@ As an operator who fears the root key or a data key leaked, I want to rotate key
 - AC1: PARTIAL (reencrypt reports rows moved; root phases not runnable)
 - AC2: CONFUSING (`--finalize` explains; `--verify` generic)
 - AC3: WORKS (SA fetch after rotate-dek+reencrypt, rotate-token-key, rotate-master-key)
-- AC4: MISSING in public docs
+- AC4: MISSING in public docs.

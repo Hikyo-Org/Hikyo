@@ -47,10 +47,10 @@ As a developer adding a new setting, I want to declare it as secret or config, g
 
 ## Hands-on result (2026-12-12)
 
-- AC1: MISSING (New key) (gap: #1804)
-- AC2: MISSING (gap: #1804)
-- AC3: WORKS (New key) / BROKEN (cell edit, CLI)
-- AC4: WORKS
-- AC5: WORKS
-- AC6: WORKS
-- AC7: NOT-TESTED
+- AC1: MISSING (New key): New key form keeps Type=string for `42`, `true`, a URL and `{"a":1}`. Only the import wizard suggests. (gap: #1804)
+- AC2: MISSING: `key --help` has none; docs have one URL example (values-and-secrets.mdx:27). (gap: #1804)
+- AC3: WORKS (New key) / BROKEN (cell edit, CLI): New key: "Enter a base-10 integer." and not declared. Cell editor and `values set` stage it.
+- AC4: WORKS: Env given as ID. Declaring `--required-in all` where a value is absent is also refused, naming key and env.
+- AC5: WORKS: Advisory printed on tighten.
+- AC6: WORKS: "Similar to existing key DATABASE_URL. Continue if this is intentional."
+- AC7: NOT-TESTED: Single user.

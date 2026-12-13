@@ -49,9 +49,9 @@ As an evaluator, I want to copy the README / getting-started commands top to bot
 
 ## Hands-on result (2026-12-12)
 
-- AC1: BROKEN (gap: #1784)
-- AC2: NOT-TESTED: could not get an MFA-less session once TOTP was enrolled, because local login refuses it
-- AC3: BROKEN (gap: #1780)
+- AC1: BROKEN. (gap: #1784)
+- AC2: NOT-TESTED: could not get an MFA-less session once TOTP was enrolled, because local login refuses it.
+- AC3: BROKEN. (gap: #1780)
 - AC4: WORKS (syntax); CONFUSING (semantic)
-- AC5: `set` CONFUSING; `get` BROKEN; matrix WORKS (gap: #1801)
-- AC6: MISSING (#1677 open) (gap: #1677)
+- AC5: `set` CONFUSING; `get` BROKEN; matrix WORKS. (gap: #1801)
+- AC6: MISSING (#1677 open)
