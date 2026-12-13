@@ -567,10 +567,32 @@ directory (`HIKYO_STATE_DIR`, else `$XDG_STATE_HOME/hikyo`, else
 `~/.local/state/hikyo`) and, with a pinned root, also the PQ-verified sequence
 there. The bridge reads that directory and root's, and under a pinned root the PQ
 record in each. The bridge refuses a deployment configuration or environment file
-over 1 MiB. `sudo hikyo upgrade` writes no
-such file, so a native host that was never installed or updated through those two
-has none; the startup gate still refuses to start below the release the database
-runs.
+over 1 MiB. Under strict trust, `sudo hikyo
+upgrade` writes the same file to `/root/.local/state/hikyo`, whatever `HOME` or
+`HIKYO_STATE_DIR` sudo keeps, and also refuses a release below what that
+directory remembers. It records the target before it stops the service, so an
+upgrade that fails afterwards still leaves the higher release recorded. Under
+`compat` no path writes it. A host upgraded by an older release has no mark
+until `sudo hikyo upgrade` runs again under strict trust; remove old digests
+from `HIKYO_RELEASE_APPROVED_SHA256` until then. The startup gate still refuses
+to start below the release the database runs.
+
+Under strict trust, `install.sh`, `hikyo update` and `hikyo upgrade` install one
+at a time per state directory: each holds `release-trust-installed.lock` there
+from its check until the executable is replaced, and another that starts in the
+meantime stops with "another Hikyo process is installing a release". Run it
+again when the first one has finished. The lock is released when the process
+exits, so do not delete the file. `install.sh` needs `flock` or `perl` for it.
+As root on Linux each also takes the lock in `/root/.local/state/hikyo`, so a
+`HOME` or `HIKYO_STATE_DIR` kept by sudo does not let two run at once.
+
+On Unix the record is flushed to disk before the executable is replaced.
+`hikyo update` and `hikyo upgrade` sync the state directory and each of its
+parents, and flush every filesystem instead for a parent the user may not read,
+such as a `/home` with mode 0711. `install.sh` runs a plain `sync`.
+
+At the PQ-verified sequence itself, only the release already installed, or the
+one PQ verification named there (`release-trust-pq-release.json`), is recorded.
 
 Limits: startup checks that the running build belongs to the approved release
 manifest, but it does not hash the executable on disk again. Replacing an image or

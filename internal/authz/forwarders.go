@@ -103,6 +103,11 @@ type txForwarded interface {
 	// SessionExistsInInstance reports whether a session id has a row, whichever
 	// principal holds it.
 	SessionExistsInInstance(ctx context.Context, id string) (bool, error)
+	// IncidentOrgMemberExists reports whether a principal has a grant or a rule
+	// in the org, without reading anyone else's.
+	IncidentOrgMemberExists(ctx context.Context, org domain.OrgID, p domain.PrincipalID) (bool, error)
+	// IncidentRuleCount counts one principal's rules in one org.
+	IncidentRuleCount(ctx context.Context, org domain.OrgID, p domain.PrincipalID) (int64, error)
 	// IncidentMemberAccountExists reports whether a principal is a human with an
 	// account row, and whether its privacy is active, whatever its containment: an
 	// org incident's member selection, which its owners check after containing.
