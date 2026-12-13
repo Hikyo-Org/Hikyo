@@ -50,7 +50,7 @@ func TestAuthHints(t *testing.T) {
 		{"human 401 with failing probe", human, false, 401, "/api/v1/orgs", nil, 500, "", 1},
 		{"machine 401", "machine", true, 401, "/api/v1/orgs", nil, 0, "hikyo sa credential mint", 0},
 		{"machine 403 is never probed", "machine", true, 403, "/api/v1/orgs", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld}, 0, "", 0},
-		{"developer 401", artifact(crypto.ArtifactDeveloperCredential), false, 401, "/api/v1/orgs", nil, 0, "hikyo dev session revoke", 0},
+		{"developer 401", artifact(crypto.ArtifactDeveloperCredential), false, 401, "/api/v1/orgs", nil, 0, "`hikyo dev session revoke --id <id>`, then `hikyo dev session`", 0},
 		{"developer 403 is never probed", artifact(crypto.ArtifactDeveloperCredential), false, 403, "/api/v1/orgs", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld}, 0, "", 0},
 		{"500 gets nothing", human, false, 500, "/api/v1/orgs", nil, 0, "", 0},
 	} {

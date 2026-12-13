@@ -37,7 +37,7 @@ func (c *Client) authHint(ctx context.Context, path string, status int) string {
 	audit := status == http.StatusNotFound && (strings.Contains(path, "/audit") || strings.Contains(path, "offboarding"))
 	switch {
 	case status == http.StatusUnauthorized && developer:
-		return "this developer credential was rejected; run `hikyo dev session revoke <id>`, then `hikyo dev session`"
+		return "this developer credential was rejected; run `hikyo dev session revoke --id <id>`, then `hikyo dev session`"
 	case status == http.StatusUnauthorized && machine:
 		return "the machine credential was rejected (invalid, expired or revoked; the server does not say which); mint a new one with `hikyo sa credential mint`"
 	case audit && machine:
