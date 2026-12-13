@@ -506,7 +506,7 @@ func validateRequest(r *http.Request) (*api.ValidatedRequest, error) {
 }
 
 func TestEnumViolationReportsTheAllowedValues(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, api.PathPrefix+"/orgs/org_0198a0a0-0000-7000-8000-000000000001/projects/prj_0198a0a0-0000-7000-8000-000000000001/dynamic-providers",
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, api.PathPrefix+"/orgs/org_0198a0a0-0000-7000-8000-000000000001/projects/prj_0198a0a0-0000-7000-8000-000000000001/dynamic-providers",
 		strings.NewReader(`{"kind":"mysql","origin":"h:1/d","grant_role":"r","credential":"x"}`))
 	req.Header.Set("Content-Type", "application/json")
 	var verr *api.ValidationError
