@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,12 +22,10 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
-// The incident routes (#1039 S4) carry x-hikyo-class: unauthenticated, the
-// credential-reset precedent, because their authority is dynamic: an account
-// target needs credential-reset at its single org or at the instance, which only
-// the service can resolve from the target. That class leaves them out of the
-// tenant probe harness, so these tests are their probe and their route tests: the
-// real router over the real services, both engines.
+// The incident routes (#1039 S4) are dynamic-class (tenant-isolation ADR): an
+// account target needs credential-reset at its single org or at the instance,
+// which only the service can resolve from the target. These tests are the class
+// probe and the route tests: the real router over the real services, both engines.
 
 // The wire validates ids as prefixed UUIDs, so the principals these tests name in
 // a request body cannot be the harness's short fixture ids.
@@ -235,9 +234,12 @@ func TestIncidentWireLifecycle(t *testing.T) {
 	})
 }
 
+// This is the dynamic class's probe (tenant-isolation ADR): every wire route of
+// that class is driven here, and a new one without a probe fails at the end.
+//
 // An operator of another org, a member of the same org without the incident
 // capability and a caller who is signed in but holds nothing all get the answer a
-// nonexistent incident gets, byte for byte, on all six routes, and nothing moves:
+// nonexistent incident gets, byte for byte, on every incident route, and nothing moves:
 // no item or incident changes and the only audit rows added are the denials
 // themselves (grant.denied, the security trail's record of a refusal).
 func TestIncidentWireRefusalsAreUniformAcrossTenants(t *testing.T) {
@@ -275,14 +277,18 @@ func TestIncidentWireRefusalsAreUniformAcrossTenants(t *testing.T) {
 		type probe struct {
 			name, method, suffix string
 			body                 any
+			route                string // the wire-registry key this probe covers
 		}
+		const item = "http:POST /api/v1/incidents/{incident}"
+		probed := map[string]bool{"http:POST /api/v1/incidents": true} // the openings below
 		probes := func(id string) []probe {
 			return []probe{
-				{"get", http.MethodGet, id, nil},
-				{"items", http.MethodGet, id + "/items?limit=5", nil},
-				{"resume", http.MethodPost, id + "/resume", map[string]any{"proof": "000000", "items_digest": "0000000000000000000000000000000000000000000000000000000000000000"}},
-				{"attest", http.MethodPost, id + "/items/" + itemID + "/attest", nil},
-				{"close", http.MethodPost, id + "/close", map[string]bool{"with_residuals": true}},
+				{"get", http.MethodGet, id, nil, "http:GET /api/v1/incidents/{incident}"},
+				{"items", http.MethodGet, id + "/items?limit=5", nil, "http:GET /api/v1/incidents/{incident}/items"},
+				{"resume", http.MethodPost, id + "/resume", map[string]any{"proof": "000000", "items_digest": "0000000000000000000000000000000000000000000000000000000000000000"}, item + "/resume"},
+				{"attest", http.MethodPost, id + "/items/" + itemID + "/attest", nil, item + "/items/{item}/attest"},
+				{"close", http.MethodPost, id + "/close", map[string]bool{"with_residuals": true}, item + "/close"},
+				{"release", http.MethodPost, id + "/release", map[string]any{"principal": string(wireTarget), "proof": "000000"}, item + "/release"},
 			}
 		}
 		// The security trail records a denial for the caller's own refusal, so the
@@ -334,6 +340,7 @@ func TestIncidentWireRefusalsAreUniformAcrossTenants(t *testing.T) {
 				if r.code != g.code || !bytes.Equal(r.body, g.body) {
 					t.Errorf("%s as %s: foreign incident answered %d %q, nonexistent %d %q", pr.name, p, r.code, r.body, g.code, g.body)
 				}
+				probed[pr.route] = true
 				if r.denials != g.denials {
 					t.Errorf("%s as %s: a foreign incident wrote %d grant.denied rows, a nonexistent one %d", pr.name, p, r.denials, g.denials)
 				}
@@ -353,6 +360,37 @@ func TestIncidentWireRefusalsAreUniformAcrossTenants(t *testing.T) {
 		}
 		if after := ledger(); after != before {
 			t.Fatalf("refused probes moved the ledger:\n before %s\n after  %s", before, after)
+		}
+		// Credential reset, the other dynamic route: its refusals are a uniform
+		// 401. It audits an unknown target as a refused reset, so its probe runs
+		// after the ledger comparison and asserts that no authority was minted.
+		authorities := func() int64 {
+			return queryInt(t, db, `SELECT COUNT(*) FROM credential_authorities`)
+		}
+		minted := authorities()
+		reset := func(tok string, target domain.PrincipalID) (int, []byte) {
+			return iw.call(t, tok, http.MethodPost, "/accounts/"+string(target)+"/credential-reset", nil)
+		}
+		for _, p := range callers {
+			missCode, miss := reset(tokens[p], wireGhost)
+			code, body := reset(tokens[p], wireTarget)
+			probed["http:POST /api/v1/accounts/{principal}/credential-reset"] = true
+			if missCode != http.StatusUnauthorized || code != missCode || !bytes.Equal(body, miss) {
+				t.Errorf("credential reset as %s: foreign target answered %d %q, a missing one %d %q", p, code, body, missCode, miss)
+			}
+		}
+		if got := authorities(); got != minted {
+			t.Errorf("refused resets minted %d authorities", got-minted)
+		}
+		// Positive control: the route is live, so the 401s above are refusals.
+		execRaw(t, db, `INSERT INTO accounts (id, principal_id, username, display_name, created_at) VALUES ('acc_wire_m', '`+string(wireMember)+`', 'wire-member', 'Wire Member', `+ts+`)`)
+		if code, body := reset(owner, wireMember); code != http.StatusOK {
+			t.Fatalf("control reset by the authorized operator = %d %s, want 200", code, body)
+		}
+		for key, class := range facts.Wire() {
+			if class == authz.ClassDynamic && strings.HasPrefix(key, "http:") && !probed[key] {
+				t.Errorf("dynamic route %q has no foreign-versus-nonexistent probe", key)
+			}
 		}
 	})
 }

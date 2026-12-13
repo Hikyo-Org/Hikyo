@@ -381,11 +381,16 @@ func readCatalog(root string) (catalog, error) {
 	return cat, nil
 }
 
+// frozenDynamic lists routes that are dynamic-class although the v1.0.0 API
+// freeze pins their x-hikyo-class at unauthenticated (tenant-isolation ADR).
+// Closed: a new dynamic route declares `x-hikyo-class: dynamic` instead.
+var frozenDynamic = map[string]bool{"http:POST /api/v1/accounts/{principal}/credential-reset": true}
+
 func renderWire(ops map[string]api.Operation, extras wireExtras, cat catalog) ([]byte, error) {
 	if extras.Version != 1 {
 		return nil, fmt.Errorf("wire: unsupported manifest version")
 	}
-	classes := map[string]string{"tenant": "ClassTenant", "instance": "ClassInstance", "unauthenticated": "ClassUnauthenticated", "system": "ClassSystem"}
+	classes := map[string]string{"tenant": "ClassTenant", "instance": "ClassInstance", "unauthenticated": "ClassUnauthenticated", "system": "ClassSystem", "dynamic": "ClassDynamic"}
 	byValue := map[string]string{}
 	for name, value := range cat.Operations {
 		if old := byValue[value]; old != "" {
@@ -396,7 +401,8 @@ func renderWire(ops map[string]api.Operation, extras wireExtras, cat catalog) ([
 	extensions := map[string]wireRow{}
 	for key, row := range extras.Extensions {
 		row.Key = key
-		if row.Key == "" || extensions[row.Key].Key != "" || row.Class != "" {
+		override := row.Class == "ClassDynamic" && frozenDynamic[row.Key]
+		if row.Key == "" || extensions[row.Key].Key != "" || (row.Class != "" && !override) {
 			return nil, fmt.Errorf("wire: duplicate or conflicting extension %q", row.Key)
 		}
 		extensions[row.Key] = row
@@ -413,6 +419,12 @@ func renderWire(ops map[string]api.Operation, extras wireExtras, cat catalog) ([
 		row := wireRow{Key: key, Class: class}
 		extra, present := extensions[key]
 		delete(extensions, key)
+		if extra.Class != "" {
+			if class != "ClassUnauthenticated" {
+				return nil, fmt.Errorf("wire: stale frozen-dynamic override %s", key)
+			}
+			class, row.Class = extra.Class, extra.Class
+		}
 		if op.AuthzOp != "" {
 			primary := byValue[op.AuthzOp]
 			if primary == "" || cat.Classes[primary] != class {
@@ -435,6 +447,11 @@ func renderWire(ops map[string]api.Operation, extras wireExtras, cat catalog) ([
 				return nil, fmt.Errorf("wire: primary position without primary %s", key)
 			}
 			row.Ops = slices.Clone(extra.Ops)
+		}
+		// Dynamic authority: the service picks one of several operations from the
+		// target, so the row names them all and no contract primary exists.
+		if class == "ClassDynamic" && (op.AuthzOp != "" || len(extra.Ops) < 2) {
+			return nil, fmt.Errorf("wire: dynamic route must name two or more operations and no primary %s", key)
 		}
 		row.Events = slices.Clone(extra.Events)
 		if present && len(extra.Ops) == 0 && len(extra.Events) == 0 && extra.NoPrimary == "" {

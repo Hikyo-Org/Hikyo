@@ -515,21 +515,19 @@ after the release, with nothing on the rotation to show the incident.
   Each dispatches between the org and instance incident operations inside the service, like
   credential reset, so the routes are human-session only and carry no single contract operation.
   The CLI verb is `hikyo incident` and the web surface is Incidents at `/orgs/:org/incidents`.
-- Probe class: the routes carry `x-hikyo-class: unauthenticated` with
-  `x-hikyo-artifacts: [human-session]`, the credential-reset precedent. Only part of the surface is
-  dynamic. Opening an org, project or adapter incident names its `org` in the body, and every
-  `{incident}` route authorizes on the organisation stored on the incident, so those paths could
-  be classed like any tenant route. What no path or body field names is the authority for an
-  account incident (credential-reset at the account's single org, or at the instance when its
-  footprint spans several orgs or none) and for an instance incident, which has no org at all;
-  only the service can resolve those from the target. One class per route cannot differ by
-  request, so all six routes carry the dynamic class. It is a declaration that authority is
-  dynamic, not that the routes are open: every route needs a human session that passed
-  multi-factor sign-in, and each service call authorizes inside its own transaction. Because the harness does not reach them, `TestIncidentWireRefusalsAreUniformAcrossTenants`
-  is their probe: an operator of another org and a caller with no capability get a byte-identical
-  `404` for a foreign incident and a nonexistent one on get, items, resume, attest, close and open,
-  and the ledger does not move. `TestIncidentAuthorizationRefusals` covers the same at the service,
-  including the item views.
+- Probe class: the routes carry `x-hikyo-class: dynamic` with
+  `x-hikyo-artifacts: [human-session]`, the
+  [tenant-isolation ADR](./tenant-isolation.md)'s dynamic-authority class, shared with
+  credential reset (in the wire registry). The authority for an account incident (credential-reset at the account's
+  single org, or at the instance when its footprint spans several orgs or none) and for an
+  instance incident, which has no org at all, is resolved by the service from the target. One
+  class per route cannot differ by request, so every incident route carries the class. It is a
+  declaration that authority is dynamic, not that the routes are open: every route needs a
+  human session that passed multi-factor sign-in, and each service call authorizes inside its
+  own transaction. `TestIncidentWireRefusalsAreUniformAcrossTenants` is the class probe: an
+  operator of another org and a caller with no capability get a byte-identical `404` for a
+  foreign incident and a nonexistent one on every incident route, and the ledger does not move.
+  `TestIncidentAuthorizationRefusals` covers the same at the service, including the item views.
 - Resume is the one operation here that acts on the incident's objects, so it needs a fresh
   account-security proof of its own, bound to that call and checked in its first write
   transaction: the operator's TOTP code, or the password for an account with no confirmed factor
@@ -659,7 +657,7 @@ after the release, with nothing on the rotation to show the incident.
   principals exist without a proof. A wrong proof is `401`, a
   missing proof is the proof refusal, an account with no proof credential is `400` with detail
   `no_proof_credential`, and a release condition not met is `409`. Each proof is spent once.
-  The CLI is unauthenticated (like resume) and needs a human session, and prompts for the proof
+  The CLI verb is dynamic-class (like resume) and needs a human session, and prompts for the proof
   only after `--yes`.
 
 ## Not decided here
@@ -765,10 +763,8 @@ addressed in the text. Independent Standards review is recorded on the pull requ
 Cross-provider review did not run and is not CLEAN. Maintainer security review and the
 human merge gate remain required.
 
-Accepted owner decision (slice 4, #1549): keep the six `/api/v1/incidents` routes on
-`x-hikyo-class: unauthenticated` with `x-hikyo-artifacts: [human-session]`, the credential-reset
-precedent recorded under the tenant-isolation ADR's dynamic-authority exception. The follow-up to
-class the routes that name an org (org, project and adapter opens and every `{incident}` route)
-with the tenant probe harness, leaving the dynamic class to account and instance incidents, is
-[#1569](https://github.com/Hikyo-Org/Hikyo/issues/1569). The maintainer security review and the
-human merge gate remain required.
+Accepted owner decision (slice 4, #1549): the incident routes use the credential-reset
+precedent until a dedicated probe class exists.
+[#1569](https://github.com/Hikyo-Org/Hikyo/issues/1569) added that class (dynamic-authority,
+see the probe class above). The maintainer security review and the human merge gate remain
+required.

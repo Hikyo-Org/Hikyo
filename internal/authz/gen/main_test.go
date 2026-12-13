@@ -97,6 +97,66 @@ func TestWireRejectsInvalidMissingConflictingAndStaleMetadata(t *testing.T) {
 	}
 }
 
+// A dynamic row names the authorities the service chooses between: two or more
+// operations, the reason no single one is primary, and never a contract primary.
+func TestWireDynamicClassNamesItsAuthorities(t *testing.T) {
+	cat := testCatalog()
+	row := wireRow{Ops: []string{"OpRead", "OpWrite"}, NoPrimary: "chosen from the target"}
+	for _, tc := range []struct {
+		name, authzOp string
+		extra         wireRow
+		wantErr       bool
+	}{
+		{name: "valid", extra: row},
+		{name: "one operation", extra: wireRow{Ops: []string{"OpRead"}, NoPrimary: row.NoPrimary}, wantErr: true},
+		{name: "no operation", extra: wireRow{Events: []string{"EventRead"}}, wantErr: true},
+		{name: "contract primary", authzOp: "read", extra: wireRow{Ops: []string{"OpWrite"}, Index: 1}, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops := map[string]api.Operation{"read": {ID: "read", Method: "GET", Path: "/value", Class: "dynamic", AuthzOp: tc.authzOp}}
+			// The contract primary must not be refused for its class alone.
+			cat := cat
+			if tc.authzOp != "" {
+				cat.Classes = map[string]string{"OpRead": "ClassDynamic", "OpWrite": "ClassTenant"}
+			}
+			b, err := renderWire(ops, wireExtras{Version: 1, Extensions: map[string]wireRow{"http:GET /value": tc.extra}}, cat)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, want error %v", err, tc.wantErr)
+			}
+			if !tc.wantErr && !bytes.Contains(b, []byte("Class: ClassDynamic")) {
+				t.Fatalf("dynamic class not rendered: %s", b)
+			}
+		})
+	}
+}
+
+// Only the listed v1.0.0 route may be reclassed dynamic over its frozen
+// unauthenticated contract label.
+func TestWireFrozenDynamicOverrideIsClosed(t *testing.T) {
+	row := wireRow{Class: "ClassDynamic", Ops: []string{"OpRead", "OpWrite"}, NoPrimary: "chosen from the target"}
+	const reset = "/api/v1/accounts/{principal}/credential-reset"
+	for _, tc := range []struct {
+		name, path, class string
+		wantErr           bool
+	}{
+		{"listed route", reset, "unauthenticated", false},
+		{"unlisted route", "/value", "unauthenticated", true},
+		{"other contract class", reset, "instance", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops := map[string]api.Operation{"op": {ID: "op", Method: "POST", Path: tc.path, Class: tc.class}}
+			extras := wireExtras{Version: 1, Extensions: map[string]wireRow{"http:POST " + tc.path: row}}
+			b, err := renderWire(ops, extras, testCatalog())
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, want error %v", err, tc.wantErr)
+			}
+			if !tc.wantErr && !bytes.Contains(b, []byte("Class: ClassDynamic")) {
+				t.Fatalf("override not rendered: %s", b)
+			}
+		})
+	}
+}
+
 func TestForwarderAllowlistKeepsGoSignatureAndDocs(t *testing.T) {
 	for _, test := range []struct{ name, annotation, target string }{
 		{"same name", "", "Renamed"},
