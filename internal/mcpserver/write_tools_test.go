@@ -119,6 +119,11 @@ func TestWriteCatalogAdvertisesExactlyTheTwoWriteTools(t *testing.T) {
 		if !want[name] {
 			t.Fatalf("unexpected tool %q", name)
 		}
+		for property, raw := range entry["inputSchema"].(map[string]any)["properties"].(map[string]any) {
+			if description, _ := raw.(map[string]any)["description"].(string); strings.HasPrefix(description, "required,") {
+				t.Fatalf("%s.%s description leaks the required tag: %q", name, property, description)
+			}
+		}
 		if name != ToolStageChange && name != ToolValidateChange {
 			continue
 		}
@@ -129,7 +134,7 @@ func TestWriteCatalogAdvertisesExactlyTheTwoWriteTools(t *testing.T) {
 			}
 		}
 		annotations := entry["annotations"].(map[string]any)
-		if annotations["readOnlyHint"] != false || annotations["idempotentHint"] != false || annotations["destructiveHint"] != (name == ToolStageChange) || annotations["openWorldHint"] != false {
+		if annotations["readOnlyHint"] != false || annotations["idempotentHint"] != false || annotations["destructiveHint"] != true || annotations["openWorldHint"] != false {
 			t.Fatalf("%s annotations = %v", name, annotations)
 		}
 		schema := entry["inputSchema"].(map[string]any)
@@ -140,11 +145,6 @@ func TestWriteCatalogAdvertisesExactlyTheTwoWriteTools(t *testing.T) {
 		}
 		if schema["additionalProperties"] != false {
 			t.Fatalf("%s input schema allows unknown fields", name)
-		}
-		for property, raw := range properties {
-			if description, _ := raw.(map[string]any)["description"].(string); strings.HasPrefix(description, "required,") {
-				t.Fatalf("%s.%s description leaks the required tag: %q", name, property, description)
-			}
 		}
 		if _, ok := properties["acknowledgements"]; ok != (name == ToolStageChange) {
 			t.Fatalf("%s acknowledgements presence = %v", name, ok)

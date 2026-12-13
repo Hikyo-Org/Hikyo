@@ -95,9 +95,6 @@ type ToolSpec struct {
 	Class            ToolClass
 	AuditDisposition AuditDisposition
 	SecretPolicy     SecretPolicy
-	// NonDestructive marks a write-surface tool that changes no stored value (it
-	// only writes its audit row), so clients need not treat it as destructive.
-	NonDestructive bool
 }
 
 // RegistryRow is the immutable, reviewable projection used by closure tests.
@@ -264,7 +261,7 @@ func registerWithOptions[In, Out any](registry *Registry, spec ToolSpec, schemaO
 			// (mcp-server ADR). A mutating operation is neither read-only nor
 			// idempotent and is reported destructive, conservatively.
 			closedWorld := false
-			destructive := !policy.ReadOnly && !spec.NonDestructive
+			destructive := !policy.ReadOnly
 			mcp.AddTool(server, &mcp.Tool{
 				Name: spec.Name, Title: spec.Title, Description: spec.Description,
 				InputSchema: jsontext.Value(inputSchemaJSON), OutputSchema: jsontext.Value(outputSchemaJSON),

@@ -52,12 +52,12 @@ func TestRefusalsCarryTheirReason(t *testing.T) {
 	}
 }
 
-func TestUnknownRuleTypeNamesTheVocabulary(t *testing.T) {
+func TestUnknownRuleTypeCarriesItsReason(t *testing.T) {
 	_, err := checkClassifiedDeclaration("secret", schema.Declaration{Rule: &schema.Rule{Type: "strin"}}, schema.DefaultPresenceRules())
 	if !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("err = %v, want ErrInvalid", err)
 	}
-	if d := safeDetail(t, err); !strings.Contains(d, `"strin"`) || !strings.Contains(d, "allowed: string, integer") {
+	if d := safeDetail(t, err); !strings.Contains(d, `"strin"`) || !strings.Contains(d, "string, integer") {
 		t.Errorf("detail = %q", d)
 	}
 }

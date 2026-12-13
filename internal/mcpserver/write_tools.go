@@ -329,7 +329,6 @@ func registerValidateChange(registry *Registry, services WriteServices) error {
 	if err != nil {
 		return err
 	}
-	spec.NonDestructive = true
 	return registerWrite(registry, spec, func(ctx context.Context, bearer Bearer, in changeInput) (validateOutput, error) {
 		verdict, err := runChange(ctx, bearer, services.Admission, in, authz.OpValueValidate,
 			func(ctx context.Context, actor service.Actor, scope domain.Scope) (service.ValidatedChange, error) {
