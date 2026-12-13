@@ -13,8 +13,8 @@
 - At the PQ floor sequence `RecordInstall` accepts only the installed release or
   the one in `release-trust-pq-release.json`, written by PQ verification. The
   floor format is unchanged, so older binaries still read it.
-- `RecordInstall` syncs the state directory's ancestors; any failure, a
-  permission error included, fails the record.
+- `RecordInstall` syncs the state directory's ancestors; an unreadable one is
+  covered by flushing every filesystem, any other failure fails the record.
 - As root on Linux, `LockInstall` and `install.sh` also take root's lock first.
 - A floor written without the verified-release file is settled by
   `RecordAdmittedInstall`: PQ verification of the upgrade target.

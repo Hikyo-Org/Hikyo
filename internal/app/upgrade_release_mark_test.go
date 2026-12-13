@@ -3,6 +3,10 @@ package app
 import (
 	"context"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"io"
 	"io/fs"
 	"os"
@@ -65,6 +69,32 @@ func TestRecordUpgradeInstallPathIsReadByNightlyBridge(t *testing.T) {
 	}
 	if want := `installed_marks="` + releasetrust.RootStateDirectory + "/release-trust-installed.json\n"; !strings.Contains(string(bridge), want) {
 		t.Fatalf("upgrade-nightly.sh does not read %q", want)
+	}
+}
+
+// A host already at the target still records it. Read from the source, as
+// RunAutomaticUpgrade needs Linux, root and systemd.
+func TestAlreadyInstalledUpgradeRecordsTheRelease(t *testing.T) {
+	parsed, err := parser.ParseFile(token.NewFileSet(), "automatic_upgrade.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded := false
+	ast.Inspect(parsed, func(node ast.Node) bool {
+		branch, ok := node.(*ast.IfStmt)
+		if !ok || types.ExprString(branch.Cond) != "len(route.Plan.Steps()) == 0" {
+			return true
+		}
+		ast.Inspect(branch.Body, func(node ast.Node) bool {
+			if call, ok := node.(*ast.CallExpr); ok && types.ExprString(call) == "lockAndRecord(trust, record)" {
+				recorded = true
+			}
+			return true
+		})
+		return false
+	})
+	if !recorded {
+		t.Fatal("RunAutomaticUpgrade no longer records an already installed release")
 	}
 }
 

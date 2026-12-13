@@ -340,14 +340,25 @@ func (p ReleasePolicy) LockInstall(statePath string) (unlock func() error, err e
 		return unlock, nil
 	}
 	paths := []string{installLockPath(statePath)}
-	if root := installLockPath(filepath.Join(RootStateDirectory, "release-trust.json")); InstallsAsRoot() && root != paths[0] {
-		paths = []string{root, paths[0]}
+	if InstallsAsRoot() {
+		paths = []string{installLockPath(filepath.Join(RootStateDirectory, "release-trust.json")), paths[0]}
 	}
+	var files []fs.FileInfo
 	for _, path := range paths {
 		lock, err := stateLock(path)
 		if err != nil {
 			return nil, errors.Join(err, unlock())
 		}
+		file, err := os.Stat(path)
+		if err != nil {
+			return nil, errors.Join(err, unlock())
+		}
+		// Root's state directory under another spelling: locking it twice would
+		// refuse this very run.
+		if slices.ContainsFunc(files, func(held fs.FileInfo) bool { return os.SameFile(held, file) }) {
+			continue
+		}
+		files = append(files, file)
 		locked, err := lock.TryLock()
 		if err != nil || !locked {
 			if err == nil {
@@ -424,10 +435,15 @@ func (p ReleasePolicy) RecordInstall(mark ReleaseMark, statePath string) error {
 	if err != nil {
 		return err
 	}
-	// Every ancestor: an earlier run may have created one and failed here. One
-	// this user cannot open may hold a new entry too, so it is an error.
+	// Every ancestor: an earlier run may have created one and failed here.
 	for _, ancestor := range ancestry[1:] {
-		if err := syncDirectory(ancestor); err != nil {
+		err := syncDirectory(ancestor)
+		if errors.Is(err, fs.ErrPermission) {
+			// An unreadable parent (a 0711 /home) may hold the new entry too:
+			// flush everything instead, as install.sh does.
+			err = syncFilesystems()
+		}
+		if err != nil {
 			return fmt.Errorf("make the installed-release record durable: %w", err)
 		}
 	}
@@ -455,7 +471,10 @@ func (p ReleasePolicy) RecordAdmittedInstall(a ReleaseAdmission, statePath strin
 	return p.RecordInstall(a.Mark, statePath)
 }
 
-var syncDirectory = filedurability.SyncDirectory
+var (
+	syncDirectory   = filedurability.SyncDirectory
+	syncFilesystems = filedurability.SyncFilesystems
+)
 
 // verifiedReleasePath names the sibling of the PQ floor that holds the release
 // whose verification last reached the release stage.

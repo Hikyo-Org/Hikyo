@@ -350,6 +350,10 @@ fi
 grep -F 'another Hikyo process is installing a release' "$fixture_dir/install-error" >/dev/null
 exec 8>&-
 run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: root install refused\n' >&2; exit 1; }
+# Root's own state directory spelled differently is one lock, not two.
+export HIKYO_STATE_DIR="$fixture_dir/root/.local/state/hikyo/"
+run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: root locked itself out\n' >&2; exit 1; }
+unset HIKYO_STATE_DIR
 cp "$fixture_dir/plain-install.sh" "$fixture_dir/stable-install.sh"
 rm "$fixture_dir/bin/id"
 # Without perl, flock(1) takes the lock. macOS has neither.

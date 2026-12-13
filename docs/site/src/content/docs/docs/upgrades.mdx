@@ -584,9 +584,12 @@ meantime stops with "another Hikyo process is installing a release". Run it
 again when the first one has finished. The lock is released when the process
 exits, so do not delete the file. `install.sh` needs `flock` or `perl` for it.
 As root on Linux each also takes the lock in `/root/.local/state/hikyo`, so a
-`HOME` or `HIKYO_STATE_DIR` kept by sudo does not let two run at once. Recording
-also syncs every parent of the state directory to disk, and fails if one of them
-is not readable by the installing user.
+`HOME` or `HIKYO_STATE_DIR` kept by sudo does not let two run at once.
+
+On Unix the record is flushed to disk before the executable is replaced.
+`hikyo update` and `hikyo upgrade` sync the state directory and each of its
+parents, and flush every filesystem instead for a parent the user may not read,
+such as a `/home` with mode 0711. `install.sh` runs a plain `sync`.
 
 At the PQ-verified sequence itself, only the release already installed, or the
 one PQ verification named there (`release-trust-pq-release.json`), is recorded.

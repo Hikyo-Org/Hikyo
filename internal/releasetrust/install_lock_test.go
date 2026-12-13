@@ -187,6 +187,28 @@ func TestLockInstallAsRootExcludesOtherStateDirectories(t *testing.T) {
 	}
 }
 
+func TestLockInstallAsRootWithItsOwnDirectoryUnderAnotherName(t *testing.T) {
+	root := installsAsRoot(t)
+	if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(filepath.Dir(root), alias); err != nil {
+		t.Skip(err) // Windows without the privilege.
+	}
+	strict := load(t, releasetrust.ReleaseTrustSettings{Mode: releasetrust.ReleaseTrustStrict})
+	unlock, err := strict.LockInstall(filepath.Join(alias, "release-trust.json"))
+	if err != nil {
+		t.Fatalf("locked itself out: %v", err)
+	}
+	if _, err := strict.LockInstall(root); err == nil {
+		t.Fatal("two installers held the lock")
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLockFilesArePrivate(t *testing.T) {
 	dir := t.TempDir()
 	lock := filepath.Join(dir, "release-trust-installed.lock")
