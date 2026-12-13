@@ -108,8 +108,9 @@ func (a *TxAuthorizer) Authorize(ctx context.Context, caller Identity, op Operat
 // refuseDeveloperReach refuses a developer credential anything but delivery of
 // its own environment, and records the denial. It decides from the asserted
 // scope before any read, so a foreign existing scope and a missing one cost the
-// same query work (#1713). Every path that takes a developer to a tenant scope
-// must pass through it before resolving the chain.
+// same query work (#1713). Every proof-minting entry point (Authorize,
+// AuthorizeKey, AuthorizeRule) must pass through it; other helpers rely on
+// AdmitOperation confining developers to delivery.
 func (a *TxAuthorizer) refuseDeveloperReach(ctx context.Context, caller Identity, op Operation, spec authorizationSpec, scope domain.Scope) bool {
 	a.developerDenialIdentity = Identity{}
 	if caller.Class != domain.ClassDeveloper {

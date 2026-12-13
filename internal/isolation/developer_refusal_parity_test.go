@@ -2,9 +2,11 @@ package isolation
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 
+	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -17,7 +19,7 @@ import (
 func TestDeveloperForeignScopeRefusalParity(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		caller := authz.Identity{
-			Principal: "dev_parity", Class: domain.ClassDeveloper,
+			Principal: "dev_parity", Class: domain.ClassDeveloper, CredentialID: "cred_parity",
 			AuthorityPrincipal: carol, DeveloperScope: scopeEnv(orgA, prjA1, envA1),
 		}
 		entries := map[string]func(*authz.TxAuthorizer, domain.Scope) error{
@@ -39,21 +41,38 @@ func TestDeveloperForeignScopeRefusalParity(t *testing.T) {
 			},
 		}
 		for name, entry := range entries {
-			refuse := func(scope domain.Scope) []string {
+			// refuse also checks the audit record of the refusal and returns its
+			// payload keys (developer-credentials ADR: refused use is recorded
+			// with the developer actor and credential).
+			refuse := func(scope domain.Scope) (statements, payloadKeys []string) {
 				t.Helper()
 				tok := authz.NewTxToken()
 				defer tok.Invalidate()
 				var err error
+				var denials []authz.Denial
 				names := countedStatements(t, t.Context(), db, func(r *authn.Resolver) {
-					err = entry(authz.NewTxAuthorizer(r, tok), scope)
+					az := authz.NewTxAuthorizer(r, tok)
+					err = entry(az, scope)
+					denials = az.PendingDenials()
 				})
 				if !errors.Is(err, domain.ErrNotFound) {
 					t.Fatalf("%s %v: err %v, want not found", name, scope, err)
 				}
-				return names
+				if len(denials) != 1 {
+					t.Fatalf("%s %v: %d denials, want one", name, scope, len(denials))
+				}
+				d, actor := denials[0], audit.Actor{ID: "dev_parity", CredentialID: "cred_parity"}
+				if d.Trail != audit.TrailInstance || d.Event.Type != audit.EventGrantDenied || d.Event.Payload["resolution"] != "unresolvable" ||
+					d.Event.Actor != actor || d.Event.AuthorityID != string(carol) {
+					t.Fatalf("%s %v: denial %+v on trail %v, want an unresolvable instance denial by the developer credential", name, scope, d.Event, d.Trail)
+				}
+				return names, slices.Sorted(maps.Keys(d.Event.Payload))
 			}
-			foreign := refuse(scopeEnv(orgB, prjB1, envB1))
-			missing := refuse(scopeEnv(orgB, "prj_missing", "env_missing"))
+			foreign, foreignKeys := refuse(scopeEnv(orgB, prjB1, envB1))
+			missing, missingKeys := refuse(scopeEnv(orgB, "prj_missing", "env_missing"))
+			if !slices.Equal(foreignKeys, missingKeys) {
+				t.Errorf("%s: foreign denial payload keys %v, missing %v; want the same", name, foreignKeys, missingKeys)
+			}
 			if !slices.Equal(foreign, missing) || len(foreign) != 0 {
 				t.Errorf("%s: foreign scope read %v, missing scope read %v; want no reads for either", name, foreign, missing)
 			}
