@@ -20,20 +20,21 @@ admission refuses go to `main`. See the [branching guide](./docs/development/bra
 
 ## Pull request screenshots
 
-Upload screenshots with `gh` 2.99 or newer instead of committing them. Keep
-the PNGs and the body file in ignored local storage, reference each image by a
-path relative to the body file, and attach it:
+Upload screenshots with `gh` 2.103 or newer instead of committing them. Keep
+the PNGs and the body file in ignored local storage, reference each image as
+`![After, 1440px](./after-1440.png)` with a path relative to the body file, and
+pass every file to `--attach`:
 
 ```sh
 gh pr edit <number> --body-file /path/to/body.md \
-  --attach '/path/to/before-1440.png#Before, 1440px' \
-  --attach '/path/to/after-1440.png#After, 1440px'
+  --attach /path/to/before-1440.png --attach /path/to/after-1440.png
 ```
 
 `gh` uploads each file to `github.com/user-attachments/assets/` and rewrites
-the matching `![alt](./after-1440.png)` reference in the body. `gh pr create`
-accepts the same flags. Check the exit status: on a partial upload failure the
-body is still updated with the files that succeeded.
+the matching reference, keeping its alt text. A file with no matching reference
+is appended to the end of the body instead, so check the result. `gh pr create`
+and `gh pr comment` accept the same flags. On a nonzero exit, the body (and a
+new PR) still holds the files that uploaded; retry with `gh pr edit`.
 
 ## Commits must be DCO signed-off
 

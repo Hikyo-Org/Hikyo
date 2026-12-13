@@ -16,10 +16,9 @@ Remove secrets and personal information from all evidence.
 <!-- List commands and results, including skipped checks and their reasons.
 For rendered UI or visual behavior changes, embed clearly labeled before and
 after screenshots at matching routes, states, and viewport sizes. Cover desktop
-and mobile as relevant. Keep screenshots out of Git: reference local files as
-`![After, 1440px](./after-1440.png)` and pass each file to `gh pr create` or
-`gh pr edit` with `--attach`, which uploads it and rewrites the reference.
-Nonvisual changes do not need screenshots. -->
+and mobile as relevant. Keep screenshots out of Git: upload them with
+`gh pr create` or `gh pr edit` and `--attach` (see "Pull request screenshots" in
+AGENTS.md). Nonvisual changes do not need screenshots. -->
 
 ## Merge Danger
 
