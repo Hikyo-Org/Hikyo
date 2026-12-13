@@ -81,7 +81,7 @@ func copyExclusive(temp, name string) (err error) {
 			_ = os.Remove(name)
 		}
 	}()
-	if err = setQuarantine(name); err != nil {
+	if err = Quarantine(name); err != nil {
 		return err
 	}
 	_, err = io.Copy(dst, src)

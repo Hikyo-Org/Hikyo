@@ -11,6 +11,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/clientauth"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
@@ -99,7 +100,7 @@ func TestDeviceLoginRefusesInvalidAuthorizationBeforePrintingOrPolling(t *testin
 				_ = jsonwire.Encode(w, start)
 			}))
 			var stderr bytes.Buffer
-			_, err := loginWithDevice(t.Context(), IO{Stderr: &stderr}, client, "")
+			_, err := clientauth.LoginDevice(t.Context(), authTransport{client}, &stderr, "")
 			if err == nil || polled || stderr.Len() != 0 {
 				t.Fatalf("invalid authorization escaped: polled=%v printed=%q err=%v", polled, stderr.String(), err)
 			}

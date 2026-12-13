@@ -85,7 +85,7 @@ func verifyBoundEvidence(ctx context.Context, pin PinnedOperator, plan upgradeco
 	if err := ciphertext.Check(ctx, receipt); err != nil {
 		return VerifiedEvidence{}, err
 	}
-	return VerifiedEvidence{valid: true, receipt: receipt, statement: statement, digest: evidenceDigest(material)}, nil
+	return VerifiedEvidence{valid: true, receipt: receipt, statement: statement, digest: material.Digest()}, nil
 }
 
 // checkBoundEvidence checks public signed material only. It grants no live
@@ -117,8 +117,9 @@ func checkBoundEvidence(pin PinnedOperator, plan upgradecompat.Plan, material Ev
 	return a, nil
 }
 
+// Digest identifies the exact evidence bytes; it verifies nothing.
 // Length framing makes the digest unambiguous without re-encoding signed bytes.
-func evidenceDigest(m EvidenceMaterial) releaseidentity.Digest {
+func (m EvidenceMaterial) Digest() releaseidentity.Digest {
 	raw := []byte("hikyo-upgrade-evidence/v1\x00")
 	for _, part := range [][]byte{m.Receipt, m.Attestation, m.Signature} {
 		raw = binary.BigEndian.AppendUint64(raw, uint64(len(part)))

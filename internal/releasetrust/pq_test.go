@@ -193,6 +193,12 @@ func TestPQReleaseAndArtifactBindings(t *testing.T) {
 			_, err := releasetrust.VerifyPQRelease(fx.Pin, k, s, r, fx.Stable.Manifest, nil, f)
 			return err
 		}},
+		{"manifest without the SLH-DSA signature", releasetrust.ErrPQMissing, func(t *testing.T, fx *testfixture.PQFixture, s releasetrust.Snapshot, k releasetrust.VerifiedPQKeyset, r releasetrust.VerifiedRelease, f releasetrust.PQFloor) error {
+			all := fx.ManifestMembers(t)
+			set := fx.Set(t, all, all[:1], fx.ReleaseBinding(releasetrust.PQKindReleaseManifest, "release-manifest.json", 1), fx.Stable.Manifest)
+			_, err := releasetrust.VerifyPQRelease(fx.Pin, k, s, r, fx.Stable.Manifest, set, f)
+			return err
+		}},
 		{"manifest signed by the recovery role", releasetrust.ErrPQScope, func(t *testing.T, fx *testfixture.PQFixture, s releasetrust.Snapshot, k releasetrust.VerifiedPQKeyset, r releasetrust.VerifiedRelease, f releasetrust.PQFloor) error {
 			rec := fx.Recovery(t, releasetrust.PQKindReleaseManifest)
 			set := fx.Set(t, rec, rec, fx.ReleaseBinding(releasetrust.PQKindReleaseManifest, "release-manifest.json", 1), fx.Stable.Manifest)
@@ -202,21 +208,21 @@ func TestPQReleaseAndArtifactBindings(t *testing.T) {
 		{"manifest bound to nightly channel", releasetrust.ErrPQSignature, func(t *testing.T, fx *testfixture.PQFixture, s releasetrust.Snapshot, k releasetrust.VerifiedPQKeyset, r releasetrust.VerifiedRelease, f releasetrust.PQFloor) error {
 			b := fx.ReleaseBinding(releasetrust.PQKindReleaseManifest, "release-manifest.json", 1)
 			b.Channel = string(releaseidentity.NightlyV1)
-			rel := fx.ReleaseMembers(t, releasetrust.PQKindReleaseManifest)
+			rel := fx.ManifestMembers(t)
 			_, err := releasetrust.VerifyPQRelease(fx.Pin, k, s, r, fx.Stable.Manifest, fx.Set(t, rel, rel, b, fx.Stable.Manifest), f)
 			return err
 		}},
 		{"manifest bound to another version", releasetrust.ErrPQSignature, func(t *testing.T, fx *testfixture.PQFixture, s releasetrust.Snapshot, k releasetrust.VerifiedPQKeyset, r releasetrust.VerifiedRelease, f releasetrust.PQFloor) error {
 			b := fx.ReleaseBinding(releasetrust.PQKindReleaseManifest, "release-manifest.json", 1)
 			b.Version = "1.0.1"
-			rel := fx.ReleaseMembers(t, releasetrust.PQKindReleaseManifest)
+			rel := fx.ManifestMembers(t)
 			_, err := releasetrust.VerifyPQRelease(fx.Pin, k, s, r, fx.Stable.Manifest, fx.Set(t, rel, rel, b, fx.Stable.Manifest), f)
 			return err
 		}},
 		{"manifest bound to another source", releasetrust.ErrPQSignature, func(t *testing.T, fx *testfixture.PQFixture, s releasetrust.Snapshot, k releasetrust.VerifiedPQKeyset, r releasetrust.VerifiedRelease, f releasetrust.PQFloor) error {
 			b := fx.ReleaseBinding(releasetrust.PQKindReleaseManifest, "release-manifest.json", 1)
 			b.Source = strings.Repeat("b", 40)
-			rel := fx.ReleaseMembers(t, releasetrust.PQKindReleaseManifest)
+			rel := fx.ManifestMembers(t)
 			_, err := releasetrust.VerifyPQRelease(fx.Pin, k, s, r, fx.Stable.Manifest, fx.Set(t, rel, rel, b, fx.Stable.Manifest), f)
 			return err
 		}},

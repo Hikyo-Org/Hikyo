@@ -485,6 +485,10 @@ func runBackupRestoreDrill(t *testing.T, target drillTarget, c custody) {
 		beforeCounts[table] = queryInt(t, db, "SELECT COUNT(*) FROM "+table)
 	}
 	orgNamesBefore := queryStrings(t, db, "SELECT name FROM orgs ORDER BY id")
+	profileBefore, err := db.InstallProfile(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	archive := exportArchive(t, target)
 	dumpBefore := rawDatastoreBytes(t, target, db)
@@ -579,6 +583,11 @@ func runBackupRestoreDrill(t *testing.T, target drillTarget, c custody) {
 	restored := target.open(t)
 
 	t.Run("the_instance_actually_came_back", func(t *testing.T) {
+		// The install state (DEC-25) is the instance's, not the restore
+		// target's: the target's own migration stamped a later one.
+		if got, err := restored.InstallProfile(t.Context()); err != nil || got.Fresh != profileBefore.Fresh || !got.RecordedAt.Equal(profileBefore.RecordedAt) {
+			t.Errorf("restored install profile = %+v, %v, want %+v", got, err, profileBefore)
+		}
 		// The drill's other assertions are all about what STOPPED working, so
 		// one about what survived is what keeps them from being satisfiable by
 		// restoring an empty database. Every expectation was read off the

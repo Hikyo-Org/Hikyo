@@ -27,6 +27,29 @@ replaces it. Stacked on the transport-policy branch (PR #1156) by a signed merge
 commit. Refs [#1133](https://github.com/Hikyo-Org/Hikyo/issues/1133); the PR does
 not close it.
 
+## 2026-12-04: offline ML-DSA root (DEC-19)
+
+Where it differs, this section replaces the older text below.
+
+- Done: Hikyo refuses to generate or rotate an ML-DSA root and to import a
+  self-signed ML-DSA CA key (`ErrPKIOfflineRoot`). The root certificate enters
+  only through `--chain-file`; intermediates are offline-signed from a pending
+  CSR or imported with key and chain. Ceremony:
+  [docs/operations/pki-ml-dsa.md](../operations/pki-ml-dsa.md).
+- Not enabled: `MLDSAEnabled` stays false in production, so the shipped product
+  still refuses `mldsa65`.
+- Owner decision: enable ML-DSA PKI. The locked relying-party matrix condition
+  is unmet and the five choices below are unconfirmed; recommended: confirm
+  them, accept the Go and OpenSSL matrix for owned clients (DEC-23), then
+  enable.
+- The private PKI uses no SLH-DSA, in the chain or beside it.
+- Checks (local): isolation `PKI|MLDSA65` PASS on SQLite and throwaway
+  PostgreSQL 18; `internal/pki`, `internal/service`, `internal/app` (775 s,
+  needs `-timeout=20m` on a loaded host; base runtime not measured),
+  `internal/configrollout`, `cmd/hikyo` PASS; fast-feedback PASS.
+- SSH CA: not implemented, see
+  [external compatibility](../security/pqc/external-compatibility.md).
+
 ## The finding that shapes this PR
 
 `v1.0.0` exists and `/api/v1` is additive-only. The PKI `key_algorithm` enum on

@@ -283,12 +283,18 @@ func (r *Resolver) RevokeInstanceConnection(ctx context.Context, id string, at t
 		n, err := r.sq.RevokeInstanceConnection(ctx, sqlitegen.RevokeInstanceConnectionParams{
 			RevokedAt: nullTimeString(at), ID: id,
 		})
-		return n > 0, err
+		if err != nil || n == 0 {
+			return false, err
+		}
+		return true, r.sq.ClearRemotePairedKey(ctx, id)
 	}
 	n, err := r.pg.RevokeInstanceConnection(ctx, pggen.RevokeInstanceConnectionParams{
 		RevokedAt: nullPGTime(at), ID: id,
 	})
-	return n > 0, err
+	if err != nil || n == 0 {
+		return false, err
+	}
+	return true, r.pg.ClearRemotePairedKey(ctx, id)
 }
 
 // TouchInstanceConnection stamps the last successful serve.

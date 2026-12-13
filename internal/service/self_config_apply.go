@@ -223,7 +223,8 @@ func (s *SelfConfig) Apply(ctx context.Context, actor Actor, req SelfConfigApply
 		if s.Auth == nil {
 			return errors.New("service: self-configuration apply requires reauthentication")
 		}
-		if err := s.requireOriginRecovery(ctx, az, caller, currentBinding, current, intent, s.now()); err != nil {
+		review, err := s.requireOriginRecovery(ctx, az, caller, currentBinding, current, intent, s.now())
+		if err != nil {
 			return err
 		}
 		if err := s.Auth.ConsumeSelfConfigReauth(ctx, az, caller, intent, s.now()); err != nil {
@@ -250,6 +251,16 @@ func (s *SelfConfig) Apply(ctx context.Context, actor Actor, req SelfConfigApply
 		}
 		if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
 			return err
+		}
+		// requireOriginRecovery bound this review to exactly this commit.
+		if review.tlsCause != "" {
+			downgraded, err := newAuditEvent(ctx, audit.EventTransportTLSDowngraded, caller.Principal, audit.Object{Type: "environment", ID: committed.EnvironmentID}, audit.OutcomeSuccess, job.ID, audit.Payload{"owner_instance_id": committed.OwnerInstanceID, "source": "managed_apply", "cause": review.tlsCause})
+			if err != nil {
+				return err
+			}
+			if err := r.Audit().InsertTenant(ctx, p, downgraded); err != nil {
+				return err
+			}
 		}
 		if currentBinding.Suspended {
 			resumed, err := newAuditEvent(ctx, audit.EventSelfConfigResumed, caller.Principal, audit.Object{Type: "environment", ID: committed.EnvironmentID}, audit.OutcomeSuccess, job.ID, audit.Payload{"owner_instance_id": committed.OwnerInstanceID, "revision": committed.DesiredRevision, "generation": committed.Generation, "job_id": job.ID})

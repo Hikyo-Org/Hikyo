@@ -24,8 +24,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Hikyo-Org/hikyo/internal/domain"
-	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -34,6 +32,10 @@ import (
 	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes"
+
+	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 )
 
 var (
@@ -439,8 +441,9 @@ func (k *Kubernetes) prepare(ctx context.Context, intent Intent, changes []Chang
 	if err != nil {
 		return nil, err
 	}
-	for key := range secrets[k.target.ConfigSecret].Data {
-		if !allowed(Variable(key)) {
+	// Only approved values may be recorded for Restore to write back.
+	for key, value := range secrets[k.target.ConfigSecret].Data {
+		if !k.approved(Variable(key), string(value)) {
 			return nil, ErrUnsupported
 		}
 	}
@@ -547,6 +550,15 @@ func (k *Kubernetes) resolve(change Change, replicas int32) (string, error) {
 		return "", ErrUnsupported
 	}
 	return change.Value, nil
+}
+
+// approved reports whether an installed value is one resolve could have produced.
+func (k *Kubernetes) approved(variable Variable, value string) bool {
+	if sourceVariable(variable) {
+		return slices.Contains(slices.Collect(maps.Values(k.target.Sources[variable])), value)
+	}
+	_, err := k.resolve(Change{Variable: variable, Value: value}, 1)
+	return err == nil
 }
 
 func variableFlag(v Variable) string {
@@ -998,10 +1010,7 @@ func (k *Kubernetes) checkPending(secrets map[string]*corev1.Secret, intent Inte
 	return nil
 }
 
-func validDigest(value string) bool {
-	decoded, err := hex.DecodeString(value)
-	return err == nil && len(decoded) == sha256.Size && strings.ToLower(value) == value
-}
+func validDigest(value string) bool { return releaseidentity.Digest(value).Validate() == nil }
 
 // Observe requires the plan digest pinned in the durable authorized decision.
 func (k *Kubernetes) Observe(ctx context.Context, intent Intent, expectedPlanDigest string, ack *ApplicationAcknowledgement) (Receipt, error) {

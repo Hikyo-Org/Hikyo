@@ -341,6 +341,7 @@ func TestOwnerRuntimeFailedTargetFencesBusinessAndPreservesHTTPRepair(t *testing
 		_ = srv.Close()
 		t.Fatal(err)
 	}
+	compatInstanceStepUp(t, srv.owner.current.graph.auth)
 	if err := srv.selfConfig.LoadRuntime(t.Context()); err != nil {
 		_ = srv.Close()
 		t.Fatal(err)
@@ -422,5 +423,14 @@ func TestOwnerRuntimeFailedTargetFencesBusinessAndPreservesHTTPRepair(t *testing
 	}
 	if srv.owner.current.graph != old {
 		t.Fatal("repair did not run on the previous usable graph")
+	}
+}
+
+// compatInstanceStepUp lifts DEC-24 enforcement, which BootstrapAdmin records,
+// for tests whose crafted sessions hold no step-up factor.
+func compatInstanceStepUp(t *testing.T, auth *service.Auth) {
+	t.Helper()
+	if _, err := auth.SetInstanceStepUp(t.Context(), false); err != nil {
+		t.Fatal(err)
 	}
 }

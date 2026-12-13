@@ -175,3 +175,26 @@ func TestPairingIdentityProbeHonorsConfiguredProxyWithoutDirectFallback(t *testi
 		t.Fatal("failed configured proxy fell back to direct target")
 	}
 }
+
+func TestASCIIHostConvertsOnlyInternationalizedNames(t *testing.T) {
+	for host, want := range map[string]string{
+		"ｌocalhost":             "localhost",
+		"bücher.example":        "xn--bcher-kva.example",
+		"xn--bcher-kva.example": "xn--bcher-kva.example",
+		"localhost":             "localhost",
+		// STD3 rules would refuse this, so ASCII names must skip the conversion.
+		"under_score.example": "under_score.example",
+		"127.0.0.1":           "127.0.0.1",
+		"::1":                 "::1",
+		"fe80::1%en0":         "fe80::1%en0",
+	} {
+		if got, err := ASCIIHost(host); err != nil || got != want {
+			t.Errorf("ASCIIHost(%q) = %q, %v; want %q", host, got, err, want)
+		}
+	}
+	for _, host := range []string{"-bücher.example", "bü_cher.example"} {
+		if got, err := ASCIIHost(host); err == nil {
+			t.Errorf("ASCIIHost(%q) = %q; want an IDNA error", host, got)
+		}
+	}
+}

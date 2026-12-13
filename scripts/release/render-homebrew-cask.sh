@@ -31,7 +31,7 @@ repository=$4
 [ -d "$bundle" ] || fail "missing release bundle $bundle"
 [ -d "$(dirname "$output")" ] || fail 'output directory does not exist'
 case "$repository" in
-	*[!A-Za-z0-9._/-]* | */*/* | /* | */ | '') fail 'invalid source repository' ;;
+	*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/-]* | */*/* | /* | */ | '') fail 'invalid source repository' ;;
 esac
 
 jq -e --arg schema "$schema" '

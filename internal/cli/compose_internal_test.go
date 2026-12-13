@@ -142,7 +142,7 @@ func TestOpenComposeStackNoConfig(t *testing.T) {
 	if !reflect.DeepEqual(binding, crypto.SnapshotBinding{}) {
 		t.Fatalf("configless stack created snapshot binding: %+v", binding)
 	}
-	if err := stack.flushOffline(t.Context()); err != nil {
+	if err := stack.flushOffline(t.Context(), ios); err != nil {
 		t.Fatal(err)
 	}
 	if requests != 0 {
@@ -884,7 +884,7 @@ func TestComposeRenderFlushesBeforeFetch(t *testing.T) {
 		order = append(order, r.Method+" "+r.URL.Path)
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/offline-records"):
-			_, _ = w.Write([]byte(`{}`))
+			_, _ = w.Write([]byte(`{"accepted":1,"duplicates":0}`))
 		case strings.HasSuffix(r.URL.Path, "/delivery"):
 			_, _ = w.Write([]byte(deliveryJSON(t, deliveryResp([]apigen.DeliveredKey{
 				{KeyId: "key_1", Name: "DATABASE_URL", Classification: apigen.KeyClassificationConfig, Presence: apigen.DeliveredKeyPresenceSet, Value: strPtr("postgres://x")},
@@ -1232,7 +1232,7 @@ func TestComposeApplyStateDetectsCommittedGenerationWithoutPendingMarker(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !stampsNeedApply(current, applied) {
+	if maps.Equal(current, applied) {
 		t.Fatal("missing last-applied record must force apply after a post-commit crash")
 	}
 	if err := writeAppliedStamps(stateDir, current); err != nil {
@@ -1242,11 +1242,11 @@ func TestComposeApplyStateDetectsCommittedGenerationWithoutPendingMarker(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stampsNeedApply(current, applied) {
+	if !maps.Equal(current, applied) {
 		t.Fatal("matching last-applied record should not force a redundant apply")
 	}
 	current["api"] = "v1-22222222222222222222222222222222"
-	if !stampsNeedApply(current, applied) {
+	if maps.Equal(current, applied) {
 		t.Fatal("changed active stamps must force apply without relying on apply-pending")
 	}
 }
@@ -1277,7 +1277,7 @@ func TestComposeApplyPendingWriteFailureRemainsRetryVisible(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !stampsNeedApply(published.Stamps, applied) {
+	if maps.Equal(published.Stamps, applied) {
 		t.Fatal("missing last-applied record must force retry after marker-write recovery")
 	}
 }

@@ -23,6 +23,31 @@ Stacked on PR #1155 (base `e5539c280b37ea3f6e3a8371a949aad8190ff0ad`, branch
 code candidate: commit `e8942c452c28c343eb0488bfb75edda3cbfc930f`. The handoff commit that follows it changes
 only documentation.
 
+## 2026-12-04: strict authority is the chart default (DEC-20, DEC-28)
+
+Where it differs, this section replaces the older text below.
+
+- Done: the chart enrolls Ed25519 plus ML-DSA-65 by default and refuses to
+  render without `rollout.authority.keyIDs`; `rollout.authority.compat: true`
+  keeps the Ed25519-only enrollment. Server and controller warn on it, and
+  instance diagnostics report it degraded from 2027-06-02. No in-band
+  transition was added.
+- Upgrade impact: an existing enrolled release must set `compat: true` (or
+  re-enroll strict) before the next chart upgrade.
+- Checks (local): rollout chart check, the Go packages above and fast-feedback
+  PASS.
+- Release follow-up: move `CompatDegradedFrom` to the first containing
+  release date plus 180 days (DEC-05 amended); it currently counts from
+  2026-12-04, as the #1130 pairing branch does.
+- Done (review repair): each server boot under `compat` writes
+  `config_rollout.authority_compat` to the instance trail and refuses to serve if
+  it cannot. This adds one door to the `boot` system site (tenant-isolation
+  amendment 2026-12-04). The controller has no datastore and only logs.
+- Done (review repair): the kind script now enrolls the strict dual authority.
+- Not run: the live kind rehearsal itself. No CI workflow invokes
+  `check-config-rollout-kind.py`; it is a manual run (see
+  `scripts/ci/CONFIG_ROLLOUT_KIND.md`).
+
 ## Review repair round (2026-11-03)
 
 An independent review of `310eb9ffa` found no authority bypass and asked for

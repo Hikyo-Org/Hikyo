@@ -177,14 +177,7 @@ func oldBash(t *testing.T) string {
 // stepScript returns the run script of a workflow job's step.
 func stepScript(t *testing.T, workflowFile, job string, step int) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows", workflowFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow failClosedWorkflow
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, _ := decodeWorkflow[failClosedWorkflow](t, workflowFile)
 	return workflow.Jobs[job].Steps[step].Run
 }
 

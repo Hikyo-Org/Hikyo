@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"net/url"
@@ -23,9 +24,14 @@ func newPairingIdentity(cfg *config.Config, certificate *managedCertificate, fet
 	if !explicit || err != nil || origin != canonical {
 		configurationError = pairingOriginConfigurationError
 	}
-	var nativeLeaf *x509.Certificate
-	if certificate != nil && certificate.pair != nil {
-		nativeLeaf = certificate.pair.Leaf
+	// Either chain can be the one a probe receives, so both are anchors.
+	var nativeLeaves []*x509.Certificate
+	if certificate != nil {
+		for _, pair := range []*tls.Certificate{certificate.pair, certificate.pq} {
+			if pair != nil && pair.Leaf != nil {
+				nativeLeaves = append(nativeLeaves, pair.Leaf)
+			}
+		}
 	}
 	return configurationError, func(ctx context.Context) (string, error) {
 		if configurationError != "" {
@@ -41,16 +47,20 @@ func newPairingIdentity(cfg *config.Config, certificate *managedCertificate, fet
 			}
 			return override, nil
 		}
-		var trustedNativeLeaf *x509.Certificate
-		if nativeLeaf != nil {
-			u, _ := url.Parse(origin) // canonical HTTPS origin checked above
-			now := time.Now()
-			if !now.Before(nativeLeaf.NotBefore) && now.Before(nativeLeaf.NotAfter) && nativeLeaf.VerifyHostname(u.Hostname()) == nil {
-				trustedNativeLeaf = nativeLeaf
+		u, _ := url.Parse(origin) // canonical HTTPS origin checked above
+		host, err := remotefetch.ASCIIHost(u.Hostname())
+		if err != nil {
+			return "", service.ErrPairingTLSConfiguration
+		}
+		now := time.Now()
+		var trusted []*x509.Certificate
+		for _, leaf := range nativeLeaves {
+			if !now.Before(leaf.NotBefore) && now.Before(leaf.NotAfter) && leaf.VerifyHostname(host) == nil {
+				trusted = append(trusted, leaf)
 			}
 		}
 		if fetcher != nil {
-			if pin, err := fetcher.PairingSPKIPin(ctx, origin, trustedNativeLeaf); err == nil {
+			if pin, err := fetcher.PairingSPKIPin(ctx, origin, trusted...); err == nil {
 				return pin, nil
 			}
 		}

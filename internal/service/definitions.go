@@ -51,6 +51,14 @@ type Definitions struct {
 	// and `check` surfaces findings non-persisting. A nil ruleset is scanning-off
 	// (a pre-#74 test); a booted server always wires it.
 	Scan *scanning.Ruleset
+	// Auth is the reauthentication seam an environment rename, create or delete
+	// consumes when it makes secret plaintext newly reachable to a machine
+	// through its rules, by `read` with `reveal` or `reveal-history` (#1447).
+	// Nil refuses only such a plan, loudly; a machine gain without secret
+	// plaintext, such as `edit` or `read` alone (which still delivers config
+	// values, follow-up #1630), needs the widening confirmation but no
+	// reauthentication.
+	Auth *Auth
 	Now  func() time.Time
 }
 
@@ -142,6 +150,9 @@ type ApplyResult struct {
 	Revision  int64
 	Published []string
 	PlanID    string
+	// Tightened names the keys this apply moved from config to secret, for
+	// the mandatory tighten advisory.
+	Tightened []string
 }
 
 // LastApply is the last-applied provenance record the settings view surfaces.
@@ -267,18 +278,24 @@ func (s *Definitions) GetSettings(ctx context.Context, actor Actor, scope domain
 			return err
 		}
 		out.CanDeclareKeys, out.CanEditDefinitions = &canDeclare, &canEdit
-		last, err := r.Definitions().LatestAppliedPlan(ctx, p)
-		if errors.Is(err, store.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		out.LastApply = lastApplyOf(last)
-		out.LastApply.AppliedByName, err = newPrincipalNames().label(ctx, az, domain.PrincipalID(last.AppliedBy))
-		return err
+		return fillLastApply(ctx, r.Definitions(), az, p, &out)
 	})
 	return out, err
+}
+
+// fillLastApply sets out.LastApply from the newest applied plan, leaving it nil
+// when the project has none.
+func fillLastApply(ctx context.Context, definitions store.DefinitionsReader, az *authz.TxAuthorizer, p authz.Proof, out *DefinitionsSettings) error {
+	last, err := definitions.LatestAppliedPlan(ctx, p)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	out.LastApply = lastApplyOf(last)
+	out.LastApply.AppliedByName, err = newPrincipalNames().label(ctx, az, domain.PrincipalID(last.AppliedBy))
+	return err
 }
 
 // SetSettings writes the project's definitions source. It rides
@@ -315,16 +332,7 @@ func (s *Definitions) SetSettings(ctx context.Context, actor Actor, scope domain
 			}
 		}
 		out.Source = source
-		last, err := r.Definitions().LatestAppliedPlan(ctx, p)
-		if errors.Is(err, store.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		out.LastApply = lastApplyOf(last)
-		out.LastApply.AppliedByName, err = newPrincipalNames().label(ctx, az, domain.PrincipalID(last.AppliedBy))
-		return err
+		return fillLastApply(ctx, r.Definitions(), az, p, &out)
 	})
 	return out, err
 }

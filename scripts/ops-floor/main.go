@@ -125,7 +125,7 @@ func verifyDoctor(data []byte) error {
 				return fmt.Errorf("doctor state %s finding %s severity differs", name, f.Code)
 			}
 		}
-		for _, code := range []string{"retention-prune", "project-storage", "backup-rpo", "restore-drill", "adapter-targets", "data-volume", "root-escrow", "pin-expiry", "root-rotation", "reencrypt", "database-durability", "argon2-floor"} {
+		for _, code := range []string{"retention-prune", "project-storage", "backup-rpo", "restore-drill", "adapter-targets", "data-volume", "root-escrow", "pin-expiry", "root-rotation", "reencrypt", "database-durability", "argon2-floor", "pairing-protocol", "instance-step-up", "admin-channel"} {
 			if codes[code] == "" {
 				return fmt.Errorf("doctor state %s omitted %s", name, code)
 			}

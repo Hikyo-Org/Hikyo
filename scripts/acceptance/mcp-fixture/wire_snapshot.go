@@ -7,6 +7,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -42,7 +43,7 @@ func serveWireSnapshot(ctx context.Context, dir string, recorder *wireRecorder) 
 	}
 	listener, err := net.Listen("unix", path)
 	if err != nil {
-		return nil, errors.New("wire snapshot listener unavailable")
+		return nil, fmt.Errorf("wire snapshot listener unavailable at %q (%d bytes; a Unix socket path holds at most %d): %w", path, len(path), len(syscall.RawSockaddrUnix{}.Path)-1, err)
 	}
 	if err := os.Chmod(path, 0600); err != nil {
 		listener.Close()

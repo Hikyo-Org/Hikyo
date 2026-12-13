@@ -1,0 +1,70 @@
+package selfupdate
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
+)
+
+// releaseTrust loads the operator's posture for one decision, so a replaced or
+// removed pin file takes effect immediately and fails closed.
+func (i *Installer) releaseTrust() (releasetrust.ReleasePolicy, string, error) {
+	policy, err := releasetrust.LoadReleasePolicy(i.config.ReleaseTrust)
+	if err != nil {
+		return policy, "", fmt.Errorf("selfupdate: release trust settings: %w", err)
+	}
+	return policy, filepath.Join(i.config.StateDir, "release-trust.json"), nil
+}
+
+// admit applies strict release trust to a classically verified release, before
+// any classical floor is advanced or staging is published. Unless it is only a
+// preparation, the caller replaces the running executable next.
+func (i *Installer) admit(admission releasetrust.ReleaseAdmission) error {
+	policy, statePath, err := i.releaseTrust()
+	if err != nil {
+		return err
+	}
+	admission.StatePath = statePath
+	if err := policy.Admit(admission); err != nil {
+		return fmt.Errorf("selfupdate: release trust: %w", err)
+	}
+	if admission.Preparation {
+		return nil
+	}
+	if err := policy.RecordInstall(admission.Mark, statePath); err != nil {
+		return fmt.Errorf("selfupdate: release trust: %w", err)
+	}
+	return nil
+}
+
+// recordInstall gates replacing the running executable with an already
+// admitted, prepared release.
+func (i *Installer) recordInstall(identity releaseidentity.Identity) error {
+	policy, statePath, err := i.releaseTrust()
+	if err != nil {
+		return err
+	}
+	if i.config.ReleaseTrust.Strict() {
+		if err := os.MkdirAll(i.config.StateDir, 0o700); err != nil {
+			return err
+		}
+	}
+	if err := policy.RecordInstall(releasetrust.ReleaseMark{Sequence: identity.Sequence, Manifest: identity.ManifestSHA256}, statePath); err != nil {
+		return fmt.Errorf("selfupdate: release trust: %w", err)
+	}
+	return nil
+}
+
+// admitStaged admits a release whose manifest sits in a staging directory.
+func (i *Installer) admitStaged(directory string, snapshot releasetrust.Snapshot, material releasetrust.SnapshotMaterial, release releasetrust.VerifiedRelease) error {
+	manifest, err := readNightlyFile(filepath.Join(directory, "release-manifest.json"), releasetrust.MaxDocumentBytes)
+	if err != nil {
+		return err
+	}
+	admission := releasetrust.NewReleaseAdmission(snapshot, material, release, manifest)
+	admission.Preparation = true
+	return i.admit(admission)
+}

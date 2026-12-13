@@ -210,6 +210,9 @@ sudo docker compose --project-name hikyo --env-file /etc/hikyo/compose.env \
 curl --fail https://hikyo.example.com:8443/
 ```
 
+A new install serves the [strict TLS profile](/docs/configuration/#tls-profile):
+run this with a curl that supports `X25519MLKEM768` (OpenSSL 3.5 or newer).
+
 Readiness plus external HTTPS and the expected version are the completion
 criteria; `up -d` alone is not. Verify sign-in and a known authorized read too.
 

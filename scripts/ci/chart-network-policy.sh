@@ -256,7 +256,7 @@ for _ in {1..30}; do
     [[ -z "$app_port" || -z "$ops_port" ]] || break
     sleep 1
 done
-curl --fail --silent --insecure --header 'Accept: text/html' "https://127.0.0.1:$app_port/" >/dev/null
+go run ./scripts/ci/hybridget --cacert "$work/../tls/ca.crt" "https://localhost:$app_port/" >/dev/null
 curl --fail --silent "http://127.0.0.1:$ops_port/metrics" >/dev/null
 echo 'network-policy: PASS authenticated-cluster port-forward recovery and loopback metrics'
 

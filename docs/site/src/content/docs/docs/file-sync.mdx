@@ -151,7 +151,13 @@ Every successful render also saves an encrypted snapshot in the client's state
 directory. With `snapshot.offline_serve: true`, a render during an outage
 serves that snapshot for at most `snapshot.max_age` (seven days, lowerable),
 writes a disclosure record for every served value before any file changes, and
-uploads those records on the next successful contact. Without it, an outage
+uploads those records on the next successful contact. An upload with a receipt
+the server refuses for good moves to `offline-records-kept` in the state
+directory, with a warning, and the fetch continues. The upload limit, the wait
+for a large backlog, the refusals that keep records pending, and recovery are
+the same as for
+[Compose offline operation](/docs/compose/#plaintext-and-offline-operation). `refresh.timeout` starts
+after the first pass, so it does not cover that wait. Without offline serve, an outage
 leaves the last generation in place and exits 6.
 
 ## Limits

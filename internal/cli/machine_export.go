@@ -65,7 +65,7 @@ func machineExport(ctx context.Context, client *Client, stderr io.Writer, base s
 	out.Count = len(out.Items)
 	out.Revision = fetched.Revision
 	if !reveal {
-		fmt.Fprintln(stderr, "secret keys are not included without --reveal")
+		_, _ = fmt.Fprintln(stderr, "secret keys are not included without --reveal")
 	}
 	return out, nil
 }

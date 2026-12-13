@@ -464,7 +464,7 @@ func runWord(word string, known []string) string {
 }
 
 // haltReasonSentence says in words why a halted rotation stopped. The sentences are
-// the browser's (web/src/api/rotations.ts, haltReasonText) and the user docs'
+// the browser's (web/src/api/rotations.ts, haltCause) and the user docs'
 // (rotation.mdx), word for word. The reason is one of the server's fixed words; any
 // other value reads as unknown here and is printed quoted, never interpreted.
 func haltReasonSentence(reason string) string {
@@ -473,6 +473,8 @@ func haltReasonSentence(reason string) string {
 		return "the retry window ran out before a run could publish or extend the credential"
 	case "authority_lost":
 		return "the recorded person no longer holds the access the rotation needs, or one of its keys or its environment is gone"
+	case "incident_contained":
+		return "an incident halted it (one opened on the recorded person's account, or an org incident that selects that person, which halts only its own org's rotations), and a release never resumes it"
 	case "gate_failed":
 		return "a pre-publish gate refused: the environment became protected, a key changed or a draft appeared"
 	case "unknown":
@@ -490,7 +492,7 @@ func haltReasonWord(reason *string) string {
 		word = *reason
 	}
 	switch word {
-	case "retries_exhausted", "authority_lost", "gate_failed", "unknown":
+	case "retries_exhausted", "authority_lost", "gate_failed", "incident_contained", "unknown":
 		return word
 	}
 	return strconv.Quote(word)

@@ -567,6 +567,15 @@ func strictDecode(raw []byte, out any) error {
 	return nil
 }
 
+// envelopeV1 is the exact version 1 member set. checkShape walks it before the
+// struct decode so the names bound holds before any name becomes a struct.
+var envelopeV1 = &shape{fields: map[string]*shape{
+	"v": scalar, "target_id": scalar, "instance_id": scalar, "namespace": scalar, "route": scalar,
+	"generation": scalar, "source": sourceShape, "op": scalar, "names": {item: nameShape, limit: MaxNames},
+	"ciphertext": scalar, "idempotency_key": scalar, "issued_at": scalar, "expires_at": scalar,
+	"key_id": scalar, "sig": scalar,
+}}
+
 // ParseEnvelope decodes and validates an envelope's structure. It does not
 // verify the signature; callers use Opener.Open for that.
 func ParseEnvelope(body []byte) (Envelope, error) {
@@ -574,6 +583,9 @@ func ParseEnvelope(body []byte) (Envelope, error) {
 		return Envelope{}, ErrTooLarge
 	}
 	var e Envelope
+	if err := checkShape(body, envelopeV1); err != nil {
+		return Envelope{}, err
+	}
 	if err := strictDecode(body, &e); err != nil {
 		return Envelope{}, err
 	}
@@ -620,6 +632,8 @@ type Opened struct {
 	Envelope Envelope
 	Payload  Payload
 	Digest   string
+	// PSKID is the pre-shared key a version 3 request used.
+	PSKID string
 }
 
 // Open verifies the signature against a pinned sender key, enforces the

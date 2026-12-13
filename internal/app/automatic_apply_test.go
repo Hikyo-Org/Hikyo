@@ -336,7 +336,7 @@ func TestAutomaticHealthFailureIsTerminalWithoutRewritingHealthyDB(t *testing.T)
 			host.db.absent = false
 			host.db.state = automaticState(route.Plan, journal, 0, phase)
 			before := host.db.state.Applied
-			err := recordAutomaticHealthFailure(host, host.db, route.Plan, journal, host.path, 0, errors.New("readiness unavailable"))
+			err := recordAutomaticHealthFailure(t.Context(), host, host.db, route.Plan, journal, host.path, 0, errors.New("readiness unavailable"))
 			if err == nil || host.running || journal.Phase != "restore-required" {
 				t.Fatalf("health failure was not terminal: %v", err)
 			}
@@ -356,6 +356,71 @@ func TestAutomaticHealthFailureIsTerminalWithoutRewritingHealthyDB(t *testing.T)
 				t.Fatalf("terminal host journal retried automatically: %v %v", host.events, err)
 			}
 		})
+	}
+}
+
+// A stopped run has judged nothing: only a target not yet healthy becomes restore-required.
+func TestAutomaticStoppedRunDoesNotFailAHealthyTarget(t *testing.T) {
+	for phase, want := range map[upgrade.Phase]string{upgrade.SchemaApplied: "restore-required", upgrade.Healthy: "schema-applied"} {
+		t.Run(string(phase), func(t *testing.T) {
+			route, journal, host, _ := automaticApplyFixture(t, 1)
+			journal.Phase = "schema-applied"
+			host.db.absent = false
+			host.db.state = automaticState(route.Plan, journal, 0, phase)
+			if err := writeAutomaticJournal(host.path, journal); err != nil {
+				t.Fatal(err)
+			}
+			run, cancel := context.WithCancel(t.Context())
+			cancel()
+			if err := recordAutomaticHealthFailure(run, host, host.db, route.Plan, journal, host.path, 0, context.Canceled); !errors.Is(err, context.Canceled) || host.running {
+				t.Fatalf("err=%v running=%t", err, host.running)
+			}
+			if persisted, err := readAutomaticJournal(host.path); err != nil || persisted.Phase != want {
+				t.Fatalf("journal=%+v err=%v", persisted, err)
+			}
+		})
+	}
+}
+
+// cancellingHost stands for a stop signal that arrives once the target has admitted itself.
+type cancellingHost struct {
+	*automaticTestHost
+	cancel context.CancelFunc
+	cause  error
+}
+
+func (h cancellingHost) StartCandidate(ctx context.Context, digest string, final bool, timeout time.Duration) error {
+	if err := h.automaticTestHost.StartCandidate(ctx, digest, final, timeout); err != nil {
+		return err
+	}
+	h.cancel()
+	return h.cause
+}
+
+func TestAutomaticRouteStoppedAfterAdmissionResumes(t *testing.T) {
+	for _, test := range []struct {
+		hops  int
+		cause error
+		want  string
+	}{
+		{1, context.Canceled, "schema-applied"},
+		{2, context.Canceled, "schema-applied"},
+		{1, errors.Join(context.Canceled, context.DeadlineExceeded), "schema-applied"}, // the cleanup timed out, not the check
+		{1, context.DeadlineExceeded, "restore-required"},                              // the health check itself gave its verdict
+	} {
+		route, journal, host, staged := automaticApplyFixture(t, test.hops)
+		ctx, cancel := context.WithCancel(t.Context())
+		err := applyAutomaticRoute(ctx, cancellingHost{host, cancel, test.cause}, host.db, route, staged, journal, host.path, io.Discard)
+		persisted, readErr := readAutomaticJournal(host.path)
+		if err == nil || readErr != nil || persisted.Phase != test.want || persisted.Hop != 0 || host.running {
+			t.Fatalf("hops=%d cause=%v: journal=%+v err=%v %v", test.hops, test.cause, persisted, err, readErr)
+		}
+		if test.want != "schema-applied" {
+			continue
+		}
+		if err := applyAutomaticRoute(t.Context(), host, host.db, route, staged, persisted, host.path, io.Discard); err != nil || persisted.Phase != "complete" {
+			t.Fatalf("hops=%d did not resume: %+v %v", test.hops, persisted, err)
+		}
 	}
 }
 

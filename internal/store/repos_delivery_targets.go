@@ -124,7 +124,7 @@ type conditionJSON struct {
 func encodeConditions(conditions []deliverytarget.Condition) (string, error) {
 	out := make([]conditionJSON, 0, len(conditions))
 	for _, c := range conditions {
-		out = append(out, conditionJSON{Type: c.Type, Status: c.Status, Reason: c.Reason, ObservedGeneration: c.ObservedGeneration})
+		out = append(out, conditionJSON(c))
 	}
 	slices.SortFunc(out, func(a, b conditionJSON) int { return strings.Compare(a.Type, b.Type) })
 	raw, err := json.Marshal(out, jsonwire.Stable)
@@ -138,7 +138,7 @@ func decodeConditions(id, raw string) ([]deliverytarget.Condition, error) {
 	}
 	out := make([]deliverytarget.Condition, 0, len(in))
 	for _, c := range in {
-		out = append(out, deliverytarget.Condition{Type: c.Type, Status: c.Status, Reason: c.Reason, ObservedGeneration: c.ObservedGeneration})
+		out = append(out, deliverytarget.Condition(c))
 	}
 	return out, nil
 }

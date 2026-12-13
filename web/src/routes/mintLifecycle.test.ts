@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  idleMintLifecycle,
   mintLifecycleAtBoundary,
   transitionMintLifecycle,
   type MintLifecycle,
@@ -9,6 +8,8 @@ import {
   type MintRequest,
   type MintResult,
 } from './mintLifecycle.ts';
+
+const idle: { readonly kind: 'idle' } = { kind: 'idle' };
 
 const SENTINEL = 'hik_1_wl_SENTINEL_PLAINTEXT';
 const CLEAR_REASONS: ReadonlyArray<'close' | 'navigation' | 'session-transition'> = [
@@ -44,7 +45,7 @@ const request = (id: number, accountId = 'mch_first'): MintRequest => ({
 });
 
 function submitting(input: MintRequest): MintLifecycle {
-  const reviewing = transitionMintLifecycle<MintRequest, MintResult>(idleMintLifecycle, {
+  const reviewing = transitionMintLifecycle<MintRequest, MintResult>(idle, {
     type: 'review',
     request: input,
   });
@@ -61,7 +62,7 @@ function disclosed(input: MintRequest): MintLifecycle {
 
 describe('MintLifecycle', () => {
   it('makes plaintext reachable only from disclosed', () => {
-    const reviewed = transitionMintLifecycle(idleMintLifecycle, {
+    const reviewed = transitionMintLifecycle(idle, {
       type: 'review',
       request: request(1),
     });
@@ -72,13 +73,13 @@ describe('MintLifecycle', () => {
       result: { value: SENTINEL, clamped: true },
     });
 
-    expect([idleMintLifecycle.kind, reviewed.kind, pending.kind, shown.kind]).toEqual([
+    expect([idle.kind, reviewed.kind, pending.kind, shown.kind]).toEqual([
       'idle',
       'reviewing',
       'submitting',
       'disclosed',
     ]);
-    expect(JSON.stringify(idleMintLifecycle)).not.toContain(SENTINEL);
+    expect(JSON.stringify(idle)).not.toContain(SENTINEL);
     expect(JSON.stringify(reviewed)).not.toContain(SENTINEL);
     expect(JSON.stringify(pending)).not.toContain(SENTINEL);
     expect(JSON.stringify(shown)).toContain(SENTINEL);
@@ -183,7 +184,7 @@ describe('MintLifecycle', () => {
 
 describe('set-lifetime', () => {
   it('rewrites the reviewed request only, and survives submit', () => {
-    const reviewing = transitionMintLifecycle<MintRequest, MintResult>(idleMintLifecycle, {
+    const reviewing = transitionMintLifecycle<MintRequest, MintResult>(idle, {
       type: 'review',
       request: request(1),
     });

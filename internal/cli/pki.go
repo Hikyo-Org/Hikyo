@@ -126,13 +126,6 @@ func readPublicFile(path, what string) (string, error) {
 	return string(raw), nil
 }
 
-func nonEmptyPtr(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
 func runPKI(ctx context.Context, ios IO, args []string) error {
 	noun, rest, err := subverb("pki", args, "issuer", "profile")
 	if err != nil {
@@ -278,9 +271,9 @@ func runPKIIssuer(ctx context.Context, ios IO, args []string) error {
 	case "create-root", "create-intermediate", "import":
 		mode := map[string]apigen.PkiIssuerCreateRequestMode{"create-root": "root", "create-intermediate": "intermediate", "import": "import"}[sub]
 		body := apigen.PkiIssuerCreateRequest{
-			Mode: mode, Name: name, CommonName: nonEmptyPtr(cn), Organization: nonEmptyPtr(org),
-			TtlSeconds: ttlSecs, Parent: nonEmptyPtr(parent), CrlDistributionUrl: nonEmptyPtr(crlURL),
-			CertificatePem: nonEmptyPtr(certPEM), ChainPem: nonEmptyPtr(chainPEM),
+			Mode: mode, Name: name, CommonName: optional(cn), Organization: optional(org),
+			TtlSeconds: ttlSecs, Parent: optional(parent), CrlDistributionUrl: optional(crlURL),
+			CertificatePem: optional(certPEM), ChainPem: optional(chainPEM),
 		}
 		if alg != "" {
 			a := apigen.PkiIssuerCreateRequestKeyAlgorithm(alg)
@@ -299,8 +292,8 @@ func runPKIIssuer(ctx context.Context, ios IO, args []string) error {
 		}
 		return one(out)
 	case "rotate":
-		body := apigen.PkiIssuerRotateRequest{TtlSeconds: ttlSecs, CrlDistributionUrl: nonEmptyPtr(crlURL),
-			CertificatePem: nonEmptyPtr(certPEM), ChainPem: nonEmptyPtr(chainPEM)}
+		body := apigen.PkiIssuerRotateRequest{TtlSeconds: ttlSecs, CrlDistributionUrl: optional(crlURL),
+			CertificatePem: optional(certPEM), ChainPem: optional(chainPEM)}
 		if alg != "" {
 			a := apigen.PkiIssuerRotateRequestKeyAlgorithm(alg)
 			body.KeyAlgorithm = &a
@@ -660,7 +653,7 @@ func runCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 		}
 		return renderCRL(ios, f, out)
 	case "issue":
-		body := apigen.CertificateIssueRequest{Profile: profile, Issuer: nonEmptyPtr(issuer), CsrPem: nonEmptyPtr(csrPEM), CommonName: nonEmptyPtr(cn)}
+		body := apigen.CertificateIssueRequest{Profile: profile, Issuer: optional(issuer), CsrPem: optional(csrPEM), CommonName: optional(cn)}
 		if generate {
 			body.GenerateKey = &generate
 			if alg != "" {

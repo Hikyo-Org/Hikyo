@@ -21,6 +21,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/securitydeployment"
 	"github.com/Hikyo-Org/hikyo/internal/securityfeed"
 	"github.com/Hikyo-Org/hikyo/internal/securitymaintenance"
@@ -83,8 +84,8 @@ func (c SecurityMaintenanceConfiguration) inCluster() bool {
 	return c.Kind == "kubernetes" && c.Deployment != nil && c.Deployment.Kubernetes != nil && c.Deployment.Kubernetes.Kubeconfig == ""
 }
 
-func (c SecurityMaintenanceConfiguration) downloadCache() string {
-	return filepath.Join(c.StateDirectory, "downloads")
+func downloadCache(stateDirectory string) string {
+	return filepath.Join(stateDirectory, "downloads")
 }
 
 func (c SecurityMaintenanceConfiguration) Validate() error {
@@ -188,14 +189,16 @@ func configuredSecurityEngine(c SecurityMaintenanceConfiguration, out io.Writer)
 		return nil, err
 	}
 	var driver securitymaintenance.Driver
-	cache := c.downloadCache()
+	cache := downloadCache(c.StateDirectory)
 	if c.Kind == "native" {
 		driver, err = newNativeSecurityDriver(c.NativeConfig, out)
 	} else {
 		if err := os.MkdirAll(c.Deployment.StateDirectory, 0700); err != nil {
 			return nil, err
 		}
-		driver, err = newSecurityDeploymentDriver(*c.Deployment, cache)
+		driver, err = newSecurityDeploymentDriver(*c.Deployment, cache, func() (releasetrust.ReleaseTrustSettings, error) {
+			return coordinatorReleaseTrust(c, os.Getenv)
+		})
 	}
 	if err != nil {
 		return nil, err
@@ -360,6 +363,9 @@ func RunSecurityMaintenance(ctx context.Context, args []string, out io.Writer) e
 	}
 	follower := newCoordinatorFollower(c, deploymentDriverOf(engine.Driver))
 	for {
+		if action == "run" {
+			reportReleaseTrust(c)
+		}
 		state, runErr := engine.RunOnce(ctx, action == "run")
 		deploymentDriverOf(engine.Driver).PublishStatus(ctx, c.StatusFile)
 		if err := jsonwire.Encode(out, state); err != nil {

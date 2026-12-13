@@ -160,22 +160,40 @@ func (r Resolved) Echo() string {
 // Dimensions that came from the environment or the pin file need no flag:
 // pasting in the same shell and directory re-resolves them. The result is
 // either empty or space-prefixed, ready to append to a command.
+// shellArg returns value unchanged when it contains only safe POSIX shell
+// token characters, and otherwise single-quotes it so pasted commands preserve
+// spaces, quotes, and shell metacharacters as one argument.
+func shellArg(value string) string {
+	if value == "" {
+		return "''"
+	}
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		safe := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '_' || c == '-' || c == '.' || c == '/' || c == ':' || c == '@' || c == '+' || c == '='
+		if !safe {
+			return shellQuote(value)
+		}
+	}
+	return value
+}
+
 func (r Resolved) targetingFlags() string {
 	var parts []string
 	if r.ContextName != "" {
-		parts = append(parts, "--context "+r.ContextName)
+		parts = append(parts, "--context "+shellArg(r.ContextName))
 	}
 	for _, d := range []Dimension{DimInstance, DimOrg, DimProject, DimEnv} {
 		switch r.Sources[d] {
 		case SourceFlag, SourceConfig:
-			parts = append(parts, "--"+string(d)+" "+r.Values[d])
+			parts = append(parts, "--"+string(d)+" "+shellArg(r.Values[d]))
 		case SourceEnv, SourcePinFile, SourceContext, "":
 			// Re-resolved from the shell or directory, or carried by
 			// --context above.
 		default:
 			// A client-local config file (its name is the source) folded
 			// this dimension in; the next verb will not read that file.
-			parts = append(parts, "--"+string(d)+" "+r.Values[d])
+			parts = append(parts, "--"+string(d)+" "+shellArg(r.Values[d]))
 		}
 	}
 	if len(parts) == 0 {

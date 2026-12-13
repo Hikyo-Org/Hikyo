@@ -300,6 +300,11 @@ func setup(t *target) (f fixture, err error) {
 	if _, err = command(t.ctx, t.binary, t.dir, t.env, "admin", "create", "--username", "artifact-admin", "--output-file", authorityPath); err != nil {
 		return f, errors.New("native local bootstrap ceremony failed")
 	}
+	// The campaign steps up with an ES256 passkey, which a new install's
+	// instance-admin step-up (DEC-24) does not accept.
+	if _, err = command(t.ctx, t.binary, t.dir, t.env, "admin", "instance-step-up", "--mode", "compat"); err != nil {
+		return f, errors.New("native instance step-up downgrade failed")
+	}
 	if err = t.waitReady(); err != nil {
 		return f, err
 	}

@@ -14,15 +14,6 @@ func CertificatePEM(der []byte) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }
 
-// CertificatesPEM encodes a DER chain, in order.
-func CertificatesPEM(ders [][]byte) string {
-	var b strings.Builder
-	for _, der := range ders {
-		b.WriteString(CertificatePEM(der))
-	}
-	return b.String()
-}
-
 // CSRPEM encodes a DER CSR.
 func CSRPEM(der []byte) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}))

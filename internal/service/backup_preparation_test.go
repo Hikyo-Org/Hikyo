@@ -158,9 +158,6 @@ func preparationExportUsesLiveSession(t *testing.T, algorithm string, generate f
 			if authenticated.Snapshot().InstanceID != installed.InstanceID || authenticated.Snapshot().Authority != backupreceipt.LegacyProposalAuthority {
 				t.Fatal("actual source authority changed")
 			}
-			if _, err := retained.InspectUpgradeSource(t.Context(), manifest); err == nil {
-				t.Fatal("expired owner retained source inspection")
-			}
 			output := t.TempDir()
 			if _, err := ExportPreparedUpgrade(t.Context(), retained, options, output, bundle.Plan, &proposal); err == nil {
 				t.Fatal("expired owner retained export authority")

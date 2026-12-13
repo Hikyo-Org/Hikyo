@@ -143,9 +143,10 @@ var caches = map[string]Cache{
 		ProofGatedAt: "service seam (#50); no tenant caller today",
 	},
 	"oidcfed.jwks": {
-		// The byte-exact issuer identifies the authority. The CA digest binds
-		// cached signing keys to the roots under which they were fetched.
-		KeyConstructor: "internal/oidcfed.Issuer.Issuer + SHA-256(CABundlePEM)",
+		// The byte-exact issuer identifies the authority. The row ID and last
+		// edit bind cached signing keys to one state of that issuer's
+		// configuration, and the CA digest to the roots they were fetched under.
+		KeyConstructor: "internal/oidcfed.Issuer.Issuer + ID + UpdatedAt + SHA-256(CABundlePEM)",
 		// Not proof-gated, and here that is the right answer rather than a
 		// deferral. The contents are the PUBLIC signing keys an issuer publishes
 		// at a well-known URL — no tenant material, nothing a proof could

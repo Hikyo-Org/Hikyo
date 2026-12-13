@@ -101,9 +101,10 @@ func BenchmarkPQVerifyArtifactSignature(b *testing.B) {
 func TestPQSizesArePinned(t *testing.T) {
 	fx := testfixture.NewPQStableWorkflow(t)
 	for name, c := range map[string]struct{ got, want int }{
-		"release-role signature set": {len(fx.ManifestSet), 4592},
-		"ML-DSA-65 public key PEM":   {len(fx.KeyFiles["recovery-mldsa-1.pub"]), 2726},
-		"P-256 public key PEM":       {len(fx.Pinned.RecoveryPublicKey), 178},
+		"release-role signature set":     {len(fx.Sets.MetadataSet), 4592},
+		"release manifest signature set": {len(fx.ManifestSet), 15211},
+		"ML-DSA-65 public key PEM":       {len(fx.KeyFiles["recovery-mldsa-1.pub"]), 2726},
+		"P-256 public key PEM":           {len(fx.Pinned.RecoveryPublicKey), 178},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s: %d bytes, want %d", name, c.got, c.want)
@@ -131,8 +132,9 @@ func TestPQSizesArePinned(t *testing.T) {
 	if der < 8 || der > 72 {
 		t.Fatalf("ECDSA DER signature of %d bytes is outside 8 to 72", der)
 	}
-	// 4,735 B is the recovery-role set without its ECDSA signature text.
-	if want := 4735 + 4*((der+2)/3); len(fx.Sets.KeysetSet) != want {
+	// 15,354 B is the recovery-role set (ML-DSA-65 and the 7,856 B SLH-DSA
+	// signature included) without its ECDSA signature text.
+	if want := 15354 + 4*((der+2)/3); len(fx.Sets.KeysetSet) != want {
 		t.Errorf("recovery-role set is %d bytes, want %d for a %d-byte DER signature", len(fx.Sets.KeysetSet), want, der)
 	}
 	t.Logf("root v2 %d B; keyset %d B; recovery-role set %d B (ECDSA DER %d B); metadata set %d B; policy set %d B; legacy metadata %d B; manifest %d B",

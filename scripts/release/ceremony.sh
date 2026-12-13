@@ -239,7 +239,7 @@ validate_manifest_assets() {
 				continue
 			}
 		fi
-		case "$expected_sha" in *[!0-9a-f]* | '') asset_failure=true; continue ;; esac
+		case "$expected_sha" in *[!0123456789abcdef]* | '') asset_failure=true; continue ;; esac
 		[ "${#expected_sha}" -eq 64 ] || { asset_failure=true; continue; }
 		[ -f "$bundle/$name" ] || { printf 'Missing asset: %s\n' "$name" >&2; asset_failure=true; continue; }
 		actual_sha=$(sha256_file "$bundle/$name")
@@ -288,7 +288,7 @@ validate_checksum_manifest() {
 	while read -r checksum_hash checksum_name extra; do
 		[ -z "${extra:-}" ] || fail 'checksums.txt contains an invalid line'
 		safe_release_name "$checksum_name" || fail "checksums.txt contains an unsafe path: $checksum_name"
-		case "$checksum_hash" in *[!0-9a-f]* | '') fail 'checksums.txt contains an invalid SHA-256' ;; esac
+		case "$checksum_hash" in *[!0123456789abcdef]* | '') fail 'checksums.txt contains an invalid SHA-256' ;; esac
 		[ "${#checksum_hash}" -eq 64 ] || fail 'checksums.txt contains an invalid SHA-256'
 		jq -e --arg name "$checksum_name" \
 			'([.artifacts[] | select(.kind == "binary" and .name == $name)] | length) == 1' \

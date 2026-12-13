@@ -317,6 +317,8 @@ const HALT_SENTENCES: Record<string, string> = {
   authority_lost:
     'the recorded person no longer holds the access the rotation needs, or one of its keys or its environment is gone',
   gate_failed: 'a pre-publish gate refused: the environment became protected, a key changed or a draft appeared',
+  incident_contained:
+    "an incident halted it (one opened on the recorded person's account, or an org incident that selects that person, which halts only its own org's rotations), and a release never resumes it",
   unknown: 'the server halted the rotation without a reason it can name',
 };
 
@@ -335,11 +337,6 @@ export function haltReasonField(rotation: Rotation): string {
 export function haltCause(rotation: Rotation): string {
   const [word, ...why] = haltReasonField(rotation).split(': ');
   return `halted (${word}): ${why.join(': ')}`;
-}
-
-/** haltReasonText is the CLI's whole HALTED line for a halted rotation. */
-export function haltReasonText(rotation: Rotation): string {
-  return `HALTED: rotation ${rotation.id} is ${haltCause(rotation)}; it starts no run and does not extend the delivered credential until a person resumes it: hikyo rotation resume ${rotation.id}`;
 }
 
 /** Whether a rotation has a run that still owes a provider role a drop (the server counts them). */

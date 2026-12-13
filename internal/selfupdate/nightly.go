@@ -15,6 +15,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
+	"github.com/Hikyo-Org/hikyo/internal/upgradeassembly"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
 	"github.com/gofrs/flock"
 )
@@ -139,6 +140,9 @@ func (i *Installer) prepareNightly(ctx context.Context, status updatecheck.Statu
 	if (expected == nil && known.Release.Sequence > identity.Sequence) || (known.Release.Sequence == identity.Sequence && known.Release != identity) {
 		return errors.New("selfupdate: nightly rollback or equivocation refused")
 	}
+	if err := i.admitStaged(stage, snapshot, material, release); err != nil {
+		return err
+	}
 	if err := filedurability.SyncDirectory(stage); err != nil {
 		return err
 	}
@@ -153,7 +157,7 @@ func (i *Installer) prepareNightly(ctx context.Context, status updatecheck.Statu
 		}
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return statErr
-	} else if err := publishNightlyDirectory(stage, destination); err != nil {
+	} else if err := upgradeassembly.PublishDirectory(stage, destination); err != nil {
 		return err
 	}
 	if err := filedurability.SyncDirectory(i.config.StateDir); err != nil {

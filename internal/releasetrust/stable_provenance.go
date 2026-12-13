@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"regexp"
+	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 )
@@ -71,7 +72,7 @@ func VerifyStableProvenance(snapshot Snapshot, release VerifiedRelease, signatur
 	if len(definition.ResolvedDependencies) != 1 || definition.ResolvedDependencies[0].URI != "git+"+policy.RepositoryURI+"@"+ref || len(definition.ResolvedDependencies[0].Digest) != 1 || definition.ResolvedDependencies[0].Digest["gitCommit"] != identity.Commit {
 		return errors.New("stable provenance source commit mismatch")
 	}
-	if !regexp.MustCompile("^" + regexp.QuoteMeta(policy.RepositoryURI) + `/actions/runs/[1-9][0-9]*/attempts/[1-9][0-9]*$`).MatchString(statement.Predicate.RunDetails.Metadata.InvocationID) {
+	if !validInvocationID(policy.RepositoryURI, statement.Predicate.RunDetails.Metadata.InvocationID) {
 		return errors.New("stable provenance invocation identity invalid")
 	}
 	expected := map[string]string{}
@@ -93,4 +94,11 @@ func VerifyStableProvenance(snapshot Snapshot, release VerifiedRelease, signatur
 		delete(expected, subject.Name)
 	}
 	return nil
+}
+
+var invocationPath = regexp.MustCompile(`^/actions/runs/[1-9][0-9]*/attempts/[1-9][0-9]*$`)
+
+func validInvocationID(repositoryURI, id string) bool {
+	path, ok := strings.CutPrefix(id, repositoryURI)
+	return ok && invocationPath.MatchString(path)
 }

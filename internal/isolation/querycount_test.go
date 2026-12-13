@@ -15,8 +15,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/authn"
-	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
-	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
@@ -33,10 +31,22 @@ import (
 type countingSqliteTx struct {
 	tx *sql.Tx
 	n  *int
+	// names, when set, records each statement's sqlc name in order.
+	names *[]string
+}
+
+// recordStatement appends q's sqlc name ("-- name: X :kind") to names.
+func recordStatement(names *[]string, q string) {
+	if names == nil {
+		return
+	}
+	name, _, _ := strings.Cut(strings.TrimPrefix(q, "-- name: "), " ")
+	*names = append(*names, name)
 }
 
 func (c countingSqliteTx) ExecContext(ctx context.Context, q string, args ...interface{}) (sql.Result, error) {
 	*c.n++
+	recordStatement(c.names, q)
 	return c.tx.ExecContext(ctx, q, args...)
 }
 func (c countingSqliteTx) PrepareContext(ctx context.Context, q string) (*sql.Stmt, error) {
@@ -44,28 +54,34 @@ func (c countingSqliteTx) PrepareContext(ctx context.Context, q string) (*sql.St
 }
 func (c countingSqliteTx) QueryContext(ctx context.Context, q string, args ...interface{}) (*sql.Rows, error) {
 	*c.n++
+	recordStatement(c.names, q)
 	return c.tx.QueryContext(ctx, q, args...)
 }
 func (c countingSqliteTx) QueryRowContext(ctx context.Context, q string, args ...interface{}) *sql.Row {
 	*c.n++
+	recordStatement(c.names, q)
 	return c.tx.QueryRowContext(ctx, q, args...)
 }
 
 type countingPGTx struct {
-	tx pgx.Tx
-	n  *int
+	tx    pgx.Tx
+	n     *int
+	names *[]string
 }
 
 func (c countingPGTx) Exec(ctx context.Context, q string, args ...interface{}) (pgconn.CommandTag, error) {
 	*c.n++
+	recordStatement(c.names, q)
 	return c.tx.Exec(ctx, q, args...)
 }
 func (c countingPGTx) Query(ctx context.Context, q string, args ...interface{}) (pgx.Rows, error) {
 	*c.n++
+	recordStatement(c.names, q)
 	return c.tx.Query(ctx, q, args...)
 }
 func (c countingPGTx) QueryRow(ctx context.Context, q string, args ...interface{}) pgx.Row {
 	*c.n++
+	recordStatement(c.names, q)
 	return c.tx.QueryRow(ctx, q, args...)
 }
 
@@ -74,10 +90,55 @@ func (c countingPGTx) QueryRow(ctx context.Context, q string, args ...interface{
 func countedAuthorize(t *testing.T, db *store.DB, principal domain.PrincipalID, scope domain.Scope, classes ...domain.PrincipalClass) (int, error) {
 	t.Helper()
 	ctx := t.Context()
-	count := 0
 	tok := authz.NewTxToken()
 	defer tok.Invalidate()
+	caller := authz.Identity{Principal: principal}
+	if len(classes) != 0 {
+		caller.Class = classes[0]
+	}
+	var err error
+	n := countedResolver(t, ctx, db, func(r *authn.Resolver) {
+		_, err = authz.NewTxAuthorizer(r, tok).Authorize(ctx, caller, authz.OpEnvRead, scope)
+	})
+	return n, err
+}
 
+// countedResolver runs fn against a resolver over a fresh read-only
+// transaction and returns how many statements fn issued through it.
+func countedResolver(t *testing.T, ctx context.Context, db *store.DB, fn func(*authn.Resolver)) int {
+	t.Helper()
+	return len(countedStatements(t, ctx, db, fn))
+}
+
+// countedStatements is countedResolver returning the sqlc names of the
+// statements fn issued, in order.
+func countedStatements(t *testing.T, ctx context.Context, db *store.DB, fn func(*authn.Resolver)) []string {
+	t.Helper()
+	count := 0
+	var names []string
+	if db.Engine() == store.EnginePostgres {
+		pgtx, err := db.PG().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = pgtx.Rollback(ctx) }()
+		fn(authn.NewPG(countingPGTx{tx: pgtx, n: &count, names: &names}))
+		return names
+	}
+	sqtx, err := db.SQLiteRead().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sqtx.Rollback() }()
+	fn(authn.NewSQLite(countingSqliteTx{tx: sqtx, n: &count, names: &names}))
+	return names
+}
+
+// rulesWithin is the principal's human rules bound within project of org,
+// read through the resolver the chokepoint uses.
+func rulesWithin(t *testing.T, db *store.DB, principal domain.PrincipalID, org domain.OrgID, project domain.ProjectID) []domain.Rule {
+	t.Helper()
+	ctx := t.Context()
 	var r *authn.Resolver
 	if db.Engine() == store.EnginePostgres {
 		pgtx, err := db.PG().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
@@ -85,23 +146,20 @@ func countedAuthorize(t *testing.T, db *store.DB, principal domain.PrincipalID, 
 			t.Fatal(err)
 		}
 		defer func() { _ = pgtx.Rollback(ctx) }()
-		var dbtx pggen.DBTX = countingPGTx{tx: pgtx, n: &count}
-		r = authn.NewPG(dbtx)
+		r = authn.NewPG(pgtx)
 	} else {
 		sqtx, err := db.SQLiteRead().BeginTx(ctx, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = sqtx.Rollback() }()
-		var dbtx sqlitegen.DBTX = countingSqliteTx{tx: sqtx, n: &count}
-		r = authn.NewSQLite(dbtx)
+		r = authn.NewSQLite(sqtx)
 	}
-	caller := authz.Identity{Principal: principal}
-	if len(classes) != 0 {
-		caller.Class = classes[0]
+	rules, err := r.RulesWithin(ctx, principal, org, project)
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, err := authz.NewTxAuthorizer(r, tok).Authorize(ctx, caller, authz.OpEnvRead, scope)
-	return count, err
+	return rules
 }
 
 // countedMachineAuth resolves a presented machine credential through the real
@@ -110,32 +168,17 @@ func countedAuthorize(t *testing.T, db *store.DB, principal domain.PrincipalID, 
 func countedMachineAuth(t *testing.T, db *store.DB, presented string) (int, authz.Identity) {
 	t.Helper()
 	ctx := t.Context()
-	count := 0
 	tok := authz.NewTxToken()
 	defer tok.Invalidate()
-	var r *authn.Resolver
-	if db.Engine() == store.EnginePostgres {
-		pgtx, err := db.PG().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = pgtx.Rollback(ctx) }()
-		var dbtx pggen.DBTX = countingPGTx{tx: pgtx, n: &count}
-		r = authn.NewPG(dbtx)
-	} else {
-		sqtx, err := db.SQLiteRead().BeginTx(ctx, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = sqtx.Rollback() }()
-		var dbtx sqlitegen.DBTX = countingSqliteTx{tx: sqtx, n: &count}
-		r = authn.NewSQLite(dbtx)
-	}
-	id, err := authz.NewTxAuthorizer(r, tok).AuthenticateCaller(ctx, presented, time.Now().UTC())
+	var id authz.Identity
+	var err error
+	n := countedResolver(t, ctx, db, func(r *authn.Resolver) {
+		id, err = authz.NewTxAuthorizer(r, tok).AuthenticateCaller(ctx, presented, time.Now().UTC())
+	})
 	if err != nil && !errors.Is(err, domain.ErrUnauthenticated) {
 		t.Fatalf("machine authentication: %v", err)
 	}
-	return count, id
+	return n, id
 }
 
 func runQueryCountChecks(t *testing.T, db *store.DB) {
@@ -159,8 +202,8 @@ func runQueryCountChecks(t *testing.T, db *store.DB) {
 			}
 			for _, principal := range []domain.PrincipalID{bob, root} {
 				for _, key := range []authz.KeyTarget{authz.KeyByName("SHARED_KEY"), authz.KeyByName("NO_SUCH_KEY")} {
-					n, err := countedAuthorizeKey(t, db, principal, m.scope, key)
-					if !errors.Is(err, domain.ErrNotFound) || n != 4 {
+					stmts, err := countedAuthorizeKey(t, db, principal, m.scope, key)
+					if n := len(stmts); !errors.Is(err, domain.ErrNotFound) || n != 4 {
 						t.Fatalf("missing key-aware chain issued %d queries, error=%v; want foreign denial's 4 and never a proof", n, err)
 					}
 				}
@@ -179,19 +222,19 @@ func runQueryCountChecks(t *testing.T, db *store.DB) {
 		}
 	})
 	t.Run("machine_key_aware_missing_and_foreign_parity", func(t *testing.T) {
-		counts := map[int]bool{}
+		counts := map[string]bool{}
 		for _, scope := range []domain.Scope{
 			{Org: orgB, Project: prjB1, Env: envB1},
 			{Org: "org_missing", Project: prjB1, Env: envB1},
 		} {
-			n, err := countedAuthorizeKey(t, db, mchA1, scope, authz.KeyByName("SHARED_KEY"), domain.ClassAutomation)
+			stmts, err := countedAuthorizeKey(t, db, mchA1, scope, authz.KeyByName("SHARED_KEY"), domain.ClassAutomation)
 			if !errors.Is(err, domain.ErrNotFound) {
 				t.Fatalf("machine key-aware refusal = %v, want ErrNotFound", err)
 			}
-			counts[n] = true
+			counts[strings.Join(stmts, ",")] = true
 		}
 		if len(counts) != 1 {
-			t.Fatalf("machine key-aware refusals cost different query counts %v; a foreign org and a missing one must match", counts)
+			t.Fatalf("machine key-aware refusals issue different statements %v; a foreign org and a missing one must match", counts)
 		}
 	})
 	t.Run("personal_owner_fallback_parity", func(t *testing.T) {

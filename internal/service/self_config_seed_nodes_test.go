@@ -196,6 +196,56 @@ func TestSelfConfigNodeSeedHAKeepsDifferentInputs(t *testing.T) {
 	}
 }
 
+// A new HA install where only some nodes hold a certificate seeds strict on
+// those nodes alone; the refusal has to say so and how to fix it.
+func TestSelfConfigNodeSeedHAMixedCertificatesNamesTheRemedy(t *testing.T) {
+	t.Parallel()
+	s, local := unmanagedSelfConfigFixture(t, selfConfigPostgres(t))
+	s.NodeID = "replica-a"
+	s.SeedNode = func() (map[string]string, error) { return selfConfigNodeSeedValues("8080", "256"), nil }
+	peer := &SelfConfig{DB: s.DB, Keyring: s.Keyring, Auth: s.Auth, NodeID: "replica-b", SeedNode: s.SeedNode, Seed: func() (map[string]string, error) {
+		// The unset Seed of the first node resolves to this channel alone.
+		return map[string]string{"HIKYO_UPDATE_CHANNEL": "stable", "HIKYO_TLS_PROFILE": "strict"}, nil
+	}}
+	at, err := s.DB.Coordination().Now(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{s.NodeID, peer.NodeID} {
+		if err := s.DB.Coordination().UpsertNode(t.Context(), store.HANode{NodeID: id, BinaryVersion: "node-seed-test", SchemaVersion: 1, RootKeyFingerprint: "shared-test-root", StartedAt: at, HeartbeatAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, node := range []*SelfConfig{s, peer} {
+		// The probe fails when HIKYO_ARGON2_TIME equals prepareFailure, and it is unset here.
+		node.Installer = &installerProbe{prepareFailure: "none", activateFailures: make(map[string]int)}
+		if err := node.LoadRuntime(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	actor, _ := selfConfigSession(t, s, local)
+	_, err = s.PreviewAdoption(t.Context(), actor)
+	var safe interface{ SafeDetail() string }
+	if !errors.Is(err, store.ErrSelfConfigSeedDisagreement) || !errors.Is(err, domain.ErrConflict) || !errors.As(err, &safe) || !strings.Contains(safe.SafeDetail(), "certificate pair") {
+		t.Fatalf("mixed certificate seeds = %v", err)
+	}
+}
+
+func TestSeedDisagreementNamesOnlyAPureTLSProfileMismatch(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{"HIKYO_UPDATE_CHANNEL": "off"}
+	strict := map[string]string{"HIKYO_UPDATE_CHANNEL": "off", "HIKYO_TLS_PROFILE": "strict"}
+	other := map[string]string{"HIKYO_UPDATE_CHANNEL": "stable", "HIKYO_TLS_PROFILE": "strict"}
+	if err := seedDisagreement(strict, base); !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "set the same HIKYO_TLS_PROFILE explicitly on every node") {
+		t.Fatalf("profile-only mismatch = %v", err)
+	}
+	for _, values := range []map[string]string{other, {"HIKYO_UPDATE_CHANNEL": "stable"}} {
+		if err := seedDisagreement(base, values); !errors.Is(err, store.ErrSelfConfigSeedDisagreement) || errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("other mismatch = %v", err)
+		}
+	}
+}
+
 func TestHostAdoptionReadsFreshServerSeedWithoutEvaluatingCommandDefaults(t *testing.T) {
 	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -96,9 +97,7 @@ func (s *Auth) BootstrapAdmin(ctx context.Context, username, displayName, delive
 	if username == "" {
 		return BootstrapResult{}, errors.New("a username is required")
 	}
-	if displayName == "" {
-		displayName = username
-	}
+	displayName = cmp.Or(displayName, username)
 	if hasDirectionControl(username) || hasDirectionControl(displayName) {
 		return BootstrapResult{}, errors.New("a username or display name must not contain text direction controls")
 	}
@@ -192,6 +191,11 @@ func (s *Auth) BootstrapAdmin(ctx context.Context, username, displayName, delive
 			if _, err := s.SelfConfig.provision(ctx, r, az, authz.Identity{Principal: domain.PrincipalID(principalID)}, configSeed, "bootstrap:"+configSeed.owner, now); err != nil {
 				return err
 			}
+		}
+		// DEC-24: a new install enforces the instance-admin step-up from its
+		// first administrator. Existing installs keep the migrated `compat`.
+		if err := az.SetInstanceStepUp(ctx, authz.InstanceStepUp{Required: true}); err != nil {
+			return err
 		}
 		if err := az.MintAuthority(ctx, authz.NewCredentialAuthority{
 			ID: authorityID, Verifier: verifier, AccountID: accountID,

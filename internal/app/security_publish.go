@@ -419,7 +419,7 @@ func runSecurityFeedRefresh(ctx context.Context, args []string, out io.Writer) e
 type publicationReleaseResolver func(context.Context, string, string) (publicationVerifiedRelease, error)
 
 func resolveSecurityPublicationRelease(ctx context.Context, version, cache string) (publicationVerifiedRelease, error) {
-	prepared, err := prepareSecurityReleaseVersion(ctx, version, nil, cache)
+	prepared, err := prepareSecurityReleaseVersion(ctx, version, nil, cache, processReleaseTrust())
 	if err != nil {
 		return publicationVerifiedRelease{}, err
 	}
@@ -761,7 +761,7 @@ func verifySecurityPublicationCatalog(ctx context.Context, catalog securitymaint
 		return err
 	}
 	return verifySecurityPublicationTargets(ctx, catalog, cache, func(ctx context.Context, identity releaseidentity.Identity, directory string) (publicationVerifiedRelease, error) {
-		prepared, err := prepareSecurityRelease(ctx, identity, directory)
+		prepared, err := prepareSecurityRelease(ctx, identity, directory, processReleaseTrust())
 		if err != nil {
 			return publicationVerifiedRelease{}, err
 		}

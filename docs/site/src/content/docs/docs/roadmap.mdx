@@ -19,23 +19,26 @@ onboarding, workload delivery and recovery operations. Start with
   [#79](https://github.com/Hikyo-Org/Hikyo/issues/79). The
   [implementation status](/implementation-status/) records the completed
   published portion and the wider partial capability. The feature inventory
-  below retains its 16 October implementation snapshot; it is not a deployment
-  or complete qualification certificate.
+  below reflects `main` as of 5 December 2026, including unreleased work marked
+  "after 1.1"; it is not a deployment or complete qualification certificate.
 </Callout>
 
 ## Implemented capabilities
 
 | Area | Current boundary | Guide |
 | --- | --- | --- |
-| Values and revisions | Explicit set/absent state, private drafts, validated publication, history, protected environments and change approvals | [Values and secrets](/docs/values-and-secrets/), [Value workflows](/docs/values-workflows/) |
-| Human identity | Local accounts, TOTP, passkeys, recovery codes, OIDC/SAML and OAuth2 providers, verified local email registration and policy-controlled federated sign-up | [Identity and access](/docs/identity-and-access/), [Account security](/docs/account-security/), [SAML](/docs/saml/) |
-| Provisioning and access | SCIM bindings and group mappings, scoped grants, human access rules and temporary access workflows | [SCIM](/docs/scim/), [Identity and access](/docs/identity-and-access/) |
-| Workload delivery | Service accounts, federation, Compose, Kubernetes and multiple deployment-adapter targets | [Machine identities](/docs/machine-identities/), [Deployment adapters](/docs/deployment-adapters/) |
+| Values and revisions | Explicit set/absent state, private drafts, validated publication, history, protected environments and change approvals; 1.1 added personal values | [Values and secrets](/docs/values-and-secrets/), [Value workflows](/docs/values-workflows/) |
+| Human identity | Local accounts, TOTP, passkeys, recovery codes, OIDC/SAML and OAuth2 providers, verified local email registration and policy-controlled federated sign-up; after 1.1, signed Clerk directory lifecycle events | [Identity and access](/docs/identity-and-access/), [Account security](/docs/account-security/), [SAML](/docs/saml/), [OIDC providers](/docs/oidc-providers/) |
+| Provisioning and access | SCIM bindings and group mappings, scoped grants, human access rules and temporary access workflows; after 1.1, human rules over all projects, workload and automation machine rules within their own project, browser editing of machine rules, a server-side "Who can...?" API operation (no CLI verb yet), browser approval for emergency access and a CLI `reauth.method` choice | [SCIM](/docs/scim/), [Identity and access](/docs/identity-and-access/), [Reauthentication method](/docs/cli-reference/#reauthentication-method) |
+| Workload delivery | Service accounts, federation, Compose, Kubernetes and multiple deployment-adapter targets; after 1.1, GitHub Actions bindings must also pin `ref_protected`, `runner_environment` and `job_workflow_ref` | [Machine identities](/docs/machine-identities/), [Deployment adapters](/docs/deployment-adapters/) |
 | Dynamic secrets | PostgreSQL credentials with explicit mint, renew, revoke and settle; browser provider and lease management | [Dynamic secrets](/docs/dynamic-secrets/) |
+| Scheduled rotation | After 1.1: one PostgreSQL role name and password pair per rotation, one provider; CLI, API and browser management, run-now, run history, pause/resume, abandon, restore hold and health metrics | [Scheduled credential rotation](/docs/rotation/) |
+| Web interface | After 1.1: resizable matrix columns, long-value tooltips with per-row secret masking, phone layouts for schema dialogs, keyboard-focusable tables and key-declaration schema advisories | [Browser operations](/docs/browser-operations/) |
+| Desktop app | After 1.1: native macOS window onto hosted instances; not published yet, with its own `desktop-v` release channel | [Desktop app](/docs/desktop-app/) |
 | Certificates | SSH user certificates and private X.509 service certificates under bounded profiles | [SSH certificates](/docs/ssh-certificates/), [Private PKI](/docs/private-pki/) |
 | Cryptography | Software-custody transit encryption, signing and MACs; CLI, API and browser operations | [Transit](/docs/transit/) |
 | Repository scanning | Local files, staged/unstaged changes, Git history/ranges, JSON/SARIF and reviewed suppressions | [Repository scanning](/docs/repository-scanning/) |
-| Operations | SQLite/PostgreSQL, multi-node HA, backup/restore, signed upgrade gates, runtime configuration and enrolled singleton Kubernetes bootstrap rollouts | [High availability](/docs/high-availability/), [Backup and restore](/docs/backup-and-restore/), [Configuration rollouts](/docs/configuration-rollouts/) |
+| Operations | SQLite/PostgreSQL, multi-node HA, backup/restore, signed upgrade gates, runtime configuration and enrolled singleton Kubernetes bootstrap rollouts; after 1.1, a PostgreSQL datastore must be version 18 or later | [High availability](/docs/high-availability/), [Backup and restore](/docs/backup-and-restore/), [Configuration rollouts](/docs/configuration-rollouts/) |
 
 Registration remains closed unless an administrator creates an applicable policy.
 Local email sign-up also needs configured mail delivery; provider sign-up needs
@@ -57,6 +60,16 @@ is not permission for uncontrolled registration. See
 The narrower guides document additional limits. The browser parity manifest
 (`api/parity.yaml`) tracks outstanding browser surfaces; it is not a promise
 that every API operation already has a form.
+
+## Next release
+
+Work for the next release is tracked in the
+[v1.2 milestone](https://github.com/Hikyo-Org/Hikyo/milestone/3). No date is set.
+1.2 items already on `main` are available in
+[nightlies](/docs/installation/#nightly-container-images) only, which are
+unsupported prereleases. Read the
+[upgrade notes](/docs/upgrades/#postgresql-18-and-github-federation-upgrade-notes)
+for the breaking changes.
 
 ## Post-release work and scope
 

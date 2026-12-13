@@ -27,15 +27,16 @@ FROM access_policies
 WHERE org_id = $1 AND project_id = $2 AND id = $3
 FOR UPDATE;
 
--- GetAccessPolicyForEnvironment is the coverage lookup: the service asks for
--- the concrete environment first, then '' for the project-wide policy.
+-- GetAccessPolicyForEnvironment is the coverage lookup: the concrete
+-- environment's policy, else the project-wide '' one (DESC sorts '' last).
 -- Disabled policies are returned too; the service refuses on them by name.
 -- name: GetAccessPolicyForEnvironment :one
 SELECT id, org_id, project_id, environment_id, capabilities, max_duration_seconds,
     min_approvals, allow_self_approval, request_ttl_seconds, enabled, version,
     created_by, created_at, updated_at
 FROM access_policies
-WHERE org_id = $1 AND project_id = $2 AND environment_id = $3
+WHERE org_id = $1 AND project_id = $2 AND environment_id IN ($3, '')
+ORDER BY environment_id DESC LIMIT 1
 FOR UPDATE;
 
 -- name: ListAccessPolicies :many

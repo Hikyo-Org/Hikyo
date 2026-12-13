@@ -33,6 +33,15 @@ case "${HIKYO_PREPUSH_GOTEST:-}" in
 		exit 1
 		;;
 esac
+# How long a push waits for another push to release the Go test tree. The
+# default outlasts a cold run of a widely depended-on change (about 25 minutes).
+gotest_wait=${HIKYO_PREPUSH_GOTEST_WAIT:-3600}
+case "$gotest_wait" in
+	*[!0-9]*)
+		printf 'pre-push: HIKYO_PREPUSH_GOTEST_WAIT must be whole seconds, got "%s"\n' "$gotest_wait" >&2
+		exit 1
+		;;
+esac
 # Inputs of the new-code golangci-lint ratchet besides **/*.go; the script
 # lints everything when one of these changes. ci-golangci.yml triggers on
 # exactly these plus **/*.go and itself; a Go test keeps them equal.
@@ -223,29 +232,47 @@ require_gotest() {
 			printf 'pre-push: %s; wait and push again, or if no push is running clear it with: rm -rf "%s" "%s.takeover" "%s".stale.*\n' "$1" "$lock" "$lock" "$lock" >&2
 			exit 64
 		}
-		# Refuse unless the lock is stale: its recorded owner on this host is gone.
-		# A lock with no owner yet is never taken over, however old: its creator may
-		# only be stalled (a suspended machine) and would then share the tree.
-		require_stale() {
+		# Succeed only when the lock is stale: its recorded owner on this host is
+		# gone. A lock with no owner yet is never taken over, however old: its creator
+		# may only be stalled (a suspended machine) and would then share the tree.
+		stale() {
 			owner=$(cat "$lock/owner" 2>/dev/null || :)
-			[ -n "$owner" ] || refuse "another push is taking the Go test lock $lock (no owner recorded yet)"
-			[ "${owner#* }" = "$host" ] || refuse "a push on host ${owner#* } holds the Go test lock $lock"
-			! kill -0 "${owner%% *}" 2>/dev/null || refuse "another push (pid ${owner%% *}) is running the Go tests, holding $lock"
+			[ -n "$owner" ] || { reason="another push is taking the Go test lock $lock (no owner recorded yet)"; return 1; }
+			[ "${owner#* }" = "$host" ] || { reason="a push (pid ${owner%% *}) on host ${owner#* } holds the Go test lock $lock"; return 1; }
+			! kill -0 "${owner%% *}" 2>/dev/null || { reason="another push (pid ${owner%% *}) is running the Go tests, holding $lock"; return 1; }
 		}
-		if ! mkdir "$lock" 2>/dev/null; then
-			require_stale
+		# One attempt; on failure $reason says who is in the way.
+		take_lock() {
+			mkdir "$lock" 2>/dev/null && return 0
+			# The holder may have released it since that mkdir.
+			[ -d "$lock" ] || { mkdir "$lock" 2>/dev/null && return 0; }
+			stale || return 1
 			# Only the takeover holder may remove a stale lock, so two pushes that saw
 			# the same dead owner cannot remove each other's new lock.
-			mkdir "$lock.takeover" 2>/dev/null || refuse "another push is taking over the stale Go test lock $lock"
+			mkdir "$lock.takeover" 2>/dev/null || { reason="another push is taking over the stale Go test lock $lock"; return 1; }
 			trap 'rmdir "$lock.takeover" 2>/dev/null' EXIT
-			if [ -d "$lock" ]; then
-				require_stale
+			if [ -d "$lock" ] && stale; then
 				mv "$lock" "$lock.stale.$$" || exit 64
 				rm -rf "$lock.stale.$$"
 			fi
-			mkdir "$lock" 2>/dev/null || refuse "another push took the Go test lock $lock"
+			taken=0
+			mkdir "$lock" 2>/dev/null || { taken=1; reason="another push took the Go test lock $lock"; }
 			rmdir "$lock.takeover"
-		fi
+			trap - EXIT
+			return "$taken"
+		}
+		# Wait rather than fail: the lint this push has already passed is not redone.
+		waited=0
+		announced=
+		until take_lock; do
+			[ "$waited" -lt "$gotest_wait" ] || refuse "$reason; gave up after ${waited}s"
+			if [ "$reason" != "$announced" ]; then
+				printf 'pre-push: %s; waiting up to %ss (HIKYO_PREPUSH_GOTEST_WAIT)\n' "$reason" "$gotest_wait" >&2
+				announced=$reason
+			fi
+			sleep 1
+			waited=$((waited + 1))
+		done
 		# shellcheck disable=SC2329 # run by the EXIT trap
 		cleanup() { rm -rf "$lock"; }
 		trap cleanup EXIT

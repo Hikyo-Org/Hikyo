@@ -8,6 +8,8 @@ import (
 
 const strictTLSNoCertMessage = "HIKYO_TLS_PROFILE=strict requires a TLS certificate pair"
 
+const managedStrictNoCertMessage = "the managed configuration selects strict, but this node has no TLS certificate pair"
+
 func tlsServerEnv(pairs ...string) func(string) string {
 	return env(append([]string{"HIKYO_TLS_CERT_FILE", "/tls.crt", "HIKYO_TLS_KEY_FILE", "/tls.key", "HIKYO_EXTERNAL_ORIGIN", "https://hikyo.example.test", "HIKYO_LISTEN", "0.0.0.0:8443", "HIKYO_DB", "sqlite:hikyo.db"}, pairs...)...)
 }
@@ -76,7 +78,7 @@ func TestStrictWithoutCertificateIsRefusedAtManagedApplyButNotParserValidation(t
 	if err := ValidateManagedOwnerValues(values); err != nil {
 		t.Fatalf("parser-only validation must not know the node has no certificate: %v", err)
 	}
-	if _, err := ApplyManagedOwnerValues(base, values); err == nil || !strings.Contains(err.Error(), strictTLSNoCertMessage) {
+	if _, err := ApplyManagedOwnerValues(base, values); err == nil || !strings.Contains(err.Error(), managedStrictNoCertMessage) {
 		t.Fatalf("apply on a plaintext node must be refused: %v", err)
 	}
 	values["HIKYO_TLS_PROFILE"] = "compat"
@@ -114,7 +116,95 @@ func TestNodeDocumentWithoutCertificateFollowsTheAppliedOwnerProfile(t *testing.
 		t.Fatalf("a downgrade to compat in one Apply must not be refused by a stale bootstrap profile: %v", err)
 	}
 	owner["HIKYO_TLS_PROFILE"] = "strict"
-	if _, err := ApplyManagedOwnerAndNodeValues(base, owner, managedNodeTestValues()); err == nil || !strings.Contains(err.Error(), strictTLSNoCertMessage) {
+	if _, err := ApplyManagedOwnerAndNodeValues(base, owner, managedNodeTestValues()); err == nil || !strings.Contains(err.Error(), managedStrictNoCertMessage) {
 		t.Fatalf("strict with a node document that has no certificate must be refused: %v", err)
+	}
+}
+
+// An unselected profile means the persisted install default on a node with a
+// certificate, and nothing on a plaintext one.
+func TestUnselectedManagedProfileFollowsTheInstallDefault(t *testing.T) {
+	withCertificate, _, err := Load("server", nil, tlsServerEnv(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plaintext, _, err := Load("server", []string{"--dev"}, env(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		base                 *Config
+		installDefault, want string
+	}{
+		"new install with a certificate":      {withCertificate, TLSProfileStrict, TLSProfileStrict},
+		"new install on plaintext":            {plaintext, TLSProfileStrict, TLSProfileCompat},
+		"existing install with a certificate": {withCertificate, TLSProfileCompat, TLSProfileCompat},
+	} {
+		base := *tc.base
+		base.TLSInstallDefault = tc.installDefault
+		values := base.ManagedOwnerValues()
+		delete(values, TLSProfileKey)
+		effective, err := ApplyManagedOwnerValues(&base, values)
+		if err != nil || effective.TLSProfile != tc.want {
+			t.Errorf("%s: %v, profile %v, want %s", name, err, effective, tc.want)
+		}
+	}
+}
+
+// The seed of a new install records strict where a certificate serves it, an
+// operator's own choice, and otherwise nothing.
+func TestSeedOfANewInstallNeverPersistsThePlaintextFallback(t *testing.T) {
+	for name, tc := range map[string]struct {
+		environment    []string
+		installDefault string
+		want           string
+	}{
+		"plaintext, unset":       {nil, TLSProfileStrict, ""},
+		"plaintext, chosen":      {[]string{"HIKYO_TLS_PROFILE", "compat"}, TLSProfileStrict, TLSProfileCompat},
+		"existing install unset": {nil, TLSProfileCompat, TLSProfileCompat},
+	} {
+		cfg, _, err := LoadBootstrap("server", []string{"--dev"}, env(tc.environment...), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.TLSInstallDefault = tc.installDefault
+		node, err := cfg.SeedNodeValues()
+		if err != nil {
+			t.Fatal(err)
+		}
+		seed, err := cfg.ManagedSeedForNode(node)
+		if err != nil || seed[TLSProfileKey] != tc.want {
+			t.Errorf("%s: %v, seeded %q, want %q", name, err, seed[TLSProfileKey], tc.want)
+		}
+	}
+	cfg, _, err := LoadBootstrap("server", []string{"--dev"}, env(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.TLSInstallDefault = TLSProfileStrict
+	node, err := cfg.SeedNodeValues()
+	if err != nil {
+		t.Fatal(err)
+	}
+	node["HIKYO_TLS_CERT_PEM"], node["HIKYO_TLS_KEY_PEM"] = managedNodeTestTLS(t)
+	if seed, err := cfg.ManagedSeedForNode(node); err != nil || seed[TLSProfileKey] != TLSProfileStrict {
+		t.Fatalf("a certificate-bearing new install must seed strict: %v %q", err, seed[TLSProfileKey])
+	}
+}
+
+// A certificate from the managed node document counts like a certificate file.
+func TestUnselectedManagedProfileIsStrictWithANodeDocumentCertificate(t *testing.T) {
+	base, _, err := Load("server", []string{"--dev"}, env(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base.TLSInstallDefault = TLSProfileStrict
+	owner := base.ManagedOwnerValues()
+	delete(owner, TLSProfileKey)
+	node := managedNodeTestValues()
+	node["HIKYO_TLS_CERT_PEM"], node["HIKYO_TLS_KEY_PEM"] = managedNodeTestTLS(t)
+	effective, err := ApplyManagedOwnerAndNodeValues(base, owner, node)
+	if err != nil || effective.TLSProfile != TLSProfileStrict {
+		t.Fatalf("node document certificate: %v, profile %+v, want strict", err, effective)
 	}
 }

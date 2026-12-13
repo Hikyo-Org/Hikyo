@@ -297,6 +297,7 @@ func TestProviderSurfaceIsDeliverOnly(t *testing.T) {
 	want := map[string]operation{
 		"deliver":    {Method: http.MethodPost, Path: webhookenvelope.SyncPath},
 		"deliver.v2": {Method: http.MethodPost, Path: webhookenvelope.SyncPathV2},
+		"deliver.v3": {Method: http.MethodPost, Path: webhookenvelope.SyncPathV3},
 	}
 	if !reflect.DeepEqual(operationRegistry, want) {
 		t.Fatalf("route table = %v, want exactly %v", operationRegistry, want)

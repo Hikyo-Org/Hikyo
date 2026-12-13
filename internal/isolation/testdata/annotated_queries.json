@@ -1,4 +1,4 @@
-[
+        [
   {
     "engine": "postgres",
     "name": "AdapterHealthCounts",
@@ -12,6 +12,13 @@
     "annotation": "instance-scoped",
     "hash": "7ff55a0a5d05c4b134c365e04752c7329462e9048797d729a5c2ced3ceeb8a32",
     "reason": "Authorized adapter custody checks read only held origin metadata within the exact provider and resolved destination, repository, scope and normalized name, using the logical surface except for Vault whose secret and config surfaces share one physical tree, including the current target's historical claim. Canonical-origin comparison stays in the private store owner; paged candidates do not expose tenant identifiers or values and prevent legacy aliases from bypassing the global held-custody constraint."
+  },
+  {
+    "engine": "postgres",
+    "name": "AdapterTargetExistsInInstance",
+    "annotation": "instance-scoped",
+    "hash": "3217b8a1a0003bbd7dbff5ab61a4d5c120bab90e3a4e1a10d535bdd5d09cd26d",
+    "reason": "Incident target confirmation reads only whether one adapter target id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "postgres",
@@ -143,7 +150,7 @@
     "engine": "postgres",
     "name": "BindRemotePairedConnection",
     "annotation": "authn-resolution",
-    "hash": "ae948c4073f10b4cb9e67880901e18b9035687eb1c8f3e11a3b156c5c6a5634c",
+    "hash": "45fafc0e9829fb896a57bc21750fc6ded007db6ece11ce69b2626be5344a223a",
     "reason": "Enrollment permanently marks this connection proof-bound; ordinary bearer resolution must reject it."
   },
   {
@@ -203,7 +210,7 @@
     "engine": "postgres",
     "name": "ClaimFederatedAuthority",
     "annotation": "authn-resolution",
-    "hash": "2064b452137547f751bc28a8d91a2e1f324069d30d44c53d962a1a65e6d911ad",
+    "hash": "27888e0f76bd438bb0a98a174216800197c368b79d8a18bd05dd9607fb391996",
     "reason": "A federated claim (#610) spends an invitation or reset authority at an OIDC or OAuth2 callback, before any principal exists in the request; the service binds the authority to its transaction, account, epoch and kind before mutation."
   },
   {
@@ -214,10 +221,10 @@
   },
   {
     "engine": "postgres",
-    "name": "ClaimRemotePairingAttempt",
+    "name": "ClaimRemotePairingCode",
     "annotation": "authn-resolution",
-    "hash": "791b9c8419061eb08cd51c34d7885c555ab3c76764da904987942233616341d9",
-    "reason": "Each valid capability admits at most eight expensive PAKE attempts across all nodes."
+    "hash": "48ef9cf6a079e1f4851a5995b83f056a46fca7aea631c85ea700872bcd7b35a0",
+    "reason": "A pairing code opens at most one invitation, ever; the verifier of a 256-bit random value is not reversible."
   },
   {
     "engine": "postgres",
@@ -247,10 +254,31 @@
   },
   {
     "engine": "postgres",
+    "name": "ClearAuthorityEstablishmentStamps",
+    "annotation": "authn-resolution",
+    "hash": "76c1f2389ec275f76e6d08d1f8c324a533dbc73715875d4f077489cbeecc44e7",
+    "reason": "Containment clears the establishment stamps of the contained principal's own account in the same transaction as the containment, so release evidence never outlives the episode that earned it; it touches no secret and no other account."
+  },
+  {
+    "engine": "postgres",
+    "name": "ClearDeadRemotePairedKeys",
+    "annotation": "authn-resolution",
+    "hash": "8dcb4bd744d048fb921f63386888aa9383dccadeee6e6e63f9359f5a7b833efb",
+    "reason": "A connection that expired or predates the credential epoch never authenticates again, so its sealed pairing key is destroyed."
+  },
+  {
+    "engine": "postgres",
     "name": "ClearPersonalSuspensionForOwner",
     "annotation": "authn-resolution",
     "hash": "c1d7f6cd5b19defe34822926e49f38d64a2329316f816e59e40344be56a806fe",
     "reason": "Release clears the retention suspension of the released principal's own personal values in the same transaction, so a clock started before containment cannot expire a value after release; it touches no ciphertext, leaves a privacy-restricted owner's clock running and clears nothing while the principal is contained."
+  },
+  {
+    "engine": "postgres",
+    "name": "ClearRemotePairedKey",
+    "annotation": "authn-resolution",
+    "hash": "e03bbf69fbaf5888ec16ad0c86e9adce0db3d0c78d7f4d41fe9500006a8118ef",
+    "reason": "Revocation destroys the sealed pairing key in the same transaction; a revoked connection never authenticates again."
   },
   {
     "engine": "postgres",
@@ -294,7 +322,7 @@
     "engine": "postgres",
     "name": "ConsumeCredentialAuthority",
     "annotation": "authn-resolution",
-    "hash": "b330ed55a007f19c32911b43853007489c586625c0a27daf9c38d6ad63e48b80"
+    "hash": "3f1f2a8408b9890dc75a1e197400a8b4ba9fdb3b7ac80b5e33781bbbe47f35b3"
   },
   {
     "engine": "postgres",
@@ -334,13 +362,6 @@
     "annotation": "authn-resolution",
     "hash": "fa06314989b112a991ef6fb1d21667a7d6c354fa07bdde2e1afc941c097e74a5",
     "reason": "A verified signup bearer is CAS-consumed by its row id and verifier inside the account-creation transaction."
-  },
-  {
-    "engine": "postgres",
-    "name": "ConsumeRemotePairingExchange",
-    "annotation": "authn-resolution",
-    "hash": "fcb239e1b5c70d96cc8d828dad3fb63e22c43d7995bde26adf570dd76ca263a6",
-    "reason": "Exchanges can be consumed once even when two nodes receive the same finish concurrently."
   },
   {
     "engine": "postgres",
@@ -571,6 +592,13 @@
   },
   {
     "engine": "postgres",
+    "name": "CoordinationTransportPolicy",
+    "annotation": "instance-scoped",
+    "hash": "8c4603acca1eb298be5f746597cc4a49f06a8100b0a0bf8c459cbf4fe223c67c",
+    "reason": "Instance-owned TLS install default (#1127). Boot read before any principal exists; singleton instance_identity row, no tenant data access."
+  },
+  {
+    "engine": "postgres",
     "name": "CoordinationUpsertNode",
     "annotation": "instance-scoped",
     "hash": "b6bc557dc401fe4db3b1b56726086f84500654f39e337e61c2f7db946ddca40f",
@@ -593,6 +621,13 @@
     "name": "CountActiveApprovalRequests",
     "annotation": "instance-scoped",
     "hash": "b0fac7a5a51fafd5bb5fff5b193fa270e42171b909f560aab674031f3b00ff5a"
+  },
+  {
+    "engine": "postgres",
+    "name": "CountAuthorityEstablishmentsIn",
+    "annotation": "authn-resolution",
+    "hash": "39e5f4442c95b5238f7c5f15274d4e58e12b45b459e60b249c910e9244e21277",
+    "reason": "Release counts the establishments of one principal's account stamped with one incident; it returns a count and no identifier or secret."
   },
   {
     "engine": "postgres",
@@ -640,6 +675,13 @@
   },
   {
     "engine": "postgres",
+    "name": "CountInstanceAdminsWithTOTP",
+    "annotation": "authn-resolution",
+    "hash": "d239c32f134daada40772a1b9e4328891786176bed613ceb56222400c8f064c5",
+    "reason": "enforcement may only be switched on while an instance admin can step up"
+  },
+  {
+    "engine": "postgres",
     "name": "CountLiveMachineCredentials",
     "annotation": "authn-resolution",
     "hash": "26b1f388f751e68601c053d52e386f6ad45b35e4f6d63089a7b9d19918c8cb11"
@@ -656,13 +698,6 @@
     "annotation": "authn-resolution",
     "hash": "a0449a38adcbb325b3ac7daade83b25b5e27580aed21819b72f1d5460ecdc596",
     "reason": "The send charges the per-organisation pending cap after authorizing manage-members at that org."
-  },
-  {
-    "engine": "postgres",
-    "name": "CountLiveRemotePairingExchanges",
-    "annotation": "authn-resolution",
-    "hash": "23f6b6b0afefb41caa48a640f309546cc05c82f3de4bb804301aa7b87f4874fb",
-    "reason": "Bound outstanding PAKE sessions per invitation before expensive server state creation."
   },
   {
     "engine": "postgres",
@@ -685,15 +720,43 @@
   },
   {
     "engine": "postgres",
+    "name": "CountPasswordCredentialsForPrincipal",
+    "annotation": "authn-resolution",
+    "hash": "a2bd7d5bb33242e64f1c51776a8b0ac1f3339fc23f8acd9889ce5ae9aa1564dc",
+    "reason": "Release reads whether a principal's account holds a local password, to decide between the credential-establishment and the identity-attestation condition; it returns a count and nothing else."
+  },
+  {
+    "engine": "postgres",
+    "name": "CountPrincipalsContainedBy",
+    "annotation": "authn-resolution",
+    "hash": "87d93900f668d62efb48fc275c78e10cd3b42df78f872d3c568c04f1a000cb69",
+    "reason": "Close asks whether an incident still holds a contained principal, because closing would strand it with no ledger left to release it; it returns a count and nothing else."
+  },
+  {
+    "engine": "postgres",
     "name": "CountRecentSelfConfigJobs",
     "annotation": "instance-scoped",
     "hash": "3509874cb10071447071f9a86f8036b6198ed23e092cb3f7545448408efaf683"
   },
   {
     "engine": "postgres",
+    "name": "CountRefusedIncidentItems",
+    "annotation": "authn-resolution",
+    "hash": "db38cebe57dad6df4a853e28d636c96c6b99ab1978d5d4b5e405eea3bcacb65c",
+    "reason": "The opened, read and closed views count the open items an owner refused (pending with the owner_failed reason) after the operation authorized credential-reset at the incident scope."
+  },
+  {
+    "engine": "postgres",
     "name": "CountRegistrationPolicyOrgs",
     "annotation": "authn-resolution",
     "hash": "018a36bad45e957cd9930702110b890a8a4f58b1aa03ddab29ea7ee7cf14665e"
+  },
+  {
+    "engine": "postgres",
+    "name": "CountRemotePairingCodeClaims",
+    "annotation": "authn-resolution",
+    "hash": "60997f04bbb1f9f2288d71b3e36decfa0152e387ca0668abaf9973f444f8d97c",
+    "reason": "An authorized requester refuses a code that already paired before spending a peer's invitation on it."
   },
   {
     "engine": "postgres",
@@ -747,6 +810,13 @@
   },
   {
     "engine": "postgres",
+    "name": "CountSessions",
+    "annotation": "authn-resolution",
+    "hash": "01c7d0dfd4aac1cb0f317cd19ac897c3b0927d1b28cd801f01bdfb150d4b3f0a",
+    "reason": "Local-host instance-wide session revocation records how many sessions it ended; the count carries no identifier or verifier."
+  },
+  {
+    "engine": "postgres",
     "name": "CreateInstanceConnection",
     "annotation": "authn-resolution",
     "hash": "1a70e3a5c50e697cb5afe3ae663b4b1ec3f66c6e6abbe7e2cf29af6ac6bb6f55"
@@ -778,13 +848,6 @@
   },
   {
     "engine": "postgres",
-    "name": "CreateRemotePairingExchange",
-    "annotation": "authn-resolution",
-    "hash": "b027cde468768aab2b3dceca6103b89090f4b1614f203c63720c98eeb11b32fc",
-    "reason": "Persist sealed PAKE exchange state so continuation works across server nodes."
-  },
-  {
-    "engine": "postgres",
     "name": "CreateRemotePairingInvite",
     "annotation": "authn-resolution",
     "hash": "3ea6a262994e3c344b12ba18b75467cf6b922d0be53de7567369fb5d4b1718dc",
@@ -794,7 +857,7 @@
     "engine": "postgres",
     "name": "CreateSelfConfigBinding",
     "annotation": "instance-scoped",
-    "hash": "6ccb4d6febf6ae248c7435ada48fa40017af5c7c374da550a38d5592629de1f1"
+    "hash": "13446c2395e88fe2190872df9fb77842d8dc0a0b0e9a9b82095514e24e973ac4"
   },
   {
     "engine": "postgres",
@@ -952,6 +1015,13 @@
     "name": "DeleteReauthWindowsForEnvironment",
     "annotation": "authn-resolution",
     "hash": "b9467726d5d8eaed94a629f6c4eb9cf55e7124e385876c361ec38981cf4c8edc"
+  },
+  {
+    "engine": "postgres",
+    "name": "DeleteRecoveryCodesForAccount",
+    "annotation": "authn-resolution",
+    "hash": "00157445cdd02e54f96d6bc8e81e539d61f47b4beaff3c9d31945242e7a86b68",
+    "reason": "The local-host factor reset removes the one recovery batch of the account it has locked."
   },
   {
     "engine": "postgres",
@@ -1151,6 +1221,13 @@
   },
   {
     "engine": "postgres",
+    "name": "DynamicLeaseExistsInInstance",
+    "annotation": "instance-scoped",
+    "hash": "5c848efa5258a8af4b7468e32a938f0d008ade70c2cd7f0cd67c478f06824689",
+    "reason": "Incident lease confirmation reads only whether one lease id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+  },
+  {
+    "engine": "postgres",
     "name": "DynamicListNonTerminalLeasesInInstance",
     "annotation": "instance-scoped",
     "hash": "c2068f55c9f96b3a783d8964bd2574783554b8e5739c0c9ce7e946b0d18f7bf8",
@@ -1307,6 +1384,13 @@
   },
   {
     "engine": "postgres",
+    "name": "GetDeveloperCredentialInScope",
+    "annotation": "authn-resolution",
+    "hash": "4c58dd0f67f561bd218687c854e2e49332f22c66f338aaf50aca3dd1ae9d4321",
+    "reason": "Incident revoke reads one delegation by id at its org, project and env placement after the operation authorized credential-reset at that org, or at the instance for an instance-scope account incident, and manage-identities at the project for a delegation placed in one; no bearer can be recovered."
+  },
+  {
+    "engine": "postgres",
     "name": "GetDeveloperCredentialPolicy",
     "annotation": "authn-resolution",
     "hash": "6c9480b90e1fb715fd7f1ef3505061ff71d5304efa16abf195531c7f685666eb",
@@ -1364,6 +1448,13 @@
   },
   {
     "engine": "postgres",
+    "name": "GetInstanceStepUp",
+    "annotation": "authn-resolution",
+    "hash": "e51a3a7c81a832a485afe41efa61716f57b8137ef6f19d1a4621e84223df497d",
+    "reason": "instance posture is read while resolving the session that may use instance authority"
+  },
+  {
+    "engine": "postgres",
     "name": "GetLastPruneSuccess",
     "annotation": "instance-scoped",
     "hash": "c7b306eee3ac685784898bc2e65b0689770d9298de994b4ba77fdeb09ee609d0"
@@ -1376,9 +1467,23 @@
   },
   {
     "engine": "postgres",
+    "name": "GetLiveDeveloperCredentialInOrg",
+    "annotation": "authn-resolution",
+    "hash": "ad638693b4fc92f4e68a2032da7368abae0d0d63a91dbbdf29cc9a08a6b49ec5",
+    "reason": "Incident revoke confirmation reads one delegation of one org by id after the operation authorized credential-reset at that org, or at the instance for an instance-scope account incident, and manage-identities at the project for a delegation placed in one; no bearer can be recovered."
+  },
+  {
+    "engine": "postgres",
     "name": "GetLoginChallengeByID",
     "annotation": "authn-resolution",
     "hash": "a39a38c26fb30cf0f6e3b3c28ad523bbd4f850cbee7ff57760a241ec2b071fe0"
+  },
+  {
+    "engine": "postgres",
+    "name": "GetMachineCredentialInProject",
+    "annotation": "authn-resolution",
+    "hash": "4099a309b6f8f0befb9232930f842be0326e0e4f3ed3da45a7391f9217ee146a",
+    "reason": "Incident revoke confirmation reads one credential of one project by id behind the org credential-reset operation of the incident; no bearer can be recovered."
   },
   {
     "engine": "postgres",
@@ -1424,7 +1529,7 @@
     "engine": "postgres",
     "name": "GetOpsDiagnostics",
     "annotation": "instance-scoped",
-    "hash": "a802e9ed5095b702172266766e4e06b874a5533c361ae6482cbd8fadcb9f44c3"
+    "hash": "e309719bf940b4b871dfa54070eb7a114a9b3cb8ff784cfbab581b23ac7464c2"
   },
   {
     "engine": "postgres",
@@ -1445,6 +1550,13 @@
     "name": "GetOrgRegistrationPolicy",
     "annotation": "authn-resolution",
     "hash": "19358ef3101a8dddd403b8bf1c1b21421cc8b79f016db1e1b5c7f325ed017767"
+  },
+  {
+    "engine": "postgres",
+    "name": "GetOtherOpenIncidentHoldingPrincipal",
+    "annotation": "authn-resolution",
+    "hash": "ce74165022e64fb213657254953dc67ed0cec85ba81ce0b47b09dc86b84c2530",
+    "reason": "Release names another open incident whose ledger recorded the principal's containment as done, because that incident's operator also holds a claim on the contained state; it returns one incident id and nothing else."
   },
   {
     "engine": "postgres",
@@ -1469,6 +1581,13 @@
     "name": "GetPrincipalClass",
     "annotation": "authn-resolution",
     "hash": "1d764102ff96096306e322195be1cddb81143f7a5db40f3a9ec21059df0216c2"
+  },
+  {
+    "engine": "postgres",
+    "name": "GetPrincipalContainedIncident",
+    "annotation": "authn-resolution",
+    "hash": "c3b1489fa8757131b7142df900379bd2a0aab31489f878b55ffe07d9e8931443",
+    "reason": "Release names the incident that contained a principal, to find the attested ledger item for its linked identities; it returns one incident id and nothing else."
   },
   {
     "engine": "postgres",
@@ -1549,7 +1668,7 @@
     "engine": "postgres",
     "name": "GetRule",
     "annotation": "authn-resolution",
-    "hash": "3df024c6855eb9acc58f78a3c88897c95158dbbd767456c29b0e0d1fde7e5d4a"
+    "hash": "6675e596338821f5ce71e34349438d35d4001bea90995184366e454e126759ab"
   },
   {
     "engine": "postgres",
@@ -1580,6 +1699,13 @@
     "name": "GetSCIMCredentialByVerifier",
     "annotation": "authn-resolution",
     "hash": "8a4ec2b5caca72e1fa21ec5bb175a945bf3df9651ec85b1cb064be2130ddebb0"
+  },
+  {
+    "engine": "postgres",
+    "name": "GetSCIMCredentialInOrg",
+    "annotation": "authn-resolution",
+    "hash": "93b1c2d9ac0b531df8a5d364a9756f6102fa0066b57143fc5ac9c399d079da94",
+    "reason": "Incident revoke confirmation reads one SCIM credential of one org by id behind the SCIM credential-revoke operation at that org; the org_id predicate comes from the proof, and no verifier or bearer is selected."
   },
   {
     "engine": "postgres",
@@ -1639,13 +1765,13 @@
     "engine": "postgres",
     "name": "GetSessionByID",
     "annotation": "authn-resolution",
-    "hash": "4872e6ddf96138d802c36bf51c18435f715b1dbdbbc408ab41bd9800fd9fcab6"
+    "hash": "2990281500c4fcfae93efd0795a0c070f0e3e3e6109629294ce17018835b12cd"
   },
   {
     "engine": "postgres",
     "name": "GetSessionByVerifier",
     "annotation": "authn-resolution",
-    "hash": "13fb6148549fdc2965db4fac2d5611621f726922acb01b382adbbe9db1d7a516"
+    "hash": "d72687796bf1d0adc9c55e65be56acd441a8e2ff6e90d306ef67adb28a39b253"
   },
   {
     "engine": "postgres",
@@ -1711,6 +1837,13 @@
   },
   {
     "engine": "postgres",
+    "name": "HandOverContainedPrincipals",
+    "annotation": "authn-resolution",
+    "hash": "1567e0a6de362d1ac72493a306e4ef8375808a64f664424ab2f414160f2dc52d",
+    "reason": "Close hands each principal the closing incident holds to another open incident that recorded it contained; it changes only the incident reference and never the containment state."
+  },
+  {
+    "engine": "postgres",
     "name": "HoldRestoredPKIIssuers",
     "annotation": "authn-resolution",
     "hash": "fd13729c16a828f1f75a5490917c88c0abdcd00d60326ba1732b0a8563eeef1f"
@@ -1720,6 +1853,13 @@
     "name": "HoldRestoredRotations",
     "annotation": "authn-resolution",
     "hash": "5de08a9ed962448d61e3bc085b5a90df1385c549378ceec1e6d1f60137c031f2"
+  },
+  {
+    "engine": "postgres",
+    "name": "IncidentMemberAccountExists",
+    "annotation": "authn-resolution",
+    "hash": "14b8f667694568bd4ece46fd79e16d6d31aa32c90c40183492f2de5892d98758",
+    "reason": "Incident member selection drops only the containment condition: the org incident's owners check a member they may already have contained, inside the incident's own authorized transaction, and only counts are returned."
   },
   {
     "engine": "postgres",
@@ -1892,7 +2032,7 @@
     "engine": "postgres",
     "name": "InsertRuleItem",
     "annotation": "authn-resolution",
-    "hash": "bba5fdb1d4320bde6c80d6e7d4986ff6da282266ae94736a6499e4bc3440eeb3"
+    "hash": "e47ec967c384752a932e2df1d38fa5cdaa882273c669cb5460889f3f6ad918cb"
   },
   {
     "engine": "postgres",
@@ -1946,7 +2086,7 @@
     "engine": "postgres",
     "name": "InsertSession",
     "annotation": "authn-resolution",
-    "hash": "cf377e8630114dcce04fcf9e97e3cf7ea4a439e9dd5ff7744ea5b2ccfaacbebf"
+    "hash": "87aa1b05badcb31540e0d3fb0d5321ba0cd3744292a675b9d4d0b54aa120396e"
   },
   {
     "engine": "postgres",
@@ -1977,6 +2117,13 @@
     "name": "InsertWorkspaceOrigin",
     "annotation": "authn-resolution",
     "hash": "c04f8bff9bd76160c6fdc5fb9edecf0e99747d75c73e08c3b31ea872ab3a3474"
+  },
+  {
+    "engine": "postgres",
+    "name": "InstallProfile",
+    "annotation": "instance-scoped",
+    "hash": "45506244a237e372156f5b3ef1bf11c5a83111104e2a2fa97c1680fe93f1798c",
+    "reason": "Boot reads the singleton install state before it serves any request; the row names no tenant and carries only a new-install flag and its stamp."
   },
   {
     "engine": "postgres",
@@ -2032,7 +2179,7 @@
     "engine": "postgres",
     "name": "ListAllProjectsRuleItemCountsInOrg",
     "annotation": "authn-resolution",
-    "hash": "3a94ffd9eb13d8332ee33091ea504db794697cb90335c4b32f2f6ae271d885ee",
+    "hash": "5a07542062606109192fb50505a79eb1c1b7cdd872bdc2acfd0d2722056869fb",
     "reason": "Project deletion and creation read the org's all-projects rules only after OpProjectDelete or OpProjectCreate authorized the caller in that org; ids and counts only, scoped to the org."
   },
   {
@@ -2047,6 +2194,13 @@
     "annotation": "authn-resolution",
     "hash": "1b66c19a1916d1522bcb2179a5107c7d399a5631d225fd6cd6ee9c8554f4bb70",
     "reason": "Transaction-local lifecycle administration filters this metadata after self or project authorization; no bearer can be recovered."
+  },
+  {
+    "engine": "postgres",
+    "name": "ListDeveloperCredentialsByAuthority",
+    "annotation": "authn-resolution",
+    "hash": "610a78d7e09d0b2905390a01786b6e6d94f84b26e6cc5ed8ae504ea9f16c4b76",
+    "reason": "Terminal security invalidation reads one authority's delegation metadata atomically with its authorizing mutation; no bearer can be recovered."
   },
   {
     "engine": "postgres",
@@ -2129,6 +2283,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ListHumanPrincipals",
+    "annotation": "authn-resolution",
+    "hash": "12b7092c3c1633bbfe7c5e260b02b23f64ce8599e47eb8e08f12f79c528ced95",
+    "reason": "Local-host instance-wide session revocation names no target, so it must enumerate every human principal; no network route reaches it."
+  },
+  {
+    "engine": "postgres",
     "name": "ListIncidentItems",
     "annotation": "authn-resolution",
     "hash": "59cb1582e25c856191082f4fa1198a2745c5f7d6edcffc6ca0a3b62b6d9a9a18",
@@ -2139,6 +2300,13 @@
     "name": "ListIndefiniteCredentials",
     "annotation": "authn-resolution",
     "hash": "0e965340fc4e261c20ca40cc54750b1d5216df7226054ce6325e26cff54ea297"
+  },
+  {
+    "engine": "postgres",
+    "name": "ListInstanceAdminPasskeys",
+    "annotation": "authn-resolution",
+    "hash": "146dd15a3318cf028f98e0933eee7f0f21bca264ff42d5292d8f96cb4c3f2936",
+    "reason": "enforcement may only be switched on while an instance admin can step up"
   },
   {
     "engine": "postgres",
@@ -2157,7 +2325,7 @@
     "name": "ListLiveDeveloperCredentialsInOrg",
     "annotation": "authn-resolution",
     "hash": "2c6dbc4dc4ff3d6e132ebc53d74956877e9b127045d201f9f24c162e4fbb96c1",
-    "reason": "Incident enumeration reads delegation metadata of one org after the operation authorized credential-reset at that org; no bearer can be recovered and the page is bounded."
+    "reason": "Incident enumeration reads delegation metadata of one org after the operation authorized credential-reset at that org, or at the instance for an instance-scope account incident; no bearer can be recovered and the page is bounded."
   },
   {
     "engine": "postgres",
@@ -2188,7 +2356,7 @@
     "engine": "postgres",
     "name": "ListMachineRulesForPrincipal",
     "annotation": "authn-resolution",
-    "hash": "e09d6a686099b6a7a1be865914a59f2cd4d03d962ee0f071be5e8ea77809518a",
+    "hash": "c78cee66e6aa94dec493c1afd6eea4ae12fec0aaba2f7a18520a7d77c2e992d5",
     "reason": "Machine access rules resolve the principal's own rule rows during authentication, before an authorization proof exists; the machine kind, privacy state, containment state and restore-epoch gates stay and the caller applies the machine class's live rule check to every row."
   },
   {
@@ -2263,9 +2431,9 @@
   },
   {
     "engine": "postgres",
-    "name": "ListPairingExchangesForReencrypt",
+    "name": "ListPairedConnectionsForReencrypt",
     "annotation": "authn-resolution",
-    "hash": "7b44a3c1f2f2d8db47df476c5f8a899513309b86a72b55e3bf627f0e84b05ff5",
+    "hash": "808ff0063529ea1c6e02f298e4a504a85dadba39b185bb8e4e0d66a869f3b405",
     "reason": "Instance reencrypt authorization precedes this bounded ciphertext scan; the proof-gated repository verifies the exact transaction and operation."
   },
   {
@@ -2343,7 +2511,7 @@
     "name": "ListRemotePairingInvites",
     "annotation": "authn-resolution",
     "hash": "874125882105fab9c9aed392536543949642f5e2a6540ea3b83054da1bfd2048",
-    "reason": "Authorized instance custody listing returns metadata through its caller, never capability or PAKE records."
+    "reason": "Authorized instance custody listing returns metadata through its caller, never capability or code records."
   },
   {
     "engine": "postgres",
@@ -2365,9 +2533,17 @@
   },
   {
     "engine": "postgres",
-    "name": "ListRuleIDsForEnvironment",
+    "name": "ListRuleEnvRefsInOrg",
     "annotation": "authn-resolution",
-    "hash": "df16f8ef32e7d0fa517641601bbf718d0ac30f82e8736ff563a76f4102ff8f5f"
+    "hash": "8131753e024283485f970ef327ca6e3994503774b985be3bce0af810da9e4c64",
+    "reason": "Every read of a principal's rules not confined to one project binds its environment-name rule items to the environments of each rule's org: authorize() before it decides whether to mint a proof, so it runs even when authorization is then refused; the other authz checks reading one principal's rules, the caller's or another's, before or after the caller is authorized (rule delegation and listing, approval, developer, key-definition and personal-eligibility checks, the recorded-authority check of credential rotation, and the machine widening gates); and the organisation visibility of the org rail and its avatar read (OrgsForPrincipal, OrgVisibleTo), which reads the principal's own rules and authorizes nothing. A rule create over several or all projects binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved, and the org's rule listing binds the listed rules' items after the caller was authorized, only when a rule it shows names an environment; ids and names only, scoped to the org."
+  },
+  {
+    "engine": "postgres",
+    "name": "ListRuleEnvRefsInProject",
+    "annotation": "authn-resolution",
+    "hash": "8e00c4d7e08da0b73665f45bc98be465ec286df51ddba5133922cac4af0e95f0",
+    "reason": "authorize() binds the caller's own environment-name rule items, and a rule target's selector, to the chain project's environments before it decides whether to mint a proof, so it runs even when authorization is then refused and returns nothing beyond that decision; a rule create over one project binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved; the project's rule listing (only when a rule it shows names an environment), who-can and the widening censuses bind rule items to one project's environments after the caller was authorized in that project. Ids and names only, scoped to the org and project."
   },
   {
     "engine": "postgres",
@@ -2391,13 +2567,13 @@
     "engine": "postgres",
     "name": "ListRuleLinesInOrg",
     "annotation": "authn-resolution",
-    "hash": "f5cbc3b650aa42e08171d11fcd290f2d234520658dba9787416053832d99c20b"
+    "hash": "eb273f082af57e148b114a5e592cb5ff04a3515afe0d00fabe0be60a1c0ecf34"
   },
   {
     "engine": "postgres",
     "name": "ListRuleLinesInProject",
     "annotation": "authn-resolution",
-    "hash": "9df4df724418011ff0e2e0337d51c9b1a37a2bbfc72c500e4a1a9c9ce0273241"
+    "hash": "eb111b70cee47c8235a5763d709409befa989fedde14bffd95001ffa7362237a"
   },
   {
     "engine": "postgres",
@@ -2410,13 +2586,13 @@
     "engine": "postgres",
     "name": "ListRulesForPrincipal",
     "annotation": "authn-resolution",
-    "hash": "963d5126982c28cff147f55815313e55eaa105d6db6a4d5ba53f3dbd4cf78eed"
+    "hash": "c7eb077c4210c40f177a165c53a374c2820c287e252432a589e014c91f19eb2b"
   },
   {
     "engine": "postgres",
     "name": "ListRulesForProject",
     "annotation": "authn-resolution",
-    "hash": "684db0451ae2f1a7a8f28288c0796348add8d563b848bd258e45f87d78bc20d9"
+    "hash": "d53d75630c3ae949764e8d81e696405d58197e94aa7fc05e7f25f5852cafb5b0"
   },
   {
     "engine": "postgres",
@@ -2496,6 +2672,13 @@
     "name": "ListTotpCredsForReencrypt",
     "annotation": "authn-resolution",
     "hash": "f9a97e912d46b2ef0e6c11dd47c87870e0e8c6e281ff5d597ae4a33b38381951"
+  },
+  {
+    "engine": "postgres",
+    "name": "ListUnreconciledContainedPrincipals",
+    "annotation": "authn-resolution",
+    "hash": "22cb9985dada428f943e1d59fccf9874c14767366b413c62d73163845f35da07",
+    "reason": "Restore status and reconciliation name the pending principals that containment holds for the local-host restore operator; returns principal ids only."
   },
   {
     "engine": "postgres",
@@ -2592,6 +2775,13 @@
   },
   {
     "engine": "postgres",
+    "name": "MachineCredentialExistsInInstance",
+    "annotation": "authn-resolution",
+    "hash": "d3cd2b7447a3917f5a7320c7a89a89854d4ddb87ad32381a184e0dc339e873f7",
+    "reason": "Incident revoke confirmation reads only whether one credential id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+  },
+  {
+    "engine": "postgres",
     "name": "MarkAccessRequestExpired",
     "annotation": "instance-scoped",
     "hash": "b3c9fdc72fa8ea504f02c3e19c24dc7c2ef1bb31115f96699b3afa0db6a8042c"
@@ -2631,6 +2821,13 @@
     "name": "NextSelfConfigRolloutSequence",
     "annotation": "instance-scoped",
     "hash": "142b9b25c38d010c00fd479d5d7e745140a8bb81c872e40eb2f1c7c7e50c1065"
+  },
+  {
+    "engine": "postgres",
+    "name": "OrgEmailInvitationExistsInInstance",
+    "annotation": "authn-resolution",
+    "hash": "0746cece69b2a07118160eb9455145c835b8d3f6156183a1de53ea582e48388a",
+    "reason": "Incident revoke confirmation reads only whether one invitation id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "postgres",
@@ -3067,13 +3264,6 @@
   },
   {
     "engine": "postgres",
-    "name": "PruneRemotePairingExchanges",
-    "annotation": "authn-resolution",
-    "hash": "5bdd6037c85c73fdceba737adff805202f7d1134245f43404d707a8dd4e1995e",
-    "reason": "Remove expired exchange secrets in bounded control-plane lifecycle work."
-  },
-  {
-    "engine": "postgres",
     "name": "PruneRemotePairingInvites",
     "annotation": "authn-resolution",
     "hash": "6a5e5fec22d9ba06ec826dccdf2b0fc5a998433162e7b98a4534a28b8c0c9695",
@@ -3194,6 +3384,13 @@
   },
   {
     "engine": "postgres",
+    "name": "RecoveryListMachineRulesBeforeEnvNames",
+    "annotation": "authn-resolution",
+    "hash": "e09d6a686099b6a7a1be865914a59f2cd4d03d962ee0f071be5e8ea77809518a",
+    "reason": "Historical recovery of source schema 99 reads a machine principal's member access rules with environment items by id, which that schema stores; the machine kind, privacy, containment and restore-epoch gates stay, an environment item drops its rule and the caller applies the machine class's live rule check to every row."
+  },
+  {
+    "engine": "postgres",
     "name": "RecoveryListRulesBeforeAllProjects",
     "annotation": "authn-resolution",
     "hash": "c2b25e8831a96e960b236a6b08992d17b23a33fad572cc29f998835544e5e74f",
@@ -3208,10 +3405,24 @@
   },
   {
     "engine": "postgres",
+    "name": "RecoveryListRulesBeforeEnvNames",
+    "annotation": "authn-resolution",
+    "hash": "963d5126982c28cff147f55815313e55eaa105d6db6a4d5ba53f3dbd4cf78eed",
+    "reason": "Historical recovery of source schema 99 reads the principal's member access rules with environment items by id, which that schema stores; the human kind, privacy, containment and restore-epoch gates stay and an environment item drops its rule."
+  },
+  {
+    "engine": "postgres",
     "name": "RecoveryListRulesForProjectBeforeAllProjects",
     "annotation": "authn-resolution",
     "hash": "32d60dc10824f5a35c10accb6ae38c28217470ec0599715e6cca5e4f14a8d93a",
-    "reason": "Historical recovery of source schema 89 through 98 reads the folder-move census without rules.project_mode, which that schema does not have; like ListRulesForProject it is deliberately ungated beyond human kind so the census stays a superset."
+    "reason": "Historical recovery of source schema 89 through 98 reads the folder-move census without rules.project_mode, which that schema does not have; it reads human rules only, as that schema's folder-move census did, and omits the privacy, containment and restore-epoch gates so the census stays a superset. The superset is of the rows selected only: RulesForProject reads an environment item bound by id as an unknown axis and drops the whole rule holding it."
+  },
+  {
+    "engine": "postgres",
+    "name": "RecoveryListRulesForProjectBeforeEnvNames",
+    "annotation": "authn-resolution",
+    "hash": "684db0451ae2f1a7a8f28288c0796348add8d563b848bd258e45f87d78bc20d9",
+    "reason": "Historical recovery of source schema 99 reads the folder-move census with environment items by id, which that schema stores; it reads human rules only, as that schema's folder-move census did, and omits the privacy, containment and restore-epoch gates so the census stays a superset. Unlike today's ListRulesForProject it returns no machine rule, and that schema has no disabled rule to leave out. The superset is of the rows selected only: RulesForProject reads an environment item bound by id as an unknown axis and drops the whole rule holding it."
   },
   {
     "engine": "postgres",
@@ -3240,9 +3451,9 @@
   },
   {
     "engine": "postgres",
-    "name": "ReencryptPairingExchanges",
+    "name": "ReencryptPairedConnections",
     "annotation": "authn-resolution",
-    "hash": "99f56384c951eceba6e6e75c506b55158056746fc5e8f22eeaa0c9784dd0f71a",
+    "hash": "2307a488826a46668de574a4a30c2c1e7c541660b9f93ca753da01db157a4578",
     "reason": "Instance reencrypt authorization precedes ciphertext replacement guarded by the old blob; no pairing consent or credential authority is widened."
   },
   {
@@ -3299,7 +3510,7 @@
     "engine": "postgres",
     "name": "ReleasePrincipalContainment",
     "annotation": "authn-resolution",
-    "hash": "f4035fd87a6396926323d2a328187292a5a2fcabf2c69bd3d8551b7984057f6c",
+    "hash": "32f12c354a12ae180e879c55fefea769837781c736ff0bc2992d83cb23615161",
     "reason": "Release returns the principal to none and clears the incident reference; it advances the generation so nothing minted before containment revives, and it restores no authority."
   },
   {
@@ -3311,30 +3522,16 @@
   },
   {
     "engine": "postgres",
-    "name": "RemotePairingExchangeByID",
-    "annotation": "authn-resolution",
-    "hash": "ec1966b5ae8a64b3bf1e00b64a31b2e34c0f8017599bb348ee23534de62cb57e",
-    "reason": "Resolve bounded exchange state before atomic invitation consumption."
-  },
-  {
-    "engine": "postgres",
     "name": "RemotePairingInviteByCapability",
     "annotation": "authn-resolution",
     "hash": "c9dc14d7b8078ce65e77a394d5060391eea81bbf2f130cf3e7de9fadf4da076a",
-    "reason": "Resolve the unguessable invitation capability before invoking PAKE."
-  },
-  {
-    "engine": "postgres",
-    "name": "RemotePairingInviteByID",
-    "annotation": "authn-resolution",
-    "hash": "f3fe60c681859909c437cd5818960c21744d45c95a1f422d02ff2cc31c244fb5",
-    "reason": "Exchange continuation resolves its recorded invitation inside the consuming transaction."
+    "reason": "Resolve the unguessable invitation capability before touching sealed state."
   },
   {
     "engine": "postgres",
     "name": "RemotePairingMaxCredentialEpoch",
     "annotation": "authn-resolution",
-    "hash": "c0a5b387bb7a3f4f24245ac7cbe517f2cf7e00942dd0c06268ccb6c05bccbb6a",
+    "hash": "0f5c4f3466dcfc2e63357471200bca35a6ca825e0d8f698224bd6560d9731e36",
     "reason": "A restored archive cannot choose an epoch that reactivates a future-stamped pairing artifact."
   },
   {
@@ -3342,6 +3539,13 @@
     "name": "RenameRemote",
     "annotation": "instance-scoped",
     "hash": "3672f302fa6caeed1d9b274af5b5498a54818f332dec6cf14e294d4c62b13d28"
+  },
+  {
+    "engine": "postgres",
+    "name": "ReopenHandedOverIncidentItems",
+    "annotation": "authn-resolution",
+    "hash": "7797a428376aa343379bb93349994a8d0c9c14daf696263409dc802680806478",
+    "reason": "Close reopens the receiving incident's account.contain item and its attested identity items for one handed-over principal, so no evidence recorded before the handover counts toward a release; the closing caller was authorized at the closing incident and only the receiving incident's rows for that principal change."
   },
   {
     "engine": "postgres",
@@ -3457,6 +3661,27 @@
     "name": "RotateSessionFactors",
     "annotation": "authn-resolution",
     "hash": "fd146bb87047fd21ef8aa065b02e48c5b1f19b4e0ffd5394a026b1528279dadf"
+  },
+  {
+    "engine": "postgres",
+    "name": "RotationExistsInInstance",
+    "annotation": "instance-scoped",
+    "hash": "11055ff9c3d1fc9d2866288b0e17494257a0d3013cc5cefb0293beca81c85f36",
+    "reason": "Incident rotation confirmation reads only whether one rotation id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+  },
+  {
+    "engine": "postgres",
+    "name": "RotationListByAuthorityInInstance",
+    "annotation": "instance-scoped",
+    "hash": "39a92b232e5f3c51a76442f90099dc1f94272af0615580a811a303678d40cc79",
+    "reason": "Instance-level incident enumeration lists the live rotation identifiers of one authority principal across orgs only behind the instance credential-reset operation, whose proof carries an empty chain; the page is bounded and no rotation secret, key or provider detail is selected."
+  },
+  {
+    "engine": "postgres",
+    "name": "RotationListByAuthorityInOrg",
+    "annotation": "instance-scoped",
+    "hash": "b0985e8de142e3b3dd33112ca213beb7c3659481e11774de673baee9e95184af",
+    "reason": "Org-bounded incident enumeration lists the live rotation identifiers of one authority principal across the projects of one org behind the org credential-reset operation; the org_id predicate is the tenant bound and no project chain exists because the page spans the org's projects."
   },
   {
     "engine": "postgres",
@@ -3628,6 +3853,13 @@
   },
   {
     "engine": "postgres",
+    "name": "SCIMCredentialExistsInInstance",
+    "annotation": "authn-resolution",
+    "hash": "cded7976530b5b96dbad1c2f1814a2c5361cd586aabbdb726b7960c65198735a",
+    "reason": "Incident revoke confirmation reads only whether one SCIM credential id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+  },
+  {
+    "engine": "postgres",
     "name": "SampleSecretValueEntry",
     "annotation": "instance-scoped",
     "hash": "8188209f082c079d8c067bbf1a85d4616b35007b5a0837a174cbe84875046319"
@@ -3662,6 +3894,13 @@
     "name": "SelectExpiredDeliveryTargetReports",
     "annotation": "instance-scoped",
     "hash": "dda1a132ba2a7add5ac2167dc87a92a73adb69ec8f90873392cdea9c6e66aa65"
+  },
+  {
+    "engine": "postgres",
+    "name": "SessionExistsInInstance",
+    "annotation": "authn-resolution",
+    "hash": "db0bb4f13de48fb4cb0cbbefbf2868aa84af8f6a1c5ebbca421250ff28f24071",
+    "reason": "Incident session confirmation reads only whether one session id exists in the instance, inside the account incident's own authorized transaction; an id held by any principal keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "postgres",
@@ -3712,6 +3951,13 @@
     "name": "SetEscrowVerification",
     "annotation": "instance-scoped",
     "hash": "d15379edfb3528a14e2e932b4bedf0e6ad6628452b900ce2d7c055b9cca03e3d"
+  },
+  {
+    "engine": "postgres",
+    "name": "SetInstanceStepUp",
+    "annotation": "authn-resolution",
+    "hash": "5fcb94d4e1a1e931e0aa9db9892222a882d899defc7da0401d7e581ef939a78e",
+    "reason": "instance posture is written inside the proof-free local-host recovery verb"
   },
   {
     "engine": "postgres",
@@ -3768,6 +4014,13 @@
     "annotation": "authn-resolution",
     "hash": "ce84ba5299809dec9f1ccbefd780f220eb3957913ba631cea12ed5092e7d1f55",
     "reason": "OAuth2 identity configuration and callback artifacts are instance-wide authentication resolution; service guards bind their provider, purpose, epoch and initiator before mutation."
+  },
+  {
+    "engine": "postgres",
+    "name": "StampSessionStepUp",
+    "annotation": "authn-resolution",
+    "hash": "62b6097c63db70f6b8aecb936b66ecd6bf05b1f6971e51ea856a4e154aeb5ebd",
+    "reason": "A step-up ceremony stamps only the one session it has just authenticated; the clock decides which of that session's own grants count."
   },
   {
     "engine": "postgres",
@@ -3968,6 +4221,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "AdapterTargetExistsInInstance",
+    "annotation": "instance-scoped",
+    "hash": "3217b8a1a0003bbd7dbff5ab61a4d5c120bab90e3a4e1a10d535bdd5d09cd26d",
+    "reason": "Incident target confirmation reads only whether one adapter target id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+  },
+  {
+    "engine": "sqlite",
     "name": "AdapterWorkerCheckProviderSwitchQuery",
     "annotation": "instance-scoped",
     "hash": "b47e4b0ddb1d793caefcf5fa3558f828d65a3cc853fb1a5b3124ee27aba5a61a",
@@ -4068,7 +4328,7 @@
     "engine": "sqlite",
     "name": "BindRemotePairedConnection",
     "annotation": "authn-resolution",
-    "hash": "ae948c4073f10b4cb9e67880901e18b9035687eb1c8f3e11a3b156c5c6a5634c",
+    "hash": "45fafc0e9829fb896a57bc21750fc6ded007db6ece11ce69b2626be5344a223a",
     "reason": "Enrollment permanently marks this connection proof-bound; ordinary bearer resolution must reject it."
   },
   {
@@ -4121,7 +4381,7 @@
     "engine": "sqlite",
     "name": "ClaimFederatedAuthority",
     "annotation": "authn-resolution",
-    "hash": "8eb2802827f73e43ed000666ddf0039b7ea9ffe01e9618832eb7e7919c80b338",
+    "hash": "27888e0f76bd438bb0a98a174216800197c368b79d8a18bd05dd9607fb391996",
     "reason": "A federated claim (#610) spends an invitation or reset authority at an OIDC or OAuth2 callback, before any principal exists in the request; the service binds the authority to its transaction, account, epoch and kind before mutation."
   },
   {
@@ -4132,10 +4392,10 @@
   },
   {
     "engine": "sqlite",
-    "name": "ClaimRemotePairingAttempt",
+    "name": "ClaimRemotePairingCode",
     "annotation": "authn-resolution",
-    "hash": "791b9c8419061eb08cd51c34d7885c555ab3c76764da904987942233616341d9",
-    "reason": "Each valid capability admits at most eight expensive PAKE attempts across all nodes."
+    "hash": "48ef9cf6a079e1f4851a5995b83f056a46fca7aea631c85ea700872bcd7b35a0",
+    "reason": "A pairing code opens at most one invitation, ever; the verifier of a 256-bit random value is not reversible."
   },
   {
     "engine": "sqlite",
@@ -4165,10 +4425,31 @@
   },
   {
     "engine": "sqlite",
+    "name": "ClearAuthorityEstablishmentStamps",
+    "annotation": "authn-resolution",
+    "hash": "76c1f2389ec275f76e6d08d1f8c324a533dbc73715875d4f077489cbeecc44e7",
+    "reason": "Containment clears the establishment stamps of the contained principal's own account in the same transaction as the containment, so release evidence never outlives the episode that earned it; it touches no secret and no other account."
+  },
+  {
+    "engine": "sqlite",
+    "name": "ClearDeadRemotePairedKeys",
+    "annotation": "authn-resolution",
+    "hash": "676e943b064804b29770f1101019cda6143553612a67838a6c14b7a620394617",
+    "reason": "A connection that expired or predates the credential epoch never authenticates again, so its sealed pairing key is destroyed."
+  },
+  {
+    "engine": "sqlite",
     "name": "ClearPersonalSuspensionForOwner",
     "annotation": "authn-resolution",
     "hash": "c1d7f6cd5b19defe34822926e49f38d64a2329316f816e59e40344be56a806fe",
     "reason": "Release clears the retention suspension of the released principal's own personal values in the same transaction, so a clock started before containment cannot expire a value after release; it touches no ciphertext, leaves a privacy-restricted owner's clock running and clears nothing while the principal is contained."
+  },
+  {
+    "engine": "sqlite",
+    "name": "ClearRemotePairedKey",
+    "annotation": "authn-resolution",
+    "hash": "e03bbf69fbaf5888ec16ad0c86e9adce0db3d0c78d7f4d41fe9500006a8118ef",
+    "reason": "Revocation destroys the sealed pairing key in the same transaction; a revoked connection never authenticates again."
   },
   {
     "engine": "sqlite",
@@ -4212,7 +4493,7 @@
     "engine": "sqlite",
     "name": "ConsumeCredentialAuthority",
     "annotation": "authn-resolution",
-    "hash": "b55a467fd6ffe3d3f4bdce5f99f1536bcdd0213151e4f170fab088a938a11ec8"
+    "hash": "3f1f2a8408b9890dc75a1e197400a8b4ba9fdb3b7ac80b5e33781bbbe47f35b3"
   },
   {
     "engine": "sqlite",
@@ -4252,13 +4533,6 @@
     "annotation": "authn-resolution",
     "hash": "fe3b6b0081aeec032b0d163cfd12c2f231223e9d162857b4e570381a80b7512a",
     "reason": "A verified signup bearer is CAS-consumed by its row id and verifier inside the account-creation transaction."
-  },
-  {
-    "engine": "sqlite",
-    "name": "ConsumeRemotePairingExchange",
-    "annotation": "authn-resolution",
-    "hash": "fcb239e1b5c70d96cc8d828dad3fb63e22c43d7995bde26adf570dd76ca263a6",
-    "reason": "Exchanges can be consumed once even when two nodes receive the same finish concurrently."
   },
   {
     "engine": "sqlite",
@@ -4461,6 +4735,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "CoordinationTransportPolicy",
+    "annotation": "instance-scoped",
+    "hash": "8c4603acca1eb298be5f746597cc4a49f06a8100b0a0bf8c459cbf4fe223c67c",
+    "reason": "Instance-owned TLS install default (#1127). Boot read before any principal exists; singleton instance_identity row, no tenant data access."
+  },
+  {
+    "engine": "sqlite",
     "name": "CoordinationUpsertNode",
     "annotation": "instance-scoped",
     "hash": "a63fa2cd9d4207de38d34da6561b3486ab5b31102cbc9a672cec127cb38d5ec5",
@@ -4483,6 +4764,13 @@
     "name": "CountActiveApprovalRequests",
     "annotation": "instance-scoped",
     "hash": "b0fac7a5a51fafd5bb5fff5b193fa270e42171b909f560aab674031f3b00ff5a"
+  },
+  {
+    "engine": "sqlite",
+    "name": "CountAuthorityEstablishmentsIn",
+    "annotation": "authn-resolution",
+    "hash": "39e5f4442c95b5238f7c5f15274d4e58e12b45b459e60b249c910e9244e21277",
+    "reason": "Release counts the establishments of one principal's account stamped with one incident; it returns a count and no identifier or secret."
   },
   {
     "engine": "sqlite",
@@ -4530,6 +4818,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "CountInstanceAdminsWithTOTP",
+    "annotation": "authn-resolution",
+    "hash": "d239c32f134daada40772a1b9e4328891786176bed613ceb56222400c8f064c5",
+    "reason": "enforcement may only be switched on while an instance admin can step up"
+  },
+  {
+    "engine": "sqlite",
     "name": "CountLiveMachineCredentials",
     "annotation": "authn-resolution",
     "hash": "8394c31118092cac5340ec8281fb31acdb9b8bd4778c1ea070ecf1d072d4191d"
@@ -4546,13 +4841,6 @@
     "annotation": "authn-resolution",
     "hash": "3336a6e7812bd3d822995a857404c83264fa4ea6e97e1552adf6ed39f6e8f162",
     "reason": "The send charges the per-organisation pending cap after authorizing manage-members at that org."
-  },
-  {
-    "engine": "sqlite",
-    "name": "CountLiveRemotePairingExchanges",
-    "annotation": "authn-resolution",
-    "hash": "23f6b6b0afefb41caa48a640f309546cc05c82f3de4bb804301aa7b87f4874fb",
-    "reason": "Bound outstanding PAKE sessions per invitation before expensive server state creation."
   },
   {
     "engine": "sqlite",
@@ -4575,15 +4863,43 @@
   },
   {
     "engine": "sqlite",
+    "name": "CountPasswordCredentialsForPrincipal",
+    "annotation": "authn-resolution",
+    "hash": "a2bd7d5bb33242e64f1c51776a8b0ac1f3339fc23f8acd9889ce5ae9aa1564dc",
+    "reason": "Release reads whether a principal's account holds a local password, to decide between the credential-establishment and the identity-attestation condition; it returns a count and nothing else."
+  },
+  {
+    "engine": "sqlite",
+    "name": "CountPrincipalsContainedBy",
+    "annotation": "authn-resolution",
+    "hash": "87d93900f668d62efb48fc275c78e10cd3b42df78f872d3c568c04f1a000cb69",
+    "reason": "Close asks whether an incident still holds a contained principal, because closing would strand it with no ledger left to release it; it returns a count and nothing else."
+  },
+  {
+    "engine": "sqlite",
     "name": "CountRecentSelfConfigJobs",
     "annotation": "instance-scoped",
     "hash": "3509874cb10071447071f9a86f8036b6198ed23e092cb3f7545448408efaf683"
   },
   {
     "engine": "sqlite",
+    "name": "CountRefusedIncidentItems",
+    "annotation": "authn-resolution",
+    "hash": "db38cebe57dad6df4a853e28d636c96c6b99ab1978d5d4b5e405eea3bcacb65c",
+    "reason": "The opened, read and closed views count the open items an owner refused (pending with the owner_failed reason) after the operation authorized credential-reset at the incident scope."
+  },
+  {
+    "engine": "sqlite",
     "name": "CountRegistrationPolicyOrgs",
     "annotation": "authn-resolution",
     "hash": "9f2ae5d2c8f270d4788623e3012b1367fe79bbfcfcd9ed297619b9632c9d9bfe"
+  },
+  {
+    "engine": "sqlite",
+    "name": "CountRemotePairingCodeClaims",
+    "annotation": "authn-resolution",
+    "hash": "60997f04bbb1f9f2288d71b3e36decfa0152e387ca0668abaf9973f444f8d97c",
+    "reason": "An authorized requester refuses a code that already paired before spending a peer's invitation on it."
   },
   {
     "engine": "sqlite",
@@ -4637,6 +4953,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "CountSessions",
+    "annotation": "authn-resolution",
+    "hash": "01c7d0dfd4aac1cb0f317cd19ac897c3b0927d1b28cd801f01bdfb150d4b3f0a",
+    "reason": "Local-host instance-wide session revocation records how many sessions it ended; the count carries no identifier or verifier."
+  },
+  {
+    "engine": "sqlite",
     "name": "CreateInstanceConnection",
     "annotation": "authn-resolution",
     "hash": "e49d2f4b341b030cfd4945dbf16b84da802d252cb05df3d91f039155632ba26a"
@@ -4668,13 +4991,6 @@
   },
   {
     "engine": "sqlite",
-    "name": "CreateRemotePairingExchange",
-    "annotation": "authn-resolution",
-    "hash": "b027cde468768aab2b3dceca6103b89090f4b1614f203c63720c98eeb11b32fc",
-    "reason": "Persist sealed PAKE exchange state so continuation works across server nodes."
-  },
-  {
-    "engine": "sqlite",
     "name": "CreateRemotePairingInvite",
     "annotation": "authn-resolution",
     "hash": "3ea6a262994e3c344b12ba18b75467cf6b922d0be53de7567369fb5d4b1718dc",
@@ -4684,7 +5000,7 @@
     "engine": "sqlite",
     "name": "CreateSelfConfigBinding",
     "annotation": "instance-scoped",
-    "hash": "e394a77de0706af7a2f01bd8061fa08f1f04045124f155bbc4ac8bc657dee696"
+    "hash": "23c829ca93cb18a934c71224388680a920ffb909581e13cb2887ff86c4f0ff08"
   },
   {
     "engine": "sqlite",
@@ -4842,6 +5158,13 @@
     "name": "DeleteReauthWindowsForEnvironment",
     "annotation": "authn-resolution",
     "hash": "372ea6e9510bc1fdf82032650c82f4240acb6c502a068f091ed3673bf7f61ef6"
+  },
+  {
+    "engine": "sqlite",
+    "name": "DeleteRecoveryCodesForAccount",
+    "annotation": "authn-resolution",
+    "hash": "0e4c0ec2839fd6444bb0cdccb0fad2582bb99fb14a3137ffc51aebd8b107de27",
+    "reason": "The local-host factor reset removes the one recovery batch of the account it has locked."
   },
   {
     "engine": "sqlite",
@@ -5041,6 +5364,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "DynamicLeaseExistsInInstance",
+    "annotation": "instance-scoped",
+    "hash": "5c848efa5258a8af4b7468e32a938f0d008ade70c2cd7f0cd67c478f06824689",
+    "reason": "Incident lease confirmation reads only whether one lease id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+  },
+  {
+    "engine": "sqlite",
     "name": "DynamicListNonTerminalLeasesInInstance",
     "annotation": "instance-scoped",
     "hash": "c2068f55c9f96b3a783d8964bd2574783554b8e5739c0c9ce7e946b0d18f7bf8",
@@ -5197,6 +5527,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "GetDeveloperCredentialInScope",
+    "annotation": "authn-resolution",
+    "hash": "f45b532a243ae75d72eef20744f83d66783aad891c14ed44543fbf3cfb10229d",
+    "reason": "Incident revoke reads one delegation by id at its org, project and env placement after the operation authorized credential-reset at that org, or at the instance for an instance-scope account incident, and manage-identities at the project for a delegation placed in one; no bearer can be recovered."
+  },
+  {
+    "engine": "sqlite",
     "name": "GetDeveloperCredentialPolicy",
     "annotation": "authn-resolution",
     "hash": "215b8fffffdcf42ed3e18f9ebc336316dc35b02401b1c53cb1e4c4657f449929",
@@ -5254,6 +5591,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "GetInstanceStepUp",
+    "annotation": "authn-resolution",
+    "hash": "e51a3a7c81a832a485afe41efa61716f57b8137ef6f19d1a4621e84223df497d",
+    "reason": "instance posture is read while resolving the session that may use instance authority"
+  },
+  {
+    "engine": "sqlite",
     "name": "GetLastPruneSuccess",
     "annotation": "instance-scoped",
     "hash": "c7b306eee3ac685784898bc2e65b0689770d9298de994b4ba77fdeb09ee609d0"
@@ -5266,9 +5610,23 @@
   },
   {
     "engine": "sqlite",
+    "name": "GetLiveDeveloperCredentialInOrg",
+    "annotation": "authn-resolution",
+    "hash": "57a3b47fce797a577872ffaceaa23c5b81c5cd2d4bbc875bafc24d3d84df15c4",
+    "reason": "Incident revoke confirmation reads one delegation of one org by id after the operation authorized credential-reset at that org, or at the instance for an instance-scope account incident, and manage-identities at the project for a delegation placed in one; no bearer can be recovered."
+  },
+  {
+    "engine": "sqlite",
     "name": "GetLoginChallengeByID",
     "annotation": "authn-resolution",
     "hash": "2164b777f332eae71a98c5b6be1477fc405f39f38f314fd5da0360415471752a"
+  },
+  {
+    "engine": "sqlite",
+    "name": "GetMachineCredentialInProject",
+    "annotation": "authn-resolution",
+    "hash": "4099a309b6f8f0befb9232930f842be0326e0e4f3ed3da45a7391f9217ee146a",
+    "reason": "Incident revoke confirmation reads one credential of one project by id behind the org credential-reset operation of the incident; no bearer can be recovered."
   },
   {
     "engine": "sqlite",
@@ -5314,7 +5672,7 @@
     "engine": "sqlite",
     "name": "GetOpsDiagnostics",
     "annotation": "instance-scoped",
-    "hash": "02e196d1a8a8e6e0deaba49cd10fe2169a6fd1d83eb44a2c69bd258413afc2f6"
+    "hash": "fb63eb5ab47a66f16a1e5fb3bad37c66a895ea25719354040c2751e2856af3e0"
   },
   {
     "engine": "sqlite",
@@ -5335,6 +5693,13 @@
     "name": "GetOrgRegistrationPolicy",
     "annotation": "authn-resolution",
     "hash": "cc2212863a1b618cca167348da2bc3bdd891871af0ace950deb6ba260d4d7f90"
+  },
+  {
+    "engine": "sqlite",
+    "name": "GetOtherOpenIncidentHoldingPrincipal",
+    "annotation": "authn-resolution",
+    "hash": "ce74165022e64fb213657254953dc67ed0cec85ba81ce0b47b09dc86b84c2530",
+    "reason": "Release names another open incident whose ledger recorded the principal's containment as done, because that incident's operator also holds a claim on the contained state; it returns one incident id and nothing else."
   },
   {
     "engine": "sqlite",
@@ -5359,6 +5724,13 @@
     "name": "GetPrincipalClass",
     "annotation": "authn-resolution",
     "hash": "eb78f70a3bd2f70c8a0c98fd40224b7c1971c734a0d991c4a7d572ada1a5ed5c"
+  },
+  {
+    "engine": "sqlite",
+    "name": "GetPrincipalContainedIncident",
+    "annotation": "authn-resolution",
+    "hash": "c3b1489fa8757131b7142df900379bd2a0aab31489f878b55ffe07d9e8931443",
+    "reason": "Release names the incident that contained a principal, to find the attested ledger item for its linked identities; it returns one incident id and nothing else."
   },
   {
     "engine": "sqlite",
@@ -5439,7 +5811,7 @@
     "engine": "sqlite",
     "name": "GetRule",
     "annotation": "authn-resolution",
-    "hash": "3df024c6855eb9acc58f78a3c88897c95158dbbd767456c29b0e0d1fde7e5d4a"
+    "hash": "6675e596338821f5ce71e34349438d35d4001bea90995184366e454e126759ab"
   },
   {
     "engine": "sqlite",
@@ -5470,6 +5842,13 @@
     "name": "GetSCIMCredentialByVerifier",
     "annotation": "authn-resolution",
     "hash": "b52ec134279a86d5bc767790425f2d54768cef99ca11232e4ee4bf0ebe28d037"
+  },
+  {
+    "engine": "sqlite",
+    "name": "GetSCIMCredentialInOrg",
+    "annotation": "authn-resolution",
+    "hash": "3a64c8cdc9a8d1684815c9684e3a9d2c426a60cb3e70ae32fc73eb6c801c18d7",
+    "reason": "Incident revoke confirmation reads one SCIM credential of one org by id behind the SCIM credential-revoke operation at that org; the org_id predicate comes from the proof, and no verifier or bearer is selected."
   },
   {
     "engine": "sqlite",
@@ -5529,13 +5908,13 @@
     "engine": "sqlite",
     "name": "GetSessionByID",
     "annotation": "authn-resolution",
-    "hash": "11d5a7ec27171b18794ed5728f00a07a104a3a6c6cfb4dfe3a5d7f19568c051a"
+    "hash": "cc1b9d67bc0a8ed51d4c6e4d8419048094be3584ac0d5d6ced6ba2ec20b53c29"
   },
   {
     "engine": "sqlite",
     "name": "GetSessionByVerifier",
     "annotation": "authn-resolution",
-    "hash": "563f992a79bcf5f7cee67579e5150da237ec4dc753c5038bb046bb4445defca3"
+    "hash": "a68e0841a0e34b9315ac0443ad355c24ba67ad5cb1886436ad3a07c8f64492be"
   },
   {
     "engine": "sqlite",
@@ -5601,6 +5980,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "HandOverContainedPrincipals",
+    "annotation": "authn-resolution",
+    "hash": "1567e0a6de362d1ac72493a306e4ef8375808a64f664424ab2f414160f2dc52d",
+    "reason": "Close hands each principal the closing incident holds to another open incident that recorded it contained; it changes only the incident reference and never the containment state."
+  },
+  {
+    "engine": "sqlite",
     "name": "HoldRestoredPKIIssuers",
     "annotation": "authn-resolution",
     "hash": "fd13729c16a828f1f75a5490917c88c0abdcd00d60326ba1732b0a8563eeef1f"
@@ -5610,6 +5996,13 @@
     "name": "HoldRestoredRotations",
     "annotation": "authn-resolution",
     "hash": "a1f65352d1b9dac758f35f0a33b32d4005f761f4605b73b18905a2aa23d79975"
+  },
+  {
+    "engine": "sqlite",
+    "name": "IncidentMemberAccountExists",
+    "annotation": "authn-resolution",
+    "hash": "14b8f667694568bd4ece46fd79e16d6d31aa32c90c40183492f2de5892d98758",
+    "reason": "Incident member selection drops only the containment condition: the org incident's owners check a member they may already have contained, inside the incident's own authorized transaction, and only counts are returned."
   },
   {
     "engine": "sqlite",
@@ -5782,7 +6175,7 @@
     "engine": "sqlite",
     "name": "InsertRuleItem",
     "annotation": "authn-resolution",
-    "hash": "bba5fdb1d4320bde6c80d6e7d4986ff6da282266ae94736a6499e4bc3440eeb3"
+    "hash": "e47ec967c384752a932e2df1d38fa5cdaa882273c669cb5460889f3f6ad918cb"
   },
   {
     "engine": "sqlite",
@@ -5836,7 +6229,7 @@
     "engine": "sqlite",
     "name": "InsertSession",
     "annotation": "authn-resolution",
-    "hash": "bc3e6bbf32f9a079513a9e5d7ceffa5db89386d91b457828c7b211bbf2c71358"
+    "hash": "4fd7f67d2be7a539e208becbde9bf3c720a4e3b09c1e7092b9b24b280fe63f79"
   },
   {
     "engine": "sqlite",
@@ -5867,6 +6260,13 @@
     "name": "InsertWorkspaceOrigin",
     "annotation": "authn-resolution",
     "hash": "820b2d63246d3f2029703da50cc123722342a9b73b6c7352becab9ba3c27fd58"
+  },
+  {
+    "engine": "sqlite",
+    "name": "InstallProfile",
+    "annotation": "instance-scoped",
+    "hash": "45506244a237e372156f5b3ef1bf11c5a83111104e2a2fa97c1680fe93f1798c",
+    "reason": "Boot reads the singleton install state before it serves any request; the row names no tenant and carries only a new-install flag and its stamp."
   },
   {
     "engine": "sqlite",
@@ -5922,7 +6322,7 @@
     "engine": "sqlite",
     "name": "ListAllProjectsRuleItemCountsInOrg",
     "annotation": "authn-resolution",
-    "hash": "3a94ffd9eb13d8332ee33091ea504db794697cb90335c4b32f2f6ae271d885ee",
+    "hash": "5a07542062606109192fb50505a79eb1c1b7cdd872bdc2acfd0d2722056869fb",
     "reason": "Project deletion and creation read the org's all-projects rules only after OpProjectDelete or OpProjectCreate authorized the caller in that org; ids and counts only, scoped to the org."
   },
   {
@@ -5937,6 +6337,13 @@
     "annotation": "authn-resolution",
     "hash": "1b66c19a1916d1522bcb2179a5107c7d399a5631d225fd6cd6ee9c8554f4bb70",
     "reason": "Transaction-local lifecycle administration filters this metadata after self or project authorization; no bearer can be recovered."
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListDeveloperCredentialsByAuthority",
+    "annotation": "authn-resolution",
+    "hash": "610a78d7e09d0b2905390a01786b6e6d94f84b26e6cc5ed8ae504ea9f16c4b76",
+    "reason": "Terminal security invalidation reads one authority's delegation metadata atomically with its authorizing mutation; no bearer can be recovered."
   },
   {
     "engine": "sqlite",
@@ -6019,6 +6426,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "ListHumanPrincipals",
+    "annotation": "authn-resolution",
+    "hash": "12b7092c3c1633bbfe7c5e260b02b23f64ce8599e47eb8e08f12f79c528ced95",
+    "reason": "Local-host instance-wide session revocation names no target, so it must enumerate every human principal; no network route reaches it."
+  },
+  {
+    "engine": "sqlite",
     "name": "ListIncidentItems",
     "annotation": "authn-resolution",
     "hash": "59cb1582e25c856191082f4fa1198a2745c5f7d6edcffc6ca0a3b62b6d9a9a18",
@@ -6029,6 +6443,13 @@
     "name": "ListIndefiniteCredentials",
     "annotation": "authn-resolution",
     "hash": "0e965340fc4e261c20ca40cc54750b1d5216df7226054ce6325e26cff54ea297"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListInstanceAdminPasskeys",
+    "annotation": "authn-resolution",
+    "hash": "146dd15a3318cf028f98e0933eee7f0f21bca264ff42d5292d8f96cb4c3f2936",
+    "reason": "enforcement may only be switched on while an instance admin can step up"
   },
   {
     "engine": "sqlite",
@@ -6047,7 +6468,7 @@
     "name": "ListLiveDeveloperCredentialsInOrg",
     "annotation": "authn-resolution",
     "hash": "f9e3f81adf6fed2402d8fd5f8af097012d1c98962cb3d64bc8e139d874f75ac4",
-    "reason": "Incident enumeration reads delegation metadata of one org after the operation authorized credential-reset at that org; no bearer can be recovered and the page is bounded."
+    "reason": "Incident enumeration reads delegation metadata of one org after the operation authorized credential-reset at that org, or at the instance for an instance-scope account incident; no bearer can be recovered and the page is bounded."
   },
   {
     "engine": "sqlite",
@@ -6078,7 +6499,7 @@
     "engine": "sqlite",
     "name": "ListMachineRulesForPrincipal",
     "annotation": "authn-resolution",
-    "hash": "e09d6a686099b6a7a1be865914a59f2cd4d03d962ee0f071be5e8ea77809518a",
+    "hash": "c78cee66e6aa94dec493c1afd6eea4ae12fec0aaba2f7a18520a7d77c2e992d5",
     "reason": "Machine access rules resolve the principal's own rule rows during authentication, before an authorization proof exists; the machine kind, privacy state, containment state and restore-epoch gates stay and the caller applies the machine class's live rule check to every row."
   },
   {
@@ -6153,9 +6574,9 @@
   },
   {
     "engine": "sqlite",
-    "name": "ListPairingExchangesForReencrypt",
+    "name": "ListPairedConnectionsForReencrypt",
     "annotation": "authn-resolution",
-    "hash": "7b44a3c1f2f2d8db47df476c5f8a899513309b86a72b55e3bf627f0e84b05ff5",
+    "hash": "808ff0063529ea1c6e02f298e4a504a85dadba39b185bb8e4e0d66a869f3b405",
     "reason": "Instance reencrypt authorization precedes this bounded ciphertext scan; the proof-gated repository verifies the exact transaction and operation."
   },
   {
@@ -6233,7 +6654,7 @@
     "name": "ListRemotePairingInvites",
     "annotation": "authn-resolution",
     "hash": "874125882105fab9c9aed392536543949642f5e2a6540ea3b83054da1bfd2048",
-    "reason": "Authorized instance custody listing returns metadata through its caller, never capability or PAKE records."
+    "reason": "Authorized instance custody listing returns metadata through its caller, never capability or code records."
   },
   {
     "engine": "sqlite",
@@ -6255,9 +6676,17 @@
   },
   {
     "engine": "sqlite",
-    "name": "ListRuleIDsForEnvironment",
+    "name": "ListRuleEnvRefsInOrg",
     "annotation": "authn-resolution",
-    "hash": "df16f8ef32e7d0fa517641601bbf718d0ac30f82e8736ff563a76f4102ff8f5f"
+    "hash": "8131753e024283485f970ef327ca6e3994503774b985be3bce0af810da9e4c64",
+    "reason": "Every read of a principal's rules not confined to one project binds its environment-name rule items to the environments of each rule's org: authorize() before it decides whether to mint a proof, so it runs even when authorization is then refused; the other authz checks reading one principal's rules, the caller's or another's, before or after the caller is authorized (rule delegation and listing, approval, developer, key-definition and personal-eligibility checks, the recorded-authority check of credential rotation, and the machine widening gates); and the organisation visibility of the org rail and its avatar read (OrgsForPrincipal, OrgVisibleTo), which reads the principal's own rules and authorizes nothing. A rule create over several or all projects binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved, and the org's rule listing binds the listed rules' items after the caller was authorized, only when a rule it shows names an environment; ids and names only, scoped to the org."
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListRuleEnvRefsInProject",
+    "annotation": "authn-resolution",
+    "hash": "8e00c4d7e08da0b73665f45bc98be465ec286df51ddba5133922cac4af0e95f0",
+    "reason": "authorize() binds the caller's own environment-name rule items, and a rule target's selector, to the chain project's environments before it decides whether to mint a proof, so it runs even when authorization is then refused and returns nothing beyond that decision; a rule create over one project binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved; the project's rule listing (only when a rule it shows names an environment), who-can and the widening censuses bind rule items to one project's environments after the caller was authorized in that project. Ids and names only, scoped to the org and project."
   },
   {
     "engine": "sqlite",
@@ -6281,13 +6710,13 @@
     "engine": "sqlite",
     "name": "ListRuleLinesInOrg",
     "annotation": "authn-resolution",
-    "hash": "f5cbc3b650aa42e08171d11fcd290f2d234520658dba9787416053832d99c20b"
+    "hash": "eb273f082af57e148b114a5e592cb5ff04a3515afe0d00fabe0be60a1c0ecf34"
   },
   {
     "engine": "sqlite",
     "name": "ListRuleLinesInProject",
     "annotation": "authn-resolution",
-    "hash": "9df4df724418011ff0e2e0337d51c9b1a37a2bbfc72c500e4a1a9c9ce0273241"
+    "hash": "eb111b70cee47c8235a5763d709409befa989fedde14bffd95001ffa7362237a"
   },
   {
     "engine": "sqlite",
@@ -6300,13 +6729,13 @@
     "engine": "sqlite",
     "name": "ListRulesForPrincipal",
     "annotation": "authn-resolution",
-    "hash": "963d5126982c28cff147f55815313e55eaa105d6db6a4d5ba53f3dbd4cf78eed"
+    "hash": "c7eb077c4210c40f177a165c53a374c2820c287e252432a589e014c91f19eb2b"
   },
   {
     "engine": "sqlite",
     "name": "ListRulesForProject",
     "annotation": "authn-resolution",
-    "hash": "684db0451ae2f1a7a8f28288c0796348add8d563b848bd258e45f87d78bc20d9"
+    "hash": "d53d75630c3ae949764e8d81e696405d58197e94aa7fc05e7f25f5852cafb5b0"
   },
   {
     "engine": "sqlite",
@@ -6386,6 +6815,13 @@
     "name": "ListTotpCredsForReencrypt",
     "annotation": "authn-resolution",
     "hash": "039c419ba16abddf6377e77a60bd75086c6b59027e988ffaeceef6b40d1c3fdc"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListUnreconciledContainedPrincipals",
+    "annotation": "authn-resolution",
+    "hash": "22cb9985dada428f943e1d59fccf9874c14767366b413c62d73163845f35da07",
+    "reason": "Restore status and reconciliation name the pending principals that containment holds for the local-host restore operator; returns principal ids only."
   },
   {
     "engine": "sqlite",
@@ -6482,6 +6918,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "MachineCredentialExistsInInstance",
+    "annotation": "authn-resolution",
+    "hash": "d3cd2b7447a3917f5a7320c7a89a89854d4ddb87ad32381a184e0dc339e873f7",
+    "reason": "Incident revoke confirmation reads only whether one credential id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+  },
+  {
+    "engine": "sqlite",
     "name": "MarkAccessRequestExpired",
     "annotation": "instance-scoped",
     "hash": "b3c9fdc72fa8ea504f02c3e19c24dc7c2ef1bb31115f96699b3afa0db6a8042c"
@@ -6521,6 +6964,13 @@
     "name": "NextSelfConfigRolloutSequence",
     "annotation": "instance-scoped",
     "hash": "142b9b25c38d010c00fd479d5d7e745140a8bb81c872e40eb2f1c7c7e50c1065"
+  },
+  {
+    "engine": "sqlite",
+    "name": "OrgEmailInvitationExistsInInstance",
+    "annotation": "authn-resolution",
+    "hash": "0746cece69b2a07118160eb9455145c835b8d3f6156183a1de53ea582e48388a",
+    "reason": "Incident revoke confirmation reads only whether one invitation id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "sqlite",
@@ -6957,13 +7407,6 @@
   },
   {
     "engine": "sqlite",
-    "name": "PruneRemotePairingExchanges",
-    "annotation": "authn-resolution",
-    "hash": "5bdd6037c85c73fdceba737adff805202f7d1134245f43404d707a8dd4e1995e",
-    "reason": "Remove expired exchange secrets in bounded control-plane lifecycle work."
-  },
-  {
-    "engine": "sqlite",
     "name": "PruneRemotePairingInvites",
     "annotation": "authn-resolution",
     "hash": "6a5e5fec22d9ba06ec826dccdf2b0fc5a998433162e7b98a4534a28b8c0c9695",
@@ -7084,6 +7527,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "RecoveryListMachineRulesBeforeEnvNames",
+    "annotation": "authn-resolution",
+    "hash": "e09d6a686099b6a7a1be865914a59f2cd4d03d962ee0f071be5e8ea77809518a",
+    "reason": "Historical recovery of source schema 99 reads a machine principal's member access rules with environment items by id, which that schema stores; the machine kind, privacy, containment and restore-epoch gates stay, an environment item drops its rule and the caller applies the machine class's live rule check to every row."
+  },
+  {
+    "engine": "sqlite",
     "name": "RecoveryListRulesBeforeAllProjects",
     "annotation": "authn-resolution",
     "hash": "c2b25e8831a96e960b236a6b08992d17b23a33fad572cc29f998835544e5e74f",
@@ -7098,10 +7548,24 @@
   },
   {
     "engine": "sqlite",
+    "name": "RecoveryListRulesBeforeEnvNames",
+    "annotation": "authn-resolution",
+    "hash": "963d5126982c28cff147f55815313e55eaa105d6db6a4d5ba53f3dbd4cf78eed",
+    "reason": "Historical recovery of source schema 99 reads the principal's member access rules with environment items by id, which that schema stores; the human kind, privacy, containment and restore-epoch gates stay and an environment item drops its rule."
+  },
+  {
+    "engine": "sqlite",
     "name": "RecoveryListRulesForProjectBeforeAllProjects",
     "annotation": "authn-resolution",
     "hash": "32d60dc10824f5a35c10accb6ae38c28217470ec0599715e6cca5e4f14a8d93a",
-    "reason": "Historical recovery of source schema 89 through 98 reads the folder-move census without rules.project_mode, which that schema does not have; like ListRulesForProject it is deliberately ungated beyond human kind so the census stays a superset."
+    "reason": "Historical recovery of source schema 89 through 98 reads the folder-move census without rules.project_mode, which that schema does not have; it reads human rules only, as that schema's folder-move census did, and omits the privacy, containment and restore-epoch gates so the census stays a superset. The superset is of the rows selected only: RulesForProject reads an environment item bound by id as an unknown axis and drops the whole rule holding it."
+  },
+  {
+    "engine": "sqlite",
+    "name": "RecoveryListRulesForProjectBeforeEnvNames",
+    "annotation": "authn-resolution",
+    "hash": "684db0451ae2f1a7a8f28288c0796348add8d563b848bd258e45f87d78bc20d9",
+    "reason": "Historical recovery of source schema 99 reads the folder-move census with environment items by id, which that schema stores; it reads human rules only, as that schema's folder-move census did, and omits the privacy, containment and restore-epoch gates so the census stays a superset. Unlike today's ListRulesForProject it returns no machine rule, and that schema has no disabled rule to leave out. The superset is of the rows selected only: RulesForProject reads an environment item bound by id as an unknown axis and drops the whole rule holding it."
   },
   {
     "engine": "sqlite",
@@ -7130,9 +7594,9 @@
   },
   {
     "engine": "sqlite",
-    "name": "ReencryptPairingExchanges",
+    "name": "ReencryptPairedConnections",
     "annotation": "authn-resolution",
-    "hash": "99f56384c951eceba6e6e75c506b55158056746fc5e8f22eeaa0c9784dd0f71a",
+    "hash": "2307a488826a46668de574a4a30c2c1e7c541660b9f93ca753da01db157a4578",
     "reason": "Instance reencrypt authorization precedes ciphertext replacement guarded by the old blob; no pairing consent or credential authority is widened."
   },
   {
@@ -7189,7 +7653,7 @@
     "engine": "sqlite",
     "name": "ReleasePrincipalContainment",
     "annotation": "authn-resolution",
-    "hash": "f4035fd87a6396926323d2a328187292a5a2fcabf2c69bd3d8551b7984057f6c",
+    "hash": "32f12c354a12ae180e879c55fefea769837781c736ff0bc2992d83cb23615161",
     "reason": "Release returns the principal to none and clears the incident reference; it advances the generation so nothing minted before containment revives, and it restores no authority."
   },
   {
@@ -7201,30 +7665,16 @@
   },
   {
     "engine": "sqlite",
-    "name": "RemotePairingExchangeByID",
-    "annotation": "authn-resolution",
-    "hash": "ec1966b5ae8a64b3bf1e00b64a31b2e34c0f8017599bb348ee23534de62cb57e",
-    "reason": "Resolve bounded exchange state before atomic invitation consumption."
-  },
-  {
-    "engine": "sqlite",
     "name": "RemotePairingInviteByCapability",
     "annotation": "authn-resolution",
     "hash": "c9dc14d7b8078ce65e77a394d5060391eea81bbf2f130cf3e7de9fadf4da076a",
-    "reason": "Resolve the unguessable invitation capability before invoking PAKE."
-  },
-  {
-    "engine": "sqlite",
-    "name": "RemotePairingInviteByID",
-    "annotation": "authn-resolution",
-    "hash": "f3fe60c681859909c437cd5818960c21744d45c95a1f422d02ff2cc31c244fb5",
-    "reason": "Exchange continuation resolves its recorded invitation inside the consuming transaction."
+    "reason": "Resolve the unguessable invitation capability before touching sealed state."
   },
   {
     "engine": "sqlite",
     "name": "RemotePairingMaxCredentialEpoch",
     "annotation": "authn-resolution",
-    "hash": "c0a5b387bb7a3f4f24245ac7cbe517f2cf7e00942dd0c06268ccb6c05bccbb6a",
+    "hash": "0f5c4f3466dcfc2e63357471200bca35a6ca825e0d8f698224bd6560d9731e36",
     "reason": "A restored archive cannot choose an epoch that reactivates a future-stamped pairing artifact."
   },
   {
@@ -7232,6 +7682,13 @@
     "name": "RenameRemote",
     "annotation": "instance-scoped",
     "hash": "fd1d947323b0a156b63eab896300773157609cf6834503ae17e244b4666b2865"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ReopenHandedOverIncidentItems",
+    "annotation": "authn-resolution",
+    "hash": "7797a428376aa343379bb93349994a8d0c9c14daf696263409dc802680806478",
+    "reason": "Close reopens the receiving incident's account.contain item and its attested identity items for one handed-over principal, so no evidence recorded before the handover counts toward a release; the closing caller was authorized at the closing incident and only the receiving incident's rows for that principal change."
   },
   {
     "engine": "sqlite",
@@ -7333,6 +7790,27 @@
     "name": "RotateSessionFactors",
     "annotation": "authn-resolution",
     "hash": "7b657d72d590c757f8ff97a6ce19a015d434dedd618878fc2eef6ee31d5e63c5"
+  },
+  {
+    "engine": "sqlite",
+    "name": "RotationExistsInInstance",
+    "annotation": "instance-scoped",
+    "hash": "11055ff9c3d1fc9d2866288b0e17494257a0d3013cc5cefb0293beca81c85f36",
+    "reason": "Incident rotation confirmation reads only whether one rotation id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+  },
+  {
+    "engine": "sqlite",
+    "name": "RotationListByAuthorityInInstance",
+    "annotation": "instance-scoped",
+    "hash": "39a92b232e5f3c51a76442f90099dc1f94272af0615580a811a303678d40cc79",
+    "reason": "Instance-level incident enumeration lists the live rotation identifiers of one authority principal across orgs only behind the instance credential-reset operation, whose proof carries an empty chain; the page is bounded and no rotation secret, key or provider detail is selected."
+  },
+  {
+    "engine": "sqlite",
+    "name": "RotationListByAuthorityInOrg",
+    "annotation": "instance-scoped",
+    "hash": "b0985e8de142e3b3dd33112ca213beb7c3659481e11774de673baee9e95184af",
+    "reason": "Org-bounded incident enumeration lists the live rotation identifiers of one authority principal across the projects of one org behind the org credential-reset operation; the org_id predicate is the tenant bound and no project chain exists because the page spans the org's projects."
   },
   {
     "engine": "sqlite",
@@ -7504,6 +7982,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "SCIMCredentialExistsInInstance",
+    "annotation": "authn-resolution",
+    "hash": "cded7976530b5b96dbad1c2f1814a2c5361cd586aabbdb726b7960c65198735a",
+    "reason": "Incident revoke confirmation reads only whether one SCIM credential id exists in the instance behind the org credential-reset operation of the incident, or behind the instance operation when the placement org no longer resolves; an id found in any org keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
+  },
+  {
+    "engine": "sqlite",
     "name": "SampleSecretValueEntry",
     "annotation": "instance-scoped",
     "hash": "8188209f082c079d8c067bbf1a85d4616b35007b5a0837a174cbe84875046319"
@@ -7538,6 +8023,13 @@
     "name": "SelectExpiredDeliveryTargetReports",
     "annotation": "instance-scoped",
     "hash": "dda1a132ba2a7add5ac2167dc87a92a73adb69ec8f90873392cdea9c6e66aa65"
+  },
+  {
+    "engine": "sqlite",
+    "name": "SessionExistsInInstance",
+    "annotation": "authn-resolution",
+    "hash": "db0bb4f13de48fb4cb0cbbefbf2868aa84af8f6a1c5ebbca421250ff28f24071",
+    "reason": "Incident session confirmation reads only whether one session id exists in the instance, inside the account incident's own authorized transaction; an id held by any principal keeps the item live (owner decision: gone means gone from the instance), and only a count is returned."
   },
   {
     "engine": "sqlite",
@@ -7588,6 +8080,13 @@
     "name": "SetEscrowVerification",
     "annotation": "instance-scoped",
     "hash": "d15379edfb3528a14e2e932b4bedf0e6ad6628452b900ce2d7c055b9cca03e3d"
+  },
+  {
+    "engine": "sqlite",
+    "name": "SetInstanceStepUp",
+    "annotation": "authn-resolution",
+    "hash": "6939ed4253107c89b97a3fbd436049a9424c4e107b7d78d8f5c1262b9322fa6e",
+    "reason": "instance posture is written inside the proof-free local-host recovery verb"
   },
   {
     "engine": "sqlite",
@@ -7644,6 +8143,13 @@
     "annotation": "authn-resolution",
     "hash": "4c87ab07ff034dd049dc1fc8ff4f785a0e10da7be139b00d374062ef2991654e",
     "reason": "OAuth2 identity configuration and callback artifacts are instance-wide authentication resolution; service guards bind their provider, purpose, epoch and initiator before mutation."
+  },
+  {
+    "engine": "sqlite",
+    "name": "StampSessionStepUp",
+    "annotation": "authn-resolution",
+    "hash": "c483049f9d5507f7620121c314273d5a0ec6f0370c9bfa109ed5f37a25ba877c",
+    "reason": "A step-up ceremony stamps only the one session it has just authenticated; the clock decides which of that session's own grants count."
   },
   {
     "engine": "sqlite",

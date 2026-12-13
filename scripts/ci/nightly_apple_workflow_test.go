@@ -15,7 +15,7 @@ import (
 
 // Nightlies require signing but may omit DMGs after a failed notarization job.
 func TestNightlyAppleSigningGatesPublication(t *testing.T) {
-	var workflow struct {
+	workflow, _ := decodeWorkflow[struct {
 		Jobs map[string]struct {
 			Needs       yaml.Node            `yaml:"needs"`
 			If          string               `yaml:"if"`
@@ -26,14 +26,7 @@ func TestNightlyAppleSigningGatesPublication(t *testing.T) {
 			Outputs     map[string]string    `yaml:"outputs"`
 			Steps       []mainValidationStep `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	raw, err := os.ReadFile("../../.github/workflows/nightly.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "nightly.yml")
 	for name, expected := range map[string][]string{
 		"build-artifacts": {"validation"},
 		"apple-sign":      {"build-artifacts"},
@@ -168,14 +161,7 @@ func TestNightlyAppleSigningGatesPublication(t *testing.T) {
 // Execute the workflow's actual pre/post-Apple guards. Rewriting checksums.txt
 // together with changed payload bytes must not rebind Linux or Windows inputs.
 func TestNightlyAppleTransferPreservesUnchangedBuildInputs(t *testing.T) {
-	raw, err := os.ReadFile("../../.github/workflows/nightly.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "nightly.yml")
 	find := func(job, name string) mainValidationStep {
 		t.Helper()
 		for _, step := range workflow.Jobs[job].Steps {

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/clienttrust"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 )
 
@@ -177,7 +178,7 @@ func TestScopedCommandsPreparedPaths(t *testing.T) {
 			if got := <-requests; got != tc.method+" "+tc.path {
 				t.Fatalf("request=%q, want %q", got, tc.method+" "+tc.path)
 			}
-			wantEcho := fmt.Sprintf("target: instance=local (flag) org=org ?#%% (flag) project=project ?#%% (flag) env=env ?#%% (flag) [origin %s, artifact human-session usr_scope]\n", server.URL)
+			wantEcho := fmt.Sprintf("target: instance=local (flag) org=org ?#%% (flag) project=project ?#%% (flag) env=env ?#%% (flag) [origin %s, artifact human-session usr_scope]\n", server.URL) + classicalPinWarning("local")
 			if stderr.String() != wantEcho || strings.Contains(stdout.String(), "target:") {
 				t.Fatalf("echo changed: stdout=%q stderr=%q, want stderr=%q", stdout, stderr, wantEcho)
 			}
@@ -331,7 +332,7 @@ func TestScopedCommandsKeepTrustFallback(t *testing.T) {
 				t.Fatalf("exit=%d stderr=%q, want exit=%d containing %q", code, stderr, tc.code, tc.want)
 			}
 			if tc.code == ExitOK {
-				wantEcho := fmt.Sprintf("target: org=org_one (flag) project=prj_one (flag) env=env_one (flag) [origin %s, artifact human-session usr_scope]\n", server.URL)
+				wantEcho := fmt.Sprintf("target: org=org_one (flag) project=prj_one (flag) env=env_one (flag) [origin %s, artifact human-session usr_scope]\n", server.URL) + classicalPinWarning("local")
 				if calls.Load() != 1 || stderr.String() != wantEcho {
 					t.Fatalf("fallback changed target echo: requests=%d stderr=%q", calls.Load(), stderr)
 				}
@@ -434,4 +435,10 @@ func TestScopedCommandsResolutionAndTupleRefusal(t *testing.T) {
 			}
 		})
 	}
+}
+
+// classicalPinWarning is the degraded notice every command prints once for a
+// compat entry pinned to a classical key (DEC-23).
+func classicalPinWarning(instance string) string {
+	return fmt.Sprintf("warning: degraded: instance %q is pinned to a classical certificate key, which does not authenticate the server against a post-quantum attacker. %s\n", instance, clienttrust.MigrationHint)
 }

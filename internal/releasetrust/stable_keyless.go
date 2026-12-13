@@ -137,11 +137,6 @@ func (s Snapshot) VerifyStableWorkflowBlob(version, commit string, signature, pa
 	return s.state.workflowPolicy.verify(s.state.stableTrustedRoot, signature, payload, commit, "v"+version)
 }
 
-func sameDigests(a, b []releaseidentity.Digest) bool { return slices.Equal(a, b) }
-
-// cloneStableRoot prevents mutable caller-owned bytes becoming authority.
-func cloneStableRoot(raw []byte) []byte { return bytes.Clone(raw) }
-
 func (s Snapshot) StableKeylessEnabled() bool { return s.Valid() && s.state.workflowPolicy != nil }
 
 // StablePolicy returns a detached copy of recovery-authorized policy.

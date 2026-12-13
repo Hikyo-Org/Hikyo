@@ -7,16 +7,10 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 func TestDevIntegrationKeepsOneActiveAndNewestPending(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci-dev.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
+	workflow, _ := decodeWorkflow[struct {
 		On map[string]struct {
 			Branches []string `yaml:"branches"`
 		} `yaml:"on"`
@@ -32,10 +26,7 @@ func TestDevIntegrationKeepsOneActiveAndNewestPending(t *testing.T) {
 			With        map[string]string `yaml:"with"`
 			Permissions map[string]string `yaml:"permissions"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "ci-dev.yml")
 	if len(workflow.On) != 1 || !reflect.DeepEqual(workflow.On["push"].Branches, []string{"dev"}) {
 		t.Fatal("only a merged dev push may request development integration")
 	}
@@ -55,14 +46,7 @@ func TestDevIntegrationKeepsOneActiveAndNewestPending(t *testing.T) {
 
 func TestDevSourceAuthorityRefusesOtherEventsAndRevisions(t *testing.T) {
 	for _, filename := range []string{"ci.yml", "floor-bench.yml"} {
-		raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows", filename))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var workflow mainValidationWorkflow
-		if err := yaml.Unmarshal(raw, &workflow); err != nil {
-			t.Fatal(err)
-		}
+		workflow, _ := decodeWorkflow[mainValidationWorkflow](t, filename)
 		job := "changes"
 		if filename == "floor-bench.yml" {
 			job = "measure"
@@ -108,14 +92,7 @@ func TestDevSourceAuthorityRefusesOtherEventsAndRevisions(t *testing.T) {
 // Checkout by SHA leaves no refs/heads/dev, so the guard has to run against real
 // Git: a static or stubbed check passed while every dev run died on this line.
 func TestDevPushGuardRunsAgainstDetachedCheckout(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
 	guard := ""
 	const start, end = `if [ "$EVENT_NAME" = push ]; then`, `plan=$(./scripts/ci/classify-changed-paths.sh --all)`
 	for _, step := range workflow.Jobs["changes"].Steps {
@@ -169,14 +146,7 @@ func TestDevPushGuardRunsAgainstDetachedCheckout(t *testing.T) {
 // Skipping feedback is safe only on canonical heads a full graph has covered. A
 // fork naming its branch release/ or main must not reach this path.
 func TestFeedbackSkipsOnlyCanonicalPromotions(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci-feedback.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "ci-feedback.yml")
 	const want = "${{ github.event.pull_request.head.repo.full_name == github.repository && ((github.event.pull_request.base.ref == 'main' && startsWith(github.event.pull_request.head.ref, 'release/')) || (github.event.pull_request.base.ref == 'dev' && github.event.pull_request.head.ref == 'main')) }}"
 	for _, step := range workflow.Jobs["feedback"].Steps {
 		if step.Name == "Select fast feedback domains" {

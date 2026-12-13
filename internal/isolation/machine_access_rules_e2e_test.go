@@ -1,12 +1,17 @@
 package isolation
 
 import (
+	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 // Member access rules for machine principals. A workload or automation rule
@@ -159,6 +164,73 @@ func runMachineAccessRules(t *testing.T, db *store.DB) {
 			if n := queryInt(t, db, q+` AND payload LIKE '%`+string(other)+`%'`); n != 0 {
 				t.Fatalf("rule %d payload names %s, which it does not reach", i, other)
 			}
+		}
+	})
+
+	t.Run("a_partway_widening_refusal_keeps_the_windows_it_claimed", func(t *testing.T) {
+		wl, _, _ := newAccount(t, "partway-refused", domain.ClassWorkload)
+		execRaw(t, db, `DELETE FROM reauth_windows WHERE session_id = 'ses_usr_idrev'`)
+		execRaw(t, db, `DELETE FROM sessions WHERE id = 'ses_usr_idrev'`)
+		for _, env := range []domain.EnvID{envA1, envProd} {
+			if _, err := grants.Create(ctx, service.LocalPrincipal(identRevatr), service.GrantSpec{
+				Target: wl, Capability: domain.CapReveal, Scope: envScope(env)}); err != nil {
+				t.Fatalf("reveal grant over %s: %v", env, err)
+			}
+		}
+		session := service.Bearer(sessionWithWindows(t, db, identRevatr))
+		// A single-decision window is spent by the gate's first claim, and the
+		// gate checks environments in sorted order: envA1 before envProd.
+		openSingle := func(env domain.EnvID) {
+			t.Helper()
+			id := "cer_single_" + string(env)
+			now := time.Now().UTC()
+			if err := tx.Write(ctx, db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+				epoch, err := az.CredentialEpoch(ctx)
+				if err != nil {
+					return err
+				}
+				if err := az.CreateWebAuthnCeremony(ctx, authz.NewWebAuthnCeremony{
+					ID: id, SessionID: "ses_usr_idrev", EnvironmentID: string(env), Purpose: "reauth",
+					ChallengeVerifier: []byte("verified-" + id), SessionData: []byte("{}"),
+					OperationBinding: `{"operation":"mint","environment_id":"` + string(env) + `","key_ids":null}`,
+					CredentialEpoch:  epoch, ExpiresAt: now.Add(time.Minute), CreatedAt: now,
+				}); err != nil {
+					return err
+				}
+				return az.OpenReauthWindow(ctx, authz.NewReauthWindow{
+					ID: id, SessionID: "ses_usr_idrev", EnvironmentID: string(env), CeremonyID: id,
+					FactorClass: "webauthn", SingleDecision: true, AuthenticatedAt: now,
+					WindowExpiresAt: now.Add(5 * time.Minute), HardExpiresAt: now.Add(10 * time.Minute),
+					CredentialEpoch: epoch, CreatedAt: now,
+				})
+			}); err != nil {
+				t.Fatalf("open single-decision window over %s: %v", env, err)
+			}
+		}
+		spent := func() int64 {
+			t.Helper()
+			return queryInt(t, db, `SELECT COUNT(*) FROM reauth_windows WHERE session_id = 'ses_usr_idrev' AND consumed_at IS NOT NULL`)
+		}
+		openSingle(envA1)
+		change := service.ReplaceRulesSpec{Org: orgA, Target: wl,
+			Create: []service.RuleSpec{readOn(wl, domain.AxisOnly, envA1), readOn(wl, domain.AxisOnly, envProd)}}
+		_, err := rules.Replace(ctx, session, change)
+		if !errors.Is(err, service.ErrReauthRequired) || !strings.Contains(err.Error(), string(envProd)) {
+			t.Fatalf("replace without an envProd window = %v, want ErrReauthRequired naming %s", err, envProd)
+		}
+		if n := spent(); n != 0 {
+			t.Fatalf("spent windows after the refusal = %d, want 0", n)
+		}
+		openSingle(envProd)
+		views, err := rules.Replace(ctx, session, change)
+		if err != nil {
+			t.Fatalf("retry under both windows: %v", err)
+		}
+		if len(views) != 2 {
+			t.Fatalf("created %d rules, want 2", len(views))
+		}
+		if n := spent(); n != 2 {
+			t.Fatalf("spent windows after the retry = %d, want 2", n)
 		}
 	})
 

@@ -4,7 +4,8 @@
 > [#1132](https://github.com/Hikyo-Org/Hikyo/issues/1132). It must not be
 > followed on any production system until **the owner names the custody of the
 > ML-DSA recovery key** (DEC-14) and the maintainer has reviewed this runbook and
-> given security approval, which has not happened. No signer exists, no root,
+> given security approval, which has not happened. The SLH-DSA recovery key
+> (DEC-02 amended) falls under the same hold. No signer exists, no root,
 > key or trust file has been created or changed, and no release, tag,
 > publication, root activation, notarization submission or environment cutover is
 > authorized by this document. It contains no command to run, on purpose: the
@@ -27,102 +28,112 @@ are in [release trust exceptions](../security/pqc/release-trust-exceptions.md).
 A `pqc-auth` claim for release and update needs three things at once: a
 persisted verification that required every algorithm of the pinned set, an
 anchor that reached the host without a forgeable introduction, and every
-binary-replacement path closed. The first is built as a verifier. The second is
-unsolved (E-11): a PQ key first introduced over the classical channel is only as
-authentic as that channel. The third is open (E-15): the nightly track, the
-first-use bridge script, `sudo hikyo upgrade` and image replacement have no PQ
-signer. **The claim stays HOLD.** Do not publish wording that says otherwise.
+binary-replacement path closed. Hosts now require the verifier on install,
+update and startup once the operator pins a root. The anchor is only as good as
+the channel that confirmed its fingerprint (E-11). Paths without a PQ signer
+(nightlies, the shell bootstrap scripts, hand-replaced images) rest on an
+operator-approved digest or nothing (E-15). **The claim stays HOLD.** Do not
+publish wording that says otherwise.
 
 ## Roles and keys
 
 | Role | Algorithm set | Held by | Signs | Cannot sign |
 | --- | --- | --- | --- | --- |
-| Recovery set | P-256 recovery key (existing) **and** an ML-DSA-65 recovery key, both required | Owner, offline. ML-DSA custody **not named: HOLD** | The PQ keyset, the stable policy, nightly policies and every bridge; each is signed once and stays valid across releases. On the recovery-signed legacy track it also signs metadata and catalog. It does **not** sign a root: the root generation is whatever the operator installs, and `NewPQPin` verifies no signature on it | Routine releases |
-| Release set | One ML-DSA-65 release key, valid for a declared release-sequence range | A named maintainer, at the local publish step | Stable manifest, optionally individual artifacts, and metadata and catalog under a keyless delegation | The keyset, any policy, any bridge, any root |
-| Delegated CI | Sigstore keyless identity for the pinned workflow (existing) | GitHub Actions | Unchanged classical evidence only | Anything PQ. CI never holds a PQ key and gains no root, keyset or bridge authority from the new algorithm |
+| Recovery set | P-256 recovery key (existing) **and** an ML-DSA-65 key **and** an SLH-DSA-SHA2-128s key, all required | Owner, offline. ML-DSA and SLH-DSA custody **not named: HOLD** | The PQ keyset, the stable policy, nightly policies and every bridge. On the recovery-signed legacy track also metadata and catalog. The SLH-DSA key additionally co-signs **every release manifest**. The set does **not** sign a root: the root is whatever the operator pins | Routine releases on its own |
+| Release set | One ML-DSA-65 release key, valid for a declared release-sequence range | A named maintainer, at the local publish step | Together with the recovery SLH-DSA key, the stable manifest. Alone: optional individual artifacts, and metadata and catalog under a keyless delegation | The keyset, any policy, any bridge, any root |
+| Delegated CI | Sigstore keyless identity for the pinned workflow (existing) | GitHub Actions | Unchanged classical evidence only | Anything PQ. CI never holds a PQ key |
 
-Only these algorithm identifiers exist in the PQ form: `ecdsa-p256-sha256` and
-`mldsa65`. ML-DSA-44, ML-DSA-87, SLH-DSA, RSA, Ed25519 and P-384 are refused.
+Only these algorithm identifiers exist in the PQ form: `ecdsa-p256-sha256`,
+`mldsa65` and `slh-dsa-sha2-128s` (FIPS 205 pure mode with context, SPKI per
+RFC 9909). SLH-DSA is accepted only for the recovery set and release manifests.
+A keyset cannot delegate it. ML-DSA-44, ML-DSA-87, other SLH-DSA parameter sets,
+HashSLH-DSA, RSA, Ed25519 and P-384 are refused. Products only verify.
+
+Because the manifest needs the recovery SLH-DSA key, **every release needs an
+offline step with recovery material**. If that is too much custody traffic, the
+alternative is a separate SLH-DSA release key listed in the keyset; that is a
+design change for the owner.
 
 ## Preconditions (all must be recorded before any step below)
 
-1. The owner names ML-DSA recovery custody and a failure domain separate from
-   the datastore and the root key (E-18, DEC-12). Software custody only; no HSM
-   or KMS is assumed.
-2. A release whose shipping path calls the readers and verifiers has shipped and
-   the reviewed minimum version is recorded. A release that only contains them,
-   with no caller, does not count: the readers are unwired today. Without a
-   caller nothing can verify a PQ document.
+1. The owner names ML-DSA and SLH-DSA recovery custody and a failure domain
+   separate from the datastore and the root key (E-18, DEC-12). Software custody
+   only; no HSM or KMS is assumed.
+2. A release containing the required-verifier wiring has shipped and the reviewed
+   minimum version is recorded. Older builds ignore every PQ setting.
 3. The maintainer has reviewed the verifier and this runbook and given security
-   approval for enabling a signer. The owner's 2026-11-04 authorization to merge
-   the verifier implementation does not satisfy this: it enables no signer.
-4. The owner has decided how the pin reaches hosts (a second stamped value
-   beside the unchanged v1 root, or something else). That mechanism is **not
-   built** and is not designed here.
+   approval for enabling a signer. Merging verifier code does not enable a signer.
+4. A separate offline signing tool exists and has been reviewed. It is **not
+   built**.
 5. Every other binary-replacement path is closed or registered: the nightly
-   track, `sudo hikyo upgrade`, image replacement, the first-use bridge script
-   and the chart image policy.
+   track, the first-use bridge script, hand image replacement and the chart image
+   policy.
 
 ## Key generation (requirements, not steps)
 
 - Generate on the custodian host with the platform entropy source, through
-  protected input and output paths. Seeds are 32 bytes and a seed is the whole
-  key; private keys are stored as seed-only PKCS#8.
+  protected input and output paths. An ML-DSA seed is 32 bytes and is the whole
+  key, stored as seed-only PKCS#8. An SLH-DSA-SHA2-128s private key is 64 bytes
+  with a 32-byte public key.
 - A private key never appears in argv, a log, an audit record, a receipt, an
   error, a commit or a CI secret. The dangerous-print escape is never used.
 - The public key is distributed as a canonical SPKI PEM; the key identity is
-  `mldsa65:` plus a SHA-256 over the length-prefixed domain, algorithm and
+  `<algorithm>:` plus a SHA-256 over the length-prefixed domain, algorithm and
   public key bytes. A key file is accepted only when its digest matches the pin.
 - Escrow follows the existing rule: a failure domain separate from the datastore
   and the root key. With one maintainer that means separate storage and access
   control, not separate people.
 
-## Bootstrap: introducing a PQ pin (planned)
+## Offline ceremony: introducing a PQ root (human steps, not yet permitted)
 
-1. Prepare the PQ root, a new schema (`hikyo.dev/trust-root/v2`) naming the
-   existing P-256 recovery key and one new ML-DSA recovery key, with a generation
-   number. It extends, never replaces, the v1 root; the v1 root bytes and digest
-   stay as they are so every comparison against them stays true.
-2. Out of band, publish the recovery fingerprints (key identities, not key
-   bytes) on a channel independent of the release channel, and have the owner
-   confirm them against the offline material.
-3. Ship a build that carries the PQ root as an additional pinned value. Any
-   host that accepts this build over the classical channel after a quantum
-   forger exists cannot tell a forged build from a real one: this window is the
-   E-11 limit and the runbook cannot close it.
-4. A host records its first persisted verification that required every
-   algorithm only after the keyset, metadata, catalog and a release have all
-   verified under the full pinned set. Until then it holds no claim.
-5. Do not require PQ on any path in the same release that introduces the pin.
-   Require it only after the minimum reader version is observable for the
-   fleet the operator controls, and say plainly what cannot be observed
-   (E-17).
+1. On an offline custodian host, generate the ML-DSA-65 and SLH-DSA recovery keys.
+   Export only their SPKI public keys.
+2. Write the root (`hikyo.dev/trust-root/v2`): the unchanged v1 fields, then
+   `pq` with the profile, a generation number and exactly three recovery entries
+   in this order: the v1 P-256 recovery key, the ML-DSA-65 key, the SLH-DSA key.
+   Encode it canonically (the stable JSON encoding, no trailing newline); any
+   other encoding is refused.
+3. Compute the fingerprint: SHA-256 of the whole root file. Never publish a
+   single key's hash as the fingerprint.
+4. A second person, or the owner on a second host, recomputes it from the offline
+   material.
+5. Publish the fingerprint on at least two independently operated channels. No
+   online channel is unforgeable once classical signatures can be forged, and
+   several of them together still do not authenticate it. Offer confirmation in
+   person, by voice with a maintainer the operator knows, on printed media, or
+   over an existing PQ-authenticated channel.
+6. Sign the keyset with the full recovery set, then each metadata, catalog and
+   policy snapshot that hosts must verify.
+7. Operators obtain the root and the three public keys, confirm the fingerprint
+   through one of the channels in step 5, and set `HIKYO_PQ_ROOT_FILE`,
+   `HIKYO_PQ_ROOT_SHA256` and `HIKYO_PQ_EVIDENCE_DIR`. A pin confirmed only online
+   stays under E-11. An update never delivers or changes a pin.
 
-## Routine signing at the local publish step (planned)
+## Offline ceremony: signing a release (human steps, not yet permitted)
 
-The signing input for every document is fixed by the verifier: the length-prefixed
-label for the document kind, the profile, the pin digest and generation, the
-ordered required algorithm and key identities, the document kind, channel,
-version, subject, source commit, sequence and policy digest, then the SHA-256 of
-the exact bytes. Every required algorithm signs the same bytes; the ML-DSA
-signature uses the label as its context. A signature set lists one signature
+The signing input for every document is fixed by the verifier (`PQSigningInput`):
+the length-prefixed label for the document kind, the profile, the pin digest and
+generation, the ordered required algorithm and key identities, the document kind,
+channel, version, subject, source commit, sequence and policy digest, then the
+SHA-256 of the exact bytes. Every required algorithm signs the same bytes. ML-DSA
+and SLH-DSA use the label as their context. A signature set lists one signature
 per required algorithm and nothing else.
 
 1. Build and verify the release by the existing keyless procedure. Do not skip it.
-2. On the maintainer host, produce the release-role signature over the stable
-   manifest. Publish the signature set as an extra file beside the release; it is
-   deliberately **not** listed in the manifest, because the shipped installers
-   refuse an unknown manifest artifact kind.
-3. Verify the set on a different host before publication with the verifier code
-   in `internal/releasetrust`. A production verification tool does not exist yet
-   (the stable verifier has no PQ input), so this step cannot be performed today.
-   Keep the exact digests as evidence.
-4. Never sign in CI and never sign a document the keyless run produced without
-   reading its bytes first.
-
-Note that the stable release-verification tool in CI refuses unlisted files in a
-release directory; adding sidecars to that directory needs a reviewed change to
-that tool and is not part of this ticket.
+2. Carry `release-manifest.json` to the offline hosts. Read its version, sequence,
+   source commit and artifact digests before signing.
+3. The maintainer signs with the ML-DSA release key. The owner signs the same
+   input with the recovery SLH-DSA key. Combine both into the release set.
+4. If metadata, catalog or a policy changed, sign each new snapshot with the keys
+   its kind requires.
+5. On a different host, lay the files out as the
+   [evidence directory](manual-upgrades.md#release-trust-gate) and run an upgrade
+   gate or the verifier in `internal/releasetrust` against it.
+6. Publish the evidence files beside the release. They are deliberately **not**
+   listed in the manifest, because shipped installers refuse an unknown artifact
+   kind. Hikyo does not download them: operators place them in their evidence
+   directory.
+7. Never sign in CI and never sign a document without reading its bytes first.
 
 ## Release key rotation and revocation (planned)
 
@@ -137,24 +148,24 @@ that tool and is not part of this ticket.
 - Revocation: mark the key revoked in a new keyset sequence. A revoked key
   cannot sign even for sequences it once covered. A host that has verified the
   revoking keyset remembers its sequence, even if it refused that update (at the
-  keyset, snapshot or release stage, provided the caller persists the floor those
-  stages return), so an older keyset is refused as a rollback. This holds only where the PQ floor is
-  persisted, which no host does yet (NOT BUILT, E-17), and the floor is a local
-  claim. The verifier does not remember revoked key identities: a later keyset
+  keyset, snapshot or release stage), so an older keyset is refused as a
+  rollback. A pinned host persists that floor beside its release-trust state. A
+  cache directory that starts empty has no floor, and the floor is a local claim
+  (E-17). The verifier does not remember revoked key identities: a later keyset
   signed by the full recovery set could list a revoked key again. Never do so;
   replace the key instead. This is a rule, not a control.
 - After a revocation no PQ verification succeeds until a keyset names a new key.
-  Classical verification is unchanged, because PQ is not required on any path
-  today.
+  A pinned host then refuses releases that have PQ evidence; an approved digest
+  does not override a failed verification.
 
-## Recovery of a lost or compromised ML-DSA recovery key (planned)
+## Recovery of a lost or compromised PQ recovery key (planned)
 
 There is no in-band transition. The only recovery is an **operator-installed
 root of a higher generation, obtained from an independently verified source**
 (an offline reinstall). That is root replacement, not an authenticated
 transition, and the claim it supports is limited accordingly (E-11, E-18).
 
-1. Generate a new ML-DSA recovery key under the custody rules above.
+1. Generate a new key for each lost recovery algorithm under the custody rules above.
 2. Issue a new PQ root with the next generation and the same P-256 recovery key.
 3. Publish a keyset at the next sequence signed by the new full recovery set.
 4. Signatures bind the pin digest and generation, so a new generation invalidates
@@ -164,7 +175,8 @@ transition, and the claim it supports is limited accordingly (E-11, E-18).
    each release that must stay verifiable, and any per-artifact sets. Until a host
    has the new root, it fails against these sidecars, because each document has
    one sidecar name. Old releases' sidecars stop verifying under the new pin.
-5. The operator installs the new root on each host from the independent source.
+5. The operator installs the new root on each host from the independent source
+   and updates the pinned fingerprint.
    Hosts keep their sequence floors, but each stage must verify again under the
    new pin before any claim is made. A host presented with the old root after the
    new one is refused as a rollback below the generation floor.
@@ -206,11 +218,11 @@ and runtime acceptance are separate evidence classes and are reported separately
 
 ## Open decisions for the owner
 
-1. Name the ML-DSA recovery key custody (blocks everything above).
+1. Name the ML-DSA and SLH-DSA recovery key custody (blocks everything above).
 2. Decide whether the release key is distinct from the recovery key. The verifier
    and fixtures require them distinct; the decided inputs do not say.
-3. Decide how the PQ pin reaches a binary (a second stamped value is the only
-   shape that leaves the v1 root digest unchanged).
+3. Accept that every release manifest needs the offline recovery SLH-DSA key, or
+   ask for a separate SLH-DSA release key in the keyset.
 4. Decide whether the nightly track gets a PQ signer (E-15).
 5. Set the DEC-17 latency, CPU and memory thresholds from the measured baseline.
 

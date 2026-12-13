@@ -22,15 +22,17 @@ func runInteractiveLogin(ctx context.Context, ios IO, state *State, client *Clie
 	if !slices.Contains(meta.ProtocolCapabilities, capability) {
 		return failf(ExitRefused, "%s does not serve %s login (it advertises: %s)", client.Entry.Origin, capability, strings.Join(meta.ProtocolCapabilities, ", "))
 	}
-	provider, err := resolveLoginProvider(ctx, client, hint)
+	// The terminal selects only a page hint. Provider transactions stay in the
+	// browser with their ordinary cookie binding.
+	provider, err := clientauth.ResolveProvider(ctx, authTransport{client}, hint)
 	if err != nil {
 		return err
 	}
 	var result apigen.LoginResult
 	if device {
-		result, err = loginWithDevice(ctx, ios, client, provider)
+		result, err = clientauth.LoginDevice(ctx, authTransport{client}, ios.Stderr, provider)
 	} else {
-		result, err = loginWithLoopback(ctx, client, provider, ios.OpenURL)
+		result, err = clientauth.LoginLoopback(ctx, authTransport{client}, provider, ios.OpenURL)
 	}
 	if err != nil {
 		return err
@@ -57,16 +59,6 @@ func runInteractiveLogin(ctx context.Context, ios IO, state *State, client *Clie
 	return nil
 }
 
-// The terminal selects only a page hint. Provider transactions stay in the
-// browser with their ordinary cookie binding.
-func resolveLoginProvider(ctx context.Context, client *Client, hint string) (string, error) {
-	return clientauth.ResolveProvider(ctx, authTransport{client}, hint)
-}
-
-func loginWithLoopback(ctx context.Context, client *Client, provider string, openURL func(string) error) (apigen.LoginResult, error) {
-	return clientauth.LoginLoopback(ctx, authTransport{client}, provider, openURL)
-}
-
 // Device requests use the RFC form encoding through the same pinned,
 // origin-bound HTTP client as all other CLI requests.
 func requestCLIDevice(ctx context.Context, client *Client, path string, form url.Values) (int, http.Header, []byte, error) {
@@ -91,10 +83,6 @@ func requestCLIDevice(ctx context.Context, client *Client, path string, form url
 		err = failf(ExitInternal, "device response exceeds the protocol size limit")
 	}
 	return response.StatusCode, response.Header, raw, err
-}
-
-func loginWithDevice(ctx context.Context, ios IO, client *Client, provider string) (apigen.LoginResult, error) {
-	return clientauth.LoginDevice(ctx, authTransport{client}, ios.Stderr, provider)
 }
 
 func pollCLIDevice(ctx context.Context, stderr io.Writer, client *Client, deviceCode string, interval time.Duration) (apigen.LoginResult, error) {

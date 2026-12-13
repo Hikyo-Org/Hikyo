@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json/jsontext"
@@ -132,7 +133,7 @@ type Federation struct {
 	Admission *admission.Limiter
 	Now       func() time.Time
 	// OnValidated runs between the pre-transaction validation and the caller's
-	// authorizing transaction. It exists for exactly one fixture: the window an
+	// authorizing transaction. It exists for tests only: the window an
 	// administrator's issuer update can land in is real but unobservable from
 	// outside, and a test that raced it with goroutines would be flaky rather
 	// than a proof. Nil in production, and nothing else may use it.
@@ -507,11 +508,11 @@ func (s *Federation) CreateBinding(ctx context.Context, actor Actor, scope domai
 
 		// The whole-post-state disclosure conjunct, per authority class, and
 		// the reauthentication conjunct over the same set.
-		reach, err := s.postStateReach(ctx, az, scope, sa)
+		reach, err := postStateReach(ctx, az, scope, sa)
 		if err != nil {
 			return err
 		}
-		actorGrants, err := az.GrantRowsForPrincipal(ctx, caller.Principal)
+		actorGrants, err := az.CallerGrantRows(ctx, caller)
 		if err != nil {
 			return err
 		}
@@ -559,8 +560,8 @@ func (s *Federation) CreateBinding(ctx context.Context, actor Actor, scope domai
 			"lifetime":                    string(lifetime),
 			"clamped":                     clamped,
 			"replaces":                    replaced,
-			"reveal_environments":         envStrings(current),
-			"reveal_history_environments": envStrings(historical),
+			"reveal_environments":         strs(current),
+			"reveal_history_environments": strs(historical),
 		}
 		if lifetime == domain.LifetimeFinite {
 			payload["expires_at"] = expires.Format(time.RFC3339)
@@ -761,7 +762,7 @@ func (s *Federation) Authenticate(ctx context.Context, presented string) (Federa
 
 	fedIssuer := oidcfed.Issuer{
 		ID: issuer.ID, Issuer: issuer.Issuer, Type: issuer.Type, KeySource: issuer.KeySource, CABundlePEM: issuer.CABundlePEM,
-		RefusedAudiences: issuer.RefusedAudiences,
+		UpdatedAt: issuer.UpdatedAt, RefusedAudiences: issuer.RefusedAudiences,
 	}
 	claims, state, err := s.Cache.Verify(ctx, fedIssuer, presented, now)
 	// The JWKS observations are recorded whatever the outcome: a tolerated
@@ -828,18 +829,18 @@ func (s *Federation) Authenticate(ctx context.Context, presented string) (Federa
 	}, nil
 }
 
-// issuerPolicyMoved reports whether any POLICY-RELEVANT field of an issuer
-// configuration differs between the snapshot validation ran under and the row in
+// issuerPolicyMoved reports whether the issuer was edited, or any POLICY-RELEVANT
+// field differs between the snapshot validation ran under and the row in
 // the authorizing transaction.
 //
-// It compares fields rather than an `updated_at` timestamp, and the reason is
-// that a timestamp is a proxy: it moves on changes that do not matter and, at
-// coarse clock granularity, can fail to move on ones that do. Every field named
-// here changes what a token may be. `created_at`/`created_by` and the id are
-// deliberately absent — they cannot change for a given row, and a difference in
-// them means the row was replaced, which the id comparison catches.
+// It compares the fields as well as `updated_at`. The timestamp catches an edit
+// that was undone mid-flight, which leaves equal fields; the fields catch an edit
+// that a coarse clock failed to stamp. Every other field compared here changes
+// what a token may be. `created_at` and `created_by` are
+// deliberately absent: they cannot change for a given row, and the id comparison
+// catches a replaced row.
 func issuerPolicyMoved(before, current authz.FederationIssuer) bool {
-	if before.ID != current.ID || before.Issuer != current.Issuer ||
+	if before.ID != current.ID || before.Issuer != current.Issuer || !before.UpdatedAt.Equal(current.UpdatedAt) ||
 		before.Type != current.Type || before.CABundlePEM != current.CABundlePEM || !before.KeySource.Equal(current.KeySource) {
 		return true
 	}
@@ -866,9 +867,7 @@ func issuerPolicyMoved(before, current authz.FederationIssuer) bool {
 // token age, audience) are reported individually, because nothing decoy-shaped
 // is involved in producing them.
 func (s *Federation) RecordBindingRefusal(ctx context.Context, issuer, cause string) error {
-	if cause == "" {
-		cause = causeFedUnbound
-	}
+	cause = cmp.Or(cause, causeFedUnbound)
 	return s.recordRefusal(ctx, issuer, cause)
 }
 
@@ -1148,21 +1147,6 @@ func pinnedClaimNames(pins []ClaimPin) []string {
 	}
 	slices.Sort(out)
 	return out
-}
-
-// postStateReach mirrors the bearer mint's computation: a binding changes no
-// grants, so the post-state IS the current state — which is exactly why the ADR
-// phrases the conjunct over the post-state rather than over what the mint adds.
-func (s *Federation) postStateReach(ctx context.Context, az *authz.TxAuthorizer, scope domain.Scope, sa authz.ServiceAccount) (authz.Reachable, error) {
-	envs, err := az.EnvironmentsInProject(ctx, scope)
-	if err != nil {
-		return authz.Reachable{}, err
-	}
-	grants, err := machineAuthority(ctx, az, sa.PrincipalID, sa.Kind, scope, envs)
-	if err != nil {
-		return authz.Reachable{}, err
-	}
-	return authz.ReachableFrom(scope, envs, grants), nil
 }
 
 func issuerEvent(ctx context.Context, actor domain.PrincipalID, id, issuer, change string, req IssuerRequest) (audit.Event, error) {

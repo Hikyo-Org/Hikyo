@@ -50,7 +50,17 @@ func selfConfigFixtureDB(t testing.TB, db *store.DB, seed map[string]string) (*S
 	if err != nil {
 		t.Fatal(err)
 	}
+	compatInstanceStepUp(t, db)
 	return s, LocalPrincipal(bootstrap.PrincipalID)
+}
+
+// compatInstanceStepUp lifts DEC-24 enforcement, which BootstrapAdmin records,
+// for fixtures whose sessions hold no step-up factor.
+func compatInstanceStepUp(t testing.TB, db *store.DB) {
+	t.Helper()
+	if _, err := (&Auth{DB: db}).SetInstanceStepUp(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func selfConfigPostgres(t testing.TB) store.Config {

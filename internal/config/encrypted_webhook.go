@@ -26,7 +26,7 @@ type EncryptedWebhookConfig struct {
 	// the file named by signing_key_file. It is never logged or exported.
 	SigningKeyPEM []byte
 	// SigningKeyMLDSA65PEM is the instance's ML-DSA-65 envelope signing key
-	// (seed-only PKCS#8), required exactly when a target speaks protocol 2.
+	// (seed-only PKCS#8), required exactly when a target speaks protocol 2 or 3.
 	SigningKeyMLDSA65PEM []byte
 	Targets              []EncryptedWebhookTarget
 }
@@ -41,10 +41,13 @@ type EncryptedWebhookTarget struct {
 	Timeout              time.Duration
 	MaxResponseBytes     int64
 	ConfirmedFingerprint string
-	// Protocol is the wire protocol version, 1 (default) or 2. A protocol 2
-	// target never falls back to protocol 1 after an error.
+	// Protocol is the wire protocol version, 1 (default), 2 or 3. A target
+	// never falls back to an earlier version after an error.
 	Protocol      int
 	AckKeyMLDSA65 string
+	// PreSharedKey is the content of psk_file, required exactly for protocol 3.
+	// It is never logged or exported.
+	PreSharedKey []byte `json:"-"`
 }
 
 type encryptedWebhookFile struct {
@@ -62,6 +65,7 @@ type encryptedWebhookFile struct {
 		ConfirmedFingerprint string `json:"confirmed_fingerprint"`
 		Protocol             *int   `json:"protocol"`
 		AckKeyMLDSA65        string `json:"ack_key_mldsa65"`
+		PSKFile              string `json:"psk_file"`
 	} `json:"targets"`
 }
 
@@ -88,29 +92,35 @@ func parseEncryptedWebhookConfig(raw []byte, baseDir string, readKey func(string
 	if file.InstanceID == "" || file.SigningKeyFile == "" || len(file.Targets) == 0 {
 		return nil, fmt.Errorf("%s: instance_id, signing_key_file, and at least one target are required", encryptedWebhookSetting)
 	}
-	keyPath := file.SigningKeyFile
-	if !filepath.IsAbs(keyPath) {
-		keyPath = filepath.Join(baseDir, keyPath)
+	resolve := func(p string) string {
+		if filepath.IsAbs(p) {
+			return p
+		}
+		return filepath.Join(baseDir, p)
 	}
-	key, err := readKey(keyPath)
+	key, err := readKey(resolve(file.SigningKeyFile))
 	if err != nil {
 		return nil, fmt.Errorf("%s: signing key: %w", encryptedWebhookSetting, err)
 	}
 	out := &EncryptedWebhookConfig{InstanceID: file.InstanceID, SigningKeyPEM: key}
 	ids, origins := map[string]bool{}, map[string]bool{}
-	protocol2 := false
+	hybridSigners := false // a protocol 2 or 3 target needs the ML-DSA-65 signing key
 	for _, t := range file.Targets {
 		protocol := 1
 		if t.Protocol != nil {
 			protocol = *t.Protocol
 		}
 		switch {
-		case protocol != 1 && protocol != 2:
-			return nil, fmt.Errorf("%s: target %q protocol must be 1 or 2", encryptedWebhookSetting, t.ID)
-		case protocol == 2 && t.AckKeyMLDSA65 == "":
-			return nil, fmt.Errorf("%s: protocol 2 target %q needs ack_key_mldsa65", encryptedWebhookSetting, t.ID)
+		case protocol < 1 || protocol > 3:
+			return nil, fmt.Errorf("%s: target %q protocol must be 1, 2 or 3", encryptedWebhookSetting, t.ID)
+		case protocol >= 2 && t.AckKeyMLDSA65 == "":
+			return nil, fmt.Errorf("%s: protocol %d target %q needs ack_key_mldsa65", encryptedWebhookSetting, protocol, t.ID)
 		case protocol == 1 && t.AckKeyMLDSA65 != "":
-			return nil, fmt.Errorf("%s: target %q sets ack_key_mldsa65 but speaks protocol 1; set protocol to 2 or remove it", encryptedWebhookSetting, t.ID)
+			return nil, fmt.Errorf("%s: target %q sets ack_key_mldsa65 but speaks protocol 1; set protocol to 2 or 3 or remove it", encryptedWebhookSetting, t.ID)
+		case protocol == 3 && t.PSKFile == "":
+			return nil, fmt.Errorf("%s: protocol 3 target %q needs psk_file", encryptedWebhookSetting, t.ID)
+		case protocol != 3 && t.PSKFile != "":
+			return nil, fmt.Errorf("%s: target %q sets psk_file but speaks protocol %d; set protocol to 3 or remove it", encryptedWebhookSetting, t.ID, protocol)
 		case t.ID == "" || t.Origin == "" || t.RecipientKey == "" || t.AckKey == "" || t.Generation < 1:
 			return nil, fmt.Errorf("%s: target %q needs id, origin, recipient_key, ack_key, and generation >= 1", encryptedWebhookSetting, t.ID)
 		case t.ConfirmedFingerprint == "":
@@ -125,26 +135,30 @@ func parseEncryptedWebhookConfig(raw []byte, baseDir string, readKey func(string
 			return nil, fmt.Errorf("%s: origin %q is configured twice", encryptedWebhookSetting, t.Origin)
 		}
 		ids[t.ID], origins[t.Origin] = true, true
-		protocol2 = protocol2 || protocol == 2
+		hybridSigners = hybridSigners || protocol >= 2
+		var psk []byte
+		if protocol == 3 {
+			// Same custody as a signing key; the content is parsed at activation.
+			if psk, err = readKey(resolve(t.PSKFile)); err != nil {
+				return nil, fmt.Errorf("%s: target %q pre-shared key: %w", encryptedWebhookSetting, t.ID, err)
+			}
+		}
 		out.Targets = append(out.Targets, EncryptedWebhookTarget{
 			ID: t.ID, Origin: t.Origin, RecipientKey: t.RecipientKey, AckKey: t.AckKey, Generation: t.Generation,
 			Timeout: time.Duration(t.TimeoutSeconds) * time.Second, MaxResponseBytes: t.MaxResponseBytes,
 			ConfirmedFingerprint: t.ConfirmedFingerprint, Protocol: protocol, AckKeyMLDSA65: t.AckKeyMLDSA65,
+			PreSharedKey: psk,
 		})
 	}
 	switch {
-	case protocol2 && file.SigningKeyFileMLDSA65 == "":
-		return nil, fmt.Errorf("%s: a protocol 2 target needs signing_key_file_mldsa65", encryptedWebhookSetting)
-	case !protocol2 && file.SigningKeyFileMLDSA65 != "":
+	case hybridSigners && file.SigningKeyFileMLDSA65 == "":
+		return nil, fmt.Errorf("%s: a protocol 2 or 3 target needs signing_key_file_mldsa65", encryptedWebhookSetting)
+	case !hybridSigners && file.SigningKeyFileMLDSA65 != "":
 		// Unused private key material is surprise custody: remove the line
-		// when the last protocol 2 target is rolled back.
-		return nil, fmt.Errorf("%s: signing_key_file_mldsa65 is set but no target speaks protocol 2", encryptedWebhookSetting)
-	case protocol2:
-		pqPath := file.SigningKeyFileMLDSA65
-		if !filepath.IsAbs(pqPath) {
-			pqPath = filepath.Join(baseDir, pqPath)
-		}
-		if out.SigningKeyMLDSA65PEM, err = readKey(pqPath); err != nil {
+		// when the last protocol 2 or 3 target is rolled back.
+		return nil, fmt.Errorf("%s: signing_key_file_mldsa65 is set but no target speaks protocol 2 or 3", encryptedWebhookSetting)
+	case hybridSigners:
+		if out.SigningKeyMLDSA65PEM, err = readKey(resolve(file.SigningKeyFileMLDSA65)); err != nil {
 			return nil, fmt.Errorf("%s: ML-DSA signing key: %w", encryptedWebhookSetting, err)
 		}
 	}

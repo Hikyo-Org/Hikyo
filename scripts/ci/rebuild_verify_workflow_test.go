@@ -7,21 +7,12 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 // The independent rebuild (DEC-26) proves nothing unless it builds with the
 // publisher's exact recipe, holds no authority and takes no bytes from it.
 func TestReleaseRebuildVerification(t *testing.T) {
-	raw, err := os.ReadFile("../../.github/workflows/release.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "release.yml")
 	build, rebuild := workflow.Jobs["build-artifacts"], workflow.Jobs["rebuild-verify"]
 	if !reflect.DeepEqual(rebuild.Permissions, map[string]string{"contents": "read"}) || rebuild.If != "" {
 		t.Fatal("rebuild must be unconditional and read-only")
@@ -85,14 +76,7 @@ func TestReleaseRebuildVerification(t *testing.T) {
 // The nightly rebuild is evidence only: nothing waits for it, it holds no
 // authority and it builds with the publisher's recipe.
 func TestNightlyRebuildStaysAdvisory(t *testing.T) {
-	raw, err := os.ReadFile("../../.github/workflows/nightly.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "nightly.yml")
 	build, rebuild := workflow.Jobs["build-artifacts"], workflow.Jobs["rebuild-verify"]
 	if !reflect.DeepEqual(rebuild.Permissions, map[string]string{"actions": "read", "contents": "read"}) {
 		t.Fatal("nightly rebuild must be read-only")

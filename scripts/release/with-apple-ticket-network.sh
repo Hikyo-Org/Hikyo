@@ -32,5 +32,5 @@ printf '%s\n' 'block return out quick proto udp from any to any port 443' |
   sudo -n pfctl -a "$anchor" -f -
 enablement=$(sudo -n pfctl -E 2>&1) || fail 'cannot enable packet filter'
 token=$(printf '%s\n' "$enablement" | sed -n 's/^Token : \([0-9][0-9]*\)$/\1/p')
-case "$token" in '' | *[!0-9]*) fail 'packet filter returned no release token' ;; esac
+case "$token" in '' | *[!0123456789]*) fail 'packet filter returned no release token' ;; esac
 "$@"

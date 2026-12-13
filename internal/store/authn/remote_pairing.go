@@ -3,7 +3,6 @@ package authn
 import (
 	"context"
 	"crypto/subtle"
-	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -28,13 +27,14 @@ func (i RemotePairingInvite) Live(now time.Time, epoch int64) bool {
 	return i.CredentialEpoch == epoch && i.RevokedAt.IsZero() && i.ConsumedAt.IsZero() && now.Before(i.ExpiresAt) && now.Before(i.CredentialExpiresAt)
 }
 
-type RemotePairingExchange struct {
-	ID, InviteID                     string
-	StateSealed                      []byte
-	CredentialEpoch                  int64
-	CreatedAt, ExpiresAt, ConsumedAt time.Time
+// RemotePairedConnection binds a connection to its proof of possession. A v1
+// row holds an Ed25519 public key; a v2 row holds the sealed pairing key and a
+// thumbprint that only partitions the replay store.
+type RemotePairedConnection struct {
+	ConnectionID, PublicJWK, Thumbprint, Origin string
+	Protocol                                    int64
+	PoPKeySealed                                []byte
 }
-type RemotePairedConnection struct{ ConnectionID, PublicJWK, Thumbprint, Origin string }
 
 func sqlitePairingInvite(x sqlitegen.RemotePairingInvite) (RemotePairingInvite, error) {
 	out := RemotePairingInvite{ID: x.ID, Label: x.Label, Origin: x.Origin, SPKIPin: x.SpkiPin, CapabilityVerifier: x.CapabilityVerifier, PAKESealed: x.PakeSealed, CredentialEpoch: x.CredentialEpoch, CreatedBy: domain.PrincipalID(x.CreatedBy)}
@@ -87,20 +87,6 @@ func (r *Resolver) RemotePairingInviteByCapability(ctx context.Context, v []byte
 	}
 	return i, nil
 }
-func (r *Resolver) RemotePairingInviteByID(ctx context.Context, id string) (RemotePairingInvite, error) {
-	if r.sq != nil {
-		x, err := r.sq.RemotePairingInviteByID(ctx, id)
-		if err != nil {
-			return RemotePairingInvite{}, notFoundOr(err)
-		}
-		return sqlitePairingInvite(x)
-	}
-	x, err := r.pg.RemotePairingInviteByID(ctx, id)
-	if err != nil {
-		return RemotePairingInvite{}, notFoundOr(err)
-	}
-	return pgPairingInvite(x), nil
-}
 func (r *Resolver) ListRemotePairingInvites(ctx context.Context) ([]RemotePairingInvite, error) {
 	out := []RemotePairingInvite{}
 	if r.sq != nil {
@@ -152,63 +138,45 @@ func (r *Resolver) ConsumeRemotePairingInvite(ctx context.Context, id string, no
 	}
 	return n == 1, err
 }
-func (r *Resolver) CreateRemotePairingExchange(ctx context.Context, e RemotePairingExchange) error {
-	if r.sq != nil {
-		return r.sq.CreateRemotePairingExchange(ctx, sqlitegen.CreateRemotePairingExchangeParams{ID: e.ID, InviteID: e.InviteID, StateSealed: e.StateSealed, CredentialEpoch: e.CredentialEpoch, CreatedAt: encodeTime(e.CreatedAt), ExpiresAt: encodeTime(e.ExpiresAt)})
-	}
-	return r.pg.CreateRemotePairingExchange(ctx, pggen.CreateRemotePairingExchangeParams{ID: e.ID, InviteID: e.InviteID, StateSealed: e.StateSealed, CredentialEpoch: e.CredentialEpoch, CreatedAt: pgTimestamp(e.CreatedAt), ExpiresAt: pgTimestamp(e.ExpiresAt)})
-}
-func (r *Resolver) RemotePairingExchangeByID(ctx context.Context, id string) (RemotePairingExchange, error) {
-	if r.sq != nil {
-		x, err := r.sq.RemotePairingExchangeByID(ctx, id)
-		if err != nil {
-			return RemotePairingExchange{}, notFoundOr(err)
-		}
-		o := RemotePairingExchange{ID: x.ID, InviteID: x.InviteID, StateSealed: x.StateSealed, CredentialEpoch: x.CredentialEpoch}
-		if o.CreatedAt, err = decodeTime(x.CreatedAt); err != nil {
-			return o, err
-		}
-		if o.ExpiresAt, err = decodeTime(x.ExpiresAt); err != nil {
-			return o, err
-		}
-		o.ConsumedAt, err = decodeNullTime(x.ConsumedAt)
-		return o, err
-	}
-	x, err := r.pg.RemotePairingExchangeByID(ctx, id)
-	if err != nil {
-		return RemotePairingExchange{}, notFoundOr(err)
-	}
-	return RemotePairingExchange{ID: x.ID, InviteID: x.InviteID, StateSealed: x.StateSealed, CredentialEpoch: x.CredentialEpoch, CreatedAt: canon(x.CreatedAt.Time), ExpiresAt: canon(x.ExpiresAt.Time), ConsumedAt: nullablePGTime(x.ConsumedAt)}, nil
-}
-func (r *Resolver) CountLiveRemotePairingExchanges(ctx context.Context, id string, now time.Time) (int64, error) {
-	if r.sq != nil {
-		return r.sq.CountLiveRemotePairingExchanges(ctx, sqlitegen.CountLiveRemotePairingExchangesParams{InviteID: id, Now: encodeTime(now)})
-	}
-	return r.pg.CountLiveRemotePairingExchanges(ctx, pggen.CountLiveRemotePairingExchangesParams{InviteID: id, Now: pgTimestamp(now)})
-}
-func (r *Resolver) ConsumeRemotePairingExchange(ctx context.Context, id string, now time.Time, epoch int64) (bool, error) {
-	var n int64
-	var err error
-	if r.sq != nil {
-		n, err = r.sq.ConsumeRemotePairingExchange(ctx, sqlitegen.ConsumeRemotePairingExchangeParams{Now: nullTimeString(now), ID: id, Epoch: epoch})
-	} else {
-		n, err = r.pg.ConsumeRemotePairingExchange(ctx, pggen.ConsumeRemotePairingExchangeParams{Now: pgTimestamp(now), ID: id, Epoch: epoch})
-	}
-	return n == 1, err
-}
 func (r *Resolver) BindRemotePairedConnection(ctx context.Context, c RemotePairedConnection) error {
 	if r.sq != nil {
-		return r.sq.BindRemotePairedConnection(ctx, sqlitegen.BindRemotePairedConnectionParams{ConnectionID: c.ConnectionID, PublicJwk: c.PublicJWK, Thumbprint: c.Thumbprint, Origin: c.Origin})
+		return r.sq.BindRemotePairedConnection(ctx, sqlitegen.BindRemotePairedConnectionParams{ConnectionID: c.ConnectionID, PublicJwk: c.PublicJWK, Thumbprint: c.Thumbprint, Origin: c.Origin, Protocol: c.Protocol, PopKeySealed: c.PoPKeySealed})
 	}
-	return r.pg.BindRemotePairedConnection(ctx, pggen.BindRemotePairedConnectionParams{ConnectionID: c.ConnectionID, PublicJwk: c.PublicJWK, Thumbprint: c.Thumbprint, Origin: c.Origin})
+	return r.pg.BindRemotePairedConnection(ctx, pggen.BindRemotePairedConnectionParams{ConnectionID: c.ConnectionID, PublicJwk: c.PublicJWK, Thumbprint: c.Thumbprint, Origin: c.Origin, Protocol: c.Protocol, PopKeySealed: c.PoPKeySealed})
 }
 func (r *Resolver) RemotePairedConnectionByID(ctx context.Context, id string) (RemotePairedConnection, error) {
 	if r.sq != nil {
 		x, err := r.sq.RemotePairedConnectionByID(ctx, id)
-		return RemotePairedConnection{x.ConnectionID, x.PublicJwk, x.Thumbprint, x.Origin}, notFoundOr(err)
+		return RemotePairedConnection{x.ConnectionID, x.PublicJwk, x.Thumbprint, x.Origin, x.Protocol, x.PopKeySealed}, notFoundOr(err)
 	}
 	x, err := r.pg.RemotePairedConnectionByID(ctx, id)
-	return RemotePairedConnection{x.ConnectionID, x.PublicJwk, x.Thumbprint, x.Origin}, notFoundOr(err)
+	return RemotePairedConnection{x.ConnectionID, x.PublicJwk, x.Thumbprint, x.Origin, x.Protocol, x.PopKeySealed}, notFoundOr(err)
+}
+
+// ClaimRemotePairingCode records a code's verifier and reports false when the
+// code already opened an invitation.
+func (r *Resolver) ClaimRemotePairingCode(ctx context.Context, verifier []byte) (bool, error) {
+	var n int64
+	var err error
+	if r.sq != nil {
+		n, err = r.sq.ClaimRemotePairingCode(ctx, verifier)
+	} else {
+		n, err = r.pg.ClaimRemotePairingCode(ctx, verifier)
+	}
+	return n == 1, err
+}
+
+// RemotePairingCodeClaimed reports whether ClaimRemotePairingCode already
+// recorded this verifier.
+func (r *Resolver) RemotePairingCodeClaimed(ctx context.Context, verifier []byte) (bool, error) {
+	var n int64
+	var err error
+	if r.sq != nil {
+		n, err = r.sq.CountRemotePairingCodeClaims(ctx, verifier)
+	} else {
+		n, err = r.pg.CountRemotePairingCodeClaims(ctx, verifier)
+	}
+	return n > 0, err
 }
 func (r *Resolver) ClaimRemotePairingReplay(ctx context.Context, thumbprint string, v []byte, expires time.Time) (bool, error) {
 	var n int64
@@ -237,7 +205,7 @@ func (r *Resolver) PruneRemotePairingState(ctx context.Context, now time.Time) e
 		if err := r.sq.PruneRemotePairingReplays(ctx, encodeTime(now)); err != nil {
 			return err
 		}
-		if err := r.sq.PruneRemotePairingExchanges(ctx, encodeTime(now)); err != nil {
+		if err := r.sq.ClearDeadRemotePairedKeys(ctx, encodeTime(now)); err != nil {
 			return err
 		}
 		return r.sq.PruneRemotePairingInvites(ctx, encodeTime(now))
@@ -245,7 +213,7 @@ func (r *Resolver) PruneRemotePairingState(ctx context.Context, now time.Time) e
 	if err := r.pg.PruneRemotePairingReplays(ctx, pgTimestamp(now)); err != nil {
 		return err
 	}
-	if err := r.pg.PruneRemotePairingExchanges(ctx, pgTimestamp(now)); err != nil {
+	if err := r.pg.ClearDeadRemotePairedKeys(ctx, pgTimestamp(now)); err != nil {
 		return err
 	}
 	return r.pg.PruneRemotePairingInvites(ctx, pgTimestamp(now))
@@ -256,18 +224,15 @@ func (r *Resolver) restorePairingNextEpoch(ctx context.Context, next int64) (int
 	var n int64
 	var err error
 	if r.sq != nil {
-		err = r.sqdb.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('remote_pairing_invites','remote_pairing_exchanges')`).Scan(&n)
+		err = r.sqdb.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='remote_pairing_invites'`).Scan(&n)
 	} else {
-		err = r.pgdb.QueryRow(ctx, `SELECT COUNT(*) FROM pg_catalog.pg_class WHERE relkind IN ('r','p') AND oid IN (to_regclass('remote_pairing_invites'),to_regclass('remote_pairing_exchanges'))`).Scan(&n)
+		err = r.pgdb.QueryRow(ctx, `SELECT COUNT(*) FROM pg_catalog.pg_class WHERE relkind IN ('r','p') AND oid=to_regclass('remote_pairing_invites')`).Scan(&n)
 	}
 	if err != nil {
 		return 0, err
 	}
 	if n == 0 {
 		return r.restoreEmailInvitationNextEpoch(ctx, next)
-	}
-	if n != 2 {
-		return 0, fmt.Errorf("authn: incomplete remote pairing schema")
 	}
 	var raw any
 	if r.sq != nil {
@@ -290,15 +255,4 @@ func nullablePGTime(t pgtype.Timestamptz) time.Time {
 		return time.Time{}
 	}
 	return canon(t.Time)
-}
-
-func (r *Resolver) ClaimRemotePairingAttempt(ctx context.Context, id string, now time.Time) (bool, error) {
-	var n int64
-	var err error
-	if r.sq != nil {
-		n, err = r.sq.ClaimRemotePairingAttempt(ctx, sqlitegen.ClaimRemotePairingAttemptParams{ID: id, Now: encodeTime(now)})
-	} else {
-		n, err = r.pg.ClaimRemotePairingAttempt(ctx, pggen.ClaimRemotePairingAttemptParams{ID: id, Now: pgTimestamp(now)})
-	}
-	return n == 1, err
 }

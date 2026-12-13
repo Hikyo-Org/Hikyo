@@ -14,6 +14,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
+	"github.com/Hikyo-Org/hikyo/internal/upgradeassembly"
 	"github.com/Masterminds/semver/v3"
 	"github.com/gofrs/flock"
 )
@@ -98,6 +99,9 @@ func (i *Installer) prepareStableRelease(ctx context.Context, status updatecheck
 	if (expected == nil && known.Release.Sequence > identity.Sequence) || (known.Release.Sequence == identity.Sequence && known.Release != identity) {
 		return PreparedNightly{}, errors.New("selfupdate: stable rollback or equivocation refused")
 	}
+	if err := i.admitStaged(stage, snapshot, material, release); err != nil {
+		return PreparedNightly{}, err
+	}
 	destination := CachedReleaseDirectory(i.config.StateDir, identity)
 	if _, statErr := os.Lstat(destination); statErr == nil {
 		verified, verifyErr := verifyPreparedStableDirectory(destination, snapshot)
@@ -106,7 +110,7 @@ func (i *Installer) prepareStableRelease(ctx context.Context, status updatecheck
 		}
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return PreparedNightly{}, statErr
-	} else if err := publishNightlyDirectory(stage, destination); err != nil {
+	} else if err := upgradeassembly.PublishDirectory(stage, destination); err != nil {
 		return PreparedNightly{}, err
 	}
 	if err := filedurability.SyncDirectory(i.config.StateDir); err != nil {

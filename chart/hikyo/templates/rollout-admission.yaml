@@ -35,6 +35,9 @@ spec:
     - name: rootPairs
       expression: >-
         [{{ printf "%s:%s" .Values.rootKey.existingSecret .Values.rootKey.key | quote }}{{ range $alias, $source := .Values.rollout.rootSources }},{{ printf "%s:%s" $source.name $source.key | quote }}{{ end }}]
+    - name: selections
+      expression: >-
+        {'hikyo.dev/configuration-database-source': {{ keys (.Values.rollout.databaseSources | default dict) | sortAlpha | toJson }}, 'hikyo.dev/configuration-root-source': {{ keys (.Values.rollout.rootSources | default dict) | sortAlpha | toJson }}}
     - name: templateKeys
       expression: "['hikyo.dev/configuration-rollout','hikyo.dev/configuration-database-source','hikyo.dev/configuration-root-source'{{ if .Values.rollout.upgradeSources }},'hikyo.dev/configuration-upgrade-source','hikyo.dev/configuration-upgrade-proof'{{ end }}]"
     {{- if .Values.rollout.upgradeSources }}
@@ -159,6 +162,11 @@ spec:
         variables.server.?stdinOnce == variables.before.?stdinOnce &&
         variables.server.?tty == variables.before.?tty
       message: Container authority outside configuration fields is immutable.
+    # After the container rule, whose message the executor's startup check expects.
+    - expression: >-
+        object.spec.template.metadata.?annotations.orValue({}).all(k, !(k in variables.selections) || object.spec.template.metadata.annotations[k] in variables.selections[k]) &&
+        object.spec.template.metadata.?annotations.orValue({})[?'hikyo.dev/configuration-rollout'].orValue('').matches('^([0-9a-f]{64})?$')
+      message: Selection annotations may hold only a rollout digest or enrolled source aliases, each in its own annotation.
     - expression: >-
         object.spec.template.spec.containers.size() == oldObject.spec.template.spec.containers.size() &&
         object.spec.template.spec.containers.filter(c, c.name != 'server') == oldObject.spec.template.spec.containers.filter(c, c.name != 'server') &&
@@ -243,6 +251,19 @@ spec:
   matchConditions:
     - name: executor-only
       expression: request.userInfo.username == {{ $subject | quote }}
+  variables:
+    - name: configData
+      expression: >-
+        object.metadata.name == {{ printf "%s-config" $name | quote }} ? object.?data.orValue({}) : {}
+    - name: sources
+      expression: >-
+        {{- $sources := dict "HIKYO_HA" (list ("true" | b64enc) ("false" | b64enc)) }}
+        {{- range $key, $aliases := .Values.rollout.fileSources }}
+        {{- $paths := list }}
+        {{- range $path := values $aliases | sortAlpha }}{{ $paths = append $paths ($path | b64enc) }}{{ end }}
+        {{- $_ := set $sources $key $paths }}
+        {{- end }}
+        {{ $sources | toJson }}
   validations:
     - expression: object.metadata.namespace == {{ .Release.Namespace | quote }} && object.metadata.name in [{{ range $index,$suffix := list "config" "rollback" "plan" "receipt" "response" "journal" }}{{ if $index }},{{ end }}{{ printf "%s-%s" $name $suffix | quote }}{{ end }}]
       message: Executor may only update installed control Secrets.
@@ -250,6 +271,13 @@ spec:
       message: Executor write must carry the current custody epoch.
     - expression: object.metadata.uid == oldObject.metadata.uid && object.?type == oldObject.?type && object.?immutable == oldObject.?immutable && object.metadata.?labels == oldObject.metadata.?labels && object.metadata.?ownerReferences == oldObject.metadata.?ownerReferences && object.metadata.?finalizers == oldObject.metadata.?finalizers
       message: Secret identity and ownership cannot change.
+    # Admission CEL cannot decode base64, so paths are compared encoded. Data is
+    # typed as bytes but arrives as base64 text, hence dyn.
+    - expression: >-
+        variables.configData.all(k,
+          k in ['HIKYO_ADMISSION_BUDGET_MIB','HIKYO_PG_POOL_MAX','HIKYO_LISTEN','HIKYO_OPERATIONAL_LISTEN'] ||
+          (k in variables.sources && dyn(variables.configData[k]) in variables.sources[k]))
+      message: Configuration Secret may only hold scalar settings and installed source paths.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

@@ -37,6 +37,7 @@ func TestInstanceConfigProviderGrammar(t *testing.T) {
 		{"lifecycle profile is a closed set", []string{"instance-config", "provider", "update", "corp", "--kind", "oidc", "--lifecycle-profile", "okta"}, cli.ExitUsage},
 		{"lifecycle none takes no secret file", []string{"instance-config", "provider", "update", "corp", "--kind", "oidc", "--lifecycle-profile", "none", "--lifecycle-secret-file", metadata}, cli.ExitUsage},
 		{"lifecycle flags are OIDC only", []string{"instance-config", "provider", "update", "corp", "--kind", "saml", "--lifecycle-profile", "clerk"}, cli.ExitUsage},
+		{"client secret rotation alone reaches auth", []string{"instance-config", "provider", "update", "corp", "--kind", "oidc", "--client-secret-file", metadata, "--instance", "unknown-ref"}, cli.ExitRefused},
 		{"valid lifecycle update reaches auth", []string{"instance-config", "provider", "update", "corp", "--kind", "oidc", "--lifecycle-profile", "clerk", "--lifecycle-secret-file", metadata, "--instance", "unknown-ref"}, cli.ExitRefused},
 		{"disable requires a name", []string{"instance-config", "provider", "disable"}, cli.ExitUsage},
 		{"disable validates kind", []string{"instance-config", "provider", "disable", "corp", "--kind", "ldap"}, cli.ExitUsage},

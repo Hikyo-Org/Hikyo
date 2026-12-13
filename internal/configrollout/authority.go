@@ -16,8 +16,11 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 )
 
 // Rollout authority trust state (pqc-auth/1, DEC-02, DEC-03, DEC-07, DEC-20).
@@ -44,6 +47,17 @@ const (
 	// controller that predates it ignores the extra key.
 	trustKey = "trust.json"
 )
+
+// The Ed25519-only compatibility enrollment stays accepted (DEC-28: strict is
+// the default for new enrollments, chosen by the chart; DEC-20: never switched
+// in band). It is warned about at startup and reported as degraded from
+// domain.PQCompatDegradedFrom.
+
+// CompatWarning is the startup warning for a compatibility enrollment.
+var CompatWarning = "config rollout: this enrollment is the Ed25519-only compatibility authority; re-enroll the strict authority (docs/operations/config-rollout-authority.md), diagnostics report it as degraded from " + domain.PQCompatDegradedFrom.Format(time.DateOnly)
+
+// CompatDegraded reports whether a compatibility enrollment is past its deadline.
+func CompatDegraded(now time.Time) bool { return !now.Before(domain.PQCompatDegradedFrom) }
 
 var (
 	// ErrTrust is the closed refusal class for trust state: a stale or
@@ -120,11 +134,7 @@ func KeyID(algorithm string, public []byte) string {
 
 func validKeyID(algorithm, id string) bool {
 	hexDigest, ok := strings.CutPrefix(id, algorithm+"-sha256:")
-	if !ok || len(hexDigest) != 64 {
-		return false
-	}
-	raw, err := hex.DecodeString(hexDigest)
-	return err == nil && len(raw) == sha256.Size && hex.EncodeToString(raw) == hexDigest
+	return ok && releaseidentity.Digest(hexDigest).Validate() == nil
 }
 
 // KeyIDs returns the ids of the keys held, keyed by algorithm.

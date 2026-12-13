@@ -49,7 +49,7 @@ func TestNativeSecurityIdentityFlagsRefuseAmbiguousInputBeforeHostAccess(t *test
 		"unbounded identity":    {"--release-identity", strings.Repeat(" ", 4097)},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := RunAutomaticUpgrade(t.Context(), args, io.Discard, nil)
+			err := RunAutomaticUpgrade(t.Context(), args, io.Discard, nil, nil)
 			if err == nil || !strings.Contains(err.Error(), "--release-identity") {
 				t.Fatalf("did not refuse the flag input before reaching host operations: %v", err)
 			}
@@ -69,7 +69,7 @@ func TestNativeSecurityIdentityParsingKeepsDefaultAndExactProfiles(t *testing.T)
 			t.Fatal("lost exact release identity", identity, err)
 		}
 	}
-	if err := RunSecurityUpgrade(t.Context(), releaseidentity.Identity{}, "invalid configuration", io.Discard); err == nil || !strings.Contains(err.Error(), "security upgrade target") {
+	if err := runNativeSecurityUpgrade(t.Context(), releaseidentity.Identity{}, "invalid configuration", nativeSecurityAuthorization{}, io.Discard); err == nil || !strings.Contains(err.Error(), "security upgrade target") {
 		t.Fatal("invalid security target reached host operations", err)
 	}
 }
@@ -167,7 +167,7 @@ func TestNativeSecurityExactSelectionRejectsPreparedIdentitySubstitution(t *test
 func TestNativeSecurityHandoffPreservesCompleteIdentity(t *testing.T) {
 	expected := nativeSecurityIdentity(releaseidentity.StableV1)
 	prepared := selfupdate.PreparedNightly{Identity: expected, BinaryPath: "verified-executable"}
-	handoff, err := automaticReleaseHandoff(prepared, "/etc/hikyo/upgrade.json", &expected)
+	handoff, err := automaticReleaseHandoffWithAuthorization(prepared, "/etc/hikyo/upgrade.json", &expected, nativeSecurityAuthorization{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,12 +180,12 @@ func TestNativeSecurityHandoffPreservesCompleteIdentity(t *testing.T) {
 	}
 	other := expected
 	other.ManifestSHA256 = releaseidentity.Hash([]byte("other manifest"))
-	if _, err := automaticReleaseHandoff(prepared, "/etc/hikyo/upgrade.json", &other); err == nil {
+	if _, err := automaticReleaseHandoffWithAuthorization(prepared, "/etc/hikyo/upgrade.json", &other, nativeSecurityAuthorization{}); err == nil {
 		t.Fatal("handoff accepted a changed manifest")
 	}
 	nightly := nativeSecurityIdentity(releaseidentity.NightlyV1)
 	prepared.Identity = nightly
-	handoff, err = automaticReleaseHandoff(prepared, "/etc/hikyo/upgrade.json", nil)
+	handoff, err = automaticReleaseHandoffWithAuthorization(prepared, "/etc/hikyo/upgrade.json", nil, nativeSecurityAuthorization{})
 	if err != nil || !slices.Equal(handoff.Arguments, []string{"upgrade", "--config", "/etc/hikyo/upgrade.json", "--target", nightly.Version, "--handoff"}) {
 		t.Fatal("changed the legacy nightly handoff", handoff, err)
 	}
@@ -232,7 +232,7 @@ func TestNativeSecurityPolicyFlagsRequireExactRelease(t *testing.T) {
 		"null source":               {[]string{"--release-identity", raw, "--maintenance-source", `null`}, "--maintenance-source requires"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := RunAutomaticUpgrade(t.Context(), tc.args, io.Discard, nil)
+			err := RunAutomaticUpgrade(t.Context(), tc.args, io.Discard, nil, nil)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatal("policy flag reached host operations without valid exact authorization", err)
 			}

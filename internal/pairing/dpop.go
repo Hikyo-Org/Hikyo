@@ -53,6 +53,15 @@ type wireProofClaims struct {
 	Nonce           string `json:"nonce,omitempty"`
 }
 
+// publicJWK is the public half of a v1 signing key. v2 pairing creates none;
+// the DPoP adapters remain for connections enrolled before it.
+func publicJWK(private ed25519.PrivateKey) (jose.JSONWebKey, error) {
+	if len(private) != ed25519.PrivateKeySize {
+		return jose.JSONWebKey{}, errors.New("pairing: invalid signing key")
+	}
+	return jose.JSONWebKey{Key: private.Public(), Algorithm: string(jose.EdDSA), Use: "sig"}, nil
+}
+
 func PublicKeyThumbprint(key jose.JSONWebKey) (string, error) {
 	public, ok := key.Key.(ed25519.PublicKey)
 	if !ok || len(public) != ed25519.PublicKeySize {
@@ -66,7 +75,7 @@ func PublicKeyThumbprint(key jose.JSONWebKey) (string, error) {
 }
 
 func GenerateDPoP(private ed25519.PrivateKey, claims DPoPClaims) (string, error) {
-	public, err := PublicJWK(private)
+	public, err := publicJWK(private)
 	if err != nil {
 		return "", err
 	}

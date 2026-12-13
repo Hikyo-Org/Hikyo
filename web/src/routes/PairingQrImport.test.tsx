@@ -19,7 +19,7 @@ async function click(container: HTMLElement, label: string) {
 async function prepare() {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ phrase: 'public sample phrase', requester_state: 'local-state', expires_at: new Date(Date.now() + 60_000).toISOString() }, { status: 201 })));
   const view = await renderForm(<PairRemoteForm />); cleanups.push(view.unmount);
-  await click(view.container, 'Generate pairing phrase'); return view;
+  await click(view.container, 'Generate pairing code'); return view;
 }
 function mockCamera() {
   vi.stubGlobal('isSecureContext', true);

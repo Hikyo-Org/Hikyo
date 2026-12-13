@@ -30,6 +30,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,6 +44,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/filedurability"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/keyring"
@@ -63,6 +65,8 @@ func BackupUsage(w io.Writer) {
 
   hikyo backup export --out DIR ((--recipient AGE-RECIPIENT)... | --passphrase-file PATH)
   hikyo backup keygen [--hybrid] [--output-file PATH | --dangerously-print]
+  hikyo backup rewrap --from ARCHIVE (--identity-file PATH | --passphrase-file PATH)
+                      (--recipient AGE-HYBRID-RECIPIENT)... --out DIR
   hikyo backup upgrade-export [--bundle DIR] --out DIR (--recipient AGE-RECIPIENT)... [--json]
   hikyo backup upgrade-drill --from ARCHIVE --receipt PATH --identity-file PATH
                       --root-key-file PATH (--target-sqlite PATH | --target-postgres-dsn-file PATH)
@@ -94,6 +98,14 @@ hybrid identity (X25519 + ML-KEM-768) instead: its recipient is about 2000
 characters, an export takes at most 32 of them, and they cannot be mixed with
 X25519 recipients in one export. A hybrid archive needs a reader that knows the
 hybrid stanza; keep an X25519 identity for archives written before you switched.
+
+rewrap re-encrypts one retained archive to hybrid recipients and writes it as
+NAME-hybrid.age in --out, leaving the original in place. It decrypts and
+encrypts in one stream (no plaintext file) and publishes only after the whole
+source has authenticated. It is hygiene, not remediation: a copy someone already
+holds stays readable by the old identity, so rotate the secrets inside it. The
+new file has a new digest, carries no upgrade receipt, and is not managed by
+scheduled retention; delete it yourself when the original would have expired.
 
 upgrade-export and upgrade-drill are the pre-upgrade evidence pair that
 sudo hikyo upgrade runs against a verified release bundle: export writes the
@@ -156,7 +168,7 @@ func RunBackup(ctx context.Context, cfg *config.Config, log *slog.Logger, args [
 ) error {
 	if len(args) == 0 {
 		BackupUsage(stderr)
-		return errors.New("usage: hikyo backup export | keygen | upgrade-export | upgrade-drill")
+		return errors.New("usage: hikyo backup export | keygen | rewrap | upgrade-export | upgrade-drill")
 	}
 	switch args[0] {
 	case "upgrade-export", "upgrade-drill":
@@ -167,6 +179,8 @@ func RunBackup(ctx context.Context, cfg *config.Config, log *slog.Logger, args [
 		return RunUpgradeBackup(ctx, cfg, args, stderr, trust)
 	case "export":
 		return runBackupExport(ctx, cfg, log, args, stderr)
+	case "rewrap":
+		return runBackupRewrap(args, stderr)
 	case "keygen":
 		return runBackupKeygen(args, stderr, terminalSession, terminalError)
 	default:
@@ -337,6 +351,75 @@ func runBackupKeygen(args []string, stderr io.Writer, terminalSession *disclose.
 	fmt.Fprintf(stderr, "identity delivered to the %s\n", dest)
 	fmt.Fprintf(stderr, "public recipient (safe to configure): %s\n", recipient)
 	fmt.Fprintf(stderr, "set HIKYO_BACKUP_RECIPIENTS=%s and HIKYO_BACKUP_DIR=<path> to enable automatic pre-migration exports\n", recipient)
+	return nil
+}
+
+// runBackupRewrap re-encrypts a retained archive to hybrid recipients (DEC-22).
+// It needs no datastore and no root key.
+func runBackupRewrap(args []string, stderr io.Writer) (returnErr error) {
+	fs := flag.NewFlagSet("backup rewrap", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	from := fs.String("from", "", "the retained age-encrypted archive")
+	identityFile := fs.String("identity-file", "", "file holding the archive's current age identity")
+	passphraseFile := fs.String("passphrase-file", "", "file holding the archive's current passphrase")
+	out := fs.String("out", "", "directory for the re-encrypted copy")
+	var recipients recipientList
+	fs.Var(&recipients, "recipient", "hybrid age recipient (repeatable)")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if err := refuseStrayArgs("rewrap", fs, recipientHint); err != nil {
+		return err
+	}
+	if *from == "" || *out == "" {
+		return errors.New("--from ARCHIVE and --out DIR are required")
+	}
+	options := backup.Options{Recipients: recipients}
+	if err := options.Validate(); err != nil {
+		return err
+	}
+	// Validate refuses a mixed set, so one hybrid recipient means all are.
+	if !backup.AnyHybridRecipient(recipients) {
+		return errors.New("rewrap writes hybrid recipients only: mint one with `hikyo backup keygen --hybrid`")
+	}
+	unlock, err := restoreUnlock(*identityFile, *passphraseFile)
+	if err != nil {
+		return err
+	}
+	source, err := os.Open(*from)
+	if err != nil {
+		return fmt.Errorf("open archive %s: %w", *from, err)
+	}
+	defer func() { _ = source.Close() }() // read-only: a close error loses nothing
+	staged, err := os.CreateTemp(*out, ".hikyo-rewrap-*.partial")
+	if err != nil {
+		return fmt.Errorf("stage re-encrypted archive: %w", err)
+	}
+	// The staged name always goes: on success the published link holds the data.
+	defer func() {
+		if err := os.Remove(staged.Name()); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("remove staged archive: %w", err))
+		}
+	}()
+	defer func() { _ = staged.Close() }() // error paths only; success closes below
+	if err := backup.Rewrap(staged, source, unlock, options); err != nil {
+		return err
+	}
+	if err := staged.Sync(); err != nil {
+		return fmt.Errorf("sync re-encrypted archive: %w", err)
+	}
+	if err := staged.Close(); err != nil {
+		return fmt.Errorf("close re-encrypted archive: %w", err)
+	}
+	final := filepath.Join(*out, strings.TrimSuffix(filepath.Base(*from), ".age")+"-hybrid.age")
+	// link(2) never replaces an existing file.
+	if err := os.Link(staged.Name(), final); err != nil {
+		return fmt.Errorf("publish re-encrypted archive without overwrite: %w", err)
+	}
+	if err := filedurability.SyncDirectory(*out); err != nil {
+		return fmt.Errorf("%w: %s: %w", service.ErrBackupDurabilityUnconfirmed, final, err)
+	}
+	_, _ = fmt.Fprintf(stderr, "re-encrypted archive written to %s; the original is unchanged. Drill the copy before deleting anything\n", final)
 	return nil
 }
 
@@ -560,7 +643,11 @@ func printPending(w io.Writer, status service.Status) {
 	}
 	fmt.Fprintf(w, "%d principal(s) awaiting reconciliation; their grants do not authorize until each is committed:\n", len(status.Pending))
 	for _, p := range status.Pending {
-		fmt.Fprintf(w, "  %q (%q)\n", p.ID, p.Kind)
+		note := ""
+		if slices.Contains(status.Contained, p.ID) {
+			note = " contained by an incident; reconciling does not release it"
+		}
+		_, _ = fmt.Fprintf(w, "  %q (%q)%s\n", p.ID, p.Kind, note)
 	}
 	fmt.Fprintln(w, "reconcile one at a time: hikyo restore reconcile --principal ID")
 }

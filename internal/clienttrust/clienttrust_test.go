@@ -51,18 +51,18 @@ func TestTLSConfigSystemCAKeepsChainVerification(t *testing.T) {
 func TestInspectIdentityReturnsPinAndRefusesUnearnedPolicy(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer server.Close()
-	pin, err := InspectIdentity(t.Context(), server.URL, 5*time.Second, ModeSPKI)
+	pin, err := InspectIdentity(t.Context(), server.URL, 5*time.Second, ModeSPKI, "")
 	if err != nil || pin != SPKIFingerprint(server.Certificate()) {
 		t.Fatalf("pin %q err %v", pin, err)
 	}
 	// A system-CA probe verifies normally, and the test server's CA is not a root.
-	if _, err := InspectIdentity(t.Context(), server.URL, 5*time.Second, ModeSystemCA); err == nil {
+	if _, err := InspectIdentity(t.Context(), server.URL, 5*time.Second, ModeSystemCA, ""); err == nil {
 		t.Fatal("system-ca probe trusted a private CA")
 	}
-	if _, err := InspectIdentity(t.Context(), server.URL, time.Second, ""); err == nil {
+	if _, err := InspectIdentity(t.Context(), server.URL, time.Second, "", ""); err == nil {
 		t.Fatal("probe ran without an explicit policy")
 	}
-	if _, err := InspectIdentity(t.Context(), "http://127.0.0.1:1", time.Second, ModeSPKI); err == nil {
+	if _, err := InspectIdentity(t.Context(), "http://127.0.0.1:1", time.Second, ModeSPKI, ""); err == nil {
 		t.Fatal("probe accepted plaintext http")
 	}
 }

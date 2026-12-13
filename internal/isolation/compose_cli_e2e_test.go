@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/app"
 	"github.com/Hikyo-Org/hikyo/internal/cli"
@@ -135,15 +136,15 @@ func (r *composeRig) mintWorkload(t *testing.T) (domain.PrincipalID, string) {
 	ident := identitySvc(r.db)
 	actor := service.LocalPrincipal(domain.PrincipalID(cAdmin))
 	scope := domain.Scope{Org: cOrg, Project: cPrj}
-	sa, err := ident.CreateServiceAccount(t.Context(), actor, scope, "compose-wl", domain.ClassWorkload)
+	sa, err := ident.CreateServiceAccount(t.Context(), actor, scope, fmt.Sprintf("compose-wl-%d", time.Now().UnixNano()), domain.ClassWorkload)
 	if err != nil {
 		t.Fatalf("create SA: %v", err)
 	}
 	// Grant read at PROJECT scope (covers the env delivery and the project key
 	// catalogue doctor reads), then attach the origin every grant needs.
 	execRaw(t, r.db, fmt.Sprintf(
-		`INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_c_wl_read', '%s', 'read', '%s', '%s', NULL, %s)`,
-		sa.Principal, cOrg, cPrj, ts))
+		`INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_%s', '%s', 'read', '%s', '%s', NULL, %s)`,
+		sa.Principal, sa.Principal, cOrg, cPrj, ts))
 	seedOrigins(t, r.db)
 	minted, err := ident.MintCredential(t.Context(), actor, scope, sa.ID, service.MintRequest{})
 	if err != nil {

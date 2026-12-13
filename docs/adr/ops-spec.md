@@ -1,5 +1,11 @@
 # Hikyo v1 operational & deployment spec (ADR, locked 2026-08-05)
 
+> **Editorial amendment (2026-12-07, [#17](https://github.com/Hikyo-Org/Hikyo/issues/17), owner decision; operative on merge; prepared under the SECURITY.md embargo, so reopening the ticket waits until the fix is public; independent Standards and Spec review is recorded on the pull request; cross-model review was not requested and is not CLEAN):** the § 5 *JWKS refresh* row and inventory row 10 now state the values the code enforces: keys are refreshed once they are older than **15 min**, stale keys are served for at most **6 h** while fetches fail, and each issuer gets at most **5 outbound JWKS fetches per minute**, whatever triggers them (age, staleness or an unknown `kid`). The earlier 1 h, 24 h and one unknown-`kid` refresh per minute were never implemented. The shorter staleness bound limits how long a withdrawn key stays trusted, and 5/min still bounds the outbound fetch amplifier.
+
+> **Declared amendment (2026-12-04, [post-quantum-migration.md](./post-quantum-migration.md) DEC-22, [#1652](https://github.com/Hikyo-Org/Hikyo/issues/1652), operative when its implementation PR merges):** § 3 session lifetimes shorten. Browser sessions are idle 24 h and absolute 7 d; CLI sessions are idle 7 d and absolute 30 d. The values are compiled in; the former "instance-config" scope was never implemented. Cross-provider review is SKIPPED by the 2026-11-02 owner instruction, not CLEAN.
+
+> **Declared amendment (owner decision 2026-12-03, set aside the whole refused upload and continue; operative when its implementation merges; cross-model review and reopening the originating ticket before merge were waived by the owner on 2026-12-03; cross-model review did not run and is not CLEAN, and [#32](https://github.com/Hikyo-Org/Hikyo/issues/32) was reopened when the change became public):** flush-before-fetch must settle every upload. It no longer requires every upload to be accepted. One upload holds at most 60 records. Throttling is waited out at most 60 s per upload, as amended in [api-cli-surface](./api-cli-surface.md); a longer throttle ends like any throttled fetch, which may serve offline (#806). An upload containing a receipt the server refuses is fsynced to `offline-records-kept`, warned about, and cleared from the pending files; the fetch then proceeds. If any record in it is dated less than 5 seconds before and at most 5 minutes after the server time, or the server time is unknown, the whole upload stays pending. A record of another service account stays pending and refuses the fetch, except on servers before this amendment, which cannot tell it apart from a refused receipt. One upload holds the records of one credential. Every other failure still counts as a failed fetch and leaves the records pending. Replaces the absolute ordering in section 6 for refused uploads only.
+
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("installation" to instance); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
 > **Proposed declared amendment (2026-11-03, owner decisions O5 to O8 on 2026-11-06, [personal-values.md](./personal-values.md), operative when its implementation PR merges; cross-provider review waived by the owner on 2026-11-06, did not run and is not CLEAN; the amended tickets are not reopened yet):** personal values have no history. A retention sweep deletes one 14 days after it first finds the owner without access, and clears that record if access returns. Credential changes that end qualification delete at once. Restore purges all personal values and records notices. A project holds at most 100 000 of them, each at most 64 KiB. Deleted values persist in backups under the retention and erasure rules, including their recovery exceptions.
@@ -120,8 +126,8 @@ No shipped profiles; one set of defaults. Bigger hardware buys headroom, not dif
 | Reveal absolute cap (activity cannot extend) | **4 h** | `project-settings`, overridable |
 | Auto-remask countdown | **30 s** | `project-settings`, overridable |
 | Protected-environment window cap | **0 — fixed** (per-disclosure ceremony; effective 0 ⇒ WebAuthn required, TOTP structurally cannot honour it, locked #16/#21) | fixed |
-| Browser session | **idle 7 d / absolute 30 d** | instance-config |
-| CLI session (distinct artifact, #16) | **idle 30 d / absolute 90 d** | instance-config |
+| Browser session | **idle 24 h / absolute 7 d** (amended 2026-12-04, DEC-22) | fixed |
+| CLI session (distinct artifact, #16) | **idle 7 d / absolute 30 d** (amended 2026-12-04, DEC-22) | fixed |
 
 Session lifetime is not a plaintext-exposure window — disclosure is independently gated by the reveal ceremony and assurance policy (locked #16). That is why CLI sessions may run longer than browser sessions.
 
@@ -168,7 +174,7 @@ Proxy trust & WebAuthn deployment guidance (runbook): default = no trusted proxi
 | Max `exp − iat` | **24 h** — see grounding below |
 | Max token age (`now − iat`) | **24 h** |
 | Max positive clock skew | **60 s** — also the post-restore quarantine boundary (`iat > reactivated_at + 60 s`, permanent predicate, locked #17) |
-| JWKS refresh | **1 h**; **serve-stale up to 24 h** on fetch failure, then fail closed; unknown-`kid` refresh **max 1/min per issuer**, inside the pre-auth admission budget; static JWKS file for air-gap (locked) |
+| JWKS refresh | **15 min**; **serve-stale up to 6 h** on fetch failure, then fail closed; outbound JWKS fetches, unknown-`kid` refresh included, **max 5/min per issuer**, inside the pre-auth admission budget; static JWKS file for air-gap (locked) |
 | Machine fetch rate | **30/min sustained, burst 60, per service-account principal** — aggregated across all of the SA's live credentials and federated presentations (#17 fixes the bound per-*principal*; a per-credential bound would quintuple it via the credential cap and has no stable key under federation). This is the real disclosure bound for a stale-cursor client (locked honesty, #17): ~43k full fetches/day ceiling per SA, loud in the `access` trail. |
 
 Grounding for the 24 h caps: Kubernetes projected SA token TTL is per-pod configuration (`expirationSeconds`, commonly defaulted to 1 h); the kubelet rotates at 80 % of TTL or 24 h, whichever is sooner — so tokens legitimately presented can carry TTLs up to 24 h, and Forgejo/GitHub Actions tokens run ~10 min. The caps admit every legitimate issuer shape and refuse vanity year-tokens; a binding whose issuer mints `exp − iat > 24 h` is refused **by name** with the cap in the error.
@@ -312,7 +318,7 @@ retained to make the contract change explicit.
 | 7 | Flow tokens | bootstrap 24 h · invite 7 d · reset 1 h · establishment 15 min · 10 codes · authz code 10 min · device 15 min/5 s poll |
 | 8 | Admission | budget 272 MiB, concurrency `floor((budget−16 MiB)/m)` (4 @ floor) · boot refuses `m+16 MiB > budget` · queue 16 · 429 uniform · 10/min/IP · `min(2^(f−5),60)s` · no lockout |
 | 9 | Machine credentials | 90 d/365 d · indefinite opt-in · 5 per SA · warn 30/7/1 d |
-| 10 | Federated tokens | exp−iat ≤ 24 h · age ≤ 24 h · skew 60 s · JWKS 1 h/24 h/1-min-kid · fetch 30/min burst 60 per SA principal |
+| 10 | Federated tokens | exp−iat ≤ 24 h · age ≤ 24 h · skew 60 s · JWKS 15 min/6 h/5 fetches per min · fetch 30/min burst 60 per SA principal |
 | 11 | Compose | snapshot 7 d · sync 5 min · gens current+3 · keys not backed up · flush-before-fetch · ARG_MAX preflight |
 | 12 | K8s operator | requeue 5 min · backoff 1 s→5 min · resync 10 h (explicit) · 50m/64Mi–200m/128Mi · secretbox floor named |
 | 13 | Envs/publish | ≤ 50 envs · fan-out = env cap · resolved cells ≤ 100 k (config-time) · 10 k/5 s per env · 100 k/30 s per publish · storage warn 1 GiB / refuse 4 GiB · chain depth N/A (flat) |

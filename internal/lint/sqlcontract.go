@@ -647,6 +647,7 @@ var booleanContractFields = map[string]bool{
 	"SkipOverlap":  true, "ManualSkipOverlap": true, // rotations.manual_skip_overlap (#148): sqlite INTEGER, postgres BOOLEAN
 	"RestoreHold": true, "RotationRestoreHold": true, // rotations.restore_hold (#148): sqlite INTEGER, postgres BOOLEAN
 	"AllowPersonalToken": true, "VariableProtected": true, "VariableHidden": true, "VariableExpand": true,
+	"FreshInstall": true, // instance_identity.fresh_install (DEC-25): sqlite INTEGER, postgres BOOLEAN
 }
 
 func isTimestampContractField(name string) bool {

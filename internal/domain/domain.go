@@ -7,6 +7,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -136,12 +137,7 @@ var capabilityLevels = map[Capability]Level{
 // Capabilities returns the closed atom set, sorted, for enumeration surfaces
 // and the registry-completeness tests.
 func Capabilities() []Capability {
-	out := make([]Capability, 0, len(capabilityLevels))
-	for c := range capabilityLevels {
-		out = append(out, c)
-	}
-	slices.Sort(out)
-	return out
+	return slices.Sorted(maps.Keys(capabilityLevels))
 }
 
 // IsCapability reports whether c is in the closed set.

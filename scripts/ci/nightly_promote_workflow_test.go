@@ -1,8 +1,6 @@
 package ci_test
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -35,14 +33,7 @@ type promoteWorkflow struct {
 
 func readPromoteWorkflow(t *testing.T, name string) (promoteWorkflow, string) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow promoteWorkflow
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, raw := decodeWorkflow[promoteWorkflow](t, name)
 	return workflow, string(raw)
 }
 
@@ -204,18 +195,11 @@ func TestNightlyReportsBrokenPromotion(t *testing.T) {
 			t.Fatalf("promotion-health step %q must not set continue-on-error", step.Name)
 		}
 	}
-	var raw struct {
+	raw, _ := decodeWorkflow[struct {
 		Jobs map[string]struct {
 			Needs yaml.Node `yaml:"needs"`
 		} `yaml:"jobs"`
-	}
-	data, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", "nightly.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := yaml.Unmarshal(data, &raw); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "nightly.yml")
 	if raw.Jobs["promotion-health"].Needs.Kind != 0 {
 		t.Fatal("promotion-health must not be a prerequisite or depend on the build, so hotfix builds still publish")
 	}

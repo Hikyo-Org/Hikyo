@@ -487,5 +487,84 @@ class BootstrapBoundaries(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(marker.exists())
 
+    def strict_gate(self, environment, arguments=()):
+        self.state = self.root / 'state'
+        posture = script[script.index('cat >"$scratch/trust.py"'):script.index('cat >"$scratch/verify.py"')]
+        posture = posture.replace('/etc/hikyo/', str(self.root) + '/').replace('/var/lib/hikyo-upgrader', str(self.state)).replace('/root/', str(self.root) + '/root/')
+        gate = script[script.index('if [ "$strict" = 1 ]; then\n\tmanifest_sha'):script.index('commit=$(python3')]
+        shell = 'set -eu\nfail() { echo "$*" >&2; exit 1; }\nscratch=' + shlex.quote(str(self.root)) + '\n' + posture + gate
+        return subprocess.run(['sh', '-c', shell, 'sh', *arguments], env={'PATH': '/usr/bin:/bin', 'HOME': str(self.root / 'home'), **environment}, capture_output=True, text=True)
+
+    def test_strict_release_trust_needs_the_approved_manifest_digest(self):
+        manifest = self.root / 'manifest.json'
+        manifest.write_text('{"release_sequence":5}')
+        approved = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        for environment, accepted in (({}, True), ({'HIKYO_RELEASE_TRUST': 'strict'}, False), ({'HIKYO_PQ_ROOT_SHA256': 'x'}, False), ({'HIKYO_RELEASE_TRUST': 'strict', 'HIKYO_RELEASE_APPROVED_SHA256': approved}, True), ({'HIKYO_RELEASE_TRUST': 'maybe'}, False), ({'HIKYO_RELEASE_TRUST': 'compat', 'HIKYO_PQ_ROOT_FILE': 'x'}, False)):
+            result = self.strict_gate(environment)
+            self.assertEqual(result.returncode == 0, accepted, (environment, result.stderr))
+
+    def test_release_trust_comes_from_the_managed_environment_file(self):
+        manifest = self.root / 'manifest.json'
+        manifest.write_text('{"release_sequence":5}')
+        approved = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        environment = self.root / 'hikyo.env'
+        environment.write_text('HIKYO_DB=sqlite:x\nHIKYO_PQ_ROOT_FILE=/p\nHIKYO_PQ_ROOT_SHA256=x\n')
+        # sudo cleared the environment, or passed something weaker: the pin holds.
+        for variables in ({}, {'HIKYO_RELEASE_TRUST': 'compat'}):
+            self.assertNotEqual(self.strict_gate(variables).returncode, 0)
+        environment.write_text('HIKYO_RELEASE_TRUST="strict"\nHIKYO_RELEASE_APPROVED_SHA256=' + approved + '\n')
+        result = self.strict_gate({})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # A named configuration points at its own environment file.
+        other = self.root / 'other.env'
+        other.write_text('HIKYO_RELEASE_TRUST=strict\n')
+        (self.root / 'other.json').write_text(json.dumps({'environment_file': str(other)}))
+        self.assertNotEqual(self.strict_gate({}, ('--config', str(self.root / 'other.json'))).returncode, 0)
+        self.assertNotEqual(self.strict_gate({}, ('--config=' + str(self.root / 'absent.json'),)).returncode, 0)
+        # A configuration that declares a missing environment file is never compat.
+        (self.root / 'missing.json').write_text(json.dumps({'environment_file': str(self.root / 'missing.env')}))
+        missing = self.strict_gate({}, ('--config', str(self.root / 'missing.json')))
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn('declared environment file does not exist', missing.stderr)
+        # A file that states only a digest keeps the strictness passed through sudo,
+        # and is invalid on its own; strict from either side wins.
+        environment.write_text('HIKYO_RELEASE_APPROVED_SHA256=' + 'b' * 64 + '\n')
+        for variables in ({'HIKYO_RELEASE_TRUST': 'strict'}, {}):
+            self.assertNotEqual(self.strict_gate(variables).returncode, 0)
+        environment.write_text('HIKYO_RELEASE_TRUST=compat\n')
+        self.assertNotEqual(self.strict_gate({'HIKYO_RELEASE_TRUST': 'strict'}).returncode, 0)
+        for line in ('export HIKYO_RELEASE_TRUST=strict', 'HIKYO_RELEASE_TRUST: strict', 'HIKYO_RELEASE_TRUST strict', '\ufeffHIKYO_RELEASE_TRUST=strict', '"HIKYO_RELEASE_TRUST"=strict'):
+            environment.write_text(line + '\nHIKYO_RELEASE_APPROVED_SHA256=' + approved + '\n')
+            self.assertIn('unsupported release trust assignment', self.strict_gate({}).stderr, line)
+        # Only the exact names are release trust settings.
+        environment.write_text('HIKYO_RELEASE_TRUST_STATE=x\nexport HIKYO_PQ_ROOT_FILE_BACKUP=y\nHIKYO_RELEASE_TRUST=strict\nHIKYO_RELEASE_APPROVED_SHA256=' + approved + '\n')
+        result = self.strict_gate({})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        environment.write_text('# HIKYO_RELEASE_TRUST=strict\nHIKYO_RELEASE_TRUST=strict\nHIKYO_RELEASE_APPROVED_SHA256=' + approved + '\n')
+        mark = self.root / 'root/.local/state/hikyo/release-trust-installed.json'
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        for sequence, digest, accepted in ((4, 'a' * 64, True), (5, approved, True), (5, 'a' * 64, False), (6, approved, False)):
+            mark.write_text(json.dumps({'sequence': sequence, 'manifest_sha256': digest}))
+            result = self.strict_gate({})
+            self.assertEqual(result.returncode == 0, accepted, (sequence, result.stderr))
+        # The PQ floor counts only under a pin. At its own sequence only the
+        # release installed beside it is approved.
+        floor = mark.with_name('release-trust-pq.json')
+        for pinned, installed, sequence, accepted in ((True, None, 4, True), (True, None, 5, False), (True, 5, 5, True), (True, 4, 5, False), (True, 4, 6, False), (False, None, 6, True)):
+            mark.unlink(missing_ok=True)
+            if installed:
+                mark.write_text(json.dumps({'sequence': installed, 'manifest_sha256': approved}))
+            floor.write_text(json.dumps({'release_sequence': sequence}))
+            pin = 'HIKYO_PQ_ROOT_FILE=/p\nHIKYO_PQ_ROOT_SHA256=x\n' if pinned else ''
+            environment.write_text(pin + 'HIKYO_RELEASE_TRUST=strict\nHIKYO_RELEASE_APPROVED_SHA256=' + approved + '\n')
+            result = self.strict_gate({})
+            self.assertEqual(result.returncode == 0, accepted, (pinned, installed, sequence, result.stderr))
+        floor.write_text('{')
+        environment.write_text('HIKYO_PQ_ROOT_FILE=/p\nHIKYO_PQ_ROOT_SHA256=x\nHIKYO_RELEASE_APPROVED_SHA256=' + approved + '\n')
+        self.assertIn('unreadable PQ floor', self.strict_gate({}).stderr)
+        # A file too large to read whole is refused, never read as a weaker posture.
+        environment.write_text('#' * (1 << 20) + '\nHIKYO_RELEASE_TRUST=strict\n')
+        self.assertIn('file exceeds 1 MiB', self.strict_gate({}).stderr)
+
 unittest.main(argv=['bootstrap-tests'])
 PY

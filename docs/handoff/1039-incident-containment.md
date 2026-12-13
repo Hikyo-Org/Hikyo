@@ -364,6 +364,11 @@ deployed installation nor authorizes production recovery.
 
 ## Reproducible evidence and remaining gates
 
+Migration order (slice 3, #1538): the rotations authority index is migration
+00105 on both engines, after dev's 00100 to 00103, with 00104 reserved for #1610.
+Goose refuses out-of-order migrations, so the PR that lands second holds the
+higher number: if #1538 lands before #1610, #1610 renumbers to 00106.
+
 The fixture scope is synthetic SQLite and an exclusively owned PostgreSQL
 database/container, local test IdPs and provider fakes. No real incident,
 production mutation, external messages, cloud spending or provider cleanup

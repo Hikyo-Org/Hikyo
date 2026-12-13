@@ -344,7 +344,7 @@ while [ "$i" -lt "$artifact_count" ]; do
 			fail "package name is not bound to release $version: $name"
 	fi
 	case "$want_sha" in
-		*[!0-9a-f]* | "") fail "invalid SHA-256 for $name" ;;
+		*[!0123456789abcdef]* | "") fail "invalid SHA-256 for $name" ;;
 	esac
 	[ "${#want_sha}" -eq 64 ] || fail "invalid SHA-256 for $name"
 	path="$bundle_dir/$name"

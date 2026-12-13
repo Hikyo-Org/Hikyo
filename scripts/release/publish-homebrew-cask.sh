@@ -27,7 +27,7 @@ tap_repository=$4
 
 for repository in "$source_repository" "$tap_repository"; do
 	case "$repository" in
-		*[!A-Za-z0-9._/-]* | */*/* | /* | */ | '') fail "invalid repository $repository" ;;
+		*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/-]* | */*/* | /* | */ | '') fail "invalid repository $repository" ;;
 	esac
 done
 case "$tag" in v*) version=${tag#v} ;; *) fail "invalid release tag $tag" ;; esac
@@ -111,7 +111,7 @@ branch="release/$cask_name-$version"
 branch_query=$(printf '%s' "$branch" | jq -sRr @uri)
 base_sha=$("$GH_BIN" api "repos/$tap_repository/git/ref/heads/main" \
 	--jq '.object.sha') || fail 'cannot resolve tap main'
-case "$base_sha" in *[!0-9a-f]* | '') fail 'tap main returned invalid commit' ;; esac
+case "$base_sha" in *[!0123456789abcdef]* | '') fail 'tap main returned invalid commit' ;; esac
 [ "${#base_sha}" -eq 40 ] || fail 'tap main returned invalid commit'
 existing_branch=false
 if branch_ref=$("$GH_BIN" api "repos/$tap_repository/git/ref/heads/$branch" 2>"$scratch/branch-error"); then
@@ -174,5 +174,5 @@ case "$pr_state" in
 		;;
 	*) fail 'tap returned invalid pull-request state' ;;
 esac
-case "$pr_url" in https://github.com/*/pull/[0-9]*) ;; *) fail 'tap returned invalid pull-request URL' ;; esac
+case "$pr_url" in https://github.com/*/pull/[0123456789]*) ;; *) fail 'tap returned invalid pull-request URL' ;; esac
 printf 'homebrew publish: review and merge %s\n' "$pr_url"

@@ -15,7 +15,7 @@ Open <http://192.168.0.30:8769/> from a LAN device. This is a LAN preview, not a
 ## Contents
 
 - 34 questions with options, recommendation, decision, rationale, evidence and required proof. Explicit user decisions and delegated recommendations remain individually labelled.
-- 27 audited top-level managed keys, all 82 recognized environment inputs, and a coverage table for all 70 server inputs (60 managed, 10 startup-only), including required lifecycle and secret-content classification. The report separates historical nine-key evidence, local expansion evidence and remaining deployment acceptance gaps. A topology diagram shows one root management view, separate owner-local projects per independent instance and sharing only within HA.
+- 27 audited top-level managed keys, all 93 recognized environment inputs, and a coverage table for all 81 server inputs (62 managed, 19 startup-only), including required lifecycle and secret-content classification. The report separates historical nine-key evidence, local expansion evidence and remaining deployment acceptance gaps. A topology diagram shows one root management view, separate owner-local projects per independent instance and sharing only within HA.
 - Six interactive activation scenarios, with current-phase status and per-node revisions, explicitly scoped to one logical instance rather than its independent remotes.
 - Five implementation milestones, their validation requirements and the owning ADR amendments.
 - Search, topic/authority filters, deep links, disclosure controls, dual themes, print/PDF preparation and downloadable HTML/JSON.

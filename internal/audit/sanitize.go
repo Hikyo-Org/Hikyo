@@ -6,12 +6,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/freetext"
 )
 
-// FreeTextBound is the shared free-text byte bound.
-const FreeTextBound = freetext.FreeTextBound
-
-// RedactionMarker replaces Hikyo bearer tokens in free text.
-const RedactionMarker = freetext.RedactionMarker
-
 // RedactTokens uses the shared token grammar.
 func RedactTokens(s string) string { return freetext.RedactTokens(s) }
 

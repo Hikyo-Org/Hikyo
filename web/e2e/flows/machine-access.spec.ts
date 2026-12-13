@@ -1242,8 +1242,6 @@ test.describe('machine access', () => {
  *    orphaned names loudly.
  */
 const ADAPTERS_PATH = `/orgs/${seed.org}/projects/${seed.project}/adapters`;
-const ADAPTER_ORIGIN = 'https://forgejo-e2e.example';
-const ADAPTER_ORIGIN_MOVED = 'https://forgejo-e2e-moved.example';
 /** The one key the flow ticks; the seed always creates at least one secret. */
 const ADAPTER_KEY = seed.secrets[0] ?? '';
 
@@ -1273,6 +1271,18 @@ test.describe('deployment adapters', () => {
   test.use({ sharedSession: true });
 
   let page: Page;
+  // Adapters outlive some tests (the first one keeps its adapter for the later
+  // ones), so each run of this describe gets origins of its own, or a
+  // --repeat-each run finds the previous run's adapter.
+  let run = '';
+  let adapterOrigin = '';
+  let movedOrigin = '';
+
+  test.beforeAll(({}, testInfo) => {
+    run = `${testInfo.project.name}-${testInfo.repeatEachIndex}-${testInfo.retry}`;
+    adapterOrigin = `https://forgejo-e2e-${run}.example`;
+    movedOrigin = `https://forgejo-e2e-moved-${run}.example`;
+  });
 
   test.beforeEach(async ({ passkeyPage }) => {
     page = passkeyPage;
@@ -1288,7 +1298,7 @@ test.describe('deployment adapters', () => {
     // exactly the target's environment; the code authorises it.
     await page.getByRole('button', { name: 'Add adapter' }).click();
     const form = page.getByRole('complementary', { name: 'New adapter' });
-    await form.getByLabel('Origin').fill(ADAPTER_ORIGIN);
+    await form.getByLabel('Origin').fill(adapterOrigin);
     await form.getByLabel('Credential').fill('e2e-provider-token');
     await form.getByRole('combobox', { name: 'Environment', exact: true }).selectOption(seed.prod);
     await form.getByRole('textbox', { name: 'Owner', exact: true }).fill('acme');
@@ -1300,7 +1310,7 @@ test.describe('deployment adapters', () => {
     await expect(page.locator('.adapters__done')).toContainText('Adapter created');
 
     // The credential never comes back: the panel says only that one is set.
-    const panel = page.getByRole('region', { name: `Adapter ${ADAPTER_ORIGIN}` });
+    const panel = page.getByRole('region', { name: `Adapter ${adapterOrigin}` });
     await expect(panel).toBeVisible();
     await expect(panel.getByText('credential set')).toBeVisible();
     await expect(page.getByText('e2e-provider-token')).toHaveCount(0);
@@ -1348,7 +1358,7 @@ test.describe('deployment adapters', () => {
   test('configures a Vault namespace, mount and path with a write-only credential', async () => {
     // The browser fixture uses the --dev provider. Provider contracts and
     // real Vault/OpenBao lifecycle proof live in the Go suites, separately.
-    const origin = 'https://vault-e2e.example/team-a';
+    const origin = `https://vault-e2e-${run}.example/team-a`;
     const credential = '{"method":"token","token":"e2e-vault-private"}';
     await page.getByRole('button', { name: 'Add adapter' }).click();
     const form = page.getByRole('complementary', { name: 'New adapter' });
@@ -1391,7 +1401,7 @@ test.describe('deployment adapters', () => {
   });
 
   test('keeps the GHES API base URL and requires explicit environment-create consent', async () => {
-    const origin = 'https://ghes-e2e.example/api/v3';
+    const origin = `https://ghes-e2e-${run}.example/api/v3`;
     await page.getByRole('button', { name: 'Add adapter' }).click();
     const form = page.getByRole('complementary', { name: 'New adapter' });
     await form.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('github-actions');
@@ -1424,7 +1434,7 @@ test.describe('deployment adapters', () => {
 
   for (const finding of ['possible_capture', 'owned_missing']) {
     test(`surfaces the real journal ${finding} finding after provider conflict`, async () => {
-      const origin = `https://${finding.replace('_', '-')}-e2e.example`;
+      const origin = `https://${finding.replace('_', '-')}-e2e-${run}.example`;
       const key = finding === 'possible_capture' ? ADAPTER_KEY : seed.config;
       const prefix = finding === 'possible_capture' ? 'CAPTURE_' : 'MISSING_';
       await page.getByRole('button', { name: 'Add adapter' }).click();
@@ -1483,7 +1493,7 @@ test.describe('deployment adapters', () => {
         try {
           const heading = page.getByRole('heading', { name: 'Deployment adapters', level: 1 });
           await expect(heading).toBeVisible();
-          const panel = page.getByRole('region', { name: `Adapter ${ADAPTER_ORIGIN}` });
+          const panel = page.getByRole('region', { name: `Adapter ${adapterOrigin}` });
           await expect(panel).toBeVisible();
           const origin = panel.locator('.adapters__origin');
           const badge = panel.locator('.badge').first();
@@ -1528,7 +1538,7 @@ test.describe('deployment adapters', () => {
   // single target takes. The --dev fake provider refuses the literal
   // credential `revoked`, which is what makes the attention path deterministic.
   test('probes, plans, replaces the credential, moves the origin both ways, revokes, and deletes', async () => {
-    const panel = page.getByRole('region', { name: `Adapter ${ADAPTER_ORIGIN}` });
+    const panel = page.getByRole('region', { name: `Adapter ${adapterOrigin}` });
     await expect(panel).toBeVisible();
 
     // A target again: the first test removed its target, and a move spans
@@ -1583,7 +1593,7 @@ test.describe('deployment adapters', () => {
     const startMove = async (credential: string) => {
       await panel.getByRole('button', { name: 'Change origin' }).click();
       const moveForm = page.getByRole('form', { name: 'Change origin' });
-      await moveForm.getByLabel('New origin').fill(ADAPTER_ORIGIN_MOVED);
+      await moveForm.getByLabel('New origin').fill(movedOrigin);
       await moveForm.getByLabel('New credential').fill(credential);
       await moveForm.getByRole('button', { name: 'Start move' }).click();
       await authoriseAdapterCeremony(page);
@@ -1627,16 +1637,16 @@ test.describe('deployment adapters', () => {
     await expect(move.locator('.adapters__move-state')).toHaveText(/attention required/, { timeout: 30_000 });
     await move.getByRole('button', { name: 'Resume with a new credential' }).click();
     const resumeForm = page.getByRole('form', { name: 'Resume move' });
-    await expect(resumeForm.getByLabel('New origin')).toHaveValue(ADAPTER_ORIGIN_MOVED);
+    await expect(resumeForm.getByLabel('New origin')).toHaveValue(movedOrigin);
     await resumeForm.getByLabel('New credential').fill('e2e-provider-token-3');
     await resumeForm.getByRole('button', { name: 'Resume move' }).click();
     await authoriseAdapterCeremony(page);
     await expect(page.locator('.adapters__done')).toContainText('Move resumed');
     await expect(move.locator('.adapters__move-state')).toHaveText(/completed/, { timeout: 30_000 });
     await move.getByRole('button', { name: 'Close' }).click();
-    const moved = page.getByRole('region', { name: `Adapter ${ADAPTER_ORIGIN_MOVED}` });
+    const moved = page.getByRole('region', { name: `Adapter ${movedOrigin}` });
     await expect(moved).toBeVisible();
-    await expect(page.getByRole('region', { name: `Adapter ${ADAPTER_ORIGIN}` })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: `Adapter ${adapterOrigin}` })).toHaveCount(0);
     await expect(page.getByText('e2e-provider-token-3')).toHaveCount(0);
 
     // REVOKE custody: the consequence is stated first; afterwards the panel

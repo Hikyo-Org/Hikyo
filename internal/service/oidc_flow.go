@@ -927,7 +927,7 @@ func (s *Auth) completeReauth(ctx context.Context, prov authz.OIDCProvider, txn 
 			{audit.EventOIDCLogin, audit.Payload{
 				"method": oidcMethod(txn.Issuer), "purpose": purposeReauth, "account_id": txn.AccountID,
 				"assurance": "multi-factor", "provider_id": prov.ID, "acr": claims.ACR,
-				"amr": joinAMR(claims.AMR), "provider_row_version": int(prov.RowVersion),
+				"amr": strings.Join(claims.AMR, ","), "provider_row_version": int(prov.RowVersion),
 			}},
 		} {
 			e, aerr := newAuditEvent(ctx, ev.typ, id.Principal, audit.Object{Type: "session", ID: id.SessionID}, audit.OutcomeSuccess, "", ev.payload)
@@ -978,7 +978,7 @@ func (s *Auth) mintOIDCSession(ctx context.Context, az *authz.TxAuthorizer, acco
 		{audit.EventOIDCLogin, withLoginIntent(audit.Payload{
 			"method": oidcMethod(issuer), "purpose": txn.Purpose, "account_id": account.ID,
 			"assurance": assuranceLabel, "provider_id": prov.ID, "acr": claims.ACR,
-			"amr": joinAMR(claims.AMR), "provider_row_version": int(prov.RowVersion),
+			"amr": strings.Join(claims.AMR, ","), "provider_row_version": int(prov.RowVersion),
 		}, txn)},
 		{audit.EventAuthSessionCreated, audit.Payload{
 			"session_id": result.SessionID, "artifact": ArtifactBrowser.String(),
@@ -1066,17 +1066,6 @@ func withLoginIntent(payload audit.Payload, txn authz.OIDCTransaction) audit.Pay
 		payload["signup_org"] = txn.SignupScopeOrgID
 	}
 	return payload
-}
-
-func joinAMR(amr []string) string {
-	out := ""
-	for i, m := range amr {
-		if i > 0 {
-			out += ","
-		}
-		out += m
-	}
-	return out
 }
 
 // AuthMethodProvider is one enabled provider for the public methods list.

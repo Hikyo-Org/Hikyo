@@ -286,18 +286,68 @@ describe('browser demo API', () => {
     expect((await developer(`${project}/definitions/settings`, { method: 'PUT', body: '{"definitions_source":"git"}' })).status).toBe(404);
   });
 
-  it('isolates tabs and reloads and rejects stale or cross-environment publishes without partial writes', async () => {
+  it('isolates tabs and reloads and rejects stale publishes without partial writes', async () => {
     const first = createDemoFetch('admin', { origin });
     const second = createDemoFetch('admin', { origin });
     const draft = await stage(first, 'LOG_LEVEL', 'trace');
     expect(zPendingDraftList.parse(await (await second(`${env()}/pending`)).json()).count).toBe(0);
-    const invalid = await first(`${env(DEMO_IDS.staging)}/publish`, { method: 'POST', body: JSON.stringify({ version_ids: [draft.version_id] }) });
-    expect(invalid.status).toBe(409);
+    // Another tab's draft is unknown here.
+    expect((await second(`${env()}/publish`, { method: 'POST', body: JSON.stringify({ version_ids: [draft.version_id] }) })).status).toBe(409);
     await stage(first, 'LOG_LEVEL', 'warning');
     expect((await first(`${env()}/publish`, { method: 'POST', body: JSON.stringify({ version_ids: [draft.version_id] }) })).status).toBe(409);
     expect(zPendingDraftList.parse(await (await first(`${env()}/pending`)).json()).count).toBe(1);
     const fresh = createDemoFetch('admin', { origin });
     expect(zValueList.parse(await (await fresh(`${env()}/values`)).json()).items.find((item) => item.name === 'LOG_LEVEL')?.value).toBe('debug');
+  });
+
+  it('refuses a production publish while a required key is absent, then publishes once it is set', async () => {
+    const fetch = createDemoFetch('admin', { origin });
+    const publish = (ids: string[]) => fetch(`${env(DEMO_IDS.production)}/publish`, { method: 'POST', body: JSON.stringify({ version_ids: ids }) });
+    const draft = await stage(fetch, 'LOG_LEVEL', 'error', DEMO_IDS.production);
+    const refused = await publish([draft.version_id]);
+    expect(refused.status).toBe(400);
+    expect(zError.parse(await refused.json()).error).toEqual({ code: 'bad_request', message: 'the request does not satisfy the API contract',
+      detail: `key "AUTH_SECRET" is \`required_in\` environment ${DEMO_IDS.production} and resolves to absent: publish is vetoed` });
+    expect(zPendingDraftList.parse(await (await fetch(`${env(DEMO_IDS.production)}/pending`)).json()).count).toBe(1);
+    expect(zRevisionList.parse(await (await fetch(`${env(DEMO_IDS.production)}/revisions`)).json()).count).toBe(1);
+    const fix = await stage(fetch, 'AUTH_SECRET', 'demo-production-secret', DEMO_IDS.production);
+    // A saved but unselected value does not satisfy the rule.
+    expect((await publish([draft.version_id])).status).toBe(400);
+    const accepted = await publish([draft.version_id, fix.version_id]);
+    expect(accepted.status).toBe(200);
+    expect(zPublishResult.parse(await accepted.json()).environments[0]?.revision).toBe(2n);
+    const unset = zPendingChange.parse(await (await fetch(`${env(DEMO_IDS.production)}/values/AUTH_SECRET`, { method: 'DELETE' })).json());
+    expect((await publish([unset.version_id])).status).toBe(400);
+  });
+
+  it('publishes drafts of several environments through the addressed environment, vetoing all or none', async () => {
+    const fetch = createDemoFetch('admin', { origin });
+    // The publish sheet addresses the first selected environment and sends every selected draft.
+    const publish = (ids: string[]) => fetch(`${env()}/publish`, { method: 'POST', body: JSON.stringify({ version_ids: ids }) });
+    const development = await stage(fetch, 'LOG_LEVEL', 'trace');
+    const production = await stage(fetch, 'LOG_LEVEL', 'error', DEMO_IDS.production);
+    const refused = await publish([development.version_id, production.version_id]);
+    expect(refused.status).toBe(400);
+    expect(zError.parse(await refused.json()).error.detail).toContain(`environment ${DEMO_IDS.production} and resolves to absent`);
+    expect(zRevisionList.parse(await (await fetch(`${env()}/revisions`)).json()).count).toBe(1);
+    const fix = await stage(fetch, 'AUTH_SECRET', 'demo-production-secret', DEMO_IDS.production);
+    const accepted = await publish([development.version_id, production.version_id, fix.version_id]);
+    expect(accepted.status).toBe(200);
+    expect(zPublishResult.parse(await accepted.json()).environments.map((result) => [result.environment_id, result.revision]))
+      .toEqual([[DEMO_IDS.development, 2n], [DEMO_IDS.production, 2n]]);
+    expect(zPendingDraftList.parse(await (await fetch(`${env(DEMO_IDS.production)}/pending`)).json()).count).toBe(0);
+  });
+
+  it('refuses publishing a value into an environment where the key is forbidden', async () => {
+    const fetch = createDemoFetch('admin', { origin });
+    const created = await fetch(`${project}/keys`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      name: 'DEBUG_TOKEN', classification: 'config', declaration: { rule: { type: 'string' } },
+      presence: { required_in: { mode: 'none' }, forbidden_in: { mode: 'all' } } }) });
+    expect(created.status).toBe(201);
+    const draft = await stage(fetch, 'DEBUG_TOKEN', 'on');
+    const refused = await fetch(`${env()}/publish`, { method: 'POST', body: JSON.stringify({ version_ids: [draft.version_id] }) });
+    expect(refused.status).toBe(400);
+    expect(zError.parse(await refused.json()).error.detail).toBe(`key "DEBUG_TOKEN" is \`forbidden_in\` environment ${DEMO_IDS.development} and resolves to set: publish is vetoed`);
   });
 
   it('can publish unsets and keeps the request environment revisions independent', async () => {

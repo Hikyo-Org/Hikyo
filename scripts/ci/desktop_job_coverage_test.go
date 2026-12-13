@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 // Owner decision 2026-11-25 (docs/development/ci.md, "Desktop shell (macOS)"): the
@@ -22,14 +20,7 @@ type yamlMap = map[string]any
 
 func readYAMLMap(t *testing.T, name string) yamlMap {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow yamlMap
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, _ := decodeWorkflow[yamlMap](t, name)
 	return workflow
 }
 

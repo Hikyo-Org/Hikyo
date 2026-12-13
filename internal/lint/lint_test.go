@@ -14,15 +14,6 @@ import (
 	"testing"
 )
 
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return root
-}
-
 func TestReencryptCoverageCatchesUnclassifiedColumn(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "999_new.sql"),
@@ -399,10 +390,11 @@ func assertFindings(t *testing.T, findings, wantSubstrings []string) {
 // --- redaction + append-only (audit-model ADR, #45) ---
 
 // The context environment is explicit: ambient GOFLAGS never leaks into the
-// build-system query, and the windows context pins GOOS.
+// build-system query, and a context naming a GOOS pins it with cgo off.
 func TestContextEnvClearsAmbientGOFLAGS(t *testing.T) {
 	t.Setenv("GOFLAGS", "-tags=hostile")
 	t.Setenv("GOOS", "plan9")
+	t.Setenv("CGO_ENABLED", "1")
 	for _, ctx := range Contexts {
 		env := ctx.Env()
 		if !slices.Contains(env, "GOFLAGS=-gcflags=all=-dwarf=false") || slices.Contains(env, "GOFLAGS=-tags=hostile") {
@@ -414,13 +406,19 @@ func TestContextEnvClearsAmbientGOFLAGS(t *testing.T) {
 		if ctx.GOOS != "" && !slices.Contains(env, "GOOS="+ctx.GOOS) {
 			t.Fatalf("%s env does not pin GOOS: %v", ctx.Name, env)
 		}
+		if ctx.GOOS != "" && (!slices.Contains(env, "CGO_ENABLED=0") || slices.Contains(env, "CGO_ENABLED=1")) {
+			t.Fatalf("%s env does not turn cgo off: %v", ctx.Name, env)
+		}
+		if ctx.GOOS == "" && !slices.Contains(env, "CGO_ENABLED=1") {
+			t.Fatalf("%s env drops the ambient CGO_ENABLED: %v", ctx.Name, env)
+		}
 	}
 }
 
 // The grant-lock analyzer's writer set is derived from the query files, and must
 // name the grant writes it exists to guard.
 func TestGrantWritersIncludeInsertGrant(t *testing.T) {
-	writers, err := grantWriters(osSource{}, repoRoot(t))
+	writers, err := grantWriters(osSource{}, moduleRoot())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +432,7 @@ func TestGrantWritersIncludeInsertGrant(t *testing.T) {
 // prefix list would have guessed, which is how a previous version let three real
 // writers through.
 func TestMutatingQueriesClassifyByCommand(t *testing.T) {
-	mutating, unclassified, err := mutatingQueries(osSource{}, repoRoot(t))
+	mutating, unclassified, err := mutatingQueries(osSource{}, moduleRoot())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +468,7 @@ func TestContextsSelectTaggedAndPlatformFiles(t *testing.T) {
 			args = append(args, "-overlay="+overlay)
 		}
 		cmd := exec.CommandContext(t.Context(), "go", append(args, pkgPath)...)
-		cmd.Dir = repoRoot(t)
+		cmd.Dir = moduleRoot()
 		cmd.Env = ctx.Env()
 		out, err := cmd.Output()
 		if err != nil {

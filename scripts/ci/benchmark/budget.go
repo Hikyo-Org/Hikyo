@@ -8,7 +8,6 @@ import (
 	"math"
 	"os"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -204,7 +203,7 @@ func collectForecast(repository string, now time.Time, currentMacroRun int64) (u
 
 func CheckAllowance() error {
 	repository := os.Getenv("GITHUB_REPOSITORY")
-	if !regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`).MatchString(repository) {
+	if !repositoryPattern.MatchString(repository) {
 		return fmt.Errorf("invalid GITHUB_REPOSITORY")
 	}
 	currentID, err := strconv.ParseInt(os.Getenv("GITHUB_RUN_ID"), 10, 64)

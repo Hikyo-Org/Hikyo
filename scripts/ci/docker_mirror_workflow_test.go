@@ -1,7 +1,6 @@
 package ci_test
 
 import (
-	"os"
 	"strings"
 	"testing"
 
@@ -19,11 +18,7 @@ func TestPostgresFixturesStartAfterCheckout(t *testing.T) {
 		// The pre-tag compatibility check generates the schema declaration on scratch PostgreSQL.
 		"release-compatibility-check": {"check"},
 	} {
-		raw, err := os.ReadFile("../../.github/workflows/" + workflow + ".yml")
-		if err != nil {
-			t.Fatal(err)
-		}
-		var document struct {
+		document, _ := decodeWorkflow[struct {
 			Jobs map[string]struct {
 				Services map[string]yaml.Node `yaml:"services"`
 				Steps    []struct {
@@ -34,10 +29,7 @@ func TestPostgresFixturesStartAfterCheckout(t *testing.T) {
 					Env  map[string]string `yaml:"env"`
 				} `yaml:"steps"`
 			} `yaml:"jobs"`
-		}
-		if err := yaml.Unmarshal(raw, &document); err != nil {
-			t.Fatal(err)
-		}
+		}](t, workflow+".yml")
 		for _, name := range jobs {
 			job, ok := document.Jobs[name]
 			if !ok || len(job.Services) != 0 {

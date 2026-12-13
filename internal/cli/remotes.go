@@ -13,6 +13,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
+	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
 // The multi-instance CLI families (#71, multi-instance ADR § Parity and the
@@ -165,7 +166,8 @@ func addRemote(ctx context.Context, ios IO, st *State, flags commonFlags, f Form
 	if !inspect {
 		return failf(ExitRefused, "hikyo remote add: TLS key inspection declined; nothing was contacted or stored")
 	}
-	pin, err := inspectTLSIdentity(ctx, origin, 10*time.Second, TLSModeSPKI)
+	// Pairing pins stay on the compat hop (profiles.md hop table).
+	pin, err := inspectTLSIdentity(ctx, origin, 10*time.Second, TLSModeSPKI, TLSProfile(tlspolicy.ProfileCompat))
 	if err != nil {
 		return failf(ExitRefused, "hikyo remote add: connecting to %s: %v", origin, err)
 	}
@@ -377,7 +379,7 @@ func remoteTable(l apigen.RemoteList) Table {
 		}
 		rows = append(rows, []string{
 			r.Name, r.Url, state, derefString(r.Version),
-			countOrDash(r.OrgCount), countOrDash(r.ProjectCount),
+			optionalInt(r.OrgCount), optionalInt(r.ProjectCount),
 		})
 	}
 	return Table{
@@ -429,11 +431,4 @@ func derefString(s *string) string {
 		return "-"
 	}
 	return *s
-}
-
-func countOrDash(n *int) string {
-	if n == nil {
-		return "-"
-	}
-	return strconv.Itoa(*n)
 }

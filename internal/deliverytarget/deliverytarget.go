@@ -11,6 +11,7 @@ package deliverytarget
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"time"
@@ -58,7 +59,7 @@ var reporters = map[string]bool{ReporterKubernetesOperator: true}
 func IsReporter(r string) bool { return reporters[r] }
 
 // Reporters returns the closed integration enum, sorted.
-func Reporters() []string { return sortedKeys(reporters) }
+func Reporters() []string { return slices.Sorted(maps.Keys(reporters)) }
 
 var lifecycles = map[string]bool{
 	"Synced": true, "Retained": true, "Scrubbed": true, "Refused": true, "Unreconciled": true,
@@ -68,7 +69,7 @@ var lifecycles = map[string]bool{
 func IsLifecycle(l string) bool { return lifecycles[l] }
 
 // Lifecycles returns the closed lifecycle enum, sorted.
-func Lifecycles() []string { return sortedKeys(lifecycles) }
+func Lifecycles() []string { return slices.Sorted(maps.Keys(lifecycles)) }
 
 var conditionStatuses = map[string]bool{"True": true, "False": true, "Unknown": true}
 
@@ -76,7 +77,7 @@ var conditionStatuses = map[string]bool{"True": true, "False": true, "Unknown": 
 func IsConditionStatus(s string) bool { return conditionStatuses[s] }
 
 // ConditionStatuses returns the condition status enum, sorted.
-func ConditionStatuses() []string { return sortedKeys(conditionStatuses) }
+func ConditionStatuses() []string { return slices.Sorted(maps.Keys(conditionStatuses)) }
 
 // vocabularyV1 is the operator's closed condition vocabulary
 // (internal/operator/api/v1alpha1/conditions.go): each type with its closed
@@ -103,12 +104,7 @@ func ConditionTypes(v int) []string {
 	if !ok {
 		return nil
 	}
-	out := make([]string, 0, len(vocab))
-	for t := range vocab {
-		out = append(out, t)
-	}
-	slices.Sort(out)
-	return out
+	return slices.Sorted(maps.Keys(vocab))
 }
 
 // Reasons returns the closed reason set of one condition type in vocabulary
@@ -117,17 +113,6 @@ func Reasons(v int, conditionType string) []string {
 	out := slices.Clone(vocabularies[v][conditionType])
 	slices.Sort(out)
 	return out
-}
-
-// AllReasons returns the union of every reason in vocabulary v, sorted.
-func AllReasons(v int) []string {
-	set := map[string]bool{}
-	for _, reasons := range vocabularies[v] {
-		for _, r := range reasons {
-			set[r] = true
-		}
-	}
-	return sortedKeys(set)
 }
 
 // Refusal causes: the closed set the audit trail records (ADR D8). Only
@@ -412,13 +397,4 @@ func Derive(r Row, reporterLive bool, now time.Time) string {
 	default:
 		return StateReported
 	}
-}
-
-func sortedKeys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
 }

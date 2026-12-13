@@ -99,7 +99,8 @@ func TestUpgradeConfigurationPreflightPreservesInstalledAuthority(t *testing.T) 
 				t.Fatal("preflight changed operator custody")
 			}
 			entries, err := os.ReadDir(request.StateDirectory)
-			if err != nil || len(entries) != 1 || entries[0].Name() != operatorCustodyName {
+			// The gate's own two files, and nothing more.
+			if err != nil || len(entries) != 2 || entries[0].Name() != operatorCustodyName || entries[1].Name() != filepath.Base(request.savedRoutePath()) {
 				t.Fatalf("preflight wrote custody artifacts: %v %v", entries, err)
 			}
 			if err := os.Remove(filepath.Join(request.StateDirectory, operatorCustodyName)); err != nil {
@@ -109,7 +110,7 @@ func TestUpgradeConfigurationPreflightPreservesInstalledAuthority(t *testing.T) 
 				t.Fatal("recreated missing custody")
 			}
 			entries, err = os.ReadDir(request.StateDirectory)
-			if err != nil || len(entries) != 0 {
+			if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(request.savedRoutePath()) {
 				t.Fatal("missing custody was recreated")
 			}
 		})

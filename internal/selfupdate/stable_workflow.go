@@ -84,5 +84,8 @@ func (i *Installer) verifyStableWorkflow(ctx context.Context, status updatecheck
 	if err := releasetrust.VerifyStableArtifactSignature(snapshot, release, documents[archiveName+".sigstore.json"], archive); err != nil {
 		return err
 	}
+	if err := i.admit(releasetrust.NewReleaseAdmission(snapshot, material, release, documents["release-manifest.json"])); err != nil {
+		return err
+	}
 	return updateVerificationState(statePath, snapshot.Floor())
 }

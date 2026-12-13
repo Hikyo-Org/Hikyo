@@ -33,7 +33,8 @@ func Migrations() []Migration {
 		// empty value would change that posture and must never be introduced.
 		{Version: 5, Name: "HIKYO_PAIRING_SPKI_PIN", Optional: true},
 		// #1127: an upgraded instance records the explicit compatible profile, so
-		// the default TLS floor never changes silently (DEC-05). Strict is opt-in.
+		// the default TLS floor never changes silently (DEC-05). New installs default
+		// to strict from the choice persisted at fresh initialization.
 		{Version: 6, Name: "HIKYO_TLS_PROFILE", Default: &compat},
 	}
 }

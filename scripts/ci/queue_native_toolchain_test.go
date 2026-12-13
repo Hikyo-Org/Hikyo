@@ -9,31 +9,15 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"gopkg.in/yaml.v3"
 )
 
 // Execute the actual workflow command and actual trusted helper. The shim models
 // toolchain selection/download, including a wrong selected version and a hang.
 func TestQueueNativeToolchainSetupSharesAbsoluteWorkCutoff(t *testing.T) {
 	root := repositoryRoot(t)
-	raw, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci-queue-gate.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var w queueWorkflowContract
-	if err := yaml.Unmarshal(raw, &w); err != nil {
-		t.Fatal(err)
-	}
+	w, _ := decodeWorkflow[queueWorkflowContract](t, "ci-queue-gate.yml")
 	commands := map[string]string{"direct": w.Jobs["publish"].Steps[len(w.Jobs["publish"].Steps)-2].Run}
-	workerRaw, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci-queue-worker.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var worker queueWorkflowContract
-	if err := yaml.Unmarshal(workerRaw, &worker); err != nil {
-		t.Fatal(err)
-	}
+	worker, _ := decodeWorkflow[queueWorkflowContract](t, "ci-queue-worker.yml")
 	commands["admission"] = worker.Jobs["publish"].Steps[3].Run
 	commands["ambiguous"] = worker.Jobs["publish"].Steps[3].Run
 	helper, err := os.ReadFile(filepath.Join(root, "scripts/ci/build-queue-publisher.sh"))

@@ -58,11 +58,56 @@
 
 ## Quick start
 
-> [!TIP]
-> To install a published release instead, follow the
-> [installation guide](https://hikyo.app/docs/installation/).
+### Try a published release
 
-Build and run a local evaluation server. Requires Go 1.27.4+, Node.js 26.12.1
+On macOS, install the latest stable release with Homebrew:
+
+```bash
+brew install --cask hikyo-org/tap/hikyo
+```
+
+Homebrew checks the download against the cask's SHA-256, not against Hikyo's
+signing root. On Linux and Windows, or when you need that guarantee, use the
+[stable downloads and verification](https://hikyo.app/docs/installation/#stable-downloads).
+
+Start a local evaluation server on macOS or Linux:
+
+```bash
+mkdir -m 700 .hikyo-runtime
+hikyo server --dev --cli-socket "$PWD/.hikyo-runtime/hikyo.sock"
+```
+
+In another terminal, from the same directory, create the first administrator.
+`hikyo account establish-credential` asks you to record trust in the local
+socket, then for the printed single-use authority and a new password of at least
+12 characters:
+
+```bash
+hikyo admin --dev create --username admin --output-file ./hikyo-admin-authority
+cat ./hikyo-admin-authority
+hikyo account establish-credential --instance http://localhost:8080 --as admin \
+  --socket "$PWD/.hikyo-runtime/hikyo.sock"
+rm ./hikyo-admin-authority
+```
+
+Sign in at <http://localhost:8080/login>, or log in from the CLI over the same-user socket:
+
+```bash
+hikyo login http://localhost:8080 --local --as admin \
+  --socket "$PWD/.hikyo-runtime/hikyo.sock"
+```
+
+Then continue with [Getting started](https://hikyo.app/docs/getting-started/) and
+[Your first project](https://hikyo.app/docs/first-project/).
+
+> [!NOTE]
+> `--dev` is loopback-only and creates `hikyo-dev.db` plus a permission-`0600`
+> root key in the current directory. WebAuthn needs a hostname origin, so use
+> `localhost`, not an IP.
+
+### Build from source
+
+Requires Go 1.27.4+, Node.js 26.12.1
 ([`.nvmrc`](./.nvmrc)), Corepack 0.35.0 and pnpm 12.21.0.
 
 ```bash
@@ -75,36 +120,12 @@ pnpm --dir clients/ts install --frozen-lockfile
 pnpm --dir web install --frozen-lockfile
 pnpm --dir web build
 go build -tags ui -o ./bin/hikyo ./cmd/hikyo
-
-mkdir -m 700 .hikyo-runtime
-./bin/hikyo server --dev --cli-socket "$PWD/.hikyo-runtime/hikyo.sock"
 ```
 
-In another terminal, from the same directory, create the first administrator.
-Paste the printed single-use authority at the prompt and choose a password:
-
-```bash
-./bin/hikyo admin --dev create --username admin --output-file ./hikyo-admin-authority
-cat ./hikyo-admin-authority
-./bin/hikyo account establish-credential --instance http://localhost:8080 --as admin \
-  --socket "$PWD/.hikyo-runtime/hikyo.sock"
-rm ./hikyo-admin-authority
-```
-
-Sign in at <http://localhost:8080/login>, or log in from the CLI over the same-user socket:
-
-```bash
-./bin/hikyo login http://localhost:8080 --local --as admin \
-  --socket "$PWD/.hikyo-runtime/hikyo.sock"
-```
-
-Then continue with [Getting started](https://hikyo.app/docs/getting-started/) and
-[Your first project](https://hikyo.app/docs/first-project/).
+Then run the evaluation commands above with `./bin/hikyo` in place of `hikyo`.
 
 > [!NOTE]
-> `--dev` is loopback-only and creates `hikyo-dev.db` plus a permission-`0600`
-> root key in the current directory. Without `-tags ui`, `go build` produces an
-> API-only binary. WebAuthn needs a hostname origin, so use `localhost`, not an IP.
+> Without `-tags ui`, `go build` produces an API-only binary.
 
 ## Run in production
 
@@ -223,7 +244,7 @@ remain immutable evidence.
 
 | Feature | What works now | Needed for complete implementation |
 | --- | --- | --- |
-| [`CAP-MEMBER-ACCESS-RULES`](./docs/status/README.md#cap-member-access-rules) Member access rules | Operative human access rules with project, environment and key/folder selectors; rule-local exceptions and widening confirmation; selector-bound delegation and atomic replacement; per-key publish/history and definition checks; unified Members cards and client-side Who can...? over disclosed grants and rules, with machines marked, and the server-side `rule.resolve` API; workload and automation rules in the API, the CLI and the Machine access rule editor under the machine allowlists, depth and widening gate; all-projects human rules covering every environment and later projects, with folder-only key narrowing, read-time project expansion, creation against the exact current project list and a kept last project (#1446) | Environment items on all-projects rules and environment-name binding with widening confirmation on rename and create (#1447) and the `hikyo access who-can` CLI verb and web parity tests for the server-side resolver (`rule.resolve`, #1474), as decided on 2026-11-20. For #15 only, the owner accepted Astra-high verification plus independent Sol 6.1-high source review; the reconciliation preserves the skipped quota-gated pass and its limitations. |
+| [`CAP-MEMBER-ACCESS-RULES`](./docs/status/README.md#cap-member-access-rules) Member access rules | Operative human access rules with project, environment and key/folder selectors; rule-local exceptions and widening confirmation; selector-bound delegation and atomic replacement; per-key publish/history and definition checks; unified Members cards and client-side Who can...? over disclosed grants and rules, with machines marked, and the server-side `rule.resolve` API; workload and automation rules in the API, the CLI and the Machine access rule editor under the machine allowlists, depth and widening gate; all-projects human rules covering every project, later ones included, with environments selected by name and folder-only key narrowing, read-time project expansion, creation against the exact current project list and a kept last project (#1446); environment selection by name across a rule's projects, including all-projects rules, with confirmed and audited widening on environment rename, create, clone, delete and definitions apply, a delete that fails closed until its widening is confirmed, the machine widening gate, and the schema 104 upgrade that converts or splits id-bound rules and disables, with an audited reason, those it cannot keep exactly or that were invalid before it for a defect a split or conversion could remove (#1447) | The `hikyo access who-can` CLI verb (decided 2026-11-20; its name matching added 2026-11-28), its tests, and parity tests between the web resolver and `rule.resolve`, all in #1474. For #15 only, the owner accepted Astra-high verification plus independent Sol 6.1-high source review; the reconciliation preserves the skipped quota-gated pass and its limitations. |
 | [`CAP-PUBLIC-RELEASE`](./docs/status/README.md#cap-public-release) Public release and distribution | Latest stable v1.1.0 published 2026-11-08 from source c56b8b44820a6e088920759f974aabc456d737ef with 80 public assets, signed manifest, SBOMs, published image and chart, trust sync recorded in release/trust and a Homebrew cask. Immutable stable v1.0.0 (2026-11-01, source 2ac7bb36633d3ae0a99d7724968ca8c3cbf18334) established the API/CLI freeze; its canonical publication and public-manifest readback passed within the bounded software claim. | Wider normative acceptance remains partial: separate clean-Mac/Intel/Homebrew qualification; GitHub #1116 and owner-skipped GitLab #1119; MCP #651, collector #1037, alerts #1038 and per-installation #1055; PVR/acknowledgment receipts #1117. Each stable trust sync updates this entry. Existing result levels and future targets remain; publication alone does not close #79. |
 
 </details>

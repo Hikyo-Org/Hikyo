@@ -22,7 +22,7 @@ registration lifecycle and fail closed when no registration exists.
 
 ## Coverage
 
-- `TestProbeRootSourceRejectsUnregisteredDB` pins the fail-closed lookup.
+- `TestProbeKeyringRegistrationEvictsOnCleanup` pins the fail-closed lookup once a registration is gone.
 - `TestProbeKeyringRegistrationEvictsOnCleanup` proves paired visibility and
   cleanup eviction.
 - `TestProbeKeyringRegistrationRejectsIncompleteState` proves nil datastore,

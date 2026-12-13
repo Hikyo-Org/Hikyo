@@ -2,6 +2,7 @@ package pairing
 
 import (
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json/v2"
 	"strings"
@@ -12,11 +13,11 @@ import (
 )
 
 func TestDPoPRoundTripAndConstraints(t *testing.T) {
-	private, err := NewSigningKey()
+	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	public, err := PublicJWK(private)
+	public, err := publicJWK(private)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +59,7 @@ func TestDPoPRoundTripAndConstraints(t *testing.T) {
 }
 
 func TestDPoPEnrollmentProofAndQueryRule(t *testing.T) {
-	private, err := NewSigningKey()
+	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,11 +74,11 @@ func TestDPoPEnrollmentProofAndQueryRule(t *testing.T) {
 }
 
 func TestDPoPRejectsSignedMalformedHeadersAndClaims(t *testing.T) {
-	private, err := NewSigningKey()
+	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	public, err := PublicJWK(private)
+	public, err := publicJWK(private)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,11 +132,11 @@ func TestDPoPRejectsMalformedUntrustedInputWithoutPanic(t *testing.T) {
 			t.Fatal("malformed proof accepted")
 		}
 	}
-	private, err := NewSigningKey()
+	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	public, err := PublicJWK(private)
+	public, err := publicJWK(private)
 	if err != nil {
 		t.Fatal(err)
 	}

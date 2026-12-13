@@ -39,6 +39,19 @@ func (r adapterQueries) Target(ctx context.Context, p authz.Proof, targetID stri
 	return target, err
 }
 
+func (r adapterQueries) TargetExistsInInstance(ctx context.Context, p authz.Proof, targetID string) (bool, error) {
+	chain, err := authz.Verify(p, authz.StoreAdaptersTargetExistsInInstance, r.tok)
+	if err != nil {
+		return false, err
+	}
+	// An org proof, or an instance proof (empty chain) for a placement org that no
+	// longer resolves.
+	if chain.Project != "" || targetID == "" {
+		return false, ErrNotFound
+	}
+	return r.db.adapterStoreQueries().adapterTargetExistsInInstance(ctx, targetID)
+}
+
 func (r adapterQueries) ListAdaptersForReencrypt(ctx context.Context, p authz.Proof, cursor string, limit int) ([]ReencryptFieldRow, error) {
 	chain, err := authz.Verify(p, authz.StoreAdaptersListForReencrypt, r.tok)
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/filedurability"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/securefile"
 )
 
 // Offline per-key audit records (compose-integration ADR § "Audit during
@@ -40,6 +41,10 @@ import (
 // MarkFlushed only re-sends — never double-counts.
 
 const offlineDir = "offline-records"
+
+// KeptOfflineDir holds records the server refused. They stay as local evidence
+// and are never uploaded again unless an operator moves them back.
+const KeptOfflineDir = "offline-records-kept"
 
 // validClassifications are the only OfflineRecord.Classification values (schema
 // ADR: a key is `config` or `secret`).
@@ -103,41 +108,58 @@ func NewRecordID() (string, error) {
 // written. Callers MUST call Append and confirm success BEFORE releasing any
 // plaintext to the workload.
 func Append(stateDir string, records []OfflineRecord) error {
+	_, err := appendBatch(stateDir, offlineDir, records)
+	return err
+}
+
+// SetAside durably copies refused records to a new file in KeptOfflineDir and
+// returns its path. Only after it succeeds may the caller clear them from the
+// pending files with MarkFlushed.
+func SetAside(stateDir string, records []OfflineRecord) (string, error) {
+	return appendBatch(stateDir, KeptOfflineDir, records)
+}
+
+func appendBatch(stateDir, subDir string, records []OfflineRecord) (string, error) {
 	if len(records) == 0 {
-		return nil
+		return "", nil
 	}
 	for i, r := range records {
 		if err := r.validate(); err != nil {
-			return fmt.Errorf("compose: offline record %d invalid: %w", i, err)
+			return "", fmt.Errorf("compose: offline record %d invalid: %w", i, err)
 		}
 	}
-	dir := filepath.Join(stateDir, offlineDir)
+	dir := filepath.Join(stateDir, subDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("compose: create offline-records dir: %w", err)
+		return "", fmt.Errorf("compose: create %s dir: %w", subDir, err)
+	}
+	// The entry for a newly created dir must survive a crash too.
+	if err := filedurability.SyncDirectory(stateDir); err != nil {
+		return "", fmt.Errorf("compose: fsync state dir: %w", err)
 	}
 	// Explicit 0700, not umask-dependent (client local-state protection model).
 	if err := os.Chmod(dir, 0o700); err != nil {
-		return fmt.Errorf("compose: chmod offline-records dir: %w", err)
+		return "", fmt.Errorf("compose: chmod %s dir: %w", subDir, err)
 	}
 
 	data, err := json.Marshal(records, jsonwire.Stable)
 	if err != nil {
-		return fmt.Errorf("compose: marshal offline records: %w", err)
+		return "", fmt.Errorf("compose: marshal offline records: %w", err)
 	}
 	suffix, err := NewRecordID()
 	if err != nil {
-		return err
+		return "", err
 	}
 	// <unix-nanos>-<random>.json: nanos orders locally (not trusted for audit
 	// ordering — the server keys off recorded_at), random avoids collisions.
 	name := fmt.Sprintf("%d-%s.json", time.Now().UnixNano(), suffix)
-	if err := writeFileFsync(filepath.Join(dir, name), data, 0o600); err != nil {
-		return fmt.Errorf("compose: write offline record: %w", err)
+	file := filepath.Join(dir, name)
+	if err := writeFileFsync(file, data, 0o600); err != nil {
+		return "", fmt.Errorf("compose: write offline record: %w", err)
 	}
 	if err := filedurability.SyncDirectory(dir); err != nil {
-		return fmt.Errorf("compose: fsync offline-records dir: %w", err)
+		return "", fmt.Errorf("compose: fsync %s dir: %w", subDir, err)
 	}
-	return nil
+	return file, nil
 }
 
 // Pending returns all buffered records (flattened) and OPAQUE handles for the
@@ -182,13 +204,15 @@ func Pending(stateDir string) (records []OfflineRecord, handles []string, err er
 	return records, handles, nil
 }
 
-// MarkFlushed deletes the batch files named by the given OPAQUE handles after
-// the server accepted their records. A handle MUST be a bare basename produced
+// MarkFlushed clears settled records (accepted, or already set aside) from the
+// files named by the given OPAQUE handles; a file left empty is deleted. Only
+// the named records go, so a file larger than one upload keeps its progress
+// when a later upload fails. A handle MUST be a bare basename produced
 // by Pending; anything with a path separator, "..", or that resolves outside
 // stateDir/offline-records/ is refused, so this can never be steered into
 // deleting an arbitrary path. Reconciliation is idempotent, so a crash before
 // deletion only re-sends.
-func MarkFlushed(stateDir string, handles []string) error {
+func MarkFlushed(stateDir string, handles []string, settled []OfflineRecord) error {
 	dir := filepath.Join(stateDir, offlineDir)
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -198,12 +222,41 @@ func MarkFlushed(stateDir string, handles []string) error {
 		return fmt.Errorf("compose: open offline-records dir: %w", err)
 	}
 	defer root.Close()
+	done := make(map[string]bool, len(settled))
+	for _, r := range settled {
+		done[r.RecordID] = true
+	}
 	for _, h := range handles {
 		if h == "" || h != filepath.Base(h) || strings.ContainsAny(h, `/\`) || h == ".." {
 			return fmt.Errorf("compose: refusing to flush non-opaque handle %q", h)
 		}
-		if err := root.Remove(h); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("compose: remove flushed record %s: %w", h, err)
+		raw, err := root.ReadFile(h)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("compose: read flushed record %s: %w", h, err)
+		}
+		var batch []OfflineRecord
+		if err := json.Unmarshal(raw, &batch, json.RejectUnknownMembers(true)); err != nil {
+			return fmt.Errorf("compose: parse flushed record %s: %w", h, err)
+		}
+		before := len(batch)
+		batch = slices.DeleteFunc(batch, func(r OfflineRecord) bool { return done[r.RecordID] })
+		switch {
+		case len(batch) == before:
+		case len(batch) == 0:
+			if err := root.Remove(h); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("compose: remove flushed record %s: %w", h, err)
+			}
+		default:
+			data, err := json.Marshal(batch, jsonwire.Stable)
+			if err != nil {
+				return fmt.Errorf("compose: marshal offline records: %w", err)
+			}
+			if err := securefile.WriteAtomic(filepath.Join(dir, h), data, 0o600); err != nil {
+				return fmt.Errorf("compose: rewrite flushed record %s: %w", h, err)
+			}
 		}
 	}
 	return nil

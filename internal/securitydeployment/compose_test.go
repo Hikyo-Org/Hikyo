@@ -87,6 +87,8 @@ type composeFixtureRunner struct {
 	// the rollback one-shot returns, and restoreErr is the state of the context the write-back got.
 	logLine       string
 	notNeeded     bool
+	pastGate      bool
+	beforeReplace func()
 	afterRollback func()
 	restoreErr    error
 	// hardcodedImage is a Compose file naming the image itself, so the variable does not reach it.
@@ -221,7 +223,11 @@ func (f *composeFixtureRunner) Run(ctx context.Context, command Command) ([]byte
 		if f.reportless {
 			return nil, nil
 		}
-		return append([]byte(f.logLine), encoded(f.t, RollbackReport{Format: RollbackReportFormat, Result: map[bool]string{true: "not-needed", false: "restored"}[f.notNeeded], Reason: "test"})...), nil
+		result := map[bool]string{true: "not-needed", false: "restored"}[f.notNeeded]
+		if f.pastGate {
+			result = RollbackPastFinalGate
+		}
+		return append([]byte(f.logLine), encoded(f.t, RollbackReport{Format: RollbackReportFormat, Result: result, Reason: "test"})...), nil
 	}
 	if strings.Contains(joined, " security-maintenance inspect") && strings.Contains(joined, " run --rm --no-deps ") {
 		f.events = append(f.events, "inspect")
@@ -264,10 +270,13 @@ func (f *composeFixtureRunner) Run(ctx context.Context, command Command) ([]byte
 	}
 	if strings.Contains(joined, " up --detach --no-deps --force-recreate ") {
 		f.events = append(f.events, "replace")
+		if f.beforeReplace != nil {
+			f.beforeReplace()
+		}
 		if f.failUp {
 			return nil, errors.New("platform reply lost")
 		}
-		f.running = true
+		f.running, f.removed = true, false
 		f.image = f.target.Image
 		f.observation.Identity = f.target.Identity
 		f.observation.Generation++
@@ -1059,12 +1068,31 @@ func TestRollbackMarkerIsDurableOnceTheTargetIsStoppedAndProvesTheGate(t *testin
 	if err != nil || !proven || runner.events[len(runner.events)-1] != "inspect" {
 		t.Fatalf("a journal that began the rollback did not prove it: %t %v %v", proven, err, runner.events)
 	}
-	// A row that can be read outranks the marker: a person may have carried the target through the gate since.
+	// A row past the gate outranks the marker while the target runs, or at any other release.
+	j, err := e.journal()
+	if err != nil {
+		t.Fatal(err)
+	}
 	served := fixtureObservation()
-	served.Identity = fixtureIdentity(2)
-	runner.inspectRow = &served
-	if proven, err := e.NoFinalGate(t.Context(), fixtureObservation()); err != nil || proven {
-		t.Fatalf("the marker hid a target that served: %t %v", proven, err)
+	served.Identity = j.Target.Identity
+	other := served
+	other.Identity = fixtureIdentity(3)
+	source := runner.image
+	for _, test := range []struct {
+		row     Observation
+		image   string
+		running bool
+		proven  bool
+	}{{served, j.Target.Image, true, false}, {other, source, false, false}, {served, source, false, true}} {
+		runner.inspectRow, runner.image, runner.running = &test.row, test.image, test.running
+		if proven, err := e.NoFinalGate(t.Context(), fixtureObservation()); err != nil || proven != test.proven {
+			t.Fatalf("%+v: proven=%t err=%v", test, proven, err)
+		}
+	}
+	// The rollback killed before its restart is finished: the target starts, and nothing is restored.
+	runner.failRollback, runner.pastGate = false, true
+	if _, err := e.RollBack(t.Context()); !errors.Is(err, ErrPastFinalGate) || runner.image != j.Target.Image || !runner.running {
+		t.Fatalf("the interrupted restart was not finished: %v", err)
 	}
 }
 
@@ -1176,6 +1204,67 @@ func TestRollBackReportsWhetherTheSnapshotWasRestored(t *testing.T) {
 		if err != nil || got != want {
 			t.Fatalf("%s: %t %v", result, got, err)
 		}
+	}
+}
+
+// A target that passed its final gate in the moment before the stop is started again, not the source,
+// and the marker that vouched for "no gate crossed" is withdrawn.
+func TestRollBackComposeStartsATargetPastItsFinalGateAgain(t *testing.T) {
+	e, runner := applyOnCompose(t)
+	runner.pastGate = true
+	marked := false
+	runner.afterRollback = func() {
+		j, err := e.journal()
+		marked = err == nil && j.RollingBack
+	}
+	clearedFirst := false
+	runner.beforeReplace = func() {
+		j, err := e.journal()
+		clearedFirst = err == nil && !j.RollingBack
+	}
+	before := len(runner.events)
+	restored, err := e.RollBack(t.Context())
+	if restored || !clearedFirst || !errors.Is(err, ErrPastFinalGate) || !strings.Contains(err.Error(), "started again") || !slices.Equal(runner.events[before:], []string{"rm", "rollback", "replace"}) || !runner.running || runner.image != runner.target.Image {
+		t.Fatalf("restored=%t err=%v events=%v image=%s", restored, err, runner.events[before:], runner.image)
+	}
+	j, err := e.journal()
+	if err != nil || !marked || j.RollingBack {
+		t.Fatalf("marked=%t journal=%+v err=%v", marked, j, err)
+	}
+	// The row cannot be read: nothing vouches for the target any more.
+	runner.running = false
+	if proven, err := e.NoFinalGate(t.Context(), j.Source); proven {
+		t.Fatalf("a target past its gate was proven short of it: %v", err)
+	}
+	// A target that does not start again keeps the error and is not swapped for the source.
+	e, runner = applyOnCompose(t)
+	runner.pastGate, runner.failUp = true, true
+	before = len(runner.events)
+	if _, err := e.RollBack(t.Context()); !errors.Is(err, ErrPastFinalGate) || strings.Contains(err.Error(), "started again") || slices.Contains(runner.events[before:], "restore") {
+		t.Fatalf("err=%v events=%v", err, runner.events[before:])
+	}
+}
+
+// A marker that cannot be saved is reported and does not keep the target down.
+func TestRollBackComposeStartsATargetPastItsGateWhenTheMarkerCannotBeSaved(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores the directory mode")
+	}
+	e, runner := applyOnCompose(t)
+	runner.pastGate = true
+	t.Cleanup(func() {
+		if err := os.Chmod(e.c.StateDirectory, 0700); err != nil {
+			t.Error(err)
+		}
+	})
+	runner.afterRollback = func() {
+		if err := os.Chmod(e.c.StateDirectory, 0500); err != nil {
+			t.Error(err)
+		}
+	}
+	_, err := e.RollBack(t.Context())
+	if !errors.Is(err, ErrPastFinalGate) || !errors.Is(err, os.ErrPermission) || runner.image != runner.target.Image || !runner.running {
+		t.Fatalf("err=%v image=%s", err, runner.image)
 	}
 }
 

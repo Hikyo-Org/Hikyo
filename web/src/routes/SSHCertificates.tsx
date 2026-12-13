@@ -40,6 +40,7 @@ import { Checkbox } from '../ui/Checkbox.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import { useMintLifecycle, type MintBoundaryFields } from './mintLifecycle.ts';
 import { duration } from '../app/duration.ts';
+import { selectOption } from './selectOption.ts';
 import { NamedId } from '../ui/NamedId.tsx';
 import { TableScroll } from '../ui/TableScroll.tsx';
 import { DownloadLink } from '../app/DownloadLink.tsx';
@@ -542,7 +543,7 @@ function CADialog({
             id="ssh-ca-algorithm"
             value={algorithm}
             disabled={importing}
-            onChange={(e) => setAlgorithm(e.target.value as KeyAlgorithm)}
+            onChange={(e) => setAlgorithm(selectOption(ALGORITHMS, e.target.value))}
           >
             {ALGORITHMS.map((a) => (
               <option key={a} value={a}>
@@ -1081,7 +1082,7 @@ function IssueDialog({
             {publicKey.trim() === '' ? (
               <div className="field">
                 <label htmlFor="ssh-issue-algorithm">Generated key algorithm</label>
-                <select id="ssh-issue-algorithm" value={algorithm} onChange={(e) => setAlgorithm(e.target.value as KeyAlgorithm)}>
+                <select id="ssh-issue-algorithm" value={algorithm} onChange={(e) => setAlgorithm(selectOption(ALGORITHMS, e.target.value))}>
                   {ALGORITHMS.map((a) => (
                     <option key={a} value={a}>
                       {a}

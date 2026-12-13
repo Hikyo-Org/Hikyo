@@ -560,10 +560,19 @@ func runReauthConsumeSlidingHardCap(t *testing.T, db *store.DB) {
 	}
 	sessionID := queryString(t, db, "SELECT session_id FROM reauth_windows WHERE environment_id = 'env_prod'")
 
-	// The window opened to base+5m. A disclosure at +4m slides it forward to +9m.
-	if err := consumeWindow(t, auth, db, sessionID, "env_prod", nil, base.Add(4*time.Minute)); err != nil {
-		t.Fatalf("consume at +4m: %v", err)
+	// A caller that captured its time at base but consumes once the clock is
+	// past the window is refused: the window is judged when it is consumed.
+	// One still live at the clock's time is consumed, and slides from that time.
+	clk = base.Add(5*time.Minute + 30*time.Second)
+	if err := consumeWindow(t, auth, db, sessionID, "env_prod", nil, base); !errors.Is(err, service.ErrReauthWindowExpired) {
+		t.Fatalf("consume with a request time of base after the window lapsed: %v, want ErrReauthWindowExpired", err)
 	}
+	// The window opened to base+5m. A disclosure at +4m slides it forward to +9m.
+	clk = base.Add(4 * time.Minute)
+	if err := consumeWindow(t, auth, db, sessionID, "env_prod", nil, base); err != nil {
+		t.Fatalf("consume at +4m with a request time of base: %v", err)
+	}
+	clk = base
 	// A +8m disclosure (< the +9m slid window) would slide to +13m, but the hard
 	// cap (base+10m, measured from the ceremony) caps it there.
 	if err := consumeWindow(t, auth, db, sessionID, "env_prod", nil, base.Add(8*time.Minute)); err != nil {

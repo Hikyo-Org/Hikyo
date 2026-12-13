@@ -549,7 +549,9 @@ func (s *Retention) health(at time.Time, recorded bool, peakStorage int64, backu
 // last-prune timestamp and the per-project storage high-water (#185).
 func (s *Retention) OperationalHealth(ctx context.Context) (PruneHealth, error) {
 	var metadata store.OpsMetadata
+	var censusAt time.Time
 	var instance, incarnation string
+	var stepUp authz.InstanceStepUp
 	var at time.Time
 	var recorded bool
 	var peak int64
@@ -577,8 +579,12 @@ func (s *Retention) OperationalHealth(ctx context.Context) (PruneHealth, error) 
 		if err != nil {
 			return err
 		}
-		metadata, err = r.Retention().Diagnostics(ctx, p, s.now())
+		censusAt = s.now()
+		metadata, err = r.Retention().Diagnostics(ctx, p, censusAt)
 		if err != nil {
+			return err
+		}
+		if stepUp, err = az.InstanceStepUp(ctx); err != nil {
 			return err
 		}
 		instance, incarnation, err = s.DB.RecoveryIdentity()
@@ -588,7 +594,7 @@ func (s *Retention) OperationalHealth(ctx context.Context) (PruneHealth, error) 
 		return PruneHealth{}, err
 	}
 	out := s.health(at, recorded, peak, backup, adapters)
-	out.Diagnostics = s.diagnosticHealth(metadata, instance, incarnation)
+	out.Diagnostics = s.diagnosticHealth(metadata, censusAt, stepUp, instance, incarnation)
 	s.pkiHealth(ctx, &out)
 	// Rotation counts are not read here: /metrics scrapes them through its own
 	// collector, so reading them again would run the same queries twice per scrape.
@@ -629,6 +635,7 @@ func (s *Retention) GetHealth(ctx context.Context, actor Actor) (PruneHealth, er
 	var out PruneHealth
 	var metadata store.OpsMetadata
 	var instance, incarnation string
+	var stepUp authz.InstanceStepUp
 	now := s.now()
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, proof, err := authorize(ctx, az, actor, authz.OpRetentionHealthRead, domain.Scope{}, now)
@@ -659,6 +666,9 @@ func (s *Retention) GetHealth(ctx context.Context, actor Actor) (PruneHealth, er
 		if err != nil {
 			return err
 		}
+		if stepUp, err = az.InstanceStepUp(ctx); err != nil {
+			return err
+		}
 		instance, incarnation, err = s.DB.RecoveryIdentity()
 		if err != nil {
 			return err
@@ -679,7 +689,7 @@ func (s *Retention) GetHealth(ctx context.Context, actor Actor) (PruneHealth, er
 	}
 	// Storage measurement can perform network I/O. Do it only after the
 	// authorization and audit transaction has committed, without holding locks.
-	out.Diagnostics = s.diagnosticHealth(metadata, instance, incarnation)
+	out.Diagnostics = s.diagnosticHealth(metadata, now, stepUp, instance, incarnation)
 	s.pkiHealth(ctx, &out)
 	s.rotationHealth(ctx, &out)
 	return out, nil
