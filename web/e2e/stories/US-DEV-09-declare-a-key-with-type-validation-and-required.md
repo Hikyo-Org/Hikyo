@@ -3,7 +3,7 @@ id: US-DEV-09
 title: "Declare a key with type, validation and required environments without writing JSON Schema by hand"
 persona: "app developer / org admin"
 priority: P0
-status: draft
+status: active
 surfaces: [web, cli]
 criteria:
   - id: AC1
@@ -16,19 +16,24 @@ criteria:
     issue: 1804
   - id: AC3
     text: "An invalid value is refused at save with the rule shown."
-    check: todo
+    check: known-gap
+    issue: 1799
   - id: AC4
     text: "Publishing an environment where a required key is absent is refused, naming key and environment."
-    check: todo
+    check: auto
   - id: AC5
-    text: "Reclassifying to secret needs the ceremony and states the tighten advisory (#1571)."
-    check: todo
+    text: "Reclassifying to secret states the tighten advisory (#1571)."
+    check: auto
   - id: AC6
     text: "A near-miss key name gets a warning."
-    check: todo
+    check: auto
   - id: AC7
     text: "A member without `definitions-edit` does not see \"+ New key\"."
-    check: todo
+    check: auto
+  - id: AC8
+    text: "Reclassifying to secret needs the ceremony."
+    check: manual
+    reason: "The ceremony is a fresh second-factor or passkey proof that stories cannot present; the flow suite covers it (matrix.spec.ts, scanning.spec.ts)."
 ---
 As a developer adding a new setting, I want to declare it as secret or config, give an example value, and mark where it is required so that bad values and missing production keys are caught before deploy, without writing JSON Schema myself.
 

@@ -1,0 +1,136 @@
+import { expect, test, type Cookie, type Page } from '@playwright/test';
+import { z } from 'zod';
+
+import { enrolledAccount, signInAs } from '../fixtures/accounts.ts';
+import { readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
+import { hikyo, newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
+import { apiAs, blankProject, declareConfigKey, hikyoOk, said, scopeFor, signedInDeveloper } from './helpers-deva.ts';
+import { story } from './story.ts';
+import { removeSecretFiles, secretFile, type Project } from './tenant.ts';
+
+const s = story('US-DEV-09');
+
+let seed: StorySeed;
+let home: CliHome;
+let developer: Cookie[] = [];
+// A member who holds the `publisher` template (read, edit, publish) but not `definitions-edit`.
+let publisher: Cookie[] = [];
+// The matrix project for the New key form; it declares DATABASE_URL so a near-miss can be typed.
+let matrix: Project;
+// AC2: the CLI's own help for `key`.
+let keyHelp: CliResult;
+// AC3: an integer key PORT; `abc` is staged against it.
+let portProject: Project;
+let invalid: CliResult;
+// AC4: NEEDED is required in its environment and a staged clear would leave it absent.
+let required: Project;
+// AC5: the key `key reclassify` tightens.
+let secretable: Project;
+let secretableKey = '';
+
+const scope = (project: Project) => scopeFor(project);
+const version = (output: string) => /pcv_[0-9a-f-]+/.exec(output)?.[0] ?? '';
+
+test.beforeAll(async ({ browser }) => {
+  // Account enrolment and a second sign-in can each wait for the next TOTP step.
+  test.setTimeout(240_000);
+  seed = readStorySeed();
+  home = newCliHome();
+  const dev = await signedInDeveloper(browser, seed, home, 'dev09');
+  developer = dev.session;
+  const call = apiAs(dev.account);
+
+  matrix = await blankProject(dev.account, seed.org);
+  await declareConfigKey(dev.account, matrix, 'DATABASE_URL', { type: 'string' }, 'postgres://db/app');
+
+  keyHelp = await hikyoOk(home, ['key', '--help']);
+
+  portProject = await blankProject(dev.account, seed.org);
+  await declareConfigKey(dev.account, portProject, 'PORT', { type: 'integer' }, '3000');
+  invalid = await hikyo(home, ['values', 'set', 'PORT', '--value-file', secretFile('abc'), ...scope(portProject)]);
+
+  required = await blankProject(dev.account, seed.org);
+  const needed = await declareConfigKey(dev.account, required, 'NEEDED', { type: 'string' }, 'present');
+  await hikyoOk(home, ['key', 'declare', needed, '--declaration', '{"rule":{"type":"string"}}', '--required-in', required.env, ...scope(required)]);
+
+  secretable = await blankProject(dev.account, seed.org);
+  secretableKey = await declareConfigKey(dev.account, secretable, 'API_TOKEN', { type: 'string' }, 'abc');
+
+  // AC7: a member who may publish but not declare, signed in on the web (the CLI is not needed).
+  const member = await enrolledAccount(browser, 'member09', 'org', false, { org: seed.org, storageState: STORIES_STORAGE_STATE });
+  await call('POST', `${matrix.path}/grants/template`, z.object({}).passthrough(), { principal: member.principal, template: 'publisher' });
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await signInAs(page, member);
+    publisher = await context.cookies();
+  } finally {
+    await context.close();
+  }
+});
+
+test.afterAll(() => {
+  stopDeviceLogins();
+  removeSecretFiles();
+  if (home !== undefined) removeCliHome(home);
+});
+
+const openNewKey = async (page: Page, cookies: Cookie[]) => {
+  await page.context().addCookies(cookies);
+  await page.goto(`/orgs/${matrix.org}/projects/${matrix.project}/matrix`);
+  await page.getByRole('button', { name: 'New key' }).click();
+  return page.getByRole('dialog', { name: 'New key' });
+};
+
+// #1804: the New key form keeps Type=string for a value like 42; only the import wizard suggests a type.
+s.criterion('AC1', async ({ page }) => {
+  const dialog = await openNewKey(page, developer);
+  await dialog.getByLabel('Group').fill('app');
+  await dialog.getByLabel('Key name').fill('RETRY_LIMIT');
+  await dialog.getByLabel('First value (optional)').fill('42');
+  await expect(dialog.getByLabel('Type'), 'issue #1804: the form does not suggest a type from the example value').toHaveValue('integer', { timeout: 2_000 });
+});
+
+s.criterion('AC2', async () => {
+  expect(said(keyHelp)).toContain('key create');
+  expect(said(keyHelp), 'issue #1804: `key --help` gives no minimal declaration for integer, URL or JSON').toMatch(/"type"\s*:\s*"integer"/);
+});
+
+s.criterion('AC3', async () => {
+  expect(invalid.code, 'issue #1799: staging PORT=abc against an integer rule is accepted').not.toBe(0);
+});
+
+s.criterion('AC4', async () => {
+  const cleared = await hikyoOk(home, ['values', 'set', 'NEEDED', '--clear', ...scope(required)]);
+  const publish = await hikyo(home, ['values', 'publish', '--versions', version(cleared.stdout), ...scope(required)]);
+  expect(publish.code).not.toBe(0);
+  expect(said(publish)).toContain('NEEDED');
+  expect(said(publish)).toContain(required.env);
+});
+
+s.criterion('AC5', async () => {
+  const reclassified = await hikyoOk(home, ['key', 'reclassify', secretableKey, '--classification', 'secret', ...scope(secretable)]);
+  expect(said(reclassified)).toContain('Tightening cannot un-disclose');
+});
+
+s.criterion('AC6', async ({ page }) => {
+  const dialog = await openNewKey(page, developer);
+  await dialog.getByLabel('Group').fill('app');
+  await dialog.getByLabel('Key name').fill('DATABSE_URL');
+  await expect(dialog.getByText('Similar to existing key DATABASE_URL. Continue if this is intentional.')).toBeVisible();
+});
+
+s.criterion('AC7', async ({ page }) => {
+  const matrixPath = `/orgs/${matrix.org}/projects/${matrix.project}/matrix`;
+  // The grid has rendered its rows, so an absent button below is a decision the page made, not a page still loading.
+  const loaded = page.getByRole('button', { name: /DATABASE_URL in staging:/ });
+  await page.context().addCookies(developer);
+  await page.goto(matrixPath);
+  await expect(loaded).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New key' }), 'control: an admin is offered New key').toBeVisible();
+  await page.context().clearCookies();
+  await page.context().addCookies(publisher);
+  await page.goto(matrixPath);
+  await expect(loaded).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New key' })).toHaveCount(0);
+});

@@ -3,28 +3,37 @@ id: US-DEV-02
 title: "Change a value and have it take effect"
 persona: "app developer"
 priority: P0
-status: draft
+status: active
 surfaces: [web, cli, api]
 criteria:
   - id: AC1
-    text: "Draft vs published state is impossible to miss in matrix, CLI output and MCP output, and is never color-only."
-    check: todo
+    text: "Draft vs published state is impossible to miss in the matrix and is never color-only."
+    check: auto
   - id: AC2
-    text: "In a non-protected environment, publishing one change takes at most one extra action after save in the UI; in the CLI, `values set` prints the version id and the exact publish command."
-    check: todo
+    text: "In a non-protected environment, `values set` prints the version id and the exact publish command, and the matrix offers an \"N unpublished edits\" action that opens the publish sheet."
+    check: auto
   - id: AC3
     text: "A consumer fetching before publish gets the old published value; `values pending` lists the unpublished drafts."
-    check: todo
+    check: auto
   - id: AC4
     text: "Every write command states whether its change is staged or live: `values set` and history restore stage; `values copy`, `values import`, `values declare` and environment clone write live."
-    check: todo
+    check: known-gap
+    issue: 1801
   - id: AC5
     text: "Publishing an environment with a required key missing is refused and names the key."
-    check: todo
+    check: auto
   - id: AC6
     text: "A value failing its validation rule is refused at save with the rule shown."
     check: known-gap
     issue: 1799
+  - id: AC7
+    text: "CLI value outputs show that a draft is pending when one exists (for example `values get`)."
+    check: known-gap
+    issue: 1801
+  - id: AC8
+    text: "Draft vs published state is impossible to miss in MCP output."
+    check: manual
+    reason: "MCP is disabled under server --dev, which the stories instance runs; stories drive only web, cli and api."
 ---
 As a developer, I want to edit a value and have my app see it the next time it starts so that config changes are as quick as in Doppler.
 

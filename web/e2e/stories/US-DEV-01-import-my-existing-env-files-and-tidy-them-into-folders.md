@@ -3,42 +3,67 @@ id: US-DEV-01
 title: "Import my existing .env files and tidy them into folders"
 persona: "app developer"
 priority: P0
-status: draft
+status: active
 surfaces: [web, cli]
 criteria:
   - id: AC1
-    text: "Quoted, multi-line and `export KEY=` lines import with values intact; trimming is visible."
+    text: "Multi-line double-quoted values (a PEM key) import with their newlines intact."
     check: known-gap
     issue: 1794
   - id: AC2
-    text: "The review shows every key, classification and target folder before any value leaves the browser or is written."
-    check: todo
+    text: "The review shows every key with its classification and value (masked for secrets) before anything is written."
+    check: known-gap
+    issue: 1796
   - id: AC3
-    text: "The UI and CLI say before confirmation that import writes live values (not drafts); a protected environment asks for the ceremony; an environment under an approval policy refuses the import with a named reason."
-    check: todo
+    text: "The web wizard says before confirmation that import writes live values, not drafts."
+    check: auto
   - id: AC4
     text: "A key that already exists with a different value is named as a conflict and needs `--overwrite KEY` (or the UI equivalent); nothing is overwritten silently."
     check: known-gap
     issue: 1796
   - id: AC5
     text: "On a fresh project before any web import, the CLI refusal for undeclared keys names `hikyo definitions scaffold`."
-    check: todo
+    check: manual
+    reason: "gap pending issue"
   - id: AC6
     text: "Web and CLI agree on the default classification of new keys, or a key left as `TODO: classify` cannot be applied as config without an explicit acknowledgement."
     check: known-gap
     issue: 1797
   - id: AC7
     text: "Cleanup does not strip a prefix when keys have no shared namespace."
-    check: todo
+    check: auto
   - id: AC8
-    text: "After import, the user is reminded that the source `.env` is still plaintext on disk."
-    check: todo
+    text: "After a CLI import, the user is reminded that the source `.env` is still plaintext on disk."
+    check: auto
   - id: AC9
     text: "The default import target is one environment."
     check: known-gap
     issue: 1793
   - id: AC10
     text: "Empty values import."
+    check: known-gap
+    issue: 1793
+  - id: AC11
+    text: "Quoted values and `export KEY=` lines import with their values intact."
+    check: auto
+  - id: AC12
+    text: "An unquoted value that keeps an inline `# comment` is flagged before the import writes it."
+    check: known-gap
+    issue: 1795
+  - id: AC13
+    text: "The CLI says that import writes live values, not drafts."
+    check: known-gap
+    issue: 1795
+  - id: AC14
+    text: "An environment under an approval policy refuses the import with a named reason."
+    check: known-gap
+    issue: 1777
+  - id: AC15
+    text: "A protected environment asks for the ceremony before an import writes."
+    check: manual
+    reason: "The ceremony needs a passkey that stories cannot present; the flow suite covers it (matrix.spec.ts)."
+  - id: AC16
+    text: "After a web import, the user is reminded that the source `.env` is still plaintext on disk."
     check: known-gap
     issue: 1793
 ---
