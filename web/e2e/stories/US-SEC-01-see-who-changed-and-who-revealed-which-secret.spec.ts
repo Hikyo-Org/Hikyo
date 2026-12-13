@@ -17,6 +17,8 @@ const zMinted = z.object({ value: z.string(), credential: zId });
 const zStaged = z.object({ version_id: z.string() });
 const zReauth = z.object({ session_token: z.string() });
 const zEvents = z.object({
+  next_after_seq: z.number(),
+  exhausted: z.boolean(),
   items: z.array(z.object({
     type: z.string(),
     actor_class: z.string(),
@@ -107,9 +109,16 @@ test.beforeAll(async ({ browser }) => {
     const page = await own.newPage();
     // The first read records itself; the second one therefore finds that record.
     for (let read = 0; read < 2; read++) {
-      const response = await page.request.get(`${BASE_URL}/api/v1/orgs/${seed.org}/audit?limit=500`);
-      expect(response.status()).toBe(200);
-      trail = zEvents.parse(await response.json()).items;
+      // The trail is oldest first and the instance is shared with earlier stories, so page to its end.
+      trail = [];
+      for (let after = 0, done = false; !done;) {
+        const response = await page.request.get(`${BASE_URL}/api/v1/orgs/${seed.org}/audit?limit=1000&after_seq=${String(after)}`);
+        expect(response.status()).toBe(200);
+        const body = zEvents.parse(await response.json());
+        trail.push(...body.items);
+        after = body.next_after_seq;
+        done = body.exhausted;
+      }
     }
   } finally {
     await own.close();

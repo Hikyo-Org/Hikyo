@@ -20,6 +20,7 @@ let developer: Cookie[] = [];
 let pem: CliResult;
 let scaffoldedSecrets: z.infer<typeof zBundle>;
 let emptyImport: CliResult;
+let undeclaredImport: CliResult;
 let changedImport: CliResult;
 let overwriteImport: CliResult;
 let noteImport: CliResult;
@@ -61,6 +62,10 @@ test.beforeAll(async ({ browser }) => {
   const emptyFile = secretFile('EMPTY_VALUE=\nHOST=db.internal\n');
   await declareFromDotenv(emptyFile, empty);
   emptyImport = await hikyo(home, ['values', 'import', '--from-dotenv', emptyFile, ...scope(empty)]);
+
+  // AC5: a fresh project where no key has been declared.
+  const fresh = await blankProject(account, seed.org);
+  undeclaredImport = await hikyo(home, ['values', 'import', '--from-dotenv', secretFile('UNDECLARED_KEY=1\n'), ...scope(fresh)]);
 
   // AC4: PORT is already set to 3000; the file carries 4000.
   const changed = await blankProject(account, seed.org);
@@ -143,6 +148,12 @@ s.criterion('AC4', async () => {
   // Control: the changed value was reported, not written, and the CLI exited 0.
   expect(said(changedImport)).toContain('skipped');
   expect(overwriteImport.code, `issue #1796: ${said(overwriteImport)}`).toBe(0);
+});
+
+s.criterion('AC5', async () => {
+  // Control: the import is refused.
+  expect(undeclaredImport.code).not.toBe(0);
+  expect(said(undeclaredImport), 'issue #1852: the refusal is a generic contract error').toMatch(/UNDECLARED_KEY|definitions scaffold|undeclared/i);
 });
 
 s.criterion('AC6', async () => {

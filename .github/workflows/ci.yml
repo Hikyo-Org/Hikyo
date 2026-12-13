@@ -1169,6 +1169,8 @@ jobs:
       ${{ fromJSON(needs.changes.outputs.plan).web ||
       fromJSON(needs.changes.outputs.plan)['web-go'] }}
     runs-on: ubuntu-latest
+    # Measured locally: 77 story tests across 12 active stories run in about 8.5 minutes
+    # on one worker; 25 leaves room for a slower runner plus setup. Revisit when it nears 15.
     timeout-minutes: 25
     steps:
       - *validate-revision

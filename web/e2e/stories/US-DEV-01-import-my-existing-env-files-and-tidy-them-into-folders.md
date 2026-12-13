@@ -23,8 +23,8 @@ criteria:
     issue: 1796
   - id: AC5
     text: "On a fresh project before any web import, the CLI refusal for undeclared keys names `hikyo definitions scaffold`."
-    check: manual
-    reason: "gap pending issue"
+    check: known-gap
+    issue: 1852
   - id: AC6
     text: "Web and CLI agree on the default classification of new keys, or a key left as `TODO: classify` cannot be applied as config without an explicit acknowledgement."
     check: known-gap

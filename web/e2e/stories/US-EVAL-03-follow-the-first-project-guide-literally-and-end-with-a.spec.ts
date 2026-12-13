@@ -27,6 +27,7 @@ const seen = {
   /** The first command of the guide, as written, that failed; `undefined` when every one succeeded. */
   literalFailure: undefined as string | undefined,
   afterOrgCreate: '',
+  noFactorOrgCreate: { code: -1, text: '' },
   goodDeclaration: { code: -1, text: '' },
   malformedDeclaration: { code: -1, text: '' },
   set: '',
@@ -79,6 +80,9 @@ test.beforeAll(async ({ browser }) => {
 
   // Step 1 to 2 of docs/site/.../first-project.mdx, in order, stopping at the first command that fails.
   const first = await guide(login, [trust, password]);
+  // AC2: the same account, signed in but with no factor yet, tries `org create` the way the guide's reader might.
+  const early = first.code !== 0 ? first : await guide(['org', 'create', '--name', `early-${tag}`]);
+  seen.noFactorOrgCreate = { code: early.code, text: text(early) };
   const enrol = first.code !== 0 ? first : await guide(['account', 'factor', 'enrol-totp', '--output-file', uriFile], [password]);
   if (first.code === 0 && enrol.code === 0) ledger = new TotpLedger(readFileSync(uriFile, 'utf8').trim(), new Date());
   const confirm = enrol.code !== 0 ? enrol : await guide(['account', 'factor', 'confirm-totp'], [{ when: 'ode', send: await code() }]);
@@ -147,6 +151,11 @@ test.afterAll(() => {
 
 s.criterion('AC1', async () => {
   expect(seen.literalFailure, 'issue #1784').toBeUndefined();
+});
+
+s.criterion('AC2', async () => {
+  expect(seen.noFactorOrgCreate.code, 'setup: org create is refused without a factor').not.toBe(0);
+  expect(seen.noFactorOrgCreate.text, 'issue #1853: the refusal says only "not found"').toMatch(/enrol-totp|second factor/i);
 });
 
 s.criterion('AC3', async () => {

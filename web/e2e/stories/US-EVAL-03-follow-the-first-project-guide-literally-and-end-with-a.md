@@ -12,8 +12,8 @@ criteria:
     issue: 1784
   - id: AC2
     text: "For an account without an enrolled factor, `org create` names `hikyo account factor enrol-totp`."
-    check: manual
-    reason: "gap pending issue: today it prints only `hikyo: not found`"
+    check: known-gap
+    issue: 1853
   - id: AC3
     text: "When the session ends after org creation, the CLI says why and how to continue."
     check: known-gap
@@ -67,6 +67,6 @@ As an evaluator, I want to copy the README / getting-started commands top to bot
 
 - The spec runs the guide's commands as written on this branch (`first-project.mdx`), answering the prompts the guide leaves implicit (record trust, password, authenticator code), with the instance origin and CLI socket of the stories instance. The first command that fails is the guide's own re-login after `org create` (`--local` is refused once TOTP is enrolled), recorded under AC1. The branch `stories/fix-docs-quickstart` changes the guide; AC1 flips there.
 - To continue past that failure the spec signs in by device approval, which the CLI error itself recommends, then follows steps 3 to 6 unchanged.
-- AC2 stays manual until an issue exists: for an account with no factor, `hikyo org create` prints only `hikyo: not found`.
+- AC2 is a known gap (#1853): for an account with no factor, `hikyo org create` prints only `hikyo: not found`.
 - AC5 is narrowed to `values get` (#1801). AC7 and AC8 hold what already works: the `values set` hand-over line, the matrix draft marker, and the published state in `get`, `diff` and the matrix.
 - The matrix URL uses ids (`/orgs/<org>/projects/<project>/matrix`), not names.
