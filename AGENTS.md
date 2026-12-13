@@ -18,6 +18,23 @@ Once the `dev` branch exists, branch from it and open feature PRs with
 and `hotfix/` branches, Dependabot security updates and the CI definitions dev
 admission refuses go to `main`. See the [branching guide](./docs/development/branching.md).
 
+## Pull request screenshots
+
+Upload screenshots with `gh` 2.99 or newer instead of committing them. Keep
+the PNGs and the body file in ignored local storage, reference each image by a
+path relative to the body file, and attach it:
+
+```sh
+gh pr edit <number> --body-file /path/to/body.md \
+  --attach '/path/to/before-1440.png#Before, 1440px' \
+  --attach '/path/to/after-1440.png#After, 1440px'
+```
+
+`gh` uploads each file to `github.com/user-attachments/assets/` and rewrites
+the matching `![alt](./after-1440.png)` reference in the body. `gh pr create`
+accepts the same flags. Check the exit status: on a partial upload failure the
+body is still updated with the files that succeeded.
+
 ## Commits must be DCO signed-off
 
 Every commit on a pull request **must** carry a Developer Certificate of Origin
