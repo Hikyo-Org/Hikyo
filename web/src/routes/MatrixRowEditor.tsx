@@ -497,6 +497,9 @@ export function MatrixRowEditor({
                         <small aria-hidden="true">{`re-masks in ${plural(disclosure.revealed.remaining, 'second')}`}</small>
                       </p>
                     ) : null}
+                    {isDemo && rowEnvironmentId === environmentId && disclosure.revealed !== null ? (
+                      <p className="hint-wrap">The real product asks you to reauthenticate before it reveals a secret.</p>
+                    ) : null}
                     {editAll ? null : (
                     <Button
                       type="button"

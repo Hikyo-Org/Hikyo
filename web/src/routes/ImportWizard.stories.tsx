@@ -101,9 +101,11 @@ const pickDotenv = async (canvas: Canvas) => {
   await userEvent.click(await canvas.findByRole('button', { name: /\.env file/ }));
 };
 
-const chooseFile = async (canvas: Canvas, text: string, summary: RegExp) => {
+// No environment is preselected, so tick every target unless the story is about that.
+const chooseFile = async (canvas: Canvas, text: string, summary: RegExp, pick = true) => {
   await userEvent.upload(canvas.getByLabelText('Dotenv file'), new File([text], 'app.env', { type: 'text/plain' }));
   await expect(await canvas.findByText(summary)).toBeVisible();
+  if (pick) for (const box of canvas.getAllByRole('checkbox')) await userEvent.click(box);
 };
 
 const reachClassify = async (canvas: Canvas) => {
@@ -144,6 +146,18 @@ export const DotenvSource: Story = {
   play: async ({ canvas }) => {
     await pickDotenv(canvas);
     await chooseFile(canvas, FILE, /app\.env: 4 values read/);
+    await expect(canvas.getByRole('button', { name: 'Review' })).toBeEnabled();
+  },
+};
+
+// Nothing is preselected: Review stays blocked until an environment is chosen.
+export const NoTargetChosen: Story = {
+  play: async ({ canvas }) => {
+    await pickDotenv(canvas);
+    await chooseFile(canvas, FILE, /app\.env: 4 values read/, false);
+    await expect(canvas.getByRole('button', { name: 'Review' })).toBeDisabled();
+    await expect(canvas.getByText('Choose at least one environment to continue.')).toBeVisible();
+    await userEvent.click(canvas.getByRole('checkbox', { name: 'development' }));
     await expect(canvas.getByRole('button', { name: 'Review' })).toBeEnabled();
   },
 };

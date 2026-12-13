@@ -127,7 +127,14 @@ async function click(element: HTMLElement): Promise<void> {
   await settle();
 }
 
-async function selectFile(container: HTMLElement, content: string): Promise<void> {
+// No environment is preselected, so most flows tick every target after the file.
+async function tickEnvironments(container: HTMLElement): Promise<void> {
+  for (const box of container.querySelectorAll<HTMLInputElement>('fieldset input[type="checkbox"]')) {
+    if (!box.checked) await click(box);
+  }
+}
+
+async function selectFile(container: HTMLElement, content: string, pick = true): Promise<void> {
   const input = container.querySelector<HTMLInputElement>('input[type="file"]');
   if (input === null) {
     throw new Error('no file input');
@@ -138,6 +145,7 @@ async function selectFile(container: HTMLElement, content: string): Promise<void
     input.dispatchEvent(new Event('change', { bubbles: true }));
   });
   await settle();
+  if (pick) await tickEnvironments(container);
 }
 
 const FILE = 'EXISTING=1\nNEW=hello\n';
@@ -286,6 +294,33 @@ describe('ImportWizard invalid file', () => {
 
     expect(container.textContent).toContain('exceeds');
     expect(button(container, 'Review').disabled).toBe(true);
+  });
+});
+
+describe('ImportWizard targets and empty values', () => {
+  it('preselects no environment and blocks Review until one is chosen', async () => {
+    const { container } = await render();
+    await pickDotenv(container);
+    await selectFile(container, FILE, false);
+    expect(button(container, 'Review').disabled).toBe(true);
+    expect(container.textContent).toContain('Choose at least one environment');
+    const box = container.querySelector<HTMLInputElement>('fieldset input[type="checkbox"]');
+    if (box === null) throw new Error('no environment checkbox');
+    await click(box);
+    expect(button(container, 'Review').disabled).toBe(false);
+  });
+
+  it('declares a key with an empty source value as allow_empty and shows the plaintext reminder', async () => {
+    const { container } = await render();
+    await pickDotenv(container);
+    await selectFile(container, 'BLANK=\nFULL=x\n');
+    await click(button(container, 'Review'));
+    await click(button(container, 'Review changes'));
+    await click(button(container, 'Import'));
+    const rules = new Map(createKey.mock.calls.map(([call]) => [call.name, call.rule]));
+    expect(rules.get('BLANK')).toEqual({ type: 'string', allowEmpty: true });
+    expect(rules.get('FULL')).toEqual({ type: 'string' });
+    expect(container.textContent).toContain('still holds these values in plaintext');
   });
 });
 

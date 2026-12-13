@@ -274,6 +274,13 @@ export function MatrixPublishSheet({
         {mutationError === null ? null : (
           <Alert>{mutationError}</Alert>
         )}
+        {isDemo && mutationError?.includes('publish is vetoed') === true ? (
+          <p className="hint-wrap">
+            This refusal is deliberate. The demo leaves AUTH_SECRET required in production but unset, so you can see
+            Hikyo refuse to publish an environment that is missing a required value. Set it in production, or stage a
+            change only in development or staging, to publish.
+          </p>
+        ) : null}
         <p>Invalid environments cannot publish. Templates are also checked with each caller's parameters before delivery.</p>
       </section>
       {protectedGuard.request === null ? null : (

@@ -28,6 +28,7 @@ export function DemoToolbar() {
         </select>
         <Button type="button" onClick={() => window.location.reload()}>Reset demo</Button>
         <span className="demo-toolbar__note">Sample data only. Changes reset on reload.</span>
+        <a className="demo-toolbar__note" href="https://hikyo.app/docs/installation/" target="_blank" rel="noreferrer">Install Hikyo</a>
       </div>
       <p id="demo-role">{account?.description}</p>
       <ReplayConsentControl />

@@ -68,7 +68,7 @@ export const NotSignedIn: Story = {
 export const NotValid: Story = {
   parameters: { app: { responses: [{ url: PREVIEW_URL, method: 'POST', ...uniform404 }] } },
   play: async ({ canvas }) => {
-    await expect(await canvas.findByText('This invitation is not valid for this account or has expired.')).toBeVisible();
+    await expect(await canvas.findByText('This invitation is not valid, expired, revoked or replaced. Ask the sender for a new one.')).toBeVisible();
   },
 };
 

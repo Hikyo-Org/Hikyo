@@ -16,6 +16,7 @@ import { Radio } from '../ui/Radio.tsx';
 import { Select } from '../ui/Select.tsx';
 import { Textarea } from '../ui/Textarea.tsx';
 import { JsonSchemaBuilder } from './JsonSchemaBuilder.tsx';
+import { suggestType } from './import-state.ts';
 import { normalizeMatrixDraftValue } from './matrix-state.ts';
 import { selectOption } from './selectOption.ts';
 
@@ -189,6 +190,9 @@ export function MatrixKeyCreate({
     const trimmed = normalizeMatrixDraftValue(value);
     return trimmed !== '' && zJSONText.safeParse(trimmed).success;
   }, [value]);
+
+  // Offered, never applied unasked: only while Type is still the default.
+  const suggestedType = type === 'string' && normalizedValue !== '' ? suggestType([normalizedValue]) : 'string';
 
   const inferFromValue = () => {
     if (secret) return;
@@ -383,6 +387,14 @@ export function MatrixKeyCreate({
               </option>
             ))}
           </Select>
+          {suggestedType === 'string' ? null : (
+            <p className="matrix-editor__hint" role="status">
+              {`The first value looks like ${suggestedType === 'integer' ? 'an integer' : `a ${suggestedType}`}. `}
+              <Button type="button" onClick={() => setType(suggestedType)}>
+                {`Use ${suggestedType === 'integer' ? 'int' : suggestedType === 'boolean' ? 'bool' : suggestedType}`}
+              </Button>
+            </p>
+          )}
           <Checkbox
             label="secret"
             checked={secret}
@@ -631,7 +643,7 @@ export function MatrixKeyCreate({
           </Button>
         </div>
         <p className="matrix-editor__hint">
-          <b>Secret</b> is permanent: values are hidden and reveal-gated everywhere.
+          <b>Secret</b> keys hide their values and gate reveal everywhere. Changing one to config later is a separate, deliberate step.
         </p>
       </form>
     </Dialog>
