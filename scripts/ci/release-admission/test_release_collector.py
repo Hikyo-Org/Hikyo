@@ -557,7 +557,7 @@ class CollectorTests(unittest.TestCase):
                         fixture.put(tree_endpoint, tree)
                     elif kind == 'version':
                         files = copy.deepcopy(fixture.files)
-                        files['go.mod'] = 'module synthetic.invalid/hikyo\n\ngo 1.27.3\n'
+                        files['go.mod'] = 'module synthetic.invalid/hikyo\n\ngo 1.27.4\n'
                         commit['commit']['tree']['sha'] = fixture.tree(files)
                         fixture.put(c.REPO + '/commits/' + fixture.release_sha, commit)
                     else:
