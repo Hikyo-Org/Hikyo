@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test';
 import { z } from 'zod';
 
 import { enrolledAccount, signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
-import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
-import { hikyo, newCliHome, startDeviceLogin, storedToken, type CliHome, type DeviceLogin } from './cli.ts';
+import { readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
+import { hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, storedToken, type CliHome, type DeviceLogin } from './cli.ts';
 import { story } from './story.ts';
 
 const s = story('US-CLI-01');
@@ -21,7 +21,12 @@ test.describe.configure({ mode: 'serial' });
 test.beforeAll(async ({ browser }) => {
   seed = readStorySeed();
   home = newCliHome();
-  developer = await enrolledAccount(browser, 'dev', 'org', false, seed.org);
+  developer = await enrolledAccount(browser, 'dev', 'org', false, { org: seed.org, storageState: STORIES_STORAGE_STATE });
+});
+
+test.afterAll(() => {
+  stopDeviceLogins();
+  if (home !== undefined) removeCliHome(home);
 });
 
 s.criterion('AC1', async () => {

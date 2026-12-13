@@ -1,6 +1,6 @@
 import { test, type Browser, type Page } from '@playwright/test';
 
-import { loadStory } from './catalog.ts';
+import { loadStory, runnableCriterion } from './catalog.ts';
 
 /** Playwright reads the fixtures a test wants from its destructured argument, so the set is explicit. */
 type Fixtures = { browser: Browser; page: Page };
@@ -18,12 +18,7 @@ export function story(id: string) {
   const declared = new Set<string>();
   return {
     criterion(acId: string, body: (fixtures: Fixtures) => Promise<void>): void {
-      const criterion = front.criteria.find((c) => c.id === acId);
-      if (criterion === undefined) throw new Error(`${id} has no criterion ${acId}`);
-      if (criterion.check !== 'auto' && criterion.check !== 'known-gap') {
-        throw new Error(`${id}/${acId} is ${criterion.check}, so it has no test`);
-      }
-      if (declared.has(acId)) throw new Error(`${id}/${acId} is declared twice`);
+      const criterion = runnableCriterion(front, acId, declared);
       declared.add(acId);
       const gap = criterion.check === 'known-gap' ? criterion.issue : undefined;
       test(`${id}/${acId}: ${criterion.text}`, {

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -9,7 +9,7 @@ import { readStorySeed } from '../fixtures/instance.ts';
 export type CliResult = { code: number; stdout: string; stderr: string };
 
 /** One persona's CLI: its own state directory, so sessions never leak between stories. */
-export type CliHome = { stateDir: string; trustFile: string };
+export type CliHome = { root: string; stateDir: string; trustFile: string };
 
 export function newCliHome(name = 'stories'): CliHome {
   const seed = readStorySeed();
@@ -19,7 +19,12 @@ export function newCliHome(name = 'stories'): CliHome {
   // which is what a provisioned bundle carries (internal/cli/trust.go).
   writeFileSync(trustFile, JSON.stringify({ name, origin: seed.origin, cli_socket: seed.cliSocket }), { mode: 0o600 });
   mkdirSync(join(stateDir, 'state'), { mode: 0o700 });
-  return { stateDir: join(stateDir, 'state'), trustFile };
+  return { root: stateDir, stateDir: join(stateDir, 'state'), trustFile };
+}
+
+/** Remove a persona's CLI home (trust file and stored sessions). */
+export function removeCliHome(home: CliHome): void {
+  rmSync(home.root, { recursive: true, force: true });
 }
 
 function environment(home: CliHome): NodeJS.ProcessEnv {
@@ -57,6 +62,14 @@ function onPty(binary: string, args: readonly string[]): [string, string[]] {
 
 export type DeviceLogin = { userCode: string; finished: Promise<CliResult> };
 
+/** Logins still polling for approval; a failed criterion must not leave them running. */
+const pendingLogins = new Set<ReturnType<typeof spawn>>();
+
+/** Kill every login that has not exited. Call it from `afterAll`. */
+export function stopDeviceLogins(): void {
+  for (const child of pendingLogins) child.kill();
+}
+
 /**
  * Start `hikyo login <origin> --device --trust-file F` and return the code it
  * prints. `finished` settles when the CLI exits, which it does once the code is approved.
@@ -64,10 +77,14 @@ export type DeviceLogin = { userCode: string; finished: Promise<CliResult> };
 export function startDeviceLogin(home: CliHome, origin: string): Promise<DeviceLogin> {
   const [command, argv] = onPty(readStorySeed().binary, ['login', origin, '--device', '--trust-file', home.trustFile]);
   const child = spawn(command, argv, { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] });
-  const finished = collect(child);
+  pendingLogins.add(child);
+  const finished = collect(child).finally(() => pendingLogins.delete(child));
   return new Promise((resolve, reject) => {
     let seen = '';
-    const timer = setTimeout(() => reject(new Error(`the CLI printed no device code in 15s; output so far:\n${seen}`)), 15_000);
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error(`the CLI printed no device code in 15s; output so far:\n${seen}`));
+    }, 15_000);
     child.stdout?.on('data', (chunk: Buffer) => {
       seen += chunk.toString();
       const match = /Enter code: ([0-9A-Z]{8})/.exec(seen);

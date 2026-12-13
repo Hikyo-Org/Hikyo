@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { catalogProblems, expectedCriteria, listingProblems, loadCatalog, parseStory } from './catalog.ts';
+import { catalogProblems, expectedCriteria, listingProblems, loadCatalog, parseStory, runnableCriterion } from './catalog.ts';
 
 const FILE = 'US-DEV-05-publish-a-value.md';
 const front = (extra: string, status = 'active', criteria = '  - { id: AC1, text: Works, check: auto }') =>
@@ -59,6 +59,41 @@ describe('catalogue consistency', () => {
     const mixed = parseStory(FILE, front('', 'active',
       '  - { id: AC1, text: A, check: auto }\n  - { id: AC2, text: B, check: manual, reason: mobile flow }\n  - { id: AC3, text: C, check: known-gap, issue: 12 }'));
     expect(expectedCriteria([mixed])).toEqual(['US-DEV-05/AC1', 'US-DEV-05/AC3']);
+  });
+});
+
+describe('a spec attaching a test to a criterion', () => {
+  const story = parseStory(FILE, front('', 'active',
+    '  - { id: AC1, text: A, check: auto }\n  - { id: AC2, text: B, check: manual, reason: elsewhere }\n  - { id: AC3, text: C, check: known-gap, issue: 12 }'));
+  const draft = parseStory(FILE, front('', 'draft', '  - { id: AC1, text: T, check: todo }'));
+
+  it('takes auto and known-gap criteria', () => {
+    expect(runnableCriterion(story.front, 'AC1', new Set()).check).toBe('auto');
+    expect(runnableCriterion(story.front, 'AC3', new Set()).check).toBe('known-gap');
+  });
+
+  it.each([
+    ['unknown', story.front, 'AC9', new Set<string>(), 'has no criterion AC9'],
+    ['manual', story.front, 'AC2', new Set<string>(), 'is manual'],
+    ['todo', draft.front, 'AC1', new Set<string>(), 'is todo'],
+    ['duplicate', story.front, 'AC1', new Set(['AC1']), 'declared twice'],
+  ])('rejects a %s criterion', (_name, front, ac, declared, message) => {
+    expect(() => runnableCriterion(front, ac, declared)).toThrow(message);
+  });
+});
+
+describe('story file names', () => {
+  it('reports a markdown file the catalogue would silently ignore', () => {
+    const active = parseStory(FILE, front(''));
+    expect(catalogProblems([active], [FILE, 'US-DEV-05-publish-a-value.spec.ts', 'us-dev-06-x.md', 'US_DEV-07-y.md', 'README.md']))
+      .toEqual([
+        'us-dev-06-x.md: a story file is named US-<AREA>-NN-<kebab-slug>.md',
+        'US_DEV-07-y.md: a story file is named US-<AREA>-NN-<kebab-slug>.md',
+      ]);
+  });
+
+  it('rejects a surface the framework does not drive', () => {
+    expect(() => parseStory(FILE, front('').replace('[web]', '[mobile]'))).toThrow(FILE);
   });
 });
 

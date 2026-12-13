@@ -1191,6 +1191,17 @@ jobs:
           node-version-file: .nvmrc
       - name: Install Corepack and enable pnpm
         run: ./scripts/ci/install-corepack.sh
+      - name: Select explicit pnpm cache path and ABI
+        id: pnpm-cache
+        run: ./scripts/ci/export-pnpm-cache.sh
+      # Host-runner lane: restores what the trusted main writer published.
+      - name: Restore pnpm store
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-cache/pnpm/store
+          key: pnpm-store-v2-host-${{ runner.os }}-${{ runner.arch }}-${{ steps.pnpm-cache.outputs.abi }}-${{ hashFiles('.nvmrc', 'web/package.json', 'web/pnpm-lock.yaml', 'web/pnpm-workspace.yaml', 'clients/ts/package.json', 'clients/ts/pnpm-lock.yaml', 'clients/ts/pnpm-workspace.yaml') }}
+          restore-keys: |
+            pnpm-store-v2-host-${{ runner.os }}-${{ runner.arch }}-${{ steps.pnpm-cache.outputs.abi }}-
       # The SPA consumes clients/ts generated sources through aliases.
       - name: Install client package (generated sources' own deps)
         working-directory: clients/ts

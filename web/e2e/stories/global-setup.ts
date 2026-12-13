@@ -29,7 +29,7 @@ export default async function setup(): Promise<() => Promise<void>> {
   try {
     await startStoryInstance();
   } catch (error) {
-    process.stderr.write('stories: a database an earlier run bootstrapped cannot be reused; start a fresh one.\n');
+    process.stderr.write('stories: setup failed. If the database was used by an earlier run, start a fresh one.\n');
     // A failed setup never reaches teardown; do not leave the server on the ports.
     try {
       await stopInstance();

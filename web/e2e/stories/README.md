@@ -26,6 +26,12 @@ docker container rm --force hikyo-ci-postgres         # when done
   start. Remove the container between runs (it is started with `--rm`).
 - `HIKYO_E2E_BINARY` runs a prebuilt `-tags ui` binary instead of building one.
 - `HIKYO_E2E_PORT` and `HIKYO_E2E_PORT_OPERATIONAL` move the instance beside a flow run.
+  Stories keep their administrator session in their own `.auth/stories-state.json`, so the two runs
+  do not overwrite each other. Known limit: stories have no `refreshSharedSession`, so a story that
+  grants or revokes the administrator's own access leaves that session dead for later stories.
+- The instance runs hermetically, as the security suite does: the datastore, state directory
+  and CLI socket are set, plus the raised per-IP pre-auth allowance (personas share one loopback
+  address). The flows' fake adapters and disabled budgets are not used.
 - `stories:check --issues` also fails when a known-gap issue is closed. It needs `gh`
   and a network, so it is a manual check (run it before closing a gap issue), not part of the pull-request job.
 
@@ -83,10 +89,20 @@ s.criterion('AC1', async ({ page }) => { /* ... */ });
 - Do not touch the instance at module scope. `stories:check` loads every spec with
   `--list`, which runs no global setup, so the seed does not exist yet. Read it in `beforeAll`.
 - Make each story its own persona and CLI home: `enrolledAccount(browser, label, 'org',
-  false, seed.org)` and `newCliHome()`. Do not share accounts between stories.
+  false, { org: seed.org, storageState: STORIES_STORAGE_STATE })` and `newCliHome()`. Do not share
+  accounts between stories. Remove the home and call `stopDeviceLogins()` in `afterAll`.
 - `cli.ts` runs verbs without a terminal (`hikyo`) and runs `hikyo login` on a
   pseudo-terminal, which it requires by design (`startDeviceLogin`, using `script`).
   Secrets never go in argv: pass credentials with `--token-file`.
+
+## Serial and independent criteria
+
+Criteria are independent tests by default, so `--grep 'US-DEV-05/AC3'` runs alone. A spec
+may use `test.describe.configure({ mode: 'serial' })` only when its criteria are steps of one
+journey, each needing the previous step's state (sign in, then whoami, then logout). In a serial
+spec a failed step makes the later ones skip, and a skip is not a verdict on those criteria: fix
+the first failure and rerun. A `known-gap` criterion stays independent of that chain: do its setup in
+`beforeAll` rather than in a serial step, so a failure upstream cannot masquerade as the expected one.
 
 ## Known gaps
 
@@ -108,4 +124,6 @@ Anything that breaks in setup would otherwise count as the expected failure.
 
 1. Pick the next free `US-<AREA>-NN` in the catalogue and write the `.md`.
 2. For `active`, add the spec with one `criterion` per `auto` and `known-gap` criterion.
-3. `pnpm --dir web exec vitest run --project unit e2e/stories`, `pnpm --dir web run stories:check`, then run the story.
+3. Give the story its own persona and CLI home (see Spec) and keep known-gap criteria independent (see
+   Serial and independent criteria, and Known gaps).
+4. `pnpm --dir web exec vitest run --project unit e2e/stories`, `pnpm --dir web run stories:check`, then run the story.

@@ -24,7 +24,7 @@ export const zFrontMatter = z.strictObject({
   persona: z.string().min(1),
   priority: z.enum(['P0', 'P1', 'P2']),
   status: z.enum(['draft', 'active']),
-  surfaces: z.array(z.string().min(1)).min(1),
+  surfaces: z.array(z.enum(['web', 'cli', 'api'])).min(1),
   criteria: z.array(zCriterion).min(1),
 }).superRefine((story, context) => {
   const seen = new Set<string>();
@@ -42,6 +42,7 @@ export type FrontMatter = z.infer<typeof zFrontMatter>;
 
 export type Story = { file: string; front: FrontMatter; body: string };
 
+const STORY_FILE = /^US-[A-Z]+-\d{2}-.+\.md$/;
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /** Split `---`-fenced YAML front matter from the Markdown body and validate it. */
@@ -68,6 +69,9 @@ export function catalogProblems(stories: readonly Story[], files: readonly strin
     if (ids.has(front.id)) problems.push(`${file}: duplicate story id ${front.id}`);
     ids.add(front.id);
   }
+  for (const f of files.filter((name) => name.endsWith('.md') && name !== 'README.md' && !STORY_FILE.test(name))) {
+    problems.push(`${f}: a story file is named US-<AREA>-NN-<kebab-slug>.md`);
+  }
   const specs = new Set(files.filter((f) => f.endsWith('.spec.ts')).map((f) => f.slice(0, -'.spec.ts'.length)));
   for (const { front, file } of stories) {
     const stem = basename(file, '.md');
@@ -88,7 +92,7 @@ export function expectedCriteria(stories: readonly Story[]): string[] {
 
 export function loadCatalog(dir = STORIES_DIR): Story[] {
   const files = readdirSync(dir);
-  const stories = files.filter((f) => /^US-.*\.md$/.test(f)).sort()
+  const stories = files.filter((f) => STORY_FILE.test(f)).sort()
     .map((f) => parseStory(f, readFileSync(join(dir, f), 'utf8')));
   const problems = catalogProblems(stories, files);
   if (problems.length > 0) throw new Error(`the story catalogue is inconsistent:\n  - ${problems.join('\n  - ')}`);
@@ -99,6 +103,19 @@ export function loadStory(id: string, dir = STORIES_DIR): Story {
   const found = loadCatalog(dir).find((s) => s.front.id === id);
   if (found === undefined) throw new Error(`no story ${id} in ${dir}`);
   return found;
+}
+
+type RunnableCriterion = Extract<Criterion, { check: 'auto' | 'known-gap' }>;
+
+/** The catalogue criterion a spec may attach a test to; throws for an unknown, manual, todo or already declared one. */
+export function runnableCriterion(front: FrontMatter, acId: string, declared: ReadonlySet<string>): RunnableCriterion {
+  const criterion = front.criteria.find((c) => c.id === acId);
+  if (criterion === undefined) throw new Error(`${front.id} has no criterion ${acId}`);
+  if (criterion.check !== 'auto' && criterion.check !== 'known-gap') {
+    throw new Error(`${front.id}/${acId} is ${criterion.check}, so it has no test`);
+  }
+  if (declared.has(acId)) throw new Error(`${front.id}/${acId} is declared twice`);
+  return criterion;
 }
 
 const TITLE = /^(US-[A-Z]+-\d{2}\/AC\d+): /;
