@@ -33,8 +33,14 @@ gh pr edit <number> --body-file /path/to/body.md \
 `gh` uploads each file to `github.com/user-attachments/assets/` and rewrites
 the matching reference, keeping its alt text. A file with no matching reference
 is appended to the end of the body instead, so check the result. `gh pr create`
-and `gh pr comment` accept the same flags. On a nonzero exit, the body (and a
-new PR) still holds the files that uploaded; retry with `gh pr edit`.
+and `gh pr comment` accept the same flags. On a nonzero exit, read the output:
+when nothing uploaded, `gh pr create` creates no PR, so retry it; otherwise the
+PR body or comment holds the files that uploaded, so repair it with
+`gh pr edit` or, for your last comment, `gh pr comment --edit-last`.
+
+Uploading requires write access to the base repository. Contributors without
+it, such as fork contributors, drag the images into the PR description in the
+GitHub web editor instead. Never commit them.
 
 ## Commits must be DCO signed-off
 
