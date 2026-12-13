@@ -294,7 +294,7 @@ func (s *TrustStore) Lookup(name string) (TrustEntry, error) {
 		if origin, err := CanonicalOrigin(name); err == nil {
 			var names []string
 			for n, candidate := range entries {
-				if candidate.Origin == origin {
+				if sameOrigin(candidate.Origin, origin) {
 					names = append(names, n)
 				}
 			}

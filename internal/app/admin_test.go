@@ -104,3 +104,15 @@ func TestAdminAuthResourceOwnership(t *testing.T) {
 		}
 	})
 }
+
+func TestAdminCreateNextStepsCoverContainersAndHosts(t *testing.T) {
+	got := adminCreateNextSteps("https://hikyo.example", "ada")
+	for _, want := range []string{
+		"`hikyo login https://hikyo.example --device`, which also works from another machine",
+		"`hikyo login https://hikyo.example --local --as ada` needs the local CLI socket; if this server runs in a container",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("next steps lack %q:\n%s", want, got)
+		}
+	}
+}

@@ -186,11 +186,7 @@ func runAdminCreate(ctx context.Context, cfg *config.Config, log *slog.Logger, a
 	fmt.Fprintf(stderr,
 		"created administrator %q (principal %s); authority delivered to the %s and expires %s\n",
 		result.Username, result.PrincipalID, dest, result.ExpiresAt.Format("2006-01-02 15:04 MST"))
-	fmt.Fprintf(stderr,
-		"next: on the administrator's own machine, establish the credential with the authority above, then sign in\n"+
-			"in the browser at %s or run `hikyo login %s --device`, which also works from outside this container.\n"+
-			"`hikyo login %s --local --as %s` needs the local CLI socket, which a container does not expose.\n",
-		cfg.ExternalOrigin, cfg.ExternalOrigin, cfg.ExternalOrigin, result.Username)
+	fmt.Fprint(stderr, adminCreateNextSteps(cfg.ExternalOrigin, result.Username))
 	return nil
 }
 
@@ -417,4 +413,13 @@ func scopeLabel(s domain.Scope) string {
 	default:
 		return "instance"
 	}
+}
+
+// adminCreateNextSteps is right for containers and systemd hosts alike: --device
+// works anywhere, --local only where the local CLI socket is reachable.
+func adminCreateNextSteps(origin, username string) string {
+	return fmt.Sprintf("next: on the administrator's own machine, establish the credential with the authority above, then sign in\n"+
+		"in the browser at %s or run `hikyo login %s --device`, which also works from another machine.\n"+
+		"`hikyo login %s --local --as %s` needs the local CLI socket; if this server runs in a container, the container does not expose it.\n",
+		origin, origin, origin, username)
 }
