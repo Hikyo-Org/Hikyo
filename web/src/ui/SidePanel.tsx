@@ -196,7 +196,7 @@ export function SidePanel({
           const stops = [...panel.current.querySelectorAll<HTMLElement>(TABBABLE)].filter(
             (element) => element.checkVisibility?.() ?? true,
           );
-          const at = stops.indexOf(document.activeElement as HTMLElement);
+          const at = stops.findIndex((stop) => stop === document.activeElement);
           const to = event.shiftKey ? (at <= 0 ? stops.at(-1) : undefined) : at === stops.length - 1 ? stops[0] : undefined;
           if (to !== undefined) {
             event.preventDefault();

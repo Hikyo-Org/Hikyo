@@ -442,16 +442,18 @@ func checkQuery(engine string, q Query, rules map[string]TableRule) []string {
 
 var selectTokenRe = regexp.MustCompile(`(?i)\bSELECT\b`)
 
+var statementTargets = []struct {
+	kind string
+	re   *regexp.Regexp
+}{
+	{"INSERT", regexp.MustCompile(`^INSERT INTO (\w+)`)},
+	{"UPDATE", regexp.MustCompile(`^UPDATE (\w+)`)},
+	{"DELETE", regexp.MustCompile(`^DELETE FROM (\w+)`)},
+	{"SELECT", regexp.MustCompile(`^SELECT .+ FROM (\w+)(?: WHERE .*| ORDER BY .*)?$`)},
+}
+
 func statementTarget(upper string) (table, kind string, ok bool) {
-	for _, pat := range []struct {
-		kind string
-		re   *regexp.Regexp
-	}{
-		{"INSERT", regexp.MustCompile(`^INSERT INTO (\w+)`)},
-		{"UPDATE", regexp.MustCompile(`^UPDATE (\w+)`)},
-		{"DELETE", regexp.MustCompile(`^DELETE FROM (\w+)`)},
-		{"SELECT", regexp.MustCompile(`^SELECT .+ FROM (\w+)(?: WHERE .*| ORDER BY .*)?$`)},
-	} {
+	for _, pat := range statementTargets {
 		if m := pat.re.FindStringSubmatch(upper); m != nil {
 			return m[1], pat.kind, true
 		}
@@ -524,10 +526,12 @@ func checkWhere(label, sql, upper string, chainCols []string) []string {
 	return out
 }
 
+var insertColumnsRe = regexp.MustCompile(`^INSERT INTO \w+ \(([^)]+)\)`)
+
 // checkInsert demands the chain columns in the INSERT column list; the Go
 // binding layer (conformance-tested) is what binds them from the proof.
 func checkInsert(label, sql, upper string, chainCols []string) []string {
-	m := regexp.MustCompile(`^INSERT INTO \w+ \(([^)]+)\)`).FindStringSubmatch(upper)
+	m := insertColumnsRe.FindStringSubmatch(upper)
 	if m == nil {
 		return []string{label + ": INSERT without an explicit column list is an unprovable shape"}
 	}

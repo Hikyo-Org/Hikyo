@@ -108,7 +108,6 @@ const zPolicyView = z
 
 /** A policy as the panel renders it, its wire couplings proven. */
 export type PolicyView = z.infer<typeof zPolicyView>;
-export type EntryView = PolicyView['external'][number];
 
 export function policyView(policy: RegistrationPolicy): PolicyView {
   return zPolicyView.parse(policy);

@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 // The fallback-channel alert is one issue owned by the workflow's own bot. The
@@ -18,22 +16,14 @@ import (
 // write the same title and marker), and a listing that fails must stop the step
 // instead of reading as "no issue".
 func TestReliabilityFallbackAlertBindsTheBotById(t *testing.T) {
-	root := repositoryRoot(t)
-	raw, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "reliability.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
+	workflow, _ := decodeWorkflow[struct {
 		Jobs map[string]struct {
 			Steps []struct {
 				Name string `yaml:"name"`
 				Run  string `yaml:"run"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "reliability.yml")
 	steps := map[string]string{}
 	for _, step := range workflow.Jobs["fallback-channel"].Steps {
 		steps[step.Name] = step.Run

@@ -81,7 +81,7 @@ func TestMCPFixtureDriverAuthorityIsExactFileScoped(t *testing.T) {
 }
 
 func TestMCPFixtureProtocolsRejectDrift(t *testing.T) {
-	root := repoRoot(t)
+	root := moduleRoot()
 	// Load the real package/dependency types once. Each valid-source mutation
 	// is independently parsed and typechecked below using those exact imports.
 	loaded, err := packages.Load(&packages.Config{
@@ -234,7 +234,7 @@ func typecheckMCPFixtureMutation(t *testing.T, actual *packages.Package, overlay
 }
 
 func TestMCPFixtureProtocolBuildContextsFailClosed(t *testing.T) {
-	root := repoRoot(t)
+	root := moduleRoot()
 	pkgs, err := loadDefault("../../scripts/acceptance/mcp-fixture", "../../internal/jsonwire")
 	if err != nil {
 		t.Fatal(err)

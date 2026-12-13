@@ -8,7 +8,7 @@ import (
 )
 
 func TestIncidentOwnerContextsRepo(t *testing.T) {
-	findings, err := CheckIncidentOwnerContexts(repoRoot(t))
+	findings, err := CheckIncidentOwnerContexts(moduleRoot())
 	if err != nil {
 		t.Fatal(err)
 	}

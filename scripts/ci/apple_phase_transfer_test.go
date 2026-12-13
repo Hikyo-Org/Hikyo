@@ -10,18 +10,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 // Evaluate the workflow's actual boolean expression across upstream outcomes.
 // GitHub and Go share these literal equality and boolean operators.
 func TestNightlyPublicationRequiresSigningButAllowsNotarizationFailure(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/nightly.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
+	workflow, _ := decodeWorkflow[struct {
 		Jobs map[string]struct {
 			If      string            `yaml:"if"`
 			Outputs map[string]string `yaml:"outputs"`
@@ -33,10 +27,7 @@ func TestNightlyPublicationRequiresSigningButAllowsNotarizationFailure(t *testin
 				If   string `yaml:"if"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "nightly.yml")
 	notary := workflow.Jobs["apple-notarize"]
 	findStep := func(t *testing.T, nameOrID string) int {
 		t.Helper()
@@ -144,14 +135,7 @@ func TestNightlyPublicationRequiresSigningButAllowsNotarizationFailure(t *testin
 func TestAppleSigningPhaseTransferBindsSignedBytes(t *testing.T) {
 	for _, file := range []string{"nightly.yml", "release.yml"} {
 		t.Run(file, func(t *testing.T) {
-			raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows", file))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var workflow mainValidationWorkflow
-			if err := yaml.Unmarshal(raw, &workflow); err != nil {
-				t.Fatal(err)
-			}
+			workflow, _ := decodeWorkflow[mainValidationWorkflow](t, file)
 			find := func(job, name string) mainValidationStep {
 				t.Helper()
 				for _, step := range workflow.Jobs[job].Steps {
@@ -260,14 +244,7 @@ func TestAppleSigningPhaseTransferBindsSignedBytes(t *testing.T) {
 // Run the actual staging script with signed DMGs present in the fallback input:
 // a failed notarization job must never leak them into the authenticated release.
 func TestNightlyNotarizationOutcomeControlsPublishedDMGs(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/nightly.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "nightly.yml")
 	var stage mainValidationStep
 	for _, step := range workflow.Jobs["publish"].Steps {
 		if step.Name == "Stage the complete nightly payload inventory" {

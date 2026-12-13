@@ -312,7 +312,7 @@ export function Matrix({
     const selector =
       'details.matrix__legend[open], details.matrix__environment-picker[open]';
     const closeOutside = (event: Event) => {
-      const target = event.target as Node | null;
+      const target = event.target instanceof Node ? event.target : null;
       for (const open of document.querySelectorAll(selector)) {
         if (event.type === 'keydown' || target === null || !open.contains(target)) {
           open.removeAttribute('open');

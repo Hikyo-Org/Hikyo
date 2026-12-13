@@ -12,8 +12,6 @@ import (
 	"sort"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 type raceIsolationStep struct {
@@ -25,18 +23,11 @@ type raceIsolationStep struct {
 
 func raceIsolationRunStep(t *testing.T, job, name string) raceIsolationStep {
 	t.Helper()
-	raw, err := os.ReadFile("../../.github/workflows/reliability.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
+	workflow, _ := decodeWorkflow[struct {
 		Jobs map[string]struct {
 			Steps []raceIsolationStep `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "reliability.yml")
 	for _, step := range workflow.Jobs[job].Steps {
 		if step.Name == name {
 			return step
@@ -368,20 +359,13 @@ func TestRaceIsolationWorkflowRejectsInvalidTargets(t *testing.T) {
 }
 
 func TestRaceIsolationWorkflowAnalyzerJobWiring(t *testing.T) {
-	raw, err := os.ReadFile("../../.github/workflows/reliability.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
+	workflow, _ := decodeWorkflow[struct {
 		Jobs map[string]struct {
 			Needs   string              `yaml:"needs"`
 			Outputs map[string]string   `yaml:"outputs"`
 			Steps   []raceIsolationStep `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "reliability.yml")
 	if workflow.Jobs["plan"].Outputs["analyzers"] != "${{ steps.plan.outputs.analyzers }}" {
 		t.Fatal("planner must expose the analyzer group")
 	}

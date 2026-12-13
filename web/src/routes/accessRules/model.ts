@@ -15,6 +15,7 @@
  * with the reason a rule falls short added for Who can...?. Keep them in step.
  */
 
+import { plural } from '../../app/duration.ts';
 import type { zRuleCapability, zServiceAccountKind } from '@hikyo/zod';
 import type { z } from 'zod';
 import type { ScopeOption } from '../../api/access.ts';
@@ -486,8 +487,6 @@ export function reachOf(world: World, rule: Rule): ReachSummary {
     grows: disabled ? null : growthOf(rule),
   };
 }
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function reachText(r: ReachSummary): string {
   return [

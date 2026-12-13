@@ -28,7 +28,7 @@ func TestPerformancePaths(t *testing.T) {
 		{"internal/service/README.md", false}, {"LICENSE", false},
 	} {
 		t.Run(test.path, func(t *testing.T) {
-			if got := performancePath(test.path); got != test.relevant {
+			if got := pathWorkloads(test.path) != 0; got != test.relevant {
 				t.Fatalf("relevant=%t, want %t", got, test.relevant)
 			}
 		})

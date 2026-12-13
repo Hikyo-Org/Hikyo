@@ -23,13 +23,6 @@ export type MatrixStateKey = {
   readonly requiredIn: MatrixPresence;
 };
 
-export type MatrixStateValue = {
-  readonly keyId: string;
-  readonly environmentId: string;
-  readonly set: boolean;
-  readonly pendingOperation?: 'set' | 'unset';
-};
-
 export type MatrixValidationError = {
   readonly keyId: string;
   readonly environmentId: string;
@@ -63,19 +56,6 @@ type MatrixProblemInput = {
   readonly environments: readonly { readonly id: string; readonly name: string }[];
   readonly validationErrors: readonly MatrixValidationError[];
 };
-
-export function computeMatrixProblems(input: MatrixProblemInput & {
-  readonly values: readonly MatrixStateValue[];
-}): readonly MatrixProblem[] {
-  const cells = new Map<string, MatrixStateValue>();
-  for (const value of input.values) {
-    cells.set(`${value.keyId}/${value.environmentId}`, value);
-  }
-  return matrixProblemsFromPresence(input, (cellID) => {
-    const cell = cells.get(cellID);
-    return effectiveMatrixCellSet(cell?.set, cell?.pendingOperation);
-  });
-}
 
 /** Consume the matrix's existing indexes without allocating every cell again. */
 export function computeIndexedMatrixProblems(input: MatrixProblemInput & {
