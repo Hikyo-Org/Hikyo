@@ -552,7 +552,6 @@ func (w *contractWalker) operation(l loc, b, r map[string]any, bp, rp any) {
 	}, nil)
 }
 
-// callback compares an existing callback strictly, after normalization.
 // probeClass is strict apart from the exact changes of DynamicClassAmendment.
 func (w *contractWalker) probeClass(l loc, b, r any, hb, hr bool) {
 	if want, ok := DynamicClassAmendment[l.String()]; ok && hb && hr && b == want.From && r == want.To {
@@ -561,6 +560,7 @@ func (w *contractWalker) probeClass(l loc, b, r any, hb, hr bool) {
 	w.strict(l, b, r, hb, hr)
 }
 
+// callback compares an existing callback strictly, after normalization.
 func (w *contractWalker) callback(l loc, b, r any, _, _ bool) {
 	w.strict(l, w.normalizeCallback(w.base, b), w.normalizeCallback(w.revised, r), true, true)
 }
