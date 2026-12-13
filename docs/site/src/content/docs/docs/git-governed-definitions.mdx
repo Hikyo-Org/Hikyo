@@ -39,8 +39,11 @@ hikyo definitions apply --context <ctx> --plan <plan-id> --file definitions-bund
 on error, so a pipeline can gate on it. `plan` refuses a bundle whose base
 revision is not current: re-export and rebase. `--commit`, `--ref` and `--actor`
 are labels shown in the revision history and audit trail; they never influence a
-decision. Use a short commit SHA: a full 40-character SHA is currently refused as
-looking like a credential ([#1778](https://github.com/Hikyo-Org/Hikyo/issues/1778)).
+decision. Keep each label short: a value containing a run of 32 or more
+token-like characters, such as a full 40-character commit SHA or a long branch
+name, is currently refused as looking like a credential
+([#1778](https://github.com/Hikyo-Org/Hikyo/issues/1778)). Use a short commit SHA
+and a short ref.
 To start from an existing `.env`, scaffold a first bundle as described
 in [value workflows](/docs/values-workflows/#import-an-existing-env).
 

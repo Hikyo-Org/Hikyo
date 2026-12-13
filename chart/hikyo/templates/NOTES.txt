@@ -13,7 +13,8 @@ Create the root-key and database Secrets before installing. The root key is a
   kubectl create secret generic hikyo-root-key --from-file=root-key=./root-key
   # Write the PostgreSQL DSN (postgres://...?...sslmode=verify-full) to ./database-url
   # with no trailing newline; the shell builtins keep it out of the process list.
-  umask 077; IFS= read -rs dsn; printf '%s' "$dsn" > database-url
+  umask 077; printf 'PostgreSQL DSN: ' >&2; stty -echo; IFS= read -r dsn; stty echo; printf '\n' >&2
+  printf '%s' "$dsn" > database-url
   kubectl create secret generic hikyo-database --from-file=HIKYO_DB=./database-url
 
 Then name both Secrets, the canonical external origin, the two upgrade volume
@@ -40,8 +41,8 @@ headers with different lifetimes; configure it to pass through, or to strip
 Hikyo's and own the value entirely.
 
 Required production values: database.existingSecret, rootKey.existingSecret,
-externalOrigin, image.digest, upgrade.existingClaim, upgrade.stateExistingClaim,
-and one of tls.existingSecret or
+externalOrigin, image.digest, upgrade.existingClaim (manual upgrades only),
+upgrade.stateExistingClaim, and one of tls.existingSecret or
 network.trustedProxyCIDRs. The read-only root filesystem makes PostgreSQL the
 supported chart datastore. For a private PostgreSQL CA, also set
 database.tls.existingSecret and put its key name in database.tls.key.
