@@ -155,10 +155,17 @@ storyward run --config storyward.yaml --target dev   # verdicts and storyward-re
 - Storyward does not select tests for this suite: `--story` only filters the verdicts, and Playwright
   still runs every test. Use `--grep` on `pnpm run stories` to run a subset.
 - A failing test makes Playwright restart its worker, which runs `beforeAll` again. Standalone, a known
-  gap never fails, so nothing restarts; under storyward every open gap does, and a spec with an
-  expensive or non-repeatable `beforeAll` (account enrolment waits for a TOTP step) gets slower. Keep
-  setup repeatable, and keep a known gap out of a `serial` group, where its failure would skip the
-  steps after it (US-DEV-03 is therefore not serial).
+  gap never fails, so nothing restarts; under storyward every open gap does. Two rules keep that cheap:
+  declare `known-gap` criteria after the `auto` ones in each spec (Playwright runs in declaration
+  order), and make setup run once per run. `tenant.ts` wraps it with `ensureRecord` (`records.ts`,
+  storyward contract section 6; ids only, in `$STORYWARD_CACHE` or else a file in the run's instance
+  directory): `storyAccount` resumes a persona (its credentials and TOTP ledger position live in the
+  0600 `.auth/stories-personas.json`), `signInOnce` resumes a browser session, and `setupOnce` returns
+  what a spec's setup built and captured (projects, CLI results) instead of building it again, which
+  would repeat its publishes and hit the product's rate limit. Private resume files are rewritten
+  empty by every run. Per-worker resources (the CLI home and its device login) stay in `beforeAll`.
+  Keep a known gap out of a `serial` group, where its failure would skip the steps after it (US-DEV-03
+  is therefore not serial).
 
 ## Catalogue
 

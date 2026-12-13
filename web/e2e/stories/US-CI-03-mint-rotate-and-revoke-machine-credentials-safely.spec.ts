@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { z } from 'zod';
 
-import { enrolledAccount, type EnrolledAccount } from '../fixtures/accounts.ts';
+import { type EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall } from '../fixtures/api.ts';
-import { readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
+import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, type CliHome } from './cli.ts';
 import { criterion } from './story.ts';
-import { publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
+import { storyAccount, publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
@@ -47,7 +47,7 @@ test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
   seed = readStorySeed();
   home = newCliHome();
-  admin = await enrolledAccount(browser, 'ci-admin', 'org-admin', true, { org: seed.org, storageState: STORIES_STORAGE_STATE });
+  admin = await storyAccount(browser, 'ci-admin', 'org-admin', true);
   target = await publishedProject(admin, seed.org);
   account = await api('POST', `${target.path}/service-accounts`, zAccount, { name: 'deploy', kind: 'workload' });
   await api('POST', `${target.path}/environments/${target.env}/grants`, zAny,

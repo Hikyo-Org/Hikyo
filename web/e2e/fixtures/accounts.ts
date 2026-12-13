@@ -27,8 +27,23 @@ export const TOTP_STEP_MS = TOTP_PERIOD * 1000;
 export class TotpLedger {
   private last: number;
 
+  /** Called with the step each code spends, so a restarted worker can resume (see `resumed`). */
+  onSpend: ((step: number) => void) | undefined;
+
   constructor(readonly otpauth: string, createdAt: Date) {
     this.last = Math.floor(createdAt.getTime() / TOTP_STEP_MS) - 1;
+  }
+
+  /** The last step this ledger spent. */
+  get position(): number {
+    return this.last;
+  }
+
+  /** A ledger that continues after `last`, the position an earlier worker persisted. */
+  static resumed(otpauth: string, last: number): TotpLedger {
+    const ledger = new TotpLedger(otpauth, new Date(0));
+    ledger.last = last;
+    return ledger;
   }
 
   /** Return the next unspent TOTP code, waiting for a new step if necessary. */
@@ -39,6 +54,7 @@ export class TotpLedger {
       await new Promise((resolve) => setTimeout(resolve, (now() + 1) * TOTP_STEP_MS - Date.now() + 50));
     }
     this.last = want;
+    this.onSpend?.(want);
     return totpCode(this.otpauth, new Date(want * TOTP_STEP_MS));
   }
 }

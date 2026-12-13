@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { z } from 'zod';
 
-import { enrolledAccount, signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
+import type { EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall } from '../fixtures/api.ts';
-import { readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
+import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
 import { criterion } from './story.ts';
-import { publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
+import { setupOnce, signInOnce, storyAccount, publishedProject, removeSecretFiles, secretFile, zProject, type Project } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
 const KEY = 'API_HOST';
@@ -35,34 +35,46 @@ test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
   seed = readStorySeed();
   home = newCliHome();
-  developer = await enrolledAccount(browser, 'dev', 'org-admin', true, { org: seed.org, storageState: STORIES_STORAGE_STATE });
-  target = await publishedProject(developer, seed.org);
-  // staging is the project's first environment; add two more and a key to set in two of the three.
-  envs = {
-    staging: target.env,
-    qa: (await api('POST', `${target.path}/environments`, zId, { name: 'qa' })).id,
-    production: (await api('POST', `${target.path}/environments`, zId, { name: 'production' })).id,
-  };
-  await api('POST', `${target.path}/keys`, zId, { name: KEY, classification: 'config', folder_path: 'app', declaration: { rule: { type: 'string' } } });
+  developer = await storyAccount(browser, 'dev03', 'org-admin', true);
+  // The project, its keys and the web form's answer are built once per run: a restarted worker reads them back.
+  const setup = await setupOnce('us-dev-03', z.object({
+    target: zProject, envs: z.object({ staging: z.string(), qa: z.string(), production: z.string() }), referenceSaved: z.string(),
+  }), async () => {
+    target = await publishedProject(developer, seed.org);
+    // staging is the project's first environment; add two more and a key to set in two of the three.
+    const made = {
+      staging: target.env,
+      qa: (await api('POST', `${target.path}/environments`, zId, { name: 'qa' })).id,
+      production: (await api('POST', `${target.path}/environments`, zId, { name: 'production' })).id,
+    };
+    await api('POST', `${target.path}/keys`, zId, { name: KEY, classification: 'config', folder_path: 'app', declaration: { rule: { type: 'string' } } });
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await signInOnce(page, developer);
+      // AC6: the New key form with a first value that looks like a reference. The control (the key was declared) must hold.
+      await page.goto(`/orgs/${target.org}/projects/${target.project}/matrix`);
+      await page.getByRole('button', { name: 'New key' }).click();
+      const dialog = page.getByRole('dialog', { name: 'New key' });
+      await dialog.getByLabel('Group').fill('app');
+      await dialog.getByLabel('Key name').fill(REF_KEY);
+      await dialog.getByLabel('First value (optional)').fill('${API_HOST}/v1');
+      await dialog.getByLabel('staging').check();
+      await dialog.getByRole('button', { name: 'Declare', exact: true }).click();
+      await expect(page.getByText(REF_KEY, { exact: true }).first(), 'setup: the key was declared').toBeVisible();
+      return { target, envs: made, referenceSaved: await page.locator('body').innerText() };
+    } finally {
+      await context.close();
+    }
+  });
+  ({ target, envs, referenceSaved } = setup);
 
-  // The developer signs the CLI in by approving a device code, as in US-CLI-01.
+  // The developer signs the CLI in by approving a device code, as in US-CLI-01. The session resumes without a new TOTP code.
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
-    // Sign in first: the account's next TOTP step can be up to 30 s away, longer than a device code waits.
-    await signInAs(page, developer);
+    await signInOnce(page, developer);
     await approve(page, await startDeviceLogin(home, seed.origin));
-    // AC6: the New key form with a first value that looks like a reference. The control (the key was declared) must hold.
-    await page.goto(`/orgs/${target.org}/projects/${target.project}/matrix`);
-    await page.getByRole('button', { name: 'New key' }).click();
-    const dialog = page.getByRole('dialog', { name: 'New key' });
-    await dialog.getByLabel('Group').fill('app');
-    await dialog.getByLabel('Key name').fill(REF_KEY);
-    await dialog.getByLabel('First value (optional)').fill('${API_HOST}/v1');
-    await dialog.getByLabel('staging').check();
-    await dialog.getByRole('button', { name: 'Declare', exact: true }).click();
-    await expect(page.getByText(REF_KEY, { exact: true }).first(), 'setup: the key was declared').toBeVisible();
-    referenceSaved = await page.locator('body').innerText();
   } finally {
     await context.close();
   }

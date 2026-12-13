@@ -1,11 +1,13 @@
+import { chmodSync, existsSync } from 'node:fs';
 import { expect, test, type Browser, type BrowserContext } from '@playwright/test';
 import { zAuthMethods } from '@hikyo/zod';
 import { z } from 'zod';
 
-import { enrolledAccount, signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
+import type { EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall } from '../fixtures/api.ts';
-import { BASE_URL, passEnrolmentGate, readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
-import { publishedProject, type Project } from './tenant.ts';
+import { BASE_URL, passEnrolmentGate, readStorySeed, type StorySeed } from '../fixtures/instance.ts';
+import { ensureRecord, recordCachePath } from './records.ts';
+import { privateStatePath, publishedProject, signInOnce, storyAccount, type Project } from './tenant.ts';
 import { criterion } from './story.ts';
 
 const DISPLAY_NAME = 'Dana Developer';
@@ -14,7 +16,8 @@ const PASSWORD = 'a password long enough for dana';
 let seed: StorySeed;
 let admin: EnrolledAccount;
 let project: Project;
-let inviteeState: State;
+/** The invitee's browser session, a private 0600 file. */
+let inviteeState: string;
 /** What the invitee's browser showed for an invitation token the server does not know: AC5's own setup. */
 let refusedInvitation = '';
 
@@ -32,11 +35,11 @@ test.beforeAll(async ({ browser }) => {
   // Enrolling two accounts and signing both in can wait for the next TOTP step.
   test.setTimeout(180_000);
   seed = readStorySeed();
-  admin = await enrolledAccount(browser, 'inviter', 'org-admin', true, { org: seed.org, storageState: STORIES_STORAGE_STATE });
+  admin = await storyAccount(browser, 'inviter', 'org-admin', true);
   project = await publishedProject(admin, seed.org);
   const own = await browser.newContext();
   try {
-    await signInAs(await own.newPage(), admin);
+    await signInOnce(await own.newPage(), admin);
     adminState = await own.storageState();
   } finally {
     await own.close();
@@ -44,33 +47,59 @@ test.beforeAll(async ({ browser }) => {
 
   // The hand-over journey, as the administrator and then the invitee do it: invite with a role,
   // establish the password with the authority, pass the enrolment gate, land in the project.
-  const username = `dana-${Date.now().toString(36)}`;
-  const issued = await fixtureApiCall(admin.bearer, 'POST', `/api/v1/orgs/${seed.org}/invitations`,
-    z.object({ authority: z.string(), principal_id: z.string() }),
-    { username, display_name: DISPLAY_NAME, template: 'editor' });
-  const context = await browser.newContext();
+  // A restarted worker reuses the invitee (one invitation per run): the session lives in a private file.
+  inviteeState = privateStatePath('org01-invitee');
+  await ensureRecord(
+    recordCachePath(),
+    `invitee:${admin.username}`,
+    async (cached) => {
+      if (cached === undefined || !existsSync(inviteeState)) return undefined;
+      const context = await browser.newContext({ storageState: inviteeState });
+      try {
+        const read = await context.request.get(`${BASE_URL}${project.path}/environments/${project.env}/values`);
+        return read.status() === 200 ? cached : undefined;
+      } finally {
+        await context.close();
+      }
+    },
+    async () => {
+      const username = `dana-${Date.now().toString(36)}`;
+      const issued = await fixtureApiCall(admin.bearer, 'POST', `/api/v1/orgs/${seed.org}/invitations`,
+        z.object({ authority: z.string(), principal_id: z.string() }),
+        { username, display_name: DISPLAY_NAME, template: 'editor' });
+      const context = await browser.newContext();
+      try {
+        const page = await context.newPage();
+        await page.goto('/establish');
+        await page.getByLabel('Setup authority').fill(issued.authority);
+        await page.getByLabel('New password').fill(PASSWORD);
+        await page.getByLabel('Repeat the password').fill(PASSWORD);
+        await page.getByRole('button', { name: 'Establish password' }).click();
+        await expect(page.getByRole('heading', { name: 'Credential established' })).toBeVisible();
+        await page.getByRole('link', { name: 'Sign in' }).click();
+        await page.getByRole('button', { name: /^Password\b/ }).click();
+        await page.getByLabel('Username').fill(username);
+        await page.getByLabel('Password').fill(PASSWORD);
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+        await passEnrolmentGate(page, PASSWORD);
+        await page.goto(`/orgs/${seed.org}/projects`);
+        await expect(page.getByRole('list', { name: 'Breadcrumb' })).toBeVisible();
+        await context.storageState({ path: inviteeState });
+        chmodSync(inviteeState, 0o600);
+        return issued.principal_id;
+      } finally {
+        await context.close();
+      }
+    },
+  );
+  const context = await browser.newContext({ storageState: inviteeState });
   try {
     const page = await context.newPage();
-    await page.goto('/establish');
-    await page.getByLabel('Setup authority').fill(issued.authority);
-    await page.getByLabel('New password').fill(PASSWORD);
-    await page.getByLabel('Repeat the password').fill(PASSWORD);
-    await page.getByRole('button', { name: 'Establish password' }).click();
-    await expect(page.getByRole('heading', { name: 'Credential established' })).toBeVisible();
-    await page.getByRole('link', { name: 'Sign in' }).click();
-    await page.getByRole('button', { name: /^Password\b/ }).click();
-    await page.getByLabel('Username').fill(username);
-    await page.getByLabel('Password').fill(PASSWORD);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await passEnrolmentGate(page, PASSWORD);
-    await page.goto(`/orgs/${seed.org}/projects`);
-    await expect(page.getByRole('list', { name: 'Breadcrumb' })).toBeVisible();
     // A uniform refusal: an unknown token reads exactly like a revoked one (docs identity-and-access).
     await page.goto('/invitations/accept#token=ivt_never-issued-to-anyone');
     const refusal = page.getByRole('alert').filter({ hasText: /invitation/i });
     await expect(refusal, 'setup: the accept page shows a refusal').toBeVisible();
     refusedInvitation = (await refusal.textContent()) ?? '';
-    inviteeState = await context.storageState();
   } finally {
     await context.close();
   }
@@ -162,11 +191,6 @@ criterion('US-ORG-01/AC4', async ({ browser }) => {
   }
 });
 
-criterion('US-ORG-01/AC5', async () => {
-  // Revoked, replaced and expired all read alike today; the invitee should be told which causes are possible.
-  expect(refusedInvitation, 'known gap #1829').toMatch(/revoked/i);
-});
-
 criterion('US-ORG-01/AC6', async ({ browser }) => {
   const context = await browser.newContext({ storageState: inviteeState });
   try {
@@ -177,4 +201,9 @@ criterion('US-ORG-01/AC6', async ({ browser }) => {
   } finally {
     await context.close();
   }
+});
+
+criterion('US-ORG-01/AC5', async () => {
+  // Revoked, replaced and expired all read alike today; the invitee should be told which causes are possible.
+  expect(refusedInvitation, 'known gap #1829').toMatch(/revoked/i);
 });

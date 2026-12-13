@@ -12,7 +12,7 @@ import { apiAs, publishSecret, signedInDeveloper } from './helpers-deva.ts';
 import { hikyoIn, parseEnv, pinnedDirectory, removeDirectory, treeContains } from './helpers-dev-b.ts';
 import { mintDeveloperSession, onTerminal } from './helpers-terminal.ts';
 import { criterion } from './story.ts';
-import { publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
+import { publishedProject, removeSecretFiles, secretFile, type Project, setupOnce, zCliResult, zProject } from './tenant.ts';
 
 const SECRET = 'STRIPE_SECRET_KEY';
 const ONE = 'canary-one-71c0e5a9';
@@ -46,46 +46,50 @@ test.beforeAll(async ({ browser }) => {
   home = newCliHome();
   // One device login for the story: the browser approves it, so it needs the account's own sign-in first.
   developer = (await signedInDeveloper(browser, seed, home, 'dev05')).account;
-  first = await publishedProject(developer, seed.org);
-  await publishSecret(developer, first, SECRET, ONE);
-  await publishSecret(developer, first, PERSONAL, 'shared-value');
-  const second = await publishedProject(developer, seed.org, 'LOG_LEVEL', 'debug');
-  await publishSecret(developer, second, SECRET, TWO);
-  const third = await publishedProject(developer, seed.org);
-  repoOne = pinnedDirectory(pin(first));
-  repoTwo = pinnedDirectory(pin(second));
-  repoThree = pinnedDirectory(pin(third));
-  bare = mkdtempSync(join(tmpdir(), 'hikyo-story-bare-'));
+  const setup = await setupOnce('us-dev-05', z.object({ first: zProject, repoOne: z.string(), repoTwo: z.string(), repoThree: z.string(), bare: z.string(), withoutCredential: zCliResult, delivered: zCliResult, deliveredTwo: zCliResult, personalRefusal: zCliResult, invalidated: zCliResult }), async () => {
+    first = await publishedProject(developer, seed.org);
+    await publishSecret(developer, first, SECRET, ONE);
+    await publishSecret(developer, first, PERSONAL, 'shared-value');
+    const second = await publishedProject(developer, seed.org, 'LOG_LEVEL', 'debug');
+    await publishSecret(developer, second, SECRET, TWO);
+    const third = await publishedProject(developer, seed.org);
+    repoOne = pinnedDirectory(pin(first));
+    repoTwo = pinnedDirectory(pin(second));
+    repoThree = pinnedDirectory(pin(third));
+    bare = mkdtempSync(join(tmpdir(), 'hikyo-story-bare-'));
 
-  // AC2: the first thing a developer tries, with a binding and a login but no developer credential.
-  withoutCredential = await run(repoOne);
-  expect(withoutCredential.code).not.toBe(0);
+    // AC2: the first thing a developer tries, with a binding and a login but no developer credential.
+    withoutCredential = await run(repoOne);
+    expect(withoutCredential.code).not.toBe(0);
 
-  // AC1: one dev session for the bound environment, then the app's environment.
-  const minted = await mintDeveloperSession(home, developer, [], repoOne);
-  expect(minted.code, minted.stdout).toBe(0);
-  delivered = await run(repoOne);
+    // AC1: one dev session for the bound environment, then the app's environment.
+    const minted = await mintDeveloperSession(home, developer, [], repoOne);
+    expect(minted.code, minted.stdout).toBe(0);
+    delivered = await run(repoOne);
 
-  // AC5: a second repository, bound to another project, with its own dev session.
-  const mintedTwo = await mintDeveloperSession(home, developer, [], repoTwo);
-  expect(mintedTwo.code, mintedTwo.stdout).toBe(0);
-  deliveredTwo = await run(repoTwo);
+    // AC5: a second repository, bound to another project, with its own dev session.
+    const mintedTwo = await mintDeveloperSession(home, developer, [], repoTwo);
+    expect(mintedTwo.code, mintedTwo.stdout).toBe(0);
+    deliveredTwo = await run(repoTwo);
 
-  // AC4: the developer now holds a personal value for a key, and the session was minted without --personal.
-  const personal = await onTerminal(home, ['personal', 'set', PERSONAL, '--env', first.env, '--value-file', secretFile('mine'), '--instance', 'stories', '--org', first.org, '--project', first.project], [
-        { when: 'your authenticator: ', send: () => developer.ledger.next() },
-  ], repoOne);
-  expect(personal.code, personal.stdout).toBe(0);
-  personalRefusal = await run(repoOne);
+    // AC4: the developer now holds a personal value for a key, and the session was minted without --personal.
+    const personal = await onTerminal(home, ['personal', 'set', PERSONAL, '--env', first.env, '--value-file', secretFile('mine'), '--instance', 'stories', '--org', first.org, '--project', first.project], [
+          { when: 'your authenticator: ', send: () => developer.ledger.next() },
+    ], repoOne);
+    expect(personal.code, personal.stdout).toBe(0);
+    personalRefusal = await run(repoOne);
 
-  // AC6: a credential that worked, then the developer's access changes and the server ends it.
-  const mintedThree = await mintDeveloperSession(home, developer, [], repoThree);
-  expect(mintedThree.code, mintedThree.stdout).toBe(0);
-  expect((await run(repoThree)).code, 'the control: the credential works before the change').toBe(0);
-  await apiAs(developer)('POST', `${third.path}/environments/${third.env}/grants`, zAny, { principal: developer.principal, capability: 'publish' });
-  invalidated = await run(repoThree);
-  expect(invalidated.code, 'the server ended the credential').not.toBe(0);
-});
+    // AC6: a credential that worked, then the developer's access changes and the server ends it.
+    const mintedThree = await mintDeveloperSession(home, developer, [], repoThree);
+    expect(mintedThree.code, mintedThree.stdout).toBe(0);
+    expect((await run(repoThree)).code, 'the control: the credential works before the change').toBe(0);
+    await apiAs(developer)('POST', `${third.path}/environments/${third.env}/grants`, zAny, { principal: developer.principal, capability: 'publish' });
+    invalidated = await run(repoThree);
+    expect(invalidated.code, 'the server ended the credential').not.toBe(0);
+
+    return { first, repoOne, repoTwo, repoThree, bare, withoutCredential, delivered, deliveredTwo, personalRefusal, invalidated };
+  });
+  ({ first, repoOne, repoTwo, repoThree, bare, withoutCredential, delivered, deliveredTwo, personalRefusal, invalidated } = setup);});
 
 test.afterAll(() => {
   stopDeviceLogins();

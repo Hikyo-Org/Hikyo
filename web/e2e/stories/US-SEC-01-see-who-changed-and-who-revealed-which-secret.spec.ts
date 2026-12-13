@@ -4,14 +4,14 @@ import { join } from 'node:path';
 import { expect, test, type BrowserContext } from '@playwright/test';
 import { z } from 'zod';
 
-import { enrolledAccount, signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
+import { signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall } from '../fixtures/api.ts';
-import { BASE_URL, readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
+import { BASE_URL, readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, type CliHome } from './cli.ts';
 import { publishSecret } from './helpers-deva.ts';
 import { mintDeveloperSession } from './helpers-terminal.ts';
 import { criterion } from './story.ts';
-import { publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
+import { signInOnce, storyAccount, publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
@@ -60,10 +60,10 @@ test.beforeAll(async ({ browser }) => {
   test.setTimeout(420_000);
   seed = readStorySeed();
   home = newCliHome();
-  outsider = await enrolledAccount(browser, 'auditless', 'org-admin', false, { org: seed.org, storageState: STORIES_STORAGE_STATE });
-  reviewer = await enrolledAccount(browser, 'reviewer', 'org-admin', true, { org: seed.org, storageState: STORIES_STORAGE_STATE });
-  revealer = await enrolledAccount(browser, 'revealer', 'org-admin', true, { org: seed.org, storageState: STORIES_STORAGE_STATE });
-  developer = await enrolledAccount(browser, 'dev', 'org-admin', false, { org: seed.org, storageState: STORIES_STORAGE_STATE });
+  outsider = await storyAccount(browser, 'auditless', 'org-admin', false);
+  reviewer = await storyAccount(browser, 'reviewer', 'org-admin', true);
+  revealer = await storyAccount(browser, 'revealer', 'org-admin', true);
+  developer = await storyAccount(browser, 'sec01-dev', 'org-admin', false);
 
   // A project with a published config value and a published secret.
   project = await publishedProject(revealer, seed.org);
@@ -100,7 +100,7 @@ test.beforeAll(async ({ browser }) => {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
-    await signInAs(page, developer);
+    await signInOnce(page, developer);
     await approve(page, await startDeviceLogin(home, seed.origin));
   } finally {
     await context.close();
@@ -188,10 +188,6 @@ criterion('US-SEC-01/AC3', async ({ browser }) => {
   }
 });
 
-criterion('US-SEC-01/AC4', async () => {
-  expect(developerDeliveries[0]?.actor_name ?? '', 'known gap #1828: the delivery names only the credential, not the person').toContain(developer.username);
-});
-
 criterion('US-SEC-01/AC6', async () => {
   // A retried worker re-runs beforeAll with fresh accounts, so look for this run's own events.
   const reveals = operation('disclosure.value_revealed').filter((event) => event.payload['name'] === SECRET && event.object_id === secretKeyId);
@@ -222,4 +218,8 @@ criterion('US-SEC-01/AC8', async ({ browser }) => {
   } finally {
     await context.close();
   }
+});
+
+criterion('US-SEC-01/AC4', async () => {
+  expect(developerDeliveries[0]?.actor_name ?? '', 'known gap #1828: the delivery names only the credential, not the person').toContain(developer.username);
 });

@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createServer as createHttpsServer, type Server } from 'node:https';
 import { connect } from 'node:net';
@@ -1260,6 +1260,8 @@ export async function startSecurityInstance(prepare?: (page: Page, seed: Securit
 
 /** The seeded story instance, written by global setup and read by workers. */
 export const STORIES_STORAGE_STATE = fileURLToPath(new URL('../.auth/stories-state.json', import.meta.url));
+/** Persona credentials a restarted worker needs to resume (0600, rewritten empty by every run's setup). */
+export const STORIES_PERSONAS = fileURLToPath(new URL('../.auth/stories-personas.json', import.meta.url));
 export const STORIES_SEEDED = fileURLToPath(new URL('../.auth/stories-seed.json', import.meta.url));
 const zStorySeed = z.object({
   org: z.string(), otpauth: z.string(), lastTotpStep: z.number(),
@@ -1312,6 +1314,13 @@ export async function startStoryInstance(): Promise<StorySeed> {
       cliSocket, origin: BASE_URL,
     };
     writeFileSync(STORIES_SEEDED, JSON.stringify(seed));
+    // Private resume state (stories/tenant.ts) belongs to one run: a new database sees none of it.
+    const auth = fileURLToPath(new URL('../.auth/', import.meta.url));
+    for (const name of readdirSync(auth)) {
+      if (/^stories-(setup|session|org01)-.*\.json$/.test(name)) rmSync(join(auth, name), { force: true });
+    }
+    writeFileSync(STORIES_PERSONAS, '{}', { mode: 0o600 });
+    chmodSync(STORIES_PERSONAS, 0o600);
     return seed;
   } finally {
     await browser.close();

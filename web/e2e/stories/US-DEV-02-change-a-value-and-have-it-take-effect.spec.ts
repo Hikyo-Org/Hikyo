@@ -1,10 +1,11 @@
+import { z } from 'zod';
 import { expect, test, type Cookie } from '@playwright/test';
 
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
 import { blankProject, declareKey, hikyoOk, said, scopeFor, signedInDeveloper } from './helpers-deva.ts';
 import { criterion } from './story.ts';
-import { removeSecretFiles, secretFile, type Project } from './tenant.ts';
+import { removeSecretFiles, secretFile, type Project, setupOnce, zCliResult, zProject } from './tenant.ts';
 
 
 let seed: StorySeed;
@@ -36,27 +37,31 @@ test.beforeAll(async ({ browser }) => {
   const developer = await signedInDeveloper(browser, seed, home, 'dev02');
   session = developer.session;
 
-  target = await blankProject(developer.account, seed.org);
-  await declareKey(developer.account, target, 'LOG_LEVEL', { type: 'string' }, 'info');
-  await declareKey(developer.account, target, 'DECL_KEY', { type: 'string' });
-  staged = await hikyoOk(home, ['values', 'set', 'LOG_LEVEL', '--value-file', secretFile('debug'), ...scope(target)]);
-  stagedVersion = version(staged.stdout);
-  afterDraft = await hikyoOk(home, ['values', 'get', 'LOG_LEVEL', ...scope(target)]);
-  declared = await hikyoOk(home, ['values', 'declare', 'DECL_KEY', '--envs', target.env, '--value-file', secretFile('v'), ...scope(target)]);
-  // The controls for AC4 and AC7: the staged verb says so, and the draft exists while the published value is still served.
-  if (stagedVersion === '' || !/staged/.test(said(staged))) throw new Error(`setup: values set did not stage a draft:\n${said(staged)}`);
-  if (!afterDraft.stdout.includes('info')) throw new Error(`setup: values get no longer serves the published value:\n${afterDraft.stdout}`);
+  const setup = await setupOnce('us-dev-02', z.object({ target: zProject, staged: zCliResult, stagedVersion: z.string(), afterDraft: zCliResult, declared: zCliResult, consumed: zProject, guarded: zProject, neededKey: z.string(), portProject: zProject, invalid: zCliResult }), async () => {
+    target = await blankProject(developer.account, seed.org);
+    await declareKey(developer.account, target, 'LOG_LEVEL', { type: 'string' }, 'info');
+    await declareKey(developer.account, target, 'DECL_KEY', { type: 'string' });
+    staged = await hikyoOk(home, ['values', 'set', 'LOG_LEVEL', '--value-file', secretFile('debug'), ...scope(target)]);
+    stagedVersion = version(staged.stdout);
+    afterDraft = await hikyoOk(home, ['values', 'get', 'LOG_LEVEL', ...scope(target)]);
+    declared = await hikyoOk(home, ['values', 'declare', 'DECL_KEY', '--envs', target.env, '--value-file', secretFile('v'), ...scope(target)]);
+    // The controls for AC4 and AC7: the staged verb says so, and the draft exists while the published value is still served.
+    if (stagedVersion === '' || !/staged/.test(said(staged))) throw new Error(`setup: values set did not stage a draft:\n${said(staged)}`);
+    if (!afterDraft.stdout.includes('info')) throw new Error(`setup: values get no longer serves the published value:\n${afterDraft.stdout}`);
 
-  consumed = await blankProject(developer.account, seed.org);
-  await declareKey(developer.account, consumed, 'CONSUMED', { type: 'string' }, 'old');
-  guarded = await blankProject(developer.account, seed.org);
-  neededKey = await declareKey(developer.account, guarded, 'NEEDED', { type: 'string' }, 'present');
-  await hikyoOk(home, ['key', 'declare', neededKey, '--declaration', '{"rule":{"type":"string"}}', '--required-in', guarded.env, ...scope(guarded)]);
+    consumed = await blankProject(developer.account, seed.org);
+    await declareKey(developer.account, consumed, 'CONSUMED', { type: 'string' }, 'old');
+    guarded = await blankProject(developer.account, seed.org);
+    neededKey = await declareKey(developer.account, guarded, 'NEEDED', { type: 'string' }, 'present');
+    await hikyoOk(home, ['key', 'declare', neededKey, '--declaration', '{"rule":{"type":"string"}}', '--required-in', guarded.env, ...scope(guarded)]);
 
-  portProject = await blankProject(developer.account, seed.org);
-  await declareKey(developer.account, portProject, 'PORT', { type: 'integer' }, '3000');
-  invalid = await hikyo(home, ['values', 'set', 'PORT', '--value-file', secretFile('abc'), ...scope(portProject)]);
-});
+    portProject = await blankProject(developer.account, seed.org);
+    await declareKey(developer.account, portProject, 'PORT', { type: 'integer' }, '3000');
+    invalid = await hikyo(home, ['values', 'set', 'PORT', '--value-file', secretFile('abc'), ...scope(portProject)]);
+
+    return { target, staged, stagedVersion, afterDraft, declared, consumed, guarded, neededKey, portProject, invalid };
+  });
+  ({ target, staged, stagedVersion, afterDraft, declared, consumed, guarded, neededKey, portProject, invalid } = setup);});
 
 test.afterAll(() => {
   stopDeviceLogins();
@@ -99,16 +104,16 @@ criterion('US-DEV-02/AC3', async () => {
   expect(after.stdout).toContain('"value": "new"');
 });
 
-criterion('US-DEV-02/AC4', async () => {
-  expect(said(declared), 'known gap #1801: values declare writes live and never says so').toMatch(/\b(published|live)\b/i);
-});
-
 criterion('US-DEV-02/AC5', async () => {
   // A required key whose staged clear would leave it absent: publishing it is refused and names the key.
   const cleared = await hikyoOk(home, ['values', 'set', 'NEEDED', '--clear', ...scope(guarded)]);
   const publish = await hikyo(home, ['values', 'publish', '--versions', version(cleared.stdout), ...scope(guarded)]);
   expect(publish.code).not.toBe(0);
   expect(said(publish)).toContain('NEEDED');
+});
+
+criterion('US-DEV-02/AC4', async () => {
+  expect(said(declared), 'known gap #1801: values declare writes live and never says so').toMatch(/\b(published|live)\b/i);
 });
 
 criterion('US-DEV-02/AC6', async () => {

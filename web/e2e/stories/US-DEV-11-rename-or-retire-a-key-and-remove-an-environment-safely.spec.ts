@@ -5,7 +5,7 @@ import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
 import { apiAs, declareKey, hikyoOk, said, scopeFor, signedInDeveloper, type Developer } from './helpers-deva.ts';
 import { criterion } from './story.ts';
-import { publishedProject, type Project } from './tenant.ts';
+import { publishedProject, type Project, setupOnce, zCliResult, zProject } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
@@ -30,23 +30,27 @@ test.beforeAll(async ({ browser }) => {
   developer = await signedInDeveloper(browser, seed, home, 'dev11');
   const account = developer.account;
   const api = apiAs(account);
-  target = await publishedProject(account, seed.org);
+  const setup = await setupOnce('us-dev-11', z.object({ target: zProject, exported: zCliResult, renamed: zCliResult, envDeleted: zCliResult }), async () => {
+    target = await publishedProject(account, seed.org);
 
-  // AC1: retire a key, then take the environment's values the way delivery does.
-  const retired = await declareKey(account, target, 'OLD_FLAG', { type: 'string' }, 'on');
-  await hikyoOk(home, ['key', 'update', retired, '--deprecated', '--deprecation-note', 'use NEW_FLAG', ...projectScope()]);
-  exported = await hikyoOk(home, ['values', 'export', '--format', 'json', ...scopeFor(target)]);
-  if (!exported.stdout.includes('OLD_FLAG')) throw new Error(`setup: the deprecated key is no longer delivered:\n${exported.stdout}`);
+    // AC1: retire a key, then take the environment's values the way delivery does.
+    const retired = await declareKey(account, target, 'OLD_FLAG', { type: 'string' }, 'on');
+    await hikyoOk(home, ['key', 'update', retired, '--deprecated', '--deprecation-note', 'use NEW_FLAG', ...projectScope()]);
+    exported = await hikyoOk(home, ['values', 'export', '--format', 'json', ...scopeFor(target)]);
+    if (!exported.stdout.includes('OLD_FLAG')) throw new Error(`setup: the deprecated key is no longer delivered:\n${exported.stdout}`);
 
-  // AC2: rename a key that is published, which any consumer reads by its old name.
-  const renaming = await declareKey(account, target, 'OLD_URL', { type: 'string' }, 'redis://old');
-  renamed = await hikyo(home, ['key', 'rename', renaming, '--name', 'NEW_URL', ...projectScope()]);
+    // AC2: rename a key that is published, which any consumer reads by its old name.
+    const renaming = await declareKey(account, target, 'OLD_URL', { type: 'string' }, 'redis://old');
+    renamed = await hikyo(home, ['key', 'rename', renaming, '--name', 'NEW_URL', ...projectScope()]);
 
-  // AC5: an environment that holds a value and a revision.
-  const qa = await api('POST', `${target.path}/environments`, zId, { name: 'qa' });
-  await declareKey(account, { ...target, env: qa.id }, 'QA_ONLY', { type: 'string' }, 'qa-value');
-  envDeleted = await hikyo(home, ['env', 'delete', qa.id, ...projectScope()]);
-});
+    // AC5: an environment that holds a value and a revision.
+    const qa = await api('POST', `${target.path}/environments`, zId, { name: 'qa' });
+    await declareKey(account, { ...target, env: qa.id }, 'QA_ONLY', { type: 'string' }, 'qa-value');
+    envDeleted = await hikyo(home, ['env', 'delete', qa.id, ...projectScope()]);
+
+    return { target, exported, renamed, envDeleted };
+  });
+  ({ target, exported, renamed, envDeleted } = setup);});
 
 test.afterAll(() => {
   stopDeviceLogins();
@@ -74,6 +78,13 @@ criterion('US-DEV-11/AC4', async () => {
   expect(await exists()).toBe(false);
 });
 
+criterion('US-DEV-11/AC6', async ({ page }) => {
+  await page.context().addCookies(developer.session);
+  await page.goto(`/orgs/${target.org}/projects/${target.project}/matrix`);
+  await page.getByRole('link', { name: 'Declaration of OLD_FLAG' }).click();
+  await expect(page.getByText('deprecated: use NEW_FLAG')).toBeVisible();
+});
+
 criterion('US-DEV-11/AC1', async () => {
   expect(said(exported), 'known gap #1805: deprecation is shown where values are delivered').toMatch(/deprecat/i);
 });
@@ -85,11 +96,4 @@ criterion('US-DEV-11/AC2', async () => {
 criterion('US-DEV-11/AC5', async () => {
   // Refused without a typed confirmation, and the refusal says what would be lost.
   expect(envDeleted.code === 0 ? 'deleted with no confirmation' : said(envDeleted), 'known gap #1805').toMatch(/confirm[\s\S]*(values|history)|(values|history)[\s\S]*confirm/i);
-});
-
-criterion('US-DEV-11/AC6', async ({ page }) => {
-  await page.context().addCookies(developer.session);
-  await page.goto(`/orgs/${target.org}/projects/${target.project}/matrix`);
-  await page.getByRole('link', { name: 'Declaration of OLD_FLAG' }).click();
-  await expect(page.getByText('deprecated: use NEW_FLAG')).toBeVisible();
 });

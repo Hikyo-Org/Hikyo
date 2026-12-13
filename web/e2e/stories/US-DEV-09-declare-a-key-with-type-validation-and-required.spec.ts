@@ -3,12 +3,11 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Cookie, type Page } from '@playwright/test';
 import { z } from 'zod';
 
-import { enrolledAccount, signInAs } from '../fixtures/accounts.ts';
-import { readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
+import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
 import { apiAs, blankProject, declareKey, hikyoOk, said, scopeFor, signedInDeveloper } from './helpers-deva.ts';
 import { criterion } from './story.ts';
-import { removeSecretFiles, secretFile, type Project } from './tenant.ts';
+import { signInOnce, storyAccount, removeSecretFiles, secretFile, type Project, setupOnce, zCliResult, zProject } from './tenant.ts';
 
 const VALUES_DOC = new URL('../../../docs/site/src/content/docs/docs/values-and-secrets.mdx', import.meta.url);
 
@@ -43,33 +42,37 @@ test.beforeAll(async ({ browser }) => {
   const dev = await signedInDeveloper(browser, seed, home, 'dev09');
   developer = dev.session;
   const call = apiAs(dev.account);
+  const member = await storyAccount(browser, 'member09', 'org', false);
 
-  matrix = await blankProject(dev.account, seed.org);
-  await declareKey(dev.account, matrix, 'DATABASE_URL', { type: 'string' }, 'postgres://db/app');
+  const setup = await setupOnce('us-dev-09', z.object({ matrix: zProject, declarationGuidance: z.string(), portProject: zProject, invalid: zCliResult, required: zProject, secretable: zProject, secretableKey: z.string(), ordinaryKey: z.string() }), async () => {
+    matrix = await blankProject(dev.account, seed.org);
+    await declareKey(dev.account, matrix, 'DATABASE_URL', { type: 'string' }, 'postgres://db/app');
 
-  const keyHelp = await hikyoOk(home, ['key', '--help']);
-  if (!said(keyHelp).includes('key create')) throw new Error(`setup: key --help no longer lists key create:\n${said(keyHelp)}`);
-  declarationGuidance = `${said(keyHelp)}\n${readFileSync(VALUES_DOC, 'utf8')}`;
+    const keyHelp = await hikyoOk(home, ['key', '--help']);
+    if (!said(keyHelp).includes('key create')) throw new Error(`setup: key --help no longer lists key create:\n${said(keyHelp)}`);
+    declarationGuidance = `${said(keyHelp)}\n${readFileSync(VALUES_DOC, 'utf8')}`;
 
-  portProject = await blankProject(dev.account, seed.org);
-  await declareKey(dev.account, portProject, 'PORT', { type: 'integer' }, '3000');
-  invalid = await hikyo(home, ['values', 'set', 'PORT', '--value-file', secretFile('abc'), ...scope(portProject)]);
+    portProject = await blankProject(dev.account, seed.org);
+    await declareKey(dev.account, portProject, 'PORT', { type: 'integer' }, '3000');
+    invalid = await hikyo(home, ['values', 'set', 'PORT', '--value-file', secretFile('abc'), ...scope(portProject)]);
 
-  required = await blankProject(dev.account, seed.org);
-  const needed = await declareKey(dev.account, required, 'NEEDED', { type: 'string' }, 'present');
-  await hikyoOk(home, ['key', 'declare', needed, '--declaration', '{"rule":{"type":"string"}}', '--required-in', required.env, ...scope(required)]);
+    required = await blankProject(dev.account, seed.org);
+    const needed = await declareKey(dev.account, required, 'NEEDED', { type: 'string' }, 'present');
+    await hikyoOk(home, ['key', 'declare', needed, '--declaration', '{"rule":{"type":"string"}}', '--required-in', required.env, ...scope(required)]);
 
-  secretable = await blankProject(dev.account, seed.org);
-  secretableKey = await declareKey(dev.account, secretable, 'API_TOKEN', { type: 'string' }, 'abc');
-  ordinaryKey = await declareKey(dev.account, secretable, 'PLAIN_NAME', { type: 'string' }, 'abc');
+    secretable = await blankProject(dev.account, seed.org);
+    secretableKey = await declareKey(dev.account, secretable, 'API_TOKEN', { type: 'string' }, 'abc');
+    ordinaryKey = await declareKey(dev.account, secretable, 'PLAIN_NAME', { type: 'string' }, 'abc');
+    // AC7: a member who may publish but not declare.
+    await call('POST', `${matrix.path}/grants/template`, z.object({}).passthrough(), { principal: member.principal, template: 'publisher' });
 
-  // AC7: a member who may publish but not declare, signed in on the web (the CLI is not needed).
-  const member = await enrolledAccount(browser, 'member09', 'org', false, { org: seed.org, storageState: STORIES_STORAGE_STATE });
-  await call('POST', `${matrix.path}/grants/template`, z.object({}).passthrough(), { principal: member.principal, template: 'publisher' });
+    return { matrix, declarationGuidance, portProject, invalid, required, secretable, secretableKey, ordinaryKey };
+  });
+  ({ matrix, declarationGuidance, portProject, invalid, required, secretable, secretableKey, ordinaryKey } = setup);
+  // The member is signed in on the web (the CLI is not needed).
   const context = await browser.newContext();
   try {
-    const page = await context.newPage();
-    await signInAs(page, member);
+    await signInOnce(await context.newPage(), member);
     publisher = await context.cookies();
   } finally {
     await context.close();
@@ -88,23 +91,6 @@ const openNewKey = async (page: Page, cookies: Cookie[]) => {
   await page.getByRole('button', { name: 'New key' }).click();
   return page.getByRole('dialog', { name: 'New key' });
 };
-
-// #1804: the New key form keeps Type=string for a value like 42; only the import wizard suggests a type.
-criterion('US-DEV-09/AC1', async ({ page }) => {
-  const dialog = await openNewKey(page, developer);
-  await dialog.getByLabel('Group').fill('app');
-  await dialog.getByLabel('Key name').fill('RETRY_LIMIT');
-  await dialog.getByLabel('First value (optional)').fill('42');
-  await expect(dialog.getByLabel('Type'), 'known gap #1804: the form does not suggest a type from the example value').toHaveValue('integer', { timeout: 2_000 });
-});
-
-criterion('US-DEV-09/AC2', async () => {
-  expect(declarationGuidance, 'known gap #1804: neither `key --help` nor the values guide gives a minimal integer declaration').toMatch(/"type"\s*:\s*"integer"/);
-});
-
-criterion('US-DEV-09/AC3', async () => {
-  expect(invalid.code, 'known gap #1799: staging PORT=abc against an integer rule is accepted').not.toBe(0);
-});
 
 criterion('US-DEV-09/AC4', async () => {
   const cleared = await hikyoOk(home, ['values', 'set', 'NEEDED', '--clear', ...scope(required)]);
@@ -147,4 +133,21 @@ criterion('US-DEV-09/AC7', async ({ page }) => {
   await page.goto(matrixPath);
   await expect(loaded).toBeVisible();
   await expect(page.getByRole('button', { name: 'New key' })).toHaveCount(0);
+});
+
+// #1804: the New key form keeps Type=string for a value like 42; only the import wizard suggests a type.
+criterion('US-DEV-09/AC1', async ({ page }) => {
+  const dialog = await openNewKey(page, developer);
+  await dialog.getByLabel('Group').fill('app');
+  await dialog.getByLabel('Key name').fill('RETRY_LIMIT');
+  await dialog.getByLabel('First value (optional)').fill('42');
+  await expect(dialog.getByLabel('Type'), 'known gap #1804: the form does not suggest a type from the example value').toHaveValue('integer', { timeout: 2_000 });
+});
+
+criterion('US-DEV-09/AC2', async () => {
+  expect(declarationGuidance, 'known gap #1804: neither `key --help` nor the values guide gives a minimal integer declaration').toMatch(/"type"\s*:\s*"integer"/);
+});
+
+criterion('US-DEV-09/AC3', async () => {
+  expect(invalid.code, 'known gap #1799: staging PORT=abc against an integer rule is accepted').not.toBe(0);
 });

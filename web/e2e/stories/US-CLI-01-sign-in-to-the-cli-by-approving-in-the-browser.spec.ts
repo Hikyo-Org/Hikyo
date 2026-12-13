@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { z } from 'zod';
 
-import { enrolledAccount, signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
-import { readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
+import { signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
+import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, storedToken, type CliHome, type DeviceLogin } from './cli.ts';
 import { criterion } from './story.ts';
+import { storyAccount } from './tenant.ts';
 
 const zWhoami = z.object({ principal: z.object({ id: z.string() }) });
 
@@ -22,7 +23,7 @@ test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
   seed = readStorySeed();
   home = newCliHome();
-  developer = await enrolledAccount(browser, 'dev', 'org', false, { org: seed.org, storageState: STORIES_STORAGE_STATE });
+  developer = await storyAccount(browser, 'cli01-dev', 'org', false);
 });
 
 test.afterAll(() => {

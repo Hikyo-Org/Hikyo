@@ -2,11 +2,11 @@ import { randomBytes } from 'node:crypto';
 import type { Browser, Cookie } from '@playwright/test';
 import { z } from 'zod';
 
-import { enrolledAccount, signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
+import type { EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall, zFixtureStaged } from '../fixtures/api.ts';
-import { STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
+import type { StorySeed } from '../fixtures/instance.ts';
 import { approve, hikyo, startDeviceLogin, type CliHome, type CliResult } from './cli.ts';
-import type { Project } from './tenant.ts';
+import { signInOnce, storyAccount, type Project } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
@@ -16,12 +16,12 @@ export type Developer = { account: EnrolledAccount; session: Cookie[] };
 
 /** Enrol an org-admin persona, sign it in on the web, and approve its CLI device login. */
 export async function signedInDeveloper(browser: Browser, seed: StorySeed, home: CliHome, label: string): Promise<Developer> {
-  const account = await enrolledAccount(browser, label, 'org-admin', true, { org: seed.org, storageState: STORIES_STORAGE_STATE });
+  const account = await storyAccount(browser, label, 'org-admin', true);
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
     // Sign in first: the account's next TOTP step can be up to 30 s away, longer than a device code waits.
-    await signInAs(page, account);
+    await signInOnce(page, account);
     await approve(page, await startDeviceLogin(home, seed.origin));
     return { account, session: await context.cookies() };
   } finally {

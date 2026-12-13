@@ -4,13 +4,13 @@ import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { z } from 'zod';
 
-import { enrolledAccount, type EnrolledAccount } from '../fixtures/accounts.ts';
-import { readStorySeed, STORIES_STORAGE_STATE, type StorySeed } from '../fixtures/instance.ts';
+import { type EnrolledAccount } from '../fixtures/accounts.ts';
+import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { newCliHome, removeCliHome, type CliHome, type CliResult } from './cli.ts';
 import { apiAs, publishSecret } from './helpers-deva.ts';
 import { hikyoIn } from './helpers-dev-b.ts';
 import { criterion } from './story.ts';
-import { publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
+import { storyAccount, publishedProject, removeSecretFiles, secretFile, type Project, setupOnce, zCliResult, zProject } from './tenant.ts';
 
 const SECRET_NAME = 'DB_PASSWORD';
 const CANARY = 'canary-3f9a61c07b2d';
@@ -42,43 +42,51 @@ test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
   seed = readStorySeed();
   home = newCliHome();
-  admin = await enrolledAccount(browser, 'ci01-admin', 'org-admin', true, { org: seed.org, storageState: STORIES_STORAGE_STATE });
-  target = await publishedProject(admin, seed.org);
-  await publishSecret(admin, target, SECRET_NAME, CANARY);
-  const api = apiAs(admin);
-  const account = await api('POST', `${target.path}/service-accounts`, zAccount, { name: 'deploy', kind: 'workload' });
-  await api('POST', `${target.path}/environments/${target.env}/grants`, zAny, { principal: account.principal_id, capability: 'read' });
-  const mint = async () => {
-    const minted = await api('POST', `${target.path}/service-accounts/${account.id}/credentials`, zMinted, {});
-    return { id: minted.credential.id, value: minted.value, file: secretFile(minted.value) };
-  };
-  token = await mint();
-
+  admin = await storyAccount(browser, 'ci01-admin', 'org-admin', true);
   // The CI job's one-time trust provisioning, without a terminal: the story harness's own bundle.
   const trust = await hikyoIn(home, ['context', 'create', 'stories', '--instance', 'stories', '--trust-file', home.trustFile]);
   expect(trust.code, trust.stderr).toBe(0);
 
-  // AC8: the same job with no --reveal. The control is that it succeeded and carried the config key.
-  silentExport = await exportWith(token.file);
-  expect(silentExport.code, silentExport.stderr).toBe(0);
-  expect(zExport.parse(JSON.parse(silentExport.stdout)).items.map((item) => item.name)).toContain('LOG_LEVEL');
+  // The project, the credential and what the job saw are built once per run; a restarted worker reads them back.
+  const setup = await setupOnce('us-ci-01', z.object({
+    target: zProject, tokenId: z.string(), tokenValue: z.string(), revokedRefusal: zCliResult, silentExport: zCliResult, bundleExport: zCliResult,
+  }), async () => {
+    target = await publishedProject(admin, seed.org);
+    await publishSecret(admin, target, SECRET_NAME, CANARY);
+    const api = apiAs(admin);
+    const account = await api('POST', `${target.path}/service-accounts`, zAccount, { name: 'deploy', kind: 'workload' });
+    await api('POST', `${target.path}/environments/${target.env}/grants`, zAny, { principal: account.principal_id, capability: 'read' });
+    const mint = async () => {
+      const minted = await api('POST', `${target.path}/service-accounts/${account.id}/credentials`, zMinted, {});
+      return { id: minted.credential.id, value: minted.value, file: secretFile(minted.value) };
+    };
+    token = await mint();
 
-  // AC3: a credential that worked, was revoked, and is then presented.
-  const doomed = await mint();
-  expect((await exportWith(doomed.file)).code).toBe(0);
-  await api('DELETE', `${target.path}/service-accounts/${account.id}/credentials/${doomed.id}`, zAny);
-  revokedRefusal = await exportWith(doomed.file);
-  expect(revokedRefusal.code).not.toBe(0);
+    // AC8: the same job with no --reveal. The control is that it succeeded and carried the config key.
+    silentExport = await exportWith(token.file);
+    expect(silentExport.code, silentExport.stderr).toBe(0);
+    expect(zExport.parse(JSON.parse(silentExport.stdout)).items.map((item) => item.name)).toContain('LOG_LEVEL');
 
-  // AC7: a fresh runner, which has only the bundle and environment variables, as the trust-store error advises.
-  const runner = newCliHome('runner');
-  try {
-    bundleExport = await hikyoIn(runner, ['values', 'export', '--format', 'json', ...scope(), '--token-file', token.file], {
-      env: { HIKYO_INSTANCE: seed.origin, HIKYO_TRUST_BUNDLE: runner.trustFile },
-    });
-  } finally {
-    removeCliHome(runner);
-  }
+    // AC3: a credential that worked, was revoked, and is then presented.
+    const doomed = await mint();
+    expect((await exportWith(doomed.file)).code).toBe(0);
+    await api('DELETE', `${target.path}/service-accounts/${account.id}/credentials/${doomed.id}`, zAny);
+    revokedRefusal = await exportWith(doomed.file);
+    expect(revokedRefusal.code).not.toBe(0);
+
+    // AC7: a fresh runner, which has only the bundle and environment variables, as the trust-store error advises.
+    const runner = newCliHome('runner');
+    try {
+      bundleExport = await hikyoIn(runner, ['values', 'export', '--format', 'json', ...scope(), '--token-file', token.file], {
+        env: { HIKYO_INSTANCE: seed.origin, HIKYO_TRUST_BUNDLE: runner.trustFile },
+      });
+    } finally {
+      removeCliHome(runner);
+    }
+    return { target, tokenId: token.id, tokenValue: token.value, revokedRefusal, silentExport, bundleExport };
+  });
+  ({ target, revokedRefusal, silentExport, bundleExport } = setup);
+  token = { id: setup.tokenId, value: setup.tokenValue, file: secretFile(setup.tokenValue) };
 });
 
 test.afterAll(() => {

@@ -5,7 +5,7 @@ import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
 import { blankProject, declareKey, hikyoOk, said, scopeFor, signedInDeveloper } from './helpers-deva.ts';
 import { criterion } from './story.ts';
-import { removeSecretFiles, secretFile, type Project } from './tenant.ts';
+import { removeSecretFiles, secretFile, type Project, setupOnce, zCliResult, zProject } from './tenant.ts';
 
 
 const PEM = 'JWT_PRIVATE_KEY="-----BEGIN KEY-----\nabc\n-----END KEY-----"\n';
@@ -55,80 +55,84 @@ test.beforeAll(async ({ browser }) => {
   developer = dev.session;
   const account = dev.account;
 
-  // AC1: a multi-line double-quoted value, as a Doppler export writes a PEM key.
-  const pemFile = secretFile(PEM);
-  pem = await hikyo(home, ['definitions', 'scaffold', '--from', pemFile]);
-  pemExported = said(pem);
-  if (pem.code === 0) {
-    // Fixed: carry the key through declare, import and export, so the newlines are checked where they matter.
-    const pemProject = await blankProject(account, seed.org);
-    try {
-      await declareFromDotenv(pemFile, pemProject);
-      await hikyoOk(home, ['values', 'import', '--from-dotenv', pemFile, ...scope(pemProject)]);
-      pemExported = (await hikyoOk(home, ['values', 'export', '--format', 'json', ...scope(pemProject)])).stdout;
-    } catch (error) {
-      pemExported = error instanceof Error ? error.message : String(error);
+  const setup = await setupOnce('us-dev-01', z.object({ pem: zCliResult, pemExported: z.string(), stripeClassification: z.string(), emptyImport: zCliResult, undeclaredImport: zCliResult, changedImport: zCliResult, noteImport: zCliResult, coveredImport: zCliResult, importHelpLine: z.string(), wizardTargets: z.number(), reviewText: z.string(), resultText: z.string(), quoted: zProject, cleanup: zProject, web: zProject }), async () => {
+    // AC1: a multi-line double-quoted value, as a Doppler export writes a PEM key.
+    const pemFile = secretFile(PEM);
+    pem = await hikyo(home, ['definitions', 'scaffold', '--from', pemFile]);
+    pemExported = said(pem);
+    if (pem.code === 0) {
+      // Fixed: carry the key through declare, import and export, so the newlines are checked where they matter.
+      const pemProject = await blankProject(account, seed.org);
+      try {
+        await declareFromDotenv(pemFile, pemProject);
+        await hikyoOk(home, ['values', 'import', '--from-dotenv', pemFile, ...scope(pemProject)]);
+        pemExported = (await hikyoOk(home, ['values', 'export', '--format', 'json', ...scope(pemProject)])).stdout;
+      } catch (error) {
+        pemExported = error instanceof Error ? error.message : String(error);
+      }
     }
-  }
 
-  // AC6: the CLI's default classification for a credential-shaped key.
-  const secrets = await hikyoOk(home, ['definitions', 'scaffold', '--from', secretFile('STRIPE_SECRET_KEY=sk_test_51HxYz0123456789\nHOST=db.internal\n')]);
-  const stripe = zBundle.parse(JSON.parse(secrets.stdout)).keys.find((key) => key.name === 'STRIPE_SECRET_KEY');
-  if (stripe === undefined) throw new Error(`setup: the scaffold does not list STRIPE_SECRET_KEY:\n${secrets.stdout}`);
-  stripeClassification = stripe.classification;
+    // AC6: the CLI's default classification for a credential-shaped key.
+    const secrets = await hikyoOk(home, ['definitions', 'scaffold', '--from', secretFile('STRIPE_SECRET_KEY=sk_test_51HxYz0123456789\nHOST=db.internal\n')]);
+    const stripe = zBundle.parse(JSON.parse(secrets.stdout)).keys.find((key) => key.name === 'STRIPE_SECRET_KEY');
+    if (stripe === undefined) throw new Error(`setup: the scaffold does not list STRIPE_SECRET_KEY:\n${secrets.stdout}`);
+    stripeClassification = stripe.classification;
 
-  // AC10: an empty value in an otherwise ordinary file.
-  const empty = await blankProject(account, seed.org);
-  const emptyFile = secretFile('EMPTY_VALUE=\nHOST=db.internal\n');
-  await declareFromDotenv(emptyFile, empty);
-  emptyImport = await hikyo(home, ['values', 'import', '--from-dotenv', emptyFile, ...scope(empty)]);
+    // AC10: an empty value in an otherwise ordinary file.
+    const empty = await blankProject(account, seed.org);
+    const emptyFile = secretFile('EMPTY_VALUE=\nHOST=db.internal\n');
+    await declareFromDotenv(emptyFile, empty);
+    emptyImport = await hikyo(home, ['values', 'import', '--from-dotenv', emptyFile, ...scope(empty)]);
 
-  // AC5: a fresh project where no key has been declared.
-  const fresh = await blankProject(account, seed.org);
-  undeclaredImport = await hikyo(home, ['values', 'import', '--from-dotenv', secretFile('UNDECLARED_KEY=1\n'), ...scope(fresh)]);
-  if (undeclaredImport.code === 0) throw new Error(`setup: importing an undeclared key was accepted:\n${said(undeclaredImport)}`);
+    // AC5: a fresh project where no key has been declared.
+    const fresh = await blankProject(account, seed.org);
+    undeclaredImport = await hikyo(home, ['values', 'import', '--from-dotenv', secretFile('UNDECLARED_KEY=1\n'), ...scope(fresh)]);
+    if (undeclaredImport.code === 0) throw new Error(`setup: importing an undeclared key was accepted:\n${said(undeclaredImport)}`);
 
-  // AC4: PORT is already set to 3000; the file carries 4000.
-  const changed = await blankProject(account, seed.org);
-  await declareKey(account, changed, 'PORT', { type: 'integer' }, '3000');
-  const changedFile = secretFile('PORT=4000\n');
-  // Status-agnostic: a fix may report the conflict with a non-zero exit. The control below proves nothing was overwritten.
-  changedImport = await hikyo(home, ['values', 'import', '--from-dotenv', changedFile, ...scope(changed)]);
-  // Nothing was overwritten silently: the first import left the published value alone.
-  const kept = await hikyoOk(home, ['values', 'export', '--format', 'json', ...scope(changed)]);
-  if (!kept.stdout.includes('"value": "3000"')) throw new Error(`setup: the changed import altered PORT:\n${kept.stdout}`);
+    // AC4: PORT is already set to 3000; the file carries 4000.
+    const changed = await blankProject(account, seed.org);
+    await declareKey(account, changed, 'PORT', { type: 'integer' }, '3000');
+    const changedFile = secretFile('PORT=4000\n');
+    // Status-agnostic: a fix may report the conflict with a non-zero exit. The control below proves nothing was overwritten.
+    changedImport = await hikyo(home, ['values', 'import', '--from-dotenv', changedFile, ...scope(changed)]);
+    // Nothing was overwritten silently: the first import left the published value alone.
+    const kept = await hikyoOk(home, ['values', 'export', '--format', 'json', ...scope(changed)]);
+    if (!kept.stdout.includes('"value": "3000"')) throw new Error(`setup: the changed import altered PORT:\n${kept.stdout}`);
 
-  // AC8, AC12, AC13: a value with an inline comment, imported into a declared key.
-  const note = await blankProject(account, seed.org);
-  await declareKey(account, note, 'LOG', { type: 'string' });
-  noteImport = await hikyoOk(home, ['values', 'import', '--from-dotenv', secretFile('LOG=debug   # note\n'), ...scope(note)]);
+    // AC8, AC12, AC13: a value with an inline comment, imported into a declared key.
+    const note = await blankProject(account, seed.org);
+    await declareKey(account, note, 'LOG', { type: 'string' });
+    noteImport = await hikyoOk(home, ['values', 'import', '--from-dotenv', secretFile('LOG=debug   # note\n'), ...scope(note)]);
 
-  // AC14: an environment under an approval policy.
-  const covered = await blankProject(account, seed.org);
-  await declareKey(account, covered, 'FRESH', { type: 'string' });
-  await hikyoOk(home, ['approval', 'policy', 'create', '--min-approvals', '1', '--covers', covered.env, '--approver', `principal:${account.principal}`, '--allow-self-approval', ...scope(covered)]);
-  coveredImport = await hikyo(home, ['values', 'import', '--from-dotenv', secretFile('FRESH=1\n'), ...scope(covered)]);
-  if (coveredImport.code === 0) throw new Error(`setup: importing into an approval-covered environment was accepted:\n${said(coveredImport)}`);
+    // AC14: an environment under an approval policy.
+    const covered = await blankProject(account, seed.org);
+    await declareKey(account, covered, 'FRESH', { type: 'string' });
+    await hikyoOk(home, ['approval', 'policy', 'create', '--min-approvals', '1', '--covers', covered.env, '--approver', `principal:${account.principal}`, '--allow-self-approval', ...scope(covered)]);
+    coveredImport = await hikyo(home, ['values', 'import', '--from-dotenv', secretFile('FRESH=1\n'), ...scope(covered)]);
+    if (coveredImport.code === 0) throw new Error(`setup: importing into an approval-covered environment was accepted:\n${said(coveredImport)}`);
 
-  // AC13: the CLI's own description of the import.
-  const help = await hikyoOk(home, ['values', '--help']);
-  const line = help.stdout.split('\n').find((text) => text.includes('--from-dotenv'));
-  if (line === undefined) throw new Error(`setup: values --help has no --from-dotenv line:\n${help.stdout}`);
-  importHelpLine = line;
+    // AC13: the CLI's own description of the import.
+    const help = await hikyoOk(home, ['values', '--help']);
+    const line = help.stdout.split('\n').find((text) => text.includes('--from-dotenv'));
+    if (line === undefined) throw new Error(`setup: values --help has no --from-dotenv line:\n${help.stdout}`);
+    importHelpLine = line;
 
-  // AC11: declared through scaffold, so the quoting is the only variable.
-  quoted = await blankProject(account, seed.org);
+    // AC11: declared through scaffold, so the quoting is the only variable.
+    quoted = await blankProject(account, seed.org);
 
-  // AC7: keys at the catalogue root whose names share no project namespace.
-  cleanup = await blankProject(account, seed.org);
-  for (const name of ['AWS_REGION', 'AWS_ACCESS_KEY_ID', 'DB_HOST', 'DB_PORT', 'SMTP_HOST', 'SMTP_PASSWORD']) {
-    await declareKey(account, cleanup, name, { type: 'string' }, undefined, '');
-  }
+    // AC7: keys at the catalogue root whose names share no project namespace.
+    cleanup = await blankProject(account, seed.org);
+    for (const name of ['AWS_REGION', 'AWS_ACCESS_KEY_ID', 'DB_HOST', 'DB_PORT', 'SMTP_HOST', 'SMTP_PASSWORD']) {
+      await declareKey(account, cleanup, name, { type: 'string' }, undefined, '');
+    }
 
-  // The web wizard's project: three environments, so a default target can be told from a chosen one.
-  web = await blankProject(account, seed.org, ['qa', 'development']);
-  await walkWizard(browser);
-});
+    // The web wizard's project: three environments, so a default target can be told from a chosen one.
+    web = await blankProject(account, seed.org, ['qa', 'development']);
+    await walkWizard(browser);
+
+    return { pem, pemExported, stripeClassification, emptyImport, undeclaredImport, changedImport, noteImport, coveredImport, importHelpLine, wizardTargets, reviewText, resultText, quoted, cleanup, web };
+  });
+  ({ pem, pemExported, stripeClassification, emptyImport, undeclaredImport, changedImport, noteImport, coveredImport, importHelpLine, wizardTargets, reviewText, resultText, quoted, cleanup, web } = setup);});
 
 test.afterAll(() => {
   stopDeviceLogins();
@@ -183,30 +187,8 @@ async function walkWizard(browser: Browser): Promise<void> {
   }
 }
 
-criterion('US-DEV-01/AC1', async () => {
-  // JSON escapes a newline as `\n`; the PEM must arrive as three lines, not be refused or flattened.
-  expect(pemExported, 'known gap #1794: the multi-line value is refused').toContain('-----BEGIN KEY-----\\nabc\\n-----END KEY-----');
-});
-
-criterion('US-DEV-01/AC2', async () => {
-  const review = reviewText.toLowerCase();
-  expect(['smtp.example.test', 'folder'].filter((shown) => !review.includes(shown)), 'known gap #1796: the review shows the key but not its value or target folder').toEqual([]);
-});
-
 criterion('US-DEV-01/AC3', async () => {
   expect(reviewText).toContain('Import publishes values immediately.');
-});
-
-criterion('US-DEV-01/AC4', async () => {
-  expect(said(changedImport), 'known gap #1796: the changed value is reported as one of the skipped, not as a conflict').toMatch(/(?=[\s\S]*conflict)(?=[\s\S]*--overwrite PORT)/i);
-});
-
-criterion('US-DEV-01/AC5', async () => {
-  expect(said(undeclaredImport), 'known gap #1852: the refusal is a generic contract error').toMatch(/definitions scaffold/);
-});
-
-criterion('US-DEV-01/AC6', async () => {
-  expect(stripeClassification, 'known gap #1797: scaffold classifies a credential as config, the web wizard as secret').toBe('secret');
 });
 
 criterion('US-DEV-01/AC7', async ({ page }) => {
@@ -224,14 +206,6 @@ criterion('US-DEV-01/AC8', async () => {
   expect(said(noteImport)).toMatch(/still plaintext on disk/);
 });
 
-criterion('US-DEV-01/AC9', async () => {
-  expect(wizardTargets, 'known gap #1793: every environment is preselected as an import target').toBeLessThanOrEqual(1);
-});
-
-criterion('US-DEV-01/AC10', async () => {
-  expect(emptyImport.code, `known gap #1793: ${said(emptyImport)}`).toBe(0);
-});
-
 criterion('US-DEV-01/AC11', async () => {
   const file = secretFile('export EXPORTED=exported value\nDOUBLE="two words"\nSINGLE=\'a b "c"\'\nHASH="x#y"\n');
   await declareFromDotenv(file, quoted);
@@ -241,6 +215,36 @@ criterion('US-DEV-01/AC11', async () => {
   expect(Object.fromEntries(values)).toEqual({
     EXPORTED: 'exported value', DOUBLE: 'two words', SINGLE: 'a b "c"', HASH: 'x#y',
   });
+});
+
+criterion('US-DEV-01/AC1', async () => {
+  // JSON escapes a newline as `\n`; the PEM must arrive as three lines, not be refused or flattened.
+  expect(pemExported, 'known gap #1794: the multi-line value is refused').toContain('-----BEGIN KEY-----\\nabc\\n-----END KEY-----');
+});
+
+criterion('US-DEV-01/AC2', async () => {
+  const review = reviewText.toLowerCase();
+  expect(['smtp.example.test', 'folder'].filter((shown) => !review.includes(shown)), 'known gap #1796: the review shows the key but not its value or target folder').toEqual([]);
+});
+
+criterion('US-DEV-01/AC4', async () => {
+  expect(said(changedImport), 'known gap #1796: the changed value is reported as one of the skipped, not as a conflict').toMatch(/(?=[\s\S]*conflict)(?=[\s\S]*--overwrite PORT)/i);
+});
+
+criterion('US-DEV-01/AC5', async () => {
+  expect(said(undeclaredImport), 'known gap #1852: the refusal is a generic contract error').toMatch(/definitions scaffold/);
+});
+
+criterion('US-DEV-01/AC6', async () => {
+  expect(stripeClassification, 'known gap #1797: scaffold classifies a credential as config, the web wizard as secret').toBe('secret');
+});
+
+criterion('US-DEV-01/AC9', async () => {
+  expect(wizardTargets, 'known gap #1793: every environment is preselected as an import target').toBeLessThanOrEqual(1);
+});
+
+criterion('US-DEV-01/AC10', async () => {
+  expect(emptyImport.code, `known gap #1793: ${said(emptyImport)}`).toBe(0);
 });
 
 criterion('US-DEV-01/AC12', async () => {
