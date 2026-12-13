@@ -1262,7 +1262,7 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 	// Phase 2 then writes each destination in its own short transaction, so a
 	// large copy never holds the single SQLite writer for the whole batch.
 	prep, err := tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (copyPrepared, error) {
-		prep := copyPrepared{protectedCleared: map[string]bool{}}
+		prep := copyPrepared{protectedAtPreflight: map[string]bool{}}
 		caller, err := actor.resolve(ctx, az, time.Now().UTC())
 		if err != nil {
 			return copyPrepared{}, err
@@ -1280,7 +1280,8 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 		// destination refused here lands ahead of openSourceMaterial's ceremony
 		// gate, so a refused copy opens no material and writes no disclosure
 		// record. The ceremony is consumed here, once per protected destination;
-		// phase 2 must not re-run it, so it records which destinations passed.
+		// phase 2 must not re-run it, so it records which destinations were
+		// protected and cleared.
 		for _, destID := range req.DestinationEnvironmentIDs {
 			destScope := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(destID)}
 			// Phase 2 publishes each destination, so that is refused here too.
@@ -1288,17 +1289,12 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 				return copyPrepared{}, err
 			}
 			gate := ceremonyGate(ctx, s.Auth, az, caller, disclosureIntent(PurposePublish, destID))
-			if err := authorizeDestination(ctx, r, az, caller, destScope,
-				req.ConfirmProtected, plan.hasConfig, len(plan.secretKeyIDs) > 0, plan.keyIDs,
-				func(keyIDs []string) error {
-					if err := gate(keyIDs); err != nil {
-						return err
-					}
-					prep.protectedCleared[destID] = true
-					return nil
-				}); err != nil {
+			protected, err := authorizeDestination(ctx, r, az, caller, destScope,
+				req.ConfirmProtected, plan.hasConfig, len(plan.secretKeyIDs) > 0, plan.keyIDs, gate)
+			if err != nil {
 				return copyPrepared{}, err
 			}
+			prep.protectedAtPreflight[destID] = protected
 		}
 		// Copy reads live cells, so template preflight uses the live declarations
 		// and config values too. A delivery snapshot can predate either one.
@@ -1384,7 +1380,7 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 	findingCount := 0 // MaxRequestFindings stays a per-request bound across destinations.
 	for _, destID := range req.DestinationEnvironmentIDs {
 		destScope := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(destID)}
-		cleared := prep.protectedCleared[destID]
+		wasProtected := prep.protectedAtPreflight[destID]
 		result, err := tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (copyDestinationResult, error) {
 			result := copyDestinationResult{findingCount: findingCount}
 			caller, err := actor.resolve(ctx, az, time.Now().UTC())
@@ -1422,12 +1418,13 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 				}
 			}
 			// Re-clear the destination under this transaction's project lock.
-			// The ceremony is not run again: a destination that became protected
-			// after phase 1 cleared it unprotected is refused instead.
-			if err := authorizeDestination(ctx, r, az, caller, destScope,
-				req.ConfirmProtected, prep.hasConfig, len(prep.secretKeyIDs) > 0, prep.keyIDs,
+			// The ceremony is not run again, and a machine's confirmation counts
+			// only for a destination already protected in phase 1: one that
+			// became protected since is refused for every caller.
+			if _, err := authorizeDestination(ctx, r, az, caller, destScope,
+				req.ConfirmProtected && wasProtected, prep.hasConfig, len(prep.secretKeyIDs) > 0, prep.keyIDs,
 				func([]string) error {
-					if cleared {
+					if wasProtected {
 						return nil
 					}
 					return ProtectedDestinationRefusal(destScope.Env)
@@ -1470,8 +1467,9 @@ type copyPrepared struct {
 	material     materialSet
 	// templateKey names a copied config key that uses template syntax, "" when none does.
 	templateKey string
-	// protectedCleared names the protected destinations whose ceremony passed.
-	protectedCleared map[string]bool
+	// protectedAtPreflight names the destinations phase 1 found protected and
+	// cleared, by ceremony for a person or by confirmation for a machine.
+	protectedAtPreflight map[string]bool
 }
 
 // copyDestinationResult is one destination's committed share of a copy.
@@ -1514,7 +1512,7 @@ func requireDestinationParameters(ctx context.Context, r store.Repos, az *authz.
 // own write transaction, with a gate that runs no ceremony.
 func authorizeDestination(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity,
 	destScope domain.Scope, confirmProtected, hasConfig, hasSecret bool, allKeyIDs []string,
-	protectedGate discloseGate) error {
+	protectedGate discloseGate) (protected bool, err error) {
 	var legs []authz.Operation
 	if hasConfig {
 		legs = append(legs, authz.OpValueCopyDestinationConfig)
@@ -1522,7 +1520,6 @@ func authorizeDestination(ctx context.Context, r store.Repos, az *authz.TxAuthor
 	if hasSecret {
 		legs = append(legs, authz.OpValueCopyDestination)
 	}
-	var protected bool
 	for i, op := range legs {
 		if err := withDestination(ctx, r, az, caller, op, destScope, func(p authz.Proof, isProtected bool) error {
 			if i == 0 {
@@ -1537,11 +1534,11 @@ func authorizeDestination(ctx context.Context, r store.Repos, az *authz.TxAuthor
 			}
 			return nil
 		}); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if !protected {
-		return nil
+		return false, nil
 	}
 	// THE PROTECTED-DESTINATION DECISION, made exactly once per destination and
 	// over EVERY key the copy carries — `config` included.
@@ -1555,14 +1552,14 @@ func authorizeDestination(ctx context.Context, r store.Repos, az *authz.TxAuthor
 	// through on the flag alone.
 	if skipsCeremony(caller) {
 		if !confirmProtected {
-			return ProtectedDestinationRefusal(destScope.Env)
+			return true, ProtectedDestinationRefusal(destScope.Env)
 		}
-		return nil
+		return true, nil
 	}
 	if protectedGate == nil {
-		return ProtectedDestinationRefusal(destScope.Env)
+		return true, ProtectedDestinationRefusal(destScope.Env)
 	}
-	return protectedGate(allKeyIDs)
+	return true, protectedGate(allKeyIDs)
 }
 
 // sourceValue is one piece of source material, carried in memory between the

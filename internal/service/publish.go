@@ -1407,14 +1407,20 @@ func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *c
 	cells := make([]resolvedCell, 0, len(keys))
 	for _, key := range keys {
 		cell := resolvedCell{key: key}
+		apply, replaced := applyByKey[key.ID]
 		if entry, ok := entryByKey[key.ID]; ok {
-			plain, err := openCell(sealer, entry)
-			if err != nil {
-				return resolvedPublish{}, err
+			cell.set, cell.entryID = true, entry.ID
+			// A cell the selection replaces is never opened, so an unreadable
+			// one can still be overwritten.
+			if !replaced {
+				plain, err := openCell(sealer, entry)
+				if err != nil {
+					return resolvedPublish{}, err
+				}
+				cell.value = plain
 			}
-			cell.set, cell.value, cell.entryID = true, plain, entry.ID
 		}
-		if apply, ok := applyByKey[key.ID]; ok {
+		if replaced {
 			cell.set, cell.value = apply.set, apply.value
 			if !apply.set {
 				cell.entryID = ""
