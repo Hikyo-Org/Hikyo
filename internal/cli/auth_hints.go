@@ -34,35 +34,48 @@ func (c *Client) authHint(ctx context.Context, path string, status int) string {
 	machine := c.machine || crypto.ParseArtifact(c.Bearer, crypto.ArtifactWorkload) == nil ||
 		crypto.ParseArtifact(c.Bearer, crypto.ArtifactAutomation) == nil
 	human := !machine && !developer && crypto.ParseArtifact(c.Bearer, crypto.ArtifactCLISession) == nil
+	audit := status == http.StatusNotFound && (strings.Contains(path, "/audit") || strings.Contains(path, "offboarding"))
 	switch {
 	case status == http.StatusUnauthorized && developer:
 		return "this developer credential was rejected; run `hikyo dev session revoke <id>`, then `hikyo dev session`"
 	case status == http.StatusUnauthorized && machine:
 		return "the machine credential was rejected (invalid, expired or revoked; the server does not say which); mint a new one with `hikyo sa credential mint`"
+	case audit && machine:
+		return "not found can also mean the credential lacks audit read on this scope"
 	case !human:
 		return "" // unrecognised token shape: no claim about it
-	case status == http.StatusUnauthorized:
-		return "your session ended (signed out, expired, or ended by a change to your access); run `hikyo login <url>`"
 	}
-	// A human session on 403/404: the instance step-up may be withholding authority.
-	if hint := c.stepUpHint(ctx); hint != "" {
+	who, err := c.probeWhoAmI(ctx)
+	if status == http.StatusUnauthorized {
+		// Some routes answer a uniform 401 to a live session (a wrong step-up
+		// code, a credential reset), so only whoami can say the session ended.
+		var ce *Error
+		if errors.As(err, &ce) && ce.Code == ExitAuth {
+			return "your session ended (signed out, expired, or ended by a change to your access); run `hikyo login " + c.Entry.Origin + "`"
+		}
+		return ""
+	}
+	if hint := stepUpHint(who); hint != "" {
 		return hint
 	}
-	if status == http.StatusNotFound && (strings.Contains(path, "/audit") || strings.Contains(path, "offboarding")) {
+	if audit {
 		return "not found can also mean you lack audit-read on this scope"
 	}
 	return ""
 }
 
-// stepUpHint asks whoami about this session. Any probe failure yields no hint,
-// never a replacement of the original error.
-func (c *Client) stepUpHint(ctx context.Context) string {
+// probeWhoAmI asks whoami about this session without hints, so it cannot
+// recurse. The caller decides what a probe failure means; none replaces the
+// original error.
+func (c *Client) probeWhoAmI(ctx context.Context) (apigen.WhoAmI, error) {
 	probe := *c
 	probe.noHints = true
 	var who apigen.WhoAmI
-	if err := probe.Do(ctx, http.MethodGet, api.PathPrefix+"/auth/whoami", nil, &who); err != nil {
-		return ""
-	}
+	err := probe.Do(ctx, http.MethodGet, api.PathPrefix+"/auth/whoami", nil, &who)
+	return who, err
+}
+
+func stepUpHint(who apigen.WhoAmI) string {
 	if who.InstanceAuthorityWithheld == nil || *who.InstanceAuthorityWithheld != "instance-step-up" {
 		return ""
 	}

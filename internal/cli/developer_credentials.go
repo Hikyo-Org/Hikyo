@@ -175,7 +175,11 @@ func runDeveloper(ctx context.Context, ios IO, args []string) error {
 	request := apigen.MintDeveloperCredentialRequest{KeyIds: keys, ConsentCurrentAndFuture: true, LifetimeSeconds: int64(ttl / time.Second), PersonalConsent: &personal}
 	var minted apigen.MintDeveloperCredentialResult
 	mintPath := base + "/environments/" + url.PathEscape(env) + "/developer-credentials"
-	if err := client.Do(ctx, http.MethodPost, mintPath, request, &minted); err != nil {
+	// The wrapper below already names step-up; a second hint would repeat it.
+	client.noHints = true
+	err = client.Do(ctx, http.MethodPost, mintPath, request, &minted)
+	client.noHints = false
+	if err != nil {
 		var failure *Error
 		if errors.As(err, &failure) && (failure.Code == ExitAuth || failure.Code == ExitRefused || failure.Code == ExitNotFound) {
 			return &Error{Code: failure.Code, Err: fmt.Errorf("developer credential mint refused: %w; if your login lacks the required MFA assurance, run `hikyo account factor step-up` and retry; the fresh developer ceremony does not upgrade login assurance", err)}
