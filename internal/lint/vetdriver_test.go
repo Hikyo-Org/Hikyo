@@ -212,12 +212,24 @@ func runVetArgs(t *testing.T, bin string, ctx BuildContext, goFlags, flags, patt
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("go %s under %s: %v\n%s", strings.Join(args, " "), ctx.Name, err, excerpt(stdout.String()+stderr.String()))
 	}
-	outcome, err := decodeVetOutput(append(stdout.Bytes(), stderr.Bytes()...))
+	outcome, err := decodeVetOutput(append(stdout.Bytes(), withoutDownloadProgress(stderr.Bytes())...))
 	if err != nil {
 		t.Fatalf("go %s under %s: %v\n%s", strings.Join(args, " "), ctx.Name, err, excerpt(stdout.String()+stderr.String()))
 	}
 	outcome.Context, outcome.Flags = ctx.Name, flags
 	return outcome
+}
+
+// withoutDownloadProgress drops the `go: downloading <module> <version>` lines the go
+// command prints on stderr when the module cache is cold; they are not vet JSON (#1870).
+func withoutDownloadProgress(raw []byte) []byte {
+	var kept []byte
+	for line := range bytes.Lines(raw) {
+		if !bytes.HasPrefix(line, []byte("go: downloading ")) {
+			kept = append(kept, line...)
+		}
+	}
+	return kept
 }
 
 func excerpt(s string) string {
@@ -314,4 +326,11 @@ type vetFixture struct {
 	// wantAggregate, when set, is the exact aggregate the fixture must produce:
 	// findings with no source line to carry a want comment.
 	wantAggregate func(context string) []string
+}
+
+func TestWithoutDownloadProgressKeepsOnlyVetOutput(t *testing.T) {
+	raw := []byte("go: downloading golang.org/x/term v0.48.0\n{\"a\":1}\ngo: downloading k8s.io/client-go v0.37.3\n{\"b\":2}\n")
+	if got, want := string(withoutDownloadProgress(raw)), "{\"a\":1}\n{\"b\":2}\n"; got != want {
+		t.Fatalf("withoutDownloadProgress = %q, want %q", got, want)
+	}
 }
