@@ -2,7 +2,7 @@
 # Offline bootstrap boundary tests. No downloads or installed service changes.
 set -eu
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-python3 - "$script_dir/upgrade-nightly.sh" <<'PY'
+python3 - "$script_dir/upgrade-nightly.sh" "$script_dir/testdata/upgrade-nightly/workflow-signed" <<'PY'
 import hashlib
 import base64
 import io
@@ -398,9 +398,11 @@ class BootstrapBoundaries(unittest.TestCase):
     # CI installs pinned Cosign in this job (supply-chain-checks); skip only on hosts without it.
     @unittest.skipUnless(shutil.which('cosign'), 'cosign is not on PATH; only the recording stand-in ran')
     def test_workflow_path_with_real_cosign(self):
-        if self.committed()['event']['signed_by'] != 'github-actions-stable':
-            self.skipTest('committed trust is recovery-signed; no real workflow signature exists')
+        # The last workflow-signed snapshot, frozen: the committed trust is
+        # recovery-signed between a re-authorization and the next stable release.
         manifest = self.stable_fixture()
+        for path in pathlib.Path(sys.argv[2]).iterdir():
+            shutil.copy(path, self.root / path.name)
         self.cosign = pathlib.Path(shutil.which('cosign'))
         self.run_verify('authorize', self.root, manifest, self.state, self.cosign)
         self.edit('metadata.json', lambda value: value.update(sequence=value['sequence'] + 1))

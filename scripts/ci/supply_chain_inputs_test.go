@@ -418,9 +418,10 @@ func supplyChainFilesOf(r supplyChainRepo, p string) []string {
 var supplyChainConsumedData = map[string]string{
 	".github/workflows": ".github/workflows/ci.yml",
 	"api/testdata/freeze/delete-deprecated-endpoint-fails": "api/testdata/freeze/delete-deprecated-endpoint-fails/base.yaml",
-	"chart/hikyo":                         "chart/hikyo/templates/networkpolicy.yaml",
-	"chart/hikyo/crds":                    "chart/hikyo/crds/hikyo.dev_hikyosecrets.yaml",
-	"install/gitops":                      "install/gitops/argo-cd.yaml",
+	"chart/hikyo":      "chart/hikyo/templates/networkpolicy.yaml",
+	"chart/hikyo/crds": "chart/hikyo/crds/hikyo.dev_hikyosecrets.yaml",
+	"install/gitops":   "install/gitops/argo-cd.yaml",
+	"install/testdata/upgrade-nightly/workflow-signed": "install/testdata/upgrade-nightly/workflow-signed/metadata.json",
 	"release/trust":                       "release/trust/root.json",
 	"scripts/ci/managed-config-upgrade":   "scripts/ci/managed-config-upgrade/requirements.txt",
 	"scripts/ops/audit-collector":         "scripts/ops/audit-collector/rehearsal.Dockerfile",

@@ -32,6 +32,7 @@ go.mod
 go.sum
 install/gitops/
 install/install.sh.in
+install/testdata/upgrade-nightly/
 install/upgrade-nightly.sh
 install/upgrade-nightly_test.sh
 package.json
