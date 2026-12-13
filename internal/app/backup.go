@@ -997,10 +997,13 @@ func printDrillReport(w io.Writer, format string, r service.DrillReport) error {
 }
 
 func rtoVerdict(r service.DrillReport) string {
-	if r.Elapsed <= r.RTOTarget {
-		return "met"
+	switch {
+	case r.Elapsed > r.RTOTarget:
+		return "EXCEEDED"
+	case !r.RTOMet():
+		return "not met: a step failed"
 	}
-	return "EXCEEDED"
+	return "met"
 }
 
 func writeDrillJSON(w io.Writer, r service.DrillReport) error {
@@ -1013,7 +1016,7 @@ func writeDrillJSON(w io.Writer, r service.DrillReport) error {
 		"binary_version":    r.BinaryVersion,
 		"elapsed_ms":        r.Elapsed.Milliseconds(),
 		"rto_target_ms":     r.RTOTarget.Milliseconds(),
-		"rto_met":           r.OK(),
+		"rto_met":           r.RTOMet(),
 		"values_readable":   r.ValuesReadable,
 		"principal":         r.Principal,
 		"credential":        r.Minted,

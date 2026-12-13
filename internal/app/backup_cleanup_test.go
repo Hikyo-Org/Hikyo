@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -131,5 +132,17 @@ func TestDrillJSONReportGoesToStdout(t *testing.T) {
 	}
 	if drillReportOut("", &stdout, &stderr) != io.Writer(&stderr) {
 		t.Fatal("the human summary must stay on stderr")
+	}
+}
+
+// The human summary and the JSON report share one RTO verdict.
+func TestDrillHumanSummaryAgreesWithRTOMet(t *testing.T) {
+	var out bytes.Buffer
+	report := service.DrillReport{Elapsed: time.Second, RTOTarget: time.Minute, FailedStep: "hierarchy"}
+	if err := printDrillReport(&out, "", report); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "not met: a step failed") || strings.Contains(out.String(), ", met)") {
+		t.Fatalf("summary %q contradicts rto_met=false", out.String())
 	}
 }

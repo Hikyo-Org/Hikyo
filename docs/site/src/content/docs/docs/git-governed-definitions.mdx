@@ -47,8 +47,14 @@ and a short ref.
 To start from an existing `.env`, scaffold a first bundle as described
 in [value workflows](/docs/values-workflows/#import-an-existing-env).
 
-In a `git` project, a database that is ahead of the file means a definition
-write reached it by some path other than `apply`; treat that as a defect to
-alert on, not something to reconcile.
+`apply` raises the database revision but does not rewrite the file's
+`base_revision`, so the first `check` after a successful `apply` reports the
+database as ahead (`db_ahead`, exit `1`) even though the definitions match.
+That is expected: run `export` again, commit the refreshed bundle, and `check`
+exits `0`.
+
+In a `git` project, a database that is still ahead of a freshly exported file
+means a definition write reached it by some path other than `apply`; treat that
+as a defect to alert on, not something to reconcile.
 
 For the command surface see the [CLI reference](/docs/cli-reference/#definitions).

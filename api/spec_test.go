@@ -517,3 +517,16 @@ func TestEnumViolationReportsTheAllowedValues(t *testing.T) {
 		t.Fatalf("member %q allowed %v, want kind [postgres]", verr.Member, verr.Allowed)
 	}
 }
+
+func TestEnumViolationInsideAllOfReportsTheAllowedValues(t *testing.T) {
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, api.PathPrefix+"/instance/invitations",
+		strings.NewReader(`{"username":"alice","template":"bogus"}`))
+	req.Header.Set("Content-Type", "application/json")
+	var verr *api.ValidationError
+	if _, err := validateRequest(req); !errors.As(err, &verr) {
+		t.Fatal("unknown role template accepted")
+	}
+	if verr.Member != "template" || !slices.Contains(verr.Allowed, "viewer") || !slices.Contains(verr.Allowed, "operator") {
+		t.Fatalf("member %q allowed %v, want template with the RoleTemplate members", verr.Member, verr.Allowed)
+	}
+}

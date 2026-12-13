@@ -29,6 +29,15 @@ func (c *Client) withAuthHint(ctx context.Context, path string, status int, err 
 	return &hinted
 }
 
+// instanceFlag pins a pasted recovery command to the instance of the refused
+// request, so HIKYO_INSTANCE or a context cannot redirect it elsewhere.
+func (c *Client) instanceFlag() string {
+	if c.Entry.Name == "" {
+		return ""
+	}
+	return " --instance " + shellWord(c.Entry.Name)
+}
+
 func (c *Client) authHint(ctx context.Context, path string, status int) string {
 	developer := crypto.ParseArtifact(c.Bearer, crypto.ArtifactDeveloperCredential) == nil
 	machine := c.machine || crypto.ParseArtifact(c.Bearer, crypto.ArtifactWorkload) == nil ||
@@ -37,9 +46,9 @@ func (c *Client) authHint(ctx context.Context, path string, status int) string {
 	audit := status == http.StatusNotFound && (strings.Contains(path, "/audit") || strings.Contains(path, "offboarding"))
 	switch {
 	case status == http.StatusUnauthorized && developer:
-		return "this developer credential was rejected; run `hikyo dev session revoke --id <id>`, then `hikyo dev session`"
+		return "this developer credential was rejected; run `hikyo dev session revoke --id <id>" + c.instanceFlag() + "`, then `hikyo dev session" + c.instanceFlag() + "`"
 	case status == http.StatusUnauthorized && machine:
-		return "the machine credential was rejected (invalid, expired or revoked; the server does not say which); mint a new one with `hikyo sa credential mint`"
+		return "the machine credential was rejected (invalid, expired or revoked; the server does not say which); mint a new one with `hikyo sa credential mint --sa <id>" + c.instanceFlag() + "`"
 	case audit && machine:
 		return "not found can also mean the credential lacks audit read on this scope"
 	case !human:
@@ -55,7 +64,7 @@ func (c *Client) authHint(ctx context.Context, path string, status int) string {
 		}
 		return ""
 	}
-	if hint := stepUpHint(who); hint != "" {
+	if hint := c.stepUpHint(who); hint != "" {
 		return hint
 	}
 	if audit {
@@ -75,13 +84,14 @@ func (c *Client) probeWhoAmI(ctx context.Context) (apigen.WhoAmI, error) {
 	return who, err
 }
 
-func stepUpHint(who apigen.WhoAmI) string {
+func (c *Client) stepUpHint(who apigen.WhoAmI) string {
 	if who.InstanceAuthorityWithheld == nil || *who.InstanceAuthorityWithheld != "instance-step-up" {
 		return ""
 	}
-	hint := "this session cannot use instance authority until you run `hikyo account factor step-up`"
+	// `account factor step-up` proves only a TOTP code; a passkey account
+	// proves it by signing in again, which the browser login carries.
 	if who.InstanceStepUpPasskey != nil && *who.InstanceStepUpPasskey {
-		hint += " (use a passkey)"
+		return "this session cannot use instance authority until you sign in again with a passkey: `hikyo login " + c.Entry.Origin + "`"
 	}
-	return hint
+	return "this session cannot use instance authority until you run `hikyo account factor step-up" + c.instanceFlag() + "`"
 }

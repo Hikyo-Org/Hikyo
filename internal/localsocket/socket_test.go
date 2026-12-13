@@ -348,7 +348,7 @@ func TestBindingAndDialingRefuseAPathBeyondTheSunPathLimit(t *testing.T) {
 		_, lerr := Listen(path)
 		_, derr := DialContext(context.Background(), path)
 		for _, err := range []error{lerr, derr} {
-			if err == nil || !strings.Contains(err.Error(), "platform limit is") || !strings.Contains(err.Error(), "/tmp/hikyo-<name>.sock") {
+			if err == nil || !strings.Contains(err.Error(), "platform limit is") || !strings.Contains(err.Error(), "0700") {
 				t.Fatalf("%s path of %d bytes: %v", name, len(path), err)
 			}
 		}

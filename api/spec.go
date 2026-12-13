@@ -626,15 +626,43 @@ func allowedValues(err error) []string {
 	if errors.As(err, &reqErr) && reqErr.Parameter != nil {
 		return nil
 	}
-	var schemaErr *openapi3.SchemaError
-	if !errors.As(err, &schemaErr) || schemaErr.SchemaField != "enum" || schemaErr.Schema == nil {
+	var found []*openapi3.SchemaError
+	collectEnumFailures(err, &found)
+	// A single enum failure is unambiguous; several (a oneOf of enums) would
+	// name one branch's members as though they were the only ones allowed.
+	if len(found) != 1 {
 		return nil
 	}
+	schemaErr := found[0]
 	allowed := make([]string, 0, len(schemaErr.Schema.Enum))
 	for _, v := range schemaErr.Schema.Enum {
 		allowed = append(allowed, fmt.Sprint(v))
 	}
 	return allowed
+}
+
+// collectEnumFailures walks the error tree, because a $ref wrapped in allOf
+// surfaces as an outer allOf SchemaError that holds the enum failure below it.
+func collectEnumFailures(err error, found *[]*openapi3.SchemaError) {
+	if err == nil {
+		return
+	}
+	var multi openapi3.MultiError
+	if errors.As(err, &multi) {
+		for _, inner := range multi {
+			collectEnumFailures(inner, found)
+		}
+		return
+	}
+	var schemaErr *openapi3.SchemaError
+	if !errors.As(err, &schemaErr) {
+		return
+	}
+	if schemaErr.SchemaField == "enum" && schemaErr.Schema != nil {
+		*found = append(*found, schemaErr)
+		return
+	}
+	collectEnumFailures(errors.Unwrap(schemaErr), found)
 }
 
 func offendingMember(err error) string {

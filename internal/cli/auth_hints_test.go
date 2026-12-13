@@ -39,8 +39,8 @@ func TestAuthHints(t *testing.T) {
 		want        string // "" means no hint
 		probes      int
 	}{
-		{"step-up on 403", human, false, 403, "/api/v1/instance/audit", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld}, 0, "hikyo account factor step-up", 1},
-		{"step-up on 404 with passkey", human, false, 404, "/api/v1/orgs/o", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld, InstanceStepUpPasskey: &passkey}, 0, "use a passkey", 1},
+		{"step-up on 403", human, false, 403, "/api/v1/instance/audit", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld}, 0, "hikyo account factor step-up --instance test`", 1},
+		{"step-up on 404 with passkey", human, false, 404, "/api/v1/orgs/o", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld, InstanceStepUpPasskey: &passkey}, 0, "sign in again with a passkey: `hikyo login {origin}`", 1},
 		{"403 without withheld authority", human, false, 403, "/api/v1/orgs/o", &apigen.WhoAmI{}, 0, "", 1},
 		{"failing probe keeps the error bare", human, false, 403, "/api/v1/orgs/o", nil, 500, "", 1},
 		{"audit 404", human, false, 404, "/api/v1/orgs/o/audit", &apigen.WhoAmI{}, 0, "audit-read", 1},
@@ -48,9 +48,9 @@ func TestAuthHints(t *testing.T) {
 		{"human 401 with ended session", human, false, 401, "/api/v1/orgs", nil, 401, "hikyo login " + "{origin}", 1},
 		{"uniform 401 on a live session", human, false, 401, "/api/v1/orgs", &apigen.WhoAmI{}, 0, "", 1},
 		{"human 401 with failing probe", human, false, 401, "/api/v1/orgs", nil, 500, "", 1},
-		{"machine 401", "machine", true, 401, "/api/v1/orgs", nil, 0, "hikyo sa credential mint", 0},
+		{"machine 401", "machine", true, 401, "/api/v1/orgs", nil, 0, "hikyo sa credential mint --sa <id> --instance test`", 0},
 		{"machine 403 is never probed", "machine", true, 403, "/api/v1/orgs", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld}, 0, "", 0},
-		{"developer 401", artifact(crypto.ArtifactDeveloperCredential), false, 401, "/api/v1/orgs", nil, 0, "`hikyo dev session revoke --id <id>`, then `hikyo dev session`", 0},
+		{"developer 401", artifact(crypto.ArtifactDeveloperCredential), false, 401, "/api/v1/orgs", nil, 0, "`hikyo dev session revoke --id <id> --instance test`, then `hikyo dev session --instance test`", 0},
 		{"developer 403 is never probed", artifact(crypto.ArtifactDeveloperCredential), false, 403, "/api/v1/orgs", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld}, 0, "", 0},
 		{"500 gets nothing", human, false, 500, "/api/v1/orgs", nil, 0, "", 0},
 	} {

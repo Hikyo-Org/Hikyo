@@ -501,6 +501,11 @@ func (d DrillReport) OK() bool {
 	return d.FailedStep == "" && d.ValuesReadable && d.Minted && d.Elapsed <= d.RTOTarget
 }
 
+// RTOMet is the drill's recovery verdict: the restore finished inside the
+// budget AND every step passed, since a restore that cannot serve values has
+// not recovered. The elapsed clock alone is Elapsed against RTOTarget.
+func (d DrillReport) RTOMet() bool { return d.OK() }
+
 // ErrNoSecretToProve reports that the restored instance holds no `secret`
 // value at all, so the drill cannot prove protected values are readable.
 // It is loud: a drill that "passed" only because there was nothing to open
@@ -568,7 +573,7 @@ func (s *Backup) RecordDrill(ctx context.Context, rep DrillReport) error {
 				"binary_version":       rep.BinaryVersion,
 				"elapsed_ms":           rep.Elapsed.Milliseconds(),
 				"rto_target_ms":        rep.RTOTarget.Milliseconds(),
-				"rto_met":              rep.Elapsed <= rep.RTOTarget,
+				"rto_met":              rep.RTOMet(),
 				"values_readable":      rep.ValuesReadable,
 				"reconciled_principal": rep.Principal,
 				"credential_minted":    rep.Minted,

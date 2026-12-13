@@ -174,13 +174,17 @@ func (f Flags) Targeting() string {
 		if p.value == "" {
 			continue
 		}
-		v := p.value
-		if strings.Trim(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.:/@=") != "" {
-			v = shellQuote(v)
-		}
-		b.WriteString(" --" + p.name + " " + v)
+		b.WriteString(" --" + p.name + " " + shellWord(p.value))
 	}
 	return b.String()
+}
+
+// shellWord quotes a value for a pasted command only when it needs it.
+func shellWord(v string) string {
+	if strings.Trim(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.:/@=") != "" {
+		return shellQuote(v)
+	}
+	return v
 }
 
 // Resolve runs the per-dimension chain: flags, then environment, then the

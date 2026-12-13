@@ -412,7 +412,7 @@ func TestFetchFailureMessagesNameTheRemedy(t *testing.T) {
 		ca     []byte
 		want   string
 	}{
-		{"401", unauthorized, caPEM(t, unauthorized), "hikyo sa credential mint"},
+		{"401", unauthorized, caPEM(t, unauthorized), "the server rejected the credential"},
 		{"wrong CA", unauthorized, unrelatedCA, "spec.caBundle"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

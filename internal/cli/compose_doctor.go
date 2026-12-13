@@ -16,7 +16,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
@@ -466,27 +465,11 @@ func runCapture(ctx context.Context, ios IO, bin, dir string, args ...string) (s
 	var errOut bytes.Buffer
 	cmd.Stderr = &errOut
 	if err := cmd.Run(); err != nil {
-		// First line only, capped: compose's parser errors can quote a line of
-		// an env file, and this text reaches the findings output.
-		if msg := firstLineCapped(errOut.String(), 200); msg != "" {
-			return "", fmt.Errorf("%w: %s", err, msg)
-		}
+		// Compose's parser errors can quote an env-file value, so stderr never
+		// reaches the findings.
 		return "", err
 	}
 	return out.String(), nil
-}
-
-// firstLineCapped keeps the first line of s, cut to at most limit bytes without
-// splitting a UTF-8 character.
-func firstLineCapped(s string, limit int) string {
-	msg, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
-	if len(msg) <= limit {
-		return msg
-	}
-	for limit > 0 && !utf8.RuneStart(msg[limit]) {
-		limit--
-	}
-	return msg[:limit]
 }
 
 func hasErrorFinding(findings []compose.Finding) bool {

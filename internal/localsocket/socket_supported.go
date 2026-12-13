@@ -42,7 +42,7 @@ func ValidatePathOnWorldWritableVolume(path, volume string) error {
 // directories that never become sockets, and those may be any length.
 func checkLength(path string) error {
 	if limit := len(unix.RawSockaddrUnix{}.Path); len(path) >= limit {
-		return fmt.Errorf("local CLI socket path is %d bytes but the platform limit is %d (including the terminator); choose a shorter path such as /tmp/hikyo-<name>.sock", len(path), limit)
+		return fmt.Errorf("local CLI socket path is %d bytes but the platform limit is %d (including the terminator); choose a shorter path inside an existing directory you own with mode 0700, such as ~/.hikyo/<name>.sock", len(path), limit)
 	}
 	return nil
 }

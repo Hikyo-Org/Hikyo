@@ -107,6 +107,11 @@ type Client struct {
 // ML-DSA-65 chain (DEC-23). False means classical authentication.
 func (c *Client) PostQuantum() bool { return c.pq }
 
+// ErrUnauthorized is the 401 answer to a fetch. The client cannot tell a
+// bootstrap credential from a federated one, so the caller adds the remedy
+// that fits its credential mode.
+var ErrUnauthorized = errors.New("operator client: fetch failed with status 401: the server rejected the credential")
+
 // Option adjusts how NewClient builds the transport.
 type Option func(*clientOptions)
 
@@ -454,7 +459,7 @@ func (c *Client) Fetch(ctx context.Context, r FetchRequest) (*DeliveryResponse, 
 	case resp.StatusCode == http.StatusUnauthorized:
 		// The reason stays FetchFailed (the condition vocabulary is closed and
 		// versioned); the message carries the remedy.
-		return nil, OutcomeFetchFailed, errors.New("operator client: fetch failed with status 401: the server rejected the credential; mint a new one with `hikyo sa credential mint` and update the bootstrap Secret")
+		return nil, OutcomeFetchFailed, ErrUnauthorized
 	case resp.StatusCode == http.StatusTooManyRequests,
 		resp.StatusCode >= 500:
 		return nil, OutcomeFetchFailed, fmt.Errorf("operator client: fetch failed with status %d", resp.StatusCode)
