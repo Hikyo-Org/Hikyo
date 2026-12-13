@@ -3,6 +3,7 @@
 package localsocket
 
 import (
+	"context"
 	"io"
 	"net"
 	"os"
@@ -338,22 +339,28 @@ func TestSocketRefusesWeakParentExistingPathAndWrongPeer(t *testing.T) {
 	}
 }
 
-func TestValidatePathRefusesAPathBeyondTheSunPathLimit(t *testing.T) {
+func TestBindingAndDialingRefuseAPathBeyondTheSunPathLimit(t *testing.T) {
 	limit := len(unix.RawSockaddrUnix{}.Path)
-	long := "/" + strings.Repeat("a", limit)
-	err := ValidatePath(long)
-	if err == nil || !strings.Contains(err.Error(), "platform limit is") || !strings.Contains(err.Error(), "/tmp/hikyo-<name>.sock") {
-		t.Fatalf("path of %d bytes: %v", len(long), err)
-	}
-	// Exactly the limit is refused too: no room for the terminating NUL.
-	exact := "/" + strings.Repeat("a", limit-1)
-	if err := ValidatePath(exact); err == nil || !strings.Contains(err.Error(), "platform limit is") {
-		t.Fatalf("path of %d bytes: %v", len(exact), err)
+	for name, path := range map[string]string{
+		"over":  "/" + strings.Repeat("a", limit),
+		"exact": "/" + strings.Repeat("a", limit-1), // no room for the NUL
+	} {
+		_, lerr := Listen(path)
+		_, derr := DialContext(context.Background(), path)
+		for _, err := range []error{lerr, derr} {
+			if err == nil || !strings.Contains(err.Error(), "platform limit is") || !strings.Contains(err.Error(), "/tmp/hikyo-<name>.sock") {
+				t.Fatalf("%s path of %d bytes: %v", name, len(path), err)
+			}
+		}
 	}
 	// One byte under the limit passes the length check; it then fails on the
 	// missing parent, which proves the length gate is not what refused it.
 	short := "/" + strings.Repeat("a", limit-2)
-	if err := ValidatePath(short); err == nil || strings.Contains(err.Error(), "platform limit") {
+	if _, err := Listen(short); err == nil || strings.Contains(err.Error(), "platform limit") {
 		t.Fatalf("path of %d bytes: %v", len(short), err)
+	}
+	// ValidatePath alone never binds, so it does not apply the length limit.
+	if err := ValidatePath("/" + strings.Repeat("a", limit)); err != nil && strings.Contains(err.Error(), "platform limit") {
+		t.Fatalf("ValidatePath applied the bind limit: %v", err)
 	}
 }
