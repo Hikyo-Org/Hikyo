@@ -32,14 +32,16 @@ hikyo definitions export --context <ctx> --output-file definitions-bundle.json  
 hikyo definitions check --context <ctx> --file definitions-bundle.json           # in CI
 hikyo definitions plan --context <ctx> --file definitions-bundle.json
 hikyo definitions apply --context <ctx> --plan <plan-id> --file definitions-bundle.json \
-  --commit "$GIT_COMMIT" --ref "$GIT_REF"
+  --commit "$(git rev-parse --short=12 HEAD)" --ref "$GIT_REF"
 ```
 
 `check` exits `0` when the file equals the database, `1` when they differ and `2`
 on error, so a pipeline can gate on it. `plan` refuses a bundle whose base
 revision is not current: re-export and rebase. `--commit`, `--ref` and `--actor`
 are labels shown in the revision history and audit trail; they never influence a
-decision. To start from an existing `.env`, scaffold a first bundle as described
+decision. Use a short commit SHA: a full 40-character SHA is currently refused as
+looking like a credential ([#1778](https://github.com/Hikyo-Org/Hikyo/issues/1778)).
+To start from an existing `.env`, scaffold a first bundle as described
 in [value workflows](/docs/values-workflows/#import-an-existing-env).
 
 In a `git` project, a database that is ahead of the file means a definition

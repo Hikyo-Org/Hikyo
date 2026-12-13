@@ -240,7 +240,7 @@ There is no single export of a whole project. Collect the pieces you need:
   `--reveal` secrets are omitted.
 - Definitions: `hikyo definitions export --context <ctx> --output-file bundle.json` writes the key
   declarations and no values.
-- History and audit: `hikyo audit export` and the encrypted
+- History and audit: `hikyo audit export --org <org-id> --project <project-id> > audit.jsonl` and the encrypted
   [backup](/docs/backup-and-restore/), which restores into another Hikyo
   instance.
 
