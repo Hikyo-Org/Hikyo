@@ -1,0 +1,55 @@
+---
+id: US-DEV-02
+title: "Change a value and have it take effect"
+persona: "app developer"
+priority: P0
+status: draft
+surfaces: [web, cli, api]
+criteria:
+  - id: AC1
+    text: "Draft vs published state is impossible to miss in matrix, CLI output and MCP output, and is never color-only."
+    check: todo
+  - id: AC2
+    text: "In a non-protected environment, publishing one change takes at most one extra action after save in the UI; in the CLI, `values set` prints the version id and the exact publish command."
+    check: todo
+  - id: AC3
+    text: "A consumer fetching before publish gets the old published value; `values pending` lists the unpublished drafts."
+    check: todo
+  - id: AC4
+    text: "Every write command states whether its change is staged or live: `values set` and history restore stage; `values copy`, `values import`, `values declare` and environment clone write live."
+    check: todo
+  - id: AC5
+    text: "Publishing an environment with a required key missing is refused and names the key."
+    check: todo
+  - id: AC6
+    text: "A value failing its validation rule is refused at save with the rule shown."
+    check: known-gap
+    issue: 1799
+---
+As a developer, I want to edit a value and have my app see it the next time it starts so that config changes are as quick as in Doppler.
+
+## Assumptions users bring
+
+- Saving is publishing; there is no separate draft state; only protected environments might need approval.
+
+## Journey
+
+1. Edit a cell in the matrix and save.
+2. See the cell marked as draft, with a visible publish call-to-action.
+3. Publish the single change from the cell or the publish sheet.
+4. Restart the app via `hikyo run` and see the new value.
+5. CLI path: `hikyo values set KEY --stdin`, `hikyo values pending`, `hikyo values publish --versions <id>`.
+6. Try publishing a production change and get a ceremony.
+
+## Clash notes
+
+- Almost every peer saves straight to live. **Decision: (a)** keep drafts and make the state and next step obvious; PRODUCT.md makes understanding drafts a success criterion. A "save and publish" shortcut for unprotected environments would be (b); no owner rejection was found, but nothing asks for it either, so it is an owner decision, not a story assertion.
+
+## Hands-on result (2026-12-12)
+
+- AC1: CONFUSING
+- AC2: CONFUSING
+- AC3: WORKS
+- AC4: CONFUSING
+- AC5: WORKS
+- AC6: BROKEN (gap: #1799)

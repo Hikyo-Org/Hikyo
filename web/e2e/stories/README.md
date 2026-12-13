@@ -120,6 +120,12 @@ the issue names:
 
 Anything that breaks in setup would otherwise count as the expected failure.
 
+## Catalogue
+
+The catalogue lists 49 stories. Most are `draft`: the journey, the criteria and the result of
+a hands-on pass (2026-12-12) are written down, with `known-gap` criteria pointing at the open
+issue for each broken or missing behaviour. `draft` stories do not run. Promote one by adding its spec.
+
 ## Adding a story
 
 1. Pick the next free `US-<AREA>-NN` in the catalogue and write the `.md`.

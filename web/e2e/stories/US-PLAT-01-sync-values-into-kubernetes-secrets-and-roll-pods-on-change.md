@@ -1,0 +1,55 @@
+---
+id: US-PLAT-01
+title: "Sync values into Kubernetes Secrets and roll pods on change"
+persona: "platform engineer"
+priority: P1
+status: draft
+surfaces: [operator]
+criteria:
+  - id: AC1
+    text: "A published change appears in the Secret within the documented interval."
+    check: todo
+  - id: AC2
+    text: "Rollout triggers restart the target workload without Reloader."
+    check: todo
+  - id: AC3
+    text: "Failures (auth, trust, missing reveal grant) appear as `HikyoSecret` conditions with a reason."
+    check: todo
+  - id: AC4
+    text: "An unpublished draft never reaches the Secret."
+    check: todo
+  - id: AC5
+    text: "Docs state the ESO status and map ExternalSecret fields to HikyoSecret."
+    check: todo
+  - id: AC6
+    text: "An operator-only install (Hikyo running elsewhere) needs no dummy server values."
+    check: todo
+---
+As a platform engineer, I want published values to land in a Kubernetes Secret and my Deployment to roll when they change so that apps get new config without manual restarts.
+
+## Assumptions users bring
+
+- I can use ESO with a Hikyo provider; `refreshInterval`; pods do not restart unless I add Reloader.
+
+## Journey
+
+1. Install the operator with the chart.
+2. Create a `HikyoInstance` pointing at the server, with workload identity.
+3. Create a `HikyoSecret` selecting project/environment and target Secret name.
+4. Publish a change in Hikyo.
+5. See the Secret update and the Deployment roll via rollout trigger.
+6. Check `HikyoSecret` conditions on failure.
+7. Try ESO: no surface found for an ESO provider.
+
+## Clash notes
+
+- Kubernetes users expect an ESO provider instead of another operator; Hikyo ships its own operator only.
+
+## Hands-on result (2026-12-12)
+
+- AC1: WORKS
+- AC2: WORKS
+- AC3: WORKS for missing reveal ...
+- AC4: WORKS
+- AC5: CONFUSING
+- AC6: not exercised in the hunt

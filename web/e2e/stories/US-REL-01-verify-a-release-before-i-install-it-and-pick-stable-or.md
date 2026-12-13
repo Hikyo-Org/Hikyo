@@ -1,0 +1,45 @@
+---
+id: US-REL-01
+title: "Verify a release before I install it, and pick stable or nightly"
+persona: "contributor / release consumer"
+priority: P1
+status: draft
+surfaces: [install, cli]
+criteria:
+  - id: AC1
+    text: "Docs give exact verification commands and the expected signer identity."
+    check: todo
+  - id: AC2
+    text: "A tampered artifact fails verification with a clear message; `install.sh` aborts."
+    check: todo
+  - id: AC3
+    text: "Release notes group changes by type."
+    check: todo
+  - id: AC4
+    text: "Nightly and stable are distinguishable in version strings and `/api/v1/meta`."
+    check: todo
+  - id: AC5
+    text: "Homebrew install of the latest stable works on release day."
+    check: todo
+---
+As a cautious adopter, I want to verify signatures, SBOMs and provenance of a release offline, and choose stable or nightly knowingly, so that I trust what I run.
+
+## Assumptions users bring
+
+- `cosign verify` with a published identity; checksums file; nightly is clearly unstable.
+
+## Journey
+
+1. Download a release archive plus signature and SBOM.
+2. Verify with documented commands (cosign or bundled verifier) offline.
+3. Read release notes grouped features/fixes.
+4. Install via `install.sh`, which verifies the chain.
+5. Choose `hikyo update channel stable` or `nightly`.
+
+## Hands-on result (2026-12-12)
+
+- AC1: CONFUSING
+- AC2: Cosign WORKS; `install.sh` abort NOT-TESTED
+- AC3: WORKS
+- AC4: WORKS; ordering CONFUSING
+- AC5: NOT-TESTED (install); cask correct for 1.1.0

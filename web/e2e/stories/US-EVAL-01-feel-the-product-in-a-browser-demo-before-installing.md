@@ -1,0 +1,63 @@
+---
+id: US-EVAL-01
+title: "Feel the product in a browser demo before installing"
+persona: "evaluator"
+priority: P2
+status: draft
+surfaces: [web]
+criteria:
+  - id: AC1
+    text: "The demo loads without an account or server and works on desktop and on a 390 px phone viewport."
+    check: todo
+  - id: AC2
+    text: "As demo admin I can declare a key and set a value."
+    check: todo
+  - id: AC3
+    text: "Switching to a read-only role hides edit and publish actions rather than showing them and failing."
+    check: todo
+  - id: AC4
+    text: "A clear banner says the data is sample data and that nothing is sent unless the visitor opts in to session recording."
+    check: todo
+  - id: AC5
+    text: "The \"install\" call-to-action links to a released-binary path, not a source build."
+    check: known-gap
+    issue: 1808
+  - id: AC6
+    text: "A newly declared key can be published."
+    check: known-gap
+    issue: 1808
+  - id: AC7
+    text: "Key names are identifiable at a 390 px viewport."
+    check: known-gap
+    issue: 1802
+  - id: AC8
+    text: "Reveal explains the real reauthentication step."
+    check: known-gap
+    issue: 1808
+---
+As an evaluator comparing Hikyo with Infisical and Doppler, I want to click through a realistic demo with role switching in my browser so that I can judge the matrix, publishing and reveal model before I spend time installing anything.
+
+## Assumptions users bring
+
+- Doppler/Infisical let you sign up and click around in minutes; a demo shows the real UI, not screenshots.
+
+## Journey
+
+1. Open the landing page and click the demo link (web `/demo/` static build).
+2. See a sample project matrix with several environments and set/absent cells.
+3. Switch role (admin, developer, read-only) and see actions appear or disappear.
+4. Stage a draft, open the publish sheet, publish.
+5. Try to reveal a secret and see the reauthentication step explained.
+6. Open the demo on a phone.
+7. Follow a "try it for real" link to the install path.
+
+## Hands-on result (2026-12-12)
+
+- AC1: CONFUSING
+- AC2: WORKS (declare); BROKEN on hikyo.app when publishing that key
+- AC3: WORKS
+- AC4: CONFUSING
+- AC5: MISSING (gap: #1808)
+- AC6: found broken or missing in the hunt (extra check) (gap: #1808)
+- AC7: found broken or missing in the hunt (extra check) (gap: #1802)
+- AC8: found broken or missing in the hunt (extra check) (gap: #1808)
