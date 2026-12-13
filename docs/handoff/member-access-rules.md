@@ -400,9 +400,10 @@ Branch `feat/1447-env-name-binding`. The decisions are recorded in the ADR's
   - The upgrade's per-project split (00104) does not check the 1,000-rule
     `MaxRulesPerOrg` cap, so an org can exceed it after the upgrade; new
     creates are refused until rules are removed.
-  - A rule-authorized check binds names within the chain's project
-    (`RulesWithin`), so it reads that project's environments: one extra
-    environment read per check, however many orgs the caller's rules span
+  - A rule-authorized check, the rule listing, its manage filter and the
+    delegation check bind names within the asked project (`RulesWithin`), so
+    each reads that project's environments once, however many orgs the
+    caller's rules span. A rule create's capability bound still binds org-wide
     (`TestProjectCheckBindsRulesFromOneEnvironmentRead`).
 - **Refusal uniformity.** Checks before the caller is proved read only the
   request (one stand-in name per sent environment id); a refused caller gets

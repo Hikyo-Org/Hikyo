@@ -9,7 +9,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/authn"
-	"github.com/jackc/pgx/v5"
 )
 
 // A rule the asker holds in another organisation costs neither the rule
@@ -25,29 +24,16 @@ func TestRulesManageableReadsOnlyTheAskedProject(t *testing.T) {
 		scope := domain.Scope{Org: orgA, Project: prjA1}
 		// counted runs one authorization read sequence and returns its statements.
 		counted := func(run func(*authz.TxAuthorizer) error) int {
-			count := 0
-			token := authz.NewTxToken()
-			defer token.Invalidate()
-			var resolver *authn.Resolver
-			if db.Engine() == store.EnginePostgres {
-				txn, err := db.PG().BeginTx(t.Context(), pgx.TxOptions{AccessMode: pgx.ReadOnly})
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer func() { _ = txn.Rollback(t.Context()) }()
-				resolver = authn.NewPG(countingPGTx{tx: txn, n: &count})
-			} else {
-				txn, err := db.SQLiteRead().BeginTx(t.Context(), nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer func() { _ = txn.Rollback() }()
-				resolver = authn.NewSQLite(countingSqliteTx{tx: txn, n: &count})
-			}
-			if err := run(authz.NewTxAuthorizer(resolver, token)); err != nil {
+			var err error
+			n := countedResolver(t, t.Context(), db, func(r *authn.Resolver) {
+				token := authz.NewTxToken()
+				defer token.Invalidate()
+				err = run(authz.NewTxAuthorizer(r, token))
+			})
+			if err != nil {
 				t.Fatal(err)
 			}
-			return count
+			return n
 		}
 		caller := authz.Identity{Principal: frank, Class: domain.ClassHuman}
 		measure := func() (list, filter int) {
@@ -64,6 +50,13 @@ func TestRulesManageableReadsOnlyTheAskedProject(t *testing.T) {
 			})
 			return list, filter
 		}
+		counted(func(a *authz.TxAuthorizer) error {
+			foreign := []domain.Rule{{Org: orgB, Capability: domain.CapEdit, Where: all}}
+			if _, err := a.RulesManageable(t.Context(), caller, foreign, scope); err == nil {
+				t.Fatal("a target of another organisation was answered")
+			}
+			return nil
+		})
 		list, filter := measure()
 		for _, c := range []string{"manage-members", "read"} {
 			execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_frankb_"+c+"', '"+string(orgAdmin)+"', '"+c+"', 'org_b', NULL, NULL, "+ts+")")

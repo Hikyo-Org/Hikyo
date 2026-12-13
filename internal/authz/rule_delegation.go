@@ -58,6 +58,11 @@ func (a *TxAuthorizer) AuthorizeRuleList(ctx context.Context, caller Identity, s
 // within it, so rules of other organisations cost no environment read (#1656).
 func (a *TxAuthorizer) RulesManageable(ctx context.Context, caller Identity, targets []domain.Rule, scope domain.Scope) ([]bool, error) {
 	project := scope.Project
+	for _, target := range targets {
+		if target.Org != scope.Org {
+			return nil, fmt.Errorf("authz: invalid rule authorization target")
+		}
+	}
 	grants, err := a.callerGrants(ctx, caller)
 	if err != nil {
 		return nil, err
