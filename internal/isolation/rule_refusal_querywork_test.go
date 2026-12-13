@@ -187,9 +187,10 @@ func TestRuleCreateRefusalDoesNotProbeEnvironmentIDs(t *testing.T) {
 }
 
 // A caller holding a manage rule with key items learns nothing from query work
-// about a project or organisation it is refused in (#1611): an existing one, named by the rule or not, costs what a missing one does, and
-// a foreign organisation what a missing one does, whether or not the key ids it
-// sends exist.
+// about a project or organisation it is refused in (#1611): an existing one,
+// named by the rule or not, costs what a missing one does, and a foreign
+// organisation what a missing one does, whether or not the key ids it sends
+// exist.
 func TestRuleDelegationRefusalWorkHidesProjectExistence(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		f := seedRulesFixture(t, db)
@@ -211,28 +212,12 @@ func TestRuleDelegationRefusalWorkHidesProjectExistence(t *testing.T) {
 				rule := domain.Rule{Org: scope.Org, Capability: domain.CapEdit, Where: domain.Where{
 					Projects: []domain.ProjectID{scope.Project}, EnvMode: domain.AxisAll, KeyMode: domain.AxisOnly,
 					Keys: map[domain.ProjectID][]domain.RuleKeyItem{scope.Project: items}}}
-				count := 0
-				token := authz.NewTxToken()
-				var resolver *authn.Resolver
-				var rollback func()
-				if db.Engine() == store.EnginePostgres {
-					txn, err := db.PG().BeginTx(t.Context(), pgx.TxOptions{AccessMode: pgx.ReadOnly})
-					if err != nil {
-						t.Fatal(err)
-					}
-					rollback = func() { _ = txn.Rollback(t.Context()) }
-					resolver = authn.NewPG(countingPGTx{tx: txn, n: &count})
-				} else {
-					txn, err := db.SQLiteRead().BeginTx(t.Context(), nil)
-					if err != nil {
-						t.Fatal(err)
-					}
-					rollback = func() { _ = txn.Rollback() }
-					resolver = authn.NewSQLite(countingSqliteTx{tx: txn, n: &count})
-				}
-				_, err := authz.NewTxAuthorizer(resolver, token).AuthorizeRule(t.Context(), authz.Identity{Principal: frank, Class: domain.ClassHuman}, authz.OpRuleCreate, scope, rule)
-				token.Invalidate()
-				rollback()
+				var err error
+				count := countedResolver(t, t.Context(), db, func(r *authn.Resolver) {
+					token := authz.NewTxToken()
+					defer token.Invalidate()
+					_, err = authz.NewTxAuthorizer(r, token).AuthorizeRule(t.Context(), authz.Identity{Principal: frank, Class: domain.ClassHuman}, authz.OpRuleCreate, scope, rule)
+				})
 				if !errors.Is(err, domain.ErrNotFound) {
 					t.Fatalf("scope %+v keys %v: %v, want uniform not found", scope, keys, err)
 				}

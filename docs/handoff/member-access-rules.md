@@ -405,7 +405,8 @@ Branch `feat/1447-env-name-binding`. The decisions are recorded in the ADR's
   request (one stand-in name per sent environment id); a refused caller gets
   the same not-found whatever ids exist
   (`TestRuleCreateRefusalDoesNotProbeEnvironmentIDs`). The missing-scope decoy
-  runs the same per-project environment read a refusal does.
+  runs the same per-project environment read a refusal does, and repeats its
+  key reads (`TestRuleDelegationRefusalWorkHidesProjectExistence`).
 
 ### 00104 and pre-upgrade validity
 
