@@ -43,6 +43,15 @@ func TestChangesSyncCommit(t *testing.T) {
 		{"commented out", "a.sql", "-- SET synchronous_commit = off\n/* SET synchronous_commit = off */", false},
 		{"inside a string", "a.sql", "SELECT 'SET synchronous_commit = off'", false},
 
+		{"CR ends a line comment", "a.sql", "-- note\rSET synchronous_commit = off;", true},
+		{"DO dollar body", "a.sql", "DO $$ BEGIN SET LOCAL synchronous_commit = off; END $$;", true},
+		{"DO quoted body after language", "a.sql", "DO LANGUAGE plpgsql 'BEGIN PERFORM set_config(''synchronous_commit'', ''off'', true); END';", true},
+		{"nested DO", "a.sql", "DO $a$ BEGIN DO $b$ BEGIN SET synchronous_commit = off; END $b$; END $a$;", true},
+		{"harmless DO body", "a.sql", "DO $$ BEGIN RAISE NOTICE 'SET synchronous_commit = off'; END $$;", false},
+		{"other function's setting_name", "a.sql", "SELECT audit_note(setting_name => 'synchronous_commit')", false},
+		{"nested call's setting_name", "a.sql", "SELECT set_config('lock_timeout', f(setting_name => 'synchronous_commit'), true)", false},
+		{"setting_name after the call", "a.sql", "SELECT set_config('lock_timeout', '1', true), f(setting_name => 'synchronous_commit')", false},
+
 		{"set_config", "a.sql", "SELECT set_config('synchronous_commit', 'off', true)", true},
 		{"escape string", "a.sql", "SELECT set_config(E'synchronous_commit', 'off', true)", true},
 		{"dollar", "a.sql", "SELECT set_config($$synchronous_commit$$, 'off', true)", true},

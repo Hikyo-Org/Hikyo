@@ -153,7 +153,7 @@ func sqlTokens(sql string) []sqlToken {
 		rest := sql[i:]
 		switch {
 		case strings.HasPrefix(rest, "--"):
-			end := strings.IndexByte(rest, '\n')
+			end := strings.IndexAny(rest, "\r\n")
 			if end < 0 {
 				end = len(rest)
 			}
@@ -243,8 +243,12 @@ func sqlCommentLength(s string) int {
 	return len(s)
 }
 
-// changesSyncCommit reports whether the SQL text sets synchronous_commit.
-func changesSyncCommit(sql string) bool {
+// maxDoDepth bounds the recursion into DO bodies.
+const maxDoDepth = 4
+
+// changesSyncCommit reports whether the SQL text sets synchronous_commit; depth
+// counts the DO bodies it is inside.
+func changesSyncCommit(sql string, depth int) bool {
 	tokens := sqlTokens(sql)
 	at := func(i int) sqlToken {
 		if i < len(tokens) {
@@ -271,14 +275,30 @@ func changesSyncCommit(sql string) bool {
 			if at(j).names(syncCommitName) && (at(j+1).is("=") || at(j+1).is("to") || at(j+1).is("from") && at(j+2).is("current")) {
 				return true
 			}
-		// set_config('name', ...), schema-qualified or not
-		case at(i).names("set_config"):
-			if at(i+1).is("(") && isName(i+2) {
+		// set_config('name', ...), schema-qualified or not, or with the name as
+		// the call's own setting_name argument in any position
+		case at(i).names("set_config") && at(i+1).is("("):
+			if isName(i + 2) {
 				return true
 			}
-		// set_config(setting_name => 'name', ...), arguments in any order
-		case at(i).names("setting_name"):
-			if (at(i+1).is("=") && at(i+2).is(">") || at(i+1).is(":") && at(i+2).is("=")) && isName(i+3) {
+			for j, open := i+2, 1; j < len(tokens) && open > 0; j++ {
+				switch {
+				case at(j).is("("):
+					open++
+				case at(j).is(")"):
+					open--
+				case open == 1 && at(j).names("setting_name") &&
+					(at(j+1).is("=") && at(j+2).is(">") || at(j+1).is(":") && at(j+2).is("=")) && isName(j+3):
+					return true
+				}
+			}
+		// DO [LANGUAGE name] 'body' runs its body.
+		case at(i).is("do"):
+			j := i + 1
+			if at(j).is("language") {
+				j += 2
+			}
+			if at(j).kind == sqlString && depth < maxDoDepth && changesSyncCommit(at(j).text, depth+1) {
 				return true
 			}
 		// UPDATE pg_settings calls set_config underneath. Any condition in the
@@ -311,7 +331,7 @@ func syncCommitFinding(root, path string, body []byte) (string, bool) {
 	if filepath.Ext(path) == ".go" {
 		banned = goStringChangesSyncCommit(body)
 	} else {
-		banned = changesSyncCommit(string(body))
+		banned = changesSyncCommit(string(body), 0)
 	}
 	if !banned {
 		return "", false
@@ -336,7 +356,7 @@ func goStringChangesSyncCommit(body []byte) bool {
 		case token.EOF:
 			return false
 		case token.STRING:
-			if sql, err := strconv.Unquote(lit); err == nil && changesSyncCommit(sql) {
+			if sql, err := strconv.Unquote(lit); err == nil && changesSyncCommit(sql, 0) {
 				return true
 			}
 		}
