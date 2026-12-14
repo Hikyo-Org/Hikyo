@@ -30,18 +30,72 @@ function inventory(root: string, prefix = ''): Record<string, string> {
 it('requires reviewed sensitivity inventory for every mutation-capable source', () => {
   expect(inventory(sourceRoot)).toEqual(reviewed.sources);
 });
-// A file's note is its `notes` entry, or for pins reviewed before that map, a
-// mention by path in the `review` history. An empty entry is refused either way.
-function unnoted(sources: Record<string, string>, notes: Record<string, string>, review: string): string[] {
-  return Object.keys(sources).filter((file) => (notes[file] ?? (review.includes(file) ? review : '')).trim() === '');
+// Pins reviewed before the `notes` map, whose review is in the `review` history.
+// Frozen: never add a path; a new pin needs a `notes` entry.
+const legacyReviewed = new Set([
+  'api/access.ts',
+  'api/account.ts',
+  'api/adapters.ts',
+  'api/identities.ts',
+  'api/incidents.ts',
+  'api/matrix.ts',
+  'api/personal.ts',
+  'api/projectCapacity.ts',
+  'api/remotePairing.ts',
+  'api/remotes.ts',
+  'api/rotations.ts',
+  'api/rules.ts',
+  'api/selfConfig.ts',
+  'api/session.ts',
+  'api/settings.ts',
+  'api/stepup.ts',
+  'api/transit.ts',
+  'api/values.ts',
+  'routes/AccountSecurity.tsx',
+  'routes/Adapters.tsx',
+  'routes/CLILogin.tsx',
+  'routes/CLIReauth.tsx',
+  'routes/Ceremony.tsx',
+  'routes/CertificatesTab.tsx',
+  'routes/HistoryDrawer.tsx',
+  'routes/ImportWizard.tsx',
+  'routes/Incidents.tsx',
+  'routes/InstanceAdmin.tsx',
+  'routes/InstanceConfig.tsx',
+  'routes/InstanceMailPanel.tsx',
+  'routes/InvitationAccept.tsx',
+  'routes/MatrixRowEditor.tsx',
+  'routes/Members.tsx',
+  'routes/OAuth2ProvidersPanel.tsx',
+  'routes/OidcProvidersPanel.tsx',
+  'routes/PersonalValues.tsx',
+  'routes/Remotes.tsx',
+  'routes/RevisionDiff.tsx',
+  'routes/ScimProvisioning.tsx',
+  'routes/TransitOperations.tsx',
+  'routes/Values.tsx',
+  'routes/WorkspaceApprove.tsx',
+  'ui/auth/LocalSignupForm.tsx',
+  'ui/auth/LoginForm.tsx',
+]);
+
+function unnoted(sources: Record<string, string>, notes: Record<string, string>, review: string, legacy: Set<string>): string[] {
+  return Object.keys(sources).filter((file) =>
+    (notes[file] ?? (legacy.has(file) && review.includes(file) ? review : '')).trim() === '');
 }
 
 it('requires a review note for every pinned source', () => {
-  expect(unnoted(reviewed.sources, reviewed.notes, reviewed.review)).toEqual([]);
+  expect(unnoted(reviewed.sources, reviewed.notes, reviewed.review, legacyReviewed)).toEqual([]);
+});
+it('keeps no note or legacy entry for an unpinned source', () => {
+  const pinned = new Set(Object.keys(reviewed.sources));
+  expect([...Object.keys(reviewed.notes), ...legacyReviewed].filter((file) => !pinned.has(file))).toEqual([]);
 });
 it('refuses a pin whose review note is missing or empty', () => {
   const sources = { 'a.ts': 'h', 'b.ts': 'h', 'c.ts': 'h', 'd.ts': 'h' };
-  expect(unnoted(sources, { 'a.ts': 'Reads metadata.', 'b.ts': ' ' }, 'b.ts and c.ts were reviewed.')).toEqual(['b.ts', 'd.ts']);
+  // c.ts is a legacy pin; e.ts is new, so its mention in the history is no note.
+  expect(unnoted({ ...sources, 'e.ts': 'h' }, { 'a.ts': 'Reads metadata.', 'b.ts': ' ' },
+    'b.ts, c.ts and e.ts were reviewed.', new Set(['b.ts', 'c.ts', 'd.ts']))).toEqual(['b.ts', 'd.ts', 'e.ts']);
 });
 it('detects imported aliases and direct cache construction as requiring review', () => {
   for (const source of [
