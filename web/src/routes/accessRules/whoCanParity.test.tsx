@@ -69,3 +69,33 @@ it.each(['publish', 'reveal'] as const)('lists exactly the server groups for %s'
   await settleTask();
   expect([...view.container.querySelectorAll('li strong')].map((el) => el.textContent)).toEqual(answer.none.map(nameOf));
 });
+
+it('lists every except the CLI names for a holder several rules leave out', async () => {
+  const { raw, answer } = fixture('reveal');
+  const holder = answer.excepted.find((h) => h.excepts.length > 1);
+  if (holder === undefined) throw new Error('the fixture has no holder with two excepts');
+  // The CLI's own VIA column for the same answer: `rule <id> except env:<id>; rule <id> except folder:db`.
+  const table = readFileSync(join(import.meta.dirname, '../../../../internal/cli/testdata/who-can-reveal-table.txt'), 'utf8');
+  const via = table.split('\n').find((line) => line.includes(holder.principal_id))?.split(/ {2,}/).at(-1) ?? '';
+  const printed = via.split('; ').map((part) => part.replace(/^rule \S+ except /, ''));
+  expect(printed).toHaveLength(holder.excepts.length);
+
+  const project = 'prj_0193f0b4-1f2a-7c31-9c1e-000000000062';
+  const key = answer.key ?? '';
+  const world: World = {
+    people: [],
+    projects: [{ id: project, name: 'payments', envs: [{ id: answer.environment, name: 'prod', protected: true }], keys: [{ id: key, name: 'DB_PASSWORD', folder: 'db', secret: true }] }],
+    rules: [],
+  };
+  client.setConfig({ baseUrl: 'https://hikyo.test' });
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response(raw, { headers: { 'Content-Type': 'application/json' } })));
+  const view = await renderForm(<WhoCan org="org_0193f0b4-1f2a-7c31-9c1e-000000000061" world={world} projects={[project]} asked={{ perm: 'reveal', project, env: answer.environment, key }} />);
+  unmount = view.unmount;
+  await settleTask();
+
+  const row = [...view.container.querySelectorAll('tr')].find((tr) => tr.querySelector('th')?.textContent?.startsWith(nameOf(holder)));
+  // The panel spells the CLI's env id as its name and a folder with a slash.
+  const spelled = printed.map((item) => (item === `env:${answer.environment}` ? 'prod' : item.replace(/^folder:(.*)$/, '$1/')));
+  expect(spelled.sort()).toEqual(['db/', 'prod']);
+  for (const item of spelled) expect(row?.textContent).toContain(`has except ${item}.`);
+});

@@ -1,0 +1,8 @@
+STATE      PRINCIPAL                                            KIND     VIA
+can        usr_0193f0b4-1f2a-7c31-9c1e-000000000024             human    project grant
+can        usr_0193f0b4-1f2a-7c31-9c1e-000000000063 (WA Admin)  human    org grant
+excepted   usr_0193f0b4-1f2a-7c31-9c1e-000000000022             human    rule rul_0193f0b4-1f2a-7c31-9c1e-000000000054 except env:env_0193f0b4-1f2a-7c31-9c1e-000000000011; rule rul_0193f0b4-1f2a-7c31-9c1e-000000000059 except folder:db
+excepted   usr_0193f0b4-1f2a-7c31-9c1e-000000000025             human    rule rul_0193f0b4-1f2a-7c31-9c1e-000000000057 except folder:db
+needs_see  usr_0193f0b4-1f2a-7c31-9c1e-000000000023             human    rule rul_0193f0b4-1f2a-7c31-9c1e-000000000055
+none       mch_0193f0b4-1f2a-7c31-9c1e-000000000031 (deploy)    machine  -
+none       usr_0193f0b4-1f2a-7c31-9c1e-000000000021             human    -
