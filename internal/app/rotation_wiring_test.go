@@ -19,6 +19,7 @@ import (
 // instance reaches the datastore without the executor refusing for a missing
 // dependency (#148, S2a).
 func TestRotationWorkerIsWiredAndStartedByTheGeneration(t *testing.T) {
+	t.Parallel()
 	srv, err := Boot(t.Context(), devConfig(t), testLogger())
 	if err != nil {
 		t.Fatal(err)

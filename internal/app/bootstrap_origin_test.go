@@ -10,6 +10,7 @@ import (
 )
 
 func TestFreshBootstrapOriginAuthoritySurvivesBoot(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"explicit IP", "explicit hostname", "derived"} {
 		t.Run(kind, func(t *testing.T) {
 			listen := availableNodeAddress(t)

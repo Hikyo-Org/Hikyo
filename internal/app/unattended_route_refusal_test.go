@@ -59,6 +59,7 @@ func (i routeInstaller) AssembleReleaseRoute(_ context.Context, target selfupdat
 // restart must refuse before any gate call or write, as the host path does: a journal that
 // names R1 cannot carry R2 through Prepare, which is never undone.
 func TestUnattendedPreparingJournalRefusesAnotherRouteBeforeTheGate(t *testing.T) {
+	t.Parallel()
 	database := upgrade.Config{Engine: releaseidentity.SQLite, Path: filepath.Join(t.TempDir(), "hikyo.db")}
 	root, err := crypto.GenerateRootKey()
 	if err != nil {

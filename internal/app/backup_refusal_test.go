@@ -10,6 +10,7 @@ import (
 )
 
 func TestLegacyDrillFixtureRefusesPendingAuthenticationEvidence(t *testing.T) {
+	t.Parallel()
 	const childVariable = "HIKYO_TEST_LEGACY_REFUSAL_EVIDENCE"
 	if engine := os.Getenv(childVariable); engine != "" {
 		newUpgradeDrillFixture(t, store.Engine(engine), true, true, func(db *store.DB) {

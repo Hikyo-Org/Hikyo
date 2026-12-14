@@ -291,6 +291,7 @@ func TestAutomaticPendingRejectsMismatchedHopAndBindings(t *testing.T) {
 }
 
 func TestAutomaticPrewriteRetryMeasuresRealSQLiteAndRestoreProof(t *testing.T) {
+	t.Parallel()
 	f := newUpgradeDrillFixture(t, store.EngineSQLite, true, true)
 	result, err := DrillUpgrade(t.Context(), f.request)
 	if err != nil || !result.HierarchyReadable || result.SecretProof != "existing-secret-readable" || result.CredentialProof != "reconciled-minted-revoked" {

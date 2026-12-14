@@ -24,6 +24,7 @@ import (
 // another node (automatic failover). It also exercises three concurrent
 // runtime admission and guarded coordination against a real signed gate.
 func TestSchedulerHAThreeNodesOnePostgres(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("HIKYO_TEST_POSTGRES_DSN")
 	if dsn == "" {
 		if os.Getenv("CI") != "" {

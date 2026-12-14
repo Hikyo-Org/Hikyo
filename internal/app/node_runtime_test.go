@@ -63,6 +63,7 @@ func availableNodeAddress(t *testing.T) string {
 }
 
 func TestNodeRuntimeInstallsIndependentCapacityAndPolicy(t *testing.T) {
+	t.Parallel()
 	srv, err := Boot(t.Context(), devConfig(t), testLogger())
 	if err != nil {
 		t.Fatal(err)
@@ -126,6 +127,7 @@ func TestNodeRuntimeInstallsIndependentCapacityAndPolicy(t *testing.T) {
 }
 
 func TestNodeRuntimeReservesMovesAndSwapsListeners(t *testing.T) {
+	t.Parallel()
 	srv, err := Boot(t.Context(), devConfig(t), testLogger())
 	if err != nil {
 		t.Fatal(err)
@@ -180,6 +182,7 @@ func TestNodeRuntimeReservesMovesAndSwapsListeners(t *testing.T) {
 }
 
 func TestNodeRuntimeListenerFailureKeepsOldGraphAndReleasesReservation(t *testing.T) {
+	t.Parallel()
 	srv, err := Boot(t.Context(), devConfig(t), testLogger())
 	if err != nil {
 		t.Fatal(err)
@@ -210,6 +213,7 @@ func TestNodeRuntimeListenerFailureKeepsOldGraphAndReleasesReservation(t *testin
 }
 
 func TestNodeRuntimeTLSRotationAndPlaintextTransition(t *testing.T) {
+	t.Parallel()
 	srv, err := Boot(t.Context(), devConfig(t), testLogger())
 	if err != nil {
 		t.Fatal(err)
@@ -278,6 +282,7 @@ func TestNodeRuntimeTLSRotationAndPlaintextTransition(t *testing.T) {
 }
 
 func TestNodeRuntimeImportsTLSFilesOnce(t *testing.T) {
+	t.Parallel()
 	cfg := devConfig(t)
 	cert, key, leaf := tlstest.MintServerCert(t, "127.0.0.1")
 	cfg.TLSCertFile, cfg.TLSKeyFile = tlstest.WritePair(t, t.TempDir(), cert, key)
@@ -315,6 +320,7 @@ func TestNodeRuntimeImportsTLSFilesOnce(t *testing.T) {
 }
 
 func TestNodeRuntimeManagedRestartDoesNotReadDeletedTLSFiles(t *testing.T) {
+	t.Parallel()
 	cfg := devConfig(t)
 	cert, key, leaf := tlstest.MintServerCert(t, "127.0.0.1")
 	cfg.TLSCertFile, cfg.TLSKeyFile = tlstest.WritePair(t, t.TempDir(), cert, key)

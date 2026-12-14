@@ -48,6 +48,7 @@ func (f strictBootFixture) servesClassical(t *testing.T, srv *Server) bool {
 // and is still served. The fixed cut-off itself is covered with an explicit
 // clock in service.TestDiagnosticsReportListenerTLSProfile.
 func TestInstallDefaultTLSProfile(t *testing.T) {
+	t.Parallel()
 	unset := map[string]string{"HIKYO_TLS_PROFILE": ""}
 	f := newStrictBootFixture(t)
 
@@ -104,6 +105,7 @@ func TestInstallDefaultTLSProfile(t *testing.T) {
 // seed nor a later release migration may choose it, so a node that brings a
 // certificate afterwards serves strict.
 func TestPlaintextNewInstallStaysUnselectedUntilACertificateArrives(t *testing.T) {
+	t.Parallel()
 	unset := map[string]string{"HIKYO_TLS_PROFILE": ""}
 	f := newStrictBootFixture(t)
 	bundle := f.adopt(t, false, unset, func(srv *Server) {

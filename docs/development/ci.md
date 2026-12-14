@@ -689,6 +689,11 @@ packages once, inside `test_core`; a failure fails that required job.
 loads that must not contend with the concurrent package pool) run alone, app
 then lint, in the parallel required job `test_core_serial` via
 `scripts/ci/test-core-packages.sh serial`; `test_core` runs every other package.
+Each of the two `internal/app` invocations in that job has Go's 10 m package
+alarm. A slow `internal/app` test therefore calls `t.Parallel()` when it shares
+no process state. A test that sets the environment, the working directory, the
+default logger or a package variable stays sequential. Go finishes every
+sequential test before any parallel one resumes, so the two kinds do not overlap.
 
 The trusted queue publisher binds repository, merge-group workflow, run, attempt,
 exact group head, and live main. PR-controlled artifacts are not executable policy. Workflow byte identity normally matches trusted
