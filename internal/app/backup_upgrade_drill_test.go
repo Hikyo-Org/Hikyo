@@ -498,6 +498,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// Reverse 00107: indexes only.
 	drillExec(t, db, "DROP INDEX grants_principal_org")
 	drillExec(t, db, "DROP INDEX grants_org")
+	drillExec(t, db, "DROP INDEX grants_principal_capability")
 	// Reverse 00106 (it only adds this column) only after
 	// proving no establishment is recorded.
 	drillExec(t, db, "ALTER TABLE credential_authorities DROP COLUMN established_in_incident")

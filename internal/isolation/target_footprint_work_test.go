@@ -2,6 +2,7 @@ package isolation
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -55,6 +56,33 @@ func TestTargetFootprintRefusalWorkHidesExistence(t *testing.T) {
 			if !slices.Equal(missing, other) {
 				t.Errorf("%s writer: missing target ran %v, foreign target %v", name, missing, other)
 			}
+		}
+	})
+}
+
+// A roster write reads the actor's authority once however many new principals
+// it names, not once per name.
+func TestRosterReadsActorAuthorityOnce(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		var named []string
+		for i := range 5 {
+			id := fmt.Sprintf("usr_roster_%d", i)
+			execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('`+id+`', 'human', `+ts+`)`)
+			named = append(named, id)
+		}
+		reads := 0
+		restore := authn.SetQueryObserver(func(sql string) {
+			if queryIdentity(sql) == "ListGrantRowsForPrincipalByCapability" {
+				reads++
+			}
+		})
+		defer restore()
+		if _, err := (&service.Approvals{DB: db}).CreatePolicy(t.Context(), service.LocalPrincipal(orgAdmin), scopeProject(orgA, prjA1), service.ApprovalPolicyInput{
+			MinApprovals: 1, RequestTTLSeconds: 60, Bypassers: named}); err != nil {
+			t.Fatalf("roster of new principals: %v", err)
+		}
+		if reads != 1 {
+			t.Errorf("actor authority reads = %d for %d new principals, want 1", reads, len(named))
 		}
 	})
 }
