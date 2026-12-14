@@ -304,12 +304,14 @@ func (s *Grants) grantOneWithInvalidation(
 		return zero, nil, err
 	}
 
-	grantorGrants, err := az.CallerGrantRows(ctx, caller)
+	// Only instance-scope rows and rows in the target's org can cover the
+	// target scope or let the grantor hand out there what it does not hold.
+	grantorGrants, err := az.CallerGrantRowsInOrg(ctx, caller, spec.Scope.Org)
 	if err != nil {
 		return zero, nil, err
 	}
 	if spec.Target != s.invitee || s.invitee == "" {
-		if err := checkTargetFootprint(ctx, az, grantorGrants, grantor, spec.Target, spec.Scope.Org); err != nil {
+		if err := checkTargetFootprint(ctx, az, caller, spec.Target, spec.Scope.Org); err != nil {
 			return zero, nil, err
 		}
 	}
@@ -679,10 +681,10 @@ func hasOrigin(ctx context.Context, az *authz.TxAuthorizer, grantID string, o au
 // grantable. Only the actor-driven writers call it (grants, rules, and the
 // principals named on policy and SSH profile rosters); SCIM, break-glass and
 // restore legitimately cross orgs.
-func checkTargetFootprint(ctx context.Context, az *authz.TxAuthorizer, actorGrants []authz.GrantRow, actor, target domain.PrincipalID, org domain.OrgID) error {
+func checkTargetFootprint(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, target domain.PrincipalID, org domain.OrgID) error {
 	// Instance-scope grants are gated by the instance formula; a self-grant
 	// reveals nothing (org creation grants its creator the first membership).
-	if org == "" || actor == target {
+	if org == "" || caller.Principal == target {
 		return nil
 	}
 	lockErr := az.LockTargetPrincipal(ctx, target)
@@ -700,6 +702,12 @@ func checkTargetFootprint(ctx context.Context, az *authz.TxAuthorizer, actorGran
 	}
 	if slices.Contains(footprint, org) {
 		return nil
+	}
+	// The one place authority in other orgs matters; `manage-members` rows are
+	// all unheldGrantReach reads.
+	actorGrants, err := az.CallerGrantRowsByCapability(ctx, caller, domain.CapManageMembers)
+	if err != nil {
+		return err
 	}
 	reach := unheldGrantReach(actorGrants)
 	for _, o := range footprint {
@@ -723,10 +731,6 @@ func checkNamedPrincipals(ctx context.Context, az *authz.TxAuthorizer, caller au
 	}
 	actor := caller.Principal
 	named = slices.Compact(slices.Sorted(slices.Values(slices.Concat(named, []string{string(actor)}))))
-	actorGrants, err := az.CallerGrantRows(ctx, caller)
-	if err != nil {
-		return err
-	}
 	for _, id := range named {
 		target := domain.PrincipalID(id)
 		if slices.Contains(kept, id) || target == actor {
@@ -735,7 +739,7 @@ func checkNamedPrincipals(ctx context.Context, az *authz.TxAuthorizer, caller au
 			}
 			continue
 		}
-		if err := checkTargetFootprint(ctx, az, actorGrants, actor, target, org); err != nil {
+		if err := checkTargetFootprint(ctx, az, caller, target, org); err != nil {
 			return err
 		}
 	}
@@ -909,7 +913,7 @@ func writeGrantRow(ctx context.Context, az *authz.TxAuthorizer, spec GrantSpec, 
 
 func writeGrantRowState(ctx context.Context, az *authz.TxAuthorizer, spec GrantSpec, origin authz.Origin, now time.Time) (GrantResult, error) {
 	var out GrantResult
-	rows, err := az.GrantRowsForPrincipal(ctx, spec.Target)
+	rows, err := az.FindGrantRows(ctx, spec.Target, domain.Grant{Capability: spec.Capability, Scope: spec.Scope})
 	if err != nil {
 		return GrantResult{}, err
 	}

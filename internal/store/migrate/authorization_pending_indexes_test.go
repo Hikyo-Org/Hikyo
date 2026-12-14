@@ -38,8 +38,9 @@ func indexFixtureQuery(t *testing.T, engine store.Engine, file, name string, arg
 	}
 	for name, value := range args {
 		query = strings.ReplaceAll(query, "sqlc.arg("+name+")", value)
+		query = strings.ReplaceAll(query, "sqlc.narg("+name+")", value)
 	}
-	if strings.Contains(query, "sqlc.arg(") {
+	if strings.Contains(query, "arg(") {
 		t.Fatalf("unbound fixture argument: %s", query)
 	}
 	return query
@@ -139,7 +140,9 @@ func testAuthorizationPendingIndexes(t *testing.T, cfg store.Config) {
 	for _, q := range []struct{ name, sql string }{{"grants", grants}, {"pending", page("")}} {
 		t.Logf("before %s (10000 grants, 10000 drafts across 100 capped projects, 32 owners per project):\n%s", q.name, indexFixturePlan(t, db, cfg.Engine, q.sql))
 	}
-	if err := Run(ctx, cfg); err != nil {
+	// Stop before 00107: from there the principal-only read below may be served
+	// by either principal-leading index.
+	if err := RunUpTo(ctx, cfg, 106); err != nil {
 		t.Fatal(err)
 	}
 	if max, err := MaxVersion(ctx, cfg); err != nil || max < 77 {
@@ -243,5 +246,25 @@ func testAuthorizationPendingIndexes(t *testing.T, cfg store.Config) {
 		}
 		rows.Close()
 		exec("UPDATE principals SET privacy_state='active', reconciled_epoch=0 WHERE id='principal_1'")
+	}
+	if err := Run(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	exec("ANALYZE grants")
+	// #1691: the grant-write reads seek one principal's rows in one org, and the
+	// per-org cap counts from its own index.
+	narrowedArgs := map[string]string{"principal_id": "'principal_1'", "capability": "'read'", "org_id": "'org_0'", "project_id": "NULL", "env_id": "NULL"}
+	for _, name := range []string{"ListGrantRowsForPrincipalInOrg", "FindGrantRows"} {
+		plan := indexFixturePlan(t, db, cfg.Engine, indexFixtureQuery(t, cfg.Engine, "permission", name, narrowedArgs))
+		t.Logf("after %s:\n%s", name, plan)
+		if !regexp.MustCompile(`\bgrants_principal_org\b`).MatchString(plan) {
+			t.Fatalf("%s does not use grants_principal_org:\n%s", name, plan)
+		}
+	}
+	if plan := indexFixturePlan(t, db, cfg.Engine, "SELECT COUNT(*) FROM grants WHERE org_id = 'org_0'"); !regexp.MustCompile(`\bgrants_org\b`).MatchString(plan) {
+		t.Fatalf("per-org grant count does not use grants_org:\n%s", plan)
+	}
+	if plan := indexFixturePlan(t, db, cfg.Engine, grants); !regexp.MustCompile(`\bgrants_principal(_org)?\b`).MatchString(plan) {
+		t.Fatalf("authorization grant read lost its principal index:\n%s", plan)
 	}
 }

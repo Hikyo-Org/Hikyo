@@ -412,8 +412,20 @@ type txForwarded interface {
 	GrantOriginsForPrincipal(ctx context.Context, p domain.PrincipalID) ([]GrantOriginRow, error)
 
 	// GrantRowsForPrincipal lists a principal's grants with their row ids — the
-	// dedup read every create performs under the principal-row lock.
+	// revoke and lockout paths' read under the principal-row lock.
 	GrantRowsForPrincipal(ctx context.Context, p domain.PrincipalID) ([]GrantRow, error)
+
+	// GrantRowsForPrincipalInOrg lists a principal's instance-scope rows and
+	// its rows in org: every row that can cover a scope in that org.
+	GrantRowsForPrincipalInOrg(ctx context.Context, p domain.PrincipalID, org domain.OrgID) ([]GrantRow, error)
+
+	// GrantRowsForPrincipalByCapability lists a principal's rows for one
+	// capability, at every scope.
+	GrantRowsForPrincipalByCapability(ctx context.Context, p domain.PrincipalID, capability domain.Capability) ([]GrantRow, error)
+
+	// FindGrantRows reads the rows holding exactly this capability and scope —
+	// the dedup read every create performs under the principal-row lock.
+	FindGrantRows(ctx context.Context, p domain.PrincipalID, g domain.Grant) ([]GrantRow, error)
 
 	// PrincipalFootprintOrgs lists every org holding any row about a principal.
 	PrincipalFootprintOrgs(ctx context.Context, p domain.PrincipalID) ([]domain.OrgID, error)

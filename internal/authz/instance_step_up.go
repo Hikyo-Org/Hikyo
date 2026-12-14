@@ -105,15 +105,56 @@ func (a *TxAuthorizer) callerGrants(ctx context.Context, caller Identity) ([]dom
 
 // CallerGrantRows is GrantRowsForPrincipal for the acting caller, without the
 // rows this session may not use. Every check of the caller's own authority reads
-// through it.
+// through it or one of its narrowed forms below.
 func (a *TxAuthorizer) CallerGrantRows(ctx context.Context, caller Identity) ([]GrantRow, error) {
 	rows, err := a.GrantRowsForPrincipal(ctx, caller.Principal)
 	if err != nil {
 		return nil, err
 	}
-	// Grant writes call this once per capability: skip the second full read
-	// when this session can withhold nothing.
-	if withholding(ctx, caller) == "" {
+	return a.usableRows(ctx, caller, rows)
+}
+
+// CallerGrantRowsInOrg is CallerGrantRows narrowed to the rows that can cover
+// a scope in org (instance scope only when org is empty).
+func (a *TxAuthorizer) CallerGrantRowsInOrg(ctx context.Context, caller Identity, org domain.OrgID) ([]GrantRow, error) {
+	rows, err := a.GrantRowsForPrincipalInOrg(ctx, caller.Principal, org)
+	if err != nil {
+		return nil, err
+	}
+	return a.usableNarrowedRows(ctx, caller, rows)
+}
+
+// CallerGrantRowsByCapability is CallerGrantRows narrowed to one capability.
+func (a *TxAuthorizer) CallerGrantRowsByCapability(ctx context.Context, caller Identity, capability domain.Capability) ([]GrantRow, error) {
+	rows, err := a.GrantRowsForPrincipalByCapability(ctx, caller.Principal, capability)
+	if err != nil {
+		return nil, err
+	}
+	return a.usableNarrowedRows(ctx, caller, rows)
+}
+
+// usableNarrowedRows is usableRows for the grant-write reads, which run once per
+// capability: when the instance does not require step-up, an unstepped session
+// withholds nothing, so the policy is read before the full grant set.
+func (a *TxAuthorizer) usableNarrowedRows(ctx context.Context, caller Identity, rows []GrantRow) ([]GrantRow, error) {
+	if withholding(ctx, caller) == WithheldStepUp && slices.ContainsFunc(rows, instanceRow) {
+		policy, err := a.r.InstanceStepUp(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !policy.Required {
+			return rows, nil
+		}
+	}
+	return a.usableRows(ctx, caller, rows)
+}
+
+func instanceRow(r GrantRow) bool { return instanceGrant(r.Grant) }
+
+// usableRows drops the instance-scope rows a session may not use. The full
+// grant set is read only when there is a row to drop.
+func (a *TxAuthorizer) usableRows(ctx context.Context, caller Identity, rows []GrantRow) ([]GrantRow, error) {
+	if withholding(ctx, caller) == "" || !slices.ContainsFunc(rows, instanceRow) {
 		return rows, nil
 	}
 	grants, err := a.r.Grants(ctx, caller.Principal)
@@ -121,10 +162,13 @@ func (a *TxAuthorizer) CallerGrantRows(ctx context.Context, caller Identity) ([]
 		return nil, err
 	}
 	_, withheld, err := a.sessionGrants(ctx, caller, grants)
-	if err != nil || withheld == "" {
-		return rows, err
+	if err != nil {
+		return nil, err
 	}
-	return slices.DeleteFunc(rows, func(r GrantRow) bool { return instanceGrant(r.Grant) }), nil
+	if withheld == "" {
+		return rows, nil
+	}
+	return slices.DeleteFunc(rows, instanceRow), nil
 }
 
 // InstanceAuthorityWithheld names why this session cannot use instance-admin
