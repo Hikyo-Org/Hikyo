@@ -14,6 +14,7 @@ import (
 )
 
 func TestBootstrapSingletonTopologyRequiresActualPrerequisites(t *testing.T) {
+	t.Parallel()
 	for _, postgres := range []bool{false, true} {
 		t.Run(map[bool]string{false: "sqlite", true: "postgres"}[postgres], func(t *testing.T) {
 			d, _, _ := deploymentAdapterFixture(t, postgres)
@@ -61,6 +62,7 @@ func TestBootstrapSingletonTopologyRequiresActualPrerequisites(t *testing.T) {
 }
 
 func TestSingletonReplacementBootUsesActualHAMode(t *testing.T) {
+	t.Parallel()
 	cfg := nodePostgresConfig(t)
 	cfg.NodeID = "stable-server"
 	first, err := Boot(t.Context(), cfg, testLogger())
@@ -99,6 +101,7 @@ func TestSingletonReplacementBootUsesActualHAMode(t *testing.T) {
 }
 
 func TestEnrolledSourceLoaderAcceptsOnlyExplicitSingletonHAIdentity(t *testing.T) {
+	t.Parallel()
 	d, _, _ := deploymentAdapterFixture(t, false)
 	cfg := *d.cfg
 	cfg.HA = true
@@ -134,6 +137,7 @@ func TestEnrolledSourceLoaderAcceptsOnlyExplicitSingletonHAIdentity(t *testing.T
 }
 
 func TestBootstrapInitialHASourceCarriesUnchangedCorrespondenceAndReproof(t *testing.T) {
+	t.Parallel()
 	d, _, _ := deploymentAdapterFixture(t, true)
 	d.cfg.HA, d.cfg.NodeID, d.cfg.RootKeyFile = true, "local", devRootKeyPath(d.cfg)
 	d.enrollment.Target.TopologyNodeIDs = []string{"local", "renamed"}

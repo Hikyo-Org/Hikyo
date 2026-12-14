@@ -1404,8 +1404,10 @@ test.describe('environment matrix dotenv import', () => {
     });
     await expect(modal.getByText('1 value read')).toBeVisible();
 
+    // No target is preselected and Review stays blocked until one is chosen.
     // Target only development; production is protected and would need step-up.
-    await modal.getByRole('checkbox', { name: 'production' }).uncheck();
+    await expect(modal.getByRole('button', { name: 'Review', exact: true })).toBeDisabled();
+    await modal.getByRole('checkbox', { name: 'development' }).check();
     await modal.getByRole('button', { name: 'Review', exact: true }).click();
 
     // Classify the new key: config (not secret) so its value shows in the cell.
@@ -1465,7 +1467,7 @@ test.describe('environment matrix kubernetes import', () => {
     });
     await expect(modal.getByText('1 value read')).toBeVisible();
 
-    await modal.getByRole('checkbox', { name: 'production' }).uncheck();
+    await modal.getByRole('checkbox', { name: 'development' }).check();
     await modal.getByRole('button', { name: 'Review', exact: true }).click();
 
     // Classify config so the value shows in the cell (K8s defaults to secret).

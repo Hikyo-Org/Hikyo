@@ -73,6 +73,7 @@ func recordingBootResources(record *bootResourceRecord) bootResources {
 }
 
 func TestBootResourceOwnershipOnFailure(t *testing.T) {
+	t.Parallel()
 	injected := errors.New("injected constructor failure")
 
 	t.Run("before database acquisition closes nothing", func(t *testing.T) {

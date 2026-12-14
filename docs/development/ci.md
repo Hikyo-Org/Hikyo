@@ -689,6 +689,23 @@ packages once, inside `test_core`; a failure fails that required job.
 loads that must not contend with the concurrent package pool) run alone, app
 then lint, in the parallel required job `test_core_serial` via
 `scripts/ci/test-core-packages.sh serial`; `test_core` runs every other package.
+Each of the two `internal/app` invocations in that job has Go's 10 m package
+alarm. A slow `internal/app` test therefore calls `t.Parallel()` when it shares
+no process state that another test can change. A parallel test may touch a
+process-wide setting only if the setting is safe to write concurrently and every
+parallel test writes the same value. The one known case is `Boot`, which calls
+`debug.SetMemoryLimit` with a value derived from the container memory limit when
+`GOMEMLIMIT` is unset. A test that sets the environment, the working directory,
+the default logger or a package variable stays sequential. So does a test that:
+
+- holds a sub-second or otherwise short lease or deadline against the shared
+  database, or asserts within a short wall-clock bound;
+- listens again on a port it released;
+- asserts on a process-wide counter or setting, such as `remotefetch.Dials()` or
+  the memory limit.
+
+Go finishes every sequential test before any parallel one resumes, so the two
+kinds do not overlap.
 
 The trusted queue publisher binds repository, merge-group workflow, run, attempt,
 exact group head, and live main. PR-controlled artifacts are not executable policy. Workflow byte identity normally matches trusted

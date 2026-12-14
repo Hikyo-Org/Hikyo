@@ -121,6 +121,7 @@ func TestDevelopmentProviderPreservesRemoteStateAcrossOrdinaryReloadAndRefusesSw
 }
 
 func TestDevelopmentProviderSwitchRechecksConfigurationAfterPreparation(t *testing.T) {
+	t.Parallel()
 	for _, postgres := range []bool{false, true} {
 		name := "sqlite"
 		if postgres {

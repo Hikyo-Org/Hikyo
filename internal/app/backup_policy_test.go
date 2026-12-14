@@ -214,6 +214,7 @@ func TestCustodyBackupPolicyAgainstRealVault(t *testing.T) {
 // its stored managed configuration, and a legacy source (no ledger) falls back
 // to the environment seed, which is then the only policy there is.
 func TestAutomaticCustodyPolicySeamOnRealSources(t *testing.T) {
+	t.Parallel()
 	hybrid := hybridRecipients(t, 1)[0]
 	_, classical, err := backup.GenerateIdentity()
 	if err != nil {

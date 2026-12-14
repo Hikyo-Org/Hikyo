@@ -119,6 +119,7 @@ func topologyOwnerFixtureCommit(t *testing.T, srv *Server, principal domain.Prin
 }
 
 func TestSingletonHARestoreBootRetainsCoordinationThroughSourceRepair(t *testing.T) {
+	t.Parallel()
 	for _, initialHA := range []bool{false, true} {
 		t.Run(map[bool]string{false: "after-topology", true: "initial-ha"}[initialHA], func(t *testing.T) {
 			cfg := nodePostgresConfig(t)

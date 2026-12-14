@@ -162,6 +162,7 @@ func TestAutomaticDiscoveryNoopDoesNotFetchHistoricalPredecessors(t *testing.T) 
 }
 
 func TestAutomaticDiscoveryRecentUpgradeDoesNotFetchAncientHistory(t *testing.T) {
+	t.Parallel()
 	f := newAutomaticDiscoveryFixture(t)
 	f.forbidden[f.identities[0]] = true
 	result, err := discoverAutomaticRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[2]], f.trust.Pinned, f.inspection(1), releaseidentity.SQLite, nil)
@@ -171,6 +172,7 @@ func TestAutomaticDiscoveryRecentUpgradeDoesNotFetchAncientHistory(t *testing.T)
 }
 
 func TestAutomaticDiscoveryLegacyAndInterruptedRouteKeepExactBridge(t *testing.T) {
+	t.Parallel()
 	for _, resume := range []bool{false, true} {
 		t.Run(fmt.Sprintf("resume=%t", resume), func(t *testing.T) {
 			f := newAutomaticDiscoveryFixture(t)
@@ -219,6 +221,7 @@ func TestAutomaticDiscoveryRejectsSnapshotBelowInstalledFloorBeforeFetching(t *t
 }
 
 func TestAutomaticDiscoveryResolvesShallowAlternativesBeforeLongerHistory(t *testing.T) {
+	t.Parallel()
 	// The newer predecessor offers a three-hop route, while the older branch
 	// offers two. Stop after authenticating the shorter branch and never fetch
 	// the unnecessary interior node of the longer branch.
@@ -234,6 +237,7 @@ func TestAutomaticDiscoveryResolvesShallowAlternativesBeforeLongerHistory(t *tes
 }
 
 func TestAutomaticDiscoveryPreservesDeterministicRouteTieBreak(t *testing.T) {
+	t.Parallel()
 	f := newAutomaticDiscoveryGraph(t, [][]int{{}, {}, {0}, {0}, {3, 2}})
 	f.forbidden[f.identities[1]] = true
 	result, err := discoverAutomaticRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[4]], f.trust.Pinned, f.inspection(0), releaseidentity.SQLite, nil)
@@ -246,6 +250,7 @@ func TestAutomaticDiscoveryPreservesDeterministicRouteTieBreak(t *testing.T) {
 }
 
 func TestAutomaticDiscoveryCompleteResumeBundleStillPreparesSelectedExecutables(t *testing.T) {
+	t.Parallel()
 	for _, unavailable := range []bool{false, true} {
 		t.Run(fmt.Sprintf("unavailable=%t", unavailable), func(t *testing.T) {
 			f := newAutomaticDiscoveryFixture(t)
@@ -295,6 +300,7 @@ func TestAutomaticDiscoveryCompleteResumeBundleStillPreparesSelectedExecutables(
 // An automatic resume is a resume, not a rollback: a journaled route through a bridge the
 // stored revocation list withdraws is refused, and the cause says revoked.
 func TestAutomaticResumeRefusesARevokedBridge(t *testing.T) {
+	t.Parallel()
 	f := newAutomaticDiscoveryFixture(t)
 	target := f.prepared[f.identities[2]]
 	full, err := f.AssembleNightlyRoute(t.Context(), target, []selfupdate.PreparedNightly{f.prepared[f.identities[0]], f.prepared[f.identities[1]]})

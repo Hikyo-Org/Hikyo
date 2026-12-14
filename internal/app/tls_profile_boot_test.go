@@ -131,6 +131,7 @@ func (f strictBootFixture) adopt(t *testing.T, withCertificate bool, extra map[s
 // real Boot path with later boots that carry no bootstrap profile, as a restart
 // of a managed installation does.
 func TestRealBootKeepsAdoptedStrictWhenTheNodeIsMissingFromTheNodeDocument(t *testing.T) {
+	t.Parallel()
 	unset := map[string]string{"HIKYO_TLS_PROFILE": ""}
 	t.Run("new node id without a certificate refuses to boot", func(t *testing.T) {
 		f := newStrictBootFixture(t)
@@ -229,6 +230,7 @@ func TestBootNodeConfigurationCarriesAdoptedStrictIntoTheRecoveryBaseline(t *tes
 // After adoption the managed value decides. A differing or invalid bootstrap
 // value is ignored with a warning that does not echo it.
 func TestAdoptedProfileOutranksAndWarnsAboutADifferingBootstrapValue(t *testing.T) {
+	t.Parallel()
 	f := newStrictBootFixture(t)
 	f.adoptStrict(t, nil)
 	for _, env := range []string{"compat", "not-a-profile"} {
@@ -304,6 +306,7 @@ func TestConfiguredEvidenceIsLoggedAtActivationNotPreparation(t *testing.T) {
 // Activating strict over an unchanged certificate must end classical service on
 // the live listener, including a keep-alive connection opened before.
 func TestActivatingStrictClosesClassicalKeepAliveAndServesOnlyHybrid(t *testing.T) {
+	t.Parallel()
 	f := newStrictBootFixture(t)
 	srv, err := f.boot(t, "", true, map[string]string{"HIKYO_TLS_PROFILE": "compat"})
 	if err != nil {

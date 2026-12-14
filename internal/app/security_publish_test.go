@@ -353,6 +353,7 @@ func readFeedCatalog(t *testing.T, path string) securitymaintenance.Catalog {
 }
 
 func TestSecurityFeedCriticalFlawRoundTripThroughRealClient(t *testing.T) {
+	t.Parallel()
 	f := newFeedRepositoryFixture(t)
 	firstCatalog := f.advisory(t, "catalog-1.json", append(slices.Clone(criticalAdvisoryArgs), "--fixed-version", "1.0.1")...)
 	if err := f.publish(firstCatalog, 1, acceptFeedTargets); err != nil {

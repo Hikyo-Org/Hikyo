@@ -19,6 +19,7 @@ import (
 )
 
 func TestBackupRestoreDiagnosticsLevels(t *testing.T) {
+	t.Parallel()
 	t.Run("x25519", func(t *testing.T) { backupRestoreDiagnosticsLevels(t, backup.GenerateIdentity) })
 	t.Run("hybrid", func(t *testing.T) { backupRestoreDiagnosticsLevels(t, backup.GenerateHybridIdentity) })
 }
@@ -74,6 +75,7 @@ func backupRestoreDiagnosticsLevels(t *testing.T, generate func() (string, strin
 }
 
 func TestUpgradeDrillDiagnosticsLevels(t *testing.T) {
+	t.Parallel()
 	for level := 0; level <= 3; level++ {
 		t.Run(fmt.Sprint(level), func(t *testing.T) {
 			f := newUpgradeDrillFixture(t, store.EngineSQLite, true, true)
@@ -94,6 +96,7 @@ func TestUpgradeDrillDiagnosticsLevels(t *testing.T) {
 }
 
 func TestUpgradeExportDiagnosticsPreserveJSON(t *testing.T) {
+	t.Parallel()
 	t.Run("x25519", func(t *testing.T) {
 		upgradeExportDiagnosticsPreserveJSON(t, backup.GenerateIdentity, backupreceipt.ReceiptFormat)
 	})

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { isDemo, demoRole } from '../demo/config.ts';
+import { isDemo, demoPreviewable, demoRole } from '../demo/config.ts';
 import type { EnvironmentList } from '../api/values.ts';
 import { Alert } from '../ui/Alert.tsx';
 import { Badge } from '../ui/Badge.tsx';
@@ -67,6 +67,7 @@ export function MatrixPublishSheet({
   protectedEnvironmentIds,
   busy,
   mutationError,
+  demo: demoProp = isDemo,
   onPublish,
   onClose,
 }: {
@@ -78,10 +79,13 @@ export function MatrixPublishSheet({
   protectedEnvironmentIds: readonly string[];
   busy: boolean;
   mutationError: string | null;
+  /** The hosted demo's extra explanations; defaults to the build mode so a story can show them. */
+  demo?: boolean;
   onPublish: (environmentIds: readonly string[]) => void;
   /** Closes the sheet; the caller returns focus to the drafts button. */
   onClose: () => void;
 }) {
+  const demo = (isDemo || demoPreviewable) && demoProp;
   const pendingEnvironmentIds = environments
     .filter((environment) => (pendingByEnvironment.get(environment.id)?.length ?? 0) > 0)
     .map((environment) => environment.id);
@@ -217,6 +221,13 @@ export function MatrixPublishSheet({
                   {`Publish blocked: ${environmentProblems
                     .map((problem) => `${problem.keyName} in ${environment.name}`)
                     .join('; ')}. This environment has violations or missing required keys.`}
+                  {demo ? (
+                    <p className="hint-wrap">
+                      {`The demo leaves ${environmentProblems
+                        .map((problem) => problem.keyName)
+                        .join(', ')} missing or invalid in ${environment.name}, so Hikyo refuses to publish it. Fix the value, or stage changes only in development or staging.`}
+                    </p>
+                  ) : null}
                 </div>
               ) : (
                 <div>
@@ -240,7 +251,7 @@ export function MatrixPublishSheet({
             onChange={(event) => setProtectedConfirmed(event.target.checked)}
           />
         ) : null}
-        {isDemo && demoRole() !== 'admin' ? <p className="hint-wrap">Publishing is available to the Demo admin account. This account can stage drafts only.</p> : null}
+        {demo && demoRole() !== 'admin' ? <p className="hint-wrap">Publishing is available to the Demo admin account. This account can stage drafts only.</p> : null}
         {protectedGuard.error === null ? null : (
           <Alert>{protectedGuard.error}</Alert>
         )}
@@ -248,7 +259,7 @@ export function MatrixPublishSheet({
           type="button"
           variant="primary"
           disabled={
-            (isDemo && demoRole() !== 'admin') ||
+            (demo && demoRole() !== 'admin') ||
             busy ||
             selectedEnvironmentIds.length === 0 ||
             (protectedConfirmationRequired && !protectedConfirmed)

@@ -18,6 +18,7 @@ import (
 )
 
 func TestUpgradeDrillAutomaticallyProvesExistingCredentialAuthority(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		for _, orgScope := range []bool{false, true} {
 			name := string(engine) + "/project"
@@ -50,6 +51,7 @@ func TestUpgradeDrillAutomaticallyProvesExistingCredentialAuthority(t *testing.T
 }
 
 func TestUpgradeDrillAutoSelectionSkipsUnusableScopeBeforeCommit(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		for _, nextPrincipal := range []bool{false, true} {
 			for _, emptyOrg := range []bool{false, true} {
@@ -137,6 +139,7 @@ func assertOnlyAutomaticDrillPrincipalReconciled(t *testing.T, cfg store.Config,
 }
 
 func TestUpgradeDrillAutoSelectionRefusesLostGrantAuthority(t *testing.T) {
+	t.Parallel()
 	f := newUpgradeDrillFixture(t, store.EngineSQLite, true, true, func(db *store.DB) {
 		drillExec(t, db, `DELETE FROM grant_origins WHERE grant_id='gr_drill'`)
 		drillExec(t, db, `DELETE FROM grants WHERE id='gr_drill'`)
@@ -149,6 +152,7 @@ func TestUpgradeDrillAutoSelectionRefusesLostGrantAuthority(t *testing.T) {
 }
 
 func TestUpgradeDrillManualSelectionStillRequiredByDefault(t *testing.T) {
+	t.Parallel()
 	f := newUpgradeDrillFixture(t, store.EngineSQLite, true, true)
 	f.request.Principal, f.request.Scope = "", domain.Scope{}
 	if _, err := DrillUpgrade(t.Context(), f.request); err == nil {
@@ -160,6 +164,7 @@ func TestUpgradeDrillManualSelectionStillRequiredByDefault(t *testing.T) {
 // no organisation, so no principal can run the credential lifecycle. A tenant
 // organisation without an eligible principal refuses even with no stored secret.
 func TestUpgradeDrillAutoWithoutCredentialScopeNeedsNoStoredSecret(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		for _, c := range []struct{ secret, tenant bool }{{false, false}, {true, false}, {false, true}} {
 			t.Run(fmt.Sprintf("%s/secret=%t/tenant=%t", engine, c.secret, c.tenant), func(t *testing.T) {
@@ -238,6 +243,7 @@ func seedProtectedConfiguration(orgs []string, principal bool) func(*testing.T, 
 // leaves nowhere to run the credential lifecycle. A tenant organisation without an
 // eligible principal, or a principal who cannot list organisations, still refuses.
 func TestUpgradeDrillAutoCredentialScopeOnlyWhenOnlyTheProtectedOrganisationExists(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		orgs      []string
 		principal bool
