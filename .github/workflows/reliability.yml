@@ -430,9 +430,11 @@ jobs:
 
           The scheduled fallback-channel gate failed: $RUN_URL"
           fi
+          failed=0
           for number in $numbers; do
-            gh issue comment "$number" --body "The scheduled fallback-channel gate failed again: $RUN_URL"
+            gh issue comment "$number" --body "The scheduled fallback-channel gate failed again: $RUN_URL" || failed=1
           done
+          [ "$failed" -eq 0 ]
       - name: Close resolved fallback-channel alert
         if: success()
         env:
@@ -449,7 +451,9 @@ jobs:
           listing=$(gh api --paginate --slurp "repos/$GH_REPO/issues?state=open&labels=$label&creator=github-actions%5Bbot%5D&per_page=100")
           numbers=$(printf '%s' "$listing" |
             jq -r --arg title "$title" --arg marker "$marker" '.[][] | select(.pull_request == null and .user.type == "Bot" and .user.id == 41898282 and .title == $title and ((.body // "") | contains($marker))) | .number')
+          failed=0
           for number in $numbers; do
             gh issue close "$number" \
-              --comment 'The scheduled fallback-channel gate is healthy again.'
+              --comment 'The scheduled fallback-channel gate is healthy again.' || failed=1
           done
+          [ "$failed" -eq 0 ]

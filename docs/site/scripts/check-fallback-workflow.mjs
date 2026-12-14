@@ -16,12 +16,12 @@ const workflowSchema = z.object({
   }),
 });
 
-// Approved notification body from e05061da4e9db23d0305cc73c003c646308b2e90
-// (#1711), .github/workflows/reliability.yml, which binds the alert lookup to the
-// workflow bot's numeric id and comments on every matching alert. Pin executable
-// behavior, not shell-looking comment/string decoys. Intentional notification
-// changes require a reviewed update to this locked OSS contract.
-const approvedNotificationDigest = '9128b054d11dcec0b2fb0a4398a344077ccc6e4371df0740d75375e9a44d2b23';
+// Approved notification body (#1711), .github/workflows/reliability.yml: it binds
+// the alert lookup to the workflow bot's numeric id, comments on every matching
+// alert and fails if any comment fails. Pin executable behavior, not shell-looking
+// comment/string decoys. Intentional notification changes require a reviewed
+// update to this locked OSS contract.
+const approvedNotificationDigest = '200a27a95aca9efc3f551e0a83d8ab9fbcf2047c99c24ae77a3d2963466193d4';
 
 try {
   if (process.argv.length !== 3) throw new Error('expected one fallback workflow path');
