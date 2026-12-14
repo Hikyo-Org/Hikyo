@@ -1797,6 +1797,10 @@ const (
 	ClassUnauthenticated
 	// ClassSystem: no network route may exist; local-authority preconditions.
 	ClassSystem
+	// ClassDynamic: the service chooses the required authority from the target.
+	// Human-session only; a foreign-org target answers byte-identically to a
+	// nonexistent one, and every dynamic route has a probe.
+	ClassDynamic
 )
 
 // Atom is one conjunct of an authorization formula: the principal must hold
@@ -1884,7 +1888,7 @@ func (r *Registry) permitsEvent(operation Operation, event audit.EventType) bool
 
 // registrableClasses is the set of classes an operation registry row may carry.
 // Production mints only tenant- and instance-class operations; the
-// unauthenticated, system and stub classes are wire/verb classifications
+// unauthenticated, system, dynamic and stub classes are wire/verb classifications
 // (classify.go), never operation rows, so a row bearing one is a registry
 // programming error.
 var registrableClasses = map[Class]bool{
@@ -6283,6 +6287,7 @@ type FormulaPin struct {
 var classNames = map[Class]string{
 	ClassTenant: "tenant", ClassInstance: "instance",
 	ClassUnauthenticated: "unauthenticated", ClassSystem: "system", ClassStub: "stub",
+	ClassDynamic: "dynamic",
 }
 
 var levelNames = map[domain.Level]string{

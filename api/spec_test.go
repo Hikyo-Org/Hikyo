@@ -294,6 +294,7 @@ func TestEveryOperationCarriesItsContractExtensions(t *testing.T) {
 	}
 	validClasses := map[string]bool{
 		"tenant": true, "instance": true, "unauthenticated": true, "system": true,
+		"dynamic": true,
 	}
 	validArtifacts := map[string]bool{
 		"none": true, "human-session": true, "developer-credential": true,
@@ -325,6 +326,12 @@ func TestEveryOperationCarriesItsContractExtensions(t *testing.T) {
 		if op.MinRevision < 1 || op.MinRevision > api.Revision {
 			t.Errorf("%s: x-hikyo-min-revision %d is outside [1,%d] — an operation cannot require a revision this server does not serve",
 				id, op.MinRevision, api.Revision)
+		}
+		// A dynamic route's authority is chosen from the target: only a human
+		// session may reach it, and it names no single operation.
+		if op.Class == "dynamic" && (!op.Secured || op.AuthzOp != "" || !slices.Equal(artifacts, []string{"human-session"})) {
+			t.Errorf("%s: a dynamic operation is secured, human-session only and names no operation (secured=%v artifacts=%v op=%q)",
+				id, op.Secured, artifacts, op.AuthzOp)
 		}
 		if len(artifacts) == 0 {
 			t.Errorf("%s: empty artifact eligibility set", id)

@@ -184,7 +184,7 @@ which is the ADR's own posture, not a gap this ticket introduces.
 - **Analyzers are go/packages passes run from tests, not go/analysis under
   a linter.** Same inputs, same build-failing effect; the repo's linter is
   `go vet` and gains nothing from the framework here.
-- **`ClassStub`** for unimplemented CLI verbs: not one of the four probe
+- **`ClassStub`** for unimplemented CLI verbs: not one of the probe
   classes — a declared not-yet-an-operation marker whose contract (no
   route, no registered operation) the totality test enforces, so an
   implementation cannot ride in on a stale class.

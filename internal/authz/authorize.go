@@ -250,7 +250,7 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 		// claims). Any other resolver error is a loud bug, not a probe
 		// outcome, and mints no event.
 		if errors.Is(err, domain.ErrNotFound) {
-			if workErr := a.missingScopeRefusalWork(ctx, caller, op, spec, key, targetRule); workErr != nil {
+			if workErr := a.missingScopeRefusalWork(ctx, caller, op, spec, scope, key, targetRule); workErr != nil {
 				return nil, workErr
 			}
 			a.captureDenial(ctx, principal, op, spec, resolutionUnresolvable, domain.Scope{}, scope)
@@ -299,7 +299,7 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 		// whether or not any rule needs it: the denial's query count then
 		// depends on the operation, never on which rules or keys exist.
 		within := domain.ProjectID("")
-		if rulesWithinProject(op, spec, targetRule) {
+		if rulesWithinProject(op, spec) {
 			within = chain.Project
 		}
 		rules, err := a.callerRules(ctx, caller, chain.Org, within)
@@ -458,19 +458,21 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 // rather than the org's. It holds for an ordinary project or environment
 // check: Reaches consults the chain's project only, and a rule bound within
 // it reaches nothing elsewhere, so the narrower read cannot widen reach.
-// Delegation compares complete selectors across projects and navigation
-// lists every project, so both keep the org-wide binding. It depends on the
-// operation alone, never on the chain, so a missing scope chooses the same.
-func rulesWithinProject(op Operation, spec authorizationSpec, targetRule *domain.Rule) bool {
-	return spec.level >= domain.LevelProject && targetRule == nil && !ruleNavigationOperation(op)
+// Delegation compares selectors within the chain's project alone, so it binds
+// there too (#1656). Navigation lists every project and keeps the org-wide
+// binding. It depends on the operation alone, never on the chain, so a missing
+// scope chooses the same.
+func rulesWithinProject(op Operation, spec authorizationSpec) bool {
+	return spec.level >= domain.LevelProject && !ruleNavigationOperation(op)
 }
 
 // missingScopeRefusalWork equalizes application-controlled query work with a
 // resolvable grant denial. Only the authenticated caller's grants/rules are
 // read; key metadata uses an empty decoy chain, never caller-asserted ancestry.
+// The asserted scope only picks, in memory, how many key reads to repeat.
 // All results are discarded. The caller retains the original missing result
 // and cannot enter formula evaluation or proof construction from this helper.
-func (a *TxAuthorizer) missingScopeRefusalWork(ctx context.Context, caller Identity, op Operation, spec authorizationSpec, key *KeyTarget, targetRule *domain.Rule) error {
+func (a *TxAuthorizer) missingScopeRefusalWork(ctx context.Context, caller Identity, op Operation, spec authorizationSpec, scope domain.Scope, key *KeyTarget, targetRule *domain.Rule) error {
 	if _, err := a.callerGrants(ctx, caller); err != nil {
 		return err
 	}
@@ -485,10 +487,11 @@ func (a *TxAuthorizer) missingScopeRefusalWork(ctx context.Context, caller Ident
 		// when that path would bind within the chain's, which holds no
 		// environment, so the statements match and nothing is learned.
 		within := domain.ProjectID("")
-		if rulesWithinProject(op, spec, targetRule) {
+		if rulesWithinProject(op, spec) {
 			within = decoyProject
 		}
-		if _, err := a.callerRules(ctx, caller, "", within); err != nil {
+		rules, err := a.callerRules(ctx, caller, "", within)
+		if err != nil {
 			return err
 		}
 		// A rule target binds its environment names against the project's
@@ -498,6 +501,12 @@ func (a *TxAuthorizer) missingScopeRefusalWork(ctx context.Context, caller Ident
 		if targetRule != nil {
 			if _, err := a.r.RuleEnvRefs(ctx, "", decoyProject); err != nil {
 				return err
+			}
+			for _, id := range selectorKeyIDs(rules, domain.CapManageMembers, scope, delegatedWhere(*targetRule)) {
+				_, err := a.r.ResolveRuleKey(ctx, "", decoyProject, id, "")
+				if err != nil && !errors.Is(err, domain.ErrNotFound) {
+					return err
+				}
 			}
 		}
 		if key != nil {

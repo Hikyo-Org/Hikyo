@@ -92,29 +92,17 @@ var reviewedWireExtras = wireExtras{
 		// its own operation.
 		"http:GET /api/v1/orgs/{org}/scim/v2/{binding}/ServiceProviderConfig": {Events: []string{"EventSCIMCredentialRefused"}},
 		"http:PATCH /api/v1/me/profile":                                       {Events: []string{"EventAuthProfileUpdated", "EventAuthThrottleCrossed"}},
-		// Credential reset (#54). Unauthenticated-class for its probe contract:
-		// the target-principal path parameter makes enumeration uniformity the
-		// dominant concern, so every failure that could reveal the target's grant
-		// shape answers a uniform 401 (the instance-capability refusal is the one
-		// named 403, reached only after the caller is authorized at instance scope).
-		// The route dispatches at runtime between two credential-reset operations, so
-		// it names no single operation in Ops; its audit obligation is discharged
-		// through Events like the account-security surface.
-		// Credential reset (#54). ONE route dispatches at runtime between the
-		// org-scoped and instance-scoped credential-reset operations by the target's
-		// grant classification, resolved under the target-row lock inside the
-		// handler's tx. Both are mapped here so the operation linkage records that
-		// this route reaches CapCredentialReset (MFA-mandatory). The chokepoint
-		// authorize(), called on the chosen operation inside that transaction,
-		// enforces capability + MFA + assurance. The route keeps its unauthenticated
-		// probe class (enumeration uniformity is its dominant contract, reinforced by
-		// B2's uniform refusal) and carries no single x-hikyo-operation, since two ops
-		// of different classes cannot be named by one contract row; its audit events
-		// also ride Events.
-		// Credential reset (#54). A successful reset mints a credential-establishment
-		// authority (its own record, factors MEDIUM-7) and records the reset issuance
-		// naming the tier. See the exception note above for why this route audits here
-		// rather than through an operation row.
+		// Credential reset (#54), dynamic class. ONE route dispatches at runtime
+		// between the org-scoped and instance-scoped credential-reset operations by
+		// the target's grant classification, resolved under the target-row lock
+		// inside the handler's tx, so no single operation is named. Both are mapped
+		// so the operation linkage records that this route reaches
+		// CapCredentialReset (MFA-mandatory), which authorize() enforces on the
+		// chosen operation. Every refusal that could reveal the target's grant shape
+		// answers a uniform 401. A successful reset mints a credential-establishment
+		// authority (its own record, factors MEDIUM-7) and records the issuance
+		// naming the tier; its audit events ride Events, like the account-security
+		// surface.
 		"http:POST /api/v1/accounts/{principal}/credential-reset": {Ops: []string{"OpCredentialReset", "OpCredentialResetInstance"}, Events: []string{"EventAuthCredentialResetIssued", "EventAuthAuthorityMinted"}, NoPrimary: "Credential reset selects OpCredentialReset or OpCredentialResetInstance by target principal scope; OpenAPI has no single x-hikyo-operation."},
 		// The incident ledger (#1039). Each route dispatches at runtime between the
 		// org-scoped and instance-scoped incident operations by the incident's owning
@@ -383,10 +371,9 @@ var reviewedWireExtras = wireExtras{
 		// totality invariant refuses a stub verb that already has operations, which
 		// is exactly the "implementation rides in on a stale class" case.
 		"cli:import": {Class: "ClassTenant"},
-		// `incident` reaches only the incident routes, which are classed
-		// unauthenticated (owner-accepted exception, #1569): the service decides
-		// the authority from the incident's target, and the answer is uniform.
-		"cli:incident":        {Class: "ClassUnauthenticated"},
+		// `incident` reaches only the incident routes, which are dynamic-class:
+		// the service decides the authority from the incident's target.
+		"cli:incident":        {Class: "ClassDynamic"},
 		"cli:instance-config": {Class: "ClassInstance"},
 		// `key` reaches the catalogue and the group routes, all tenant-class.
 		"cli:key":   {Class: "ClassTenant"},

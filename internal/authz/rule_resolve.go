@@ -185,7 +185,8 @@ func (q accessQuestion) holds(ctx context.Context, capability domain.Capability,
 	resolve := func(id string) (domain.RuleKey, error) {
 		return q.a.r.ResolveRuleKey(ctx, string(project.Org), string(project.Project), id, "")
 	}
-	return q.a.ruleSelectorHeldResolving(ctx, project, grants, rules, domain.CapManageMembers, target, resolve,
+	return q.a.ruleSelectorHeldResolving(ctx, project, grants, rules, domain.CapManageMembers, target,
+		selectorKeyIDs(rules, domain.CapManageMembers, project, target), resolve,
 		func() ([]domain.EnvRef, error) { return q.envRefs(ctx) })
 }
 
