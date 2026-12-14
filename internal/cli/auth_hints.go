@@ -38,10 +38,25 @@ func (c *Client) instanceFlag() string {
 	return " --instance " + shellWord(c.Entry.Name)
 }
 
+// scopeFlags carries the org, project and environment IDs of the refused
+// request path into a recovery command, because `hikyo dev session` needs them
+// even when the original command received them only as flags.
+func scopeFlags(path string) string {
+	segs := strings.Split(strings.Trim(path, "/"), "/")
+	var out string
+	for i := 0; i+1 < len(segs); i++ {
+		flag := map[string]string{"orgs": "--org", "projects": "--project", "environments": "--env"}[segs[i]]
+		if flag != "" {
+			out += " " + flag + " " + shellWord(segs[i+1])
+		}
+	}
+	return out
+}
+
 // loginCommand re-establishes the session under the refused request's trust
 // entry name, which login would otherwise derive from the host.
 func (c *Client) loginCommand() string {
-	cmd := "hikyo login " + c.Entry.Origin
+	cmd := "hikyo login " + shellWord(c.Entry.Origin)
 	if c.Entry.Name != "" {
 		cmd += " --name " + shellWord(c.Entry.Name)
 	}
@@ -56,7 +71,7 @@ func (c *Client) authHint(ctx context.Context, path string, status int) string {
 	audit := status == http.StatusNotFound && (strings.Contains(path, "/audit") || strings.Contains(path, "offboarding"))
 	switch {
 	case status == http.StatusUnauthorized && developer:
-		return "this developer credential was rejected; run `hikyo dev session revoke --id <id>" + c.instanceFlag() + "`, then `hikyo dev session" + c.instanceFlag() + "`"
+		return "this developer credential was rejected; run `hikyo dev session revoke --id <id>" + c.instanceFlag() + "`, then `hikyo dev session" + c.instanceFlag() + scopeFlags(path) + "`"
 	case status == http.StatusUnauthorized && machine:
 		return "the machine credential was rejected (invalid, expired or revoked; the server does not say which); mint a new one with `hikyo sa credential mint --sa <id>" + c.instanceFlag() + "`"
 	case audit && machine:

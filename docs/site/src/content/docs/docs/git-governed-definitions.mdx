@@ -19,8 +19,9 @@ Every project has a definitions source, `db` by default.
 - `db`: definitions are edited through the browser, CLI or API. `export`, `check`,
   `plan` and `apply` still work; Git is optional.
 - `git`: definition writes are accepted only through `definitions apply`. The
-  project's definitions are read-only in the web app, with a notice that points at
-  the reviewed bundle. Value editing is unaffected.
+  project's definitions are read-only in the web app, with a notice that names
+  `definitions plan` and `definitions apply` as the way to change them. Value
+  editing is unaffected.
 
 Switch the mode under the project's settings in the browser (Definitions source,
 `db` or `git`). The CLI has no command for it today.
@@ -29,14 +30,16 @@ Switch the mode under the project's settings in the browser (Definitions source,
 
 ```bash
 hikyo definitions export --context <ctx> --output-file definitions-bundle.json   # commit this file
-hikyo definitions check --context <ctx> --file definitions-bundle.json           # in CI
 hikyo definitions plan --context <ctx> --file definitions-bundle.json
 hikyo definitions apply --context <ctx> --plan <plan-id> --file definitions-bundle.json \
   --commit "$(git rev-parse --short=12 HEAD)" --ref "$GIT_REF"
 ```
 
-`check` exits `0` when the file equals the database, `1` when they differ and `2`
-on error, so a pipeline can gate on it. `plan` refuses a bundle whose base
+Review a proposed bundle change with `plan`. `check` exits `0` when the file
+equals the database, `1` when they differ and `2` on error. An intentional bundle
+edit differs from the database until it is applied, so do not gate a change on
+`check` before `apply`; run it after `apply` and the bundle refresh below, where
+a pipeline can gate on it. `plan` refuses a bundle whose base
 revision is not current: re-export and rebase. `--commit`, `--ref` and `--actor`
 are labels shown in the revision history and audit trail; they never influence a
 decision. Keep each label short: a value containing a run of 32 or more
@@ -47,15 +50,18 @@ and a short ref.
 To start from an existing `.env`, scaffold a first bundle as described
 in [value workflows](/docs/values-workflows/#import-an-existing-env).
 
-`apply` raises the database revision but does not rewrite the file's
-`base_revision`, so the first `check` after a successful `apply` reports the
+An `apply` that changes definitions raises the database revision but does not
+rewrite the file's `base_revision`; an apply of an unchanged bundle changes
+neither. So the first `check` after an `apply` that changed definitions reports the
 database as ahead (`db_ahead`, exit `1`) even though the definitions match.
 That is expected: run `export` to a new path (`--output-file` never overwrites
 an existing file), move it over `definitions-bundle.json` once the export
 succeeds, commit the refreshed bundle, and `check` exits `0`.
 
-In a `git` project, a database that is still ahead of a freshly exported file
-means a definition write reached it by some path other than `apply`; treat that
-as a defect to alert on, not something to reconcile.
+In a `git` project, `db_ahead` alone does not prove an unauthorized write: two
+applies that take the definitions from state A to B and back to A leave the
+original export reporting `db_ahead`. Check the revision history; a definition
+write that did not come through `apply` is a defect to alert on, not something
+to reconcile.
 
 For the command surface see the [CLI reference](/docs/cli-reference/#definitions).

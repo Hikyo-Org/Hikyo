@@ -45,6 +45,7 @@ func TestAuthHints(t *testing.T) {
 		{"failing probe keeps the error bare", human, false, 403, "/api/v1/orgs/o", nil, 500, "", 1},
 		{"audit 404", human, false, 404, "/api/v1/orgs/o/audit", &apigen.WhoAmI{}, 0, "audit-read", 1},
 		{"machine audit 404", "machine", true, 404, "/api/v1/orgs/o/audit", nil, 0, "credential lacks audit read", 0},
+		{"developer 401 carries the request scope", artifact(crypto.ArtifactDeveloperCredential), false, 401, "/api/v1/orgs/org_a/projects/prj_b/environments/env_c/values", nil, 0, "`hikyo dev session --instance test --org org_a --project prj_b --env env_c`", 0},
 		{"human 401 with ended session", human, false, 401, "/api/v1/orgs", nil, 401, "hikyo login {origin} --name test`", 1},
 		{"uniform 401 on a live session", human, false, 401, "/api/v1/orgs", &apigen.WhoAmI{}, 0, "", 1},
 		{"human 401 with failing probe", human, false, 401, "/api/v1/orgs", nil, 500, "", 1},
@@ -97,5 +98,12 @@ func TestAuthHints(t *testing.T) {
 				t.Fatalf("probes=%d, want %d", probes, tc.probes)
 			}
 		})
+	}
+}
+
+func TestLoginCommandQuotesOrigin(t *testing.T) {
+	c := &Client{Entry: TrustEntry{Name: "prod", Origin: "https://[::1]:8443"}}
+	if got, want := c.loginCommand(), "hikyo login 'https://[::1]:8443' --name prod"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
