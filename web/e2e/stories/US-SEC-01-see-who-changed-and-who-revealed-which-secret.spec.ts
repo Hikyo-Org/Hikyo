@@ -11,7 +11,7 @@ import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDevice
 import { publishSecret } from './helpers-deva.ts';
 import { mintDeveloperSession } from './helpers-terminal.ts';
 import { criterion } from './story.ts';
-import { signInOnce, storyAccount, publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
+import { signInOnce, storyAccount, publishedProject, removeSecretFiles, secretFile, setupOnce, zProject, type Project } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
@@ -65,34 +65,39 @@ test.beforeAll(async ({ browser }) => {
   revealer = await storyAccount(browser, 'revealer', 'org-admin', true);
   developer = await storyAccount(browser, 'sec01-dev', 'org-admin', false);
 
-  // A project with a published config value and a published secret.
-  project = await publishedProject(revealer, seed.org);
-  secretKeyId = await publishSecret(revealer, project, SECRET, SECRET_VALUE);
+  // The project, the secret, the machine account and the reveals are built once per run; a restarted worker reads them back.
+  const setup = await setupOnce('us-sec-01', z.object({ project: zProject, secretKeyId: z.string(), minted: z.string() }), async () => {
+    // A project with a published config value and a published secret.
+    project = await publishedProject(revealer, seed.org);
+    secretKeyId = await publishSecret(revealer, project, SECRET, SECRET_VALUE);
 
-  // A machine credential, as a CI job holds one, with the project's machine-reveal opt-in on.
-  const account = await orgApi(revealer, 'POST', `${project.path}/service-accounts`, zAccount, { name: MACHINE, kind: 'workload' });
-  await orgApi(revealer, 'POST', `${project.path}/environments/${project.env}/grants`, zAny, { principal: account.principal_id, capability: 'read' });
-  const minted = await orgApi(revealer, 'POST', `${project.path}/service-accounts/${account.id}/credentials`, zMinted, {});
-  await orgApi(revealer, 'PUT', `${project.path}/machine-reveal`, zAny, { enabled: true });
+    // A machine credential, as a CI job holds one, with the project's machine-reveal opt-in on.
+    const account = await orgApi(revealer, 'POST', `${project.path}/service-accounts`, zAccount, { name: MACHINE, kind: 'workload' });
+    await orgApi(revealer, 'POST', `${project.path}/environments/${project.env}/grants`, zAny, { principal: account.principal_id, capability: 'read' });
+    const minted = await orgApi(revealer, 'POST', `${project.path}/service-accounts/${account.id}/credentials`, zMinted, {});
+    await orgApi(revealer, 'PUT', `${project.path}/machine-reveal`, zAny, { enabled: true });
 
-  // A person opens a reveal window with a fresh code, then reveals the secret, exports with reveal,
-  // and lets the machine reveal too. The window replaces the session, so every call below uses its token.
-  const window = await orgApi(revealer, 'POST', '/api/v1/auth/reauth/totp', zReauth,
-    { environment_id: project.env, code: await revealer.ledger.next() });
-  const underWindow = <T>(method: string, path: string, schema: z.ZodType<T>, body?: Record<string, unknown>) =>
-    fixtureApiCall(window.session_token, method, path, schema, body);
-  const revealed = await underWindow('POST', `${project.path}/environments/${project.env}/values/${SECRET}/reveal`, zAny);
-  expect(revealed['revealed']).toBe(true);
-  const exported = await underWindow('POST', `${project.path}/environments/${project.env}/values/export`, zAny, { reveal: true });
-  expect(JSON.stringify(exported)).toContain(SECRET_VALUE);
-  await underWindow('POST', `${project.path}/environments/${project.env}/grants`, zAny, { principal: account.principal_id, capability: 'reveal' });
+    // A person opens a reveal window with a fresh code, then reveals the secret, exports with reveal,
+    // and lets the machine reveal too. The window replaces the session, so every call below uses its token.
+    const window = await orgApi(revealer, 'POST', '/api/v1/auth/reauth/totp', zReauth,
+      { environment_id: project.env, code: await revealer.ledger.next() });
+    const underWindow = <T>(method: string, path: string, schema: z.ZodType<T>, body?: Record<string, unknown>) =>
+      fixtureApiCall(window.session_token, method, path, schema, body);
+    const revealed = await underWindow('POST', `${project.path}/environments/${project.env}/values/${SECRET}/reveal`, zAny);
+    expect(revealed['revealed']).toBe(true);
+    const exported = await underWindow('POST', `${project.path}/environments/${project.env}/values/export`, zAny, { reveal: true });
+    expect(JSON.stringify(exported)).toContain(SECRET_VALUE);
+    await underWindow('POST', `${project.path}/environments/${project.env}/grants`, zAny, { principal: account.principal_id, capability: 'reveal' });
+    return { project, secretKeyId, minted: minted.value };
+  });
+  ({ project, secretKeyId } = setup);
 
   // The machine fetches the environment with its secrets, written to a file as a CI job does.
   const trust = await hikyo(home, ['context', 'create', 'stories', '--instance', 'stories', '--trust-file', home.trustFile]);
   expect(trust.code, trust.stderr).toBe(0);
   const outputFile = join(home.root, 'machine-export.json');
   const fetched = await hikyo(home, ['values', 'export', '--format', 'json', '--instance', 'stories', '--org', project.org,
-    '--project', project.project, '--env', project.env, '--token-file', secretFile(minted.value), '--reveal', '--output-file', outputFile]);
+    '--project', project.project, '--env', project.env, '--token-file', secretFile(setup.minted), '--reveal', '--output-file', outputFile]);
   expect(fetched.code, fetched.stderr).toBe(0);
   expect(readFileSync(outputFile, 'utf8'), 'the machine fetched the secret value itself').toContain(SECRET_VALUE);
 

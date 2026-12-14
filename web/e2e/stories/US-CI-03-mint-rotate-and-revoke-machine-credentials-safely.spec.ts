@@ -6,7 +6,7 @@ import { fixtureApiCall } from '../fixtures/api.ts';
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, type CliHome } from './cli.ts';
 import { criterion } from './story.ts';
-import { storyAccount, publishedProject, removeSecretFiles, secretFile, type Project } from './tenant.ts';
+import { storyAccount, publishedProject, removeSecretFiles, secretFile, type Project, setupOnce, zProject } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
@@ -23,6 +23,7 @@ let target: Project;
 let account: z.infer<typeof zAccount>;
 let old = { id: '', file: '' };
 let next = { id: '', file: '' };
+const zCred = z.object({ id: z.string(), value: z.string() });
 /** What the CLI printed for a credential revoked before the criteria run: AC6's own setup, independent of AC4. */
 let revokedRefusal = '';
 
@@ -31,9 +32,9 @@ test.describe.configure({ mode: 'serial' });
 const api = <T>(method: string, path: string, schema: z.ZodType<T>, body?: Record<string, unknown>) =>
   fixtureApiCall(admin.bearer, method, path, schema, body);
 
-async function mint(): Promise<{ id: string; file: string }> {
+async function mint(): Promise<{ id: string; value: string; file: string }> {
   const minted = await api('POST', `${target.path}/service-accounts/${account.id}/credentials`, zMinted, {});
-  return { id: minted.credential.id, file: secretFile(minted.value) };
+  return { id: minted.credential.id, value: minted.value, file: secretFile(minted.value) };
 }
 
 /** Read the published values with the machine credential alone, the way a CI job does. */
@@ -48,22 +49,30 @@ test.beforeAll(async ({ browser }) => {
   seed = readStorySeed();
   home = newCliHome();
   admin = await storyAccount(browser, 'ci-admin', 'org-admin', true);
-  target = await publishedProject(admin, seed.org);
-  account = await api('POST', `${target.path}/service-accounts`, zAccount, { name: 'deploy', kind: 'workload' });
-  await api('POST', `${target.path}/environments/${target.env}/grants`, zAny,
-    { principal: account.principal_id, capability: 'read' });
   const trust = await hikyo(home, ['context', 'create', 'stories', '--instance', 'stories', '--trust-file', home.trustFile]);
   expect(trust.code, trust.stderr).toBe(0);
-  old = await mint();
-  next = await mint();
-  // Known-gap setup: a credential that worked, was revoked, and is then presented.
-  const doomed = await mint();
-  const control = await fetchAs(doomed.file);
-  expect(control.code, control.stderr).toBe(0);
-  await api('DELETE', `${target.path}/service-accounts/${account.id}/credentials/${doomed.id}`, zAny);
-  const refused = await fetchAs(doomed.file);
-  expect(refused.code).not.toBe(0);
-  revokedRefusal = refused.stderr;
+  // The project, the account and the credentials are built once per run; a restarted worker reads them back.
+  const setup = await setupOnce('us-ci-03', z.object({ target: zProject, account: zAccount, old: zCred, next: zCred, revokedRefusal: z.string() }), async () => {
+    target = await publishedProject(admin, seed.org);
+    account = await api('POST', `${target.path}/service-accounts`, zAccount, { name: 'deploy', kind: 'workload' });
+    await api('POST', `${target.path}/environments/${target.env}/grants`, zAny,
+      { principal: account.principal_id, capability: 'read' });
+    const first = await mint();
+    const second = await mint();
+    // Known-gap setup: a credential that worked, was revoked, and is then presented.
+    const doomed = await mint();
+    const control = await fetchAs(doomed.file);
+    expect(control.code, control.stderr).toBe(0);
+    await api('DELETE', `${target.path}/service-accounts/${account.id}/credentials/${doomed.id}`, zAny);
+    const refused = await fetchAs(doomed.file);
+    expect(refused.code).not.toBe(0);
+    return {
+      target, account, old: { id: first.id, value: first.value }, next: { id: second.id, value: second.value }, revokedRefusal: refused.stderr,
+    };
+  });
+  ({ target, account, revokedRefusal } = setup);
+  old = { id: setup.old.id, file: secretFile(setup.old.value) };
+  next = { id: setup.next.id, file: secretFile(setup.next.value) };
 });
 
 test.afterAll(() => {
