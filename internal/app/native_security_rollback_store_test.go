@@ -63,6 +63,7 @@ func nativeFixture(t *testing.T) *rollbackFixture {
 }
 
 func TestNativeRollbackRestoresTheHealthySourceAndNothingElse(t *testing.T) {
+	t.Parallel()
 	f := nativeFixture(t)
 	f.moveOn(t, nil)
 	for _, suffix := range []string{"-wal", "-shm"} {
@@ -97,6 +98,7 @@ func TestNativeRollbackRestoresTheHealthySourceAndNothingElse(t *testing.T) {
 }
 
 func TestNativeRollbackRefusesAnythingButTheSnapshotsOwnRows(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		mutate func(*rollbackFixture, *upgrade.State)
@@ -138,6 +140,7 @@ func crossGate(s *upgrade.State) {
 
 // The one-shot says so whatever the journal got to write, and only for this journal's own target.
 func TestRollbackSecurityImageReportsATargetPastItsFinalGate(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		phase      string
 		journal    func(*automaticJournal)
@@ -210,6 +213,7 @@ func TestRollbackSecurityImageReportsATargetPastItsFinalGate(t *testing.T) {
 }
 
 func TestPassedFinalGateNeedsEveryCondition(t *testing.T) {
+	t.Parallel()
 	f := newRollbackFixture(t, store.EngineSQLite)
 	f.moveOn(t, crossGate)
 	journal := &automaticJournal{Target: f.plan.Target(), Instance: f.basis.Instance, Route: f.plan.Digest()}
@@ -238,6 +242,7 @@ func TestPassedFinalGateNeedsEveryCondition(t *testing.T) {
 // The restored row must be the deployment kind's own source: a native archive is not
 // published under the containers' rule, and a container fence is not published under native's.
 func TestRollbackRestoredRowIsCheckedByDeploymentKind(t *testing.T) {
+	t.Parallel()
 	native := nativeFixture(t)
 	native.moveOn(t, nil)
 	asContainer := native.basis
@@ -261,6 +266,7 @@ func TestRollbackRestoredRowIsCheckedByDeploymentKind(t *testing.T) {
 }
 
 func TestNativeRollbackRunsTheHookBeforeTheSourceAcceptsTheJournal(t *testing.T) {
+	t.Parallel()
 	f := nativeFixture(t)
 	f.moveOn(t, nil)
 	var phaseDuringHook string
@@ -294,6 +300,7 @@ func TestNativeRollbackRunsTheHookBeforeTheSourceAcceptsTheJournal(t *testing.T)
 
 // A crash at "rolling-back", or a hook that fails, repeats the whole rollback from the durable state.
 func TestNativeRollbackResumesFromRollingBack(t *testing.T) {
+	t.Parallel()
 	f := nativeFixture(t)
 	f.moveOn(t, nil)
 	var identity string
@@ -329,6 +336,7 @@ func TestNativeRollbackResumesFromRollingBack(t *testing.T) {
 // A coordinator killed after "write-intent" and before the first migration step leaves the
 // untouched source under a journal past "preparing". Both owners release it.
 func TestNativeRollbackReleasesAnUntouchedSourceUnderALaggingJournal(t *testing.T) {
+	t.Parallel()
 	f := nativeFixture(t)
 	calls := 0
 	restored, directory, err := f.nativeJournaledRollback(t, "write-intent", func(string) error { calls++; return nil }, nil)
@@ -357,6 +365,7 @@ func TestNativeRollbackReleasesAnUntouchedSourceUnderALaggingJournal(t *testing.
 // Native uses the floor the live row retains, like containers: a read that is not "absent"
 // is an error, never a silent zero floor.
 func TestLiveSnapshotFloorUsesTheRowAndZeroOnlyWhenAbsent(t *testing.T) {
+	t.Parallel()
 	f := nativeFixture(t)
 	state, err := upgrade.InspectControl(t.Context(), f.cfg)
 	if err != nil {

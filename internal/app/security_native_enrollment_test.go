@@ -181,6 +181,7 @@ func requireMode(t *testing.T, path string, want os.FileMode) {
 }
 
 func TestNativeEnrollmentFreshHostCreatesBoundVaultAndPin(t *testing.T) {
+	t.Parallel()
 	f := newEnrollmentFixture(t)
 	if err := f.enrollment().Prepare(t.Context()); err != nil {
 		t.Fatal(err)
@@ -259,6 +260,7 @@ func TestNativeEnrollmentLeavesBootedHostWithoutOurVaultRefused(t *testing.T) {
 }
 
 func TestNativeEnrollmentIsIdempotent(t *testing.T) {
+	t.Parallel()
 	f := newEnrollmentFixture(t)
 	if err := f.enrollment().Prepare(t.Context()); err != nil {
 		t.Fatal(err)
@@ -291,6 +293,7 @@ func TestNativeEnrollmentIsIdempotent(t *testing.T) {
 }
 
 func TestNativeEnrollmentFailureBeforeThePinLeavesNoPin(t *testing.T) {
+	t.Parallel()
 	for name, inject := range map[string]func(*enrollmentFixture, error){
 		"download":       func(f *enrollmentFixture, err error) { f.failRelease = err },
 		"bundle staging": func(f *enrollmentFixture, err error) { f.failBundle = err },
@@ -325,6 +328,7 @@ func TestNativeEnrollmentFailureBeforeThePinLeavesNoPin(t *testing.T) {
 }
 
 func TestNativeEnrollmentResumesAfterFailedFirstBoot(t *testing.T) {
+	t.Parallel()
 	f := newEnrollmentFixture(t)
 	f.failBoot = errors.New("service refused to start")
 	if err := f.enrollment().Prepare(t.Context()); err == nil || !strings.Contains(err.Error(), "refused to start") {
@@ -349,6 +353,7 @@ func TestNativeEnrollmentResumesAfterFailedFirstBoot(t *testing.T) {
 }
 
 func TestNativeEnrollmentStartsServiceLeftUnhealthyByAnInterruptedBoot(t *testing.T) {
+	t.Parallel()
 	f := newEnrollmentFixture(t)
 	if err := f.enrollment().Prepare(t.Context()); err != nil {
 		t.Fatal(err)
@@ -363,6 +368,7 @@ func TestNativeEnrollmentStartsServiceLeftUnhealthyByAnInterruptedBoot(t *testin
 }
 
 func TestNativeEnrollmentRefusesVaultBoundToAnotherInstance(t *testing.T) {
+	t.Parallel()
 	f := newEnrollmentFixture(t)
 	if err := f.enrollment().Prepare(t.Context()); err != nil {
 		t.Fatal(err)
@@ -381,6 +387,7 @@ func TestNativeEnrollmentRefusesVaultBoundToAnotherInstance(t *testing.T) {
 }
 
 func TestNativeEnrollmentResumesAnInterruptedMigrate(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []upgrade.Phase{upgrade.Prepared, upgrade.SchemaWriteStarted} {
 		t.Run(string(phase), func(t *testing.T) {
 			f := newEnrollmentFixture(t)
@@ -414,6 +421,7 @@ func TestNativeEnrollmentRefusesALegacyHostWithoutChangingIt(t *testing.T) {
 }
 
 func TestNativeEnrollmentDoesNotAdoptAnExistingInstanceIntoAnUnboundVault(t *testing.T) {
+	t.Parallel()
 	f := newEnrollmentFixture(t)
 	f.failBoot = errors.New("service refused to start")
 	if err := f.enrollment().Prepare(t.Context()); err == nil {
@@ -454,6 +462,7 @@ func TestNativeEnrollmentRefusesWhileAnotherOperatorUpgrades(t *testing.T) {
 }
 
 func TestNativeEnrollmentLeavesAnUnfinishedHostUpgradeAlone(t *testing.T) {
+	t.Parallel()
 	writeJournal := func(t *testing.T, f *enrollmentFixture, phase string) {
 		t.Helper()
 		release := nativeSecurityIdentity(releaseidentity.StableV1)

@@ -17,6 +17,7 @@ import (
 // contained principals in its restore status and in a reconcile, as the
 // ordinary restore path does; a source that predates it cannot be asked.
 func TestRecoveryStatusListsContainedPrincipalsWhenTheSchemaHasContainment(t *testing.T) {
+	t.Parallel()
 	const at = "2026-09-05T00:00:00Z"
 	for _, tc := range []struct {
 		version   uint64

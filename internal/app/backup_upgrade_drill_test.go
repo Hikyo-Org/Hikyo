@@ -46,7 +46,7 @@ func upgradeDrillDatabase(t *testing.T, engine store.Engine) store.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := fmt.Sprintf("hikyo_f4_drill_%d", time.Now().UnixNano())
+	name := scratchName("hikyo_f4_drill")
 	ident := pgx.Identifier{name}.Sanitize()
 	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+ident); err != nil {
 		admin.Close(t.Context())
@@ -232,6 +232,7 @@ func newUpgradeDrillFixtureWith(t *testing.T, engine store.Engine, secret, hiera
 }
 
 func TestLegacyDrillFixtureRefusesCLILoginEvidence(t *testing.T) {
+	t.Parallel()
 	const childVariable = "HIKYO_TEST_LEGACY_CLI_EVIDENCE"
 	if child := os.Getenv(childVariable); child != "" {
 		engine, evidence, ok := strings.Cut(child, "/")
@@ -274,6 +275,7 @@ func TestLegacyDrillFixtureRefusesCLILoginEvidence(t *testing.T) {
 }
 
 func TestLegacyDrillFixtureRefusesProjectCapacityEvidence(t *testing.T) {
+	t.Parallel()
 	const childVariable = "HIKYO_TEST_LEGACY_CAPACITY_EVIDENCE"
 	if child := os.Getenv(childVariable); child != "" {
 		engine, evidence, ok := strings.Cut(child, "/")
@@ -1000,6 +1002,7 @@ func reverseSocialSigninPostgres(t *testing.T, db *store.DB) {
 }
 
 func TestUpgradeDrillActualBothEngineRecoveryAndConfigOnlyEscrow(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		for _, secret := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/secret=%t", engine, secret), func(t *testing.T) {
@@ -1039,6 +1042,7 @@ func TestUpgradeDrillActualBothEngineRecoveryAndConfigOnlyEscrow(t *testing.T) {
 }
 
 func TestUpgradeDrillRefusesMissingOrWrongPrivateCustody(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"missing hierarchy", "wrong root", "wrong age", "changed receipt", "changed original path"} {
 		t.Run(name, func(t *testing.T) {
 			f := newUpgradeDrillFixture(t, store.EngineSQLite, false, name != "missing hierarchy")
@@ -1078,6 +1082,7 @@ func TestUpgradeDrillRefusesMissingOrWrongPrivateCustody(t *testing.T) {
 }
 
 func TestUpgradeDrillAppliedLedgerKeepsSourceAuthorityAndRotatesScratch(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			f := newUpgradeDrillFixture(t, engine, true, true)
@@ -1215,6 +1220,7 @@ func exportDrillPreparation(t *testing.T, cfg store.Config, options backup.Optio
 // v2 receipt, the hybrid fingerprint, the held-identity lookup, the scratch
 // restore, and the public gate over the signed attestation.
 func TestUpgradeDrillHybridBothEngineRecovery(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		for _, secret := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/secret=%t", engine, secret), func(t *testing.T) {
@@ -1248,6 +1254,7 @@ func TestUpgradeDrillHybridBothEngineRecovery(t *testing.T) {
 // algorithm, a different hybrid identity, and a substituted receipt inventory
 // each fail before any attestation exists.
 func TestUpgradeDrillHybridRefusesCustodyMismatch(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"other hybrid identity", "x25519 identity", "classical fingerprint swapped in", "mixed inventory"} {
 		t.Run(name, func(t *testing.T) {
 			f := newUpgradeDrillFixtureWith(t, store.EngineSQLite, false, true, backup.GenerateHybridIdentity)

@@ -13,6 +13,7 @@ import (
 )
 
 func TestBootstrapDeploymentRenewalPreservesCommittedAuthorityAfterRestart(t *testing.T) {
+	t.Parallel()
 	d, _, client := deploymentAdapterFixture(t, false)
 	intent := deploymentIntent(d)
 	prepare, err := configrollout.SignCommand(t.Context(), d.signers.Ed25519, configrollout.Command{EnrollmentID: d.enrollment.ID, Sequence: 1, Action: configrollout.ActionPrepare, Intent: intent, Changes: []configrollout.Change{{Variable: configrollout.AdmissionBudget, Value: "384"}}, IssuedAt: time.Now().Add(-time.Hour), ExpiresAt: time.Now().Add(-55 * time.Minute)})

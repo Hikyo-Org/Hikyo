@@ -27,6 +27,7 @@ func TestAdminAuthRefusesUnverifiedLegacySchema(t *testing.T) {
 }
 
 func TestAdminAuthWarnsWhenRootRotationPending(t *testing.T) {
+	t.Parallel()
 	cfg := devConfig(t)
 	auth, closeDB, err := adminAuth(t.Context(), cfg, testLogger())
 	if err != nil {
@@ -68,6 +69,7 @@ func TestAdminAuthWarnsWhenRootRotationPending(t *testing.T) {
 }
 
 func TestAdminAuthResourceOwnership(t *testing.T) {
+	t.Parallel()
 	t.Run("invalid candidate configuration opens no runtime database", func(t *testing.T) {
 		record := &bootResourceRecord{}
 		cfg := devConfig(t)

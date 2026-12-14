@@ -721,6 +721,7 @@ func (h *gateHost) Complete(ctx context.Context) error {
 // A native target past its final gate is started again and its journal finished; when that fails the service
 // stays stopped with the journal as it was. A failed health check is never started again.
 func TestNativeRollbackStartsATargetPastItsFinalGateAgain(t *testing.T) {
+	t.Parallel()
 	failed := errors.New("refused")
 	for _, test := range []struct {
 		name, phase                                        string
