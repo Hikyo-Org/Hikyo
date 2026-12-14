@@ -415,6 +415,7 @@ func TestReusePolicyParsesEverySaveStepForm(t *testing.T) {
 		{name: "aliased action", job: job + "    env:\n      ACTION: &u " + save + "\n    steps:\n      - uses: *u\n"},
 		{name: "aliased step", job: job + "    env: &s\n      uses: " + save + "\n    steps:\n      - *s\n"},
 		{name: "capitalised action", job: steps + "      - uses: Actions/cache/save@v6\n"},
+		{name: "combined cache action", job: steps + "      - if: >-\n          " + guard + "\n        uses: Actions/cache@v6\n"},
 		{name: "unparsable workflow", job: job + "    steps: [\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -426,6 +427,8 @@ func TestReusePolicyParsesEverySaveStepForm(t *testing.T) {
 				if err != nil {
 					t.Fatalf("refused a guarded save: %v\n%s", err, out)
 				}
+			} else if tc.name == "combined cache action" && !strings.Contains(out, "not actions/cache\n") {
+				t.Fatalf("no advice to split the combined action: %v\n%s", err, out)
 			} else if err == nil || !strings.Contains(out, "cache writer without trusted-main exact-miss guard in ci-tool-cache.yml") {
 				t.Fatalf("accepted an unguarded save: %v\n%s", err, out)
 			}

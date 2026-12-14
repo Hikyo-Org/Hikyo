@@ -523,7 +523,12 @@ def unguarded(node):
     if not isinstance(node, dict):
         return False
     # GitHub resolves action names without regard to case.
-    if str(node.get("uses", "")).strip().lower().startswith("actions/cache/save@") and not guarded(node.get("if", "")):
+    uses = str(node.get("uses", "")).strip().lower()
+    # The combined action saves in its post step, so it is refused outright.
+    if uses.startswith("actions/cache@"):
+        print("use actions/cache/restore and actions/cache/save separately, not actions/cache", file=sys.stderr)
+        return True
+    if uses.startswith("actions/cache/save@") and not guarded(node.get("if", "")):
         return True
     return any(map(unguarded, node.values()))
 
