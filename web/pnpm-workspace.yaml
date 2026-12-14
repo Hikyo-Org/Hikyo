@@ -30,7 +30,9 @@ overrides:
   # bump of that package stops matching it and must be re-scoped here.
   # 2.1.7 also carries the GHSA-jpvv-r467-5p4w fix (patched in 2.1.6).
   '@open-pencil/mcp@0.16.0>@hono/node-server': 2.1.7
-  # GHSA-g3hv-75wg-m249 has no patched 10.x release. glob 13 (Storybook docgen)
-  # still matches correctly with minimatch 11; drop this once the Storybook
-  # docgen plugin no longer pulls glob 13.
-  minimatch@>=10 <11.0.1: 11.0.8
+  # GHSA-g3hv-75wg-m249 has no patched 10.x release, and 11.0.10 patches
+  # GHSA-3924-r96c-gp9w. The Storybook docgen plugin pulls glob 13, which
+  # GHSA-c6wh-w8c3-cv3g and GHSA-qxr8-q827-836c cover; 14.0.6 patches both
+  # (same globSync API). Drop these once the plugin pulls patched releases.
+  minimatch@>=10 <11.0.10: 11.0.10
+  glob@13: 14.0.6
