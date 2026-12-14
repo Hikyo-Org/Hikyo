@@ -12,7 +12,9 @@
   "properties": {
     "releaseTrust": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
+        "admissionPolicy": {"type": "object"},
         "mode": {"enum": ["", "compat", "strict"]},
         "approvedSHA256": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
         "pqRoot": {

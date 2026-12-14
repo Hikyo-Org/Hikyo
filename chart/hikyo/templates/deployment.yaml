@@ -281,9 +281,6 @@ spec:
             failureThreshold: 30
             {{- end }}
           volumeMounts:
-            {{- with include "hikyo.releaseTrust.volumeMounts" . }}
-            {{- . | nindent 12 }}
-            {{- end }}
             {{- if not .Values.upgrade.unattended.enabled }}
             - name: upgrade-public
               mountPath: /run/hikyo-upgrade
@@ -348,6 +345,9 @@ spec:
               mountPath: /run/hikyo-tls
               readOnly: true
           {{- end }}
+            {{- with include "hikyo.releaseTrust.volumeMounts" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -375,9 +375,6 @@ spec:
             {{- toYaml .Values.tls.reloaderResources | nindent 12 }}
         {{- end }}
       volumes:
-        {{- with include "hikyo.releaseTrust.volumes" . }}
-        {{- . | nindent 8 }}
-        {{- end }}
         {{- if and .Values.database.storageMonitoring.enabled (not (and .Values.rollout.enabled .Values.rollout.enrolled)) }}
         - name: storage-api-token
           projected:
@@ -524,3 +521,6 @@ spec:
             medium: Memory
             sizeLimit: 1Mi
       {{- end }}
+        {{- with include "hikyo.releaseTrust.volumes" . }}
+        {{- . | nindent 8 }}
+        {{- end }}

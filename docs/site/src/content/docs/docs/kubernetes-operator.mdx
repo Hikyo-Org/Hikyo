@@ -213,8 +213,11 @@ PQ signature sets are optional. Put them in a second ConfigMap with keys
 yet, so `strict` currently works with approved digests only.
 
 Under `strict`, add the digest of a new release to `approvedSHA256` and run
-`helm upgrade` before the coordinator or you can move to it. Helm refuses a root
-without a fingerprint, a pinned root with `mode: compat`, and approved digests or
+`helm upgrade` before you or the coordinator move to it. The digests are in the
+server pod template, so with the default single replica and `Recreate` strategy,
+each such upgrade restarts the server and it is briefly unavailable.
+
+Helm refuses a root without a fingerprint, a pinned root with `mode: compat`, and approved digests or
 evidence without the posture they need.
 
 ## Network policy

@@ -59,8 +59,8 @@ says no shipping path calls the verifiers, this one supersedes it.
   environment, and coordinator child processes never inherit them.
   `security-maintenance.env` must be root-owned, mode 0600.
 - Not done:
-  - (a) The chart coordinator cannot run `strict`, and the chart has no values
-    (#1665).
+  - (a) Resolved by #1886 (#1665): the chart's `releaseTrust` values configure
+    the server and the coordinator.
   - (b) The coordinator does not compare its posture with the server container's
     own settings on ECS or Kubernetes (#1666).
   - (c) `sudo hikyo upgrade` writes no installed-release mark (#1667).

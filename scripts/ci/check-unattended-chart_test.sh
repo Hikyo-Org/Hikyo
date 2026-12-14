@@ -537,17 +537,37 @@ for name, (env, mounts) in expected.items():
                 if m["name"].startswith("pq-") and m["readOnly"]}
         assert seen == mounts and len(configmaps) == len(mounts), (name, seen)
 PY
-for settings in "releaseTrust.mode=compat releaseTrust.pqRoot.existingConfigMap=r releaseTrust.pqRoot.sha256=$digest_a" \
-	"releaseTrust.pqRoot.existingConfigMap=r" "releaseTrust.pqRoot.sha256=$digest_a" \
-	"releaseTrust.approvedSHA256={$digest_a}" "releaseTrust.mode=strict releaseTrust.pqEvidenceExistingConfigMap=e" \
-	"releaseTrust.mode=Strict" "releaseTrust.mode=strict releaseTrust.approvedSHA256={nope}"; do
+# Each refusal must fail for its own reason. Schema wording differs between Helm 3 and 4.
+refuse_trust() {
+	expected=$1
+	shift
+	settings=$*
 	set --
 	for setting in $settings; do set -- "$@" --set "$setting"; done
 	if coordinator "$@" >"$scratch/refused.yaml" 2>"$scratch/refused.error"; then
 		printf 'Chart accepted invalid release trust: %s\n' "$settings" >&2
 		exit 1
 	fi
-done
+	grep -Eq "$expected" "$scratch/refused.error" || {
+		printf 'Release trust refused for another reason: %s\n' "$settings" >&2
+		cat "$scratch/refused.error" >&2
+		exit 1
+	}
+}
+too_many=$digest_a
+for _ in $(seq 64); do too_many="$too_many,$digest_a"; done
+refuse_trust 'cannot run under releaseTrust.mode=compat' releaseTrust.mode=compat \
+	releaseTrust.pqRoot.existingConfigMap=r "releaseTrust.pqRoot.sha256=$digest_a"
+refuse_trust 'must be set together' releaseTrust.pqRoot.existingConfigMap=r
+refuse_trust 'must be set together' "releaseTrust.pqRoot.sha256=$digest_a"
+refuse_trust 'approvedSHA256 needs strict' "releaseTrust.approvedSHA256={$digest_a}"
+refuse_trust 'needs a pinned releaseTrust.pqRoot' releaseTrust.pqEvidenceExistingConfigMap=e
+refuse_trust 'needs a pinned releaseTrust.pqRoot' releaseTrust.mode=strict releaseTrust.pqEvidenceExistingConfigMap=e
+refuse_trust 'releaseTrust.*mode.*must be one of' releaseTrust.mode=Strict
+refuse_trust 'approvedSHA256.*pattern' \
+	releaseTrust.mode=strict 'releaseTrust.approvedSHA256={nope}'
+refuse_trust 'approvedSHA256.*(at most 64|maxItems)' releaseTrust.mode=strict "releaseTrust.approvedSHA256={$too_many}"
+refuse_trust '[Aa]dditional propert.*Mode' releaseTrust.Mode=strict
 printf 'Security maintenance chart: live image kept and deliberate override verified\n'
 printf 'Security maintenance coordinator: shipped or overridden root, consent, RBAC scope, server isolation and egress verified\n'
 printf 'Unattended chart: persistent state, secret reference, probes and incompatible settings verified\n'
