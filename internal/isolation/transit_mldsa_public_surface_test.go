@@ -250,7 +250,7 @@ func runTransitPublicSurface(t *testing.T, engine store.Engine) {
 	// Any other ML-DSA name is refused by the contract, and nothing is created.
 	for _, algorithm := range []string{"mldsa44", "mldsa87", "MLDSA65"} {
 		code, stdout, stderr := run(with("transit", "key", "create", "pq-"+strings.ToLower(algorithm), "--algorithm", algorithm)...)
-		if code != cli.ExitRefused || !strings.Contains(stderr, "does not satisfy the API contract (algorithm)") {
+		if code != cli.ExitRefused || !strings.Contains(stderr, "does not satisfy the API contract (algorithm: one of xchacha20-poly1305, ed25519, hmac-sha256, mldsa65)") {
 			t.Fatalf("%s: exit %d, want the contract refusal (%d)\nstdout: %s\nstderr: %s", algorithm, code, cli.ExitRefused, stdout, stderr)
 		}
 	}

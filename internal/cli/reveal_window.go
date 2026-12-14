@@ -89,7 +89,11 @@ type disclosure struct {
 // config-only copy never prompts.
 func withRevealCeremony(ctx context.Context, client *Client, st *State, ios IO, artifact AuthArtifact,
 	projectBase string, envs []string, d disclosure, attempt func() error) error {
+	// The first attempt's 403 is the ceremony's cue, not the user's error, so
+	// it gets no hint; the retry below keeps them.
+	client.noForbiddenHint = true
 	err := attempt()
+	client.noForbiddenHint = false
 	if err == nil || !forbidden(err) {
 		return err
 	}
