@@ -208,16 +208,19 @@ Before you request review, run the checks for what you touched:
 - Python 3 with PyYAML, pinned in `scripts/ci/release-admission/requirements.txt`:
   the `scripts/ci` tests (through `check-workflow-startup.sh`), the chart checks
   and release admission parse YAML with it, through the `python3` first on
-  `PATH`; release admission refuses any other version than the pin. The cache
-  policy check runs it isolated (`-I`), so a user-site install does not count.
-  Check it from the root:
+  `PATH`; release admission refuses any other version than the pin. Most checks
+  import it normally, but the cache policy check runs isolated (`-I`), which
+  ignores `PYTHONPATH` and user-site installs. Check both modes from the root:
 
   ```sh
-  grep -qx "PyYAML==$(python3 -I -c 'import yaml, importlib.metadata as m; print(m.version("PyYAML"))' 2>/dev/null)" scripts/ci/release-admission/requirements.txt ||
-    echo 'PyYAML missing or not the pinned version'
+  for isolate in '' -I; do
+    grep -qx "PyYAML==$(python3 $isolate -c 'import yaml, importlib.metadata as m; print(m.version("PyYAML"))' 2>/dev/null)" scripts/ci/release-admission/requirements.txt ||
+      echo "PyYAML missing or not the pinned version (python3 $isolate)"
+  done
   ```
 
-  If it prints, create a virtual environment with
+  If only the run without `-I` prints, unset `PYTHONPATH`: it is shadowing the pin.
+  Otherwise, if either prints, create a virtual environment with
   `python3 -m venv ~/.venvs/hikyo`, install the pin with
   `~/.venvs/hikyo/bin/python -m pip install -r scripts/ci/release-admission/requirements.txt`
   and put `~/.venvs/hikyo/bin` first on `PATH`.
