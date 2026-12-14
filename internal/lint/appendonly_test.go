@@ -2,6 +2,7 @@ package lint
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -48,6 +49,8 @@ func TestChangesSyncCommit(t *testing.T) {
 		{"DO dollar body", "a.sql", "DO $$ BEGIN SET LOCAL synchronous_commit = off; END $$;", true},
 		{"DO quoted body after language", "a.sql", "DO LANGUAGE plpgsql 'BEGIN PERFORM set_config(''synchronous_commit'', ''off'', true); END';", true},
 		{"nested DO", "a.sql", "DO $a$ BEGIN DO $b$ BEGIN SET synchronous_commit = off; END $b$; END $a$;", true},
+		{"DO at the depth cap", "a.sql", "DO $a$ DO $b$ DO $c$ DO $d$ SET synchronous_commit = off; $d$ $c$ $b$ $a$", true},
+		{"DO past the depth cap", "a.sql", "DO $a$ DO $b$ DO $c$ DO $d$ DO $e$ SET synchronous_commit = off; $e$ $d$ $c$ $b$ $a$", true},
 		{"harmless DO body", "a.sql", "DO $$ BEGIN RAISE NOTICE 'SET synchronous_commit = off'; END $$;", false},
 		{"other function's setting_name", "a.sql", "SELECT audit_note(setting_name => 'synchronous_commit')", false},
 		{"nested call's setting_name", "a.sql", "SELECT set_config('lock_timeout', f(setting_name => 'synchronous_commit'), true)", false},
@@ -83,8 +86,13 @@ func TestChangesSyncCommit(t *testing.T) {
 		{"go string then comment", "a.go", goSource(`"UPDATE pg_settings"`) + "\n// synchronous_commit is boot-verified.\n", false},
 		{"go comment", "a.go", "package store\n\n// SET synchronous_commit = off\n", false},
 	} {
-		if _, got := syncCommitFinding(".", test.path, []byte(test.source)); got != test.want {
+		finding, got := syncCommitFinding(".", test.path, []byte(test.source))
+		if got != test.want {
 			t.Errorf("%s: reported = %v, want %v", test.name, got, test.want)
+		}
+		// Only the body that is not read gets the analysis-limit diagnostic.
+		if tooDeep := strings.Contains(finding, "analysis depth"); tooDeep != (test.name == "DO past the depth cap") {
+			t.Errorf("%s: finding = %q", test.name, finding)
 		}
 	}
 }

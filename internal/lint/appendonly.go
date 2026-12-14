@@ -246,9 +246,19 @@ func sqlCommentLength(s string) int {
 // maxDoDepth bounds the recursion into DO bodies.
 const maxDoDepth = 4
 
-// changesSyncCommit reports whether the SQL text sets synchronous_commit; depth
+// syncCommitVerdict is ordered: the strongest of several verdicts wins.
+type syncCommitVerdict int
+
+const (
+	syncCommitUntouched syncCommitVerdict = iota
+	syncCommitTooDeep                     // a DO body past maxDoDepth was not read
+	syncCommitChanged
+)
+
+// scanSyncCommit judges whether the SQL text sets synchronous_commit; depth
 // counts the DO bodies it is inside.
-func changesSyncCommit(sql string, depth int) bool {
+func scanSyncCommit(sql string, depth int) syncCommitVerdict {
+	verdict := syncCommitUntouched
 	tokens := sqlTokens(sql)
 	at := func(i int) sqlToken {
 		if i < len(tokens) {
@@ -273,13 +283,13 @@ func changesSyncCommit(sql string, depth int) bool {
 				j++
 			}
 			if at(j).names(syncCommitName) && (at(j+1).is("=") || at(j+1).is("to") || at(j+1).is("from") && at(j+2).is("current")) {
-				return true
+				return syncCommitChanged
 			}
 		// set_config('name', ...), schema-qualified or not, or with the name as
 		// the call's own setting_name argument in any position
 		case at(i).names("set_config") && at(i+1).is("("):
 			if isName(i + 2) {
-				return true
+				return syncCommitChanged
 			}
 			for j, open := i+2, 1; j < len(tokens) && open > 0; j++ {
 				switch {
@@ -289,7 +299,7 @@ func changesSyncCommit(sql string, depth int) bool {
 					open--
 				case open == 1 && at(j).names("setting_name") &&
 					(at(j+1).is("=") && at(j+2).is(">") || at(j+1).is(":") && at(j+2).is("=")) && isName(j+3):
-					return true
+					return syncCommitChanged
 				}
 			}
 		// DO [LANGUAGE name] 'body' runs its body.
@@ -298,8 +308,12 @@ func changesSyncCommit(sql string, depth int) bool {
 			if at(j).is("language") {
 				j += 2
 			}
-			if at(j).kind == sqlString && depth < maxDoDepth && changesSyncCommit(at(j).text, depth+1) {
-				return true
+			switch {
+			case at(j).kind != sqlString:
+			case depth == maxDoDepth:
+				verdict = max(verdict, syncCommitTooDeep)
+			default:
+				verdict = max(verdict, scanSyncCommit(at(j).text, depth+1))
 			}
 		// UPDATE pg_settings calls set_config underneath. Any condition in the
 		// statement that holds the name counts, whatever the alias or operator.
@@ -317,47 +331,52 @@ func changesSyncCommit(sql string, depth int) bool {
 			for where := false; j < len(tokens) && !at(j).is(";"); j++ {
 				where = where || at(j).is("where")
 				if where && at(j).kind == sqlString && strings.EqualFold(at(j).text, syncCommitName) {
-					return true
+					return syncCommitChanged
 				}
 			}
 		}
 	}
-	return false
+	return verdict
 }
 
 // syncCommitFinding is the finding for a file that issues the banned statement.
 func syncCommitFinding(root, path string, body []byte) (string, bool) {
-	var banned bool
+	var verdict syncCommitVerdict
 	if filepath.Ext(path) == ".go" {
-		banned = goStringChangesSyncCommit(body)
+		verdict = scanGoStrings(body)
 	} else {
-		banned = changesSyncCommit(string(body), 0)
+		verdict = scanSyncCommit(string(body), 0)
 	}
-	if !banned {
+	if verdict == syncCommitUntouched {
 		return "", false
 	}
 	rel, err := filepath.Rel(root, path)
 	if err != nil {
 		rel = path
 	}
+	problem := "changes synchronous_commit"
+	if verdict == syncCommitTooDeep {
+		problem = "nests DO bodies past the lint's analysis depth, review manually or flatten them to rule out a change to synchronous_commit"
+	}
 	return fmt.Sprintf(
-		"appendonly: %s changes synchronous_commit: durability is a boot-verified server setting, never a session downgrade (audit-model ADR CI invariant 7)",
-		filepath.ToSlash(rel)), true
+		"appendonly: %s %s: durability is a boot-verified server setting, never a session downgrade (audit-model ADR CI invariant 7)",
+		filepath.ToSlash(rel), problem), true
 }
 
-// goStringChangesSyncCommit matches each Go string literal as the server
-// receives it, so an escape such as \x27 cannot hide a quote or a letter.
-func goStringChangesSyncCommit(body []byte) bool {
+// scanGoStrings judges each Go string literal as the server receives it, so an
+// escape such as \x27 cannot hide a quote or a letter.
+func scanGoStrings(body []byte) syncCommitVerdict {
 	var s scanner.Scanner
 	s.Init(token.NewFileSet().AddFile("", -1, len(body)), body, nil, 0)
+	verdict := syncCommitUntouched
 	for {
 		_, tok, lit := s.Scan()
 		switch tok {
 		case token.EOF:
-			return false
+			return verdict
 		case token.STRING:
-			if sql, err := strconv.Unquote(lit); err == nil && changesSyncCommit(sql, 0) {
-				return true
+			if sql, err := strconv.Unquote(lit); err == nil {
+				verdict = max(verdict, scanSyncCommit(sql, 0))
 			}
 		}
 	}
