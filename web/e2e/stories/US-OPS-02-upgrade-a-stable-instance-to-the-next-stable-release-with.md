@@ -25,9 +25,8 @@ criteria:
     text: "The server upgrader downloads only the artifact for the host platform, checks free disk space first and cleans up its working files."
     mode: todo
   - id: AC6
-    text: "After success, the installed-release mark records the new version (#1667)."
-    mode: known-gap
-    issue: 1667
+    text: "After success, the installed-release mark records the new version."
+    mode: todo
   - id: AC7
     text: "A failed migration stops with the exact recovery steps and the previous binary restorable; data intact."
     mode: known-gap
@@ -65,6 +64,6 @@ As an operator on a stable release, I want `hikyo upgrade` (or my package manage
 - AC3: NOT-TESTED: Needs a Linux host. Source: the PostgreSQL refusal text is `automatic systemd upgrade currently supports a local SQLite installation only`; it names no procedure.
 - AC4: CONFUSING (source only): the server path prints `1/5 ...` phases. The CLI self-update half of this criterion moved to US-OPS-10.
 - AC5: NOT-TESTED: the server path is not runnable on macOS, and the docs say signed inventories still include every platform (upgrades.mdx:124-127). The CLI half moved to US-OPS-10, where it works.
-- AC6: MISSING: Docs state `sudo hikyo upgrade writes no such file` (upgrades.mdx:294-297); #1667 open.
+- AC6: MISSING: Docs state `sudo hikyo upgrade writes no such file` (upgrades.mdx:294-297); #1667 open. Fixed since by #1867 (closes #1667); not re-tested here, so the criterion is back to todo.
 - AC7: MISSING (DECISION): By design the command leaves the service stopped and requires operator recovery (upgrades.mdx:62-64). (gap: #1814)
 - AC8: NOT-TESTED: No major gap exists between published releases.
