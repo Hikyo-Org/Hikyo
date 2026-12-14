@@ -84,6 +84,8 @@ func (a *TxAuthorizer) RulesManageable(ctx context.Context, caller Identity, tar
 	// One environment read per org and project for every target, as for key metadata:
 	// the same transaction, so no row can change between targets.
 	envRefs := map[domain.Scope][]domain.EnvRef{}
+	// The held rules' keys are the same for every target: prepared once.
+	ruleKeys, holdsRule := heldKeyIDs(rules, domain.CapManageMembers, scope.Org)
 	held := make([]bool, len(targets))
 	for i, target := range targets {
 		target.Where = delegatedWhere(target)
@@ -114,7 +116,7 @@ func (a *TxAuthorizer) RulesManageable(ctx context.Context, caller Identity, tar
 			}
 			return got, err
 		}
-		held[i], err = a.ruleSelectorHeldResolving(ctx, domain.Scope{Org: target.Org, Project: project}, grants, rules, domain.CapManageMembers, target.Where, resolve, refs)
+		held[i], err = a.ruleSelectorHeldResolving(ctx, domain.Scope{Org: target.Org, Project: project}, grants, rules, domain.CapManageMembers, target.Where, withTargetKeyIDs(ruleKeys, holdsRule, target.Where.KeysIn(project)), resolve, refs)
 		if err != nil {
 			return nil, err
 		}
@@ -198,10 +200,10 @@ func (a *TxAuthorizer) ruleSelectorHeld(ctx context.Context, chain domain.Scope,
 	refs := func() ([]domain.EnvRef, error) {
 		return a.r.RuleEnvRefs(ctx, string(chain.Org), string(chain.Project))
 	}
-	return a.ruleSelectorHeldResolving(ctx, chain, grants, rules, capability, target, resolve, refs)
+	return a.ruleSelectorHeldResolving(ctx, chain, grants, rules, capability, target, selectorKeyIDs(rules, capability, chain, target), resolve, refs)
 }
 
-func (a *TxAuthorizer) ruleSelectorHeldResolving(ctx context.Context, chain domain.Scope, grants []domain.Grant, rules []domain.Rule, capability domain.Capability, target domain.Where, resolve func(string) (domain.RuleKey, error), envRefs func() ([]domain.EnvRef, error)) (bool, error) {
+func (a *TxAuthorizer) ruleSelectorHeldResolving(ctx context.Context, chain domain.Scope, grants []domain.Grant, rules []domain.Rule, capability domain.Capability, target domain.Where, keyIDs []string, resolve func(string) (domain.RuleKey, error), envRefs func() ([]domain.EnvRef, error)) (bool, error) {
 	// Legacy grants still satisfy the same atom. Environment grants can cover
 	// an only-environments selector, but never an all/future selector.
 	if evaluate(Formula{{Cap: capability, At: domain.LevelProject}}, chain, grants) {
@@ -216,7 +218,7 @@ func (a *TxAuthorizer) ruleSelectorHeldResolving(ctx context.Context, chain doma
 	// Every key is read before the first answer that depends on the project,
 	// whether or not it exists, so a refusal costs the same in each (#1611).
 	keys := map[string]domain.RuleKey{}
-	for _, id := range selectorKeyIDs(rules, capability, chain, target) {
+	for _, id := range keyIDs {
 		key, err := resolve(id)
 		if errors.Is(err, domain.ErrNotFound) {
 			continue
@@ -315,30 +317,47 @@ func delegatedWhere(target domain.Rule) domain.Where {
 // none. It depends on the held rules and the requested ids alone, never on
 // what exists, so missingScopeRefusalWork reads the same number (#1611).
 func selectorKeyIDs(rules []domain.Rule, capability domain.Capability, chain domain.Scope, target domain.Where) []string {
-	var lists [][]domain.RuleKeyItem
-	held := false
+	ids, held := heldKeyIDs(rules, capability, chain.Org)
+	return withTargetKeyIDs(ids, held, target.KeysIn(chain.Project))
+}
+
+// heldKeyIDs is the held-rule half of selectorKeyIDs, sorted and unique, and
+// whether any rule is held for capability in org.
+func heldKeyIDs(rules []domain.Rule, capability domain.Capability, org domain.OrgID) (ids []string, held bool) {
 	for _, rule := range rules {
-		if rule.Org != chain.Org || rule.Capability != capability || rule.Validate() != nil {
+		if rule.Org != org || rule.Capability != capability || rule.Validate() != nil {
 			continue
 		}
 		held = true
-		if capability != domain.CapRead {
-			for _, items := range rule.Where.Keys {
-				lists = append(lists, items)
-			}
+		if capability == domain.CapRead {
+			continue
 		}
-	}
-	if !held {
-		return nil
-	}
-	var ids []string
-	for _, items := range append(lists, target.KeysIn(chain.Project)) {
-		for _, item := range items {
-			if !item.IsFolder {
-				ids = append(ids, item.KeyID)
+		for _, items := range rule.Where.Keys {
+			for _, item := range items {
+				if !item.IsFolder {
+					ids = append(ids, item.KeyID)
+				}
 			}
 		}
 	}
 	slices.Sort(ids)
-	return slices.Compact(ids)
+	return slices.Compact(ids), held
+}
+
+// withTargetKeyIDs merges the target's single keys into the held rules' keys.
+// It never writes to ids, which a batch shares between targets.
+func withTargetKeyIDs(ids []string, held bool, target []domain.RuleKeyItem) []string {
+	if !held {
+		return nil
+	}
+	out := slices.Clip(ids)
+	for _, item := range target {
+		if item.IsFolder {
+			continue
+		}
+		if i, found := slices.BinarySearch(out, item.KeyID); !found {
+			out = slices.Insert(out, i, item.KeyID)
+		}
+	}
+	return out
 }
