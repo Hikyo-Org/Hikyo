@@ -98,7 +98,8 @@ CodeRabbit's review of 469331f5b raised 1 Major, 7 Minor and 2 Trivial inline fi
 - Restore status reads unreconciled containment with one statement (`ListUnreconciledContainedPrincipals`).
 - Release, close and missing-proof copy were corrected. Release answers 404 at two stages, because it stays
   proof-first. Before the proof: an incident that is unknown or that the caller cannot act on. After a valid
-  proof: an unknown target, a target this incident did not contain, a caller who is the incident's own account,
+  proof, a closed incident answers 409 before the target is checked, even for an unknown target. On an open
+  incident it answers 404 for: an unknown target, a target this incident did not contain, a caller who is the incident's own account,
   and a target the caller has no authority over (including an instance-capability target, which is host-local).
 - Local checks on b87e89de1 passed: fast-feedback for all lanes, the incident Go packages, isolation on SQLite (plus the incident and restore set on Postgres 18), and the members e2e (36/36).
 
