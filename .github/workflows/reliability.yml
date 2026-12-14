@@ -384,6 +384,10 @@ jobs:
   fallback-channel:
     needs: route
     if: needs.route.outputs.channel == 'true'
+    # A manual run overlapping a scheduled one must not open a second issue.
+    concurrency:
+      group: reliability-fallback-channel
+      cancel-in-progress: false
     permissions:
       contents: read
       issues: write
@@ -417,17 +421,18 @@ jobs:
           # fragile, and a person can write the same title and marker.
           # A failed listing stops the step; it must never read as "no issue".
           listing=$(gh api --paginate --slurp "repos/$GH_REPO/issues?state=open&labels=$label&creator=github-actions%5Bbot%5D&per_page=100")
-          issue_number=$(printf '%s' "$listing" |
-            jq -r --arg title "$title" --arg marker "$marker" '[.[][] | select(.pull_request == null and .user.type == "Bot" and .user.id == 41898282 and .title == $title and ((.body // "") | contains($marker)))][0].number // empty')
-          if [ -n "$issue_number" ]; then
-            gh issue comment "$issue_number" --body "The scheduled fallback-channel gate failed again: $RUN_URL"
-            exit 0
-          fi
-          gh issue create --title "$title" \
-            --label "$label" \
-            --body "$marker
+          numbers=$(printf '%s' "$listing" |
+            jq -r --arg title "$title" --arg marker "$marker" '.[][] | select(.pull_request == null and .user.type == "Bot" and .user.id == 41898282 and .title == $title and ((.body // "") | contains($marker))) | .number')
+          if [ -z "$numbers" ]; then
+            gh issue create --title "$title" \
+              --label "$label" \
+              --body "$marker
 
           The scheduled fallback-channel gate failed: $RUN_URL"
+          fi
+          for number in $numbers; do
+            gh issue comment "$number" --body "The scheduled fallback-channel gate failed again: $RUN_URL"
+          done
       - name: Close resolved fallback-channel alert
         if: success()
         env:
@@ -442,9 +447,9 @@ jobs:
           # fragile, and a person can write the same title and marker.
           # A failed listing stops the step; it must never read as "no issue".
           listing=$(gh api --paginate --slurp "repos/$GH_REPO/issues?state=open&labels=$label&creator=github-actions%5Bbot%5D&per_page=100")
-          issue_number=$(printf '%s' "$listing" |
-            jq -r --arg title "$title" --arg marker "$marker" '[.[][] | select(.pull_request == null and .user.type == "Bot" and .user.id == 41898282 and .title == $title and ((.body // "") | contains($marker)))][0].number // empty')
-          if [ -n "$issue_number" ]; then
-            gh issue close "$issue_number" \
+          numbers=$(printf '%s' "$listing" |
+            jq -r --arg title "$title" --arg marker "$marker" '.[][] | select(.pull_request == null and .user.type == "Bot" and .user.id == 41898282 and .title == $title and ((.body // "") | contains($marker))) | .number')
+          for number in $numbers; do
+            gh issue close "$number" \
               --comment 'The scheduled fallback-channel gate is healthy again.'
-          fi
+          done

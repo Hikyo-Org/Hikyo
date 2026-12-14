@@ -387,6 +387,55 @@ func TestReusePolicyWriterGuardIsExact(t *testing.T) {
 	}
 }
 
+// Every YAML spelling of a save step is judged by that step's own `if:` (#1657).
+func TestReusePolicyParsesEverySaveStepForm(t *testing.T) {
+	root, run := reusePolicyFixture(t)
+	const guard = "success() && steps.seed.outputs.cache-hit != 'true' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'"
+	const save = "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
+	// A guarded step first: its condition must not carry over to the next one.
+	const job = "\n  forms:\n    runs-on: ubuntu-latest\n"
+	const steps = job + "    steps:\n      - name: guarded\n        if: >-\n          " + guard + "\n        run: 'true'\n"
+	path := filepath.Join(root, ".github/workflows/ci-tool-cache.yml")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, job string
+		accepted  bool
+	}{
+		{name: "guarded flow step", job: job + "    steps: [{uses: " + save + ", if: \"" + guard + "\"}]\n", accepted: true},
+		{name: "guarded quoted key", job: steps + "      - if: >-\n          " + guard + "\n        \"uses\": " + save + "\n", accepted: true},
+		{name: "inline step list", job: job + "    steps: [{uses: " + save + "}]\n"},
+		{name: "flow mapping step", job: steps + "      - {uses: " + save + "}\n"},
+		{name: "quoted key", job: steps + "      - if: >-\n          always()\n        \"uses\": " + save + "\n"},
+		{name: "spaced key", job: steps + "      - if: >-\n          always()\n        uses : " + save + "\n"},
+		{name: "guard under env", job: steps + "      - env:\n          if: >-\n            " + guard + "\n        uses: " + save + "\n"},
+		{name: "guard under with", job: steps + "      - with:\n          if: >-\n            " + guard + "\n        uses: " + save + "\n"},
+		{name: "aliased action", job: job + "    env:\n      ACTION: &u " + save + "\n    steps:\n      - uses: *u\n"},
+		{name: "aliased step", job: job + "    env: &s\n      uses: " + save + "\n    steps:\n      - *s\n"},
+		{name: "capitalised action", job: steps + "      - uses: Actions/cache/save@v6\n"},
+		{name: "combined cache action", job: steps + "      - if: >-\n          " + guard + "\n        uses: Actions/cache@v6\n"},
+		{name: "unparsable workflow", job: job + "    steps: [\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(string(original)+tc.job), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out, err := run()
+			if tc.accepted {
+				if err != nil {
+					t.Fatalf("refused a guarded save: %v\n%s", err, out)
+				}
+			} else if tc.name == "combined cache action" && !strings.Contains(out, "not actions/cache\n") {
+				t.Fatalf("no advice to split the combined action: %v\n%s", err, out)
+			} else if err == nil || !strings.Contains(out, "cache writer without trusted-main exact-miss guard in ci-tool-cache.yml") {
+				t.Fatalf("accepted an unguarded save: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
 // reusePolicyFixture copies what the cache-policy script reads into a temporary tree and returns
 // its root with a runner for the script; the unmodified tree must pass.
 func reusePolicyFixture(t *testing.T) (string, func() (string, error)) {
