@@ -44,6 +44,7 @@ func TestChangesSyncCommit(t *testing.T) {
 		{"inside a string", "a.sql", "SELECT 'SET synchronous_commit = off'", false},
 
 		{"CR ends a line comment", "a.sql", "-- note\rSET synchronous_commit = off;", true},
+		{"LF ends a line comment", "a.sql", "-- note\nSET synchronous_commit = off;", true},
 		{"DO dollar body", "a.sql", "DO $$ BEGIN SET LOCAL synchronous_commit = off; END $$;", true},
 		{"DO quoted body after language", "a.sql", "DO LANGUAGE plpgsql 'BEGIN PERFORM set_config(''synchronous_commit'', ''off'', true); END';", true},
 		{"nested DO", "a.sql", "DO $a$ BEGIN DO $b$ BEGIN SET synchronous_commit = off; END $b$; END $a$;", true},
@@ -78,6 +79,7 @@ func TestChangesSyncCommit(t *testing.T) {
 		{"go escapes", "a.go", goSource(`"SET\n\tLOCAL\n\t\"synchronous_commit\"\n\t= off"`), true},
 		{"go hex escape", "a.go", goSource(`"SELECT set_config(\x27synchronous\x5fcommit', 'off', true)"`), true},
 		{"go raw literal", "a.go", goSource("`SET synchronous_commit = off`"), true},
+		{"go CR ends a line comment", "a.go", goSource(`"-- note\rSET synchronous_commit = off;"`), true},
 		{"go string then comment", "a.go", goSource(`"UPDATE pg_settings"`) + "\n// synchronous_commit is boot-verified.\n", false},
 		{"go comment", "a.go", "package store\n\n// SET synchronous_commit = off\n", false},
 	} {
