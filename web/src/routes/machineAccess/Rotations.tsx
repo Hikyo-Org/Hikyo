@@ -11,6 +11,7 @@ import {
   owedSummaryText,
   owesDrop,
   owesDropSummary,
+  possiblyUntilNote,
   restoreHoldState,
   restoreHoldText,
   VERSIONS_CHANGED_CODE,
@@ -228,7 +229,7 @@ function RotationList({
           the server stopped {halted.length === 1 ? 'it' : 'them'} and starts no run until a person
           resumes {halted.length === 1 ? 'it' : 'them'} with Resume on {halted.length === 1 ? 'its row' : 'their rows'} or{' '}
           <code>hikyo rotation resume</code>. A
-          halted rotation does not extend the credential already delivered.
+          halted rotation is not extended again.
           {halted.map((rotation) => (
             <span key={`cause-${rotation.id}`}>
               {' '}
@@ -365,6 +366,7 @@ function RotationList({
                         </Fact>
                         <Fact label="Delivered credential expires">
                           {at(rotation.credential_expires_at, 'No run has published yet')}
+                          {possiblyUntilNote(rotation, formatWhen)}
                         </Fact>
                         <Fact label="Authority principal">
                           <span className="mono rotations__id">{rotation.authority_principal_id}</span>
@@ -500,7 +502,7 @@ function ceremonyKeys(catalogue: readonly CatalogueKey[], ids: readonly string[]
 function expiryNote(rotation: Rotation): string {
   return rotation.credential_expires_at === undefined || rotation.credential_expires_at === null
     ? 'No run has published a credential yet.'
-    : `The credential already delivered stays valid until ${rfc3339(rotation.credential_expires_at)}; this revokes nothing.`;
+    : `The credential already delivered stays valid until ${rfc3339(rotation.credential_expires_at)}${possiblyUntilNote(rotation)}; this revokes nothing.`;
 }
 
 /**
@@ -590,16 +592,16 @@ function RotationActDialog({
       : verb === 'delete'
         ? { verb, rotation, abandon }
         : { verb, rotation };
-  const DONE: Record<ActVerb, string> = {
-    pause: `Rotation ${rotation.id} paused. ${expiryNote(rotation)}`,
+  const done = (reply: Rotation): Record<ActVerb, string> => ({
+    pause: `Rotation ${rotation.id} paused. ${expiryNote(reply)}`,
     resume: `Rotation ${rotation.id} resumed; its next run is scheduled again.`,
     'release-hold':
       rotation.state === 'active'
         ? `Rotation ${rotation.id} released: the executor may now settle the runs the hold left alone, and its schedule publishes again.`
         : `Rotation ${rotation.id} released: the executor may now settle the runs the hold left alone. It was not resumed.`,
     'run-now': `A run of rotation ${rotation.id} was requested; the executor starts it shortly. Show its runs to follow it.`,
-    delete: `Rotation ${rotation.id} deleted. ${expiryNote(rotation)}`,
-  };
+    delete: `Rotation ${rotation.id} deleted. ${expiryNote(reply)}`,
+  });
 
   const submit = () => {
     setFailure(null);
@@ -610,7 +612,7 @@ function RotationActDialog({
       }
       mutation.mutate(act, {
         onSettled: settled,
-        onSuccess: () => onDone(DONE[verb]),
+        onSuccess: (reply) => onDone(done(reply ?? rotation)[verb]),
         onError: (error) => setFailure(rotationActRefusalText(error, verb)),
       });
     });

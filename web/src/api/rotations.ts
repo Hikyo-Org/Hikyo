@@ -176,7 +176,9 @@ export function useRotationAct(env: EnvironmentRef) {
   const transport = useTransport();
   const refresh = useRefreshEnvironment(env);
   return useMutation({
-    mutationFn: async (act: RotationAct): Promise<void> => {
+    // Pause and delete answer with the rotation as it now stands: an extend that
+    // opened after the list was read shows only there.
+    mutationFn: async (act: RotationAct): Promise<Rotation | undefined> => {
       const path = { org: env.org, project: env.project, environment: env.environment, rotation: act.rotation.id };
       // The generated client types the fence as number: refuse one it cannot carry exactly.
       if (act.rotation.generation > BigInt(Number.MAX_SAFE_INTEGER)) {
@@ -186,8 +188,7 @@ export function useRotationAct(env: EnvironmentRef) {
       const options = { path, ...transport };
       switch (act.verb) {
         case 'pause':
-          await parsed(pauseRotationOp, { ...options, body: { expected_generation } });
-          return;
+          return parsed(pauseRotationOp, { ...options, body: { expected_generation } });
         case 'resume':
           await parsed(resumeRotationOp, { ...options, body: { expected_generation } });
           return;
@@ -201,8 +202,7 @@ export function useRotationAct(env: EnvironmentRef) {
           });
           return;
         case 'delete':
-          await parsed(deleteRotationOp, { ...options, query: { expected_generation, abandon: act.abandon } });
-          return;
+          return parsed(deleteRotationOp, { ...options, query: { expected_generation, abandon: act.abandon } });
       }
     },
     onSettled: refresh,
@@ -297,6 +297,13 @@ export function releaseHoldCommand(rotation: Rotation): string {
   return `hikyo rotation release-hold ${rotation.id}`;
 }
 
+/** possiblyUntilNote qualifies an expiry while an extend of the credential is unsettled, in the CLI's words. */
+export function possiblyUntilNote(rotation: Rotation, format: (instant: string) => string = rfc3339): string {
+  return rotation.credential_expires_possibly_until === undefined || rotation.credential_expires_possibly_until === null
+    ? ''
+    : `, possibly until ${format(rotation.credential_expires_possibly_until)}: an extend of it is unsettled`;
+}
+
 /** restoreHoldText is the RESTORE HOLD sentence for a rotation a restore holds. */
 export function restoreHoldText(rotation: Rotation): string {
   return `${restoreHoldState(rotation)}; reconcile its grants and provider credential, then run: ${releaseHoldCommand(rotation)}`;
@@ -307,7 +314,7 @@ export function restoreHoldState(rotation: Rotation): string {
   const until =
     rotation.credential_expires_at === undefined || rotation.credential_expires_at === null
       ? 'no recorded expiry'
-      : `the delivered credential lapses at ${rfc3339(rotation.credential_expires_at)}`;
+      : `the delivered credential lapses at ${rfc3339(rotation.credential_expires_at)}${possiblyUntilNote(rotation)}`;
   return `RESTORE HOLD: rotation ${rotation.id} is held after a restore and starts no run (${until})`;
 }
 

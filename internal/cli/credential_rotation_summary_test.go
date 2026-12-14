@@ -53,7 +53,7 @@ func TestRotationListNamesTheHaltReason(t *testing.T) {
 	}
 	out := stderr.String()
 	for _, want := range []string{
-		"HALTED: rotation rot_a is halted (retries_exhausted): the retry window ran out before a run could publish or extend the credential; it starts no run and does not extend the delivered credential until a person resumes it: hikyo rotation resume rot_a",
+		"HALTED: rotation rot_a is halted (retries_exhausted): the retry window ran out before a run could publish or extend the credential; it starts no run, and the delivered credential is not extended again unless a person resumes it: hikyo rotation resume rot_a",
 		"HALTED: rotation rot_b is halted (authority_lost): the recorded person no longer holds the access the rotation needs, or one of its keys or its environment is gone;",
 		"HALTED: rotation rot_c is halted (gate_failed): a pre-publish gate refused: the environment became protected, a key changed or a draft appeared;",
 		"HALTED: rotation rot_d is halted (unknown): the server halted the rotation without a reason it can name;",
@@ -228,5 +228,53 @@ func TestRotationListStateHaltCellAndQuotedRunWords(t *testing.T) {
 	}
 	if row := lineWith(out, "rot_known"); !strings.Contains(row, "revoke_refused (published_versions_changed)") {
 		t.Errorf("a known phase and code were not printed bare: %q", row)
+	}
+}
+
+// While an extend is unsettled, pause says on stderr how long the credential may
+// stay valid, not only the recorded expiry.
+func TestRotationPauseNamesThePossiblyUntilExpiry(t *testing.T) {
+	ios, _, stderr := definitionsTestIO(t, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.Header().Set("Content-Type", "application/json")
+		_ = jsonwire.Encode(rw, summaryRotation("rot_a", apigen.CredentialRotationStatePaused, func(r *apigen.CredentialRotation) {
+			r.CredentialExpiresAt = ptr(time.Date(2030, 2, 3, 4, 5, 6, 0, time.UTC))
+			r.CredentialExpiresPossiblyUntil = ptr(time.Date(2030, 2, 4, 4, 5, 6, 0, time.UTC))
+		}))
+	}))
+	if code := cli.Run(t.Context(), ios, append([]string{"rotation", "pause", "rot_a"}, rotationScope...)); code != cli.ExitOK {
+		t.Fatalf("exit %d; stderr=%s", code, stderr)
+	}
+	want := "rotation rot_a paused; the credential already delivered stays valid until 2030-02-03T04:05:06Z, possibly until 2030-02-04T04:05:06Z: an extend of it is unsettled"
+	if !strings.Contains(stderr.String(), want) {
+		t.Errorf("stderr lacks %q:\n%s", want, stderr)
+	}
+}
+
+// The CREDENTIAL EXPIRES cell of list and show carries the later expiry too.
+func TestRotationTableNamesThePossiblyUntilExpiry(t *testing.T) {
+	rotation := summaryRotation("rot_a", apigen.CredentialRotationStateActive, func(r *apigen.CredentialRotation) {
+		r.CredentialExpiresAt = ptr(time.Date(2030, 2, 3, 4, 5, 6, 0, time.UTC))
+		r.CredentialExpiresPossiblyUntil = ptr(time.Date(2030, 2, 4, 4, 5, 6, 0, time.UTC))
+	})
+	for _, verb := range [][]string{{"list"}, {"show", "rot_a"}} {
+		ios, stdout, stderr := definitionsTestIO(t, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			rw.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case rotationListPath:
+				_ = jsonwire.Encode(rw, apigen.CredentialRotationList{Items: []apigen.CredentialRotation{rotation}})
+			case rotationListPath + "/rot_a":
+				_ = jsonwire.Encode(rw, rotation)
+			default:
+				_ = jsonwire.Encode(rw, apigen.RotationRunList{Items: []apigen.RotationRun{}})
+			}
+		}))
+		args := append(append([]string{"rotation"}, verb...), rotationScope...)
+		if code := cli.Run(t.Context(), ios, args); code != cli.ExitOK {
+			t.Fatalf("%s: exit %d; stderr=%s", verb[0], code, stderr)
+		}
+		want := "2030-02-03T04:05:06Z, possibly until 2030-02-04T04:05:06Z"
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("%s: stdout lacks %q:\n%s", verb[0], want, stdout)
+		}
 	}
 }

@@ -64,8 +64,8 @@ func TestDynamicRenewalRealPostgresValidity(t *testing.T) {
 		return dynamicpg.New(dynamicpg.Config{Origin: origin, Password: password, RootCAs: roots, AllowedCIDRs: allowed, Deadline: 5 * time.Second})
 	}
 	forEngines(t, func(t *testing.T, db *store.DB) {
-		// Use whole seconds because PostgreSQL's provider SQL formats VALID UNTIL
-		// with second precision. Compare the engine's actual timestamp exactly.
+		// The provider writes VALID UNTIL to the microsecond, so compare the
+		// engine's actual timestamp exactly.
 		f := renewalFixtureFor(t, db, factory, origin, grantRole, []byte(password))
 		probe, err := factory(dynamic.KindPostgres, origin, "verify-full", password)
 		if err != nil {
@@ -86,8 +86,8 @@ func TestDynamicRenewalRealPostgresValidity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !role.Exists || !role.ValidUntil.Equal(want.Truncate(time.Second)) {
-				t.Fatalf("provider VALID UNTIL=%s exists=%v want=%s", role.ValidUntil, role.Exists, want.Truncate(time.Second))
+			if !role.Exists || !role.ValidUntil.Equal(want.Truncate(time.Microsecond)) {
+				t.Fatalf("provider VALID UNTIL=%s exists=%v want=%s", role.ValidUntil, role.Exists, want.Truncate(time.Microsecond))
 			}
 			t.Logf("real PostgreSQL VALID UNTIL=%s", role.ValidUntil.Format(time.RFC3339))
 		}

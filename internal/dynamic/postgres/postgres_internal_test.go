@@ -100,7 +100,7 @@ func TestCreateRoleSQLIsInjectionSafe(t *testing.T) {
 	})
 	for _, want := range []string{
 		`CREATE ROLE "hikyo_dls0192abcd" LOGIN PASSWORD '`,
-		`VALID UNTIL '2030-01-02T03:04:05Z'`,
+		`VALID UNTIL '2030-01-02T03:04:05.000000Z'`,
 		`IN ROLE "app_reader"`,
 	} {
 		if !strings.Contains(sql, want) {
@@ -113,6 +113,21 @@ func TestCreateRoleSQLIsInjectionSafe(t *testing.T) {
 	evil := createRoleSQL(dynamic.CreateRoleRequest{Name: "hikyo_x", Password: pw, GrantRole: `a"; DROP ROLE hikyo_x; --`, ValidUntil: time.Now()})
 	if strings.Contains(evil, `; DROP ROLE hikyo_x; --"`) && !strings.Contains(evil, `"a""; DROP ROLE hikyo_x; --"`) {
 		t.Errorf("grant role identifier was not safely quoted: %q", evil)
+	}
+}
+
+// Hikyo records expiries to the microsecond and promises the role lives at
+// least that long, so VALID UNTIL must not drop the fraction.
+func TestValidUntilKeepsRecordedPrecision(t *testing.T) {
+	expiry := time.Date(2030, 1, 2, 3, 4, 5, 500000999, time.UTC)
+	const want = `VALID UNTIL '2030-01-02T03:04:05.500000Z'`
+	for _, sql := range []string{
+		createRoleSQL(dynamic.CreateRoleRequest{Name: "hikyo_x", GrantRole: "app_reader", ValidUntil: expiry}),
+		extendRoleSQL("hikyo_x", expiry),
+	} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("missing %s in %q", want, sql)
+		}
 	}
 }
 
