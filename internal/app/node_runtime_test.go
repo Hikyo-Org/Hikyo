@@ -127,7 +127,6 @@ func TestNodeRuntimeInstallsIndependentCapacityAndPolicy(t *testing.T) {
 }
 
 func TestNodeRuntimeReservesMovesAndSwapsListeners(t *testing.T) {
-	t.Parallel()
 	srv, err := Boot(t.Context(), devConfig(t), testLogger())
 	if err != nil {
 		t.Fatal(err)
@@ -182,7 +181,6 @@ func TestNodeRuntimeReservesMovesAndSwapsListeners(t *testing.T) {
 }
 
 func TestNodeRuntimeListenerFailureKeepsOldGraphAndReleasesReservation(t *testing.T) {
-	t.Parallel()
 	srv, err := Boot(t.Context(), devConfig(t), testLogger())
 	if err != nil {
 		t.Fatal(err)

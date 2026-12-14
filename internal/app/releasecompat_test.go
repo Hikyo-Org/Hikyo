@@ -3,12 +3,11 @@ package app
 import (
 	"bytes"
 	"context"
-	"fmt"
+	"crypto/rand"
 	"net/url"
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/buildcompat"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
@@ -30,7 +29,7 @@ func TestReleaseCompatibilityMatchesActualBothEngineSchemas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := fmt.Sprintf("hikyo_f1_release_%d", time.Now().UnixNano())
+	name := "hikyo_f1_release_" + strings.ToLower(rand.Text())
 	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 		admin.Close(t.Context())
 		t.Fatal(err)

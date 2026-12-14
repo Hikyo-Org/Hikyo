@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"fmt"
 	"net/url"
 	"os"
@@ -46,7 +47,7 @@ func upgradeDrillDatabase(t *testing.T, engine store.Engine) store.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := fmt.Sprintf("hikyo_f4_drill_%d", time.Now().UnixNano())
+	name := "hikyo_f4_drill_" + strings.ToLower(rand.Text())
 	ident := pgx.Identifier{name}.Sanitize()
 	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+ident); err != nil {
 		admin.Close(t.Context())
