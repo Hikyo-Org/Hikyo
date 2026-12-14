@@ -102,7 +102,12 @@ definitions from A to B and back to A leave the original export reporting
 1. Read the current revision: the `base_revision` of a fresh `definitions export`
    (to a new path).
 2. Read the `revision` of the latest `definitions.applied` event:
-   `hikyo audit query --org ORG --project PROJECT --operation 'definitions.applied'`.
+   `hikyo audit query --org ORG --project PROJECT --operation 'definitions.applied' -o json`.
+   The value is `payload.revision` on each item. Results are pages of at most
+   `--limit` events (100 by default) in ascending `seq` order, so the first page
+   is the oldest. While `exhausted` is `false`, repeat the query with
+   `--after-seq` set to the page's `next_after_seq` and `--to-seq` set to the
+   first page's `upper_seq`. The latest event is the last item returned across all pages.
 3. A current revision higher than that one means a write landed after the last
    `apply`. Find it with `--operation 'settings.key_*'` and
    `--operation 'settings.environment_*'`. Ordinary edits, and `apply`'s own

@@ -114,7 +114,7 @@ func (c *Client) authHint(ctx context.Context, path string, status int) string {
 		}
 		return ""
 	}
-	if hint := c.stepUpHint(who); hint != "" {
+	if hint := c.stepUpHint(who); hint != "" && !c.noStepUpHint {
 		return hint
 	}
 	if audit {

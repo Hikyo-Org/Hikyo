@@ -132,6 +132,48 @@ func TestAuthHints(t *testing.T) {
 	}
 }
 
+// A caller that names step-up itself drops only that hint: an ended session
+// must still say to log in again.
+func TestNoStepUpHintKeepsEndedSessionHint(t *testing.T) {
+	human, _, err := crypto.NewArtifact(crypto.ArtifactCLISession)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withheld := "instance-step-up"
+	for _, tc := range []struct {
+		name     string
+		status   int
+		who      *apigen.WhoAmI // nil: whoami answers 401
+		wantHint string         // "" means no hint
+	}{
+		{"ended session keeps the login hint", 401, nil, "hikyo login {origin} --name test`"},
+		{"step-up hint is dropped", 403, &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newRevisionAwareFixtureServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Path == api.PathPrefix+"/auth/whoami" && tc.who != nil {
+					_ = jsonwire.Encode(w, tc.who)
+					return
+				}
+				w.WriteHeader(tc.status)
+				_, _ = fmt.Fprintf(w, `{"error":{"code":%q,"message":"original refusal"}}`, wireCode[tc.status])
+			}))
+			defer srv.Close()
+			client, err := NewClient(pinnedTestEntry("test", srv), human)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.noStepUpHint = true
+			msg := client.Do(t.Context(), http.MethodPost, "/api/v1/orgs", nil, nil).Error()
+			want := strings.ReplaceAll(tc.wantHint, "{origin}", client.Entry.Origin)
+			if want == "" && strings.Contains(msg, "hint:") || want != "" && !strings.Contains(msg, want) {
+				t.Fatalf("message %q, want hint %q", msg, want)
+			}
+		})
+	}
+}
+
 func TestLoginCommandQuotesOrigin(t *testing.T) {
 	c := &Client{Entry: TrustEntry{Name: "prod", Origin: "https://[::1]:8443"}}
 	if got, want := c.loginCommand(), "hikyo login 'https://[::1]:8443' --name prod"; got != want {
