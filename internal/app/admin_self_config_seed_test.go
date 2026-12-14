@@ -11,7 +11,6 @@ import (
 )
 
 func TestAdminCreateAdoptsRunningServerSeedInsteadOfCommandDefaults(t *testing.T) {
-	t.Parallel()
 	dbPath := filepath.Join(t.TempDir(), "admin-seed.db")
 	listen := availableNodeAddress(t)
 	serverCfg, _, err := config.LoadBootstrap("server", []string{"--dev", "--listen", listen}, func(key string) string {

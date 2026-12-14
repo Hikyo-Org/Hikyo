@@ -71,7 +71,6 @@ func TestNodeRuntimePostgresPoolAppliesWithoutReplacingIdentity(t *testing.T) {
 }
 
 func TestNodeRuntimeMissingHANodeBootsOnlyAdministrativeRecovery(t *testing.T) {
-	t.Parallel()
 	cfg := nodePostgresConfig(t)
 	cfg.HA, cfg.NodeID = true, "node-a"
 	first, err := Boot(t.Context(), cfg, testLogger())

@@ -692,8 +692,9 @@ then lint, in the parallel required job `test_core_serial` via
 Each of the two `internal/app` invocations in that job has Go's 10 m package
 alarm. A slow `internal/app` test therefore calls `t.Parallel()` when it shares
 no process state. A test that sets the environment, the working directory, the
-default logger or a package variable stays sequential. Go finishes every
-sequential test before any parallel one resumes, so the two kinds do not overlap.
+default logger or a package variable stays sequential, and so does a test whose
+assertion depends on a short wall-clock bound. Go finishes every sequential test
+before any parallel one resumes, so the two kinds do not overlap.
 
 The trusted queue publisher binds repository, merge-group workflow, run, attempt,
 exact group head, and live main. PR-controlled artifacts are not executable policy. Workflow byte identity normally matches trusted
