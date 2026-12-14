@@ -200,9 +200,11 @@ func runConfig(_ context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := st.Trust().Lookup(instance); err != nil {
+	entry, err := st.Trust().Lookup(instance)
+	if err != nil {
 		return err
 	}
+	instance = entry.Name
 	if sub == "get" {
 		m, err := st.ReauthMethodFor(instance)
 		if err != nil {

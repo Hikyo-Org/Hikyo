@@ -414,7 +414,10 @@ var ErrNoRoute = errors.New("api: no route in the contract matches this request"
 // about what exists or who may reach it.
 type ValidationError struct {
 	Member string
-	Err    error
+	// Allowed lists the contract's enum values when the member violated an
+	// enum; they come from the schema, never from the request.
+	Allowed []string
+	Err     error
 }
 
 func (e *ValidationError) Error() string { return e.Err.Error() }
@@ -540,7 +543,7 @@ func (m *MatchedRequest) validate(excludeBody bool) (*ValidatedRequest, error) {
 		},
 	}
 	if err := openapi3filter.ValidateRequest(m.request.Context(), input); err != nil {
-		return nil, &ValidationError{Member: offendingMember(err), Err: err}
+		return nil, &ValidationError{Member: offendingMember(err), Allowed: allowedValues(err), Err: err}
 	}
 	return &ValidatedRequest{request: m.request, op: m.op}, nil
 }
@@ -614,6 +617,53 @@ func ValidateResponse(r *http.Request, status int, header http.Header, body []by
 // upgrade that changes the phrasing fails the build instead of quietly
 // degrading every `bad_request` detail to "body".
 var jsonPointerInReason = regexp.MustCompile(`at "(/[^"]*)"`)
+
+// allowedValues returns the enum values of the schema the request violated, so
+// the refusal can say what would have been accepted.
+func allowedValues(err error) []string {
+	// Body members only: parameter refusals keep their pinned bare-name detail.
+	var reqErr *openapi3filter.RequestError
+	if errors.As(err, &reqErr) && reqErr.Parameter != nil {
+		return nil
+	}
+	var found []*openapi3.SchemaError
+	collectEnumFailures(err, &found)
+	// A single enum failure is unambiguous; several (a oneOf of enums) would
+	// name one branch's members as though they were the only ones allowed.
+	if len(found) != 1 {
+		return nil
+	}
+	schemaErr := found[0]
+	allowed := make([]string, 0, len(schemaErr.Schema.Enum))
+	for _, v := range schemaErr.Schema.Enum {
+		allowed = append(allowed, fmt.Sprint(v))
+	}
+	return allowed
+}
+
+// collectEnumFailures walks the error tree, because a $ref wrapped in allOf
+// surfaces as an outer allOf SchemaError that holds the enum failure below it.
+func collectEnumFailures(err error, found *[]*openapi3.SchemaError) {
+	if err == nil {
+		return
+	}
+	var multi openapi3.MultiError
+	if errors.As(err, &multi) {
+		for _, inner := range multi {
+			collectEnumFailures(inner, found)
+		}
+		return
+	}
+	var schemaErr *openapi3.SchemaError
+	if !errors.As(err, &schemaErr) {
+		return
+	}
+	if schemaErr.SchemaField == "enum" && schemaErr.Schema != nil {
+		*found = append(*found, schemaErr)
+		return
+	}
+	collectEnumFailures(errors.Unwrap(schemaErr), found)
+}
 
 func offendingMember(err error) string {
 	var reqErr *openapi3filter.RequestError

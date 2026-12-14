@@ -35,7 +35,7 @@ hikyo version
 hikyo doctor --instance NAME --evidence -o json
 ```
 
-Replace `NAME` with your configured instance. `--evidence` requires `-o json` and
+Replace `NAME` with your configured instance. `--evidence` implies `-o json` (combining it with another `-o` format is refused) and
 adds schema version, collection time, server origin/version, API revision, client
 version and explicit unassessed controls to the existing findings. Ordinary doctor
 output remains available without the flag. Error findings still produce exit code

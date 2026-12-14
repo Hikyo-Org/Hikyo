@@ -29,6 +29,7 @@ package isolation
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -1417,7 +1418,7 @@ func runRestoreDrillVerb(t *testing.T, target drillTarget, c custody) {
 		scratchFlag = []string{"--target-postgres-dsn-file", dsnFile}
 	}
 
-	var out strings.Builder
+	var out, stdout strings.Builder
 	args := append([]string{"drill",
 		"--from", archive,
 		"--identity-file", c.identityFile(),
@@ -1427,8 +1428,14 @@ func runRestoreDrillVerb(t *testing.T, target drillTarget, c custody) {
 		"--cleanup",
 		"-o", "json",
 	}, scratchFlag...)
-	if err := app.RunRestore(t.Context(), target.cfg, drillLogger(), args, &out, nil, nil); err != nil {
+	if err := app.RunRestoreTo(t.Context(), target.cfg, drillLogger(), args, &stdout, &out, nil, nil); err != nil {
 		t.Fatalf("restore drill: %v\noutput: %s", err, out.String())
+	}
+	var report struct {
+		OK bool `json:"ok"`
+	}
+	if err := json.Unmarshal([]byte(stdout.String()), &report); err != nil || !report.OK {
+		t.Fatalf("stdout is not a passing JSON report: %v (%q)", err, stdout.String())
 	}
 
 	// The verdict is on the LIVE instance: a passing drill row and a
@@ -1443,7 +1450,8 @@ func runRestoreDrillVerb(t *testing.T, target drillTarget, c custody) {
 
 	// K3 for the drill surface: neither the machine-readable output nor the
 	// recorded audit payload may carry any planted secret in the clear.
-	assertNoPlaintext(t, "drill output", []byte(out.String()), a)
+	assertNoPlaintext(t, "drill report", []byte(stdout.String()), a)
+	assertNoPlaintext(t, "drill diagnostics", []byte(out.String()), a)
 	payloads := queryStrings(t, db, "SELECT payload FROM audit_instance_events WHERE type = 'restore.drill_completed'")
 	assertNoPlaintext(t, "drill audit payload", []byte(payloads), a)
 

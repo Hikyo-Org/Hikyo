@@ -422,6 +422,10 @@ hikyo restore drill \
   --cleanup -o json
 ```
 
+With `-o json` the report is written to stdout (redirect it to keep a record); it
+includes `backup_created_at`, and `rto_met` is `false` when any step of the drill
+failed. Without `-o json` the summary goes to stderr.
+
 For a passphrase-encrypted archive, pass `--passphrase-file PATH` instead of
 `--identity-file` (they are mutually exclusive, as for `restore run`). For a
 PostgreSQL scratch target, pass `--target-postgres-dsn-file PATH` (a file

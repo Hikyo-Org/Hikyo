@@ -36,9 +36,10 @@ read-only container filesystem and without a Docker socket.
 
 Provision separate persistent data and upgrade directories, owned by UID/GID
 65532 with mode 0700. The upgrade filesystem must support private modes, durable
-file operations and execution of verified intermediate binaries. Generate the root key once, store its 64 hexadecimal
-characters in a file readable only by UID 65532, and retain that file through
-every image change. Never regenerate it during restart.
+file operations and execution of verified intermediate binaries. Generate the
+root key once (`openssl rand -hex 32` prints 64 hexadecimal characters), store it
+in a file readable only by UID 65532, and retain that file through every image
+change. Never regenerate it during restart.
 
 Create a protected environment file naming existing paths and nonsecret
 deployment inputs:
@@ -135,8 +136,12 @@ is exported or mounted by hand: no bundle, operator key or target-manifest setti
 and no shell in the image.
 
 ```sh
-# Docker. -t is required for terminal disclosure; do not redirect it.
-docker exec -it hikyo /usr/local/bin/hikyo admin create --username admin
+# Docker Compose (the service is `server`; the container is `<project>-server-1`).
+# A terminal is required for terminal disclosure; do not redirect it.
+docker compose --env-file /etc/hikyo/compose.env -f install/compose/server-unattended.yaml \
+  exec server /usr/local/bin/hikyo admin create --username admin
+# A container you started yourself with `docker run --name hikyo`:
+# docker exec -it hikyo /usr/local/bin/hikyo admin create --username admin
 # Kubernetes (singleton chart).
 kubectl --namespace hikyo exec -it deployment/hikyo-hikyo -c server -- \
   /usr/local/bin/hikyo admin create --username admin

@@ -1011,6 +1011,9 @@ func (a *API) writeValidationError(w http.ResponseWriter, err error) {
 	detail := ""
 	if errors.As(err, &verr) {
 		detail = verr.Member
+		if len(verr.Allowed) > 0 {
+			detail += ": one of " + strings.Join(verr.Allowed, ", ")
+		}
 	}
 	writeError(w, wirePolicyForCode(apigen.ErrorCodeBadRequest), detail)
 }

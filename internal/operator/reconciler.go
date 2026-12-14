@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -328,6 +329,7 @@ func (r *HikyoSecretReconciler) reconcileActive(ctx context.Context, cr *hikyov1
 	switch outcome {
 	case opclient.OutcomeFetchFailed:
 		// Retain last-synced Secret unchanged, backoff. Cursor never advanced.
+		fetchErr = withUnauthorizedRemedy(cr, fetchErr)
 		r.event(cr, corev1.EventTypeWarning, hikyov1.ReasonFetchFailed, "%v", fetchErr)
 		r.setCond(cr, hikyov1.ConditionSynced, metav1.ConditionFalse, hikyov1.ReasonFetchFailed, fetchErr.Error())
 		return r.done(ctx, cr, ctrl.Result{}, fetchErr)
@@ -585,4 +587,17 @@ func (r *HikyoSecretReconciler) refuseAllKeysLoaderControl(ctx context.Context, 
 	r.setCond(cr, hikyov1.ConditionDelivery, metav1.ConditionFalse, hikyov1.ReasonLoaderControlUnacknowledged, message)
 	cr.Status.Cursor, cr.Status.CursorBinding = "", ""
 	return r.done(ctx, cr, r.resyncResult(cr), nil)
+}
+
+// withUnauthorizedRemedy names the repair for a 401 that fits the credential
+// mode: a federated ServiceAccount token is not a bootstrap credential, so
+// minting one and updating the bootstrap Secret cannot fix it.
+func withUnauthorizedRemedy(cr *hikyov1.HikyoSecret, err error) error {
+	if !errors.Is(err, opclient.ErrUnauthorized) {
+		return err
+	}
+	if cr.Spec.Auth.ServiceAccountRef != nil {
+		return fmt.Errorf("%w; check that the instance's federation issuer is registered and trusts this cluster's ServiceAccount tokens", err)
+	}
+	return fmt.Errorf("%w; mint a new one with `hikyo sa credential mint --sa <id>` and update the bootstrap Secret", err)
 }

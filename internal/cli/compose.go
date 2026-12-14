@@ -247,7 +247,7 @@ func resolveMachineConfigTarget(st *State, ios IO, flags commonFlags, cfg *machi
 		// no human path at all (api-cli-surface ADR line 96).
 		hint := "render and sync have no human path"
 		if verb == "run" {
-			hint = "pass --use-human-session to run under the stored human session (a TTY, an enumerated confirmation, and a live disclosure window are required)"
+			hint = "mint one with `hikyo dev session --env <env>` first, or pass --use-human-session to run under the stored human session (a TTY, an enumerated confirmation, and a live disclosure window are required)"
 		}
 		return nil, TrustEntry{}, Resolved{}, "", failf(ExitAuth,
 			"hikyo %s accepts only a machine credential (--token-file or HIKYO_TOKEN); %s", verb, hint)
@@ -256,7 +256,7 @@ func resolveMachineConfigTarget(st *State, ios IO, flags commonFlags, cfg *machi
 	if err != nil {
 		return nil, TrustEntry{}, Resolved{}, "", err
 	}
-	client.warn = ios.Stderr
+	client.machine, client.warn = !developer, ios.Stderr
 	if echo := resolved.Echo(); echo != "" {
 		kind := "machine-credential"
 		if developer {

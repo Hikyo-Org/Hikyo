@@ -170,7 +170,7 @@ secret scanning:                                   local only: nothing is sent t
   hikyo scan --range A..B                           the commits of an explicit range
       [--config FILE] [--suppressions FILE] [--exclude-path GLOB]... [--exclude-rule ID]...
       [--timeout 10m]
-      exits 0 clean, 1 findings, 2 usage or config, 4 refused or failed, 6 no git
+      exits 0 clean, 1 findings, 2 usage or config, 4 refused or failed (a git mode outside a repository), 6 git missing or older than 2.45
 
   the ruleset is the server's value-entry ruleset. Output never carries the
   matched text; a finding is path:line, rule and fingerprint. Suppress one
@@ -654,7 +654,9 @@ oidc federation:
     github-actions  repository_id, repository_owner_id, event_name,
                     ref_protected, runner_environment, job_workflow_ref
     kubernetes      /kubernetes.io/serviceaccount/uid
-    Forgejo issuers are refused: Forgejo exposes no immutable repository id.
+    forgejo         none: a Forgejo issuer can be registered, but creating a
+                    binding on it is refused, since Forgejo exposes no immutable
+                    repository id.
   pinning a name where an id exists lets a renamed-and-reused path inherit the
   binding, so there is no override.
   these required pins are JSON strings, which is how GitHub and Kubernetes emit

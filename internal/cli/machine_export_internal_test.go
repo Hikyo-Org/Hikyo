@@ -78,6 +78,9 @@ func TestMachineExportUsesAuthorizedDelivery(t *testing.T) {
 			if out.Revision != 7 || out.Items[0].Value == nil || *out.Items[0].Value != "https://pr-123.example.test" {
 				t.Fatalf("wrong delivered export: %s", stdout)
 			}
+			if note := strings.Contains(stderr.String(), "secret keys are not included without --reveal"); note != (tc.projection != "") {
+				t.Fatalf("reveal note present=%v for projection %q: %q", note, tc.projection, stderr.String())
+			}
 			if strings.Contains(stdout.String(), "export-secret") != tc.secret {
 				t.Fatal("secret disclosure did not match explicit request")
 			}

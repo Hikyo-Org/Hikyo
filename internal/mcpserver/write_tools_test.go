@@ -119,6 +119,11 @@ func TestWriteCatalogAdvertisesExactlyTheTwoWriteTools(t *testing.T) {
 		if !want[name] {
 			t.Fatalf("unexpected tool %q", name)
 		}
+		for property, raw := range entry["inputSchema"].(map[string]any)["properties"].(map[string]any) {
+			if description, _ := raw.(map[string]any)["description"].(string); strings.HasPrefix(description, "required,") {
+				t.Fatalf("%s.%s description leaks the required tag: %q", name, property, description)
+			}
+		}
 		if name != ToolStageChange && name != ToolValidateChange {
 			continue
 		}

@@ -239,11 +239,26 @@ it once the values have landed.
 hikyo values export --context production --format dotenv --reveal --output-file ./.env
 ```
 
-`--format` selects `table`, `json`, or `dotenv`. The dotenv payload is escaped
+`--format` selects `table`, `json`, or `dotenv`; YAML is not supported. The dotenv payload is escaped
 exactly as the Compose renderer would deliver it. Without `--reveal` every
 secret is omitted and their count is reported on stderr; with `--reveal` the
 output carries plaintext and obeys the print triad (a new file, the terminal, or
 explicit `--dangerously-print`).
+
+## Move a project out of Hikyo
+
+There is no single export of a whole project. Collect the pieces you need:
+
+- Values, per environment: `hikyo values export --context <ctx> --format json --reveal --output-file PATH`
+  (or `--format dotenv`), run once for each environment's context. Without
+  `--reveal` secrets are omitted.
+- Definitions: `hikyo definitions export --context <ctx> --output-file bundle.json` writes the key
+  declarations and no values.
+- History and audit: `hikyo audit export --org <org-id> --project <project-id> > audit.jsonl` and the encrypted
+  [backup](/docs/backup-and-restore/), which restores into another Hikyo
+  instance.
+
+Exports of plaintext obey the print triad and are rate limited, so run each once.
 
 For a development workstation or a coding agent, compare this with delivering
 straight into the process in [Local development and coding agents](/docs/local-development/).
