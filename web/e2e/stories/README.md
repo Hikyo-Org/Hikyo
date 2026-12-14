@@ -145,15 +145,14 @@ storyward check --config storyward.yaml   # static: front matter, and every runn
 storyward run --config storyward.yaml --target dev   # verdicts and storyward-results/<run>/run.jsonl
 ```
 
-- The suite provisions its own instance (global setup), so `dev` is only a name; `baseURL` is
-  the harness default port and is not used to reach another deployment.
+- The suite provisions its own instance (global setup), so `dev` is `provisioned: true` and has no `baseURL`.
 - Under `storyward run` (`STORYWARD_RUN_ID` is set) a known-gap test is not inverted: it fails with
   `known gap #<issue>` in its message and storyward reports `gap-open`; `gap-fixed` fails the run.
   Standalone, `test.fail` keeps the suite green.
   This dual mode is a shortcut until a storyward release can be installed in CI; then `test.fail`
   goes and stories run through storyward only.
-- Storyward does not select tests for this suite: `--story` only filters the verdicts, and Playwright
-  still runs every test. Use `--grep` on `pnpm run stories` to run a subset.
+- The suite declares `select: [--grep, '{pattern}']`, so `--story`, `--priority` and `--issue` narrow the
+  Playwright run to the selected criteria. Standalone, use `--grep` on `pnpm run stories`.
 - A failing test makes Playwright restart its worker, which runs `beforeAll` again. Standalone, a known
   gap never fails, so nothing restarts; under storyward every open gap does. Two rules keep that cheap:
   declare `known-gap` criteria after the `auto` ones in each spec (Playwright runs in declaration

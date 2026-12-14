@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Browser, Page } from '@playwright/test';
@@ -155,15 +155,36 @@ export async function signInOnce(page: Page, account: EnrolledAccount): Promise<
   if (existsSync(file)) {
     await context.clearCookies();
     await context.addCookies(zSession.parse(JSON.parse(readFileSync(file, 'utf8'))).cookies);
-    const probe = await page.request.get(`${BASE_URL}/api/v1/orgs/${readStorySeed().org}/projects`);
-    if (probe.status() !== 401) {
-      if (probe.status() >= 500) throw new Error(`resuming ${account.username}'s session answered ${String(probe.status())}`);
-      return;
-    }
+    const probe = await page.request.get(`${BASE_URL}/api/v1/auth/whoami`);
+    if (probe.ok()) return;
+    // Only a plain refusal means the session is gone; a rate limit or an error must not look like one.
+    if (probe.status() !== 401) throw new Error(`resuming ${account.username}'s session answered ${String(probe.status())}`);
   }
   await signInAs(page, account);
   writeFileSync(file, JSON.stringify(await context.storageState()), { mode: 0o600 });
-  chmodSync(file, 0o600);
+}
+
+/** Every `Project` found anywhere inside a stored setup value. */
+function projectsIn(value: unknown): Project[] {
+  const own = zProject.safeParse(value);
+  if (own.success) return [own.data];
+  if (typeof value !== 'object' || value === null) return [];
+  return Object.values(value).flatMap(projectsIn);
+}
+
+/** Whether each project in `value` is still readable by one of this run's personas (a 401, 403 or 404 means gone). */
+async function projectsExist(value: unknown): Promise<boolean> {
+  const bearers = Object.values(readPersonas()).map((persona) => persona.bearer).filter((bearer) => bearer !== '');
+  for (const project of projectsIn(value)) {
+    let found = false;
+    for (const bearer of bearers) {
+      const code = await status(bearer, 'GET', project.path);
+      if (code === 200) { found = true; break; }
+      if (code !== 401 && code !== 403 && code !== 404) throw new Error(`looking up project ${project.project} answered ${String(code)}`);
+    }
+    if (!found) return false;
+  }
+  return true;
 }
 
 /**
@@ -171,7 +192,8 @@ export async function signInOnce(page: Page, account: EnrolledAccount): Promise<
  * `storyward run` each open gap is one) and re-runs `beforeAll`; repeating the setup repeats its
  * publishes, which the product rate-limits, and re-observes state earlier criteria have changed.
  * The first execution stores what `build` returns in a private 0600 file and records an id in the
- * record cache; a restarted worker reads the same values back. Per-worker resources (the CLI home
+ * record cache; a restarted worker reads the same values back once the API confirms that every
+ * project they name still exists. Per-worker resources (the CLI home
  * and its login, temporary files) belong outside `build`.
  */
 export async function setupOnce<T>(name: string, schema: z.ZodType<T>, build: () => Promise<T>): Promise<T> {
@@ -181,12 +203,13 @@ export async function setupOnce<T>(name: string, schema: z.ZodType<T>, build: ()
   await ensureRecord(
     recordCachePath(),
     `setup:${name}`,
-    (cached) => {
-      if (cached === undefined || !existsSync(file)) return Promise.resolve(undefined);
+    async (cached) => {
+      if (cached === undefined || !existsSync(file)) return undefined;
       const stored = zStored.parse(JSON.parse(readFileSync(file, 'utf8')));
-      if (stored.id !== cached) return Promise.resolve(undefined);
+      if (stored.id !== cached) return undefined;
+      if (!(await projectsExist(stored.value))) return undefined;
       result = { value: stored.value };
-      return Promise.resolve(cached);
+      return cached;
     },
     async () => {
       const value = await build();

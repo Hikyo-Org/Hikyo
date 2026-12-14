@@ -28,7 +28,7 @@ export async function ensureRecord(
   cache.records[key] = id;
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${String(process.pid)}.tmp`;
-  writeFileSync(tmp, JSON.stringify(cache));
+  writeFileSync(tmp, JSON.stringify(cache), { mode: 0o600 });
   renameSync(tmp, path);
   return id;
 }

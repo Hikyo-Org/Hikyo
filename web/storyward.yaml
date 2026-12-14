@@ -8,10 +8,8 @@ issues: { provider: github, repo: Hikyo-Org/Hikyo }
 secretEnv: [HIKYO_STORIES_POSTGRES_DSN]
 targets:
   # The stories suite provisions its own instance (global setup starts `server --dev` on the harness
-  # port, on a database it requires to be empty), so `dev` is not a deployment to point at: baseURL
-  # only names where that instance listens (HIKYO_E2E_PORT, default 28789) and the suite ignores
-  # STORYWARD_BASE_URL.
-  dev: { baseURL: 'http://localhost:28789', writes: allow, disposable: true }
+  # port, on a database it requires to be empty), so there is no deployment to point at.
+  dev: { provisioned: true, writes: allow, disposable: true }
 suites:
   stories:
     command:
@@ -24,5 +22,6 @@ suites:
       - --config
       - e2e/stories.config.ts
       - --reporter=list,junit
+    select: [--grep, '{pattern}']
     results: { format: junit, path: test-results/stories/junit.xml }
     sources: ['e2e/stories/*.spec.ts']

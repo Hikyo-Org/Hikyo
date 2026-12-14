@@ -1308,19 +1308,22 @@ export async function startStoryInstance(): Promise<StorySeed> {
     const { id: org } = await browserApi(page, 'POST', '/api/v1/orgs', z.object({ id: z.string() }), { name: 'stories' });
     // Org creation grants its creator admin and ends the session; sign in again.
     await establishChallengeSession(page, draw);
-    await context.storageState({ path: STORIES_STORAGE_STATE });
+    rmSync(STORIES_STORAGE_STATE, { force: true });
+    writeFileSync(STORIES_STORAGE_STATE, JSON.stringify(await context.storageState()), { mode: 0o600 });
     const seed: StorySeed = {
       org, otpauth, lastTotpStep: lastStep, binary: instance.binary,
       cliSocket, origin: BASE_URL,
     };
-    writeFileSync(STORIES_SEEDED, JSON.stringify(seed));
+    // Removed first: a file left by an earlier run keeps its old mode, and the seed holds the admin's TOTP secret.
+    rmSync(STORIES_SEEDED, { force: true });
+    writeFileSync(STORIES_SEEDED, JSON.stringify(seed), { mode: 0o600 });
     // Private resume state (stories/tenant.ts) belongs to one run: a new database sees none of it.
     const auth = fileURLToPath(new URL('../.auth/', import.meta.url));
     for (const name of readdirSync(auth)) {
-      if (/^stories-(setup|session|org01)-.*\.json$/.test(name)) rmSync(join(auth, name), { force: true });
+      if (/^stories-(setup|session|org01)-.*\.json(\.\d+\.tmp)?$/.test(name) || /^stories-personas\.json\.\d+\.tmp$/.test(name)) rmSync(join(auth, name), { force: true });
     }
+    rmSync(STORIES_PERSONAS, { force: true });
     writeFileSync(STORIES_PERSONAS, '{}', { mode: 0o600 });
-    chmodSync(STORIES_PERSONAS, 0o600);
     return seed;
   } finally {
     await browser.close();

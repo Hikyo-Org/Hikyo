@@ -1,4 +1,4 @@
-import { chmodSync, existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { expect, test, type Browser, type BrowserContext } from '@playwright/test';
 import { zAuthMethods } from '@hikyo/zod';
 import { z } from 'zod';
@@ -7,7 +7,7 @@ import type { EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall } from '../fixtures/api.ts';
 import { BASE_URL, passEnrolmentGate, readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { ensureRecord, recordCachePath } from './records.ts';
-import { privateStatePath, publishedProject, signInOnce, storyAccount, type Project } from './tenant.ts';
+import { privateStatePath, publishedProject, setupOnce, signInOnce, storyAccount, zProject, type Project } from './tenant.ts';
 import { criterion } from './story.ts';
 
 const DISPLAY_NAME = 'Dana Developer';
@@ -36,7 +36,7 @@ test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
   seed = readStorySeed();
   admin = await storyAccount(browser, 'inviter', 'org-admin', true);
-  project = await publishedProject(admin, seed.org);
+  project = await setupOnce('us-org-01-project', zProject, () => publishedProject(admin, seed.org));
   const own = await browser.newContext();
   try {
     await signInOnce(await own.newPage(), admin);
@@ -84,8 +84,8 @@ test.beforeAll(async ({ browser }) => {
         await passEnrolmentGate(page, PASSWORD);
         await page.goto(`/orgs/${seed.org}/projects`);
         await expect(page.getByRole('list', { name: 'Breadcrumb' })).toBeVisible();
-        await context.storageState({ path: inviteeState });
-        chmodSync(inviteeState, 0o600);
+        // Playwright creates the file with the default mode, so write it ourselves with 0600 from the start.
+        writeFileSync(inviteeState, JSON.stringify(await context.storageState()), { mode: 0o600 });
         return issued.principal_id;
       } finally {
         await context.close();
