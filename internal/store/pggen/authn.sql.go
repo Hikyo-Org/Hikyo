@@ -2288,6 +2288,108 @@ func (q *Queries) ListGrantsForPrincipal(ctx context.Context, arg ListGrantsForP
 	return items, nil
 }
 
+const listGrantsForPrincipalInOrg = `-- name: ListGrantsForPrincipalInOrg :many
+SELECT g.capability, g.org_id, g.project_id, g.env_id,
+  CAST(COALESCE((SELECT org_id FROM self_config_binding WHERE id = 1), '') AS TEXT) AS self_config_org_id
+FROM grants AS g
+JOIN principals AS p ON p.id = g.principal_id
+WHERE g.principal_id = $1
+  AND g.org_id IS NULL
+  AND p.privacy_state = 'active'
+  AND p.containment_state = 'none'
+  AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+UNION ALL
+SELECT g.capability, g.org_id, g.project_id, g.env_id,
+  CAST(COALESCE((SELECT org_id FROM self_config_binding WHERE id = 1), '') AS TEXT) AS self_config_org_id
+FROM grants AS g
+JOIN principals AS p ON p.id = g.principal_id
+WHERE g.principal_id = $1
+  AND g.org_id = $2
+  AND p.privacy_state = 'active'
+  AND p.containment_state = 'none'
+  AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+UNION ALL
+SELECT j.capability, j.org_id, j.project_id, j.env_id,
+  CAST(COALESCE((SELECT org_id FROM self_config_binding WHERE id = 1), '') AS TEXT) AS self_config_org_id
+FROM access_grants AS j
+JOIN principals AS jp ON jp.id = j.principal_id
+WHERE j.principal_id = $1
+  AND j.expires_at > $3
+  AND j.org_id IS NULL
+  AND jp.privacy_state = 'active'
+  AND jp.containment_state = 'none'
+  AND jp.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+UNION ALL
+SELECT j.capability, j.org_id, j.project_id, j.env_id,
+  CAST(COALESCE((SELECT org_id FROM self_config_binding WHERE id = 1), '') AS TEXT) AS self_config_org_id
+FROM access_grants AS j
+JOIN principals AS jp ON jp.id = j.principal_id
+WHERE j.principal_id = $1
+  AND j.expires_at > $3
+  AND j.org_id = $2
+  AND jp.privacy_state = 'active'
+  AND jp.containment_state = 'none'
+  AND jp.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+UNION ALL
+SELECT '', NULL, NULL, NULL,
+  CAST(COALESCE((SELECT org_id FROM self_config_binding WHERE id = 1), '') AS TEXT) AS self_config_org_id
+FROM principals AS mp
+WHERE mp.id = $1
+  AND mp.privacy_state = 'active'
+  AND mp.containment_state = 'none'
+  AND mp.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+  AND (EXISTS (SELECT 1 FROM grants AS mg WHERE mg.principal_id = $1)
+    OR EXISTS (SELECT 1 FROM access_grants AS mj WHERE mj.principal_id = $1 AND mj.expires_at > $3))
+`
+
+type ListGrantsForPrincipalInOrgParams struct {
+	PrincipalID string
+	OrgID       pgtype.Text
+	Now         pgtype.Timestamptz
+}
+
+type ListGrantsForPrincipalInOrgRow struct {
+	Capability      string
+	OrgID           pgtype.Text
+	ProjectID       pgtype.Text
+	EnvID           pgtype.Text
+	SelfConfigOrgID string
+}
+
+// ListGrantsForPrincipal narrowed to what can decide anything inside one org
+// (#1691): instance-scope rows and that org's rows, under the same gates. A
+// NULL org_id argument matches no org row. The last arm is one marker row, with
+// an empty capability, returned exactly when the full read would return any
+// row: the protected-org marker travels on the rows, so a principal whose only
+// grants lie in other orgs must still carry it.
+// hikyo:reason The authorization chokepoint evaluates a formula from one principal's instance-scope rows and its rows in the addressed org, a subset of what ListGrantsForPrincipal returns to the same caller; it writes nothing.
+// hikyo:authn-resolution
+func (q *Queries) ListGrantsForPrincipalInOrg(ctx context.Context, arg ListGrantsForPrincipalInOrgParams) ([]ListGrantsForPrincipalInOrgRow, error) {
+	rows, err := q.db.Query(ctx, listGrantsForPrincipalInOrg, arg.PrincipalID, arg.OrgID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGrantsForPrincipalInOrgRow
+	for rows.Next() {
+		var i ListGrantsForPrincipalInOrgRow
+		if err := rows.Scan(
+			&i.Capability,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvID,
+			&i.SelfConfigOrgID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGrantsForResetTarget = `-- name: ListGrantsForResetTarget :many
 SELECT capability, org_id, project_id, env_id FROM grants
 WHERE principal_id = $1

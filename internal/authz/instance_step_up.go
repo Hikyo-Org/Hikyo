@@ -151,13 +151,14 @@ func (a *TxAuthorizer) usableNarrowedRows(ctx context.Context, caller Identity, 
 
 func instanceRow(r GrantRow) bool { return instanceGrant(r.Grant) }
 
-// usableRows drops the instance-scope rows a session may not use. The full
-// grant set is read only when there is a row to drop.
+// usableRows drops the instance-scope rows a session may not use. The grants
+// are read only when there is a row to drop.
 func (a *TxAuthorizer) usableRows(ctx context.Context, caller Identity, rows []GrantRow) ([]GrantRow, error) {
 	if withholding(ctx, caller) == "" || !slices.ContainsFunc(rows, instanceRow) {
 		return rows, nil
 	}
-	grants, err := a.r.Grants(ctx, caller.Principal)
+	// Whether anything is withheld depends on the instance-scope grants alone.
+	grants, err := a.r.GrantsInOrg(ctx, caller.Principal, "")
 	if err != nil {
 		return nil, err
 	}

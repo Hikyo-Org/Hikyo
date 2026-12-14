@@ -2294,6 +2294,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ListGrantsForPrincipalInOrg",
+    "annotation": "authn-resolution",
+    "hash": "87e7d1547c8d7a145fe5f1c685161ba4df2056790f197263e65cfc0dd3ad552b",
+    "reason": "The authorization chokepoint evaluates a formula from one principal's instance-scope rows and its rows in the addressed org, a subset of what ListGrantsForPrincipal returns to the same caller; it writes nothing."
+  },
+  {
+    "engine": "postgres",
     "name": "ListGrantsForResetTarget",
     "annotation": "authn-resolution",
     "hash": "4237055886adb603b2de32c4789fb214266455a1e76f701028279e2def76ce0a"
@@ -6469,6 +6476,13 @@
     "name": "ListGrantsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "6c9b7db704a5df071ed7720dfa3469c5ab303e9b887a9e7f6cfb9c2cf4bcb50a"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListGrantsForPrincipalInOrg",
+    "annotation": "authn-resolution",
+    "hash": "87e7d1547c8d7a145fe5f1c685161ba4df2056790f197263e65cfc0dd3ad552b",
+    "reason": "The authorization chokepoint evaluates a formula from one principal's instance-scope rows and its rows in the addressed org, a subset of what ListGrantsForPrincipal returns to the same caller; it writes nothing."
   },
   {
     "engine": "sqlite",

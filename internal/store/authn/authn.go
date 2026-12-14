@@ -345,6 +345,57 @@ func (r *Resolver) Grants(ctx context.Context, p domain.PrincipalID) ([]domain.G
 	return out, nil
 }
 
+// GrantsInOrg is Grants narrowed to the instance-scope grants and the grants
+// in org (instance scope only when org is empty): the only ones that can cover
+// a scope there. It marks the protected org exactly as Grants does.
+func (r *Resolver) GrantsInOrg(ctx context.Context, p domain.PrincipalID, org domain.OrgID) ([]domain.Grant, error) {
+	if r.historicalRecoveryBeforePrivacy || r.historicalRecoveryBeforeSelfConfig ||
+		r.historicalRecoveryBeforeAccess || r.historicalRecoveryBeforeContainment {
+		// Older recovery schemas have their own full reads, which decide alike.
+		return r.Grants(ctx, p)
+	}
+	r.selfConfigOrgID = ""
+	var out []domain.Grant
+	add := func(capability, org, project, env, selfConfigOrg string) error {
+		r.selfConfigOrgID = domain.OrgID(selfConfigOrg)
+		if capability == "" {
+			return nil // the marker row
+		}
+		g, err := grantFrom(capability, org, project, env)
+		if err != nil {
+			return err
+		}
+		out = append(out, g)
+		return nil
+	}
+	if r.sq != nil {
+		rows, err := r.sq.ListGrantsForPrincipalInOrg(ctx, sqlitegen.ListGrantsForPrincipalInOrgParams{
+			PrincipalID: string(p), OrgID: nullString(string(org)), Now: encodeTime(r.evaluationTime()),
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			if err := add(row.Capability, row.OrgID.String, row.ProjectID.String, row.EnvID.String, row.SelfConfigOrgID); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
+	}
+	rows, err := r.pg.ListGrantsForPrincipalInOrg(ctx, pggen.ListGrantsForPrincipalInOrgParams{
+		PrincipalID: string(p), OrgID: pgText(string(org)), Now: pgTimestamp(r.evaluationTime()),
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if err := add(row.Capability, row.OrgID.String, row.ProjectID.String, row.EnvID.String, row.SelfConfigOrgID); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // OrgIdentity is an organisation as a navigation destination: enough to name
 // it and route to it, and nothing else. Metadata and the active flag are
 // operator-set state, read through the proof-gated org repository.

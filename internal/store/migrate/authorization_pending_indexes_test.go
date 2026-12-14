@@ -253,9 +253,13 @@ func testAuthorizationPendingIndexes(t *testing.T, cfg store.Config) {
 	exec("ANALYZE grants")
 	// #1691: the grant-write reads seek one principal's rows in one org, and the
 	// per-org cap counts from its own index.
-	narrowedArgs := map[string]string{"principal_id": "'principal_1'", "capability": "'read'", "org_id": "'org_0'", "project_id": "NULL", "env_id": "NULL"}
-	for _, name := range []string{"ListGrantRowsForPrincipalInOrg", "FindGrantRows"} {
-		plan := indexFixturePlan(t, db, cfg.Engine, indexFixtureQuery(t, cfg.Engine, "permission", name, narrowedArgs))
+	narrowedArgs := map[string]string{"principal_id": "'principal_1'", "capability": "'read'", "org_id": "'org_0'", "project_id": "NULL", "env_id": "NULL", "now": "'2026-01-02T00:00:00Z'"}
+	for _, name := range []string{"ListGrantRowsForPrincipalInOrg", "FindGrantRows", "ListGrantsForPrincipalInOrg"} {
+		file := "permission"
+		if name == "ListGrantsForPrincipalInOrg" {
+			file = "authn"
+		}
+		plan := indexFixturePlan(t, db, cfg.Engine, indexFixtureQuery(t, cfg.Engine, file, name, narrowedArgs))
 		t.Logf("after %s:\n%s", name, plan)
 		if !regexp.MustCompile(`\bgrants_principal_org\b`).MatchString(plan) {
 			t.Fatalf("%s does not use grants_principal_org:\n%s", name, plan)

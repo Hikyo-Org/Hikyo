@@ -274,7 +274,7 @@ func (a *TxAuthorizer) authorizeTenant(ctx context.Context, caller Identity, op 
 		}
 		grantPrincipal = caller.AuthorityPrincipal
 	}
-	allGrants, err := a.r.Grants(ctx, grantPrincipal)
+	allGrants, err := a.r.GrantsInOrg(ctx, grantPrincipal, chain.Org)
 	if err != nil {
 		return nil, err
 	}
@@ -473,7 +473,13 @@ func rulesWithinProject(op Operation, spec authorizationSpec) bool {
 // All results are discarded. The caller retains the original missing result
 // and cannot enter formula evaluation or proof construction from this helper.
 func (a *TxAuthorizer) missingScopeRefusalWork(ctx context.Context, caller Identity, op Operation, spec authorizationSpec, scope domain.Scope, key *KeyTarget, targetRule *domain.Rule) error {
-	if _, err := a.callerGrants(ctx, caller); err != nil {
+	// The refused path's statement, keyed by the asserted org so both read the
+	// same rows of the caller's own.
+	grants, err := a.r.GrantsInOrg(ctx, caller.Principal, scope.Org)
+	if err != nil {
+		return err
+	}
+	if _, _, err := a.sessionGrants(ctx, caller, grants); err != nil {
 		return err
 	}
 	if op == OpDeveloperCredentialMint && caller.Class != domain.ClassDeveloper {
@@ -599,7 +605,8 @@ func (a *TxAuthorizer) authorizeInstance(ctx context.Context, caller Identity, o
 		return nil, domain.ErrUnauthorized
 	}
 	principal := caller.Principal
-	allGrants, err := a.r.Grants(ctx, principal)
+	// Only instance-scope grants cover the instance scope.
+	allGrants, err := a.r.GrantsInOrg(ctx, principal, "")
 	if err != nil {
 		return nil, err
 	}
