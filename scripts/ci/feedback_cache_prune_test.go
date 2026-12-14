@@ -418,6 +418,10 @@ func TestReusePolicyParsesEverySaveStepForm(t *testing.T) {
 		{name: "aliased step", job: job + "    env: &s\n      uses: " + save + "\n    steps:\n      - *s\n"},
 		{name: "capitalised action", job: steps + "      - uses: Actions/cache/save@v6\n"},
 		{name: "combined cache action", job: steps + "      - if: >-\n          " + guard + "\n        uses: Actions/cache@v6\n"},
+		// A shared object is judged where it carries its own `if:`; a guard elsewhere never covers it.
+		{name: "steps shared under a guarded and an unguarded job", job: job + "    if: >-\n      " + guard + "\n    steps: &shared [{uses: " + save + "}]\n  other:\n    runs-on: ubuntu-latest\n    steps: *shared\n"},
+		{name: "action shared by a guarded and an unguarded step", job: steps + "      - if: >-\n          " + guard + "\n        uses: &action " + save + "\n      - uses: *action\n"},
+		{name: "merge key", job: job + "    env: &base {A: b}\n    steps: [{<<: *base, run: 'true'}]\n"},
 		{name: "unparsable workflow", job: job + "    steps: [\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -467,6 +471,45 @@ func TestReusePolicyNeverImportsYAMLFromTheCheckout(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(root, "yaml.py.imported")); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("PYTHONPATH=%q: the checkout's yaml.py was imported: %v", pythonPath, err)
 		}
+	}
+}
+
+// Aliases let a few lines reach the same containers 2^depth ways; the walk must visit each once.
+// The count of walk calls is bounded, so an exponential walk fails at once instead of timing out.
+func TestReusePolicyWalksEachAliasedContainerOnce(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts/ci/check-cache-policy_test.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, found := strings.Cut(string(raw), "cat <<'PY'; }")
+	_, rest, opened := strings.Cut(rest, "\n")
+	policy, _, closed := strings.Cut(rest, "\nPY\n")
+	if !found || !opened || !closed {
+		t.Fatal("the policy's Python heredoc is not where this test expects it")
+	}
+	const driver = `import os, sys
+calls = 0
+def count(frame, event, arg):
+    global calls
+    if event == "call" and frame.f_code.co_name == "unguarded":
+        calls += 1
+        if calls > 1000:
+            sys.exit("walk budget exceeded")
+source = sys.stdin.read()
+sys.setprofile(count)
+exec(source, {"__name__": "__main__", "os": os, "sys": sys})`
+	chain := "x:\n  - &l0 {k: v}\n"
+	for level := 1; level <= 40; level++ {
+		chain += fmt.Sprintf("  - &l%d {a: *l%d, b: *l%d}\n", level, level-1, level-1)
+	}
+	path := filepath.Join(t.TempDir(), "chain.yml")
+	if err := os.WriteFile(path, []byte(chain), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.CommandContext(context.Background(), "python3", "-c", driver, path)
+	command.Stdin = strings.NewReader(policy)
+	if out, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("a clean aliased chain must pass within the walk budget: %v\n%s", err, out)
 	}
 }
 

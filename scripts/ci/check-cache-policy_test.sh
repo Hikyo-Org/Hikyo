@@ -522,11 +522,17 @@ def guarded(condition):
     return condition in (f"success() && {hit} && {MAIN}", f"success() && {MAIN} && {hit}")
 
 
+# Aliases share containers, so walking every path to one is exponential. The answer depends only on
+# the node itself, never on how it was reached, so each is judged once.
+seen = set()
+
+
 def unguarded(node):
+    if not isinstance(node, (dict, list)) or id(node) in seen:
+        return False
+    seen.add(id(node))
     if isinstance(node, list):
         return any(map(unguarded, node))
-    if not isinstance(node, dict):
-        return False
     # GitHub resolves action names without regard to case.
     uses = str(node.get("uses", "")).strip().lower()
     # The combined action saves in its post step, so it is refused outright.
@@ -538,8 +544,16 @@ def unguarded(node):
     return any(map(unguarded, node.values()))
 
 
+class Loader(yaml.SafeLoader):
+    # PyYAML expands nested merge keys exponentially while loading; GitHub Actions has no merge keys.
+    def flatten_mapping(self, node):
+        if any(key.tag == "tag:yaml.org,2002:merge" for key, _ in node.value):
+            sys.exit("merge keys (<<) are not supported in workflows")
+        super().flatten_mapping(node)
+
+
 with open(sys.argv[1], encoding="utf-8") as workflow:
-    sys.exit(unguarded(yaml.safe_load(workflow)))
+    sys.exit(unguarded(yaml.load(workflow, Loader)))
 PY
 done
 
