@@ -208,11 +208,12 @@ Before you request review, run the checks for what you touched:
 - Python 3 with PyYAML, pinned in `scripts/ci/release-admission/requirements.txt`:
   the `scripts/ci` tests (through `check-workflow-startup.sh`), the chart checks
   and release admission parse YAML with it, through the `python3` first on
-  `PATH`; release admission refuses any other version than the pin. Check it
-  from the root:
+  `PATH`; release admission refuses any other version than the pin. The cache
+  policy check runs it isolated (`-I`), so a user-site install does not count.
+  Check it from the root:
 
   ```sh
-  grep -qx "PyYAML==$(python3 -c 'import yaml, importlib.metadata as m; print(m.version("PyYAML"))' 2>/dev/null)" scripts/ci/release-admission/requirements.txt ||
+  grep -qx "PyYAML==$(python3 -I -c 'import yaml, importlib.metadata as m; print(m.version("PyYAML"))' 2>/dev/null)" scripts/ci/release-admission/requirements.txt ||
     echo 'PyYAML missing or not the pinned version'
   ```
 
