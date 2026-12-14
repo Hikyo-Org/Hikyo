@@ -19055,6 +19055,7 @@ components:
         restore_hold: {type: boolean, description: "True while a restore holds the rotation: it starts no run and takes no pre-publish step, whatever its state, until `release-hold`. The delivered credential keeps lapsing at credential_expires_at, so release the hold before then."}
         next_run_at: {type: [string, "null"], format: date-time, description: Set only while the rotation is active.}
         credential_expires_at: {type: [string, "null"], format: date-time, description: "When the credential currently delivered into the keys lapses (the delivered role's VALID UNTIL, from the latest published run). Null until a run has published, or when the role never expires. Pausing or deleting the rotation does not revoke it."}
+        credential_expires_possibly_until: {type: [string, "null"], format: date-time, description: "Set while an extend of the delivered credential has not settled: it stays valid until credential_expires_at at least, and possibly until this. Absent otherwise."}
         generation: {type: integer, format: int64, minimum: 1}
         created_at: {$ref: "#/components/schemas/Timestamp"}
         updated_at: {$ref: "#/components/schemas/Timestamp"}

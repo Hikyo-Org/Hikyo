@@ -3,10 +3,13 @@ package lint
 import (
 	"fmt"
 	"go/ast"
+	"go/scanner"
+	"go/token"
 	"go/types"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -100,26 +103,283 @@ func checkAuditQueries(src source, repoRoot string) []string {
 	return findings
 }
 
-// syncCommitRe catches any attempt to downgrade commit durability at
-// session or transaction level: the audit-model ADR's boot check verifies
-// the server setting, and this ban keeps the store from quietly overriding
-// it (CI invariant 7).
-// The statement form requires the assignment (`= off` / `TO off`), so prose
-// merely naming the banned statement (like this comment) does not trip it.
-var syncCommitRe = regexp.MustCompile(`(?i)SET\s+(LOCAL\s+)?synchronous_commit\s*(=|TO\s)`)
+// The synchronous_commit ban catches any attempt to downgrade commit durability
+// at any level: the audit-model ADR's boot check verifies the server setting,
+// and this ban keeps the store from quietly overriding it (CI invariant 7). It
+// reads SQL as PostgreSQL tokens, so comments, quoting and a longer name such as
+// synchronous_commit.custom need no special cases. SQL files are read whole; in
+// Go source each string literal is decoded and read on its own.
+// RESET is allowed: it restores the default.
+// shortcut: a setting name that is bound, concatenated or SQL-escaped (E'\x..',
+// U&'\..') is invisible; that needs a SQL parser and constant folding.
+const syncCommitName = "synchronous_commit"
+
+type sqlTokenKind byte
+
+const (
+	sqlWord        sqlTokenKind = iota // unquoted identifier or keyword, lower-cased
+	sqlQuotedIdent                     // "..."
+	sqlString                          // '...', E'...' or $tag$...$tag$, as its value
+	sqlPunct                           // any other single character
+)
+
+type sqlToken struct {
+	kind sqlTokenKind
+	text string
+}
+
+// is reports a keyword or punctuation; a quoted identifier is never one.
+func (t sqlToken) is(text string) bool {
+	return (t.kind == sqlWord || t.kind == sqlPunct) && t.text == text
+}
+
+// names reports an identifier, quoted or not. Setting names ignore case.
+func (t sqlToken) names(name string) bool {
+	return (t.kind == sqlWord || t.kind == sqlQuotedIdent) && strings.EqualFold(t.text, name)
+}
+
+// PostgreSQL's scan.l: an identifier, and a dollar quote whose tag is one
+// without "$".
+var (
+	sqlIdentRe  = regexp.MustCompile(`^[A-Za-z_\x{80}-\x{10FFFF}][A-Za-z0-9_$\x{80}-\x{10FFFF}]*`)
+	sqlDollarRe = regexp.MustCompile(`^\$(?:[A-Za-z_\x{80}-\x{10FFFF}][A-Za-z0-9_\x{80}-\x{10FFFF}]*)?\$`)
+)
+
+// sqlTokens is the part of PostgreSQL's lexer the ban needs. An unterminated
+// comment or quote runs to the end of the text.
+func sqlTokens(sql string) []sqlToken {
+	var tokens []sqlToken
+	for i := 0; i < len(sql); {
+		rest := sql[i:]
+		switch {
+		case strings.HasPrefix(rest, "--"):
+			end := strings.IndexAny(rest, "\r\n")
+			if end < 0 {
+				end = len(rest)
+			}
+			i += end
+		case strings.HasPrefix(rest, "/*"):
+			i += sqlCommentLength(rest)
+		case rest[0] == '\'' || rest[0] == '"':
+			kind := sqlString
+			if rest[0] == '"' {
+				kind = sqlQuotedIdent
+			}
+			value, length := sqlQuoted(rest, false)
+			tokens = append(tokens, sqlToken{kind, value})
+			i += length
+		case sqlDollarRe.MatchString(rest):
+			tag := sqlDollarRe.FindString(rest)
+			value, _, closed := strings.Cut(rest[len(tag):], tag)
+			tokens = append(tokens, sqlToken{sqlString, value})
+			i += len(tag) + len(value)
+			if closed {
+				i += len(tag)
+			}
+		case sqlIdentRe.MatchString(rest):
+			word := strings.ToLower(sqlIdentRe.FindString(rest))
+			length := len(sqlIdentRe.FindString(rest))
+			// E'..', N'..' and U&'..' are one string.
+			prefix := length
+			if word == "u" && strings.HasPrefix(rest[length:], "&'") {
+				prefix++
+			}
+			if (word == "e" || word == "n" || prefix > length) && strings.HasPrefix(rest[prefix:], "'") {
+				value, quoted := sqlQuoted(rest[prefix:], word == "e")
+				tokens = append(tokens, sqlToken{sqlString, value})
+				i += prefix + quoted
+				continue
+			}
+			tokens = append(tokens, sqlToken{sqlWord, word})
+			i += length
+		default:
+			if !strings.ContainsRune(" \t\r\n\f\v", rune(rest[0])) {
+				tokens = append(tokens, sqlToken{sqlPunct, rest[:1]})
+			}
+			i++
+		}
+	}
+	return tokens
+}
+
+// sqlQuoted reads the quoted text at the start of s and returns its value and
+// source length. A doubled quote is one quote; escapes keeps the character
+// after a backslash, as in E'..'.
+func sqlQuoted(s string, escapes bool) (string, int) {
+	quote := s[0]
+	var value strings.Builder
+	for i := 1; i < len(s); i++ {
+		switch {
+		case escapes && s[i] == '\\' && i+1 < len(s):
+			i++
+		case s[i] == quote:
+			if i+1 == len(s) || s[i+1] != quote {
+				return value.String(), i + 1
+			}
+			i++
+		}
+		value.WriteByte(s[i])
+	}
+	return value.String(), len(s)
+}
+
+// sqlCommentLength is the length of the block comment at the start of s, which
+// PostgreSQL lets nest.
+func sqlCommentLength(s string) int {
+	depth := 0
+	for i := 0; i+1 < len(s); i++ {
+		switch s[i : i+2] {
+		case "/*":
+			depth++
+			i++
+		case "*/":
+			depth--
+			i++
+			if depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return len(s)
+}
+
+// maxDoDepth bounds the recursion into DO bodies.
+const maxDoDepth = 4
+
+// syncCommitVerdict is ordered: the strongest of several verdicts wins.
+type syncCommitVerdict int
+
+const (
+	syncCommitUntouched syncCommitVerdict = iota
+	syncCommitTooDeep                     // a DO body past maxDoDepth was not read
+	syncCommitChanged
+)
+
+// scanSyncCommit judges whether the SQL text sets synchronous_commit; depth
+// counts the DO bodies it is inside.
+func scanSyncCommit(sql string, depth int) syncCommitVerdict {
+	verdict := syncCommitUntouched
+	tokens := sqlTokens(sql)
+	at := func(i int) sqlToken {
+		if i < len(tokens) {
+			return tokens[i]
+		}
+		return sqlToken{kind: sqlPunct}
+	}
+	// isName reports a string value that is the setting, reached past any
+	// parentheses, CAST or type name.
+	isName := func(i int) bool {
+		for at(i).is("(") || at(i).is(".") || at(i).kind == sqlWord || at(i).kind == sqlQuotedIdent {
+			i++
+		}
+		return at(i).kind == sqlString && strings.EqualFold(at(i).text, syncCommitName)
+	}
+	for i := range tokens {
+		switch {
+		// SET [SESSION | LOCAL] name {= | TO | FROM CURRENT}
+		case at(i).is("set"):
+			j := i + 1
+			if at(j).is("session") || at(j).is("local") {
+				j++
+			}
+			if at(j).names(syncCommitName) && (at(j+1).is("=") || at(j+1).is("to") || at(j+1).is("from") && at(j+2).is("current")) {
+				return syncCommitChanged
+			}
+		// set_config('name', ...), schema-qualified or not, or with the name as
+		// the call's own setting_name argument in any position
+		case at(i).names("set_config") && at(i+1).is("("):
+			if isName(i + 2) {
+				return syncCommitChanged
+			}
+			for j, open := i+2, 1; j < len(tokens) && open > 0; j++ {
+				switch {
+				case at(j).is("("):
+					open++
+				case at(j).is(")"):
+					open--
+				case open == 1 && at(j).names("setting_name") &&
+					(at(j+1).is("=") && at(j+2).is(">") || at(j+1).is(":") && at(j+2).is("=")) && isName(j+3):
+					return syncCommitChanged
+				}
+			}
+		// DO [LANGUAGE name] 'body' runs its body.
+		case at(i).is("do"):
+			j := i + 1
+			if at(j).is("language") {
+				j += 2
+			}
+			switch {
+			case at(j).kind != sqlString:
+			case depth == maxDoDepth:
+				verdict = max(verdict, syncCommitTooDeep)
+			default:
+				verdict = max(verdict, scanSyncCommit(at(j).text, depth+1))
+			}
+		// UPDATE pg_settings calls set_config underneath. Any condition in the
+		// statement that holds the name counts, whatever the alias or operator.
+		case at(i).is("update"):
+			j := i + 1
+			if at(j).is("only") {
+				j++
+			}
+			if at(j).names("pg_catalog") && at(j+1).is(".") {
+				j += 2
+			}
+			if !at(j).names("pg_settings") {
+				continue
+			}
+			for where := false; j < len(tokens) && !at(j).is(";"); j++ {
+				where = where || at(j).is("where")
+				if where && at(j).kind == sqlString && strings.EqualFold(at(j).text, syncCommitName) {
+					return syncCommitChanged
+				}
+			}
+		}
+	}
+	return verdict
+}
 
 // syncCommitFinding is the finding for a file that issues the banned statement.
 func syncCommitFinding(root, path string, body []byte) (string, bool) {
-	if !syncCommitRe.Match(body) {
+	var verdict syncCommitVerdict
+	if filepath.Ext(path) == ".go" {
+		verdict = scanGoStrings(body)
+	} else {
+		verdict = scanSyncCommit(string(body), 0)
+	}
+	if verdict == syncCommitUntouched {
 		return "", false
 	}
 	rel, err := filepath.Rel(root, path)
 	if err != nil {
 		rel = path
 	}
+	problem := "changes synchronous_commit"
+	if verdict == syncCommitTooDeep {
+		problem = "nests DO bodies past the lint's analysis depth, review manually or flatten them to rule out a change to synchronous_commit"
+	}
 	return fmt.Sprintf(
-		"appendonly: %s issues SET synchronous_commit: durability is a boot-verified server setting, never a session downgrade (audit-model ADR CI invariant 7)",
-		filepath.ToSlash(rel)), true
+		"appendonly: %s %s: durability is a boot-verified server setting, never a session downgrade (audit-model ADR CI invariant 7)",
+		filepath.ToSlash(rel), problem), true
+}
+
+// scanGoStrings judges each Go string literal as the server receives it, so an
+// escape such as \x27 cannot hide a quote or a letter.
+func scanGoStrings(body []byte) syncCommitVerdict {
+	var s scanner.Scanner
+	s.Init(token.NewFileSet().AddFile("", -1, len(body)), body, nil, 0)
+	verdict := syncCommitUntouched
+	for {
+		_, tok, lit := s.Scan()
+		switch tok {
+		case token.EOF:
+			return verdict
+		case token.STRING:
+			if sql, err := strconv.Unquote(lit); err == nil {
+				verdict = max(verdict, scanSyncCommit(sql, 0))
+			}
+		}
+	}
 }
 
 // checkNoSyncCommitDowngrade scans the files with the given extensions under

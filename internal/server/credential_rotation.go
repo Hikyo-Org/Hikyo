@@ -29,23 +29,28 @@ func credentialRotationResponse(v service.RotationView) (apigen.CredentialRotati
 	if err != nil {
 		return apigen.CredentialRotation{}, err
 	}
+	possibly, err := parseOptTime(v.CredentialPossiblyUntil)
+	if err != nil {
+		return apigen.CredentialRotation{}, err
+	}
 	out := apigen.CredentialRotation{
-		Id:                     apigen.ID(v.ID),
-		EnvironmentId:          apigen.ID(v.EnvironmentID),
-		ProviderId:             apigen.ID(v.ProviderID),
-		KeyId:                  apigen.ID(v.KeyID),
-		UsernameKeyId:          apigen.ID(v.UsernameKeyID),
-		IntervalSeconds:        v.IntervalSeconds,
-		RevocationDelaySeconds: v.RevocationDelaySeconds,
-		AuthorityPrincipalId:   apigen.ID(v.AuthorityPrincipalID),
-		CreatedBy:              apigen.ID(v.CreatedBy),
-		State:                  apigen.CredentialRotationState(v.State),
-		RestoreHold:            v.RestoreHold,
-		NextRunAt:              next,
-		CredentialExpiresAt:    expires,
-		Generation:             v.Generation,
-		CreatedAt:              created,
-		UpdatedAt:              updated,
+		Id:                             apigen.ID(v.ID),
+		EnvironmentId:                  apigen.ID(v.EnvironmentID),
+		ProviderId:                     apigen.ID(v.ProviderID),
+		KeyId:                          apigen.ID(v.KeyID),
+		UsernameKeyId:                  apigen.ID(v.UsernameKeyID),
+		IntervalSeconds:                v.IntervalSeconds,
+		RevocationDelaySeconds:         v.RevocationDelaySeconds,
+		AuthorityPrincipalId:           apigen.ID(v.AuthorityPrincipalID),
+		CreatedBy:                      apigen.ID(v.CreatedBy),
+		State:                          apigen.CredentialRotationState(v.State),
+		RestoreHold:                    v.RestoreHold,
+		NextRunAt:                      next,
+		CredentialExpiresAt:            expires,
+		CredentialExpiresPossiblyUntil: possibly,
+		Generation:                     v.Generation,
+		CreatedAt:                      created,
+		UpdatedAt:                      updated,
 		// The two counts of runs that owe a role a drop: the summary read for the
 		// whole page, the same definition the CLI and the gauges use.
 		OwedDropRuns:                v.OwedDropRuns,

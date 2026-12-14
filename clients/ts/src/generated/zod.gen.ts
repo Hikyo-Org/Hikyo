@@ -849,6 +849,7 @@ export const zCredentialRotation = z.object({
     restore_hold: z.boolean(),
     next_run_at: z.iso.datetime().nullish(),
     credential_expires_at: z.iso.datetime().nullish(),
+    credential_expires_possibly_until: z.iso.datetime().nullish(),
     generation: z.coerce.bigint().gte(BigInt(1)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     created_at: zTimestamp,
     updated_at: zTimestamp

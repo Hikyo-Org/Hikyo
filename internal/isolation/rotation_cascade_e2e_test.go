@@ -29,14 +29,17 @@ func TestRotationCascadePauses(t *testing.T) { forEngines(t, runRotationCascadeP
 
 func runRotationCascadePauses(t *testing.T, db *store.DB) {
 	ctx := tctx(t)
-	f := newRotationFixture(t, db)
+	x := newRotExec(t, db)
+	f := x.rotationFixture
 	settings := &service.ProjectSettings{DB: db, Auth: authService(t, db)}
 	approvals := &service.Approvals{DB: db, Auth: authService(t, db), Keyring: probeKeyring(t, db)}
 	pausedFor := func(reason, actor string) int64 {
-		return queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type='rotation.configured' AND actor_id='`+actor+`' AND payload LIKE '%"reason":"`+reason+`"%' AND payload LIKE '%"action":"paused"%'`)
+		return queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type='rotation.configured' AND actor_id='`+actor+`' AND payload LIKE '%"reason":"`+reason+`"%' AND payload LIKE '%"action":"paused"%' AND payload LIKE '%"credential_expires_at":%'`)
 	}
 
 	active := f.create(rotPasswordKey, rotUsernameKey)
+	// A published credential, so every pause audit row has an expiry to name.
+	x.cycle(active.ID)
 	gone := f.create(rotSecondKey, rotSecondUser)
 	if _, err := f.transition(f.actor, "delete", gone.ID); err != nil {
 		t.Fatal(err)
