@@ -501,14 +501,13 @@ this slice is narrower than D1 to D11:
   Only a holder of legacy `manage-members` on the project is told who gains and may confirm; anyone
   else learns the count and cannot confirm, even with the exact set. A machine plan therefore cannot
   commit a widening move; a member manager has to.
-- **Resolver (D10)** answers in the web client over the org's grants, rules and key catalogue; a
-  server-side resolver operation is owed. (2026-11-20: `rule.resolve` adds it to `/api/v1`, see the
-  api-cli-surface amendment of that date; the CLI verb follows in #1474.)
-  (2026-11-28, owner: name matching in the `hikyo access who-can` verb belongs to #1474, not
-  [#1447](https://github.com/Hikyo-Org/Hikyo/issues/1447).) Since #1474 no client evaluates the
-  question: the verb and both Members "Who can…?" surfaces ask `rule.resolve`, which matches by
-  name. `TestRuleResolveMatchesNamesAcrossProjects`, `TestAccessWhoCanCLI` and
-  `whoCanParity.test.tsx` cover it.
+- **Resolver (D10)** is the server's `rule.resolve` operation (added to `/api/v1` on 2026-11-20,
+  see the api-cli-surface amendment of that date). Since #1474 no client evaluates the question: the
+  `hikyo access who-can` verb and both Members "Who can…?" surfaces ask it, and it matches
+  environments by name. (2026-11-28, owner: name matching in the verb belongs to #1474, not
+  [#1447](https://github.com/Hikyo-Org/Hikyo/issues/1447).)
+  `TestRuleResolveMatchesNamesAcrossProjects`, `TestAccessWhoCanCLI` and `whoCanParity.test.tsx`
+  cover it.
 
 ## Machine rules (2026-11-20)
 

@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 
-import { zRuleCapability } from '@hikyo/zod';
+import { zAccessResolution, zRuleCapability } from '@hikyo/zod';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { grantRows, IDS, makeWorld, PAYMENTS_KEYS, WEB_KEYS } from './fixture.ts';
 import {
+  acrossEnvironments,
   ALL,
   allowed,
   mergeByName,
@@ -632,5 +633,29 @@ describe('keyScopeText', () => {
   it('reads a widening gain narrowed by its key selector', () => {
     expect(keyScopeText({ mode: 'only', items: [{ project: IDS.payments, folder: 'db' }] })).toBe('only db/');
     expect(keyScopeText({ mode: 'all', items: [{ project: IDS.payments, folder: '' }, { project: IDS.payments, key: 'key_1' }] })).toBe('all except (no folder), key_1');
+  });
+});
+
+describe("the server's answers across environments (#1474)", () => {
+  // Two environments of one project, as `rule.resolve` answered them.
+  const answer = (name: string) =>
+    zAccessResolution.parse(JSON.parse(readFileSync(new URL(`../../../../internal/cli/testdata/who-can-${name}.json`, import.meta.url), 'utf8')));
+  const prod = answer('reveal');
+  const other = answer('reveal-unprotected');
+  const ids = (holders: readonly { principal_id: string }[]) => holders.map((h) => h.principal_id.slice(-2)).sort();
+
+  it('holds in all of them, in a part, or Reveal without See', () => {
+    expect(ids(prod.needs_see)).toEqual(['23']);
+    expect(ids(other.needs_see)).toEqual([]);
+    const { whole, part, blind } = acrossEnvironments([prod, other]);
+    expect(ids(whole)).toEqual(['24', '63']);
+    expect(ids(part)).toEqual(['22', '23']);
+    expect(ids(blind)).toEqual(['23']);
+  });
+
+  it('is all or nothing over one environment', () => {
+    const { whole, part } = acrossEnvironments([prod]);
+    expect(ids(whole)).toEqual(ids(prod.can));
+    expect(part).toEqual([]);
   });
 });

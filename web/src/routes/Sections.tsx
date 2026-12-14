@@ -24,7 +24,8 @@ type TabSection = {
   readonly label: string;
   /** Element ids inside this section that older `#fragment` links point at. */
   readonly anchors?: readonly string[];
-  readonly content: ReactNode;
+  /** A function when the section must know whether it is the one shown: hidden sections stay mounted. */
+  readonly content: ReactNode | ((shown: boolean) => ReactNode);
 };
 
 /** A URL fragment decoded, or undefined when it is empty or malformed (`#%`): a bad link opens the first tab rather than throwing. */
@@ -100,7 +101,10 @@ export function SectionTabs({
     if (fragment !== undefined) document.getElementById(fragment)?.scrollIntoView({ block: 'start' });
   }, [hash]);
 
-  if (shown.length < 2) return <>{shown[0]?.content}</>;
+  const render = (section: TabSection, selected: boolean) =>
+    typeof section.content === 'function' ? section.content(selected) : section.content;
+
+  if (shown.length < 2) return <>{shown[0] === undefined ? null : render(shown[0], true)}</>;
   return (
     <>
       <Tabs
@@ -113,7 +117,7 @@ export function SectionTabs({
       <TabPanel idPrefix={idPrefix} selected={tab}>
         {shown.map((section) => (
           <div key={section.id} className="tabpanel__section" hidden={key(section.id) !== tab}>
-            {section.content}
+            {render(section, key(section.id) === tab)}
           </div>
         ))}
       </TabPanel>

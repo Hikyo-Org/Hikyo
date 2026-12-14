@@ -19,7 +19,7 @@
  */
 
 import { plural } from '../../app/duration.ts';
-import type { zRuleCapability, zServiceAccountKind } from '@hikyo/zod';
+import type { zAccessResolution, zRuleCapability, zServiceAccountKind } from '@hikyo/zod';
 import type { z } from 'zod';
 
 export type PermId = z.infer<typeof zRuleCapability>;
@@ -772,5 +772,28 @@ export function savePlan(before: Rule | null, draft: Rule): { create: PermId[]; 
   return {
     create: next.filter((id) => !parts.some((p) => p.perm === id)),
     revoke: parts.filter((p) => !next.includes(p.perm)).map((p) => p.id),
+  };
+}
+
+/* ---------- the server's answers ---------- */
+
+type AccessResolution = z.infer<typeof zAccessResolution>;
+type AccessHolder = AccessResolution['can'][number];
+
+const distinct = (holders: readonly AccessHolder[]) => [...new Map(holders.map((h) => [h.principal_id, h])).values()];
+
+/**
+ * One `rule.resolve` answer per environment of a scope, combined: who holds the
+ * permission in all of them, who in only a part (some environments, or only
+ * some keys), and who has Reveal without See in any.
+ */
+export function acrossEnvironments(answers: readonly AccessResolution[]) {
+  const holds = (h: AccessHolder) => answers.every((answer) => answer.can.some((c) => c.principal_id === h.principal_id));
+  const reaching = distinct(answers.flatMap((answer) => answer.can));
+  const someKeys = answers.flatMap((answer) => answer.excepted.filter((h) => h.excepts.some((e) => e.key_limited && e.environments.length === 0)));
+  return {
+    whole: reaching.filter(holds),
+    part: distinct([...reaching, ...someKeys]).filter((h) => !holds(h)),
+    blind: distinct(answers.flatMap((answer) => answer.needs_see)),
   };
 }

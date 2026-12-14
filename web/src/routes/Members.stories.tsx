@@ -132,9 +132,9 @@ export const SectionTabs: Story = {
   play: async ({ canvas }) => {
     const members = await canvas.findByRole('tab', { name: 'Members' });
     await expect(members).toHaveAttribute('aria-selected', 'true');
-    await expect(canvas.queryByRole('heading', { name: /Who can…\? Answer by inspection/ })).toBeNull();
+    await expect(canvas.queryByRole('heading', { name: /Who can…\?/ })).toBeNull();
     await openTab(canvas, 'Who can…?');
-    await expect(await canvas.findByRole('heading', { name: /Who can…\? Answer by inspection/ })).toBeVisible();
+    await expect(await canvas.findByRole('heading', { name: /Who can…\?/ })).toBeVisible();
   },
 };
 
@@ -396,8 +396,24 @@ export const WhoCanTabCountsRules: Story = {
     await openTab(canvas, 'Who can…?');
     await userEvent.selectOptions(canvas.getByLabelText('Capability'), 'publish');
     await userEvent.selectOptions(canvas.getByLabelText('On'), `project:${IDS.payments}`);
-    await expect(await canvas.findByText(/^Only part of it/)).toHaveTextContent(/: ci-deploy, Chen Li\./);
+    const part = await canvas.findByText(/^Only part of it/);
+    await expect(part).toHaveTextContent(/: ci-deploy\s*machine, Chen Li\./);
+    // The machine carries the mark (D11); the person does not.
+    await expect(part.querySelectorAll('.badge')).toHaveLength(1);
     await expect(canvas.getByText('Sam Ortiz', { selector: '.inspect__answer strong' }).closest('p')).toHaveTextContent(/Sam Ortiz \(via .+ · every project\)/);
+  },
+};
+
+// An unknown ?tab= leaves the fragment to pick the tab: the tab that is shown
+// must still ask the server, not answer from grant lines alone (#1474).
+export const WhoCanTabFromFragment: Story = {
+  parameters: { app: { ...WithAccessRules.parameters?.app, path: `/orgs/${ORG}/members?tab=bogus#members-inspect` } },
+  play: async ({ canvas }) => {
+    // The rules panel is hidden on this URL: wait for the topology by its scope option.
+    await canvas.findByRole('option', { name: /payments.*every environment/ });
+    await userEvent.selectOptions(canvas.getByLabelText('Capability'), 'publish');
+    await userEvent.selectOptions(canvas.getByLabelText('On'), `project:${IDS.payments}`);
+    await expect(await canvas.findByText(/^Only part of it/)).toHaveTextContent(/Chen Li/);
   },
 };
 

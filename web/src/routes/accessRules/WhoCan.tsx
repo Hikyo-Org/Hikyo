@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { Fragment, useId, useState, type ReactNode } from 'react';
 
 import { useAccessAnswers, type AccessResolution } from '../../api/rules.ts';
 import { commonRefusalText, statusText } from '../../api/statusText.ts';
@@ -208,16 +208,24 @@ function Answer({
     return { person: personOf(holder), rule, note };
   });
   const excepted: Row[] = answer.excepted.map((holder) => {
-    const except = holder.excepts[0];
-    const left = [
-      ...(except?.environments ?? []).map((id) => envName(world, id)),
-      ...(except?.keys ?? []).map((item) => itemLabel(world, keyItemOf(item)).text),
-    ].join(', ');
-    const why = [
-      ...(left === '' ? [] : [`has except ${left}`]),
-      ...(except?.key_limited === true ? ['is limited to some keys; pick a key to check its reach'] : []),
-    ].join(' and ');
-    return { person: personOf(holder), rule: ruleWith(except?.rule), note: <>Left out: this rule <bdi>{why}</bdi>.</> };
+    // The row shows the first rule's card; the note names every rule's except, as the CLI does.
+    const whys = holder.excepts.map((except) => {
+      const left = [
+        ...except.environments.map((id) => envName(world, id)),
+        ...except.keys.map((item) => itemLabel(world, keyItemOf(item)).text),
+      ].join(', ');
+      return [
+        ...(left === '' ? [] : [`has except ${left}`]),
+        ...(except.key_limited ? ['is limited to some keys; pick a key to check its reach'] : []),
+      ].join(' and ');
+    });
+    const note = whys.map((why, index) => (
+      <Fragment key={holder.excepts[index]?.rule}>
+        {index === 0 ? 'Left out: this rule ' : ' Another rule '}
+        <bdi>{why}</bdi>.
+      </Fragment>
+    ));
+    return { person: personOf(holder), rule: ruleWith(holder.excepts[0]?.rule), note };
   });
   const needsSee: Row[] = answer.needs_see.map((holder) => ({
     person: personOf(holder),
@@ -311,7 +319,7 @@ function AnswerTable({
                 {rule === undefined ? '-' : <RulePerms rule={rule} />}
               </td>
               <td>
-                {rule === undefined ? <p className="access-table__note">Not in this page's listings: access from above the organisation, or a rule changed since.</p> : <RuleWhere world={world} rule={rule} />}
+                {rule === undefined ? <p className="access-table__note">Not named in what you can manage.</p> : <RuleWhere world={world} rule={rule} />}
                 {note === undefined ? null : <p className="access-table__note">{note}</p>}
                 {rule?.source.kind === 'grant' ? <p className="access-table__note">Scope-wide access: edit its card in Members.</p> : null}
                 {rule?.source.kind === 'rule' && person.kind === 'machine' ? <p className="access-table__note">{MACHINE_RULE_HINT}</p> : null}

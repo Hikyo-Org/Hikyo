@@ -1,7 +1,7 @@
 import { CeremonyNotice } from '../ui/CeremonyNotice.tsx';
 import { zRuleCapability } from '@hikyo/zod';
-import { useId, useState, type ReactNode } from 'react';
-import { generatePath, Link, useLocation, useParams, useSearchParams } from 'react-router';
+import { Fragment, useId, useState, type ReactNode } from 'react';
+import { generatePath, Link, useParams, useSearchParams } from 'react-router';
 
 import { useSensitiveState } from '../api/sensitiveMutation.ts';
 import {
@@ -56,6 +56,7 @@ import { Select } from '../ui/Select.tsx';
 import { ExistingAccessCard } from './accessRules/ExistingAccess.tsx';
 import { AccessGlossary } from './accessRules/AccessGlossary.tsx';
 import {
+  acrossEnvironments,
   kindOfId,
   newRule,
   rulesFromGrants,
@@ -66,6 +67,7 @@ import {
   type World,
 } from './accessRules/model.ts';
 import { RuleEditorDialog } from './accessRules/RuleEditorDialog.tsx';
+import { MachineBadge } from './accessRules/parts.tsx';
 import { RulesPanel } from './accessRules/RulesPanel.tsx';
 import { WhoCan, type Question } from './accessRules/WhoCan.tsx';
 
@@ -621,8 +623,9 @@ export function Members({ scope }: { scope: MembersScope }) {
               </Panel>
             </>
           ) },
-          { id: 'members-inspect', label: 'Who can…?', content: (
+          { id: 'members-inspect', label: 'Who can…?', content: (open) => (
             <Inspect
+              open={open}
               options={inspectOptions}
               grants={lines}
               names={names}
@@ -658,8 +661,8 @@ export function Members({ scope }: { scope: MembersScope }) {
         <SidePanel title="Who can reach one key?" onClose={() => setAside(null)}>
           <div id="members-whocan" className="members__aside">
             <p>
-              Answered over the grants and the access rules on this page. Grants reach every key of
-              their scope; a rule can leave keys, folders or environments out.
+              The server answers over grants and access rules. Grants reach every key of their
+              scope; a rule can leave keys, folders or environments out.
             </p>
             {scopedRulesOnly ? (
               <p role="status">This list contains only rules inside your delegated access. Scope-wide grants and other rules are not disclosed, so it cannot answer who has access across the project.</p>
@@ -845,6 +848,7 @@ export function Members({ scope }: { scope: MembersScope }) {
 // --- who can …? -------------------------------------------------------------
 
 function Inspect({
+  open,
   options,
   grants,
   names,
@@ -856,6 +860,8 @@ function Inspect({
   projects,
   revision,
 }: {
+  /** Whether this tab is the one shown. */
+  open: boolean;
   options: readonly ScopeOption[];
   grants: readonly Grant[];
   names: Names;
@@ -886,11 +892,7 @@ function Inspect({
     : target.kind === 'environment'
       ? [target.environment]
       : (projects.find((p) => p.id === target.project)?.environments.map((e) => e.id) ?? []);
-  // Hidden tab panels stay mounted, and every answer is an audited membership
-  // read: ask only while this tab is the one shown.
-  const [search] = useSearchParams();
-  const { hash } = useLocation();
-  const open = (search.get('tab') ?? (hash === '#members-inspect' ? 'inspect' : '')) === 'inspect';
+  // Every answer is an audited membership read: ask only while this tab is shown.
   const resolved = useAccessAnswers(org, target?.project ?? '', open && grantsSucceeded ? environments : [], rulePerm.data ?? 'read', '', revision);
   const capabilityOptions = projectContext
     ? projectInspectorCapabilities.flatMap((id) =>
@@ -899,7 +901,7 @@ function Inspect({
     : capabilitiesAt(level);
 
   return (
-    <Panel id="members-inspect" title="Who can…? Answer by inspection">
+    <Panel id="members-inspect" title="Who can…?">
       {projectContext ? null : level === 'instance' ? (
         <p>
           Answered by inspection over the instance-scope access cards above. Grants inherit downward, so
@@ -907,8 +909,8 @@ function Inspect({
         </p>
       ) : (
         <p>
-          Answered by inspection over the access cards above, including the ones ABOVE the scope you pick:
-          grants inherit downward, so an organisation-scoped grant answers for every environment in
+          On a project or environment the server answers over grants and access rules. Grants ABOVE
+          the scope you pick count too: an organisation-scoped grant answers for every environment in
           it.
         </p>
       )}
@@ -1034,17 +1036,21 @@ function ResolvedAnswer({
   if (data.length !== answers.length) {
     return <p className="inspect__answer" role="status">Asking the server who can…</p>;
   }
-  type Holder = (typeof data)[number]['can'][number];
-  const distinct = (holders: readonly Holder[]) => [...new Map(holders.map((h) => [h.principal_id, h])).values()];
-  const name = (h: Holder) => h.principal_name ?? principalLabel(h.principal_id, grants);
-  const holds = (h: Holder) => data.every((answer) => answer.can.some((c) => c.principal_id === h.principal_id));
-  const reaching = distinct(data.flatMap((answer) => answer.can));
-  const whole = reaching.filter(holds);
-  const part = distinct([
-    ...reaching.filter((h) => !holds(h)),
-    ...data.flatMap((answer) => answer.excepted.filter((h) => h.excepts.some((e) => e.key_limited && e.environments.length === 0))),
-  ]).filter((h) => !holds(h));
-  const blind = distinct(data.flatMap((answer) => answer.needs_see));
+  const { whole, part, blind } = acrossEnvironments(data);
+  type Holder = (typeof whole)[number];
+  const name = (h: Holder) => (
+    <>
+      {h.principal_name ?? principalLabel(h.principal_id, grants)}
+      {h.kind === 'machine' ? <> <MachineBadge /></> : null}
+    </>
+  );
+  const named = (holders: readonly Holder[]) =>
+    holders.map((holder, index) => (
+      <Fragment key={holder.principal_id}>
+        {index === 0 ? null : ', '}
+        {name(holder)}
+      </Fragment>
+    ));
   const via = (h: Holder) => {
     const all = data.flatMap((answer) => answer.can.filter((c) => c.principal_id === h.principal_id));
     return [...new Set(all.flatMap((c) => [
@@ -1057,24 +1063,31 @@ function ResolvedAnswer({
       <p className="inspect__answer" role="status">
         <strong className="mono">{capability}</strong> on <strong className="mono">{scopeText}</strong> →{' '}
         {whole.length === 0 ? (
-          <strong>nobody</strong>
+          <>
+            <strong>nobody</strong> through a grant or access rule inside this organisation. An
+            instance-scope holder would not appear here.
+          </>
         ) : (
-          whole.map((holder, index) => (
-            <span key={holder.principal_id}>
-              {index === 0 ? null : ', '}
-              <strong>{name(holder)}</strong> <span className="chrome-meta">(via {via(holder)})</span>
-            </span>
-          ))
+          whole.map((holder, index) => {
+            const sources = via(holder);
+            return (
+              <Fragment key={holder.principal_id}>
+                {index === 0 ? null : ', '}
+                <strong>{name(holder)}</strong>
+                {sources === '' ? null : <> <span className="chrome-meta">(via {sources})</span></>}
+              </Fragment>
+            );
+          })
         )}
       </p>
       {part.length === 0 ? null : (
         <p className="chrome-meta">
-          Only part of it (some environments, folders or keys): {part.map(name).join(', ')}. Ask
-          about one key with Who can reach one key?
+          Only part of it (some environments, folders or keys): {named(part)}. Ask about one key with
+          Who can reach one key?
         </p>
       )}
       {blind.length === 0 ? null : (
-        <p className="chrome-meta">Has {capability} but not See, so cannot show a value: {blind.map(name).join(', ')}.</p>
+        <p className="chrome-meta">Has {capability} but not See, so cannot show a value: {named(blind)}.</p>
       )}
     </>
   );

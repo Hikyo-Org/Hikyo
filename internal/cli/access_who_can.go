@@ -34,7 +34,7 @@ func runAccessWhoCan(ctx context.Context, ios IO, args []string) error {
 	}
 	// An empty --key is a mistake, not a question about the whole environment.
 	if permission == "" || (flags.provided["key"] && key == "") {
-		return failf(ExitUsage, "usage: hikyo access who-can --project <id> --env <id> --permission <atom> [--key <id>]")
+		return failf(ExitUsage, "usage: hikyo access who-can --permission <atom> [--project <id>] [--env <id>] [--key <id>]")
 	}
 	resolved, err := Resolve(st, ios.Env, flags.Flags, ios.Workdir)
 	if err != nil {

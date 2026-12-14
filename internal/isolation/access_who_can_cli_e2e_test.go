@@ -90,6 +90,8 @@ func runAccessWhoCanCLI(t *testing.T, db *store.DB) {
 	allButDB := everywhere
 	allButDB.Keys = map[domain.ProjectID][]domain.RuleKeyItem{project: {{Folder: "db", IsFolder: true}}}
 	rule(reader, domain.CapReveal, allButDB)
+	// Blind holds See in the other environment only.
+	rule(blind, domain.CapRead, domain.Where{Projects: []domain.ProjectID{project}, EnvMode: domain.AxisOnly, EnvNames: []string{"wire-env"}, KeyMode: domain.AxisAll})
 	grant(revealer, domain.CapRead)
 	grant(revealer, domain.CapReveal)
 	grant(reader, domain.CapRead)
@@ -151,6 +153,8 @@ func runAccessWhoCanCLI(t *testing.T, db *store.DB) {
 	}
 	golden("who-can-publish.json", whoCan(cli.ExitOK, e.project, prodA, "--permission", "publish", "--key", dbKey, "-o", "json"))
 	golden("who-can-reveal.json", whoCan(cli.ExitOK, e.project, prodA, "--permission", "reveal", "--key", dbKey, "-o", "json"))
+	// The same question in the project's other environment.
+	golden("who-can-reveal-unprotected.json", whoCan(cli.ExitOK, e.project, e.env, "--permission", "reveal", "--key", dbKey, "-o", "json"))
 	golden("who-can-publish-table.txt", whoCan(cli.ExitOK, e.project, prodA, "--permission", "publish"))
 
 	// Names bind in the sibling too: its later prod is excepted like the first,
