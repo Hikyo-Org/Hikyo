@@ -494,10 +494,13 @@ fi
 # The workflows are parsed, not read line by line, so every YAML spelling of a step
 # (flow, quoted key, anchor or alias) is judged by that step's own `if:` (#1657).
 # A file the parser cannot read fails.
-python3 -I -c 'import yaml' 2>/dev/null || fail 'python3 needs PyYAML'
+python3 -c 'import yaml' 2>/dev/null || fail 'python3 needs PyYAML'
 for file in "$@"; do
-	python3 -I - "$file" <<'PY' || fail "cache writer without trusted-main exact-miss guard in $(basename "$file")"
-import os, re, sys
+	python3 - "$file" <<'PY' || fail "cache writer without trusted-main exact-miss guard in $(basename "$file")"
+import sys
+# Never import from the working directory: a checkout's own yaml.py must not judge it.
+sys.path = [entry for entry in sys.path if entry]
+import os, re
 import yaml
 
 MAIN = ("(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || "
