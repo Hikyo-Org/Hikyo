@@ -99,5 +99,5 @@ storybook-static
 # The web workspace grows its own graph; same policy, never commit the artifact.
 /web/graphify-out/
 
-# storyward record cache (written by `storyward run`)
-web/.storyward/
+# assero record cache (written by `assero run`)
+web/.assero/

@@ -91,7 +91,7 @@ its spec; `todo` is then no longer allowed.
 criterion('US-DEV-05/AC1', async ({ page }) => { /* ... */ });
 ```
 
-`criterion` takes the full key, written literally (storyward's source scan needs it), and creates one test titled `US-DEV-05/AC1: <text>`, tagged `@US-DEV-05` and
+`criterion` takes the full key, written literally (assero's source scan needs it), and creates one test titled `US-DEV-05/AC1: <text>`, tagged `@US-DEV-05` and
 `@P1`. It throws at load for an unknown, duplicated, `manual` or `todo` criterion.
 
 - Do not touch the instance at module scope. `stories:check` loads every spec with
@@ -117,8 +117,8 @@ the first failure and rerun. A `known-gap` criterion stays independent of that c
 Standalone (`pnpm run stories`), `criterion` applies `test.fail` to a `known-gap` criterion. The
 test passes while the behaviour is broken and Playwright fails the run once it works ("Expected to
 fail, but passed"), which is the cue to change the criterion to `auto` and close the issue in the
-same PR. Under `storyward run` the test fails normally and storyward judges it (see
-Storyward compatibility).
+same PR. Under `assero run` the test fails normally and assero judges it (see
+Assero compatibility).
 
 A failure of any kind would satisfy `test.fail`, so the test must only be able to fail for the
 reason the issue names:
@@ -127,43 +127,44 @@ reason the issue names:
 2. Make the gap the last and only assertion in the body, with a short timeout, and put
    `known gap #<issue>` at the start of its message, for example
    `await expect(row, 'known gap #1234: the row is missing').toBeVisible({ timeout: 2_000 })`.
-   Storyward reads the issue number from that message.
+   Assero reads the issue number from that message.
 
 Anything that breaks in setup would otherwise count as the expected failure.
 
-## Storyward compatibility
+## Assero compatibility
 
 The catalogue format (front matter fields, `mode`, `targets`, the `US-<AREA>-NN/ACn` keys) follows
-the catalogue specification of storyward, a unified user-story platform that owns the catalogue,
-verdicts and the run log while tests stay in their own framework. `web/storyward.yaml` configures it:
-one target `dev` and one suite `stories` that runs this Playwright config with a JUnit reporter.
+the catalogue specification of assero, a unified user-story platform that owns the catalogue,
+verdicts and the run log while tests stay in their own framework. `web/assero.yaml` configures it:
+one target `dev` and one suite `stories` that runs this Playwright config with a JUnit reporter (its output path is set by the suite's `env:` map).
 
 ```sh
 cd web
 ./scripts/ci/start-ci-postgres.sh         # from the repository root; an empty database, as above
-storyward check --config storyward.yaml   # static: front matter, and every runnable key in exactly one spec
-storyward run --config storyward.yaml --target dev   # verdicts and storyward-results/<run>/run.jsonl
+assero check --config assero.yaml   # static: front matter, and every runnable key in exactly one spec
+assero run --config assero.yaml --target dev   # verdicts and assero-results/<run>/run.jsonl
 ```
 
 - The suite provisions its own instance (global setup), so `dev` is `provisioned: true` and has no `baseURL`.
-- Under `storyward run` (`STORYWARD_RUN_ID` is set) a known-gap test is not inverted: it fails with
-  `known gap #<issue>` in its message and storyward reports `gap-open`; `gap-fixed` fails the run.
+- Under `assero run` (`ASSERO_RUN_ID` is set) a known-gap test is not inverted: it fails with
+  `known gap #<issue>` in its message and assero reports `gap-open`; `gap-fixed` fails the run.
   Standalone, `test.fail` keeps the suite green.
-  This dual mode is a shortcut until a storyward release can be installed in CI; then `test.fail`
-  goes and stories run through storyward only.
+  This dual mode is a shortcut until an assero release can be installed in CI; then `test.fail`
+  goes and stories run through assero only.
 - The suite declares `select: [--grep, '{pattern}']`, so `--story`, `--priority` and `--issue` narrow the
   Playwright run to the selected criteria. Standalone, use `--grep` on `pnpm run stories`.
 - A failing test makes Playwright restart its worker, which runs `beforeAll` again. Standalone, a known
-  gap never fails, so nothing restarts; under storyward every open gap does. Two rules keep that cheap:
+  gap never fails, so nothing restarts; under assero every open gap does. Two rules keep that cheap:
   declare `known-gap` criteria after the `auto` ones in each spec (Playwright runs in declaration
   order), and make setup run once per run. `tenant.ts` wraps it with `ensureRecord` (`records.ts`,
-  storyward contract section 6; ids only, in `$STORYWARD_CACHE` or else a file in the run's instance
+  assero contract section 6; ids only, in `$ASSERO_CACHE` or else a file in the run's instance
   directory): `storyAccount` resumes a persona (its credentials and TOTP ledger position live in the
   0600 `.auth/stories-personas.json`), `signInOnce` resumes a browser session, and `setupOnce` returns
   what a spec's setup built and captured (projects, CLI results) instead of building it again, which
   would repeat its publishes and hit the product's rate limit. Private resume files are rewritten
   empty by every run. Per-worker resources (the CLI home and its device login) stay in `beforeAll`.
-  Keep a known gap out of a `serial` group, where its failure would skip the steps after it (US-DEV-03
+  `@assero/playwright` offers the same once published; Hikyo keeps its own `setupOnce`/`ensureRecord`
+  until then. Keep a known gap out of a `serial` group, where its failure would skip the steps after it (US-DEV-03
   is therefore not serial).
 
 ## Catalogue

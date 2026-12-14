@@ -86,9 +86,9 @@ describe('a spec attaching a test to a criterion', () => {
 });
 
 describe('known-gap mode', () => {
-  it('inverts the test standalone and leaves it to storyward inside a run', () => {
+  it('inverts the test standalone and leaves it to assero inside a run', () => {
     expect(invertsKnownGap({})).toBe(true);
-    expect(invertsKnownGap({ STORYWARD_RUN_ID: '20261213-1' })).toBe(false);
+    expect(invertsKnownGap({ ASSERO_RUN_ID: '20261213-1' })).toBe(false);
   });
 });
 

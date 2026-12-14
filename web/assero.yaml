@@ -1,4 +1,4 @@
-# storyward configuration for the user-story catalogue (see e2e/stories/README.md, "storyward compatibility").
+# assero configuration for the user-story catalogue (see e2e/stories/README.md, "assero compatibility").
 # Paths are relative to this file's directory (web/), which is also the working directory of every suite.
 catalogue: e2e/stories
 idPattern: '^US-[A-Z]+-\d{2}$'
@@ -12,9 +12,8 @@ targets:
   dev: { provisioned: true, writes: allow, disposable: true }
 suites:
   stories:
+    env: { PLAYWRIGHT_JUNIT_OUTPUT_FILE: test-results/stories/junit.xml }
     command:
-      - env
-      - PLAYWRIGHT_JUNIT_OUTPUT_FILE=test-results/stories/junit.xml
       - pnpm
       - exec
       - playwright

@@ -75,7 +75,7 @@ function readPersonas(): z.infer<typeof zPersonas> {
   return zPersonas.parse(JSON.parse(readFileSync(STORIES_PERSONAS, 'utf8')));
 }
 
-/** Atomic and 0600: credentials stay out of the storyward cache and the run directory. */
+/** Atomic and 0600: credentials stay out of the assero cache and the run directory. */
 function savePersona(key: string, account: EnrolledAccount): void {
   const personas = readPersonas();
   personas[key] = {
@@ -189,7 +189,7 @@ async function projectsExist(value: unknown): Promise<boolean> {
 
 /**
  * A story's setup, run once per run. Playwright restarts the worker after every failed test (under
- * `storyward run` each open gap is one) and re-runs `beforeAll`; repeating the setup repeats its
+ * `assero run` each open gap is one) and re-runs `beforeAll`; repeating the setup repeats its
  * publishes, which the product rate-limits, and re-observes state earlier criteria have changed.
  * The first execution stores what `build` returns in a private 0600 file and records an id in the
  * record cache; a restarted worker reads the same values back once the API confirms that every

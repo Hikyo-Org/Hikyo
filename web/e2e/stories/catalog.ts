@@ -21,7 +21,7 @@ export type Criterion = z.infer<typeof zCriterion>;
 /** Where a story's user meets the product. Executable stories drive only web, cli and api; the rest are documented journeys. */
 export const SURFACES = ['web', 'cli', 'api', 'mcp', 'operator', 'compose', 'install', 'desktop'] as const;
 
-/** The one deployment the suite provisions for itself; storyward.yaml declares the same name. */
+/** The one deployment the suite provisions for itself; assero.yaml declares the same name. */
 export const TARGETS = ['dev'] as const;
 
 export const zFrontMatter = z.strictObject({
@@ -148,9 +148,9 @@ export function listingProblems(expected: readonly string[], titles: readonly st
 }
 
 /**
- * Under `storyward run` the core judges a known gap from the test's own failure
+ * Under `assero run` the core judges a known gap from the test's own failure
  * (contract §3: tests never invert their result). Standalone, the test inverts itself.
  */
 export function invertsKnownGap(env: Readonly<Record<string, string | undefined>>): boolean {
-  return env['STORYWARD_RUN_ID'] === undefined;
+  return env['ASSERO_RUN_ID'] === undefined;
 }

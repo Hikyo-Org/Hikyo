@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { readStorySeed } from '../fixtures/instance.ts';
 
-/** The record cache of storyward contract section 6: `{ schema: 1, records: { key: id } }`. Ids only. */
+/** The record cache of assero contract section 6: `{ schema: 1, records: { key: id } }`. Ids only. */
 const zCache = z.object({ schema: z.literal(1), records: z.record(z.string(), z.string()) }).strict();
 
 /**
@@ -34,9 +34,9 @@ export async function ensureRecord(
 }
 
 /**
- * `$STORYWARD_CACHE` under `storyward run`, else a file in this run's instance directory (the
+ * `$ASSERO_CACHE` under `assero run`, else a file in this run's instance directory (the
  * harness removes it at teardown, so a fresh database never meets stale ids).
  */
 export function recordCachePath(): string {
-  return process.env['STORYWARD_CACHE'] ?? join(dirname(readStorySeed().cliSocket), 'records.json');
+  return process.env['ASSERO_CACHE'] ?? join(dirname(readStorySeed().cliSocket), 'records.json');
 }
