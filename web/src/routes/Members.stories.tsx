@@ -6,7 +6,7 @@ import type { z } from 'zod';
 import { DemoSurface } from '../demo/DemoSurface.tsx';
 import { authenticatedIdentity } from '../testkit/identity.ts';
 import { ORG } from '../testkit/ids.ts';
-import { grantRows, IDS, ruleRows, TOPOLOGY } from './accessRules/fixture.ts';
+import { ACCESS_ROUTE, grantRows, IDS, ruleRows, TOPOLOGY } from './accessRules/fixture.ts';
 import { Members } from './Members.tsx';
 
 import { openTab } from '../../.storybook/openTab.ts';
@@ -218,6 +218,7 @@ const ruleResponses = [
   { url: RULES_URL, body: { count: rules.length, items: rules } satisfies z.input<typeof zRuleList> },
   { url: EMAIL_INVITATIONS_URL, body: noEmailInvitations },
   ...topologyRows,
+  ACCESS_ROUTE,
 ];
 
 export const WithAccessRules: Story = {
@@ -382,6 +383,21 @@ export const WhoCanKeepsQuestionAcrossEdit: Story = {
     const after = within(canvas.getByRole('complementary', { name: 'Who can reach one key?' }));
     await expect(await after.findByRole('combobox', { name: 'Key' })).toHaveValue(IDS.dbPassword);
     await expect(after.getByRole('table', { name: 'Yes: 3' })).toBeVisible();
+  },
+};
+
+// The tab asks the server, so access rules count (#1474): over a project, one
+// question per environment. Held in all of them is the answer; in some, or for
+// some keys only, is listed apart.
+export const WhoCanTabCountsRules: Story = {
+  parameters: WithAccessRules.parameters,
+  play: async ({ canvas }) => {
+    await canvas.findByRole('button', { name: 'Edit rule 2 of Alice Novak' });
+    await openTab(canvas, 'Who can…?');
+    await userEvent.selectOptions(canvas.getByLabelText('Capability'), 'publish');
+    await userEvent.selectOptions(canvas.getByLabelText('On'), `project:${IDS.payments}`);
+    await expect(await canvas.findByText(/^Only part of it/)).toHaveTextContent(/: ci-deploy, Chen Li\./);
+    await expect(canvas.getByText('Sam Ortiz', { selector: '.inspect__answer strong' }).closest('p')).toHaveTextContent(/Sam Ortiz \(via .+ · every project\)/);
   },
 };
 

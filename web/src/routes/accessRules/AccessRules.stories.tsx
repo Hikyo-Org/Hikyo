@@ -4,7 +4,7 @@ import { expect, fn, userEvent, within } from 'storybook/test';
 import { topLayerDocs } from '../../../.storybook/topLayerDocs.ts';
 import { Panel } from '../Sections.tsx';
 import { AccessGlossary } from './AccessGlossary.tsx';
-import { IDS, makeWorld } from './fixture.ts';
+import { ACCESS_ROUTE, IDS, makeWorld } from './fixture.ts';
 import { ENV_WIDENING_COPY, WideningConfirmDialog } from './WideningConfirmDialog.tsx';
 import { envName, newRule, type Rule, type World } from './model.ts';
 import { RuleSummary } from './parts.tsx';
@@ -253,8 +253,11 @@ export const EditorWithoutKeyNames: Story = {
 // Who can...? over grants and rules: permission, project, environment, key.
 // Default question: Reveal on the first key in payments prod. Answers are
 // tables; a rule row opens its rule, a grant row names the grant list.
+const whoCanApp = { ...topLayerDocs, app: { responses: [ACCESS_ROUTE] } };
+
 export const WhoCan: Story = {
-  render: () => <WhoCanForm world={makeWorld()} projects={PROJECTS} onEditRule={fn()} />,
+  parameters: whoCanApp,
+  render: () => <WhoCanForm org={IDS.org} world={makeWorld()} projects={PROJECTS} onEditRule={fn()} />,
   play: async ({ canvas }) => {
     const [permission, project, env, key] = ['Permission', 'Project', 'Environment', 'Key'].map((name) => canvas.getByRole('combobox', { name }));
     if (permission === undefined || project === undefined || env === undefined || key === undefined) throw new Error('form incomplete');
@@ -264,10 +267,12 @@ export const WhoCan: Story = {
     await expect(env).toHaveValue(IDS.payProd);
     await userEvent.selectOptions(key, IDS.dbPassword);
 
-    const yes = within(canvas.getByRole('table', { name: 'Yes: 3' }));
+    const yes = within(await canvas.findByRole('table', { name: 'Yes: 3' }));
     await expect(yes.getByRole('rowheader', { name: 'Sam Ortiz' })).toBeVisible();
     await expect(yes.getByRole('rowheader', { name: /deploy-prod/ })).toHaveTextContent('machine');
     await expect(yes.getAllByText('Scope-wide access: edit its card in Members.')).toHaveLength(2);
+    // A grant holder shows the whole card of that scope, not only what was asked.
+    await expect(within(yes.getByRole('row', { name: /Sam Ortiz/ })).getByText('Define keys')).toBeVisible();
     const alice = within(yes.getByRole('row', { name: /Alice Novak/ }));
     await expect(alice.getByText(onlyDb)).toBeVisible();
     const excepted = within(canvas.getByRole('table', { name: 'No, left out by an except: 2' }));
@@ -284,23 +289,24 @@ export const WhoCan: Story = {
 
     // See is never narrowed by keys: an except narrows only its own rule.
     await userEvent.selectOptions(permission, 'read');
-    await expect(within(canvas.getByRole('table', { name: 'Yes: 5' })).getByRole('rowheader', { name: 'Bob Tran' })).toBeVisible();
+    await expect(within(await canvas.findByRole('table', { name: 'Yes: 5' })).getByRole('rowheader', { name: 'Bob Tran' })).toBeVisible();
 
     await userEvent.selectOptions(permission, 'reveal');
-    await userEvent.click(canvas.getByRole('button', { name: 'Edit rule of Alice Novak' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Edit rule of Alice Novak' }));
   },
 };
 
 // Without See on the project the question is asked for the whole
 // environment, and says so; key-narrowed rules then do not count.
 export const WhoCanWithoutKeyNames: Story = {
-  render: () => <WhoCanForm world={makeWorld({ readable: false })} projects={PROJECTS} />,
+  parameters: whoCanApp,
+  render: () => <WhoCanForm org={IDS.org} world={makeWorld({ readable: false })} projects={PROJECTS} />,
   play: async ({ canvas }) => {
     const key = canvas.getByRole('combobox', { name: 'Key' });
     await expect(key).toBeDisabled();
     await expect(key).toHaveAccessibleDescription(/Key names need See in this project/);
     await expect(canvas.getByText('every key')).toBeVisible();
-    await expect(canvas.getByRole('table', { name: 'Yes: 2' })).toBeVisible();
+    await expect(await canvas.findByRole('table', { name: 'Yes: 2' })).toBeVisible();
     await expect(canvas.queryByRole('button', { name: /^Edit rule/ })).toBeNull();
   },
 };

@@ -94,6 +94,7 @@ var authRuleRows = []authRuleRow{
 		"rotate-root-key", "reencrypt", "doctor",
 		"access grant list", "access grant add", "access grant remove", "access grant template",
 		"access rule list", "access rule add", "access rule remove",
+		"access who-can",
 		"access policy list", "access policy create", "access policy update", "access policy delete",
 		"access request list", "access request create", "access request approve", "access request reject",
 		"access request cancel", "access request revoke", "access request emergency",

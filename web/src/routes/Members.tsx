@@ -1,6 +1,7 @@
 import { CeremonyNotice } from '../ui/CeremonyNotice.tsx';
-import { useId, useState } from 'react';
-import { generatePath, Link, useParams, useSearchParams } from 'react-router';
+import { zRuleCapability } from '@hikyo/zod';
+import { useId, useState, type ReactNode } from 'react';
+import { generatePath, Link, useLocation, useParams, useSearchParams } from 'react-router';
 
 import { useSensitiveState } from '../api/sensitiveMutation.ts';
 import {
@@ -57,7 +58,6 @@ import { AccessGlossary } from './accessRules/AccessGlossary.tsx';
 import {
   kindOfId,
   newRule,
-  ruleHolders,
   rulesFromGrants,
   rulesFromServer,
   savePlan,
@@ -89,6 +89,7 @@ import {
   useKeyCatalogues,
   useRuleMutations,
   useRules,
+  useAccessAnswers,
 } from '../api/rules.ts';
 import { useOrg, useOrgTopology } from '../api/settings.ts';
 import { useAuth } from '../app/AuthProvider.tsx';
@@ -292,6 +293,7 @@ export function Members({ scope }: { scope: MembersScope }) {
   const existingAccess = rows.find((row) => row.key === existingAccessKey) ?? null;
   const me = auth.identity?.principal.id ?? '';
   const ruleItems = rules.isError ? [] : (rules.data?.items ?? []);
+  const listingsRevision = `${rules.dataUpdatedAt}:${grants.dataUpdatedAt}`;
   const memberName = (id: string) =>
     lines.find((line) => line.principal_id === id)?.principal_name ??
     ruleItems.find((rule) => rule.principal_id === id)?.principal_name ??
@@ -628,7 +630,9 @@ export function Members({ scope }: { scope: MembersScope }) {
               grantsSucceeded={grants.isSuccess}
               projectContext={compactPresentation}
               level={instance ? 'instance' : 'org'}
-              ruleHolders={(capability, option) => ruleHolders(world, capability, option)}
+              org={org}
+              projects={memberProjects}
+              revision={listingsRevision}
             />
           ) },
           /* Open registration (#606, #579 d10): beside invite, at organisation
@@ -665,6 +669,8 @@ export function Members({ scope }: { scope: MembersScope }) {
               <p role="status">Loading the grants, rules, topology and key names before answering…</p>
             ) : (
               <WhoCan
+                org={org}
+                revision={listingsRevision}
                 world={world}
                 projects={askable}
                 asked={whoCanAsked}
@@ -846,7 +852,9 @@ function Inspect({
   grantsSucceeded,
   projectContext,
   level,
-  ruleHolders,
+  org,
+  projects,
+  revision,
 }: {
   options: readonly ScopeOption[];
   grants: readonly Grant[];
@@ -855,8 +863,9 @@ function Inspect({
   grantsSucceeded: boolean;
   projectContext: boolean;
   level: 'org' | 'instance';
-  /** Members an access rule gives this capability on the whole scope. */
-  ruleHolders: (capability: string, option: ScopeOption) => readonly string[];
+  org: string;
+  projects: readonly ProjectNode[];
+  revision: string;
 }) {
   const capabilityId = useId();
   const scopeId = useId();
@@ -868,7 +877,21 @@ function Inspect({
     : options[0];
   const chosen = optionByValue(options, scope) ?? fallback;
   const answer = chosen === undefined ? [] : whoCan(grants, capability, chosen.scope);
-  const byRule = chosen === undefined ? [] : ruleHolders(capability, chosen);
+  // A permission a rule can carry, on a project or environment: rules may give
+  // it, so the server answers (`rule.resolve`), one environment at a time.
+  const rulePerm = zRuleCapability.safeParse(capability);
+  const target = level === 'org' && rulePerm.success && (chosen?.scope.kind === 'project' || chosen?.scope.kind === 'environment') ? chosen.scope : undefined;
+  const environments = target === undefined
+    ? []
+    : target.kind === 'environment'
+      ? [target.environment]
+      : (projects.find((p) => p.id === target.project)?.environments.map((e) => e.id) ?? []);
+  // Hidden tab panels stay mounted, and every answer is an audited membership
+  // read: ask only while this tab is the one shown.
+  const [search] = useSearchParams();
+  const { hash } = useLocation();
+  const open = (search.get('tab') ?? (hash === '#members-inspect' ? 'inspect' : '')) === 'inspect';
+  const resolved = useAccessAnswers(org, target?.project ?? '', open && grantsSucceeded ? environments : [], rulePerm.data ?? 'read', '', revision);
   const capabilityOptions = projectContext
     ? projectInspectorCapabilities.flatMap((id) =>
         capabilitiesAt('org').filter((atom) => atom.id === id),
@@ -925,6 +948,14 @@ function Inspect({
             Loading grants before answering who can reach this scope…
           </p>
         ) : null
+      ) : chosen !== undefined && resolved.length > 0 ? (
+        <ResolvedAnswer
+          answers={resolved}
+          capability={capability}
+          scopeText={projectContext ? dotted(compactScopeLabel(chosen)) : chosen.label}
+          grants={grants}
+          names={names}
+        />
       ) : (
         <p className="inspect__answer" role="status">
           {chosen === undefined ? (
@@ -972,13 +1003,80 @@ function Inspect({
         )}
         </p>
       )}
-      {grantsSucceeded && byRule.length > 0 ? (
-        <p className="chrome-meta">
-          Also through access rules, on the whole scope: {byRule.join(', ')}. Rules that reach only
-          some keys are answered below, one key at a time.
-        </p>
+      {grantsSucceeded && target !== undefined && environments.length === 0 ? (
+        <p className="chrome-meta">Access rules are not counted: this project has no environment to ask about yet.</p>
       ) : null}
     </Panel>
+  );
+}
+
+/**
+ * The server's answer over every environment of the scope asked about: who
+ * holds the permission in all of them, who in only a part (some environments,
+ * folders or keys), and who has Reveal without See.
+ */
+function ResolvedAnswer({
+  answers,
+  capability,
+  scopeText,
+  grants,
+  names,
+}: {
+  answers: ReturnType<typeof useAccessAnswers>;
+  capability: string;
+  scopeText: ReactNode;
+  grants: readonly Grant[];
+  names: Names;
+}) {
+  const failed = answers.find((query) => query.isError);
+  if (failed !== undefined) return <Alert>{membersFailureText(failed.error)}</Alert>;
+  const data = answers.flatMap((query) => (query.data === undefined ? [] : [query.data]));
+  if (data.length !== answers.length) {
+    return <p className="inspect__answer" role="status">Asking the server who can…</p>;
+  }
+  type Holder = (typeof data)[number]['can'][number];
+  const distinct = (holders: readonly Holder[]) => [...new Map(holders.map((h) => [h.principal_id, h])).values()];
+  const name = (h: Holder) => h.principal_name ?? principalLabel(h.principal_id, grants);
+  const holds = (h: Holder) => data.every((answer) => answer.can.some((c) => c.principal_id === h.principal_id));
+  const reaching = distinct(data.flatMap((answer) => answer.can));
+  const whole = reaching.filter(holds);
+  const part = distinct([
+    ...reaching.filter((h) => !holds(h)),
+    ...data.flatMap((answer) => answer.excepted.filter((h) => h.excepts.some((e) => e.key_limited && e.environments.length === 0))),
+  ]).filter((h) => !holds(h));
+  const blind = distinct(data.flatMap((answer) => answer.needs_see));
+  const via = (h: Holder) => {
+    const all = data.flatMap((answer) => answer.can.filter((c) => c.principal_id === h.principal_id));
+    return [...new Set(all.flatMap((c) => [
+      ...c.grants.map((scope) => grantScopeLabel({ scope }, names)),
+      ...(c.rules.length === 0 ? [] : ['an access rule']),
+    ]))].join(', ');
+  };
+  return (
+    <>
+      <p className="inspect__answer" role="status">
+        <strong className="mono">{capability}</strong> on <strong className="mono">{scopeText}</strong> →{' '}
+        {whole.length === 0 ? (
+          <strong>nobody</strong>
+        ) : (
+          whole.map((holder, index) => (
+            <span key={holder.principal_id}>
+              {index === 0 ? null : ', '}
+              <strong>{name(holder)}</strong> <span className="chrome-meta">(via {via(holder)})</span>
+            </span>
+          ))
+        )}
+      </p>
+      {part.length === 0 ? null : (
+        <p className="chrome-meta">
+          Only part of it (some environments, folders or keys): {part.map(name).join(', ')}. Ask
+          about one key with Who can reach one key?
+        </p>
+      )}
+      {blind.length === 0 ? null : (
+        <p className="chrome-meta">Has {capability} but not See, so cannot show a value: {blind.map(name).join(', ')}.</p>
+      )}
+    </>
   );
 }
 

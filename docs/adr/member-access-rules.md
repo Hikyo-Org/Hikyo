@@ -505,9 +505,10 @@ this slice is narrower than D1 to D11:
   server-side resolver operation is owed. (2026-11-20: `rule.resolve` adds it to `/api/v1`, see the
   api-cli-surface amendment of that date; the CLI verb follows in #1474.)
   (2026-11-28, owner: name matching in the `hikyo access who-can` verb belongs to #1474, not
-  [#1447](https://github.com/Hikyo-Org/Hikyo/issues/1447).) The web model, which "Who can…?" asks through
-  `resolve`, and the server's `rule.resolve` match by name; `model.test.ts` and
-  `TestRuleResolveMatchesNamesAcrossProjects` cover it.
+  [#1447](https://github.com/Hikyo-Org/Hikyo/issues/1447).) Since #1474 no client evaluates the
+  question: the verb and both Members "Who can…?" surfaces ask `rule.resolve`, which matches by
+  name. `TestRuleResolveMatchesNamesAcrossProjects`, `TestAccessWhoCanCLI` and
+  `whoCanParity.test.tsx` cover it.
 
 ## Machine rules (2026-11-20)
 

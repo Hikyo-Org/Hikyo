@@ -1,10 +1,13 @@
 import { useId, useState, type ReactNode } from 'react';
 
+import { useAccessAnswers, type AccessResolution } from '../../api/rules.ts';
+import { commonRefusalText, statusText } from '../../api/statusText.ts';
+import { Alert } from '../../ui/Alert.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { Disclosure } from '../../ui/Disclosure.tsx';
 import { Glyph, type GlyphName } from '../../ui/Glyph.tsx';
 import { Select } from '../../ui/Select.tsx';
-import { label, MACHINE_RULE_HINT, perm, PERM_GROUPS, PERMS, projectById, resolve, type Person, type PermId, type Rule, type World } from './model.ts';
+import { envName, itemLabel, keyItemOf, label, MACHINE_RULE_HINT, perm, PERM_GROUPS, PERMS, projectById, reach, rulesFromGrants, type Person, type PermId, type Rule, type World } from './model.ts';
 import { Lock, MachineBadge, RulePerms, RuleWhere } from './parts.tsx';
 
 export type Question = { readonly perm: PermId; readonly project: string; readonly env: string; readonly key: string };
@@ -12,12 +15,16 @@ export type Question = { readonly perm: PermId; readonly project: string; readon
 /** Only permissions a rule may hold on a key are asked about one key. */
 const ASKABLE = PERMS.filter((p) => p.shape !== 'project');
 
-type Row = { person: Person; rule: Rule; note?: ReactNode };
+/** `rule` is absent only for a holder through access above the organisation. */
+type Row = { person: Person; rule: Rule | undefined; note?: ReactNode };
+
+type Holder = AccessResolution['can'][number];
 
 /**
  * Who can...? over grants AND rules (ADR D10), in dependency order:
  * permission, project, environment, key (the project decides the other two).
- * Answered as tables in the Members page's anatomy, one per outcome: the
+ * The server answers (`rule.resolve`); the page only finds the names and the
+ * rule cards behind it. Answered as tables in the Members page's anatomy, one per outcome: the
  * member, the deciding rule or grant, and for a rule an action that opens it
  * in the editor. People and machines both answer, machines marked; a
  * machine's rule opens on Machine access, not here (D11). Members nothing
@@ -27,12 +34,17 @@ type Row = { person: Person; rule: Rule; note?: ReactNode };
  * it the question falls back to the whole environment and says so.
  */
 export function WhoCan({
+  org,
+  revision = '',
   world,
   projects,
   onEditRule,
   asked: liftedAsked,
   onAsk,
 }: {
+  org: string;
+  /** When the page last read its listings, so a change asks again. */
+  revision?: string;
   world: World;
   /** The projects this surface may ask about. */
   projects: readonly string[];
@@ -56,19 +68,8 @@ export function WhoCan({
   const key = keys?.find((k) => k.id === keyId);
   const envNode = envs.find((e) => e.id === env);
   const permLabel = label(permId);
-  const yes: Row[] = [];
-  const excepted: Row[] = [];
-  const needsSee: Row[] = [];
-  const notReached: Person[] = [];
-  if (envNode !== undefined) {
-    for (const person of world.people) {
-      const res = resolve(world, person.id, permId, project, env, key);
-      if (res.state === 'yes') yes.push({ person, rule: res.rule, note: res.also === undefined ? undefined : <>Another of their rules has <bdi>{res.also.why}</bdi>, but an except only narrows its own rule.</> });
-      else if (res.state === 'excepted') excepted.push({ person, rule: res.rule, note: <>Left out: this rule {res.why.startsWith('except') ? 'has' : 'is'} <bdi>{res.why}</bdi>.</> });
-      else if (res.state === 'needsSee') needsSee.push({ person, rule: res.rule, note: `Gives ${permLabel}, but showing a secret needs See here too.` });
-      else notReached.push(person);
-    }
-  }
+  const [query] = useAccessAnswers(org, project, envNode === undefined ? [] : [env], permId, keyId, revision);
+  const answer = query?.data;
 
   return (
     <>
@@ -145,27 +146,107 @@ export function WhoCan({
             </strong>
             ?
           </p>
-          <AnswerTable glyph="check" tone="yes" caption={`Yes: ${yes.length}`} rows={yes} world={world} onEditRule={onEditRule} empty="· no one" />
-          {excepted.length > 0 ? (
-            <AnswerTable glyph="cross" tone="except" caption={`No, left out by an except: ${excepted.length}`} rows={excepted} world={world} onEditRule={onEditRule} />
-          ) : null}
-          {needsSee.length > 0 ? (
-            <AnswerTable glyph="warn" tone="warn" caption={`No, has ${permLabel} but not See: ${needsSee.length}`} rows={needsSee} world={world} onEditRule={onEditRule} />
-          ) : null}
-          <Disclosure label={`No, no rule reaches: ${notReached.length}`}>
-            {notReached.length === 0 ? <p className="access-hint">· no one</p> : (
-              <ul>
-                {notReached.map((person) => (
-                  <li key={person.id}>
-                    <strong>{person.name}</strong>{person.kind === 'machine' ? <> <MachineBadge /></> : null}
-                    <p className="access-hint">None of their rules or scope-wide access gives {permLabel} here.</p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Disclosure>
+          {query?.isError === true ? (
+            <Alert>{statusText(query.error, {
+              401: commonRefusalText.sessionEnded,
+              403: 'Answering this needs Manage access on the project.',
+              404: 'This question has no answer you can read: the project, environment or key is gone, or you do not manage its members.',
+              429: commonRefusalText.attempts,
+            }, 'The server could not answer who can.')}</Alert>
+          ) : answer === undefined ? (
+            <p className="access-hint" role="status">Asking the server who can…</p>
+          ) : (
+            <Answer answer={answer} world={world} permId={permId} project={project} env={env} keyId={keyId} onEditRule={onEditRule} />
+          )}
         </>
       )}
+    </>
+  );
+}
+
+/** The server's four groups, each principal with the rule card or grant behind it. */
+function Answer({
+  answer,
+  world,
+  permId,
+  project,
+  env,
+  keyId,
+  onEditRule,
+}: {
+  answer: AccessResolution;
+  world: World;
+  permId: PermId;
+  project: string;
+  env: string;
+  keyId: string;
+  onEditRule: ((rule: Rule) => void) | undefined;
+}) {
+  const permLabel = label(permId);
+  const key = projectById(world, project)?.keys?.find((k) => k.id === keyId);
+  const personOf = (holder: Holder): Person =>
+    world.people.find((p) => p.id === holder.principal_id) ??
+    { id: holder.principal_id, kind: holder.kind === 'machine' ? 'machine' : 'person', name: holder.principal_name ?? holder.principal_id };
+  const ruleWith = (id: string | undefined) => world.rules.find((r) => r.source.kind === 'rule' && r.source.parts.some((part) => part.id === id));
+  /** The card of the first rule the server named, else of the first grant scope it named. */
+  const deciding = (holder: Holder): Rule | undefined => {
+    const named = ruleWith(holder.rules[0]);
+    if (named !== undefined) return named;
+    const [grant] = rulesFromGrants(holder.grants.slice(0, 1).map((scope) => ({ principal_id: holder.principal_id, capability: permId, scope })));
+    // The page's card for that scope carries every permission granted there.
+    return world.rules.find((r) => r.id === grant?.id) ?? grant;
+  };
+
+  const yes: Row[] = answer.can.map((holder) => {
+    const rule = deciding(holder);
+    // D4: say so when another of their rules leaves this place out.
+    const also = world.rules
+      .filter((r) => r.member === holder.principal_id && r.id !== rule?.id)
+      .map((r) => reach(world, r, permId, project, env, key))
+      .find((r) => r.hit && !r.ok);
+    const note = also?.hit === true && !also.ok ? <>Another of their rules has <bdi>{also.why}</bdi>, but an except only narrows its own rule.</> : undefined;
+    return { person: personOf(holder), rule, note };
+  });
+  const excepted: Row[] = answer.excepted.map((holder) => {
+    const except = holder.excepts[0];
+    const left = [
+      ...(except?.environments ?? []).map((id) => envName(world, id)),
+      ...(except?.keys ?? []).map((item) => itemLabel(world, keyItemOf(item)).text),
+    ].join(', ');
+    const why = [
+      ...(left === '' ? [] : [`has except ${left}`]),
+      ...(except?.key_limited === true ? ['is limited to some keys; pick a key to check its reach'] : []),
+    ].join(' and ');
+    return { person: personOf(holder), rule: ruleWith(except?.rule), note: <>Left out: this rule <bdi>{why}</bdi>.</> };
+  });
+  const needsSee: Row[] = answer.needs_see.map((holder) => ({
+    person: personOf(holder),
+    rule: deciding(holder),
+    note: `Gives ${permLabel}, but showing a secret needs See here too.`,
+  }));
+  const notReached = answer.none.map(personOf);
+
+  return (
+    <>
+      <AnswerTable glyph="check" tone="yes" caption={`Yes: ${yes.length}`} rows={yes} world={world} onEditRule={onEditRule} empty="· no one" />
+      {excepted.length > 0 ? (
+        <AnswerTable glyph="cross" tone="except" caption={`No, left out by an except: ${excepted.length}`} rows={excepted} world={world} onEditRule={onEditRule} />
+      ) : null}
+      {needsSee.length > 0 ? (
+        <AnswerTable glyph="warn" tone="warn" caption={`No, has ${permLabel} but not See: ${needsSee.length}`} rows={needsSee} world={world} onEditRule={onEditRule} />
+      ) : null}
+      <Disclosure label={`No, no rule reaches: ${notReached.length}`}>
+        {notReached.length === 0 ? <p className="access-hint">· no one</p> : (
+          <ul>
+            {notReached.map((person) => (
+              <li key={person.id}>
+                <strong>{person.name}</strong>{person.kind === 'machine' ? <> <MachineBadge /></> : null}
+                <p className="access-hint">None of their rules or scope-wide access gives {permLabel} here.</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Disclosure>
     </>
   );
 }
@@ -227,16 +308,16 @@ function AnswerTable({
                 </span>
               </th>
               <td>
-                <RulePerms rule={rule} />
+                {rule === undefined ? '-' : <RulePerms rule={rule} />}
               </td>
               <td>
-                <RuleWhere world={world} rule={rule} />
+                {rule === undefined ? <p className="access-table__note">Not in this page's listings: access from above the organisation, or a rule changed since.</p> : <RuleWhere world={world} rule={rule} />}
                 {note === undefined ? null : <p className="access-table__note">{note}</p>}
-                {rule.source.kind === 'grant' ? <p className="access-table__note">Scope-wide access: edit its card in Members.</p> : null}
-                {rule.source.kind === 'rule' && person.kind === 'machine' ? <p className="access-table__note">{MACHINE_RULE_HINT}</p> : null}
+                {rule?.source.kind === 'grant' ? <p className="access-table__note">Scope-wide access: edit its card in Members.</p> : null}
+                {rule?.source.kind === 'rule' && person.kind === 'machine' ? <p className="access-table__note">{MACHINE_RULE_HINT}</p> : null}
               </td>
               <td>
-                {onEditRule !== undefined && rule.source.kind === 'rule' && !rule.source.otherProjects && person.kind === 'person' ? (
+                {onEditRule !== undefined && rule?.source.kind === 'rule' && !rule.source.otherProjects && person.kind === 'person' ? (
                   <Button type="button" variant="quiet" onClick={() => onEditRule(rule)}>
                     Edit rule<span className="visually-hidden"> of {person.name}</span>
                   </Button>

@@ -200,3 +200,52 @@ export function makeWorld({ readable = true }: { readable?: boolean } = {}): Wor
     rules: [...rulesFromServer(rules), ...rulesFromGrants(grants)],
   };
 }
+
+/** The server's `rule.resolve` answers over this organisation, canned for the questions stories ask. */
+export function accessAnswer(request: Request): Response {
+  const url = new URL(request.url);
+  const permission = url.searchParams.get('permission') ?? '';
+  const key = url.searchParams.get('key');
+  const environment = url.pathname.split('/').at(-2) ?? '';
+  const ruleRowsNow = ruleRows();
+  const ruleId = (principal: string, capability: string) => {
+    const found = ruleRowsNow.find((r) => r.principal_id === principal && r.capability === capability);
+    if (found === undefined) throw new Error(`fixture has no ${capability} rule for ${principal}`);
+    return found.id;
+  };
+  const holder = (principal: string, from: { rules?: string[]; grant?: 'org' | 'environment'; except?: { capability: string; envs?: string[]; folder?: string; keyLimited?: boolean } } = {}) => ({
+    principal_id: principal,
+    principal_name: NAMES[principal],
+    kind: principal.startsWith('mch_') ? 'machine' : 'human',
+    grants: from.grant === undefined ? [] : [from.grant === 'org' ? { org_id: IDS.org } : { org_id: IDS.org, project_id: IDS.payments, environment_id: environment }],
+    rules: from.rules ?? [],
+    excepts: from.except === undefined ? [] : [{
+      rule: ruleId(principal, from.except.capability),
+      environments: from.except.envs ?? [],
+      keys: from.except.folder === undefined ? [] : [{ project: IDS.payments, folder: from.except.folder }],
+      key_limited: from.except.keyLimited ?? false,
+    }],
+  });
+  const sam = holder(IDS.sam, { grant: 'org' });
+  const answer = (groups: { can?: object[]; excepted?: object[]; needs_see?: object[]; none?: object[] }) =>
+    new Response(JSON.stringify({ permission, environment, ...(key === null ? {} : { key }), can: [], excepted: [], needs_see: [], none: [], ...groups }), { headers: { 'Content-Type': 'application/json' } });
+  if (permission === 'read') {
+    return answer({ can: [sam, holder(IDS.alice, { rules: [ruleId(IDS.alice, 'read')] }), holder(IDS.bob, { rules: [ruleId(IDS.bob, 'read')] }), holder(IDS.dana, { rules: [ruleId(IDS.dana, 'read')] }), holder(IDS.deploy, { grant: 'environment' })] });
+  }
+  if (permission === 'publish') {
+    return answer({
+      can: environment === IDS.payStaging ? [sam, holder(IDS.ci, { grant: 'environment' })] : [sam],
+      excepted: environment === IDS.payStaging ? [holder(IDS.chen, { except: { capability: 'edit', keyLimited: true } })] : [],
+    });
+  }
+  const deploy = holder(IDS.deploy, { grant: 'environment' });
+  if (key === null) return answer({ can: [sam, deploy] });
+  return answer({
+    can: [sam, holder(IDS.alice, { rules: [ruleId(IDS.alice, 'reveal')] }), deploy],
+    excepted: [holder(IDS.bob, { except: { capability: 'reveal', envs: [IDS.payProd] } }), holder(IDS.dana, { except: { capability: 'reveal', folder: 'db' } })],
+    none: [holder(IDS.chen), holder(IDS.ci)],
+  });
+}
+
+/** The stubbed transport row for those answers. */
+export const ACCESS_ROUTE = { url: /\/environments\/[^/]+\/access(\?|$)/, handler: accessAnswer };

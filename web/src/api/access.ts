@@ -360,7 +360,7 @@ type MembershipRow = {
   readonly grants: readonly Grant[];
 };
 
-export function scopeOf(grant: Grant): ScopeRef {
+export function scopeOf(grant: Pick<Grant, 'scope'> & { readonly id?: string }): ScopeRef {
   const { org_id: org, project_id: project, environment_id: environment } = grant.scope;
   if (environment !== undefined) {
     if (org === undefined || project === undefined) {
@@ -391,7 +391,7 @@ export type Names = {
   readonly environment: (id: string) => string;
 };
 
-export function grantScopeLabel(grant: Grant, names: Names): string {
+export function grantScopeLabel(grant: Pick<Grant, 'scope'>, names: Names): string {
   const scope = scopeOf(grant);
   switch (scope.kind) {
     case 'environment':

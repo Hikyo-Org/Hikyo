@@ -12,13 +12,15 @@
  * environment, all keys.
  *
  * {@link reach} is a port of `domain.Rule.Reaches` (internal/domain/rule.go),
- * with the reason a rule falls short added for Who can...?. Keep them in step.
+ * with the reason a rule falls short. It serves what the page only explains
+ * (the editor's reach counts and Who can...?'s "another of their rules" note);
+ * who holds a permission is the server's answer (`rule.resolve`), never
+ * computed here. Keep them in step.
  */
 
 import { plural } from '../../app/duration.ts';
 import type { zRuleCapability, zServiceAccountKind } from '@hikyo/zod';
 import type { z } from 'zod';
-import type { ScopeOption } from '../../api/access.ts';
 
 export type PermId = z.infer<typeof zRuleCapability>;
 /** The machine classes that may hold rules: a service account's kind. */
@@ -365,59 +367,6 @@ export function reach(world: World, rule: Rule, id: PermId, project: string, env
   return matched === undefined ? OK : { hit: true, ok: false, why: `except ${itemLabel(world, matched).text}` };
 }
 
-/**
- * The scope inspector's rule half: who an access rule gives this capability on
- * the WHOLE scope picked (every environment of a project, or the one
- * environment), so the grant answer beside it does not under-report. An
- * organisation scope has none, as on the server: a rule reaches projects and
- * environments only (domain.Rule.Reaches, and Where.Names refuses the empty
- * project even for an all-projects rule), so org-level checks are answered
- * from organisation grants alone.
- */
-export function ruleHolders(world: World, capability: string, option: ScopeOption): string[] {
-  const id = permOf(capability);
-  const scope = option.scope;
-  if (id === undefined || (scope.kind !== 'project' && scope.kind !== 'environment')) return [];
-  const envs =
-    scope.kind === 'environment'
-      ? [scope.environment]
-      : (world.projects.find((p) => p.id === scope.project)?.envs.map((e) => e.id) ?? []);
-  const holders = world.rules.filter(
-    (rule) =>
-      rule.source.kind === 'rule' &&
-      envs.length > 0 &&
-      envs.every((env) => {
-        const r = reach(world, rule, id, scope.project, env, undefined);
-        return r.hit && r.ok;
-      }),
-  );
-  return [...new Set(holders.map((rule) => world.people.find((p) => p.id === rule.member)?.name ?? rule.member))];
-}
-
-type Resolution =
-  | { state: 'yes'; rule: Rule; also?: { rule: Rule; why: string } }
-  | { state: 'excepted'; rule: Rule; why: string }
-  | { state: 'needsSee'; rule: Rule }
-  | { state: 'no' };
-
-/** Who can? Grants and rules add up; showing a secret also needs See in the same environment (D6). */
-export function resolve(world: World, member: string, id: PermId, project: string, env: string, key: Key | undefined): Resolution {
-  let ok: Rule | undefined;
-  let no: { rule: Rule; why: string } | undefined;
-  for (const rule of world.rules.filter((r) => r.member === member)) {
-    const r = reach(world, rule, id, project, env, key);
-    if (!r.hit) continue;
-    if (r.ok) ok ??= rule;
-    else no ??= { rule, why: r.why };
-  }
-  if (ok !== undefined && (id === 'reveal' || id === 'reveal-history') && resolve(world, member, 'read', project, env, undefined).state !== 'yes') {
-    return { state: 'needsSee', rule: ok };
-  }
-  if (ok !== undefined) return no === undefined ? { state: 'yes', rule: ok } : { state: 'yes', rule: ok, also: no };
-  if (no !== undefined) return { state: 'excepted', ...no };
-  return { state: 'no' };
-}
-
 /** What a rule picks up when created later: projects, and every environment but its excepted names, or those with its names. */
 type Growth = {
   readonly projects: boolean;
@@ -523,7 +472,7 @@ type ServerGrant = {
   readonly scope: { readonly org_id?: string; readonly project_id?: string; readonly environment_id?: string };
 };
 
-const keyItemOf = (item: ServerRule['where']['keys']['items'][number]): KeyItem =>
+export const keyItemOf = (item: ServerRule['where']['keys']['items'][number]): KeyItem =>
   item.key !== undefined ? { project: item.project, key: item.key } : { project: item.project, folder: item.folder ?? '' };
 
 /** A widening gain's key selector in words, "only db/" or "all except app/, key_…"; a key reads as its id, as the dialog has no key names. */
