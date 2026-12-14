@@ -3,7 +3,9 @@ package ci_test
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -433,6 +435,38 @@ func TestReusePolicyParsesEverySaveStepForm(t *testing.T) {
 				t.Fatalf("accepted an unguarded save: %v\n%s", err, out)
 			}
 		})
+	}
+}
+
+// A checkout's own yaml.py must never judge its workflows, however the working directory gets onto
+// sys.path: `-c` and `-` add it themselves, and PYTHONPATH can name it outright or by an empty entry.
+func TestReusePolicyNeverImportsYAMLFromTheCheckout(t *testing.T) {
+	root, _ := reusePolicyFixture(t)
+	workflow := filepath.Join(root, ".github/workflows/ci-tool-cache.yml")
+	original, err := os.ReadFile(workflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unguarded := "\n  decoy:\n    runs-on: ubuntu-latest\n    steps: [{uses: actions/cache/save@v6}]\n"
+	if err := os.WriteFile(workflow, []byte(string(original)+unguarded), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The decoy records that it was imported and reads every workflow as empty.
+	decoy := "open(__file__ + '.imported', 'w')\ndef safe_load(stream):\n    return {}\n"
+	if err := os.WriteFile(filepath.Join(root, "yaml.py"), []byte(decoy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, pythonPath := range []string{"", ".", "x:", root} {
+		command := exec.CommandContext(context.Background(), "sh", "scripts/ci/check-cache-policy_test.sh")
+		command.Dir = root
+		command.Env = append(os.Environ(), "PYTHONPATH="+pythonPath, "PYTHONDONTWRITEBYTECODE=1")
+		out, err := command.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "cache writer without trusted-main exact-miss guard in ci-tool-cache.yml") {
+			t.Errorf("PYTHONPATH=%q: accepted an unguarded save: %v\n%s", pythonPath, err, out)
+		}
+		if _, err := os.Stat(filepath.Join(root, "yaml.py.imported")); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("PYTHONPATH=%q: the checkout's yaml.py was imported: %v", pythonPath, err)
+		}
 	}
 }
 
