@@ -32,7 +32,7 @@ As a platform engineer, I want each pull request to get a throwaway environment 
 
 ## Journey
 
-1. CI with a scoped automation credential runs `hikyo env create --name pr-123 --clone-from staging -o json` and keeps the generated environment ID (`<pr-env-id>`) from the response; later steps address the environment by that ID, not by name.
+1. CI with a scoped automation credential runs `hikyo env create --name pr-123 --clone-from <staging-env-id> -o json` (`--clone-from` takes an environment ID, read once from `hikyo env list -o json`) and keeps the generated environment ID (`<pr-env-id>`) from the response; later steps address the environment by that ID, not by name.
 2. Sets overrides (`values set` + publish) or public parameters (`env param add`).
 3. `hikyo values export --env <pr-env-id> --format dotenv --reveal --output-file <protected-path>` in deploy (without `--reveal` secrets such as `DB_PASSWORD` are omitted; the file is created 0600 and never overwritten).
 4. On PR close, `hikyo env delete <pr-env-id>`.

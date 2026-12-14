@@ -68,6 +68,8 @@ describe('the first-project guide as the story walker reads it', () => {
     expect(localizeLine('--instance http://127.0.0.1:9000 --socket "$PWD/.hikyo-runtime/hikyo.sock"', 'http://127.0.0.1:28789', '/run/s.sock')).toBe('--instance http://127.0.0.1:28789 --socket "/run/s.sock"');
     expect(shellWords(`--declaration='{"rule":{"type":"string"}}' --name "a b"c`)).toEqual(['--declaration={"rule":{"type":"string"}}', '--name', 'a bc']);
     expect(shellWords(`--declaration '{"rule":{"type":"string"}}'`)).toEqual(['--declaration', '{"rule":{"type":"string"}}']);
+    expect(() => shellWords(`hikyo whoami -o 'json`)).toThrow('unmatched quote');
+    expect(() => shellWords('hikyo whoami -o "json')).toThrow('unmatched quote');
   });
 });
 

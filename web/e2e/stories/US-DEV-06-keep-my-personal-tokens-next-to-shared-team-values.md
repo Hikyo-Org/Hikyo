@@ -34,7 +34,7 @@ As a developer, I want my own value for a few keys (my GitHub token, my local DB
 1. Open `.../environments/development/personal-values`, or `hikyo personal set GITHUB_TOKEN --env development --stdin`.
 2. `hikyo dev session --env development --personal`, then `hikyo run -- npm start`.
 3. Confirm the personal value is used for that key and shared values for the rest.
-4. Revoke the personal session (`hikyo dev session revoke --all`; the CLI allows one live session per environment), mint one without `--personal` and run again.
+4. Revoke the personal session by the ID `hikyo dev session` printed in step 2 (`hikyo dev session revoke --id <id>`; the CLI allows one live session per environment, and `--all` would also end sessions for other environments), mint one without `--personal` and run again.
 5. An admin runs `hikyo personal counts --env development` and sees counts, not values.
 6. On offboarding, the admin runs `hikyo personal offboarding-report <NAME>`.
 

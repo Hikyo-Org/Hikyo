@@ -39,10 +39,12 @@ export function localizeLine(line: string, origin: string, socket: string): stri
   return line.replace(/http:\/\/(?:127\.0\.0\.1|localhost):\d+/g, origin).replaceAll('$PWD/.hikyo-runtime/hikyo.sock', socket);
 }
 
-/** Split a command line into words, honouring single and double quotes (no expansion, no redirection). */
+/** Split a command line into words, honouring single and double quotes (no expansion, no redirection). An unmatched quote throws, as a shell would refuse the line. */
 export function shellWords(line: string): string[] {
+  const word = /(?:'([^']*)'|"([^"]*)"|[^\s'"]+)+/g;
+  if (line.replace(word, '').trim() !== '') throw new Error(`unmatched quote in: ${line}`);
   const words: string[] = [];
-  for (const match of line.matchAll(/(?:'([^']*)'|"([^"]*)"|[^\s'"]+)+/g)) {
+  for (const match of line.matchAll(word)) {
     words.push([...match[0].matchAll(/'([^']*)'|"([^"]*)"|([^\s'"]+)/g)].map((part) => part[1] ?? part[2] ?? part[3] ?? '').join(''));
   }
   return words;

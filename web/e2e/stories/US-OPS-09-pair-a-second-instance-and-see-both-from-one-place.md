@@ -30,9 +30,9 @@ As someone who runs two instances (say home and a client), I want to pair them w
 
 ## Journey
 
-1. On instance A, `hikyo remote-pairing prepare` (or `/instance/remotes`), keep the request file (it holds `requester_state`, which stays private) on A, and share only its `phrase` (the pairing code) out of band.
-2. On instance B, an admin creates an invite bound to it (`hikyo remote-invite create --label A`).
-3. On A, `hikyo remote-pairing accept B --request-file ... --invite-file ...`.
+1. On instance A, `hikyo remote-pairing prepare --output-file <request-file>` (or `/instance/remotes`). The request file holds `requester_state` and stays private on A; share only its `phrase` (the pairing code) out of band.
+2. On instance B, an admin runs `hikyo remote-invite create --label A --output-file <invite-file>`, enters the pairing code at its private prompt, and sends the invite file to A's admin over a private channel.
+3. On A, `hikyo remote-pairing accept B --request-file <request-file> --invite-file <invite-file>`.
 4. `hikyo remote list` and `/instance/remotes` show B as paired.
 5. B has an update available; A's admin sees it.
 

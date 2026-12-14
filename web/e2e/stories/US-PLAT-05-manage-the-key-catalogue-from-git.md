@@ -35,7 +35,7 @@ As a platform engineer, I want key declarations to live in my repo and change th
 1. `hikyo definitions export --output-file definitions.json`; commit it.
 2. Switch the project to Git mode in Project settings.
 3. In CI: `hikyo definitions check --file definitions.json` on PRs. A PR that changes a declaration differs from the live catalogue by design, so that difference is reported for review (an expected diff the reviewer approves), not a required check that blocks the merge; `check` still gates PRs that should not differ.
-4. On merge: `hikyo definitions plan --file ...`, `hikyo definitions apply --plan ID --commit C --ref R`. After a non-empty apply, re-export (`hikyo definitions export --output-file definitions.json`) and commit it: the apply advances the schema revision the bundle is based on, and the next plan rejects the old base as stale.
+4. On merge: `hikyo definitions plan --file ...`, `hikyo definitions apply --plan ID --commit C --ref R`. After a non-empty apply, re-export to a new path (`hikyo definitions export --output-file definitions.next.json`; export never overwrites a file), then move it over `definitions.json` and commit it: the apply advances the schema revision the bundle is based on, and the next plan rejects the old base as stale.
 5. Try to edit a declaration in the UI.
 
 ## Clash notes
