@@ -1,14 +1,13 @@
 import { existsSync, writeFileSync } from 'node:fs';
-import { expect, test, type Browser, type BrowserContext } from '@playwright/test';
+import { expect, type Browser, type BrowserContext } from '@playwright/test';
+import { criterion, test } from '@dunky13/assero-playwright';
 import { zAuthMethods } from '@hikyo/zod';
 import { z } from 'zod';
 
 import type { EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall } from '../fixtures/api.ts';
 import { BASE_URL, passEnrolmentGate, readStorySeed, type StorySeed } from '../fixtures/instance.ts';
-import { ensureRecord, recordCachePath } from './records.ts';
-import { privateStatePath, publishedProject, setupOnce, signInOnce, storyAccount, zProject, type Project } from './tenant.ts';
-import { criterion } from './story.ts';
+import { privateStatePath, publishedProject, setupValue, signInOnce, storyAccount, zProject, type Project, browserOf } from './tenant.ts';
 
 const DISPLAY_NAME = 'Dana Developer';
 const PASSWORD = 'a password long enough for dana';
@@ -31,12 +30,12 @@ function adminContext(browser: Browser): Promise<BrowserContext> {
   return browser.newContext({ storageState: adminState });
 }
 
-test.beforeAll(async ({ browser }) => {
+test.beforeAll(async ({ browser, setupOnce }) => {
   // Enrolling two accounts and signing both in can wait for the next TOTP step.
   test.setTimeout(180_000);
   seed = readStorySeed();
-  admin = await storyAccount(browser, 'inviter', 'org-admin', true);
-  project = await setupOnce('us-org-01-project', zProject, () => publishedProject(admin, seed.org));
+  admin = await storyAccount(setupOnce, browser, 'inviter', 'org-admin', true);
+  project = await setupValue(setupOnce, 'us-org-01-project', zProject, () => publishedProject(admin, seed.org));
   const own = await browser.newContext();
   try {
     await signInOnce(await own.newPage(), admin);
@@ -49,19 +48,8 @@ test.beforeAll(async ({ browser }) => {
   // establish the password with the authority, pass the enrolment gate, land in the project.
   // A restarted worker reuses the invitee (one invitation per run): the session lives in a private file.
   inviteeState = privateStatePath('org01-invitee');
-  await ensureRecord(
-    recordCachePath(),
+  await setupOnce(
     `invitee:${admin.username}`,
-    async (cached) => {
-      if (cached === undefined || !existsSync(inviteeState)) return undefined;
-      const context = await browser.newContext({ storageState: inviteeState });
-      try {
-        const read = await context.request.get(`${BASE_URL}${project.path}/environments/${project.env}/values`);
-        return read.status() === 200 ? cached : undefined;
-      } finally {
-        await context.close();
-      }
-    },
     async () => {
       const username = `dana-${Date.now().toString(36)}`;
       const issued = await fixtureApiCall(admin.bearer, 'POST', `/api/v1/orgs/${seed.org}/invitations`,
@@ -91,6 +79,16 @@ test.beforeAll(async ({ browser }) => {
         await context.close();
       }
     },
+    async () => {
+      if (!existsSync(inviteeState)) return false;
+      const context = await browser.newContext({ storageState: inviteeState });
+      try {
+        const read = await context.request.get(`${BASE_URL}${project.path}/environments/${project.env}/values`);
+        return read.status() === 200;
+      } finally {
+        await context.close();
+      }
+    },
   );
   const context = await browser.newContext({ storageState: inviteeState });
   try {
@@ -105,7 +103,8 @@ test.beforeAll(async ({ browser }) => {
   }
 });
 
-criterion('US-ORG-01/AC1', async ({ browser }) => {
+criterion('US-ORG-01/AC1', async ({ context: fixtureContext }) => {
+  const browser = browserOf(fixtureContext);
   const context = await adminContext(browser);
   try {
     const page = await context.newPage();
@@ -118,7 +117,8 @@ criterion('US-ORG-01/AC1', async ({ browser }) => {
   }
 });
 
-criterion('US-ORG-01/AC2', async ({ browser }) => {
+criterion('US-ORG-01/AC2', async ({ context: fixtureContext }) => {
+  const browser = browserOf(fixtureContext);
   const context = await adminContext(browser);
   try {
     const page = await context.newPage();
@@ -147,7 +147,8 @@ criterion('US-ORG-01/AC2', async ({ browser }) => {
   }
 });
 
-criterion('US-ORG-01/AC3', async ({ browser }) => {
+criterion('US-ORG-01/AC3', async ({ context: fixtureContext }) => {
+  const browser = browserOf(fixtureContext);
   // Registration is closed unless an administrator opens it, and the invitee in beforeAll joined anyway.
   const response = await fetch(`${BASE_URL}/api/v1/auth/methods?org=${seed.org}`);
   expect(response.status).toBe(200);
@@ -164,7 +165,8 @@ criterion('US-ORG-01/AC3', async ({ browser }) => {
   }
 });
 
-criterion('US-ORG-01/AC4', async ({ browser }) => {
+criterion('US-ORG-01/AC4', async ({ context: fixtureContext }) => {
+  const browser = browserOf(fixtureContext);
   const context = await adminContext(browser);
   try {
     const page = await context.newPage();
@@ -191,7 +193,8 @@ criterion('US-ORG-01/AC4', async ({ browser }) => {
   }
 });
 
-criterion('US-ORG-01/AC6', async ({ browser }) => {
+criterion('US-ORG-01/AC6', async ({ context: fixtureContext }) => {
+  const browser = browserOf(fixtureContext);
   const context = await browser.newContext({ storageState: inviteeState });
   try {
     const page = await context.newPage();

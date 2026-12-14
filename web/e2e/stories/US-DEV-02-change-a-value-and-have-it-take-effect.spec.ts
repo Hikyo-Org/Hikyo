@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { expect, test, type Cookie } from '@playwright/test';
+import { expect, type Cookie } from '@playwright/test';
+import { criterion, test } from '@dunky13/assero-playwright';
 
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
 import { blankProject, declareKey, hikyoOk, said, scopeFor, signedInDeveloper } from './helpers-deva.ts';
-import { criterion } from './story.ts';
-import { removeSecretFiles, secretFile, type Project, setupOnce, zCliResult, zProject } from './tenant.ts';
+import { removeSecretFiles, secretFile, type Project, setupValue, zCliResult, zProject } from './tenant.ts';
 
 
 let seed: StorySeed;
@@ -29,15 +29,15 @@ let invalid: CliResult;
 const scope = (project: Project) => scopeFor(project);
 const version = (output: string) => /pcv_[0-9a-f-]+/.exec(output)?.[0] ?? '';
 
-test.beforeAll(async ({ browser }) => {
+test.beforeAll(async ({ browser, setupOnce }) => {
   // Account enrolment and a second sign-in can each wait for the next TOTP step.
   test.setTimeout(180_000);
   seed = readStorySeed();
   home = newCliHome();
-  const developer = await signedInDeveloper(browser, seed, home, 'dev02');
+  const developer = await signedInDeveloper(setupOnce, browser, seed, home, 'dev02');
   session = developer.session;
 
-  const setup = await setupOnce('us-dev-02', z.object({ target: zProject, staged: zCliResult, stagedVersion: z.string(), afterDraft: zCliResult, declared: zCliResult, consumed: zProject, guarded: zProject, neededKey: z.string(), portProject: zProject, invalid: zCliResult }), async () => {
+  const setup = await setupValue(setupOnce, 'us-dev-02', z.object({ target: zProject, staged: zCliResult, stagedVersion: z.string(), afterDraft: zCliResult, declared: zCliResult, consumed: zProject, guarded: zProject, neededKey: z.string(), portProject: zProject, invalid: zCliResult }), async () => {
     target = await blankProject(developer.account, seed.org);
     await declareKey(developer.account, target, 'LOG_LEVEL', { type: 'string' }, 'info');
     await declareKey(developer.account, target, 'DECL_KEY', { type: 'string' });

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { Browser, Cookie } from '@playwright/test';
+import type { SetupOnce } from '@dunky13/assero-playwright';
 import { z } from 'zod';
 
 import type { EnrolledAccount } from '../fixtures/accounts.ts';
@@ -15,8 +16,8 @@ const zAny = z.object({}).passthrough();
 export type Developer = { account: EnrolledAccount; session: Cookie[] };
 
 /** Enrol an org-admin persona, sign it in on the web, and approve its CLI device login. */
-export async function signedInDeveloper(browser: Browser, seed: StorySeed, home: CliHome, label: string): Promise<Developer> {
-  const account = await storyAccount(browser, label, 'org-admin', true);
+export async function signedInDeveloper(setupOnce: SetupOnce, browser: Browser, seed: StorySeed, home: CliHome, label: string): Promise<Developer> {
+  const account = await storyAccount(setupOnce, browser, label, 'org-admin', true);
   const context = await browser.newContext();
   try {
     const page = await context.newPage();

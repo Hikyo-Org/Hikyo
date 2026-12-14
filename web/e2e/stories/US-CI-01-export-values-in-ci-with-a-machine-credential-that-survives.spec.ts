@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { criterion, test } from '@dunky13/assero-playwright';
 import { z } from 'zod';
 
 import { type EnrolledAccount } from '../fixtures/accounts.ts';
@@ -9,8 +10,7 @@ import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { newCliHome, removeCliHome, type CliHome, type CliResult } from './cli.ts';
 import { apiAs, publishSecret } from './helpers-deva.ts';
 import { hikyoIn } from './helpers-dev-b.ts';
-import { criterion } from './story.ts';
-import { storyAccount, publishedProject, removeSecretFiles, secretFile, type Project, setupOnce, zCliResult, zProject } from './tenant.ts';
+import { storyAccount, publishedProject, removeSecretFiles, secretFile, type Project, setupValue, zCliResult, zProject } from './tenant.ts';
 
 const SECRET_NAME = 'DB_PASSWORD';
 const CANARY = 'canary-3f9a61c07b2d';
@@ -37,18 +37,18 @@ const scope = () => ['--org', target.org, '--project', target.project, '--env', 
 const exportWith = (tokenFile: string, ...more: string[]) =>
   hikyoIn(home, ['values', 'export', '--format', 'json', '--instance', 'stories', ...scope(), '--token-file', tokenFile, ...more]);
 
-test.beforeAll(async ({ browser }) => {
+test.beforeAll(async ({ browser, setupOnce }) => {
   // Account enrolment can wait for the next TOTP step.
   test.setTimeout(120_000);
   seed = readStorySeed();
   home = newCliHome();
-  admin = await storyAccount(browser, 'ci01-admin', 'org-admin', true);
+  admin = await storyAccount(setupOnce, browser, 'ci01-admin', 'org-admin', true);
   // The CI job's one-time trust provisioning, without a terminal: the story harness's own bundle.
   const trust = await hikyoIn(home, ['context', 'create', 'stories', '--instance', 'stories', '--trust-file', home.trustFile]);
   expect(trust.code, trust.stderr).toBe(0);
 
   // The project, the credential and what the job saw are built once per run; a restarted worker reads them back.
-  const setup = await setupOnce('us-ci-01', z.object({
+  const setup = await setupValue(setupOnce, 'us-ci-01', z.object({
     target: zProject, tokenId: z.string(), tokenValue: z.string(), revokedRefusal: zCliResult, silentExport: zCliResult, bundleExport: zCliResult,
   }), async () => {
     target = await publishedProject(admin, seed.org);

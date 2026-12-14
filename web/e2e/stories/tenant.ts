@@ -2,16 +2,26 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Page } from '@playwright/test';
+import type { SetupOnce } from '@dunky13/assero-playwright';
 import { z } from 'zod';
 
 import { fixtureApiCall, zFixtureStaged } from '../fixtures/api.ts';
 import { enrolledAccount, signInAs, TotpLedger, type EnrolledAccount } from '../fixtures/accounts.ts';
 import { BASE_URL, readStorySeed, STORIES_PERSONAS, STORIES_STORAGE_STATE } from '../fixtures/instance.ts';
-import { ensureRecord, recordCachePath } from './records.ts';
 
 const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
+
+/**
+ * shortcut: the package types a criterion's fixtures without the worker-scoped `browser` (it exists at
+ * runtime); read it from the `context` fixture until `CriterionArgs` includes `PlaywrightWorkerArgs`.
+ */
+export function browserOf(context: BrowserContext): Browser {
+  const browser = context.browser();
+  if (browser === null) throw new Error('the criterion context has no browser');
+  return browser;
+}
 
 export type Project = { org: string; project: string; env: string; path: string };
 
@@ -94,7 +104,7 @@ function savePersona(key: string, account: EnrolledAccount): void {
  * private per-run personas file.
  */
 export async function storyAccount(
-  browser: Browser, label: string, grant: 'org' | 'org-admin' | 'instance', stepUp = grant === 'instance',
+  setupOnce: SetupOnce, browser: Browser, label: string, grant: 'org' | 'org-admin' | 'instance', stepUp = grant === 'instance',
 ): Promise<EnrolledAccount> {
   const seed = readStorySeed();
   const key = label;
@@ -103,28 +113,27 @@ export async function storyAccount(
     return account;
   };
   const resolved = new Map<string, EnrolledAccount>();
-  await ensureRecord(
-    recordCachePath(),
+  await setupOnce(
     `account:${key}`,
-    async (cached) => {
-      const saved = readPersonas()[key];
-      if (cached === undefined || saved === undefined || saved.principal !== cached) return undefined;
-      // A stepped-up persona proves itself through its session; the others through a login that stops at the challenge.
-      const code = saved.bearer === ''
-        ? await status('', 'POST', '/api/v1/auth/local/login', { username: saved.username, password: saved.password, artifact: 'browser' })
-        : await status(saved.bearer, 'GET', `/api/v1/orgs/${seed.org}/projects`);
-      if (await gone(code, saved.bearer === '' ? 202 : 200, `persona ${key}`)) return undefined;
-      resolved.set(key, {
-        username: saved.username, password: saved.password, principal: saved.principal,
-        ledger: TotpLedger.resumed(saved.otpauth, saved.last), bearer: saved.bearer,
-      });
-      return cached;
-    },
     async () => {
       const made = await enrolledAccount(browser, label, grant, stepUp, { org: seed.org, storageState: STORIES_STORAGE_STATE });
       resolved.set(key, made);
       savePersona(key, made);
       return made.principal;
+    },
+    async (cached) => {
+      const saved = readPersonas()[key];
+      if (saved === undefined || saved.principal !== cached) return false;
+      // A stepped-up persona proves itself through its session; the others through a login that stops at the challenge.
+      const code = saved.bearer === ''
+        ? await status('', 'POST', '/api/v1/auth/local/login', { username: saved.username, password: saved.password, artifact: 'browser' })
+        : await status(saved.bearer, 'GET', `/api/v1/orgs/${seed.org}/projects`);
+      if (await gone(code, saved.bearer === '' ? 202 : 200, `persona ${key}`)) return false;
+      resolved.set(key, {
+        username: saved.username, password: saved.password, principal: saved.principal,
+        ledger: TotpLedger.resumed(saved.otpauth, saved.last), bearer: saved.bearer,
+      });
+      return true;
     },
   );
   const account = resolved.get(key);
@@ -191,27 +200,17 @@ async function projectsExist(value: unknown): Promise<boolean> {
  * A story's setup, run once per run. Playwright restarts the worker after every failed test (under
  * `assero run` each open gap is one) and re-runs `beforeAll`; repeating the setup repeats its
  * publishes, which the product rate-limits, and re-observes state earlier criteria have changed.
- * The first execution stores what `build` returns in a private 0600 file and records an id in the
- * record cache; a restarted worker reads the same values back once the API confirms that every
- * project they name still exists. Per-worker resources (the CLI home
+ * The first execution stores what `build` returns in a private 0600 file and records an id through
+ * the package's `setupOnce`; a restarted worker reads the same values back once the API confirms
+ * that every project they name still exists. Per-worker resources (the CLI home
  * and its login, temporary files) belong outside `build`.
  */
-// shortcut: local helper until @assero/playwright is published on npm; then replace with it.
-export async function setupOnce<T>(name: string, schema: z.ZodType<T>, build: () => Promise<T>): Promise<T> {
+export async function setupValue<T>(setupOnce: SetupOnce, name: string, schema: z.ZodType<T>, build: () => Promise<T>): Promise<T> {
   const file = privateStatePath(`setup-${name}`);
   const zStored = z.object({ id: z.string(), value: schema });
   let result: { value: T } | undefined;
-  await ensureRecord(
-    recordCachePath(),
+  await setupOnce(
     `setup:${name}`,
-    async (cached) => {
-      if (cached === undefined || !existsSync(file)) return undefined;
-      const stored = zStored.parse(JSON.parse(readFileSync(file, 'utf8')));
-      if (stored.id !== cached) return undefined;
-      if (!(await projectsExist(stored.value))) return undefined;
-      result = { value: stored.value };
-      return cached;
-    },
     async () => {
       const value = await build();
       const id = randomBytes(6).toString('hex');
@@ -220,6 +219,13 @@ export async function setupOnce<T>(name: string, schema: z.ZodType<T>, build: ()
       renameSync(tmp, file);
       result = { value };
       return id;
+    },
+    async (cached) => {
+      if (!existsSync(file)) return false;
+      const stored = zStored.parse(JSON.parse(readFileSync(file, 'utf8')));
+      if (stored.id !== cached || !(await projectsExist(stored.value))) return false;
+      result = { value: stored.value };
+      return true;
     },
   );
   if (result === undefined) throw new Error(`setup ${name} was neither read back nor built`);

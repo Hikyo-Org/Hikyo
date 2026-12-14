@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 
-import { expect, test, type Cookie, type Page } from '@playwright/test';
+import { expect, type Cookie, type Page } from '@playwright/test';
+import { criterion, test } from '@dunky13/assero-playwright';
 import { z } from 'zod';
 
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
 import { apiAs, blankProject, declareKey, hikyoOk, said, scopeFor, signedInDeveloper } from './helpers-deva.ts';
-import { criterion } from './story.ts';
-import { signInOnce, storyAccount, removeSecretFiles, secretFile, type Project, setupOnce, zCliResult, zProject } from './tenant.ts';
+import { signInOnce, storyAccount, removeSecretFiles, secretFile, type Project, setupValue, zCliResult, zProject } from './tenant.ts';
 
 const VALUES_DOC = new URL('../../../docs/site/src/content/docs/docs/values-and-secrets.mdx', import.meta.url);
 
@@ -34,17 +34,17 @@ let ordinaryKey = '';
 const scope = (project: Project) => scopeFor(project);
 const version = (output: string) => /pcv_[0-9a-f-]+/.exec(output)?.[0] ?? '';
 
-test.beforeAll(async ({ browser }) => {
+test.beforeAll(async ({ browser, setupOnce }) => {
   // Account enrolment and a second sign-in can each wait for the next TOTP step.
   test.setTimeout(240_000);
   seed = readStorySeed();
   home = newCliHome();
-  const dev = await signedInDeveloper(browser, seed, home, 'dev09');
+  const dev = await signedInDeveloper(setupOnce, browser, seed, home, 'dev09');
   developer = dev.session;
   const call = apiAs(dev.account);
-  const member = await storyAccount(browser, 'member09', 'org', false);
+  const member = await storyAccount(setupOnce, browser, 'member09', 'org', false);
 
-  const setup = await setupOnce('us-dev-09', z.object({ matrix: zProject, declarationGuidance: z.string(), portProject: zProject, invalid: zCliResult, required: zProject, secretable: zProject, secretableKey: z.string(), ordinaryKey: z.string() }), async () => {
+  const setup = await setupValue(setupOnce, 'us-dev-09', z.object({ matrix: zProject, declarationGuidance: z.string(), portProject: zProject, invalid: zCliResult, required: zProject, secretable: zProject, secretableKey: z.string(), ordinaryKey: z.string() }), async () => {
     matrix = await blankProject(dev.account, seed.org);
     await declareKey(dev.account, matrix, 'DATABASE_URL', { type: 'string' }, 'postgres://db/app');
 

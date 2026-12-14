@@ -45,6 +45,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",
+    "@dunky13/assero-playwright": "https://github.com/Dunky13/assero/releases/download/v0.0.2/dunky13-assero-playwright-0.0.2.tgz",
     "@open-pencil/cli": "0.16.0",
     "@playwright/test": "1.62.1",
     "@storybook/addon-a11y": "10.6.7",

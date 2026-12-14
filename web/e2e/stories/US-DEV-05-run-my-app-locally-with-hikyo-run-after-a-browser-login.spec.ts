@@ -2,7 +2,8 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { criterion, test } from '@dunky13/assero-playwright';
 import { z } from 'zod';
 
 import type { EnrolledAccount } from '../fixtures/accounts.ts';
@@ -11,8 +12,7 @@ import { newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResu
 import { apiAs, publishSecret, signedInDeveloper } from './helpers-deva.ts';
 import { hikyoIn, parseEnv, pinnedDirectory, removeDirectory, treeContains } from './helpers-dev-b.ts';
 import { mintDeveloperSession, onTerminal } from './helpers-terminal.ts';
-import { criterion } from './story.ts';
-import { publishedProject, removeSecretFiles, secretFile, type Project, setupOnce, zCliResult, zProject } from './tenant.ts';
+import { publishedProject, removeSecretFiles, secretFile, type Project, setupValue, zCliResult, zProject } from './tenant.ts';
 
 const SECRET = 'STRIPE_SECRET_KEY';
 const ONE = 'canary-one-71c0e5a9';
@@ -39,14 +39,14 @@ let invalidated: CliResult;
 const pin = (project: Project) => ({ instance: 'stories', org: project.org, project: project.project, env: project.env });
 const run = (cwd: string, ...more: string[]) => hikyoIn(home, [...more, 'run', '--', 'env'], { cwd });
 
-test.beforeAll(async ({ browser }) => {
+test.beforeAll(async ({ browser, setupOnce }) => {
   // One account, a device login and four authenticator codes, each of which can wait for the next step.
   test.setTimeout(420_000);
   seed = readStorySeed();
   home = newCliHome();
   // One device login for the story: the browser approves it, so it needs the account's own sign-in first.
-  developer = (await signedInDeveloper(browser, seed, home, 'dev05')).account;
-  const setup = await setupOnce('us-dev-05', z.object({ first: zProject, repoOne: z.string(), repoTwo: z.string(), repoThree: z.string(), bare: z.string(), withoutCredential: zCliResult, delivered: zCliResult, deliveredTwo: zCliResult, personalRefusal: zCliResult, invalidated: zCliResult }), async () => {
+  developer = (await signedInDeveloper(setupOnce, browser, seed, home, 'dev05')).account;
+  const setup = await setupValue(setupOnce, 'us-dev-05', z.object({ first: zProject, repoOne: z.string(), repoTwo: z.string(), repoThree: z.string(), bare: z.string(), withoutCredential: zCliResult, delivered: zCliResult, deliveredTwo: zCliResult, personalRefusal: zCliResult, invalidated: zCliResult }), async () => {
     first = await publishedProject(developer, seed.org);
     await publishSecret(developer, first, SECRET, ONE);
     await publishSecret(developer, first, PERSONAL, 'shared-value');

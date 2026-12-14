@@ -97,9 +97,10 @@ criterion('US-DEV-05/AC1', async ({ page }) => { /* ... */ });
 ```
 
 `criterion` takes the full key, written literally (assero's source scan needs it), and creates one
-test titled with that key, tagged with the story id. `assero check` rejects a key that is unknown,
-duplicated, `manual`, `todo` or in a draft story, and a runnable key no spec mentions. `criterion`,
-`setupOnce` and `ensureRecord` are local helpers until `@assero/playwright` is published on npm.
+test titled with that key. It comes from `@dunky13/assero-playwright` with `test` (import both from there, not from `@playwright/test`; `expect` is the same). `assero check` rejects a key that is unknown,
+duplicated, `manual`, `todo` or in a draft story, and a runnable key no spec mentions. The package is a web
+devDependency pinned to its GitHub release tarball (GitHub Packages needs a token); a criterion body destructures
+only the fixtures it needs, and `browser` is not typed there, so use `browserOf(context)` from `tenant.ts`.
 
 - Do not touch the instance at module scope: specs are loaded without the global setup, so the
   seed does not exist yet. Read it in `beforeAll`.
@@ -156,13 +157,13 @@ pnpm --dir web run stories                        # assero run --config assero.y
 - `spec.ts` file names must match their story file; `pairing.test.ts` checks it because `assero check` pairs keys, not files.
 - A failing test makes Playwright restart its worker, which runs `beforeAll` again, and under assero every
   open known gap fails. Two rules keep that cheap: declare `known-gap` criteria after the `auto` ones in
-  each spec (Playwright runs in declaration order), and make setup run once per run. `tenant.ts` wraps it
-  with `ensureRecord` (`records.ts`; ids only, kept in `$ASSERO_CACHE` or else a file in the run's instance
-  directory): `storyAccount` resumes a persona, `signInOnce` resumes a browser session, and `setupOnce`
-  returns what a spec's setup built (projects, CLI results) instead of building it again, which would
-  repeat its publishes and hit the product's rate limit. Per-worker resources (the CLI home and its device
-  login) stay in `beforeAll`. `@assero/playwright` offers the same once published on npm; the local
-  `criterion`, `setupOnce` and `ensureRecord` are a shortcut until then. Keep a known gap out of a
+  each spec (Playwright runs in declaration order), and make setup run once per run. The package's worker-scoped
+  `setupOnce` fixture (ids only, kept in `$ASSERO_CACHE`, else `.assero/cache/local.json`) does that; use `test` from the
+  package and destructure it in `beforeAll`. `tenant.ts` wraps it: `storyAccount` resumes a persona, `signInOnce` resumes
+  a browser session, and `setupValue` returns what a spec's setup built (projects, CLI results) instead of building it
+  again, which would repeat its publishes and hit the product's rate limit. Each validates the cached id against the
+  API, so a cache left by an earlier run never leaks into a fresh database. Per-worker resources (the CLI home and its
+  device login) stay in `beforeAll`. Keep a known gap out of a
   `serial` group, where its failure would skip the steps after it (US-DEV-03 is therefore not serial).
 - Select with `--story`, `--priority` or `--issue` on `pnpm --dir web run stories`; the suite's `select`
   maps them onto Playwright's `--grep`.

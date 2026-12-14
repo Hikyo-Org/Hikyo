@@ -1,11 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { criterion, test } from '@dunky13/assero-playwright';
 import { z } from 'zod';
 
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
 import { apiAs, declareKey, hikyoOk, said, scopeFor, signedInDeveloper, type Developer } from './helpers-deva.ts';
-import { criterion } from './story.ts';
-import { publishedProject, type Project, setupOnce, zCliResult, zProject } from './tenant.ts';
+import { publishedProject, type Project, setupValue, zCliResult, zProject } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
@@ -22,15 +22,15 @@ let envDeleted: CliResult;
 /** The project and no environment: the scope of key and project verbs. */
 const projectScope = () => ['--instance', 'stories', '--org', target.org, '--project', target.project];
 
-test.beforeAll(async ({ browser }) => {
+test.beforeAll(async ({ browser, setupOnce }) => {
   // Account enrolment and a second sign-in can each wait for the next TOTP step.
   test.setTimeout(150_000);
   seed = readStorySeed();
   home = newCliHome();
-  developer = await signedInDeveloper(browser, seed, home, 'dev11');
+  developer = await signedInDeveloper(setupOnce, browser, seed, home, 'dev11');
   const account = developer.account;
   const api = apiAs(account);
-  const setup = await setupOnce('us-dev-11', z.object({ target: zProject, exported: zCliResult, renamed: zCliResult, envDeleted: zCliResult }), async () => {
+  const setup = await setupValue(setupOnce, 'us-dev-11', z.object({ target: zProject, exported: zCliResult, renamed: zCliResult, envDeleted: zCliResult }), async () => {
     target = await publishedProject(account, seed.org);
 
     // AC1: retire a key, then take the environment's values the way delivery does.

@@ -1,11 +1,11 @@
-import { expect, test, type Browser, type Cookie, type Locator } from '@playwright/test';
+import { expect, type Browser, type Cookie, type Locator } from '@playwright/test';
+import { criterion, test } from '@dunky13/assero-playwright';
 import { z } from 'zod';
 
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
 import { blankProject, declareKey, hikyoOk, said, scopeFor, signedInDeveloper } from './helpers-deva.ts';
-import { criterion } from './story.ts';
-import { removeSecretFiles, secretFile, type Project, setupOnce, zCliResult, zProject } from './tenant.ts';
+import { removeSecretFiles, secretFile, type Project, setupValue, zCliResult, zProject } from './tenant.ts';
 
 
 const PEM = 'JWT_PRIVATE_KEY="-----BEGIN KEY-----\nabc\n-----END KEY-----"\n';
@@ -46,16 +46,16 @@ async function declareFromDotenv(file: string, project: Project): Promise<void> 
   await hikyoOk(home, ['definitions', 'apply', '--plan', planId, '--file', bundle, ...scope(project)]);
 }
 
-test.beforeAll(async ({ browser }) => {
+test.beforeAll(async ({ browser, setupOnce }) => {
   // Account enrolment and a second sign-in can each wait for the next TOTP step.
   test.setTimeout(240_000);
   seed = readStorySeed();
   home = newCliHome();
-  const dev = await signedInDeveloper(browser, seed, home, 'dev01');
+  const dev = await signedInDeveloper(setupOnce, browser, seed, home, 'dev01');
   developer = dev.session;
   const account = dev.account;
 
-  const setup = await setupOnce('us-dev-01', z.object({ pem: zCliResult, pemExported: z.string(), stripeClassification: z.string(), emptyImport: zCliResult, undeclaredImport: zCliResult, changedImport: zCliResult, noteImport: zCliResult, coveredImport: zCliResult, importHelpLine: z.string(), wizardTargets: z.number(), reviewText: z.string(), resultText: z.string(), quoted: zProject, cleanup: zProject, web: zProject }), async () => {
+  const setup = await setupValue(setupOnce, 'us-dev-01', z.object({ pem: zCliResult, pemExported: z.string(), stripeClassification: z.string(), emptyImport: zCliResult, undeclaredImport: zCliResult, changedImport: zCliResult, noteImport: zCliResult, coveredImport: zCliResult, importHelpLine: z.string(), wizardTargets: z.number(), reviewText: z.string(), resultText: z.string(), quoted: zProject, cleanup: zProject, web: zProject }), async () => {
     // AC1: a multi-line double-quoted value, as a Doppler export writes a PEM key.
     const pemFile = secretFile(PEM);
     pem = await hikyo(home, ['definitions', 'scaffold', '--from', pemFile]);

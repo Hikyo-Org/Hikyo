@@ -1,12 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { criterion, test } from '@dunky13/assero-playwright';
 import { z } from 'zod';
 
 import type { EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall } from '../fixtures/api.ts';
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
-import { criterion } from './story.ts';
-import { setupOnce, signInOnce, storyAccount, publishedProject, removeSecretFiles, secretFile, zProject, type Project } from './tenant.ts';
+import { setupValue, signInOnce, storyAccount, publishedProject, removeSecretFiles, secretFile, zProject, type Project } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
 const KEY = 'API_HOST';
@@ -30,14 +30,14 @@ const api = <T>(method: string, path: string, schema: z.ZodType<T>, body?: Recor
 /** Name the target the way a developer's shell would: flags, not a context. */
 const scope = (env: string) => ['--instance', 'stories', '--org', target.org, '--project', target.project, '--env', env];
 
-test.beforeAll(async ({ browser }) => {
+test.beforeAll(async ({ browser, setupOnce }) => {
   // Account enrolment and a second sign-in can each wait for the next TOTP step.
   test.setTimeout(120_000);
   seed = readStorySeed();
   home = newCliHome();
-  developer = await storyAccount(browser, 'dev03', 'org-admin', true);
+  developer = await storyAccount(setupOnce, browser, 'dev03', 'org-admin', true);
   // The project, its keys and the web form's answer are built once per run: a restarted worker reads them back.
-  const setup = await setupOnce('us-dev-03', z.object({
+  const setup = await setupValue(setupOnce, 'us-dev-03', z.object({
     target: zProject, envs: z.object({ staging: z.string(), qa: z.string(), production: z.string() }), referenceSaved: z.string(),
   }), async () => {
     target = await publishedProject(developer, seed.org);

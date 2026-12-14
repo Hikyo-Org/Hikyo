@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { expect, test, type Browser } from '@playwright/test';
+import { expect, type Browser } from '@playwright/test';
+import { criterion, test } from '@dunky13/assero-playwright';
 import { z } from 'zod';
 
 import { signInAs, TotpLedger, type EnrolledAccount } from '../fixtures/accounts.ts';
@@ -12,8 +13,7 @@ import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDevice
 import { followGuide } from './helpers-guide.ts';
 import { plainOperator } from './helpers-org-c.ts';
 import { onTerminal, type Answer } from './helpers-terminal.ts';
-import { criterion } from './story.ts';
-import { setupOnce } from './tenant.ts';
+import { setupValue } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
 const zWhoami = z.object({ principal: z.object({ id: z.string() }) });
@@ -72,13 +72,13 @@ async function matrixText(browser: Browser, org: string, project: string): Promi
   }
 }
 
-test.beforeAll(async ({ browser }) => {
+test.beforeAll(async ({ browser, setupOnce }) => {
   // Three TOTP codes, two sign-ins and a device login: each later code waits for the next 30-second step.
   test.setTimeout(900_000);
   seed = readStorySeed();
   // Everything the criteria read is captured by following the guide once per run: a restarted worker reads it back
   // instead of enrolling another account and waiting for its authenticator steps again.
-  const setup = await setupOnce('us-eval-03', z.object({
+  const setup = await setupValue(setupOnce, 'us-eval-03', z.object({
     seen: z.object({
       afterOrgCreate: z.string(), noFactorOrgCreate: z.object({ code: z.number(), text: z.string() }), goodDeclaration: z.object({ code: z.number(), text: z.string() }), malformedDeclaration: z.object({ code: z.number(), text: z.string() }), set: z.string(),
       getBeforePublish: z.string(), matrixBeforePublish: z.string(), publish: z.object({ code: z.number(), text: z.string() }), get: z.string(), diff: z.string(), matrixAfterPublish: z.string(),

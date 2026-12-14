@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { expect, test, type BrowserContext } from '@playwright/test';
+import { expect, type BrowserContext } from '@playwright/test';
+import { criterion, test } from '@dunky13/assero-playwright';
 import { z } from 'zod';
 
 import { signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
@@ -10,8 +11,7 @@ import { BASE_URL, readStorySeed, type StorySeed } from '../fixtures/instance.ts
 import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, type CliHome } from './cli.ts';
 import { publishSecret } from './helpers-deva.ts';
 import { mintDeveloperSession } from './helpers-terminal.ts';
-import { criterion } from './story.ts';
-import { signInOnce, storyAccount, publishedProject, removeSecretFiles, secretFile, setupOnce, zProject, type Project } from './tenant.ts';
+import { signInOnce, storyAccount, publishedProject, removeSecretFiles, secretFile, setupValue, zProject, type Project, browserOf } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
@@ -55,18 +55,18 @@ const orgApi = <T>(who: EnrolledAccount, method: string, path: string, schema: z
 
 const operation = (type: string) => trail.filter((event) => event.type === type);
 
-test.beforeAll(async ({ browser }) => {
+test.beforeAll(async ({ browser, setupOnce }) => {
   // Four accounts, three of which draw a third authenticator code that waits for the next TOTP step.
   test.setTimeout(420_000);
   seed = readStorySeed();
   home = newCliHome();
-  outsider = await storyAccount(browser, 'auditless', 'org-admin', false);
-  reviewer = await storyAccount(browser, 'reviewer', 'org-admin', true);
-  revealer = await storyAccount(browser, 'revealer', 'org-admin', true);
-  developer = await storyAccount(browser, 'sec01-dev', 'org-admin', false);
+  outsider = await storyAccount(setupOnce, browser, 'auditless', 'org-admin', false);
+  reviewer = await storyAccount(setupOnce, browser, 'reviewer', 'org-admin', true);
+  revealer = await storyAccount(setupOnce, browser, 'revealer', 'org-admin', true);
+  developer = await storyAccount(setupOnce, browser, 'sec01-dev', 'org-admin', false);
 
   // The project, the secret, the machine account and the reveals are built once per run; a restarted worker reads them back.
-  const setup = await setupOnce('us-sec-01', z.object({ project: zProject, secretKeyId: z.string(), minted: z.string() }), async () => {
+  const setup = await setupValue(setupOnce, 'us-sec-01', z.object({ project: zProject, secretKeyId: z.string(), minted: z.string() }), async () => {
     // A project with a published config value and a published secret.
     project = await publishedProject(revealer, seed.org);
     secretKeyId = await publishSecret(revealer, project, SECRET, SECRET_VALUE);
@@ -158,7 +158,8 @@ criterion('US-SEC-01/AC1', async ({ page }) => {
   await expect(refusal).toContainText('second factor in this session');
 });
 
-criterion('US-SEC-01/AC2', async ({ browser }) => {
+criterion('US-SEC-01/AC2', async ({ context: fixtureContext }) => {
+  const browser = browserOf(fixtureContext);
   const context = await browser.newContext({ storageState: reviewerState });
   try {
     const page = await context.newPage();
@@ -171,7 +172,8 @@ criterion('US-SEC-01/AC2', async ({ browser }) => {
   }
 });
 
-criterion('US-SEC-01/AC3', async ({ browser }) => {
+criterion('US-SEC-01/AC3', async ({ context: fixtureContext }) => {
+  const browser = browserOf(fixtureContext);
   const context = await browser.newContext({ storageState: reviewerState });
   try {
     const page = await context.newPage();
@@ -211,7 +213,8 @@ criterion('US-SEC-01/AC7', async () => {
   expect(reads.length).toBeGreaterThan(0);
 });
 
-criterion('US-SEC-01/AC8', async ({ browser }) => {
+criterion('US-SEC-01/AC8', async ({ context: fixtureContext }) => {
+  const browser = browserOf(fixtureContext);
   // The reviewer holds audit-read on the organisation and has signed in again: the instance trail (which holds the
   // instance's own configuration events) is a stricter gate, and the refusal must name it.
   const context = await browser.newContext({ storageState: reviewerState });

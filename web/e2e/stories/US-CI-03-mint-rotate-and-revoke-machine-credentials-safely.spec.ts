@@ -1,12 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { criterion, test } from '@dunky13/assero-playwright';
 import { z } from 'zod';
 
 import { type EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall } from '../fixtures/api.ts';
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, type CliHome } from './cli.ts';
-import { criterion } from './story.ts';
-import { storyAccount, publishedProject, removeSecretFiles, secretFile, type Project, setupOnce, zProject } from './tenant.ts';
+import { storyAccount, publishedProject, removeSecretFiles, secretFile, type Project, setupValue, zProject } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
@@ -43,16 +43,16 @@ function fetchAs(tokenFile: string) {
     '--project', target.project, '--env', target.env, '--token-file', tokenFile]);
 }
 
-test.beforeAll(async ({ browser }) => {
+test.beforeAll(async ({ browser, setupOnce }) => {
   // Account enrolment and a second sign-in can each wait for the next TOTP step.
   test.setTimeout(120_000);
   seed = readStorySeed();
   home = newCliHome();
-  admin = await storyAccount(browser, 'ci-admin', 'org-admin', true);
+  admin = await storyAccount(setupOnce, browser, 'ci-admin', 'org-admin', true);
   const trust = await hikyo(home, ['context', 'create', 'stories', '--instance', 'stories', '--trust-file', home.trustFile]);
   expect(trust.code, trust.stderr).toBe(0);
   // The project, the account and the credentials are built once per run; a restarted worker reads them back.
-  const setup = await setupOnce('us-ci-03', z.object({ target: zProject, account: zAccount, old: zCred, next: zCred, revokedRefusal: z.string() }), async () => {
+  const setup = await setupValue(setupOnce, 'us-ci-03', z.object({ target: zProject, account: zAccount, old: zCred, next: zCred, revokedRefusal: z.string() }), async () => {
     target = await publishedProject(admin, seed.org);
     account = await api('POST', `${target.path}/service-accounts`, zAccount, { name: 'deploy', kind: 'workload' });
     await api('POST', `${target.path}/environments/${target.env}/grants`, zAny,

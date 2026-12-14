@@ -1,10 +1,10 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { criterion, test } from '@dunky13/assero-playwright';
 import { z } from 'zod';
 
 import { signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, storedToken, type CliHome, type DeviceLogin } from './cli.ts';
-import { criterion } from './story.ts';
 import { storyAccount } from './tenant.ts';
 
 const zWhoami = z.object({ principal: z.object({ id: z.string() }) });
@@ -18,12 +18,12 @@ let token = '';
 
 test.describe.configure({ mode: 'serial' });
 
-test.beforeAll(async ({ browser }) => {
+test.beforeAll(async ({ browser, setupOnce }) => {
   // Account enrolment and a second sign-in can each wait for the next TOTP step.
   test.setTimeout(120_000);
   seed = readStorySeed();
   home = newCliHome();
-  developer = await storyAccount(browser, 'cli01-dev', 'org', false);
+  developer = await storyAccount(setupOnce, browser, 'cli01-dev', 'org', false);
 });
 
 test.afterAll(() => {
