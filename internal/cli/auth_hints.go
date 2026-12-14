@@ -20,7 +20,11 @@ import (
 // and unchanged; the server's uniform answers are not touched.
 func (c *Client) withAuthHint(ctx context.Context, path string, status int, err error) error {
 	var ce *Error
-	if c.noHints || (c.noForbiddenHint && status == http.StatusForbidden) || c.Bearer == "" || (status != http.StatusUnauthorized && status != http.StatusForbidden && status != http.StatusNotFound) || !errors.As(err, &ce) {
+	if c.noForbiddenHint && status == http.StatusForbidden {
+		c.skippedForbiddenPath = path
+		return err
+	}
+	if c.noHints || c.Bearer == "" || (status != http.StatusUnauthorized && status != http.StatusForbidden && status != http.StatusNotFound) || !errors.As(err, &ce) {
 		return err
 	}
 	hint := c.authHint(ctx, path, status)

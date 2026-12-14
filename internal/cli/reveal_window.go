@@ -89,13 +89,19 @@ type disclosure struct {
 // config-only copy never prompts.
 func withRevealCeremony(ctx context.Context, client *Client, st *State, ios IO, artifact AuthArtifact,
 	projectBase string, envs []string, d disclosure, attempt func() error) error {
-	// The first attempt's 403 is the ceremony's cue, not the user's error, so
-	// it gets no hint; the retry below keeps them.
-	client.noForbiddenHint = true
+	// The first attempt's 403 is the ceremony's cue, so its hint (and whoami
+	// probe) waits; it is added only if that refusal ends up as the error.
+	client.noForbiddenHint, client.skippedForbiddenPath = true, ""
 	err := attempt()
 	client.noForbiddenHint = false
+	final := func(result error) error {
+		if result != nil && errors.Is(result, err) && client.skippedForbiddenPath != "" {
+			return client.withAuthHint(ctx, client.skippedForbiddenPath, http.StatusForbidden, result)
+		}
+		return result
+	}
 	if err == nil || !forbidden(err) {
-		return err
+		return final(err)
 	}
 	session, sessionErr := requireHumanSession("CLI reauthentication", artifact)
 	if sessionErr != nil {
@@ -103,7 +109,7 @@ func withRevealCeremony(ctx context.Context, client *Client, st *State, ios IO, 
 	}
 	for _, env := range envs {
 		if cerr := ensureRevealWindow(ctx, client, st, ios, &session, projectBase, env, d, err); cerr != nil {
-			return cerr
+			return final(cerr)
 		}
 	}
 	return attempt()

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/cli"
+	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
@@ -191,6 +192,66 @@ func TestRevealCeremonyHandsBackTheRefusalWithoutReveal(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "not permitted") {
 		t.Errorf("the server's own refusal was replaced: %s", stderr.String())
+	}
+}
+
+// The first attempt's 403 is the ceremony's cue, so its hint (a whoami probe)
+// waits: a ceremony that proceeds never probes, and a refusal the ceremony
+// hands back as the final error still carries the step-up hint.
+func TestRevealCeremonyDefersTheRefusalHint(t *testing.T) {
+	withheld := "instance-step-up"
+	for _, tc := range []struct {
+		name       string
+		canReveal  bool
+		wantCode   int
+		wantHint   bool
+		wantProbes int
+	}{
+		{"handed-back refusal keeps the step-up hint", false, cli.ExitRefused, true, 1},
+		{"a ceremony that proceeds never probes", true, cli.ExitOK, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inner, _ := ceremonyServer(t, apigen.RevealWindow{CanReveal: tc.canReveal, EffectiveWindowSeconds: 300, TotpOffered: true})
+			probes := 0
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/auth/whoami") {
+					probes++
+					w.Header().Set("Content-Type", "application/json")
+					_ = jsonwire.Encode(w, apigen.WhoAmI{InstanceAuthorityWithheld: &withheld})
+					return
+				}
+				inner.ServeHTTP(w, r)
+			})
+			ios, _, stderr := definitionsTestIO(t, handler)
+			// Hints make claims only about a recognised CLI-session artifact, so the stored bearer must be one.
+			state, err := cli.NewState(ios.Env)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sessions, err := state.Sessions()
+			if err != nil {
+				t.Fatal(err)
+			}
+			session := sessions["local"]
+			if session.Token, _, err = crypto.NewArtifact(crypto.ArtifactCLISession); err != nil {
+				t.Fatal(err)
+			}
+			if err := state.PutSession(session); err != nil {
+				t.Fatal(err)
+			}
+			ios.ReadPassword = func(string) (string, error) { return "123456", nil }
+			args := []string{"values", "export", "--reveal", "--format", "dotenv", "--dangerously-print",
+				"--instance", "local", "--org", "org_70", "--project", "prj_70", "--env", "env_70"}
+			if code := cli.Run(t.Context(), ios, args); code != tc.wantCode {
+				t.Fatalf("exit %d, want %d; stderr=%s", code, tc.wantCode, stderr.String())
+			}
+			if got := strings.Contains(stderr.String(), "hikyo account factor step-up"); got != tc.wantHint {
+				t.Errorf("step-up hint shown = %t, want %t; stderr=%s", got, tc.wantHint, stderr.String())
+			}
+			if probes != tc.wantProbes {
+				t.Errorf("whoami probes = %d, want %d", probes, tc.wantProbes)
+			}
+		})
 	}
 }
 
