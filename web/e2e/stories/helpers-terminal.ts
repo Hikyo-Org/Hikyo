@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 
 import type { EnrolledAccount } from '../fixtures/accounts.ts';
 import { readStorySeed } from '../fixtures/instance.ts';
@@ -44,15 +44,22 @@ export function onTerminal(home: CliHome, args: readonly string[], answers: read
     stdio: ['pipe', 'pipe', 'pipe'],
     detached: true, // its own process group, so a failure can end the whole `cat | script` pipeline
   });
+  return drive(child, answers, 90_000, `hikyo ${args.join(' ')}`);
+}
+
+/**
+ * Answer `child`'s prompts and settle when it closes. The promise settles only on `close`, so a timeout or a rejected
+ * answer first ends the whole process group (spawn it `detached`) and the caller never races leftover processes.
+ */
+export function drive(child: ChildProcessWithoutNullStreams, answers: readonly Answer[], timeoutMs: number, label: string): Promise<CliResult> {
   return new Promise((resolve, reject) => {
     let stdout = '';
     let consumed = 0;
     const pending = [...answers];
-    let failed = false;
-    // One cleanup path for a timeout and a rejected answer: close stdin, end the process group, and reject once the pipeline has closed.
+    let failure: Error | undefined;
     const fail = (error: Error): void => {
-      if (failed) return;
-      failed = true;
+      if (failure !== undefined) return;
+      failure = error;
       clearTimeout(timer);
       child.stdin.end();
       try {
@@ -60,10 +67,8 @@ export function onTerminal(home: CliHome, args: readonly string[], answers: read
       } catch {
         child.kill();
       }
-      if (child.exitCode !== null || child.signalCode !== null) reject(error);
-      else child.once('close', () => reject(error));
     };
-    const timer = setTimeout(() => { fail(new Error(`hikyo ${args.join(' ')} did not finish in 90s; output so far:\n${stdout}`)); }, 90_000);
+    const timer = setTimeout(() => { fail(new Error(`${label} did not finish in ${String(timeoutMs / 1000)}s; output so far:\n${stdout}`)); }, timeoutMs);
     const type = (answer: Answer): void => {
       void Promise.resolve(typeof answer.send === 'string' ? answer.send : answer.send()).then(
         (text) => { if (child.stdin.writable) child.stdin.write(`${text}\n`); },
@@ -86,7 +91,10 @@ export function onTerminal(home: CliHome, args: readonly string[], answers: read
     child.once('error', (error) => { clearTimeout(timer); reject(error); });
     child.once('close', () => {
       clearTimeout(timer);
-      if (failed) return;
+      if (failure !== undefined) {
+        reject(failure);
+        return;
+      }
       const exit = /__EXIT__(\d+)/.exec(stdout)?.[1];
       resolve({ code: exit === undefined ? -1 : Number(exit), stdout: stdout.replace(/__EXIT__\d+\s*$/, ''), stderr: '' });
     });
