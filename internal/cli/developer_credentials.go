@@ -170,11 +170,11 @@ func runDeveloper(ctx context.Context, ios IO, args []string) error {
 	request := apigen.MintDeveloperCredentialRequest{KeyIds: keys, ConsentCurrentAndFuture: true, LifetimeSeconds: int64(ttl / time.Second), PersonalConsent: &personal}
 	var minted apigen.MintDeveloperCredentialResult
 	mintPath := base + "/environments/" + url.PathEscape(env) + "/developer-credentials"
-	// The wrapper below already names step-up; a second step-up hint would
-	// repeat it, but an ended session still needs the login hint.
-	client.noStepUpHint = true
+	// The wrapper below already names TOTP step-up; a second TOTP hint would
+	// repeat it, but login and passkey hints still apply.
+	client.noTOTPStepUpHint = true
 	err = client.Do(ctx, http.MethodPost, mintPath, request, &minted)
-	client.noStepUpHint = false
+	client.noTOTPStepUpHint = false
 	if err != nil {
 		var failure *Error
 		if errors.As(err, &failure) && (failure.Code == ExitAuth || failure.Code == ExitRefused || failure.Code == ExitNotFound) {

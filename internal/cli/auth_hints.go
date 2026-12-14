@@ -114,7 +114,7 @@ func (c *Client) authHint(ctx context.Context, path string, status int) string {
 		}
 		return ""
 	}
-	if hint := c.stepUpHint(who); hint != "" && !c.noStepUpHint {
+	if hint := c.stepUpHint(who); hint != "" {
 		return hint
 	}
 	if audit {
@@ -142,6 +142,9 @@ func (c *Client) stepUpHint(who apigen.WhoAmI) string {
 	// proves it by signing in again, which the browser login carries.
 	if who.InstanceStepUpPasskey != nil && *who.InstanceStepUpPasskey {
 		return "this session cannot use instance authority until you sign in again with a passkey: `" + c.loginCommand() + "`"
+	}
+	if c.noTOTPStepUpHint {
+		return ""
 	}
 	return "this session cannot use instance authority until you run `hikyo account factor step-up" + c.instanceFlag() + "`"
 }

@@ -53,9 +53,9 @@ type Client struct {
 	machine bool
 	// noHints suppresses auth hints, so the whoami probe cannot recurse.
 	noHints bool
-	// noStepUpHint drops only the step-up hint, for callers whose own error
-	// already names step-up; the ended-session login hint still applies.
-	noStepUpHint bool
+	// noTOTPStepUpHint drops only the TOTP step-up hint, for callers whose own
+	// error already names it; login and passkey hints still apply.
+	noTOTPStepUpHint bool
 	// Capability metadata is scoped to this command's origin-bound client.
 	// It contains no authorization state; grants are still checked server-side.
 	meta       *apigen.Meta

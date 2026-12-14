@@ -132,14 +132,14 @@ func TestAuthHints(t *testing.T) {
 	}
 }
 
-// A caller that names step-up itself drops only that hint: an ended session
-// must still say to log in again.
-func TestNoStepUpHintKeepsEndedSessionHint(t *testing.T) {
+// A caller that names TOTP step-up itself drops only that hint: an ended
+// session or a passkey account must still get its own recovery step.
+func TestNoTOTPStepUpHintKeepsOtherHints(t *testing.T) {
 	human, _, err := crypto.NewArtifact(crypto.ArtifactCLISession)
 	if err != nil {
 		t.Fatal(err)
 	}
-	withheld := "instance-step-up"
+	withheld, passkey := "instance-step-up", true
 	for _, tc := range []struct {
 		name     string
 		status   int
@@ -147,7 +147,8 @@ func TestNoStepUpHintKeepsEndedSessionHint(t *testing.T) {
 		wantHint string         // "" means no hint
 	}{
 		{"ended session keeps the login hint", 401, nil, "hikyo login {origin} --name test`"},
-		{"step-up hint is dropped", 403, &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld}, ""},
+		{"TOTP step-up hint is dropped", 403, &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld}, ""},
+		{"passkey step-up hint is kept", 403, &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld, InstanceStepUpPasskey: &passkey}, "sign in again with a passkey: `hikyo login {origin} --name test`"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newRevisionAwareFixtureServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -164,7 +165,7 @@ func TestNoStepUpHintKeepsEndedSessionHint(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			client.noStepUpHint = true
+			client.noTOTPStepUpHint = true
 			msg := client.Do(t.Context(), http.MethodPost, "/api/v1/orgs", nil, nil).Error()
 			want := strings.ReplaceAll(tc.wantHint, "{origin}", client.Entry.Origin)
 			if want == "" && strings.Contains(msg, "hint:") || want != "" && !strings.Contains(msg, want) {
