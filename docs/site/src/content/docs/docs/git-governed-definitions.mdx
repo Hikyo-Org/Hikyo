@@ -17,14 +17,14 @@ its contents.
 Every project has a definitions source, `db` by default.
 
 - `db`: definitions are edited through the browser, CLI or API. `export`, `check`,
-  `plan` and `apply` still work; Git is optional.
-- `git`: definition writes are accepted only through `definitions apply`. The
-  project's definitions are read-only in the web app, with a notice that names
-  `definitions plan` and `definitions apply` as the way to change them. Value
-  editing is unaffected.
+  `plan` and `apply` also work; Git is optional.
+- `git`: ordinary definition edits are refused with a notice that names
+  `definitions plan` and `definitions apply`; `apply` is the only definition
+  write that is accepted. Value editing is unaffected.
 
 Switch the mode under the project's settings in the browser (Definitions source,
-`db` or `git`). The CLI has no command for it today.
+`db` or `git`). The CLI has no command for it today. Each actual change of mode
+is recorded in the audit trail as `settings.definitions_source_changed`.
 
 ## The loop
 
@@ -35,33 +35,69 @@ hikyo definitions apply --context <ctx> --plan <plan-id> --file definitions-bund
   --commit "$(git rev-parse --short=12 HEAD)" --ref "$GIT_REF"
 ```
 
-Review a proposed bundle change with `plan`. `check` exits `0` when the file
-equals the database, `1` when they differ and `2` on error. An intentional bundle
-edit differs from the database until it is applied, so do not gate a change on
-`check` before `apply`; run it after `apply` and the bundle refresh below, where
-a pipeline can gate on it. `plan` refuses a bundle whose base
-revision is not current: re-export and rebase. `--commit`, `--ref` and `--actor`
-are labels shown in the revision history and audit trail; they never influence a
-decision. Keep each label short: a value containing a run of 32 or more
-token-like characters, such as a full 40-character commit SHA or a long branch
-name, is currently refused as looking like a credential
-([#1778](https://github.com/Hikyo-Org/Hikyo/issues/1778)). Use a short commit SHA
-and a short ref.
-To start from an existing `.env`, scaffold a first bundle as described
-in [value workflows](/docs/values-workflows/#import-an-existing-env).
+`plan` shows what a bundle would change and refuses a based bundle whose
+`base_revision` is not the current definitions revision: re-export and rebase.
+`apply` re-checks the plan against current state when it runs. A bundle without
+a `base_revision`, such as a scaffold of an existing `.env` (see
+[value workflows](/docs/values-workflows/#import-an-existing-env)), is additive:
+it adds entries and never deletes.
 
-An `apply` that changes definitions raises the database revision but does not
-rewrite the file's `base_revision`; an apply of an unchanged bundle changes
-neither. So the first `check` after an `apply` that changed definitions reports the
-database as ahead (`db_ahead`, exit `1`) even though the definitions match.
-That is expected: run `export` to a new path (`--output-file` never overwrites
-an existing file), move it over `definitions-bundle.json` once the export
-succeeds, commit the refreshed bundle, and `check` exits `0`.
+`--commit`, `--ref` and `--actor` are labels shown in the audit trail; they never
+influence a decision. Keep each label short: a value containing a run of 32 or
+more token-like characters, such as a full 40-character commit SHA or a long
+branch name, is currently refused as looking like a credential
+([#1778](https://github.com/Hikyo-Org/Hikyo/issues/1778)).
 
-In a `git` project, `db_ahead` alone does not prove an unauthorized write: two
-applies that take the definitions from state A to B and back to A leave the
-original export reporting `db_ahead`. Check the revision history; a definition
-write that did not come through `apply` is a defect to alert on, not something
-to reconcile.
+## Check states
+
+`check` compares a bundle with the database, writes nothing, and exits `0` only
+for `equal`, `1` for any other state, and `2` on an error.
+
+| State | Meaning |
+| --- | --- |
+| `equal` | Nothing in the bundle differs from the database at the bundle's base revision. |
+| `file_ahead` | The bundle differs from the database, and its base revision is current (or it has none). |
+| `db_ahead` | The database revision is newer than the bundle's base, and the bundle's entries match the database. |
+| `diverged` | The database revision is newer than the bundle's base, and the bundle differs. |
+
+Two consequences:
+
+- An additive bundle is `equal` when its entries are already present, even if the
+  database holds other entries. `equal` is not proof that the file lists everything.
+- A based bundle with a stale `base_revision` is `db_ahead` and exits `1` even
+  when its definitions match.
+
+An intentional edit to the bundle is `file_ahead` until it is applied, so do not
+gate a change on `check` before `apply`.
+
+## Revisions
+
+A non-empty `apply` raises the definitions revision by one. An `apply` that
+changes nothing leaves it as it is. In a `db` project other definition edits
+raise it too. The bundle file's `base_revision` is not rewritten, so after an
+`apply` that changed definitions the committed file is stale.
+
+## Refreshing the bundle after an apply
+
+1. Note the `revision` the `apply` printed.
+2. Run `check` on the bundle you applied. `db_ahead` means its definitions match
+   the database. `diverged` means something else changed the definitions in
+   between: stop and review the audit trail before going on.
+3. `export` to a new path (`--output-file` never overwrites an existing file) and
+   confirm the exported `base_revision` equals the `revision` from step 1. A
+   higher number means another write landed after yours; review it first.
+4. Move the export over `definitions-bundle.json`, commit it, and `check` now
+   exits `0`. A pipeline can gate on `check` from here on.
+
+## Detecting unexpected changes
+
+In a `git` project, `db_ahead` on its own is not proof of an unauthorized write: two applies that take the
+definitions from state A to B and back to A leave the original export reporting
+`db_ahead`. Query the project's audit trail (`hikyo audit query --org ORG
+--project PROJECT --operation '*definitions*'`) for `definitions.applied` events
+(each carries the plan, revision and your labels) and
+`settings.definitions_source_changed` events. Definition edits made while the project
+was in `db` mode are permitted, so they are not defects when the mode-change
+events show the project was in `db` at the time.
 
 For the command surface see the [CLI reference](/docs/cli-reference/#definitions).

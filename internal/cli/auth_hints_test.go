@@ -18,6 +18,37 @@ var (
 	wantExit = map[int]int{401: ExitAuth, 403: ExitRefused, 404: ExitNotFound, 500: ExitInternal}
 )
 
+const (
+	scopeOrg     = "org_11111111-1111-4111-8111-111111111111"
+	scopeProject = "prj_22222222-2222-4222-8222-222222222222"
+	scopeEnv     = "env_33333333-3333-4333-8333-333333333333"
+)
+
+func TestScopeFlags(t *testing.T) {
+	const prefix = "/api/v1"
+	org, prj, env := " --org "+scopeOrg, " --project "+scopeProject, " --env "+scopeEnv
+	for _, tc := range []struct{ name, path, want string }{
+		{"environment value route", prefix + "/orgs/" + scopeOrg + "/projects/" + scopeProject + "/environments/" + scopeEnv + "/values", org + prj + env},
+		{"environment delivery route", prefix + "/orgs/" + scopeOrg + "/projects/" + scopeProject + "/environments/" + scopeEnv + "/delivery", org + prj + env},
+		{"environment clone action", prefix + "/orgs/" + scopeOrg + "/projects/" + scopeProject + "/environments/clone", org + prj},
+		{"project route", prefix + "/orgs/" + scopeOrg + "/projects/" + scopeProject + "/definitions/export?x=1", org + prj},
+		{"org route", prefix + "/orgs/" + scopeOrg + "/projects", org},
+		{"names are not immutable ids", prefix + "/orgs/acme/projects/web/environments/prod", ""},
+		{"project action", prefix + "/orgs/" + scopeOrg + "/projects/reorder", org},
+		{"non-UUID suffix", prefix + "/orgs/org_a", ""},
+		{"wrong prefix for the slot", prefix + "/orgs/" + scopeProject, ""},
+		{"environment without project", prefix + "/orgs/" + scopeOrg + "/environments/" + scopeEnv, org},
+		{"unrelated route", prefix + "/auth/whoami", ""},
+		{"no scope", "/", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := scopeFlags(tc.path); got != tc.want {
+				t.Fatalf("scopeFlags(%q) = %q, want %q", tc.path, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestAuthHints(t *testing.T) {
 	artifact := func(kind crypto.ArtifactType) string {
 		v, _, err := crypto.NewArtifact(kind)
@@ -45,7 +76,7 @@ func TestAuthHints(t *testing.T) {
 		{"failing probe keeps the error bare", human, false, 403, "/api/v1/orgs/o", nil, 500, "", 1},
 		{"audit 404", human, false, 404, "/api/v1/orgs/o/audit", &apigen.WhoAmI{}, 0, "audit-read", 1},
 		{"machine audit 404", "machine", true, 404, "/api/v1/orgs/o/audit", nil, 0, "credential lacks audit read", 0},
-		{"developer 401 carries the request scope", artifact(crypto.ArtifactDeveloperCredential), false, 401, "/api/v1/orgs/org_a/projects/prj_b/environments/env_c/values", nil, 0, "`hikyo dev session --instance test --org org_a --project prj_b --env env_c`", 0},
+		{"developer 401 carries the request scope", artifact(crypto.ArtifactDeveloperCredential), false, 401, "/api/v1/orgs/" + scopeOrg + "/projects/" + scopeProject + "/environments/" + scopeEnv + "/values", nil, 0, "`hikyo dev session --instance test --org " + scopeOrg + " --project " + scopeProject + " --env " + scopeEnv + "`", 0},
 		{"human 401 with ended session", human, false, 401, "/api/v1/orgs", nil, 401, "hikyo login {origin} --name test`", 1},
 		{"uniform 401 on a live session", human, false, 401, "/api/v1/orgs", &apigen.WhoAmI{}, 0, "", 1},
 		{"human 401 with failing probe", human, false, 401, "/api/v1/orgs", nil, 500, "", 1},

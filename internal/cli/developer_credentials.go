@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
@@ -115,10 +113,7 @@ func runDeveloper(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 	for _, target := range []struct{ name, prefix, value string }{{"organisation", "org_", org}, {"project", "prj_", project}, {"environment", "env_", env}} {
-		if !strings.HasPrefix(target.value, target.prefix) {
-			return failf(ExitUsage, "developer credential %s must be an immutable %s ID", target.name, strings.TrimSuffix(target.prefix, "_"))
-		}
-		if _, err := uuid.Parse(strings.TrimPrefix(target.value, target.prefix)); err != nil {
+		if !isImmutableID(target.prefix, target.value) {
 			return failf(ExitUsage, "developer credential %s must be an immutable %s ID", target.name, strings.TrimSuffix(target.prefix, "_"))
 		}
 	}

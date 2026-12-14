@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
+
+	"github.com/google/uuid"
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
@@ -38,19 +41,41 @@ func (c *Client) instanceFlag() string {
 	return " --instance " + shellWord(c.Entry.Name)
 }
 
-// scopeFlags carries the org, project and environment IDs of the refused
-// request path into a recovery command, because `hikyo dev session` needs them
-// even when the original command received them only as flags.
+// scopeFlags carries the immutable org, project and environment IDs of the
+// refused request path into a recovery command, because `hikyo dev session`
+// needs them even when the original command received them only as flags. It
+// reads only the leading /orgs/{org_}/projects/{prj_}/environments/{env_}
+// chain and stops at the first segment that is not an immutable ID of that
+// kind, so a name or an action route such as /environments/clone yields no
+// flag rather than a wrong one.
 func scopeFlags(path string) string {
-	segs := strings.Split(strings.Trim(path, "/"), "/")
+	path, _, _ = strings.Cut(path, "?")
+	segs := strings.Split(strings.Trim(strings.TrimPrefix(path, api.PathPrefix), "/"), "/")
 	var out string
-	for i := 0; i+1 < len(segs); i++ {
-		flag := map[string]string{"orgs": "--org", "projects": "--project", "environments": "--env"}[segs[i]]
-		if flag != "" {
-			out += " " + flag + " " + shellWord(segs[i+1])
+	for i, dim := range []struct{ collection, prefix, flag string }{
+		{"orgs", "org_", "--org"}, {"projects", "prj_", "--project"}, {"environments", "env_", "--env"},
+	} {
+		if len(segs) < 2*i+2 || segs[2*i] != dim.collection {
+			break
 		}
+		id, err := url.PathUnescape(segs[2*i+1])
+		if err != nil || !isImmutableID(dim.prefix, id) {
+			break
+		}
+		out += " " + dim.flag + " " + shellWord(id)
 	}
 	return out
+}
+
+// isImmutableID reports whether value is prefix followed by a UUID, the form
+// `hikyo dev session` requires for every scope dimension.
+func isImmutableID(prefix, value string) bool {
+	rest, ok := strings.CutPrefix(value, prefix)
+	if !ok {
+		return false
+	}
+	_, err := uuid.Parse(rest)
+	return err == nil
 }
 
 // loginCommand re-establishes the session under the refused request's trust
