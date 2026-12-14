@@ -58,7 +58,6 @@ const legacyReviewed = new Map([
   ['routes/CLIReauth.tsx', '044db7bb5378203a59f89584780a04479b786e836eb8c76ffb2b9dea31842d08'],
   ['routes/Ceremony.tsx', 'c3db0048343e72c23907d8db7e1a98e33504fd16e8d7230e02da768882528366'],
   ['routes/CertificatesTab.tsx', 'f9207fe69d45a8449b51cac107158563205fbab12b54a074b58f86f0965f3c11'],
-  ['routes/HistoryDrawer.tsx', '78feade13e0625945852a7448b9857f5c431d88f2e420a5e4fc0ea81a5696565'],
   ['routes/Incidents.tsx', 'c2c20f2593ee803fe44082ecfb566945eb2b56639ee59970ffb1512e9d8e6bb9'],
   ['routes/InstanceAdmin.tsx', '23e2482230fda2217003a825986687b6e628dce6eee3e21707ee6ef7a220ff2f'],
   ['routes/InstanceConfig.tsx', 'da5bb4f46a76132cb377d85c2d498295971b51b971b1fb41aa94e760c92ca0dc'],
