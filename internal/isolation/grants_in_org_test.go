@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
@@ -113,11 +114,18 @@ func TestAuthorizeReadsNarrowedGrants(t *testing.T) {
 			{Capability: domain.CapRead, Scope: domain.Scope{Org: orgB}},
 		})
 		caller := authz.Identity{Principal: principal, Class: domain.ClassHuman}
+		// grantKey is the principal and org the last narrowed grant read bound.
+		var grantKey string
+		observe := func(q string, args []any) {
+			if queryIdentity(q) == "ListGrantsForPrincipalInOrg" {
+				grantKey = fmt.Sprint(args[:2])
+			}
+		}
 		statements := func(op authz.Operation, scope domain.Scope) []string {
 			t.Helper()
 			tok := authz.NewTxToken()
 			defer tok.Invalidate()
-			return countedStatements(t, context.Background(), db, func(r *authn.Resolver) {
+			return observedStatements(t, context.Background(), db, observe, func(r *authn.Resolver) {
 				_, err := authz.NewTxAuthorizer(r, tok).Authorize(t.Context(), caller, op, scope)
 				if !errors.Is(err, domain.ErrNotFound) && !errors.Is(err, domain.ErrUnauthorized) {
 					t.Fatalf("%s %+v: %v, want a refusal", op, scope, err)
@@ -139,7 +147,11 @@ func TestAuthorizeReadsNarrowedGrants(t *testing.T) {
 		// The caller holds grants in the asserted org and only the project is
 		// missing: the decoy reads those same grants.
 		refused = statements(authz.OpProjectRename, domain.Scope{Org: orgB, Project: prjB1})
+		refusedKey := grantKey
 		missing = statements(authz.OpProjectRename, domain.Scope{Org: orgB, Project: "prj_missing"})
+		if grantKey != refusedKey || !strings.Contains(grantKey, string(orgB)) {
+			t.Errorf("missing project read grants keyed %s, refused %s; want both keyed by %s", grantKey, refusedKey, orgB)
+		}
 		if !slices.Equal(refused, missing) {
 			t.Errorf("missing project statements %v, refused %v", missing, refused)
 		}

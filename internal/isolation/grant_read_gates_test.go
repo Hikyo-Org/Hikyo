@@ -17,12 +17,16 @@ func TestNarrowedGrantReadKeepsEveryGate(t *testing.T) {
 	parameter := regexp.MustCompile(`[?$]\d*`)
 	// predicates is each arm's WHERE conjuncts, one per generated line, with
 	// table aliases and parameter numbers normalised, keyed by its FROM table.
+	normalise := func(line string) string {
+		return parameter.ReplaceAllString(principalAlias.ReplaceAllString(alias.ReplaceAllString(line, "t."), "p."), "?")
+	}
+	// exists is each of the marker arm's EXISTS probes, keyed by its table.
+	exists := regexp.MustCompile(`EXISTS \(SELECT 1 FROM (\w+) AS \w+ WHERE ([^)]*)\)`)
 	predicates := func(sql string) (tables []string, arms [][]string) {
 		for _, arm := range strings.Split(sql, "UNION ALL") {
 			table, conjuncts := "", []string(nil)
 			for _, line := range strings.Split(arm, "\n") {
-				line = parameter.ReplaceAllString(principalAlias.ReplaceAllString(alias.ReplaceAllString(line, "t."), "p."), "?")
-				line = strings.TrimSuffix(strings.TrimSpace(line), ";")
+				line = strings.TrimSuffix(strings.TrimSpace(normalise(line)), ";")
 				if rest, ok := strings.CutPrefix(line, "FROM "); ok && table == "" {
 					table, _, _ = strings.Cut(rest, " ")
 				}
@@ -53,8 +57,7 @@ func TestNarrowedGrantReadKeepsEveryGate(t *testing.T) {
 					t.Fatalf("%s: parsed only %v from the full %s arm", dialect, full[j], fullTable)
 				}
 				for _, gate := range full[j] {
-					// The marker arm reads no grant row of its own: it keeps
-					// the principal's gates and asks the grant tables by EXISTS.
+					// Grant-row gates of the marker arm are checked below.
 					if table == "principals" && !strings.HasPrefix(gate, "p.") {
 						continue
 					}
@@ -64,8 +67,18 @@ func TestNarrowedGrantReadKeepsEveryGate(t *testing.T) {
 				}
 			}
 		}
-		if marker := sql[strings.LastIndex(sql, "UNION ALL"):]; !strings.Contains(marker, "mj.expires_at > ") {
-			t.Errorf("%s: the marker arm counts expired temporary grants", dialect)
+		// The marker reads no grant row of its own, so the full read's
+		// grant-row gates must sit inside its EXISTS probes.
+		probes := map[string][]string{}
+		for _, m := range exists.FindAllStringSubmatch(sql[strings.LastIndex(sql, "UNION ALL"):], -1) {
+			probes[m[1]] = strings.Split(normalise(m[2]), " AND ")
+		}
+		for j, fullTable := range fullTables {
+			for _, gate := range full[j] {
+				if strings.HasPrefix(gate, "t.") && !slices.Contains(probes[fullTable], gate) {
+					t.Errorf("%s: the marker's EXISTS over %s lost the gate %q", dialect, fullTable, gate)
+				}
+			}
 		}
 	}
 }
