@@ -36,7 +36,7 @@ As an org admin, I want production publishes to need another person's approval, 
 
 ## Journey
 
-1. `hikyo approval policy create --min-approvals 1 --covers production --approver principal:<id>`.
+1. `hikyo approval policy create --min-approvals 1 --covers <production-environment-id> --approver principal:<id>`.
 2. A developer publishes a production change; a request is created.
 3. The approver opens `/change-approvals`, reviews and approves; the requester merges.
 4. An urgent fix uses `approval request bypass <id> --reason R`.

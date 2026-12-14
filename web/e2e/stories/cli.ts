@@ -75,11 +75,13 @@ export function stopDeviceLogins(): void {
  * Start `hikyo login <origin> --device --trust-file F` and return the code it
  * prints. `finished` settles when the CLI exits, which it does once the code is approved.
  */
-export function startDeviceLogin(home: CliHome, origin: string): Promise<DeviceLogin> {
-  const [command, argv] = onPty(readStorySeed().binary, ['login', origin, '--device', '--trust-file', home.trustFile]);
+export function startDeviceLogin(home: CliHome, origin: string, loginArgs: readonly string[] = ['login', origin, '--device']): Promise<DeviceLogin> {
+  const [command, argv] = onPty(readStorySeed().binary, [...loginArgs, '--trust-file', home.trustFile]);
   const child = spawn(command, argv, { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] });
   pendingLogins.add(child);
   const finished = collect(child).finally(() => pendingLogins.delete(child));
+  // A startup failure (ENOENT) rejects the start promise below; `finished` would otherwise reject unhandled.
+  finished.catch(() => undefined);
   return new Promise((resolve, reject) => {
     let seen = '';
     const timer = setTimeout(() => {
@@ -94,6 +96,7 @@ export function startDeviceLogin(home: CliHome, origin: string): Promise<DeviceL
         resolve({ userCode: match[1], finished });
       }
     });
+    child.once('error', (error) => { clearTimeout(timer); reject(error); });
     child.once('close', (code) => { clearTimeout(timer); reject(new Error(`the CLI exited (${String(code)}) before printing a device code:\n${seen}`)); });
   });
 }

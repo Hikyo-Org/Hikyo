@@ -63,13 +63,9 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     if (pem.code === 0) {
       // Fixed: carry the key through declare, import and export, so the newlines are checked where they matter.
       const pemProject = await blankProject(account, seed.org);
-      try {
-        await declareFromDotenv(pemFile, pemProject);
-        await hikyoOk(home, ['values', 'import', '--from-dotenv', pemFile, ...scope(pemProject)]);
-        pemExported = (await hikyoOk(home, ['values', 'export', '--format', 'json', ...scope(pemProject)])).stdout;
-      } catch (error) {
-        pemExported = error instanceof Error ? error.message : String(error);
-      }
+      await declareFromDotenv(pemFile, pemProject);
+      await hikyoOk(home, ['values', 'import', '--from-dotenv', pemFile, ...scope(pemProject)]);
+      pemExported = (await hikyoOk(home, ['values', 'export', '--format', 'json', ...scope(pemProject)])).stdout;
     }
 
     // AC6: the CLI's default classification for a credential-shaped key.

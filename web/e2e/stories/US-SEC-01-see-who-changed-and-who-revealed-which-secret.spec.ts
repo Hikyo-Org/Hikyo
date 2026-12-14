@@ -41,6 +41,8 @@ let home: CliHome;
 let outsider: EnrolledAccount;
 let reviewer: EnrolledAccount;
 let revealer: EnrolledAccount;
+/** The user who revealed, as cached by the run's setup: a restarted worker may resume under another persona, the events stay with this name. */
+let revealerName = '';
 let developer: EnrolledAccount;
 let project: Project;
 let secretKeyId = '';
@@ -66,7 +68,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
   developer = await storyAccount(setupOnce, browser, 'sec01-dev', 'org-admin', false);
 
   // The project, the secret, the machine account and the reveals are built once per run; a restarted worker reads them back.
-  const setup = await setupValue(setupOnce, 'us-sec-01', z.object({ project: zProject, secretKeyId: z.string(), minted: z.string() }), async () => {
+  const setup = await setupValue(setupOnce, 'us-sec-01', z.object({ project: zProject, secretKeyId: z.string(), minted: z.string(), revealerName: z.string() }), async () => {
     // A project with a published config value and a published secret.
     project = await publishedProject(revealer, seed.org);
     secretKeyId = await publishSecret(revealer, project, SECRET, SECRET_VALUE);
@@ -88,9 +90,9 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     const exported = await underWindow('POST', `${project.path}/environments/${project.env}/values/export`, zAny, { reveal: true });
     expect(JSON.stringify(exported)).toContain(SECRET_VALUE);
     await underWindow('POST', `${project.path}/environments/${project.env}/grants`, zAny, { principal: account.principal_id, capability: 'reveal' });
-    return { project, secretKeyId, minted: minted.value };
+    return { project, secretKeyId, minted: minted.value, revealerName: revealer.username };
   });
-  ({ project, secretKeyId } = setup);
+  ({ project, secretKeyId, revealerName } = setup);
 
   // The machine fetches the environment with its secrets, written to a file as a CI job does.
   const trust = await hikyo(home, ['context', 'create', 'stories', '--instance', 'stories', '--trust-file', home.trustFile]);
@@ -199,8 +201,8 @@ criterion('US-SEC-01/AC6', async () => {
   // A retried worker re-runs beforeAll with fresh accounts, so look for this run's own events.
   const reveals = operation('disclosure.value_revealed').filter((event) => event.payload['name'] === SECRET && event.object_id === secretKeyId);
   const bySurface = (surface: string) => reveals.find((event) => event.payload['surface'] === surface)?.actor_name;
-  expect(bySurface('cell'), 'a person\'s reveal').toBe(revealer.username);
-  expect(bySurface('export'), 'a person\'s export with reveal').toBe(revealer.username);
+  expect(bySurface('cell'), 'a person\'s reveal').toBe(revealerName);
+  expect(bySurface('export'), 'a person\'s export with reveal').toBe(revealerName);
   // The machine fetched the secret itself, so its delivery is the full projection and names the credential's account.
   const machine = operation('identity.delivery_fetched').filter((event) =>
     event.payload['credential_kind'] === 'hikyo-token' && event.actor_name === MACHINE && event.object_id === project.env && event.payload['projection'] === 'full');

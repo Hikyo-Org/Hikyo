@@ -6,6 +6,7 @@ import { criterion, test } from '@dunky13/assero-playwright';
 import { z } from 'zod';
 
 import { type EnrolledAccount } from '../fixtures/accounts.ts';
+import { fixtureApiCall } from '../fixtures/api.ts';
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { newCliHome, removeCliHome, type CliHome, type CliResult } from './cli.ts';
 import { apiAs, publishSecret } from './helpers-deva.ts';
@@ -18,6 +19,7 @@ const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
 const zAccount = z.object({ id: z.string(), principal_id: z.string() });
 const zMinted = z.object({ value: z.string(), credential: zId });
+const zReauth = z.object({ session_token: z.string() });
 const zExport = z.object({ count: z.number(), items: z.array(z.object({ name: z.string() }).passthrough()) });
 
 let seed: StorySeed;
@@ -29,6 +31,10 @@ let token = { id: '', value: '', file: '' };
 let revokedRefusal: CliResult;
 let silentExport: CliResult;
 let bundleExport: CliResult;
+// AC5's control: a project whose machine credential may reveal, so the stdout refusal is the stdout protection alone.
+let revealToFile: CliResult;
+let revealedFile = '';
+let revealToStdout: CliResult;
 
 /** The job's target by flags, without `--instance`: a fresh runner names the instance in its environment. */
 const scope = () => ['--org', target.org, '--project', target.project, '--env', target.env];
@@ -43,6 +49,8 @@ test.beforeAll(async ({ browser, setupOnce }) => {
   seed = readStorySeed();
   home = newCliHome();
   admin = await storyAccount(setupOnce, browser, 'ci01-admin', 'org-admin', true);
+  // Its own persona: opening a reveal window replaces the session it signs in with.
+  const revealAdmin = await storyAccount(setupOnce, browser, 'ci01-reveal', 'org-admin', true);
   // The CI job's one-time trust provisioning, without a terminal: the story harness's own bundle.
   const trust = await hikyoIn(home, ['context', 'create', 'stories', '--instance', 'stories', '--trust-file', home.trustFile]);
   expect(trust.code, trust.stderr).toBe(0);
@@ -50,6 +58,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
   // The project, the credential and what the job saw are built once per run; a restarted worker reads them back.
   const setup = await setupValue(setupOnce, 'us-ci-01', z.object({
     target: zProject, tokenId: z.string(), tokenValue: z.string(), revokedRefusal: zCliResult, silentExport: zCliResult, bundleExport: zCliResult,
+    revealToFile: zCliResult, revealedFile: z.string(), revealToStdout: zCliResult,
   }), async () => {
     target = await publishedProject(admin, seed.org);
     await publishSecret(admin, target, SECRET_NAME, CANARY);
@@ -83,9 +92,26 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     } finally {
       removeCliHome(runner);
     }
-    return { target, tokenId: token.id, tokenValue: token.value, revokedRefusal, silentExport, bundleExport };
+
+    // AC5: a project whose machine credential may reveal (opt-in on, reveal grant), exported with --reveal to a file and then to stdout.
+    const open = await publishedProject(revealAdmin, seed.org);
+    await publishSecret(revealAdmin, open, SECRET_NAME, CANARY);
+    const revealApi = apiAs(revealAdmin);
+    const openAccount = await revealApi('POST', `${open.path}/service-accounts`, zAccount, { name: 'deploy', kind: 'workload' });
+    await revealApi('POST', `${open.path}/environments/${open.env}/grants`, zAny, { principal: openAccount.principal_id, capability: 'read' });
+    const openMinted = await revealApi('POST', `${open.path}/service-accounts/${openAccount.id}/credentials`, zMinted, {});
+    await revealApi('PUT', `${open.path}/machine-reveal`, zAny, { enabled: true });
+    const window = await revealApi('POST', '/api/v1/auth/reauth/totp', zReauth, { environment_id: open.env, code: await revealAdmin.ledger.next() });
+    await fixtureApiCall(window.session_token, 'POST', `${open.path}/environments/${open.env}/grants`, zAny, { principal: openAccount.principal_id, capability: 'reveal' });
+    const openToken = secretFile(openMinted.value);
+    const revealedPath = join(dirname(openToken), 'revealed.json');
+    const revealArgs = ['values', 'export', '--format', 'json', '--instance', 'stories', '--org', open.org, '--project', open.project, '--env', open.env, '--token-file', openToken, '--reveal'];
+    revealToFile = await hikyoIn(home, [...revealArgs, '--output-file', revealedPath]);
+    revealedFile = existsSync(revealedPath) ? readFileSync(revealedPath, 'utf8') : '';
+    revealToStdout = await hikyoIn(home, revealArgs);
+    return { target, tokenId: token.id, tokenValue: token.value, revokedRefusal, silentExport, bundleExport, revealToFile, revealedFile, revealToStdout };
   });
-  ({ target, revokedRefusal, silentExport, bundleExport } = setup);
+  ({ target, revokedRefusal, silentExport, bundleExport, revealToFile, revealedFile, revealToStdout } = setup);
   token = { id: setup.tokenId, value: setup.tokenValue, file: secretFile(setup.tokenValue) };
 });
 
@@ -115,9 +141,12 @@ criterion('US-CI-01/AC4', async () => {
 
 criterion('US-CI-01/AC5', async () => {
   // Secrets reach a log only through stdout, so stdout must refuse them: --reveal needs a file or an explicit opt-in.
-  const toStdout = await exportWith(token.file, '--reveal');
-  expect(toStdout.code).not.toBe(0);
-  expect(toStdout.stdout).not.toContain(CANARY);
+  // The control is a credential that may reveal: it writes the secret to a file, so the stdout refusal is the stdout protection alone.
+  expect(revealToFile.code, revealToFile.stderr).toBe(0);
+  expect(revealedFile).toContain(CANARY);
+  expect(revealToStdout.code).not.toBe(0);
+  expect(revealToStdout.stderr).toMatch(/no permitted destination/);
+  expect(revealToStdout.stdout).not.toContain(CANARY);
   // Maximum verbosity prints neither the credential nor any value.
   const loud = await hikyoIn(home, ['-vvv', 'values', 'export', '--format', 'json', '--instance', 'stories', ...scope(), '--token-file', token.file]);
   expect(loud.code, loud.stderr).toBe(0);

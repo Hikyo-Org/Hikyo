@@ -18,7 +18,7 @@ criteria:
     text: "Switching from `1.1.0-nightly` to stable `1.1.0` either works or is refused with a clear explanation."
     mode: todo
   - id: AC4
-    text: "The web UI either offers the upgrade to instance admins only, or says upgrades are CLI-only and shows the exact command."
+    text: "The web UI either offers the upgrade to instance admins only, or says upgrades are CLI-only and shows the command for this installation: `sudo hikyo upgrade` for a supported native systemd install, the documented manual upgrade procedure for a Compose install."
     mode: known-gap
     issue: 1814
   - id: AC5
@@ -36,7 +36,7 @@ As an operator running a nightly in a production-like homelab, I want to switch 
 1. `hikyo update channel nightly`.
 2. Web UI shows an update notice to instance operators; after dismissal an indicator stays on the profile icon.
 3. `hikyo update check`.
-4. `sudo hikyo upgrade` (phases as in US-OPS-02).
+4. Upgrade by the procedure for this installation: `sudo hikyo upgrade` on a supported native systemd nightly (phases as in US-OPS-02); on a Compose nightly, the documented manual upgrade procedure.
 5. Open the UI during the upgrade lock and see a maintenance notice.
 6. `hikyo update channel stable` when the nightly matches a stable release.
 
@@ -49,5 +49,5 @@ As an operator running a nightly in a production-like homelab, I want to switch 
 - AC1: BROKEN: Last nightly `v1.1.0-nightly.20261208.144`; main merged 7 PRs on 2026-12-09/10. `nightly-release` runs 12-09..12-12 all `failure`: `promotion-health: Require a recent successful promotion run` fails every run, and on 12-12 `publish` was skipped after `apple-acceptance (arm64)` was cancelled (run 49000884920). 12-07/12-08 also show `failure` but published. No page or channel tells users why nothing new appears. (gap: #1813)
 - AC2: NOT-TESTED: Source build has update checks off (`update-status` returns `available:false`, `current_version:"dev"`). Code: toast `FleetUpdateNotice` and `ProfileUpdateBadge` (`web/src/routes/Shell.tsx:1091-1135`); `update-status` requires `instance-config` + second factor (api comment, apigen.gen.go:10347).
 - AC3: NOT-TESTED: Not runnable; docs explain the rule (upgrades.mdx:140-141).
-- AC4: MISSING: Toast text is `Hikyo X is available on the <channel> channel.` with a `View release` link (`Shell.tsx:1104-1113`). `update-status.apply_error`: `Remote apply is disabled ... Use the manual signed-bundle upgrade procedure at https://hikyo.app/docs/upgrades/.` Neither shows `sudo hikyo upgrade`. (gap: #1814)
+- AC4: MISSING: Toast text is `Hikyo X is available on the <channel> channel.` with a `View release` link (`Shell.tsx:1104-1113`). `update-status.apply_error`: `Remote apply is disabled ... Use the manual signed-bundle upgrade procedure at https://hikyo.app/docs/upgrades/.` Neither shows the installation-specific upgrade command (`sudo hikyo upgrade` for native systemd, the manual procedure for Compose). (gap: #1814)
 - AC5: NOT-TESTED: Needs a running upgrade. Code exists: `web/src/app/RuntimeMaintenanceBoundary.tsx` ("Hikyo is upgrading", per-phase text).

@@ -45,7 +45,7 @@ As an operator, I want scheduled encrypted backups and a restore that works on a
 
 1. `hikyo backup keygen`, store the age identity offline.
 2. `hikyo backup export --out DIR --recipient R` on a schedule.
-3. `hikyo restore drill --from ARCHIVE` against the latest backup.
+3. `hikyo restore drill --from ARCHIVE --identity-file PATH --root-key-file FILE --principal ID --project ORG/PROJECT --target-sqlite SCRATCH.db` (or `--target-postgres-dsn-file`) against the latest backup, into an empty scratch target.
 4. `hikyo escrow verify --root-key-file FILE --assert-separate-custody`.
 5. On a new host: install, `hikyo restore run --from ARCHIVE --identity-file PATH` into an empty target.
 6. `hikyo restore reconcile --principal ID` for identities; `hikyo restore status`.

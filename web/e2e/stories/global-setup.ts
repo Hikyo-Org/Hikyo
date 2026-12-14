@@ -8,7 +8,7 @@ const LOCAL_DSN = 'postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test?sslmode=disa
 function reachable(dsn: string): Promise<boolean> {
   const url = new URL(dsn);
   return new Promise((resolve) => {
-    const socket = connect({ host: url.hostname, port: Number(url.port || 5432) });
+    const socket = connect({ host: url.hostname.replace(/^\[(.*)\]$/, '$1'), port: Number(url.port || 5432) });
     socket.setTimeout(2000);
     socket.once('connect', () => { socket.destroy(); resolve(true); });
     socket.once('timeout', () => { socket.destroy(); resolve(false); });

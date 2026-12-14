@@ -50,13 +50,13 @@ export async function followGuide(
     return path;
   };
   /** The CLI's own recovery after the session ended: a device code, approved by the account in a browser. */
-  const approveDeviceLogin = async (): Promise<string | undefined> => {
+  const approveDeviceLogin = async (loginArgs: readonly string[]): Promise<string | undefined> => {
     if (ledger === undefined) throw new Error('the guide signs in by device before it enrols a factor to answer the browser sign-in');
     const context = await browser.newContext();
     try {
       const page = await context.newPage();
       await signInAs(page, { ...account, principal: '', bearer: '', ledger });
-      await approve(page, await startDeviceLogin(home, seed.origin));
+      await approve(page, await startDeviceLogin(home, seed.origin, loginArgs));
       return undefined;
     } catch (error) {
       return error instanceof Error ? error.message : String(error);
@@ -80,7 +80,7 @@ export async function followGuide(
 
     const args = shellWords(filled).slice(1).map((word, at, all) => (all[at - 1] === '--as' && word === 'admin' ? account.username : word));
     if (args[0] === 'login' && args.includes('--device')) {
-      const failed = await approveDeviceLogin();
+      const failed = await approveDeviceLogin(args);
       if (failed !== undefined) return `${command} failed: ${failed}`;
       continue;
     }

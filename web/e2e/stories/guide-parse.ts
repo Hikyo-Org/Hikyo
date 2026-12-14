@@ -42,8 +42,8 @@ export function localizeLine(line: string, origin: string, socket: string): stri
 /** Split a command line into words, honouring single and double quotes (no expansion, no redirection). */
 export function shellWords(line: string): string[] {
   const words: string[] = [];
-  for (const match of line.matchAll(/(?:'([^']*)'|"([^"]*)"|(\S+))+/g)) {
-    words.push([...match[0].matchAll(/'([^']*)'|"([^"]*)"|(\S+)/g)].map((part) => part[1] ?? part[2] ?? part[3] ?? '').join(''));
+  for (const match of line.matchAll(/(?:'([^']*)'|"([^"]*)"|[^\s'"]+)+/g)) {
+    words.push([...match[0].matchAll(/'([^']*)'|"([^"]*)"|([^\s'"]+)/g)].map((part) => part[1] ?? part[2] ?? part[3] ?? '').join(''));
   }
   return words;
 }

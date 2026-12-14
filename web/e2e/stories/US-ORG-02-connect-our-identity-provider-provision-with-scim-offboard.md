@@ -45,4 +45,4 @@ As an org admin, I want to connect Okta/Keycloak/Clerk/Entra for sign-in and SCI
 - AC2: BROKEN vs story / DECISION in code. (gap: #1831)
 - AC3: NOT-TESTED conclusively.
 - AC4: WORKS.
-- AC5: MISSING (lists only what was received)
+- AC5: WORKS (the report lists the shared keys the person is recorded as receiving, with the last receipt and whether the value changed since, plus the service accounts they created; its evidence window and limits print to stderr)

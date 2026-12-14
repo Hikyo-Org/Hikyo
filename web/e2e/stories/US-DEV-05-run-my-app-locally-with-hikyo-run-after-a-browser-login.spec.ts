@@ -28,6 +28,7 @@ let repoOne = '';
 let repoTwo = '';
 let repoThree = '';
 let bare = '';
+let plaintextOnDisk = false;
 // Each criterion's setup runs in beforeAll, in an order that matters: refusal, mint, run, personal value, then the grant
 // change that ends the credentials, so a known gap reaches its assertion alone.
 let withoutCredential: CliResult;
@@ -46,7 +47,9 @@ test.beforeAll(async ({ browser, setupOnce }) => {
   home = newCliHome();
   // One device login for the story: the browser approves it, so it needs the account's own sign-in first.
   developer = (await signedInDeveloper(setupOnce, browser, seed, home, 'dev05')).account;
-  const setup = await setupValue(setupOnce, 'us-dev-05', z.object({ first: zProject, repoOne: z.string(), repoTwo: z.string(), repoThree: z.string(), bare: z.string(), withoutCredential: zCliResult, delivered: zCliResult, deliveredTwo: zCliResult, personalRefusal: zCliResult, invalidated: zCliResult }), async () => {
+  // AC3's directory is live per worker: a restarted worker must not inherit a path an earlier worker's afterAll removed.
+  bare = mkdtempSync(join(tmpdir(), 'hikyo-story-bare-'));
+  const setup = await setupValue(setupOnce, 'us-dev-05', z.object({ first: zProject, repoOne: z.string(), repoTwo: z.string(), repoThree: z.string(), plaintextOnDisk: z.boolean(), withoutCredential: zCliResult, delivered: zCliResult, deliveredTwo: zCliResult, personalRefusal: zCliResult, invalidated: zCliResult }), async () => {
     first = await publishedProject(developer, seed.org);
     await publishSecret(developer, first, SECRET, ONE);
     await publishSecret(developer, first, PERSONAL, 'shared-value');
@@ -56,7 +59,6 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     repoOne = pinnedDirectory(pin(first));
     repoTwo = pinnedDirectory(pin(second));
     repoThree = pinnedDirectory(pin(third));
-    bare = mkdtempSync(join(tmpdir(), 'hikyo-story-bare-'));
 
     // AC2: the first thing a developer tries, with a binding and a login but no developer credential.
     withoutCredential = await run(repoOne);
@@ -87,9 +89,12 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     invalidated = await run(repoThree);
     expect(invalidated.code, 'the server ended the credential').not.toBe(0);
 
-    return { first, repoOne, repoTwo, repoThree, bare, withoutCredential, delivered, deliveredTwo, personalRefusal, invalidated };
+    // AC1's disk check reads the directories and CLI home that did the cached run, so it is made here, once.
+    plaintextOnDisk = treeContains(repoOne, ONE) || treeContains(home.root, ONE);
+
+    return { first, repoOne, repoTwo, repoThree, plaintextOnDisk, withoutCredential, delivered, deliveredTwo, personalRefusal, invalidated };
   });
-  ({ first, repoOne, repoTwo, repoThree, bare, withoutCredential, delivered, deliveredTwo, personalRefusal, invalidated } = setup);});
+  ({ first, repoOne, repoTwo, repoThree, plaintextOnDisk, withoutCredential, delivered, deliveredTwo, personalRefusal, invalidated } = setup);});
 
 test.afterAll(() => {
   stopDeviceLogins();
@@ -104,8 +109,7 @@ criterion('US-DEV-05/AC1', async () => {
   expect(injected.get('LOG_LEVEL')).toBe('info');
   expect(injected.get(SECRET), 'the secret arrived, not only config').toBe(ONE);
   // No plaintext was written beside the app or into the CLI's own state.
-  expect(treeContains(repoOne, ONE)).toBe(false);
-  expect(treeContains(home.root, ONE)).toBe(false);
+  expect(plaintextOnDisk).toBe(false);
 });
 
 criterion('US-DEV-05/AC3', async () => {

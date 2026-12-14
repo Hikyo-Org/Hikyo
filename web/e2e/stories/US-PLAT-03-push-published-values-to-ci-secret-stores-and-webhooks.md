@@ -37,9 +37,9 @@ As a platform engineer, I want Hikyo to push published values into GitHub Action
 ## Journey
 
 1. `/adapters` → new GitHub Actions or Forgejo adapter with a scoped token.
-2. `hikyo adapter test`.
+2. `hikyo adapter test --target <target-id>`.
 3. Adopt existing destination names.
-4. `hikyo adapter plan`, then sync.
+4. `hikyo adapter plan --target <target-id>`, then sync.
 5. Publish a change; see it pushed.
 6. Pause, resume, delete and recreate at the same origin.
 7. Encrypted webhook: activate origin as instance admin; write your own receiver.

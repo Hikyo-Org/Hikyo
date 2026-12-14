@@ -62,6 +62,8 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       await dialog.getByLabel('staging').check();
       await dialog.getByRole('button', { name: 'Declare', exact: true }).click();
       await expect(page.getByText(REF_KEY, { exact: true }).first(), 'setup: the key was declared').toBeVisible();
+      // The dialog closes before the opening value is staged: wait for the notice, which counts only server-accepted drafts.
+      await expect(page.getByRole('status').filter({ hasText: `Declared ${REF_KEY} with a draft value in` }), 'setup: the opening value was saved').toBeVisible();
       return { target, envs: made, referenceSaved: await page.locator('body').innerText() };
     } finally {
       await context.close();

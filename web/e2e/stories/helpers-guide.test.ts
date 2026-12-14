@@ -66,6 +66,7 @@ describe('the first-project guide as the story walker reads it', () => {
   it('points any local origin and the socket at the harness instance', () => {
     expect(localizeLine('hikyo login http://localhost:8080 --device', 'http://127.0.0.1:28789', '/s')).toBe('hikyo login http://127.0.0.1:28789 --device');
     expect(localizeLine('--instance http://127.0.0.1:9000 --socket "$PWD/.hikyo-runtime/hikyo.sock"', 'http://127.0.0.1:28789', '/run/s.sock')).toBe('--instance http://127.0.0.1:28789 --socket "/run/s.sock"');
+    expect(shellWords(`--declaration='{"rule":{"type":"string"}}' --name "a b"c`)).toEqual(['--declaration={"rule":{"type":"string"}}', '--name', 'a bc']);
     expect(shellWords(`--declaration '{"rule":{"type":"string"}}'`)).toEqual(['--declaration', '{"rule":{"type":"string"}}']);
   });
 });

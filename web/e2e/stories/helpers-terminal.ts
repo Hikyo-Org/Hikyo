@@ -42,16 +42,32 @@ export function onTerminal(home: CliHome, args: readonly string[], answers: read
     cwd,
     env: cliEnvironment(home, { ...extraEnv, ...pty.env }),
     stdio: ['pipe', 'pipe', 'pipe'],
+    detached: true, // its own process group, so a failure can end the whole `cat | script` pipeline
   });
   return new Promise((resolve, reject) => {
     let stdout = '';
     let consumed = 0;
     const pending = [...answers];
-    const timer = setTimeout(() => { child.kill(); reject(new Error(`hikyo ${args.join(' ')} did not finish in 90s; output so far:\n${stdout}`)); }, 90_000);
+    let failed = false;
+    // One cleanup path for a timeout and a rejected answer: close stdin, end the process group, and reject once the pipeline has closed.
+    const fail = (error: Error): void => {
+      if (failed) return;
+      failed = true;
+      clearTimeout(timer);
+      child.stdin.end();
+      try {
+        if (child.pid !== undefined) process.kill(-child.pid, 'SIGTERM');
+      } catch {
+        child.kill();
+      }
+      if (child.exitCode !== null || child.signalCode !== null) reject(error);
+      else child.once('close', () => reject(error));
+    };
+    const timer = setTimeout(() => { fail(new Error(`hikyo ${args.join(' ')} did not finish in 90s; output so far:\n${stdout}`)); }, 90_000);
     const type = (answer: Answer): void => {
       void Promise.resolve(typeof answer.send === 'string' ? answer.send : answer.send()).then(
         (text) => { if (child.stdin.writable) child.stdin.write(`${text}\n`); },
-        (error: unknown) => { clearTimeout(timer); child.kill(); reject(error instanceof Error ? error : new Error(String(error))); },
+        (error: unknown) => { fail(error instanceof Error ? error : new Error(String(error))); },
       );
     };
     child.stdout.on('data', (chunk: Buffer) => {
@@ -70,6 +86,7 @@ export function onTerminal(home: CliHome, args: readonly string[], answers: read
     child.once('error', (error) => { clearTimeout(timer); reject(error); });
     child.once('close', () => {
       clearTimeout(timer);
+      if (failed) return;
       const exit = /__EXIT__(\d+)/.exec(stdout)?.[1];
       resolve({ code: exit === undefined ? -1 : Number(exit), stdout: stdout.replace(/__EXIT__\d+\s*$/, ''), stderr: '' });
     });
