@@ -42,7 +42,8 @@ func loadAuditExemptions(t *testing.T) auditExemptions {
 // investigation that follows it never looks for an event that does not exist.
 // A dotted name in a registered event family must be a registered event, an
 // operation (some exemptions name their audited-none reads), or, written with
-// a trailing *, a prefix of at least one registered event.
+// a trailing *, a prefix of at least one registered event. A bare family.* is
+// refused: it vouches for whatever plain words follow it (#1731).
 func TestAuditExemptionsNameOnlyRegisteredEvents(t *testing.T) {
 	ex := loadAuditExemptions(t)
 	mappings := facts.AuditMappings()
@@ -59,13 +60,13 @@ func TestAuditExemptionsNameOnlyRegisteredEvents(t *testing.T) {
 		}
 		return slices.ContainsFunc(audit.Types(), func(e audit.EventType) bool { return strings.HasPrefix(string(e), name) })
 	}
-	dotted := regexp.MustCompile(`\b([a-z_]+)\.[a-z_]+(\*?)`)
+	dotted := regexp.MustCompile(`\b([a-z_]+)\.(?:[a-z_]+\*?|\*)`)
 	for _, set := range []map[string]string{ex.Wire, ex.Operations} {
 		for key, why := range set {
 			for _, m := range dotted.FindAllStringSubmatch(why, -1) {
 				name := strings.TrimSuffix(m[0], "*")
-				if families[m[1]] && !registered(name, m[2] == "*") {
-					t.Errorf("%s: the exemption names %s, which is not a registered audit event", key, m[0])
+				if families[m[1]] && (m[0] == m[1]+".*" || !registered(name, strings.HasSuffix(m[0], "*"))) {
+					t.Errorf("%s: the exemption names %s, which is not a registered audit event or a narrower prefix", key, m[0])
 				}
 			}
 		}
