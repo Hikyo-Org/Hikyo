@@ -242,9 +242,8 @@ start. Tolerates --reuse-values.
   readOnly: true
 {{- end }}
 {{- if $t.pqEvidenceExistingConfigMap }}
-# The binary reads <dir>/releases/<digest>.sigset.json; a ConfigMap key cannot hold a slash.
 - name: pq-evidence
-  mountPath: /run/hikyo-pq-evidence/releases
+  mountPath: /run/hikyo-pq-evidence
   readOnly: true
 {{- end }}
 {{- end -}}
@@ -260,6 +259,8 @@ start. Tolerates --reuse-values.
 - name: pq-evidence
   configMap:
     name: {{ . | quote }}
+    # A ConfigMap key cannot hold a slash, so items place each key in the verifier's tree.
+    items: {{- toYaml $t.pqEvidenceItems | nindent 6 }}
 {{- end }}
 {{- end -}}
 
@@ -275,6 +276,15 @@ start. Tolerates --reuse-values.
 {{- end -}}
 {{- if and $t.pqEvidenceExistingConfigMap (not $pinned) -}}
   {{- fail "releaseTrust.pqEvidenceExistingConfigMap needs a pinned releaseTrust.pqRoot" -}}
+{{- end -}}
+{{- $paths := list -}}
+{{- range $t.pqEvidenceItems -}}{{- $paths = append $paths .path -}}{{- end -}}
+{{- if $t.pqEvidenceExistingConfigMap -}}
+  {{- if not (and (has "keyset.json" $paths) (has "keyset.sigset.json" $paths)) -}}
+    {{- fail "releaseTrust.pqEvidenceItems must map the whole evidence tree, starting with keyset.json and keyset.sigset.json" -}}
+  {{- end -}}
+{{- else if $paths -}}
+  {{- fail "releaseTrust.pqEvidenceItems needs releaseTrust.pqEvidenceExistingConfigMap" -}}
 {{- end -}}
 {{- if and $t.approvedSHA256 (not (or $pinned (eq (toString $t.mode) "strict"))) -}}
   {{- fail "releaseTrust.approvedSHA256 needs strict release trust: set releaseTrust.mode=strict or pin releaseTrust.pqRoot" -}}

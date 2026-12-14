@@ -498,8 +498,21 @@ digest_a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 digest_b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 coordinator --set releaseTrust.mode=compat >"$scratch/trust-compat.yaml"
 coordinator --set releaseTrust.mode=strict --set "releaseTrust.approvedSHA256={$digest_a,$digest_b}" >"$scratch/trust-strict.yaml"
+# The evidence tree the verifier reads (internal/releasetrust verifyEvidence), as key=path.
+evidence_tree="keyset=keyset.json keyset-set=keyset.sigset.json signer=keys/signer.pub
+metadata=snapshots/$digest_b/metadata.sigset.json catalog=snapshots/$digest_b/catalog.sigset.json
+stable=snapshots/$digest_b/stable-policy.sigset.json nightly=snapshots/$digest_b/nightly-policy.sigset.json
+release=releases/$digest_a.sigset.json"
+evidence_items=
+index=0
+for item in $evidence_tree; do
+	evidence_items="$evidence_items releaseTrust.pqEvidenceItems[$index].key=${item%%=*} releaseTrust.pqEvidenceItems[$index].path=${item#*=}"
+	index=$((index + 1))
+done
+set --
+for setting in $evidence_items; do set -- "$@" --set "$setting"; done
 coordinator --set releaseTrust.pqRoot.existingConfigMap=pq-root --set releaseTrust.pqRoot.sha256="$digest_a" \
-	--set releaseTrust.pqEvidenceExistingConfigMap=pq-evidence >"$scratch/trust-pinned.yaml"
+	--set releaseTrust.pqEvidenceExistingConfigMap=pq-evidence "$@" >"$scratch/trust-pinned.yaml"
 python3 - "$scratch" "$digest_a" "$digest_b" <<'PY'
 import sys
 import yaml
@@ -525,7 +538,7 @@ expected = {
     "trust-pinned": ({"HIKYO_PQ_ROOT_FILE": "/run/hikyo-pq-root/root.json", "HIKYO_PQ_ROOT_SHA256": a,
                       "HIKYO_PQ_EVIDENCE_DIR": "/run/hikyo-pq-evidence"},
                      {"pq-root": ("/run/hikyo-pq-root", "pq-root"),
-                      "pq-evidence": ("/run/hikyo-pq-evidence/releases", "pq-evidence")}),
+                      "pq-evidence": ("/run/hikyo-pq-evidence", "pq-evidence")}),
 }
 for name, (env, mounts) in expected.items():
     for pod in pods(name):
@@ -536,6 +549,12 @@ for name, (env, mounts) in expected.items():
         seen = {m["name"]: (m["mountPath"], configmaps[m["name"]]) for m in container["volumeMounts"]
                 if m["name"].startswith("pq-") and m["readOnly"]}
         assert seen == mounts and len(configmaps) == len(mounts), (name, seen)
+        for v in pod["volumes"]:
+            if v["name"] == "pq-evidence":
+                assert [i["path"] for i in v["configMap"]["items"]] == [
+                    "keyset.json", "keyset.sigset.json", "keys/signer.pub",
+                    *(f"snapshots/{b}/{d}.sigset.json" for d in ("metadata", "catalog", "stable-policy", "nightly-policy")),
+                    f"releases/{a}.sigset.json"], (name, v)
 PY
 # Each refusal must fail for its own reason. Schema wording differs between Helm 3 and 4.
 refuse_trust() {
@@ -563,6 +582,14 @@ refuse_trust 'must be set together' "releaseTrust.pqRoot.sha256=$digest_a"
 refuse_trust 'approvedSHA256 needs strict' "releaseTrust.approvedSHA256={$digest_a}"
 refuse_trust 'needs a pinned releaseTrust.pqRoot' releaseTrust.pqEvidenceExistingConfigMap=e
 refuse_trust 'needs a pinned releaseTrust.pqRoot' releaseTrust.mode=strict releaseTrust.pqEvidenceExistingConfigMap=e
+pinned="releaseTrust.pqRoot.existingConfigMap=r releaseTrust.pqRoot.sha256=$digest_a"
+refuse_trust 'must map the whole evidence tree' $pinned releaseTrust.pqEvidenceExistingConfigMap=e
+refuse_trust 'must map the whole evidence tree' $pinned releaseTrust.pqEvidenceExistingConfigMap=e \
+	'releaseTrust.pqEvidenceItems[0].key=k' "releaseTrust.pqEvidenceItems[0].path=releases/$digest_a.sigset.json"
+refuse_trust 'pqEvidenceItems needs releaseTrust.pqEvidenceExistingConfigMap' $pinned \
+	'releaseTrust.pqEvidenceItems[0].key=k' 'releaseTrust.pqEvidenceItems[0].path=keyset.json'
+refuse_trust '(does not match pattern|not match)' $pinned releaseTrust.pqEvidenceExistingConfigMap=e \
+	'releaseTrust.pqEvidenceItems[0].key=k' 'releaseTrust.pqEvidenceItems[0].path=../keyset.json'
 refuse_trust 'releaseTrust.*mode.*must be one of' releaseTrust.mode=Strict
 refuse_trust 'approvedSHA256.*pattern' \
 	releaseTrust.mode=strict 'releaseTrust.approvedSHA256={nope}'

@@ -176,7 +176,7 @@ namespace; run outside the chart, set them yourself.
 ### Release trust
 
 The chart runs `compat` [release trust](/docs/upgrades/#release-trust) unless you
-set `releaseTrust`. The values apply to the server and to the in-cluster security
+set `releaseTrust.mode: strict` or pin `releaseTrust.pqRoot`, which implies `strict`. The values apply to the server and to the in-cluster security
 maintenance coordinator together, so one cannot be pinned while the other is not.
 
 ```yaml
@@ -207,10 +207,28 @@ releaseTrust:
     sha256: <sha256 of root.json>
 ```
 
-PQ signature sets are optional. Put them in a second ConfigMap with keys
-`<manifest sha256>.sigset.json` and name it in
-`releaseTrust.pqEvidenceExistingConfigMap`. No production PQ root or signer exists
-yet, so `strict` currently works with approved digests only.
+PQ evidence is optional. When a release has a signature set, the verifier reads the
+whole evidence tree: `keyset.json`, `keyset.sigset.json`, `keys/<file>`,
+`snapshots/<metadata sha256>/<document>.sigset.json` and
+`releases/<manifest sha256>.sigset.json`. A ConfigMap key cannot hold a slash, so put
+the files in a second ConfigMap under flat keys and map each key to its path:
+
+```yaml
+releaseTrust:
+  pqEvidenceExistingConfigMap: hikyo-pq-evidence
+  pqEvidenceItems:
+    - {key: keyset, path: keyset.json}
+    - {key: keyset-sigset, path: keyset.sigset.json}
+    - {key: signer, path: keys/<file named by the keyset>}
+    - {key: metadata, path: snapshots/<metadata sha256>/metadata.sigset.json}
+    - {key: catalog, path: snapshots/<metadata sha256>/catalog.sigset.json}
+    - {key: release, path: releases/<manifest sha256>.sigset.json}
+```
+
+Add the `stable-policy` or `nightly-policy` signature set under the same snapshot
+when the release has that policy. A mapped key that is missing from the ConfigMap
+stops the pods from starting. No production PQ root or signer exists yet, so
+`strict` currently works with approved digests only.
 
 Under `strict`, add the digest of a new release to `approvedSHA256` and run
 `helm upgrade` before you or the coordinator move to it. The digests are in the

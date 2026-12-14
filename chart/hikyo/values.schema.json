@@ -25,7 +25,19 @@
             "sha256": {"type": "string", "pattern": "^([0-9a-f]{64})?$"}
           }
         },
-        "pqEvidenceExistingConfigMap": {"type": "string"}
+        "pqEvidenceExistingConfigMap": {"type": "string"},
+        "pqEvidenceItems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "path"],
+            "properties": {
+              "key": {"type": "string"},
+              "path": {"type": "string", "pattern": "^(keyset(\\.sigset)?\\.json|keys/[^/\\\\]+|snapshots/[0-9a-f]{64}/(metadata|catalog|stable-policy|nightly-policy)\\.sigset\\.json|releases/[0-9a-f]{64}\\.sigset\\.json)$"}
+            }
+          }
+        }
       }
     },
     "securityMaintenance": {

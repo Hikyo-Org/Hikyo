@@ -309,9 +309,13 @@ releaseTrust:
     existingConfigMap: ""
     # Lowercase SHA-256 of that root document, confirmed out of band.
     sha256: ""
-  # Optional ConfigMap of PQ signature sets, keys <manifest sha256>.sigset.json.
-  # Needs pqRoot.
+  # Optional ConfigMap holding the PQ evidence tree. Needs pqRoot.
   pqEvidenceExistingConfigMap: ""
+  # Where each of that ConfigMap's keys lands, as {key, path}. The tree is
+  # keyset.json, keyset.sigset.json, keys/<file>,
+  # snapshots/<metadata sha256>/<document>.sigset.json and
+  # releases/<manifest sha256>.sigset.json.
+  pqEvidenceItems: []
   admissionPolicy:
     # Requires Kyverno. Stable release packaging selects keyless verification
     # of this chart version's exact GitHub workflow identity and Rekor proof.
