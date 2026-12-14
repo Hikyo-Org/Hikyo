@@ -2,13 +2,11 @@ package app
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -541,7 +539,7 @@ func TestRollbackPreflightRefusesObjectsTheRoleDoesNotOwn(t *testing.T) {
 		t.Fatalf("an owned schema was refused: %v", err)
 	}
 	// Roles are cluster-wide, so a unique name keeps an interrupted run from blocking the next.
-	role := "rollback_preflight_" + strings.ToLower(rand.Text())
+	role := scratchName("rollback_preflight")
 	if _, err := execSQL(t, f.cfg, `CREATE ROLE `+role); err != nil {
 		t.Fatal(err)
 	}

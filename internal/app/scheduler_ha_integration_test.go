@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"crypto/rand"
 	"net/url"
 	"os"
 	"strings"
@@ -166,7 +165,7 @@ func openSchedulerHAPostgres(t *testing.T, dsn string) *store.DB {
 		t.Fatalf("parse dsn: %v", err)
 	}
 	base := strings.TrimPrefix(parsed.Path, "/")
-	database := base + "_ha_sched_" + strings.ToLower(rand.Text())
+	database := scratchName(base + "_ha_sched")
 	admin, err := pgx.Connect(t.Context(), dsn)
 	if err != nil {
 		t.Fatalf("open admin: %v", err)

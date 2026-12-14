@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"net/url"
 	"os"
 	"strings"
@@ -29,7 +28,7 @@ func TestReleaseCompatibilityMatchesActualBothEngineSchemas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := "hikyo_f1_release_" + strings.ToLower(rand.Text())
+	name := scratchName("hikyo_f1_release")
 	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 		admin.Close(t.Context())
 		t.Fatal(err)
