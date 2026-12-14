@@ -58,13 +58,17 @@ it('refreshes the listed items after a conflict and asks for a new confirmation'
     if (proof === null) throw new Error('proof input missing');
     await act(async () => typeInto(proof, 'first-proof'));
     await act(async () => button(document.body, 'Run open items').click());
-    await settleTask();
+    // Resume hashes the item set with WebCrypto before it sends, which settles off
+    // the task queue: wait for each outcome instead of assuming one settle covers it.
+    await vi.waitFor(async () => {
+      await settleTask();
+      expect(document.querySelector('.incident__resume-items')?.textContent).not.toContain('obj_itm_a');
+    });
 
     // One call was sent, with the digest of the items first shown; nothing retried.
     expect(resumeCalls).toEqual([await resumeBody('first-proof', [item('itm_a'), item('itm_b')])]);
     // The dialog now lists the current items, the stale one is gone, and the proof must be re-entered.
     expect(dialogText()).toContain('obj_itm_c');
-    expect(document.querySelector('.incident__resume-items')?.textContent).not.toContain('obj_itm_a');
     expect(document.querySelector<HTMLInputElement>('input[name="proof"]')?.value).toBe('');
     expect(dialogText()).toContain('The incident has changed');
 
@@ -73,8 +77,10 @@ it('refreshes the listed items after a conflict and asks for a new confirmation'
     if (fresh === null) throw new Error('proof input missing after the conflict');
     await act(async () => typeInto(fresh, 'second-proof'));
     await act(async () => button(document.body, 'Run open items').click());
-    await settleTask();
-    expect(resumeCalls).toHaveLength(2);
+    await vi.waitFor(async () => {
+      await settleTask();
+      expect(resumeCalls).toHaveLength(2);
+    });
     expect(resumeCalls[1]).toEqual(await resumeBody('second-proof', [item('itm_b'), item('itm_c')]));
   } finally { await view.unmount(); }
 });
@@ -100,8 +106,10 @@ it.each([
     if (proof === null) throw new Error('proof input missing');
     await act(async () => typeInto(proof, 'any-proof'));
     await act(async () => button(document.body, 'Run open items').click());
-    await settleTask();
-    expect(document.body.textContent).toContain(expected);
+    await vi.waitFor(async () => {
+      await settleTask();
+      expect(document.body.textContent).toContain(expected);
+    });
     expect(document.body.textContent).not.toContain('session ended');
   } finally { await view.unmount(); }
 });
