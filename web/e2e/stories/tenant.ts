@@ -196,6 +196,7 @@ async function projectsExist(value: unknown): Promise<boolean> {
  * project they name still exists. Per-worker resources (the CLI home
  * and its login, temporary files) belong outside `build`.
  */
+// shortcut: local helper until @assero/playwright is published on npm; then replace with it.
 export async function setupOnce<T>(name: string, schema: z.ZodType<T>, build: () => Promise<T>): Promise<T> {
   const file = privateStatePath(`setup-${name}`);
   const zStored = z.object({ id: z.string(), value: schema });

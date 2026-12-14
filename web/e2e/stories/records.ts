@@ -13,6 +13,7 @@ const zCache = z.object({ schema: z.literal(1), records: z.record(z.string(), z.
  * confirms through the API that it still exists, else `create` runs. The write-back is atomic and
  * only happens when the id changed.
  */
+// shortcut: local helper until @assero/playwright is published on npm; then replace with it.
 export async function ensureRecord(
   path: string,
   key: string,

@@ -13,8 +13,8 @@ add the PostgreSQL path and the cross-surface journeys.
 ./scripts/ci/start-ci-postgres.sh                     # disposable PostgreSQL on 127.0.0.1:5432
 pnpm --dir web run e2e:install                        # once: the browser
 pnpm --dir web build                                  # the SPA the server embeds
-pnpm --dir web run stories                            # all stories; add a spec path or --grep @P0
-pnpm --dir web run stories:check                      # drift between catalogue and specs
+pnpm --dir web run stories                            # all stories through assero; add --story US-DEV-05, --priority P0 or --issue 1234
+pnpm --dir web run stories:check                      # assero check: catalogue, and every runnable key in exactly one spec
 docker container rm --force hikyo-ci-postgres         # when done
 ```
 
@@ -35,8 +35,13 @@ docker container rm --force hikyo-ci-postgres         # when done
   rate limits or admission caps (for example US-OPS-08 AC1, US-MCP-01 AC6) therefore need their own instance
   or a lowered override, or they would pass or fail wrongly here. The flows' fake adapters and disabled
   budgets are not used.
-- `stories:check --issues` also fails when a known-gap issue is closed. It needs `gh`
-  and a network, so it is a manual check (run it before closing a gap issue); the `stories` CI job lands separately through `main` (#1872).
+- `stories` and `stories:check` run the pinned assero (`scripts/ci/assero-version`, through
+  `scripts/ci/run-go-tool.sh assero`; Go and network on first use). Assero owns the catalogue
+  validation, verdicts and run log; both scripts forward extra arguments, so
+  `pnpm --dir web run stories:check --issues` also fails when a known-gap issue is closed. That needs
+  `gh` and a network, so it is a manual check (run it before closing a gap issue). No CI lane runs
+  `stories:check` on `dev` yet: the `stories` CI job, with an `assero check` step, lands separately
+  through `main` (#1872).
 
 ## Story file
 
@@ -91,11 +96,13 @@ its spec; `todo` is then no longer allowed.
 criterion('US-DEV-05/AC1', async ({ page }) => { /* ... */ });
 ```
 
-`criterion` takes the full key, written literally (assero's source scan needs it), and creates one test titled `US-DEV-05/AC1: <text>`, tagged `@US-DEV-05` and
-`@P1`. It throws at load for an unknown, duplicated, `manual` or `todo` criterion.
+`criterion` takes the full key, written literally (assero's source scan needs it), and creates one
+test titled with that key, tagged with the story id. `assero check` rejects a key that is unknown,
+duplicated, `manual`, `todo` or in a draft story, and a runnable key no spec mentions. `criterion`,
+`setupOnce` and `ensureRecord` are local helpers until `@assero/playwright` is published on npm.
 
-- Do not touch the instance at module scope. `stories:check` loads every spec with
-  `--list`, which runs no global setup, so the seed does not exist yet. Read it in `beforeAll`.
+- Do not touch the instance at module scope: specs are loaded without the global setup, so the
+  seed does not exist yet. Read it in `beforeAll`.
 - Make each story its own persona and CLI home: `enrolledAccount(browser, label, 'org',
   false, { org: seed.org, storageState: STORIES_STORAGE_STATE })` and `newCliHome()`. Do not share
   accounts between stories. Remove the home and call `stopDeviceLogins()` in `afterAll`.
@@ -114,69 +121,36 @@ the first failure and rerun. A `known-gap` criterion stays independent of that c
 
 ## Known gaps
 
-Standalone (`pnpm run stories`), `criterion` applies `test.fail` to a `known-gap` criterion. The
-test passes while the behaviour is broken and Playwright fails the run once it works ("Expected to
-fail, but passed"), which is the cue to change the criterion to `auto` and close the issue in the
-same PR. Under `assero run` the test fails normally and assero judges it (see
-Assero compatibility).
+A `known-gap` test fails normally while the behaviour is broken (assero contract section 3: tests never
+invert their result). Assero reads the issue number from the failure message and reports `gap-open`;
+when the behaviour works, the test passes, assero reports `gap-fixed` and fails the run. That is the
+cue to change the criterion to `auto` and close the issue in the same PR.
 
-A failure of any kind would satisfy `test.fail`, so the test must only be able to fail for the
-reason the issue names:
+A failure of any kind would be read as the gap, so the test must only be able to fail for the reason
+the issue names:
 
 1. Do all setup outside the criterion body: `beforeAll`, helpers, or earlier criteria.
 2. Make the gap the last and only assertion in the body, with a short timeout, and put
    `known gap #<issue>` at the start of its message, for example
    `await expect(row, 'known gap #1234: the row is missing').toBeVisible({ timeout: 2_000 })`.
-   Assero reads the issue number from that message.
 
 Anything that breaks in setup would otherwise count as the expected failure.
 
-## Assero compatibility
+## Assero
 
-The catalogue format (front matter fields, `mode`, `targets`, the `US-<AREA>-NN/ACn` keys) follows
-the catalogue specification of assero, a unified user-story platform that owns the catalogue,
-verdicts and the run log while tests stay in their own framework. `web/assero.yaml` configures it:
-one target `dev` and one suite `stories` that runs this Playwright config with a JUnit reporter (its output path is set by the suite's `env:` map).
+The catalogue format (front matter fields, `mode`, `targets`, the `US-<AREA>-NN/ACn` keys) is
+[assero's](https://dunky13.github.io/assero/): it owns the catalogue, verdicts and the run log while
+tests stay in Playwright. `web/assero.yaml` configures it: one target `dev` and one suite `stories`
+that runs this Playwright config with a JUnit reporter (its output path is set by the suite's `env:`
+map). The version is pinned in `scripts/ci/assero-version` and built by `run-go-tool.sh` like the
+other pinned Go tools.
 
 ```sh
-cd web
-./scripts/ci/start-ci-postgres.sh         # from the repository root; an empty database, as above
-assero check --config assero.yaml   # static: front matter, and every runnable key in exactly one spec
-assero run --config assero.yaml --target dev   # verdicts and assero-results/<run>/run.jsonl
+./scripts/ci/start-ci-postgres.sh                 # from the repository root; an empty database, as above
+pnpm --dir web run stories:check                  # assero check --config assero.yaml
+pnpm --dir web run stories                        # assero run --config assero.yaml --target dev
 ```
 
 - The suite provisions its own instance (global setup), so `dev` is `provisioned: true` and has no `baseURL`.
-- Under `assero run` (`ASSERO_RUN_ID` is set) a known-gap test is not inverted: it fails with
-  `known gap #<issue>` in its message and assero reports `gap-open`; `gap-fixed` fails the run.
-  Standalone, `test.fail` keeps the suite green.
-  This dual mode is a shortcut until an assero release can be installed in CI; then `test.fail`
-  goes and stories run through assero only.
-- The suite declares `select: [--grep, '{pattern}']`, so `--story`, `--priority` and `--issue` narrow the
-  Playwright run to the selected criteria. Standalone, use `--grep` on `pnpm run stories`.
-- A failing test makes Playwright restart its worker, which runs `beforeAll` again. Standalone, a known
-  gap never fails, so nothing restarts; under assero every open gap does. Two rules keep that cheap:
-  declare `known-gap` criteria after the `auto` ones in each spec (Playwright runs in declaration
-  order), and make setup run once per run. `tenant.ts` wraps it with `ensureRecord` (`records.ts`,
-  assero contract section 6; ids only, in `$ASSERO_CACHE` or else a file in the run's instance
-  directory): `storyAccount` resumes a persona (its credentials and TOTP ledger position live in the
-  0600 `.auth/stories-personas.json`), `signInOnce` resumes a browser session, and `setupOnce` returns
-  what a spec's setup built and captured (projects, CLI results) instead of building it again, which
-  would repeat its publishes and hit the product's rate limit. Private resume files are rewritten
-  empty by every run. Per-worker resources (the CLI home and its device login) stay in `beforeAll`.
-  `@assero/playwright` offers the same once published; Hikyo keeps its own `setupOnce`/`ensureRecord`
-  until then. Keep a known gap out of a `serial` group, where its failure would skip the steps after it (US-DEV-03
-  is therefore not serial).
-
-## Catalogue
-
-The catalogue lists 50 stories. Most are `draft`: the journey, the criteria and the result of
-a hands-on pass (2026-12-12) are written down, with `known-gap` criteria pointing at the open
-issue for each broken or missing behaviour. `draft` stories do not run. Promote one by adding its spec.
-
-## Adding a story
-
-1. Pick the next free `US-<AREA>-NN` in the catalogue and write the `.md`.
-2. For `active`, add the spec with one `criterion` per `auto` and `known-gap` criterion.
-3. Give the story its own persona and CLI home (see Spec) and keep known-gap criteria independent (see
-   Serial and independent criteria, and Known gaps).
-4. `pnpm --dir web exec vitest run --project unit e2e/stories`, `pnpm --dir web run stories:check`, then run the story.
+- Results and the run log are written to `web/assero-results/<run>/` (self-ignored); `web/.assero/` is the record cache.
+- `spec.ts` file names must match their story file; `pairing.test.ts` checks it because `assero check` pairs keys, not files.
