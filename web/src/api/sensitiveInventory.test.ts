@@ -30,6 +30,19 @@ function inventory(root: string, prefix = ''): Record<string, string> {
 it('requires reviewed sensitivity inventory for every mutation-capable source', () => {
   expect(inventory(sourceRoot)).toEqual(reviewed.sources);
 });
+// A file's note is its `notes` entry, or for pins reviewed before that map, a
+// mention by path in the `review` history. An empty entry is refused either way.
+function unnoted(sources: Record<string, string>, notes: Record<string, string>, review: string): string[] {
+  return Object.keys(sources).filter((file) => (notes[file] ?? (review.includes(file) ? review : '')).trim() === '');
+}
+
+it('requires a review note for every pinned source', () => {
+  expect(unnoted(reviewed.sources, reviewed.notes, reviewed.review)).toEqual([]);
+});
+it('refuses a pin whose review note is missing or empty', () => {
+  const sources = { 'a.ts': 'h', 'b.ts': 'h', 'c.ts': 'h', 'd.ts': 'h' };
+  expect(unnoted(sources, { 'a.ts': 'Reads metadata.', 'b.ts': ' ' }, 'b.ts and c.ts were reviewed.')).toEqual(['b.ts', 'd.ts']);
+});
 it('detects imported aliases and direct cache construction as requiring review', () => {
   for (const source of [
     "import { useMutation as save } from '@tanstack/react-query'",

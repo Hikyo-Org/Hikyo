@@ -214,7 +214,7 @@ Distilled from owner review; each names the failure it prevents.
 
 ## Security-sensitive edits
 
-A UI change that touches a module using mutations or sensitive state (`useMutation`, `useSensitiveMutation`, `useSensitiveState`, `useRemaskOnFocusLoss` and the rest in `web/src/api/sensitiveInventory.test.ts`) changes that file's pinned hash in `web/src/api/sensitiveInventory.json`. Refresh the pin only with an accurate per-file description in its `review` note of what moved (markup only, or which data path), and flag the change for maintainer security review (`CONTRIBUTING.md`, Security-sensitive contributions).
+A UI change that touches a module using mutations or sensitive state (`useMutation`, `useSensitiveMutation`, `useSensitiveState`, `useRemaskOnFocusLoss` and the rest in `web/src/api/sensitiveInventory.test.ts`) changes that file's pinned hash in `web/src/api/sensitiveInventory.json`. Refresh the pin only with an accurate per-file description of what moved (markup only, or which data path) in the file's `notes` entry (the test refuses a pin with no note), and flag the change for maintainer security review (`CONTRIBUTING.md`, Security-sensitive contributions).
 
 ## Storybook and verification
 
