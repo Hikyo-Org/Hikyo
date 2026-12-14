@@ -1,14 +1,14 @@
 package releasetrust
 
 import (
-	"bytes"
-	"encoding/json" // the decoder v1.0.0 and v1.1.0 shipped, not the current one
+	"encoding/json/v2"
 	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 )
 
@@ -59,35 +59,73 @@ func TestCheckpointOriginAcceptance(t *testing.T) {
 	}
 }
 
+// publishedBundle returns a released manifest, its signature bundle and commit.
+func publishedBundle(t *testing.T, tag string) (manifest, signature []byte, commit string) {
+	t.Helper()
+	directory := "testdata/stable-" + tag + "/"
+	manifest, err := os.ReadFile(directory + "release-manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature, err = os.ReadFile(directory + "release-manifest.sigstore.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var claim struct {
+		SourceCommit string `json:"source_commit"`
+	}
+	if err := json.Unmarshal(manifest, &claim); err != nil {
+		t.Fatal(err)
+	}
+	return manifest, signature, claim.SourceCommit
+}
+
+var publishedTags = []string{"v1.0.0", "v1.1.0"}
+
 // The published v1.0.0 and v1.1.0 manifests carry frozen-shard checkpoints and
 // are verified against the current stable policy, whichever shard it names.
 func TestPublishedStableBundlesSurviveRotation(t *testing.T) {
 	policy, root := committedStablePolicy(t), committedTrust(t, "stable-trusted-root.json")
-	for _, tag := range []string{"v1.0.0", "v1.1.0"} {
-		directory := "testdata/stable-" + tag + "/"
-		manifest, err := os.ReadFile(directory + "release-manifest.json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		signature, err := os.ReadFile(directory + "release-manifest.sigstore.json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		var claim struct {
-			SourceCommit string `json:"source_commit"`
-		}
-		if err := json.Unmarshal(manifest, &claim); err != nil {
-			t.Fatal(err)
-		}
+	for _, tag := range publishedTags {
+		manifest, signature, commit := publishedBundle(t, tag)
 		for _, origin := range []string{frozenShard, currentShard} {
 			edited := policy.NightlyPolicy
 			edited.CheckpointOrigin = origin
-			if err := verifyWorkflowEnvelope(edited, root, signature, manifest, claim.SourceCommit, "refs/tags/"+tag); err != nil {
+			if err := verifyWorkflowEnvelope(edited, root, signature, manifest, commit, "refs/tags/"+tag); err != nil {
 				t.Errorf("%s under %s: %v", tag, origin, err)
 			}
+			// Refused by the log ID comparison, before any origin is considered.
 			edited.RekorLogID = releaseidentity.Hash([]byte("other log"))
-			if err := verifyWorkflowEnvelope(edited, root, signature, manifest, claim.SourceCommit, "refs/tags/"+tag); err == nil || !strings.Contains(err.Error(), "checkpoint identity") {
-				t.Errorf("%s under another log: %v", tag, err)
+			if err := verifyWorkflowEnvelope(edited, root, signature, manifest, commit, "refs/tags/"+tag); err == nil || !strings.Contains(err.Error(), "checkpoint identity") {
+				t.Errorf("%s under a policy pinned to another log: %v", tag, err)
+			}
+		}
+	}
+}
+
+// With the matching log ID, only that log's compiled list admits a frozen
+// shard. A list without it behaves like v1.0.0 and v1.1.0, which compare the
+// policy origin alone: they refuse their own releases after the re-pin.
+// Not parallel: it replaces the package list.
+func TestFrozenShardNeedsTheCompiledListOfItsLog(t *testing.T) {
+	policy, root := committedStablePolicy(t), committedTrust(t, "stable-trusted-root.json")
+	compiled := retiredCheckpointOrigins
+	t.Cleanup(func() { retiredCheckpointOrigins = compiled })
+	for name, list := range map[string]map[releaseidentity.Digest][]string{
+		"no list (deployed v1.x)": nil,
+		"listed for another log":  {releaseidentity.Hash([]byte("other log")): {frozenShard}},
+	} {
+		retiredCheckpointOrigins = list
+		for _, tag := range publishedTags {
+			manifest, signature, commit := publishedBundle(t, tag)
+			edited := policy.NightlyPolicy
+			edited.CheckpointOrigin = currentShard
+			if err := verifyWorkflowEnvelope(edited, root, signature, manifest, commit, "refs/tags/"+tag); err == nil || !strings.Contains(err.Error(), "checkpoint identity") {
+				t.Errorf("%s, %s: re-pinned policy: %v", tag, name, err)
+			}
+			edited.CheckpointOrigin = frozenShard
+			if err := verifyWorkflowEnvelope(edited, root, signature, manifest, commit, "refs/tags/"+tag); err != nil {
+				t.Errorf("%s, %s: frozen policy: %v", tag, name, err)
 			}
 		}
 	}
@@ -121,21 +159,69 @@ type deployedStablePolicy struct {
 	Bridges                []string `json:"bridges"`
 }
 
+// repinnedStablePolicy applies the signing step's edit to the committed bytes:
+// the new shard and the re-pinned nightly policy digest.
+func repinnedStablePolicy(t *testing.T) []byte {
+	t.Helper()
+	var document map[string]any
+	if err := json.Unmarshal(committedTrust(t, "stable-policy.json"), &document); err != nil {
+		t.Fatal(err)
+	}
+	nightly := string(releaseidentity.Hash(committedTrust(t, "nightly/policy.json")))
+	listed, ok := document["nightly_policies"].([]any)
+	if !ok {
+		t.Fatal("stable policy lists no nightly policies")
+	}
+	if !slices.Contains(listed, any(nightly)) {
+		document["nightly_policies"] = append(listed, nightly)
+	}
+	document["checkpoint_origin"] = currentShard
+	raw, err := json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
 func TestPoliciesStayReadableByDeployedBinaries(t *testing.T) {
-	for name, into := range map[string]any{"stable-policy.json": &deployedStablePolicy{}, "nightly/policy.json": &deployedNightlyPolicy{}} {
-		decoder := json.NewDecoder(bytes.NewReader(committedTrust(t, name)))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(into); err != nil {
+	// v1.0.0 and v1.1.0 refuse unknown members, duplicates and trailing content,
+	// as DecodeStrict does.
+	for name, test := range map[string]struct {
+		raw      []byte
+		current  interface{ Validate() error }
+		deployed any
+	}{
+		"stable":           {committedTrust(t, "stable-policy.json"), &StablePolicy{}, &deployedStablePolicy{}},
+		"re-pinned stable": {repinnedStablePolicy(t), &StablePolicy{}, &deployedStablePolicy{}},
+		"nightly":          {committedTrust(t, "nightly/policy.json"), &NightlyPolicy{}, &deployedNightlyPolicy{}},
+	} {
+		if err := definitions.DecodeStrict(test.raw, test.deployed); err != nil {
+			t.Errorf("%s: deployed shape: %v", name, err)
+		}
+		if err := definitions.DecodeStrict(test.raw, test.current); err != nil {
+			t.Errorf("%s: %v", name, err)
+		} else if err := test.current.Validate(); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// A new member would reach main only once a policy used it, so compare the
-	// current Go shapes too.
+	// current Go shapes too: member names and wire types.
+	var wireType func(reflect.Type) string
+	wireType = func(value reflect.Type) string {
+		switch value.Kind() {
+		case reflect.Pointer:
+			return "*" + wireType(value.Elem())
+		case reflect.Slice:
+			return "[]" + wireType(value.Elem())
+		default:
+			return value.Kind().String()
+		}
+	}
 	members := func(shape any) []string {
 		var names []string
 		for _, field := range reflect.VisibleFields(reflect.TypeOf(shape)) {
 			if !field.Anonymous {
-				names = append(names, field.Tag.Get("json"))
+				names = append(names, field.Tag.Get("json")+" "+wireType(field.Type))
 			}
 		}
 		slices.Sort(names)

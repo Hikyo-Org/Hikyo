@@ -102,9 +102,15 @@ v1.0.0 and v1.1.0 verify new releases only, not releases signed on the old shard
 
 - `hikyo upgrade` from those versions still works: it verifies the new target,
   then hands off to it.
-- A container on v1.0.0 or v1.1.0 with `HIKYO_UPGRADE_UNATTENDED` and no cached
-  release evidence cannot verify its own image and does not start. Move it to the
-  newer image.
+- A container on v1.0.0 or v1.1.0 with `HIKYO_UPGRADE_UNATTENDED=true` (off by
+  default) verifies its own image again when it has no usable cached evidence:
+  a new deployment, lost or damaged files in the upgrade state directory, a swap
+  from v1.0.0 to v1.1.0, or a return to the old image after a newer image ran
+  against the same state directory. It then logs `unattended upgrade failed` with
+  `nightly checkpoint identity or tree size differs from pinned evidence` and
+  stops before changing the database. Move it to the newer image
+  (`HIKYO_SERVER_IMAGE` for Compose, or the Helm image value). A container that
+  already runs with its state directory intact keeps starting.
 
 ## One-command nightly upgrade
 

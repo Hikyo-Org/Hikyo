@@ -367,8 +367,8 @@ member ends `hikyo upgrade` on every installation of them.
 After a re-pin those releases verify new-shard releases only. `hikyo upgrade`
 on them still hands off to a new-shard target, which verifies the older source.
 Verifying any release signed on the frozen shard with an old binary no longer
-works, and that includes an unattended container on an old image that has no
-cached evidence: move it to the newer image.
+works. That includes an unattended container on an old image without usable
+cached evidence; see the [upgrade guide](../site/src/content/docs/docs/upgrades.mdx).
 
 ## Bridge existing unsigned installations once
 
