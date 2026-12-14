@@ -54,7 +54,7 @@ func TestDecodeVetOutput(t *testing.T) {
 		{name: "empty error object", raw: tree("handles", `{}`), wantErr: "neither a diagnostic list nor an error"},
 		{name: "unknown diagnostic field", raw: tree("handles", diag(`,"extra":1`)), wantErr: "unknown object member name"},
 		{name: "unknown error object field", raw: tree("handles", `{"error":"x","extra":1}`), wantErr: "unknown object member name"},
-		{name: "stray non-JSON line", raw: "go: downloading something\n" + tree("handles", diag("")), wantErr: "decode vet output"},
+		{name: "stray non-JSON line", raw: "unexpected tool output\n" + tree("handles", diag("")), wantErr: "decode vet output"},
 		{
 			name: "target summary", raw: tree("fence", summary("target "+Module+"/internal/service")),
 			check: func(t *testing.T, out *vetOutcome) {
