@@ -697,17 +697,18 @@ func checkTargetFootprint(ctx context.Context, az *authz.TxAuthorizer, caller au
 	if err != nil {
 		return err
 	}
+	// The one place authority in other orgs matters; `manage-members` rows are
+	// all unheldGrantReach reads. Read before any answer that depends on the
+	// target, so a missing one costs what a foreign one does (#1611).
+	actorGrants, err := az.CallerGrantRowsByCapability(ctx, caller, domain.CapManageMembers)
+	if err != nil {
+		return err
+	}
 	if lockErr != nil {
 		return ErrUnknownPrincipal
 	}
 	if slices.Contains(footprint, org) {
 		return nil
-	}
-	// The one place authority in other orgs matters; `manage-members` rows are
-	// all unheldGrantReach reads.
-	actorGrants, err := az.CallerGrantRowsByCapability(ctx, caller, domain.CapManageMembers)
-	if err != nil {
-		return err
 	}
 	reach := unheldGrantReach(actorGrants)
 	for _, o := range footprint {

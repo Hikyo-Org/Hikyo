@@ -136,5 +136,43 @@ func TestAuthorizeReadsNarrowedGrants(t *testing.T) {
 		if !slices.Equal(refused, missing) {
 			t.Errorf("missing chain statements %v, refused %v", missing, refused)
 		}
+		// The caller holds grants in the asserted org and only the project is
+		// missing: the decoy reads those same grants.
+		refused = statements(authz.OpProjectRename, domain.Scope{Org: orgB, Project: prjB1})
+		missing = statements(authz.OpProjectRename, domain.Scope{Org: orgB, Project: "prj_missing"})
+		if !slices.Equal(refused, missing) {
+			t.Errorf("missing project statements %v, refused %v", missing, refused)
+		}
+	})
+}
+
+// A developer credential decides from its authority principal's grants in the
+// credential's own org; that principal's grants elsewhere change nothing.
+func TestDeveloperDeliveryReadsTheAuthoritysOrgGrants(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		env := scopeEnv(orgA, prjA1, envA1)
+		other := []domain.Grant{
+			{Capability: domain.CapRead, Scope: domain.Scope{Org: orgB}},
+			{Capability: domain.CapReveal, Scope: domain.Scope{Org: orgB}},
+		}
+		holder := seedMatrixPrincipal(t, db, "developer-authority", append([]domain.Grant{
+			{Capability: domain.CapRead, Scope: env}, {Capability: domain.CapReveal, Scope: env},
+		}, other...))
+		elsewhere := seedMatrixPrincipal(t, db, "developer-authority-elsewhere", other)
+		for authority, want := range map[domain.PrincipalID]error{holder: nil, elsewhere: domain.ErrNotFound} {
+			caller := authz.Identity{Principal: "devp_narrowed", Class: domain.ClassDeveloper, AuthorityPrincipal: authority, DeveloperScope: env}
+			tok := authz.NewTxToken()
+			var err error
+			statements := countedStatements(t, t.Context(), db, func(r *authn.Resolver) {
+				_, err = authz.NewTxAuthorizer(r, tok).Authorize(t.Context(), caller, authz.OpDeliveryFetch, env)
+			})
+			tok.Invalidate()
+			if !errors.Is(err, want) {
+				t.Errorf("authority %s: %v, want %v", authority, err, want)
+			}
+			if !slices.Contains(statements, "ListGrantsForPrincipalInOrg") || slices.Contains(statements, "ListGrantsForPrincipal") {
+				t.Errorf("authority %s statements = %v, want the narrowed grant read only", authority, statements)
+			}
+		}
 	})
 }

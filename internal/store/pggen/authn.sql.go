@@ -2261,6 +2261,9 @@ type ListGrantsForPrincipalRow struct {
 // without client cooperation, and a restored or privacy-erased principal's
 // temporary rows are inert under exactly the same gates as their permanent
 // ones.
+//
+// ListGrantsForPrincipalInOrg below repeats every gate here in each of its
+// arms. Change both together; TestNarrowedGrantReadKeepsEveryGate checks it.
 // hikyo:authn-resolution
 func (q *Queries) ListGrantsForPrincipal(ctx context.Context, arg ListGrantsForPrincipalParams) ([]ListGrantsForPrincipalRow, error) {
 	rows, err := q.db.Query(ctx, listGrantsForPrincipal, arg.PrincipalID, arg.Now)

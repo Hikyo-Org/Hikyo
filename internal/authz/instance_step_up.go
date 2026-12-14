@@ -145,6 +145,13 @@ func (a *TxAuthorizer) usableNarrowedRows(ctx context.Context, caller Identity, 
 		if !policy.Required {
 			return rows, nil
 		}
+		// sessionGrants' remaining question, asked without reading the
+		// posture a second time.
+		grants, err := a.r.GrantsInOrg(ctx, caller.Principal, "")
+		if err != nil || !slices.ContainsFunc(grants, instanceGrant) {
+			return rows, err
+		}
+		return slices.DeleteFunc(rows, instanceRow), nil
 	}
 	return a.usableRows(ctx, caller, rows)
 }

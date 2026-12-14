@@ -35,6 +35,9 @@ WHERE org_id = $1 AND project_id = $2 AND id = $3;
 -- without client cooperation, and a restored or privacy-erased principal's
 -- temporary rows are inert under exactly the same gates as their permanent
 -- ones.
+--
+-- ListGrantsForPrincipalInOrg below repeats every gate here in each of its
+-- arms. Change both together; TestNarrowedGrantReadKeepsEveryGate checks it.
 -- hikyo:authn-resolution
 -- name: ListGrantsForPrincipal :many
 SELECT g.capability, g.org_id, g.project_id, g.env_id,

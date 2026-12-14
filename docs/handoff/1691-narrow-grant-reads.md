@@ -6,9 +6,10 @@
   (`FindGrantRows`).
 - A grant write reads the grantor's instance-scope rows and its rows in the
   target's org (`CallerGrantRowsInOrg`).
-- `checkTargetFootprint` reads the actor's `manage-members` rows, and only when
-  the target is neither the actor nor already in the org
-  (`CallerGrantRowsByCapability`). The rule and roster writers share it.
+- `checkTargetFootprint` reads the actor's `manage-members` rows
+  (`CallerGrantRowsByCapability`) for every target other than the actor, before
+  any answer that depends on the target, so a missing target and a foreign one
+  cost the same statements. The rule and roster writers share it.
 - Step-up withholding reads the instance-scope grants only when the narrowed
   rows hold an instance-scope row that could be dropped.
 - Migration 00107 adds `grants (principal_id, org_id)` and `grants (org_id)`.
