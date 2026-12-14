@@ -45,6 +45,33 @@ export const Default: Story = {
   },
 };
 
+// A value that reads as an integer offers the type; it is applied only on the
+// click, and the hint sits below the Type/secret row so secret does not move.
+export const TypeSuggestion: Story = {
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    const secret = canvas.getByRole('checkbox', { name: 'secret' });
+    const before = secret.getBoundingClientRect().left;
+    await userEvent.type(canvas.getByLabelText('First value (optional)'), '42');
+    await expect(canvas.getByLabelText('Type')).toHaveValue('string');
+    await expect(canvas.getByText(/looks like an integer/)).toBeVisible();
+    await expect(canvasElement.querySelector('.matrix-key-create__type')).not.toContainElement(canvas.getByRole('status'));
+    await expect(secret.getBoundingClientRect().left).toBe(before);
+    await userEvent.click(canvas.getByRole('button', { name: 'Use int' }));
+    await expect(canvas.getByLabelText('Type')).toHaveValue('integer');
+    await expect(canvas.queryByText(/looks like/)).toBeNull();
+  },
+};
+
+// A masked secret value is never inspected, so no type is suggested for it.
+export const NoTypeSuggestionForSecret: Story = {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.type(canvas.getByLabelText('First value (optional)'), '42');
+    await expect(canvas.getByText(/looks like an integer/)).toBeVisible();
+    await userEvent.click(canvas.getByRole('checkbox', { name: 'secret' }));
+    await expect(canvas.queryByText(/looks like/)).toBeNull();
+  },
+};
+
 // A name one edit away from an existing key: a caveat, not a refusal.
 export const NearMiss: Story = {
   play: async ({ canvas, userEvent }) => {

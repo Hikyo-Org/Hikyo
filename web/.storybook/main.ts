@@ -43,6 +43,11 @@ const config: StorybookConfig & { managerEntries: (entries: string[]) => string[
   // Zero-telemetry ADR: no phone-home from local or CI builds.
   core: { disableTelemetry: true },
   managerEntries: (entries) => [...entries, fileURLToPath(new URL('./openpencil-addon.tsx', import.meta.url))],
-  viteFinal: async (vite) => ({ ...vite, plugins: await Promise.all((vite.plugins ?? []).map(scopeDocgen)) }),
+  viteFinal: async (vite) => ({
+    ...vite,
+    // Lets demo-only story copy render in the production-mode published build; see src/demo/config.ts.
+    define: { ...vite.define, 'import.meta.env.HIKYO_STORYBOOK': '"true"' },
+    plugins: await Promise.all((vite.plugins ?? []).map(scopeDocgen)),
+  }),
 };
 export default config;

@@ -348,6 +348,17 @@ export const RevealedSecret: Story = {
   },
 };
 
+// The demo reveals sample data without a ceremony, and says the real product asks.
+export const DemoRevealedSecret: Story = {
+  ...RevealedSecret,
+  args: { ...RevealedSecret.args, demo: true },
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Reveal API_TOKEN' }));
+    await expect(await canvas.findByText('tok_live_revealed')).toBeVisible();
+    await expect(canvas.getByText('The real product asks you to reauthenticate before it reveals a secret.')).toBeVisible();
+  },
+};
+
 // A secret cell under a config key is a secret everywhere the matrix says so:
 // the editor opens it write-only, with no plaintext in the DOM or a textarea and
 // no unaudited Copy (or copy-to-environments), whatever the key's classification.

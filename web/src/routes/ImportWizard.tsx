@@ -188,9 +188,9 @@ export function ImportWizard({
   const [parse, setParse] = useSensitiveState<ParseResult | null>(null);
   const [source, setSource] = useState<ConnectorSource | null>(null);
   const [envSlug, setEnvSlug] = useState('');
-  const [selected, setSelected] = useState<ReadonlySet<string>>(
-    () => new Set(environments.map((environment) => environment.id)),
-  );
+  // No environment is preselected: importing is a write into the chosen
+  // environments, so the operator must pick them deliberately.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   // Phase-1a presence per selected environment: what the project declares and,
   // per environment, what is already `set`. Declaration is project-scoped, so
   // `declared` agrees across environments; `set` is what varies.
@@ -274,6 +274,11 @@ export function ImportWizard({
   const importableEntries = useMemo(
     () => entries.filter((entry) => !excluded.has(entry.key)),
     [entries, excluded],
+  );
+
+  const emptyValueKeys = useMemo(
+    () => new Set(entries.filter((entry) => entry.value === '').map((entry) => entry.key)),
+    [entries],
   );
 
   const trimOffenders = useMemo(
@@ -382,7 +387,12 @@ export function ImportWizard({
             await createKey.mutateAsync({
               name,
               classification: declaration.classification,
-              rule: { type: declaration.type },
+              // A key whose source value is empty is declared `allow_empty`, or the
+              // value import would be refused after the key was already declared.
+              rule: {
+                type: declaration.type,
+                ...(declaration.type === 'string' && emptyValueKeys.has(name) ? { allowEmpty: true } : {}),
+              },
               folderPath: folderByKey.get(name) ?? '',
               required: { mode: 'none', environmentIds: [] },
               forbidden: { mode: 'none', environmentIds: [] },
@@ -875,6 +885,7 @@ export function ImportWizard({
             onChange={() => setSelected((current) => toggle(current, environment.id))}
           />
         ))}
+        {selected.size === 0 ? <p className="import-wizard__summary">Choose at least one environment to continue.</p> : null}
       </fieldset>
     );
   }
@@ -1108,6 +1119,9 @@ export function ImportWizard({
             </li>
           ))}
         </ul>
+        <Alert tone="info">
+          Your source file still holds these values in plaintext. Delete it, and any copy, once you have checked the import.
+        </Alert>
         <footer className="dialog__actions">
           <Button type="button" variant="primary" disabled={workflowPending} onClick={close}>
             Done
