@@ -543,15 +543,17 @@ under the known trust-anchor bootstrap limit (exception E-11).
 | `hikyo update` | The CLI process environment | PQ or approved digest |
 | Compose security maintenance | The deployment's `environment_file` (`/etc/hikyo/install.env` in the shipped recipe) | PQ or approved digest |
 | ECS and host-run Kubernetes security maintenance | The coordinator's environment (`/etc/hikyo/security-maintenance.env`, root-owned, mode 0600, for the shipped unit). Updates are refused until it sets `HIKYO_RELEASE_TRUST` or pins a root. | PQ or approved digest |
-| In-cluster Kubernetes security maintenance | The coordinator pod's environment. The chart sets none, so it runs `compat`. | PQ or approved digest |
+| In-cluster Kubernetes security maintenance | The coordinator pod's environment, which the Helm chart sets from its `releaseTrust` values together with the server's. Unset values are `compat`. | PQ or approved digest |
 | Security feed publishing | The process environment | PQ or approved digest |
 | `install.sh` | Variables set for the script | Approved digest only |
 | First-use nightly bridge script | The managed server's environment file plus variables passed through `sudo`; strict from either wins | Approved digest only |
 
 The two shell scripts cannot verify PQ signatures, so with a pinned root they
 still need the approved digest. Nightlies and older releases signed with a
-maintainer key have no PQ signer and are always approved by digest. The Helm chart
-has no values for these settings; set them on the container environment yourself.
+maintainer key have no PQ signer and are always approved by digest. With the Helm
+chart, set them through its
+[`releaseTrust` values](/docs/kubernetes-operator/#release-trust), which configure
+the server and the in-cluster coordinator alike.
 `/etc/hikyo/security-maintenance.env` is for ECS and host-run Kubernetes only,
 and must be owned by root with mode 0600. A native or Compose coordinator refuses
 to prepare a release when its own environment sets any release trust variable, and

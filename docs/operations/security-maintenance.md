@@ -408,8 +408,9 @@ every release it prepares. Where it reads the settings depends on the kind:
   pinned; `compat` must be stated. Set the server's settings separately. When you
   run `enroll`, `run` or the install script by hand, pass the same variables
   through `sudo`.
-- In the cluster from the chart: the pod environment. The chart sets none, so it
-  runs `compat`.
+- In the cluster from the chart: the pod environment, set from the chart's
+  `releaseTrust` values for the coordinator and the server alike. Unset values are
+  `compat`. Do not patch these variables into one workload by hand.
 
 `security-maintenance run` logs a warning while the posture is `compat` or cannot
 be read.

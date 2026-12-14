@@ -492,6 +492,83 @@ PY
 else
 	printf 'kubectl or jq missing: the runbook Job command was not exercised\n' >&2
 fi
+# Release trust (DEC-14): one set of values gives the server and the coordinator (CronJob
+# and enrollment Job) the same environment and mounts, and the default sets nothing.
+digest_a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+digest_b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+coordinator --set releaseTrust.mode=compat >"$scratch/trust-compat.yaml"
+coordinator --set releaseTrust.mode=strict --set "releaseTrust.approvedSHA256={$digest_a,$digest_b}" >"$scratch/trust-strict.yaml"
+coordinator --set releaseTrust.pqRoot.existingConfigMap=pq-root --set releaseTrust.pqRoot.sha256="$digest_a" \
+	--set releaseTrust.pqEvidenceExistingConfigMap=pq-evidence >"$scratch/trust-pinned.yaml"
+python3 - "$scratch" "$digest_a" "$digest_b" <<'PY'
+import sys
+import yaml
+
+scratch, a, b = sys.argv[1:]
+
+def pods(name):
+    objects = [o for o in yaml.safe_load_all(open(f"{scratch}/{name}.yaml", encoding="utf-8")) if o]
+    specs = []
+    for o in objects:
+        if o["kind"] == "CronJob":
+            specs.append(o["spec"]["jobTemplate"]["spec"]["template"]["spec"])
+        elif o["kind"] == "Job" or o["kind"] == "Deployment" and o["spec"]["template"]["spec"]["containers"][0]["name"] == "server":
+            specs.append(o["spec"]["template"]["spec"])
+    assert len(specs) == 3, (name, len(specs))
+    return specs
+
+keys = ("HIKYO_RELEASE_", "HIKYO_PQ_")
+expected = {
+    "coordinator": ({}, {}),
+    "trust-compat": ({"HIKYO_RELEASE_TRUST": "compat"}, {}),
+    "trust-strict": ({"HIKYO_RELEASE_TRUST": "strict", "HIKYO_RELEASE_APPROVED_SHA256": f"{a},{b}"}, {}),
+    "trust-pinned": ({"HIKYO_PQ_ROOT_FILE": "/run/hikyo-pq-root/root.json", "HIKYO_PQ_ROOT_SHA256": a,
+                      "HIKYO_PQ_EVIDENCE_DIR": "/run/hikyo-pq-evidence"},
+                     {"pq-root": ("/run/hikyo-pq-root", "pq-root"),
+                      "pq-evidence": ("/run/hikyo-pq-evidence/releases", "pq-evidence")}),
+}
+for name, (env, mounts) in expected.items():
+    for pod in pods(name):
+        container = pod["containers"][0]
+        got = {e["name"]: e["value"] for e in container.get("env", []) if e["name"].startswith(keys)}
+        assert got == env, (name, got)
+        configmaps = {v["name"]: v["configMap"]["name"] for v in pod["volumes"] if v["name"].startswith("pq-")}
+        seen = {m["name"]: (m["mountPath"], configmaps[m["name"]]) for m in container["volumeMounts"]
+                if m["name"].startswith("pq-") and m["readOnly"]}
+        assert seen == mounts and len(configmaps) == len(mounts), (name, seen)
+PY
+# Each refusal must fail for its own reason. Schema wording differs between Helm 3 and 4.
+refuse_trust() {
+	expected=$1
+	shift
+	settings=$*
+	set --
+	for setting in $settings; do set -- "$@" --set "$setting"; done
+	if coordinator "$@" >"$scratch/refused.yaml" 2>"$scratch/refused.error"; then
+		printf 'Chart accepted invalid release trust: %s\n' "$settings" >&2
+		exit 1
+	fi
+	grep -Eq "$expected" "$scratch/refused.error" || {
+		printf 'Release trust refused for another reason: %s\n' "$settings" >&2
+		cat "$scratch/refused.error" >&2
+		exit 1
+	}
+}
+too_many=$digest_a
+for _ in $(seq 64); do too_many="$too_many,$digest_a"; done
+refuse_trust 'cannot run under releaseTrust.mode=compat' releaseTrust.mode=compat \
+	releaseTrust.pqRoot.existingConfigMap=r "releaseTrust.pqRoot.sha256=$digest_a"
+refuse_trust 'must be set together' releaseTrust.pqRoot.existingConfigMap=r
+refuse_trust 'must be set together' "releaseTrust.pqRoot.sha256=$digest_a"
+refuse_trust 'approvedSHA256 needs strict' "releaseTrust.approvedSHA256={$digest_a}"
+refuse_trust 'needs a pinned releaseTrust.pqRoot' releaseTrust.pqEvidenceExistingConfigMap=e
+refuse_trust 'needs a pinned releaseTrust.pqRoot' releaseTrust.mode=strict releaseTrust.pqEvidenceExistingConfigMap=e
+refuse_trust 'releaseTrust.*mode.*must be one of' releaseTrust.mode=Strict
+refuse_trust 'approvedSHA256.*pattern' \
+	releaseTrust.mode=strict 'releaseTrust.approvedSHA256={nope}'
+refuse_trust 'approvedSHA256.*(at most 64|maxItems)' releaseTrust.mode=strict "releaseTrust.approvedSHA256={$too_many}"
+refuse_trust '[Aa]dditional propert.*Mode' releaseTrust.Mode=strict
 printf 'Security maintenance chart: live image kept and deliberate override verified\n'
 printf 'Security maintenance coordinator: shipped or overridden root, consent, RBAC scope, server isolation and egress verified\n'
 printf 'Unattended chart: persistent state, secret reference, probes and incompatible settings verified\n'
+printf 'Release trust: compat, strict and pinned postures match on server and coordinator\n'

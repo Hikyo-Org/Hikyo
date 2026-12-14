@@ -294,6 +294,24 @@ updates:
   channel: stable
 
 releaseTrust:
+  # What the server and the in-cluster coordinator need before they trust a release.
+  # One set of values for both. The defaults set nothing, which is compat.
+  # See https://hikyo.app/docs/upgrades/#release-trust.
+  # "", compat or strict (HIKYO_RELEASE_TRUST). A pinned pqRoot implies strict.
+  mode: ""
+  # SHA-256 values of release-manifest.json files you approve while no PQ signature
+  # exists for them (HIKYO_RELEASE_APPROVED_SHA256). Needs strict. List the running
+  # release and every release on the upgrade route.
+  approvedSHA256: []
+  pqRoot:
+    # ConfigMap holding the PQ root document you pinned under the key root.json, and
+    # its three recovery public keys under the file names the root lists.
+    existingConfigMap: ""
+    # Lowercase SHA-256 of that root document, confirmed out of band.
+    sha256: ""
+  # Optional ConfigMap of PQ signature sets, keys <manifest sha256>.sigset.json.
+  # Needs pqRoot.
+  pqEvidenceExistingConfigMap: ""
   admissionPolicy:
     # Requires Kyverno. Stable release packaging selects keyless verification
     # of this chart version's exact GitHub workflow identity and Rekor proof.
