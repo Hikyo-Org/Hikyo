@@ -60,14 +60,25 @@ func TestAuditExemptionsNameOnlyRegisteredEvents(t *testing.T) {
 		}
 		return slices.ContainsFunc(audit.Types(), func(e audit.EventType) bool { return strings.HasPrefix(string(e), name) })
 	}
-	dotted := regexp.MustCompile(`\b([a-z_]+)\.(?:[a-z_]+\*?|\*)`)
+	dotted := regexp.MustCompile(`\b([a-z_][a-z0-9_]*)\.(?:[a-z0-9_]+\*?|\*)`)
+	refused := func(why string) (names []string) {
+		for _, m := range dotted.FindAllStringSubmatch(why, -1) {
+			name := strings.TrimSuffix(m[0], "*")
+			if m[0] == m[1]+".*" || families[m[1]] && !registered(name, strings.HasSuffix(m[0], "*")) {
+				names = append(names, m[0])
+			}
+		}
+		return names
+	}
+	for _, shorthand := range []string{"adaptor.*", "auth2.*"} {
+		if got := refused("see " + shorthand + " events"); !slices.Equal(got, []string{shorthand}) {
+			t.Errorf("a bare wildcard must be refused: %s gave %v", shorthand, got)
+		}
+	}
 	for _, set := range []map[string]string{ex.Wire, ex.Operations} {
 		for key, why := range set {
-			for _, m := range dotted.FindAllStringSubmatch(why, -1) {
-				name := strings.TrimSuffix(m[0], "*")
-				if m[0] == m[1]+".*" || families[m[1]] && !registered(name, strings.HasSuffix(m[0], "*")) {
-					t.Errorf("%s: the exemption names %s, which is not a registered audit event or a narrower prefix", key, m[0])
-				}
+			for _, name := range refused(why) {
+				t.Errorf("%s: the exemption names %s, which is not a registered audit event or a narrower prefix", key, name)
 			}
 		}
 	}
