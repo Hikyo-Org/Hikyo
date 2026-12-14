@@ -582,13 +582,17 @@ refuse_trust 'must be set together' "releaseTrust.pqRoot.sha256=$digest_a"
 refuse_trust 'approvedSHA256 needs strict' "releaseTrust.approvedSHA256={$digest_a}"
 refuse_trust 'needs a pinned releaseTrust.pqRoot' releaseTrust.pqEvidenceExistingConfigMap=e
 refuse_trust 'needs a pinned releaseTrust.pqRoot' releaseTrust.mode=strict releaseTrust.pqEvidenceExistingConfigMap=e
-pinned="releaseTrust.pqRoot.existingConfigMap=r releaseTrust.pqRoot.sha256=$digest_a"
-refuse_trust 'must map the whole evidence tree' $pinned releaseTrust.pqEvidenceExistingConfigMap=e
-refuse_trust 'must map the whole evidence tree' $pinned releaseTrust.pqEvidenceExistingConfigMap=e \
+refuse_pinned() {
+	expected=$1
+	shift
+	refuse_trust "$expected" releaseTrust.pqRoot.existingConfigMap=r "releaseTrust.pqRoot.sha256=$digest_a" "$@"
+}
+refuse_pinned 'must map the whole evidence tree' releaseTrust.pqEvidenceExistingConfigMap=e
+refuse_pinned 'must map the whole evidence tree' releaseTrust.pqEvidenceExistingConfigMap=e \
 	'releaseTrust.pqEvidenceItems[0].key=k' "releaseTrust.pqEvidenceItems[0].path=releases/$digest_a.sigset.json"
-refuse_trust 'pqEvidenceItems needs releaseTrust.pqEvidenceExistingConfigMap' $pinned \
+refuse_pinned 'pqEvidenceItems needs releaseTrust.pqEvidenceExistingConfigMap' \
 	'releaseTrust.pqEvidenceItems[0].key=k' 'releaseTrust.pqEvidenceItems[0].path=keyset.json'
-refuse_trust '(does not match pattern|not match)' $pinned releaseTrust.pqEvidenceExistingConfigMap=e \
+refuse_pinned '(does not match pattern|not match)' releaseTrust.pqEvidenceExistingConfigMap=e \
 	'releaseTrust.pqEvidenceItems[0].key=k' 'releaseTrust.pqEvidenceItems[0].path=../keyset.json'
 refuse_trust 'releaseTrust.*mode.*must be one of' releaseTrust.mode=Strict
 refuse_trust 'approvedSHA256.*pattern' \
