@@ -9,16 +9,20 @@ package releasetrust
 import (
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/filedurability"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/gofrs/flock"
 )
 
 const (
@@ -247,7 +251,7 @@ func (p ReleasePolicy) Admit(a ReleaseAdmission) error {
 	if p.evidence != "" {
 		set, err := readBounded(p.evidence, "releases/"+string(a.Mark.Manifest)+".sigset.json")
 		if err == nil {
-			return p.verifyEvidence(a, floor, set)
+			return p.verifyEvidence(a, set)
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
 			return err
@@ -300,8 +304,95 @@ func notBelow(mark, bound ReleaseMark) error {
 	return nil
 }
 
-// RecordInstall is called, after Admit, by a path that replaces the running
-// executable. Under strict trust it refuses to move below, or sideways from,
+// installedMarkPath is the sibling of statePath that RecordInstall keeps.
+// install/install.sh.in and install/upgrade-nightly.sh know it by this name.
+func installedMarkPath(statePath string) string {
+	return filepath.Join(filepath.Dir(statePath), strings.TrimSuffix(filepath.Base(statePath), ".json")+"-installed.json")
+}
+
+// RootStateDirectory is where `sudo hikyo upgrade` records and where the
+// nightly bridge always looks. Fixed, so that the HOME or HIKYO_STATE_DIR kept
+// by sudo cannot move it. A variable only so that tests can point it elsewhere.
+var RootStateDirectory = "/root/.local/state/hikyo"
+
+// InstallsAsRoot reports whether installs also take the root lock. Linux only:
+// there is no `hikyo upgrade`, and no writable /root, elsewhere. A variable
+// only so that tests can set it.
+var InstallsAsRoot = func() bool { return runtime.GOOS == "linux" && os.Geteuid() == 0 }
+
+// LockInstall excludes every other writer of the installed-release mark beside
+// statePath, install.sh included. A path that replaces an executable holds it
+// from before RecordInstall until the replacement is done, so that two runs
+// cannot leave the mark and the executable disagreeing. As root it also takes
+// the lock in RootStateDirectory, so that `sudo hikyo update` with a kept HOME
+// excludes `sudo hikyo upgrade`; the root lock always comes first. It does not
+// wait, so it cannot deadlock, and under compat, where nothing is recorded, it
+// locks nothing.
+func (p ReleasePolicy) LockInstall(statePath string) (unlock func() error, err error) {
+	var held []*flock.Flock
+	unlock = func() (err error) {
+		for _, lock := range slices.Backward(held) {
+			err = errors.Join(err, lock.Unlock())
+		}
+		return err
+	}
+	if !p.strict {
+		return unlock, nil
+	}
+	paths := []string{installLockPath(statePath)}
+	if InstallsAsRoot() {
+		paths = []string{installLockPath(filepath.Join(RootStateDirectory, "release-trust.json")), paths[0]}
+	}
+	var files []fs.FileInfo
+	for _, path := range paths {
+		lock, err := stateLock(path)
+		if err != nil {
+			return nil, errors.Join(err, unlock())
+		}
+		file, err := os.Stat(path)
+		if err != nil {
+			return nil, errors.Join(err, unlock())
+		}
+		// Root's state directory under another spelling: locking it twice would
+		// refuse this very run.
+		if slices.ContainsFunc(files, func(held fs.FileInfo) bool { return os.SameFile(held, file) }) {
+			continue
+		}
+		files = append(files, file)
+		locked, err := lock.TryLock()
+		if err != nil || !locked {
+			if err == nil {
+				err = errors.New("another Hikyo process is installing a release")
+			}
+			return nil, errors.Join(err, unlock())
+		}
+		held = append(held, lock)
+	}
+	return unlock, nil
+}
+
+func installLockPath(statePath string) string {
+	return strings.TrimSuffix(installedMarkPath(statePath), ".json") + ".lock"
+}
+
+// stateLock prepares a lock file only its owner can open, so that no other
+// local user can hold it and block every install.
+func stateLock(path string) (*flock.Flock, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := errors.Join(file.Chmod(0o600), file.Close()); err != nil {
+		return nil, err
+	}
+	return flock.New(path), nil
+}
+
+// RecordInstall is called, after Admit and under LockInstall, by a path that
+// replaces the running executable. Under strict trust it refuses to move below, or sideways from,
 // the last release installed this way, and remembers the new one.
 func (p ReleasePolicy) RecordInstall(mark ReleaseMark, statePath string) error {
 	if !p.strict {
@@ -317,21 +408,99 @@ func (p ReleasePolicy) RecordInstall(mark ReleaseMark, statePath string) error {
 	if floor.above(mark.Sequence) {
 		return pqErr(ErrPQRollback, "release is below the PQ-verified sequence")
 	}
-	path := filepath.Join(filepath.Dir(statePath), strings.TrimSuffix(filepath.Base(statePath), ".json")+"-installed.json")
-	raw, err := os.ReadFile(path)
-	switch {
-	case err == nil:
-		var previous ReleaseMark
-		if len(raw) > 1024 || definitions.DecodeStrict(raw, &previous) != nil || previous.Sequence < 1 || previous.Manifest.Validate() != nil {
-			return pqErr(ErrPQMalformed, "persisted installed release")
-		}
-		if err := notBelow(mark, previous); err != nil {
+	path := installedMarkPath(statePath)
+	previous, err := readMark(path, "installed release")
+	if err != nil {
+		return err
+	}
+	if err := notBelow(mark, previous); err != nil {
+		return err
+	}
+	// The floor holds no manifest digest. At its sequence only the release
+	// already installed, or the one PQ verification named there, is recorded.
+	if mark != previous && floor.ReleaseSequence > 0 && mark.Sequence == uint64(floor.ReleaseSequence) {
+		verified, err := readMark(verifiedReleasePath(statePath), "PQ-verified release")
+		if err != nil {
 			return err
 		}
-	case !errors.Is(err, fs.ErrNotExist):
-		return pqErr(ErrPQMalformed, "persisted installed release is unreadable")
+		if mark != verified {
+			return pqErr(ErrPQRollback, "release is not the PQ-verified release at its sequence")
+		}
 	}
-	if raw, err = json.Marshal(mark, jsonwire.Stable); err != nil {
+	if err := writeMark(path, mark); err != nil {
+		return err
+	}
+	// The state directory may be new: its entry must survive a crash too.
+	ancestry, err := filedurability.DirectoryAncestry(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	// Every ancestor: an earlier run may have created one and failed here.
+	for _, ancestor := range ancestry[1:] {
+		err := syncDirectory(ancestor)
+		if errors.Is(err, fs.ErrPermission) {
+			// An unreadable parent (a 0711 /home) may hold the new entry too:
+			// flush everything instead, as install.sh does.
+			err = syncFilesystems()
+		}
+		if err != nil {
+			return fmt.Errorf("make the installed-release record durable: %w", err)
+		}
+	}
+	return nil
+}
+
+// RecordAdmittedInstall is RecordInstall for a caller that holds the release
+// material but did not verify it against this state directory. A floor written
+// before the verified-release record existed names no manifest, so a refusal
+// there is settled by PQ verification of this release; a digest approval never
+// passes at the floor sequence.
+func (p ReleasePolicy) RecordAdmittedInstall(a ReleaseAdmission, statePath string) error {
+	refusal := p.RecordInstall(a.Mark, statePath)
+	if !errors.Is(refusal, ErrPQRollback) {
+		return refusal
+	}
+	verified, err := readMark(verifiedReleasePath(statePath), "PQ-verified release")
+	if err != nil || verified != (ReleaseMark{}) {
+		return errors.Join(refusal, err)
+	}
+	a.StatePath, a.Installed, a.ReadOnly, a.Preparation = statePath, ReleaseMark{}, false, false
+	if err := p.Admit(a); err != nil {
+		return errors.Join(refusal, err)
+	}
+	return p.RecordInstall(a.Mark, statePath)
+}
+
+var (
+	syncDirectory   = filedurability.SyncDirectory
+	syncFilesystems = filedurability.SyncFilesystems
+)
+
+// verifiedReleasePath names the sibling of the PQ floor that holds the release
+// whose verification last reached the release stage.
+func verifiedReleasePath(statePath string) string {
+	return strings.TrimSuffix(PQFloorPath(statePath), ".json") + "-release.json"
+}
+
+// readMark returns the zero mark when the file does not exist.
+func readMark(path, what string) (ReleaseMark, error) {
+	var mark ReleaseMark
+	raw, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return mark, nil
+	case err != nil:
+		return mark, pqErr(ErrPQMalformed, "persisted "+what+" is unreadable")
+	}
+	if len(raw) > 1024 || definitions.DecodeStrict(raw, &mark) != nil || mark.Sequence < 1 || mark.Manifest.Validate() != nil {
+		return ReleaseMark{}, pqErr(ErrPQMalformed, "persisted "+what)
+	}
+	return mark, nil
+}
+
+func writeMark(path string, mark ReleaseMark) error {
+	raw, err := json.Marshal(mark, jsonwire.Stable)
+	if err != nil {
 		return err
 	}
 	return writeStateFile(path, append(raw, '\n'))
@@ -341,9 +510,24 @@ func (p ReleasePolicy) RecordInstall(mark ReleaseMark, statePath string) error {
 // directory: keyset.json, keyset.sigset.json, keys/<file>,
 // snapshots/<metadata SHA-256>/<document>.sigset.json and
 // releases/<manifest SHA-256>.sigset.json.
-func (p ReleasePolicy) verifyEvidence(a ReleaseAdmission, floor PQFloor, manifestSet []byte) error {
+func (p ReleasePolicy) verifyEvidence(a ReleaseAdmission, manifestSet []byte) (err error) {
 	if !a.Snapshot.Valid() || !a.Release.Valid() {
 		return pqErr(ErrPQScope, "no PQ signer exists for this release")
+	}
+	// The floor is read, verified against and replaced as one step.
+	if a.StatePath != "" && !a.ReadOnly {
+		lock, lockErr := stateLock(PQFloorPath(a.StatePath) + ".lock")
+		if lockErr == nil {
+			lockErr = lock.Lock()
+		}
+		if lockErr != nil {
+			return pqErr(ErrPQMalformed, "persisted PQ floor cannot be locked")
+		}
+		defer func() { err = errors.Join(err, lock.Unlock()) }()
+	}
+	floor, err := p.readFloor(a.StatePath)
+	if err != nil {
+		return err
 	}
 	var failure error
 	read := func(name string) []byte {
@@ -383,9 +567,8 @@ func (p ReleasePolicy) verifyEvidence(a ReleaseAdmission, floor PQFloor, manifes
 		if a.StatePath == "" || a.ReadOnly || next.zero() {
 			return nil
 		}
-		// shortcut: a prepared older release may verify below the persisted release
-		// sequence; keep the highest. Needs a locked read-modify-write if two
-		// processes ever share one state directory without the caller's lock.
+		// A prepared older release may verify below the persisted release
+		// sequence; keep the highest.
 		if floor.ReleaseSequence > next.ReleaseSequence {
 			next.ReleaseSequence, next.ReleasePin = floor.ReleaseSequence, floor.ReleasePin
 		}
@@ -407,6 +590,24 @@ func (p ReleasePolicy) verifyEvidence(a ReleaseAdmission, floor PQFloor, manifes
 	released, err := VerifyPQRelease(p.pin, verified, a.Snapshot, a.Release, a.ManifestRaw, manifestSet, stage)
 	if err != nil {
 		return errors.Join(err, persist(next))
+	}
+	// Before the floor, so RecordInstall never sees the new floor without it.
+	if a.StatePath != "" && !a.ReadOnly {
+		name := !a.Preparation
+		// A preparation names its release too when that release is, or raises,
+		// the floor: it could not be installed otherwise. It never renames one.
+		if !name && !floor.above(a.Mark.Sequence) {
+			previous, err := readMark(verifiedReleasePath(a.StatePath), "PQ-verified release")
+			if err != nil {
+				return err
+			}
+			name = a.Mark.Sequence > previous.Sequence
+		}
+		if name {
+			if err := writeMark(verifiedReleasePath(a.StatePath), a.Mark); err != nil {
+				return err
+			}
+		}
 	}
 	return persist(released)
 }

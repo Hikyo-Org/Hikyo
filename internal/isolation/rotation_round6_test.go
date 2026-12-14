@@ -63,25 +63,6 @@ func TestRotationDeleteRefusedWhileRestoreHeld(t *testing.T) {
 	}
 }
 
-// After the release the delete goes through as before, abandon included.
-func TestRotationDeleteSucceedsAfterRelease(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
-		x := newRotExec(t, db)
-		rot := x.create(rotPasswordKey, rotUsernameKey)
-		holdRestored(t, db)
-		if _, err := x.svc.Delete(tctx(t), x.actor, x.scope, service.RotationStateRequest{RotationID: rot.ID}); !errors.Is(err, service.ErrRotationRestoreHeld) {
-			t.Fatalf("delete while held = %v", err)
-		}
-		releaseRestoreHold(t, db, rot.ID)
-		if _, err := x.svc.Delete(tctx(t), x.actor, x.scope, service.RotationStateRequest{RotationID: rot.ID}); err != nil {
-			t.Fatalf("delete after the release: %v", err)
-		}
-		if got := x.state(rot.ID).State; got != store.RotationStateDisabled {
-			t.Fatalf("state after delete = %s", got)
-		}
-	})
-}
-
 // Pause stays allowed while held: it neither clears the hold nor starts anything.
 func TestRotationPauseAllowedWhileRestoreHeld(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {

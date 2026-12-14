@@ -111,7 +111,7 @@ Then continue with [Getting started](https://hikyo.app/docs/getting-started/) an
 
 ### Build from source
 
-Requires Go 1.27.4+, Node.js 26.12.1
+Requires Go 1.27.5+, Node.js 26.12.1
 ([`.nvmrc`](./.nvmrc)), Corepack 0.35.0 and pnpm 12.21.0.
 
 ```bash

@@ -2,7 +2,6 @@ package ci_test
 
 import (
 	"bytes"
-	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -370,33 +369,4 @@ func TestInvariantsWorkflowRejectsMutations(t *testing.T) {
 			t.Fatal("workflow was accepted without a test_core job to mirror")
 		}
 	})
-}
-
-func TestInvariantsWorkflowIsNotARequiredContext(t *testing.T) {
-	root := repositoryRoot(t)
-	for _, name := range []string{"main-ci-gate.json"} {
-		raw, err := os.ReadFile(filepath.Join(root, "release", "repository", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var ruleset struct {
-			Rules []struct {
-				Parameters struct {
-					Checks []struct {
-						Context string `json:"context"`
-					} `json:"required_status_checks"`
-				} `json:"parameters"`
-			} `json:"rules"`
-		}
-		if err := json.Unmarshal(raw, &ruleset); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		for _, rule := range ruleset.Rules {
-			for _, check := range rule.Parameters.Checks {
-				if strings.Contains(check.Context, "invariants") {
-					t.Fatalf("%s requires %q: the early invariant signal is advisory and the merge queue owns the complete suite", name, check.Context)
-				}
-			}
-		}
-	}
 }

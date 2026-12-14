@@ -1545,6 +1545,52 @@ func (q *Queries) IncidentMemberAccountExists(ctx context.Context, id string) (I
 	return i, err
 }
 
+const incidentOrgMemberExists = `-- name: IncidentOrgMemberExists :one
+SELECT CASE WHEN EXISTS (
+  SELECT 1 FROM grants AS g INNER JOIN grant_origins AS o ON o.grant_id = g.id
+  WHERE g.principal_id = $1 AND g.org_id = $2
+) OR EXISTS (
+  SELECT 1 FROM rules AS r
+  WHERE r.principal_id = $1 AND r.org_id = $2
+) THEN 1 ELSE 0 END AS member
+`
+
+type IncidentOrgMemberExistsParams struct {
+	PrincipalID string
+	OrgID       pgtype.Text
+}
+
+// Incident member candidacy for ONE principal: the same grant-with-origin or
+// rule rows the org listing selects from, without reading the org's membership.
+// hikyo:reason Incident member candidacy reads only whether one principal has a grant or a rule in the incident's own org, inside the incident's own authorized transaction; only a flag is returned.
+// hikyo:authn-resolution
+func (q *Queries) IncidentOrgMemberExists(ctx context.Context, arg IncidentOrgMemberExistsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, incidentOrgMemberExists, arg.PrincipalID, arg.OrgID)
+	var member int32
+	err := row.Scan(&member)
+	return member, err
+}
+
+const incidentRuleCount = `-- name: IncidentRuleCount :one
+SELECT COUNT(*) FROM rules WHERE principal_id = $1 AND org_id = $2
+`
+
+type IncidentRuleCountParams struct {
+	PrincipalID string
+	OrgID       string
+}
+
+// Incident account census: how many rules one principal holds in one org,
+// counted from the stored rows whatever its privacy or containment.
+// hikyo:reason The incident account census reads only how many rules the incident's own target holds in one org of its footprint, inside the incident's own authorized transaction; only a count is returned.
+// hikyo:authn-resolution
+func (q *Queries) IncidentRuleCount(ctx context.Context, arg IncidentRuleCountParams) (int64, error) {
+	row := q.db.QueryRow(ctx, incidentRuleCount, arg.PrincipalID, arg.OrgID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const insertAccount = `-- name: InsertAccount :exec
 INSERT INTO accounts (id, principal_id, username, display_name, created_at)
 VALUES ($1, $2, $3, $4, $5)

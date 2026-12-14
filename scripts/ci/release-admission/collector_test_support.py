@@ -32,7 +32,7 @@ def sha(label):
     return hashlib.sha1(label.encode()).hexdigest()
 
 
-def file_bytes(version, go='1.27.4'):
+def file_bytes(version, go='1.27.5'):
     return {path: (f'module synthetic.invalid/hikyo\n\ngo {go}\n' if path == 'go.mod'
                    else f'synthetic {version} {path}\n') for path in policy.TRUSTED_FILES}
 

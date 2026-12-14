@@ -36,7 +36,7 @@
     "requiredAbsentPaths": [
       "go.work"
     ],
-    "goDirective": "1.27.4",
+    "goDirective": "1.27.5",
     "requiredCIJobs": {
       "workflow": {
         "merge-group-proof": "success",

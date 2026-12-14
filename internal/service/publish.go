@@ -1247,102 +1247,11 @@ func materialize(ctx context.Context, r store.Repos, p authz.Proof, sealer *cryp
 	if storage != nil && len(applies) != 0 {
 		return PublishedEnvironment{}, errors.New("service: schema storage accounting cannot apply value changes")
 	}
-	keys := groups.catalogueKeys()
-	schemaRevision, err := r.Catalogue().SchemaRevision(ctx, p)
+	resolved, err := resolvePublish(ctx, r, p, sealer, scope, applies, storageLimit, groups, storage)
 	if err != nil {
 		return PublishedEnvironment{}, err
 	}
-	entries, err := r.Values().List(ctx, p)
-	if err != nil {
-		return PublishedEnvironment{}, err
-	}
-	entryByKey := make(map[string]store.ValueEntry, len(entries))
-	for _, entry := range entries {
-		entryByKey[entry.KeyID] = entry
-	}
-	applyByKey := make(map[string]pendingApply, len(applies))
-	for _, apply := range applies {
-		applyByKey[apply.keyID] = apply
-	}
-
-	// The resolved state: published cells, overridden by the selection only.
-	cells := make([]resolvedCell, 0, len(keys))
-	for _, key := range keys {
-		cell := resolvedCell{key: key}
-		if entry, ok := entryByKey[key.ID]; ok {
-			plain, err := openCell(sealer, entry)
-			if err != nil {
-				return PublishedEnvironment{}, err
-			}
-			cell.set, cell.value, cell.entryID = true, plain, entry.ID
-		}
-		if apply, ok := applyByKey[key.ID]; ok {
-			cell.set, cell.value = apply.set, apply.value
-			if !apply.set {
-				cell.entryID = ""
-			}
-		}
-		cells = append(cells, cell)
-	}
-
-	declarations, err := environmentParameters(ctx, r.Environments(), p)
-	if err != nil {
-		return PublishedEnvironment{}, err
-	}
-	contract := parameters.Contract{Declarations: declarations, Schemas: map[string]string{}}
-	if len(declarations) > 0 {
-		contract.Version = 1
-	}
-	for _, cell := range cells {
-		if len(declarations) == 0 || !cell.set || cell.key.Classification != string(schema.Config) {
-			continue
-		}
-		if err := parameters.CheckReferences(cell.value, declarations); err != nil {
-			return PublishedEnvironment{}, invalidDetail("key %q: %s", cell.key.Name, err)
-		}
-		refs, err := parameters.References(cell.value)
-		if err != nil {
-			return PublishedEnvironment{}, err
-		}
-		if len(refs) > 0 || strings.Contains(cell.value, "$${") {
-			contract.Schemas[cell.key.Name] = cell.key.Declaration
-		}
-	}
-	contractJSON, err := json.Marshal(contract, jsonwire.Stable)
-	if err != nil {
-		return PublishedEnvironment{}, err
-	}
-	if len(contractJSON) > parameters.MaxContractBytes {
-		return PublishedEnvironment{}, invalidDetail("environment parameter contract exceeds %d bytes", parameters.MaxContractBytes)
-	}
-	if err := groups.validateResolvedPublish(cells, string(scope.Env), contract.Declarations); err != nil {
-		return PublishedEnvironment{}, err
-	}
-	if err := validateSelfConfigCells(p, cells); err != nil {
-		return PublishedEnvironment{}, err
-	}
-
-	// Refused BY NAME at publish, never discovered at delivery: a resolved
-	// environment that would render a target larger than a Kubernetes Secret can
-	// hold cannot be committed (ops-spec § 8 per-target render cap).
-	if err := checkRenderTotal(cells, string(scope.Env)); err != nil {
-		return PublishedEnvironment{}, err
-	}
-
-	// Per-project storage high-water (ops-spec § 8 / § 141): a project already
-	// holding MaxProjectStorageBytes of stored payload refuses new publishes,
-	// naming what holds the space. Checked here — the single chokepoint every
-	// payload-advancing path routes through — BEFORE this env's bytes move, so a
-	// project over the water cannot grow further. The read is project-scoped, so
-	// it sees a multi-environment publish's earlier envs already committed in this
-	// transaction.
-	if storage == nil {
-		if err := checkProjectStorage(ctx, r, p, storageLimit); err != nil {
-			return PublishedEnvironment{}, err
-		}
-	} else if err := storage.check(ctx, r, p, scope); err != nil {
-		return PublishedEnvironment{}, err
-	}
+	schemaRevision, cells, applyByKey, contractJSON := resolved.schemaRevision, resolved.cells, resolved.applyByKey, resolved.contractJSON
 
 	// Only now do the published cells move. Validation ran on the resolved
 	// state first so an abort leaves the transaction with nothing to undo
@@ -1469,6 +1378,124 @@ func materialize(ctx context.Context, r store.Repos, p authz.Proof, sealer *cryp
 		EnvironmentID: string(scope.Env), Revision: revision, ChangeToken: token,
 		SchemaRevision: schemaRevision, ChangedKeys: changes,
 	}, nil
+}
+
+// resolvedPublish is one environment's validated resolved state.
+type resolvedPublish struct {
+	schemaRevision int64
+	cells          []resolvedCell
+	applyByKey     map[string]pendingApply
+	contractJSON   []byte
+}
+
+// resolvePublish computes one environment's resolved state, the published
+// cells overridden by applies, and runs every publish validation on it. It
+// writes nothing, so a multi-destination path can check each destination
+// before committing any.
+func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *crypto.ProjectSealer, scope domain.Scope,
+	applies []pendingApply, storageLimit int64, groups *groupIndex, storage *schemaPublishStorage) (resolvedPublish, error) {
+	keys := groups.catalogueKeys()
+	schemaRevision, err := r.Catalogue().SchemaRevision(ctx, p)
+	if err != nil {
+		return resolvedPublish{}, err
+	}
+	entries, err := r.Values().List(ctx, p)
+	if err != nil {
+		return resolvedPublish{}, err
+	}
+	entryByKey := make(map[string]store.ValueEntry, len(entries))
+	for _, entry := range entries {
+		entryByKey[entry.KeyID] = entry
+	}
+	applyByKey := make(map[string]pendingApply, len(applies))
+	for _, apply := range applies {
+		applyByKey[apply.keyID] = apply
+	}
+
+	// The resolved state: published cells, overridden by the selection only.
+	cells := make([]resolvedCell, 0, len(keys))
+	for _, key := range keys {
+		cell := resolvedCell{key: key}
+		apply, replaced := applyByKey[key.ID]
+		if entry, ok := entryByKey[key.ID]; ok {
+			cell.set, cell.entryID = true, entry.ID
+			// A cell the selection replaces is never opened, so an unreadable
+			// one can still be overwritten.
+			if !replaced {
+				plain, err := openCell(sealer, entry)
+				if err != nil {
+					return resolvedPublish{}, err
+				}
+				cell.value = plain
+			}
+		}
+		if replaced {
+			cell.set, cell.value = apply.set, apply.value
+			if !apply.set {
+				cell.entryID = ""
+			}
+		}
+		cells = append(cells, cell)
+	}
+
+	declarations, err := environmentParameters(ctx, r.Environments(), p)
+	if err != nil {
+		return resolvedPublish{}, err
+	}
+	contract := parameters.Contract{Declarations: declarations, Schemas: map[string]string{}}
+	if len(declarations) > 0 {
+		contract.Version = 1
+	}
+	for _, cell := range cells {
+		if len(declarations) == 0 || !cell.set || cell.key.Classification != string(schema.Config) {
+			continue
+		}
+		if err := parameters.CheckReferences(cell.value, declarations); err != nil {
+			return resolvedPublish{}, invalidDetail("key %q: %s", cell.key.Name, err)
+		}
+		refs, err := parameters.References(cell.value)
+		if err != nil {
+			return resolvedPublish{}, err
+		}
+		if len(refs) > 0 || strings.Contains(cell.value, "$${") {
+			contract.Schemas[cell.key.Name] = cell.key.Declaration
+		}
+	}
+	contractJSON, err := json.Marshal(contract, jsonwire.Stable)
+	if err != nil {
+		return resolvedPublish{}, err
+	}
+	if len(contractJSON) > parameters.MaxContractBytes {
+		return resolvedPublish{}, invalidDetail("environment parameter contract exceeds %d bytes", parameters.MaxContractBytes)
+	}
+	if err := groups.validateResolvedPublish(cells, string(scope.Env), contract.Declarations); err != nil {
+		return resolvedPublish{}, err
+	}
+	if err := validateSelfConfigCells(p, cells); err != nil {
+		return resolvedPublish{}, err
+	}
+
+	// Refused BY NAME at publish, never discovered at delivery: a resolved
+	// environment that would render a target larger than a Kubernetes Secret can
+	// hold cannot be committed (ops-spec § 8 per-target render cap).
+	if err := checkRenderTotal(cells, string(scope.Env)); err != nil {
+		return resolvedPublish{}, err
+	}
+
+	// Per-project storage high-water (ops-spec § 8 / § 141): a project already
+	// holding MaxProjectStorageBytes of stored payload refuses new publishes,
+	// naming what holds the space. Every publish path validates here, before
+	// this env's bytes move, so a project over the water cannot grow further. The read is project-scoped, so
+	// it sees a multi-environment publish's earlier envs already committed in this
+	// transaction.
+	if storage == nil {
+		if err := checkProjectStorage(ctx, r, p, storageLimit); err != nil {
+			return resolvedPublish{}, err
+		}
+	} else if err := storage.check(ctx, r, p, scope); err != nil {
+		return resolvedPublish{}, err
+	}
+	return resolvedPublish{schemaRevision: schemaRevision, cells: cells, applyByKey: applyByKey, contractJSON: contractJSON}, nil
 }
 
 // MaxRenderBytesPerTarget is the ops-spec § 8 per-target render cap: the total
