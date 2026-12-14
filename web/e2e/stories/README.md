@@ -112,7 +112,7 @@ duplicated, `manual`, `todo` or in a draft story, and a runnable key no spec men
 
 ## Serial and independent criteria
 
-Criteria are independent tests by default, so `--grep 'US-DEV-05/AC3'` runs alone. A spec
+Criteria are independent tests by default. Select one story with `pnpm --dir web run stories --story US-DEV-05`; a single criterion runs directly through Playwright, `pnpm --dir web exec playwright test -c e2e/stories.config.ts --grep 'US-DEV-05/AC3'`. A spec
 may use `test.describe.configure({ mode: 'serial' })` only when its criteria are steps of one
 journey, each needing the previous step's state (sign in, then whoami, then logout). In a serial
 spec a failed step makes the later ones skip, and a skip is not a verdict on those criteria: fix
@@ -154,3 +154,31 @@ pnpm --dir web run stories                        # assero run --config assero.y
 - The suite provisions its own instance (global setup), so `dev` is `provisioned: true` and has no `baseURL`.
 - Results and the run log are written to `web/assero-results/<run>/` (self-ignored); `web/.assero/` is the record cache.
 - `spec.ts` file names must match their story file; `pairing.test.ts` checks it because `assero check` pairs keys, not files.
+- A failing test makes Playwright restart its worker, which runs `beforeAll` again, and under assero every
+  open known gap fails. Two rules keep that cheap: declare `known-gap` criteria after the `auto` ones in
+  each spec (Playwright runs in declaration order), and make setup run once per run. `tenant.ts` wraps it
+  with `ensureRecord` (`records.ts`; ids only, kept in `$ASSERO_CACHE` or else a file in the run's instance
+  directory): `storyAccount` resumes a persona, `signInOnce` resumes a browser session, and `setupOnce`
+  returns what a spec's setup built (projects, CLI results) instead of building it again, which would
+  repeat its publishes and hit the product's rate limit. Per-worker resources (the CLI home and its device
+  login) stay in `beforeAll`. `@assero/playwright` offers the same once published on npm; the local
+  `criterion`, `setupOnce` and `ensureRecord` are a shortcut until then. Keep a known gap out of a
+  `serial` group, where its failure would skip the steps after it (US-DEV-03 is therefore not serial).
+- Select with `--story`, `--priority` or `--issue` on `pnpm --dir web run stories`; the suite's `select`
+  maps them onto Playwright's `--grep`.
+
+## Catalogue
+
+Most stories are `draft`: the journey, the criteria and the result of a hands-on pass are written down,
+with `known-gap` criteria pointing at the open issue for each broken or missing behaviour. `draft` stories
+do not run. `pnpm --dir web run stories:check` validates the whole catalogue (`assero check`), and
+`pnpm --dir web run stories` runs the active ones.
+
+## Adding a story
+
+1. Pick the next free `US-<AREA>-NN` (IDs are never reused) and write the `.md` (see Story file).
+2. For `active`, add the same-stem spec with one `criterion` per `auto` and `known-gap` criterion.
+3. Give the story its own persona and CLI home (see Spec); declare known-gap criteria last and keep them
+   out of serial groups (see Serial and independent criteria, Known gaps).
+4. `pnpm --dir web exec vitest run --project unit e2e/stories`, then `pnpm --dir web run stories:check`.
+5. Start PostgreSQL and run it: `pnpm --dir web run stories --story US-<AREA>-NN`.

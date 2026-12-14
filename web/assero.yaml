@@ -1,4 +1,4 @@
-# assero configuration for the user-story catalogue (see e2e/stories/README.md, "assero compatibility").
+# assero configuration for the user-story catalogue (see e2e/stories/README.md, "Assero").
 # Paths are relative to this file's directory (web/), which is also the working directory of every suite.
 catalogue: e2e/stories
 idPattern: '^US-[A-Z]+-\d{2}$'
