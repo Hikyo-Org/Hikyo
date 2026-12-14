@@ -173,6 +173,50 @@ namespace; run outside the chart, set them yourself.
 | `HIKYO_OPERATOR_METRICS_ADDR` | `:8080` | Metrics listener. | no; the chart exposes the default port |
 | `HIKYO_OPERATOR_HEALTH_ADDR` | `:8081` | Health and readiness listener. | no; the chart exposes the default port |
 
+### Release trust
+
+The chart runs `compat` [release trust](/docs/upgrades/#release-trust) unless you
+set `releaseTrust`. The values apply to the server and to the in-cluster security
+maintenance coordinator together, so one cannot be pinned while the other is not.
+
+```yaml
+releaseTrust:
+  mode: strict
+  approvedSHA256:
+    - <sha256 of the running release-manifest.json>
+```
+
+To pin a PQ root as well, create a ConfigMap with the root document under the key
+`root.json` and its three recovery public keys under the file names the root lists:
+
+```sh
+kubectl -n hikyo create configmap hikyo-pq-root \
+  --from-file=root.json=./root.json \
+  --from-file=./recovery-ecdsa.pub \
+  --from-file=./recovery-mldsa.pub \
+  --from-file=./recovery-slhdsa.pub
+```
+
+The three `.pub` names are examples. Then set the fingerprint you confirmed out of
+band:
+
+```yaml
+releaseTrust:
+  pqRoot:
+    existingConfigMap: hikyo-pq-root
+    sha256: <sha256 of root.json>
+```
+
+PQ signature sets are optional. Put them in a second ConfigMap with keys
+`<manifest sha256>.sigset.json` and name it in
+`releaseTrust.pqEvidenceExistingConfigMap`. No production PQ root or signer exists
+yet, so `strict` currently works with approved digests only.
+
+Under `strict`, add the digest of a new release to `approvedSHA256` and run
+`helm upgrade` before the coordinator or you can move to it. Helm refuses a root
+without a fingerprint, a pinned root with `mode: compat`, and approved digests or
+evidence without the posture they need.
+
 ## Network policy
 
 The chart always renders one NetworkPolicy for the server pods. The default

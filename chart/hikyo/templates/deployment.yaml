@@ -154,6 +154,9 @@ spec:
           env:
             - name: HIKYO_ROOT_KEY_FILE
               value: /run/hikyo-root-key/root-key
+            {{- with include "hikyo.releaseTrust.env" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- if .Values.database.storageMonitoring.enabled }}
             - name: HIKYO_PG_STORAGE_KUBELET_URL
               value: {{ .Values.database.storageMonitoring.kubeletURL | quote }}
@@ -278,6 +281,9 @@ spec:
             failureThreshold: 30
             {{- end }}
           volumeMounts:
+            {{- with include "hikyo.releaseTrust.volumeMounts" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- if not .Values.upgrade.unattended.enabled }}
             - name: upgrade-public
               mountPath: /run/hikyo-upgrade
@@ -369,6 +375,9 @@ spec:
             {{- toYaml .Values.tls.reloaderResources | nindent 12 }}
         {{- end }}
       volumes:
+        {{- with include "hikyo.releaseTrust.volumes" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
         {{- if and .Values.database.storageMonitoring.enabled (not (and .Values.rollout.enabled .Values.rollout.enrolled)) }}
         - name: storage-api-token
           projected:
