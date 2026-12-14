@@ -17,6 +17,9 @@ import (
 const CodexPath = "/mcp/codex"
 const CodexProtocolVersion = "2025-06-18"
 
+// codexRequestMeta is the fixed modern metadata every translated call carries.
+const codexRequestMeta = `{"io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"hikyo-codex-profile","version":"1"},"io.modelcontextprotocol/protocolVersion":"` + ProtocolVersion + `"}`
+
 func encodeCodexName(name string) string {
 	return headerSentinelPrefix + base64.StdEncoding.EncodeToString([]byte(name)) + headerSentinelSuffix
 }
@@ -81,11 +84,7 @@ func (h *handler) serveCodex(w http.ResponseWriter, r *http.Request) {
 			writeRPCError(w, http.StatusBadRequest, nil, -32600, "tool methods require a request id", nil)
 			return
 		}
-		params["_meta"], _ = json.Marshal(map[string]any{
-			"io.modelcontextprotocol/protocolVersion":    ProtocolVersion,
-			"io.modelcontextprotocol/clientCapabilities": map[string]any{},
-			"io.modelcontextprotocol/clientInfo":         map[string]string{"name": "hikyo-codex-profile", "version": "1"},
-		}, jsonwire.Stable)
+		params["_meta"] = jsontext.Value(codexRequestMeta)
 		envelope.Params, _ = json.Marshal(params, jsonwire.Stable)
 		translated, _ := json.Marshal(envelope, jsonwire.Stable)
 		request := r.Clone(r.Context())

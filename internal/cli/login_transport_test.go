@@ -19,6 +19,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/clientauth"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
@@ -78,7 +79,7 @@ func TestLoginLoopbackRejectsWrongCallbacksAndClosesBeforeRedeem(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	}))
-	result, err := loginWithLoopback(t.Context(), client, "oidc:work", func(target string) error {
+	result, err := clientauth.LoginLoopback(t.Context(), authTransport{client}, "oidc:work", func(target string) error {
 		page, err := url.Parse(target)
 		if err != nil || page.Path != "/login/cli" || page.Query().Get("state") != start.State || page.Query().Get("provider") != "oidc:work" {
 			return errors.New("incorrect browser page")
@@ -153,7 +154,7 @@ func TestLoginLoopbackRefusalsCloseListener(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			opens := 0
-			_, err := loginWithLoopback(ctx, client, "", func(string) error {
+			_, err := clientauth.LoginLoopback(ctx, authTransport{client}, "", func(string) error {
 				opens++
 				if scenario == "cancelled" {
 					cancel()
@@ -190,7 +191,7 @@ func TestLoginProviderResolutionPrecedesBrowser(t *testing.T) {
 				}
 				_ = jsonwire.Encode(w, apigen.AuthMethods{Providers: []apigen.AuthMethodProvider{{Kind: "oidc", Slug: "work"}, {Kind: "saml", Slug: "work"}, {Kind: "oauth2", Slug: "personal"}}})
 			}))
-			got, err := resolveLoginProvider(t.Context(), client, scenario.hint)
+			got, err := clientauth.ResolveProvider(t.Context(), authTransport{client}, scenario.hint)
 			if got != scenario.want || (err != nil) != (scenario.want == "") || requests != 1 {
 				t.Fatalf("provider=%q err=%v requests=%d", got, err, requests)
 			}

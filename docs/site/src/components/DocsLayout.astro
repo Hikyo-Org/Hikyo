@@ -1,6 +1,7 @@
 ---
 import PostHog from './posthog.astro';
 import PwaHead from './PwaHead.astro';
+import SocialCard from './SocialCard.astro';
 import { themeBootstrapScript } from '../lib/site';
 
 interface Props {
@@ -9,6 +10,7 @@ interface Props {
 }
 
 const { title, description = 'Hikyo documentation' } = Astro.props;
+const pageUrl = new URL(Astro.url.pathname, Astro.site);
 ---
 
 <!doctype html>
@@ -18,9 +20,15 @@ const { title, description = 'Hikyo documentation' } = Astro.props;
     <meta name="viewport" content="width=device-width" />
     <meta name="description" content={description} />
     <meta name="theme-color" content="#1b2225" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Hikyo" />
+    <meta property="og:title" content={`${title} | Hikyo`} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={pageUrl} />
+    <SocialCard />
     <PwaHead />
-    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
-    <title>{title} — Hikyo</title>
+    <link rel="canonical" href={pageUrl} />
+    <title>{title} | Hikyo</title>
     <script is:inline set:html={themeBootstrapScript}></script>
   </head>
   <body class="flex min-h-screen flex-col">

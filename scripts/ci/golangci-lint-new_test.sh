@@ -99,14 +99,14 @@ run() { # exit status of the script against main, output in $out, args in $calls
 	set -e
 	return "$status"
 }
-desktop_new="desktop: golangci-lint run -j 2 --config ../.golangci.yml --new-from-merge-base=main ./..."
+desktop_new="desktop: golangci-lint run -j 2 --allow-serial-runners --config ../.golangci.yml --new-from-merge-base=main ./..."
 # The desktop module gets the same two passes as the root: new code, then strict.
 desktop_calls="$desktop_new
-desktop: golangci-lint run -j 2 --config ../.golangci-strict.yml ./..."
+desktop: golangci-lint run -j 2 --allow-serial-runners --config ../.golangci-strict.yml ./..."
 expect_call() {
 	# Two passes over the same packages: new code only, then the strict rules on whole packages.
-	want="golangci-lint run -j 2 --new-from-merge-base=main $1
-golangci-lint run -j 2 --config .golangci-strict.yml $1"
+	want="golangci-lint run -j 2 --allow-serial-runners --new-from-merge-base=main $1
+golangci-lint run -j 2 --allow-serial-runners --config .golangci-strict.yml $1"
 	# The root passes come first; the desktop pass, when any, follows them.
 	[ "$(grep -v '^desktop: ' "$calls")" = "$want" ] || fail "run-go-tool got '$(cat "$calls")', want '$want'"
 }
@@ -206,6 +206,7 @@ rm "$root/tool-fail-strict"
 run || fail 'passing run failed'
 grep -F 'golangci-lint-new: new code since main (./a)' "$out" >/dev/null || fail 'new-code label missing'
 grep -F 'golangci-lint-new: strict rules on whole packages (./a)' "$out" >/dev/null || fail 'strict label missing'
+[ "$(grep -c 'waits for any other golangci-lint run on this machine' "$out")" = 2 ] || fail 'each pass must announce the possible lock wait'
 [ "$(sed -n 1p "$calls" | grep -c -e '--new-from-merge-base')" = 1 ] || fail 'pass 1 lost --new-from-merge-base'
 [ "$(sed -n 2p "$calls" | grep -c -e '--new-from-merge-base')" = 0 ] || fail 'strict pass has --new-from-merge-base'
 
@@ -226,10 +227,10 @@ git add a/a.go
 git commit -q -m 'no config'
 run || fail 'config-less tree failed'
 case "$(sed -n 1p "$calls")" in
-	"golangci-lint run -j 2 --config "*"/.golangci.yml --new-from-merge-base=main ./...") ;;
+	"golangci-lint run -j 2 --allow-serial-runners --config "*"/.golangci.yml --new-from-merge-base=main ./...") ;;
 	*) fail "config-less run-go-tool got '$(sed -n 1p "$calls")'" ;;
 esac
-sed -n 2p "$calls" | grep -F -x 'golangci-lint run -j 2 --config .golangci-strict.yml ./...' >/dev/null || fail "strict pass of the config-less tree got '$(sed -n 2p "$calls")'"
+sed -n 2p "$calls" | grep -F -x 'golangci-lint run -j 2 --allow-serial-runners --config .golangci-strict.yml ./...' >/dev/null || fail "strict pass of the config-less tree got '$(sed -n 2p "$calls")'"
 
 # 8b. A tree without its own .golangci-strict.yml skips the strict pass with a note.
 git switch -q -c nostrict main
@@ -240,7 +241,7 @@ git commit -q -m 'no strict config'
 run || fail 'strict-config-less tree failed'
 # Removing the strict config is itself a lint input change, so desktop is linted
 # too, and without the config its strict pass is skipped as well.
-[ "$(cat "$calls")" = "golangci-lint run -j 2 --new-from-merge-base=main ./...
+[ "$(cat "$calls")" = "golangci-lint run -j 2 --allow-serial-runners --new-from-merge-base=main ./...
 $desktop_new" ] || fail "strict-config-less run-go-tool got '$(cat "$calls")'"
 grep -F 'no .golangci-strict.yml in this tree; skipping the strict pass' "$out" >/dev/null || fail 'strict skip note missing'
 

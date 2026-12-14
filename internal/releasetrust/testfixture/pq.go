@@ -3,16 +3,20 @@ package testfixture
 import (
 	"bytes"
 	"crypto/mldsa"
+	"crypto/rand"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json/v2"
 	"encoding/pem"
+	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
+	"github.com/cloudflare/circl/sign/slhdsa"
 )
 
 // PQMember is one nonproduction signer. Every key is generated at test time and
@@ -33,6 +37,7 @@ type PQFixture struct {
 	Pin      releasetrust.PQPin
 
 	RecoveryKey, ReleaseKey *mldsa.PrivateKey
+	HashRecoveryKey         slhdsa.PrivateKey
 	Keyset                  releasetrust.PQKeyset
 	KeysetRaw               []byte
 	Sets                    releasetrust.PQSnapshotSets
@@ -78,38 +83,157 @@ func MLDSAMember(t testing.TB, key *mldsa.PrivateKey, kind string) PQMember {
 	}}
 }
 
+func slhdsaPEM(t testing.TB, key slhdsa.PrivateKey) []byte {
+	t.Helper()
+	raw, err := key.PublicKey().MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// RFC 9909 SubjectPublicKeyInfo for id-slh-dsa-sha2-128s.
+	der := append([]byte{0x30, 0x30, 0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x14, 0x03, 0x21, 0x00}, raw...)
+	return pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
+}
+
+func newSLHDSA(t testing.TB) slhdsa.PrivateKey {
+	t.Helper()
+	_, key, err := slhdsa.GenerateKey(rand.Reader, slhdsa.SHA2_128s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+var slhdsaSignatures sync.Map
+
+// SLHDSAMember signs deterministically with the kind label as context. Only
+// fixtures sign with SLH-DSA; products verify.
+func SLHDSAMember(t testing.TB, key slhdsa.PrivateKey, kind string) PQMember {
+	t.Helper()
+	id, err := releasetrust.PQKeyID(releasetrust.AlgorithmSLHDSA128s, slhdsaPEM(t, key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return PQMember{Algorithm: releasetrust.AlgorithmSLHDSA128s, KeyID: id, Sign: func(message []byte) []byte {
+		// SLH-DSA-128s signing is slow and deterministic, and fixtures re-sign the
+		// same keyset and policy often.
+		memo := id + "\x00" + kind + "\x00" + string(message)
+		if sig, ok := slhdsaSignatures.Load(memo); ok {
+			return bytes.Clone(sig.([]byte))
+		}
+		sig, err := slhdsa.SignDeterministic(&key, slhdsa.NewMessage(message), []byte("hikyo/release-trust/"+kind+"/v1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		slhdsaSignatures.Store(memo, bytes.Clone(sig))
+		return sig
+	}}
+}
+
+// pqBase is the random part of a PQ fixture. Reusing it keeps every signed
+// message identical across tests, so each slow SLH-DSA signature happens once.
+type pqBase struct {
+	fixture             Fixture
+	material            releasetrust.SnapshotMaterial
+	stable              releasetrust.StableMaterial
+	signKeyless         func([]byte, string, string) []byte
+	recoveryKey, relKey *mldsa.PrivateKey
+	hashKey             slhdsa.PrivateKey
+}
+
+var pqBases struct {
+	sync.Mutex
+	byTrack map[string]*pqBase
+}
+
+// sharedPQ builds a track's base once and returns a fixture over a private copy
+// of its documents, so tests may mutate it freely.
+func sharedPQ(t testing.TB, track string, build func() *pqBase) *PQFixture {
+	t.Helper()
+	pqBases.Lock()
+	defer pqBases.Unlock()
+	base := pqBases.byTrack[track]
+	if base == nil {
+		base = build()
+		base.recoveryKey, base.relKey, base.hashKey = newMLDSA(t), newMLDSA(t), newSLHDSA(t)
+		if pqBases.byTrack == nil {
+			pqBases.byTrack = map[string]*pqBase{}
+		}
+		pqBases.byTrack[track] = base
+	}
+	f := base.fixture
+	f.Pinned.Root, f.Pinned.RecoveryPublicKey = bytes.Clone(f.Pinned.Root), bytes.Clone(f.Pinned.RecoveryPublicKey)
+	f.Metadata, f.Catalog = copyDocument(t, f.Metadata), copyDocument(t, f.Catalog)
+	f.PrimaryPublic = bytes.Clone(f.PrimaryPublic)
+	fx := attachPQ(t, &PQFixture{Fixture: &f, Material: copyDocument(t, base.material), Stable: copyDocument(t, base.stable), RecoveryKey: base.recoveryKey, ReleaseKey: base.relKey, HashRecoveryKey: base.hashKey})
+	fx.SignKeyless = base.signKeyless
+	return fx
+}
+
+func copyDocument[T any](t testing.TB, value T) T {
+	t.Helper()
+	var out T
+	if err := json.Unmarshal(JSON(t, value), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 // NewPQStableWorkflow returns a delegated (keyless) stable fixture with a PQ
 // pin and valid standard evidence for it.
 func NewPQStableWorkflow(t testing.TB) *PQFixture {
 	t.Helper()
-	f, material, stable, sign := StableWorkflow(t)
-	fx := attachPQ(t, f, material, stable)
-	fx.SignKeyless = sign
-	return fx
+	return sharedPQ(t, "workflow", workflowBase)
 }
+
+// NewPQOtherSigner is NewPQStableWorkflow under unrelated keys, for tests that
+// need a foreign or attacker authority.
+func NewPQOtherSigner(t testing.TB) *PQFixture {
+	t.Helper()
+	return sharedPQ(t, "other", workflowBase)
+}
+
+func workflowBase() *pqBase {
+	// The signer outlives the test that first builds it, so it must not hold
+	// that test: a late Fatal on a finished test would crash the whole binary.
+	f, material, stable, sign := StableWorkflow(detachedTB{})
+	return &pqBase{fixture: *f, material: material, stable: stable, signKeyless: sign}
+}
+
+// detachedTB reports failures by panicking. Any other testing.TB method is
+// unset and panics too.
+type detachedTB struct{ testing.TB }
+
+func (detachedTB) Helper()                           {}
+func (detachedTB) Fatal(args ...any)                 { panic(fmt.Sprint(args...)) }
+func (detachedTB) Fatalf(format string, args ...any) { panic(fmt.Sprintf(format, args...)) }
 
 // NewPQLegacy returns the recovery-signed track (metadata and catalog signed by
 // the P-256 recovery key, no delegation) with a PQ pin. Its releases are keyed
 // and therefore historical: they have no PQ signer (E-12).
 func NewPQLegacy(t testing.TB) *PQFixture {
 	t.Helper()
-	f := New(t)
-	signed := f.AddStable(t, "1.0.0", 1, strings.Repeat("a", 40), []byte("compatibility"))
-	return attachPQ(t, f, f.Material(t), signed.Material)
+	return sharedPQ(t, "legacy", func() *pqBase {
+		f := New(t)
+		signed := f.AddStable(t, "1.0.0", 1, strings.Repeat("a", 40), []byte("compatibility"))
+		return &pqBase{fixture: *f, material: f.Material(t), stable: signed.Material}
+	})
 }
 
-func attachPQ(t testing.TB, f *Fixture, material releasetrust.SnapshotMaterial, stable releasetrust.StableMaterial) *PQFixture {
+func attachPQ(t testing.TB, fx *PQFixture) *PQFixture {
 	t.Helper()
-	fx := &PQFixture{Fixture: f, Material: material, Stable: stable, Version: "1.0.0", Commit: strings.Repeat("a", 40), RecoveryKey: newMLDSA(t), ReleaseKey: newMLDSA(t)}
+	f := fx.Fixture
+	fx.Version, fx.Commit = "1.0.0", strings.Repeat("a", 40)
 	var v1 releasetrust.Root
 	if err := json.Unmarshal(f.Pinned.Root, &v1); err != nil {
 		t.Fatal(err)
 	}
 	recoveryPEM, releasePEM := mldsaPEM(t, fx.RecoveryKey), mldsaPEM(t, fx.ReleaseKey)
-	fx.KeyFiles = map[string][]byte{v1.Recovery.PublicKey: bytes.Clone(f.Pinned.RecoveryPublicKey), "recovery-mldsa-1.pub": recoveryPEM, "release-mldsa-1.pub": releasePEM}
+	hashPEM := slhdsaPEM(t, fx.HashRecoveryKey)
+	fx.KeyFiles = map[string][]byte{v1.Recovery.PublicKey: bytes.Clone(f.Pinned.RecoveryPublicKey), "recovery-mldsa-1.pub": recoveryPEM, "release-mldsa-1.pub": releasePEM, "recovery-slhdsa-1.pub": hashPEM}
 	fx.RootV2 = JSON(t, releasetrust.PQRoot{Root: releasetrust.Root{Schema: releasetrust.PQRootSchema, Recovery: v1.Recovery, BootstrapPrimary: v1.BootstrapPrimary}, PQ: releasetrust.PQRootPolicy{Profile: releasetrust.PQProfile, Generation: 1, Recovery: []releasetrust.PQRootKey{
 		{Algorithm: releasetrust.AlgorithmECDSAP256, ID: v1.Recovery.ID, PublicKey: v1.Recovery.PublicKey, SHA256: v1.Recovery.SHA256},
 		{Algorithm: releasetrust.AlgorithmMLDSA65, ID: "recovery-mldsa-1", PublicKey: "recovery-mldsa-1.pub", SHA256: string(releaseidentity.Hash(recoveryPEM))},
+		{Algorithm: releasetrust.AlgorithmSLHDSA128s, ID: "recovery-slhdsa-1", PublicKey: "recovery-slhdsa-1.pub", SHA256: string(releaseidentity.Hash(hashPEM))},
 	}}})
 	pin, err := releasetrust.NewPQPin(fx.RootV2, fx.KeyFiles)
 	if err != nil {
@@ -135,12 +259,18 @@ func (fx *PQFixture) Recovery(t testing.TB, kind string) []PQMember {
 		}
 		return sig
 	}}
-	return []PQMember{classical, MLDSAMember(t, fx.RecoveryKey, kind)}
+	return []PQMember{classical, MLDSAMember(t, fx.RecoveryKey, kind), SLHDSAMember(t, fx.HashRecoveryKey, kind)}
 }
 
 // ReleaseMembers returns the maintainer-held release member for kind.
 func (fx *PQFixture) ReleaseMembers(t testing.TB, kind string) []PQMember {
 	return []PQMember{MLDSAMember(t, fx.ReleaseKey, kind)}
+}
+
+// ManifestMembers are the members of a release manifest set.
+func (fx *PQFixture) ManifestMembers(t testing.TB) []PQMember {
+	kind := releasetrust.PQKindReleaseManifest
+	return append(fx.ReleaseMembers(t, kind), SLHDSAMember(t, fx.HashRecoveryKey, kind))
 }
 
 // Set signs payload under binding with signers, committing to suite.
@@ -236,7 +366,7 @@ func (fx *PQFixture) Resign(t testing.TB) {
 		fx.Sets.NightlyPolicySet = fx.Set(t, rec(releasetrust.PQKindNightlyPolicy), rec(releasetrust.PQKindNightlyPolicy), fx.NightlyPolicyBinding(), fx.Material.NightlyPolicy)
 	}
 	manifest := fx.ReleaseBinding(releasetrust.PQKindReleaseManifest, "release-manifest.json", 1)
-	fx.ManifestSet = fx.Set(t, fx.ReleaseMembers(t, releasetrust.PQKindReleaseManifest), fx.ReleaseMembers(t, releasetrust.PQKindReleaseManifest), manifest, fx.Stable.Manifest)
+	fx.ManifestSet = fx.Set(t, fx.ManifestMembers(t), fx.ManifestMembers(t), manifest, fx.Stable.Manifest)
 }
 
 // ArtifactSet signs one artifact's exact bytes as the release member.

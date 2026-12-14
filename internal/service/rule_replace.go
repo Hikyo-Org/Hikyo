@@ -64,6 +64,15 @@ func (s *Rules) Replace(ctx context.Context, actor Actor, spec ReplaceRulesSpec)
 			}
 			adds = append(adds, prepared)
 		}
+		revoked := make([]domain.Rule, 0, len(removes))
+		for _, remove := range removes {
+			revoked = append(revoked, remove.stored.Rule)
+		}
+		for _, add := range adds {
+			if err := checkOnlyNamesKept(add, revoked); err != nil {
+				return err
+			}
+		}
 		// A machine card change is judged whole: what the removals take away
 		// offsets what the additions bring, so a narrowing edit widens nothing.
 		var widened [][]audit.Payload

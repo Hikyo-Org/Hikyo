@@ -1343,7 +1343,7 @@ func (s stubDefinitions) GetPlan(context.Context, service.Actor, domain.Scope, s
 }
 
 func (s stubDefinitions) Apply(context.Context, service.Actor, domain.Scope, string, service.ApplyOptions) (service.ApplyResult, error) {
-	return service.ApplyResult{Revision: 8, Published: []string{"production"}, PlanID: testDefinitionsPlanID}, s.err
+	return service.ApplyResult{Revision: 8, Published: []string{"production"}, PlanID: testDefinitionsPlanID, Tightened: []string{"API_TOKEN"}}, s.err
 }
 
 func (s stubDefinitions) GetSettings(context.Context, service.Actor, domain.Scope) (service.DefinitionsSettings, error) {
@@ -1416,6 +1416,9 @@ func TestDefinitionsRoutesSatisfyContractAndPreserveRawBundle(t *testing.T) {
 		resp, payload := call(t, srv, tc.method, tc.path, "hik_1_cli_x", tc.body)
 		if resp.StatusCode != tc.status {
 			t.Fatalf("%s %s: status %d, want %d: %s", tc.method, tc.path, resp.StatusCode, tc.status, payload)
+		}
+		if strings.HasSuffix(tc.path, "/apply") && !bytes.Contains(payload, []byte(`"tightened":["API_TOKEN"]`)) {
+			t.Fatalf("apply response lost the tightened keys: %s", payload)
 		}
 	}
 	if !bytes.Equal(seen, bundle) {
@@ -1529,11 +1532,11 @@ func (s stubHierarchy) Delete(context.Context, service.Actor, domain.Scope) erro
 // them apart by signature, so the compiler still checks each interface.
 type stubEnvs struct{ stubHierarchy }
 
-func (s stubEnvs) Create(context.Context, service.Actor, domain.Scope, string, []string) (service.Environment, error) {
+func (s stubEnvs) CreateConfirming(context.Context, service.Actor, domain.Scope, string, []string, []domain.PrincipalID) (service.Environment, error) {
 	return service.Environment{}, s.outcome()
 }
 
-func (s stubEnvs) Clone(context.Context, service.Actor, domain.Scope, string, string, []string) (service.Environment, service.CloneResult, error) {
+func (s stubEnvs) CloneConfirming(context.Context, service.Actor, domain.Scope, string, string, []string, []domain.PrincipalID) (service.Environment, service.CloneResult, error) {
 	return service.Environment{}, service.CloneResult{}, s.outcome()
 }
 
@@ -1545,12 +1548,16 @@ func (s stubEnvs) List(context.Context, service.Actor, domain.Scope) ([]service.
 	return nil, s.outcome()
 }
 
-func (s stubEnvs) Rename(context.Context, service.Actor, domain.Scope, string, []string) (service.Environment, error) {
+func (s stubEnvs) RenameConfirming(context.Context, service.Actor, domain.Scope, string, []string, []domain.PrincipalID) (service.Environment, error) {
 	return service.Environment{}, s.outcome()
 }
 
 func (s stubEnvs) Reorder(context.Context, service.Actor, domain.Scope, []string) ([]service.Environment, error) {
 	return nil, s.outcome()
+}
+
+func (s stubEnvs) DeleteConfirming(context.Context, service.Actor, domain.Scope, []domain.PrincipalID) error {
+	return s.outcome()
 }
 
 // stubValues is the value surface's uniformity fixture (#50): every method
@@ -1974,10 +1981,17 @@ func (s stubRevisions) RotateScanningKey(context.Context, service.Actor) (servic
 
 func hierarchyServer(t *testing.T, outcome error) *httptest.Server {
 	t.Helper()
+	return hierarchyServerWithEnvs(t, outcome, stubEnvs{stubHierarchy{err: outcome}})
+}
+
+// hierarchyServerWithEnvs is hierarchyServer with its environment service
+// replaced, for a test that records what a handler forwards.
+func hierarchyServerWithEnvs(t *testing.T, outcome error, envs server.EnvironmentService) *httptest.Server {
+	t.Helper()
 	srv := httptest.NewServer(server.New(&server.API{
 		Auth: stubAuth{identity: liveIdentityFn}, Orgs: stubOrgs{}, Providers: stubProviders{}, OAuth2Providers: stubOAuth2Providers{},
 		Projects:     stubHierarchy{err: outcome},
-		Environments: stubEnvs{stubHierarchy{err: outcome}}, Values: stubValues{stubHierarchy{err: outcome}},
+		Environments: envs, Values: stubValues{stubHierarchy{err: outcome}},
 		Folders:      stubFolders{stubHierarchy{err: outcome}},
 		Keys:         stubKeys{stubHierarchy{err: outcome}},
 		KeyGroups:    stubKeyGroups{stubHierarchy{err: outcome}},

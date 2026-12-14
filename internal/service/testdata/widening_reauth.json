@@ -1,0 +1,4 @@
+{
+  "widening": "reauthenticate over the environments this operation makes reachable, then retry (%s)",
+  "new_environment": "reauthenticate over the environments this operation makes reachable: the environment %q does not exist yet, so no reauthentication can cover it; create it under a name no only list names, reauthenticate over it, then rename it"
+}

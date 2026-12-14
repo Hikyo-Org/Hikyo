@@ -332,6 +332,9 @@ func settleDenialResult(ctx context.Context, engine store.Engine, az *authz.TxAu
 		return fmt.Errorf("tx: denial audit record not durable — refusing to answer (flush: %w; suppressed outcome: %v)", flushErr, attemptErr)
 	}
 	for _, denial := range denials {
+		if denial.Recorded != nil {
+			denial.Recorded()
+		}
 		if audit.IsDedicatedRefusal(denial.Event) {
 			audit.MarkDedicatedRefusal(ctx)
 		}

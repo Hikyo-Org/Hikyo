@@ -12,6 +12,8 @@ import {
   type DefinitionsDiff,
   type DefinitionsPlan,
 } from '../api/definitions-bundle.ts';
+import { WideningReauthFailure } from '../api/rules.ts';
+import { TIGHTEN_ADVISORY } from '../api/matrix.ts';
 import { ApiError, type RefusalFinding } from '../api/client.ts';
 import { GIT_DEFINITIONS_NOTICE, type DefinitionsSettings } from '../api/definitions.ts';
 import { useEnvironments } from '../api/settings.ts';
@@ -24,7 +26,7 @@ import { Dialog } from '../ui/Dialog.tsx';
 import { Sep } from '../ui/Sep.tsx';
 import { ConsequencesDialog } from './Sections.tsx';
 import { ScanBlockDialog } from './ScanBlockDialog.tsx';
-import { KeyMoveConfirmDialog, type WideningRefusal } from './accessRules/KeyMoveConfirmDialog.tsx';
+import { DEFINITIONS_PLAN_WIDENING_COPY, WideningConfirmDialog, type WideningRefusal } from './accessRules/WideningConfirmDialog.tsx';
 import { DownloadLink } from '../app/DownloadLink.tsx';
 
 type Props = { org: string; project: string; settings: DefinitionsSettings };
@@ -213,13 +215,21 @@ function BundleDialog({ org, project, settings, onClose }: Props & { onClose: ()
         setBundle(null);
         if (fileInput.current !== null) fileInput.current.value = '';
         setScan(null);
+        const tightened = result.tightened ?? [];
         setDone(
-          `Definitions applied at revision ${result.revision}. Published environments: ${result.published.join(', ') || 'none (no changes)'}.`,
+          `Definitions applied at revision ${result.revision}. Published environments: ${result.published.join(', ') || 'none (no changes)'}.` +
+            (tightened.length === 0 ? '' : ` Reclassified ${tightened.join(', ')} as secret. ${TIGHTEN_ADVISORY}`),
         );
         void queries.invalidateQueries();
       }
     } catch (error) {
       if (signal.aborted) {
+        if (tokens.length > 0) throw error;
+        return;
+      }
+      if (error instanceof WideningReauthFailure && confirmWidening.length === 0) {
+        // Refused before the ceremony and not resent: the apply dialog stays open and says why.
+        setFailure(bundleRefusalText(error, 'apply'));
         if (tokens.length > 0) throw error;
         return;
       }
@@ -378,7 +388,10 @@ function BundleDialog({ org, project, settings, onClose }: Props & { onClose: ()
               variant="primary"
               type="button"
               disabled={busy || git || (plan.deletions_present && !allowDelete)}
-              onClick={() => setConfirm(true)}
+              onClick={() => {
+                setFailure(null);
+                setConfirm(true);
+              }}
             >
               Review and apply
             </Button>
@@ -391,7 +404,7 @@ function BundleDialog({ org, project, settings, onClose }: Props & { onClose: ()
           confirmLabel="Apply and publish"
           busyLabel="Applying definitions…"
           busy={busy}
-          failure={null}
+          failure={failure}
           onCancel={() => setConfirm(false)}
           onConfirm={() => void apply()}
         >
@@ -427,6 +440,7 @@ function BundleDialog({ org, project, settings, onClose }: Props & { onClose: ()
               ? null
               : (tokens) => (scan.action === 'plan' ? createPlan(tokens) : apply(tokens))
           }
+          overrideRefusal={(error) => (error instanceof WideningReauthFailure ? bundleRefusalText(error, 'apply') : undefined)}
           onClose={() => setScan(null)}
         />
       )}
@@ -440,15 +454,16 @@ function WideningConfirm({
   org,
   project,
   ...props
-}: Omit<Parameters<typeof KeyMoveConfirmDialog>[0], 'change' | 'envName'> & {
+}: Omit<Parameters<typeof WideningConfirmDialog>[0], 'change' | 'envName' | 'copy'> & {
   org: string;
   project: string;
 }) {
   const environments = useEnvironments(org, project);
   return (
-    <KeyMoveConfirmDialog
+    <WideningConfirmDialog
       {...props}
       change="Apply this definitions plan"
+      copy={DEFINITIONS_PLAN_WIDENING_COPY}
       envName={(id) => environments.data?.items.find((environment) => environment.id === id)?.name ?? id}
     />
   );

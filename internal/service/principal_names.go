@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -48,9 +49,7 @@ func (n *principalNames) get(ctx context.Context, az *authz.TxAuthorizer, id dom
 	var name string
 	if err == nil {
 		name = account.DisplayName
-		if name == "" {
-			name = account.Username
-		}
+		name = cmp.Or(name, account.Username)
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return "", err
 	} else {

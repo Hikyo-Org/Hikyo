@@ -610,7 +610,8 @@ func TestV2EndpointActivationRequiresConfirmedFingerprintAndConsistentMaterial(t
 		"ed25519 signer missing":       func(c *EndpointConfig) { c.Signer = nil },
 		"generation":                   func(c *EndpointConfig) { c.Generation = 2 },
 		"host change":                  func(c *EndpointConfig) { c.Origin = "https://attacker.example" },
-		"unknown protocol":             func(c *EndpointConfig) { c.Protocol = 3 },
+		"unknown protocol":             func(c *EndpointConfig) { c.Protocol = 4 },
+		"protocol 3 without a key":     func(c *EndpointConfig) { c.Protocol = 3 },
 		"protocol 1 with v2 key":       func(c *EndpointConfig) { c.Protocol = 1 },
 		"protocol 1, hybrid recipient": func(c *EndpointConfig) { c.Protocol, c.SignerPQ, c.AckKeyMLDSA65 = 1, nil, "" },
 	} {
@@ -627,7 +628,8 @@ func TestV2EndpointActivationRequiresConfirmedFingerprintAndConsistentMaterial(t
 	for name, mutate := range map[string]func(*ClientConfig){
 		"protocol 2 without the ml-dsa ack key":     func(c *ClientConfig) { c.AckKeyMLDSA65 = webhookenvelope.MLDSAPublicKey{} },
 		"protocol 1 with the ml-dsa ack key":        func(c *ClientConfig) { c.Protocol = 1 },
-		"protocol 3":                                func(c *ClientConfig) { c.Protocol = 3 },
+		"unknown protocol":                          func(c *ClientConfig) { c.Protocol = 4 },
+		"protocol 3 without a pre-shared key":       func(c *ClientConfig) { c.Protocol = 3 },
 		"protocol 2 with a bound under the minimum": func(c *ClientConfig) { c.MaxResponseBytes = 4096 },
 	} {
 		t.Run("client/"+name, func(t *testing.T) {

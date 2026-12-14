@@ -14,7 +14,7 @@ sequence=$2
 policies=$3
 bridges=$4
 output=$5
-case "$sequence" in '' | *[!0-9]* | 0) printf 'catalog: positive sequence required\n' >&2; exit 2 ;; esac
+case "$sequence" in '' | *[!0123456789]* | 0) printf 'catalog: positive sequence required\n' >&2; exit 2 ;; esac
 jq -en --arg sequence "$sequence" '$sequence | tonumber | . >= 1 and . <= 9007199254740991' >/dev/null || exit 2
 [ -f "$metadata" ] && [ -d "$policies" ] && [ -d "$bridges" ] || exit 2
 [ ! -e "$output" ] || { printf 'catalog: output already exists\n' >&2; exit 1; }

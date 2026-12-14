@@ -84,7 +84,7 @@ const (
 	DefaultSCIMPageSize  = 200
 	// DefaultSCIMCredentialTTL is the lifetime ceiling a mint is clamped to
 	// when the instance has not configured one.
-	DefaultSCIMCredentialTTL = 365 * 24 * time.Hour
+	DefaultSCIMCredentialTTL = 90 * 24 * time.Hour
 )
 
 // Refusals. Each is its own sentinel, wrapping a domain sentinel so the

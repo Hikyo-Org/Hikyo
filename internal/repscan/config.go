@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 )
 
 // DefaultConfigName is the configuration a scan reads from the scan base
@@ -48,8 +49,6 @@ type fileSuppression struct {
 	Reason      string    `toml:"reason"`
 	Expires     time.Time `toml:"expires"`
 }
-
-var fingerprintPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // ParseConfig parses a scan configuration, failing closed: an unknown key, a
 // missing or unknown version, an unsafe path pattern, a malformed fingerprint,
@@ -93,7 +92,7 @@ func ParseConfig(data []byte, name string, suppressionsOnly bool) (Config, error
 		cfg.ExcludeRules = append(cfg.ExcludeRules, id)
 	}
 	for i, s := range raw.Suppressions {
-		if !fingerprintPattern.MatchString(s.Fingerprint) {
+		if releaseidentity.Digest(s.Fingerprint).Validate() != nil {
 			return Config{}, configErrorf("%s: suppressions[%d]: fingerprint must be 64 lowercase hex characters", name, i)
 		}
 		if strings.TrimSpace(s.Reason) == "" {

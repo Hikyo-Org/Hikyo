@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
+	"github.com/Hikyo-Org/hikyo/internal/securefile"
 )
 
 func snapAAD(issued, expires string) crypto.SnapshotAAD {
@@ -173,7 +174,7 @@ func TestSnapshotLegacyContainerWithoutReceiptsRefusesOfflineUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := atomicWrite(filepath.Join(state, snapshotFile), record, 0o600); err != nil {
+	if err := securefile.WriteAtomic(filepath.Join(state, snapshotFile), record, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -284,7 +285,7 @@ func TestSnapshotHWMRollbackRefusedOnLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshotPath, _ := snapPaths(t, snapScope(t, state, "env_1"))
-	if err := atomicWrite(snapshotPath, frameSnapshot(hdr, sealed), 0o600); err != nil {
+	if err := securefile.WriteAtomic(snapshotPath, frameSnapshot(hdr, sealed), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 8, 19, 0, 0, 0, 0, time.UTC)
@@ -321,7 +322,7 @@ func TestSnapshotSameIssuanceRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshotPath, _ := snapPaths(t, snapScope(t, state, "env_1"))
-	if err := atomicWrite(snapshotPath, frameSnapshot(hdr, sealed), 0o600); err != nil {
+	if err := securefile.WriteAtomic(snapshotPath, frameSnapshot(hdr, sealed), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
@@ -343,7 +344,7 @@ func TestSnapshotContextMismatchRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := atomicWrite(target, record, 0o600); err != nil {
+	if err := securefile.WriteAtomic(target, record, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC)
@@ -366,7 +367,7 @@ func TestSnapshotTamperedContainerFailsAEAD(t *testing.T) {
 	}
 	// Flip the last byte (inside the sealed ciphertext/tag).
 	raw[len(raw)-1] ^= 0xff
-	if err := atomicWrite(path, raw, 0o600); err != nil {
+	if err := securefile.WriteAtomic(path, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC)
@@ -493,7 +494,7 @@ func TestSnapshotFormerHashedWatermarkSurvivesRelocationAndMigration(t *testing.
 				if stable {
 					path, _ = snapPaths(t, snapScope(t, moved, "env_1"))
 				}
-				if err := atomicWrite(path, frameSnapshot(header, sealed), 0o600); err != nil {
+				if err := securefile.WriteAtomic(path, frameSnapshot(header, sealed), 0o600); err != nil {
 					t.Fatal(err)
 				}
 				now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)

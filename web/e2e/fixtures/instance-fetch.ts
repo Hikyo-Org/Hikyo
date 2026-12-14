@@ -17,9 +17,19 @@ const servingAgent = new Agent({
 
 // Keep fetch and its custom Agent on the same Undici handler ABI. Node's
 // bundled fetch can lag the installed dispatcher protocol.
+// A fixture instance that serves its own self-signed certificate is trusted for
+// its origin alone.
+const certificateAgents = new Map<string, Agent>();
+
+export function trustInstanceCertificate(origin: string, ca: string): void {
+  certificateAgents.set(origin, new Agent({ connect: { ca } }));
+}
+
 export function instanceFetch(url: string, init?: Parameters<typeof fetch>[1]): ReturnType<typeof fetch> {
-  if (new URL(url).hostname !== SERVING_HOST) return fetch(url, init);
-  const options = { ...init, dispatcher: servingAgent };
+  const target = new URL(url);
+  const dispatcher = target.hostname === SERVING_HOST ? servingAgent : certificateAgents.get(target.origin);
+  if (dispatcher === undefined) return fetch(url, init);
+  const options = { ...init, dispatcher };
   return fetch(url, options);
 }
 

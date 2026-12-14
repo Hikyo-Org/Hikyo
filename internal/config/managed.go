@@ -116,6 +116,12 @@ func (c *Config) ManagedSeedForNode(nodeValues map[string]string) (map[string]st
 		}
 		delete(values, key)
 	}
+	// A strict-default install whose environment selects no profile must not
+	// have the plaintext fallback persisted as an operator's compat choice.
+	unselectedTLS := c.TLSInstallDefault == TLSProfileStrict && strings.TrimSpace(c.ManagedInputs[TLSProfileKey]) == ""
+	if unselectedTLS {
+		delete(ownerValues, TLSProfileKey)
+	}
 	// This path is used only when adopting a fresh seed. A supplied origin is
 	// an operator statement even if it equals an old listen-derived spelling;
 	// legacy snapshot migration must not normalize it before validation.
@@ -128,6 +134,11 @@ func (c *Config) ManagedSeedForNode(nodeValues map[string]string) (map[string]st
 	}
 	for key, value := range effective.ManagedOwnerValues() {
 		values[key] = value
+	}
+	// With a certificate the strict default is recorded; without one the key
+	// stays absent, so a certificate added later is served strict.
+	if unselectedTLS && effective.TLSProfile != TLSProfileStrict {
+		delete(values, TLSProfileKey)
 	}
 	for _, source := range []struct{ file, value string }{
 		{"HIKYO_MAIL_PASSWORD_FILE", "HIKYO_MAIL_PASSWORD"},

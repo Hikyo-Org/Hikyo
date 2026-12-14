@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -137,9 +138,7 @@ func (s *Dynamic) Configure(ctx context.Context, actor Actor, scope domain.Scope
 		return DynamicProviderView{}, fmt.Errorf("%w: %v", domain.ErrInvalid, err)
 	}
 	tlsMode := req.TLSMode
-	if tlsMode == "" {
-		tlsMode = "verify-full"
-	}
+	tlsMode = cmp.Or(tlsMode, "verify-full")
 	if tlsMode != "verify-full" {
 		return DynamicProviderView{}, fmt.Errorf("%w: only tls_mode verify-full is accepted", domain.ErrInvalid)
 	}
@@ -626,7 +625,7 @@ func (s *Dynamic) MintLease(ctx context.Context, actor Actor, scope domain.Scope
 // consumeCeremony is set. A missing grant answers the uniform nonexistent
 // response so the surface is not an authority oracle.
 func (s *Dynamic) leaseDisclosureGate(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope, now time.Time, consumeCeremony bool) error {
-	grants, err := az.GrantRowsForPrincipal(ctx, caller.Principal)
+	grants, err := az.CallerGrantRows(ctx, caller)
 	if err != nil {
 		return err
 	}
@@ -705,6 +704,44 @@ func (s *Dynamic) GetLease(ctx context.Context, actor Actor, scope domain.Scope,
 		return nil
 	})
 	return out, err
+}
+
+// LeaseStateIfAuthorized reads a lease's state in one transaction that authorizes
+// first, so an absent lease is told apart from a caller whose authority is gone:
+// the authorizer masks a refusal as ErrNotFound, which GetLease cannot separate
+// from a lease that does not exist. A lost authority is ErrUnauthorized; absent is
+// true only when the caller was authorized and the lease is not there. A scope
+// that no longer resolves cannot be authorized at and is errPlacementGone.
+func (s *Dynamic) LeaseStateIfAuthorized(ctx context.Context, actor Actor, scope domain.Scope, leaseID string) (state string, absent bool, err error) {
+	if scope.Project == "" || scope.Env == "" || leaseID == "" {
+		return "", false, fmt.Errorf("%w: lease show requires environment scope and lease id", domain.ErrInvalid)
+	}
+	err = tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+		state, absent = "", false
+		if _, err := az.ResolveChain(ctx, scope); errors.Is(err, domain.ErrNotFound) {
+			return errPlacementGone
+		} else if err != nil {
+			return err
+		}
+		_, proof, err := authorize(ctx, az, actor, authz.OpLeaseInspect, scope, s.now())
+		if errors.Is(err, domain.ErrNotFound) {
+			return fmt.Errorf("%w: authority over the lease was lost", domain.ErrUnauthorized)
+		}
+		if err != nil {
+			return err
+		}
+		lease, err := r.Dynamic().GetLease(ctx, proof, leaseID)
+		if errors.Is(err, domain.ErrNotFound) {
+			absent = true
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		state = lease.State
+		return nil
+	})
+	return state, absent, err
 }
 
 func (s *Dynamic) RenewLease(ctx context.Context, actor Actor, scope domain.Scope, leaseID string, maxTTLSeconds int64) (DynamicLeaseView, error) {

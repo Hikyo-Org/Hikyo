@@ -135,16 +135,55 @@ func TestPKIMLDSALifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		pqRoot, err := svc.CreateIssuer(ctx, op, service.PKIIssuerRequest{Mode: "root", Name: "pq-eval-root", CommonName: "PQ Evaluation Root", KeyAlgorithm: "mldsa65", TTL: 365 * 24 * time.Hour})
+		// The ML-DSA root is generated here, outside Hikyo: it stands for the
+		// operator's air-gapped root (DEC-19). Hikyo only ever sees its certificate.
+		offlineRootKey, _ := pki.GenerateKey(pki.MLDSA65)
+		offlineRootDER, err := pki.CreateRoot(offlineRootKey, pki.Subject{CommonName: "Air-Gapped PQ Root"}, clock.Now(), 5*365*24*time.Hour)
 		if err != nil {
-			t.Fatalf("ML-DSA evaluation root: %v", err)
+			t.Fatal(err)
 		}
-		if pqRoot.Issuer.KeyAlgorithm != "mldsa65" || pqRoot.Issuer.State != "active" {
-			t.Fatalf("pq root: %+v", pqRoot.Issuer)
+		offlineRoot, _ := x509.ParseCertificate(offlineRootDER)
+		offlineParent := pki.Parent{Certificate: offlineRoot, Signer: offlineRootKey}
+		offlineRootPEM := pki.CertificatePEM(offlineRootDER)
+		// signAndInstall is the offline ceremony for one pending version.
+		signAndInstall := func(pending service.PKIIssuerResult, ttl time.Duration) service.PKIIssuerResult {
+			t.Helper()
+			csr, err := pki.ParseCSR([]byte(pending.Issuer.CSRPEM))
+			if err != nil {
+				t.Fatal(err)
+			}
+			der, err := pki.SignIntermediate(offlineParent, csr.PublicKey, pki.Subject{CommonName: pending.Issuer.SubjectCN}, clock.Now(), ttl)
+			if err != nil {
+				t.Fatal(err)
+			}
+			view, err := svc.InstallIssuerCertificate(ctx, op, pending.Issuer.Name, pki.CertificatePEM(der), offlineRootPEM)
+			if err != nil {
+				t.Fatalf("install %s: %v", pending.Issuer.Name, err)
+			}
+			return service.PKIIssuerResult{Issuer: view}
+		}
+		for name, req := range map[string]service.PKIIssuerRequest{
+			"generated ML-DSA root": {Mode: "root", Name: "pq-online-root", CommonName: "x", KeyAlgorithm: "mldsa65"},
+			"imported ML-DSA root":  {Mode: "import", Name: "pq-online-import", PrivateKeyPEM: pki.PrivateKeyPEM(pqKeyPKCS8), CertificatePEM: pki.CertificatePEM(importRootDER)},
+		} {
+			if _, err := svc.CreateIssuer(ctx, op, req); !errors.Is(err, service.ErrPKIOfflineRoot) {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		if n := count(`SELECT COUNT(*) FROM pki_issuers WHERE name LIKE 'pq-online-%'`); n != 0 {
+			t.Fatalf("a refused ML-DSA root left %d rows", n)
+		}
+		pendingIssuing, err := svc.CreateIssuer(ctx, op, service.PKIIssuerRequest{Mode: "intermediate", Name: "pq-issuing", CommonName: "PQ Issuing CA", KeyAlgorithm: "mldsa65"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		issuing := signAndInstall(pendingIssuing, 90*24*time.Hour)
+		if issuing.Issuer.KeyAlgorithm != "mldsa65" || issuing.Issuer.State != "active" {
+			t.Fatalf("pq intermediate: %+v", issuing.Issuer)
 		}
 		mixed := map[string]service.PKIIssuerRequest{
 			"ML-DSA intermediate under a classical parent":  {Mode: "intermediate", Name: "mixed-a", CommonName: "x", KeyAlgorithm: "mldsa65", ParentName: "classic-root"},
-			"classical intermediate under an ML-DSA parent": {Mode: "intermediate", Name: "mixed-b", CommonName: "x", ParentName: "pq-eval-root"},
+			"classical intermediate under an ML-DSA parent": {Mode: "intermediate", Name: "mixed-b", CommonName: "x", ParentName: "pq-issuing"},
 			"ML-DSA-44": {Mode: "root", Name: "mixed-c", CommonName: "x", KeyAlgorithm: "mldsa44"},
 			"ML-DSA-87": {Mode: "root", Name: "mixed-d", CommonName: "x", KeyAlgorithm: "mldsa87"},
 			"uppercase": {Mode: "root", Name: "mixed-e", CommonName: "x", KeyAlgorithm: "MLDSA65"},
@@ -157,14 +196,6 @@ func TestPKIMLDSALifecycle(t *testing.T) {
 		if n := count(`SELECT COUNT(*) FROM pki_issuers WHERE name LIKE 'mixed-%'`); n != 0 {
 			t.Fatalf("refused issuers left %d rows", n)
 		}
-		issuing, err := svc.CreateIssuer(ctx, op, service.PKIIssuerRequest{Mode: "intermediate", Name: "pq-issuing", CommonName: "PQ Issuing CA", KeyAlgorithm: "mldsa65", ParentName: "pq-eval-root", TTL: 90 * 24 * time.Hour})
-		if err != nil {
-			t.Fatalf("Hikyo-signed ML-DSA intermediate: %v", err)
-		}
-		if issuing.Issuer.KeyAlgorithm != "mldsa65" || issuing.Issuer.ParentID != pqRoot.Issuer.ID {
-			t.Fatalf("pq intermediate: %+v", issuing.Issuer)
-		}
-
 		// Offline root: Hikyo makes the key and a CSR; the operator's offline
 		// ML-DSA root signs it elsewhere; install activates it.
 		offline, err := svc.CreateIssuer(ctx, op, service.PKIIssuerRequest{Mode: "intermediate", Name: "pq-offline", CommonName: "PQ Offline-Signed CA", KeyAlgorithm: "mldsa65"})
@@ -174,13 +205,6 @@ func TestPKIMLDSALifecycle(t *testing.T) {
 		if offline.Issuer.State != "pending" || !strings.Contains(offline.Issuer.CSRPEM, "CERTIFICATE REQUEST") {
 			t.Fatalf("pending: %+v", offline.Issuer)
 		}
-		offlineRootKey, _ := pki.GenerateKey(pki.MLDSA65)
-		offlineRootDER, err := pki.CreateRoot(offlineRootKey, pki.Subject{CommonName: "Air-Gapped PQ Root"}, clock.Now(), 5*365*24*time.Hour)
-		if err != nil {
-			t.Fatal(err)
-		}
-		offlineRoot, _ := x509.ParseCertificate(offlineRootDER)
-		offlineParent := pki.Parent{Certificate: offlineRoot, Signer: offlineRootKey}
 		csr, err := pki.ParseCSR([]byte(offline.Issuer.CSRPEM))
 		if err != nil {
 			t.Fatal(err)
@@ -219,9 +243,10 @@ func TestPKIMLDSALifecycle(t *testing.T) {
 			t.Fatalf("install: %v %+v", err, installed)
 		}
 
-		// Import: an existing ML-DSA CA key and certificate as protected input.
-		imported, err := svc.CreateIssuer(ctx, op, service.PKIIssuerRequest{Mode: "import", Name: "pq-imported", PrivateKeyPEM: pki.PrivateKeyPEM(pqKeyPKCS8), CertificatePEM: pki.CertificatePEM(importRootDER)})
-		if err != nil || imported.Issuer.KeyAlgorithm != "mldsa65" || imported.Issuer.Kind != "root" {
+		// Import: an existing ML-DSA intermediate key, signed offline, as protected input.
+		importDER := signCA(t, offlineParent, pqKey.Public(), "Imported PQ CA", 0, clock.Now())
+		imported, err := svc.CreateIssuer(ctx, op, service.PKIIssuerRequest{Mode: "import", Name: "pq-imported", PrivateKeyPEM: pki.PrivateKeyPEM(pqKeyPKCS8), CertificatePEM: pki.CertificatePEM(importDER), ChainPEM: offlineRootPEM})
+		if err != nil || imported.Issuer.KeyAlgorithm != "mldsa65" || imported.Issuer.Kind != "intermediate" {
 			t.Fatalf("import: %v %+v", err, imported.Issuer)
 		}
 		other44, _ := mldsa.GenerateKey(mldsa.MLDSA44())
@@ -280,7 +305,7 @@ func TestPKIMLDSALifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = svc.CreateIssuer(ctx, op, service.PKIIssuerRequest{Mode: "import", Name: "pq-expanded", PrivateKeyPEM: pki.PrivateKeyPEM(forged), CertificatePEM: pki.CertificatePEM(importRootDER)})
+		_, err = svc.CreateIssuer(ctx, op, service.PKIIssuerRequest{Mode: "import", Name: "pq-expanded", PrivateKeyPEM: pki.PrivateKeyPEM(forged), CertificatePEM: pki.CertificatePEM(importDER), ChainPEM: offlineRootPEM})
 		if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "private key") {
 			t.Errorf("seed-plus-expanded PKCS#8 import must be refused as an unparseable private key: %v", err)
 		}
@@ -326,7 +351,7 @@ func TestPKIMLDSALifecycle(t *testing.T) {
 		if issued.Certificate.KeyAlgorithm != "mldsa65" || !pki.PublicKeysEqual(leaf.PublicKey, csrKey.Public()) || leaf.SignatureAlgorithm != x509.MLDSA65 {
 			t.Fatalf("issued leaf: algorithm=%s sig=%v", issued.Certificate.KeyAlgorithm, leaf.SignatureAlgorithm)
 		}
-		chain := chainOf(t, issued.Certificate, pqRoot.Issuer.CertificatePEM)
+		chain := chainOf(t, issued.Certificate, offlineRootPEM)
 		if err := pki.CheckPQPath(chain); err != nil || len(chain) != 3 {
 			t.Fatalf("path: %v (%d certificates)", err, len(chain))
 		}
@@ -352,7 +377,7 @@ func TestPKIMLDSALifecycle(t *testing.T) {
 		if got := parseLeaf(t, mixedLeaf.Certificate); got.SignatureAlgorithm != x509.MLDSA65 || mixedLeaf.Certificate.KeyAlgorithm != "ecdsa-p256" {
 			t.Fatalf("mixed leaf: key %s signature %v", mixedLeaf.Certificate.KeyAlgorithm, got.SignatureAlgorithm)
 		}
-		if err := pki.CheckPQPath(chainOf(t, mixedLeaf.Certificate, pqRoot.Issuer.CertificatePEM)); err == nil {
+		if err := pki.CheckPQPath(chainOf(t, mixedLeaf.Certificate, offlineRootPEM)); err == nil {
 			t.Fatal("a classical leaf key under an ML-DSA issuer was labelled a PQ path")
 		}
 		// Tampered proof of possession and a profile-violating name.
@@ -394,7 +419,7 @@ func TestPKIMLDSALifecycle(t *testing.T) {
 		// --- Real TLS: separate evidence for chain signatures and the group ---------
 		serverPeer := tlsPeer{certPEM: serverCert.Certificate.CertificatePEM + serverCert.Certificate.ChainPEM, keyPEM: string(serverCert.PrivateKeyPEM)}
 		clientPeer := tlsPeer{certPEM: clientCert.Certificate.CertificatePEM + clientCert.Certificate.ChainPEM, keyPEM: string(clientCert.PrivateKeyPEM)}
-		rootPEM := pqRoot.Issuer.CertificatePEM
+		rootPEM := offlineRootPEM
 
 		strict := runMLDSATLS(t, serverPeer, clientPeer, rootPEM, tlsOptions{
 			serverProfile: tlspolicy.ProfileStrict, clientProfile: tlspolicy.ProfileStrict,
@@ -552,10 +577,11 @@ func TestPKIMLDSALifecycle(t *testing.T) {
 		if after := count(`SELECT COUNT(*) FROM pki_issuers`); after != before {
 			t.Fatalf("a refused rotation left %d new rows", after-before)
 		}
-		rotated, err := svc.RotateIssuer(ctx, op, "pq-issuing", service.PKIIssuerRequest{})
-		if err != nil {
-			t.Fatalf("rotate: %v", err)
+		pendingRotation, err := svc.RotateIssuer(ctx, op, "pq-issuing", service.PKIIssuerRequest{})
+		if err != nil || pendingRotation.Issuer.State != "pending" {
+			t.Fatalf("rotate: %v %+v", err, pendingRotation.Issuer)
 		}
+		rotated := signAndInstall(pendingRotation, 90*24*time.Hour)
 		if rotated.Issuer.Version != 2 || rotated.Issuer.KeyAlgorithm != "mldsa65" || rotated.Issuer.State != "active" || rotated.Issuer.KeyFingerprint == issuing.Issuer.KeyFingerprint {
 			t.Fatalf("rotated: %+v", rotated.Issuer)
 		}
@@ -639,11 +665,12 @@ func TestPKIMLDSALifecycle(t *testing.T) {
 			}()
 		}
 		go func() { issueWG.Wait(); once.Do(func() { close(firstDone) }) }()
+		var raced service.PKIIssuerResult
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			<-firstDone
-			_, outcomes[4] = svc.RotateIssuer(ctx, op, "pq-issuing", service.PKIIssuerRequest{})
+			raced, outcomes[4] = svc.RotateIssuer(ctx, op, "pq-issuing", service.PKIIssuerRequest{})
 		}()
 		wg.Add(1)
 		go func() {
@@ -682,6 +709,9 @@ func TestPKIMLDSALifecycle(t *testing.T) {
 		}
 		if n := count(`SELECT COUNT(*) FROM pki_issuers WHERE name='pq-issuing' AND state='active'`); n != 1 {
 			t.Fatalf("%d active versions of pq-issuing after the race, want exactly 1", n)
+		}
+		if outcomes[4] == nil {
+			signAndInstall(raced, 90*24*time.Hour)
 		}
 
 		// --- Switching the algorithm off, with ML-DSA rows already present ------------------------------

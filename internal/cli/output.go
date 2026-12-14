@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json/jsontext"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -62,17 +61,6 @@ func Render(w io.Writer, format Format, t Table) error {
 		fmt.Fprintln(tw, strings.Join(row, "\t"))
 	}
 	return tw.Flush()
-}
-
-// asCLIError unwraps a *Error from anywhere in the chain, so a code raised
-// deep inside the HTTP stack survives the wrapping net/http applies.
-func asCLIError(err error, out **Error) bool {
-	var e *Error
-	if errors.As(err, &e) {
-		*out = e
-		return true
-	}
-	return false
 }
 
 // parseInterspersed parses a flag set that allows flags AFTER positional

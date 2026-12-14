@@ -1048,3 +1048,15 @@ func TestOIDCEgressPolicyIsExplicitAndOriginScoped(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseTrustSettings(t *testing.T) {
+	env := map[string]string{
+		"HIKYO_DB": "sqlite:hikyo.db", "HIKYO_RELEASE_TRUST": "mode", "HIKYO_PQ_ROOT_FILE": "file",
+		"HIKYO_PQ_ROOT_SHA256": "fingerprint", "HIKYO_PQ_EVIDENCE_DIR": "evidence", "HIKYO_RELEASE_APPROVED_SHA256": "approved",
+	}
+	// config only carries the settings; the caller validates them.
+	cfg, _, err := Load("server", nil, func(key string) string { return env[key] }, nil)
+	if want := (ReleaseTrustSettings{Mode: "mode", PQRootFile: "file", PQRootSHA256: "fingerprint", PQEvidenceDir: "evidence", ApprovedSHA256: "approved"}); err != nil || cfg.ReleaseTrust != want {
+		t.Fatalf("release trust settings: %v", err)
+	}
+}

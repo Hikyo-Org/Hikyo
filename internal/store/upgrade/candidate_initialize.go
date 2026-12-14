@@ -59,6 +59,11 @@ func (s *Session) InitializeFreshHierarchy(ctx context.Context, expected State, 
 		}
 		// This adapter remains lexically inside the owned SQL transaction. All
 		// noninitialization KeyStore operations explicitly refuse.
+		// DEC-05 (amended): a new install defaults to strict TLS. The choice is
+		// written here, where emptiness is proven, and never inferred at boot.
+		if _, err := s.conn.ExecContext(ctx, `UPDATE instance_identity SET tls_default_profile='strict' WHERE id=1`); err != nil {
+			return err
+		}
 		return crypto.InitializeFreshHierarchy(ctx, &freshKeyStore{session: s}, root)
 	})
 }

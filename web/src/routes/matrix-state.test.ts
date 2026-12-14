@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   copyRequiresProtectedConfirmation,
-  computeMatrixProblems,
   computeIndexedMatrixProblems,
   groupProblemCounts,
   indexMatrixProblems,
@@ -20,7 +19,6 @@ import {
   describeMatrixRule,
   type MatrixDraftRule,
   type MatrixStateKey,
-  type MatrixStateValue,
 } from './matrix-state.ts';
 
 const environments: readonly { readonly id: string; readonly name: string }[] = [
@@ -44,17 +42,17 @@ const keys: readonly MatrixStateKey[] = [
   },
 ];
 
-const values: readonly MatrixStateValue[] = [
-  { keyId: 'key_required', environmentId: 'env_dev', set: true },
-  {
-    keyId: 'key_required',
-    environmentId: 'env_prod',
-    set: true,
-    pendingOperation: 'unset',
-  },
-  { keyId: 'key_optional', environmentId: 'env_dev', set: true },
-  { keyId: 'key_optional', environmentId: 'env_prod', set: true },
-];
+const cells = {
+  values: new Map([
+    ['key_required/env_dev', { set: true }],
+    ['key_required/env_prod', { set: true }],
+    ['key_optional/env_dev', { set: true }],
+    ['key_optional/env_prod', { set: true }],
+  ]),
+  signals: new Map<string, { readonly pending: { readonly operation: 'set' | 'unset' } }>([
+    ['key_required/env_prod', { pending: { operation: 'unset' } }],
+  ]),
+};
 
 describe('requiredInEnvironment', () => {
   it('keeps symbolic all and explicit environment membership distinct', () => {
@@ -75,12 +73,12 @@ describe('requiredInEnvironment', () => {
   });
 });
 
-describe('computeMatrixProblems', () => {
+describe('computeIndexedMatrixProblems', () => {
   it('reports required absent cells and server validation errors without inventing drift', () => {
-    const problems = computeMatrixProblems({
+    const problems = computeIndexedMatrixProblems({
       keys,
       environments,
-      values,
+      ...cells,
       validationErrors: [
         {
           keyId: 'key_optional',
@@ -111,10 +109,10 @@ describe('computeMatrixProblems', () => {
   });
 
   it('counts problem cells per group and filters keys while retaining declaration order', () => {
-    const problems = computeMatrixProblems({
+    const problems = computeIndexedMatrixProblems({
       keys,
       environments,
-      values,
+      ...cells,
       validationErrors: [],
     });
 
@@ -145,10 +143,10 @@ describe('toggleVisibleEnvironment', () => {
 
 describe('publish and copy guards', () => {
   it('blocks only unsafe environments while clean environments remain selectable', () => {
-    const problems = computeMatrixProblems({
+    const problems = computeIndexedMatrixProblems({
       keys,
       environments,
-      values,
+      ...cells,
       validationErrors: [],
     });
 
@@ -239,35 +237,40 @@ describe('validateMatrixDeclaration', () => {
   });
 });
 
-it('keeps indexed problems identical across published, pending, presence and validation states', () => {
+it('reports the expected problems across published, pending, presence and validation states', () => {
   const keys: readonly MatrixStateKey[] = [
     { id: 'required', name: 'REQUIRED', groupId: 'group', requiredIn: { mode: 'all' } },
     { id: 'optional', name: 'OPTIONAL', groupId: 'group', requiredIn: { mode: 'none' } },
     { id: 'explicit', name: 'EXPLICIT', groupId: 'group', requiredIn: { mode: 'explicit', environmentIds: ['env_prod'] } },
   ];
   const validationErrors = [{ keyId: 'required', environmentId: 'env_prod', message: 'Invalid draft' }];
+  const absent = (keyId: string, keyName: string, environmentId: string, environment: string) => ({
+    keyId, keyName, groupId: 'group', environmentId, kind: 'required-absent', message: `${keyName} is required in ${environment} but is absent.`,
+  });
+  const invalid = {
+    keyId: 'required', keyName: 'REQUIRED', groupId: 'group', environmentId: 'env_prod', kind: 'validation', message: 'Invalid draft',
+  };
   const states: readonly (boolean | undefined)[] = [undefined, false, true];
   const operations: readonly ('set' | 'unset' | undefined)[] = [undefined, 'set', 'unset'];
   for (const set of states) {
     for (const pendingOperation of operations) {
       const values = new Map<string, { readonly set: boolean }>();
       const signals = new Map<string, { readonly pending: { readonly operation: 'set' | 'unset' } }>();
-      const cells: MatrixStateValue[] = [];
       for (const key of keys) {
         for (const environment of environments) {
           const id = `${key.id}/${environment.id}`;
           if (set !== undefined) values.set(id, { set });
           if (pendingOperation !== undefined) signals.set(id, { pending: { operation: pendingOperation } });
-          if (set !== undefined || pendingOperation !== undefined) cells.push({ keyId: key.id, environmentId: environment.id, set: set === true, ...(pendingOperation === undefined ? {} : { pendingOperation }) });
         }
       }
       const actual = computeIndexedMatrixProblems({ keys, environments, values, signals, validationErrors });
-      expect(actual).toEqual(computeMatrixProblems({ keys, environments, values: cells, validationErrors }));
-      const effectivelySet = pendingOperation === 'set' || (pendingOperation !== 'unset' && set === true);
-      expect(actual.filter((problem) => problem.kind === 'required-absent')).toHaveLength(effectivelySet ? 0 : 3);
-      expect(actual.filter((problem) => problem.kind === 'validation')).toEqual([{
-        keyId: 'required', keyName: 'REQUIRED', groupId: 'group', environmentId: 'env_prod', kind: 'validation', message: 'Invalid draft',
-      }]);
+      const effectivelySet = pendingOperation === 'set' || (pendingOperation === undefined && set === true);
+      expect(actual).toEqual(effectivelySet ? [invalid] : [
+        absent('required', 'REQUIRED', 'env_dev', 'development'),
+        absent('required', 'REQUIRED', 'env_prod', 'production'),
+        invalid,
+        absent('explicit', 'EXPLICIT', 'env_prod', 'production'),
+      ]);
     }
   }
 });

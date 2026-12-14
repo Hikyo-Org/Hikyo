@@ -2,7 +2,6 @@ package ci_test
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -16,12 +15,7 @@ import (
 // except the one issue, no credential beyond the workflow token, and that the
 // write permission never shares a job with the code that plans.
 func TestSecurityPatchPlanWorkflowBoundaries(t *testing.T) {
-	root := repositoryRoot(t)
-	raw, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "security-patch-plan.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
+	workflow, raw := decodeWorkflow[struct {
 		On          map[string]yaml.Node `yaml:"on"`
 		Permissions map[string]string    `yaml:"permissions"`
 		Jobs        map[string]struct {
@@ -35,10 +29,7 @@ func TestSecurityPatchPlanWorkflowBoundaries(t *testing.T) {
 				Run  string `yaml:"run"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "security-patch-plan.yml")
 	if len(workflow.On) != 3 || len(workflow.Permissions) != 0 {
 		t.Fatalf("three triggers and no default token permissions: %v %v", workflow.On, workflow.Permissions)
 	}

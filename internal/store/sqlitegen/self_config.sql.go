@@ -119,23 +119,24 @@ func (q *Queries) CountSelfConfigSeedDisagreement(ctx context.Context, arg Count
 }
 
 const createSelfConfigBinding = `-- name: CreateSelfConfigBinding :execrows
-INSERT INTO self_config_binding(id,owner_instance_id,adoption_key,adopted_by,org_id,project_id,environment_id,schema_version,generation,desired_revision,desired_snapshot_id,incarnation,suspended,created_at,updated_at)
-SELECT 1,i.identity,?1,?2,s.org_id,s.project_id,s.environment_id,?3,1,s.revision,s.id,?4,0,?5,?5
+INSERT INTO self_config_binding(id,owner_instance_id,adoption_key,adopted_by,org_id,project_id,environment_id,schema_version,generation,desired_revision,desired_snapshot_id,incarnation,suspended,created_at,updated_at,migration_version)
+SELECT 1,i.identity,?1,?2,s.org_id,s.project_id,s.environment_id,?3,1,s.revision,s.id,?4,0,?5,?5,?6
 FROM snapshots s JOIN instance_identity i ON i.id=1
-WHERE s.id=?6 AND s.org_id=?7 AND s.project_id=?8 AND s.environment_id=?9 AND i.identity=?10 AND s.payload_present=1
+WHERE s.id=?7 AND s.org_id=?8 AND s.project_id=?9 AND s.environment_id=?10 AND i.identity=?11 AND s.payload_present=1
 `
 
 type CreateSelfConfigBindingParams struct {
-	AdoptionKey     string
-	AdoptedBy       string
-	SchemaVersion   int64
-	Incarnation     string
-	CreatedAt       string
-	SnapshotID      string
-	OrgID           string
-	ProjectID       string
-	EnvironmentID   string
-	OwnerInstanceID string
+	AdoptionKey      string
+	AdoptedBy        string
+	SchemaVersion    int64
+	Incarnation      string
+	CreatedAt        string
+	MigrationVersion int64
+	SnapshotID       string
+	OrgID            string
+	ProjectID        string
+	EnvironmentID    string
+	OwnerInstanceID  string
 }
 
 // hikyo:instance-scoped
@@ -146,6 +147,7 @@ func (q *Queries) CreateSelfConfigBinding(ctx context.Context, arg CreateSelfCon
 		arg.SchemaVersion,
 		arg.Incarnation,
 		arg.CreatedAt,
+		arg.MigrationVersion,
 		arg.SnapshotID,
 		arg.OrgID,
 		arg.ProjectID,

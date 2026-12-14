@@ -18,7 +18,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
-	"github.com/Hikyo-Org/hikyo/internal/pairing"
 )
 
 const pairingRequestsPath = api.PathPrefix + "/instance/pairing-requests"
@@ -34,17 +33,12 @@ func runRemotePairing(ctx context.Context, ios IO, args []string) (returnErr err
 		return err
 	}
 	var outputFile, requestFile, inviteFile, format string
-	var dangerous, customSecret bool
-	var words int
-	var pairingFlags *flag.FlagSet
+	var dangerous bool
 	st, flags, err := parseCommon("remote-pairing "+sub, ios, rest, func(fs *flag.FlagSet) {
-		pairingFlags = fs
 		fs.StringVar(&format, "o", "table", "output format: table or json")
 		if sub == "prepare" {
-			fs.StringVar(&outputFile, "output-file", "", "create a private file containing the phrase and local continuation")
-			fs.BoolVar(&dangerous, "dangerously-print", false, "disclose the phrase and continuation to stdout")
-			fs.BoolVar(&customSecret, "custom-secret", false, "prompt privately for your own password or phrase")
-			fs.IntVar(&words, "words", pairing.PhraseWords, "number of random words to generate, 1 to 128")
+			fs.StringVar(&outputFile, "output-file", "", "create a private file containing the pairing code and local continuation")
+			fs.BoolVar(&dangerous, "dangerously-print", false, "disclose the pairing code and continuation to stdout")
 		} else {
 			fs.StringVar(&requestFile, "request-file", "", "private file saved by remote-pairing prepare; otherwise prompt privately")
 			fs.StringVar(&inviteFile, "invite-file", "", "private invitation file; otherwise prompt privately")
@@ -61,45 +55,29 @@ func runRemotePairing(ctx context.Context, ios IO, args []string) (returnErr err
 		if err := flags.checkNoPositionals("remote-pairing prepare"); err != nil {
 			return err
 		}
-		wordsSpecified := false
-		pairingFlags.Visit(func(value *flag.Flag) { wordsSpecified = wordsSpecified || value.Name == "words" })
-		if words < 1 || words > pairing.MaxPhraseWords || customSecret && wordsSpecified {
-			return failf(ExitUsage, "choose --custom-secret or --words 1 to 128")
-		}
 		sink, err := ios.prepareDisclosure(disclose.Options{OutputFile: outputFile, DangerouslyPrint: dangerous, Stdout: ios.Stdout})
 		if err != nil {
-			return failf(ExitRefused, "the pairing phrase has nowhere to go: %v", err)
+			return failf(ExitRefused, "the pairing code has nowhere to go: %v", err)
 		}
 		defer sink.AbortOnReturn(&returnErr)
-		body := apigen.PrepareRemotePairingRequest{}
-		if customSecret {
-			secret, err := ios.readPassword("Your pairing password or phrase (case and spaces are significant): ")
-			if err != nil {
-				return failf(ExitRefused, "reading the pairing secret")
-			}
-			if pairing.ValidatePhrase(secret) != nil {
-				return failf(ExitUsage, "the pairing secret must contain 1 to 4096 UTF-8 bytes")
-			}
-			body.Phrase = &secret
-		} else {
-			body.WordCount = &words
-		}
 		client, _, _, err := authenticatedTarget(st, ios, flags)
 		if err != nil {
 			return err
 		}
 		var out apigen.RemotePairingPrepared
-		if err := client.Do(ctx, http.MethodPost, pairingRequestsPath, body, &out); err != nil {
+		if err := client.Do(ctx, http.MethodPost, pairingRequestsPath, apigen.PrepareRemotePairingRequest{}, &out); err != nil {
 			return err
 		}
 		raw, err := json.Marshal(out, jsonwire.Stable, jsontext.WithIndent("  "))
 		if err != nil {
 			return failf(ExitInternal, "encoding the pairing continuation")
 		}
-		if _, err := sink.WriteOnce("Hikyo pairing phrase and local continuation", string(raw)); err != nil {
+		if _, err := sink.WriteOnce("Hikyo pairing code and local continuation", string(raw)); err != nil {
 			return failf(ExitRefused, "disclosing the pairing continuation: %v", err)
 		}
-		fmt.Fprintln(ios.Stderr, "Share only the phrase with the remote administrator. Keep requester_state private for accepting the invitation on this instance.")
+		if _, err := fmt.Fprintln(ios.Stderr, "Share only the pairing code (the phrase field) with the remote administrator. Keep requester_state private for accepting the invitation on this instance."); err != nil {
+			return err
+		}
 		return Render(ios.Stdout, f, Table{Columns: []string{"EXPIRES"}, Rows: [][]string{{out.ExpiresAt.Format(time.RFC3339)}}, JSON: struct {
 			ExpiresAt time.Time `json:"expires_at"`
 		}{out.ExpiresAt}})
@@ -187,9 +165,9 @@ func runRemoteInvite(ctx context.Context, ios IO, args []string) (returnErr erro
 		return failf(ExitRefused, "the invitation has nowhere to go: %v", err)
 	}
 	defer sink.AbortOnReturn(&returnErr)
-	phrase, err := ios.readPassword("Pairing phrase received from the requester: ")
+	phrase, err := ios.readPassword("Pairing code received from the requester: ")
 	if err != nil {
-		return failf(ExitRefused, "reading the pairing phrase: %v", err)
+		return failf(ExitRefused, "reading the pairing code: %v", err)
 	}
 	client, _, _, err := authenticatedTarget(st, ios, flags)
 	if err != nil {
@@ -242,7 +220,7 @@ func readPairingContinuation(ios IO, path string) (string, error) {
 		return "", failf(ExitUsage, "the request file contains an invalid pairing continuation")
 	}
 	if !ios.now().Before(prepared.ExpiresAt) {
-		return "", failf(ExitRefused, "the pairing continuation expired; prepare a new phrase")
+		return "", failf(ExitRefused, "the pairing continuation expired; prepare a new pairing code")
 	}
 	return prepared.RequesterState, nil
 }

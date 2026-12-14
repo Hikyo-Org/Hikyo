@@ -25,11 +25,11 @@ func TestCopyCommitsEachDestinationSeparately(t *testing.T) {
 		actor := service.LocalPrincipal(identAdmin)
 		projectScope := domain.Scope{Org: orgA, Project: prjA1}
 		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
-		first, err := envs.Create(t.Context(), actor, projectScope, "copy-first", nil)
+		first, err := envs.CreateConfirming(t.Context(), actor, projectScope, "copy-first", nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		second, err := envs.Create(t.Context(), actor, projectScope, "copy-second", nil)
+		second, err := envs.CreateConfirming(t.Context(), actor, projectScope, "copy-second", nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,11 +72,11 @@ func TestCopyRefusesForEveryDestinationBeforeWriting(t *testing.T) {
 		if err := envs.SetParameter(t.Context(), actor, scopeEnv(orgA, prjA1, envA1), "NUMBER", "[0-9]+", false); err != nil {
 			t.Fatal(err)
 		}
-		accepts, err := envs.Create(t.Context(), actor, projectScope, "copy-accepts", nil)
+		accepts, err := envs.CreateConfirming(t.Context(), actor, projectScope, "copy-accepts", nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		refuses, err := envs.Create(t.Context(), actor, projectScope, "copy-refuses", nil)
+		refuses, err := envs.CreateConfirming(t.Context(), actor, projectScope, "copy-refuses", nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -189,7 +189,7 @@ func TestCopyFindingCapRefusesBeforeWriting(t *testing.T) {
 				SourceEnvironmentID: string(envA1), KeyNames: names, DestinationEnvironmentIDs: ids,
 			})
 		}
-		probe, err := envs.Create(t.Context(), actor, projectScope, "copy-cap-probe", nil)
+		probe, err := envs.CreateConfirming(t.Context(), actor, projectScope, "copy-cap-probe", nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -199,7 +199,7 @@ func TestCopyFindingCapRefusesBeforeWriting(t *testing.T) {
 		}
 		var ids []string
 		for i := range service.MaxRequestFindings/len(res.Findings) + 1 {
-			env, err := envs.Create(t.Context(), actor, projectScope, fmt.Sprintf("copy-cap-%02d", i), nil)
+			env, err := envs.CreateConfirming(t.Context(), actor, projectScope, fmt.Sprintf("copy-cap-%02d", i), nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -235,12 +235,12 @@ func TestCopyRefusesAPartialKeyGroupBeforeWriting(t *testing.T) {
 		}
 		publishDeliveryValues(t, db, envA1, map[string]string{"PAIR_X": "x-source", "PAIR_Y": "y-source"})
 		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
-		both, err := envs.Create(t.Context(), actor, projectScope, "copy-pair-both", nil)
+		both, err := envs.CreateConfirming(t.Context(), actor, projectScope, "copy-pair-both", nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		publishDeliveryValues(t, db, domain.EnvID(both.ID), map[string]string{"PAIR_X": "x-old", "PAIR_Y": "y-old"})
-		neither, err := envs.Create(t.Context(), actor, projectScope, "copy-pair-neither", nil)
+		neither, err := envs.CreateConfirming(t.Context(), actor, projectScope, "copy-pair-neither", nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -276,7 +276,7 @@ func TestCopyRefusesADestinationProtectedAfterItWasChecked(t *testing.T) {
 		projectScope := domain.Scope{Org: orgA, Project: prjA1}
 		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
 		create := func(name string) string {
-			env, err := envs.Create(t.Context(), actor, projectScope, name, nil)
+			env, err := envs.CreateConfirming(t.Context(), actor, projectScope, name, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

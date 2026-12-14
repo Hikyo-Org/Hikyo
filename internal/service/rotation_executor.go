@@ -201,6 +201,8 @@ const (
 	rotHaltExhausted = "retries_exhausted"
 	rotHaltAuthority = "authority_lost"
 	rotHaltGate      = "gate_failed"
+	// rotHaltIncident is written only by the incident rotation.halt owner.
+	rotHaltIncident = "incident_contained"
 )
 
 var (
@@ -1754,7 +1756,8 @@ func (e *RotationExecutor) extendDelivered(ctx context.Context, run store.Rotati
 		// lapse with nothing left to extend it. Stop loudly rather than silently.
 		return e.haltClosing(ctx, run, from, rotHaltExhausted, now, now, intent)
 	}
-	if err := e.gate(ctx, run.Chain(), run.RotationID, run.AuthorityPrincipalID, run.KeyID, run.UsernameKeyID, gateCheck{generation: anyGeneration}, now); err != nil {
+	// refused settles an extend the gate does not permit.
+	refused := func(err error) (bool, error) {
 		if errors.Is(err, errRotationHeld) {
 			// A restore hold landed after the claim. The claim skips held rotations, so
 			// the run stays due without being picked up until the hold is released;
@@ -1791,12 +1794,25 @@ func (e *RotationExecutor) extendDelivered(ctx context.Context, run store.Rotati
 		}
 		return e.haltClosing(ctx, run, from, reason, now, next, intent)
 	}
+	gate := func() error {
+		return e.gate(ctx, run.Chain(), run.RotationID, run.AuthorityPrincipalID, run.KeyID, run.UsernameKeyID, gateCheck{generation: anyGeneration}, now)
+	}
+	if err := gate(); err != nil {
+		return refused(err)
+	}
 	provider, _, err := e.openProvider(ctx, run)
 	if err != nil {
 		e.warn("rotation extend could not open its provider", run, "extend", err)
 		return skip(backoff)
 	}
 	defer provider.Close()
+	// Opening the provider takes time, so ask again right before the call: a halt,
+	// pause or hold that landed since then stops it. One landing during the call
+	// itself cannot (docs/adr/incident-containment.md).
+	now = e.now()
+	if err := gate(); err != nil {
+		return refused(err)
+	}
 	newValidUntil := run.CandidateValidUntil.Add(rotationSlack)
 	opCtx, cancel := context.WithTimeout(ctx, e.providerDeadline())
 	err = provider.ExtendRole(opCtx, run.CandidateHandle, newValidUntil)

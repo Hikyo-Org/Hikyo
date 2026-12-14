@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"unicode"
 
@@ -46,7 +47,7 @@ func (UserPatchMergeAttributes) userPatchCommand() {}
 // ReduceUserPatch applies commands sequentially without mutating current.
 func ReduceUserPatch(current DesiredUser, commands []UserPatchCommand) (DesiredUser, error) {
 	next := current
-	next.Attributes = cloneAttributes(current.Attributes)
+	next.Attributes = maps.Clone(current.Attributes)
 	var index map[string][]string // built on the first merge, then maintained in place
 	for _, command := range commands {
 		switch command := command.(type) {
@@ -205,22 +206,22 @@ func subjectSourceAttributePresent(attributes map[string]any, source string) boo
 func preserveSubjectSource(desired, stored map[string]any, source string) map[string]any {
 	urn, attribute, ok := domain.SplitExtensionPath(source)
 	if !ok {
-		return cloneAttributes(desired)
+		return maps.Clone(desired)
 	}
 	storedURN, storedExtension, present := mapEntry(stored, urn)
 	if !present {
-		return cloneAttributes(desired)
+		return maps.Clone(desired)
 	}
 	storedNested, ok := storedExtension.(map[string]any)
 	if !ok {
-		return cloneAttributes(desired)
+		return maps.Clone(desired)
 	}
 	storedAttribute, value, present := mapEntry(storedNested, attribute)
 	if !present {
-		return cloneAttributes(desired)
+		return maps.Clone(desired)
 	}
 
-	out := cloneAttributes(desired)
+	out := maps.Clone(desired)
 	if out == nil {
 		out = map[string]any{}
 	}
@@ -232,7 +233,7 @@ func preserveSubjectSource(desired, stored map[string]any, source string) map[st
 	if !ok {
 		desiredNested = map[string]any{}
 	} else {
-		desiredNested = cloneAttributes(desiredNested)
+		desiredNested = maps.Clone(desiredNested)
 	}
 	// The desired object can use a different case for this immutable leaf.
 	// Preserve ONE leaf, not two differently spelled copies of the same name.
@@ -294,15 +295,4 @@ func mapEntry(values map[string]any, name string) (string, any, bool) {
 		}
 	}
 	return "", nil, false
-}
-
-func cloneAttributes(in map[string]any) map[string]any {
-	if in == nil {
-		return nil
-	}
-	out := make(map[string]any, len(in))
-	for key, value := range in {
-		out[key] = value
-	}
-	return out
 }

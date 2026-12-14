@@ -77,7 +77,7 @@ func TestAlertCollectorDriverAuthorityIsExactFileScoped(t *testing.T) {
 }
 
 func TestAlertCollectorSnapshotProtocolRejectsDrift(t *testing.T) {
-	root := repoRoot(t)
+	root := moduleRoot()
 	filename := filepath.Join(root, alertCollectorSnapshotFile)
 	raw, err := os.ReadFile(filename)
 	if err != nil {

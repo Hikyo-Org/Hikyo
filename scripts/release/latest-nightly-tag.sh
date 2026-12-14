@@ -12,7 +12,7 @@ fi
 	printf 'usage: GitHub release pages JSON | %s [--limit N]\n' "$0" >&2
 	exit 2
 }
-case "$limit" in '' | *[!0-9]* | 0) printf 'latest nightly tag: positive --limit required\n' >&2; exit 2 ;; esac
+case "$limit" in '' | *[!0123456789]* | 0) printf 'latest nightly tag: positive --limit required\n' >&2; exit 2 ;; esac
 
 jq -r --argjson limit "$limit" '
   if type != "array" or any(.[]; type != "array") then

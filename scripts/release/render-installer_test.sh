@@ -186,7 +186,7 @@ run_installer() {
 	: >"$fixture_dir/downloads"
 	: >"$fixture_dir/mv-args"
 	rm -f "$fixture_dir/verified" "$fixture_dir/synced"
-	PATH="$fixture_dir/bin:$PATH" INSTALLER_FIXTURE="$fixture_dir" \
+	PATH="$fixture_dir/bin:${installer_tools:-$PATH}" INSTALLER_FIXTURE="$fixture_dir" \
 		INSTALLER_LIBRARY="$script_dir/../lib/release.sh" \
 		HIKYO_INSTALL_DIR="$install_dir" XDG_STATE_HOME="$fixture_dir/state" \
 		sh "$fixture_dir/stable-install.sh" >"$fixture_dir/install-error" 2>&1
@@ -305,3 +305,115 @@ for inventory in \
 	fi
 done
 printf 'installer fixture: publish failures leave no staged file; oversized and duplicate inventories refused\n'
+
+# Strict release trust (DEC-14): only an operator-supplied manifest digest
+# installs, and it never moves the remembered release sequence backwards.
+# Assignments before an earlier function call persist in POSIX sh.
+unset INSTALLER_CURL_FAIL INSTALLER_MV_FAIL INSTALLER_VERIFY_FAIL
+rm -rf "$install_dir" "$fixture_dir/state"
+jq -nc --arg name "$archive" '{release_sequence:5,artifacts:[{name:$name,kind:"binary",sha256:"0"}]}' >"$fixture_dir/release-manifest.json"
+approved=$(sha256_file "$fixture_dir/release-manifest.json")
+export HIKYO_RELEASE_TRUST=strict
+if run_installer; then
+	printf 'installer fixture failed: strict trust installed an unapproved release\n' >&2; exit 1
+fi
+grep -F 'set HIKYO_RELEASE_APPROVED_SHA256' "$fixture_dir/install-error" >/dev/null
+[ ! -e "$install_dir/hikyo" ] || { printf 'refused release was installed\n' >&2; exit 1; }
+export HIKYO_RELEASE_APPROVED_SHA256="$approved"
+# Another installer, `hikyo update` or `hikyo upgrade` holds the same flock(2).
+mkdir -p "$fixture_dir/state/hikyo"
+exec 8>>"$fixture_dir/state/hikyo/release-trust-installed.lock"
+perl -e 'use Fcntl qw(:flock); open(my $lock, ">>&=", 8) or die "open: $!"; flock($lock, LOCK_EX) or die "lock: $!"'
+if run_installer; then
+	printf 'installer fixture failed: ran beside another installer\n' >&2; exit 1
+fi
+grep -F 'another Hikyo process is installing a release' "$fixture_dir/install-error" >/dev/null
+[ ! -e "$install_dir/hikyo" ] || { printf 'locked out release was installed\n' >&2; exit 1; }
+exec 8>&-
+run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: approved release refused\n' >&2; exit 1; }
+case "$(ls -l "$fixture_dir/state/hikyo/release-trust-installed.lock")" in
+	-rw-------*) ;;
+	*) printf 'installer fixture failed: the install lock is not private\n' >&2; exit 1 ;;
+esac
+# As root with a HOME that is not root's, root's lock is taken too.
+mkdir -p "$fixture_dir/root/.local/state/hikyo"
+printf '#!/bin/sh\necho 0\n' >"$fixture_dir/bin/id"
+chmod +x "$fixture_dir/bin/id"
+sed "s#/root/.local/state/hikyo#$fixture_dir/root/.local/state/hikyo#" "$fixture_dir/stable-install.sh" >"$fixture_dir/as-root-install.sh"
+cp "$fixture_dir/stable-install.sh" "$fixture_dir/plain-install.sh"
+cp "$fixture_dir/as-root-install.sh" "$fixture_dir/stable-install.sh"
+exec 8>>"$fixture_dir/root/.local/state/hikyo/release-trust-installed.lock"
+perl -e 'use Fcntl qw(:flock); open(my $lock, ">>&=", 8) or die "open: $!"; flock($lock, LOCK_EX) or die "lock: $!"'
+if run_installer; then
+	printf 'installer fixture failed: ran beside a root installer\n' >&2; exit 1
+fi
+grep -F 'another Hikyo process is installing a release' "$fixture_dir/install-error" >/dev/null
+exec 8>&-
+run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: root install refused\n' >&2; exit 1; }
+# Root's own state directory spelled differently is one lock, not two.
+export HIKYO_STATE_DIR="$fixture_dir/root/.local/state/hikyo/"
+run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: root locked itself out\n' >&2; exit 1; }
+unset HIKYO_STATE_DIR
+cp "$fixture_dir/plain-install.sh" "$fixture_dir/stable-install.sh"
+rm "$fixture_dir/bin/id"
+# Without perl, flock(1) takes the lock. macOS has neither.
+if command -v flock >/dev/null 2>&1; then
+	mkdir "$fixture_dir/noperl"
+	printf '%s' "$PATH" | tr ':' '\n' | while IFS= read -r directory; do
+		for tool in "$directory"/*; do
+			case "${tool##*/}" in perl*) continue ;; esac
+			[ -e "$fixture_dir/noperl/${tool##*/}" ] || [ ! -x "$tool" ] || ln -s "$tool" "$fixture_dir/noperl/${tool##*/}"
+		done
+	done
+	exec 8>>"$fixture_dir/state/hikyo/release-trust-installed.lock"
+	flock -n 8
+	installer_tools="$fixture_dir/noperl"
+	if run_installer; then
+		printf 'installer fixture failed: flock fallback ran beside another installer\n' >&2; exit 1
+	fi
+	grep -F 'another Hikyo process is installing a release' "$fixture_dir/install-error" >/dev/null
+	exec 8>&-
+	run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: flock fallback refused\n' >&2; exit 1; }
+	installer_tools=''
+	printf 'installer fixture: flock(1) fallback takes the install lock\n'
+else
+	printf 'installer fixture: flock(1) unavailable, fallback not exercised\n'
+fi
+jq -nc --arg name "$archive" '{release_sequence:4,artifacts:[{name:$name,kind:"binary",sha256:"0"}]}' >"$fixture_dir/release-manifest.json"
+older=$(sha256_file "$fixture_dir/release-manifest.json")
+export HIKYO_RELEASE_APPROVED_SHA256="$older"
+if run_installer; then
+	printf 'installer fixture failed: approved digest rolled the release back\n' >&2; exit 1
+fi
+grep -F 'lower or equal release sequence' "$fixture_dir/install-error" >/dev/null
+# HIKYO_STATE_DIR wins, as in the CLI, and a pinned root keeps the PQ floor.
+export HIKYO_STATE_DIR="$fixture_dir/cli-state"
+mkdir -p "$HIKYO_STATE_DIR"
+printf '{"sequence":9,"manifest_sha256":"x"}\n' >"$HIKYO_STATE_DIR/release-trust-installed.json"
+if run_installer; then
+	printf 'installer fixture failed: the CLI state directory was ignored\n' >&2; exit 1
+fi
+grep -F 'lower or equal release sequence' "$fixture_dir/install-error" >/dev/null
+rm "$HIKYO_STATE_DIR/release-trust-installed.json"
+printf '{"release_sequence":6}\n' >"$HIKYO_STATE_DIR/release-trust-pq.json"
+export HIKYO_PQ_ROOT_SHA256=x
+if run_installer; then
+	printf 'installer fixture failed: approved digest went below the PQ floor\n' >&2; exit 1
+fi
+grep -F 'in place of, the PQ-verified release' "$fixture_dir/install-error" >/dev/null
+# At the floor sequence only the release already installed there is approved.
+printf '{"release_sequence":4}\n' >"$HIKYO_STATE_DIR/release-trust-pq.json"
+if run_installer; then
+	printf 'installer fixture failed: approved digest replaced the PQ-verified release\n' >&2; exit 1
+fi
+grep -F 'in place of, the PQ-verified release' "$fixture_dir/install-error" >/dev/null
+printf '{"sequence":4,"manifest_sha256":"%s"}\n' "$older" >"$HIKYO_STATE_DIR/release-trust-installed.json"
+run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: reinstall at the PQ floor refused\n' >&2; exit 1; }
+unset HIKYO_RELEASE_APPROVED_SHA256 HIKYO_STATE_DIR HIKYO_PQ_ROOT_SHA256
+export HIKYO_RELEASE_TRUST=compat HIKYO_PQ_ROOT_SHA256=x
+if run_installer; then
+	printf 'installer fixture failed: pinned root ran under compat\n' >&2; exit 1
+fi
+grep -F 'cannot run under HIKYO_RELEASE_TRUST=compat' "$fixture_dir/install-error" >/dev/null
+unset HIKYO_RELEASE_TRUST HIKYO_PQ_ROOT_SHA256
+printf 'installer fixture: strict release trust needs an approved digest and refuses rollback\n'

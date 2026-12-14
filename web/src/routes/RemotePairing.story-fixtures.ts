@@ -19,8 +19,8 @@ import { authenticatedIdentity } from '../testkit/identity.ts';
 
 // Public, deterministic UI samples. These values carry no pairing authority.
 export const pairingSample = {
-  phrase: 'abacus bamboo candle daisy ember forest',
-  bundle: btoa(JSON.stringify({ version: 1, id: 'public-invitation-fixture', origin: 'https://remote.example', spki_pin: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', capability: 'hik_1_hc_publicFixtureWithoutPairingAuthority', expires_at: new Date(Date.now() + 3_600_000).toISOString() })).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', ''),
+  phrase: '0123-4567-89AB-CDEF-GHJK-MNPQ-RSTV-WXYZ-0123-4567-89AB-CDEF-GHJK-MNPQ',
+  bundle: btoa(JSON.stringify({ version: 2, id: 'public-invitation-fixture', origin: 'https://remote.example', spki_pin: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', capability: 'hik_1_hc_publicFixtureWithoutPairingAuthority', expires_at: new Date(Date.now() + 3_600_000).toISOString() })).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', ''),
   origin: 'https://remote.example',
   pin: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
 };
@@ -31,7 +31,7 @@ export const pairingIdentity = {
   capabilities: { instance_operator: false, delivery_report_grant: { instance: false, orgs: [] } },
 };
 
-/** Per-story transport storage; no keys, PAKE exchange or remote connection. */
+/** Per-story transport storage; no keys, code exchange or remote connection. */
 export function createPairingFixture() {
   let remotes = zRemoteList.parse({ items: [], count: 0 }).items;
   let invites = zRemotePairingInviteList.parse({ items: [], count: 0, origin: pairingSample.origin }).items;
@@ -49,11 +49,9 @@ export function createPairingFixture() {
       handler: async (request) => {
         const raw = await request.text();
         request.signal.throwIfAborted();
-        const input = zPrepareRemotePairingRequest.parse(raw === '' ? {} : JSON.parse(raw));
-        const words = pairingSample.phrase.split(' ');
-        const phrase = input.phrase ?? Array.from({ length: input.word_count ?? 6 }, (_, index) => words[index % words.length]).join(' ');
+        zPrepareRemotePairingRequest.parse(raw === '' ? {} : JSON.parse(raw));
         prepared = true;
-        return Response.json(zRemotePairingPrepared.parse({ phrase, requester_state: 'opaque-local-continuation-fixture', expires_at: new Date(Date.now() + 3_600_000).toISOString() }), { status: 201 });
+        return Response.json(zRemotePairingPrepared.parse({ phrase: pairingSample.phrase, requester_state: 'opaque-local-continuation-fixture', expires_at: new Date(Date.now() + 3_600_000).toISOString() }), { status: 201 });
       },
     },
     {

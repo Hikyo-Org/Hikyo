@@ -7,7 +7,7 @@ import (
 )
 
 func TestContainmentGatesRepo(t *testing.T) {
-	root := repoRoot(t)
+	root := moduleRoot()
 	for _, engine := range []string{"sqlite", "postgres"} {
 		t.Run(engine, func(t *testing.T) {
 			queries, err := ParseQueries(filepath.Join(root, "internal/store/queries", engine))

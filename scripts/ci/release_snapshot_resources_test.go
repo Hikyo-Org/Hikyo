@@ -2,8 +2,6 @@ package ci_test
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -53,11 +51,7 @@ func normalizeSnapshotConcurrency(job map[string]any) error {
 // A cold six-target snapshot must bound both simultaneous build graphs and
 // compiler workers. Otherwise their temporary archives can fill the runner.
 func TestReleaseSnapshotBoundsColdCrossBuilds(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", "ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ci struct {
+	ci, _ := decodeWorkflow[struct {
 		Jobs map[string]struct {
 			Steps []struct {
 				Uses string            `yaml:"uses"`
@@ -65,10 +59,7 @@ func TestReleaseSnapshotBoundsColdCrossBuilds(t *testing.T) {
 				With map[string]string `yaml:"with"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &ci); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "ci.yml")
 	for _, step := range ci.Jobs["release-snapshot"].Steps {
 		if !strings.HasPrefix(step.Uses, "goreleaser/goreleaser-action@") {
 			continue

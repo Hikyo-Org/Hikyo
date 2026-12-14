@@ -280,6 +280,7 @@ func (s *Auth) mintCLILogin(ctx context.Context, az *authz.TxAuthorizer, h authz
 	if !consumed {
 		return LoginResult{}, ErrCLILoginInvalid
 	}
+	snapshot.Assurance.Factors = derivedFactors(snapshot.Assurance.Factors)
 	result, err := s.completeSession(ctx, az, CreateSession{account: account, artifact: ArtifactCLI, assurance: snapshot.Assurance, csrf: sessionWithoutCSRF, providerID: snapshot.ProviderID, cliHandoffID: h.ID}, now)
 	if err != nil {
 		return LoginResult{}, err

@@ -26,6 +26,7 @@ import { ReadOnlyContext } from '../ui/ReadOnlyContext.ts';
 import { identityActions } from './chrome-identity-actions.ts';
 import { orgIdentityImageUrl } from './chrome-identity.ts';
 import { ChromeIdentityControls } from './ChromeIdentityControls.tsx';
+import { NameEditor } from './NameEditor.tsx';
 import { Panel, SectionTabs, TypedNameConfirm } from './Sections.tsx';
 import { useFeedback } from './useFeedback.ts';
 import { Glyph } from '../ui/Glyph.tsx';
@@ -116,11 +117,16 @@ export function OrgSettings() {
                     <NameEditor
                       key={org}
                       id={nameId}
-                      org={org}
-                      current={current}
-                      rename={rename}
-                      onRenamed={(renamed) => feedback.ok(`Renamed to ${renamed}.`)}
-                      onFail={(error) => report('rename-org', error)}
+                      currentName={current.name}
+                      onCommit={(name) =>
+                        rename.mutate(
+                          { org, name },
+                          {
+                            onSuccess: (result) => feedback.ok(`Renamed to ${result.name}.`),
+                            onError: (error) => report('rename-org', error),
+                          },
+                        )
+                      }
                     />
                   )}
                 </div>
@@ -207,50 +213,6 @@ export function OrgSettings() {
         ]}
       />
     </div>
-  );
-}
-
-/**
- * The organisation name field. Keyed on the organisation so switching orgs
- * remounts it: `draft` (the uncommitted edit) starts undefined and the shown
- * value derives from it or the loaded name, so a background refetch never
- * clobbers typing.
- */
-function NameEditor({
-  id,
-  org,
-  current,
-  rename,
-  onRenamed,
-  onFail,
-}: {
-  id: string;
-  org: string;
-  current: NonNullable<ReturnType<typeof useOrg>['data']>;
-  rename: ReturnType<typeof useRenameOrg>;
-  onRenamed: (name: string) => void;
-  onFail: (error: unknown) => void;
-}) {
-  const readOnly = useContext(ReadOnlyContext);
-  const [draft, setDraft] = useState<string | undefined>(undefined);
-  const name = draft ?? current.name;
-  return (
-    <input
-      id={id}
-      value={name}
-      disabled={readOnly}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={() => {
-        if (readOnly || name === '' || name === current.name) return;
-        rename.mutate(
-          { org, name },
-          {
-            onSuccess: (result) => onRenamed(result.name),
-            onError: (error) => onFail(error),
-          },
-        );
-      }}
-    />
   );
 }
 

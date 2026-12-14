@@ -16,6 +16,7 @@ SELECT escrow_verified_at, escrow_instance_id, escrow_incarnation, escrow_root_e
     CAST((SELECT COALESCE(MAX(root_key_epoch),0) FROM master_keys WHERE state='active') AS BIGINT) AS root_epoch,
     CAST((SELECT COUNT(*) FROM master_keys WHERE state='active') AS BIGINT) AS root_wrappers,
     CAST((SELECT COUNT(*) FROM (SELECT purpose,org_id,project_id FROM tier3_keys WHERE state='retiring' GROUP BY purpose,org_id,project_id) AS retiring) AS BIGINT) AS retiring_scopes,
+    CAST((SELECT COUNT(*) FROM remote_paired_connections AS p JOIN instance_connections AS c ON c.id=p.connection_id WHERE p.protocol=1 AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR julianday(c.expires_at) > julianday(CAST(?1 AS TEXT))) AND c.credential_epoch=(SELECT credential_epoch FROM auth_instance_state WHERE id=1)) AS BIGINT) AS pairing_v1_live,
     CAST((SELECT COUNT(*) FROM revision_pins WHERE julianday(expires_at) <= julianday(CAST(?1 AS TEXT))) AS BIGINT) AS pins_expired,
     CAST((SELECT COUNT(*) FROM revision_pins WHERE julianday(expires_at) > julianday(CAST(?1 AS TEXT)) AND julianday(expires_at) <= julianday(CAST(?2 AS TEXT))) AS BIGINT) AS pins_day,
     CAST((SELECT COUNT(*) FROM revision_pins WHERE julianday(expires_at) > julianday(CAST(?2 AS TEXT)) AND julianday(expires_at) <= julianday(CAST(?3 AS TEXT))) AS BIGINT) AS pins_week,
@@ -39,6 +40,7 @@ type GetOpsDiagnosticsRow struct {
 	RootEpoch              int64
 	RootWrappers           int64
 	RetiringScopes         int64
+	PairingV1Live          int64
 	PinsExpired            int64
 	PinsDay                int64
 	PinsWeek               int64
@@ -64,6 +66,7 @@ func (q *Queries) GetOpsDiagnostics(ctx context.Context, arg GetOpsDiagnosticsPa
 		&i.RootEpoch,
 		&i.RootWrappers,
 		&i.RetiringScopes,
+		&i.PairingV1Live,
 		&i.PinsExpired,
 		&i.PinsDay,
 		&i.PinsWeek,

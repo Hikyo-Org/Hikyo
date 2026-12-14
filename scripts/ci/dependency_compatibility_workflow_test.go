@@ -1,21 +1,13 @@
 package ci_test
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 func TestDependencyCompatibilityWorkflowScopeAndAuthority(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci-dependency-compatibility.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
+	workflow, raw := decodeWorkflow[struct {
 		On map[string]struct {
 			Types []string `yaml:"types"`
 			Paths []string `yaml:"paths"`
@@ -40,10 +32,7 @@ func TestDependencyCompatibilityWorkflowScopeAndAuthority(t *testing.T) {
 				Directory string            `yaml:"working-directory"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "ci-dependency-compatibility.yml")
 	trigger := workflow.On["pull_request"]
 	if len(workflow.On) != 1 || !reflect.DeepEqual(trigger.Types, []string{"opened", "synchronize", "reopened"}) || !reflect.DeepEqual(trigger.Paths, []string{"go.mod", "go.sum"}) {
 		t.Fatal("compatibility must automatically run for PR dependency selection changes with no privileged event")

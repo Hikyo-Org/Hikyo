@@ -21,6 +21,7 @@ import {
 import { MAX_RUN_PAGES } from '../../api/rotations.ts';
 import { ReadOnlyContext } from '../../ui/ReadOnlyContext.ts';
 import type { CeremonyRequest } from '../Ceremony.tsx';
+import { formatWhen } from '../../lib/formatWhen.ts';
 import { RotationsPanel } from './Rotations.tsx';
 
 // The modal needs the auth provider; the act's wiring is what these tests own, so
@@ -108,6 +109,7 @@ it('names why a rotation halted, in the CLI sentence, on the notice and on the r
     await settleTask();
     const notice = container.querySelector('.notice')?.textContent ?? '';
     expect(notice).toContain(`Rotation ${HALTED_ROTATION} is halted (retries_exhausted): the retry window ran out before a run could publish or extend the credential.`);
+    expect(notice).toContain('A halted rotation is not extended again.');
     const row = container.querySelector(`[data-rotation="${HALTED_ROTATION}"]`)!;
     expect(row.textContent).toContain('Halt reason');
     expect(row.textContent).toContain('retries_exhausted: the retry window ran out');
@@ -685,7 +687,7 @@ it('keeps browsing controls usable in the read-only demo', async () => {
 type Sent = { readonly method: string; readonly path: string; readonly search: string; readonly body: unknown };
 
 /** Answers reads and acts by `METHOD path`; every request is recorded with its JSON body. */
-function actStub(routes: Readonly<Record<string, () => Response | Promise<Response>>>): Sent[] {
+function actStub(routes: Readonly<Record<string, (request: Request) => Response | Promise<Response>>>): Sent[] {
   const sent: Sent[] = [];
   vi.stubGlobal('fetch', vi.fn(async (...args: Parameters<typeof fetch>) => {
     const request = args[0] instanceof Request ? args[0] : new Request(args[0], args[1]);
@@ -694,7 +696,7 @@ function actStub(routes: Readonly<Record<string, () => Response | Promise<Respon
     sent.push({ method: request.method, path: url.pathname, search: url.search, body: rotationRequestBody(request.method, url.pathname, text) });
     const answer = routes[`${request.method} ${url.pathname}`];
     if (answer === undefined) throw new Error(`unexpected ${request.method} ${url.pathname}`);
-    return answer();
+    return answer(request);
   }));
   return sent;
 }
@@ -747,6 +749,47 @@ it('pauses without a ceremony, carrying the generation it read, and says the cre
   }
 });
 
+it('names the later expiry while an extend of the credential is unsettled', async () => {
+  actStub(reads([{ ...rotationList().items[0], credential_expires_possibly_until: '2099-02-01T00:00:00Z' }]));
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    await click(buttonNamed(container, 'Pause DATABASE_PASSWORD'));
+    expect(dialog().textContent).toContain(
+      'stays valid until 2099-01-31T00:00:00Z, possibly until 2099-02-01T00:00:00Z: an extend of it is unsettled; this revokes nothing.',
+    );
+  } finally {
+    await unmount();
+  }
+});
+
+it.each(['pause', 'delete'] as const)('words the %s done message from the reply, not the list', async (verb) => {
+  const reply = { ...rotationList().items[0], generation: 2, credential_expires_possibly_until: '2099-02-01T00:00:00Z' };
+  const route = verb === 'pause' ? `POST ${rotationPath(ROTATION)}/pause` : `DELETE ${rotationPath(ROTATION)}`;
+  actStub({ ...reads(rotationList().items), [route]: () => Response.json({ ...reply, state: verb === 'pause' ? 'paused' : 'disabled' }) });
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    const label = verb === 'pause' ? 'Pause' : 'Delete';
+    await click(buttonNamed(container, `${label} DATABASE_PASSWORD`));
+    await click(buttonNamed(dialog(), label));
+    expect(container.querySelector('.rotations__done')?.textContent).toContain('possibly until 2099-02-01T00:00:00Z');
+  } finally {
+    await unmount();
+  }
+});
+
+it('shows the later expiry on the row while an extend is unsettled', async () => {
+  actStub(reads([{ ...rotationList().items[0], credential_expires_possibly_until: '2099-02-01T00:00:00Z' }]));
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    expect(container.textContent).toContain(`, possibly until ${formatWhen('2099-02-01T00:00:00Z')}: an extend of it is unsettled`);
+  } finally {
+    await unmount();
+  }
+});
+
 it('resumes only after the publish ceremony over the environment and both keys', async () => {
   const sent = actStub({
     ...reads([haltedRotation()]),
@@ -793,6 +836,7 @@ it('sends nothing when the rotation changes while the ceremony is open', async (
     expect(dialog().textContent).toContain('changed since you opened this, so nothing will be sent');
     await click(buttonNamed(document.body, 'Authorise'));
     expect(acts(sent)).toEqual([]);
+    expect(buttonNamed(dialog(), 'Cancel').disabled).toBe(false);
   } finally {
     await unmount();
   }
@@ -825,6 +869,58 @@ it('sends nothing when the ceremony is cancelled', async () => {
     await click(buttonNamed(document.body, 'Cancel ceremony'));
     expect(acts(sent)).toEqual([]);
     expect(document.querySelector('[data-ceremony]')).toBeNull();
+  } finally {
+    await unmount();
+  }
+});
+
+it('lets Cancel abort a window lookup that has not answered, and sends nothing', async () => {
+  const lookup = deferred<Response>();
+  let signal: AbortSignal | undefined;
+  const sent = actStub({ ...reads([haltedRotation()]), [`GET ${windowPath}`]: (request) => {
+    signal = request.signal;
+    return lookup.promise;
+  } });
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    await click(buttonNamed(container, 'Resume ANALYTICS_PASSWORD'));
+    await click(buttonNamed(dialog(), 'Resume'));
+    expect(signal?.aborted).toBe(false);
+    expect(buttonNamed(dialog(), 'Cancel').disabled).toBe(false);
+    await click(buttonNamed(dialog(), 'Cancel'));
+    expect(signal?.aborted).toBe(true);
+    expect(document.querySelector('dialog')).toBeNull();
+    await act(async () => lookup.resolve(closedWindow()));
+    await settleTask();
+    expect(document.querySelector('[data-ceremony]')).toBeNull();
+    expect(acts(sent)).toEqual([]);
+  } finally {
+    await unmount();
+  }
+});
+
+it('keeps submit and Cancel locked from the moment the act is sent until it settles', async () => {
+  const answer = deferred<Response>();
+  const sent = actStub({ ...reads(rotationList().items), [`POST ${rotationPath(ROTATION)}/pause`]: () => answer.promise });
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    await click(buttonNamed(container, 'Pause DATABASE_PASSWORD'));
+    const submit = buttonNamed(dialog(), 'Pause');
+    // A synchronous act: no task runs, so the mutation has not yet reported itself pending.
+    act(() => submit.click());
+    expect(submit.disabled).toBe(true);
+    expect(buttonNamed(dialog(), 'Cancel').disabled).toBe(true);
+    act(() => submit.click());
+    await settleTask();
+    expect(submit.disabled).toBe(true);
+    expect(buttonNamed(dialog(), 'Cancel').disabled).toBe(true);
+    expect(acts(sent)).toHaveLength(1);
+    await act(async () => answer.resolve(new Response(null, { status: 500 })));
+    await settleTask();
+    expect(submit.disabled).toBe(false);
+    expect(buttonNamed(dialog(), 'Cancel').disabled).toBe(false);
   } finally {
     await unmount();
   }
@@ -981,6 +1077,35 @@ const chooseOption = async (select: HTMLSelectElement, value: string) => {
     select.dispatchEvent(new Event('change', { bubbles: true }));
   });
 };
+
+it('lets Cancel abort the create dialog window lookup, and creates nothing', async () => {
+  const lookup = deferred<Response>();
+  let signal: AbortSignal | undefined;
+  const sent = actStub({ ...reads([]), [`GET ${windowPath}`]: (request) => {
+    signal = request.signal;
+    return lookup.promise;
+  } });
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    await click(buttonNamed(container, 'Create rotation'));
+    const selects = [...dialog().querySelectorAll('select')];
+    await chooseOption(selects[1]!, rotationKeys.items[0]!.id);
+    await chooseOption(selects[2]!, rotationKeys.items[1]!.id);
+    await click(buttonNamed(dialog(), 'Create rotation'));
+    expect(signal?.aborted).toBe(false);
+    expect(buttonNamed(dialog(), 'Cancel').disabled).toBe(false);
+    await click(buttonNamed(dialog(), 'Cancel'));
+    expect(signal?.aborted).toBe(true);
+    expect(document.querySelector('dialog')).toBeNull();
+    await act(async () => lookup.resolve(closedWindow()));
+    await settleTask();
+    expect(document.querySelector('[data-ceremony]')).toBeNull();
+    expect(acts(sent)).toEqual([]);
+  } finally {
+    await unmount();
+  }
+});
 
 it('keeps the create proposal fixed from submit until the act starts', async () => {
   const lookup = deferred<Response>();

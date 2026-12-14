@@ -7,7 +7,6 @@ import { expect, it } from 'vitest';
 import { ApiError } from './client.ts';
 import {
   haltCause,
-  haltReasonText,
   owedBadgeText,
   owedRunText,
   owedSummaryText,
@@ -71,6 +70,7 @@ it('keeps the CLI wording this page repeats', () => {
     'stays valid at least until ',
     ', and possibly longer: an extend of it is unsettled',
     'no recorded expiry',
+    ', possibly until ',
     'the delivered credential lapses at ',
     'is held after a restore and starts no run',
     'reconcile its grants and provider credential, then run: hikyo rotation release-hold',
@@ -78,7 +78,7 @@ it('keeps the CLI wording this page repeats', () => {
     'the recorded person no longer holds the access the rotation needs, or one of its keys or its environment is gone',
     'a pre-publish gate refused: the environment became protected, a key changed or a draft appeared',
     'the server recorded a reason this client does not know',
-    'it starts no run and does not extend the delivered credential until a person resumes it: hikyo rotation resume',
+    'it starts no run, and the delivered credential is not extended again unless a person resumes it: hikyo rotation resume',
     'run(s) that owe a provider role a drop, %d of them refused after a restore (%s): the keys may be serving that role again, so do NOT drop it at the provider until the keys have moved off it; read: hikyo rotation runs',
     'run(s) that owe a provider role a drop and the role is still live; before you drop it at the provider, check that neither key serves that role, because a revision restore can put it back; read: hikyo rotation runs',
     'run(s) that owe a provider role a drop and a restore holds the rotation: the keys may be serving that role again, so do NOT drop it at the provider until you have checked that neither key serves it; read: hikyo rotation runs',
@@ -95,7 +95,7 @@ it('keeps every halt sentence equal in the CLI, the docs and this page', () => {
     resolve(import.meta.dirname, '../../../docs/site/src/content/docs/docs/rotation.mdx'),
     'utf8',
   );
-  for (const word of ['retries_exhausted', 'authority_lost', 'gate_failed', 'unknown']) {
+  for (const word of ['retries_exhausted', 'authority_lost', 'gate_failed', 'incident_contained', 'unknown']) {
     const cause = haltCause({ ...halted, halt_reason: word });
     expect(cause.startsWith(`halted (${word}): `)).toBe(true);
     const sentence = cause.slice(`halted (${word}): `.length);
@@ -120,8 +120,8 @@ const [activeRotation] = zCredentialRotation.array().parse(rotationList().items)
 const halted = zCredentialRotation.parse(haltedRotation());
 
 it('words a halt as the CLI does: fixed words, an unknown one quoted', () => {
-  expect(haltReasonText(halted)).toBe(
-    `HALTED: rotation ${halted.id} is halted (retries_exhausted): the retry window ran out before a run could publish or extend the credential; it starts no run and does not extend the delivered credential until a person resumes it: hikyo rotation resume ${halted.id}`,
+  expect(haltCause(halted)).toBe(
+    'halted (retries_exhausted): the retry window ran out before a run could publish or extend the credential',
   );
   expect(haltCause({ ...halted, halt_reason: 'authority_lost' })).toContain('(authority_lost): the recorded person no longer holds');
   expect(haltCause({ ...halted, halt_reason: 'gate_failed' })).toContain('(gate_failed): a pre-publish gate refused');

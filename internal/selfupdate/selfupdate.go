@@ -22,6 +22,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Masterminds/semver/v3"
 )
@@ -42,6 +43,9 @@ type Config struct {
 	// TransientBundles lets the host coordinator discard superseded private
 	// bundles while resolving a route. Manual staging keeps published locators.
 	TransientBundles bool
+	// ReleaseTrust is the operator's local posture (DEC-14). The zero value
+	// keeps classical verification only.
+	ReleaseTrust releasetrust.ReleaseTrustSettings
 }
 
 func mebibytes(n int64) string {
@@ -79,7 +83,7 @@ func newInstaller(client *http.Client, executablePath func() (string, error)) *I
 }
 
 // Apply replaces the resolved current executable with the selected release.
-func (i *Installer) Apply(ctx context.Context, status updatecheck.Status) error {
+func (i *Installer) Apply(ctx context.Context, status updatecheck.Status) (err error) {
 	if i == nil || i.client == nil || i.executablePath == nil {
 		return errors.New("selfupdate: installer is not configured")
 	}
@@ -113,6 +117,14 @@ func (i *Installer) Apply(ctx context.Context, status updatecheck.Status) error 
 		return err
 	}
 
+	// Held until the executable is replaced: both channels record the release
+	// while verifying it.
+	unlock, err := i.lockInstall()
+	if err != nil {
+		return err
+	}
+	defer func() { err = releaseInstallLock(err, unlock) }()
+
 	var binary []byte
 	if isPrerelease {
 		if i.stageNightlies {
@@ -127,6 +139,9 @@ func (i *Installer) Apply(ctx context.Context, status updatecheck.Status) error 
 		}
 		if releaseidentity.Hash(binary) != prepared.BinarySHA256 {
 			return errors.New("selfupdate: prepared nightly executable changed after verification")
+		}
+		if err := i.recordInstall(prepared.Identity); err != nil {
+			return err
 		}
 		// A client keeps only the release it is about to install. Pruning first
 		// means a cleanup failure can never follow a completed replacement.

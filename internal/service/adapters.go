@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -152,9 +153,7 @@ func adapterDestination(input AdapterTargetInput) adapter.Destination {
 // other provider refuses GitLab-only fields rather than ignoring them.
 func normalizeTargetInput(provider string, input *AdapterTargetInput) error {
 	if provider == string(adapter.GitLabProvider) {
-		if input.DestinationScope == "" {
-			input.DestinationScope = "*"
-		}
+		input.DestinationScope = cmp.Or(input.DestinationScope, "*")
 		if input.DestinationKind != string(adapter.Repository) && input.DestinationKind != string(adapter.Organization) {
 			return fmt.Errorf("%w: a GitLab target is a project (repository) or group (organization)", domain.ErrInvalid)
 		}
@@ -340,10 +339,7 @@ func (s *Adapters) providerGate(actor Actor, operation authz.Operation, projectS
 // Plan, where the addressed scope is the only thing to authorize.
 func (s *Adapters) gate(actor Actor, op authz.Operation, scope domain.Scope) func(context.Context) error {
 	return func(ctx context.Context) error {
-		return tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
-			_, _, err := authorize(ctx, az, actor, op, scope, store.CanonTime(s.now()))
-			return err
-		})
+		return preflightAuthorize(ctx, s.DB, actor, op, scope, func() time.Time { return store.CanonTime(s.now()) })
 	}
 }
 
@@ -411,9 +407,15 @@ func adapterCeremonyError(environmentID string, err error) error {
 }
 
 func adapterEnvironmentSet(environmentIDs []string, additional ...string) []string {
-	out := append([]string(nil), environmentIDs...)
-	out = append(out, additional...)
-	return canonicalSet(out)
+	return canonicalSet(slices.Concat(environmentIDs, additional))
+}
+
+func moveEnvironments(targets []store.AdapterMoveTarget) []string {
+	environments := make([]string, 0, len(targets))
+	for _, target := range targets {
+		environments = append(environments, target.EnvironmentID)
+	}
+	return adapterEnvironmentSet(environments)
 }
 
 // authorizeAdapterEnvironments rechecks the live delegation authority after
@@ -444,9 +446,7 @@ func (s *Adapters) consumeAdapterCeremony(ctx context.Context, actor Actor, scop
 }
 
 func (s *Adapters) Create(ctx context.Context, actor Actor, scope domain.Scope, request CreateAdapterRequest) (AdapterView, error) {
-	if request.Provider == "" {
-		request.Provider = string(adapter.ForgejoProvider)
-	}
+	request.Provider = cmp.Or(request.Provider, string(adapter.ForgejoProvider))
 	provider, err := adapter.ParseProvider(request.Provider)
 	if err != nil {
 		return AdapterView{}, err
@@ -1242,11 +1242,7 @@ func (s *Adapters) CancelMove(ctx context.Context, actor Actor, scope domain.Sco
 		if err != nil {
 			return err
 		}
-		environments := make([]string, 0, len(current.Targets))
-		for _, target := range current.Targets {
-			environments = append(environments, target.EnvironmentID)
-		}
-		environments = adapterEnvironmentSet(environments)
+		environments := moveEnvironments(current.Targets)
 		if err := s.requireAdapterCeremony(ctx, az, caller, scope, environments, authz.OpAdapterConfigure, now); err != nil {
 			return err
 		}
@@ -1366,11 +1362,7 @@ func (s *Adapters) ResumeOriginMove(ctx context.Context, actor Actor, scope doma
 		if move.Kind != "origin" {
 			return fmt.Errorf("%w: pending origin replacement requires an origin move", domain.ErrConflict)
 		}
-		environments := make([]string, 0, len(move.Targets))
-		for _, target := range move.Targets {
-			environments = append(environments, target.EnvironmentID)
-		}
-		environments = adapterEnvironmentSet(environments)
+		environments := moveEnvironments(move.Targets)
 		if err := s.requireAdapterCeremony(ctx, az, caller, scope, environments, authz.OpAdapterConfigure, now); err != nil {
 			return err
 		}
@@ -1456,6 +1448,40 @@ func (s *Adapters) SyncTarget(ctx context.Context, actor Actor, scope domain.Sco
 		})
 	})
 	return result, err
+}
+
+// TargetAbsentIfAuthorized reports whether a target no longer exists, in one
+// transaction that authorizes first. The authorizer masks a refusal as ErrNotFound,
+// which a read alone cannot tell from a target that is gone, so a caller whose
+// authority was lost is ErrUnauthorized, never "absent". A scope that no longer
+// resolves cannot be authorized at and is errPlacementGone.
+func (s *Adapters) TargetAbsentIfAuthorized(ctx context.Context, actor Actor, scope domain.Scope, targetID string) (bool, error) {
+	if err := requireProjectScope(scope, "adapter target read requires project scope and target id", targetID); err != nil {
+		return false, err
+	}
+	absent := false
+	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+		absent = false
+		if _, err := az.ResolveChain(ctx, scope); errors.Is(err, domain.ErrNotFound) {
+			return errPlacementGone
+		} else if err != nil {
+			return err
+		}
+		_, proof, err := authorize(ctx, az, actor, authz.OpAdapterConfigure, scope, store.CanonTime(s.now()))
+		if errors.Is(err, domain.ErrNotFound) {
+			return fmt.Errorf("%w: authority over the target was lost", domain.ErrUnauthorized)
+		}
+		if err != nil {
+			return err
+		}
+		_, err = r.Adapters().Target(ctx, proof, targetID)
+		absent = errors.Is(err, domain.ErrNotFound)
+		if absent {
+			return nil
+		}
+		return err
+	})
+	return absent, err
 }
 
 // PauseTarget stops every push for one target (#157). It narrows what Hikyo

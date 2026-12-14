@@ -159,3 +159,8 @@ SELECT r.command_json FROM self_config_rollouts r JOIN self_config_jobs j ON j.i
 -- hikyo:instance-scoped
 -- name: CoordinationLatestRollout :one
 SELECT r.command_json,r.response_json,j.generation=b.generation AS current_generation FROM self_config_rollouts r JOIN self_config_jobs j ON j.id=r.job_id JOIN self_config_binding b ON b.id=1 AND b.incarnation=r.incarnation WHERE j.generation<=b.generation AND j.status NOT IN ('preparing','aborted') ORDER BY j.generation DESC LIMIT 1;
+
+-- hikyo:reason Instance-owned TLS install default (#1127). Boot read before any principal exists; singleton instance_identity row, no tenant data access.
+-- hikyo:instance-scoped
+-- name: CoordinationTransportPolicy :one
+SELECT tls_default_profile FROM instance_identity WHERE id=1;

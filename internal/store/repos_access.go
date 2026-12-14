@@ -174,20 +174,17 @@ func (r sqliteAccess) CoveringPolicy(ctx context.Context, p authz.Proof, envID s
 	if err != nil {
 		return AccessPolicy{}, false, err
 	}
-	for _, env := range []string{envID, ""} {
-		row, err := r.q.GetAccessPolicyForEnvironment(ctx, sqlitegen.GetAccessPolicyForEnvironmentParams{
-			OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: env,
-		})
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return AccessPolicy{}, false, err
-		}
-		policy, cErr := accessPolicyFromSqlite(row)
-		return policy, cErr == nil, cErr
+	row, err := r.q.GetAccessPolicyForEnvironment(ctx, sqlitegen.GetAccessPolicyForEnvironmentParams{
+		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: envID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return AccessPolicy{}, false, nil
 	}
-	return AccessPolicy{}, false, nil
+	if err != nil {
+		return AccessPolicy{}, false, err
+	}
+	policy, cErr := accessPolicyFromSqlite(row)
+	return policy, cErr == nil, cErr
 }
 
 // ListPolicies returns the proof's project policies ordered by environment
@@ -689,20 +686,17 @@ func (r pgAccess) CoveringPolicy(ctx context.Context, p authz.Proof, envID strin
 	if err != nil {
 		return AccessPolicy{}, false, err
 	}
-	for _, env := range []string{envID, ""} {
-		row, err := r.q.GetAccessPolicyForEnvironment(ctx, pggen.GetAccessPolicyForEnvironmentParams{
-			OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: env,
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return AccessPolicy{}, false, err
-		}
-		policy, cErr := accessPolicyFromPg(row)
-		return policy, cErr == nil, cErr
+	row, err := r.q.GetAccessPolicyForEnvironment(ctx, pggen.GetAccessPolicyForEnvironmentParams{
+		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: envID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AccessPolicy{}, false, nil
 	}
-	return AccessPolicy{}, false, nil
+	if err != nil {
+		return AccessPolicy{}, false, err
+	}
+	policy, cErr := accessPolicyFromPg(row)
+	return policy, cErr == nil, cErr
 }
 
 // ListPolicies returns the proof's project policies ordered by environment

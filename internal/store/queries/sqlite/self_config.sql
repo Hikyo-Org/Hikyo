@@ -7,8 +7,8 @@ SELECT * FROM self_config_binding WHERE id = 1;
 SELECT * FROM self_config_binding WHERE id = 1;
 -- hikyo:instance-scoped
 -- name: CreateSelfConfigBinding :execrows
-INSERT INTO self_config_binding(id,owner_instance_id,adoption_key,adopted_by,org_id,project_id,environment_id,schema_version,generation,desired_revision,desired_snapshot_id,incarnation,suspended,created_at,updated_at)
-SELECT 1,i.identity,sqlc.arg(adoption_key),sqlc.arg(adopted_by),s.org_id,s.project_id,s.environment_id,sqlc.arg(schema_version),1,s.revision,s.id,sqlc.arg(incarnation),0,sqlc.arg(created_at),sqlc.arg(created_at)
+INSERT INTO self_config_binding(id,owner_instance_id,adoption_key,adopted_by,org_id,project_id,environment_id,schema_version,generation,desired_revision,desired_snapshot_id,incarnation,suspended,created_at,updated_at,migration_version)
+SELECT 1,i.identity,sqlc.arg(adoption_key),sqlc.arg(adopted_by),s.org_id,s.project_id,s.environment_id,sqlc.arg(schema_version),1,s.revision,s.id,sqlc.arg(incarnation),0,sqlc.arg(created_at),sqlc.arg(created_at),sqlc.arg(migration_version)
 FROM snapshots s JOIN instance_identity i ON i.id=1
 WHERE s.id=sqlc.arg(snapshot_id) AND s.org_id=sqlc.arg(org_id) AND s.project_id=sqlc.arg(project_id) AND s.environment_id=sqlc.arg(environment_id) AND i.identity=sqlc.arg(owner_instance_id) AND s.payload_present=1;
 -- hikyo:instance-scoped

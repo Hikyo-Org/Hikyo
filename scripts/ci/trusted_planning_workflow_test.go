@@ -6,20 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 // Every trusted downstream tool must use the same immutable base as planning.
 func TestTrustedToolsUseTheMergeGroupBase(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ci mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &ci); err != nil {
-		t.Fatal(err)
-	}
+	ci, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
 	for jobName, stepName := range map[string]string{
 		"changes":         "Classify changed paths",
 		"analysis_shards": "Plan complete test, race, and fuzz shards",
@@ -52,14 +43,7 @@ func TestTrustedToolsUseTheMergeGroupBase(t *testing.T) {
 // Execute the actual YAML classifier against a source checkout that poisons
 // both local tooling files. Planning must use the immutable base's tools.
 func TestTrustedClassifierUsesBaseTools(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
 	script := workflow.Jobs["changes"].Steps[2].Run
 	for _, name := range []string{"merge-group", "missing-registry", "missing-classifier"} {
 		t.Run(name, func(t *testing.T) {

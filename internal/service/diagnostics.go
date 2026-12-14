@@ -4,9 +4,15 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/authz"
+	"github.com/Hikyo-Org/hikyo/internal/configrollout"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
+	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
+	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/pairing"
 	"github.com/Hikyo-Org/hikyo/internal/storagehealth"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
 type DiagnosticFinding struct{ Code, Severity, Message string }
@@ -16,6 +22,26 @@ type DiagnosticFinding struct{ Code, Severity, Message string }
 type Diagnostics struct {
 	Passwords *crypto.PasswordParams
 	Volume    func() (storagehealth.Capacity, error)
+	// CompatRolloutAuthority is set when the installed rollout enrollment is the
+	// Ed25519-only compatibility authority.
+	CompatRolloutAuthority bool
+	// Protocol1Webhooks is set when this existing install still configures
+	// encrypted webhook protocol 1 targets (DEC-25).
+	Protocol1Webhooks *Protocol1Webhooks
+	// ListenerTLS is empty on a plaintext listener, which has no profile to judge.
+	ListenerTLS tlspolicy.Profile
+	// RefusePublicAdmin reports that instance authority is limited to local
+	// host access.
+	RefusePublicAdmin bool
+	// LoopbackIsHost reports that direct loopback TCP counts as host access.
+	LoopbackIsHost bool
+}
+
+// Protocol1Webhooks counts the deprecated targets and the instant from which
+// they are reported as degraded (DEC-05 amended).
+type Protocol1Webhooks struct {
+	Targets       int
+	DegradedAfter time.Time
 }
 
 type DiagnosticHealth struct {
@@ -25,10 +51,14 @@ type DiagnosticHealth struct {
 	Metadata      store.OpsMetadata
 }
 
-func (s *Retention) diagnosticHealth(meta store.OpsMetadata, instance, incarnation string) DiagnosticHealth {
+func (s *Retention) diagnosticHealth(meta store.OpsMetadata, censusAt time.Time, stepUp authz.InstanceStepUp, instance, incarnation string) DiagnosticHealth {
 	h := DiagnosticHealth{Metadata: meta}
 	add := func(code, severity, message string) {
 		h.Findings = append(h.Findings, DiagnosticFinding{code, severity, message})
+	}
+	if s.Diagnostics != nil && s.Diagnostics.ListenerTLS != "" {
+		severity, message := diagnostics.ListenerTLS(s.Diagnostics.ListenerTLS, s.now())
+		add("listener-tls-profile", severity, message)
 	}
 	if s.Diagnostics != nil && s.Diagnostics.Volume != nil {
 		if capacity, err := s.Diagnostics.Volume(); err == nil {
@@ -83,6 +113,16 @@ func (s *Retention) diagnosticHealth(meta store.OpsMetadata, instance, incarnati
 		severity = "warn"
 	}
 	add("reencrypt", severity, fmt.Sprintf("%d key scopes have retiring versions; %s", meta.RetiringScopes, last))
+	degraded := pairing.V1DegradedFrom()
+	switch {
+	case meta.PairingV1Live == 0:
+		add("pairing-protocol", "ok", "No live protocol v1 paired connections")
+	// The count was taken at censusAt, so that is the instant it is graded at.
+	case censusAt.Before(degraded):
+		add("pairing-protocol", "warn", fmt.Sprintf("%d live paired connections use protocol v1 (classical proofs); pair them again before %s", meta.PairingV1Live, degraded.Format(time.DateOnly)))
+	default:
+		add("pairing-protocol", "error", fmt.Sprintf("Degraded: %d live paired connections still use protocol v1 (classical proofs) after %s; pair them again", meta.PairingV1Live, degraded.Format(time.DateOnly)))
+	}
 	if s.DB.DurabilityVerified() {
 		message := "SQLite boot verified WAL, synchronous=FULL, foreign_keys=on and read_uncommitted=off"
 		if s.DB.Engine() == store.EnginePostgres {
@@ -97,6 +137,33 @@ func (s *Retention) diagnosticHealth(meta store.OpsMetadata, instance, incarnati
 		add("argon2-floor", "ok", fmt.Sprintf("Boot verified Argon2id memory=%d KiB, time=%d, parallelism=%d", p.MemoryKiB, p.Time, p.Parallelism))
 	} else {
 		add("argon2-floor", "unknown", "Boot-validated Argon2id policy is unavailable")
+	}
+	if s.Diagnostics != nil && s.Diagnostics.CompatRolloutAuthority && configrollout.CompatDegraded(s.now()) {
+		add("rollout-authority", "warn", "Degraded: configuration rollout still trusts the Ed25519-only compatibility authority past its "+domain.PQCompatDegradedFrom.Format(time.DateOnly)+" deadline; re-enroll the strict authority")
+	}
+	if s.Diagnostics != nil && s.Diagnostics.Protocol1Webhooks != nil {
+		legacy := s.Diagnostics.Protocol1Webhooks
+		severity, state := "warn", "deprecated; reported as degraded from "
+		if !s.now().Before(legacy.DegradedAfter) {
+			severity, state = "error", "degraded: the migration deadline passed on "
+		}
+		add("encrypted-webhook-protocol-1", severity, fmt.Sprintf("%d encrypted webhook targets use protocol 1, %s%s; move them to protocol 3", legacy.Targets, state, legacy.DegradedAfter.UTC().Format(time.DateOnly)))
+	}
+	switch {
+	case stepUp.Required:
+		add("instance-step-up", "ok", "Instance-admin authority requires a factor hikyo verifies itself")
+	case s.now().Before(domain.PQCompatDegradedFrom):
+		add("instance-step-up", "warn", "Instance-admin step-up is in compat: a forged identity-provider assertion or passkey can yield instance-admin authority. Enrol an authenticator, then run hikyo admin instance-step-up --mode required before "+domain.PQCompatDegradedFrom.Format(time.DateOnly))
+	default:
+		add("instance-step-up", "error", "Degraded: instance-admin step-up is still in compat after "+domain.PQCompatDegradedFrom.Format(time.DateOnly)+". Enrol an authenticator, then run hikyo admin instance-step-up --mode required")
+	}
+	switch {
+	case s.Diagnostics == nil || !s.Diagnostics.RefusePublicAdmin:
+		add("admin-channel", "warn", "Exception E-23: browser administration over public web PKI is accepted, and audited only while the instance-admin step-up is required. Set HIKYO_ADMIN_PUBLIC_CHANNEL=refuse to limit instance authority to local host access")
+	case s.Diagnostics.LoopbackIsHost:
+		add("admin-channel", "warn", "Public channels are refused instance authority, but HIKYO_ADMIN_LOOPBACK_IS_HOST=true counts loopback TCP as local: a same-host proxy that adds no forwarding header is not excluded")
+	default:
+		add("admin-channel", "ok", "Instance authority is limited to the local CLI socket")
 	}
 	return h
 }

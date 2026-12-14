@@ -25,6 +25,7 @@ runs only in the test harness (`TestPKIMLDSALifecycle`, both engines) until
 
 | Item | Value |
 | --- | --- |
+| Roots | Offline only. Generating an ML-DSA root, or importing a self-signed ML-DSA CA key, is refused |
 | Algorithm | `mldsa65`: pure ML-DSA-65 (FIPS 204, category 3), the only parameter set (DEC-02). `mldsa44` and `mldsa87` are refused everywhere, including as an imported key or a CSR |
 | X.509 | Go `crypto/x509`: SPKI and signature OID `2.16.840.1.101.3.4.3.18`, absent parameters, empty ML-DSA context, no pre-hash (RFC 9881 shape). Leaves carry `digitalSignature` only; key encipherment and key agreement do not apply and are dropped |
 | Issuer key custody | Sealed seed-only PKCS#8 (34 byte private key field `80 20 || seed`) under the existing instance AAD and DEK. The expanded and seed-plus-expanded forms are refused on import and when opening. No export operation exists |
@@ -34,10 +35,16 @@ runs only in the test harness (`TestPKIMLDSALifecycle`, both engines) until
 
 ## Chain rules (DEC-19)
 
-An ML-DSA chain needs an **ML-DSA root**. Hikyo enforces the path rule below
-instead of labelling mixed chains. That the root is *offline* is operator policy,
-as it is for classical roots (PKI ADR D3): an online ML-DSA evaluation root passes
-every check and is for evaluation only.
+An ML-DSA chain needs an **ML-DSA root**, and that root is **offline**: its
+private key never enters the Hikyo datastore. Hikyo refuses to generate an ML-DSA
+root (`create-root`), to rotate one, and to import a self-signed ML-DSA CA with
+its key. Only the root certificate reaches Hikyo, as the last certificate of
+`--chain-file`. Hikyo enforces the path rule below instead of labelling mixed
+chains. It cannot tell whether the offline key really stays offline.
+
+The X.509 chain is ML-DSA-65 only: root, intermediates and leaves each carry one
+ML-DSA-65 signature. There are no composite certificates and no parallel chains,
+and the private PKI uses no SLH-DSA.
 
 - Every certificate in an ML-DSA issuer's path must carry an ML-DSA-65 key and
   signature, and the supplied chain must **end at a self-issued certificate whose
@@ -124,6 +131,10 @@ matrix). The OpenSSL steps are exactly what `TestMLDSAOpenSSLInterop` executes.
    validity window and the pending key. Keep the intermediate's validity inside the
    root's: Hikyo caps every leaf at its issuer's `notAfter`, not the issuer at the root's.
 
+   Before leaving the offline machine, record the root certificate fingerprint
+   (`openssl x509 -in root.pem -noout -fingerprint -sha256`) and compare it on
+   every machine that receives `root.pem`.
+
 4. **Online: install (HOLD).** Carry back `issuing.pem` and `root.pem`, never the
    root key.
 
@@ -148,6 +159,14 @@ matrix). The OpenSSL steps are exactly what `TestMLDSAOpenSSLInterop` executes.
    openssl verify -crl_check -CAfile root.pem -untrusted issuing.pem \
        -CRLfile crl.pem leaf.pem        # a revoked leaf fails with "certificate revoked"
    ```
+
+### Renewing or replacing an intermediate (HOLD)
+
+`hikyo pki issuer rotate issuing --csr-out issuing-next.csr` creates version
+N+1 as `pending` with a new key. Repeat steps 3 and 4; version N stays active
+until the new certificate is installed. Replacing the root is a new root, a new
+issuer name or a rotation installed with the new `--chain-file`, and
+distribution of the new root to every relying party first.
 
 ### Importing an existing ML-DSA intermediate (HOLD)
 
@@ -255,7 +274,8 @@ owner and need amd64 numbers that were not measured.
 3. **Keep classical identities.** Existing ECDSA, RSA and Ed25519 issuers, leaves
    and CRLs are untouched and keep working. Migrate leaf by leaf by issuing a new
    ML-DSA certificate under a new profile; renewal never changes an algorithm.
-4. **Overlap.** `rotate` appends version N+1 of the same family, activates it and
+4. **Overlap.** `rotate` appends version N+1 of the same family. An offline-signed
+   issuer stays `pending` until you install the new certificate; activation then
    moves N to `retiring`; N keeps signing its CRL until `retire` is allowed.
 5. **Switching the algorithm off is not a rollback.** With the instance gate off,
    new ML-DSA keys are refused: ML-DSA issuer generation and import, ML-DSA

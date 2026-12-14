@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect } from 'storybook/test';
+import { expect, waitFor } from 'storybook/test';
 
 import type { WhoAmI } from '../api/session.ts';
 import { authenticatedIdentity } from '../testkit/identity.ts';
@@ -65,5 +65,89 @@ export const Passkey: Story = {
   parameters: { app: { auth: true, responses: [noTotp, onePasskey] } },
   play: async ({ canvas }) => {
     await expect(await canvas.findByRole('button', { name: /use a passkey/i })).toBeVisible();
+  },
+};
+
+// A federated or passkey session holding instance authority the server withholds.
+export const InstanceAdminStepUp: Story = {
+  args: { session: { ...passwordOnly, instance_authority_withheld: 'instance-step-up' } },
+  parameters: { app: { auth: true, responses: [noTotp, noPasskeys] } },
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByRole('heading', { name: /instance administration needs a step-up/i }),
+    ).toBeVisible();
+    await expect(await canvas.findByText(/enrol one under account & security/i)).toBeVisible();
+  },
+};
+
+// A classical passkey cannot restore instance authority, so it is not offered.
+export const InstanceAdminStepUpClassicalPasskey: Story = {
+  args: { session: { ...passwordOnly, instance_authority_withheld: 'instance-step-up' } },
+  parameters: { app: { auth: true, responses: [totpConfirmed, onePasskey] } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByLabelText(/authenticator code/i)).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: /use a passkey/i })).toBeNull();
+  },
+};
+
+export const InstanceAdminStepUpMLDSAPasskey: Story = {
+  args: {
+    session: { ...passwordOnly, instance_authority_withheld: 'instance-step-up', instance_step_up_passkey: true },
+  },
+  parameters: { app: { auth: true, responses: [noTotp, onePasskey] } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('button', { name: /use a passkey/i })).toBeVisible();
+  },
+};
+
+// The channel refusal stays, and the tenant MFA step-up stays reachable.
+export const RefusedAdminChannel: Story = {
+  args: { session: { ...passwordOnly, instance_authority_withheld: 'admin-channel' } },
+  parameters: { app: { auth: true, responses: [totpConfirmed, noPasskeys] } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByLabelText(/authenticator code/i)).toBeVisible();
+    await expect(
+      canvas.getByRole('heading', { name: /not available over this connection/i }),
+    ).toBeVisible();
+  },
+};
+
+export const RefusedAdminChannelWithSecondFactor: Story = {
+  args: {
+    session: {
+      ...passwordOnly,
+      instance_authority_withheld: 'admin-channel',
+      session: {
+        ...passwordOnly.session,
+        assurance: { ...passwordOnly.session.assurance, factors: ['password', 'totp'] },
+      },
+    },
+  },
+  parameters: { app: { auth: true, responses: [totpConfirmed, noPasskeys] } },
+  play: async ({ canvas }) => {
+    // Nothing here waits on a query, so the first match can be the tree the
+    // app shell replaces once its identity settles.
+    await waitFor(() =>
+      expect(
+        canvas.getByRole('heading', { name: /not available over this connection/i }),
+      ).toBeVisible(),
+    );
+    await expect(canvas.queryByLabelText(/authenticator code/i)).toBeNull();
+  },
+};
+
+// A failed factor lookup keeps the notice and offers a retry, not a factor.
+export const InstanceAdminStepUpLookupFailed: Story = {
+  args: { session: { ...passwordOnly, instance_authority_withheld: 'instance-step-up' } },
+  parameters: {
+    app: {
+      auth: true,
+      responses: [{ url: totpConfirmed.url, status: 500, body: { error: { code: 'internal', message: 'Internal' } } }, noPasskeys],
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('button', { name: /try again/i })).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: /instance administration needs a step-up/i })).toBeVisible();
+    await expect(canvas.queryByLabelText(/authenticator code/i)).toBeNull();
   },
 };

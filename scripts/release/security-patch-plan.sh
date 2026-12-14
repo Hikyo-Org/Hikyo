@@ -73,7 +73,7 @@ trust="$repo_root/release/trust"
 # its helpers, the hooks, the signature check, the verifiers, and the Go packages
 # the verifiers build from (scripts/ci checks this list against `go list -deps`, so
 # a new dependency cannot slip out of it).
-tool_paths='scripts/release/security-patch-plan.sh scripts/release/require-green-main.sh scripts/release/require-synced-trust.sh scripts/release/check-compatibility-unchanged.sh scripts/lib/release.sh scripts/git .githooks scripts/ci/check-commit-signatures.sh scripts/ci/check-fallback-channel-test.sh scripts/ci/source-proof scripts/release/stable go.mod go.sum internal/definitions internal/domain internal/jsonwire internal/releaseidentity internal/releasetrust internal/schema'
+tool_paths='scripts/release/security-patch-plan.sh scripts/release/require-green-main.sh scripts/release/require-synced-trust.sh scripts/release/check-compatibility-unchanged.sh scripts/lib/release.sh scripts/git .githooks scripts/ci/check-commit-signatures.sh scripts/ci/check-fallback-channel-test.sh scripts/ci/source-proof scripts/release/stable go.mod go.sum internal/definitions internal/domain internal/filedurability internal/jsonwire internal/releaseidentity internal/releasetrust internal/schema'
 # The fallback-channel gate release.yml asserts before it builds (a tag whose
 # build dies on it is burned). scripts/ci checks these against release.yml.
 fallback_record=release/repository/fallback-channel-test.json

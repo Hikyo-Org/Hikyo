@@ -22,6 +22,13 @@ services:
       HIKYO_UPGRADE_UNATTENDED: "true"
       HIKYO_UPGRADE_STATE_DIR: /var/lib/hikyo-upgrade
       HIKYO_SECURITY_MAINTENANCE_STATUS_FILE: /var/lib/hikyo-security-status/status.json
+      # Release trust, from the same install.env the host coordinator reads. Empty
+      # means unset. PQ paths must be mounted read-only at the identical path.
+      HIKYO_RELEASE_TRUST: ${HIKYO_RELEASE_TRUST:-}
+      HIKYO_RELEASE_APPROVED_SHA256: ${HIKYO_RELEASE_APPROVED_SHA256:-}
+      HIKYO_PQ_ROOT_FILE: ${HIKYO_PQ_ROOT_FILE:-}
+      HIKYO_PQ_ROOT_SHA256: ${HIKYO_PQ_ROOT_SHA256:-}
+      HIKYO_PQ_EVIDENCE_DIR: ${HIKYO_PQ_EVIDENCE_DIR:-}
     healthcheck:
       test: [CMD, /usr/local/bin/hikyo, security-maintenance, health]
       interval: 10s

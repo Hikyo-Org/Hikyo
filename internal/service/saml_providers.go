@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -1077,18 +1078,12 @@ func (t *publicMetadataRoundTripper) prepareAddress(
 	// are request-specific. Prevent it from retaining an unusable idle pool.
 	transport.DisableKeepAlives = true
 
-	port := request.URL.Port()
-	if port == "" {
-		port = "443"
-	}
+	port := cmp.Or(request.URL.Port(), "443")
 	pinned := request.Clone(request.Context())
 	pinnedURL := *request.URL
 	pinnedURL.Host = net.JoinHostPort(address.Unmap().String(), port)
 	pinned.URL = &pinnedURL
-	pinned.Host = request.Host
-	if pinned.Host == "" {
-		pinned.Host = request.URL.Host
-	}
+	pinned.Host = cmp.Or(request.Host, request.URL.Host)
 
 	targetTLS := &tls.Config{MinVersion: tls.VersionTLS12}
 	if transport.TLSClientConfig != nil {

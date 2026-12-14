@@ -1127,3 +1127,90 @@ func (r *Resolver) ServiceAccountsCreatedBy(ctx context.Context, creator domain.
 	}
 	return out, nil
 }
+
+// MachineCredentialInProject reads one credential by id when its service account
+// belongs to the project, so the cost does not depend on the project's accounts.
+// A credential of another project, or none, is ErrNotFound.
+func (r *Resolver) MachineCredentialInProject(ctx context.Context, scope domain.Scope, id string) (MachineCredential, error) {
+	if r.sq != nil {
+		row, err := r.sq.GetMachineCredentialInProject(ctx, sqlitegen.GetMachineCredentialInProjectParams{
+			OrgID: string(scope.Org), ProjectID: string(scope.Project), ID: id,
+		})
+		if err != nil {
+			return MachineCredential{}, notFoundOr(err)
+		}
+		return credentialFromSQLite(sqlitegen.ListMachineCredentialsRow(row))
+	}
+	row, err := r.pg.GetMachineCredentialInProject(ctx, pggen.GetMachineCredentialInProjectParams{
+		OrgID: string(scope.Org), ProjectID: string(scope.Project), ID: id,
+	})
+	if err != nil {
+		return MachineCredential{}, notFoundOr(err)
+	}
+	return credentialFromPG(pggen.ListMachineCredentialsRow(row)), nil
+}
+
+// MachineCredentialExistsInInstance reports whether a credential id is held by
+// any service account of the instance, revoked or not.
+func (r *Resolver) MachineCredentialExistsInInstance(ctx context.Context, id string) (bool, error) {
+	return r.countByID(ctx, r.sq.MachineCredentialExistsInInstance, r.pg.MachineCredentialExistsInInstance, id)
+}
+
+// countByID runs one by-id count query on the open engine and reports whether
+// the id has a row.
+func (r *Resolver) countByID(ctx context.Context, sq, pg func(context.Context, string) (int64, error), id string) (bool, error) {
+	run := pg
+	if r.sq != nil {
+		run = sq
+	}
+	n, err := run(ctx, id)
+	return n > 0, err
+}
+
+// OrgEmailInvitationExistsInInstance reports whether an invitation id has a row
+// in any org of the instance.
+func (r *Resolver) OrgEmailInvitationExistsInInstance(ctx context.Context, id string) (bool, error) {
+	return r.countByID(ctx, r.sq.OrgEmailInvitationExistsInInstance, r.pg.OrgEmailInvitationExistsInInstance, id)
+}
+
+// SCIMCredentialExistsInInstance reports whether a SCIM credential id has a row
+// in any org of the instance, revoked or not.
+func (r *Resolver) SCIMCredentialExistsInInstance(ctx context.Context, id string) (bool, error) {
+	return r.countByID(ctx, r.sq.SCIMCredentialExistsInInstance, r.pg.SCIMCredentialExistsInInstance, id)
+}
+
+// SessionExistsInInstance reports whether a session id has a row, whichever
+// principal holds it.
+func (r *Resolver) SessionExistsInInstance(ctx context.Context, id string) (bool, error) {
+	return r.countByID(ctx, r.sq.SessionExistsInInstance, r.pg.SessionExistsInInstance, id)
+}
+
+// IncidentOrgMemberExists reports whether a principal has a grant or a rule in
+// the org, without reading anyone else's.
+func (r *Resolver) IncidentOrgMemberExists(ctx context.Context, org domain.OrgID, p domain.PrincipalID) (bool, error) {
+	if r.sq != nil {
+		n, err := r.sq.IncidentOrgMemberExists(ctx, sqlitegen.IncidentOrgMemberExistsParams{PrincipalID: string(p), OrgID: nullString(string(org))})
+		return n > 0, err
+	}
+	n, err := r.pg.IncidentOrgMemberExists(ctx, pggen.IncidentOrgMemberExistsParams{PrincipalID: string(p), OrgID: pgText(string(org))})
+	return n > 0, err
+}
+
+// IncidentRuleCount counts one principal's rules in one org.
+func (r *Resolver) IncidentRuleCount(ctx context.Context, org domain.OrgID, p domain.PrincipalID) (int64, error) {
+	if r.sq != nil {
+		return r.sq.IncidentRuleCount(ctx, sqlitegen.IncidentRuleCountParams{PrincipalID: string(p), OrgID: string(org)})
+	}
+	return r.pg.IncidentRuleCount(ctx, pggen.IncidentRuleCountParams{PrincipalID: string(p), OrgID: string(org)})
+}
+
+// IncidentMemberAccountExists reports whether a principal is a human with an
+// account row, and whether its privacy is active, whatever its containment.
+func (r *Resolver) IncidentMemberAccountExists(ctx context.Context, p domain.PrincipalID) (account, active bool, err error) {
+	if r.sq != nil {
+		row, err := r.sq.IncidentMemberAccountExists(ctx, string(p))
+		return row.Accounts > 0, row.Active > 0, err
+	}
+	row, err := r.pg.IncidentMemberAccountExists(ctx, string(p))
+	return row.Accounts > 0, row.Active > 0, err
+}

@@ -368,7 +368,8 @@ expected_doctor_exit=0
 	tail -n 60 "$work_dir/server.log" >&2
 	fail "instance doctor exited $instance_doctor_exit, want $expected_doctor_exit for measured capacity"
 }
-jq -e --arg engine sqlite --arg volume_severity "$volume_severity" -f "$repo_root/scripts/ci/assert-doctor-findings.jq" \
+jq -e --arg engine sqlite --arg volume_severity "$volume_severity" \
+	--arg listener plaintext -f "$repo_root/scripts/ci/assert-doctor-findings.jq" \
 	"$work_dir/instance-doctor.json" >/dev/null || {
 	jq . "$work_dir/instance-doctor.json" >&2
 	fail 'instance doctor did not report the complete measured finding set'

@@ -21,6 +21,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/localsocket"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 )
 
@@ -922,5 +923,52 @@ func TestBearerFormattingAlwaysRedacts(t *testing.T) {
 		if strings.Contains(formatted, "CANARY-TOKEN") {
 			t.Fatalf("bearer formatting leaked: %q", formatted)
 		}
+	}
+}
+
+// DEC-24 E-23 at the /mcp boundary: the tool's context carries the channel the
+// request arrived on.
+func TestMCPClassifiesTheAdminChannel(t *testing.T) {
+	for name, test := range map[string]struct {
+		peer                    string
+		loopbackIsHost          bool
+		wantPublic, wantRefused bool
+	}{
+		"remote peer":       {"192.0.2.10:4000", false, true, true},
+		"loopback":          {"127.0.0.1:4000", false, true, true},
+		"opted-in loopback": {"127.0.0.1:4000", true, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			registry := NewRegistry()
+			var public, refused, called bool
+			if err := Register(registry, ToolSpec{
+				Name: "echo", Description: "Read one test value.",
+				ServiceOperation: "service.Keys.List", Contract: testContract(t, "echo"),
+				AuditDisposition: AuditDispositionNone, SecretPolicy: SecretPolicyNoSecretMaterial,
+			}, func(ctx context.Context, _ Bearer, input echoInput) (echoOutput, error) {
+				public, refused = localsocket.Public(ctx)
+				called = true
+				return echoOutput{Value: input.Value}, nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			h, err := New(Options{
+				Registry: registry, ExternalOrigin: "https://hikyo.example.com", Version: "v-test",
+				CursorSealer: testCursorSealer, RefusePublicAdmin: true, LoopbackIsHost: test.loopbackIsHost,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := request(http.MethodPost, "https://hikyo.example.com/mcp", "tools/call", "echo", modernBody(1, "tools/call", "echo", `{"value":"x"}`))
+			req.RemoteAddr = test.peer
+			req.Header.Set("Authorization", "Bearer test-token")
+			rec := serve(t, h, req)
+			if !called {
+				t.Fatalf("tool not reached: %d %s", rec.Code, rec.Body.String())
+			}
+			if public != test.wantPublic || refused != test.wantRefused {
+				t.Fatalf("public=%v refused=%v", public, refused)
+			}
+		})
 	}
 }

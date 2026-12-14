@@ -28,13 +28,17 @@ Host, GitOps and multi-member HA bootstrap providers are not implemented.
    and `rollout.enrolled: false`. This establishes the stable server node ID and
    creates seven empty control Secrets, a non-expiring custody Lease and two
    resource-name-limited ServiceAccounts. Keep the normal database/root sources.
-2. Install a separate Ed25519 deployment-authority key. Its private encoding is
+2. Install a separate deployment-authority key pair set: one Ed25519 key and one
+   ML-DSA-65 key (seed-only PKCS#8). The private encoding is
    PKCS#8 PEM (`PRIVATE KEY`); its public encoding is X.509 PKIX PEM (`PUBLIC KEY`).
    Reference the private Secret through `rollout.authorityExistingSecret` and
    `rollout.authorityKey`, and put only the public PEM in
-   `rollout.authorityPublicKey`. Never reuse the Hikyo root key. An optional
-   strict profile adds an ML-DSA-65 key beside it through `rollout.authority`;
-   the default stays this single Ed25519 key. Enroll, rotate and retire it only
+   `rollout.authorityPublicKey`. Never reuse the Hikyo root key. The chart
+   enrolls the strict profile by default: list both key ids in
+   `rollout.authority.keyIDs`. An existing Ed25519-only enrollment must set
+   `rollout.authority.compat: true` before upgrading the chart; it logs a warning,
+   records `config_rollout.authority_compat` in the instance audit trail at each
+   server start, and is reported as degraded from 2027-06-02. Enroll, rotate and retire only
    as described in the repository's `docs/operations/config-rollout-authority.md`.
 3. Record the actual Deployment, command/response/journal Secret and Lease UIDs.
    Fill `rollout.deploymentUID`, `commandSecretUID`, `responseSecretUID`,
@@ -95,7 +99,14 @@ Apply cannot change volumes, mounts, subpaths, the operator key or the image.
 After enrollment, edit `upgrade_source` in `HIKYO_BOOTSTRAP_SOURCES`, preserving
 its other selections, and publish. Prepare checks the actual installed state,
 release trust, bundle, operator custody and supplied evidence without creating
-locks, ciphertext copies, migration state or admission authority. Exact fresh
+locks, ciphertext copies, migration state or admission authority. One exception:
+when the route uses a recovery bridge, the revocation check, with
+`HIKYO_UPGRADE_REVOCATION_CHECK` `online` or `off`, can create
+`.bridge-revocations.lock`, restore a missing floor from the stored list and
+write its outcome to `bridge-revocations-check.json`. Only `online` fetches and
+saves a new verified list and its floor. This can happen even if Prepare then
+refuses the evidence. These are not migration state or admission, and the floor
+is kept. Exact fresh
 admin MFA authorizes the resulting plan. The executor replaces all seven
 literal startup values together, including cleared optional values.
 
@@ -149,8 +160,24 @@ over only when the recorded Pod UID is absent and the same fixed Pod name now
 belongs to the replacement UID. Elapsed time never transfers custody. Each
 write checks the current Pod UID and custody epoch. Admission policies also
 restrict field shape and reject obsolete epochs. Startup first proves that
-forbidden dry-run updates are denied, so policy-cache propagation cannot create
-an unprotected initial write window.
+forbidden dry-run updates are denied, so the executor does not write before
+admission is active. It does not prove that a policy changed by a chart upgrade
+has already replaced the previous version.
+
+Admission also limits values. In the configuration Secret, file settings may hold
+only paths from `rollout.fileSources`, and `HIKYO_HA` only `true` or `false`.
+Listener addresses, the admission budget and the pool size are not checked there;
+preparing a plan checks them. Other keys are refused. The rollout
+annotation may hold only a rollout digest. The database and root source annotations
+may hold only an enrolled alias. The other control Secrets are executor records,
+and admission does not check their contents.
+
+The server does not currently write to the configuration Secret, so expect it to
+be empty. Preparing a plan is refused while it holds a value that is not approved.
+Before removing a path from `rollout.fileSources`, finish or restore open rollouts
+and check that the Secret does not hold that path. The enrollment ConfigMap also
+holds these paths and is immutable, so a plain `helm upgrade` cannot change them on
+an enrolled installation.
 
 Do not force-delete a running executor Pod or erase its Lease to recover a
 partition. Kubernetes force deletion can remove the API object while the old
@@ -190,7 +217,8 @@ incarnation and object identities; do not reuse stale control messages.
 projections and singleton guards. For a dedicated disposable kind cluster,
 `--live-context kind-<name>` additionally checks actual Kubernetes admission:
 declared source changes succeed, while image, ServiceAccount, root bytes,
-undeclared sources, stale custody and changed node identity are rejected.
+undeclared sources, unapproved configuration Secret values, stale custody and
+changed node identity are rejected.
 
 The underlying boundaries are documented by Kubernetes:
 [RBAC resource names](https://kubernetes.io/docs/reference/access-authn-authz/rbac/),

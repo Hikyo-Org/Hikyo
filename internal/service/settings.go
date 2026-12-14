@@ -140,9 +140,7 @@ func (s *ProjectSettings) SetEnvironment(ctx context.Context, actor Actor, scope
 					ErrProtectedWindowCap, want.Window, ProtectedWindowCap)
 			}
 			want.HasWindow = true
-			if want.Window > ProtectedWindowCap {
-				want.Window = ProtectedWindowCap
-			}
+			want.Window = min(want.Window, ProtectedWindowCap)
 		}
 
 		beforeEff := effectiveWindow(before.Protected, before.HasWindow, before.Window, s.Auth.ReauthWindow)

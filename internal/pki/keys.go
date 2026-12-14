@@ -136,13 +136,6 @@ func KeyFingerprint(public crypto.PublicKey) (string, error) {
 	return "sha256:" + base64.RawURLEncoding.EncodeToString(sum[:]), nil
 }
 
-// CertificateFingerprint fingerprints a whole certificate (DER), in the same
-// spelling as KeyFingerprint.
-func CertificateFingerprint(der []byte) string {
-	sum := sha256.Sum256(der)
-	return "sha256:" + base64.RawURLEncoding.EncodeToString(sum[:])
-}
-
 // PublicKeysEqual reports whether two public keys are the same key.
 func PublicKeysEqual(a, b crypto.PublicKey) bool {
 	type equaler interface{ Equal(crypto.PublicKey) bool }

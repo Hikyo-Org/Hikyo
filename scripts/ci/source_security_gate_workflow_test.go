@@ -177,11 +177,7 @@ func TestSourceSecurityGateTrustedBaseMigration(t *testing.T) {
 }
 
 func TestSourceArtifactRestoresBoundedCompilerEntries(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
+	workflow, _ := decodeWorkflow[struct {
 		Jobs map[string]struct {
 			Env   map[string]string `yaml:"env"`
 			Steps []struct {
@@ -193,10 +189,7 @@ func TestSourceArtifactRestoresBoundedCompilerEntries(t *testing.T) {
 				With     map[string]string `yaml:"with"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "ci.yml")
 	job := workflow.Jobs["source-artifact-security"]
 	if job.Env["GOCACHE"] != "${{ github.workspace }}/.ci-cache/go-feedback" {
 		t.Fatal("source fixture compilation must use the bounded compiler archive")
@@ -224,11 +217,7 @@ func TestSourceArtifactRestoresBoundedCompilerEntries(t *testing.T) {
 }
 
 func TestMainValidationWorkflowPolicySourceArtifactCampaignUsesPrebuiltHarness(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var w struct {
+	w, _ := decodeWorkflow[struct {
 		Jobs map[string]struct {
 			Timeout int `yaml:"timeout-minutes"`
 			Steps   []struct {
@@ -239,10 +228,7 @@ func TestMainValidationWorkflowPolicySourceArtifactCampaignUsesPrebuiltHarness(t
 				Timeout  int       `yaml:"timeout-minutes"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(raw, &w); err != nil {
-		t.Fatal(err)
-	}
+	}](t, "ci.yml")
 	job := w.Jobs["source-artifact-security"]
 	buildIndex, campaignIndex, total := -1, -1, 0
 	for i, step := range job.Steps {

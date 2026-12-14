@@ -244,5 +244,5 @@ func (p *preparedEndpoints) activate(o *ownerRuntime) {
 // transport and close existing connections. A profile change counts even when
 // the certificate is identical, so a classical keep-alive cannot outlive strict.
 func listenerTransportChanged(old, next *config.Config) bool {
-	return old.TLSCertPEM != next.TLSCertPEM || old.TLSKeyPEM != next.TLSKeyPEM || old.TLSProfile != next.TLSProfile
+	return old.TLSCertPEM != next.TLSCertPEM || old.TLSKeyPEM != next.TLSKeyPEM || old.TLSPQCertPEM != next.TLSPQCertPEM || old.TLSPQKeyPEM != next.TLSPQKeyPEM || old.TLSProfile != next.TLSProfile
 }

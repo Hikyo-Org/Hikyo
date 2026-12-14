@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
+	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/runtimeconfig"
@@ -21,6 +22,8 @@ type selfConfigOriginReview struct {
 	owner, incarnation, oldSnapshot, candidateSnapshot string
 	generation, candidateRevision                      int64
 	oldOrigin, candidateOrigin                         string
+	// tlsCause is the downgrade audit cause, "" when there is nothing to audit.
+	tlsCause string
 }
 
 type selfConfigRepairOrigin struct {
@@ -67,10 +70,68 @@ func (s *SelfConfig) prepareOriginReview(ctx context.Context, binding store.Self
 		}
 		oldOrigin = previous.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"]
 	}
-	s.originReview.Store(&selfConfigOriginReview{owner: binding.OwnerInstanceID, incarnation: binding.Incarnation,
+	cause, err := s.tlsDowngrade(ctx, binding, previous, candidate)
+	if err != nil {
+		return err
+	}
+	s.originReview.Store(&selfConfigOriginReview{tlsCause: cause, owner: binding.OwnerInstanceID, incarnation: binding.Incarnation,
 		oldSnapshot: binding.DesiredSnapshotID, generation: binding.Generation, candidateSnapshot: job.SnapshotID, candidateRevision: job.Revision,
 		oldOrigin: oldOrigin, candidateOrigin: candidate.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"]})
 	return nil
+}
+
+// tlsDowngrade returns the audit cause when committing candidate weakens, or may
+// weaken, the transport profile, and "" otherwise. It compares effective
+// profiles: an absent key means the persisted install default, never a literal
+// missing string.
+func (s *SelfConfig) tlsDowngrade(ctx context.Context, binding store.SelfConfigBinding, previous, candidate *runtimeconfig.Bundle) (string, error) {
+	if previous == nil {
+		// An unreadable previous policy leaves previous nil, which is audited
+		// below: a spare event is recoverable, a missing one is not.
+		loaded, err := s.prepareRuntimeSnapshot(ctx, binding, binding.DesiredSnapshotID, binding.DesiredRevision)
+		if err == nil {
+			previous = loaded
+		}
+	}
+	_, selected := candidate.OwnerValues()[config.TLSProfileKey]
+	var lost, proven bool
+	if previous != nil {
+		lost, proven = candidate.CertificateLoss(previous)
+		// Unselected on both sides with every certificate kept changes nothing.
+		if _, before := previous.OwnerValues()[config.TLSProfileKey]; !selected && !before && !lost {
+			return "", nil
+		}
+	}
+	installDefault, err := s.DB.Coordination().TLSInstallDefault(ctx)
+	if err != nil {
+		return "", err
+	}
+	effective := func(b *runtimeconfig.Bundle) string {
+		if profile, selected := b.OwnerValues()[config.TLSProfileKey]; selected {
+			return profile
+		}
+		return installDefault
+	}
+	if effective(candidate) == config.TLSProfileCompat {
+		if previous == nil || effective(previous) == config.TLSProfileStrict {
+			return "profile_selected", nil
+		}
+		return "", nil
+	}
+	// Strict by omission does not refuse a plaintext listener, so a revision
+	// that also drops a node's certificate ends strict on that node.
+	switch {
+	case selected:
+		return "", nil
+	case previous == nil:
+		return "certificate_unproven", nil
+	case effective(previous) != config.TLSProfileStrict || !lost:
+		return "", nil
+	case proven:
+		return "certificate_removed", nil
+	default:
+		return "certificate_unproven", nil
+	}
 }
 
 // requireOriginRecovery protects against retiring the RP hostname that makes
@@ -78,60 +139,60 @@ func (s *SelfConfig) prepareOriginReview(ctx context.Context, binding store.Self
 // local credential path exists, not that DNS, TLS or the new URL is reachable.
 // Existing workspace handoff authenticates at an existing owner origin and
 // cannot establish that a not-yet-active target origin is reachable.
-func (s *SelfConfig) requireOriginRecovery(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, binding store.SelfConfigBinding, job store.SelfConfigJob, intent ReauthIntent, now time.Time) error {
+func (s *SelfConfig) requireOriginRecovery(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, binding store.SelfConfigBinding, job store.SelfConfigJob, intent ReauthIntent, now time.Time) (*selfConfigOriginReview, error) {
 	review := s.originReview.Load()
 	if review == nil || review.owner != binding.OwnerInstanceID || review.incarnation != binding.Incarnation || review.oldSnapshot != binding.DesiredSnapshotID || review.generation != binding.Generation || review.candidateSnapshot != job.SnapshotID || review.candidateRevision != job.Revision {
-		return domain.ErrConflict
+		return nil, domain.ErrConflict
 	}
 	// An unchanged absent value means this revision leaves node-derived origin
 	// selection untouched. A change from or to an unknown origin must not be
 	// guessed from a request Host header or current process environment.
 	if review.oldOrigin == review.candidateOrigin {
-		return nil
+		return review, nil
 	}
 	oldHost, oldOK := selfConfigRPHost(review.oldOrigin)
 	newHost, newOK := selfConfigRPHost(review.candidateOrigin)
 	if !oldOK || !newOK {
-		return invalidDetail("Origin changes require explicit current and target origins before applying")
+		return nil, invalidDetail("Origin changes require explicit current and target origins before applying")
 	}
 	if oldHost == newHost {
-		return nil
+		return review, nil
 	}
 	window, err := az.ReauthWindowFor(ctx, caller.SessionID, intent.environmentID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if window.FactorClass != "totp" {
-		return invalidDetail("Changing the passkey hostname requires fresh TOTP reauthentication and a current local password credential")
+		return nil, invalidDetail("Changing the passkey hostname requires fresh TOTP reauthentication and a current local password credential")
 	}
 	if err := validateExactIntentFactor(window, now); err != nil {
-		return err
+		return nil, err
 	}
 	account, err := az.AccountByPrincipal(ctx, caller.Principal)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	epoch, err := az.CredentialEpoch(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	password, err := az.PasswordCredentialFor(ctx, account.ID)
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
-		return err
+		return nil, err
 	}
 	if err != nil || password.CredentialEpoch != epoch || len(password.Verifier) == 0 {
-		return invalidDetail("Changing the passkey hostname requires a current local password credential on the applying account")
+		return nil, invalidDetail("Changing the passkey hostname requires a current local password credential on the applying account")
 	}
 	factor, err := az.ConfirmedTOTP(ctx, account.ID)
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
-		return err
+		return nil, err
 	}
 	if err != nil || !factor.Confirmed || factor.CredentialEpoch != epoch || len(factor.Seed) == 0 {
-		return invalidDetail("Changing the passkey hostname requires a current confirmed TOTP factor on the applying account")
+		return nil, invalidDetail("Changing the passkey hostname requires a current confirmed TOTP factor on the applying account")
 	}
 	// The normal consumer immediately following this guard still checks the
 	// exact owner/revision/schema/generation binding, epoch and single-use CAS.
-	return nil
+	return review, nil
 }
 
 func selfConfigRPHost(origin string) (string, bool) {

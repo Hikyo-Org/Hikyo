@@ -1,5 +1,7 @@
 package domain
 
+import "slices"
+
 // Incident ledger vocabulary (incident-containment ADR, O5 option B). Every
 // value here is a closed set. The ledger stores no free text and no string an
 // attacker can choose, so a field that is not one of these constants or a
@@ -120,6 +122,10 @@ const (
 	// OwnerConsumerAdoption is a consumer adopting a replacement credential: the
 	// ADR records it as attested, since Hikyo cannot observe the consumer.
 	OwnerConsumerAdoption = "consumer.adopt"
+	// OwnerRotationHalt halts a scheduled credential rotation whose recorded
+	// authority principal is the contained account (#1471). It halts and never
+	// resumes: releasing the principal leaves the rotation halted.
+	OwnerRotationHalt = "rotation.halt"
 	// OwnerNone marks an object no workflow revokes (out of scope).
 	OwnerNone = "none"
 )
@@ -129,7 +135,7 @@ var IncidentOwnerFunctions = []string{
 	OwnerSessionRevoke, OwnerDeveloperRevoke, OwnerExternalIdentity, OwnerFactorRemoval, OwnerServiceAccountReview,
 	OwnerMachineCredential, OwnerAccountContain, OwnerEmailInvitation, OwnerSCIMCredential, OwnerLeaseRevoke,
 	OwnerAdapterTargetPause, OwnerAdapterMove, OwnerAdapterScrub, OwnerAdapterOrphan, OwnerAdapterCredential, OwnerAdapterUpstream,
-	OwnerDynamicCredential, OwnerDynamicUpstream, OwnerConsumerAdoption, OwnerNone,
+	OwnerDynamicCredential, OwnerDynamicUpstream, OwnerConsumerAdoption, OwnerRotationHalt, OwnerNone,
 }
 
 // Object kinds: the closed vocabulary of what an item names.
@@ -151,6 +157,7 @@ const (
 	ObjectKindAdapterMove        = "adapter_move"
 	ObjectKindAdapterScrub       = "adapter_scrub"
 	ObjectKindDynamicProvider    = "dynamic_provider"
+	ObjectKindRotation           = "rotation"
 	ObjectKindEnumeration        = "enumeration"
 	ObjectKindOrg                = "org"
 	ObjectKindProject            = "project"
@@ -165,22 +172,13 @@ const (
 var IncidentObjectKinds = []string{
 	ObjectKindSession, ObjectKindDeveloperCred, ObjectKindExternalIdentity, ObjectKindTOTPFactor, ObjectKindPasskey, ObjectKindServiceAccount,
 	ObjectKindMachineCredential, ObjectKindAccount, ObjectKindEmailInvitation, ObjectKindSCIMCredential, ObjectKindSCIMBinding, ObjectKindLease,
-	ObjectKindAdapter, ObjectKindAdapterTarget, ObjectKindAdapterMove, ObjectKindAdapterScrub, ObjectKindDynamicProvider, ObjectKindEnumeration, ObjectKindOrg, ObjectKindProject,
+	ObjectKindAdapter, ObjectKindAdapterTarget, ObjectKindAdapterMove, ObjectKindAdapterScrub, ObjectKindDynamicProvider, ObjectKindRotation, ObjectKindEnumeration, ObjectKindOrg, ObjectKindProject,
 	ObjectKindDeliveredPlaintext, ObjectKindLocalCopy, ObjectKindRunningProcess, ObjectKindExternalSession, ObjectKindIssuedCertificate,
 }
 
 // ValidOwnerFunction and ValidObjectKind report membership in the closed sets.
-func ValidOwnerFunction(f string) bool { return inList(IncidentOwnerFunctions, f) }
-func ValidObjectKind(k string) bool    { return inList(IncidentObjectKinds, k) }
-
-func inList(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
+func ValidOwnerFunction(f string) bool { return slices.Contains(IncidentOwnerFunctions, f) }
+func ValidObjectKind(k string) bool    { return slices.Contains(IncidentObjectKinds, k) }
 
 // Valid reports whether r is a known reason.
 func (r ItemReason) Valid() bool {

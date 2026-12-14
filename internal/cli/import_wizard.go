@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -261,7 +262,7 @@ func runReplayMultiEnv(ctx context.Context, ios IO, client *Client, projectBase,
 // read from stdin.
 type terminalPrompter struct {
 	in  *bufio.Reader
-	out interface{ Write([]byte) (int, error) }
+	out io.Writer
 }
 
 func newTerminalPrompter(ios IO) *terminalPrompter {

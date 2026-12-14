@@ -128,3 +128,44 @@ func mustAssert(t *testing.T, d *Device) []byte {
 	}
 	return resp
 }
+
+// The ML-DSA authenticator honours the Device's flag controls and reports
+// credProps only when the options asked for it.
+func TestMLDSAHonoursFlagsAndRequestedExtensions(t *testing.T) {
+	d := NewMLDSA(testRPID, testOrigin)
+	d.SetUserVerified(false)
+	d.SetBackupEligible(true)
+	registration, err := d.Enrol(attestationOptionsJSON("handle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var enrolled struct {
+		ClientExtensionResults map[string]any `json:"clientExtensionResults"`
+	}
+	if err := json.Unmarshal(registration, &enrolled); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := enrolled.ClientExtensionResults["credProps"]; ok {
+		t.Fatal("credProps reported without being requested")
+	}
+	raw, err := d.Assert(assertionOptionsJSON())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var assertion struct {
+		Response struct {
+			AuthenticatorData string `json:"authenticatorData"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal(raw, &assertion); err != nil {
+		t.Fatal(err)
+	}
+	data, err := base64.RawURLEncoding.DecodeString(assertion.Response.AuthenticatorData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The flags byte follows the 32-byte RP id hash.
+	if got, want := data[32], byte(flagUserPresent|flagBackupEligible|flagBackupState); got != want {
+		t.Fatalf("flags = %#x, want %#x", got, want)
+	}
+}

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"crypto"
 	"errors"
@@ -203,9 +204,7 @@ func (s *SSH) newCAKeyMaterial(ctx context.Context, actor Actor, op authz.Operat
 			return sshKeyMaterial{}, nil, fmt.Errorf("%w: imported key is %s, not %s", domain.ErrInvalid, alg, algorithm)
 		}
 	} else {
-		if algorithm == "" {
-			algorithm = string(sshca.AlgorithmEd25519)
-		}
+		algorithm = cmp.Or(algorithm, string(sshca.AlgorithmEd25519))
 		if alg, err = sshca.ParseAlgorithm(algorithm); err != nil {
 			return sshKeyMaterial{}, nil, sshInvalid(err)
 		}
@@ -758,7 +757,7 @@ func (s *SSH) writeProfile(ctx context.Context, actor Actor, scope domain.Scope,
 			}
 			kept = current.Requesters
 		}
-		if err := checkNamedPrincipals(ctx, az, caller.Principal, scope.Org, write.Requesters, kept); err != nil {
+		if err := checkNamedPrincipals(ctx, az, caller, scope.Org, write.Requesters, kept); err != nil {
 			return SSHProfileView{}, err
 		}
 		if _, err := r.SSH().GetCA(ctx, proof, write.CAID); err != nil {
@@ -955,9 +954,7 @@ func (s *SSH) Issue(ctx context.Context, actor Actor, scope domain.Scope, req Is
 	} else {
 		keyOrigin = "generated"
 		algorithm := req.KeyAlgorithm
-		if algorithm == "" {
-			algorithm = string(sshca.AlgorithmEd25519)
-		}
+		algorithm = cmp.Or(algorithm, string(sshca.AlgorithmEd25519))
 		if userAlg, err = sshca.ParseAlgorithm(algorithm); err != nil {
 			return SSHIssueResult{}, sshInvalid(err)
 		}
@@ -1177,7 +1174,7 @@ func (s *SSH) RevokeCertificate(ctx context.Context, actor Actor, scope domain.S
 			return SSHCertificateView{}, err
 		}
 		if cert.RequesterPrincipalID != string(caller.Principal) {
-			grants, err := az.GrantRowsForPrincipal(ctx, caller.Principal)
+			grants, err := az.CallerGrantRows(ctx, caller)
 			if err != nil {
 				return SSHCertificateView{}, err
 			}

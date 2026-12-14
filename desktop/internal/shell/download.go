@@ -136,7 +136,7 @@ func (c *Conn) writeDownload(ctx context.Context, dest string, replaceApproved b
 		return &shellErr{codeFailed, "the download failed"}
 	}
 	// Marked before it gets its final name, so it is never there unmarked.
-	if err := setQuarantine(tmp.Name()); err != nil {
+	if err := Quarantine(tmp.Name()); err != nil {
 		return &shellErr{codeFailed, "the file could not be marked as downloaded"}
 	}
 	if ctx.Err() != nil {

@@ -34,7 +34,7 @@ func CheckExecutable(authorize func(path string) error) error {
 // PrepareRelease call extracted in this process. The digest recorded at
 // extraction is rechecked against the file, so a descriptor loaded from disk
 // must go through VerifyCachedRelease first.
-func (i *Installer) ReplaceWithPrepared(ctx context.Context, prepared PreparedNightly, authorize func(path string) error) error {
+func (i *Installer) ReplaceWithPrepared(ctx context.Context, prepared PreparedNightly, authorize func(path string) error) (err error) {
 	if i == nil || i.executablePath == nil {
 		return errors.New("selfupdate: installer is not configured")
 	}
@@ -48,6 +48,14 @@ func (i *Installer) ReplaceWithPrepared(ctx context.Context, prepared PreparedNi
 	}
 	if prepared.BinarySHA256.Validate() != nil || releaseidentity.Hash(binary) != prepared.BinarySHA256 {
 		return errors.New("selfupdate: prepared executable changed after verification")
+	}
+	unlock, err := i.lockInstall()
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, unlock()) }()
+	if err := i.recordInstall(prepared.Identity); err != nil {
+		return err
 	}
 	if err := replaceBinary(ctx, target, binary, mode); err != nil {
 		return fmt.Errorf("selfupdate: replace %s: %w", target, err)

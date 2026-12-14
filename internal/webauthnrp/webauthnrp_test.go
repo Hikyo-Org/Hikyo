@@ -34,7 +34,7 @@ func TestFromExternalOriginRequiresExactHostnameOrigin(t *testing.T) {
 			}
 			host := strings.Split(strings.TrimPrefix(strings.TrimPrefix(origin, "https://"), "http://"), ":")[0]
 			user := webauthnrp.User{Handle: []byte("account-handle"), Name: "alice", DisplayName: "Alice"}
-			options, session, _, err := rp.BeginEnrol(user)
+			options, session, _, err := rp.BeginEnrol(user, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -57,7 +57,7 @@ func TestRegistrationThenDiscoverableLogin(t *testing.T) {
 	}
 	user := webauthnrp.User{Handle: []byte("account-handle"), Name: "alice", DisplayName: "Alice"}
 	device := webauthntest.New("example.com", "https://example.com")
-	options, session, _, err := rp.BeginEnrol(user)
+	options, session, _, err := rp.BeginEnrol(user, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestRegistrationCredentialProperties(t *testing.T) {
 				t.Fatal(err)
 			}
 			user := webauthnrp.User{Handle: []byte("account-handle"), Name: "alice", DisplayName: "Alice"}
-			options, session, _, err := rp.BeginEnrol(user)
+			options, session, _, err := rp.BeginEnrol(user, false)
 			if err != nil {
 				t.Fatal(err)
 			}

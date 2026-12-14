@@ -772,7 +772,7 @@ describe('KeyDeclarationDetail', () => {
     const dialogText = confirmDialog(view.container).textContent ?? '';
     expect(dialogText).toContain('dismissals are dropped');
     const advisory =
-      'Tightening cannot un-disclose: this key’s values were readable as config, so treat them as exposed and rotate them. ' +
+      'Tightening cannot un-disclose: the values were readable as config, so treat them as exposed and rotate them. ' +
       'Old values stay readable in history to anyone with read access.';
     expect(dialogText).toContain(advisory);
     // Tightening does not disclose, so it names no second-factor requirement.

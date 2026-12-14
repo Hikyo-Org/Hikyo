@@ -24,7 +24,7 @@ func (a *TxAuthorizer) CallerCanDefineKeys(ctx context.Context, caller Identity,
 	if err != nil {
 		return false, false, err
 	}
-	grants, err := a.r.Grants(ctx, caller.Principal)
+	grants, err := a.callerGrants(ctx, caller)
 	if err != nil {
 		return false, false, err
 	}

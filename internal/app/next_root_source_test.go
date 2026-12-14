@@ -99,6 +99,7 @@ func TestNextRootLiveSelectionKeepsRotationSeparate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			compatInstanceStepUp(t, srv.owner.current.graph.auth)
 			if err := srv.selfConfig.LoadRuntime(t.Context()); err != nil {
 				t.Fatal(err)
 			}

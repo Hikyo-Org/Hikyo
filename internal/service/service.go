@@ -8,6 +8,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 // newAuditEvent is the one event constructor for every service emitter —
@@ -35,9 +37,7 @@ func newAuditEvent(ctx context.Context, typ audit.EventType, principal domain.Pr
 		return audit.Event{}, err
 	}
 	wire := audit.FromContext(ctx)
-	if correlationID == "" {
-		correlationID = wire.CorrelationID
-	}
+	correlationID = cmp.Or(correlationID, wire.CorrelationID)
 	return audit.Event{
 		ID: id, Type: typ, SchemaVersion: 1,
 		OccurredAt:    time.Now().UTC(),
@@ -82,10 +82,10 @@ func (s *System) Ready(ctx context.Context) error { return s.DB.CheckAdmission(c
 // The zero value resolves to nothing, so a caller that forgets to set one
 // gets a refusal rather than an anonymous success.
 type Actor struct {
-	bearer      string
-	pairedProof string
-	principal   domain.PrincipalID
-	federated   *FederatedCaller
+	bearer    string
+	paired    *PairedRequest
+	principal domain.PrincipalID
+	federated *FederatedCaller
 	// scimToken and scimBinding are the SCIM wire's own authentication (#73
 	// §7-8). The credential presented must match the binding IN THE PATH —
 	// mismatch is a named authentication failure, audited, and there is no
@@ -118,9 +118,12 @@ func ResolvedCallerActivity(ctx context.Context) (CallerActivity, bool) {
 // chokepoint inside whichever transaction the operation opens.
 func Bearer(artifact string) Actor { return Actor{bearer: artifact} }
 
+// PairedRequest is one paired directory request's proof of possession.
+type PairedRequest = authz.PairedRequest
+
 // PairedConnectionActor requires a fresh request proof at the transaction chokepoint.
-func PairedConnectionActor(token, proof string) Actor {
-	return Actor{bearer: token, pairedProof: proof}
+func PairedConnectionActor(token string, request *PairedRequest) Actor {
+	return Actor{bearer: token, paired: request}
 }
 
 // LocalPrincipal is the below-the-network path: a principal the caller
@@ -182,8 +185,8 @@ func (a Actor) resolve(ctx context.Context, az *authz.TxAuthorizer, now time.Tim
 		} else {
 			identity, err = resolveSCIMCredential(ctx, az, a, now)
 		}
-	} else if a.pairedProof != "" {
-		identity, err = az.AuthenticatePairedConnection(ctx, a.bearer, a.pairedProof, now)
+	} else if a.paired != nil {
+		identity, err = az.AuthenticatePairedConnection(ctx, a.bearer, a.paired, now)
 		if errors.Is(err, domain.ErrUnauthenticated) {
 			audit.NoteRefusal(ctx, audit.RefusalProof)
 		}
@@ -243,6 +246,17 @@ func authorize(ctx context.Context, az *authz.TxAuthorizer, actor Actor, op auth
 	az.SetClock(now)
 	proof, err = az.Authorize(ctx, caller, op, scope)
 	return
+}
+
+// preflightAuthorize authorizes op for scope in a bare read transaction, ahead
+// of work done outside one (key generation, provider calls): a refused caller
+// never makes the keyring or a provider mint material. The real transaction
+// re-authorizes; nothing but the refusal crosses over.
+func preflightAuthorize(ctx context.Context, db *store.DB, actor Actor, op authz.Operation, scope domain.Scope, now func() time.Time) error {
+	return tx.Read(ctx, db, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
+		_, _, err := authorize(ctx, az, actor, op, scope, now())
+		return err
+	})
 }
 
 // authorizeKey is authorize for an operation acting on exactly one key: the

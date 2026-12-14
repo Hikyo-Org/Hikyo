@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,11 +36,30 @@ type nativeDriverHost struct {
 	digest        releaseidentity.Digest
 	check         func()
 	failure       error
+	policy        map[string]string
+	// uid and gid are the service user and group; zero is this test's own.
+	uid, gid int
+}
+
+func (h *nativeDriverHost) RuntimeUID() int {
+	if h.uid == 0 {
+		return os.Geteuid()
+	}
+	return h.uid
+}
+
+func (h *nativeDriverHost) RuntimeGID() int {
+	if h.gid == 0 {
+		return os.Getegid()
+	}
+	return h.gid
 }
 
 func (h *nativeDriverHost) Config() hostupgrade.Config { return h.configuration }
 func (h *nativeDriverHost) Environment() map[string]string {
-	return map[string]string{"HIKYO_DB": "sqlite:fixture.db"}
+	environment := map[string]string{"HIKYO_DB": "sqlite:fixture.db"}
+	maps.Copy(environment, h.policy)
+	return environment
 }
 func (h *nativeDriverHost) CheckRunning(_ context.Context, digest string) error {
 	if h.check != nil {
@@ -575,13 +595,13 @@ func TestNativeSecurityParseRefusalsUnderMaintenanceSourceAreNotStarted(t *testi
 		"single-dash": {"-maintenance-source", "not-json"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := RunAutomaticUpgrade(t.Context(), args, io.Discard, nil)
+			err := RunAutomaticUpgrade(t.Context(), args, io.Discard, nil, nil)
 			if !errors.Is(err, securitymaintenance.ErrNotStarted) || AutomaticUpgradeExitCode(err) != AutomaticUpgradeRefusedExitCode {
 				t.Fatalf("parse refusal retained an ambiguous exit: %v", err)
 			}
 		})
 	}
-	if err := RunAutomaticUpgrade(t.Context(), []string{"--release-identity", "not-json"}, io.Discard, nil); err == nil || errors.Is(err, securitymaintenance.ErrNotStarted) {
+	if err := RunAutomaticUpgrade(t.Context(), []string{"--release-identity", "not-json"}, io.Discard, nil, nil); err == nil || errors.Is(err, securitymaintenance.ErrNotStarted) {
 		t.Fatalf("unguarded command gained maintenance classification: %v", err)
 	}
 }
@@ -621,5 +641,22 @@ func TestNativeSecurityReconcileRefusesUnfinishedHostJournal(t *testing.T) {
 	write("complete")
 	if err := f.driver.Reconcile(t.Context(), securitymaintenance.Observation{}); err != nil {
 		t.Fatalf("finished journal still refused: %v", err)
+	}
+}
+
+// The maintenance service loads no EnvironmentFile, so the operator's revocation policy
+// lives only in the host's environment; the process environment must not decide it.
+func TestNativeSecurityRevocationGuardReadsTheHostEnvironment(t *testing.T) {
+	t.Setenv("HIKYO_UPGRADE_REVOCATION_CHECK", "online")
+	t.Setenv("HIKYO_UPGRADE_REVOCATION_URL", "https://process.invalid/")
+	host := &nativeDriverHost{configuration: hostupgrade.Config{StateDirectory: "/var/lib/hikyo/upgrade"},
+		policy: map[string]string{"HIKYO_UPGRADE_REVOCATION_CHECK": "off", "HIKYO_UPGRADE_REVOCATION_URL": "https://mirror.invalid/list"}}
+	guard := nativeSecurityRevocationGuard(host)
+	if guard.Upgrade.RevocationCheck != "off" || guard.Upgrade.RevocationURL != "https://mirror.invalid/list" || guard.Upgrade.RevocationDirectory != "/var/lib/hikyo/upgrade" {
+		t.Fatalf("the host's hikyo.env policy must decide: %+v", guard.Upgrade)
+	}
+	unset := nativeSecurityRevocationGuard(&nativeDriverHost{})
+	if unset.Upgrade.RevocationCheck != "" || unset.Upgrade.RevocationURL != "" {
+		t.Fatalf("the process environment must not leak into the host policy: %+v", unset.Upgrade)
 	}
 }

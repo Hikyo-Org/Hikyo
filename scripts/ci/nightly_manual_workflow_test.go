@@ -7,8 +7,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 // TestMainValidationWorkflowPolicyNightlyManual verifies the request boundary,
@@ -16,14 +14,7 @@ import (
 func TestMainValidationWorkflowPolicyNightlyManual(t *testing.T) {
 	read := func(name string) queueWorkflowContract {
 		t.Helper()
-		raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var workflow queueWorkflowContract
-		if err := yaml.Unmarshal(raw, &workflow); err != nil {
-			t.Fatal(err)
-		}
+		workflow, _ := decodeWorkflow[queueWorkflowContract](t, name)
 		return workflow
 	}
 	manual, nightly := read("nightly-manual.yml"), read("nightly.yml")

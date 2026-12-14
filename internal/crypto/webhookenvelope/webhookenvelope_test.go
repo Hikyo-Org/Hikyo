@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -291,4 +292,47 @@ var knownAnswers = map[string]string{
 	"sig":         "f215e4835581dbb0b1340dd59ac3e30dbbad5b0ae250b378b00abb584e09e99ad9cbd2a3451b7c98db2a67dac048051ee0aedf1dd8be9649a3aa5ea61cae8f0d",
 	"idempotency": "bbd01e64964b3a1dddc3449c131189d5e7d024585e7572691674ea22c4725440",
 	"destination": "889807860836640539",
+}
+
+// The version 1 names bound applies on the token stream, as in version 2: a
+// body of empty name objects is refused before any is decoded into a struct,
+// and the full 256 names still parse.
+func TestParseEnvelopeBoundsNamesBeforeDecoding(t *testing.T) {
+	var big strings.Builder
+	big.WriteString(`{"v":1,"names":[`)
+	for big.Len() < MaxEnvelope-8 {
+		big.WriteString(`{},`)
+	}
+	big.WriteString(`{}]}`)
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	_, err := ParseEnvelope([]byte(big.String()))
+	runtime.ReadMemStats(&after)
+	if !errors.Is(err, ErrMalformed) {
+		t.Fatalf("oversize names = %v", err)
+	}
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > 4<<20 {
+		t.Fatalf("parsing %d bytes of empty names allocated %d bytes cumulatively; the bound must apply before decoding", big.Len(), grew)
+	}
+
+	f := newFixture(t)
+	d := upsertDraft(f.now)
+	d.Names, d.Values = nil, nil
+	for i := range MaxNames {
+		n := "N" + strconv.Itoa(i)
+		d.Names = append(d.Names, Name{Surface: "secret", Name: n})
+		d.Values = append(d.Values, Value{Surface: "secret", Name: n, Value: "v"})
+	}
+	sealed, err := f.sealer.Seal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseEnvelope(sealed.Body); err != nil {
+		t.Fatalf("%d names refused: %v", MaxNames, err)
+	}
+	extra := bytes.Replace(sealed.Body, []byte(`"names":[`), []byte(`"names":[{"surface":"secret","name":"EXTRA"},`), 1)
+	if _, err := ParseEnvelope(extra); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("%d names = %v", MaxNames+1, err)
+	}
 }

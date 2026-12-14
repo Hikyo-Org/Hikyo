@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"filippo.io/age"
@@ -157,7 +158,7 @@ func (o Options) recipients() ([]age.Recipient, error) {
 	var hybridPrefixed, listBytes int
 	for _, s := range o.Recipients {
 		listBytes += len(s) + 1
-		if isHybridRecipient(s) {
+		if IsHybridRecipient(s) {
 			hybridPrefixed++
 		}
 	}
@@ -203,22 +204,15 @@ func IsPolicyError(err error) bool {
 	return false
 }
 
-// IsHybridRecipient reports whether s selects age's hybrid recipient type. It
-// looks at the prefix only; parsing is Options.Validate's job.
-func IsHybridRecipient(s string) bool { return isHybridRecipient(s) }
-
 // AnyHybridRecipient reports whether a configured recipient list selects hybrid
 // backups, which is what makes the list a hybrid policy.
 func AnyHybridRecipient(recipients []string) bool {
-	for _, r := range recipients {
-		if isHybridRecipient(r) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(recipients, IsHybridRecipient)
 }
 
-func isHybridRecipient(s string) bool {
+// IsHybridRecipient reports whether s selects age's hybrid recipient type. It
+// looks at the prefix only; parsing is Options.Validate's job.
+func IsHybridRecipient(s string) bool {
 	s = strings.TrimSpace(s)
 	return len(s) >= len(hybridRecipientPrefix) && strings.EqualFold(s[:len(hybridRecipientPrefix)], hybridRecipientPrefix)
 }
@@ -234,7 +228,7 @@ func parseRecipient(index int, s string) (age.Recipient, error) {
 	if len(s) > maxRecipientChars {
 		return nil, invalid
 	}
-	if isHybridRecipient(s) {
+	if IsHybridRecipient(s) {
 		r, err := age.ParseHybridRecipient(s)
 		if err != nil {
 			return nil, invalid
@@ -340,6 +334,24 @@ func Encrypt(dst io.Writer, o Options) (io.WriteCloser, error) {
 		return nil, fmt.Errorf("backup: open container: %w", err)
 	}
 	return w, nil
+}
+
+// Rewrap re-encrypts the container in src to o's recipients, streaming so no
+// plaintext reaches disk. On error dst holds a partial container and must be
+// discarded: only a nil error means the whole source authenticated.
+func Rewrap(dst io.Writer, src io.Reader, u Unlock, o Options) error {
+	w, err := Encrypt(dst, o)
+	if err != nil {
+		return err
+	}
+	// Not deferred: Close writes the final chunk, which must never seal a prefix.
+	if err := ExtractTo(w, src, u); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return fmt.Errorf("backup: seal container: %w", err)
+	}
+	return nil
 }
 
 // ExtractTo decrypts src into dst, verifying the container through to its

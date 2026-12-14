@@ -17,6 +17,22 @@
     "fileContentKey": "HIKYO_ADAPTER_EGRESS_POLICY_JSON"
   },
   {
+    "key": "HIKYO_ADMIN_LOOPBACK_IS_HOST",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
+  },
+  {
+    "key": "HIKYO_ADMIN_PUBLIC_CHANNEL",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
+  },
+  {
     "key": "HIKYO_ADMISSION_BUDGET_MIB",
     "audience": "server",
     "scope": "node",
@@ -453,6 +469,30 @@
     "import": "external"
   },
   {
+    "key": "HIKYO_PQ_EVIDENCE_DIR",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
+  },
+  {
+    "key": "HIKYO_PQ_ROOT_FILE",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
+  },
+  {
+    "key": "HIKYO_PQ_ROOT_SHA256",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
+  },
+  {
     "key": "HIKYO_PROJECT",
     "audience": "client",
     "scope": "node",
@@ -467,6 +507,22 @@
     "activation": "app-reload",
     "secret": false,
     "import": "value"
+  },
+  {
+    "key": "HIKYO_RELEASE_APPROVED_SHA256",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
+  },
+  {
+    "key": "HIKYO_RELEASE_TRUST",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
   },
   {
     "key": "HIKYO_ROOT_KEY",
@@ -535,6 +591,25 @@
     "secret": true,
     "import": "file-content",
     "fileContentKey": "HIKYO_TLS_KEY_PEM",
+    "referencedContentSecret": true
+  },
+  {
+    "key": "HIKYO_TLS_PQ_CERT_FILE",
+    "audience": "server",
+    "scope": "node",
+    "activation": "app-reload",
+    "secret": false,
+    "import": "file-content",
+    "fileContentKey": "HIKYO_TLS_PQ_CERT_PEM"
+  },
+  {
+    "key": "HIKYO_TLS_PQ_KEY_FILE",
+    "audience": "server",
+    "scope": "node",
+    "activation": "app-reload",
+    "secret": true,
+    "import": "file-content",
+    "fileContentKey": "HIKYO_TLS_PQ_KEY_PEM",
     "referencedContentSecret": true
   },
   {
@@ -627,6 +702,22 @@
   },
   {
     "key": "HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
+  },
+  {
+    "key": "HIKYO_UPGRADE_REVOCATION_CHECK",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
+  },
+  {
+    "key": "HIKYO_UPGRADE_REVOCATION_URL",
     "audience": "server",
     "scope": "node",
     "activation": "bootstrap",

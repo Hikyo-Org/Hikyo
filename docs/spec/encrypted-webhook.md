@@ -513,9 +513,13 @@ already recorded are exposed to a recording adversary.
   tickets: #1128, #1135.
 - **Two-pass string decode (cost, not a bypass).** Each string in a body is
   decoded by the member-set walk and again by the struct decode, bounded by
-  the 1,529,176 byte body cap; see the scope note in 11.5. No concurrency cap
-  exists in the reference receiver. Owning ticket: #1128 for the receiver
-  guidance; a production receiver owns its own admission control.
+  the 1,529,176 byte body cap; see the scope note in 11.5. The reference
+  receiver parses version 1 with the same member-set walk, so a version 1
+  body over 256 names is refused before any is decoded into a structure, and
+  its strings are decoded twice under the 1,463,637 byte version 1 body cap.
+  No concurrency cap exists in the reference receiver. Owning ticket: #1128
+  for the receiver guidance; a production receiver owns its own admission
+  control.
 - **The probe proves the acknowledgement keys, not the recipient.** A verified
   acknowledgement proves the responder holds both acknowledgement keys. It
   contains nothing derived from the plaintext, so it does not prove the
@@ -546,3 +550,166 @@ header `308207b2300b0609608648016503040312038207a100` and run
 (the acknowledgement uses `.../ack/v2`). The ciphertext decrypts with the
 `age` command line tool (v1.3.2) and the vector identity, which is the same
 upstream project as the library, not an independent implementation of age.
+
+## 12. Protocol version 3: pre-shared key layer
+
+> **Declared amendment ([#1128](https://github.com/Hikyo-Org/Hikyo/issues/1128)),
+> post-quantum-migration ADR DEC-25.** Operative when the implementing PR merges:
+> a target configured with `"protocol": 3` uses this section. It is opt-in per
+> target and never automatic. Sections 1 to 11 are unchanged except for the
+> protocol 1 deprecation in 12.8. The change is reviewed under #1128 with
+> adversarial review. Cross-provider review is SKIPPED by explicit owner
+> instruction (2026-11-02) and is not CLEAN. The revision route is the
+> declared-amendment banner, as for section 11.
+
+Protocol 3 is a **separate outer layer** over the unchanged version 2 message.
+Nothing inside age or version 2 changes, and the pre-shared key never enters
+age's or version 2's key schedule (DEC-04 (b)). It hedges the case where both
+the curves and the lattices fail (DEC-21 Tier B): a recorded request cannot be
+opened, and neither a request nor an acknowledgement can be forged, without the
+pre-shared key. That claim holds only where the key reached the receiver and
+the instance administrator over a channel DEC-21 accepts, and only subject to
+12.7.
+
+Suite: `psk256-hkdf-sha256-xchacha20poly1305-hmac-sha256+mlkem768x25519+ed25519+mldsa65`.
+
+### 12.1 Version separation and identifiers
+
+- Path `POST {origin}/hikyo/v3/sync`; media types
+  `application/vnd.hikyo.sealed-envelope.v3+json` and
+  `application/vnd.hikyo.sealed-ack.v3+json`. **There is no fallback to version
+  2 or version 1 on any error**, in the sender or in the receiver.
+- Labels: `hikyo/sealed-webhook/{fingerprint,destination,idempotency,key-id,psk-seal-key,psk-seal-aad,psk-ack-key,psk-ack-mac}/v3`.
+  "Length-prefixed" means, as in section 11, a uint32 big-endian length before
+  each field and base-10 ASCII integers, with the label as the first field.
+- **Pre-shared key:** 32 uniformly random bytes. Text form `psk256:` followed by
+  exactly 64 lowercase hex characters; surrounding whitespace is ignored. Any
+  other length or spelling refuses activation. A passphrase is not a
+  pre-shared key.
+- **Key id (`psk_id`):** `psk256-sha256:` + hex SHA-256 over length-prefixed
+  `.../key-id/v3`, `psk256`, the 32 raw key bytes. It is public.
+- **Fingerprint:** `swh3-psk256-mlkem768x25519-ed25519-mldsa65-sha256:` + hex
+  SHA-256 over length-prefixed `.../fingerprint/v3`, canonical origin, canonical
+  hybrid recipient, canonical Ed25519 and ML-DSA-65 acknowledgement keys, the
+  version 3 suite, generation. The pre-shared key is **not** an input, so it can
+  rotate (12.6) without re-binding targets; possession is proven by every
+  request and acknowledgement.
+- The destination id and idempotency key are derived as in version 2 under the
+  version 3 labels, so a target bound under another version fails closed.
+
+### 12.2 Envelope
+
+JSON object with exactly these members, under the member-spelling rules of 11.1:
+
+| Member | Rule |
+|---|---|
+| `v` | `3` |
+| `suite` | the version 3 suite |
+| `psk_id` | the id of the key that seals this message |
+| `target_id` | the destination: the endpoint id, as signed inside |
+| `instance_id` | the sender identity, as signed inside |
+| `salt` | standard base64 of 32 random bytes, fresh per message |
+| `nonce` | standard base64 of 24 random bytes |
+| `ciphertext` | standard base64 of the XChaCha20-Poly1305 output |
+
+- Seal key: `HKDF-SHA256(IKM = pre-shared key, salt = salt, info = LP(".../psk-seal-key/v3", 3, psk_id), L = 32)`.
+- Associated data: `LP(".../psk-seal-aad/v3", v, suite, psk_id, target_id, instance_id)`.
+- Plaintext: the complete version 2 request body of 11.3, **signatures
+  included**, with `idempotency_key` derived under the version 3 label.
+
+### 12.3 Acknowledgement
+
+Members, exactly: `v` (`3`), `suite`, `psk_id`, `ack` (standard base64 of a
+complete version 2 acknowledgement as in 11.4, whose `envelope_digest` is the
+SHA-256 of the **version 3** request body), `mac` (base64 of 32 bytes).
+
+- Ack key: `HKDF-SHA256(IKM = pre-shared key, salt = empty, info = LP(".../psk-ack-key/v3", 3, psk_id), L = 32)`.
+- `mac = HMAC-SHA256(ack key, LP(".../psk-ack-mac/v3", 3, suite, psk_id, ack bytes))`,
+  where `ack bytes` are the decoded `ack` member.
+- The sender requires `psk_id` to be the key it sent with, compares the MAC in
+  constant time **before** parsing the inner acknowledgement, and then applies
+  every version 2 check, including both signatures. A version 1 or 2
+  acknowledgement is never accepted.
+
+### 12.4 Bounds (DEC-08)
+
+| Field | Bound |
+|---|---|
+| Request body | at most 2,039,948 bytes: the base64 of a maximal version 2 body plus the 16 byte tag, plus 1 KiB |
+| `salt`, `nonce` | exact encoded lengths (44 and 32 characters), checked before decoding |
+| `ciphertext` | at most 2,038,924 base64 characters, canonical only |
+| Inner body | every bound of 11.5, applied after the outer layer opens |
+| Acknowledgement | 64 KiB. A protocol 3 target must configure at least 7,168 bytes |
+
+### 12.5 Receiver obligations
+
+1. Refuse without an acknowledgement (non-200): wrong path or media type, over
+   the bound, malformed outer layer, unknown or retired `psk_id`, or an outer
+   layer that does not authenticate. **Nothing inside is parsed before the outer
+   layer authenticates.**
+2. Apply every version 2 obligation of 11.6 to the opened body, then require its
+   `target_id` and `instance_id` to equal the outer ones.
+3. Acknowledge under the pre-shared key the request used.
+4. A receiver configured with a pre-shared key serves only `/hikyo/v3/sync` and
+   answers 404 on the version 1 and 2 paths, even with their key material
+   configured. The reference receiver reopens the configured ones only with an
+   explicit `allow_earlier_protocols`, for migration.
+
+### 12.6 Sender behavior, key custody and rotation
+
+- Registry: `"protocol": 3` needs everything version 2 needs plus `psk_file`, a
+  mode `0600` file path relative to the registry; other protocols refuse it. A
+  missing, unreadable, over-permissive or malformed key refuses the boot. A
+  version 3 target never emits another version's request.
+- The key is a file reference only. It never appears in a log, error, audit
+  record, response or argument vector; only `psk_id` is public.
+- Generate it once (`hikyo-receiver-example psk-keygen`) and move it between the
+  receiver operator and the instance administrator over a confidential channel.
+- **Rotation:** the receiver accepts two keys, exactly one of them carrying a
+  `not_after` at most 30 days ahead when the receiver starts. Add the new key to
+  the receiver and give the old one its `not_after`; switch the sender's
+  `psk_file` content and restart or republish its configuration; then remove the
+  old key from the receiver. The fingerprint and generation do not change. A
+  request under the old key after its `not_after` is refused. A request retried
+  across the switch keeps its idempotency key.
+- A **suspected compromise** of the key is not rotated through the overlap:
+  remove the old key from the receiver at once.
+
+### 12.7 Registered limits
+
+- **Dual serving.** With `allow_earlier_protocols`, the limits of 11.10
+  (R-1128-A) apply to version 3 state as well: an earlier path writes the same
+  stores. No Tier B claim holds for a receiver while it serves an earlier
+  protocol, or for state written before the shared store was reset after closing
+  them (11.8 step 6).
+- **Shared key holders.** Anyone holding the pre-shared key can remove the outer
+  layer. The version 2 signatures and recipient then protect the message only at
+  Tier A.
+- **No rollback floor** (R-1128-B) applies unchanged: the operator registry can
+  restore an earlier protocol.
+- **Metadata.** `psk_id`, `target_id`, `instance_id`, the message size and timing
+  are visible to the transport; the version 2 envelope's namespace and names are
+  not.
+- The TLS hop is unchanged from 11.8.
+
+### 12.8 Protocol 1 deprecation (DEC-25, DEC-05 amended)
+
+- Migration 00100 records once whether the install had been initialized.
+- A **new install** refuses to boot, or to activate a configuration, with a
+  protocol 1 target.
+- An **existing install** keeps protocol 1, logs a warning naming the targets at
+  every activation, and reports the diagnostic
+  `encrypted-webhook-protocol-1`: severity `warn`, then `error` with "degraded"
+  from 2027-06-02. DEC-05 counts 180 days from the first release that contains
+  the rule, for every install alike; the date is set no later than that and is
+  moved to the release date plus 180 days when the release is cut.
+
+### 12.9 Published vectors
+
+[`internal/crypto/webhookenvelope/testdata/sealed-webhook-v3-vectors.json`](../../internal/crypto/webhookenvelope/testdata/sealed-webhook-v3-vectors.json)
+holds one request and acknowledgement with test-only keys: the pre-shared key and
+its id, fingerprint, destination id, idempotency key, both derived keys, the
+associated data, and the bodies. Salt, nonce and signature randomness come from
+the generator run, so a second implementation verifies the vector; it does not
+reproduce the bytes. Negative cases (wrong or missing key, downgrade, tampering,
+bounds, rotation) are in the package tests.

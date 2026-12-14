@@ -3,6 +3,7 @@ import { expect, userEvent, within } from 'storybook/test';
 
 import { topLayerDocs } from '../../.storybook/topLayerDocs.ts';
 import type { MockRoute } from '../../.storybook/withApp.tsx';
+import { formatWhen } from '../lib/formatWhen.ts';
 import { ORG, PRJ, PROD, STAGING } from '../testkit/ids.ts';
 import { dynamicProvider } from '../testkit/machineAccess.ts';
 import {
@@ -91,6 +92,26 @@ export const HaltedWithReason: Story = {
     // The reason's code is its own word (it breaks only after an underscore), so the sentence spans elements.
     await expect(row).toHaveTextContent('retries_exhausted: the retry window ran out');
     await expect(canvasElement).toHaveTextContent('is halted (retries_exhausted): the retry window ran out');
+    await expect(canvasElement).toHaveTextContent('A halted rotation is not extended again.');
+  },
+};
+
+// An unsettled extend shows the later expiry beside the recorded one.
+export const ExpiryPossiblyLater: Story = {
+  parameters: {
+    app: {
+      responses: [
+        keys,
+        list([{ ...rotationList().items[0], credential_expires_possibly_until: '2099-02-01T00:00:00Z' }]),
+        runs(ROTATION, { items: [] }),
+      ],
+    },
+  },
+  play: async ({ canvas }) => {
+    const table = await canvas.findByRole('table', { name: /credential rotations/ });
+    await expect(table).toHaveTextContent(
+      `${formatWhen('2099-01-31T00:00:00Z')}, possibly until ${formatWhen('2099-02-01T00:00:00Z')}: an extend of it is unsettled`,
+    );
   },
 };
 

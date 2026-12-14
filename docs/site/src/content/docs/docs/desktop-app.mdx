@@ -107,7 +107,7 @@ device. The app then shows a verification address and a code. Only approve a
 code you started yourself.
 
 The app signs in as an ordinary CLI session, with the same limits as the CLI:
-30 days idle and 90 days absolute. It sends `User-Agent: Hikyo-Desktop/<version>`,
+7 days idle and 30 days absolute. It sends `User-Agent: Hikyo-Desktop/<version>`,
 which session records and the audit view show as a label. That label is
 asserted by the client, so operators cannot rely on it to tell the app from the
 CLI.
@@ -170,8 +170,10 @@ Choose **Remove**, then **Confirm remove**. The app first revokes the
 connection's session on the instance, then deletes the connection, its browser
 storage and its keychain item together. If the revocation fails, the app says
 so ("The session could not be revoked on the instance"): the connection is
-still removed, and the session stays valid until it expires, up to 30 days idle
-or 90 days absolute. Revoke it from another signed-in session. The same message
+still removed, and the session stays valid until it expires, up to 7 days idle
+or 30 days absolute for a session issued after the [shorter session lifetimes](/docs/upgrades/#shorter-session-lifetimes-upgrade-notes) upgrade (earlier sessions
+keep their stored absolute expiry of up to 90 days). Revoke it from another
+signed-in session. The same message
 appears when the keychain item was refused as described above, because the app
 will not send a token it cannot trust.
 
@@ -184,8 +186,8 @@ will not send a token it cannot trust.
 - **A compromised instance can misuse the session.** The web UI it serves runs
   in the window and the instance receives the session token with each request,
   so it can replay the token until it expires or you revoke it. That is up to
-  30 days idle and 90 days absolute, longer than a browser session, and
-  matches the CLI.
+  7 days idle and 30 days absolute (up to 90 days absolute for a session issued
+  before the upgrade), longer than a browser session, and matches the CLI.
 - **Approvals can be phished.** An attacker can start a login for a device you
   do not control and send you to approve it. Confirm that a code or request is
   yours before you approve it.
@@ -196,8 +198,9 @@ will not send a token it cannot trust.
   prompt or by bypassing the app's code signature. It is the same boundary as
   your browser profile.
 - **A session can outlive the app.** If a revocation fails, or the app crashes
-  at the wrong moment, a session can stay valid with no holder, up to 30 days
-  idle and 90 days absolute, until you revoke it from another signed-in session.
+  at the wrong moment, a session can stay valid with no holder, up to 7 days
+  idle and 30 days absolute (90 days for a session issued before the upgrade),
+  until you revoke it from another signed-in session.
 - **You still use a browser.** Some work stays there, so keep a browser session
   too.
 - **No telemetry.** The app connects only to the instances you configured and

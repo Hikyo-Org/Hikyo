@@ -71,13 +71,6 @@ export type MintLifecycleEvent<Req extends MintBoundaryFields = MintRequest, Res
       readonly reason: 'close' | 'navigation' | 'session-transition';
     };
 
-/**
- * The idle state, typed as the bare `idle` variant so it is assignable to every
- * `MintLifecycle` instantiation and never drives type-parameter inference when
- * passed as the starting state.
- */
-export const idleMintLifecycle: { readonly kind: 'idle' } = { kind: 'idle' };
-
 export type MintBoundary = {
   readonly sessionId: string | null;
   readonly org: string;

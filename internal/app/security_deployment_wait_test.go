@@ -240,6 +240,7 @@ func TestSecurityDeploymentRollsBackAFailedTargetAndProvesTheSource(t *testing.T
 		observed securitydeployment.Observation
 		back     securitydeployment.Observation
 		failWith error
+		pastGate bool
 		plain    bool
 		released bool
 		rolled   int
@@ -248,8 +249,9 @@ func TestSecurityDeploymentRollsBackAFailedTargetAndProvesTheSource(t *testing.T
 		{name: "deadline passes with the target never ready", observed: running, back: back, released: true, rolled: 1},
 		{name: "source returns at another generation", observed: required, back: moved, rolled: 1},
 		{name: "rollback fails", observed: required, back: back, failWith: errors.New("one-shot failed"), rolled: 1},
+		{name: "target crossed the gate before the stop and was started again", observed: required, back: back, failWith: securitydeployment.ErrPastFinalGate, rolled: 1},
 		{name: "owner without a rollback path keeps its pins", observed: required, back: back, plain: true},
-		{name: "target past the final gate is never stopped", observed: pastGate, back: back},
+		{name: "target past the final gate is never stopped", observed: pastGate, back: back, pastGate: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -259,7 +261,7 @@ func TestSecurityDeploymentRollsBackAFailedTargetAndProvesTheSource(t *testing.T
 					driver = &securityDeploymentDriver{executor: &executor.delayedSecurityDeployment, timeout: 5 * time.Second}
 				}
 				err := driver.waitForSecurityTarget(t.Context(), target, source)
-				if err == nil || errors.Is(err, securitymaintenance.ErrNotStarted) != test.released || errors.Is(err, securitymaintenance.ErrSourceRestored) != test.released || errors.Is(err, securitymaintenance.ErrRolledBack) != test.released {
+				if err == nil || errors.Is(err, securitymaintenance.ErrNotStarted) != test.released || errors.Is(err, securitymaintenance.ErrSourceRestored) != test.released || errors.Is(err, securitymaintenance.ErrRolledBack) != test.released || errors.Is(err, securitymaintenance.ErrPastFinalGate) != test.pastGate {
 					t.Fatalf("outcome %v, released=%t", err, test.released)
 				}
 				if executor.rolled != test.rolled || (test.rolled > 0 && !executor.liveContext) || (executor.reconciled == 1) != test.released {

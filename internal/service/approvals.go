@@ -181,7 +181,7 @@ func (s *Approvals) CreatePolicy(ctx context.Context, actor Actor, scope domain.
 			return err
 		}
 		named, kept := policyRosterPrincipals(input.Approvers, input.Bypassers, nil, nil)
-		if err := checkNamedPrincipals(ctx, az, caller.Principal, scope.Org, named, kept); err != nil {
+		if err := checkNamedPrincipals(ctx, az, caller, scope.Org, named, kept); err != nil {
 			return err
 		}
 		id, err := newID("apol")
@@ -248,7 +248,7 @@ func (s *Approvals) UpdatePolicy(ctx context.Context, actor Actor, scope domain.
 			return err
 		}
 		named, kept := policyRosterPrincipals(input.Approvers, input.Bypassers, approvers, bypassers)
-		if err := checkNamedPrincipals(ctx, az, caller.Principal, scope.Org, named, kept); err != nil {
+		if err := checkNamedPrincipals(ctx, az, caller, scope.Org, named, kept); err != nil {
 			return err
 		}
 		updated, err := r.Approvals().UpdatePolicy(ctx, p, store.ApprovalPolicyUpdate{

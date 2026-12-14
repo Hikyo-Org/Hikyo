@@ -295,10 +295,7 @@ func quality(params string) float64 {
 		if !qvaluePattern.MatchString(value) {
 			return 0
 		}
-		q, err := strconv.ParseFloat(value, 64)
-		if err != nil {
-			return 0
-		}
+		q, _ := strconv.ParseFloat(value, 64) // qvaluePattern admits only parsable values
 		return q
 	}
 	return 1

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/clientauth"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
@@ -118,7 +119,7 @@ func TestLoginLoopbackClockSkew(t *testing.T) {
 				raw, _ := json.Marshal(body, jsonwire.Stable)
 				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(string(raw)))}, nil
 			})}
-			result, err := loginWithLoopback(ctx, client, "", func(string) error {
+			result, err := clientauth.LoginLoopback(ctx, authTransport{client}, "", func(string) error {
 				response, err := http.Get(start.RedirectUri + "?code=approved&state=" + start.State)
 				if err != nil {
 					return err
@@ -185,7 +186,7 @@ func TestDeviceLoginClockSkew(t *testing.T) {
 				}
 				return nil
 			}
-			result, err := loginWithDevice(ctx, IO{Stderr: io.Discard}, client, "")
+			result, err := clientauth.LoginDevice(ctx, authTransport{client}, io.Discard, "")
 			if (err != nil) != scenario.serverError || polls != 1 || (!scenario.serverError && result.Session.Id != "ses_login") {
 				t.Fatalf("skewed login result=%s polls=%d err=%v", result.Session.Id, polls, err)
 			}
@@ -221,7 +222,7 @@ func TestDeviceLoginRelativeLifetimeStopsPolling(t *testing.T) {
 					budget, wantPolls = 3*time.Second, 0
 				}
 				began := time.Now()
-				_, err := loginWithDevice(ctx, IO{Stderr: io.Discard}, client, "")
+				_, err := clientauth.LoginDevice(ctx, authTransport{client}, io.Discard, "")
 				if err == nil || time.Since(began) != budget || polls != wantPolls {
 					t.Fatalf("relative expiry: elapsed=%v polls=%d err=%v", time.Since(began), polls, err)
 				}

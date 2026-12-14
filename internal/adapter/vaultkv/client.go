@@ -179,14 +179,9 @@ func newClient(cfg ClientConfig, resolver netpolicy.Resolver, dialer netpolicy.D
 	if cfg.Deadline >= adapter.LeaseTime {
 		return nil, errors.New("vault-kv: request deadline must be shorter than the provider-write lease")
 	}
-	publicDialer, err := netpolicy.NewPublicDialer(cfg.AllowedCIDRs, resolver, dialer)
+	httpClient, err := adapter.EgressHTTPClient("vault-kv", cfg.AllowedCIDRs, resolver, dialer, credential.tlsConfig(), cfg.Deadline, false)
 	if err != nil {
-		return nil, fmt.Errorf("vault-kv: egress policy: %w", err)
-	}
-	transport := &http.Transport{
-		Proxy:           nil,
-		TLSClientConfig: credential.tlsConfig(),
-		DialContext:     publicDialer.DialContext,
+		return nil, err
 	}
 	client := &Client{
 		base:       origin.Base,
@@ -194,13 +189,7 @@ func newClient(cfg ClientConfig, resolver netpolicy.Resolver, dialer netpolicy.D
 		deadline:   cfg.Deadline,
 		now:        func() time.Time { return time.Now().UTC() },
 		credential: credential,
-		http: &http.Client{
-			Transport: transport,
-			Timeout:   cfg.Deadline,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return errors.New("vault-kv: redirects are refused")
-			},
-		},
+		http:       httpClient,
 	}
 	if credential.Method == TokenAuth {
 		client.token = credential.Token
@@ -285,12 +274,6 @@ func (e *ResponseError) Error() string {
 	}
 	return "vault-kv: provider refused request with status " + strconv.Itoa(e.Status)
 }
-
-type rateLimitError struct{ at time.Time }
-
-func (e *rateLimitError) Error() string      { return adapter.ErrRateLimited.Error() }
-func (e *rateLimitError) Unwrap() error      { return adapter.ErrRateLimited }
-func (e *rateLimitError) RetryAt() time.Time { return e.at }
 
 // IsNotFound reports a 404.
 func IsNotFound(err error) bool {
@@ -528,7 +511,7 @@ func (c *Client) send(ctx context.Context, op operation, params map[string]strin
 		return errors.New("vault-kv: provider response exceeded 1 MiB")
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return &rateLimitError{at: c.retryAt(resp.Header)}
+		return &adapter.RateLimitError{At: c.retryAt(resp.Header)}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		responseErr := &ResponseError{Status: resp.StatusCode}
@@ -562,14 +545,8 @@ func (c *Client) send(ctx context.Context, op operation, params map[string]strin
 // falling back to 30 seconds from now when the header is absent or invalid.
 func (c *Client) retryAt(header http.Header) time.Time {
 	now := c.now()
-	if raw := header.Get("Retry-After"); raw != "" {
-		if seconds, err := strconv.Atoi(raw); err == nil && seconds >= 0 {
-			seconds = min(seconds, int(adapter.RetryCap/time.Second))
-			return now.Add(time.Duration(seconds) * time.Second)
-		}
-		if at, err := http.ParseTime(raw); err == nil {
-			return at.UTC()
-		}
+	if at, ok := adapter.RetryAfter(header.Get("Retry-After"), now); ok {
+		return at
 	}
 	return now.Add(defaultRateBackoff)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"runtime"
 
 	"github.com/Hikyo-Org/hikyo/internal/buildcompat"
@@ -42,10 +43,16 @@ type coordinatorFollower struct {
 // driver is the deployment driver of an in-cluster configuration.
 func newCoordinatorFollower(c SecurityMaintenanceConfiguration, driver *securityDeploymentDriver) *coordinatorFollower {
 	f := &coordinatorFollower{
-		own:     func() (upgradecompat.Declaration, error) { _, d, err := buildcompat.Current(); return d, err },
-		check:   func() error { return selfupdate.CheckExecutable(securitydeployment.RequireInstalledExecutable) },
-		prepare: prepareSecurityRelease,
-		bind:    signedSecurityImage,
+		own:   func() (upgradecompat.Declaration, error) { _, d, err := buildcompat.Current(); return d, err },
+		check: func() error { return selfupdate.CheckExecutable(securitydeployment.RequireInstalledExecutable) },
+		prepare: func(ctx context.Context, identity releaseidentity.Identity, directory string) (preparedSecurityRelease, error) {
+			trust, err := coordinatorReleaseTrust(c, os.Getenv)
+			if err != nil {
+				return preparedSecurityRelease{}, err
+			}
+			return prepareSecurityRelease(ctx, identity, directory, trust)
+		},
+		bind: signedSecurityImage,
 		replace: func(ctx context.Context, p preparedSecurityRelease, _ string) error {
 			return p.Installer.ReplaceWithPrepared(ctx, p.Target, securitydeployment.RequireInstalledExecutable)
 		},
@@ -66,7 +73,7 @@ func (f *coordinatorFollower) afterRun(ctx context.Context, c SecurityMaintenanc
 	if runtime.GOOS != "linux" || c.Kind == "native" || c.inCluster() && c.Deployment.Kubernetes.CronJob == "" {
 		return
 	}
-	if err := f.follow(ctx, c.downloadCache(), state); err != nil {
+	if err := f.follow(ctx, downloadCache(c.StateDirectory), state); err != nil {
 		slog.Warn("security maintenance coordinator executable was not moved to the running release; retrying on the next run", "err", err)
 	}
 }

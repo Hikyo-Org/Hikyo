@@ -42,8 +42,9 @@ func (s *Delivery) issueOfflineReceipt(signer *crypto.DeliveryTokenSnapshot, pri
 }
 
 func (s *Delivery) verifyOfflineReceipt(signer *crypto.DeliveryTokenSnapshot, principal domain.PrincipalID, record OfflineRecord, now time.Time) (offlineReceiptClaims, error) {
+	// Clients match the start of both refusals below (internal/cli/compose.go).
 	refuse := func() (offlineReceiptClaims, error) {
-		return offlineReceiptClaims{}, invalidDetail("offline snapshot receipt is missing, invalid, or does not authorize this record; fetch online to refresh the snapshot")
+		return offlineReceiptClaims{}, invalidDetail("offline snapshot receipt is missing, invalid, or does not authorize this record")
 	}
 	if s.Keyring == nil || len(record.SnapshotReceipt) > 4096 || !strings.HasPrefix(record.SnapshotReceipt, "sr1:") {
 		return refuse()
@@ -63,7 +64,12 @@ func (s *Delivery) verifyOfflineReceipt(signer *crypto.DeliveryTokenSnapshot, pr
 	if err := json.Unmarshal(encoded, &claims); err != nil {
 		return refuse()
 	}
-	if claims.Principal != string(principal) || claims.Credential != record.CredentialID ||
+	// Only a signed receipt gets this far. The right token can still upload the
+	// record, so the client must not treat this refusal as final.
+	if claims.Principal != string(principal) {
+		return offlineReceiptClaims{}, invalidDetail("offline snapshot receipt belongs to a different service account; retry with a token of that account")
+	}
+	if claims.Credential != record.CredentialID ||
 		claims.KeyID != record.KeyID || claims.Name != record.KeyName || claims.Classification != record.Classification ||
 		!claims.IssuedAt.Equal(record.ServedFrom) || claims.IssuedAt.IsZero() || !claims.ExpiresAt.After(claims.IssuedAt) ||
 		record.OccurredAt.Before(claims.IssuedAt) || record.OccurredAt.After(claims.ExpiresAt) || record.OccurredAt.After(now) {

@@ -344,7 +344,7 @@ func (m *Module) Sync(ctx context.Context, req adapter.SyncRequest, journal adap
 			return result, fmt.Errorf("%w: variable %s", adapter.ErrConflict, row.EffectiveName)
 		}
 		if err != nil {
-			outcome, finalState := failureCompletion(state, err)
+			outcome, finalState := adapter.FailureCompletion(state, definiteNonRate4xx(err), err)
 			completion := adapter.Completion{Outcome: outcome, State: finalState, ProviderStatus: write.Status}
 			if finalState == "" {
 				completion.ReleaseLedger = true
@@ -443,7 +443,7 @@ func (m *Module) prune(ctx context.Context, req adapter.SyncRequest, journal ada
 		}
 		err := m.API.DeleteVariable(ctx, req.Target.Destination, row.EffectiveName, req.Target.Destination.Scope)
 		if err != nil && !IsStatus(err, http.StatusNotFound) {
-			outcome, state := failureCompletion(row.State, err)
+			outcome, state := adapter.FailureCompletion(row.State, definiteNonRate4xx(err), err)
 			if state == "" {
 				// A prune never releases on failure: ownership stays until the
 				// delete is proven.
@@ -469,17 +469,4 @@ func (m *Module) prune(ctx context.Context, req adapter.SyncRequest, journal ada
 func definiteNonRate4xx(err error) bool {
 	var response *ResponseError
 	return !errors.Is(err, adapter.ErrRateLimited) && errors.As(err, &response) && response.Status >= 400 && response.Status < 500
-}
-
-// failureCompletion keeps ledger truth: a definite refusal leaves the prior
-// state (releasing only a bare reservation); anything ambiguous is recorded
-// as dispatched with an unknown outcome.
-func failureCompletion(prior adapter.LedgerState, err error) (adapter.Outcome, adapter.LedgerState) {
-	if definiteNonRate4xx(err) || errors.Is(err, adapter.ErrRateLimited) {
-		if prior == adapter.Reserved {
-			return adapter.OutcomeFailure, ""
-		}
-		return adapter.OutcomeFailure, prior
-	}
-	return adapter.OutcomeUnknown, adapter.Dispatched
 }

@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"unicode"
 
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/securitystatus"
 )
 
@@ -17,7 +19,8 @@ type Command struct {
 	Path  string
 	Args  []string
 	Input []byte
-	// Env adds variables to the coordinator's own environment; nil inherits it unchanged.
+	// Env adds variables to the coordinator's own environment, which is inherited
+	// without its release trust variables.
 	Env []string
 }
 
@@ -108,14 +111,22 @@ func stderrTail(raw []byte, secrets []string) string {
 	return ": " + text
 }
 
+// inheritedEnvironment drops the release trust variables, even empty ones:
+// Compose lets them override the deployment's environment file.
+func inheritedEnvironment() []string {
+	// Never nil, which exec would take for "inherit everything".
+	return slices.DeleteFunc(append([]string{}, os.Environ()...), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return slices.Contains(releasetrust.ReleaseTrustKeys, name)
+	})
+}
+
 func (r CommandRunner) Run(ctx context.Context, command Command) ([]byte, error) {
 	child, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(child, command.Path, command.Args...)
 	configureCommand(cmd)
-	if command.Env != nil {
-		cmd.Env = append(os.Environ(), command.Env...)
-	}
+	cmd.Env = append(inheritedEnvironment(), command.Env...)
 	if command.Input != nil {
 		cmd.Stdin = bytes.NewReader(command.Input)
 	}

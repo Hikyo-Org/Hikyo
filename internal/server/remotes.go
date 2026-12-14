@@ -52,14 +52,19 @@ type WorkspaceService interface {
 
 func (a *API) ServeDirectory(ctx context.Context, _ apigen.ServeDirectoryRequestObject) (apigen.ServeDirectoryResponseObject, error) {
 	actor := service.Bearer(bearer(ctx))
-	if proof, ok := ctx.Value(pairingProofContextKey{}).(string); ok {
-		actor = service.PairedConnectionActor(bearer(ctx), proof)
+	paired, _ := ctx.Value(pairingProofContextKey{}).(*service.PairedRequest)
+	if paired != nil {
+		actor = service.PairedConnectionActor(bearer(ctx), paired)
 	}
 	l, err := a.Workspace.Serve(ctx, actor)
 	if err != nil {
 		return nil, err
 	}
-	return apigen.ServeDirectory200JSONResponse(wireListing(l)), nil
+	out := apigen.ServeDirectory200JSONResponse(wireListing(l))
+	if paired != nil && paired.ResponseProof != "" {
+		out.PairingProof = &paired.ResponseProof
+	}
+	return out, nil
 }
 
 func (a *API) ListInstanceConnections(ctx context.Context, _ apigen.ListInstanceConnectionsRequestObject) (apigen.ListInstanceConnectionsResponseObject, error) {

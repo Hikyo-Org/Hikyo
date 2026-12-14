@@ -41,3 +41,22 @@ func TestVerifyEventRetainsCanonicalBoundaryAndEventAuthorization(t *testing.T) 
 		t.Fatalf("licensed event chain=%+v err=%v", got, err)
 	}
 }
+
+// Boot may write exactly one audit event (tenant-isolation amendment for
+// DEC-05): the compat rollout downgrade. Any other type must be refused.
+func TestBootProofEmitsOnlyTheCompatRolloutEvent(t *testing.T) {
+	if got := systemSiteEvents[SiteBoot]; len(got) != 1 || got[0] != audit.EventConfigRolloutAuthorityCompat {
+		t.Fatalf("boot audit events = %v, want exactly [%s]", got, audit.EventConfigRolloutAuthorityCompat)
+	}
+	tok := NewTxToken()
+	boot, err := SystemAuthority(SiteBoot, tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyEvent(boot, StoreAuditInstanceInsert, tok, audit.EventConfigRolloutAuthorityCompat); err != nil {
+		t.Fatalf("boot refused its compat event: %v", err)
+	}
+	if _, err := VerifyEvent(boot, StoreAuditInstanceInsert, tok, audit.EventRootEscrowVerified); err == nil {
+		t.Fatal("boot proof emitted an event outside its one-event set")
+	}
+}

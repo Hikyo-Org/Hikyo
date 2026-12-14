@@ -1039,15 +1039,15 @@
       "hash": "f61d11a673282caa8808196aa60400ad7f2bd727402f3b0bb0594c398cb07fa6",
       "reason": "Historical authenticated-archive catalog probe checks only the one fixed org_email_invitations table name introduced in migration 00087 before a generated credential-epoch maximum. An archive without the table remains supported; no tenant rows, request-selected identifiers, invitation tokens or addresses are read by handwritten SQL. nextEpoch preserves the sane-range and overflow guard.",
       "callers": {
-        "internal/store/authn/remote_pairing.go:Resolver.restorePairingNextEpoch": "e77222e3043f8bf91e594f57871c7a0b3ebce052ad1b2a5f38200e6197a71fbf"
+        "internal/store/authn/remote_pairing.go:Resolver.restorePairingNextEpoch": "7a84bdcfb1b54b2517d52344979b0098fcdce89d572607f879c204285549dc1a"
       },
       "dependencies": [
         "internal/store/authn/restore.go:nextEpoch"
       ]
     },
     "internal/store/authn/remote_pairing.go:Resolver.restorePairingNextEpoch": {
-      "hash": "e77222e3043f8bf91e594f57871c7a0b3ebce052ad1b2a5f38200e6197a71fbf",
-      "reason": "Historical authenticated-archive catalog probe checks only the two fixed remote_pairing_invites and remote_pairing_exchanges table names introduced together in migration 00079 before a generated credential-epoch maximum. Both absent remains supported, partial schema is refused, and no tenant rows, request-selected identifiers, PAKE records or capability verifiers are read by handwritten SQL. nextEpoch preserves the sane-range and overflow guard.",
+      "hash": "7a84bdcfb1b54b2517d52344979b0098fcdce89d572607f879c204285549dc1a",
+      "reason": "Historical authenticated-archive catalog probe checks only the one fixed remote_pairing_invites table name introduced in migration 00079 before a generated credential-epoch maximum. An archive without the table remains supported, and no tenant rows, request-selected identifiers, PAKE records or capability verifiers are read by handwritten SQL. nextEpoch preserves the sane-range and overflow guard.",
       "callers": {
         "internal/store/authn/restore.go:Resolver.restoreDeveloperNextEpoch": "349e28128c9942ebb49d971b5c7632e04b7de760eb8dc883b425483e6bbc45e6"
       },
@@ -1600,8 +1600,8 @@
       }
     },
     "internal/store/upgrade/candidate_initialize.go:Session.InitializeFreshHierarchy": {
-      "hash": "d3a0dc19f1ef91421a64e676734e1fa748f28c2774edb9a9270151d7d7dccff7",
-      "reason": "Candidate initialization under migration exclusion first verifies the exact schema-applied candidate and fresh hierarchy/epochs; the source can have no prior adopted runtime authority.",
+      "hash": "93471e5a471d6aeb4c5cf58e91b0c2e501af907d3cacaadd198a164cc07dae5c",
+      "reason": "Candidate initialization under migration exclusion first verifies the exact schema-applied candidate and fresh hierarchy/epochs; the source can have no prior adopted runtime authority. Inside that proven-empty transaction it also writes the strict TLS install default (#1127), which no other path writes.",
       "dependencies": [
         "internal/crypto/aad.go:appendAAD",
         "internal/crypto/aad.go:appendLP",
@@ -1780,7 +1780,6 @@
         "internal/schema/declare.go:CompileClassified",
         "internal/schema/declare.go:Compiled.Canonical",
         "internal/schema/declare.go:checkEnumMembers",
-        "internal/schema/declare.go:checkNoDuplicateKeys",
         "internal/schema/declare.go:checkSchemes",
         "internal/schema/declare.go:compileNormalized",
         "internal/schema/declare.go:compilePattern",
@@ -3005,9 +3004,9 @@
     "internal/dynamic/postgres/postgres.go:Provider.connect": "5da80205a17e200685d9a71e89aa157f3fc3bbed023db72eeeb54c8da4bfee8a",
     "internal/dynamic/postgres/postgres.go:boundedStatement": "b1cc94caf82d408d53e0721758a3f2c8d40a0638a62a66d7dca4dacabc756464",
     "internal/dynamic/postgres/postgres.go:classifyExec": "c589450d289c1727081f68389bd739ae7ad0b67ef428d32a039eec09b1e426b7",
-    "internal/dynamic/postgres/postgres.go:createRoleSQL": "708c40acb8c646cf4d968032edec98c943fd61d883a971328419e7bfc113916e",
+    "internal/dynamic/postgres/postgres.go:createRoleSQL": "f97431bcfccdd28a42cfd6e317159d1cf06e1fae8e940f2466242559282109fc",
     "internal/dynamic/postgres/postgres.go:dropRoleSQL": "b88fc8c188d8fce4c1c30c3a20ae8864837bdb37c77205de277b9c5e3d4c4ce1",
-    "internal/dynamic/postgres/postgres.go:extendRoleSQL": "49bbdc39f38fc8dc2e18362b983d3a6dc06b616000ad301fde561df6e5e1ea94",
+    "internal/dynamic/postgres/postgres.go:extendRoleSQL": "beac3f8e0d59b2645561aed614efde09f2f77870d3a105ff050a39910c8b02e0",
     "internal/dynamic/postgres/postgres.go:quoteLiteral": "ec67b02af82349faed72c0df3aa275378a2bb33ffc4ca41eec2072e7aa5593a7",
     "internal/freetext/sanitize.go:RedactTokens": "37b500c450d366e200f05e0a5e9cd6237a68944200c6977907873524aff4b61f",
     "internal/freetext/sanitize.go:SanitizeFreeText": "90852a3f5bb27bad809bc80a020013398bd261d821f1ec719786e022543abfca",
@@ -3028,21 +3027,20 @@
     "internal/releaseidentity/identity.go:ValidateTarget": "43a03a0e2bd8d405d876e735f94c8d07c332a3df439becfdc16ad7741665d360",
     "internal/releasetrust/release.go:VerifiedRelease.Identity": "19cbd759e2711523af924639524842ab67c2b2e0157c2e0e44ff25efe9c3ac4f",
     "internal/releasetrust/release.go:VerifiedRelease.Valid": "a8d77d22c174df82b168e113855acb99ace2110eecb8ecc7be9cf3947ead4c66",
-    "internal/runtimeconfig/catalogue.go:Catalogue": "67ff3292c5dc96932afac74713d2a2a6d4faa559cfbcee09c5e27cef86597e74",
+    "internal/runtimeconfig/catalogue.go:Catalogue": "be51139a9713096b8c998b2423a02f6fdeecb0bcea10a5ad6429c6f163eb0206",
     "internal/runtimeconfig/migrations.go:Migrations": "44ceade46c82864efa5237336ea18e6b4cdee7a1cc61227e607b2ecc62a6e78f",
     "internal/schema/classification.go:checkDeclarationClassification": "b8b13609049eb9aa5d5405af74cc68bdad1cba7433d15c7d7988f08441668be0",
     "internal/schema/classification.go:valueLiteralKeyword": "f56c5cd43145ac755965fc51625be15877f7afb31db54d05f020af6e67138e9b",
     "internal/schema/declare.go:CompileClassified": "57dfbfeec95d5e83910b312aae3f90c9e94a9ada8e454068c3fb74260ccb0aa4",
     "internal/schema/declare.go:Compiled.Canonical": "8064b958847ec96914dc9397e91f8ee47c492d6f340d5513f3425293b71d6702",
     "internal/schema/declare.go:checkEnumMembers": "cdf37c795766b36024bac557d2b22979250f437845366725306c187d28426323",
-    "internal/schema/declare.go:checkNoDuplicateKeys": "a6a9f1f49f3aa3c7ce8617e30821d3f191422445b3442be7fa27ce4cf58d456a",
     "internal/schema/declare.go:checkSchemes": "634d60b9fcdaef27dd53c8ed78e92bbd8d02e1d7e1b1f17db6c77b6f8d49271c",
     "internal/schema/declare.go:compileNormalized": "0911109e5b124121bf2c0964e2f4cfc59e72715747f1005a39b885dd2d307219",
     "internal/schema/declare.go:compilePattern": "80a2e7a52a74d944ac9038f79fd1dbe21b62eb539f08b314b4de2d98a94b4ef0",
     "internal/schema/declare.go:compileRule": "bb0e297cd66f7e136ce1bbc8cda85a5876a3eefc5494fff926166e0bfca93f86",
     "internal/schema/declare.go:normalizeForCompilation": "9a34d9898d161fad9068c104e232c5f8b50567fbbd331339e614082275edf93a",
     "internal/schema/declare.go:normalizeForCompile": "b3633c9d75b8da5fb5e82ea5ca8a0407336968723f1e4305fe9d22dc0be8ef15",
-    "internal/schema/declare.go:strictJSON": "7f665c80b049ac697e16c315ed503d8f6c7d4e37850a9faed6e1895dac818c8c",
+    "internal/schema/declare.go:strictJSON": "5745c1402b9c0eb892cc253df1c80a705ed37a6a7090b26a97a1420cffc649d9",
     "internal/schema/jsonschema.go:checkProfile": "9a5dda5c0b561d343f47a63bf71bce5505191f0fe4773297be7a267dec628aa8",
     "internal/schema/jsonschema.go:compileJSONSchema": "1371f5a4feea5f71e1b11ee65015033d77f03698648d7c2efad00f11a40f1b86",
     "internal/schema/jsonschema.go:escapePointer": "791fe23391c2a9ec60a34a89833b3735ce5478bfdb1952a4ae4a075fca8ab246",

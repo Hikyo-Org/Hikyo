@@ -264,8 +264,11 @@ func (m *Module) Sync(ctx context.Context, req adapter.SyncRequest, journal adap
 		if row.Surface == adapter.Secret {
 			var write WriteResult
 			write, err = m.writeSecret(ctx, journal, effect, req.Target.Destination, row, publicKey)
-			if err != nil && definiteNonRate4xx(err) {
-				firstState := stateAfterFailure(state, err)
+			if definiteNonRate4xx(err) {
+				firstState := state
+				if state == adapter.Reserved {
+					firstState = adapter.Dispatched
+				}
 				if finishErr := journal.Finish(ctx, effect, adapter.Completion{Outcome: adapter.OutcomeFailure, State: firstState}); finishErr != nil {
 					return result, finishErr
 				}
@@ -332,7 +335,7 @@ func (m *Module) Sync(ctx context.Context, req adapter.SyncRequest, journal adap
 			}
 		}
 		if err != nil {
-			outcome, finalState := failureCompletion(state, err)
+			outcome, finalState := adapter.FailureCompletion(state, definiteNonRate4xx(err), err)
 			completion := adapter.Completion{Outcome: outcome, State: finalState, ProviderStatus: providerStatus}
 			if finalState == "" {
 				completion.ReleaseLedger = true
@@ -444,7 +447,7 @@ func (m *Module) prune(ctx context.Context, req adapter.SyncRequest, journal ada
 			err = m.API.DeleteVariable(ctx, req.Target.Destination, row.EffectiveName)
 		}
 		if err != nil && !IsStatus(err, http.StatusNotFound) {
-			outcome, state := failureCompletion(row.State, err)
+			outcome, state := adapter.FailureCompletion(row.State, definiteNonRate4xx(err), err)
 			completion := adapter.Completion{Outcome: outcome, State: state}
 			if state == "" {
 				completion.ReleaseLedger = true
@@ -484,26 +487,6 @@ func addConflict(result adapter.SyncResult, row adapter.DesiredRow) adapter.Sync
 func definiteNonRate4xx(err error) bool {
 	var response *ResponseError
 	return !errors.Is(err, adapter.ErrRateLimited) && errors.As(err, &response) && response.Status >= 400 && response.Status < 500
-}
-
-func stateAfterFailure(prior adapter.LedgerState, err error) adapter.LedgerState {
-	if definiteNonRate4xx(err) {
-		if prior == adapter.Reserved {
-			return adapter.Dispatched
-		}
-		return prior
-	}
-	return adapter.Dispatched
-}
-
-func failureCompletion(prior adapter.LedgerState, err error) (adapter.Outcome, adapter.LedgerState) {
-	if definiteNonRate4xx(err) || errors.Is(err, adapter.ErrRateLimited) {
-		if prior == adapter.Reserved {
-			return adapter.OutcomeFailure, ""
-		}
-		return adapter.OutcomeFailure, prior
-	}
-	return adapter.OutcomeUnknown, adapter.Dispatched
 }
 
 func capacityWarnings(destination adapter.Destination, desiredRows []adapter.DesiredRow, ledger []adapter.LedgerEntry, providerSecrets map[string]bool) []string {

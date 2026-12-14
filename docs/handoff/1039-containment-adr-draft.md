@@ -34,7 +34,7 @@ stay open to the implementation review.
    ledger, the missing listings, the replace-before-clear rule, and the API, CLI and web
    surface. Each needs both datastores, real-path tests (including adversarial remint,
    restart and concurrency) and a desktop, mobile and CLI exercise.
-3. Replace the "What the ADR would change" section of the runbook as each piece ships,
+3. Replace the "What the ADR changes, and what it does not yet" section of the runbook as each piece ships,
    and exercise the runbook once against a disposable instance with synthetic
    credentials.
 4. Open the three small follow-ups listed in the ADR as separate PRs.

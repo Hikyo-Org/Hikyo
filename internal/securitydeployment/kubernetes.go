@@ -744,12 +744,13 @@ func (e *Executor) withTarget(d *appsv1.Deployment, target Target) {
 	d.Spec.Template.Annotations[replacementTarget] = string(target.Identity.ManifestSHA256)
 }
 
-// restoreKubernetes puts the prepared Deployment template back, which returns the
+// restoreKubernetes writes back the source, or the target again when a rollback found it past
+// its final gate. The source is the prepared Deployment template, which returns the
 // server container to the journal's source image and removes the target
 // annotation. It writes only over the exact state Apply produced, so any other
 // writer's change refuses. A conflict re-reads, and any failed write is judged
-// by a read: only a Deployment that is back at the source counts as done.
-func (e *Executor) restoreKubernetes(ctx context.Context, j *deploymentJournal) error {
+// by a read: only a Deployment that is back at what was asked for counts as done.
+func (e *Executor) restoreKubernetes(ctx context.Context, j *deploymentJournal, target bool) error {
 	if err := e.requirePinned(); err != nil {
 		return err
 	}
@@ -763,6 +764,10 @@ func (e *Executor) restoreKubernetes(ctx context.Context, j *deploymentJournal) 
 		return ErrConflict
 	}
 	applied, appliedZero := e.appliedSpecs(&prepared, j.Target)
+	desired := &prepared
+	if target {
+		desired = applied
+	}
 	for range 3 {
 		current, getErr := e.deploymentEither(ctx)
 		if getErr != nil {
@@ -771,15 +776,15 @@ func (e *Executor) restoreKubernetes(ctx context.Context, j *deploymentJournal) 
 		if current.UID != prepared.UID {
 			return ErrConflict
 		}
-		if apiequality.Semantic.DeepEqual(current.Spec, prepared.Spec) {
+		if apiequality.Semantic.DeepEqual(current.Spec, desired.Spec) {
 			return nil
 		}
 		if !apiequality.Semantic.DeepEqual(current.Spec, applied.Spec) && !apiequality.Semantic.DeepEqual(current.Spec, appliedZero.Spec) {
 			return ErrConflict
 		}
 		// Template and replica count return in this one write, so no Pod starts
-		// from the source template at zero replicas or the target at one.
-		current.Spec = *prepared.Spec.DeepCopy()
+		// from a half-written workload.
+		current.Spec = *desired.Spec.DeepCopy()
 		_, err = e.client.AppsV1().Deployments(current.Namespace).Update(ctx, current, metav1.UpdateOptions{})
 		if err == nil {
 			return nil
@@ -790,7 +795,7 @@ func (e *Executor) restoreKubernetes(ctx context.Context, j *deploymentJournal) 
 	}
 	// A reply is never trusted, whatever its status: one more read decides.
 	latest, getErr := e.deploymentEither(ctx)
-	if getErr == nil && apiequality.Semantic.DeepEqual(latest.Spec, prepared.Spec) {
+	if getErr == nil && apiequality.Semantic.DeepEqual(latest.Spec, desired.Spec) {
 		return nil
 	}
 	return errors.Join(err, getErr)
@@ -886,7 +891,8 @@ func (e *Executor) preparedDeployment(j *deploymentJournal) (appsv1.Deployment, 
 // rollBackKubernetes scales the target to nothing and waits until no Pod of the
 // Deployment exists, terminating ones included. Only then does the one-shot run
 // in the target image on the recorded node, and only then is the source written
-// back. A one-shot failure still writes the source back: its gate decides.
+// back. A one-shot failure still writes the source back: its gate decides. A target past
+// its final gate is scaled up again instead: the source would refuse its row.
 func (e *Executor) rollBackKubernetes(ctx context.Context, j *deploymentJournal) (restored bool, err error) {
 	if err := e.requirePinned(); err != nil {
 		return false, err
@@ -926,15 +932,25 @@ func (e *Executor) rollBackKubernetes(ctx context.Context, j *deploymentJournal)
 			return false, err
 		}
 		raw, err := e.runStagePod(ctx, d, stage)
-		if err != nil {
+		if len(raw) == 0 && err != nil {
 			return false, err
 		}
-		return parseRollbackReport(raw)
+		// A Pod that reported and then could not be deleted still reported.
+		restored, reportErr := parseRollbackReport(raw)
+		return restored, errors.Join(reportErr, err)
 	}
 	restored, oneShotErr := oneShot()
+	pastGate := errors.Is(oneShotErr, ErrPastFinalGate)
+	if pastGate {
+		oneShotErr = errors.Join(oneShotErr, e.clearRollingBack(j))
+	}
 	writeBack, cancel := e.writeBackContext(ctx)
 	defer cancel()
-	return restored, errors.Join(oneShotErr, e.restoreKubernetes(writeBack, j))
+	restoreErr := e.restoreKubernetes(writeBack, j, pastGate)
+	if pastGate {
+		return false, pastGateOutcome(oneShotErr, restoreErr)
+	}
+	return restored, errors.Join(oneShotErr, restoreErr)
 }
 
 // refuseKubernetesRollback leaves alone what is not a stopped or failing target: a source image

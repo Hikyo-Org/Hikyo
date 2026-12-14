@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { ServiceAccount } from '../../api/identities.ts';
 import { ApiError } from '../../api/client.ts';
 import { ceremonyRefusalText } from '../../api/values.ts';
-import { RuleReauthFailure, ruleFailureText, RuleSaveFailure, useRuleMutations, wideningEnvironment } from '../../api/rules.ts';
+import { ruleFailureText, RuleSaveFailure, useRuleMutations, wideningEnvironment, WideningReauthFailure } from '../../api/rules.ts';
 import { Alert } from '../../ui/Alert.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { Glyph } from '../../ui/Glyph.tsx';
@@ -60,7 +60,7 @@ export function MachineRules({
     setEditing({ before, draft });
   };
   const failureText = (error: unknown) => {
-    if (error instanceof RuleReauthFailure) {
+    if (error instanceof WideningReauthFailure) {
       return `This rule newly reaches plaintext in ${envName(world, error.environment)}, which needs a passkey reauthentication over it. ${reauthText(error.cause)} Nothing was saved.`;
     }
     const environment = wideningEnvironment(error);

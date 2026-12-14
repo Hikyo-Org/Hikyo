@@ -24,6 +24,9 @@ func credentialRotationTable(list apigen.CredentialRotationList) Table {
 		if r.CredentialExpiresAt != nil {
 			expires = r.CredentialExpiresAt.UTC().Format(time.RFC3339)
 		}
+		if r.CredentialExpiresPossiblyUntil != nil {
+			expires += ", possibly until " + r.CredentialExpiresPossiblyUntil.UTC().Format(time.RFC3339)
+		}
 		// The cell follows the state, like the HALTED line: a halted rotation always
 		// says why, a missing reason reading as unknown.
 		halt := "-"
@@ -375,8 +378,17 @@ func noteCredentialExpiry(ios IO, r apigen.CredentialRotation, verb string) {
 	if r.CredentialExpiresAt == nil {
 		return
 	}
-	_, _ = fmt.Fprintf(ios.Stderr, "rotation %s %s; the credential already delivered stays valid until %s\n",
-		r.Id, verb, r.CredentialExpiresAt.UTC().Format(time.RFC3339))
+	_, _ = fmt.Fprintf(ios.Stderr, "rotation %s %s; the credential already delivered stays valid until %s%s\n",
+		r.Id, verb, r.CredentialExpiresAt.UTC().Format(time.RFC3339), possiblyUntilNote(r))
+}
+
+// possiblyUntilNote qualifies an expiry while an extend of the credential is
+// unsettled, in the browser's words (web/src/api/rotations.ts).
+func possiblyUntilNote(r apigen.CredentialRotation) string {
+	if r.CredentialExpiresPossiblyUntil == nil {
+		return ""
+	}
+	return fmt.Sprintf(", possibly until %s: an extend of it is unsettled", r.CredentialExpiresPossiblyUntil.UTC().Format(time.RFC3339))
 }
 
 // versionsChangedCode is the run error code of a drop the executor refuses because
@@ -464,7 +476,7 @@ func runWord(word string, known []string) string {
 }
 
 // haltReasonSentence says in words why a halted rotation stopped. The sentences are
-// the browser's (web/src/api/rotations.ts, haltReasonText) and the user docs'
+// the browser's (web/src/api/rotations.ts, haltCause) and the user docs'
 // (rotation.mdx), word for word. The reason is one of the server's fixed words; any
 // other value reads as unknown here and is printed quoted, never interpreted.
 func haltReasonSentence(reason string) string {
@@ -473,6 +485,8 @@ func haltReasonSentence(reason string) string {
 		return "the retry window ran out before a run could publish or extend the credential"
 	case "authority_lost":
 		return "the recorded person no longer holds the access the rotation needs, or one of its keys or its environment is gone"
+	case "incident_contained":
+		return "an incident halted it (one opened on the recorded person's account, or an org incident that selects that person, which halts only its own org's rotations), and a release never resumes it"
 	case "gate_failed":
 		return "a pre-publish gate refused: the environment became protected, a key changed or a draft appeared"
 	case "unknown":
@@ -490,7 +504,7 @@ func haltReasonWord(reason *string) string {
 		word = *reason
 	}
 	switch word {
-	case "retries_exhausted", "authority_lost", "gate_failed", "unknown":
+	case "retries_exhausted", "authority_lost", "gate_failed", "incident_contained", "unknown":
 		return word
 	}
 	return strconv.Quote(word)
@@ -502,7 +516,7 @@ func noteHalted(ios IO, r apigen.CredentialRotation) {
 		return
 	}
 	word := haltReasonWord(r.HaltReason)
-	_, _ = fmt.Fprintf(ios.Stderr, "HALTED: rotation %s is halted (%s): %s; it starts no run and does not extend the delivered credential until a person resumes it: hikyo rotation resume %s\n", r.Id, word, haltReasonSentence(word), r.Id)
+	_, _ = fmt.Fprintf(ios.Stderr, "HALTED: rotation %s is halted (%s): %s; it starts no run, and the delivered credential is not extended again unless a person resumes it: hikyo rotation resume %s\n", r.Id, word, haltReasonSentence(word), r.Id)
 }
 
 // deletedMark qualifies a deleted rotation: it is gone from the list unless asked for
@@ -543,7 +557,7 @@ func noteRestoreHold(ios IO, r apigen.CredentialRotation) {
 	}
 	until := "no recorded expiry"
 	if r.CredentialExpiresAt != nil {
-		until = "the delivered credential lapses at " + r.CredentialExpiresAt.UTC().Format(time.RFC3339)
+		until = "the delivered credential lapses at " + r.CredentialExpiresAt.UTC().Format(time.RFC3339) + possiblyUntilNote(r)
 	}
 	_, _ = fmt.Fprintf(ios.Stderr, "RESTORE HOLD: rotation %s is held after a restore and starts no run (%s); reconcile its grants and provider credential, then run: hikyo rotation release-hold %s\n", r.Id, until, r.Id)
 }

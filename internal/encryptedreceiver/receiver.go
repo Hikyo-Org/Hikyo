@@ -29,8 +29,10 @@ import (
 
 // Config is the receiver's pinned trust material and tenant bindings. A
 // receiver serves protocol version 1 when Identity is set and version 2 when
-// HybridIdentity is set; each version has its own recipient identity, sender
-// pins and acknowledgement signer. The Ed25519 keys may be shared between the
+// HybridIdentity is set. Setting PreSharedKeys serves version 3, which uses the
+// version 2 identity, sender pairs and acknowledgement signer; versions 1 and 2
+// are then answered 404 unless AllowEarlierProtocols keeps the configured ones
+// open during a migration. The Ed25519 keys may be shared between the
 // versions (the reference receiver builds the version 2 signer from the
 // version 1 Ed25519 acknowledgement key), but a shared Ed25519 key never
 // authorizes version 2 alone because both signatures are required. A
@@ -50,7 +52,10 @@ type Config struct {
 	HybridIdentity string
 	AckSignerV2    *webhookenvelope.SignerV2
 	SendersV2      []webhookenvelope.PinnedSenderV2
-	Now            func() time.Time
+	// PreSharedKeys is the version 3 pre-shared key, or two during a rotation.
+	PreSharedKeys         []webhookenvelope.PinnedPSK
+	AllowEarlierProtocols bool
+	Now                   func() time.Time
 	// AfterApply runs after a mutation is durably applied and before the
 	// acknowledgement is written. Tests use it to simulate a crash window.
 	AfterApply func(w http.ResponseWriter) bool
@@ -80,6 +85,7 @@ type Receiver struct {
 	cfg      Config
 	opener   *webhookenvelope.Opener
 	openerV2 *webhookenvelope.OpenerV2
+	openerV3 *webhookenvelope.OpenerV3
 	mu       sync.Mutex
 	state    State
 	// Persist, when set, is called with the new state after every mutation.
@@ -111,6 +117,25 @@ func New(cfg Config) (*Receiver, error) {
 			return nil, errors.New("encryptedreceiver: a version 2 acknowledgement key pair is required")
 		}
 		r.openerV2 = opener
+	}
+	if len(cfg.PreSharedKeys) != 0 {
+		if r.openerV2 == nil {
+			return nil, errors.New("encryptedreceiver: version 3 needs the version 2 identity, sender pairs and acknowledgement keys")
+		}
+		now := cfg.Now
+		if now == nil {
+			now = time.Now
+		}
+		opener, err := webhookenvelope.NewOpenerV3(cfg.HybridIdentity, cfg.PreSharedKeys, cfg.SendersV2, now())
+		if err != nil {
+			return nil, err
+		}
+		r.openerV3 = opener
+		if !cfg.AllowEarlierProtocols {
+			r.opener, r.openerV2 = nil, nil
+		}
+	} else if cfg.AllowEarlierProtocols {
+		return nil, errors.New("encryptedreceiver: AllowEarlierProtocols only applies to a receiver with a pre-shared key")
 	}
 	if !webhookenvelope.ValidID(cfg.TargetID) || !webhookenvelope.ValidID(cfg.InstanceID) || cfg.Generation < 1 {
 		return nil, errors.New("encryptedreceiver: target id, instance id, and generation are required")
@@ -205,14 +230,19 @@ func (r *Receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		version = 1
 	case req.URL.Path == webhookenvelope.SyncPathV2 && r.openerV2 != nil:
 		version = 2
+	case req.URL.Path == webhookenvelope.SyncPathV3 && r.openerV3 != nil:
+		version = 3
 	}
 	if req.Method != http.MethodPost || version == 0 || req.URL.RawQuery != "" {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
 	wantType, ackType, limit := webhookenvelope.ContentType, webhookenvelope.AckContentType, int64(webhookenvelope.MaxEnvelope)
-	if version == 2 {
+	switch version {
+	case 2:
 		wantType, ackType, limit = webhookenvelope.ContentTypeV2, webhookenvelope.AckContentTypeV2, webhookenvelope.MaxEnvelopeV2
+	case 3:
+		wantType, ackType, limit = webhookenvelope.ContentTypeV3, webhookenvelope.AckContentTypeV3, webhookenvelope.MaxEnvelopeV3
 	}
 	if media, _, err := mime.ParseMediaType(req.Header.Get("Content-Type")); err != nil || media != wantType {
 		http.Error(w, "unsupported media type", http.StatusUnsupportedMediaType)
@@ -229,9 +259,12 @@ func (r *Receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	var opened webhookenvelope.Opened
-	if version == 2 {
+	switch version {
+	case 3:
+		opened, err = r.openerV3.Open(body, r.cfg.Now())
+	case 2:
 		opened, err = r.openerV2.Open(body, r.cfg.Now())
-	} else {
+	default:
 		opened, err = r.opener.Open(body, r.cfg.Now())
 	}
 	if err != nil {
@@ -254,9 +287,12 @@ func (r *Receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	var ack []byte
-	if version == 2 {
+	switch version {
+	case 3:
+		ack, err = r.openerV3.SignAck(r.cfg.AckSignerV2, opened, status, reason)
+	case 2:
 		ack, err = r.cfg.AckSignerV2.SignAck(opened.Digest, opened.Envelope.IdempotencyKey, status, reason)
-	} else {
+	default:
 		ack, err = r.cfg.AckSigner.SignAck(opened.Digest, opened.Envelope.IdempotencyKey, status, reason)
 	}
 	if err != nil {

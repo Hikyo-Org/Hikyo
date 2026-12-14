@@ -11,6 +11,7 @@ import {
   owedSummaryText,
   owesDrop,
   owesDropSummary,
+  possiblyUntilNote,
   restoreHoldState,
   restoreHoldText,
   VERSIONS_CHANGED_CODE,
@@ -228,7 +229,7 @@ function RotationList({
           the server stopped {halted.length === 1 ? 'it' : 'them'} and starts no run until a person
           resumes {halted.length === 1 ? 'it' : 'them'} with Resume on {halted.length === 1 ? 'its row' : 'their rows'} or{' '}
           <code>hikyo rotation resume</code>. A
-          halted rotation does not extend the credential already delivered.
+          halted rotation is not extended again.
           {halted.map((rotation) => (
             <span key={`cause-${rotation.id}`}>
               {' '}
@@ -365,6 +366,7 @@ function RotationList({
                         </Fact>
                         <Fact label="Delivered credential expires">
                           {at(rotation.credential_expires_at, 'No run has published yet')}
+                          {possiblyUntilNote(rotation, formatWhen)}
                         </Fact>
                         <Fact label="Authority principal">
                           <span className="mono rotations__id">{rotation.authority_principal_id}</span>
@@ -500,7 +502,7 @@ function ceremonyKeys(catalogue: readonly CatalogueKey[], ids: readonly string[]
 function expiryNote(rotation: Rotation): string {
   return rotation.credential_expires_at === undefined || rotation.credential_expires_at === null
     ? 'No run has published a credential yet.'
-    : `The credential already delivered stays valid until ${rfc3339(rotation.credential_expires_at)}; this revokes nothing.`;
+    : `The credential already delivered stays valid until ${rfc3339(rotation.credential_expires_at)}${possiblyUntilNote(rotation)}; this revokes nothing.`;
 }
 
 /**
@@ -511,26 +513,43 @@ function expiryNote(rotation: Rotation): string {
 function useActGuard(env: EnvironmentRef, environmentName: string, scope: string) {
   const guard = useProtectedPublishCeremony({ org: env.org, project: env.project }, ['rotation', env.environment, scope]);
   const [looking, setLooking] = useState(false);
-  const run = (verb: ActVerb | 'create', keys: ReturnType<typeof ceremonyKeys>, act: () => void) => {
+  // From the moment the act is sent until it settles: the mutation reports itself pending only a task later.
+  const [sending, setSending] = useState(false);
+  // Cancel unmounts the dialog while the lookup it aborts has yet to settle.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const run = (verb: ActVerb | 'create', keys: ReturnType<typeof ceremonyKeys>, act: (settled: () => void) => void) => {
+    const send = () => {
+      setSending(true);
+      act(() => setSending(false));
+    };
     if (!CEREMONY_VERBS.has(verb)) {
-      act();
+      send();
       return;
     }
     setLooking(true);
     void guard
       .run(
         [{ environmentId: env.environment, environmentName, keys, purpose: verb === 'run-now' ? 'rotation-run' : verb === 'release-hold' ? 'rotation-release' : 'rotation' }],
-        act,
+        send,
         'The publish confirmation could not be started, so nothing was changed',
       )
-      .finally(() => setLooking(false));
+      .finally(() => {
+        if (mounted.current) setLooking(false);
+      });
   };
   const ceremony =
     guard.request === null ? null : (
       <Ceremony key={guard.requestKey} request={guard.request} onAuthorised={guard.onAuthorised} onCancel={guard.onCancel} />
     );
-  // From submit until the act starts (window lookup, then any ceremony), the proposal is fixed.
-  return { run, ceremony, error: guard.error, pending: looking || guard.request !== null };
+  // From submit until the act settles (window lookup, any ceremony, the request), the proposal is
+  // fixed. Cancel is blocked only once sent: closing before that unmounts and aborts the lookup.
+  return { run, ceremony, error: guard.error, pending: looking || guard.request !== null || sending, sending };
 }
 
 function RotationActDialog({
@@ -563,6 +582,7 @@ function RotationActDialog({
   useLayoutEffect(() => {
     staleNow.current = stale;
   }, [stale]);
+  const sent = mutation.isPending || guard.sending;
   const busy = mutation.isPending || guard.pending;
   const name = catalogue.find((key) => key.id === rotation.key_id)?.name ?? rotation.id;
 
@@ -572,23 +592,27 @@ function RotationActDialog({
       : verb === 'delete'
         ? { verb, rotation, abandon }
         : { verb, rotation };
-  const DONE: Record<ActVerb, string> = {
-    pause: `Rotation ${rotation.id} paused. ${expiryNote(rotation)}`,
+  const done = (reply: Rotation): Record<ActVerb, string> => ({
+    pause: `Rotation ${rotation.id} paused. ${expiryNote(reply)}`,
     resume: `Rotation ${rotation.id} resumed; its next run is scheduled again.`,
     'release-hold':
       rotation.state === 'active'
         ? `Rotation ${rotation.id} released: the executor may now settle the runs the hold left alone, and its schedule publishes again.`
         : `Rotation ${rotation.id} released: the executor may now settle the runs the hold left alone. It was not resumed.`,
     'run-now': `A run of rotation ${rotation.id} was requested; the executor starts it shortly. Show its runs to follow it.`,
-    delete: `Rotation ${rotation.id} deleted. ${expiryNote(rotation)}`,
-  };
+    delete: `Rotation ${rotation.id} deleted. ${expiryNote(reply)}`,
+  });
 
   const submit = () => {
     setFailure(null);
-    guard.run(verb, ceremonyKeys(catalogue, [rotation.key_id, rotation.username_key_id]), () => {
-      if (staleNow.current) return;
+    guard.run(verb, ceremonyKeys(catalogue, [rotation.key_id, rotation.username_key_id]), (settled) => {
+      if (staleNow.current) {
+        settled();
+        return;
+      }
       mutation.mutate(act, {
-        onSuccess: () => onDone(DONE[verb]),
+        onSettled: settled,
+        onSuccess: (reply) => onDone(done(reply ?? rotation)[verb]),
         onError: (error) => setFailure(rotationActRefusalText(error, verb)),
       });
     });
@@ -600,11 +624,11 @@ function RotationActDialog({
         title={`${ACT_LABEL[verb]} rotation · ${name}`}
         onCancel={(event) => {
           event.preventDefault();
-          if (!busy) onClose();
+          if (!sent) onClose();
         }}
         actions={
           <>
-            <Button type="button" onClick={onClose} disabled={busy}>
+            <Button type="button" onClick={onClose} disabled={sent}>
               Cancel
             </Button>
             <Button
@@ -746,6 +770,7 @@ function CreateRotationDialog({
   const [hours, setHours] = useState('24');
   const [minutes, setMinutes] = useState('60');
   const [failure, setFailure] = useState<string | null>(null);
+  const sent = mutation.isPending || guard.sending;
   const busy = mutation.isPending || guard.pending;
 
   const submit = () => {
@@ -763,10 +788,11 @@ function CreateRotationDialog({
     else if (delay >= interval) invalid = 'The overlap must be shorter than the interval.';
     setFailure(invalid === null ? null : `${invalid} Nothing was created.`);
     if (invalid !== null) return;
-    guard.run('create', ceremonyKeys(catalogue, [keyId, usernameKeyId]), () => {
+    guard.run('create', ceremonyKeys(catalogue, [keyId, usernameKeyId]), (settled) => {
       mutation.mutate(
         { providerId, keyId, usernameKeyId, intervalSeconds: interval, revocationDelaySeconds: delay },
         {
+          onSettled: settled,
           onSuccess: (rotation) => onDone(`Rotation ${rotation.id} created; you are its recorded authority principal.`),
           onError: (error) => setFailure(rotationActRefusalText(error, 'create')),
         },
@@ -788,11 +814,11 @@ function CreateRotationDialog({
         }
         onCancel={(event) => {
           event.preventDefault();
-          if (!busy) onClose();
+          if (!sent) onClose();
         }}
         actions={
           <>
-            <Button type="button" onClick={onClose} disabled={busy}>
+            <Button type="button" onClick={onClose} disabled={sent}>
               Cancel
             </Button>
             <Button type="button" variant="primary" disabled={busy || minting.length === 0} onClick={submit}>

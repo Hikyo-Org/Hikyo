@@ -182,6 +182,25 @@ test('value editor corner close discards edits, restores focus and retires revea
   await expect(page.getByRole('textbox', { name: 'development value' })).toHaveValue('');
 });
 
+test('admin sees production blocked on a missing required value, then publishes two environments at once', async ({ page }) => {
+  await page.goto('./?account=admin');
+  const edit = async (key: string, environment: string, value: string) => {
+    await page.getByRole('button', { name: new RegExp(`^${key} in ${environment}:`) }).click();
+    await page.getByRole('textbox', { name: `${environment} value` }).fill(value);
+    await page.getByRole('button', { name: 'Save 1 draft', exact: true }).click();
+  };
+  await edit('LOG_LEVEL', 'development', 'trace');
+  await edit('LOG_LEVEL', 'production', 'error');
+  await page.getByRole('button', { name: /Publish drafts/ }).click();
+  await expect(page.getByText(/Publish blocked: AUTH_SECRET in production/)).toBeVisible();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await edit('AUTH_SECRET', 'production', 'demo-production-secret');
+  await page.getByRole('button', { name: /Publish drafts/ }).click();
+  await page.getByRole('button', { name: /Publish selected · 3 drafts · 2 environments/ }).click();
+  await expect(page.getByRole('button', { name: /^LOG_LEVEL in development:/ })).toHaveText('trace');
+  await expect(page.getByRole('button', { name: /^LOG_LEVEL in production:/ })).toHaveText('error');
+});
+
 test('admin publishes, browses new history, reveals fake secrets and switches to a fresh viewer', async ({ page }) => {
   await page.goto('./?account=admin');
   await page.getByRole('button', { name: /^LOG_LEVEL in development:/ }).click();
@@ -297,6 +316,7 @@ const surfaceChecks = {
   'change-approvals': { mode: 'read-only', heading: 'Change approvals', sample: 'Sample review: rotate the payment provider credential.', tab: 'Review queue', environment: DEMO_IDS.staging },
   'temporary-access': { mode: 'read-only', heading: 'Temporary access', sample: 'Sample request: investigate a checkout error.', environment: DEMO_IDS.staging },
   adapters: { mode: 'read-only', heading: 'Deployment adapters', sample: 'acme/payments' },
+  incidents: { mode: 'excluded', result: 'unavailable' },
   'transit-keys': { mode: 'excluded', result: 'unavailable' },
   'project-audit': { mode: 'read-only', heading: 'Project audit', sample: 'revision.published' },
   'project-settings': { mode: 'read-only', heading: /^Project settings\s*·?\s*Payments$/, sample: 'Identity' },

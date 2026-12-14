@@ -3,25 +3,15 @@ package ci_test
 import (
 	"os"
 	"os/exec"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 // Each job independently binds its source before checkout, including the
 // always-running aggregate when planning or another dependency has failed.
 func TestValidationCheckoutWorkflowPolicy(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", "ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ci mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &ci); err != nil {
-		t.Fatal(err)
-	}
+	ci, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
 	guard := ci.Jobs["changes"].Steps[0]
 	expectedEnv := map[string]string{
 		"SOURCE_REVISION":     "${{ inputs.revision }}",

@@ -19,14 +19,7 @@ import (
 // its immutable checkout and compiled dependencies instead of another runner.
 func TestBenchmarkSmokeUsesRequiredCoreValidation(t *testing.T) {
 	root := repositoryRoot(t)
-	raw, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ci mainValidationWorkflow
-	if err := yaml.Unmarshal(raw, &ci); err != nil {
-		t.Fatal(err)
-	}
+	ci, raw := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
 	var policy struct {
 		Jobs map[string]struct {
 			ContinueOnError bool `yaml:"continue-on-error"`

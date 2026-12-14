@@ -404,7 +404,7 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 				grants = append(grants, authz.GrantRow{Grant: g})
 			}
 		} else {
-			grants, err = az.GrantRowsForPrincipal(ctx, caller.Principal)
+			grants, err = az.CallerGrantRows(ctx, caller)
 		}
 		if err != nil {
 			return err
