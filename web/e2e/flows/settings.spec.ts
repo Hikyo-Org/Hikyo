@@ -437,6 +437,36 @@ test.describe('project settings', () => {
     await browserApi(page, 'DELETE', `${base()}/environments/${created.id}`, z.null());
   });
 
+  test('definitions apply names the keys it tightened to secret', async () => {
+    const name = 'TIGHTENED_BY_APPLY';
+    const key = await browserApi(page, 'POST', `${base()}/keys`, z.object({ id: z.string() }), {
+      name,
+      classification: 'config',
+      folder_path: '',
+      description: '',
+      declaration: { rule: { type: 'string' } },
+    });
+    await page.goto(`/orgs/${seed.org}/projects/${drillProject}/settings?tab=policy`);
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'Download definitions bundle', exact: true }).click();
+    const path = await (await downloadPromise).path();
+    if (path === null) throw new Error('No bundle was downloaded');
+    const bundle = zDefinitionsBundle.parse(JSON.parse(await readFile(path, 'utf8')));
+    const tightened = JSON.stringify(
+      { ...bundle, keys: bundle.keys.map((entry) => (entry.name === name ? { ...entry, classification: 'secret' } : entry)) },
+      (_, value: unknown) => (typeof value === 'bigint' ? Number(value) : value),
+    );
+    await page.getByRole('button', { name: 'Check a bundle', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Definitions bundle', exact: true });
+    await dialog.getByLabel('Definitions bundle file (JSON, up to 1 MiB)').setInputFiles({ name: 'tighten.json', mimeType: 'application/json', buffer: Buffer.from(tightened) });
+    await dialog.getByRole('button', { name: 'Check bundle', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Create impact plan' }).click();
+    await dialog.getByRole('button', { name: 'Review and apply' }).click();
+    await page.getByRole('dialog', { name: 'Apply definitions and publish' }).getByRole('button', { name: 'Apply and publish' }).click();
+    await expect(dialog.getByRole('status').filter({ hasText: `Reclassified ${name} as secret. Tightening cannot un-disclose` })).toBeVisible();
+    await browserApi(page, 'DELETE', `${base()}/keys/${key.id}`, z.null());
+  });
+
   test('definitions bundle shows stale-base, Git governance and publish refusals', async () => {
     const makeFile = (baseRevision?: number) => ({ name: 'definitions.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format_version: 1, base_revision: baseRevision, environments: [], key_groups: [], keys: [] })) });
     await page.goto(`/orgs/${seed.org}/projects/${drillProject}/settings?tab=policy`);

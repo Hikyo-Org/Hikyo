@@ -150,6 +150,9 @@ type ApplyResult struct {
 	Revision  int64
 	Published []string
 	PlanID    string
+	// Tightened names the keys this apply moved from config to secret, for
+	// the mandatory tighten advisory.
+	Tightened []string
 }
 
 // LastApply is the last-applied provenance record the settings view surfaces.

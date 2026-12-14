@@ -52,6 +52,9 @@ func TestImmutableQueueProofHealthyReassessmentHasConstantHistory(t *testing.T) 
 				if len(f.api.checks) != initial {
 					t.Fatalf("healthy refresh grew history from %d to %d", initial, len(f.api.checks))
 				}
+				if got := f.api.checks[len(f.api.checks)-1]; got.Status != "completed" || got.Conclusion != "success" {
+					t.Fatalf("fresh proof not completed: %+v", got)
+				}
 			}
 		})
 	}

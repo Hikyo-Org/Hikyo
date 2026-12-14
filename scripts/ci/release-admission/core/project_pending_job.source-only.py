@@ -8,7 +8,7 @@ import copy
 import hashlib
 
 API_VERSION = '2026-03-10'
-MODEL_SHA256 = '410c94bea656d2a9b9f00d6499d7c600a08a934dc9f2316c66454603e196f78c'
+MODEL_SHA256 = '4d8bda25df75d221019e9774cfc1fcab1077b2c387f44a7ac153ec3191ee686f'
 WORKFLOW_PATH = '.github/workflows/aws-acceptance.yml'
 REPOSITORY = 'Hikyo-Org/Hikyo'
 ROOT = '/repos/' + REPOSITORY

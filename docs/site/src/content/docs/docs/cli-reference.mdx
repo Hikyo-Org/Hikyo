@@ -558,7 +558,9 @@ hikyo definitions apply --plan ID [--file PATH] [--allow-delete] [--confirm-wide
 no server, and emits an additive bundle every key of which is `config` with a
 `TODO: classify` marker. `export --project P` selects the project to
 export. `apply --commit`, `--ref` and `--actor` attach source commit, ref and
-automation-actor labels to the apply. `check` exits `0` equal, `1` different, `2` on error.
+automation-actor labels to the apply. An apply that reclassifies keys from
+`config` to `secret` names them on stderr with the advisory to rotate their
+values, and lists them in `tightened` in the `-o json` result. `check` exits `0` equal, `1` different, `2` on error.
 
 ## Managed Hikyo configuration
 

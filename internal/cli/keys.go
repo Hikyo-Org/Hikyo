@@ -474,7 +474,7 @@ func keyGroupRow(g apigen.KeyGroup) []string {
 
 // tightenAdvisory is the advisory schema-model.md makes mandatory when a key
 // is tightened to secret. It matches web TIGHTEN_ADVISORY (web/src/api/matrix.ts).
-const tightenAdvisory = "Tightening cannot un-disclose: this key’s values were readable as config, so treat them as exposed and rotate them. " +
+const tightenAdvisory = "Tightening cannot un-disclose: the values were readable as config, so treat them as exposed and rotate them. " +
 	"Old values stay readable in history to anyone with read access."
 
 func reclassifyKey(ctx context.Context, ios IO, f Format, client *Client, target, classification string) error {

@@ -211,6 +211,33 @@ export const Planned: Story = {
   },
 };
 
+// An apply that tightened a key: the result carries the mandatory advisory.
+export const AppliedTightened: Story = {
+  parameters: {
+    app: {
+      responses: [
+        ...app().app.responses,
+        { url: `${PROJECT_URL}/definitions/settings`, body: db },
+        {
+          url: `${PROJECT_URL}/definitions/plans/${PLAN}/apply`,
+          method: 'POST',
+          body: { revision: 12, published: ['production'], plan_id: PLAN, tightened: ['DATABASE_URL'] },
+        },
+      ],
+    },
+  },
+  play: async ({ canvas }) => {
+    await openDialog(canvas);
+    await chooseBundle(canvas);
+    await userEvent.click(canvas.getByRole('button', { name: 'Check bundle' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Create impact plan' }));
+    await userEvent.click(await canvas.findByRole('checkbox', { name: /allow the listed deletions/ }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Review and apply' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Apply and publish' }));
+    await expect(await canvas.findByText(/Reclassified DATABASE_URL as secret\. Tightening cannot un-disclose/)).toBeVisible();
+  },
+};
+
 // The check never settles: the busy status with the actions held.
 export const Busy: Story = {
   parameters: app({ pending: true }),

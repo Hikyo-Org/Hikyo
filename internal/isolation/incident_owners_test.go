@@ -794,6 +794,18 @@ func TestIncidentAbsencePredicatesAuthorizeFirst(t *testing.T) {
 			t.Errorf("a missing target for a caller without authority = absent=%v, %v; want ErrUnauthorized and not absent", absent, err)
 		}
 
+		// A scope that no longer resolves cannot be authorized at: neither a holder nor
+		// a stranger is told the object is absent.
+		goneScope := domain.Scope{Org: "org_a", Project: "prj_a1", Env: "env_gone"}
+		for name, a := range map[string]service.Actor{"holder": holder, "stranger": stranger} {
+			if _, absent, err := dyn.LeaseStateIfAuthorized(t.Context(), a, goneScope, "lse_it_01"); absent || !errors.Is(err, domain.ErrNotFound) {
+				t.Errorf("a %s lease read at a gone environment = absent=%v, %v; want not found and not absent", name, absent, err)
+			}
+			if absent, err := adp.TargetAbsentIfAuthorized(t.Context(), a, domain.Scope{Org: "org_a", Project: "prj_gone"}, "tgt_it"); absent || !errors.Is(err, domain.ErrNotFound) {
+				t.Errorf("a %s target read at a gone project = absent=%v, %v; want not found and not absent", name, absent, err)
+			}
+		}
+
 		// A store failure on the read is neither absence nor a lost grant.
 		execRaw(t, db, "ALTER TABLE dynamic_leases RENAME TO dynamic_leases_broken")
 		_, absent, err := lease(holder, "lse_it_01")
@@ -1972,4 +1984,73 @@ func TestIncidentSessionRevokeAppliesTheAccountsCurrentFootprint(t *testing.T) {
 			})
 		})
 	}
+}
+
+// An org incident's account owner answers a principal of another org exactly as
+// it answers no principal: not found, with no audit row on either trail.
+func TestIncidentAccountContainRefusesForeignAndMissingPrincipalsAlike(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		inc := w.openOrg(t, incResponder)
+		events := func() int64 {
+			return queryInt(t, db, `SELECT (SELECT COUNT(*) FROM audit_tenant_events) + (SELECT COUNT(*) FROM audit_instance_events)`)
+		}
+		for _, p := range []domain.PrincipalID{incOrgB, "usr_missing"} {
+			before := events()
+			w.ownerRefusedNotFound(t, incResponder, inc, domain.OwnerAccountContain, domain.ObjectKindAccount, string(p), "org_a")
+			if n := events() - before; n != 0 {
+				t.Errorf("refusing %s wrote %d audit events, want 0", p, n)
+			}
+		}
+	})
+}
+
+// The incident reads only the rows it needs (#1679). Each case plants one row
+// that no read can decode, outside what the incident asks about: reading the
+// wider listing again fails on it. SQLite only, since a PostgreSQL timestamp
+// cannot hold an undecodable value.
+func TestIncidentReadsOnlyTheRowsItAsksAbout(t *testing.T) {
+	const bad = `'not-a-time'`
+	badGrant := func(t *testing.T, db *store.DB, principal domain.PrincipalID, project string) {
+		t.Helper()
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, created_at) VALUES ('g_it_bad', '`+string(principal)+`', 'read', 'org_a', `+project+`, `+bad+`)`)
+		execRaw(t, db, `INSERT INTO grant_origins (id, grant_id, kind, subject, created_at) VALUES ('gro_it_bad', 'g_it_bad', 'manual', '`+string(principal)+`', `+ts+`)`)
+	}
+	t.Run("owner membership check", func(t *testing.T) {
+		db := seededDB(t, openSQLite)
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		inc := w.openOrg(t, incResponder)
+		badGrant(t, db, alice, "NULL")
+		if res := w.callOwner(t, incResponder, inc, domain.OwnerAccountContain, domain.ObjectKindAccount, string(incTarget), "org_a"); res != service.OwnerConfirmed {
+			t.Errorf("contain beside another member's undecodable grant = %v, want confirmed", res)
+		}
+	})
+	t.Run("project grant census", func(t *testing.T) {
+		db := seededDB(t, openSQLite)
+		w := newIncidentWorld(t, db)
+		target := service.IncidentTarget{Kind: domain.IncidentScopeProject, Scope: domain.Scope{Org: orgA, Project: prjA1}}
+		want := queryInt(t, db, `SELECT COUNT(*) FROM grants g WHERE g.org_id='org_a' AND g.project_id='prj_a1' AND EXISTS (SELECT 1 FROM grant_origins o WHERE o.grant_id=g.id)`)
+		badGrant(t, db, alice, "'prj_a2'")
+		v, err := w.svc.Open(t.Context(), w.as(incResponder), target)
+		if err != nil {
+			t.Fatalf("open beside a sibling project's undecodable grant: %v", err)
+		}
+		if want == 0 || int64(v.Census.Grants) != want {
+			t.Errorf("project census = %+v, want %d grants", v.Census, want)
+		}
+	})
+	t.Run("account rule census", func(t *testing.T) {
+		db := seededDB(t, openSQLite)
+		w := newIncidentWorld(t, db)
+		rule := func(id string, principal domain.PrincipalID, at string) {
+			execRaw(t, db, `INSERT INTO rules (id,org_id,principal_id,capability,project_mode,env_mode,key_mode,created_by,created_at) VALUES ('`+id+`', 'org_a', '`+string(principal)+`', 'read', 'all', 'all', 'all', '`+string(principal)+`', `+at+`)`)
+		}
+		rule("rul_it_target", incTarget, ts)
+		rule("rul_it_bad", alice, bad)
+		if v := w.openAccount(t, incResponder); v.Census.Rules != 1 {
+			t.Errorf("account census = %+v, want 1 rule", v.Census)
+		}
+	})
 }

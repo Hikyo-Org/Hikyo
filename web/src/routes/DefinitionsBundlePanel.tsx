@@ -13,6 +13,7 @@ import {
   type DefinitionsPlan,
 } from '../api/definitions-bundle.ts';
 import { WideningReauthFailure } from '../api/rules.ts';
+import { TIGHTEN_ADVISORY } from '../api/matrix.ts';
 import { ApiError, type RefusalFinding } from '../api/client.ts';
 import { GIT_DEFINITIONS_NOTICE, type DefinitionsSettings } from '../api/definitions.ts';
 import { useEnvironments } from '../api/settings.ts';
@@ -214,8 +215,10 @@ function BundleDialog({ org, project, settings, onClose }: Props & { onClose: ()
         setBundle(null);
         if (fileInput.current !== null) fileInput.current.value = '';
         setScan(null);
+        const tightened = result.tightened ?? [];
         setDone(
-          `Definitions applied at revision ${result.revision}. Published environments: ${result.published.join(', ') || 'none (no changes)'}.`,
+          `Definitions applied at revision ${result.revision}. Published environments: ${result.published.join(', ') || 'none (no changes)'}.` +
+            (tightened.length === 0 ? '' : ` Reclassified ${tightened.join(', ')} as secret. ${TIGHTEN_ADVISORY}`),
         );
         void queries.invalidateQueries();
       }

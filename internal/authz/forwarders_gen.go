@@ -751,8 +751,19 @@ func (a *TxAuthorizer) IncidentMemberAccountExists(ctx context.Context, p domain
 	return a.r.IncidentMemberAccountExists(ctx, p)
 }
 
+// IncidentOrgMemberExists reports whether a principal has a grant or a rule
+// in the org, without reading anyone else's.
+func (a *TxAuthorizer) IncidentOrgMemberExists(ctx context.Context, org domain.OrgID, p domain.PrincipalID) (bool, error) {
+	return a.r.IncidentOrgMemberExists(ctx, org, p)
+}
+
 func (a *TxAuthorizer) IncidentRefusedCount(ctx context.Context, incidentID string) (int64, error) {
 	return a.r.IncidentRefusedCount(ctx, incidentID)
+}
+
+// IncidentRuleCount counts one principal's rules in one org.
+func (a *TxAuthorizer) IncidentRuleCount(ctx context.Context, org domain.OrgID, p domain.PrincipalID) (int64, error) {
+	return a.r.IncidentRuleCount(ctx, org, p)
 }
 
 // IncompatiblePasswordKDFCount is for startup/configuration admission, not a

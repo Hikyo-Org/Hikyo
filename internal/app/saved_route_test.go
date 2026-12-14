@@ -166,7 +166,7 @@ func TestCoordinatorsSaveTheRouteBeforeAnythingChanges(t *testing.T) {
 		file, function string
 		after          []string
 	}{
-		{"automatic_upgrade.go", "RunAutomaticUpgrade", []string{"recordNativeSource", "writeAutomaticJournal", "removeNativeSourceRecord", "authorizeMutation", "host.FenceAndStop"}},
+		{"automatic_upgrade.go", "RunAutomaticUpgrade", []string{"recordNativeSource", "writeAutomaticJournal", "removeNativeSourceRecord", "authorizeMutation", "lockRecordAndFence"}},
 		{"unattended_upgrade.go", "runPreparedUnattended", []string{"retainLastBackup", "writeAutomaticJournal"}},
 	} {
 		parsed, err := parser.ParseFile(token.NewFileSet(), tc.file, nil, 0)

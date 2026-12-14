@@ -440,14 +440,19 @@ after the release, with nothing on the rotation to show the incident.
   is gone from the whole instance, and stays unconfirmed (not found) when the object is held
   elsewhere. Any other caller sees the item blocked. The rule is the same for rotations and
   for the tenant owners (machine credentials, email invitations, SCIM credentials, leases and
-  adapter targets) when the org is gone before the owner runs. For machine credentials, email
-  invitations and SCIM credentials it also holds when the org is deleted between the owner's
-  first read and its confirming re-read; the incident's own checks record no denial then, but
-  an owner service's revoke that reaches the deleted org still records its own refusal.
-  The rule reaches only items of an incident that can still be opened, in practice an
-  instance-scope account incident. An org-owned incident whose org was deleted cannot be
-  opened by anyone, an instance holder included: `incidentByID` authorizes at the incident's
-  stored org, so the caller gets not found. Such an incident stays open (#1714).
+  adapter targets) when the org is gone before the owner runs. For all five tenant owners it
+  also holds when the org is deleted between the owner's first read and a later read (#1714):
+  the incident's own checks record no denial then, but an owner service's own revoke or pause
+  that reaches the deleted org still records its own refusal. The lease and adapter-target
+  re-reads apply the same order to a project or environment deleted mid-flight (#1682): a
+  placement that no longer resolves is reported as gone, never as absent, with nothing
+  authorized at it, and the incident's existence check settles the item.
+- **Incident of a deleted org** (#1714). An org-owned incident outlives its org. Once the org
+  no longer resolves, `incidentByID` authorizes the instance incident operation instead of the
+  org one: a caller holding instance-scope `credential-reset` reads, resumes and closes it
+  like any other incident (no new incident opens at a deleted org), and everyone else gets not found, as for an unknown id. An account
+  containment item of such an incident finds no member of the org, so it stays open and the
+  operator closes the incident with residuals.
 - Scope matrix. Account scope lists the account's rotations. Org scope inherits through the
   accounts it selects: each selected member's rotations are listed within the same lookup
   budget, whether or not the member was already contained when the incident opened (owner

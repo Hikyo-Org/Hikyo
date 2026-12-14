@@ -3870,6 +3870,13 @@ export type ApplyDefinitionsPlanResult = {
     revision: number;
     published: Array<string>;
     plan_id: Id;
+    /**
+     * Names of the keys this apply reclassified from `config` to
+     * `secret`. Their values were readable as config: treat them as
+     * exposed and rotate them. Empty when nothing was tightened.
+     *
+     */
+    tightened?: Array<string>;
 };
 
 export type DefinitionsLastApply = {

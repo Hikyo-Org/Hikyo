@@ -146,13 +146,46 @@ while IFS= read -r key_name; do
 done
 
 bundle="$scratch/bundle"
-mkdir -p "$bundle" "$state_dir"
+mkdir -p "$bundle"
+(umask 077 && mkdir -p "$state_dir")
 download "$base_url/release-manifest.json" "$bundle/release-manifest.json" "$trust_budget"
 download "$base_url/release-manifest.sigstore.json" "$bundle/release-manifest.sigstore.json" "$trust_budget"
 # Refuse before any artifact download or trust-state write. The format of the
 # remembered release is shared with `hikyo update`.
 installed_mark="$state_dir/release-trust-installed.json"
 if [ "$strict" = 1 ]; then
+	# One installer at a time from the check below until the executable is
+	# published. `hikyo update` and `hikyo upgrade` take the same flock(2) lock,
+	# which belongs to the open file and so lasts until this shell exits. macOS
+	# has no flock(1), hence perl first.
+	# The lock file is private from the start, or another local user could open
+	# it, hold it and block installs. A looser file is chmodded, not replaced: no
+	# release made one, and renaming over a held lock would let two run.
+	lock_install() {
+		(umask 077 && mkdir -p "$1" && : >>"$1/release-trust-installed.lock") \
+			|| fail "strict release trust: cannot prepare the install lock in $1"
+		exec 9>>"$1/release-trust-installed.lock"
+		chmod 600 "$1/release-trust-installed.lock" || fail "strict release trust: cannot protect the install lock in $1"
+		if command -v perl >/dev/null 2>&1; then
+			perl -e 'use Fcntl qw(:flock); open(my $lock, ">>&=", 9) or exit 1; flock($lock, LOCK_EX | LOCK_NB) or exit 1'
+		else
+			flock -n 9
+		fi || fail 'strict release trust: another Hikyo process is installing a release, or neither flock nor perl is available'
+	}
+	# As root also take root's lock first: `sudo` may keep a HOME that is not
+	# root's. It stays held on descriptor 7.
+	root_state=/root/.local/state/hikyo
+	if [ "$(id -u)" = 0 ] && [ -d "${root_state%/.local/state/hikyo}" ]; then
+		(umask 077 && mkdir -p "$root_state") || fail "strict release trust: cannot create $root_state"
+		# The files, not the spellings: locking one directory twice would refuse
+		# this very run. dash, bash and busybox all have -ef.
+		# shellcheck disable=SC3013
+		if ! [ "$state_dir" -ef "$root_state" ]; then
+			lock_install "$root_state"
+			exec 7>&9
+		fi
+	fi
+	lock_install "$state_dir"
 	manifest_sha=$(sha256_file "$bundle/release-manifest.json")
 	case ",$(printf '%s' "${HIKYO_RELEASE_APPROVED_SHA256:-}" | tr -d '[:space:]')," in
 		*",$manifest_sha,"*) ;;
@@ -256,14 +289,16 @@ if [ "$strict" = 1 ]; then
 		fail 'cannot remember the installed release'
 	fi
 	staged_mark=''
+	# The mark must be on disk before the executable it gates.
+	sync
 fi
 mkdir -p "$install_dir"
 # Publish the way internal/selfupdate/replace_unix.go does: stage beside the
 # target, then rename. rename(2) is atomic on one filesystem, so a reader sees
 # the old executable or the new one, never a partial write. Two known gaps:
-# the Go updater also takes "$install_dir/hikyo.update.lock" via flock, which
-# POSIX sh cannot honour portably, so a concurrent hikyo self-update can race
-# this rename; and sync(1) has no single-directory form on macOS, so a plain
+# the Go updater also takes "$install_dir/hikyo.update.lock", which this script
+# does not, so under compat a concurrent hikyo self-update can race this rename
+# (strict trust holds the lock above); and sync(1) has no single-directory form on macOS, so a plain
 # sync flushes everything instead of just the directory entry.
 staged=$(mktemp "$install_dir/.hikyo-install.XXXXXX") || fail "cannot stage executable in $install_dir"
 cp "$scratch/hikyo" "$staged"

@@ -201,7 +201,7 @@ class Pipeline:
                        RUN_CREATED='2026-10-22T00:29:00Z',
                        RUN_COMPLETED='2026-10-22T00:50:00Z')
         original_files = providers.file_bytes
-        def files(v, go='1.27.4'):
+        def files(v, go='1.27.5'):
             if not source_sized:
                 return original_files(v, go=go)
             root = HERE.parents[2]
