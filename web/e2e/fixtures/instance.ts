@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
-import { chmodSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createServer as createHttpsServer, type Server } from 'node:https';
 import { connect } from 'node:net';
@@ -19,6 +19,7 @@ import { zLoginResult } from '@hikyo/zod';
 import { browserApi } from './api.ts';
 import { seedTenant, totpCode } from './seed.ts';
 import { startMailSink } from './mail.ts';
+import { captureOutput } from './server-output.ts';
 import { SECURITY_SEEDED, seedSecurityTenant, type SecuritySeed } from '../security/seed.ts';
 import { instanceFetch as fetch, SERVING_HOST, trustInstanceCertificate } from './instance-fetch.ts';
 
@@ -814,23 +815,11 @@ async function startInstanceAt(
   // before. stdout gets the same treatment so a full pipe can never block the
   // server either.
   //
-  // The whole output also goes to a file that CI uploads when a leg fails: an
-  // HTTP 500 leaves its cause only here, and the temp directory is deleted by
-  // teardown (#1902).
-  const logDirectory = join(repoRoot, 'web', 'e2e', '.runs');
-  mkdirSync(logDirectory, { recursive: true });
-  const serverLog = createWriteStream(join(logDirectory, `server-${String(port)}.log`), { flags: 'a' });
-  const tail: Buffer[] = [];
-  let tailBytes = 0;
-  const keep = (chunk: Buffer): void => {
-    serverLog.write(chunk);
-    tail.push(chunk);
-    tailBytes += chunk.length;
-    while (tailBytes > 64 * 1024 && tail.length > 1) {
-      tailBytes -= tail[0]!.length;
-      tail.shift();
-    }
-  };
+  // The whole output also goes to web/test-results/, the directory CI's failure
+  // upload already carries: an HTTP 500 leaves its cause only in this log, and
+  // teardown deletes the instance directory (#1902). A file problem never
+  // fails the harness; the tail above keeps working.
+  const { keep, lastOutput } = captureOutput(join(repoRoot, 'web', 'test-results', `server-${String(port)}.log`));
   proc.stdout?.on('data', keep);
   proc.stderr?.on('data', (chunk: Buffer) => {
     keep(chunk);
@@ -838,7 +827,6 @@ async function startInstanceAt(
       process.stderr.write(chunk);
     }
   });
-  const lastOutput = (): string => Buffer.concat(tail).subarray(-64 * 1024).toString();
   proc.on('exit', (code, signal) => {
     if (instance.expectedExit) {
       return;
