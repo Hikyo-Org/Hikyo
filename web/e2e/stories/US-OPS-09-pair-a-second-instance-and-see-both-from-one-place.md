@@ -31,10 +31,10 @@ As someone who runs two instances (say home and a client), I want to pair them w
 
 ## Journey
 
-1. On instance A, `hikyo remote-pairing prepare --output-file <request-file>`, or on `/instance/remotes` select **Pair a remote**, then **Generate pairing code**. The CLI writes `requester_state` to the request file, which stays private on A; the UI keeps it in the page instead. Share only the `phrase` (the pairing code) out of band.
-2. On instance B, an admin runs `hikyo remote-invite create --label A --output-file <invite-file>`, enters the pairing code at its private prompt, and sends the invite file to A's admin over a private channel.
-3. On A, finish on the path step 1 used. UI: in the same `/instance/remotes` session (the continuation lives only in that page, so do not reload it), fill **Remote name** and paste the invitation into **Invitation from the administrator** under "Import the invitation", review the destination and fingerprint, and connect. CLI: `hikyo remote-pairing accept B --request-file <request-file> --invite-file <invite-file>`.
-4. `hikyo remote list` and `/instance/remotes` show B as paired.
+1. On instance A, `hikyo remote-pairing prepare --instance A --output-file <request-file>`, or on `/instance/remotes` select **Pair a remote**, then **Generate pairing code**. The CLI writes `requester_state` to the request file, which stays private on A; the UI keeps it in the page instead. Share only the `phrase` (the pairing code) out of band. Every CLI step names its instance with `--instance` (or `HIKYO_INSTANCE`), since a workstation that trusts both A and B resolves no instance on its own.
+2. On instance B, an admin runs `hikyo remote-invite create --instance B --label A --output-file <invite-file>`, enters the pairing code at its private prompt, and sends the invite file to A's admin over a private channel.
+3. On A, finish on the path step 1 used. UI: in the same `/instance/remotes` session (the continuation lives only in that page, so do not reload it), fill **Remote name** and paste the invitation into **Invitation from the administrator** under "Import the invitation", review the destination and fingerprint, and connect. CLI: `hikyo remote-pairing accept B --instance A --request-file <request-file> --invite-file <invite-file>`.
+4. `hikyo remote list --instance A` and `/instance/remotes` show B as paired.
 5. B has an update available; A's admin sees it.
 
 ## Hands-on result (2026-12-12)
