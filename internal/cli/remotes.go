@@ -73,7 +73,7 @@ func runRemote(ctx context.Context, ios IO, args []string) error {
 		}
 	}
 
-	client, _, _, err := authenticatedTarget(st, ios, flags)
+	client, _, _, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -216,7 +216,7 @@ func addRemote(ctx context.Context, ios IO, st *State, flags commonFlags, f Form
 				"    nothing was stored, and no credential was asked for.", origin, err)
 	}
 
-	client, _, _, err := authenticatedTarget(st, ios, flags)
+	client, _, _, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -328,7 +328,7 @@ func runRemoteCredential(ctx context.Context, ios IO, args []string) (returnErr 
 		defer sink.AbortOnReturn(&returnErr)
 	}
 
-	client, _, _, err := authenticatedTarget(st, ios, flags)
+	client, _, _, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

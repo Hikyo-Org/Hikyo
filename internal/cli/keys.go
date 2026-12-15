@@ -157,7 +157,7 @@ func runKey(ctx context.Context, ios IO, args []string) error {
 		presence.PersonalRequiredIn = &personal
 	}
 
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -166,7 +166,16 @@ func runKey(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 	base += "/keys"
-	target := base + "/" + url.PathEscape(flags.positional())
+	keyRef := flags.positional()
+	if sub != "list" && sub != "create" {
+		// The key routes take an ID; verbs accept the name the values verbs use (#1776).
+		ids, err := resolveKeyRefs(ctx, client, base, []string{keyRef})
+		if err != nil {
+			return err
+		}
+		keyRef = ids[0]
+	}
+	target := base + "/" + url.PathEscape(keyRef)
 
 	switch sub {
 	case "list":
@@ -320,7 +329,7 @@ func runKeyGroup(ctx context.Context, ios IO, args []string) error {
 	case sub == "rename" && name == "":
 		return failf(ExitUsage, "usage: hikyo key group rename <group> --name <new-name>")
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

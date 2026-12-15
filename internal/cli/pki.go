@@ -422,7 +422,7 @@ func runPKIProfile(ctx context.Context, ios IO, args []string) error {
 	var client *Client
 	var resolved Resolved
 	if sub == "bind" {
-		client, _, resolved, err = authenticatedTarget(st, ios, flags)
+		client, _, resolved, err = authenticatedTarget(ctx, st, ios, flags)
 	} else {
 		client, _, err = authenticatedClient(st, ios, flags)
 	}
@@ -561,7 +561,7 @@ func runCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 			defer sink.AbortOnReturn(&returnErr)
 		}
 	}
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

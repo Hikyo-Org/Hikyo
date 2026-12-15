@@ -79,7 +79,7 @@ func runDynamicProvider(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -173,7 +173,7 @@ func runDynamicProviderCredential(ctx context.Context, ios IO, args []string) er
 	if provider == "" {
 		return failf(ExitUsage, "dynamic-provider credential %s requires --provider", sub)
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -234,7 +234,7 @@ func runLease(ctx context.Context, ios IO, args []string) (returnErr error) {
 		defer sink.AbortOnReturn(&returnErr)
 	}
 
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

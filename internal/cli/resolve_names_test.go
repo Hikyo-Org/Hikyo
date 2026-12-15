@@ -1,0 +1,175 @@
+package cli_test
+
+import (
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Hikyo-Org/hikyo/internal/cli"
+)
+
+const (
+	nameOrgID   = "org_01989abc-def0-7123-8123-0000000000a1"
+	nameProjID  = "prj_01989abc-def0-7123-8123-0000000000b1"
+	nameDevID   = "env_01989abc-def0-7123-8123-0000000000c1"
+	nameStageID = "env_01989abc-def0-7123-8123-0000000000c2"
+	nameProdID  = "env_01989abc-def0-7123-8123-0000000000c3"
+	nameKeyID   = "key_01989abc-def0-7123-8123-0000000000d1"
+	nameBase    = "/api/v1/orgs/" + nameOrgID + "/projects/" + nameProjID
+)
+
+// nameServer serves the hierarchy lists the resolver reads and records every
+// other request as "METHOD path?query body".
+type nameServer struct {
+	mu       sync.Mutex
+	requests []string
+	lists    map[string]int
+	envs     string
+}
+
+func newNameServer() *nameServer {
+	return &nameServer{lists: map[string]int{}, envs: `{"count":3,"items":[` +
+		`{"id":"` + nameDevID + `","name":"development","display_order":1,"created_at":"2026-01-01T00:00:00Z"},` +
+		`{"id":"` + nameStageID + `","name":"staging","display_order":2,"created_at":"2026-01-01T00:00:00Z"},` +
+		`{"id":"` + nameProdID + `","name":"production","display_order":3,"created_at":"2026-01-01T00:00:00Z"}]}`}
+}
+
+func (s *nameServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	switch r.URL.Path {
+	case "/api/v1/orgs":
+		s.lists["orgs"]++
+		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"`+nameOrgID+`","name":"acme","active":true,"origin":"manual","created_at":"2026-01-01T00:00:00Z"}]}`)
+	case "/api/v1/orgs/" + nameOrgID + "/projects":
+		s.lists["projects"]++
+		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"`+nameProjID+`","name":"shop","created_at":"2026-01-01T00:00:00Z"}]}`)
+	case nameBase + "/environments":
+		s.lists["environments"]++
+		_, _ = io.WriteString(w, s.envs)
+	case nameBase + "/keys":
+		s.lists["keys"]++
+		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"`+nameKeyID+`","name":"API_HOST","classification":"config"}]}`)
+	default:
+		body, _ := io.ReadAll(r.Body)
+		s.requests = append(s.requests, r.Method+" "+r.URL.RequestURI()+" "+string(body))
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/values/diff"):
+			_, _ = io.WriteString(w, `{"items":[],"left_environment_id":"`+nameDevID+`","right_environment_id":"`+nameProdID+`"}`)
+		case strings.HasSuffix(r.URL.Path, "/values/copy"):
+			_, _ = io.WriteString(w, `{"copied":[]}`)
+		case strings.HasSuffix(r.URL.Path, "/keys/"+nameKeyID):
+			_, _ = io.WriteString(w, `{"id":"`+nameKeyID+`","name":"API_HOST","classification":"config"}`)
+		default:
+			_, _ = io.WriteString(w, `{"count":0,"items":[]}`)
+		}
+	}
+}
+
+func (s *nameServer) saw(t *testing.T, want string) {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.requests {
+		if strings.Contains(r, want) {
+			return
+		}
+	}
+	t.Fatalf("no request contains %q; requests=%q", want, s.requests)
+}
+
+func runNamed(t *testing.T, server *nameServer, args ...string) (int, string) {
+	t.Helper()
+	ios, _, stderr := definitionsTestIO(t, server)
+	code := cli.Run(t.Context(), ios, append(args, "--instance", "local"))
+	return code, stderr.String()
+}
+
+func TestValuesDiffAcceptsEnvironmentNames(t *testing.T) {
+	server := newNameServer()
+	code, stderr := runNamed(t, server, "values", "diff", "--org", "acme", "--project", "shop", "--left", "development", "--right", "production")
+	if code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	server.saw(t, "GET "+nameBase+"/values/diff?left="+nameDevID+"&right="+nameProdID)
+	if server.lists["orgs"] != 1 || server.lists["projects"] != 1 || server.lists["environments"] != 1 {
+		t.Fatalf("one list call per dimension, got %v", server.lists)
+	}
+}
+
+func TestValuesCopyAcceptsEnvironmentNames(t *testing.T) {
+	server := newNameServer()
+	code, stderr := runNamed(t, server, "values", "copy", "--org", "acme", "--project", "shop",
+		"--from", "development", "--to", "staging,production", "--keys", "DB_HOST")
+	if code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	server.saw(t, `"source_environment_id":"`+nameDevID+`"`)
+	server.saw(t, `"destination_environment_ids":["`+nameStageID+`","`+nameProdID+`"]`)
+}
+
+func TestValuesDeclareAcceptsEnvironmentNames(t *testing.T) {
+	server := newNameServer()
+	ios, _, stderr := definitionsTestIO(t, server)
+	ios.Stdin = strings.NewReader("info\n")
+	code := cli.Run(t.Context(), ios, []string{"values", "declare", "LOG_LEVEL", "--org", "acme", "--project", "shop",
+		"--envs", "development,staging", "--stdin", "--instance", "local"})
+	if code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	server.saw(t, `"environment_ids":["`+nameDevID+`","`+nameStageID+`"]`)
+}
+
+func TestKeyVerbsAcceptKeyNames(t *testing.T) {
+	server := newNameServer()
+	code, stderr := runNamed(t, server, "key", "update", "API_HOST", "--deprecated", "--org", "acme", "--project", "shop")
+	if code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	server.saw(t, "PATCH "+nameBase+"/keys/"+nameKeyID)
+}
+
+func TestNamePinFileResolves(t *testing.T) {
+	server := newNameServer()
+	ios, _, stderr := definitionsTestIO(t, server)
+	if err := os.WriteFile(filepath.Join(ios.Workdir, cli.PinFileName), []byte(`{"org":"acme","project":"shop","env":"development"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := cli.Run(t.Context(), ios, []string{"values", "list", "--instance", "local"}); code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	server.saw(t, "GET "+nameBase+"/environments/"+nameDevID+"/values")
+}
+
+func TestIDsPassThroughWithoutLookups(t *testing.T) {
+	server := newNameServer()
+	code, stderr := runNamed(t, server, "values", "diff", "--org", nameOrgID, "--project", nameProjID, "--left", nameDevID, "--right", nameProdID)
+	if code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	if len(server.lists) != 0 {
+		t.Fatalf("IDs must not trigger lookups, got %v", server.lists)
+	}
+}
+
+func TestUnknownAndAmbiguousNamesAreRefusedWithCandidates(t *testing.T) {
+	server := newNameServer()
+	code, stderr := runNamed(t, server, "values", "diff", "--org", "acme", "--project", "shop", "--left", "qa", "--right", "production")
+	if code != cli.ExitNotFound || !strings.Contains(stderr, `env "qa" matches no env`) ||
+		!strings.Contains(stderr, `"development" (`+nameDevID+`)`) || len(server.requests) != 0 {
+		t.Fatalf("code=%d stderr=%s requests=%q", code, stderr, server.requests)
+	}
+
+	server = newNameServer()
+	server.envs = strings.Replace(server.envs, `"name":"staging"`, `"name":"development"`, 1)
+	code, stderr = runNamed(t, server, "values", "diff", "--org", "acme", "--project", "shop", "--left", "development", "--right", "production")
+	if code != cli.ExitUsage || !strings.Contains(stderr, `env "development" is ambiguous`) ||
+		!strings.Contains(stderr, nameDevID) || !strings.Contains(stderr, nameStageID) || len(server.requests) != 0 {
+		t.Fatalf("code=%d stderr=%s requests=%q", code, stderr, server.requests)
+	}
+}

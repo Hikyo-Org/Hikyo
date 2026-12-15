@@ -225,11 +225,25 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		defer sink.AbortOnReturn(&returnErr)
 	}
 
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
 	project, err := projectBase(resolved)
+	if err != nil {
+		return err
+	}
+	// The verb-specific environment flags take names as well as IDs (#1776).
+	single, err := resolved.ResolveEnvs(ctx, []string{left, right, source})
+	if err != nil {
+		return err
+	}
+	left, right, source = single[0], single[1], single[2]
+	destinationIDs, err := resolved.ResolveEnvs(ctx, splitList(destinations))
+	if err != nil {
+		return err
+	}
+	declareIDs, err := resolved.ResolveEnvs(ctx, splitList(environments))
 	if err != nil {
 		return err
 	}
@@ -336,9 +350,9 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 			}
 			return ids, nil
 		}}
-		if err := ceremony(splitList(environments), declared, func() error {
+		if err := ceremony(declareIDs, declared, func() error {
 			return client.Do(ctx, http.MethodPost, project+"/values/declare", apigen.DeclareValuesRequest{
-				Key: flags.positional(), EnvironmentIds: splitList(environments), Value: value,
+				Key: flags.positional(), EnvironmentIds: declareIDs, Value: value,
 			}, &list)
 		}); err != nil {
 			return err
@@ -369,7 +383,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		body := apigen.CopyValuesRequest{
 			SourceEnvironmentId:       source,
 			Keys:                      splitList(keyNames),
-			DestinationEnvironmentIds: splitList(destinations),
+			DestinationEnvironmentIds: destinationIDs,
 		}
 		if confirmProtected {
 			body.ConfirmProtected = &confirmProtected

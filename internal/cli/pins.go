@@ -53,7 +53,7 @@ func runPin(ctx context.Context, ios IO, args []string) error {
 		}
 	}
 
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

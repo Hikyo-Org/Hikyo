@@ -116,7 +116,7 @@ func runAccessPolicy(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "access policy update requires at least one policy flag")
 		}
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -289,7 +289,7 @@ func runAccessRequest(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "usage: hikyo access request %s <request>", sub)
 		}
 	}
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

@@ -2030,7 +2030,7 @@ func runOrg(ctx context.Context, ios IO, args []string) error {
 	case origin != "" && origin != "manual" && origin != "registration":
 		return failf(ExitUsage, "usage: hikyo org list [--origin manual|registration]")
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -2243,20 +2243,49 @@ func commonFlagsForOperation(name string) (commonFlags, error) {
 // the record carries that origin, and a mismatch is a hard refusal rather
 // than a best-effort send.
 func authenticatedClient(st *State, ios IO, flags commonFlags) (*Client, AuthArtifact, error) {
-	client, artifact, _, err := authenticatedTarget(st, ios, flags)
+	client, artifact, _, err := authenticatedResolvedTargetFor(st, ios, flags)
 	return client, artifact, err
+}
+
+// authenticatedResolvedTargetFor resolves and authenticates without turning
+// names into IDs: the instance-level verbs never address an org, project or
+// environment and must not fail on a pin file they do not use.
+func authenticatedResolvedTargetFor(st *State, ios IO, flags commonFlags) (*Client, AuthArtifact, Resolved, error) {
+	resolved, err := Resolve(st, ios.Env, flags.Flags, ios.Workdir)
+	if err != nil {
+		return nil, nil, Resolved{}, err
+	}
+	return authenticatedResolvedTarget(st, ios, flags, resolved)
 }
 
 // authenticatedTarget is authenticatedClient plus the resolved target, for the
 // verbs that address a scope rather than the instance. The resolution is the
 // same one either way — the hierarchy verbs must not invent a second
 // precedence chain.
-func authenticatedTarget(st *State, ios IO, flags commonFlags) (*Client, AuthArtifact, Resolved, error) {
+func authenticatedTarget(ctx context.Context, st *State, ios IO, flags commonFlags) (*Client, AuthArtifact, Resolved, error) {
 	resolved, err := Resolve(st, ios.Env, flags.Flags, ios.Workdir)
 	if err != nil {
 		return nil, nil, Resolved{}, err
 	}
-	return authenticatedResolvedTarget(st, ios, flags, resolved)
+	client, artifact, resolved, err := authenticatedResolvedTarget(st, ios, flags, resolved)
+	if err != nil {
+		return nil, nil, Resolved{}, err
+	}
+	// Names become IDs once, here, so no verb sees a name (#1776).
+	named, err := resolveTargetNames(ctx, client, resolved)
+	if err != nil {
+		return nil, nil, Resolved{}, err
+	}
+	var ids []string
+	for _, d := range []Dimension{DimOrg, DimProject, DimEnv} {
+		if named.Values[d] != resolved.Values[d] {
+			ids = append(ids, fmt.Sprintf("%s %q is %s", d, resolved.Values[d], named.Values[d]))
+		}
+	}
+	if len(ids) > 0 {
+		_, _ = fmt.Fprintf(ios.Stderr, "resolved names: %s\n", strings.Join(ids, ", "))
+	}
+	return client, artifact, named, nil
 }
 
 // authenticatedResolvedTarget authenticates against a target whose dimensions

@@ -183,9 +183,9 @@ hikyo update check
 # Create a scoped environment
 hikyo login <instance-url> --tls-mode system-ca --local --as <user>
 hikyo org create --name <name>
-hikyo project create --name <name> --org <org-id>
-hikyo env create --name <name> --org <org-id> --project <project-id>
-hikyo context create <name> --instance <url> --org <id> --project <id> --env <id>
+hikyo project create --name <name> --org <org-name-or-id>
+hikyo env create --name <name> --org <org-name-or-id> --project <project-name-or-id>
+hikyo context create <name> --instance <url> --org <name-or-id> --project <name-or-id> --env <name-or-id>
 
 # Declare and manage values
 hikyo key create --context <ctx> --name NAME --classification config|secret \

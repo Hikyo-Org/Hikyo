@@ -145,7 +145,7 @@ func runSCIMBinding(ctx context.Context, ios IO, args []string) error {
 		}
 	}
 
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -253,7 +253,7 @@ func runSCIMMapping(ctx context.Context, ios IO, args []string) error {
 			"usage: hikyo scim mapping %s <binding> --group <idp-group-id> --template <template>", sub)
 	}
 
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -392,7 +392,7 @@ func runSCIMCredential(ctx context.Context, ios IO, args []string) (returnErr er
 		defer sink.AbortOnReturn(&returnErr)
 	}
 
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -486,7 +486,7 @@ func runSCIMDirectory(ctx context.Context, ios IO, args []string, kind string) e
 		return err
 	}
 	binding := positionals[0]
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

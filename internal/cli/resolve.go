@@ -51,6 +51,8 @@ type Resolved struct {
 	PinFilePath string
 	// ContextName is the named context that contributed, if any.
 	ContextName string
+	// names is the per-command name cache armed by resolveTargetNames.
+	names *targetNames
 }
 
 // TenantScopeKind is the closed set of contiguous tenant hierarchy depths.

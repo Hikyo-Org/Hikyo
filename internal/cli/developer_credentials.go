@@ -57,7 +57,7 @@ func runDeveloper(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitRefused, "hikyo dev session requires a controlling terminal for consent and fresh reauthentication: %v", err)
 		}
 	}
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -304,7 +304,7 @@ func runDeveloperCredentialPolicy(ctx context.Context, ios IO, args []string) er
 	if err := flags.checkNoPositionals("instance-config developer-credential-policy " + action); err != nil {
 		return err
 	}
-	client, artifact, _, err := authenticatedTarget(st, ios, flags)
+	client, artifact, _, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

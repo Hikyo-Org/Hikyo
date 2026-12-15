@@ -27,8 +27,8 @@ access to one unprotected environment for a fixed working session. Log in and
 select the trusted instance, organisation and project, then mint interactively:
 
 ```bash
-hikyo dev session --env <development-env-id> --ttl 8h
-hikyo run --env <development-env-id> -- pnpm dev
+hikyo dev session --env development --ttl 8h
+hikyo run --env env_0198... -- pnpm dev
 hikyo dev session list
 hikyo dev session revoke --id <credential-id>
 # End all your delegations on the selected instance:

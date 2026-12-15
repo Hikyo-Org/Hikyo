@@ -92,7 +92,7 @@ func runPersonal(ctx context.Context, ios IO, args []string) (returnErr error) {
 		}
 	}
 
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

@@ -90,7 +90,7 @@ func runProject(ctx context.Context, ios IO, args []string) error {
 			"deleting a project is irreversible: it shreds the project key. "+
 				"Re-run with --confirm <project-name>, naming the project you mean")
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -243,7 +243,7 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 	case sub == "rename" && name == "":
 		return failf(ExitUsage, "usage: hikyo env rename <env> --name <new-name>")
 	}
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -399,7 +399,7 @@ func runFolder(ctx context.Context, ios IO, args []string) error {
 	case sub == "rename" && path == "":
 		return failf(ExitUsage, "usage: hikyo folder rename <folder> --path <new-path>")
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -476,7 +476,7 @@ func subverb(family string, args []string, known ...string) (string, []string, e
 // exists to prevent.
 func addressed(resolved Resolved, dim Dimension, positional, verb string) (string, error) {
 	if positional != "" {
-		return positional, nil
+		return resolved.canonical(dim, positional), nil
 	}
 	id, err := resolved.Require(dim)
 	if err != nil {

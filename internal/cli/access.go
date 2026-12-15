@@ -193,8 +193,11 @@ func runAccessGrant(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	client, artifact, _, err := authenticatedResolvedTarget(st, ios, flags, resolved)
+	client, artifact, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, instanceScope)
 	if err != nil {
+		return err
+	}
+	if scope, err = resolveAccessScope(resolved, flags, instanceScope, "access grant "+sub); err != nil {
 		return err
 	}
 
@@ -321,11 +324,14 @@ func runAccessMember(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	scope, err := resolveAccessScope(resolved, flags, instanceScope, "access member "+sub)
+	if _, err = resolveAccessScope(resolved, flags, instanceScope, "access member "+sub); err != nil {
+		return err
+	}
+	client, _, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, instanceScope)
 	if err != nil {
 		return err
 	}
-	client, _, _, err := authenticatedResolvedTarget(st, ios, flags, resolved)
+	scope, err := resolveAccessScope(resolved, flags, instanceScope, "access member "+sub)
 	if err != nil {
 		return err
 	}
@@ -409,8 +415,11 @@ func runAccessMemberInvite(ctx context.Context, ios IO, args []string) (returnEr
 		return failf(ExitUsage,
 			"hikyo access member invite addresses an organisation (--org) or the instance (--instance-scope): a project has no accounts of its own")
 	}
-	client, _, _, err := authenticatedResolvedTarget(st, ios, flags, resolved)
+	client, _, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, instanceScope)
 	if err != nil {
+		return err
+	}
+	if scope, err = resolveAccessScope(resolved, flags, instanceScope, "access member invite"); err != nil {
 		return err
 	}
 	body := apigen.InviteMemberRequest{Username: username}
@@ -498,7 +507,7 @@ func runProjectSettings(ctx context.Context, ios IO, args []string) error {
 	if err := flags.checkNoPositionals("project-settings " + sub); err != nil {
 		return err
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -602,7 +611,7 @@ func runMachineReveal(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "usage: hikyo project-settings machine-reveal set --enabled true|false")
 		}
 	}
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

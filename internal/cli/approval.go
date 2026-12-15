@@ -102,7 +102,7 @@ func runApprovalPolicy(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "usage: hikyo approval policy delete <policy>")
 		}
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -213,7 +213,7 @@ func runApprovalRequest(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "hikyo approval request bypass requires --reason")
 		}
 	}
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

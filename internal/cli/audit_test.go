@@ -36,9 +36,9 @@ func TestAuditQueryDispatch(t *testing.T) {
 		path  string
 	}{
 		{"instance", []string{"--instance-scope"}, "/api/v1/instance/audit"},
-		{"org", []string{"--org", "acme"}, "/api/v1/orgs/acme/audit"},
-		{"project", []string{"--org", "acme", "--project", "app"}, "/api/v1/orgs/acme/projects/app/audit"},
-		{"environment", []string{"--org", "acme", "--project", "app", "--env", "prod"}, "/api/v1/orgs/acme/projects/app/environments/prod/audit"},
+		{"org", []string{"--org", "org_acme"}, "/api/v1/orgs/org_acme/audit"},
+		{"project", []string{"--org", "org_acme", "--project", "prj_app"}, "/api/v1/orgs/org_acme/projects/prj_app/audit"},
+		{"environment", []string{"--org", "org_acme", "--project", "prj_app", "--env", "env_prod"}, "/api/v1/orgs/org_acme/projects/prj_app/environments/env_prod/audit"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
@@ -104,7 +104,7 @@ func TestAuditInstanceRefusesMachineBeforeRequest(t *testing.T) {
 
 func TestAuditRejectsInvalidScopeAndFiltersBeforeNetwork(t *testing.T) {
 	for _, flags := range [][]string{
-		{"--instance-scope", "--org", "acme"}, {"--instance-scope", "--env", "prod"},
+		{"--instance-scope", "--org", "acme"}, {"--instance-scope", "--env", "env_prod"},
 		{"--instance-scope", "--limit", "0"}, {"--instance-scope", "--limit", "1001"},
 		{"--instance-scope", "--after-seq", "-1"}, {"--instance-scope", "--outcome", "made-up"},
 		{"--instance-scope", "--from", "yesterday"}, {"--instance-scope", "stray"},

@@ -72,7 +72,7 @@ func runRevision(ctx context.Context, ios IO, args []string) error {
 		}
 	}
 
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -234,7 +234,7 @@ func runRotateTokenKey(ctx context.Context, ios IO, args []string) error {
 		return failf(ExitRefused, "rotate-token-key needs --yes to proceed")
 	}
 
-	client, _, _, err := authenticatedTarget(st, ios, flags)
+	client, _, _, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -281,7 +281,7 @@ func runRotateScanningKey(ctx context.Context, ios IO, args []string) error {
 		return failf(ExitRefused, "rotate-scanning-key needs --yes to proceed")
 	}
 
-	client, _, _, err := authenticatedTarget(st, ios, flags)
+	client, _, _, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

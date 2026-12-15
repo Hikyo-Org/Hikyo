@@ -20,8 +20,29 @@ If only the instance is unresolved, the CLI uses the trust-store entry when
 exactly one exists. Zero or multiple entries remain an error. Organisation,
 project, and environment never receive this fallback.
 
+Every `--org`, `--project`, `--env` value, `.hikyo.json` field and context field
+takes a name or an ID. See [Names and IDs](#names-and-ids).
+
 There is no persistent active context. This prevents yesterday's global target
 from silently directing today's disclosure command.
+
+## Names and IDs
+
+`--org`, `--project`, `--env`, the matching `.hikyo.json` and context fields, and
+the environment flags of `values diff`, `values copy` and `values declare`
+(`--left`, `--right`, `--from`, `--to`, `--envs`) accept either the name or the
+immutable ID (`org_`, `prj_`, `env_` prefix). The `key` verbs and the `--keys`
+and `--key` flags of adapters, file targets and rotations accept a key name such
+as `API_HOST` or a `key_` ID.
+
+The CLI turns names into IDs once per command, after the target is resolved. A
+value that carries an ID prefix is used as is, with no lookup. Any other value is
+matched exactly against one list call per dimension, and a name that matches no
+object, or more than one, is refused with a message that names the field and lists
+the candidate names and IDs. Pass the ID to disambiguate. A machine credential
+that may not list a dimension must pass IDs. The line `resolved names:` on standard
+error shows which ID each name became. Commands that mint or reveal always act on
+the resolved IDs, and `hikyo dev session` records them.
 
 ## Establish trust and create a context
 
