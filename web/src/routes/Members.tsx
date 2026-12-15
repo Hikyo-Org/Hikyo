@@ -177,7 +177,8 @@ export function Members({ scope }: { scope: MembersScope }) {
   const grants = instance ? instanceGrants : orgGrants;
   const topology = useOrgTopology(org);
   // The system organisation refuses every rule operation, whatever the caller holds.
-  const systemOrg = useInSystemScope(org, null) === 'system';
+  const systemScope = useInSystemScope(org, null);
+  const systemOrg = systemScope === 'system';
   // A project rule listing admits narrowed managers independently of the
   // organisation grant listing, and returns only rules they may delegate.
   const rules = useRules(org, projectId, !instance && (projectId !== '' || grants.isSuccess));
@@ -629,8 +630,10 @@ export function Members({ scope }: { scope: MembersScope }) {
               options={inspectOptions}
               grants={lines}
               names={names}
-              grantsPending={grants.isPending}
-              grantsSucceeded={grants.isSuccess}
+              // Until the system scope is known, the tab cannot tell whether to ask the server.
+              grantsPending={grants.isPending || systemScope === 'pending'}
+              grantsSucceeded={grants.isSuccess && systemScope !== 'pending'}
+              systemOrg={systemOrg}
               projectContext={compactPresentation}
               level={instance ? 'instance' : 'org'}
               org={org}
@@ -854,6 +857,7 @@ function Inspect({
   names,
   grantsPending,
   grantsSucceeded,
+  systemOrg,
   projectContext,
   level,
   org,
@@ -867,6 +871,8 @@ function Inspect({
   names: Names;
   grantsPending: boolean;
   grantsSucceeded: boolean;
+  /** The server refuses `rule.resolve` there and access rules do not apply. */
+  systemOrg: boolean;
   projectContext: boolean;
   level: 'org' | 'instance';
   org: string;
@@ -886,7 +892,7 @@ function Inspect({
   // A permission a rule can carry, on a project or environment: rules may give
   // it, so the server answers (`rule.resolve`), one environment at a time.
   const rulePerm = zRuleCapability.safeParse(capability);
-  const target = level === 'org' && rulePerm.success && (chosen?.scope.kind === 'project' || chosen?.scope.kind === 'environment') ? chosen.scope : undefined;
+  const target = level === 'org' && !systemOrg && rulePerm.success && (chosen?.scope.kind === 'project' || chosen?.scope.kind === 'environment') ? chosen.scope : undefined;
   const environments = target === undefined
     ? []
     : target.kind === 'environment'
@@ -906,6 +912,10 @@ function Inspect({
         <p>
           Answered by inspection over the instance-scope access cards above. Grants inherit downward, so
           every line here reaches every organisation, project and environment.
+        </p>
+      ) : systemOrg ? (
+        <p>
+          Answered by inspection over the access cards above, including the ones ABOVE the scope you pick.
         </p>
       ) : (
         <p>
@@ -1087,7 +1097,16 @@ function ResolvedAnswer({
         </p>
       )}
       {blind.length === 0 ? null : (
-        <p className="chrome-meta">Has {capability} but not See, so cannot show a value: {named(blind)}.</p>
+        <p className="chrome-meta">
+          Has {capability} without See, so cannot show a value there:{' '}
+          {blind.map(({ holder, environments }, index) => (
+            <Fragment key={holder.principal_id}>
+              {index === 0 ? null : ', '}
+              {name(holder)} (in {environments.map(names.environment).join(', ')})
+            </Fragment>
+          ))}
+          .
+        </p>
       )}
     </>
   );

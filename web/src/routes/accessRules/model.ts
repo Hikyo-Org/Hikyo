@@ -785,7 +785,7 @@ const distinct = (holders: readonly AccessHolder[]) => [...new Map(holders.map((
 /**
  * One `rule.resolve` answer per environment of a scope, combined: who holds the
  * permission in all of them, who in only a part (some environments, or only
- * some keys), and who has Reveal without See in any.
+ * some keys), and who has Reveal without See, with the environments where.
  */
 export function acrossEnvironments(answers: readonly AccessResolution[]) {
   const holds = (h: AccessHolder) => answers.every((answer) => answer.can.some((c) => c.principal_id === h.principal_id));
@@ -794,6 +794,9 @@ export function acrossEnvironments(answers: readonly AccessResolution[]) {
   return {
     whole: reaching.filter(holds),
     part: distinct([...reaching, ...someKeys]).filter((h) => !holds(h)),
-    blind: distinct(answers.flatMap((answer) => answer.needs_see)),
+    blind: distinct(answers.flatMap((answer) => answer.needs_see)).map((holder) => ({
+      holder,
+      environments: answers.filter((answer) => answer.needs_see.some((h) => h.principal_id === holder.principal_id)).map((answer) => answer.environment),
+    })),
   };
 }

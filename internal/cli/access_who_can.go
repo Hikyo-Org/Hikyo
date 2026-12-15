@@ -103,7 +103,7 @@ func whoCanVia(p apigen.AccessPrincipal) string {
 			case k.Folder != nil && *k.Folder == "":
 				out = append(out, "folder:(root)")
 			case k.Folder != nil:
-				out = append(out, "folder:"+*k.Folder)
+				out = append(out, "folder:"+displaySafe(*k.Folder))
 			case k.Key != nil:
 				out = append(out, "key:"+*k.Key)
 			}

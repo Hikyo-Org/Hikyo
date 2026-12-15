@@ -650,7 +650,9 @@ describe("the server's answers across environments (#1474)", () => {
     const { whole, part, blind } = acrossEnvironments([prod, other]);
     expect(ids(whole)).toEqual(['24', '63']);
     expect(ids(part)).toEqual(['22', '23']);
-    expect(ids(blind)).toEqual(['23']);
+    expect(ids(blind.map((b) => b.holder))).toEqual(['23']);
+    // Only where See is missing: the other environment's See is not denied.
+    expect(blind.map((b) => b.environments)).toEqual([[prod.environment]]);
   });
 
   it('is all or nothing over one environment', () => {
