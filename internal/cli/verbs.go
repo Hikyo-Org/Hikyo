@@ -1756,7 +1756,7 @@ func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 		dangerous  bool
 	)
 	st, flags, err := parseCommon("account recovery begin", ios, args[1:], func(fs *flag.FlagSet) {
-		fs.StringVar(&as, "as", "", "the username to recover")
+		fs.StringVar(&as, "as", "", "the username or email of the account to recover")
 		fs.StringVar(&trustFile, "trust-file", "", "provisioned trust bundle")
 		fs.StringVar(&socket, "socket", "", "same-user local CLI socket for a loopback HTTP instance")
 		fs.StringVar(&outputFile, "output-file", "", "write the authority to a file this command creates (0600)")
@@ -1766,7 +1766,7 @@ func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 		return err
 	}
 	if as == "" {
-		return failf(ExitUsage, "--as <username> is required")
+		return failf(ExitUsage, "--as <username-or-email> is required")
 	}
 	target := flags.Instance
 	if target == "" {

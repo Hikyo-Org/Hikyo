@@ -971,7 +971,7 @@ func (s *Auth) attemptRecovery(ctx context.Context, username, code string) (Reco
 		if epoch, err = az.CredentialEpoch(ctx); err != nil {
 			return err
 		}
-		account, err = az.AccountByUsername(ctx, username)
+		account, err = accountByIdentifier(ctx, az, username)
 		switch {
 		case errors.Is(err, domain.ErrNotFound):
 			// Equalise the read shape: an unknown subject still issues the batch

@@ -317,6 +317,58 @@ func runRecoveryFlow(t *testing.T, db *store.DB) {
 	}
 }
 
+func TestRecoveryAcceptsEmailIdentifier(t *testing.T) {
+	forEngines(t, runRecoveryEmailIdentifier)
+}
+
+// runRecoveryEmailIdentifier is #1830: an email-signup account's username is a
+// synthetic one the person never sees, so recovery must resolve the same
+// sign-in identifier login does. Unknown and malformed addresses refuse
+// exactly like a wrong code (domain.ErrUnauthenticated).
+func runRecoveryEmailIdentifier(t *testing.T, db *store.DB) {
+	factorAdmin := bootstrapFactorAdmin(t, db)
+	auth, password := factorAdmin.auth, factorAdmin.password
+	ctx := t.Context()
+	base := time.Now().UTC()
+	clock := base
+	auth.Now = func() time.Time { return clock }
+	execRaw(t, db, "UPDATE accounts SET email='User@example.test', email_verified_at=created_at WHERE username='factor-admin'")
+
+	login, err := auth.LocalLogin(ctx, "factor-admin", password, service.ArtifactCLI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uri, err := auth.EnrolTOTPStart(ctx, login.SessionToken, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	confirmed, err := auth.EnrolTOTPConfirm(ctx, login.SessionToken, totpCode(t, uri, clock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock = base.Add(60 * time.Second)
+	codes, _, err := auth.GenerateRecoveryCodes(ctx, confirmed.SessionToken, totpCode(t, uri, clock))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, identifier := range []string{"nobody@example.test", "not an@ address"} {
+		if _, err := auth.ConsumeRecoveryCode(ctx, identifier, codes[0]); !errors.Is(err, domain.ErrUnauthenticated) {
+			t.Fatalf("recovery for %q = %v, want %v", identifier, err, domain.ErrUnauthenticated)
+		}
+	}
+	rec, err := auth.ConsumeRecoveryCode(ctx, "User@EXAMPLE.test", codes[0])
+	if err != nil {
+		t.Fatalf("recovery by email: %v", err)
+	}
+	if rec.Authority == "" {
+		t.Fatal("recovery by email returned no authority")
+	}
+	if _, err := auth.ConsumeRecoveryCode(ctx, "User@EXAMPLE.test", codes[0]); !errors.Is(err, domain.ErrUnauthenticated) {
+		t.Fatalf("a recovery code was consumed twice by email: %v", err)
+	}
+}
+
 func TestAccountSecurityCannotSelfAuthorize(t *testing.T) {
 	forEngines(t, runSelfAuthorize)
 }

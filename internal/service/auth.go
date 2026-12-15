@@ -397,6 +397,24 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 // change between the read and the write. The write phase therefore re-reads
 // the row and refuses if its version counter or the instance epoch moved,
 // so a password changed mid-login cannot be used to mint a session.
+// accountByIdentifier resolves the sign-in identifier an account uses: an email
+// address when it contains "@", otherwise a username. Login and recovery share
+// it so the two flows can never disagree on which accounts an identifier
+// reaches. A malformed address is ErrNotFound, the same shape as an unknown one.
+func accountByIdentifier(ctx context.Context, az interface {
+	AccountByEmail(context.Context, string) (authz.Account, error)
+	AccountByUsername(context.Context, string) (authz.Account, error)
+}, identifier string) (authz.Account, error) {
+	if strings.Contains(identifier, "@") {
+		address, err := domain.CanonicalEmail(identifier)
+		if err != nil {
+			return authz.Account{}, domain.ErrNotFound
+		}
+		return az.AccountByEmail(ctx, address)
+	}
+	return az.AccountByUsername(ctx, identifier)
+}
+
 func (s *Auth) attemptLogin(ctx context.Context, username, password string, artifact Artifact) (LoginResult, error) {
 	// Phase 1 — read. A read transaction, so it does not queue behind the
 	// single writer.
@@ -413,15 +431,7 @@ func (s *Auth) attemptLogin(ctx context.Context, username, password string, arti
 		if epoch, err = az.CredentialEpoch(ctx); err != nil {
 			return err
 		}
-		if strings.Contains(username, "@") {
-			address, e := domain.CanonicalEmail(username)
-			if e != nil {
-				return nil
-			}
-			account, err = az.AccountByEmail(ctx, address)
-		} else {
-			account, err = az.AccountByUsername(ctx, username)
-		}
+		account, err = accountByIdentifier(ctx, az, username)
 		switch {
 		case errors.Is(err, domain.ErrNotFound):
 			return nil
@@ -675,7 +685,7 @@ func (s *Auth) recordThrottleCrossing(ctx context.Context, username string) {
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		accountID := ""
 		resolved := false
-		if acc, err := az.AccountByUsername(ctx, username); err == nil {
+		if acc, err := accountByIdentifier(ctx, az, username); err == nil {
 			accountID, resolved = acc.ID, true
 		}
 		payload := audit.Payload{"scope": "account", "subject_resolved": resolved}
