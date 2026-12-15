@@ -91,7 +91,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 			fs.StringVar(&previewToken, "preview-token", "",
 				"the exact-input token returned by a restore preview")
 			fs.StringVar(&confirmedProtectedEnvironments, "confirm-protected", "",
-				"exact protected environment ids reviewed by machine automation, comma-separated")
+				"exact protected environment IDs reviewed by machine automation, comma-separated (IDs only: names are refused, because this confirms exactly what was reviewed)")
 		}
 		if sub == "export" {
 			fs.Int64Var(&revision, "revision", 0,
@@ -176,6 +176,9 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 	case sub == "declare" && environments == "":
 		return failf(ExitUsage,
 			"usage: hikyo values declare <KEY> --envs <env,env,env> (--stdin | --value-file PATH)")
+	case sub == "publish" && badProtectedIDs(confirmedProtectedEnvironments) != "":
+		return failf(ExitUsage, "--confirm-protected takes environment IDs (env_...), not the name %q: it confirms exactly the set that was reviewed, so names are never resolved here",
+			badProtectedIDs(confirmedProtectedEnvironments))
 	case sub == "publish" && versions == "":
 		return failf(ExitUsage, "usage: hikyo values publish --versions <id,id> [--env <env>]")
 	}
@@ -265,7 +268,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 
 	switch sub {
 	case "list":
-		base, err := environmentValuesBase(project, resolved, flags, "values list")
+		base, err := environmentValuesBase(ctx, project, resolved, flags, "values list")
 		if err != nil {
 			return err
 		}
@@ -286,7 +289,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		return Render(ios.Stdout, f, valueTable(list))
 
 	case "get":
-		base, err := environmentValuesBase(project, resolved, flags, "values get")
+		base, err := environmentValuesBase(ctx, project, resolved, flags, "values get")
 		if err != nil {
 			return err
 		}
@@ -308,7 +311,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		return renderCell(ios, f, cell, outputFile, dangerous)
 
 	case "set":
-		base, err := environmentValuesBase(project, resolved, flags, "values set")
+		base, err := environmentValuesBase(ctx, project, resolved, flags, "values set")
 		if err != nil {
 			return err
 		}
@@ -453,7 +456,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		// The caller's own working state for one environment, plus the
 		// write-presence marker for everybody else's. It is what supplies the
 		// version ids `values publish` names.
-		base, err := environmentBase(project, resolved, flags, "values pending")
+		base, err := environmentBase(ctx, project, resolved, flags, "values pending")
 		if err != nil {
 			return err
 		}
@@ -466,7 +469,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 	case "export":
 		// The one bulk-disclosure verb, and what "fetch resolved" actually is:
 		// it reads a COMMITTED SNAPSHOT, never live values.
-		base, err := environmentBase(project, resolved, flags, "values export")
+		base, err := environmentBase(ctx, project, resolved, flags, "values export")
 		if err != nil {
 			return err
 		}
@@ -576,8 +579,8 @@ func publishProtectedIDs(raw string) *[]apigen.ID {
 // explicitly (or through `--env` / a context) for the same reason
 // environmentValuesBase requires it: guessing it is how a publish lands in the
 // wrong environment.
-func environmentBase(project string, resolved Resolved, flags commonFlags, verb string) (string, error) {
-	env, err := addressed(context.Background(), resolved, DimEnv, "", verb)
+func environmentBase(ctx context.Context, project string, resolved Resolved, flags commonFlags, verb string) (string, error) {
+	env, err := addressed(ctx, resolved, DimEnv, "", verb)
 	if err != nil {
 		return "", err
 	}
@@ -653,8 +656,8 @@ func exportTable(e apigen.ExportedValues) Table {
 // environment is required explicitly (or through `--env` / a context):
 // guessing it is how a value lands in the wrong environment, which for this
 // noun is the whole class of incident the tool exists to prevent.
-func environmentValuesBase(project string, resolved Resolved, flags commonFlags, verb string) (string, error) {
-	env, err := addressed(context.Background(), resolved, DimEnv, "", verb)
+func environmentValuesBase(ctx context.Context, project string, resolved Resolved, flags commonFlags, verb string) (string, error) {
+	env, err := addressed(ctx, resolved, DimEnv, "", verb)
 	if err != nil {
 		return "", err
 	}

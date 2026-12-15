@@ -19,6 +19,8 @@ const (
 	nameStageID = "env_01989abc-def0-7123-8123-0000000000c2"
 	nameProdID  = "env_01989abc-def0-7123-8123-0000000000c3"
 	nameKeyID   = "key_01989abc-def0-7123-8123-0000000000d1"
+	nameProj2ID = "prj_01989abc-def0-7123-8123-0000000000b2"
+	nameDev2ID  = "env_01989abc-def0-7123-8123-0000000000c9"
 	nameBase    = "/api/v1/orgs/" + nameOrgID + "/projects/" + nameProjID
 )
 
@@ -38,20 +40,37 @@ func newNameServer() *nameServer {
 		`{"id":"` + nameProdID + `","name":"production","display_order":3,"created_at":"2026-01-01T00:00:00Z"}]}`}
 }
 
+// listKey is the path for the GET routes the fake serves and "" for every other
+// request, so a POST to a collection is recorded rather than answered as a list.
+func listKey(r *http.Request) string {
+	if r.Method == http.MethodGet {
+		return r.URL.Path
+	}
+	return ""
+}
+
 func (s *nameServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
-	switch r.URL.Path {
-	case "/api/v1/orgs":
+	switch listKey(r) {
+	case "/api/v1/me/orgs":
 		s.lists["orgs"]++
-		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"`+nameOrgID+`","name":"acme","active":true,"origin":"manual","created_at":"2026-01-01T00:00:00Z"}]}`)
+		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"`+nameOrgID+`","name":"acme"}]}`)
+	case "/api/v1/orgs":
+		// listOrgs is instance-operator work: an ordinary member is refused.
+		s.lists["operator-orgs"]++
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"error":{"code":"forbidden","message":"instance-config required"}}`)
 	case "/api/v1/orgs/" + nameOrgID + "/projects":
 		s.lists["projects"]++
-		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"`+nameProjID+`","name":"shop","created_at":"2026-01-01T00:00:00Z"}]}`)
+		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"`+nameProjID+`","name":"shop","created_at":"2026-01-01T00:00:00Z"},{"id":"`+nameProj2ID+`","name":"blog","created_at":"2026-01-01T00:00:00Z"}]}`)
 	case nameBase + "/environments":
 		s.lists["environments"]++
 		_, _ = io.WriteString(w, s.envs)
+	case "/api/v1/orgs/" + nameOrgID + "/projects/" + nameProj2ID + "/environments":
+		s.lists["environments2"]++
+		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"`+nameDev2ID+`","name":"development","display_order":1,"created_at":"2026-01-01T00:00:00Z"}]}`)
 	case nameBase + "/keys":
 		s.lists["keys"]++
 		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"`+nameKeyID+`","name":"API_HOST","classification":"config"}]}`)
@@ -212,7 +231,9 @@ func TestAccessRuleAddAcceptsNames(t *testing.T) {
 
 func TestIncidentOpenAcceptsNames(t *testing.T) {
 	server := newNameServer()
-	runNamed(t, server, "incident", "open", "--scope", "project", "--org", "acme", "--project", "shop")
+	if code, stderr := runNamed(t, server, "incident", "open", "--scope", "project", "--org", "acme", "--project", "shop"); code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
 	server.saw(t, `POST /api/v1/incidents`)
 	server.saw(t, `"org":"`+nameOrgID+`"`)
 	server.saw(t, `"project":"`+nameProjID+`"`)
@@ -220,6 +241,22 @@ func TestIncidentOpenAcceptsNames(t *testing.T) {
 
 func TestDEKVerbsAcceptNames(t *testing.T) {
 	server := newNameServer()
-	runNamed(t, server, "reencrypt", "--org", "acme", "--project", "shop")
+	if code, stderr := runNamed(t, server, "reencrypt", "--org", "acme", "--project", "shop"); code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
 	server.saw(t, "POST "+nameBase+"/reencrypt")
+}
+
+func TestAccessRuleResolvesEnvironmentsUnderEachProject(t *testing.T) {
+	server := newNameServer()
+	code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
+		"--in-project", "shop", "--in-project", "blog", "--only-env", "shop:development", "--only-env", "blog:development")
+	if code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	server.saw(t, `"environment":"`+nameDevID+`"`)
+	server.saw(t, `"environment":"`+nameDev2ID+`"`)
+	if server.lists["environments"] != 1 || server.lists["environments2"] != 1 {
+		t.Fatalf("one env list per project, got %v", server.lists)
+	}
 }

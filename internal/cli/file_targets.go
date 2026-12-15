@@ -35,7 +35,7 @@ func runFileTarget(ctx context.Context, ios IO, args []string) error {
 			fs.Int64Var(&expected, "expected-generation", 0, "the generation being replaced")
 		}
 		if sub == "create" || sub == "update" {
-			fs.StringVar(&keys, "keys", "", "comma-separated immutable key ids")
+			fs.StringVar(&keys, "keys", "", "comma-separated key names or IDs")
 			selection.flags(fs)
 		}
 	})

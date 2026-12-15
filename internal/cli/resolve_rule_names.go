@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"net/url"
 	"strings"
 
 	"github.com/Hikyo-Org/hikyo/api"
@@ -32,7 +33,7 @@ func resolveRuleNames(ctx context.Context, client *Client, resolved Resolved, pr
 		}
 		return v
 	}
-	orgBase := api.PathPrefix + "/orgs/" + resolved.Get(DimOrg)
+	orgBase := api.PathPrefix + "/orgs/" + url.PathEscape(resolved.Get(DimOrg))
 	envCache := map[string][]namedID{}
 	resolveItem := func(items []string, flagName string, one func(project, ref string) (string, error)) ([]string, error) {
 		out := make([]string, 0, len(items))
@@ -56,7 +57,7 @@ func resolveRuleNames(ctx context.Context, client *Client, resolved Resolved, pr
 		list, ok := envCache[project]
 		if !ok {
 			var err error
-			if list, err = fetchNamed(ctx, client, DimEnv, orgBase+"/projects/"+project+"/environments"); err != nil {
+			if list, err = fetchNamed(ctx, client, DimEnv, orgBase+"/projects/"+url.PathEscape(project)+"/environments"); err != nil {
 				return "", err
 			}
 			envCache[project] = list
@@ -64,7 +65,7 @@ func resolveRuleNames(ctx context.Context, client *Client, resolved Resolved, pr
 		return pickNamed("env", ref, list)
 	}
 	keyOne := func(project, ref string) (string, error) {
-		got, err := resolveKeyRefs(ctx, client, orgBase+"/projects/"+project+"/keys", []string{ref})
+		got, err := resolveKeyRefs(ctx, client, orgBase+"/projects/"+url.PathEscape(project)+"/keys", []string{ref})
 		if err != nil {
 			return "", err
 		}

@@ -129,7 +129,7 @@ func runFederationIssuer(ctx context.Context, ios IO, args []string) error {
 		}
 		caBundle = &bundle
 	}
-	client, _, _, err := authenticatedTarget(ctx, st, ios, flags)
+	client, _, err := authenticatedClient(st, ios, flags)
 	if err != nil {
 		return err
 	}

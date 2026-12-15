@@ -328,7 +328,7 @@ func runCredentialPolicy(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 
-	client, _, _, err := authenticatedTarget(ctx, st, ios, flags)
+	client, _, err := authenticatedClient(st, ios, flags)
 	if err != nil {
 		return err
 	}

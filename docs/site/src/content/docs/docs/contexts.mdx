@@ -35,24 +35,43 @@ immutable ID (`org_`, `prj_`, `env_` prefix). The `key` verbs and the `--keys`
 and `--key` flags of adapters, file targets and rotations accept a key name such
 as `API_HOST` or a `key_` ID.
 
-The CLI turns names into IDs once per command, after the target is resolved. A
-value that carries an ID prefix is used as is, with no lookup. Any other value is
-matched exactly against one list call per dimension, and a name that matches no
-object, or more than one, is refused with a message that names the field and lists
-the candidate names and IDs. Pass the ID to disambiguate. Positional objects (`hikyo project show payments-api`, `hikyo env show production`) take
-names too, as do `access rule add` (`--in-project`, `--only-env`, `--only-key` and
-the `PROJECT:` qualifiers), `incident open`, and the DEK verbs `reencrypt` and
-`rotate-dek`. `--only-env-name` and `--except-env-name` stay names by design.
+The CLI turns names into IDs once per command, after the target is resolved, and
+only for the dimensions the command addresses: a stale pin below that depth never
+blocks it, and instance-level commands ignore the pin. A value that carries an ID
+prefix is used as is, with no lookup. Any other value is matched exactly against
+one list call per dimension. A name that matches no object, or more than one, is
+refused with a message that names the field and lists up to ten candidate names
+and IDs. Pass the ID to disambiguate.
 
-The one exception is the workload verbs that run under a machine credential
-(`compose`, `file-sync`, `run` with a workload credential, and
-`hikyo-compose.yaml`). A workload credential cannot list names, and its local
-state, stamp and developer-credential custody are keyed by the immutable ID, so
-a name there is refused with an error that says the ID is required. A machine
-credential that may not list a dimension must pass IDs everywhere. The line
-`resolved names:` on standard error shows which ID each name became. Commands
-that mint or reveal always act on the resolved IDs, and `hikyo dev session`
-records them.
+Organisation names are matched against the organisations your own grants name,
+not the instance-wide list, which is operator work. An organisation you reach
+only through an instance grant is not listed, so pass its ID.
+
+Positional objects (`hikyo project show payments-api`, `hikyo env show
+production`) take names too, as do `access rule add` (`--in-project`,
+`--only-env`, `--only-key` and the `PROJECT:` qualifiers), `access policy` and
+`approval policy` (`--covers`), `key create` and `key declare` (`--required-in`,
+`--forbidden-in`, `--personal-required-in`; `all` and `none` stay symbolic),
+`env reorder`, `incident open`, and the DEK verbs `reencrypt` and `rotate-dek`.
+`--only-env-name` and `--except-env-name` stay names by design.
+
+Two things stay ID-only on purpose:
+
+- `values publish --confirm-protected` confirms exactly the set of protected
+  environments a person reviewed, so a name is refused there rather than
+  resolved.
+- The workload verbs that run under a machine credential (`compose`,
+  `file-sync`, and `run` with a workload credential, including
+  `hikyo-compose.yaml`). A workload credential cannot list names, and its local
+  state, stamp and custody are keyed by the immutable ID, so a name is refused
+  with an error that says the ID is required. `hikyo run` with a developer
+  credential is the exception: with a stored human session it resolves a pinned
+  name through that session before looking up custody. Without one it asks you
+  to run `hikyo login` or pin IDs.
+
+The line `resolved names:` on standard error shows which ID each name became.
+Commands that mint or reveal always act on the resolved IDs, and `hikyo dev
+session` records them.
 
 ## Establish trust and create a context
 

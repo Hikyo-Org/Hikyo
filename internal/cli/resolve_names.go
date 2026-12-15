@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -42,13 +43,18 @@ type namedID struct{ id, name string }
 
 // resolveTargetNames replaces name-valued org, project and env dimensions with
 // IDs and arms r for later environment and key lookups.
-func resolveTargetNames(ctx context.Context, client *Client, r Resolved) (Resolved, error) {
+//
+// Only the dimensions down to depth are resolved: a verb that addresses an org
+// must not fail on a stale project pin it never uses, and a create verb must
+// not look up the object it is creating. Dimensions below depth keep their raw
+// value and resolve lazily through ResolveRef when a verb names them.
+func resolveTargetNames(ctx context.Context, client *Client, r Resolved, depth TenantScopeKind) (Resolved, error) {
 	cache := &targetNames{client: client, lists: map[Dimension][]namedID{}, aliases: map[Dimension]map[string]string{}}
 	out := Resolved{Values: map[Dimension]string{}, Sources: r.Sources, PinFilePath: r.PinFilePath, ContextName: r.ContextName, names: cache}
 	for d, v := range r.Values {
 		out.Values[d] = v
 	}
-	for _, d := range []Dimension{DimOrg, DimProject, DimEnv} {
+	for _, d := range []Dimension{DimOrg, DimProject, DimEnv}[:depth] {
 		v := out.Values[d]
 		if v == "" {
 			continue
@@ -72,7 +78,9 @@ func resolveTargetNames(ctx context.Context, client *Client, r Resolved) (Resolv
 func (c *targetNames) listPath(d Dimension) (string, error) {
 	switch d {
 	case DimOrg:
-		return api.PathPrefix + "/orgs", nil
+		// The caller's own organisations: listOrgs is instance-operator work
+		// behind MFA and would dump every org to a typo.
+		return api.PathPrefix + "/me/orgs", nil
 	case DimProject:
 		if c.org == "" {
 			return "", failf(ExitUsage, "a project name needs an organisation: pass --org")
@@ -108,7 +116,7 @@ func fetchNamed(ctx context.Context, client *Client, d Dimension, path string) (
 	var err error
 	switch d {
 	case DimOrg:
-		var list apigen.OrgList
+		var list apigen.MyOrgList
 		if err = client.Do(ctx, http.MethodGet, path, nil, &list); err == nil {
 			for _, o := range list.Items {
 				items = append(items, namedID{string(o.Id), o.Name})
@@ -149,12 +157,17 @@ func (c *targetNames) lookup(ctx context.Context, d Dimension, ref string) (stri
 	}
 	id, err := pickNamed(string(d), ref, items)
 	if err != nil {
+		var failure *Error
+		if d == DimOrg && errors.As(err, &failure) && failure.Code == ExitNotFound {
+			return "", failf(ExitNotFound, "%v; only organisations your own grants name are listed, so pass the org ID if you reach it through an instance grant", err)
+		}
 		return "", err
 	}
 	if c.aliases[d] == nil {
 		c.aliases[d] = map[string]string{}
 	}
 	c.aliases[d][ref] = id
+	announceResolved(c.client, string(d), ref, id)
 	return id, nil
 }
 
@@ -177,6 +190,10 @@ func pickNamed(field, ref string, items []namedID) (string, error) {
 	}
 }
 
+// maxCandidates bounds a refusal's candidate list so a large instance does not
+// flood the terminal.
+const maxCandidates = 10
+
 func candidates(items []namedID) string {
 	if len(items) == 0 {
 		return "(none)"
@@ -186,7 +203,19 @@ func candidates(items []namedID) string {
 		parts = append(parts, fmt.Sprintf("%q (%s)", it.name, it.id))
 	}
 	slices.Sort(parts)
+	if len(parts) > maxCandidates {
+		more := len(parts) - maxCandidates
+		parts = append(parts[:maxCandidates], fmt.Sprintf("and %d more", more))
+	}
 	return strings.Join(parts, ", ")
+}
+
+// announceResolved tells the operator which ID a name became, on stderr, so the
+// disclosure target stays checkable whichever lookup produced it.
+func announceResolved(client *Client, field, ref, id string) {
+	if client != nil && client.warn != nil {
+		_, _ = fmt.Fprintf(client.warn, "resolved names: %s %q is %s\n", field, ref, id)
+	}
 }
 
 // ResolveRef maps one org, project or environment name or ID a verb took as a
@@ -246,6 +275,7 @@ func resolveKeyRefs(ctx context.Context, client *Client, keysBase string, refs [
 			return nil, err
 		}
 		out[i] = id
+		announceResolved(client, "key", ref, id)
 	}
 	return out, nil
 }
@@ -273,7 +303,7 @@ func authenticatedNamedTarget(ctx context.Context, st *State, ios IO, flags comm
 	if err != nil || skip {
 		return client, artifact, resolved, err
 	}
-	named, err := resolveTargetNames(ctx, client, resolved)
+	named, err := resolveTargetNames(ctx, client, resolved, TenantScopeEnvironment)
 	if err != nil {
 		return nil, nil, Resolved{}, err
 	}
@@ -292,4 +322,90 @@ func requireIDs(r Resolved, verb string) error {
 		}
 	}
 	return nil
+}
+
+// nameDepth is how deep authenticatedTarget resolves names for an operation: the
+// dimensions the verb addresses, not every one a pin file happens to carry. The
+// object a hierarchy verb names (and the one a create verb makes) is resolved
+// lazily through addressed, so a stale pin below the verb's depth never blocks it.
+func nameDepth(op AuthOperation) TenantScopeKind {
+	if d, err := scopedTargetDepth(op); err == nil {
+		return d
+	}
+	switch s := string(op); {
+	case strings.HasPrefix(s, "org "):
+		return TenantScopeInstance
+	case strings.HasPrefix(s, "project "):
+		return TenantScopeOrg
+	case strings.HasPrefix(s, "env "):
+		return TenantScopeProject
+	}
+	return TenantScopeEnvironment
+}
+
+// resolveEnvFlag maps a single environment flag value (empty stays empty).
+func (r Resolved) resolveEnvFlag(ctx context.Context, ref *string) error {
+	ids, err := r.ResolveEnvs(ctx, []string{*ref})
+	if err != nil {
+		return err
+	}
+	*ref = ids[0]
+	return nil
+}
+
+// resolvePresence maps the environment names of an explicit key-presence rule to
+// IDs. The symbolic modes `all` and `none` carry no list and pass through.
+func (r Resolved) resolvePresence(ctx context.Context, p *apigen.KeyPresence) error {
+	if p == nil || p.EnvironmentIds == nil {
+		return nil
+	}
+	refs := make([]string, len(*p.EnvironmentIds))
+	for i, id := range *p.EnvironmentIds {
+		refs[i] = string(id)
+	}
+	ids, err := r.ResolveEnvs(ctx, refs)
+	if err != nil {
+		return err
+	}
+	out := make([]apigen.ID, len(ids))
+	for i, id := range ids {
+		out[i] = apigen.ID(id)
+	}
+	p.EnvironmentIds = &out
+	return nil
+}
+
+// badProtectedIDs returns the first --confirm-protected value that is not an
+// environment ID, or "".
+func badProtectedIDs(raw string) string {
+	for _, v := range splitList(raw) {
+		if !strings.HasPrefix(v, idPrefixes[DimEnv]) {
+			return v
+		}
+	}
+	return ""
+}
+
+// resolveNamesViaHumanSession turns the names a workload verb received into IDs
+// using the stored human session for the instance. Without one a name is
+// refused: a workload credential cannot list the hierarchy.
+func resolveNamesViaHumanSession(ctx context.Context, st *State, ios IO, entry TrustEntry, r Resolved) (Resolved, error) {
+	if requireIDs(r, "run") == nil {
+		return r, nil
+	}
+	sessions, err := st.Sessions()
+	if err != nil {
+		return Resolved{}, err
+	}
+	session, ok := sessions[entry.Name]
+	if !ok || session.Origin != entry.Origin {
+		return Resolved{}, failf(ExitAuth, "the target names an org, project or environment by name, and resolving a name needs your human session: run `hikyo login %s`, or pin the IDs instead",
+			shellWord(entry.Origin))
+	}
+	client, err := NewClient(entry, session.Token)
+	if err != nil {
+		return Resolved{}, err
+	}
+	client.warn = ios.Stderr
+	return resolveTargetNames(ctx, client, r, TenantScopeEnvironment)
 }

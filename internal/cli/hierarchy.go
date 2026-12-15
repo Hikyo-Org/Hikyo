@@ -234,7 +234,7 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		}
 		if flags.positional() == "" {
 			return failf(ExitUsage,
-				"usage: hikyo env reorder <env-id,env-id,...> — every environment in the project, once each, in display order")
+				"usage: hikyo env reorder <env-name-or-id,...>: every environment in the project, once each, in display order")
 		}
 	}
 	switch {
@@ -322,6 +322,9 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		ids := strings.Split(flags.positional(), ",")
 		for i, id := range ids {
 			ids[i] = strings.TrimSpace(id)
+		}
+		if ids, err = resolved.ResolveEnvs(ctx, ids); err != nil {
+			return err
 		}
 		var list apigen.EnvironmentList
 		if err := client.Do(ctx, http.MethodPut, base+"/order",
@@ -482,7 +485,8 @@ func addressed(ctx context.Context, resolved Resolved, dim Dimension, positional
 	if err != nil {
 		return "", failf(ExitUsage, "usage: hikyo %s <%s> (or resolve --%s)", verb, dim, dim)
 	}
-	return id, nil
+	// A pinned or flagged name below the verb's resolution depth resolves here.
+	return resolved.ResolveRef(ctx, dim, id)
 }
 
 // projectBase is the URL prefix for everything inside a project. Both

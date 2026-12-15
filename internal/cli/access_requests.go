@@ -59,7 +59,7 @@ func runAccessPolicy(ctx context.Context, ios IO, args []string) error {
 		policyFlags = fs
 		fs.StringVar(&format, "o", "table", "output format: table or json")
 		if sub == "create" || sub == "update" {
-			fs.StringVar(&env, "covers", "", "environment id this policy covers; empty means every environment")
+			fs.StringVar(&env, "covers", "", "environment name or ID this policy covers; empty means every environment")
 			fs.Var(&caps, "capability", "repeatable (or comma-separated): read, reveal, reveal-history, edit, publish, pin")
 			fs.DurationVar(&maxDuration, "max-duration", 8*time.Hour, "longest temporary access a request may ask for")
 			fs.IntVar(&minApprovals, "min-approvals", 1, "approvals required to grant")
@@ -122,6 +122,9 @@ func runAccessPolicy(ctx context.Context, ios IO, args []string) error {
 	}
 	base, err := projectBase(resolved)
 	if err != nil {
+		return err
+	}
+	if err := resolved.resolveEnvFlag(ctx, &env); err != nil {
 		return err
 	}
 	input := func() apigen.AccessPolicyInput {
@@ -297,7 +300,7 @@ func runAccessRequest(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	base, err := environmentBase(project, resolved, flags, "access request "+sub)
+	base, err := environmentBase(ctx, project, resolved, flags, "access request "+sub)
 	if err != nil {
 		return err
 	}

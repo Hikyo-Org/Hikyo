@@ -39,7 +39,7 @@ func runComposeRender(ctx context.Context, ios IO, args []string) (bool, error) 
 // render step of `compose sync`. It returns whether any target's stamp moved
 // (so sync knows whether to recreate) and the opened stack.
 func composeRenderCore(ctx context.Context, ios IO, st *State, flags commonFlags, projectDir string, configOnly bool) (bool, *composeStack, error) {
-	stack, err := openComposeStack(st, ios, flags, composeStackOptions{
+	stack, err := openComposeStack(ctx, st, ios, flags, composeStackOptions{
 		projectDir: projectDir, configOnly: configOnly, requireConfig: true,
 	})
 	if err != nil {

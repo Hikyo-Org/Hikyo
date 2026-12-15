@@ -337,7 +337,7 @@ hierarchy:
   hikyo env rename <env> --name <new-name>
       env create, rename and delete take [--confirm-widening <principal>]...:
       the principals the change gives access through their access rules
-  hikyo env reorder <env-id,env-id,...>             the whole ordered set, once each
+  hikyo env reorder <env,env,...>                     the whole ordered set, once each
   hikyo folder list|show|create|rename|delete       --org/--project select the project
   hikyo folder create --path <path>
   hikyo folder rename <folder> --path <new-path>
@@ -2272,18 +2272,9 @@ func authenticatedTarget(ctx context.Context, st *State, ios IO, flags commonFla
 		return nil, nil, Resolved{}, err
 	}
 	// Names become IDs once, here, so no verb sees a name (#1776).
-	named, err := resolveTargetNames(ctx, client, resolved)
+	named, err := resolveTargetNames(ctx, client, resolved, nameDepth(flags.operation))
 	if err != nil {
 		return nil, nil, Resolved{}, err
-	}
-	var ids []string
-	for _, d := range []Dimension{DimOrg, DimProject, DimEnv} {
-		if named.Values[d] != resolved.Values[d] {
-			ids = append(ids, fmt.Sprintf("%s %q is %s", d, resolved.Values[d], named.Values[d]))
-		}
-	}
-	if len(ids) > 0 {
-		_, _ = fmt.Fprintf(ios.Stderr, "resolved names: %s\n", strings.Join(ids, ", "))
 	}
 	return client, artifact, named, nil
 }

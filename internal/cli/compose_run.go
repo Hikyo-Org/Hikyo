@@ -79,7 +79,7 @@ func runRun(ctx context.Context, ios IO, args []string) error {
 		flags.Auth = "human"
 		return runHumanSession(ctx, ios, st, flags, cfg, childArgs, configOnly, allowOverride)
 	}
-	stack, err := openComposeStack(st, ios, flags, composeStackOptions{projectDir: projectDir, configOnly: configOnly})
+	stack, err := openComposeStack(ctx, st, ios, flags, composeStackOptions{projectDir: projectDir, configOnly: configOnly})
 	if err != nil {
 		return err
 	}
@@ -220,7 +220,7 @@ func runHumanSession(ctx context.Context, ios IO, st *State, flags commonFlags, 
 	if err != nil {
 		return err
 	}
-	base, err := environmentBase(project, resolved, flags, "run --use-human-session")
+	base, err := environmentBase(ctx, project, resolved, flags, "run --use-human-session")
 	if err != nil {
 		return err
 	}

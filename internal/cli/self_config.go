@@ -35,7 +35,7 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 	if err != nil {
 		return err
 	}
-	client, artifact, _, err := authenticatedTarget(ctx, state, ios, flags)
+	client, artifact, err := authenticatedClient(state, ios, flags)
 	if err != nil {
 		return err
 	}

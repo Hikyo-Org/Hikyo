@@ -97,7 +97,7 @@ type composeStackOptions struct {
 
 // openComposeStack resolves stack identity and paths but deliberately performs
 // no filesystem writes, snapshot access, offline flush, or network fetch.
-func openComposeStack(st *State, ios IO, flags commonFlags, opts composeStackOptions) (*composeStack, error) {
+func openComposeStack(ctx context.Context, st *State, ios IO, flags commonFlags, opts composeStackOptions) (*composeStack, error) {
 	start := startDir(ios, opts.projectDir)
 	cfg, cfgDir, err := findComposeConfig(start)
 	if err != nil {
@@ -111,7 +111,7 @@ func openComposeStack(st *State, ios IO, flags commonFlags, opts composeStackOpt
 			composeConfigName, start)
 	}
 
-	client, entry, resolved, token, err := resolveMachineTarget(st, ios, flags, cfg, cfgDir, topLevelOperation(flags.operation))
+	client, entry, resolved, token, err := resolveMachineTarget(ctx, st, ios, flags, cfg, cfgDir, topLevelOperation(flags.operation))
 	if err != nil {
 		return nil, err
 	}
@@ -162,12 +162,12 @@ func runCompose(ctx context.Context, ios IO, args []string) error {
 // dimensions in (a disagreement with an already-resolved dimension is a hard
 // error), and REQUIRES a machine credential. It never falls back to the stored
 // human session — that path is a refusal in this build.
-func resolveMachineTarget(st *State, ios IO, flags commonFlags, cfg *compose.Config, cfgPath, verb string) (*Client, TrustEntry, Resolved, string, error) {
+func resolveMachineTarget(ctx context.Context, st *State, ios IO, flags commonFlags, cfg *compose.Config, cfgPath, verb string) (*Client, TrustEntry, Resolved, string, error) {
 	var mc *machineConfig
 	if cfg != nil {
 		mc = &machineConfig{Name: composeConfigName, Instance: cfg.Instance, Org: cfg.Org, Project: cfg.Project, Environment: cfg.Environment}
 	}
-	return resolveMachineConfigTarget(st, ios, flags, mc, cfgPath, verb)
+	return resolveMachineConfigTarget(ctx, st, ios, flags, mc, cfgPath, verb)
 }
 
 // machineConfig is the part of a client-local config file (hikyo-compose.yaml,
@@ -179,7 +179,7 @@ type machineConfig struct {
 
 // resolveMachineConfigTarget is resolveMachineTarget for any client-local
 // config: the same folding, the same machine-only refusal, the same trust rule.
-func resolveMachineConfigTarget(st *State, ios IO, flags commonFlags, cfg *machineConfig, cfgPath, verb string) (*Client, TrustEntry, Resolved, string, error) {
+func resolveMachineConfigTarget(ctx context.Context, st *State, ios IO, flags commonFlags, cfg *machineConfig, cfgPath, verb string) (*Client, TrustEntry, Resolved, string, error) {
 	resolved, err := Resolve(st, ios.Env, flags.Flags, ios.Workdir)
 	if err != nil {
 		return nil, TrustEntry{}, Resolved{}, "", err
@@ -217,9 +217,6 @@ func resolveMachineConfigTarget(st *State, ios IO, flags commonFlags, cfg *machi
 			return nil, TrustEntry{}, Resolved{}, "", err
 		}
 	}
-	if err := requireIDs(resolved, verb); err != nil {
-		return nil, TrustEntry{}, Resolved{}, "", err
-	}
 
 	token, err := machineToken(ios, flags.TokenFile)
 	if err != nil {
@@ -228,8 +225,18 @@ func resolveMachineConfigTarget(st *State, ios IO, flags commonFlags, cfg *machi
 	if crypto.ParseArtifact(token, crypto.ArtifactDeveloperCredential) == nil {
 		return nil, TrustEntry{}, Resolved{}, "", failf(ExitRefused, "developer credentials must be selected from private origin-bound custody; HIKYO_TOKEN and --token-file accept machine credentials")
 	}
+	if token != "" {
+		if err := requireIDs(resolved, verb); err != nil {
+			return nil, TrustEntry{}, Resolved{}, "", err
+		}
+	}
 	if token == "" && flags.operation == "run" && flags.Auth == "" {
 		if err := st.developerStateOutsideRepository(); err != nil {
+			return nil, TrustEntry{}, Resolved{}, "", err
+		}
+		// Custody is keyed by IDs; a pinned name resolves through the stored
+		// human session first (#1776). Nothing about the alias is persisted.
+		if resolved, err = resolveNamesViaHumanSession(ctx, st, ios, entry, resolved); err != nil {
 			return nil, TrustEntry{}, Resolved{}, "", err
 		}
 		credential, err := st.developerCredentialFor(entry.Origin, resolved.Get(DimOrg), resolved.Get(DimProject), resolved.Get(DimEnv), ios.now())

@@ -304,7 +304,7 @@ func runDeveloperCredentialPolicy(ctx context.Context, ios IO, args []string) er
 	if err := flags.checkNoPositionals("instance-config developer-credential-policy " + action); err != nil {
 		return err
 	}
-	client, artifact, _, err := authenticatedTarget(ctx, st, ios, flags)
+	client, artifact, err := authenticatedClient(st, ios, flags)
 	if err != nil {
 		return err
 	}

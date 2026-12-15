@@ -70,7 +70,7 @@ func runApprovalPolicy(ctx context.Context, ios IO, args []string) error {
 	st, flags, err := parseCommon("approval policy "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.StringVar(&format, "o", "table", "output format: table or json")
 		if sub == "create" || sub == "update" {
-			fs.StringVar(&env, "covers", "", "environment id this policy covers; empty means every environment")
+			fs.StringVar(&env, "covers", "", "environment name or ID this policy covers; empty means every environment")
 			fs.IntVar(&minApprovals, "min-approvals", 1, "approvals required to merge")
 			fs.IntVar(&ttl, "ttl", 86400, "request expiry in seconds")
 			fs.BoolVar(&allowSelf, "allow-self-approval", false, "let the requester approve their own change")
@@ -108,6 +108,9 @@ func runApprovalPolicy(ctx context.Context, ios IO, args []string) error {
 	}
 	base, err := projectBase(resolved)
 	if err != nil {
+		return err
+	}
+	if err := resolved.resolveEnvFlag(ctx, &env); err != nil {
 		return err
 	}
 	input := func() apigen.ApprovalPolicyInput {
@@ -221,7 +224,7 @@ func runApprovalRequest(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	base, err := environmentBase(project, resolved, flags, "approval request "+sub)
+	base, err := environmentBase(ctx, project, resolved, flags, "approval request "+sub)
 	if err != nil {
 		return err
 	}

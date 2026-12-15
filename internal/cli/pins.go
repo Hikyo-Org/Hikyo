@@ -61,7 +61,7 @@ func runPin(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	base, err := environmentBase(project, resolved, flags, "pin "+sub)
+	base, err := environmentBase(ctx, project, resolved, flags, "pin "+sub)
 	if err != nil {
 		return err
 	}

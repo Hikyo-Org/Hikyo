@@ -66,7 +66,7 @@ func runComposeDoctor(ctx context.Context, ios IO, args []string) error {
 // modes, and server agreement via a conditional fetch — and returns the merged
 // finding list.
 func composeDoctorGather(ctx context.Context, ios IO, st *State, flags commonFlags, projectDir string, includeServerAgreement bool) ([]compose.Finding, error) {
-	stack, err := openComposeStack(st, ios, flags, composeStackOptions{projectDir: projectDir, requireConfig: true})
+	stack, err := openComposeStack(ctx, st, ios, flags, composeStackOptions{projectDir: projectDir, requireConfig: true})
 	if err != nil {
 		return nil, err
 	}
