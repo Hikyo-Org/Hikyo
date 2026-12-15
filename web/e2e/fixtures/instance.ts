@@ -789,7 +789,9 @@ async function startInstanceAt(
   }
 
   const operationalBase = `http://127.0.0.1:${String(operationalPort)}`;
-  const environment = { ...fixtureEnvironment(profile, dir, base), ...extraEnvironment };
+  const environment = {
+    ...fixtureEnvironment(profile, dir, base), ...(profile === 'stories' ? backupSchedule(binary, dir) : {}), ...extraEnvironment,
+  };
   const proc = spawn(
     binary,
     [
@@ -875,6 +877,21 @@ async function startInstanceAt(
   await waitForManagedRuntime(instance);
 
   return instance;
+}
+
+/**
+ * The in-process backup schedule an operator configures (US-OPS-04): an age recipient and a destination,
+ * both inside the instance directory, which teardown removes with the identity in it.
+ */
+function backupSchedule(binary: string, dir: string): NodeJS.ProcessEnv {
+  const backups = join(dir, 'backups');
+  mkdirSync(backups, { mode: 0o700 });
+  const minted = run(binary, ['backup', '--dev', 'keygen', '--output-file', join(dir, 'backup.identity')], {
+    cwd: dir, env: { PATH: process.env['PATH'], HOME: dir, TMPDIR: dir }, inheritEnv: false,
+  });
+  const recipient = /public recipient \(safe to configure\): (age1\S+)/.exec(minted.stderr)?.[1];
+  if (recipient === undefined) throw new Error(`backup keygen printed no recipient:\n${minted.stderr}`);
+  return { HIKYO_BACKUP_RECIPIENTS: recipient, HIKYO_BACKUP_DIR: backups };
 }
 
 /** adminEnv is what the `admin` verb needs to address this instance's store. */
@@ -1266,6 +1283,8 @@ export const STORIES_SEEDED = fileURLToPath(new URL('../.auth/stories-seed.json'
 const zStorySeed = z.object({
   org: z.string(), otpauth: z.string(), lastTotpStep: z.number(),
   binary: z.string(), cliSocket: z.string(), origin: z.string(),
+  /** The server's working directory: its dev root key and upgrade custody, which host-only operator verbs need. */
+  instanceDir: z.string(),
 });
 export type StorySeed = z.infer<typeof zStorySeed>;
 
@@ -1312,7 +1331,7 @@ export async function startStoryInstance(): Promise<StorySeed> {
     writeFileSync(STORIES_STORAGE_STATE, JSON.stringify(await context.storageState()), { mode: 0o600 });
     const seed: StorySeed = {
       org, otpauth, lastTotpStep: lastStep, binary: instance.binary,
-      cliSocket, origin: BASE_URL,
+      cliSocket, origin: BASE_URL, instanceDir: instance.dir,
     };
     // Removed first: a file left by an earlier run keeps its old mode, and the seed holds the admin's TOTP secret.
     rmSync(STORIES_SEEDED, { force: true });

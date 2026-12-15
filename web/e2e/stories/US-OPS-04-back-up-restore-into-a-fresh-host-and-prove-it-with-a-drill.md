@@ -3,7 +3,7 @@ id: US-OPS-04
 title: "Back up, restore into a fresh host, and prove it with a drill"
 persona: "instance operator"
 priority: P0
-status: draft
+status: active
 surfaces: [cli]
 targets: [dev]
 criteria:
@@ -17,23 +17,23 @@ criteria:
     issue: 1791
   - id: AC3
     text: "A schedule exists (the in-process scheduler) and `doctor` reports its health."
-    mode: todo
+    mode: auto
   - id: AC4
     text: "Restoring into a non-empty target is refused with a named error."
-    mode: todo
+    mode: auto
   - id: AC5
     text: "A drill reports pass/fail with the backup timestamp, without touching production data."
-    mode: known-gap
-    issue: 1792
+    mode: auto
   - id: AC6
     text: "A corrupted or wrong-key backup fails with a named error, not partial data."
-    mode: todo
+    mode: auto
   - id: AC7
     text: "Restored scheduled rotations come back held and `rotation list` says so."
-    mode: todo
+    mode: known-gap
+    issue: 1791
   - id: AC8
     text: "`escrow verify` either passes or names the fix; its warning does not persist after a passing verify."
-    mode: todo
+    mode: auto
 ---
 As an operator, I want scheduled encrypted backups and a restore that works on a brand-new host so that losing a disk, or one key, does not lose every secret.
 
@@ -43,9 +43,9 @@ As an operator, I want scheduled encrypted backups and a restore that works on a
 
 ## Journey
 
-1. `hikyo backup keygen`, store the age identity offline.
-2. `hikyo backup export --out DIR --recipient R` on a schedule.
-3. `hikyo restore drill --from ARCHIVE --identity-file PATH --root-key-file FILE --principal ID --project ORG/PROJECT --target-sqlite SCRATCH.db` (or `--target-postgres-dsn-file`) against the latest backup, into an empty scratch target.
+1. `hikyo backup keygen --output-file PATH`, store the age identity offline.
+2. Schedule exports in-process: `HIKYO_BACKUP_RECIPIENTS=R` and `HIKYO_BACKUP_DIR` (on a managed install, the directory goes in `HIKYO_NODE_OVERRIDES`), optionally `HIKYO_BACKUP_INTERVAL`. `hikyo backup export --out DIR --recipient R` takes a manual export; it reads neither variable.
+3. `hikyo restore drill --from ARCHIVE --identity-file PATH --root-key-file FILE --principal ID --project ORG/PROJECT -o json` against the latest backup, into an empty scratch target of the instance's own engine: `--target-sqlite SCRATCH.db` for SQLite, `--target-postgres-dsn-file FILE` for PostgreSQL (a PostgreSQL archive refuses a SQLite target as an engine mismatch).
 4. `hikyo escrow verify --root-key-file FILE --assert-separate-custody`.
 5. On a new host: install, `hikyo restore run --from ARCHIVE --identity-file PATH` into an empty target.
 6. `hikyo restore reconcile --principal ID` for identities; `hikyo restore status`.
@@ -61,3 +61,15 @@ As an operator, I want scheduled encrypted backups and a restore that works on a
 - AC6: WORKS: Flipped byte and truncated: `container failed to authenticate: ... corrupted or tampered with`; wrong identity: `identity did not match any of the recipients`. No target file created.
 - AC7: NOT-TESTED: No rotations configured; doctor's rotation line mentions `held by a restore (release with hikyo rotation release-hold)`.
 - AC8: WORKS: `escrow --dev verify --root-key-file <copy> --assert-separate-custody` passed; doctor `root-escrow` flipped from warn to ok; UI banner gone. Without `--dev`: `no datastore configured: set HIKYO_DB ... or pass --dev`.
+
+## Executable result (2026-12-15)
+
+The spec drives the real CLI against the suite instance (PostgreSQL), which runs with a backup schedule. Restores go into empty scratch databases on the suite's PostgreSQL server (`pg-scratch.ts`), never into the instance's own database; the damaged-archive restores target throwaway SQLite paths, since they are refused before the engine is checked.
+
+- AC3: `doctor -o json` reports `backup-rpo` ok (`newest export is ... old (RPO ...)`) after the startup catch-up export.
+- AC4: a second `restore run` into the restored database: `restore target is not an empty datastore`.
+- AC5: fixed since the hands-on pass (#1865): `-o json` writes the report to stdout with `backup_created_at`; a drill into a used target reports `ok:false`, `failed_step:"preflight"`, `rto_met:false`; the live project is unchanged.
+- AC6: as in the hands-on pass, and no SQLite target is created.
+- AC7: still not reachable: a host with copies of the custody and root key restores (rc 0), then `hikyo server` refuses `invalid closed upgrade artifact`, so `rotation list` cannot be asked (gap: #1791). The spec creates no rotation yet.
+- AC8: refusals name the fix (`escrow root must be a separate custody file`, `root key does not match this datastore`); a passing verify turns doctor's `root-escrow` from warn to ok.
+- AC1: the fresh-host restore still fails `backup release trust differs from installation`, after writing the schema into the target (gap: #1791).

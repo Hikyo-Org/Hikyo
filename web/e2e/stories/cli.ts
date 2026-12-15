@@ -38,6 +38,14 @@ export function hikyo(home: CliHome, args: readonly string[]): Promise<CliResult
   return collect(spawn(readStorySeed().binary, [...args], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] }));
 }
 
+/**
+ * Run a host-only operator verb (`backup`, `restore`, `escrow`) the way an operator does on the server host:
+ * with that host's environment and working directory instead of a CLI home.
+ */
+export function hikyoOnHost(environment: NodeJS.ProcessEnv, cwd: string, args: readonly string[]): Promise<CliResult> {
+  return collect(spawn(readStorySeed().binary, [...args], { cwd, env: environment, stdio: ['ignore', 'pipe', 'pipe'] }));
+}
+
 export function collect(child: ReturnType<typeof spawn>): Promise<CliResult> {
   return new Promise((resolve, reject) => {
     let stdout = '';

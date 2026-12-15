@@ -36,6 +36,10 @@ docker container rm --force hikyo-ci-postgres         # when done
   rate limits or admission caps (for example US-OPS-08 AC1, US-MCP-01 AC6) therefore need their own instance
   or a lowered override, or they would pass or fail wrongly here. The flows' fake adapters and disabled
   budgets are not used.
+- The instance also runs the in-process backup schedule (`HIKYO_BACKUP_RECIPIENTS` and `HIKYO_BACKUP_DIR`, both in its
+  temporary directory), so its startup exports once. Restore criteria (US-OPS-04) create empty scratch databases
+  beside the suite's one (`pg-scratch.ts`) and drop them afterwards, so the DSN's role must be allowed to create databases;
+  the disposable container's role is.
 - `stories` is plain Playwright with `e2e/stories.config.ts`. Its global setup builds the server
   binary with Go (unless `HIKYO_E2E_BINARY` names a prebuilt `-tags ui` binary) and starts it, so the
   full suite needs Go, the built SPA, the Playwright browser and an empty PostgreSQL, as listed above.
