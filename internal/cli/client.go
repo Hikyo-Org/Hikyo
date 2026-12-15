@@ -56,6 +56,11 @@ type Client struct {
 	// noTOTPStepUpHint drops only the TOTP step-up hint, for callers whose own
 	// error already names it; login and passkey hints still apply.
 	noTOTPStepUpHint bool
+	// noForbiddenHint defers the hint on a 403 that the caller may answer itself
+	// (the reveal ceremony's first attempt), so no whoami probe runs for it;
+	// skippedForbiddenPath keeps the refused path for when it is not answered.
+	noForbiddenHint      bool
+	skippedForbiddenPath string
 	// Capability metadata is scoped to this command's origin-bound client.
 	// It contains no authorization state; grants are still checked server-side.
 	meta       *apigen.Meta
