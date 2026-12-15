@@ -410,7 +410,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		// SELECTIVE by construction: the verb takes version ids, not key
 		// names. A publish carries exactly the drafts it names plus whatever
 		// key-group closure requires, and the result says which was which.
-		environment, err := addressed(resolved, DimEnv, flags.Env, "values publish")
+		environment, err := addressed(ctx, resolved, DimEnv, flags.Env, "values publish")
 		if err != nil {
 			return err
 		}
@@ -577,7 +577,7 @@ func publishProtectedIDs(raw string) *[]apigen.ID {
 // environmentValuesBase requires it: guessing it is how a publish lands in the
 // wrong environment.
 func environmentBase(project string, resolved Resolved, flags commonFlags, verb string) (string, error) {
-	env, err := addressed(resolved, DimEnv, flags.Env, verb)
+	env, err := addressed(context.Background(), resolved, DimEnv, "", verb)
 	if err != nil {
 		return "", err
 	}
@@ -654,7 +654,7 @@ func exportTable(e apigen.ExportedValues) Table {
 // guessing it is how a value lands in the wrong environment, which for this
 // noun is the whole class of incident the tool exists to prevent.
 func environmentValuesBase(project string, resolved Resolved, flags commonFlags, verb string) (string, error) {
-	env, err := addressed(resolved, DimEnv, flags.Env, verb)
+	env, err := addressed(context.Background(), resolved, DimEnv, "", verb)
 	if err != nil {
 		return "", err
 	}

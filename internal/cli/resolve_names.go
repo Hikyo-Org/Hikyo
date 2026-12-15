@@ -94,25 +94,36 @@ func (c *targetNames) load(ctx context.Context, d Dimension) ([]namedID, error) 
 	if err != nil {
 		return nil, err
 	}
+	items, err := fetchNamed(ctx, c.client, d, path)
+	if err != nil {
+		return nil, err
+	}
+	c.lists[d] = items
+	return items, nil
+}
+
+// fetchNamed lists one dimension's objects at path as (ID, name) pairs.
+func fetchNamed(ctx context.Context, client *Client, d Dimension, path string) ([]namedID, error) {
 	var items []namedID
+	var err error
 	switch d {
 	case DimOrg:
 		var list apigen.OrgList
-		if err = c.client.Do(ctx, http.MethodGet, path, nil, &list); err == nil {
+		if err = client.Do(ctx, http.MethodGet, path, nil, &list); err == nil {
 			for _, o := range list.Items {
 				items = append(items, namedID{string(o.Id), o.Name})
 			}
 		}
 	case DimProject:
 		var list apigen.ProjectList
-		if err = c.client.Do(ctx, http.MethodGet, path, nil, &list); err == nil {
+		if err = client.Do(ctx, http.MethodGet, path, nil, &list); err == nil {
 			for _, p := range list.Items {
 				items = append(items, namedID{string(p.Id), p.Name})
 			}
 		}
 	default:
 		var list apigen.EnvironmentList
-		if err = c.client.Do(ctx, http.MethodGet, path, nil, &list); err == nil {
+		if err = client.Do(ctx, http.MethodGet, path, nil, &list); err == nil {
 			for _, e := range list.Items {
 				items = append(items, namedID{string(e.Id), e.Name})
 			}
@@ -121,7 +132,6 @@ func (c *targetNames) load(ctx context.Context, d Dimension) ([]namedID, error) 
 	if err != nil {
 		return nil, fmt.Errorf("resolving a %s name (pass the %s ID to skip the lookup): %w", d, d, err)
 	}
-	c.lists[d] = items
 	return items, nil
 }
 
@@ -179,15 +189,14 @@ func candidates(items []namedID) string {
 	return strings.Join(parts, ", ")
 }
 
-// canonical maps a reference a verb took from its own flag or argument through
-// the aliases already resolved, so `--env dev` and the resolved env agree.
-func (r Resolved) canonical(d Dimension, ref string) string {
-	if r.names != nil {
-		if id, ok := r.names.aliases[d][ref]; ok {
-			return id
-		}
+// ResolveRef maps one org, project or environment name or ID a verb took as a
+// positional argument or its own flag to an ID. A Resolved that never went
+// through resolveTargetNames returns the reference unchanged.
+func (r Resolved) ResolveRef(ctx context.Context, d Dimension, ref string) (string, error) {
+	if r.names == nil {
+		return ref, nil
 	}
-	return ref
+	return r.names.lookup(ctx, d, ref)
 }
 
 // ResolveEnvs maps environment names or IDs to IDs, in order. A Resolved that
@@ -269,4 +278,18 @@ func authenticatedNamedTarget(ctx context.Context, st *State, ios IO, flags comm
 		return nil, nil, Resolved{}, err
 	}
 	return client, artifact, named, nil
+}
+
+// requireIDs refuses a name in the machine-credential verbs (compose, file-sync,
+// run with a workload credential). A workload credential may not list the
+// hierarchy, and the local stamp, state directory and developer-credential
+// custody are all keyed by the immutable IDs, so a name must never reach them.
+func requireIDs(r Resolved, verb string) error {
+	for _, d := range []Dimension{DimOrg, DimProject, DimEnv} {
+		if v := r.Get(d); v != "" && !strings.HasPrefix(v, idPrefixes[d]) {
+			return failf(ExitUsage, "hikyo %s needs the %s ID (%s...), not the name %q: a workload credential cannot list names, and its local state and custody are keyed by the immutable ID. Find it with `hikyo %s list`",
+				verb, d, idPrefixes[d], v, map[Dimension]string{DimOrg: "org", DimProject: "project", DimEnv: "env"}[d])
+		}
+	}
+	return nil
 }

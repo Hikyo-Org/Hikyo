@@ -111,13 +111,12 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	org, err := resolved.Require(DimOrg)
-	if err != nil {
+	if _, err = resolved.Require(DimOrg); err != nil {
 		return err
 	}
-	base := api.PathPrefix + "/orgs/" + url.PathEscape(org)
-
-	var body apigen.CreateRuleRequest
+	// The raw spelling is validated before authentication; the request itself
+	// is rebuilt from IDs once names can be looked up (#1776).
+	inProject := slices.Clone(projects)
 	if sub == "add" && !allProjects {
 		if len(projects) == 0 {
 			project, err := resolved.Require(DimProject)
@@ -126,14 +125,27 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 			}
 			projects = stringList{project}
 		}
-		body, err = ruleRequest(principal, capability, projects, envs, folders, keys)
-		if err != nil {
+		if _, err = ruleRequest(principal, capability, projects, envs, folders, keys); err != nil {
 			return err
 		}
 	}
-	client, artifact, _, err := authenticatedResolvedTarget(st, ios, flags, resolved)
+	client, artifact, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, false)
 	if err != nil {
 		return err
+	}
+	base := api.PathPrefix + "/orgs/" + url.PathEscape(resolved.Get(DimOrg))
+	var body apigen.CreateRuleRequest
+	if sub == "add" && !allProjects {
+		if len(inProject) == 0 {
+			inProject = []string{resolved.Get(DimProject)}
+		}
+		ids, renv, rfolders, rkeys, err := resolveRuleNames(ctx, client, resolved, inProject, envs, folders, keys)
+		if err != nil {
+			return err
+		}
+		if body, err = ruleRequest(principal, capability, ids, renv, rfolders, rkeys); err != nil {
+			return err
+		}
 	}
 	if sub == "add" && allProjects {
 		if body, err = allProjectsRuleRequest(ctx, client, base, principal, capability, folders); err != nil {

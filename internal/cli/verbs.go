@@ -2056,7 +2056,7 @@ func runOrg(ctx context.Context, ios IO, args []string) error {
 		})
 
 	case "show":
-		id, err := addressed(resolved, DimOrg, flags.positional(), "org show")
+		id, err := addressed(ctx, resolved, DimOrg, flags.positional(), "org show")
 		if err != nil {
 			return err
 		}
@@ -2083,7 +2083,7 @@ func runOrg(ctx context.Context, ios IO, args []string) error {
 		})
 
 	case "rename":
-		id, err := addressed(resolved, DimOrg, flags.positional(), "org rename")
+		id, err := addressed(ctx, resolved, DimOrg, flags.positional(), "org rename")
 		if err != nil {
 			return err
 		}
@@ -2099,7 +2099,7 @@ func runOrg(ctx context.Context, ios IO, args []string) error {
 		})
 
 	case "delete":
-		id, err := addressed(resolved, DimOrg, flags.positional(), "org delete")
+		id, err := addressed(ctx, resolved, DimOrg, flags.positional(), "org delete")
 		if err != nil {
 			return err
 		}

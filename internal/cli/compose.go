@@ -217,6 +217,9 @@ func resolveMachineConfigTarget(st *State, ios IO, flags commonFlags, cfg *machi
 			return nil, TrustEntry{}, Resolved{}, "", err
 		}
 	}
+	if err := requireIDs(resolved, verb); err != nil {
+		return nil, TrustEntry{}, Resolved{}, "", err
+	}
 
 	token, err := machineToken(ios, flags.TokenFile)
 	if err != nil {

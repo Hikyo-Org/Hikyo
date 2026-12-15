@@ -103,7 +103,7 @@ func runPersonal(ctx context.Context, ios IO, args []string) (returnErr error) {
 	if sub == "offboarding-report" {
 		return personalOffboardingReport(ctx, ios, client, project, flags.positional(), f)
 	}
-	env, err := addressed(resolved, DimEnv, flags.Env, "personal "+sub)
+	env, err := addressed(ctx, resolved, DimEnv, flags.Env, "personal "+sub)
 	if err != nil {
 		return err
 	}

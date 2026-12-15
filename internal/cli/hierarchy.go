@@ -113,7 +113,7 @@ func runProject(ctx context.Context, ios IO, args []string) error {
 		return Render(ios.Stdout, f, Table{Columns: projectColumns, Rows: rows, JSON: list})
 
 	case "show":
-		id, err := addressed(resolved, DimProject, flags.positional(), "project show")
+		id, err := addressed(ctx, resolved, DimProject, flags.positional(), "project show")
 		if err != nil {
 			return err
 		}
@@ -131,7 +131,7 @@ func runProject(ctx context.Context, ios IO, args []string) error {
 		return Render(ios.Stdout, f, Table{Columns: projectColumns, Rows: [][]string{projectRow(project)}, JSON: project})
 
 	case "rename":
-		id, err := addressed(resolved, DimProject, flags.positional(), "project rename")
+		id, err := addressed(ctx, resolved, DimProject, flags.positional(), "project rename")
 		if err != nil {
 			return err
 		}
@@ -156,7 +156,7 @@ func runProject(ctx context.Context, ios IO, args []string) error {
 		// blind `--yes` would confirm nothing about WHICH project. Its ABSENCE is
 		// refused above, before any request; the MATCH needs the server's copy of
 		// the name, so it is checked here against a read.
-		id, err := addressed(resolved, DimProject, flags.positional(), "project delete")
+		id, err := addressed(ctx, resolved, DimProject, flags.positional(), "project delete")
 		if err != nil {
 			return err
 		}
@@ -263,7 +263,7 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		return Render(ios.Stdout, f, environmentTable(list))
 
 	case "show":
-		id, err := addressed(resolved, DimEnv, flags.positional(), "env show")
+		id, err := addressed(ctx, resolved, DimEnv, flags.positional(), "env show")
 		if err != nil {
 			return err
 		}
@@ -300,7 +300,7 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		return Render(ios.Stdout, f, Table{Columns: envColumns, Rows: [][]string{envRow(env)}, JSON: env})
 
 	case "rename":
-		id, err := addressed(resolved, DimEnv, flags.positional(), "env rename")
+		id, err := addressed(ctx, resolved, DimEnv, flags.positional(), "env rename")
 		if err != nil {
 			return err
 		}
@@ -331,7 +331,7 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		return Render(ios.Stdout, f, environmentTable(list))
 
 	case "delete":
-		id, err := addressed(resolved, DimEnv, flags.positional(), "env delete")
+		id, err := addressed(ctx, resolved, DimEnv, flags.positional(), "env delete")
 		if err != nil {
 			return err
 		}
@@ -474,9 +474,9 @@ func subverb(family string, args []string, known ...string) (string, []string, e
 // if given, otherwise the resolved dimension. It never falls back to "the only
 // one there is" — a delete aimed at a guess is the mistake the context model
 // exists to prevent.
-func addressed(resolved Resolved, dim Dimension, positional, verb string) (string, error) {
+func addressed(ctx context.Context, resolved Resolved, dim Dimension, positional, verb string) (string, error) {
 	if positional != "" {
-		return resolved.canonical(dim, positional), nil
+		return resolved.ResolveRef(ctx, dim, positional)
 	}
 	id, err := resolved.Require(dim)
 	if err != nil {

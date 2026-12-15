@@ -90,9 +90,17 @@ func runIncident(ctx context.Context, ios IO, args []string) error {
 			return err
 		}
 	}
-	client, _, _, err := authenticatedResolvedTarget(st, ios, flags, resolved)
+	// Only an org or project incident addresses tenant dimensions; rebuild its
+	// body from IDs once authenticated.
+	tenantScope := sub == "open" && (scope == "org" || scope == "project")
+	client, _, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, !tenantScope)
 	if err != nil {
 		return err
+	}
+	if tenantScope {
+		if body, err = incidentOpenBody(scope, account, adapter, resolved); err != nil {
+			return err
+		}
 	}
 	id := url.PathEscape(flags.positional())
 	switch sub {

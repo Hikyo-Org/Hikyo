@@ -55,6 +55,12 @@ func (s *nameServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case nameBase + "/keys":
 		s.lists["keys"]++
 		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"`+nameKeyID+`","name":"API_HOST","classification":"config"}]}`)
+	case "/api/v1/orgs/" + nameOrgID:
+		_, _ = io.WriteString(w, `{"id":"`+nameOrgID+`","name":"acme","active":true,"origin":"manual","created_at":"2026-01-01T00:00:00Z"}`)
+	case nameBase:
+		_, _ = io.WriteString(w, `{"id":"`+nameProjID+`","name":"shop","created_at":"2026-01-01T00:00:00Z"}`)
+	case nameBase + "/environments/" + nameDevID:
+		_, _ = io.WriteString(w, `{"id":"`+nameDevID+`","name":"development","display_order":1,"created_at":"2026-01-01T00:00:00Z"}`)
 	default:
 		body, _ := io.ReadAll(r.Body)
 		s.requests = append(s.requests, r.Method+" "+r.URL.RequestURI()+" "+string(body))
@@ -172,4 +178,48 @@ func TestUnknownAndAmbiguousNamesAreRefusedWithCandidates(t *testing.T) {
 		!strings.Contains(stderr, nameDevID) || !strings.Contains(stderr, nameStageID) || len(server.requests) != 0 {
 		t.Fatalf("code=%d stderr=%s requests=%q", code, stderr, server.requests)
 	}
+}
+
+func TestPositionalHierarchyObjectsAcceptNames(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"org", "show", "acme"}, nameOrgID},
+		{[]string{"project", "show", "shop", "--org", "acme"}, nameProjID},
+		{[]string{"env", "show", "development", "--org", "acme", "--project", "shop"}, nameDevID},
+	} {
+		server := newNameServer()
+		ios, stdout, stderr := definitionsTestIO(t, server)
+		code := cli.Run(t.Context(), ios, append(tc.args, "--instance", "local", "-o", "json"))
+		if code != cli.ExitOK || !strings.Contains(stdout.String(), tc.want) {
+			t.Fatalf("%v: code=%d stdout=%s stderr=%s", tc.args, code, stdout, stderr)
+		}
+	}
+}
+
+func TestAccessRuleAddAcceptsNames(t *testing.T) {
+	server := newNameServer()
+	code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
+		"--in-project", "shop", "--only-env", "development", "--only-key", "API_HOST")
+	if code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	server.saw(t, `"projects":["`+nameProjID+`"]`)
+	server.saw(t, `"environment":"`+nameDevID+`"`)
+	server.saw(t, `"key":"`+nameKeyID+`"`)
+}
+
+func TestIncidentOpenAcceptsNames(t *testing.T) {
+	server := newNameServer()
+	runNamed(t, server, "incident", "open", "--scope", "project", "--org", "acme", "--project", "shop")
+	server.saw(t, `POST /api/v1/incidents`)
+	server.saw(t, `"org":"`+nameOrgID+`"`)
+	server.saw(t, `"project":"`+nameProjID+`"`)
+}
+
+func TestDEKVerbsAcceptNames(t *testing.T) {
+	server := newNameServer()
+	runNamed(t, server, "reencrypt", "--org", "acme", "--project", "shop")
+	server.saw(t, "POST "+nameBase+"/reencrypt")
 }
