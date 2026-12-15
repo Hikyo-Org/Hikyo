@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createServer as createHttpsServer, type Server } from 'node:https';
 import { connect } from 'node:net';
@@ -790,9 +790,17 @@ async function startInstanceAt(
   // else, the suite has been killed by an undiagnosable ERR_CONNECTION_REFUSED
   // before. stdout gets the same treatment so a full pipe can never block the
   // server either.
+  //
+  // The whole output also goes to a file that CI uploads when a leg fails: an
+  // HTTP 500 leaves its cause only here, and the temp directory is deleted by
+  // teardown (#1902).
+  const logDirectory = join(repoRoot, 'web', 'e2e', '.runs');
+  mkdirSync(logDirectory, { recursive: true });
+  const serverLog = createWriteStream(join(logDirectory, `server-${String(port)}.log`), { flags: 'a' });
   const tail: Buffer[] = [];
   let tailBytes = 0;
   const keep = (chunk: Buffer): void => {
+    serverLog.write(chunk);
     tail.push(chunk);
     tailBytes += chunk.length;
     while (tailBytes > 64 * 1024 && tail.length > 1) {
