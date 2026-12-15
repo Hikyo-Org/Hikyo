@@ -248,6 +248,15 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 			"name": "Fast feedback refusal and deadline fixtures",
 			"run":  "bash scripts/ci/fast-feedback_test.sh",
 		},
+		// #1902 keeps the flow instances' server logs from a failed leg.
+		"web": {
+			"name": "Upload e2e server logs", "if": "failure()",
+			"uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+			"with": map[string]any{
+				"name": "e2e-server-logs-${{ matrix.project }}-${{ matrix.group }}",
+				"path": "web/e2e/.runs/server-*.log", "retention-days": 7,
+			},
+		},
 		"storybook": {
 			"name": "Static demo accounts and interactions", "working-directory": "web",
 			"run": "pnpm run build:demo\npnpm run test:demo\n",
