@@ -107,6 +107,73 @@ func (q *Queries) EnvironmentReauthSettings(ctx context.Context, id string) (Env
 	return i, err
 }
 
+const findGrantRows = `-- name: FindGrantRows :many
+SELECT g.id, g.capability, g.org_id, g.project_id, g.env_id FROM grants g
+WHERE g.principal_id = ?1 AND g.capability = ?2
+  AND g.org_id IS NULL AND CAST(?3 AS TEXT) IS NULL
+  AND g.project_id IS ?4 AND g.env_id IS ?5
+UNION ALL
+SELECT g.id, g.capability, g.org_id, g.project_id, g.env_id FROM grants g
+WHERE g.principal_id = ?1 AND g.capability = ?2
+  AND g.org_id = CAST(?3 AS TEXT)
+  AND g.project_id IS ?4 AND g.env_id IS ?5
+`
+
+type FindGrantRowsParams struct {
+	PrincipalID string
+	Capability  string
+	OrgID       sql.NullString
+	ProjectID   sql.NullString
+	EnvID       sql.NullString
+}
+
+type FindGrantRowsRow struct {
+	ID         string
+	Capability string
+	OrgID      sql.NullString
+	ProjectID  sql.NullString
+	EnvID      sql.NullString
+}
+
+// The dedup read: one exact principal, capability and scope. The two org_id
+// arms mirror PostgreSQL, which cannot seek through IS NOT DISTINCT FROM.
+// hikyo:reason Grant creation deduplicates under the principal-row lock by reading the rows of one principal, capability and exact scope, a subset of what ListGrantRowsForPrincipal already returns to the same writers; it writes nothing.
+// hikyo:authn-resolution
+func (q *Queries) FindGrantRows(ctx context.Context, arg FindGrantRowsParams) ([]FindGrantRowsRow, error) {
+	rows, err := q.db.QueryContext(ctx, findGrantRows,
+		arg.PrincipalID,
+		arg.Capability,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.EnvID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindGrantRowsRow
+	for rows.Next() {
+		var i FindGrantRowsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Capability,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getPrincipalClass = `-- name: GetPrincipalClass :one
 SELECT kind, class FROM principals WHERE id = ?
 `
@@ -251,6 +318,110 @@ func (q *Queries) ListGrantRowsForPrincipal(ctx context.Context, principalID str
 	var items []ListGrantRowsForPrincipalRow
 	for rows.Next() {
 		var i ListGrantRowsForPrincipalRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Capability,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGrantRowsForPrincipalByCapability = `-- name: ListGrantRowsForPrincipalByCapability :many
+SELECT g.id, g.capability, g.org_id, g.project_id, g.env_id FROM grants g
+WHERE g.principal_id = ?1 AND g.capability = ?2
+`
+
+type ListGrantRowsForPrincipalByCapabilityParams struct {
+	PrincipalID string
+	Capability  string
+}
+
+type ListGrantRowsForPrincipalByCapabilityRow struct {
+	ID         string
+	Capability string
+	OrgID      sql.NullString
+	ProjectID  sql.NullString
+	EnvID      sql.NullString
+}
+
+// hikyo:reason The cross-org footprint refusal reads one principal's rows for one capability, a subset of what ListGrantRowsForPrincipal already returns to the same writers; it writes nothing.
+// hikyo:authn-resolution
+func (q *Queries) ListGrantRowsForPrincipalByCapability(ctx context.Context, arg ListGrantRowsForPrincipalByCapabilityParams) ([]ListGrantRowsForPrincipalByCapabilityRow, error) {
+	rows, err := q.db.QueryContext(ctx, listGrantRowsForPrincipalByCapability, arg.PrincipalID, arg.Capability)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGrantRowsForPrincipalByCapabilityRow
+	for rows.Next() {
+		var i ListGrantRowsForPrincipalByCapabilityRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Capability,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGrantRowsForPrincipalInOrg = `-- name: ListGrantRowsForPrincipalInOrg :many
+SELECT g.id, g.capability, g.org_id, g.project_id, g.env_id FROM grants g
+WHERE g.principal_id = ?1 AND g.org_id IS NULL
+UNION ALL
+SELECT g.id, g.capability, g.org_id, g.project_id, g.env_id FROM grants g
+WHERE g.principal_id = ?1 AND g.org_id = ?2
+`
+
+type ListGrantRowsForPrincipalInOrgParams struct {
+	PrincipalID string
+	OrgID       sql.NullString
+}
+
+type ListGrantRowsForPrincipalInOrgRow struct {
+	ID         string
+	Capability string
+	OrgID      sql.NullString
+	ProjectID  sql.NullString
+	EnvID      sql.NullString
+}
+
+// The rows that can decide anything about one org: its own and the
+// instance-scope ones (#1691). Two arms so each seeks on the
+// (principal_id, org_id) index; a NULL org_id argument matches no second-arm row.
+// hikyo:reason Grant writers decide the grantor's authority over one org from one principal's instance-scope rows and its rows in that org; it is a subset of what ListGrantRowsForPrincipal already returns to the same writers and writes nothing.
+// hikyo:authn-resolution
+func (q *Queries) ListGrantRowsForPrincipalInOrg(ctx context.Context, arg ListGrantRowsForPrincipalInOrgParams) ([]ListGrantRowsForPrincipalInOrgRow, error) {
+	rows, err := q.db.QueryContext(ctx, listGrantRowsForPrincipalInOrg, arg.PrincipalID, arg.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGrantRowsForPrincipalInOrgRow
+	for rows.Next() {
+		var i ListGrantRowsForPrincipalInOrgRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Capability,

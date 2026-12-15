@@ -665,7 +665,7 @@ func prepareRuleCreate(ctx context.Context, az *authz.TxAuthorizer, actor Actor,
 	if err != nil {
 		return preparedRule{}, err
 	}
-	if err := checkTargetFootprint(ctx, az, grantorGrants, caller.Principal, spec.Target, spec.Org); err != nil {
+	if err := checkTargetFootprint(ctx, az, memberManagementRows(ctx, az, caller), caller.Principal, spec.Target, spec.Org); err != nil {
 		return preparedRule{}, err
 	}
 	if err := az.LockTargetPrincipal(ctx, spec.Target); err != nil {

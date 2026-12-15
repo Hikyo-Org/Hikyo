@@ -9,6 +9,39 @@
 SELECT id, capability, org_id, project_id, env_id FROM grants
 WHERE principal_id = ?;
 
+-- The rows that can decide anything about one org: its own and the
+-- instance-scope ones (#1691). Two arms so each seeks on the
+-- (principal_id, org_id) index; a NULL org_id argument matches no second-arm row.
+-- hikyo:reason Grant writers decide the grantor's authority over one org from one principal's instance-scope rows and its rows in that org; it is a subset of what ListGrantRowsForPrincipal already returns to the same writers and writes nothing.
+-- hikyo:authn-resolution
+-- name: ListGrantRowsForPrincipalInOrg :many
+SELECT g.id, g.capability, g.org_id, g.project_id, g.env_id FROM grants g
+WHERE g.principal_id = sqlc.arg(principal_id) AND g.org_id IS NULL
+UNION ALL
+SELECT g.id, g.capability, g.org_id, g.project_id, g.env_id FROM grants g
+WHERE g.principal_id = sqlc.arg(principal_id) AND g.org_id = sqlc.arg(org_id);
+
+-- hikyo:reason The cross-org footprint refusal reads one principal's rows for one capability, a subset of what ListGrantRowsForPrincipal already returns to the same writers; it writes nothing.
+-- hikyo:authn-resolution
+-- name: ListGrantRowsForPrincipalByCapability :many
+SELECT g.id, g.capability, g.org_id, g.project_id, g.env_id FROM grants g
+WHERE g.principal_id = sqlc.arg(principal_id) AND g.capability = sqlc.arg(capability);
+
+-- The dedup read: one exact principal, capability and scope. The two org_id
+-- arms mirror PostgreSQL, which cannot seek through IS NOT DISTINCT FROM.
+-- hikyo:reason Grant creation deduplicates under the principal-row lock by reading the rows of one principal, capability and exact scope, a subset of what ListGrantRowsForPrincipal already returns to the same writers; it writes nothing.
+-- hikyo:authn-resolution
+-- name: FindGrantRows :many
+SELECT g.id, g.capability, g.org_id, g.project_id, g.env_id FROM grants g
+WHERE g.principal_id = sqlc.arg(principal_id) AND g.capability = sqlc.arg(capability)
+  AND g.org_id IS NULL AND CAST(sqlc.narg(org_id) AS TEXT) IS NULL
+  AND g.project_id IS sqlc.narg(project_id) AND g.env_id IS sqlc.narg(env_id)
+UNION ALL
+SELECT g.id, g.capability, g.org_id, g.project_id, g.env_id FROM grants g
+WHERE g.principal_id = sqlc.arg(principal_id) AND g.capability = sqlc.arg(capability)
+  AND g.org_id = CAST(sqlc.narg(org_id) AS TEXT)
+  AND g.project_id IS sqlc.narg(project_id) AND g.env_id IS sqlc.narg(env_id);
+
 -- A principal's footprint: every org that holds any row about it (grants, timed
 -- access grants whether or not expired, member-access rules, its service
 -- account, its developer credential, its SCIM provisioning). An instance-scope

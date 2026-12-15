@@ -1054,20 +1054,23 @@ func TestAuthorizeNeverReadsOrigins(t *testing.T) {
 		}
 	}
 
-	// 2. The decision QUERY reads no origin. `Grants` is the only grant read
-	// authorize() makes, and its SQL is the resolution surface's own.
+	// 2. The decision QUERY reads no origin. `Grants` and its narrowed form
+	// `GrantsInOrg` are the only grant reads authorize() makes, and their SQL is
+	// the resolution surface's own.
 	for _, dialect := range []string{"sqlite", "postgres"} {
-		sql := grantResolutionSQL(t, dialect)
-		if !strings.Contains(strings.ToLower(sql), "from grants") {
-			t.Fatalf("%s: ListGrantsForPrincipal no longer reads the grants table:\n%s", dialect, sql)
-		}
-		if strings.Contains(strings.ToLower(sql), "grant_origins") {
-			t.Fatalf("%s: the authorization query reads the origin table:\n%s", dialect, sql)
+		for _, name := range []string{"listGrantsForPrincipal", "listGrantsForPrincipalInOrg"} {
+			sql := grantResolutionSQL(t, dialect, name)
+			if !strings.Contains(strings.ToLower(sql), "from grants") {
+				t.Fatalf("%s: %s no longer reads the grants table:\n%s", dialect, name, sql)
+			}
+			if strings.Contains(strings.ToLower(sql), "grant_origins") {
+				t.Fatalf("%s: the authorization query reads the origin table:\n%s", dialect, sql)
+			}
 		}
 	}
 
 	// 3. The CALLER makes no other origin read. authorizeTenant and
-	// authorizeInstance call exactly ResolveChain and Grants; anything origin-
+	// authorizeInstance call exactly ResolveChain and GrantsInOrg; anything origin-
 	// shaped appearing there would be an origin-conditional decision.
 	source := readGoFiles(t, "../../internal/authz")
 	body := source[strings.Index(source, "func (a *TxAuthorizer) authorizeTenant"):]
@@ -1079,16 +1082,16 @@ func TestAuthorizeNeverReadsOrigins(t *testing.T) {
 	}
 }
 
-// grantResolutionSQL pulls the text of the one grant query authorize() runs.
-func grantResolutionSQL(t *testing.T, dialect string) string {
+// grantResolutionSQL pulls the text of one grant query authorize() runs.
+func grantResolutionSQL(t *testing.T, dialect, name string) string {
 	t.Helper()
 	source := readGoFiles(t, "../../internal/store/"+map[string]string{
 		"sqlite": "sqlitegen", "postgres": "pggen",
 	}[dialect])
-	const marker = "listGrantsForPrincipal = `"
+	marker := name + " = `"
 	i := strings.Index(source, marker)
 	if i < 0 {
-		t.Fatalf("%s: the generated ListGrantsForPrincipal query is gone", dialect)
+		t.Fatalf("%s: the generated %s query is gone", dialect, name)
 	}
 	rest := source[i+len(marker):]
 	return rest[:strings.Index(rest, "`")]
