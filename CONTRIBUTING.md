@@ -216,7 +216,8 @@ Before you request review, run the checks for what you touched:
     echo 'PyYAML missing or not the pinned version'
   ```
 
-  If it prints, create a virtual environment with
+  If it prints, unset `PYTHONPATH` (a copy there wins over any install) and
+  create a virtual environment with
   `python3 -m venv ~/.venvs/hikyo`, install the pin with
   `~/.venvs/hikyo/bin/python -m pip install -r scripts/ci/release-admission/requirements.txt`
   and put `~/.venvs/hikyo/bin` first on `PATH`.
