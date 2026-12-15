@@ -423,8 +423,17 @@ func runBackupRewrap(args []string, stderr io.Writer) (returnErr error) {
 	return nil
 }
 
-// RunRestore dispatches the restore verb group.
+// RunRestore dispatches the restore verb group with the process's stdout as
+// the machine-readable result stream.
 func RunRestore(ctx context.Context, cfg *config.Config, log *slog.Logger, args []string, stderr io.Writer,
+	ts *disclose.TerminalSession, tsErr error,
+) error {
+	return RunRestoreTo(ctx, cfg, log, args, os.Stdout, stderr, ts, tsErr)
+}
+
+// RunRestoreTo is RunRestore with an explicit stdout, which receives the
+// drill's JSON report.
+func RunRestoreTo(ctx context.Context, cfg *config.Config, log *slog.Logger, args []string, stdout, stderr io.Writer,
 	_ *disclose.TerminalSession, _ error,
 ) error {
 	if len(args) == 0 {
@@ -439,7 +448,7 @@ func RunRestore(ctx context.Context, cfg *config.Config, log *slog.Logger, args 
 	case "reconcile":
 		return runRestoreReconcile(ctx, cfg, log, args, stderr)
 	case "drill":
-		return runRestoreDrill(ctx, cfg, log, args, stderr)
+		return runRestoreDrill(ctx, cfg, log, args, stdout, stderr)
 	default:
 		RestoreUsage(stderr)
 		return fmt.Errorf("hikyo restore: unknown subcommand %q", args[0])
@@ -695,7 +704,7 @@ func runRestoreReconcile(ctx context.Context, cfg *config.Config, log *slog.Logg
 // secret. Both are used for the drill's duration and neither is persisted or
 // logged: the root key bytes are zeroed after the keyring consumes them, and
 // the audit payload has no field that could carry either.
-func runRestoreDrill(ctx context.Context, cfg *config.Config, log *slog.Logger, args []string, stderr io.Writer) error {
+func runRestoreDrill(ctx context.Context, cfg *config.Config, log *slog.Logger, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("restore drill", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	from := fs.String("from", "", "the age-encrypted archive to rehearse")
@@ -765,6 +774,7 @@ func runRestoreDrill(ctx context.Context, cfg *config.Config, log *slog.Logger, 
 
 	manifest, drillErr := runDrillSteps(ctx, cfg, scratch, *from, unlock, rootKey, domain.PrincipalID(*principal), scope, &report)
 	report.Engine = manifest.Engine
+	report.BackupCreatedAt = manifest.CreatedAt
 	report.SchemaVersion = manifest.SchemaVersion
 	report.Elapsed = time.Since(start)
 	// Every functional step passed but the recovery blew the RTO budget: name
@@ -807,7 +817,7 @@ func runRestoreDrill(ctx context.Context, cfg *config.Config, log *slog.Logger, 
 		}
 	}
 
-	if err := printDrillReport(stderr, *format, report); err != nil {
+	if err := printDrillReport(drillReportOut(*format, stdout, stderr), *format, report); err != nil {
 		return err
 	}
 	if drillErr != nil {
@@ -958,6 +968,15 @@ func fileDigest(path string) (string, error) {
 	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// drillReportOut routes the report: JSON is the command's result and goes to
+// stdout; the human summary stays on stderr with the other diagnostics.
+func drillReportOut(format string, stdout, stderr io.Writer) io.Writer {
+	if format == "json" {
+		return stdout
+	}
+	return stderr
+}
+
 func printDrillReport(w io.Writer, format string, r service.DrillReport) error {
 	if format == "json" {
 		return writeDrillJSON(w, r)
@@ -978,27 +997,31 @@ func printDrillReport(w io.Writer, format string, r service.DrillReport) error {
 }
 
 func rtoVerdict(r service.DrillReport) string {
-	if r.Elapsed <= r.RTOTarget {
-		return "met"
+	switch {
+	case r.Elapsed > r.RTOTarget:
+		return "EXCEEDED"
+	case !r.RTOMet():
+		return "not met: a step failed"
 	}
-	return "EXCEEDED"
+	return "met"
 }
 
 func writeDrillJSON(w io.Writer, r service.DrillReport) error {
 	return jsonwire.Encode(w, map[string]any{
-		"archive":         r.Archive,
-		"archive_digest":  r.ArchiveDigest,
-		"engine":          string(r.Engine),
-		"schema_version":  r.SchemaVersion,
-		"binary_version":  r.BinaryVersion,
-		"elapsed_ms":      r.Elapsed.Milliseconds(),
-		"rto_target_ms":   r.RTOTarget.Milliseconds(),
-		"rto_met":         r.Elapsed <= r.RTOTarget,
-		"values_readable": r.ValuesReadable,
-		"principal":       r.Principal,
-		"credential":      r.Minted,
-		"ok":              r.OK(),
-		"failed_step":     r.FailedStep,
+		"archive":           r.Archive,
+		"archive_digest":    r.ArchiveDigest,
+		"backup_created_at": r.BackupCreatedAt,
+		"engine":            string(r.Engine),
+		"schema_version":    r.SchemaVersion,
+		"binary_version":    r.BinaryVersion,
+		"elapsed_ms":        r.Elapsed.Milliseconds(),
+		"rto_target_ms":     r.RTOTarget.Milliseconds(),
+		"rto_met":           r.RTOMet(),
+		"values_readable":   r.ValuesReadable,
+		"principal":         r.Principal,
+		"credential":        r.Minted,
+		"ok":                r.OK(),
+		"failed_step":       r.FailedStep,
 	})
 }
 

@@ -433,6 +433,30 @@ describe('HistoryDrawer restore sheet', () => {
     expect(container.querySelector('.history__pending')?.textContent).toBe('2 changes pending by others');
   });
 
+  it('drops a restore preview that arrives after cancel, but still reports the staged draft', async () => {
+    mocks.ceremonyRun.mockImplementation((_units: object, act: () => void) => {
+      act();
+      return Promise.resolve();
+    });
+    const view = await renderForm(drawer());
+    try {
+      await act(async () => buttonNamed(view.container, 'Restore to r4').click());
+      await act(async () => buttonNamed(view.container, 'Stage the restore from r4').click());
+      await act(async () => buttonNamed(view.container, 'Cancel').click());
+      const change = { version_id: 'ver_late', key_id: 'key_cfg', name: 'LOG_LEVEL', classification: 'config', operation: 'set' };
+      await act(async () => mocks.restoreMutate.mock.calls[0]?.[1].onSuccess({
+        changes: [change],
+        preview: { token: 'tok', environments: [{
+          environment_id: 'env_a', base_revision: 7n, schema_revision: 1n, protected: false,
+          changes: [{ ...change, status: 'edited', after: 'late-plaintext' }],
+        }] },
+      }));
+      expect(document.body.textContent).not.toContain('late-plaintext');
+      expect(view.container.querySelector('dialog')).toBeNull();
+      expect(view.container.textContent).toContain('Staged 1 draft from r4');
+    } finally { await view.unmount(); }
+  });
+
   it('groups the impact per environment, spells absence, and names every environment on publish', async () => {
     mocks.ceremonyRun.mockImplementation((_units: unknown, act: () => void) => {
       act();

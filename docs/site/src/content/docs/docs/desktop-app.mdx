@@ -8,7 +8,7 @@ The Hikyo desktop app is a native macOS window onto instances that someone else
 hosts, or that you run elsewhere. It is a thin client. It contains no server,
 no datastore, no root key and no copy of the web UI. For each connection it
 loads that instance's own web UI, so the instance's version decides what you
-see.
+see. It runs on macOS 13 or newer only; there is no Windows or Linux build.
 
 This page describes version 1. It is not available yet: see
 [Install the app](#install-the-app).
@@ -32,9 +32,9 @@ goal of version 1 to do so.
 
 - macOS 13 or newer.
 - An instance whose server advertises the `desktop-app/1` capability in
-  `GET /api/v1/meta`. That needs the first Hikyo release that includes the desktop-app
-  capability (planned in [#1458](https://github.com/Hikyo-Org/Hikyo/pull/1458),
-  not released yet), and a server built with the embedded web UI. An older instance is refused by name.
+  `GET /api/v1/meta`. That needs a Hikyo release that includes the desktop-app capability
+  ([#1458](https://github.com/Hikyo-Org/Hikyo/pull/1458) is merged after
+  1.1.0, so only newer builds carry it, and the next stable release will), and a server built with the embedded web UI. An older instance is refused by name.
   The app tells you which server version it needs and offers to open the
   instance in your browser instead. There is no partly working mode.
 - A browser on the same Mac, for sign-in and passkeys.

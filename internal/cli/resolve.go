@@ -162,6 +162,32 @@ type Flags struct {
 	Env      string
 }
 
+// Targeting renders the targeting flags the caller passed (with a leading
+// space, or "" when none) so a printed next-step command resolves the same
+// target when pasted. Values from the environment, a pin file or a context
+// already travel with the shell, so only flags are echoed.
+func (f Flags) Targeting() string {
+	var b strings.Builder
+	for _, p := range []struct{ name, value string }{
+		{"context", f.Context}, {"instance", f.Instance}, {"org", f.Org}, {"project", f.Project}, {"env", f.Env},
+	} {
+		if p.value == "" {
+			continue
+		}
+		b.WriteString(" --" + p.name + " " + shellWord(p.value))
+	}
+	return b.String()
+}
+
+// shellWord quotes a value for a pasted command only when it needs it.
+func shellWord(v string) string {
+	// A leading `=` expands to a command path in zsh, so it is quoted too.
+	if strings.HasPrefix(v, "=") || strings.Trim(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.:/@=") != "" {
+		return shellQuote(v)
+	}
+	return v
+}
+
 // Resolve runs the per-dimension chain: flags, then environment, then the
 // project-dir pin file, then the named context. First hit wins PER DIMENSION,
 // which is what makes `--env staging` against a pinned project legitimate:

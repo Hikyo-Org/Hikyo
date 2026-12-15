@@ -491,36 +491,70 @@ fi
 # its restore side is held to the family split by feedback_cache_trust_test.go.
 # The whole `if:` of the save step is compared, not searched for a substring, so a guard
 # that merely contains the trusted one (`<guard> || <anything>`) fails.
+# The workflows are parsed, not read line by line, so every YAML spelling of a step
+# (flow, quoted key, anchor or alias) is judged by that step's own `if:` (#1657).
+# A file the parser cannot read fails.
+# Never import from the working directory: a checkout's own yaml.py must not judge it. PYTHONPATH
+# can name it too, so compare resolved paths. Both imports below start with this.
+no_checkout_imports='import os, sys
+sys.path = [p for p in sys.path if os.path.realpath(p or ".") != os.path.realpath(os.getcwd())]'
+python3 -c "$no_checkout_imports
+import yaml" 2>/dev/null || fail 'python3 needs PyYAML'
 for file in "$@"; do
-	dev_seed=false
-	[ "$(basename "$file")" != ci-feedback-backend-cache.yml ] || dev_seed=true
-	awk \
-		-v main_guard="(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'" \
-		-v dev_guard="(github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/dev'" \
-		-v dev_seed="$dev_seed" '
-		/^[[:space:]]+-([[:space:]]|$)/ { in_if = 0; cond = "" }
-		# A folded scalar ends at the first line indented no deeper than its `if:` key (a sibling key such as timeout-minutes).
-		in_if {
-			match($0, /^[[:space:]]*/)
-			if (RLENGTH == length($0)) next
-			if (RLENGTH > if_indent) { line = $0; gsub(/^[[:space:]]+|[[:space:]]+$/, "", line); cond = (cond == "" ? line : cond " " line); next }
-			in_if = 0
-		}
-		/^[[:space:]]+if: >-[[:space:]]*$/ { in_if = 1; cond = ""; match($0, /^[[:space:]]*/); if_indent = RLENGTH; next }
-		/actions\/cache\/save@/ {
-			if (!match(cond, /steps\.[A-Za-z0-9_-]+\.outputs\.cache-hit != .true./)) { bad = 1; next }
-			hit = substr(cond, RSTART, RLENGTH)
-			if (dev_seed == "true") {
-				ok = (cond == "success() && " hit " && (" main_guard " || " dev_guard ")")
-			} else {
-				ok = (cond == "success() && " hit " && " main_guard) || (cond == "success() && " main_guard " && " hit)
-			}
-			if (!ok) bad = 1
-		}
-		END {
-			if (bad) exit 1
-		}
-	' "$file" || fail "cache writer without trusted-main exact-miss guard in $(basename "$file")"
+	{ printf '%s\n' "$no_checkout_imports" && cat <<'PY'; } | python3 - "$file" || fail "cache writer without trusted-main exact-miss guard in $(basename "$file")"
+import re
+import yaml
+
+MAIN = ("(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || "
+        "github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'")
+DEV = "(github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/dev'"
+dev_seed = os.path.basename(sys.argv[1]) == "ci-feedback-backend-cache.yml"
+
+
+def guarded(condition):
+    condition = " ".join(str(condition).split())
+    hit = re.search(r"steps\.[A-Za-z0-9_-]+\.outputs\.cache-hit != 'true'", condition)
+    if not hit:
+        return False
+    hit = hit.group()
+    if dev_seed:
+        return condition == f"success() && {hit} && ({MAIN} || {DEV})"
+    return condition in (f"success() && {hit} && {MAIN}", f"success() && {MAIN} && {hit}")
+
+
+# Aliases share containers, so walking every path to one is exponential. The answer depends only on
+# the node itself, never on how it was reached, so each is judged once.
+seen = set()
+
+
+def unguarded(node):
+    if not isinstance(node, (dict, list)) or id(node) in seen:
+        return False
+    seen.add(id(node))
+    if isinstance(node, list):
+        return any(map(unguarded, node))
+    # GitHub resolves action names without regard to case.
+    uses = str(node.get("uses", "")).strip().lower()
+    # The combined action saves in its post step, so it is refused outright.
+    if uses.startswith("actions/cache@"):
+        print("use actions/cache/restore and actions/cache/save separately, not actions/cache", file=sys.stderr)
+        return True
+    if uses.startswith("actions/cache/save@") and not guarded(node.get("if", "")):
+        return True
+    return any(map(unguarded, node.values()))
+
+
+class Loader(yaml.SafeLoader):
+    # PyYAML expands nested merge keys exponentially while loading; GitHub Actions has no merge keys.
+    def flatten_mapping(self, node):
+        if any(key.tag == "tag:yaml.org,2002:merge" for key, _ in node.value):
+            sys.exit("merge keys (<<) are not supported in workflows")
+        super().flatten_mapping(node)
+
+
+with open(sys.argv[1], encoding="utf-8") as workflow:
+    sys.exit(unguarded(yaml.load(workflow, Loader)))
+PY
 done
 
 printf 'cache policy fixture: approved runner lanes, stable Go keys, and trusted exact-miss writers verified\n'

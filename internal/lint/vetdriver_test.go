@@ -100,7 +100,8 @@ type vetOutcome struct {
 func decodeVetOutput(raw []byte) (*vetOutcome, error) {
 	var kept []byte
 	for line := range bytes.Lines(raw) {
-		if bytes.HasPrefix(line, []byte("# ")) || bytes.HasPrefix(line, []byte("warning: ignoring symlink ")) {
+		// `go: downloading` is the go command's progress on a cold module cache, not vet JSON (#1870).
+		if bytes.HasPrefix(line, []byte("# ")) || bytes.HasPrefix(line, []byte("warning: ignoring symlink ")) || bytes.HasPrefix(line, []byte("go: downloading ")) {
 			continue
 		}
 		kept = append(kept, line...)
@@ -112,7 +113,8 @@ func decodeVetOutput(raw []byte) (*vetOutcome, error) {
 		if err := json.UnmarshalDecode(dec, &tree, strictMembers); errors.Is(err, io.EOF) {
 			break
 		} else if err != nil {
-			return nil, fmt.Errorf("decode vet output: %w", err)
+			off := int(dec.InputOffset())
+			return nil, fmt.Errorf("decode vet output: %w\nnear offset %d:\n%s", err, off, kept[max(0, off-1500):min(len(kept), off+500)])
 		}
 		for pkg, analyzers := range tree {
 			for analyzer, result := range analyzers {
@@ -214,7 +216,7 @@ func runVetArgs(t *testing.T, bin string, ctx BuildContext, goFlags, flags, patt
 	}
 	outcome, err := decodeVetOutput(append(stdout.Bytes(), stderr.Bytes()...))
 	if err != nil {
-		t.Fatalf("go %s under %s: %v\n%s", strings.Join(args, " "), ctx.Name, err, excerpt(stdout.String()+stderr.String()))
+		t.Fatalf("go %s under %s: %v", strings.Join(args, " "), ctx.Name, err)
 	}
 	outcome.Context, outcome.Flags = ctx.Name, flags
 	return outcome
@@ -314,4 +316,15 @@ type vetFixture struct {
 	// wantAggregate, when set, is the exact aggregate the fixture must produce:
 	// findings with no source line to carry a want comment.
 	wantAggregate func(context string) []string
+}
+
+func TestDecodeVetOutputIgnoresDownloadProgressAndShowsTheFailure(t *testing.T) {
+	ok := []byte("go: downloading golang.org/x/term v0.48.0\n{}\ngo: downloading k8s.io/client-go v0.37.3\n{}\n")
+	if _, err := decodeVetOutput(ok); err != nil {
+		t.Fatalf("download progress broke decoding: %v", err)
+	}
+	_, err := decodeVetOutput([]byte("{}\nnot json here\n"))
+	if err == nil || !strings.Contains(err.Error(), "not json here") {
+		t.Fatalf("decode error does not show the failing input: %v", err)
+	}
 }

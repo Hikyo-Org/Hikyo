@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/crypto/backup"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
 
@@ -103,5 +105,44 @@ func TestFailedRestoreDrillCleanupPreservesExistingTarget(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The JSON drill report is the command's result: it lands on stdout (not the
+// diagnostics stream), names when the backup was taken, and a failed drill is
+// not reported as meeting the RTO.
+func TestDrillJSONReportGoesToStdout(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	created := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
+	// Fast but failed: the elapsed time alone would say the RTO was met.
+	report := service.DrillReport{Elapsed: time.Second, RTOTarget: time.Minute, BackupCreatedAt: created, FailedStep: "restore"}
+	if err := printDrillReport(drillReportOut("json", &stdout, &stderr), "json", report); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		OK              bool      `json:"ok"`
+		RTOMet          bool      `json:"rto_met"`
+		BackupCreatedAt time.Time `json:"backup_created_at"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
+		t.Fatalf("stdout is not the JSON report: %v (stdout=%q)", err, stdout.String())
+	}
+	if got.OK || got.RTOMet || !got.BackupCreatedAt.Equal(created) || stderr.Len() != 0 {
+		t.Fatalf("report=%+v stderr=%q", got, stderr.String())
+	}
+	if drillReportOut("", &stdout, &stderr) != io.Writer(&stderr) {
+		t.Fatal("the human summary must stay on stderr")
+	}
+}
+
+// The human summary and the JSON report share one RTO verdict.
+func TestDrillHumanSummaryAgreesWithRTOMet(t *testing.T) {
+	var out bytes.Buffer
+	report := service.DrillReport{Elapsed: time.Second, RTOTarget: time.Minute, FailedStep: "hierarchy"}
+	if err := printDrillReport(&out, "", report); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "not met: a step failed") || strings.Contains(out.String(), ", met)") {
+		t.Fatalf("summary %q contradicts rto_met=false", out.String())
 	}
 }

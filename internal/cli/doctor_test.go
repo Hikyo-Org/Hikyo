@@ -12,7 +12,8 @@ func TestDoctorGrammar(t *testing.T) {
 		args []string
 		want int
 	}{
-		{"evidence requires json", []string{"doctor", "--evidence"}, cli.ExitUsage},
+		{"evidence conflicts with an explicit table", []string{"doctor", "--evidence", "-o", "table"}, cli.ExitUsage},
+		{"evidence alone implies json and reaches auth", []string{"doctor", "--evidence", "--instance", "unknown-ref"}, cli.ExitRefused},
 		{"unknown argument", []string{"doctor", "now"}, cli.ExitUsage},
 		{"valid invocation reaches auth", []string{"doctor", "--instance", "unknown-ref"}, cli.ExitRefused},
 	}

@@ -42,7 +42,8 @@ func loadAuditExemptions(t *testing.T) auditExemptions {
 // investigation that follows it never looks for an event that does not exist.
 // A dotted name in a registered event family must be a registered event, an
 // operation (some exemptions name their audited-none reads), or, written with
-// a trailing *, a prefix of at least one registered event.
+// a trailing *, a prefix of at least one registered event. A bare family.* is
+// refused for any family: it vouches for whatever plain words follow it (#1731).
 func TestAuditExemptionsNameOnlyRegisteredEvents(t *testing.T) {
 	ex := loadAuditExemptions(t)
 	mappings := facts.AuditMappings()
@@ -59,14 +60,25 @@ func TestAuditExemptionsNameOnlyRegisteredEvents(t *testing.T) {
 		}
 		return slices.ContainsFunc(audit.Types(), func(e audit.EventType) bool { return strings.HasPrefix(string(e), name) })
 	}
-	dotted := regexp.MustCompile(`\b([a-z_]+)\.[a-z_]+(\*?)`)
+	dotted := regexp.MustCompile(`\b([a-z_][a-z0-9_]*)\.(?:[a-z0-9_]+\*?|\*)`)
+	refused := func(why string) (names []string) {
+		for _, m := range dotted.FindAllStringSubmatch(why, -1) {
+			name := strings.TrimSuffix(m[0], "*")
+			if m[0] == m[1]+".*" || families[m[1]] && !registered(name, strings.HasSuffix(m[0], "*")) {
+				names = append(names, m[0])
+			}
+		}
+		return names
+	}
+	for _, shorthand := range []string{"adaptor.*", "auth2.*"} {
+		if got := refused("see " + shorthand + " events"); !slices.Equal(got, []string{shorthand}) {
+			t.Errorf("a bare wildcard must be refused: %s gave %v", shorthand, got)
+		}
+	}
 	for _, set := range []map[string]string{ex.Wire, ex.Operations} {
 		for key, why := range set {
-			for _, m := range dotted.FindAllStringSubmatch(why, -1) {
-				name := strings.TrimSuffix(m[0], "*")
-				if families[m[1]] && !registered(name, m[2] == "*") {
-					t.Errorf("%s: the exemption names %s, which is not a registered audit event", key, m[0])
-				}
+			for _, name := range refused(why) {
+				t.Errorf("%s: the exemption names %s, which is not a registered audit event or a narrower prefix", key, name)
 			}
 		}
 	}

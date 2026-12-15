@@ -105,7 +105,7 @@ func runRevision(ctx context.Context, ios IO, args []string) error {
 			return err
 		}
 		if out.NextBefore != nil {
-			fmt.Fprintf(ios.Stderr, "page full; older revisions follow: hikyo revision list --before %d\n", *out.NextBefore)
+			_, _ = fmt.Fprintf(ios.Stderr, "page full; older revisions follow: hikyo revision list --before %d%s\n", *out.NextBefore, flags.Targeting())
 		}
 		rows := make([][]string, 0, len(out.Items))
 		for _, rev := range out.Items {
@@ -166,8 +166,8 @@ func runRevision(ctx context.Context, ios IO, args []string) error {
 			versions = append(versions, change.VersionId)
 		}
 		if out.Preview.Token != "" {
-			fmt.Fprintf(ios.Stderr, "impact preview; publish with: hikyo values publish --versions %s --preview-token %s\n",
-				strings.Join(versions, ","), out.Preview.Token)
+			_, _ = fmt.Fprintf(ios.Stderr, "impact preview; publish with: hikyo values publish --versions %s --preview-token %s%s\n",
+				strings.Join(versions, ","), out.Preview.Token, flags.Targeting())
 		}
 		return Render(ios.Stdout, f, rollbackTable(out, environmentLabeler(ctx, client, project, f)))
 	}

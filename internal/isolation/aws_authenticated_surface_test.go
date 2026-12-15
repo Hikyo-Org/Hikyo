@@ -445,7 +445,8 @@ func (h *awsAuthenticatedSurface) command(want int, operation, input string, arg
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	ios := cli.IO{Env: h.env, Workdir: h.t.TempDir(), Stdin: strings.NewReader(input), Stdout: &stdout, Stderr: &stderr, TerminalSession: terminal, OpenURL: h.openURL, ReadPassword: func(string) (string, error) { return awsSurfacePassword, nil }}
+	// The handoff goes to h.openURL, so the host counts as graphical on every platform: a Linux runner has no DISPLAY.
+	ios := cli.IO{Env: h.env, HostOS: "darwin", Workdir: h.t.TempDir(), Stdin: strings.NewReader(input), Stdout: &stdout, Stderr: &stderr, TerminalSession: terminal, OpenURL: h.openURL, ReadPassword: func(string) (string, error) { return awsSurfacePassword, nil }}
 	if args[0] != "login" {
 		args = append(args, "--instance", "aws-surface", "--org", string(awsSurfaceOrg), "--project", string(awsSurfaceProject))
 	}

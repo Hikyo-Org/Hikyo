@@ -3,7 +3,11 @@ updates:
   # Compiler patch proposals come from the read-only go-security lane.
   # Dependabot proposes module updates, including indirect networking fixes.
   - package-ecosystem: gomod
-    directory: /
+    # desktop/ is its own module built against the root one (replace => ../), so
+    # it needs the same bumps.
+    directories:
+      - /
+      - /desktop
     target-branch: dev
     schedule:
       interval: daily

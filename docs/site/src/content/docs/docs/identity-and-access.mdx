@@ -325,8 +325,8 @@ protected environment, or no authenticator enrolled), it opens your browser to
 approve the access with a passkey, then continues; the approval covers that
 environment and no keys. If the browser cannot be opened the command fails, and when
 you chose the browser (`--approve-in-browser` or `reauth.method`) where a code would
-have worked, it refuses up front on a host other than macOS or Windows with none of `DISPLAY`,
-`WAYLAND_DISPLAY` and `BROWSER` set. At a 0-window or protected environment the
+have worked, it refuses up front over SSH, or on a host other than macOS or Windows with neither
+`DISPLAY` nor `WAYLAND_DISPLAY` set, unless `BROWSER` is set. At a 0-window or protected environment the
 handoff is the only way, so it is not refused up front there. The designation
 as a bypasser is checked when the access is taken, not when the browser approval
 is offered. `--duration` defaults to 1h, capped by the

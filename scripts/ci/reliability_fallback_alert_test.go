@@ -80,6 +80,31 @@ func TestReliabilityFallbackAlertBindsTheBotById(t *testing.T) {
 			}
 		})
 	}
+	t.Run("every duplicate is commented on and closed", func(t *testing.T) {
+		issue := func(number int) string {
+			return `{"number":` + strconv.Itoa(number) + `,"title":"` + title + `","body":"` + marker + `","user":{"id":41898282,"type":"Bot"}}`
+		}
+		// Two pages, so a match on a later page counts too.
+		two := `[[` + issue(7) + `],[` + issue(9) + `]]`
+		for verb, run := range map[string]string{"comment": surface, "close": closeStep} {
+			calls, err := runAlertStep(t, run, two, false)
+			if err != nil || !strings.Contains(calls, "issue "+verb+" 7") || !strings.Contains(calls, "issue "+verb+" 9") || strings.Contains(calls, "issue create") {
+				t.Fatalf("%s must reach both alerts: %v\n%s", verb, err, calls)
+			}
+		}
+	})
+	t.Run("a failed alert does not stop the next, and still fails the step", func(t *testing.T) {
+		t.Setenv("FAIL_ISSUE", "7")
+		issue := func(number int) string {
+			return `{"number":` + strconv.Itoa(number) + `,"title":"` + title + `","body":"` + marker + `","user":{"id":41898282,"type":"Bot"}}`
+		}
+		for verb, run := range map[string]string{"comment": surface, "close": closeStep} {
+			calls, err := runAlertStep(t, run, `[[`+issue(7)+`,`+issue(9)+`]]`, false)
+			if err == nil || !strings.Contains(calls, "issue "+verb+" 9") {
+				t.Fatalf("%s: want alert 9 reached and a failed step: %v\n%s", verb, err, calls)
+			}
+		}
+	})
 	t.Run("close: only the bot's own alert is closed", func(t *testing.T) {
 		calls, err := runAlertStep(t, closeStep, listing(41898282, "Bot", false), false)
 		if err != nil || !strings.Contains(calls, "issue close 7") {
@@ -118,6 +143,7 @@ case "$*" in
 	'api --paginate --slurp repos/o/r/issues?state=open&labels=security-channel-alert&creator=github-actions%5Bbot%5D&per_page=100')
 		[ -z "$FAIL_LISTING" ] || { echo 'gh: server error (HTTP 500)' >&2; exit 1; }
 		cat "$FIXTURE/listing.json" ;;
+	"issue comment ${FAIL_ISSUE:-none} "* | "issue close ${FAIL_ISSUE:-none} "*) exit 1 ;;
 	'label create '* | 'issue comment '* | 'issue create '* | 'issue close '*) ;;
 	*) echo "unexpected gh call: $*" >&2; exit 2 ;;
 esac

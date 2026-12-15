@@ -61,17 +61,19 @@ through `--token-file` or `HIKYO_TOKEN`.
 
 ```yaml
 env_file:
-  - path: ${HIKYO_RUNTIME_DIR:?}/${HIKYO_GEN_API:?run 'hikyo compose render' first}/api.env
+  - path: /run/hikyo/acme-web-production/${HIKYO_GEN_API:?run 'hikyo compose render' first}/api.env
     format: raw
 labels:
   hikyo.stamp: "${HIKYO_GEN_API:?run 'hikyo compose render' first}"
 ```
 
 `format: raw` preserves `$`, quotes, backslashes, and surrounding whitespace;
-it requires Docker Compose 2.30.0 or newer. `${NAME:?message}` makes an absent
-runtime path or generation a startup error. The stamp label moves Compose's
-service hash, while the same generation in the absolute path keeps values and
-stamp inseparable.
+it requires Docker Compose 2.30.0 or newer. Write the literal
+`runtime_dir` from the project file in the path, as above: Hikyo sets no
+`HIKYO_RUNTIME_DIR` variable, so a path built from it does not resolve.
+`${HIKYO_GEN_API:?message}` makes an absent generation a startup error. The stamp
+label moves Compose's service hash, while the same generation in the absolute
+path keeps values and stamp inseparable.
 
 Embedded newlines cannot be represented safely and are refused by key name
 before any generation or stamp changes.
@@ -180,6 +182,9 @@ Anyone able to inspect `/proc/<pid>/environ` can read environment-delivered
 values, and membership in the Docker group is effectively root-equivalent.
 
 This build does not include `compose adopt`; author the project file by hand.
+To start from an existing `.env`, run `hikyo definitions scaffold --from .env`
+to draft the key declarations and `hikyo values import --from-dotenv .env` to stage
+the values (see [value workflows](/docs/values-workflows/)).
 `render` and `sync` are machine-credential-only; `run --use-human-session` is
 the single locked exception (a TTY, an enumerated confirmation, and a
 disclosure reauthentication window, opened inline with an authenticator code

@@ -16,11 +16,24 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/clienterr"
+	"github.com/Hikyo-Org/hikyo/internal/clienttrust"
 )
+
+// displayableOrigin returns the canonical scheme://host[:port] of a
+// server-supplied origin when it is short and fully printable, so the server
+// cannot inject control, bidi or oversized text into the terminal.
+func displayableOrigin(origin string) (string, bool) {
+	canonical, err := clienttrust.CanonicalOrigin(origin)
+	if err != nil || len(canonical) > 256 || strings.IndexFunc(canonical, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		return "", false
+	}
+	return canonical, true
+}
 
 const loginCallbackPath = "/callback"
 
@@ -224,7 +237,17 @@ func LoginDeviceNotify(ctx context.Context, tr Transport, prompt io.Writer, prov
 		return apigen.LoginResult{}, clienterr.Failf(clienterr.ExitInternal, "server returned an invalid device authorization response")
 	}
 	verificationQuery, queryErr := url.ParseQuery(verification.RawQuery)
-	if verification.Scheme+"://"+verification.Host != tr.Origin() || verification.User != nil || verification.Path != "/login/cli" || verification.RawPath != "" || verification.Fragment != "" || queryErr != nil || len(verificationQuery) != 1 || len(verificationQuery["device"]) != 1 || verificationQuery.Get("device") != "1" || started.DeviceCode == "" || len(started.DeviceCode) > 512 || !validInterval || interval < 5*time.Second || !validLifetime || lifetime > 15*time.Minute || !validDeviceUserCode(started.UserCode) || started.ExpiresAt.IsZero() {
+	origin := verification.Scheme + "://" + verification.Host
+	shapeValid := verification.User == nil && verification.Path == "/login/cli" && verification.RawPath == "" && verification.Fragment == "" && queryErr == nil && len(verificationQuery) == 1 && len(verificationQuery["device"]) == 1 && verificationQuery.Get("device") == "1" && started.DeviceCode != "" && len(started.DeviceCode) <= 512 && validInterval && interval >= 5*time.Second && validLifetime && lifetime <= 15*time.Minute && validDeviceUserCode(started.UserCode) && !started.ExpiresAt.IsZero()
+	// A sign-in address on another origin is the one malformed shape a user can
+	// fix, so name both origins; every other shape keeps the generic refusal.
+	if shapeValid && verification.Host != "" && origin != tr.Origin() {
+		if shown, ok := displayableOrigin(origin); ok && shown != tr.Origin() {
+			return apigen.LoginResult{}, clienterr.Failf(clienterr.ExitInternal,
+				"the server's sign-in address is %s but you used %s; log in with %s", shown, tr.Origin(), shown)
+		}
+	}
+	if !shapeValid || origin != tr.Origin() {
 		return apigen.LoginResult{}, clienterr.Failf(clienterr.ExitInternal, "server returned an invalid device authorization response")
 	}
 	// RFC 8628 expires_in supplies the local monotonic budget. The server's

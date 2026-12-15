@@ -36,6 +36,17 @@ func ValidatePathOnWorldWritableVolume(path, volume string) error {
 	return validatePath(path, volume, true)
 }
 
+// checkLength refuses a path bind or connect cannot use. bind needs room for
+// the terminating NUL inside sun_path (104 bytes on darwin, 108 on Linux).
+// Only paths actually bound or dialed are checked: ValidatePath also vets
+// directories that never become sockets, and those may be any length.
+func checkLength(path string) error {
+	if limit := len(unix.RawSockaddrUnix{}.Path); len(path) >= limit {
+		return fmt.Errorf("local CLI socket path is %d bytes but the platform limit is %d (including the terminator); choose a shorter path inside an existing directory you own with mode 0700, such as ~/.hikyo/<name>.sock", len(path), limit)
+	}
+	return nil
+}
+
 func validatePath(path, volume string, worldWritableVolume bool) error {
 	if path == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return errors.New("local CLI socket path must be absolute and canonical")
@@ -123,6 +134,9 @@ func validateAncestorTargets(parent, volume string, worldWritableVolume bool, ch
 // effective UID differs from the server's. Only a verified, refused stale socket
 // is removed; a live socket or any other existing filesystem object is refused.
 func Listen(path string) (net.Listener, error) {
+	if err := checkLength(path); err != nil {
+		return nil, err
+	}
 	if err := ValidatePath(path); err != nil {
 		return nil, err
 	}
@@ -229,6 +243,9 @@ func clearStaleSocket(path string) error {
 // DialContext connects only after both pathname custody and peer UID are
 // verified. Peer credentials come from the kernel, not application bytes.
 func DialContext(ctx context.Context, path string) (net.Conn, error) {
+	if err := checkLength(path); err != nil {
+		return nil, err
+	}
 	if err := ValidatePath(path); err != nil {
 		return nil, err
 	}

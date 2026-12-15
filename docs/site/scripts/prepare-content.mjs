@@ -37,35 +37,40 @@ if (!checkOnly) {
 // is what broke horizontal table scrolling and copyable heading links on these
 // generated policy pages.
 const pages = [
-  { source: 'SECURITY.md', target: 'security.mdx', title: 'Security policy' },
-  { source: 'SUPPORT.md', target: 'support.mdx', title: 'Support policy' },
-  { source: 'GOVERNANCE.md', target: 'governance.mdx', title: 'Governance' },
+  { source: 'SECURITY.md', target: 'security.mdx', title: 'Security policy', description: 'How to report a Hikyo vulnerability privately and how reports are handled.' },
+  { source: 'SUPPORT.md', target: 'support.mdx', title: 'Support policy', description: 'Which Hikyo versions are supported and receive security fixes.' },
+  { source: 'GOVERNANCE.md', target: 'governance.mdx', title: 'Governance', description: 'Who maintains Hikyo, how decisions are made and what authority each role holds.' },
   {
     source: 'docs/status/README.md',
     target: 'implementation-status.mdx',
     title: 'Implementation status',
+    description: 'Current implementation status of Hikyo capabilities and obligations, with evidence.',
   },
-  { source: 'TRADEMARK.md', target: 'trademark.mdx', title: 'Trademark policy' },
-  { source: 'CONTRIBUTING.md', target: 'contributing.mdx', title: 'Contributing' },
+  { source: 'TRADEMARK.md', target: 'trademark.mdx', title: 'Trademark policy', description: 'When you may use the Hikyo name and marks, and what needs permission.' },
+  { source: 'CONTRIBUTING.md', target: 'contributing.mdx', title: 'Contributing', description: 'How to set up, sign, test and submit a contribution to Hikyo.' },
   {
     source: 'docs/release/signing.md',
     target: 'release/signing.mdx',
     title: 'Release signing ceremony',
+    description: 'How stable Hikyo releases are signed, reviewed and published.',
   },
   {
     source: 'docs/release/online-signing.md',
     target: 'release/online-signing.mdx',
     title: 'Online stable release guide',
+    description: 'Operator steps for preparing, reviewing and publishing a stable Hikyo release.',
   },
   {
     source: 'docs/release/apple-signing.md',
     target: 'release/apple-signing.mdx',
     title: 'Apple signing and notarization',
+    description: 'Developer ID signing and notarization for Hikyo macOS artifacts.',
   },
   {
     source: 'docs/release/legacy-offline-signing.md',
     target: 'release/legacy-offline-signing.mdx',
     title: 'Legacy offline release reference',
+    description: 'Historical reference for keyed and offline Hikyo release signing.',
   },
 ];
 
@@ -154,14 +159,14 @@ for (const page of pages) {
   await mkdir(dirname(destination), { recursive: true });
   await writeFile(
     destination,
-    `---\ntitle: ${page.title}\neditUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/${page.source}\n---\n\n${body}`,
+    `---\ntitle: ${page.title}\ndescription: ${page.description}\neditUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/${page.source}\n---\n\n${body}`,
   );
 }
 
 const license = await readFile(resolve(repositoryRoot, 'LICENSE'), 'utf8');
 if (!checkOnly) await writeFile(
   resolve(docsRoot, 'license.md'),
-  `---\ntitle: Mozilla Public License 2.0\neditUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/LICENSE\n---\n\n\`\`\`text\n${license}\`\`\`\n`,
+  `---\ntitle: Mozilla Public License 2.0\ndescription: The full text of the Mozilla Public License 2.0 that covers Hikyo.\neditUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/LICENSE\n---\n\n\`\`\`text\n${license}\`\`\`\n`,
 );
 
 // The CLI help snapshot is the exact `hikyo help` output the CLI tests pin, so
