@@ -35,6 +35,9 @@ WHERE org_id = $1 AND project_id = $2 AND id = $3;
 -- without client cooperation, and a restored or privacy-erased principal's
 -- temporary rows are inert under exactly the same gates as their permanent
 -- ones.
+--
+-- ListGrantsForPrincipalInOrg below repeats every gate here in each of its
+-- arms. Change both together; TestNarrowedGrantReadKeepsEveryGate checks it.
 -- hikyo:authn-resolution
 -- name: ListGrantsForPrincipal :many
 SELECT g.capability, g.org_id, g.project_id, g.env_id,
@@ -55,6 +58,67 @@ WHERE j.principal_id = sqlc.arg(principal_id)
   AND jp.privacy_state = 'active'
   AND jp.containment_state = 'none'
   AND jp.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1);
+
+-- ListGrantsForPrincipal narrowed to what can decide anything inside one org
+-- (#1691): instance-scope rows and that org's rows, under the same gates. A
+-- NULL org_id argument matches no org row. The last arm is one marker row, with
+-- an empty capability, returned exactly when the full read would return any
+-- row: the protected-org marker travels on the rows, so a principal whose only
+-- grants lie in other orgs must still carry it.
+-- hikyo:reason The authorization chokepoint evaluates a formula from one principal's instance-scope rows and its rows in the addressed org, a subset of what ListGrantsForPrincipal returns to the same caller; it writes nothing.
+-- hikyo:authn-resolution
+-- name: ListGrantsForPrincipalInOrg :many
+SELECT g.capability, g.org_id, g.project_id, g.env_id,
+  CAST(COALESCE((SELECT org_id FROM self_config_binding WHERE id = 1), '') AS TEXT) AS self_config_org_id
+FROM grants AS g
+JOIN principals AS p ON p.id = g.principal_id
+WHERE g.principal_id = sqlc.arg(principal_id)
+  AND g.org_id IS NULL
+  AND p.privacy_state = 'active'
+  AND p.containment_state = 'none'
+  AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+UNION ALL
+SELECT g.capability, g.org_id, g.project_id, g.env_id,
+  CAST(COALESCE((SELECT org_id FROM self_config_binding WHERE id = 1), '') AS TEXT) AS self_config_org_id
+FROM grants AS g
+JOIN principals AS p ON p.id = g.principal_id
+WHERE g.principal_id = sqlc.arg(principal_id)
+  AND g.org_id = sqlc.arg(org_id)
+  AND p.privacy_state = 'active'
+  AND p.containment_state = 'none'
+  AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+UNION ALL
+SELECT j.capability, j.org_id, j.project_id, j.env_id,
+  CAST(COALESCE((SELECT org_id FROM self_config_binding WHERE id = 1), '') AS TEXT) AS self_config_org_id
+FROM access_grants AS j
+JOIN principals AS jp ON jp.id = j.principal_id
+WHERE j.principal_id = sqlc.arg(principal_id)
+  AND j.expires_at > sqlc.arg(now)
+  AND j.org_id IS NULL
+  AND jp.privacy_state = 'active'
+  AND jp.containment_state = 'none'
+  AND jp.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+UNION ALL
+SELECT j.capability, j.org_id, j.project_id, j.env_id,
+  CAST(COALESCE((SELECT org_id FROM self_config_binding WHERE id = 1), '') AS TEXT) AS self_config_org_id
+FROM access_grants AS j
+JOIN principals AS jp ON jp.id = j.principal_id
+WHERE j.principal_id = sqlc.arg(principal_id)
+  AND j.expires_at > sqlc.arg(now)
+  AND j.org_id = sqlc.arg(org_id)
+  AND jp.privacy_state = 'active'
+  AND jp.containment_state = 'none'
+  AND jp.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+UNION ALL
+SELECT '', NULL, NULL, NULL,
+  CAST(COALESCE((SELECT org_id FROM self_config_binding WHERE id = 1), '') AS TEXT) AS self_config_org_id
+FROM principals AS mp
+WHERE mp.id = sqlc.arg(principal_id)
+  AND mp.privacy_state = 'active'
+  AND mp.containment_state = 'none'
+  AND mp.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+  AND (EXISTS (SELECT 1 FROM grants AS mg WHERE mg.principal_id = sqlc.arg(principal_id))
+    OR EXISTS (SELECT 1 FROM access_grants AS mj WHERE mj.principal_id = sqlc.arg(principal_id) AND mj.expires_at > sqlc.arg(now)));
 
 -- The denial writer's actor-class lookup (#45, audit-model ADR amendment
 -- part 4): the flush transaction resolves the denied principal's kind for

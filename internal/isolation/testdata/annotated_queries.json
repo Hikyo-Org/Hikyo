@@ -1277,6 +1277,13 @@
   },
   {
     "engine": "postgres",
+    "name": "FindGrantRows",
+    "annotation": "authn-resolution",
+    "hash": "55ab63778f0c647ae79061ed70e9998ab8bde4b0fed0432b5c0133d58bea8c8a",
+    "reason": "Grant creation deduplicates under the principal-row lock by reading the rows of one principal, capability and exact scope, a subset of what ListGrantRowsForPrincipal already returns to the same writers; it writes nothing."
+  },
+  {
+    "engine": "postgres",
     "name": "GetAccountByEmail",
     "annotation": "authn-resolution",
     "hash": "ee2d6684b3d1493dbcfd6a17f4a73edfc77ed32f6a7e4cacf9131dc0455fd1fe",
@@ -2267,9 +2274,30 @@
   },
   {
     "engine": "postgres",
+    "name": "ListGrantRowsForPrincipalByCapability",
+    "annotation": "authn-resolution",
+    "hash": "dd6fdf40396fb9c1c0889754a854853b9521f88ad509ab127eca26b360ff6436",
+    "reason": "The cross-org footprint refusal reads one principal's rows for one capability, a subset of what ListGrantRowsForPrincipal already returns to the same writers; it writes nothing."
+  },
+  {
+    "engine": "postgres",
+    "name": "ListGrantRowsForPrincipalInOrg",
+    "annotation": "authn-resolution",
+    "hash": "cd5371abb13ad6e9032bce3bfd938279107b20eb9811c320d662516ed349b499",
+    "reason": "Grant writers decide the grantor's authority over one org from one principal's instance-scope rows and its rows in that org; it is a subset of what ListGrantRowsForPrincipal already returns to the same writers and writes nothing."
+  },
+  {
+    "engine": "postgres",
     "name": "ListGrantsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "6c9b7db704a5df071ed7720dfa3469c5ab303e9b887a9e7f6cfb9c2cf4bcb50a"
+  },
+  {
+    "engine": "postgres",
+    "name": "ListGrantsForPrincipalInOrg",
+    "annotation": "authn-resolution",
+    "hash": "87e7d1547c8d7a145fe5f1c685161ba4df2056790f197263e65cfc0dd3ad552b",
+    "reason": "The authorization chokepoint evaluates a formula from one principal's instance-scope rows and its rows in the addressed org, a subset of what ListGrantsForPrincipal returns to the same caller; it writes nothing."
   },
   {
     "engine": "postgres",
@@ -5434,6 +5462,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "FindGrantRows",
+    "annotation": "authn-resolution",
+    "hash": "4c86da8c4a1e76266c4b4184bba8c1198436aa9062b187cceea461bb6c713860",
+    "reason": "Grant creation deduplicates under the principal-row lock by reading the rows of one principal, capability and exact scope, a subset of what ListGrantRowsForPrincipal already returns to the same writers; it writes nothing."
+  },
+  {
+    "engine": "sqlite",
     "name": "GetAccountByEmail",
     "annotation": "authn-resolution",
     "hash": "7860b570f2a18a0a634221ea91359962b667b3d94f6e7b147547e8eef8a1fd16",
@@ -6424,9 +6459,30 @@
   },
   {
     "engine": "sqlite",
+    "name": "ListGrantRowsForPrincipalByCapability",
+    "annotation": "authn-resolution",
+    "hash": "dd6fdf40396fb9c1c0889754a854853b9521f88ad509ab127eca26b360ff6436",
+    "reason": "The cross-org footprint refusal reads one principal's rows for one capability, a subset of what ListGrantRowsForPrincipal already returns to the same writers; it writes nothing."
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListGrantRowsForPrincipalInOrg",
+    "annotation": "authn-resolution",
+    "hash": "cd5371abb13ad6e9032bce3bfd938279107b20eb9811c320d662516ed349b499",
+    "reason": "Grant writers decide the grantor's authority over one org from one principal's instance-scope rows and its rows in that org; it is a subset of what ListGrantRowsForPrincipal already returns to the same writers and writes nothing."
+  },
+  {
+    "engine": "sqlite",
     "name": "ListGrantsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "6c9b7db704a5df071ed7720dfa3469c5ab303e9b887a9e7f6cfb9c2cf4bcb50a"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListGrantsForPrincipalInOrg",
+    "annotation": "authn-resolution",
+    "hash": "87e7d1547c8d7a145fe5f1c685161ba4df2056790f197263e65cfc0dd3ad552b",
+    "reason": "The authorization chokepoint evaluates a formula from one principal's instance-scope rows and its rows in the addressed org, a subset of what ListGrantsForPrincipal returns to the same caller; it writes nothing."
   },
   {
     "engine": "sqlite",

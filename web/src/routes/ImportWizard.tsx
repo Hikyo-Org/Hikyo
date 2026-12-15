@@ -186,7 +186,7 @@ export function ImportWizard({
   // `.env` carries its own parse (with per-line errors); the connectors carry a
   // normalized entry set plus what they renamed and skipped, or one refusal.
   const [parse, setParse] = useSensitiveState<ParseResult | null>(null);
-  const [source, setSource] = useState<ConnectorSource | null>(null);
+  const [source, setSource] = useSensitiveState<ConnectorSource | null>(null);
   const [envSlug, setEnvSlug] = useState('');
   // No environment is preselected: importing is a write into the chosen
   // environments, so the operator must pick them deliberately.
@@ -500,6 +500,7 @@ export function ImportWizard({
           if (caught instanceof DOMException && caught.name === 'AbortError') {
             setOutcomes([...results, ...declareFailures.map((name) => declareFailureOutcome(name))]);
             setParse(null);
+            setSource(null);
             setStep('result');
             return;
           }
@@ -510,6 +511,7 @@ export function ImportWizard({
         ...declareFailures.map((name) => declareFailureOutcome(name)),
       ]);
       setParse(null);
+      setSource(null);
       setStep('result');
     } finally {
       if (workflow.commit(task, () => setWorkflowPending(false))) workflow.finish(task);

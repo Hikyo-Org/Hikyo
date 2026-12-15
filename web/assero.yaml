@@ -1,0 +1,26 @@
+# assero configuration for the user-story catalogue (see e2e/stories/README.md, "Assero").
+# Paths are relative to this file's directory (web/), which is also the working directory of every suite.
+catalogue: e2e/stories
+idPattern: '^US-[A-Z]+-\d{2}$'
+surfaces: [web, cli, api, mcp, operator, compose, install, desktop]
+allowTodoInActive: false
+issues: { provider: github, repo: Hikyo-Org/Hikyo }
+secretEnv: [HIKYO_STORIES_POSTGRES_DSN]
+targets:
+  # The stories suite provisions its own instance (global setup starts `server --dev` on the harness
+  # port, on a database it requires to be empty), so there is no deployment to point at.
+  dev: { provisioned: true, writes: allow, disposable: true }
+suites:
+  stories:
+    env: { PLAYWRIGHT_JUNIT_OUTPUT_FILE: test-results/stories/junit.xml }
+    command:
+      - pnpm
+      - exec
+      - playwright
+      - test
+      - --config
+      - e2e/stories.config.ts
+      - --reporter=list,junit
+    select: [--grep, '{pattern}']
+    results: { format: junit, path: test-results/stories/junit.xml }
+    sources: ['e2e/stories/*.spec.ts']

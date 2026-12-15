@@ -33,6 +33,7 @@ vi.mock('../api/matrix.ts', async (importOriginal) => {
   };
 });
 
+const { retireSensitiveOperations } = await import('../api/sensitiveMutation.ts');
 const { ImportWizard } = await import('./ImportWizard.tsx');
 
 const environments = [
@@ -86,7 +87,7 @@ afterEach(async () => {
 
 async function render(gitManaged = false, canDeclareKeys = !gitManaged) {
   const onClose = vi.fn();
-  const { container, unmount } = await renderForm(
+  const { container, client, unmount } = await renderForm(
     <ImportWizard
       matrixRef={{ org: 'acme', project: 'app' }}
       environments={environments}
@@ -96,7 +97,7 @@ async function render(gitManaged = false, canDeclareKeys = !gitManaged) {
     />,
   );
   cleanups.push(unmount);
-  return { container, onClose };
+  return { container, client, onClose };
 }
 
 async function settle(): Promise<void> {
@@ -390,6 +391,80 @@ describe('ImportWizard git-managed', () => {
     expect(createKey).not.toHaveBeenCalled();
     const sent = importValues.mock.calls[0]?.[0];
     expect(sent.entries.map((entry: { key: string }) => entry.key)).toEqual(['EXISTING']);
+  });
+});
+
+// Searches every hook value and prop of the committed React tree, memoized ones included.
+function heldInState(container: HTMLElement, needle: string): boolean {
+  const seen = new Set<unknown>();
+  const field = (value: unknown, name: string): unknown =>
+    typeof value === 'object' && value !== null ? Object.getOwnPropertyDescriptor(value, name)?.value : undefined;
+  const contains = (value: unknown): boolean => {
+    if (typeof value === 'string') return value.includes(needle);
+    if (typeof value !== 'object' || value === null || value instanceof Node || seen.has(value)) return false;
+    seen.add(value);
+    if (value instanceof Map || value instanceof Set) return [...value].some(contains);
+    // A dev-build element's `_owner` leads back to fibers, stale alternates included.
+    return Object.entries(value).some(([name, item]) => name !== '_owner' && contains(item));
+  };
+  const walk = (fiber: unknown): boolean => {
+    if (typeof fiber !== 'object' || fiber === null) return false;
+    for (let hook = field(fiber, 'memoizedState'); typeof hook === 'object' && hook !== null; hook = field(hook, 'next')) {
+      if (contains(field(hook, 'memoizedState'))) return true;
+    }
+    if (contains(field(fiber, 'memoizedProps'))) return true;
+    return walk(field(fiber, 'child')) || walk(field(fiber, 'sibling'));
+  };
+  const key = Object.keys(container).find((name) => name.startsWith('__reactContainer$'));
+  if (key === undefined) throw new Error('no React root on the container');
+  return walk(field(field(field(container, key), 'stateNode'), 'current'));
+}
+
+describe('ImportWizard value custody', () => {
+  const SECRET = 'plaintext-sentinel';
+  const MANIFEST = `kind: Secret\nmetadata:\n  name: app\nstringData:\n  EXISTING: ${SECRET}\n`;
+  async function reachConnectorReview(container: HTMLElement): Promise<void> {
+    await click([...container.querySelectorAll('button')].find((node) => node.textContent?.includes('Kubernetes Secret')) ?? container);
+    await selectFile(container, MANIFEST);
+    await click(button(container, 'Review'));
+    await click(button(container, 'Review changes'));
+  }
+
+  it.each([
+    ['.env', async (container: HTMLElement) => {
+      await pickDotenv(container);
+      await selectFile(container, `EXISTING=${SECRET}\n`);
+      await click(button(container, 'Review'));
+      await click(button(container, 'Review changes'));
+    }],
+    ['connector', reachConnectorReview],
+  ])('keeps no %s value in component state once the result arrives', async (_journey, reach) => {
+    const { container } = await render();
+    await reach(container);
+    expect(heldInState(container, SECRET)).toBe(true);
+    await click(button(container, 'Import'));
+    expect(importValues).toHaveBeenCalled();
+    expect(container.querySelector('[aria-label="Import results"]')).not.toBeNull();
+    expect(heldInState(container, SECRET)).toBe(false);
+  });
+
+  it('keeps no connector value after a canceled publish ceremony', async () => {
+    publishPreflight.mockResolvedValue({ protected: true, live: false });
+    const { container } = await render();
+    await reachConnectorReview(container);
+    expect(heldInState(container, SECRET)).toBe(true);
+    await click(button(container, 'Import'));
+    await click(button(container, 'Cancel ceremony'));
+    expect(container.querySelector('[aria-label="Import results"]')).not.toBeNull();
+    expect(heldInState(container, SECRET)).toBe(false);
+  });
+
+  it('clears connector values when the session is retired', async () => {
+    const { container, client } = await render();
+    await reachConnectorReview(container);
+    expect(heldInState(container, SECRET)).toBe(true);
+    await act(async () => retireSensitiveOperations(client));
+    expect(heldInState(container, SECRET)).toBe(false);
   });
 });
 
