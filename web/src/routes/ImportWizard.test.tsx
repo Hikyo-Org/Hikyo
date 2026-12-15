@@ -394,7 +394,7 @@ describe('ImportWizard git-managed', () => {
   });
 });
 
-// Searches every hook value of the committed React tree, memoized ones included.
+// Searches every hook value and prop of the committed React tree, memoized ones included.
 function heldInState(container: HTMLElement, needle: string): boolean {
   const seen = new Set<unknown>();
   const field = (value: unknown, name: string): unknown =>
@@ -403,13 +403,16 @@ function heldInState(container: HTMLElement, needle: string): boolean {
     if (typeof value === 'string') return value.includes(needle);
     if (typeof value !== 'object' || value === null || value instanceof Node || seen.has(value)) return false;
     seen.add(value);
-    return (value instanceof Map || value instanceof Set ? [...value] : Object.values(value)).some(contains);
+    if (value instanceof Map || value instanceof Set) return [...value].some(contains);
+    // A dev-build element's `_owner` leads back to fibers, stale alternates included.
+    return Object.entries(value).some(([name, item]) => name !== '_owner' && contains(item));
   };
   const walk = (fiber: unknown): boolean => {
     if (typeof fiber !== 'object' || fiber === null) return false;
     for (let hook = field(fiber, 'memoizedState'); typeof hook === 'object' && hook !== null; hook = field(hook, 'next')) {
       if (contains(field(hook, 'memoizedState'))) return true;
     }
+    if (contains(field(fiber, 'memoizedProps'))) return true;
     return walk(field(fiber, 'child')) || walk(field(fiber, 'sibling'));
   };
   const key = Object.keys(container).find((name) => name.startsWith('__reactContainer$'));
@@ -449,6 +452,7 @@ describe('ImportWizard value custody', () => {
     publishPreflight.mockResolvedValue({ protected: true, live: false });
     const { container } = await render();
     await reachConnectorReview(container);
+    expect(heldInState(container, SECRET)).toBe(true);
     await click(button(container, 'Import'));
     await click(button(container, 'Cancel ceremony'));
     expect(container.querySelector('[aria-label="Import results"]')).not.toBeNull();
