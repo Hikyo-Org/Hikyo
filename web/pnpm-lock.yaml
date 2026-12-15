@@ -219,6 +219,9 @@ importers:
       '@axe-core/playwright':
         specifier: 4.13.0
         version: 4.13.0(playwright-core@1.62.1)
+      '@dunky13/assero-playwright':
+        specifier: https://github.com/Dunky13/assero/releases/download/v0.0.2/dunky13-assero-playwright-0.0.2.tgz
+        version: https://github.com/Dunky13/assero/releases/download/v0.0.2/dunky13-assero-playwright-0.0.2.tgz(@playwright/test@1.62.1)
       '@open-pencil/cli':
         specifier: 0.16.0
         version: 0.16.0(typescript@7.0.2)
@@ -394,6 +397,13 @@ packages:
 
   '@dmsnell/diff-match-patch@1.1.0':
     resolution: {integrity: sha512-yejLPmM5pjsGvxS9gXablUSbInW7H976c/FJ4iQxWIm7/38xBySRemTPDe34lhg1gVLbJntX0+sH0jYfU+PN9A==}
+
+  '@dunky13/assero-playwright@https://github.com/Dunky13/assero/releases/download/v0.0.2/dunky13-assero-playwright-0.0.2.tgz':
+    resolution: {integrity: sha512-4hhht9QLKKJ7ni5wWWE9VzlpQ5NtZ/3NXems3ereMPP9jKd49/iqNtaLlp2kEdzqYY+JSukWpoJLCaGe9tSPlg==, tarball: https://github.com/Dunky13/assero/releases/download/v0.0.2/dunky13-assero-playwright-0.0.2.tgz}
+    version: 0.0.2
+    engines: {node: '>=26.12.1'}
+    peerDependencies:
+      '@playwright/test': ^1.66.0
 
   '@emnapi/core@1.11.0':
     resolution: {integrity: sha512-l9Oo58x0HOP5znGzVhYW9U3e5wVuA4LAZU2AGezTmkhO1CgQRFDhDg4nneHsu/t3WniXg9QrG2nIXL/ZS8ln8Q==}
@@ -2817,6 +2827,9 @@ packages:
   zod@4.6.6:
     resolution: {integrity: sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==}
 
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
+
 snapshots:
 
   '@acemir/cssom@0.9.31': {}
@@ -2942,6 +2955,11 @@ snapshots:
   '@chenglou/pretext@0.0.7': {}
 
   '@dmsnell/diff-match-patch@1.1.0': {}
+
+  '@dunky13/assero-playwright@https://github.com/Dunky13/assero/releases/download/v0.0.2/dunky13-assero-playwright-0.0.2.tgz(@playwright/test@1.62.1)':
+    dependencies:
+      '@playwright/test': 1.62.1
+      zod: 4.6.7
 
   '@emnapi/core@1.11.0':
     dependencies:
@@ -5084,3 +5102,5 @@ snapshots:
   yaml@2.9.0: {}
 
   zod@4.6.6: {}
+
+  zod@4.6.7: {}
