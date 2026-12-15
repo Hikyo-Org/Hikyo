@@ -37,6 +37,10 @@ type targetNames struct {
 	org, project string
 	lists        map[Dimension][]namedID
 	aliases      map[Dimension]map[string]string
+	// deferred holds the refusal for a dimension below the verb's depth whose
+	// value did not resolve. Require returns it, so such a value can never be
+	// sent as a name; a verb that never uses the dimension never sees it.
+	deferred map[Dimension]error
 }
 
 type namedID struct{ id, name string }
@@ -44,24 +48,29 @@ type namedID struct{ id, name string }
 // resolveTargetNames replaces name-valued org, project and env dimensions with
 // IDs and arms r for later environment and key lookups.
 //
-// Only the dimensions down to depth are resolved: a verb that addresses an org
-// must not fail on a stale project pin it never uses, and a create verb must
-// not look up the object it is creating. Dimensions below depth keep their raw
-// value and resolve lazily through ResolveRef when a verb names them.
+// Dimensions down to depth must resolve or the command is refused. Dimensions
+// below it are resolved best effort: a verb that addresses an org must not fail
+// on a stale project pin it never uses. A failure there is deferred and returned
+// by Require, so a value that did not resolve is never sent as a name. Create
+// verbs sit above the dimension they create for the same reason.
 func resolveTargetNames(ctx context.Context, client *Client, r Resolved, depth TenantScopeKind) (Resolved, error) {
-	cache := &targetNames{client: client, lists: map[Dimension][]namedID{}, aliases: map[Dimension]map[string]string{}}
+	cache := &targetNames{client: client, lists: map[Dimension][]namedID{}, aliases: map[Dimension]map[string]string{}, deferred: map[Dimension]error{}}
 	out := Resolved{Values: map[Dimension]string{}, Sources: r.Sources, PinFilePath: r.PinFilePath, ContextName: r.ContextName, names: cache}
 	for d, v := range r.Values {
 		out.Values[d] = v
 	}
-	for _, d := range []Dimension{DimOrg, DimProject, DimEnv}[:depth] {
+	for i, d := range []Dimension{DimOrg, DimProject, DimEnv} {
 		v := out.Values[d]
 		if v == "" {
 			continue
 		}
 		id, err := cache.lookup(ctx, d, v)
 		if err != nil {
-			return Resolved{}, err
+			if i < int(depth) {
+				return Resolved{}, err
+			}
+			cache.deferred[d] = err
+			continue
 		}
 		out.Values[d] = id
 		switch d {
@@ -225,7 +234,13 @@ func (r Resolved) ResolveRef(ctx context.Context, d Dimension, ref string) (stri
 	if r.names == nil {
 		return ref, nil
 	}
-	return r.names.lookup(ctx, d, ref)
+	id, err := r.names.lookup(ctx, d, ref)
+	if err == nil && r.Values[d] == ref {
+		// Later Get calls see the ID, not the name the pin or flag carried.
+		r.Values[d] = id
+		delete(r.names.deferred, d)
+	}
+	return id, err
 }
 
 // ResolveEnvs maps environment names or IDs to IDs, in order. A Resolved that
@@ -335,12 +350,18 @@ func nameDepth(op AuthOperation) TenantScopeKind {
 	switch s := string(op); {
 	case strings.HasPrefix(s, "org "):
 		return TenantScopeInstance
+	case strings.HasPrefix(s, "scim "), strings.HasPrefix(s, "pki "):
+		// These read the environment dimension directly and treat "unset" as a
+		// wider scope, so a stale value must refuse here rather than defer.
+		return TenantScopeEnvironment
+	case strings.HasPrefix(s, "project capacity"):
+		return TenantScopeProject
 	case strings.HasPrefix(s, "project "):
 		return TenantScopeOrg
 	case strings.HasPrefix(s, "env "):
 		return TenantScopeProject
 	}
-	return TenantScopeEnvironment
+	return TenantScopeProject
 }
 
 // resolveEnvFlag maps a single environment flag value (empty stays empty).
@@ -389,8 +410,8 @@ func badProtectedIDs(raw string) string {
 // resolveNamesViaHumanSession turns the names a workload verb received into IDs
 // using the stored human session for the instance. Without one a name is
 // refused: a workload credential cannot list the hierarchy.
-func resolveNamesViaHumanSession(ctx context.Context, st *State, ios IO, entry TrustEntry, r Resolved) (Resolved, error) {
-	if requireIDs(r, "run") == nil {
+func resolveNamesViaHumanSession(ctx context.Context, st *State, ios IO, entry TrustEntry, r Resolved, conflicts []*conflictError) (Resolved, error) {
+	if requireIDs(r, "run") == nil && len(conflicts) == 0 {
 		return r, nil
 	}
 	sessions, err := st.Sessions()
@@ -407,5 +428,42 @@ func resolveNamesViaHumanSession(ctx context.Context, st *State, ios IO, entry T
 		return Resolved{}, err
 	}
 	client.warn = ios.Stderr
-	return resolveTargetNames(ctx, client, r, TenantScopeEnvironment)
+	named, err := resolveTargetNames(ctx, client, r, TenantScopeEnvironment)
+	if err != nil {
+		return Resolved{}, err
+	}
+	for _, ce := range conflicts {
+		if err := sameAfterResolution(ctx, named, ce); err != nil {
+			return Resolved{}, err
+		}
+	}
+	return named, nil
+}
+
+// conflictError is a disagreement between a resolved dimension and a config
+// file where at least one side is a name, so it may still be the same object.
+type conflictError struct {
+	error
+	dim    Dimension
+	cfgVal string
+}
+
+func (c *conflictError) Unwrap() error { return c.error }
+
+// sameAfterResolution settles a name-involving conflict: the config's value is
+// resolved too and compared as IDs. Genuinely different targets stay refused.
+// A Resolved that cannot resolve names keeps the conflict.
+func sameAfterResolution(ctx context.Context, r Resolved, err error) error {
+	var ce *conflictError
+	if !errors.As(err, &ce) {
+		return err
+	}
+	if r.names == nil {
+		return ce
+	}
+	id, lookupErr := r.names.lookup(ctx, ce.dim, ce.cfgVal)
+	if lookupErr != nil || id != r.Get(ce.dim) {
+		return ce
+	}
+	return nil
 }

@@ -184,12 +184,20 @@ func resolveMachineConfigTarget(ctx context.Context, st *State, ios IO, flags co
 	if err != nil {
 		return nil, TrustEntry{}, Resolved{}, "", err
 	}
+	var conflicts []*conflictError
 	if cfg != nil {
 		for _, d := range []struct {
 			dim Dimension
 			val string
 		}{{DimOrg, cfg.Org}, {DimProject, cfg.Project}, {DimEnv, cfg.Environment}} {
 			if err := foldConfigDim(&resolved, d.dim, d.val, cfgPath, Source(cfg.Name)); err != nil {
+				// A name on either side may still name the same object: decide
+				// once names can be resolved (#1776).
+				var ce *conflictError
+				if errors.As(err, &ce) {
+					conflicts = append(conflicts, ce)
+					continue
+				}
 				return nil, TrustEntry{}, Resolved{}, "", err
 			}
 		}
@@ -225,18 +233,22 @@ func resolveMachineConfigTarget(ctx context.Context, st *State, ios IO, flags co
 	if crypto.ParseArtifact(token, crypto.ArtifactDeveloperCredential) == nil {
 		return nil, TrustEntry{}, Resolved{}, "", failf(ExitRefused, "developer credentials must be selected from private origin-bound custody; HIKYO_TOKEN and --token-file accept machine credentials")
 	}
+	developerPath := token == "" && flags.operation == "run" && flags.Auth == ""
+	if len(conflicts) > 0 && !developerPath {
+		return nil, TrustEntry{}, Resolved{}, "", conflicts[0]
+	}
 	if token != "" {
 		if err := requireIDs(resolved, verb); err != nil {
 			return nil, TrustEntry{}, Resolved{}, "", err
 		}
 	}
-	if token == "" && flags.operation == "run" && flags.Auth == "" {
+	if developerPath {
 		if err := st.developerStateOutsideRepository(); err != nil {
 			return nil, TrustEntry{}, Resolved{}, "", err
 		}
 		// Custody is keyed by IDs; a pinned name resolves through the stored
 		// human session first (#1776). Nothing about the alias is persisted.
-		if resolved, err = resolveNamesViaHumanSession(ctx, st, ios, entry, resolved); err != nil {
+		if resolved, err = resolveNamesViaHumanSession(ctx, st, ios, entry, resolved, conflicts); err != nil {
 			return nil, TrustEntry{}, Resolved{}, "", err
 		}
 		credential, err := st.developerCredentialFor(entry.Origin, resolved.Get(DimOrg), resolved.Get(DimProject), resolved.Get(DimEnv), ios.now())
@@ -286,8 +298,12 @@ func foldConfigDim(r *Resolved, dim Dimension, cfgVal, cfgPath string, source So
 	}
 	if cur := r.Values[dim]; cur != "" {
 		if cur != cfgVal {
-			return failf(ExitUsage, "%s is %q (from %s) but %q (from %s) — refusing rather than picking one",
+			err := failf(ExitUsage, "%s is %q (from %s) but %q (from %s): refusing rather than picking one",
 				dim, cur, r.Sources[dim], cfgVal, cfgPath)
+			if prefix := idPrefixes[dim]; !strings.HasPrefix(cur, prefix) || !strings.HasPrefix(cfgVal, prefix) {
+				return &conflictError{error: err, dim: dim, cfgVal: cfgVal}
+			}
+			return err
 		}
 		return nil
 	}

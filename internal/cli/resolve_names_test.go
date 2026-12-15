@@ -31,13 +31,37 @@ type nameServer struct {
 	requests []string
 	lists    map[string]int
 	envs     string
+	raw      []string
 }
 
-func newNameServer() *nameServer {
-	return &nameServer{lists: map[string]int{}, envs: `{"count":3,"items":[` +
+func newNameServer(t *testing.T) *nameServer {
+	t.Helper()
+	s := &nameServer{lists: map[string]int{}, envs: `{"count":3,"items":[` +
 		`{"id":"` + nameDevID + `","name":"development","display_order":1,"created_at":"2026-01-01T00:00:00Z"},` +
 		`{"id":"` + nameStageID + `","name":"staging","display_order":2,"created_at":"2026-01-01T00:00:00Z"},` +
 		`{"id":"` + nameProdID + `","name":"production","display_order":3,"created_at":"2026-01-01T00:00:00Z"}]}`}
+	// No path may carry a name where an ID belongs: the API addresses by ID, so a
+	// raw name would be an API-contract failure on a real server.
+	t.Cleanup(func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if len(s.raw) != 0 {
+			t.Errorf("requests addressed an object by name: %q", s.raw)
+		}
+	})
+	return s
+}
+
+// rawSegment reports a path whose org, project or environment segment is not an ID.
+func rawSegment(path string) bool {
+	parts := strings.Split(path, "/")
+	for i := 0; i+1 < len(parts); i++ {
+		prefix := map[string]string{"orgs": "org_", "projects": "prj_", "environments": "env_"}[parts[i]]
+		if prefix != "" && parts[i+1] != "" && parts[i+1] != "order" && !strings.HasPrefix(parts[i+1], prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // listKey is the path for the GET routes the fake serves and "" for every other
@@ -52,6 +76,9 @@ func listKey(r *http.Request) string {
 func (s *nameServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if rawSegment(r.URL.Path) {
+		s.raw = append(s.raw, r.Method+" "+r.URL.Path)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	switch listKey(r) {
 	case "/api/v1/me/orgs":
@@ -116,7 +143,7 @@ func runNamed(t *testing.T, server *nameServer, args ...string) (int, string) {
 }
 
 func TestValuesDiffAcceptsEnvironmentNames(t *testing.T) {
-	server := newNameServer()
+	server := newNameServer(t)
 	code, stderr := runNamed(t, server, "values", "diff", "--org", "acme", "--project", "shop", "--left", "development", "--right", "production")
 	if code != cli.ExitOK {
 		t.Fatalf("code=%d stderr=%s", code, stderr)
@@ -128,7 +155,7 @@ func TestValuesDiffAcceptsEnvironmentNames(t *testing.T) {
 }
 
 func TestValuesCopyAcceptsEnvironmentNames(t *testing.T) {
-	server := newNameServer()
+	server := newNameServer(t)
 	code, stderr := runNamed(t, server, "values", "copy", "--org", "acme", "--project", "shop",
 		"--from", "development", "--to", "staging,production", "--keys", "DB_HOST")
 	if code != cli.ExitOK {
@@ -139,7 +166,7 @@ func TestValuesCopyAcceptsEnvironmentNames(t *testing.T) {
 }
 
 func TestValuesDeclareAcceptsEnvironmentNames(t *testing.T) {
-	server := newNameServer()
+	server := newNameServer(t)
 	ios, _, stderr := definitionsTestIO(t, server)
 	ios.Stdin = strings.NewReader("info\n")
 	code := cli.Run(t.Context(), ios, []string{"values", "declare", "LOG_LEVEL", "--org", "acme", "--project", "shop",
@@ -151,7 +178,7 @@ func TestValuesDeclareAcceptsEnvironmentNames(t *testing.T) {
 }
 
 func TestKeyVerbsAcceptKeyNames(t *testing.T) {
-	server := newNameServer()
+	server := newNameServer(t)
 	code, stderr := runNamed(t, server, "key", "update", "API_HOST", "--deprecated", "--org", "acme", "--project", "shop")
 	if code != cli.ExitOK {
 		t.Fatalf("code=%d stderr=%s", code, stderr)
@@ -160,7 +187,7 @@ func TestKeyVerbsAcceptKeyNames(t *testing.T) {
 }
 
 func TestNamePinFileResolves(t *testing.T) {
-	server := newNameServer()
+	server := newNameServer(t)
 	ios, _, stderr := definitionsTestIO(t, server)
 	if err := os.WriteFile(filepath.Join(ios.Workdir, cli.PinFileName), []byte(`{"org":"acme","project":"shop","env":"development"}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -172,7 +199,7 @@ func TestNamePinFileResolves(t *testing.T) {
 }
 
 func TestIDsPassThroughWithoutLookups(t *testing.T) {
-	server := newNameServer()
+	server := newNameServer(t)
 	code, stderr := runNamed(t, server, "values", "diff", "--org", nameOrgID, "--project", nameProjID, "--left", nameDevID, "--right", nameProdID)
 	if code != cli.ExitOK {
 		t.Fatalf("code=%d stderr=%s", code, stderr)
@@ -183,14 +210,14 @@ func TestIDsPassThroughWithoutLookups(t *testing.T) {
 }
 
 func TestUnknownAndAmbiguousNamesAreRefusedWithCandidates(t *testing.T) {
-	server := newNameServer()
+	server := newNameServer(t)
 	code, stderr := runNamed(t, server, "values", "diff", "--org", "acme", "--project", "shop", "--left", "qa", "--right", "production")
 	if code != cli.ExitNotFound || !strings.Contains(stderr, `env "qa" matches no env`) ||
 		!strings.Contains(stderr, `"development" (`+nameDevID+`)`) || len(server.requests) != 0 {
 		t.Fatalf("code=%d stderr=%s requests=%q", code, stderr, server.requests)
 	}
 
-	server = newNameServer()
+	server = newNameServer(t)
 	server.envs = strings.Replace(server.envs, `"name":"staging"`, `"name":"development"`, 1)
 	code, stderr = runNamed(t, server, "values", "diff", "--org", "acme", "--project", "shop", "--left", "development", "--right", "production")
 	if code != cli.ExitUsage || !strings.Contains(stderr, `env "development" is ambiguous`) ||
@@ -208,7 +235,7 @@ func TestPositionalHierarchyObjectsAcceptNames(t *testing.T) {
 		{[]string{"project", "show", "shop", "--org", "acme"}, nameProjID},
 		{[]string{"env", "show", "development", "--org", "acme", "--project", "shop"}, nameDevID},
 	} {
-		server := newNameServer()
+		server := newNameServer(t)
 		ios, stdout, stderr := definitionsTestIO(t, server)
 		code := cli.Run(t.Context(), ios, append(tc.args, "--instance", "local", "-o", "json"))
 		if code != cli.ExitOK || !strings.Contains(stdout.String(), tc.want) {
@@ -218,7 +245,7 @@ func TestPositionalHierarchyObjectsAcceptNames(t *testing.T) {
 }
 
 func TestAccessRuleAddAcceptsNames(t *testing.T) {
-	server := newNameServer()
+	server := newNameServer(t)
 	code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
 		"--in-project", "shop", "--only-env", "development", "--only-key", "API_HOST")
 	if code != cli.ExitOK {
@@ -230,7 +257,7 @@ func TestAccessRuleAddAcceptsNames(t *testing.T) {
 }
 
 func TestIncidentOpenAcceptsNames(t *testing.T) {
-	server := newNameServer()
+	server := newNameServer(t)
 	if code, stderr := runNamed(t, server, "incident", "open", "--scope", "project", "--org", "acme", "--project", "shop"); code != cli.ExitOK {
 		t.Fatalf("code=%d stderr=%s", code, stderr)
 	}
@@ -240,7 +267,7 @@ func TestIncidentOpenAcceptsNames(t *testing.T) {
 }
 
 func TestDEKVerbsAcceptNames(t *testing.T) {
-	server := newNameServer()
+	server := newNameServer(t)
 	if code, stderr := runNamed(t, server, "reencrypt", "--org", "acme", "--project", "shop"); code != cli.ExitOK {
 		t.Fatalf("code=%d stderr=%s", code, stderr)
 	}
@@ -248,7 +275,7 @@ func TestDEKVerbsAcceptNames(t *testing.T) {
 }
 
 func TestAccessRuleResolvesEnvironmentsUnderEachProject(t *testing.T) {
-	server := newNameServer()
+	server := newNameServer(t)
 	code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
 		"--in-project", "shop", "--in-project", "blog", "--only-env", "shop:development", "--only-env", "blog:development")
 	if code != cli.ExitOK {
@@ -256,6 +283,9 @@ func TestAccessRuleResolvesEnvironmentsUnderEachProject(t *testing.T) {
 	}
 	server.saw(t, `"environment":"`+nameDevID+`"`)
 	server.saw(t, `"environment":"`+nameDev2ID+`"`)
+	if strings.Count(stderr, `resolved names: env "development" is `) != 2 {
+		t.Fatalf("each rule environment lookup must be announced: %s", stderr)
+	}
 	if server.lists["environments"] != 1 || server.lists["environments2"] != 1 {
 		t.Fatalf("one env list per project, got %v", server.lists)
 	}

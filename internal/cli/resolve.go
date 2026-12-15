@@ -132,6 +132,9 @@ func (r Resolved) Get(d Dimension) string { return r.Values[d] }
 // ever silently assumed.
 func (r Resolved) Require(d Dimension) (string, error) {
 	if v := r.Values[d]; v != "" {
+		if r.names != nil && r.names.deferred[d] != nil {
+			return "", r.names.deferred[d]
+		}
 		return v, nil
 	}
 	return "", failf(ExitUsage,

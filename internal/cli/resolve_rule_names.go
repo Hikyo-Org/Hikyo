@@ -62,7 +62,11 @@ func resolveRuleNames(ctx context.Context, client *Client, resolved Resolved, pr
 			}
 			envCache[project] = list
 		}
-		return pickNamed("env", ref, list)
+		id, err := pickNamed("env", ref, list)
+		if err == nil {
+			announceResolved(client, "env", ref, id)
+		}
+		return id, err
 	}
 	keyOne := func(project, ref string) (string, error) {
 		got, err := resolveKeyRefs(ctx, client, orgBase+"/projects/"+url.PathEscape(project)+"/keys", []string{ref})
