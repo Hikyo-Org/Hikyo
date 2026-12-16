@@ -1802,7 +1802,7 @@ func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 	if _, err := sink.WriteOnce("credential-establishment authority", result.Authority); err != nil {
 		return failf(ExitRefused, "disclosing the authority: %v", err)
 	}
-	fmt.Fprint(ios.Stderr, recoveryNextStep(entry.Origin, as))
+	_, _ = fmt.Fprint(ios.Stderr, recoveryNextStep(entry.Origin, as))
 	return nil
 }
 
