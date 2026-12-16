@@ -242,7 +242,9 @@ You do not need to reproduce the full release gate locally; CI is the source of
 truth for that.
 
 User stories, the cross-surface journeys of one persona on PostgreSQL, live in
-`web/e2e/stories/`. Start `./scripts/ci/start-ci-postgres.sh`, then
+`web/e2e/stories/`. Start `./scripts/ci/start-ci-postgres.sh`, run
+`pnpm --dir web run stories:install` (its helper comes from GitHub Packages and needs a
+token with `read:packages`; the [stories README](web/e2e/stories/README.md) shows how), then
 `pnpm --dir web run stories`; `pnpm --dir web run stories:check` verifies that the
 story catalogue and its specs agree. Both run the pinned [assero](https://dunky13.github.io/assero/)
 (`scripts/ci/assero-version`), which Go builds on first use. The [stories README](web/e2e/stories/README.md)

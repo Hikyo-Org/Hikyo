@@ -12,11 +12,28 @@ add the PostgreSQL path and the cross-surface journeys.
 ```sh
 ./scripts/ci/start-ci-postgres.sh                     # disposable PostgreSQL on 127.0.0.1:5432
 pnpm --dir web run e2e:install                        # once: the browser
+pnpm --dir web run stories:install                    # the assero helper (needs a token, see below)
 pnpm --dir web build                                  # the SPA the server embeds
+pnpm --dir web run stories:typecheck                  # the specs, which web's own typecheck leaves out
 pnpm --dir web run stories                            # all stories through assero; add --story US-DEV-05, --priority P0 or --issue 1234
 pnpm --dir web run stories:check                      # assero check: catalogue, and every runnable key in exactly one spec
 docker container rm --force hikyo-ci-postgres         # when done
 ```
+
+The specs import `@dunky13/assero-playwright` from GitHub Packages, which needs a token even to read.
+It is its own package here (`package.json`, `pnpm-lock.yaml` and `.npmrc` in this directory), so the
+rest of `web/` installs without one. Create a classic token with only `read:packages`, export it as
+`NODE_AUTH_TOKEN`, and add this line to your user `~/.npmrc` (pnpm does not expand variables in a
+repository's own registry credentials):
+
+```ini
+//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
+```
+
+`@playwright/test` is linked to `web/`'s copy, so install `web/` first; the helper and the specs then
+share one Playwright. `web/tsconfig.json` leaves out the specs and the helpers that import the helper's
+types (`helpers-deva.ts`, `tenant.ts`); a new file that imports it must join that list, and is checked by
+`pnpm --dir web run stories:typecheck`.
 
 - `HIKYO_STORIES_POSTGRES_DSN` selects another PostgreSQL. It defaults to the DSN
   `start-ci-postgres.sh` provides and the run fails fast, naming that script, when

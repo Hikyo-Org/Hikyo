@@ -11,6 +11,10 @@ commands. These examples match initial inspection; scripts own current flags.
   Gofmt changed handwritten files; `scripts/ci/check-go-imports.sh` pins imports.
 - **Web:** after client/web installs, run `node --run typecheck`,
   `node --run lint`, and `node --run test` in `web/`. Build for integrated checks.
+  None of these need a token. Only the user stories do: `node --run stories:install`
+  fetches their helper from GitHub Packages with a `read:packages` token (see
+  `web/e2e/stories/README.md`); ask the contributor for it, never store it in the
+  checkout, and run `node --run stories:typecheck` when stories change.
   Visual/interaction changes need affected states at desktop/mobile viewports
   and browser coverage, not just test counts. Check shared primitive siblings.
 - **Generated client/API:** `pnpm --dir clients/ts run verify`; generated files

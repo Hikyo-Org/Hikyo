@@ -1,0 +1,10 @@
+{
+  "name": "@hikyo/stories",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "dependencies": {
+    "@dunky13/assero-playwright": "0.0.3",
+    "@playwright/test": "link:../../node_modules/@playwright/test"
+  }
+}

@@ -24,5 +24,8 @@
       "@hikyo/runtime-core": ["../clients/ts/src/generated/client/index.ts"]
     }
   },
-  "include": ["src", "e2e", "scripts", "vite.config.ts", "playwright.config.ts", ".storybook/**/*", "vitest.shims.d.ts"]
+  "include": ["src", "e2e", "scripts", "vite.config.ts", "playwright.config.ts", ".storybook/**/*", "vitest.shims.d.ts"],
+  // The story specs and the two helpers that take the assero helper's types are checked by
+  // e2e/stories/tsconfig.json (`pnpm run stories:typecheck`), which needs that package installed.
+  "exclude": ["**/node_modules", "e2e/stories/**/*.spec.ts", "e2e/stories/helpers-deva.ts", "e2e/stories/tenant.ts"]
 }

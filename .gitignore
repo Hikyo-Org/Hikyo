@@ -67,6 +67,7 @@ release/trust/*.key
 /node_modules/
 /.ci-cache/
 web/node_modules/
+web/e2e/stories/node_modules/
 scripts/mcp-conformance/node_modules/
 web/test-results/
 web/demo-dist/

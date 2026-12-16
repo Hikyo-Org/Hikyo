@@ -1,0 +1,5 @@
+# Its own workspace root, so `pnpm install` here never touches web/'s lockfile.
+# The stories helper lives on GitHub Packages, which needs a token (NODE_AUTH_TOKEN with
+# read:packages) even to read; keeping it out of web/ keeps every other install token-free.
+# @playwright/test is linked to web's copy, so the helper and the specs share one Playwright.
+virtualStoreType: global
