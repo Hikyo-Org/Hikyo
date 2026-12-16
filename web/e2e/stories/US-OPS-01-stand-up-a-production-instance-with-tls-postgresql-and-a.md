@@ -3,30 +3,29 @@ id: US-OPS-01
 title: "Stand up a production instance with TLS, PostgreSQL and a reverse proxy"
 persona: "instance operator"
 priority: P0
-status: draft
+status: active
 surfaces: [install, cli]
 targets: [dev]
 criteria:
   - id: AC1
     text: "PostgreSQL 17 or older gets a named refusal stating the 18+ minimum before any migration runs."
-    mode: todo
+    mode: auto
   - id: AC2
     text: "An IP-address origin is refused with a message saying a hostname is required and why (WebAuthn)."
-    mode: todo
+    mode: auto
   - id: AC3
     text: "Client IPs in the audit trail are the real client addresses when the proxy is in the trusted CIDRs, and the proxy address when it is not."
-    mode: todo
+    mode: manual
+    reason: "needs a reverse proxy in front of a signed-in audit reader at an HTTPS origin; the hands-on pass of 2026-12-12 was inconclusive, so a person reruns it until the lane has a proxy"
   - id: AC4
     text: "A missing root key or TLS pair fails startup with a named error, never a silent fallback."
-    mode: todo
+    mode: auto
   - id: AC5
     text: "README and self-hosting docs agree on the PostgreSQL floor."
-    mode: known-gap
-    issue: 1809
+    mode: auto
   - id: AC6
     text: "The README production command works, or names every boot input (release bundle, operator key, installation state)."
-    mode: known-gap
-    issue: 1809
+    mode: auto
 ---
 As an operator, I want to run Hikyo in production on PostgreSQL behind my existing reverse proxy with a real hostname so that it fits my infrastructure like any other self-hosted service.
 

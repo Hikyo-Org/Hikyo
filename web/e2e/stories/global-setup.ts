@@ -1,6 +1,7 @@
 import { connect } from 'node:net';
 
 import { startStoryInstance, stopInstance } from '../fixtures/instance.ts';
+import { prepareLane, teardownLane } from './containers.ts';
 
 /** The DSN `./scripts/ci/start-ci-postgres.sh` provides. */
 const LOCAL_DSN = 'postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test?sslmode=disable';
@@ -38,5 +39,18 @@ export default async function setup(): Promise<() => Promise<void>> {
     }
     throw error;
   }
-  return stopInstance;
+  try {
+    await prepareLane();
+  } catch (error) {
+    await stopInstance();
+    await teardownLane();
+    throw error;
+  }
+  return async () => {
+    try {
+      await stopInstance();
+    } finally {
+      await teardownLane();
+    }
+  };
 }

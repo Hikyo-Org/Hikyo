@@ -47,6 +47,30 @@ docker container rm --force hikyo-ci-postgres         # when done
   when one is not open. It needs `gh` and a network, so no automatic check runs it: run it before
   closing a gap issue, and in review.
 
+## Container and install lane
+
+Install, Compose and production-boot criteria (US-EVAL-02, US-EVAL-04, US-OPS-01) need Docker, and some need a
+signed release image. They are opt-in, so the default run is unchanged:
+
+```sh
+HIKYO_STORIES_CONTAINERS=1 \
+HIKYO_STORIES_RELEASE_IMAGE=ghcr.io/hikyo-org/hikyo:nightly \
+  pnpm --dir web run stories --story US-EVAL-04
+```
+
+- Without `HIKYO_STORIES_CONTAINERS=1` these criteria are skipped as `assumption-unmet`; with it but no usable
+  Docker they are `blocked` (exit 2). Neither counts as passed.
+- `HIKYO_STORIES_RELEASE_IMAGE` names a signed release image (a tag or digest). A source build cannot stand in:
+  production boot refuses it by design (`binary has no bounded release compatibility declaration`, `no bounded
+  production trust stamp`), and `server --dev` listens on loopback only. Without it, the production-boot criteria are
+  `assumption-unmet`. Each such criterion boots `install/compose/server-unattended.yaml` from empty directories, and a
+  first boot downloads the image's release bundle from GitHub (about 190 MB).
+- With the lane on, global setup probes Docker once and builds a non-UI binary (`go build ./cmd/hikyo`). PostgreSQL 17
+  comes from `postgres:17-alpine`.
+- Host ports come from a block of 20 starting at `HIKYO_STORIES_CONTAINER_PORT_BASE` (default 48971).
+- Every container and network carries `owner=user-stories-lane` and `hikyo-stories-run=<run id>`; each spec removes
+  its own, and global teardown removes whatever is left with this run's label. Nothing else is pruned.
+
 ## Story file
 
 `US-<AREA>-NN-<kebab-slug>.md`, for example `US-DEV-05-publish-a-value.md`, with a

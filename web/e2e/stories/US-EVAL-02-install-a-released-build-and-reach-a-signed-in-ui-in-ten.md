@@ -3,14 +3,14 @@ id: US-EVAL-02
 title: "Install a released build and reach a signed-in UI in ten minutes"
 persona: "evaluator / first-time self-hoster"
 priority: P0
-status: draft
+status: active
 surfaces: [install, cli, web]
 targets: [dev]
 criteria:
   - id: AC1
     text: "Install and verify with `install.sh` or Homebrew plus documented cosign or verifier commands; no source build."
-    mode: known-gap
-    issue: 1809
+    mode: manual
+    reason: "install.sh downloads and verifies about 900 MB per release (installation.mdx); a person runs it per release"
   - id: AC2
     text: "Startup output names the URL to open and the next command to run."
     mode: known-gap
@@ -21,13 +21,15 @@ criteria:
     issue: 1811
   - id: AC4
     text: "The released binary serves the web UI (built with `-tags ui`); if a build lacks the UI, `/` says so instead of 404."
-    mode: todo
+    mode: known-gap
+    issue: 1907
   - id: AC5
     text: "Opening the URL by IP (`http://127.0.0.1:8080`) still allows sign-in, or explains that passkeys need `localhost`."
-    mode: todo
+    mode: auto
   - id: AC6
     text: "Homebrew install works from the documented tap."
-    mode: todo
+    mode: manual
+    reason: "installs into the host's Homebrew prefix; a person checks it per release"
 ---
 As a self-hoster trying Hikyo on my laptop or a spare VM, I want to install a signed release with one command or package and sign in to the web UI so that I can evaluate it without installing Go, Node and pnpm.
 

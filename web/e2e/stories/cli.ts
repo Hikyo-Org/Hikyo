@@ -38,7 +38,7 @@ export function hikyo(home: CliHome, args: readonly string[]): Promise<CliResult
   return collect(spawn(readStorySeed().binary, [...args], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] }));
 }
 
-function collect(child: ReturnType<typeof spawn>): Promise<CliResult> {
+export function collect(child: ReturnType<typeof spawn>): Promise<CliResult> {
   return new Promise((resolve, reject) => {
     let stdout = '';
     let stderr = '';
