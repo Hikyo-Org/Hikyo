@@ -7,7 +7,7 @@ import { Button } from '../../ui/Button.tsx';
 import { Disclosure } from '../../ui/Disclosure.tsx';
 import { Glyph, type GlyphName } from '../../ui/Glyph.tsx';
 import { Select } from '../../ui/Select.tsx';
-import { envName, isKeyLimited, itemLabel, KEY_LIMITED_LABEL, KEY_LIMITED_WHY, keyItemOf, label, MACHINE_RULE_HINT, perm, PERM_GROUPS, PERMS, projectById, reach, rulesFromGrants, type Person, type PermId, type Rule, type World } from './model.ts';
+import { envName, isKeyLimited, isKeyLimitOnly, itemLabel, KEY_LIMITED_LABEL, KEY_LIMITED_WHY, keyItemOf, label, MACHINE_RULE_HINT, perm, PERM_GROUPS, PERMS, projectById, reach, rulesFromGrants, type Person, type PermId, type Rule, type World } from './model.ts';
 import { Lock, MachineBadge, RulePerms, RuleWhere } from './parts.tsx';
 
 export type Question = { readonly perm: PermId; readonly project: string; readonly env: string; readonly key: string };
@@ -211,13 +211,15 @@ function Answer({
   });
   const leftOut = (holder: Holder): Row => {
     // The row shows the first rule's card; the note names every rule's except, as the CLI does.
-    const note = holder.excepts.map((except, index) => {
+    // A key-limited holder's row leads with that rule, under whose caption it is listed.
+    const excepts = [...holder.excepts].sort((a, b) => Number(isKeyLimitOnly(b)) - Number(isKeyLimitOnly(a)));
+    const note = excepts.map((except, index) => {
       const left = [
         ...except.environments.map((id) => envName(world, id)),
         ...except.keys.map((item) => itemLabel(world, keyItemOf(item)).text),
       ].join(', ');
       // A key limit alone leaves nothing out: it is not yet known what the rule reaches.
-      const limitedOnly = except.key_limited && except.environments.length === 0;
+      const limitedOnly = isKeyLimitOnly(except);
       const why = [
         ...(left === '' ? [] : [`has except ${left}`]),
         ...(except.key_limited ? ['is limited by a folder or key restriction'] : []),
@@ -226,11 +228,15 @@ function Answer({
       return (
         <Fragment key={except.rule}>
           {lead}
-          <bdi>{why}</bdi>.{limitedOnly ? ' Pick a key to check its reach.' : null}
+          <bdi>{why}</bdi>.
         </Fragment>
       );
     });
-    return { person: personOf(holder), rule: ruleWith(holder.excepts[0]?.rule), note };
+    return {
+      person: personOf(holder),
+      rule: ruleWith(excepts[0]?.rule),
+      note: isKeyLimited(holder) ? <>{note} Pick a key to check its reach.</> : note,
+    };
   };
   const excepted = answer.excepted.filter((holder) => !isKeyLimited(holder)).map(leftOut);
   const limited = answer.excepted.filter(isKeyLimited).map(leftOut);

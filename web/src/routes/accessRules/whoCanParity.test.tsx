@@ -126,3 +126,30 @@ it('lists a key-limited holder apart from those an except leaves out (#1912)', a
   expect(view.container.textContent).not.toContain('left out by an except');
   expect(view.container.textContent).not.toContain('limited to some keys');
 });
+
+const limitedExcept = (id: string) => ({ rule: id, environments: [], keys: [], key_limited: true });
+
+it.each([
+  ['an environment except before a key limit', false, 'This rule is limited by a folder or key restriction. Another rule has except prod. Pick a key to check its reach.'],
+  ['two key limits', true, 'This rule is limited by a folder or key restriction. Another rule is limited by a folder or key restriction. Pick a key to check its reach.'],
+])('words a key-limited row with %s once (#1912)', async (_name, twoLimits, expected) => {
+  const environment = fixture('publish').answer.environment;
+  const project = 'prj_0193f0b4-1f2a-7c31-9c1e-000000000062';
+  const first = twoLimits
+    ? limitedExcept('rul_0193f0b4-1f2a-7c31-9c1e-000000000098')
+    : { rule: 'rul_0193f0b4-1f2a-7c31-9c1e-000000000098', environments: [environment], keys: [], key_limited: false };
+  const holder = {
+    principal_id: 'usr_0193f0b4-1f2a-7c31-9c1e-000000000099', principal_name: 'Dana', kind: 'human', grants: [], rules: [],
+    excepts: [first, limitedExcept('rul_0193f0b4-1f2a-7c31-9c1e-000000000099')],
+  };
+  const world: World = { people: [], projects: [{ id: project, name: 'payments', envs: [{ id: environment, name: 'prod', protected: true }], keys: null }], rules: [] };
+  client.setConfig({ baseUrl: 'https://hikyo.test' });
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ permission: 'publish', environment, can: [], excepted: [holder], needs_see: [], none: [] }), { headers: { 'Content-Type': 'application/json' } })));
+  const view = await renderForm(<WhoCan org="org_0193f0b4-1f2a-7c31-9c1e-000000000061" world={world} projects={[project]} asked={{ perm: 'publish', project, env: environment, key: '' }} />);
+  unmount = view.unmount;
+  await settleTask();
+
+  const row = [...view.container.querySelectorAll('tr')].find((tr) => tr.querySelector('th')?.textContent?.startsWith('Dana'));
+  expect(row?.textContent).toContain(expected);
+  expect(view.container.textContent).not.toContain('Left out');
+});

@@ -785,7 +785,8 @@ type AccessHolder = AccessResolution['can'][number];
  * `key_limited` says lifting that restriction would let the rule reach, not that
  * any current key matches (#1912), so it is never reported as partial access.
  */
-export const isKeyLimited = (holder: AccessHolder) => holder.excepts.some((e) => e.key_limited && e.environments.length === 0);
+export const isKeyLimitOnly = (except: AccessHolder['excepts'][number]) => except.key_limited && except.environments.length === 0;
+export const isKeyLimited = (holder: AccessHolder) => holder.excepts.some(isKeyLimitOnly);
 
 export const KEY_LIMITED_LABEL = 'Limited by a folder or key restriction';
 

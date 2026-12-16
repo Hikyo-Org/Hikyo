@@ -1632,8 +1632,10 @@ export const listProjectRules = <ThrowOnError extends boolean = false>(options: 
  * excepts), who has Reveal without See, and whom no grant or rule of
  * theirs reaches. Rules the caller cannot manage are never named, and
  * nothing from a sibling project appears. Without
- * `key` the question is about the whole environment, so a rule limited
- * to some keys does not reach and is listed as `key_limited`. A machine
+ * `key` the question is about the whole environment, so a rule that
+ * narrows folders or keys does not reach and is listed as `key_limited`:
+ * lifting that restriction would let it reach, which is no claim that any
+ * current key matches. A machine
  * whose project has machine reveal turned off holds no Reveal. The
  * answer discloses membership, so it needs `manage-members` at the
  * project and is audited as a membership read.

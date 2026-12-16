@@ -52,6 +52,7 @@ import { Checkbox } from '../ui/Checkbox.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import { Input } from '../ui/Input.tsx';
 import { Radio } from '../ui/Radio.tsx';
+import { Glyph } from '../ui/Glyph.tsx';
 import { Select } from '../ui/Select.tsx';
 import { ExistingAccessCard } from './accessRules/ExistingAccess.tsx';
 import { AccessGlossary } from './accessRules/AccessGlossary.tsx';
@@ -1072,7 +1073,14 @@ function ResolvedAnswer({
         <strong className="mono">{capability}</strong> on <strong className="mono">{environmentText(environment)}</strong> →{' '}
       </>
     );
-    if (query.isError) return <Alert>{names.environment(environment)}: {membersFailureText(query.error)}</Alert>;
+    // Plain text, not Alert: the surrounding status region announces it.
+    if (query.isError) {
+      return (
+        <p className="inspect__answer">
+          <Glyph name="alert" className="alert__glyph" /> {names.environment(environment)}: {membersFailureText(query.error)}
+        </p>
+      );
+    }
     const answer = query.data;
     if (answer === undefined) return <p className="inspect__answer">{question}Asking the server who can…</p>;
     const limited = answer.excepted.filter(isKeyLimited);

@@ -106,7 +106,9 @@ it('keeps one environment\'s answer when another read fails', async () => {
   try {
     expect(group(panel, 'development')).toContain('development → Dana (via ');
     const refused = panel?.querySelector('[role="group"][aria-label="production"]');
-    expect(refused?.querySelector('[role="alert"]')?.textContent).toContain('production: ');
+    expect(refused?.textContent).toContain('production: ');
+    expect(panel?.querySelector('[role="alert"]')).toBeNull();
+    expect(panel?.querySelectorAll('[role="status"]')).toHaveLength(1);
     expect(refused?.textContent).not.toContain('→');
   } finally { await view.unmount(); }
 });
