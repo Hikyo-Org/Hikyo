@@ -60,7 +60,7 @@ async function requireLoginPage(browser: Browser, url: string, what: string): Pr
   }
 }
 
-/** What #1809 says the install docs lack for this criterion (installation.mdx), as a list of the missing items. */
+/** What #1809 found missing from the install docs for this criterion (installation.mdx), as a list of the items still missing. */
 function installDocsGaps(): string[] {
   const docs = readFileSync(join(repoRoot, 'docs/site/src/content/docs/docs/installation.mdx'), 'utf8');
   const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8');
@@ -125,6 +125,11 @@ criterion('US-EVAL-02/AC5', async ({ page }) => {
   expect(new URL(page.url()).hostname, 'the session stays on the address the evaluator opened').toBe('127.0.0.1');
 });
 
+criterion('US-EVAL-02/AC1', () => {
+  // The documentation half of the criterion; the 900 MB install.sh run itself is not part of the suite.
+  expect(installDocsGaps(), 'installation.mdx documents an install and verification path without a source build').toEqual([]);
+});
+
 criterion('US-EVAL-02/AC2', () => {
   expect(fresh.output(), 'known gap #1811: the startup output does not name the next command (hikyo admin --dev create)').toMatch(/admin --dev create/);
 });
@@ -139,8 +144,4 @@ criterion('US-EVAL-02/AC4', ({ story }) => {
   story.assume(lab !== undefined, 'the released-image half needs HIKYO_STORIES_RELEASE_IMAGE');
   expect(noUiRoot !== undefined && noUiRoot.status !== 404 && /web UI|-tags ui/i.test(noUiRoot.body),
     `known gap #1907: a build without the web UI answers ${String(noUiRoot?.status)} at /: ${noUiRoot?.body ?? ''}`).toBe(true);
-});
-
-criterion('US-EVAL-02/AC1', () => {
-  expect(installDocsGaps(), 'known gap #1809: installation.mdx does not document').toEqual([]);
 });

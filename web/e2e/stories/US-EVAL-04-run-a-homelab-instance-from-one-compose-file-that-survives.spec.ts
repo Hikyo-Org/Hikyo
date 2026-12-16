@@ -38,6 +38,8 @@ let lab: Homelab | undefined;
 let signer: { username: string; password: string; ledger: TotpLedger } | undefined;
 /** What `admin create` in the container printed when setup made that administrator (AC4); it mints only the first one. */
 let adminCreated: CliResult | undefined;
+/** `backup keygen` and `backup export` in the container (AC4); the archive is what AC10 restores. */
+let backup: { minted: CliResult; exported: CliResult; archive: string } | undefined;
 
 const hikyoIn = (current: Homelab, args: readonly string[]) => current.compose(['exec', '-T', 'server', '/usr/local/bin/hikyo', ...args]);
 
@@ -96,6 +98,13 @@ test.beforeAll(async () => {
   if (up.code !== 0) throw new Error(`docker compose up failed: ${up.stderr}`);
   await waitReady(BROWSER + 1, lab);
   signer = await enrolAdmin(lab, 'eval04-signer');
+  // The documented Compose path (the runbook's "Local operator commands"): no terminal, so disclosed values go to files.
+  const minted = await hikyoIn(lab, ['backup', 'keygen', '--output-file', `${DATA}/backup-identity`]);
+  if (minted.code !== 0) throw new Error(`setup: backup keygen in the container failed: ${minted.stderr.slice(-500)}`);
+  const exported = await hikyoIn(lab, ['backup', 'export', '--out', `${DATA}/backups`, '--recipient', publicRecipient(minted.stderr)]);
+  const archive = /wrote (\/var\/lib\/hikyo\/backups\/\S+\.age) /.exec(exported.stderr)?.[1];
+  if (exported.code !== 0 || archive === undefined) throw new Error(`setup: backup export in the container failed: ${exported.stderr.slice(-500)}`);
+  backup = { minted, exported, archive };
 });
 
 test.afterAll(async () => {
@@ -148,24 +157,14 @@ criterion('US-EVAL-04/AC8', () => {
   }
 });
 
-criterion('US-EVAL-04/AC4', async ({ story }) => {
+criterion('US-EVAL-04/AC4', ({ story }) => {
   requireReleaseImage(story);
-  const current = lab;
-  if (current === undefined) throw new Error('the homelab instance was not set up');
-  // `admin create` ran in setup, which made AC3's administrator through the documented path; a second one is refused.
+  // Both ran in setup through the documented path: `admin create` made AC3's administrator (a second one is refused),
+  // then `backup keygen` and `backup export` wrote the archive AC10 restores.
   expect(adminCreated?.code, `admin create in the container failed: ${adminCreated?.stderr.slice(-500) ?? 'not run'}`).toBe(0);
   expect(`${adminCreated?.stdout ?? ''}${adminCreated?.stderr ?? ''}`).toMatch(/created administrator "eval04-signer"/);
-  // The documented Compose path (the runbook's "Local operator commands"): no terminal, so disclosed values go to files.
-  const minted = await hikyoIn(current, ['backup', 'keygen', '--output-file', `${DATA}/backup-identity`]);
-  expect(minted.code, `backup keygen in the container failed: ${minted.stderr.slice(-500)}`).toBe(0);
-  const exported = await hikyoIn(current, ['backup', 'export', '--out', `${DATA}/backups`, '--recipient', publicRecipient(minted.stderr)]);
-  expect(exported.code, `backup export in the container failed: ${exported.stderr.slice(-500)}`).toBe(0);
-  expect(exported.stderr).toMatch(/wrote \/var\/lib\/hikyo\/backups\/\S+\.age /);
-  // shortcut: `restore status` passes the same host gate as `restore run` and `restore drill` (what #1112 broke); a full
-  // in-container drill needs a project with a published value on this instance, which needs an org admin's MFA session.
-  const restore = await hikyoIn(current, ['restore', 'status']);
-  expect(restore.code, `restore status in the container failed: ${restore.stderr.slice(-500)}`).toBe(0);
-  expect(restore.stdout + restore.stderr).toContain('has never been restored');
+  expect(backup?.exported.code, `backup export in the container failed: ${backup?.exported.stderr.slice(-500) ?? 'not run'}`).toBe(0);
+  expect(backup?.exported.stderr).toMatch(/wrote \/var\/lib\/hikyo\/backups\/\S+\.age /);
 });
 
 criterion('US-EVAL-04/AC1', () => {
@@ -187,4 +186,16 @@ criterion('US-EVAL-04/AC5', ({ story }) => {
 criterion('US-EVAL-04/AC7', () => {
   expect(runbook(), 'known gap #1789: the runbook states no first-boot memory requirement')
     .toMatch(/\b\d+\s?(?:MiB|GiB|MB|GB)\b[^.]*\bmemory\b|\bmemory\b[^.]*\b\d+\s?(?:MiB|GiB|MB|GB)\b/i);
+});
+
+criterion('US-EVAL-04/AC10', async ({ story }) => {
+  requireReleaseImage(story);
+  const current = lab;
+  const archive = backup?.archive;
+  if (current === undefined || archive === undefined) throw new Error('the homelab instance was not set up');
+  // `restore run` through the documented Compose path, into an empty target beside the live datastore: restore never
+  // merges into the instance's own database.
+  const restored = await current.compose(['exec', '-T', '-e', `HIKYO_DB=sqlite:${DATA}/restored.db`, 'server', '/usr/local/bin/hikyo',
+    'restore', 'run', '--from', archive, '--identity-file', `${DATA}/backup-identity`]);
+  expect(restored.code, `known gap #1633: restore run in the unattended container failed: ${restored.stderr.trim().slice(-500)}`).toBe(0);
 });

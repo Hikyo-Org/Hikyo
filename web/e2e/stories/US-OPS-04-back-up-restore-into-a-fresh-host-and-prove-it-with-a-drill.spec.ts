@@ -37,10 +37,10 @@ const zPrivate = z.object({
   scheduledArchives: z.array(z.string()), rpo: zFinding, escrowBefore: zFinding, escrowAfter: zFinding,
   sameFile: zCliResult, wrongKey: zCliResult, verified: zCliResult,
 });
-/** The restores into scratch PostgreSQL databases (AC1, AC4, AC5, AC7). */
+/** The restores into scratch PostgreSQL databases (AC1, AC4, AC5). */
 const zRestores = z.object({
   liveBefore: z.string(), liveAfter: z.string(), drill: zCliResult, failedDrill: zCliResult,
-  copiedRestore: zCliResult, copiedBoot: zBoot, refill: zCliResult,
+  copiedRestore: zCliResult, refill: zCliResult,
   freshRestore: zCliResult, freshBoot: zBoot,
   /** What the restored fresh host serves to the reconciled owner, or why it could not be read. */
   freshData: z.object({ orgs: z.array(z.string()), values: z.string(), auditEvents: z.number() }).or(z.object({ error: z.string() })).optional(),
@@ -208,7 +208,7 @@ async function readRestored(dir: string, env: NodeJS.ProcessEnv, origin: string,
 
 test.beforeAll(async ({ browser, setupOnce }) => {
   // Two personas, the story's own instance with an administrator and two authenticator codes, an export, two drills,
-  // six restores and two restored boots.
+  // six restores and one restored boot.
   test.setTimeout(480_000);
   const seed: StorySeed = readStorySeed();
   const owner = await storyAccount(setupOnce, browser, 'ops04-owner', 'org-admin', true);
@@ -265,16 +265,15 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       const unavailable = await scratchUnavailable(suiteDsn);
       if (unavailable !== undefined) return { project, private: own, damaged, restores: { unavailable } };
 
-      // AC7 and AC4: a second host holding copies of this host's custody and root key restores into an empty database
-      // (that works), tries to serve it, then restores again into the now non-empty database.
+      // AC4: a second host holding copies of this host's custody and root key restores into an empty database (that
+      // works), then restores again into the now non-empty database.
       const copied = hostDir('hikyo-story-ops04-copied-');
       cpSync(join(seed.instanceDir, 'development-upgrade'), join(copied, 'development-upgrade'), { recursive: true });
       copyFileSync(join(seed.instanceDir, DEV_ROOT_KEY), join(copied, DEV_ROOT_KEY));
       const restoredDb = await scratch('ops04_copied');
       const onCopied = (args: readonly string[]) => onHost(copied, hostEnvironment(copied, restoredDb), args);
       const copiedRestore = await onCopied(['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]);
-      if (copiedRestore.code !== 0) throw new Error(`the copied-custody restore that AC4 and AC7 start from failed:\n${copiedRestore.stderr}`);
-      const copiedBoot = await bootRestored(copied, restoredDb, () => Promise.resolve());
+      if (copiedRestore.code !== 0) throw new Error(`the copied-custody restore that AC4 starts from failed:\n${copiedRestore.stderr}`);
       const refill = await onCopied(['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]);
 
       // AC5, journey 3: a drill the non-empty database refuses, then one into an empty database, with the live project
@@ -306,7 +305,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       return {
         project, private: own, damaged,
         restores: {
-          liveBefore, liveAfter, drill, failedDrill, copiedRestore, copiedBoot: { served: copiedBoot.served, output: verdict(copiedBoot.output) }, refill,
+          liveBefore, liveAfter, drill, failedDrill, copiedRestore, refill,
           freshRestore, freshBoot: { served: freshBoot.served, output: verdict(freshBoot.output) }, freshData: freshBoot.result,
         },
       };
@@ -394,13 +393,4 @@ criterion('US-OPS-04/AC2', () => {
   const custody = /^## Custody separation\n([\s\S]*?)^## /m.exec(docs)?.[1] ?? '';
   expect(/operator pin/i.test(custody) && /installation state/i.test(custody),
     'known gap #1791: the custody section should list the operator pin and installation state a fresh host needs').toBe(true);
-});
-
-criterion('US-OPS-04/AC7', ({ story }) => {
-  const { copiedBoot } = restores(story);
-  // shortcut: the restore creates no scheduled rotation, because `rotation create` needs a dynamic provider that the
-  // server probes over verify-full TLS (internal/service/dynamic.go), which this suite cannot host; once #1791 lets a
-  // restored host serve and a TLS PostgreSQL provider exists, create a rotation before the export and assert that
-  // `rotation list` on the restored host shows it held.
-  expect(copiedBoot.served, `known gap #1791: the restored instance should serve so \`rotation list\` can report held rotations; ${copiedBoot.output}`).toBe(true);
 });

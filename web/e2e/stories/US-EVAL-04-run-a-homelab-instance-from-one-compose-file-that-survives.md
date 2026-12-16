@@ -18,7 +18,7 @@ criteria:
     text: "After a reboot, the instance serves sign-in with no manual unseal or key entry."
     mode: auto
   - id: AC4
-    text: "Host-local commands (`admin create`, `backup export`, `restore`) run in the distroless container through a documented path (regression check for closed #1112)."
+    text: "Host-local commands `admin create` and `backup export` run in the distroless container through a documented path (regression check for closed #1112)."
     mode: auto
   - id: AC5
     text: "Setup states how to create the root key, that it must be backed up separately, and what is lost without it; starting without it fails with a named error."
@@ -39,6 +39,10 @@ criteria:
     text: "After a reboot, a value published before it is still delivered, with no manual unseal or key entry."
     mode: manual
     reason: "needs a published value and a delivery reader on the homelab instance (an organisation, project and machine credential, each behind MFA ceremonies), which the lane does not set up yet; AC3 covers sign-in after the restart"
+  - id: AC10
+    text: "`restore run` runs in the distroless container through the documented path (`docker compose exec server /usr/local/bin/hikyo restore run`), into an empty target."
+    mode: known-gap
+    issue: 1633
 ---
 As a homelabber, I want one Docker Compose file that starts Hikyo with persistent storage and comes back by itself after a power cut so that I never have to run an unseal ceremony at 2 a.m. like with Vault.
 
@@ -77,9 +81,10 @@ origin `http://localhost:<port>`, which production accepts, so a browser can sig
 - AC1: no page under `docs/site` names every input the homelab file requires; `cloud-nightlies.mdx` comes closest and
   lacks `HIKYO_TRUSTED_PROXY_CIDRS` (gap: #1812).
 - AC3: after `compose stop` and `start`, the first administrator signs in with password and authenticator in the browser.
-- AC4: `admin create` (the first administrator), `backup keygen`, `backup export` and `restore status` run in the
-  container through `docker compose exec server`. Passes on the nightly image; stable 1.1.0 still refuses host-local
-  commands in the container (#1633, open for stable releases). A full in-container `restore drill` needs a project with a
-  published value on that instance and is not run yet.
+- AC4: `admin create` (the first administrator), `backup keygen` and `backup export` run in the container through
+  `docker compose exec server`. Passes on the nightly image; stable 1.1.0 still refuses host-local commands in the
+  container (#1633, open for stable releases).
+- AC10: `restore run` through the same path, into an empty SQLite target beside the live one, is refused:
+  `unattended installation has no readable database: upgrade: control state absent` (gap: #1633).
 - AC5: a start without the root key fails naming the missing file; the runbook does not say what is lost without the key (gap: #1812).
 - AC7: the runbook states first-boot egress, not memory (gap: #1789).

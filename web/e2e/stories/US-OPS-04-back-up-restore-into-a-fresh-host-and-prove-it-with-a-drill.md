@@ -29,8 +29,8 @@ criteria:
     mode: auto
   - id: AC7
     text: "Restored scheduled rotations come back held and `rotation list` says so."
-    mode: known-gap
-    issue: 1791
+    mode: manual
+    reason: "creating a scheduled rotation needs a dynamic provider reachable over verify-full TLS, which the suite cannot host; also blocked on #1791 (a restored host does not serve)"
   - id: AC8
     text: "`escrow verify` either passes or names the fix; its warning does not persist after a passing verify."
     mode: auto
@@ -81,6 +81,6 @@ is checked.
 - AC1: the full journey is written: restore on a fresh host, boot, `restore reconcile` and `admin reset-credential` for
   the owner (a restore makes every restored authenticator inert), then read the organisations, the project's values and
   the audit trail through the API. It stops at the first step today: `backup release trust differs from installation` (gap: #1791).
-- AC7: a host with copies of the custody and root key restores (rc 0), then `hikyo server` refuses `invalid closed
-  upgrade artifact` (gap: #1791). The setup creates no scheduled rotation: `rotation create` needs a dynamic provider that
-  the server probes over verify-full TLS, which the suite cannot host yet.
+- AC7: manual. `rotation create` needs a dynamic provider that the server probes over verify-full TLS, which the suite
+  cannot host; and a host with copies of the custody and root key restores (rc 0) but `hikyo server` then refuses
+  `invalid closed upgrade artifact` (#1791), so `rotation list` cannot be asked there.
