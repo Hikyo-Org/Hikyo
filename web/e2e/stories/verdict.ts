@@ -14,6 +14,13 @@ export function gapOutcome(issue: number, thrown: { error: unknown } | undefined
 export const gapFixedMessage = (key: string, issue: number): string =>
   `gap-fixed: known gap #${String(issue)} now passes; flip ${key} to auto and close #${String(issue)}`;
 
+/**
+ * Whether a finished criterion leaves the rest of its story `not-reached`: a `critical` one that failed
+ * or timed out, whether in its body or its hooks. A pass (an open gap passes too) or a skip does not.
+ */
+export const marksNotReached = (critical: boolean, status: TestStatus | undefined): boolean =>
+  critical && (status === 'failed' || status === 'timedOut' || status === 'interrupted');
+
 /** What `story.blocked` throws, so a blocked criterion is never read as its known gap. */
 export class BlockedError extends Error {}
 

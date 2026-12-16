@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { BlockedError, gapFixedMessage, gapOutcome, settleGap, verdictOf } from './verdict.ts';
+import { BlockedError, gapFixedMessage, gapOutcome, marksNotReached, settleGap, verdictOf } from './verdict.ts';
 
 describe('gapOutcome', () => {
   it('takes an error naming the gap for the open gap', () => {
@@ -47,6 +47,19 @@ describe('settleGap', () => {
   it('runs an auto criterion unchanged', async () => {
     const boom = new Error('boom');
     await expect(settleGap('US-DEV-99/AC1', undefined, () => { throw boom; }, ctx())).rejects.toBe(boom);
+  });
+});
+
+describe('marksNotReached', () => {
+  it('marks a critical criterion that failed or timed out, in its body or its hooks', () => {
+    expect(marksNotReached(true, 'failed')).toBe(true);
+    expect(marksNotReached(true, 'timedOut')).toBe(true);
+    expect(marksNotReached(true, 'interrupted')).toBe(true);
+  });
+  it('leaves passes (an open gap passes), skips and non-critical criteria alone', () => {
+    expect(marksNotReached(true, 'passed')).toBe(false);
+    expect(marksNotReached(true, 'skipped')).toBe(false);
+    expect(marksNotReached(false, 'failed')).toBe(false);
   });
 });
 

@@ -113,10 +113,10 @@ every criterion gets a page.
 - `story.assume(cond, reason)` skips the criterion as `assumption-unmet` when the environment lacks a
   prerequisite that is not a defect (an opt-in lane that is off).
 - `story.blocked(reason)` fails it as `blocked`: the environment should support the check but cannot.
-- `criterion(key, { critical: true }, body)`: when this criterion's body throws (a failure, `blocked`
-  or `gap-fixed`; an open gap, a skip or `assumption-unmet` does not count), the later criteria of its
-  spec are skipped as `not-reached` (a marker file under the run's output directory, so a restarted
-  worker still sees it). A body that times out writes no marker.
+- `criterion(key, { critical: true }, body)`: when this criterion fails or times out, in its body or
+  its hooks (a failure, `blocked` or `gap-fixed`; an open gap, a skip or `assumption-unmet` does not
+  count), the later criteria of its spec are skipped as `not-reached` (a marker file under the run's
+  output directory, written by a fixture with its own timeout, so a restarted worker still sees it).
 
 - Do not touch the instance at module scope: specs are loaded without the global setup, so the
   seed does not exist yet. Read it in `beforeAll`.

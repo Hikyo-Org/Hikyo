@@ -10,7 +10,7 @@ import {
 import { z } from 'zod';
 
 import { criterionByKey, isRunnable } from './catalogue.ts';
-import { BlockedError, settleGap } from './verdict.ts';
+import { BlockedError, marksNotReached, settleGap } from './verdict.ts';
 
 export { expect };
 
@@ -51,15 +51,31 @@ const notReachedMarker = (testInfo: TestInfo): string =>
   join(testInfo.project.outputDir, 'not-reached', testInfo.title.split('/')[0] ?? testInfo.title);
 
 type StoryFixtures = { story: Story };
+/** Fixtures the runner uses itself; a criterion body never sees them. */
+type RunnerFixtures = { criticalMarker: undefined };
 type WorkerFixtures = { setupOnce: SetupOnce };
 
-export const test = base.extend<StoryFixtures, WorkerFixtures>({
+export const test = base.extend<StoryFixtures & RunnerFixtures, WorkerFixtures>({
   setupOnce: [
     async ({}, use, workerInfo) => {
       // The output directory is emptied at the start of every run, so the cache never outlives its database.
       await use(setupOnceIn(join(workerInfo.project.outputDir, 'setup-cache.json')));
     },
     { scope: 'worker' },
+  ],
+  // Writes the not-reached marker after the body, afterEach hooks and earlier teardown have all run, so a
+  // hook-only failure or a timeout counts too. Its own timeout keeps it running when afterEach used up
+  // the hooks' time.
+  criticalMarker: [
+    async ({}, use, testInfo) => {
+      await use(undefined);
+      if (marksNotReached(testInfo.annotations.some((a) => a.type === 'critical'), testInfo.status)) {
+        const marker = notReachedMarker(testInfo);
+        mkdirSync(dirname(marker), { recursive: true });
+        writeFileSync(marker, `${testInfo.title} ${testInfo.status ?? 'failed'}`);
+      }
+    },
+    { auto: true, timeout: 10_000 },
   ],
   story: async ({}, use, testInfo) => {
     await use({
@@ -113,18 +129,9 @@ export function criterion(key: string, a: Body | { critical?: boolean }, b?: Bod
       testInfo.annotations.push({ type: 'not-reached', description: cause });
       test.skip(true, `not reached: ${cause}`);
     }
-    try {
-      await settleGap(key, issue, () => body({ page, context, browser, story, setupOnce }, testInfo), {
-        skipping: () => testInfo.expectedStatus === 'skipped',
-        note: (type, description) => testInfo.annotations.push({ type, description }),
-      });
-    } catch (error) {
-      // A skip (story.assume, test.skip) also throws; it sets the expected status to skipped first.
-      if (critical && testInfo.expectedStatus !== 'skipped') {
-        mkdirSync(dirname(marker), { recursive: true });
-        writeFileSync(marker, `${key} failed`);
-      }
-      throw error;
-    }
+    await settleGap(key, issue, () => body({ page, context, browser, story, setupOnce }, testInfo), {
+      skipping: () => testInfo.expectedStatus === 'skipped',
+      note: (type, description) => testInfo.annotations.push({ type, description }),
+    });
   });
 }
