@@ -38,12 +38,14 @@ func TestAdmissionInconsistentJobRecord(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			for _, tc := range []struct {
 				name, conclusion, completed string
-				status, verdict             string
+				started, status, verdict    string
 			}{
 				{name: "success is pending", conclusion: "success", completed: fresh, status: "queued"},
 				{name: "failure is pending", conclusion: "failure", completed: fresh, status: "queued"},
 				{name: "completion time alone is pending", completed: fresh, status: "queued"},
 				{name: "past the limit fails", conclusion: "success", completed: stale, status: "completed", verdict: "failure"},
+				{name: "recent start time alone dates it", conclusion: "success", started: fresh, status: "queued"},
+				{name: "future completion time fails", conclusion: "success", completed: "2099-01-01T00:00:00Z", status: "completed", verdict: "failure"},
 				{name: "undatable record fails", conclusion: "success", status: "completed", verdict: "failure"},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
@@ -51,12 +53,15 @@ func TestAdmissionInconsistentJobRecord(t *testing.T) {
 					var id int64
 					serve(f, func(jobs []job) {
 						id = jobs[i].ID
-						jobs[i].Status, jobs[i].Conclusion, jobs[i].CompletedAt = "in_progress", tc.conclusion, tc.completed
+						jobs[i].Status, jobs[i].Conclusion, jobs[i].CompletedAt, jobs[i].StartedAt = "in_progress", tc.conclusion, tc.completed, tc.started
 					})
 					got := newest(t, f)
 					want := fmt.Sprintf("run %d job %d ", f.feedbackRun.ID, id)
 					if got == nil || got.Status != tc.status || got.Conclusion != tc.verdict || !strings.Contains(got.Output.Summary, want) {
 						t.Fatalf("record = %+v, want %s %q naming %q", got, tc.status, tc.verdict, want)
+					}
+					if tc.status == "queued" && !strings.Contains(got.Output.Summary, fmt.Sprintf("ci-dev-gate.yml -f pr_number=%d", f.pr.Number)) {
+						t.Fatalf("pending summary lacks the manual reassessment: %q", got.Output.Summary)
 					}
 					if tc.status != "queued" {
 						return
@@ -78,6 +83,30 @@ func TestAdmissionInconsistentJobRecord(t *testing.T) {
 			}
 		})
 	}
+	t.Run("consistent failure beside an inconsistent lane refuses", func(t *testing.T) {
+		f := newDevFixture(t)
+		serve(f, func(jobs []job) {
+			jobs[0].Status, jobs[0].CompletedAt = "in_progress", fresh
+			jobs[4].Conclusion = "failure"
+		})
+		got := newest(t, f)
+		if got == nil || got.Conclusion != "failure" || !strings.Contains(got.Output.Summary, "fast feedback failed") {
+			t.Fatalf("record = %+v", got)
+		}
+	})
+	t.Run("a stale record outranks a fresh one", func(t *testing.T) {
+		f := newDevFixture(t)
+		var id int64
+		serve(f, func(jobs []job) {
+			id = jobs[3].ID
+			jobs[0].Status, jobs[0].CompletedAt = "in_progress", fresh
+			jobs[3].Status, jobs[3].CompletedAt = "in_progress", stale
+		})
+		got := newest(t, f)
+		if got == nil || got.Conclusion != "failure" || !strings.Contains(got.Output.Summary, fmt.Sprintf("job %d ", id)) {
+			t.Fatalf("record = %+v, want a refusal naming job %d", got, id)
+		}
+	})
 }
 
 func TestInconsistentMetadataOnlyJobIsPending(t *testing.T) {

@@ -490,9 +490,12 @@ func (q *queueController) admitProof(ctx context.Context, number int, captured *
 				}
 				if r.InconsistentJob != "" {
 					if r.Status == "completed" {
-						result = refused(fmt.Sprintf("Exact-head fast feedback job record stayed inconsistent for over %s: %s. Rerun that feedback run.", inconsistentJobLimit, r.InconsistentJob))
+						result = refused(fmt.Sprintf("Exact-head fast feedback job record stayed inconsistent for over %s: %s. Rerun that feedback run.", inconsistentJobLimitText, r.InconsistentJob))
 					} else {
-						result = pending(fmt.Sprintf("GitHub job metadata is inconsistent: %s. Admission stays pending and re-reads it for up to %s.", r.InconsistentJob, inconsistentJobLimit))
+						result = pending(fmt.Sprintf("GitHub job metadata is inconsistent: %s. Admission stays pending; a reassessment more than %s after the job's time refuses it.", r.InconsistentJob, inconsistentJobLimitText))
+						if q.checkName == devCheckName {
+							result.Summary += fmt.Sprintf(" To reassess now: gh workflow run ci-dev-gate.yml -f pr_number=%d", p.Number)
+						}
 					}
 					break
 				}
@@ -834,7 +837,12 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 		if q.checkName == devCheckName || !useful {
 			judged = append(judged, supply...)
 		}
-		if detail, expired := inconsistentJob(r.ID, judged, time.Now()); detail != "" {
+		// A consistent failure of a completed run refuses now; the readers below do that.
+		failed := r.Status == "completed" && slices.ContainsFunc(judged, func(j job) bool {
+			expectedSkip := j.Conclusion == "skipped" && (ignoredLanes[j.Name] || slices.Contains(s.skipped, j.Name) || j.Name == s.prefix+supplyChainFixturesName)
+			return j.Status == "completed" && j.Conclusion != "success" && !expectedSkip
+		})
+		if detail, expired := inconsistentJob(r.ID, judged, time.Now()); detail != "" && !failed {
 			// Every reader of this run sees it as unfinished, or failed once expired.
 			r.InconsistentJob, r.Status, r.Conclusion = detail, "in_progress", ""
 			if expired {
@@ -900,10 +908,16 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 	return nil, nil
 }
 
-// A contradictory job record is pending for this long after the job's own
-// completion (or start) time, then fails. One hour is four of ci-queue-gate's
-// 15-minute scheduled reassessments.
-const inconsistentJobLimit = time.Hour
+// A contradictory job record older than this, counted from the job's own completion
+// (or start) time, is refused by the next pass that reads it. Until then, or until a
+// sweep or event reaches the PR (gate-dev sweeps only 5 PRs a run, hours apart), the
+// record stays pending. One hour is well past the 20-minute longest feedback job.
+const (
+	inconsistentJobLimit     = time.Hour
+	inconsistentJobLimitText = "1 hour"
+	// A completion or start time further ahead than this dates nothing.
+	inconsistentJobSkew = 5 * time.Minute
+)
 
 // inconsistentJob describes the first contradictory record, preferring one past
 // the limit. A record with no readable time cannot be bounded, so it is expired.
@@ -917,7 +931,7 @@ func inconsistentJob(runID int64, jobs []job, now time.Time) (detail string, exp
 			stamp = j.StartedAt
 		}
 		since, err := time.Parse(time.RFC3339, stamp)
-		old := err != nil || now.Sub(since) > inconsistentJobLimit
+		old := err != nil || since.After(now.Add(inconsistentJobSkew)) || now.Sub(since) > inconsistentJobLimit
 		if detail == "" || old && !expired {
 			detail = fmt.Sprintf("run %d job %d (%s) is reported %q with conclusion %q", runID, j.ID, j.Name, j.Status, j.Conclusion)
 			expired = old
