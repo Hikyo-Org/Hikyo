@@ -545,42 +545,52 @@ func bodyString(t *testing.T, h http.Handler, name, arguments string) string {
 	return serve(t, h, req).Body.String()
 }
 
-func TestToolInputSchemaDescriptions(t *testing.T) {
+func TestToolInputSchemaDescriptionsAndRequired(t *testing.T) {
 	registry := NewRegistry()
 	if err := RegisterProductionTools(registry, envServices()); err != nil {
 		t.Fatal(err)
 	}
 	rows := registry.Rows()
-	t.Logf("registry has %d rows", len(rows))
+	if len(rows) == 0 {
+		t.Fatal("expected registered production tools")
+	}
 	for _, row := range rows {
-		schema := string(row.InputSchema)
-		for _, id := range []string{"org_id", "project_id"} {
-			if !strings.Contains(schema, `"`+id+`"`) {
-				t.Fatalf("%s input schema missing %s: %s", row.Name, id, schema)
+		var schema map[string]any
+		if err := json.Unmarshal(row.InputSchema, &schema); err != nil {
+			t.Fatalf("%s decode input schema: %v", row.Name, err)
+		}
+		props, _ := schema["properties"].(map[string]any)
+		for propName, raw := range props {
+			prop, _ := raw.(map[string]any)
+			desc, _ := prop["description"].(string)
+			if strings.Contains(desc, "required,") {
+				t.Fatalf("%s property %s description leaks required,: %q", row.Name, propName, desc)
 			}
 		}
-		for _, desc := range []string{"the organisation immutable id", "the project immutable id"} {
-			if !strings.Contains(schema, desc) {
-				t.Fatalf("%s input schema missing description %q: %s", row.Name, desc, schema)
+		reqRaw, _ := schema["required"].([]any)
+		reqSet := make(map[string]bool, len(reqRaw))
+		for _, item := range reqRaw {
+			if name, ok := item.(string); ok {
+				reqSet[name] = true
 			}
 		}
-	}
-}
-
-func TestToolInputSchemaRequiredArrays(t *testing.T) {
-	registry := NewRegistry()
-	if err := RegisterProductionTools(registry, envServices()); err != nil {
-		t.Fatal(err)
-	}
-	rows := registry.Rows()
-	t.Logf("registry has %d rows", len(rows))
-	for _, row := range rows {
-		schema := string(row.InputSchema)
-		if strings.Contains(schema, `"required":true`) {
-			t.Fatalf("%s input schema should not have required fields true after removing required, prefix", row.Name)
+		for _, field := range []string{"org_id", "project_id"} {
+			if _, hasProp := props[field]; hasProp && !reqSet[field] {
+				t.Fatalf("%s input schema dropped %q from required: %v", row.Name, field, reqRaw)
+			}
 		}
-		if strings.Contains(schema, `"required":[") {
-			t.Fatalf("%s input schema should not have required array after removing required, prefix", row.Name)
+		if _, hasEnv := props["environment_id"]; hasEnv && !reqSet["environment_id"] {
+			t.Fatalf("%s input schema dropped %q from required: %v", row.Name, "environment_id", reqRaw)
+		}
+		if prop, ok := props["org_id"].(map[string]any); ok {
+			if prop["description"] != "the organisation immutable id" {
+				t.Fatalf("%s org_id description = %q", row.Name, prop["description"])
+			}
+		}
+		if prop, ok := props["project_id"].(map[string]any); ok {
+			if prop["description"] != "the project immutable id" {
+				t.Fatalf("%s project_id description = %q", row.Name, prop["description"])
+			}
 		}
 	}
 }

@@ -398,42 +398,53 @@ func TestWriteToolErrorsCollapseExceptSafeDetail(t *testing.T) {
 	}
 }
 
-func TestWriteToolInputSchemaDescriptions(t *testing.T) {
+func TestWriteToolInputSchemaDescriptionsAndRequired(t *testing.T) {
 	registry := NewRegistry()
 	if err := RegisterWriteTools(registry, WriteServices{Admission: fakeAdmission{}, Staging: &fakeValues{}, Validation: &fakeValues{}}); err != nil {
 		t.Fatal(err)
 	}
 	rows := registry.Rows()
-	t.Logf("registry has %d rows", len(rows))
+	if len(rows) == 0 {
+		t.Fatal("expected registered write tools")
+	}
+	wantRequired := []string{"org_id", "project_id", "environment_id", "key_name", "operation"}
+	wantDesc := map[string]string{
+		"org_id":         "the organisation immutable id",
+		"project_id":     "the project immutable id",
+		"environment_id": "the environment immutable id",
+		"key_name":       "the declared key name",
+		"operation":      "set proposes a value; unset proposes a clear",
+	}
 	for _, row := range rows {
-		schema := string(row.InputSchema)
-		for _, id := range []string{"org_id", "project_id", "environment_id"} {
-			if !strings.Contains(schema, `"`+id+`"`) {
-				t.Fatalf("%s input schema missing %s: %s", row.Name, id, schema)
+		schema := decode(t, string(row.InputSchema))
+		props, _ := schema["properties"].(map[string]any)
+		for propName, raw := range props {
+			prop, _ := raw.(map[string]any)
+			desc, _ := prop["description"].(string)
+			if strings.Contains(desc, "required,") {
+				t.Fatalf("%s property %s description leaks required,: %q", row.Name, propName, desc)
 			}
 		}
-		for _, desc := range []string{"the organisation immutable id", "the project immutable id", "the environment immutable id"} {
-			if !strings.Contains(schema, desc) {
-				t.Fatalf("%s input schema missing description %q: %s", row.Name, desc, schema)
+		for field, want := range wantDesc {
+			prop, ok := props[field].(map[string]any)
+			if !ok {
+				t.Fatalf("%s input schema missing property %q", row.Name, field)
+			}
+			if prop["description"] != want {
+				t.Fatalf("%s property %s description = %q, want %q", row.Name, field, prop["description"], want)
 			}
 		}
-	}
-}
-
-func TestWriteToolInputSchemaRequiredArrays(t *testing.T) {
-	registry := NewRegistry()
-	if err := RegisterWriteTools(registry, WriteServices{Admission: fakeAdmission{}, Staging: &fakeValues{}, Validation: &fakeValues{}}); err != nil {
-		t.Fatal(err)
-	}
-	rows := registry.Rows()
-	t.Logf("registry has %d rows", len(rows))
-	for _, row := range rows {
-		schema := string(row.InputSchema)
-		if strings.Contains(schema, `"required":true`) {
-			t.Fatalf("%s input schema should not have required fields true after removing required, prefix", row.Name)
+		reqRaw, _ := schema["required"].([]any)
+		reqSet := make(map[string]bool, len(reqRaw))
+		for _, item := range reqRaw {
+			if name, ok := item.(string); ok {
+				reqSet[name] = true
+			}
 		}
-		if strings.Contains(schema, `"required":[") {
-			t.Fatalf("%s input schema should not have required array after removing required, prefix", row.Name)
+		for _, field := range wantRequired {
+			if !reqSet[field] {
+				t.Fatalf("%s input schema dropped %q from required: %v", row.Name, field, reqRaw)
+			}
 		}
 	}
 }
