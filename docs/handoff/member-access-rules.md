@@ -472,3 +472,22 @@ as before the upgrade. Without it, a rule whose only items were
 environments in projects it did not name had no project, and revoke
 answered not found to every caller (`rul_rvorph` in
 `testRuleEnvNamesMigrationKeepsDelegatedRevoke`, both engines).
+
+## Who can...? everywhere (#1474, 2026-12-14)
+
+- `hikyo access who-can` and both Members surfaces (the "Who can reach one
+  key?" panel and the "Who can...?" tab) call `rule.resolve`. The web
+  `resolve` and `ruleHolders` evaluations are deleted. `reach` stays for the
+  editor's reach counts and the panel's D4 note ("another of their rules has
+  an except"), which explain and never decide who is listed.
+- The tab asks once per environment of the scope picked: held in all of them
+  is the answer, held in some (or only for some keys) is listed apart. It asks
+  only for a permission a rule can carry on a project or environment; other
+  scopes are still answered from grant lines, which rules cannot reach. A
+  project with no environment has nothing to ask and says rules are not
+  counted.
+- Parity: `TestAccessWhoCanCLI` writes `internal/cli/testdata/who-can-*.json`
+  from the real server (refresh with `-update-who-can`), and
+  `web/src/routes/accessRules/whoCanParity.test.tsx` renders the same files.
+- Every answer is audited as a membership read (`grant.membership_read`), so a
+  tab question over a project records one event per environment.

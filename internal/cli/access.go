@@ -70,7 +70,7 @@ func templateLabel[T ~string](wire T) string {
 // runAccess dispatches grant, rule, member, registration, policy, and request commands,
 // returning syntax errors or the selected command's error.
 func runAccess(ctx context.Context, ios IO, args []string) error {
-	sub, rest, err := subverb("access", args, "grant", "rule", "member", "invitation", "registration", "policy", "request")
+	sub, rest, err := subverb("access", args, "grant", "rule", "who-can", "member", "invitation", "registration", "policy", "request")
 	if err != nil {
 		return err
 	}
@@ -81,6 +81,8 @@ func runAccess(ctx context.Context, ios IO, args []string) error {
 		return runAccessInvitation(ctx, ios, rest)
 	case "rule":
 		return runAccessRule(ctx, ios, rest)
+	case "who-can":
+		return runAccessWhoCan(ctx, ios, rest)
 	case "policy":
 		return runAccessPolicy(ctx, ios, rest)
 	case "request":

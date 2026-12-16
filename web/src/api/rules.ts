@@ -1,11 +1,11 @@
-import { listKeysOp, listOrgRulesOp, listProjectRulesOp, replaceRulesOp } from '@hikyo/operations';
-import type { zRuleList } from '@hikyo/zod';
+import { listKeysOp, listOrgRulesOp, listProjectRulesOp, replaceRulesOp, resolveAccessOp } from '@hikyo/operations';
+import type { zAccessResolution, zRuleList } from '@hikyo/zod';
 import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { z } from 'zod';
 
 import { commonRefusalText, statusText } from './statusText.ts';
 import { useAuth } from '../app/AuthProvider.tsx';
-import { createBody, savePlan, type Key, type Rule } from '../routes/accessRules/model.ts';
+import { createBody, savePlan, type Key, type PermId, type Rule } from '../routes/accessRules/model.ts';
 import { ApiError, parsed, transportRefusalText } from './client.ts';
 import { runPasskeyCeremony } from './values.ts';
 
@@ -16,6 +16,7 @@ import { runPasskeyCeremony } from './values.ts';
  */
 
 type RuleList = z.infer<typeof zRuleList>;
+export type AccessResolution = z.infer<typeof zAccessResolution>;
 
 const rulesKey = (org: string, project: string) => ['rules', org, project] as const;
 
@@ -57,6 +58,30 @@ export function useKeyCatalogues(org: string, projects: readonly string[]): { re
     );
   });
   return { keys, isPending: results.some((r) => r.isPending) };
+}
+
+/**
+ * "Who can...?" answered by the server (`rule.resolve`), one answer per
+ * environment: the chokepoint's own evaluation, never a second one here.
+ * Nothing is kept once unwatched, and `revision` (when the listings on the
+ * page were last read) asks again after anything changed them.
+ */
+export function useAccessAnswers(
+  org: string,
+  project: string,
+  environments: readonly string[],
+  permission: PermId,
+  key: string,
+  revision: string,
+): UseQueryResult<AccessResolution>[] {
+  return useQueries({
+    queries: environments.map((environment) => ({
+      queryKey: ['access-answer', org, project, environment, permission, key, revision] as const,
+      queryFn: () => parsed(resolveAccessOp, { path: { org, project, environment }, query: key === '' ? { permission } : { permission, key } }),
+      staleTime: 0,
+      gcTime: 0,
+    })),
+  });
 }
 
 /** A dispatched rule mutation whose complete effect cannot be confirmed. */

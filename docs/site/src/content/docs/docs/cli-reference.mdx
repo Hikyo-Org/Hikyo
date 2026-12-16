@@ -361,6 +361,10 @@ not spell out.
   and `env delete` take `--confirm-widening <principal>`, repeated, to confirm
   a change that gives those principals access through their rules. See
   [Identity and access](/docs/identity-and-access/#access-rules).
+- **Who can.** `access who-can --env E --permission C [--key K]` asks the server
+  which people and machines hold one permission in one environment. It needs
+  `manage-members` on the project and a human session. See
+  [Identity and access](/docs/identity-and-access/#access-rules).
 - **Restores.** `instance-config apply` takes
   `--confirm-restored-credentials` (adopt refuses it) to confirm you reviewed the restored
   credentials and reconciled access grants after a restore.

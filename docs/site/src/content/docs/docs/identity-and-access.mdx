@@ -148,7 +148,18 @@ manage are not named, so a listed principal who can only through those is
 shown with no sources.
 The question needs `manage-members` at the project itself (a rule alone does not
 satisfy it), works for human sessions only, and is audited as a membership
-read. The `hikyo access who-can` command follows.
+read. The same question from the CLI, and from **Who can...?** on the Members
+page, asks this operation:
+
+```bash
+hikyo access who-can --project <project-id> --env <env-id> \
+  --permission reveal --key <key-id>
+```
+
+It prints one row per principal with its group and the grants or rules that
+decide it; `-o json` prints the response body. Environment selectors match by
+name, so "all except prod" excepts every environment named `prod` in the
+projects the rule covers, including one created later.
 
 ## Human onboarding
 
