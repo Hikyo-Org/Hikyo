@@ -1,0 +1,63 @@
+---
+id: US-OPS-04
+title: "Back up, restore into a fresh host, and prove it with a drill"
+persona: "instance operator"
+priority: P0
+status: draft
+surfaces: [cli]
+targets: [dev]
+criteria:
+  - id: AC1
+    text: "A restore on a new host with only the backup file, the backup identity and documented key material brings back all orgs, values and audit."
+    mode: known-gap
+    issue: 1791
+  - id: AC2
+    text: "The docs state every custody item a fresh host needs (root key, backup identity, operator pin, installation state) and what is lost without each."
+    mode: known-gap
+    issue: 1791
+  - id: AC3
+    text: "A schedule exists (the in-process scheduler) and `doctor` reports its health."
+    mode: todo
+  - id: AC4
+    text: "Restoring into a non-empty target is refused with a named error."
+    mode: todo
+  - id: AC5
+    text: "A drill reports pass/fail with the backup timestamp, without touching production data."
+    mode: known-gap
+    issue: 1792
+  - id: AC6
+    text: "A corrupted or wrong-key backup fails with a named error, not partial data."
+    mode: todo
+  - id: AC7
+    text: "Restored scheduled rotations come back held and `rotation list` says so."
+    mode: todo
+  - id: AC8
+    text: "`escrow verify` either passes or names the fix; its warning does not persist after a passing verify."
+    mode: todo
+---
+As an operator, I want scheduled encrypted backups and a restore that works on a brand-new host so that losing a disk, or one key, does not lose every secret.
+
+## Assumptions users bring
+
+- A backup is one file I can copy offsite; restore is one command; I can restore after losing the original server entirely.
+
+## Journey
+
+1. `hikyo backup keygen`, store the age identity offline.
+2. `hikyo backup export --out DIR --recipient R` on a schedule.
+3. `hikyo restore drill --from ARCHIVE --identity-file PATH --root-key-file FILE --principal ID --project ORG/PROJECT --target-sqlite SCRATCH.db` (or `--target-postgres-dsn-file`) against the latest backup, into an empty scratch target.
+4. `hikyo escrow verify --root-key-file FILE --assert-separate-custody`.
+5. On a new host: install, `hikyo restore run --from ARCHIVE --identity-file PATH` into an empty target.
+6. `hikyo restore reconcile --principal ID` for identities; `hikyo restore status`.
+7. Sign in and read a secret.
+
+## Hands-on result (2026-12-12)
+
+- AC1: BROKEN: (1) Fresh host R with its own dev custody: `restore --dev run` printed `publishing data and invalidating previous credentials`, then failed `hikyo restore: backup release trust differs from installation` (rc=1) with the data already written to `hik_b` (155 tables). The trust check runs after publish (`internal/app/backup.go:500-521`, check in `backup_admission.go:43`). (2) After copying P's custody and root key into R: restore rc=0, reconcile OK, then `hikyo server` refuses: `boot: refusing to serve: invalid closed upgrade artifact` (generic decoder error, `internal/backupreceipt/artifacts.go:256`). Booting needs `backup upgrade-export` + `upgrade-drill` with an operator attestation key and `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` (`upgrade-export` refused: `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY must name the separately pinned operator public key`). backup-and-restore.mdx steps 4-5 only say "Use the original root key when starting the restored server". Values never became readable on R. (gap: #1791)
+- AC2: BROKEN: "Custody separation" names root key + backup identity only. The later section says "keep the current external installation state and operator pin" (backup-and-restore.mdx:494-503), which a lost host no longer has; no list of that material or what happens without it. (gap: #1791)
+- AC3: WORKS: In-process schedule `HIKYO_BACKUP_INTERVAL/RPO/RETAIN_*` (backup-and-restore.mdx:176-190), keys present in the managed config project. Doctor remedy is misleading, see.
+- AC4: WORKS: Second drill into the used DB: `restore target is not an empty datastore: PostgreSQL restore requires an empty schema: upgrade: stale or changed operation` (odd trailing clause; the failed drill JSON also says `"rto_met":true`).
+- AC5: BROKEN (minor): Drill passed in 5.8 s (`ok:true, values_readable:true, credential:true, rto_met:true`). But `-o json` writes the report to stderr; stdout is empty, so `> report.json` captures nothing (`internal/app/backup.go:810` passes `stderr` to `printDrillReport`). No explicit backup timestamp field (only the archive filename). (gap: #1792)
+- AC6: WORKS: Flipped byte and truncated: `container failed to authenticate: ... corrupted or tampered with`; wrong identity: `identity did not match any of the recipients`. No target file created.
+- AC7: NOT-TESTED: No rotations configured; doctor's rotation line mentions `held by a restore (release with hikyo rotation release-hold)`.
+- AC8: WORKS: `escrow --dev verify --root-key-file <copy> --assert-separate-custody` passed; doctor `root-escrow` flipped from warn to ok; UI banner gone. Without `--dev`: `no datastore configured: set HIKYO_DB ... or pass --dev`.
