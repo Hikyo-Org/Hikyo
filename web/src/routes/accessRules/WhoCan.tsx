@@ -7,7 +7,7 @@ import { Button } from '../../ui/Button.tsx';
 import { Disclosure } from '../../ui/Disclosure.tsx';
 import { Glyph, type GlyphName } from '../../ui/Glyph.tsx';
 import { Select } from '../../ui/Select.tsx';
-import { envName, itemLabel, keyItemOf, label, MACHINE_RULE_HINT, perm, PERM_GROUPS, PERMS, projectById, reach, rulesFromGrants, type Person, type PermId, type Rule, type World } from './model.ts';
+import { envName, isKeyLimited, itemLabel, KEY_LIMITED_LABEL, keyItemOf, label, MACHINE_RULE_HINT, perm, PERM_GROUPS, PERMS, projectById, reach, rulesFromGrants, type Person, type PermId, type Rule, type World } from './model.ts';
 import { Lock, MachineBadge, RulePerms, RuleWhere } from './parts.tsx';
 
 export type Question = { readonly perm: PermId; readonly project: string; readonly env: string; readonly key: string };
@@ -207,7 +207,7 @@ function Answer({
     const note = also?.hit === true && !also.ok ? <>Another of their rules has <bdi>{also.why}</bdi>, but an except only narrows its own rule.</> : undefined;
     return { person: personOf(holder), rule, note };
   });
-  const excepted: Row[] = answer.excepted.map((holder) => {
+  const leftOut = (holder: Holder): Row => {
     // The row shows the first rule's card; the note names every rule's except, as the CLI does.
     const whys = holder.excepts.map((except) => {
       const left = [
@@ -216,7 +216,7 @@ function Answer({
       ].join(', ');
       return [
         ...(left === '' ? [] : [`has except ${left}`]),
-        ...(except.key_limited ? ['is limited to some keys; pick a key to check its reach'] : []),
+        ...(except.key_limited ? ['is limited by a folder or key restriction; check a specific key'] : []),
       ].join(' and ');
     });
     const note = whys.map((why, index) => (
@@ -226,7 +226,9 @@ function Answer({
       </Fragment>
     ));
     return { person: personOf(holder), rule: ruleWith(holder.excepts[0]?.rule), note };
-  });
+  };
+  const excepted = answer.excepted.filter((holder) => !isKeyLimited(holder)).map(leftOut);
+  const limited = answer.excepted.filter(isKeyLimited).map(leftOut);
   const needsSee: Row[] = answer.needs_see.map((holder) => ({
     person: personOf(holder),
     rule: deciding(holder),
@@ -239,6 +241,9 @@ function Answer({
       <AnswerTable glyph="check" tone="yes" caption={`Yes: ${yes.length}`} rows={yes} world={world} onEditRule={onEditRule} empty="· no one" />
       {excepted.length > 0 ? (
         <AnswerTable glyph="cross" tone="except" caption={`No, left out by an except: ${excepted.length}`} rows={excepted} world={world} onEditRule={onEditRule} />
+      ) : null}
+      {limited.length > 0 ? (
+        <AnswerTable glyph="warn" tone="warn" caption={`${KEY_LIMITED_LABEL}: ${limited.length}`} rows={limited} world={world} onEditRule={onEditRule} />
       ) : null}
       {needsSee.length > 0 ? (
         <AnswerTable glyph="warn" tone="warn" caption={`No, has ${permLabel} but not See: ${needsSee.length}`} rows={needsSee} world={world} onEditRule={onEditRule} />

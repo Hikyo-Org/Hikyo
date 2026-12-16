@@ -362,7 +362,7 @@ export function reach(world: World, rule: Rule, id: PermId, project: string, env
     isFolder(item) ? item.folder === k.folder || (rule.keys.mode === 'all' && item.folder !== '' && k.folder.startsWith(`${item.folder}/`)) : item.key === k.id;
   const matched = key === undefined ? undefined : items.find((item) => matches(item, key));
   if (rule.keys.mode === 'only' && key !== undefined && matched === undefined) return MISS;
-  if (key === undefined || !KEY_AWARE.has(id)) return { hit: true, ok: false, why: 'limited to some keys; pick a key to check its reach' };
+  if (key === undefined || !KEY_AWARE.has(id)) return { hit: true, ok: false, why: 'a folder or key restriction' };
   if (rule.keys.mode === 'only') return OK;
   return matched === undefined ? OK : { hit: true, ok: false, why: `except ${itemLabel(world, matched).text}` };
 }
@@ -780,23 +780,11 @@ export function savePlan(before: Rule | null, draft: Rule): { create: PermId[]; 
 type AccessResolution = z.infer<typeof zAccessResolution>;
 type AccessHolder = AccessResolution['can'][number];
 
-const distinct = (holders: readonly AccessHolder[]) => [...new Map(holders.map((h) => [h.principal_id, h])).values()];
-
 /**
- * One `rule.resolve` answer per environment of a scope, combined: who holds the
- * permission in all of them, who in only a part (some environments, or only
- * some keys), and who has Reveal without See, with the environments where.
+ * Held back because no key was asked about and a rule narrows folders or keys.
+ * `key_limited` says lifting that restriction would let the rule reach, not that
+ * any current key matches (#1912), so it is never reported as partial access.
  */
-export function acrossEnvironments(answers: readonly AccessResolution[]) {
-  const holds = (h: AccessHolder) => answers.every((answer) => answer.can.some((c) => c.principal_id === h.principal_id));
-  const reaching = distinct(answers.flatMap((answer) => answer.can));
-  const someKeys = answers.flatMap((answer) => answer.excepted.filter((h) => h.excepts.some((e) => e.key_limited && e.environments.length === 0)));
-  return {
-    whole: reaching.filter(holds),
-    part: distinct([...reaching, ...someKeys]).filter((h) => !holds(h)),
-    blind: distinct(answers.flatMap((answer) => answer.needs_see)).map((holder) => ({
-      holder,
-      environments: answers.filter((answer) => answer.needs_see.some((h) => h.principal_id === holder.principal_id)).map((answer) => answer.environment),
-    })),
-  };
-}
+export const isKeyLimited = (holder: AccessHolder) => holder.excepts.some((e) => e.key_limited && e.environments.length === 0);
+
+export const KEY_LIMITED_LABEL = 'Limited by a folder or key restriction, check a specific key';

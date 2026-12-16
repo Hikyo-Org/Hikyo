@@ -99,3 +99,28 @@ it('lists every except the CLI names for a holder several rules leave out', asyn
   expect(spelled.sort()).toEqual(['db/', 'prod']);
   for (const item of spelled) expect(row?.textContent).toContain(`has except ${item}.`);
 });
+
+it('lists a key-limited holder apart from those an except leaves out (#1912)', async () => {
+  const { answer } = fixture('publish');
+  const environment = answer.environment;
+  const project = 'prj_0193f0b4-1f2a-7c31-9c1e-000000000062';
+  const holder = {
+    principal_id: 'usr_0193f0b4-1f2a-7c31-9c1e-000000000099', principal_name: 'Dana', kind: 'human', grants: [], rules: [],
+    excepts: [{ rule: 'rul_0193f0b4-1f2a-7c31-9c1e-000000000099', environments: [], keys: [], key_limited: true }],
+  };
+  const world: World = {
+    people: [],
+    projects: [{ id: project, name: 'payments', envs: [{ id: environment, name: 'prod', protected: true }], keys: null }],
+    rules: [],
+  };
+  client.setConfig({ baseUrl: 'https://hikyo.test' });
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ permission: 'publish', environment, can: [], excepted: [holder], needs_see: [], none: [] }), { headers: { 'Content-Type': 'application/json' } })));
+  const view = await renderForm(<WhoCan org="org_0193f0b4-1f2a-7c31-9c1e-000000000061" world={world} projects={[project]} asked={{ perm: 'publish', project, env: environment, key: '' }} />);
+  unmount = view.unmount;
+  await settleTask();
+
+  const captions = [...view.container.querySelectorAll('caption')].map((caption) => caption.textContent?.trim());
+  expect(captions).toContain('Limited by a folder or key restriction, check a specific key: 1');
+  expect(view.container.textContent).not.toContain('left out by an except');
+  expect(view.container.textContent).not.toContain('limited to some keys');
+});

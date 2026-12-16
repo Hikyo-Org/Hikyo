@@ -497,11 +497,11 @@ test.describe('members and grants', () => {
     // The answer is a side panel over the page; close it to reach the rules.
     await page.keyboard.press('Escape');
 
-    // The tab counts the rule too (#1474): key-limited, so it is a part, not the whole.
+    // The tab counts the rule too (#1474): key-limited, listed as restricted.
     await page.getByRole('tab', { name: 'Who can…?' }).click();
     await page.getByLabel('Capability').selectOption('publish');
     await page.getByLabel('On', { exact: true }).selectOption(`env:${seed.project}:${seed.dev}`);
-    await expect(page.locator('#members-inspect').getByText(/^Only part of it/)).toContainText(username);
+    await expect(page.locator('#members-inspect').getByText(/^Limited by a folder or key restriction/)).toContainText(username);
     await page.getByRole('tab', { name: 'Members' }).click();
 
     await rules.getByRole('button', { name: `Edit rule 1 of ${username}` }).click();

@@ -142,7 +142,12 @@ organisation admin reaches the project that way) or a rule you may manage
 there, in four groups: `can`, `excepted` (a rule would reach but an except
 removes it, with the excepted environments and keys), `needs_see` (Reveal or
 Reveal history without See) and `none`. Without `key`, a rule limited to some
-keys answers as `key_limited`. Other projects and instance administrators are not
+keys answers as `key_limited`. That says lifting the restriction would let the
+rule reach, not that a current key matches it (a rule limited to an empty folder
+answers the same way), so ask with `key` to check reach. The CLI and the Members
+page list it as limited by a folder or key restriction. The operation answers one
+environment and returns no policy revision, so for a whole project the Members
+page shows each environment's answer on its own and joins none. Other projects and instance administrators are not
 listed. Grants above organisation scope are not shown and rules you cannot
 manage are not named, so a listed principal who can only through those is
 shown with no sources.

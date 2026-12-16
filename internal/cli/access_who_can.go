@@ -113,7 +113,8 @@ func whoCanVia(p apigen.AccessPrincipal) string {
 			text += " except " + strings.Join(out, ", ")
 		}
 		if e.KeyLimited {
-			text += " limited to some keys"
+			// Not a claim that any current key matches (#1912).
+			text += " limited by a folder or key restriction, check a specific key with --key"
 		}
 		via = append(via, text)
 	}

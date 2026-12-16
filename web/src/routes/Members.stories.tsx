@@ -387,8 +387,8 @@ export const WhoCanKeepsQuestionAcrossEdit: Story = {
 };
 
 // The tab asks the server, so access rules count (#1474): over a project, one
-// question per environment. Held in all of them is the answer; in some, or for
-// some keys only, is listed apart.
+// question per environment, shown per environment. A folder- or key-limited
+// rule is listed apart (#1912).
 export const WhoCanTabCountsRules: Story = {
   parameters: WithAccessRules.parameters,
   play: async ({ canvas }) => {
@@ -396,11 +396,14 @@ export const WhoCanTabCountsRules: Story = {
     await openTab(canvas, 'Who can…?');
     await userEvent.selectOptions(canvas.getByLabelText('Capability'), 'publish');
     await userEvent.selectOptions(canvas.getByLabelText('On'), `project:${IDS.payments}`);
-    const part = await canvas.findByText(/^Only part of it/);
-    await expect(part).toHaveTextContent(/: ci-deploy\s*machine, Chen Li\./);
+    const sam = await canvas.findAllByText('Sam Ortiz', { selector: '.inspect__answer strong' });
+    await expect(sam[0]?.closest('p')).toHaveTextContent(/Sam Ortiz \(via .+ · every project\)/);
+    await expect(canvas.getByText(/asked separately/)).toBeVisible();
+    await expect(canvas.getByText(/^Limited by a folder or key restriction/)).toHaveTextContent(/: Chen Li\./);
     // The machine carries the mark (D11); the person does not.
-    await expect(part.querySelectorAll('.badge')).toHaveLength(1);
-    await expect(canvas.getByText('Sam Ortiz', { selector: '.inspect__answer strong' }).closest('p')).toHaveTextContent(/Sam Ortiz \(via .+ · every project\)/);
+    const answers = canvas.getAllByText(/publish/, { selector: '.inspect__answer strong' }).map((node) => node.closest('p'));
+    const withMachine = answers.find((line) => line?.textContent?.includes('ci-deploy'));
+    await expect(withMachine?.querySelectorAll('.badge')).toHaveLength(1);
   },
 };
 
@@ -413,7 +416,7 @@ export const WhoCanTabFromFragment: Story = {
     await canvas.findByRole('option', { name: /payments.*every environment/ });
     await userEvent.selectOptions(canvas.getByLabelText('Capability'), 'publish');
     await userEvent.selectOptions(canvas.getByLabelText('On'), `project:${IDS.payments}`);
-    await expect(await canvas.findByText(/^Only part of it/)).toHaveTextContent(/Chen Li/);
+    await expect(await canvas.findByText(/^Limited by a folder or key restriction/)).toHaveTextContent(/Chen Li/);
   },
 };
 
