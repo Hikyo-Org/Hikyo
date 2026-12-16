@@ -9,20 +9,30 @@ import (
 )
 
 func TestMachineTargetRefusesNamesWithIDsRequired(t *testing.T) {
+	strictIDShape(t)
 	stateDir := t.TempDir()
 	ios, _, _ := composeIO(stateDir, t.TempDir(), "wl_token", nil)
 	st := &State{dir: stateDir}
 	if err := st.Trust().Put(TrustEntry{Name: "local", Origin: "https://hikyo.example", SPKIPin: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}); err != nil {
 		t.Fatal(err)
 	}
-	cfg := compose.Config{Instance: "https://hikyo.example", Org: "org_1", Project: "shop", Environment: "env_1"}
 	flags, err := commonFlagsForOperation("compose render")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, _, _, err = resolveMachineTarget(t.Context(), st, ios, flags, &cfg, "hikyo-compose.yaml", "compose")
-	if err == nil || !strings.Contains(err.Error(), `needs the project ID (prj_...), not the name "shop"`) {
-		t.Fatalf("err=%v, want a refusal saying IDs are required", err)
+	const org, project, env = "org_01989abc-def0-7123-8123-000000000001", "prj_01989abc-def0-7123-8123-000000000002", "env_01989abc-def0-7123-8123-000000000003"
+	for _, tc := range []struct {
+		cfg  compose.Config
+		want string
+	}{
+		{compose.Config{Instance: "https://hikyo.example", Org: org, Project: "shop", Environment: env}, `needs the project ID (prj_...), not the name "shop"`},
+		// A name that merely starts with an ID prefix is still a name.
+		{compose.Config{Instance: "https://hikyo.example", Org: org, Project: project, Environment: "env_staging"}, `needs the env ID (env_...), not the name "env_staging"`},
+	} {
+		_, _, _, _, err = resolveMachineTarget(t.Context(), st, ios, flags, &tc.cfg, "hikyo-compose.yaml", "compose")
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("err=%v, want a refusal containing %q", err, tc.want)
+		}
 	}
 }
 

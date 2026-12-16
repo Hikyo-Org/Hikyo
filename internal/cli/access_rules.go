@@ -102,8 +102,12 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "hikyo access rule add: a rule over all projects selects environments by name; use --only-env-name/--except-env-name")
 		case allProjects && len(keys.only)+len(keys.except) > 0:
 			return failf(ExitUsage, "hikyo access rule add: a rule over all projects narrows keys by folder only; a key belongs to one project")
-		case allProjects && slices.ContainsFunc(append(slices.Clone(folders.only), folders.except...), func(v string) bool { return strings.HasPrefix(v, "prj_") && strings.Contains(v, ":") }):
-			return failf(ExitUsage, "hikyo access rule add: a rule over all projects applies its folders in every project; drop the PROJECT: qualifier")
+		case allProjects && slices.ContainsFunc(append(slices.Clone(folders.only), folders.except...), func(v string) bool { return strings.Contains(v, ":") }):
+			// Such a rule applies its folders in every project, so a qualifier has
+			// nothing to select and a colon path cannot be told from a typo.
+			return failf(ExitUsage, "hikyo access rule add: a rule over all projects applies its folders in every project; drop the PROJECT: qualifier (a folder path that contains a colon cannot be used with --all-projects)")
+		case slices.ContainsFunc(slices.Concat(folders.only, folders.except, envs.only, envs.except, keys.only, keys.except), func(v string) bool { return strings.HasPrefix(v, ":") }):
+			return failf(ExitUsage, "hikyo access rule add: an item may not start with a colon: the project qualifier before it is empty")
 		}
 	}
 

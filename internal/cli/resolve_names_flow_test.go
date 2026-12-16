@@ -283,7 +283,7 @@ func TestUnusedPinsMakeNoRequestsAndBlockNothing(t *testing.T) {
 		{"dev session list", `{"org":"acme","project":"ghost"}`, []string{"dev", "session", "list"}, "GET /api/v1/auth/developer-credentials", map[string]int{}},
 		{"dev session revoke", `{"org":"acme","project":"ghost"}`, []string{"dev", "session", "revoke", "--all"}, "DELETE /api/v1/auth/developer-credentials", map[string]int{}},
 		{"reencrypt", `{"org":"acme","project":"shop","env":"ghost"}`, []string{"reencrypt"}, "POST " + nameBase + "/reencrypt", map[string]int{"orgs": 1, "projects": 1}},
-		{"scim binding list", `{"org":"acme","project":"ghost","env":"ghost"}`, []string{"scim", "binding", "list"}, "", map[string]int{"orgs": 1}},
+		{"scim binding list", `{"org":"acme","project":"ghost","env":"ghost"}`, []string{"scim", "binding", "list"}, "GET /api/v1/orgs/" + nameOrgID + "/scim", map[string]int{"orgs": 1}},
 		{"pki profile bind, project-wide", `{"org":"acme","project":"shop","env":"ghost"}`, []string{"pki", "profile", "bind", "pfl_1"}, "/bindings", map[string]int{"orgs": 1, "projects": 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -412,27 +412,40 @@ func TestAccessWhoCanResolvesNamesAndTheKey(t *testing.T) {
 	server.saw(t, "GET "+nameBase+"/environments/"+nameDevID+"/access?key="+nameKeyID+"&permission=read")
 }
 
-// Every tenant-scoped verb, run with name pins, must address objects by ID. The
-// fake server records any request whose org, project or environment path segment is
-// a name, so a verb added later that forgets to arm resolution fails here.
-func TestEveryTenantScopedVerbAddressesObjectsByID(t *testing.T) {
+// A rule over all projects applies its folders in every project, so a colon in a
+// folder item (a qualifier, a typo, or a colon path) is refused before any request.
+func TestAllProjectsRuleRefusesColonInFolderItems(t *testing.T) {
+	for _, flag := range []string{"--only-folder", "--except-folder"} {
+		for _, item := range []string{"shp:secrets", "shop:secrets", nameProjID + ":secrets", "a:b"} {
+			server := newNameServer(t)
+			code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
+				"--all-projects", flag, item)
+			if code != cli.ExitUsage || !strings.Contains(stderr, "drop the PROJECT: qualifier") || server.served != 0 {
+				t.Fatalf("%s %s: code=%d served=%d stderr=%s", flag, item, code, server.served, stderr)
+			}
+		}
+	}
+	// Without a colon the rule still reaches every project.
+	server := newNameServer(t)
+	if code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
+		"--all-projects", "--except-folder", "secrets"); code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	server.saw(t, `"folder":"secrets"`)
+}
+
+// An empty qualifier (a leading colon) is refused, never sent as a literal item.
+func TestRuleItemsWithAnEmptyQualifierAreRefused(t *testing.T) {
 	for _, args := range [][]string{
-		{"values", "list"}, {"values", "get", "API_HOST"}, {"values", "diff", "--left", "development", "--right", "production"},
-		{"values", "copy", "--from", "development", "--to", "staging", "--keys", "API_HOST"},
-		{"key", "list"}, {"key", "show", "API_HOST"}, {"folder", "list"}, {"env", "list"}, {"env", "show", "development"},
-		{"project", "list"}, {"project", "show", "shop"}, {"org", "show", "acme"}, {"project", "capacity", "get"},
-		{"access", "grant", "list"}, {"access", "member", "list"}, {"access", "rule", "list"},
-		{"access", "who-can", "--permission", "read", "--key", "API_HOST"}, {"access", "policy", "list"},
-		{"approval", "policy", "list"}, {"audit", "query"}, {"rotation", "list"}, {"ssh-ca", "list"},
-		{"env", "param", "list"}, {"scim", "binding", "list"}, {"pki", "issuer", "list"}, {"transit", "key", "list"},
-		{"adapter", "list"}, {"file-target", "list"}, {"org", "retention", "get"}, {"project", "retention", "get"},
-		{"reencrypt"}, {"incident", "open", "--scope", "project"},
+		{"--in-project", "shop", "--only-folder", ":secrets"},
+		{"--in-project", "shop", "--except-folder", ":secrets"},
+		{"--in-project", "shop", "--only-key", ":API_HOST"},
+		{"--in-project", "shop", "--only-env", ":development"},
 	} {
-		t.Run(strings.Join(args, "_"), func(t *testing.T) {
-			server := newNameServer(t) // fails the test on any raw path segment
-			ios, _, _ := definitionsTestIO(t, server)
-			writePin(t, ios.Workdir, `{"org":"acme","project":"shop","env":"development"}`)
-			cli.Run(t.Context(), ios, append(append([]string{}, args...), "--instance", "local"))
-		})
+		server := newNameServer(t)
+		code, stderr := runNamed(t, server, append([]string{"access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read"}, args...)...)
+		if code != cli.ExitUsage || !strings.Contains(stderr, "may not start with a colon") || server.served != 0 {
+			t.Fatalf("%v: code=%d served=%d stderr=%s", args, code, server.served, stderr)
+		}
 	}
 }

@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"encoding/json/v2"
 	"io"
 	"net/http"
 	"os"
@@ -33,6 +34,7 @@ type nameServer struct {
 	lists    map[string]int
 	envs     string
 	raw      []string
+	served   int // every request the fake answered, lists included
 	// failEnvList makes the environment list answer 403, as for a caller without read.
 	failEnvList bool
 }
@@ -56,16 +58,94 @@ func newNameServer(t *testing.T) *nameServer {
 	return s
 }
 
-// rawSegment reports a path whose org, project or environment segment is not an ID.
-func rawSegment(path string) bool {
-	parts := strings.Split(path, "/")
-	for i := 0; i+1 < len(parts); i++ {
-		prefix := map[string]string{"orgs": "org_", "projects": "prj_", "environments": "env_"}[parts[i]]
-		if prefix != "" && parts[i+1] != "" && parts[i+1] != "order" && !strings.HasPrefix(parts[i+1], prefix) {
-			return true
+// idShaped is the API's ID rule: the prefix and a canonical 36-character UUID.
+func idShaped(prefix, v string) bool {
+	rest, ok := strings.CutPrefix(v, prefix)
+	if !ok || len(rest) != 36 {
+		return false
+	}
+	for _, r := range rest {
+		if !strings.ContainsRune("0123456789abcdefABCDEF-", r) {
+			return false
 		}
 	}
-	return false
+	return true
+}
+
+var (
+	// pathPrefixes are the segments that must be followed by an ID.
+	pathPrefixes = map[string]string{"orgs": "org_", "projects": "prj_", "environments": "env_"}
+	// fieldPrefixes are the query parameters and JSON members that carry an ID.
+	fieldPrefixes = map[string]string{
+		"org": "org_", "org_id": "org_", "project": "prj_", "project_id": "prj_", "projects": "prj_",
+		"environment": "env_", "environment_id": "env_", "environment_ids": "env_", "left": "env_", "right": "env_",
+		"source_environment_id": "env_", "destination_environment_ids": "env_", "left_environment_id": "env_", "right_environment_id": "env_",
+		"key": "key_", "key_id": "key_", "key_ids": "key_",
+	}
+)
+
+// rawName reports the first place a request addresses an org, project, environment
+// or key by name: a path segment, a query parameter or a JSON member. It returns ""
+// when every such value is an ID. `key` in /values/ bodies is a key NAME by design.
+func rawName(r *http.Request, body []byte) string {
+	parts := strings.Split(r.URL.Path, "/")
+	for i := 0; i+1 < len(parts); i++ {
+		if prefix := pathPrefixes[parts[i]]; prefix != "" && parts[i+1] != "" && parts[i+1] != "order" && !idShaped(prefix, parts[i+1]) {
+			return "path segment " + parts[i+1]
+		}
+	}
+	for name, values := range r.URL.Query() {
+		if prefix := fieldPrefixes[name]; prefix != "" {
+			for _, v := range values {
+				if v != "" && !idShaped(prefix, v) {
+					return "query " + name + "=" + v
+				}
+			}
+		}
+	}
+	var decoded any
+	if len(body) > 0 && json.Unmarshal(body, &decoded) == nil {
+		return rawJSON(decoded, strings.Contains(r.URL.Path, "/values/"))
+	}
+	return ""
+}
+
+func rawJSON(v any, skipKey bool) string {
+	switch x := v.(type) {
+	case map[string]any:
+		for name, member := range x {
+			prefix := fieldPrefixes[name]
+			if prefix == "" || (name == "key" && skipKey) {
+				if what := rawJSON(member, skipKey); what != "" {
+					return what
+				}
+				continue
+			}
+			switch m := member.(type) {
+			case string:
+				if m != "" && !idShaped(prefix, m) {
+					return "body " + name + "=" + m
+				}
+			case []any:
+				for _, item := range m {
+					if str, ok := item.(string); ok && str != "" && !idShaped(prefix, str) {
+						return "body " + name + " has " + str
+					}
+				}
+			default:
+				if what := rawJSON(member, skipKey); what != "" {
+					return what
+				}
+			}
+		}
+	case []any:
+		for _, item := range x {
+			if what := rawJSON(item, skipKey); what != "" {
+				return what
+			}
+		}
+	}
+	return ""
 }
 
 // listKey is the path for the GET routes the fake serves and "" for every other
@@ -80,8 +160,10 @@ func listKey(r *http.Request) string {
 func (s *nameServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if rawSegment(r.URL.Path) {
-		s.raw = append(s.raw, r.Method+" "+r.URL.Path)
+	s.served++
+	body, _ := io.ReadAll(r.Body)
+	if what := rawName(r, body); what != "" {
+		s.raw = append(s.raw, r.Method+" "+r.URL.RequestURI()+": "+what)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	switch listKey(r) {
@@ -117,11 +199,14 @@ func (s *nameServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case nameBase + "/environments/" + nameDevID:
 		_, _ = io.WriteString(w, `{"id":"`+nameDevID+`","name":"development","display_order":1,"created_at":"2026-01-01T00:00:00Z"}`)
 	default:
-		body, _ := io.ReadAll(r.Body)
 		s.requests = append(s.requests, r.Method+" "+r.URL.RequestURI()+" "+string(body))
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/values/diff"):
 			_, _ = io.WriteString(w, `{"items":[],"left_environment_id":"`+nameDevID+`","right_environment_id":"`+nameProdID+`"}`)
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/grants"):
+			_, _ = io.WriteString(w, `{"capability":"read","grant_id":"gnt_1","outcome":"unchanged","principal_id":"usr_1"}`)
+		case strings.HasSuffix(r.URL.Path, "/parameters"):
+			_, _ = io.WriteString(w, `{}`)
 		case strings.HasSuffix(r.URL.Path, "/values/copy"):
 			_, _ = io.WriteString(w, `{"copied":[]}`)
 		case strings.HasSuffix(r.URL.Path, "/keys/"+nameKeyID):

@@ -164,7 +164,11 @@ func fetchNamed(ctx context.Context, client *Client, d Dimension, path string) (
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("resolving a %s name (pass the %s ID to skip the lookup): %w", d, d, err)
+		article := "a"
+		if d == DimOrg || d == DimEnv {
+			article = "an" // an org, an env
+		}
+		return nil, fmt.Errorf("resolving %s %s name (pass the %s ID to skip the lookup): %w", article, d, d, err)
 	}
 	return items, nil
 }

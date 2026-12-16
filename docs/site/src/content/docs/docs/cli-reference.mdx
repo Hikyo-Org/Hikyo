@@ -359,7 +359,8 @@ not spell out.
   spellings do not mix. `access rule list` shows a name as `name:N` and a rule
   the upgrade disabled as `disabled: <reason>`. In `--only-folder` and
   `--except-folder`, the text before the first colon is a project qualifier that
-  must resolve (a typo is refused); write a colon path as `PROJECT:a:b`. `env create`, `env rename`
+  must resolve (a typo or an empty qualifier is refused); write a colon path as
+  `PROJECT:a:b`. `--all-projects` takes no colon in a folder item. `env create`, `env rename`
   and `env delete` take `--confirm-widening <principal>`, repeated, to confirm
   a change that gives those principals access through their rules. See
   [Identity and access](/docs/identity-and-access/#access-rules).
