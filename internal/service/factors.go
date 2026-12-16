@@ -933,6 +933,7 @@ type RecoveryResult struct {
 // enforced by the DB CHECK), advances the generation and deletes every session
 // — all in one transaction. A losing CAS discards the authority (finding B22).
 func (s *Auth) ConsumeRecoveryCode(ctx context.Context, username, code string) (RecoveryResult, error) {
+	username = canonicalIdentifier(username)
 	if s.Admission.AccountInBackoff(ctx, username) {
 		return RecoveryResult{}, admission.ErrOverloaded
 	}
@@ -942,13 +943,14 @@ func (s *Auth) ConsumeRecoveryCode(ctx context.Context, username, code string) (
 	}
 	defer release()
 
-	out, err := s.attemptRecovery(ctx, username, code)
+	var accountID string
+	out, err := s.attemptRecovery(ctx, username, code, &accountID)
 	switch {
 	case err == nil:
-		s.Admission.RecordSuccess(username)
+		s.recordAttemptSuccess(username, accountID)
 		return out, nil
 	case errors.Is(err, domain.ErrUnauthenticated):
-		if crossed := s.Admission.RecordFailure(username); crossed {
+		if crossed := s.recordAttemptFailure(username, accountID); crossed {
 			s.recordThrottleCrossing(ctx, username)
 		}
 		return RecoveryResult{}, err
@@ -957,7 +959,7 @@ func (s *Auth) ConsumeRecoveryCode(ctx context.Context, username, code string) (
 	}
 }
 
-func (s *Auth) attemptRecovery(ctx context.Context, username, code string) (RecoveryResult, error) {
+func (s *Auth) attemptRecovery(ctx context.Context, username, code string, accountID *string) (RecoveryResult, error) {
 	// Phase 1 — read.
 	var (
 		account  authz.Account
@@ -995,6 +997,13 @@ func (s *Auth) attemptRecovery(ctx context.Context, username, code string) (Reco
 	})
 	if err != nil {
 		return RecoveryResult{}, err
+	}
+	// Shared per-account bucket across username and email; see attemptLogin.
+	if resolved {
+		*accountID = account.ID
+		if s.Admission.AccountInBackoff(ctx, accountThrottleKey(account.ID)) {
+			return RecoveryResult{}, admission.ErrOverloaded
+		}
 	}
 
 	// Phase 2 — match. Every non-matching path scans a set of the same size so

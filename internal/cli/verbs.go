@@ -260,7 +260,7 @@ accounts:
   hikyo account factor step-up
   hikyo account passkey enrol|list|remove          browser-only; refused on the terminal
   hikyo account recovery-codes regenerate [--output-file PATH | --dangerously-print]
-  hikyo account recovery begin --instance <url|ref> --as USER [--socket PATH] [--trust-file PATH]
+  hikyo account recovery begin --instance <url|ref> --as USER|EMAIL [--socket PATH] [--trust-file PATH]
       [--output-file PATH | --dangerously-print]
   hikyo account reset-credential <principal> [--output-file PATH | --dangerously-print]
 
@@ -958,7 +958,7 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 	local := fs.Bool("local", false, "terminal password login for unenrolled accounts (password prompted, never argv)")
 	device := fs.Bool("device", false, "RFC 8628 device-code flow")
 	provider := fs.String("provider", "", "preselect a browser provider: kind:slug, or an unambiguous slug")
-	as := fs.String("as", "", "username to log in as")
+	as := fs.String("as", "", "username or email to log in as")
 	name := fs.String("name", "", "local reference to record this instance under (default: its host)")
 	socket := fs.String("socket", "", "same-user local CLI socket for a loopback HTTP instance")
 	trustFile := fs.String("trust-file", "", "provisioned trust bundle (the CI path)")
@@ -1496,7 +1496,7 @@ func runEstablishCredential(ctx context.Context, ios IO, args []string) error {
 		socket    string
 	)
 	st, flags, err := parseCommon("account establish-credential", ios, args, func(fs *flag.FlagSet) {
-		fs.StringVar(&as, "as", "", "the username the authority was minted for (display only)")
+		fs.StringVar(&as, "as", "", "the username or email the authority was minted for (display only)")
 		fs.StringVar(&trustFile, "trust-file", "", "provisioned trust bundle")
 		fs.StringVar(&socket, "socket", "", "same-user local CLI socket for a loopback HTTP instance")
 	})
@@ -1802,10 +1802,16 @@ func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 	if _, err := sink.WriteOnce("credential-establishment authority", result.Authority); err != nil {
 		return failf(ExitRefused, "disclosing the authority: %v", err)
 	}
-	fmt.Fprintf(ios.Stderr,
-		"recovery authority issued. It creates no session: establish a new password with\n    hikyo account establish-credential --instance %s --as %s\n",
-		entry.Origin, as)
+	fmt.Fprint(ios.Stderr, recoveryNextStep(entry.Origin, as))
 	return nil
+}
+
+// recoveryNextStep is the ready-to-paste follow-up command. The identifier is
+// user-typed (a username or an email), so it is shell-quoted.
+func recoveryNextStep(origin, as string) string {
+	return fmt.Sprintf(
+		"recovery authority issued. It creates no session: establish a new password with\n    hikyo account establish-credential --instance %s --as %s\n",
+		origin, shellQuote(as))
 }
 
 // persistRotatedSession replaces the stored artifact's token after an

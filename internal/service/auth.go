@@ -341,12 +341,7 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 	}
 
 	// Email login and its failure bucket use the same canonical identifier.
-	// Domain case variants must not buy separate guesses against one verifier.
-	if strings.Contains(username, "@") {
-		if canonical, err := domain.CanonicalEmail(username); err == nil {
-			username = canonical
-		}
-	}
+	username = canonicalIdentifier(username)
 
 	// The per-account delay is evaluated BEFORE the semaphore, not after.
 	// Sleeping while holding an expensive-work slot would let an attacker put
@@ -364,13 +359,14 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 	}
 	defer release()
 
-	out, err := s.attemptLogin(ctx, username, password, artifact)
+	var accountID string
+	out, err := s.attemptLogin(ctx, username, password, artifact, &accountID)
 	switch {
 	case err == nil:
-		s.Admission.RecordSuccess(username)
+		s.recordAttemptSuccess(username, accountID)
 		return out, nil
 	case errors.Is(err, domain.ErrUnauthenticated):
-		if crossed := s.Admission.RecordFailure(username); crossed {
+		if crossed := s.recordAttemptFailure(username, accountID); crossed {
 			// Threshold crossing is its own audit event: a distributed
 			// attempt should be visible, not merely slowed.
 			s.recordThrottleCrossing(ctx, username)
@@ -378,6 +374,61 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 		return LoginResult{}, err
 	default:
 		return LoginResult{}, err
+	}
+}
+
+// accountByIdentifier resolves the sign-in identifier an account uses: an email
+// address when it contains "@", otherwise a username. Login and recovery share
+// it so the two flows can never disagree on which accounts an identifier
+// reaches. A malformed address is ErrNotFound, the same shape as an unknown one.
+func accountByIdentifier(ctx context.Context, az interface {
+	AccountByEmail(context.Context, string) (authz.Account, error)
+	AccountByUsername(context.Context, string) (authz.Account, error)
+}, identifier string) (authz.Account, error) {
+	if strings.Contains(identifier, "@") {
+		address, err := domain.CanonicalEmail(identifier)
+		if err != nil {
+			return authz.Account{}, domain.ErrNotFound
+		}
+		return az.AccountByEmail(ctx, address)
+	}
+	return az.AccountByUsername(ctx, identifier)
+}
+
+// canonicalIdentifier folds an email identifier to its canonical form so login
+// and recovery key their failure buckets on one spelling: domain case variants
+// must not buy separate guesses against one verifier. A malformed address or a
+// username is returned unchanged.
+func canonicalIdentifier(identifier string) string {
+	if strings.Contains(identifier, "@") {
+		if canonical, err := domain.CanonicalEmail(identifier); err == nil {
+			return canonical
+		}
+	}
+	return identifier
+}
+
+// accountThrottleKey is the failure bucket shared by every identifier (username
+// or email) that resolves to one account, so alternating identifiers cannot buy
+// extra guesses. The NUL framing cannot collide with a presented identifier.
+func accountThrottleKey(accountID string) string { return "\x00account\x00" + accountID }
+
+// recordAttemptFailure charges a refused attempt to the presented identifier
+// and, when it resolved to a real account, to the account bucket too. It
+// reports whether either crossed the audit threshold.
+func (s *Auth) recordAttemptFailure(identifier, accountID string) bool {
+	crossed := s.Admission.RecordFailure(identifier)
+	if accountID != "" && s.Admission.RecordFailure(accountThrottleKey(accountID)) {
+		crossed = true
+	}
+	return crossed
+}
+
+// recordAttemptSuccess resets both buckets.
+func (s *Auth) recordAttemptSuccess(identifier, accountID string) {
+	s.Admission.RecordSuccess(identifier)
+	if accountID != "" {
+		s.Admission.RecordSuccess(accountThrottleKey(accountID))
 	}
 }
 
@@ -397,25 +448,7 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 // change between the read and the write. The write phase therefore re-reads
 // the row and refuses if its version counter or the instance epoch moved,
 // so a password changed mid-login cannot be used to mint a session.
-// accountByIdentifier resolves the sign-in identifier an account uses: an email
-// address when it contains "@", otherwise a username. Login and recovery share
-// it so the two flows can never disagree on which accounts an identifier
-// reaches. A malformed address is ErrNotFound, the same shape as an unknown one.
-func accountByIdentifier(ctx context.Context, az interface {
-	AccountByEmail(context.Context, string) (authz.Account, error)
-	AccountByUsername(context.Context, string) (authz.Account, error)
-}, identifier string) (authz.Account, error) {
-	if strings.Contains(identifier, "@") {
-		address, err := domain.CanonicalEmail(identifier)
-		if err != nil {
-			return authz.Account{}, domain.ErrNotFound
-		}
-		return az.AccountByEmail(ctx, address)
-	}
-	return az.AccountByUsername(ctx, identifier)
-}
-
-func (s *Auth) attemptLogin(ctx context.Context, username, password string, artifact Artifact) (LoginResult, error) {
+func (s *Auth) attemptLogin(ctx context.Context, username, password string, artifact Artifact, accountID *string) (LoginResult, error) {
 	// Phase 1 — read. A read transaction, so it does not queue behind the
 	// single writer.
 	var (
@@ -452,6 +485,14 @@ func (s *Auth) attemptLogin(ctx context.Context, username, password string, arti
 	})
 	if err != nil {
 		return LoginResult{}, err
+	}
+	// The account bucket spans every identifier of one account. Refuse at once,
+	// with no verifier work, exactly like the presented-identifier bucket.
+	if resolved {
+		*accountID = account.ID
+		if s.Admission.AccountInBackoff(ctx, accountThrottleKey(account.ID)) {
+			return LoginResult{}, admission.ErrOverloaded
+		}
 	}
 
 	// Phase 2 — verify, outside any transaction. Every non-verifying path

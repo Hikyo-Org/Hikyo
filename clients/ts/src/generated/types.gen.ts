@@ -2200,6 +2200,9 @@ export type RecoveryCodesResult = {
 };
 
 export type RecoveryBeginRequest = {
+    /**
+     * The account's sign-in identifier, a username or an email address.
+     */
     username: string;
     code: string;
 };
