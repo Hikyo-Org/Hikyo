@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
@@ -97,10 +99,13 @@ func TestNightlyDownloadsOnlyNativeArchiveAndMetadata(t *testing.T) {
 	native := mustArchiveName(t, status.LatestVersion)
 	transport := installer.client.Transport
 	requests := map[string]int{}
+	var mu sync.Mutex // assets of one phase download concurrently
 	installer.client.Transport = roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		if strings.Contains(request.URL.Path, "/releases/download/") {
 			name := filepath.Base(request.URL.Path)
+			mu.Lock()
 			requests[name]++
+			mu.Unlock()
 			if (strings.HasSuffix(name, ".tar.gz") || strings.HasSuffix(name, ".zip") || strings.HasSuffix(name, ".deb")) && name != native {
 				t.Errorf("downloaded irrelevant payload %s on %s", name, nightlyPlatform())
 			}
@@ -194,5 +199,43 @@ func TestNightlyRejectsSignatureBeforeDownloadingExecutable(t *testing.T) {
 	})
 	if _, err := installer.PrepareNightly(t.Context(), status); err == nil {
 		t.Fatal("invalid manifest signature accepted")
+	}
+}
+
+func TestNightlyDownloadsEvidenceDocumentsConcurrently(t *testing.T) {
+	installer, status, _, _, _, _ := preparedNightlyFixture(t, nil)
+	documents := map[string]bool{"release-manifest.json": true, "release-manifest.sigstore.json": true, "nightly-policy.json": true, "sigstore-trusted-root.json": true, "upgrade-compatibility.json": true}
+	arrived := make(chan struct{}, len(documents))
+	released := make(chan struct{})
+	var once sync.Once
+	transport := installer.client.Transport
+	installer.client.Transport = roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if strings.Contains(request.URL.Path, "/releases/download/") && documents[filepath.Base(request.URL.Path)] {
+			arrived <- struct{}{}
+			// Sequential fetches would never reach the barrier and time out.
+			select {
+			case <-released:
+			case <-time.After(10 * time.Second):
+			}
+		}
+		return transport.RoundTrip(request)
+	})
+	go func() {
+		for range documents {
+			select {
+			case <-arrived:
+			case <-time.After(10 * time.Second):
+				return
+			}
+		}
+		once.Do(func() { close(released) })
+	}()
+	if _, err := installer.PrepareNightly(t.Context(), status); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-released:
+	default:
+		t.Fatal("evidence documents were not requested concurrently")
 	}
 }
