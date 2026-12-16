@@ -158,6 +158,9 @@ type run struct {
 	Pulls          []pull     `json:"pull_requests"`
 	// FixturesSkipped is set by feedback() from its jobs, never read from GitHub.
 	FixturesSkipped bool `json:"-"`
+	// InconsistentJob is also set by feedback(): the contradictory job record that
+	// keeps this run pending, or fails it once past inconsistentJobLimit.
+	InconsistentJob string `json:"-"`
 	References      []struct {
 		Path string `json:"path"`
 		Ref  string `json:"ref"`
@@ -172,7 +175,17 @@ type job struct {
 	Name       string `json:"name"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
+	// The two times only date an inconsistent record; neither ever settles a job.
+	StartedAt   string `json:"started_at"`
+	CompletedAt string `json:"completed_at"`
 }
+
+// inconsistent reports a record GitHub contradicts itself on: not completed, yet
+// carrying a result. It is unsettled; only status "completed" settles a job.
+func (j job) inconsistent() bool {
+	return j.Status != "completed" && (j.Conclusion != "" || j.CompletedAt != "")
+}
+
 type check struct {
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
