@@ -1554,10 +1554,21 @@ func runEstablishCredential(ctx context.Context, ios IO, args []string) error {
 	// No session, no assurance, no window - by design. Say so, because a user
 	// who expects to be logged in now would otherwise read the silence as a
 	// failure.
-	fmt.Fprintf(ios.Stderr,
-		"credential established at %s. It creates no session: log in with\n    hikyo login %s --local --as %s\n",
-		entry.Origin, entry.Origin, cmp.Or(as, "<username>"))
+	_, _ = fmt.Fprint(ios.Stderr, establishedNextStep(entry.Origin, as))
 	return nil
+}
+
+// establishedNextStep is the ready-to-paste login hint. The identifier is
+// user-typed (a username or an email), so it is shell-quoted; the placeholder
+// shown when none was given is not.
+func establishedNextStep(origin, as string) string {
+	who := "<username>"
+	if as != "" {
+		who = shellQuote(as)
+	}
+	return fmt.Sprintf(
+		"credential established at %s. It creates no session: log in with\n    hikyo login %s --local --as %s\n",
+		origin, origin, who)
 }
 
 // ---------------------------------------------------------------------------

@@ -20,6 +20,10 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
 
+// identifierKey is the limiter key of a presented identifier's own bucket:
+// kind "identifier", NUL-framed (service.throttleKey).
+func identifierKey(identifier string) string { return "\x00identifier\x00" + identifier }
+
 func fixedClockLimiter(t *testing.T) *admission.Limiter {
 	t.Helper()
 	now := time.Now()
@@ -44,7 +48,7 @@ func TestRecoveryEmailCanonicalThrottle(t *testing.T) {
 		if _, err := auth.ConsumeRecoveryCode(t.Context(), "Unknown@exAMPle.com", "incorrect code"); !errors.Is(err, admission.ErrOverloaded) {
 			t.Fatalf("domain case bypass in recovery = %v, want overload", err)
 		}
-		if auth.Admission.AccountDelay("Unknown@example.com") <= 0 {
+		if auth.Admission.AccountDelay(identifierKey("Unknown@example.com")) <= 0 {
 			t.Fatal("canonical email failure bucket has no backoff")
 		}
 	})
@@ -82,9 +86,13 @@ func TestAccountThrottleSpansIdentifiers(t *testing.T) {
 				t.Fatalf("failure %d = %v, want unauthenticated", i+1, err)
 			}
 		}
-		for i, attempt := range attempts {
-			if err := attempt(t.Context()); !errors.Is(err, admission.ErrOverloaded) {
-				t.Fatalf("identifier %d after alternating failures = %v, want overload", i, err)
+		// Each identifier's own bucket holds only half the failures, but the
+		// account bucket holds all six: the account is in backoff, so even the
+		// correct password is refused through either identifier (and answers 401,
+		// see TestAccountBackoffIsIndistinguishableFromUnknown).
+		for _, id := range []string{"factor-admin", "User@example.test"} {
+			if _, err := auth.LocalLogin(t.Context(), id, factorAdmin.password, service.ArtifactCLI); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatalf("correct password via %q after alternating failures = %v, want refused", id, err)
 			}
 		}
 	})
@@ -288,7 +296,7 @@ func TestAttemptBucketChargeOrder(t *testing.T) {
 		// The identifier bucket's subject is the hex SHA-256 of the presented
 		// string; its backoff is 1s at the first failure past the threshold.
 		// Retry exactly at that deadline.
-		sum := sha256.Sum256([]byte("ghost@example.test"))
+		sum := sha256.Sum256([]byte(identifierKey("ghost@example.test")))
 		shared.mu.Lock()
 		shared.clock = shared.last[hex.EncodeToString(sum[:])].Add(time.Second)
 		shared.mu.Unlock()
@@ -298,9 +306,11 @@ func TestAttemptBucketChargeOrder(t *testing.T) {
 	})
 }
 
-// An identifier that frames another account's bucket key is refused before any
-// limiter work, whatever exists, so it can neither read nor charge that bucket.
-func TestFramedIdentifierIsRefusedWithoutCharging(t *testing.T) {
+// A presented identifier is keyed in its own "identifier" kind, so one that
+// imitates another kind's framing cannot share a bucket with the stand-in or
+// the account key: every attempt below writes two fresh buckets and no count
+// ever exceeds one.
+func TestForgedIdentifierCannotShareAnotherBucket(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		factorAdmin := bootstrapFactorAdmin(t, db)
 		auth := factorAdmin.auth
@@ -309,20 +319,61 @@ func TestFramedIdentifierIsRefusedWithoutCharging(t *testing.T) {
 		limiter.UseShared(shared, slog.New(slog.DiscardHandler))
 		auth.Admission = limiter
 		accountID := queryString(t, db, "SELECT id FROM accounts WHERE username='factor-admin'")
-		for _, id := range []string{"\x00account\x00" + accountID, "\x00unresolved\x00ghost", "alice\x00", "tab\there", "del\x7f"} {
-			shared.reset()
-			if _, err := auth.LocalLogin(t.Context(), id, "incorrect password", service.ArtifactCLI); !errors.Is(err, domain.ErrInvalid) {
-				t.Fatalf("login %q = %v, want invalid", id, err)
+		attempts := []string{"factor-admin", "ghost", "\x00unresolved\x00ghost", "\x00account\x00" + accountID, "\x00identifier\x00ghost", accountID}
+		for i, id := range attempts {
+			if _, err := auth.LocalLogin(t.Context(), id, "incorrect password", service.ArtifactCLI); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatalf("login %q = %v, want unauthenticated", id, err)
 			}
-			if _, err := auth.ConsumeRecoveryCode(t.Context(), id, "incorrect code"); !errors.Is(err, domain.ErrInvalid) {
-				t.Fatalf("recovery %q = %v, want invalid", id, err)
-			}
-			if calls := shared.snapshot(); len(calls) != 0 {
-				t.Fatalf("%q reached the limiter: %v", id, calls)
+			got := shared.remaining()
+			if len(got) != 2*(i+1) || got[len(got)-1] != 1 {
+				t.Fatalf("after %q the buckets are %v, want %d buckets all at 1", id, got, 2*(i+1))
 			}
 		}
-		if got := shared.remaining(); len(got) != 0 {
-			t.Fatalf("a refused identifier charged buckets: %v", got)
+	})
+}
+
+// An account in account-wide backoff, reached through one identifier, answers a
+// linked identifier exactly like a fresh unknown one (401, never the 429 that
+// would reveal the link) and never verifies the real proof meanwhile.
+func TestAccountBackoffIsIndistinguishableFromUnknown(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		factorAdmin := bootstrapFactorAdmin(t, db)
+		auth := factorAdmin.auth
+		execRaw(t, db, "UPDATE accounts SET email='User@example.test', email_verified_at=created_at WHERE username='factor-admin'")
+		auth.Admission = fixedClockLimiter(t)
+		for range admission.FailuresBeforeBackoff + 1 {
+			if _, err := auth.LocalLogin(t.Context(), "factor-admin", "incorrect password", service.ArtifactCLI); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatal(err)
+			}
+		}
+		// The username's own bucket is in backoff: 429, same as any unknown
+		// identifier that has been throttled.
+		if _, err := auth.LocalLogin(t.Context(), "factor-admin", factorAdmin.password, service.ArtifactCLI); !errors.Is(err, admission.ErrOverloaded) {
+			t.Fatalf("own bucket in backoff = %v, want overload", err)
+		}
+		linked := map[string]func(string) error{
+			"login": func(id string) error {
+				_, err := auth.LocalLogin(t.Context(), id, factorAdmin.password, service.ArtifactCLI)
+				return err
+			},
+			"recovery": func(id string) error {
+				_, err := auth.ConsumeRecoveryCode(t.Context(), id, "incorrect code")
+				return err
+			},
+		}
+		for name, flow := range linked {
+			errLinked := flow("User@example.test")
+			errUnknown := flow("fresh@example.test")
+			if !errors.Is(errLinked, domain.ErrUnauthenticated) || !errors.Is(errUnknown, domain.ErrUnauthenticated) || errLinked.Error() != errUnknown.Error() {
+				t.Fatalf("%s: linked identifier in account backoff = %v, fresh unknown = %v, want the same 401", name, errLinked, errUnknown)
+			}
+		}
+		// The correct password was refused above (login ran with it): the real
+		// proof is not accepted while the account is in backoff, and the refusal
+		// carries the account-backoff cause, not a password failure.
+		cause := queryString(t, db, "SELECT CAST(payload AS TEXT) FROM audit_instance_events WHERE type='auth.login' AND CAST(payload AS TEXT) LIKE '%account-backoff%' ORDER BY occurred_at DESC LIMIT 1")
+		if !strings.Contains(cause, "account-backoff") {
+			t.Fatalf("login audit payload = %s, want the account-backoff cause", cause)
 		}
 	})
 }

@@ -933,11 +933,9 @@ type RecoveryResult struct {
 // enforced by the DB CHECK), advances the generation and deletes every session
 // — all in one transaction. A losing CAS discards the authority (finding B22).
 func (s *Auth) ConsumeRecoveryCode(ctx context.Context, username, code string) (RecoveryResult, error) {
-	if err := refuseControlIdentifier(username); err != nil {
-		return RecoveryResult{}, err
-	}
 	username = canonicalIdentifier(username)
-	if s.Admission.AccountInBackoff(ctx, username) {
+	identifier := identifierBucket(username)
+	if s.Admission.AccountInBackoff(ctx, identifier) {
 		return RecoveryResult{}, admission.ErrOverloaded
 	}
 	release, err := s.Admission.Enter(ctx, audit.FromContext(ctx).SourceIP)
@@ -950,10 +948,10 @@ func (s *Auth) ConsumeRecoveryCode(ctx context.Context, username, code string) (
 	out, err := s.attemptRecovery(ctx, username, code, &bucket)
 	switch {
 	case err == nil:
-		s.recordAttemptSuccess(username, bucket)
+		s.recordAttemptSuccess(identifier, bucket)
 		return out, nil
 	case errors.Is(err, domain.ErrUnauthenticated):
-		if crossed := s.recordAttemptFailure(username, bucket); crossed {
+		if crossed := s.recordAttemptFailure(identifier, bucket); crossed {
 			s.recordThrottleCrossing(ctx, username)
 		}
 		return RecoveryResult{}, err
@@ -1001,9 +999,14 @@ func (s *Auth) attemptRecovery(ctx context.Context, username, code string, bucke
 	if err != nil {
 		return RecoveryResult{}, err
 	}
-	// Second bucket shared across the account's identifiers; see attemptBucket.
+	// Second bucket shared across the account's identifiers; a resolved account
+	// in account-wide backoff answers like an unknown identifier and never has
+	// its code matched. See attemptLogin.
 	*bucket = attemptBucket(resolved, account.ID, username)
-	if s.Admission.AccountInBackoff(ctx, *bucket) {
+	held := false
+	if resolved {
+		held = s.Admission.AccountDelay(*bucket) > 0
+	} else if s.Admission.AccountInBackoff(ctx, *bucket) {
 		return RecoveryResult{}, admission.ErrOverloaded
 	}
 
@@ -1014,6 +1017,9 @@ func (s *Auth) attemptRecovery(ctx context.Context, username, code string, bucke
 	case !resolved:
 		s.burnRecoveryMatch(ctx, code)
 		cause = "unknown-subject"
+	case held:
+		s.burnRecoveryMatch(ctx, code)
+		cause = "account-backoff"
 	case !haveBtch:
 		s.burnRecoveryMatch(ctx, code)
 		cause = "no-batch"

@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -341,9 +340,6 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 		return LoginResult{}, fmt.Errorf("%w: unknown session artifact %q", domain.ErrInvalid, artifact)
 	}
 
-	if err := refuseControlIdentifier(username); err != nil {
-		return LoginResult{}, err
-	}
 	// Email login and its failure bucket use the same canonical identifier.
 	username = canonicalIdentifier(username)
 
@@ -353,7 +349,8 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 	// no work at all, denying logins to everyone else — the throttle becoming
 	// the outage. An account in backoff is refused outright with the same
 	// uniform overload answer every other pre-auth path gives.
-	if s.Admission.AccountInBackoff(ctx, username) {
+	identifier := identifierBucket(username)
+	if s.Admission.AccountInBackoff(ctx, identifier) {
 		return LoginResult{}, admission.ErrOverloaded
 	}
 
@@ -367,10 +364,10 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 	out, err := s.attemptLogin(ctx, username, password, artifact, &bucket)
 	switch {
 	case err == nil:
-		s.recordAttemptSuccess(username, bucket)
+		s.recordAttemptSuccess(identifier, bucket)
 		return out, nil
 	case errors.Is(err, domain.ErrUnauthenticated):
-		if crossed := s.recordAttemptFailure(username, bucket); crossed {
+		if crossed := s.recordAttemptFailure(identifier, bucket); crossed {
 			// Threshold crossing is its own audit event: a distributed
 			// attempt should be visible, not merely slowed.
 			s.recordThrottleCrossing(ctx, username)
@@ -389,6 +386,12 @@ func accountByIdentifier(ctx context.Context, az interface {
 	AccountByEmail(context.Context, string) (authz.Account, error)
 	AccountByUsername(context.Context, string) (authz.Account, error)
 }, identifier string) (authz.Account, error) {
+	// No stored username or email holds a NUL (Postgres text cannot), and the
+	// driver errors on one: resolve it as unknown so it answers the uniform 401
+	// rather than a 500.
+	if strings.ContainsRune(identifier, 0) {
+		return authz.Account{}, domain.ErrNotFound
+	}
 	if strings.Contains(identifier, "@") {
 		address, err := domain.CanonicalEmail(identifier)
 		if err != nil {
@@ -412,17 +415,16 @@ func canonicalIdentifier(identifier string) string {
 	return identifier
 }
 
-// refuseControlIdentifier refuses an identifier carrying a NUL or any other
-// control character, before any limiter work and whether or not an account
-// exists. The limiter keys buckets on the raw string and frames the account
-// bucket with NUL, so this is what keeps a presented identifier from naming
-// (and reading or locking) another account's bucket.
-func refuseControlIdentifier(identifier string) error {
-	if strings.ContainsFunc(identifier, unicode.IsControl) {
-		return fmt.Errorf("%w: identifier contains a control character", domain.ErrInvalid)
-	}
-	return nil
-}
+// throttleKey frames a limiter bucket key as kind NUL payload. The kinds
+// below contain no NUL, so the prefix up to the first NUL fixes the kind and
+// distinct (kind, payload) pairs never collide: a presented identifier, however
+// crafted, only ever lands in the "identifier" kind and cannot name an account
+// or stand-in bucket (nor the bare account-ID keys other flows use, which have
+// no framing).
+func throttleKey(kind, payload string) string { return "\x00" + kind + "\x00" + payload }
+
+// identifierBucket is the failure bucket of a presented sign-in identifier.
+func identifierBucket(identifier string) string { return throttleKey("identifier", identifier) }
 
 // attemptBucket is the second failure bucket every attempt checks and charges,
 // beside the presented identifier's own. An identifier that resolved to an
@@ -430,13 +432,12 @@ func refuseControlIdentifier(identifier string) error {
 // no extra guesses. One that did not resolve gets a stand-in bucket of its
 // own, so an unknown identifier costs the same limiter reads and writes as a
 // real one (in HA mode each is a shared-store round trip) and the work does
-// not reveal existence. The NUL framing cannot collide with a presented
-// identifier: refuseControlIdentifier rejects any identifier containing NUL.
+// not reveal existence.
 func attemptBucket(resolved bool, accountID, identifier string) string {
 	if resolved {
-		return "\x00account\x00" + accountID
+		return throttleKey("account", accountID)
 	}
-	return "\x00unresolved\x00" + identifier
+	return throttleKey("unresolved", identifier)
 }
 
 // recordAttemptFailure charges a refused attempt to both buckets, the account
@@ -513,10 +514,18 @@ func (s *Auth) attemptLogin(ctx context.Context, username, password string, arti
 		return LoginResult{}, err
 	}
 	// The second bucket spans every identifier of one account (see
-	// attemptBucket). Refuse at once, with no verifier work, exactly like the
-	// presented-identifier bucket.
+	// attemptBucket). A resolved account in account-wide backoff must answer
+	// like an unknown identifier, 401 after the same dummy work, never the 429
+	// the caller's own identifier bucket gives: otherwise the 429 would reveal
+	// that this identifier belongs to a throttled account. The real proof is
+	// never verified while held. AccountDelay, not AccountInBackoff, because the
+	// admission refusal note is for a refusal, and this one is a credential
+	// refusal.
 	*bucket = attemptBucket(resolved, account.ID, username)
-	if s.Admission.AccountInBackoff(ctx, *bucket) {
+	held := false
+	if resolved {
+		held = s.Admission.AccountDelay(*bucket) > 0
+	} else if s.Admission.AccountInBackoff(ctx, *bucket) {
 		return LoginResult{}, admission.ErrOverloaded
 	}
 
@@ -533,6 +542,9 @@ func (s *Auth) attemptLogin(ctx context.Context, username, password string, arti
 	case !resolved:
 		crypto.BurnDummyVerification([]byte(password), s.KDF)
 		cause = "unknown-subject"
+	case held:
+		crypto.BurnDummyVerification([]byte(password), s.KDF)
+		cause = "account-backoff"
 	case !haveCred:
 		crypto.BurnDummyVerification([]byte(password), s.KDF)
 		cause = "no-credential"

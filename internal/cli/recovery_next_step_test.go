@@ -12,3 +12,14 @@ func TestRecoveryNextStepQuotesTheIdentifier(t *testing.T) {
 		t.Fatalf("next step = %q, want it to end with %q", got, want)
 	}
 }
+
+func TestEstablishedNextStepQuotesTheIdentifier(t *testing.T) {
+	got := establishedNextStep("https://hikyo.example.com", `o'brien@example.com`)
+	want := `--as 'o'"'"'brien@example.com'` + "\n"
+	if !strings.HasSuffix(got, want) {
+		t.Fatalf("next step = %q, want it to end with %q", got, want)
+	}
+	if got := establishedNextStep("https://hikyo.example.com", ""); !strings.HasSuffix(got, "--as <username>\n") {
+		t.Fatalf("placeholder next step = %q, want the unquoted <username>", got)
+	}
+}

@@ -10540,7 +10540,9 @@ type ReconcileOfflineRecordsResponse struct {
 
 // RecoveryBeginRequest defines model for RecoveryBeginRequest.
 type RecoveryBeginRequest struct {
-	Code     string `json:"code"`
+	Code string `json:"code"`
+
+	// Username The account's sign-in identifier, a username or an email address.
 	Username string `json:"username"`
 }
 
