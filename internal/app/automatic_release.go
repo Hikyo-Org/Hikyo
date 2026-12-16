@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -187,32 +188,25 @@ func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer aut
 				}
 			}
 			slices.SortFunc(references, func(a, b releaseidentity.Identity) int {
-				if depths[a] < depths[b] {
-					return -1
-				}
-				if depths[a] > depths[b] {
-					return 1
-				}
-				if preferred.IsRelease() {
-					if a == preferred.Release && b != preferred.Release {
+				// No route exists until the installed release is a node, and it
+				// declares only older sources, so fetching it first adds no references.
+				if preferred.IsRelease() && (a == preferred.Release) != (b == preferred.Release) {
+					if a == preferred.Release {
 						return -1
 					}
-					if b == preferred.Release && a != preferred.Release {
-						return 1
-					}
-				}
-				if a.Sequence > b.Sequence {
-					return -1
-				}
-				if a.Sequence < b.Sequence {
 					return 1
+				}
+				if c := cmp.Compare(depths[a], depths[b]); c != 0 {
+					return c
+				}
+				// Ascending, like the planner's tie-break, so the first route found
+				// at a depth is usually the one it picks.
+				if c := cmp.Compare(a.Sequence, b.Sequence); c != 0 {
+					return c
 				}
 				return strings.Compare(string(a.ManifestSHA256), string(b.ManifestSHA256))
 			})
-			// Unknown nodes at a shallower depth could supply a shorter route or
-			// change its deterministic tie break. Resolve that frontier first;
-			// older nodes beyond the found route cannot improve it.
-			if candidatePlan.Valid() && (len(references) == 0 || depths[references[0]] >= len(candidatePlan.Steps())) {
+			if candidatePlan.Valid() && routeSettled(candidatePlan, references, depths) {
 				found, foundInstance = candidatePlan, candidateInstance
 			}
 		}
@@ -287,6 +281,20 @@ func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer aut
 			return result, errors.Join(lastPlanError, err)
 		}
 	}
+}
+
+// routeSettled reports whether no unexpanded reference can change the
+// planner's choice. Unfetched releases are never checked for consistency, as
+// deeper and unreferenced ones never were; the chosen route is fully verified.
+// A reference at depth d yields routes of at least d+1 steps,
+// so a shallower one could still be shorter. At depth steps-1 it can only tie as
+// the first hop, and the planner prefers the lowest first-hop sequence.
+func routeSettled(plan upgradecompat.Plan, references []releaseidentity.Identity, depths map[releaseidentity.Identity]int) bool {
+	steps := plan.Steps()
+	return !slices.ContainsFunc(references, func(identity releaseidentity.Identity) bool {
+		depth := depths[identity]
+		return depth < len(steps)-1 || (depth == len(steps)-1 && identity.Sequence <= steps[0].Target.Sequence)
+	})
 }
 
 func assembleAutomaticRoute(ctx context.Context, installer automaticReleasePreparer, target selfupdate.PreparedNightly, executables map[releaseidentity.Identity]selfupdate.PreparedNightly) (string, error) {

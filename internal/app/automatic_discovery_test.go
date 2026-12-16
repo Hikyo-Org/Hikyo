@@ -40,17 +40,6 @@ type automaticDiscoveryFixture struct {
 	noPayload map[releaseidentity.Identity]bool
 }
 
-// automaticFullDiscovery hides NightlyEvidence, so discovery prepares every
-// candidate in full like installers without an evidence-only download.
-type automaticFullDiscovery struct{ f *automaticDiscoveryFixture }
-
-func (d automaticFullDiscovery) PrepareNightlySource(ctx context.Context, status updatecheck.Status, expected releaseidentity.Identity) (selfupdate.PreparedNightly, error) {
-	return d.f.PrepareNightlySource(ctx, status, expected)
-}
-func (d automaticFullDiscovery) AssembleNightlyRoute(ctx context.Context, target selfupdate.PreparedNightly, sources []selfupdate.PreparedNightly) (string, error) {
-	return d.f.AssembleNightlyRoute(ctx, target, sources)
-}
-
 func (f *automaticDiscoveryFixture) NightlyEvidence(_ context.Context, status updatecheck.Status) (releasetrust.NightlyMaterial, error) {
 	for identity, material := range f.evidence {
 		if identity.Version == status.LatestVersion {
@@ -277,8 +266,9 @@ func TestAutomaticDiscoveryPreservesDeterministicRouteTieBreak(t *testing.T) {
 	if err != nil || len(result.Plan.Steps()) != 2 || result.Plan.Steps()[0].Target != f.identities[2] {
 		t.Fatalf("partial graph changed deterministic tie break: %v fetched=%v", err, f.fetched)
 	}
-	if !slices.Contains(f.evidenced, f.identities[2]) || !slices.Contains(f.evidenced, f.identities[3]) {
-		t.Fatal("did not authenticate both relevant shallow branches")
+	// 3 can only tie as a first hop above 2, so the planner can never pick it.
+	if !slices.Equal(f.evidenced, []releaseidentity.Identity{f.identities[0], f.identities[2]}) {
+		t.Fatalf("fetched evidence that cannot change the route: %v", f.evidenced)
 	}
 	if !slices.Equal(f.fetched, []releaseidentity.Identity{f.identities[0], f.identities[2]}) || f.assembled != 1 {
 		t.Fatalf("downloaded payloads beyond the selected route: fetched=%v assemblies=%d", f.fetched, f.assembled)
@@ -381,40 +371,120 @@ func TestAutomaticResumeRefusesARevokedBridge(t *testing.T) {
 	}
 }
 
-// Shaped like a real gap past the predecessor window: the target declares 1-4,
-// and only 1 declares the installed 0. Discovery authenticates every candidate
-// by signed evidence alone and downloads payloads only for the selected route,
-// which must equal the route found by preparing every candidate in full.
-func TestAutomaticDiscoveryFetchesPayloadsOnlyForTheSelectedRoute(t *testing.T) {
-	graph := [][]int{{}, {0}, {1}, {1}, {1}, {4, 3, 2, 1}}
-	full := newAutomaticDiscoveryGraph(t, graph)
-	expected, err := discoverAutomaticRoute(t.Context(), offConfig(t.TempDir()), automaticFullDiscovery{full}, full, full.prepared[full.identities[5]], full.trust.Pinned, full.inspection(0), releaseidentity.SQLite, nil)
-	if err != nil || len(full.fetched) != 5 {
-		t.Fatalf("full discovery: %v fetched=%v", err, full.fetched)
-	}
-	f := newAutomaticDiscoveryGraph(t, graph)
-	for _, index := range []int{2, 3, 4} {
-		f.noPayload[f.identities[index]] = true
-	}
-	result, err := discoverAutomaticRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[5]], f.trust.Pinned, f.inspection(0), releaseidentity.SQLite, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	steps := result.Plan.Steps()
-	if len(steps) != 2 || steps[0].Target != f.identities[1] || steps[0].Target.Sequence != expected.Plan.Steps()[0].Target.Sequence || steps[1].Target.Sequence != expected.Plan.Steps()[1].Target.Sequence {
-		t.Fatalf("evidence discovery chose another route: %v", steps)
-	}
-	if !slices.Equal(f.fetched, []releaseidentity.Identity{f.identities[0], f.identities[1]}) || f.assembled != 1 || len(f.evidenced) != 5 {
-		t.Fatalf("payloads beyond the route: fetched=%v evidenced=%v assemblies=%d", f.fetched, f.evidenced, f.assembled)
-	}
-	for _, step := range steps {
-		if result.Executables[step.Target].Identity != step.Target {
-			t.Fatal("route executable missing")
+// fullGraphPlan is the oracle: the planner over a bundle holding every release.
+func (f *automaticDiscoveryFixture) fullGraphPlan(target, installed int) upgradecompat.Plan {
+	f.t.Helper()
+	others := []selfupdate.PreparedNightly{}
+	for index, identity := range f.identities {
+		if index != target {
+			others = append(others, f.prepared[identity])
 		}
 	}
-	// The returned bundle is the complete one: it grants admission.
-	if _, err := result.Bundle.Admission(f.identities[1]); err != nil {
-		t.Fatalf("route bundle is not complete: %v", err)
+	directory, err := f.AssembleNightlyRoute(f.t.Context(), f.prepared[f.identities[target]], others)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	bundle, err := upgradebundle.Load(f.t.Context(), directory, f.trust.Pinned, releaseidentity.SnapshotFloor{})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	bundle = bundle.WithBridgeRevocations(noRevokedBridges)
+	for _, candidate := range bundle.Sources(releaseidentity.SQLite) {
+		if candidate.Identity == (releaseidentity.Source{Release: f.identities[installed]}) {
+			plan, err := bundle.Plan(candidate, f.identities[target])
+			if err != nil {
+				f.t.Fatal(err)
+			}
+			return plan
+		}
+	}
+	f.t.Fatal("installed release absent from the full graph")
+	return upgradecompat.Plan{}
+}
+
+// Discovery stops once no unfetched candidate can change the planner's choice,
+// and downloads payloads only for that route. The route must equal the
+// planner's choice over the complete graph.
+func TestAutomaticDiscoveryMatchesTheFullGraphWithFewestFetches(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name      string
+		graph     [][]int
+		installed int
+		evidence  []int
+	}{
+		// The real 117 -> 144 shape: the target's window 2-5 misses the installed
+		// 1, which only 2 declares. Fetch 2, then 1 at once; 3-5 cannot win.
+		{"past the predecessor window", [][]int{{}, {0}, {1}, {2}, {2}, {2}, {5, 4, 3, 2}}, 1, []int{2, 1}},
+		// The fixture's legacy bridge targets 0, so the installed 0 is known first.
+		{"shorter branch beats lower branch", [][]int{{}, {0}, {0}, {2}, {3, 1}}, 0, []int{0, 1}},
+		{"three-hop tie goes to the lowest first hop", [][]int{{}, {0}, {0}, {1}, {2}, {4, 3}}, 0, []int{0, 3, 4, 1}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newAutomaticDiscoveryGraph(t, test.graph)
+			target := len(test.graph) - 1
+			want := f.fullGraphPlan(target, test.installed)
+			f.assembled = 0
+			result, err := discoverAutomaticRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[target]], f.trust.Pinned, f.inspection(test.installed), releaseidentity.SQLite, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Plan.Digest() != want.Digest() {
+				t.Fatalf("discovery chose %v, the full graph plans %v", result.Plan.Steps(), want.Steps())
+			}
+			evidenced := []releaseidentity.Identity{}
+			for _, index := range test.evidence {
+				evidenced = append(evidenced, f.identities[index])
+			}
+			if !slices.Equal(f.evidenced, evidenced) {
+				t.Fatalf("evidence fetched %v, want %v", f.evidenced, evidenced)
+			}
+			payloads := []releaseidentity.Identity{f.identities[test.installed]}
+			for _, step := range want.Steps()[:len(want.Steps())-1] {
+				payloads = append(payloads, step.Target)
+			}
+			if !slices.Equal(f.fetched, payloads) || f.assembled != 1 {
+				t.Fatalf("payloads %v assemblies=%d, want %v once", f.fetched, f.assembled, payloads)
+			}
+			for _, step := range want.Steps() {
+				if result.Executables[step.Target].Identity != step.Target {
+					t.Fatalf("route executable %s missing", step.Target.Version)
+				}
+				if _, err := result.Bundle.Admission(step.Target); err != nil {
+					t.Fatalf("route bundle is not complete: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestRouteSettledOnlyWhenNoCandidateCanWin(t *testing.T) {
+	t.Parallel()
+	f := newAutomaticDiscoveryGraph(t, [][]int{{}, {0}, {1}, {1}})
+	plan := f.fullGraphPlan(3, 0) // 0 -> 1 -> 3: two steps, first hop sequence 3
+	first := plan.Steps()[0].Target
+	at := func(sequence uint64) releaseidentity.Identity {
+		return releaseidentity.Identity{Version: fmt.Sprint(sequence), Sequence: sequence}
+	}
+	for _, test := range []struct {
+		name    string
+		depth   int
+		seq     uint64
+		settled bool
+	}{
+		{"shallower could be shorter", 0, first.Sequence + 5, false},
+		{"lower first hop could win the tie", 1, first.Sequence - 1, false},
+		{"equal sequence is equivocation, not a loss", 1, first.Sequence, false},
+		{"higher first hop loses the tie", 1, first.Sequence + 1, true},
+		{"deeper only yields longer routes", 2, 1, true},
+	} {
+		reference := at(test.seq)
+		if got := routeSettled(plan, []releaseidentity.Identity{reference}, map[releaseidentity.Identity]int{reference: test.depth}); got != test.settled {
+			t.Errorf("%s: settled=%t", test.name, got)
+		}
+	}
+	if !routeSettled(plan, nil, nil) {
+		t.Error("no references left must settle")
 	}
 }
 
@@ -442,6 +512,21 @@ func TestNightlyEvidenceViewPlansButNeverAdmits(t *testing.T) {
 	tampered.Compatibility = append(slices.Clone(material.Compatibility), ' ')
 	if _, err := bundle.WithNightlyEvidence(map[releaseidentity.Identity]releasetrust.NightlyMaterial{f.identities[1]: tampered}); err == nil {
 		t.Fatal("evidence accepted altered compatibility bytes")
+	}
+	declaration, err := upgradecompat.Parse(material.Compatibility)
+	if err != nil {
+		t.Fatal(err)
+	}
+	declaration.Commit = strings.Repeat("b", 40) // another release at sequence 3
+	claim := trustfixture.JSON(t, declaration)
+	rival := f.trust.SignNightly(claim, declaration.Version, declaration.Sequence)
+	rival.Artifacts = nil
+	verified, err := releasetrust.VerifyNightlyManifest(f.trust.Snapshot(t), rival)
+	if err != nil || verified.Identity().Sequence != f.identities[1].Sequence || verified.Identity() == f.identities[1] {
+		t.Fatalf("rival fixture: %v", err)
+	}
+	if _, err := view.WithNightlyEvidence(map[releaseidentity.Identity]releasetrust.NightlyMaterial{verified.Identity(): rival}); err == nil || !strings.Contains(err.Error(), "equivocates") {
+		t.Fatalf("evidence accepted a second release at one sequence: %v", err)
 	}
 	if _, err := bundle.Admission(f.identities[2]); err != nil {
 		t.Fatalf("the complete bundle stays admissible: %v", err)

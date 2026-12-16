@@ -109,6 +109,12 @@ func (b Bundle) WithNightlyEvidence(materials map[releaseidentity.Identity]relea
 		if _, exists := view.manifests[identity.ManifestSHA256]; exists {
 			return Bundle{}, errors.New("duplicate nightly evidence manifest")
 		}
+		// Route assembly refuses equivocation; evidence that never reaches it must too.
+		if slices.ContainsFunc(view.nodes, func(node upgradecompat.VerifiedNode) bool {
+			return node.Identity().Profile == identity.Profile && node.Identity().Sequence == identity.Sequence
+		}) {
+			return Bundle{}, errors.New("nightly evidence equivocates on a release sequence")
+		}
 		node, err := upgradecompat.Bind(release, material.Compatibility)
 		if err != nil {
 			return Bundle{}, err
