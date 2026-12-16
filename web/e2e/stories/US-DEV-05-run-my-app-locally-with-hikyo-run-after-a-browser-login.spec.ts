@@ -137,9 +137,9 @@ criterion('US-DEV-05/AC5', async () => {
 
 criterion('US-DEV-05/AC2', async () => {
   // Both halves are required: the dev session, and the gated exception.
-  expect(withoutCredential.stderr, 'known gap #1781').toMatch(/hikyo dev session[\s\S]*--use-human-session|--use-human-session[\s\S]*hikyo dev session/);
+  expect(withoutCredential.stderr).toMatch(/hikyo dev session[\s\S]*--use-human-session|--use-human-session[\s\S]*hikyo dev session/);
 });
 
 criterion('US-DEV-05/AC6', async () => {
-  expect(invalidated.stderr, 'known gap #1780: the message names the command that mints a new session').toContain('hikyo dev session');
+  expect(invalidated.stderr, 'the message names the command that mints a new session').toContain('hikyo dev session');
 });

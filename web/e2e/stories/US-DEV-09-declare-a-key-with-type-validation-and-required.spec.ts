@@ -145,7 +145,7 @@ criterion('US-DEV-09/AC1', async ({ page }) => {
 });
 
 criterion('US-DEV-09/AC2', async () => {
-  expect(declarationGuidance, 'known gap #1804: neither `key --help` nor the values guide gives a minimal integer declaration').toMatch(/"type"\s*:\s*"integer"/);
+  expect(declarationGuidance, 'neither `key --help` nor the values guide gives a minimal integer declaration').toMatch(/"type"\s*:\s*"integer"/);
 });
 
 criterion('US-DEV-09/AC3', async () => {

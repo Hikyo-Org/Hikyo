@@ -110,5 +110,5 @@ criterion('US-CI-03/AC4', async () => {
 
 criterion('US-CI-03/AC6', async () => {
   // Both halves are required: that the credential was rejected, and how to mint a new one.
-  expect(revokedRefusal, 'known gap #1780').toMatch(/(?=[\s\S]*rejected)(?=[\s\S]*mint)/i);
+  expect(revokedRefusal).toMatch(/(?=[\s\S]*rejected)(?=[\s\S]*mint)/i);
 });

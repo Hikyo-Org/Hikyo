@@ -168,7 +168,7 @@ criterion('US-CI-01/AC6', async () => {
 
 criterion('US-CI-01/AC3', async () => {
   // Both halves are required: that the credential was rejected, and how to mint a new one.
-  expect(revokedRefusal.stderr, 'known gap #1780').toMatch(/rejected[\s\S]*mint|mint[\s\S]*rejected/i);
+  expect(revokedRefusal.stderr).toMatch(/rejected[\s\S]*mint|mint[\s\S]*rejected/i);
 });
 
 criterion('US-CI-01/AC7', async () => {
@@ -176,5 +176,5 @@ criterion('US-CI-01/AC7', async () => {
 });
 
 criterion('US-CI-01/AC8', async () => {
-  expect(silentExport.stderr, 'known gap #1781: the omitted secret key is reported').toMatch(/not included|omitted|withheld|without --reveal/i);
+  expect(silentExport.stderr, 'the omitted secret key is reported').toMatch(/not included|omitted|withheld|without --reveal/i);
 });

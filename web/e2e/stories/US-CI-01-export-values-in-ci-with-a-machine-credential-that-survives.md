@@ -17,8 +17,7 @@ criteria:
     reason: "needs a TLS listener the story instance lacks (plain http on loopback), so a certificate cannot be re-keyed under a running CLI; proven by hand (see Hands-on result)"
   - id: AC3
     text: "The CLI says the machine credential was rejected (invalid, expired or revoked) and how to mint a new one."
-    mode: known-gap
-    issue: 1780
+    mode: auto
   - id: AC4
     text: "There is no flag that silently skips TLS verification; insecure mode needs an explicit, loud opt-in."
     mode: auto
@@ -34,8 +33,7 @@ criteria:
     issue: 1822
   - id: AC8
     text: "A secret omitted silently is reported by the CLI."
-    mode: known-gap
-    issue: 1781
+    mode: auto
   - id: AC9
     text: "A renewed certificate is picked up without manual steps."
     mode: manual

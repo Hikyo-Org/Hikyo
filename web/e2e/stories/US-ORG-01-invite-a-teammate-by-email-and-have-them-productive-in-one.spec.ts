@@ -203,5 +203,5 @@ criterion('US-ORG-01/AC6', async ({ browser }) => {
 
 criterion('US-ORG-01/AC5', async () => {
   // Revoked, replaced and expired all read alike today; the invitee should be told which causes are possible.
-  expect(refusedInvitation, 'known gap #1829').toMatch(/revoked/i);
+  expect(refusedInvitation).toMatch(/revoked/i);
 });
