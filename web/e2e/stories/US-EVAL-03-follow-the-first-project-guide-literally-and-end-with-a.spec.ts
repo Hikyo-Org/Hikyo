@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, type Browser } from '@playwright/test';
-import { criterion, test } from '@dunky13/assero-playwright';
+import { criterion, test } from './story.ts';
 import { z } from 'zod';
 
 import { signInAs, TotpLedger, type EnrolledAccount } from '../fixtures/accounts.ts';

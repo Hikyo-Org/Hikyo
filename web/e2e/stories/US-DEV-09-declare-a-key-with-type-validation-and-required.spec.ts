@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { expect, type Cookie, type Page } from '@playwright/test';
-import { criterion, test } from '@dunky13/assero-playwright';
+import { criterion, test } from './story.ts';
 import { z } from 'zod';
 
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
