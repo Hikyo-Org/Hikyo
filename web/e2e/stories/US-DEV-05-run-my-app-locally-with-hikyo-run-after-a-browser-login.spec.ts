@@ -141,5 +141,6 @@ criterion('US-DEV-05/AC2', async () => {
 });
 
 criterion('US-DEV-05/AC6', async () => {
-  expect(invalidated.stderr, 'the message names the command that mints a new session').toContain('hikyo dev session');
+  // The mint command is bare `hikyo dev session` with scope flags; `dev session revoke` or `list` alone does not renew.
+  expect(invalidated.stderr, 'the message names the command that mints a new session').toMatch(/hikyo dev session(?! (?:revoke|list)\b)/);
 });

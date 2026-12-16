@@ -15,6 +15,7 @@ pnpm --dir web run e2e:install                        # once: the browser
 pnpm --dir web build                                  # the SPA the server embeds
 pnpm --dir web run stories                            # all active stories; extra arguments go to Playwright
 pnpm --dir web run stories:check                      # the catalogue check: format, and every runnable key in exactly one spec
+pnpm --dir web run stories:check-issues               # every known gap's issue is still open (needs gh and a network)
 docker container rm --force hikyo-ci-postgres         # when done
 ```
 
@@ -35,10 +36,16 @@ docker container rm --force hikyo-ci-postgres         # when done
   rate limits or admission caps (for example US-OPS-08 AC1, US-MCP-01 AC6) therefore need their own instance
   or a lowered override, or they would pass or fail wrongly here. The flows' fake adapters and disabled
   budgets are not used.
-- `stories` is plain Playwright with `e2e/stories.config.ts`; `stories:check` is the vitest file
-  `catalogue.test.ts`, which also runs in `pnpm --dir web test`, so fast-feedback CI covers it. Neither
-  needs Go or a network. The `stories` CI job, which runs the suite itself, lands separately through
-  `main` (#1872).
+- `stories` is plain Playwright with `e2e/stories.config.ts`. Its global setup builds the server
+  binary with Go (unless `HIKYO_E2E_BINARY` names a prebuilt `-tags ui` binary) and starts it, so the
+  full suite needs Go, the built SPA, the Playwright browser and an empty PostgreSQL, as listed above.
+  The `stories` CI job lands separately through `main` (#1872).
+- `stories:check` is the vitest file `catalogue.test.ts`, which also runs in `pnpm --dir web test`, so
+  fast-feedback CI covers it. It needs neither Go, a browser, an instance nor a network: it lists the
+  specs with `playwright test --list`, which loads them without the global setup.
+- `stories:check-issues` asks GitHub (through `gh`) for the state of every known gap's issue and fails
+  when one is not open. It needs `gh` and a network, so no automatic check runs it: run it before
+  closing a gap issue, and in review.
 
 ## Story file
 
@@ -96,20 +103,20 @@ rejected, criterion ids are unique per story, and the file name starts with the 
 criterion('US-DEV-05/AC1', async ({ page }) => { /* ... */ });
 ```
 
-`criterion` takes the full key, written literally (the catalogue check scans spec sources for it), and
-creates one test titled with that key. Import `criterion`, `test` and `expect` from `./story.ts`, not
+`criterion` takes the full key and creates one test titled with that key. Import `criterion`, `test` and `expect` from `./story.ts`, not
 from `@playwright/test`: its `test` adds the `story` and `setupOnce` fixtures. `criterion` throws when the
 spec loads if the key is not in the catalogue or is not runnable (`manual`, `todo`, or in a draft story),
-and the catalogue check fails on a runnable key that no spec, or more than one call, mentions. A criterion
-body destructures only the fixtures it needs (`page`, `context`, `browser`, `story`, ...).
+and the catalogue check fails on a runnable key that no spec, or more than one test, registers. A criterion
+body can use `page`, `context`, `browser`, `story` and `setupOnce`; the wrapper sets all of them up, so
+every criterion gets a page.
 
 - `story.assume(cond, reason)` skips the criterion as `assumption-unmet` when the environment lacks a
   prerequisite that is not a defect (an opt-in lane that is off).
 - `story.blocked(reason)` fails it as `blocked`: the environment should support the check but cannot.
-- `criterion(key, { critical: true }, body)`: when this criterion fails unexpectedly (an open gap's
-  expected failure, a skip or `assumption-unmet` does not count), the later
-  criteria of its spec are skipped as `not-reached` (a marker file under the run's output directory, so
-  a restarted worker still sees it).
+- `criterion(key, { critical: true }, body)`: when this criterion's body throws (a failure, `blocked`
+  or `gap-fixed`; an open gap, a skip or `assumption-unmet` does not count), the later criteria of its
+  spec are skipped as `not-reached` (a marker file under the run's output directory, so a restarted
+  worker still sees it). A body that times out writes no marker.
 
 - Do not touch the instance at module scope: specs are loaded without the global setup, so the
   seed does not exist yet. Read it in `beforeAll`.
@@ -133,16 +140,18 @@ the first failure and rerun. A `known-gap` criterion stays independent of that c
 
 ## Known gaps
 
-A `known-gap` criterion runs as a Playwright expected failure (`test.fail()`), decided after its body:
+`criterion` decides a `known-gap` criterion from how its body ends:
 
-- It fails with `known gap #<issue>` in an error message: an expected failure, reported `gap-open`.
-- It passes: Playwright reports "Expected to fail, but passed", the run fails and the verdict is
-  `gap-fixed`. That is the cue to change the criterion to `auto` and close the issue in the same PR.
-- It fails any other way (setup, a timeout, a message without the marker): an ordinary failure,
-  reported `failed`.
+- The body throws an error with `known gap #<issue>` (this criterion's issue) in its message: the test
+  passes with a `gap-open` annotation and is reported `gap-open`.
+- The body completes: the test fails with `gap-fixed: known gap #N now passes; flip ... to auto and
+  close #N`. That is the cue to change the criterion to `auto` and close the issue in the same PR.
+- The body throws anything else, or times out: an ordinary failure, reported `failed`. Errors from
+  hooks (`afterEach`, `afterAll`) and fixtures are outside the body, so they fail the test and are
+  never taken for the gap.
 
-An expected failure does not restart the worker, so open gaps no longer re-run `beforeAll`. The test
-must still only be able to fail for the reason the issue names:
+An open gap is a passing test, so it does not restart the worker or re-run `beforeAll`. The body must
+still only be able to fail for the reason the issue names:
 
 1. Do all setup outside the criterion body: `beforeAll`, helpers, or earlier criteria.
 2. Make the gap the last and only assertion in the body, with a short timeout, and put
@@ -160,8 +169,8 @@ line per criterion and a summary line:
 | Verdict | Meaning |
 | --- | --- |
 | `passed` | An `auto` criterion passed. |
-| `gap-open` | A `known-gap` criterion failed with its `known gap #<issue>` marker (the issue is shown). |
-| `gap-fixed` | A `known-gap` criterion passed: flip it to `auto` and close the issue. Fails the run. |
+| `gap-open` | A `known-gap` criterion's body threw its `known gap #<issue>` error; the test passed (the issue is shown). |
+| `gap-fixed` | A `known-gap` criterion's body completed: flip it to `auto` and close the issue. Fails the run. |
 | `failed` | Any other failure. Fails the run. |
 | `assumption-unmet` | `story.assume` skipped it (the reason is shown). |
 | `blocked` | `story.blocked` failed it (the reason is shown). Fails the run. |
@@ -172,7 +181,7 @@ The exit status is Playwright's. Playwright's own output, traces and the setup c
 VS Code extension keep that directory between runs, so a stale `not-reached` marker or setup cache can
 survive there: delete `web/test-results/stories` to reset.
 
-- An unexpected failure makes Playwright restart its worker, which runs `beforeAll` again. Make setup
+- A failed test makes Playwright restart its worker, which runs `beforeAll` again. Make setup
   run once per run: destructure the worker-scoped `setupOnce` fixture in `beforeAll`. It caches ids only,
   in `web/test-results/stories/setup-cache.json` (0600). `tenant.ts`
   wraps it: `storyAccount` resumes a persona, `signInOnce` resumes a browser session, and `setupValue`

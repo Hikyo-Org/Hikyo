@@ -4,15 +4,13 @@ import {
   expect,
   test as base,
   type PlaywrightTestArgs,
-  type PlaywrightTestOptions,
   type PlaywrightWorkerArgs,
-  type PlaywrightWorkerOptions,
   type TestInfo,
 } from '@playwright/test';
 import { z } from 'zod';
 
 import { criterionByKey, isRunnable } from './catalogue.ts';
-import { gapExpectsFailure } from './verdict.ts';
+import { gapFixedMessage, gapOutcome } from './verdict.ts';
 
 export { expect };
 
@@ -48,13 +46,11 @@ function setupOnceIn(path: string): SetupOnce {
   };
 }
 
-const note = (testInfo: TestInfo, type: string): string | undefined => testInfo.annotations.find((a) => a.type === type)?.description;
-
 /** A file per story, because a restarted worker forgets memory: a failed critical criterion leaves the rest of its story unreached. */
 const notReachedMarker = (testInfo: TestInfo): string =>
   join(testInfo.project.outputDir, 'not-reached', testInfo.title.split('/')[0] ?? testInfo.title);
 
-type StoryFixtures = { story: Story; verdict: undefined };
+type StoryFixtures = { story: Story };
 type WorkerFixtures = { setupOnce: SetupOnce };
 
 export const test = base.extend<StoryFixtures, WorkerFixtures>({
@@ -78,38 +74,20 @@ export const test = base.extend<StoryFixtures, WorkerFixtures>({
       },
     });
   },
-  // Settles each criterion once its body and fixtures are done, so the test status is final.
-  verdict: [
-    async ({}, use, testInfo) => {
-      const marker = notReachedMarker(testInfo);
-      if (existsSync(marker)) {
-        const cause = readFileSync(marker, 'utf8');
-        testInfo.annotations.push({ type: 'not-reached', description: cause });
-        testInfo.skip(true, `not reached: ${cause}`);
-      }
-      await use(undefined);
-      const gap = note(testInfo, 'known-gap');
-      if (gap !== undefined && gapExpectsFailure(gap, testInfo.status ?? 'failed', testInfo.errors.map((e) => e.message))) testInfo.fail();
-      const unexpected = testInfo.status !== 'passed' && testInfo.status !== 'skipped' && testInfo.status !== testInfo.expectedStatus;
-      if (unexpected && testInfo.annotations.some((a) => a.type === 'critical')) {
-        mkdirSync(dirname(marker), { recursive: true });
-        writeFileSync(marker, `${testInfo.title} failed`);
-      }
-    },
-    { auto: true },
-  ],
 });
 
+/** The fixtures a criterion body can use. */
 type Body = (
-  args: PlaywrightTestArgs & PlaywrightTestOptions & PlaywrightWorkerArgs & PlaywrightWorkerOptions & StoryFixtures & WorkerFixtures,
+  args: Pick<PlaywrightTestArgs, 'page' | 'context'> & Pick<PlaywrightWorkerArgs, 'browser'> & StoryFixtures & WorkerFixtures,
   testInfo: TestInfo,
 ) => Promise<void> | void;
 
 /**
  * Registers the test for one catalogue criterion, titled with its key, e.g.
- * `criterion('US-DEV-05/AC2', async ({ page, story }) => ...)`. Write the key literally: the
- * catalogue check scans spec sources for it. A `known-gap` criterion is expected to fail with
- * `known gap #<issue>` in its message; when it passes the run fails (flip it to `auto`).
+ * `criterion('US-DEV-05/AC2', async ({ page, story }) => ...)`. A `known-gap` criterion's body must
+ * throw an error with `known gap #<issue>` in its message: the test then passes as `gap-open`; when the
+ * body completes, the test fails as `gap-fixed` (flip it to `auto`). Hooks and fixtures are outside
+ * the body, so their errors fail the test and are never taken for the gap.
  */
 export function criterion(key: string, body: Body): void;
 export function criterion(key: string, options: { critical?: boolean }, body: Body): void;
@@ -126,5 +104,39 @@ export function criterion(key: string, a: Body | { critical?: boolean }, b?: Bod
     ...(found.criterion.mode === 'known-gap' ? [{ type: 'known-gap', description: `#${String(found.criterion.issue)}` }] : []),
     ...(critical ? [{ type: 'critical' }] : []),
   ];
-  test(key, { annotation }, body);
+  const issue = found.criterion.mode === 'known-gap' ? found.criterion.issue : undefined;
+  // Playwright sets up the fixtures a test function destructures, so the wrapper sets up all of `Body`'s.
+  test(key, { annotation }, async ({ page, context, browser, story, setupOnce }, testInfo) => {
+    const marker = notReachedMarker(testInfo);
+    if (existsSync(marker)) {
+      const cause = readFileSync(marker, 'utf8');
+      testInfo.annotations.push({ type: 'not-reached', description: cause });
+      test.skip(true, `not reached: ${cause}`);
+    }
+    try {
+      await settle(key, issue, testInfo, () => body({ page, context, browser, story, setupOnce }, testInfo));
+    } catch (error) {
+      // A skip (story.assume, test.skip) also throws; it sets the expected status to skipped first.
+      if (critical && testInfo.expectedStatus !== 'skipped') {
+        mkdirSync(dirname(marker), { recursive: true });
+        writeFileSync(marker, `${key} failed`);
+      }
+      throw error;
+    }
+  });
+}
+
+/** Runs a body; for a known gap (`issue` set) an error naming it is the expected outcome and completing is a failure. */
+async function settle(key: string, issue: number | undefined, testInfo: TestInfo, run: () => Promise<void> | void): Promise<void> {
+  if (issue === undefined) return run();
+  let thrown: { error: unknown } | undefined;
+  try {
+    await run();
+  } catch (error) {
+    thrown = { error };
+  }
+  const outcome = gapOutcome(issue, thrown);
+  if (outcome === 'gap-open') testInfo.annotations.push({ type: 'gap-open', description: `#${String(issue)}` });
+  else if (outcome === 'gap-fixed') throw new Error(gapFixedMessage(key, issue));
+  else throw thrown?.error;
 }

@@ -1,28 +1,30 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import { isRunnable, loadCatalogue, parseStory, STORIES_DIR } from './catalogue.ts';
 
 const catalogue = loadCatalogue();
 const specs = readdirSync(STORIES_DIR).filter((f) => f.endsWith('.spec.ts'));
+
+type ListedSuite = { title: string; specs?: { title: string }[]; suites?: ListedSuite[] };
+const zListedSuite: z.ZodType<ListedSuite> = z.lazy(() =>
+  z.object({ title: z.string(), specs: z.array(z.object({ title: z.string() })).optional(), suites: z.array(zListedSuite).optional() }));
+const zListing = z.object({ suites: z.array(zListedSuite), errors: z.array(z.object({ message: z.string().optional() })) });
+
 /**
- * The keys of every literal `criterion('KEY'` call in a spec source. Comment lines (`//`, and the `/*`
- * and ` *` lines of a block comment) are dropped first, so commented-out criteria do not count.
+ * The tests Playwright itself registers, as (spec file, title): `--list` loads every spec (so
+ * `criterion()` validates each key) without running the global setup, so no instance is needed.
  */
-function criterionKeys(source: string): string[] {
-  const code = source.replace(/^\s*(\/\/|\/\*|\*).*$/gm, '');
-  return [...code.matchAll(/\bcriterion\(\s*'([^']+)'/g)].map((m) => m[1] ?? '');
-}
-
-const calls = specs.flatMap((spec) => criterionKeys(readFileSync(join(STORIES_DIR, spec), 'utf8')).map((key) => ({ spec, key })));
-
-describe('criterionKeys', () => {
-  it('ignores commented-out criteria', () => {
-    const source = "criterion('US-DEV-99/AC1', () => {});\n// criterion('US-DEV-99/AC2', () => {});\n/**\n * criterion('US-DEV-99/AC3', ...)\n */\n";
-    expect(criterionKeys(source)).toEqual(['US-DEV-99/AC1']);
-  });
+const webDir = join(STORIES_DIR, '..', '..');
+const listed = spawnSync(process.execPath, [join(webDir, 'node_modules/@playwright/test/cli.js'), 'test', '-c', 'e2e/stories.config.ts', '--list', '--reporter=json'], {
+  cwd: webDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
 });
+const listing = zListing.parse(JSON.parse(listed.stdout));
+const titlesIn = (suite: ListedSuite): string[] => [...(suite.specs ?? []).map((s) => s.title), ...(suite.suites ?? []).flatMap(titlesIn)];
+const registered = listing.suites.flatMap((file) => titlesIn(file).map((key) => ({ spec: file.title, key })));
 
 describe('story catalogue', () => {
   it('parses every story', () => {
@@ -30,21 +32,26 @@ describe('story catalogue', () => {
     expect(catalogue.length).toBe(readdirSync(STORIES_DIR).filter((f) => f.startsWith('US-') && f.endsWith('.md')).length);
   });
 
-  it('has a test in exactly one spec for every runnable criterion, in its own story spec', () => {
+  it('loads every spec in Playwright', () => {
+    expect(listing.errors.map((e) => e.message)).toEqual([]);
+    expect(listed.status).toBe(0);
     expect(specs.length).toBeGreaterThan(0);
-    expect(calls.length).toBeGreaterThan(0);
+    expect(registered.length).toBeGreaterThan(0);
+  });
+
+  it('registers a test for every runnable criterion exactly once, in its own story spec', () => {
     const runnable = catalogue.flatMap((s) => s.criteria.filter((c) => isRunnable(s, c)).map((c) => ({ key: `${s.id}/${c.id}`, story: s })));
     const problems = runnable.flatMap(({ key, story }) => {
-      const found = calls.filter((c) => c.key === key);
-      if (found.length !== 1) return [`${key} has ${String(found.length)} criterion() calls`];
+      const found = registered.filter((t) => t.key === key);
+      if (found.length !== 1) return [`${key} is registered ${String(found.length)} times`];
       return found[0]?.spec === story.file.replace(/\.md$/, '.spec.ts') ? [] : [`${key} is tested in ${found[0]?.spec ?? '?'}`];
     });
     expect(problems).toEqual([]);
   });
 
-  it('has no criterion() call for an unknown or non-runnable key', () => {
+  it('registers no test for an unknown or non-runnable key', () => {
     const runnable = new Set(catalogue.flatMap((s) => s.criteria.filter((c) => isRunnable(s, c)).map((c) => `${s.id}/${c.id}`)));
-    expect(calls.filter((c) => !runnable.has(c.key))).toEqual([]);
+    expect(registered.filter((t) => !runnable.has(t.key))).toEqual([]);
   });
 
   it('names every spec after its story file', () => {

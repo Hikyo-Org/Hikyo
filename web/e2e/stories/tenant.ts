@@ -187,8 +187,8 @@ async function projectsExist(value: unknown): Promise<boolean> {
 }
 
 /**
- * A story's setup, run once per run. Playwright restarts the worker after every unexpected failure
- * (an open known gap is an expected one) and re-runs `beforeAll`; repeating the setup repeats its
+ * A story's setup, run once per run. Playwright restarts the worker after every failed test
+ * (an open known gap passes) and re-runs `beforeAll`; repeating the setup repeats its
  * publishes, which the product rate-limits, and re-observes state earlier criteria have changed.
  * The first execution stores what `build` returns in a private 0600 file and records an id through
  * `setupOnce` (story.ts); a restarted worker reads the same values back once the API confirms

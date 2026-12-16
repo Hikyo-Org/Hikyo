@@ -16,7 +16,11 @@ export default class StoryReporter implements Reporter {
     const counts = new Map<Verdict, number>();
     const lines = tests.map((test) => {
       const last = test.results.at(-1);
-      const { verdict, detail } = verdictOf({ status: last?.status, outcome: test.outcome(), annotations: last?.annotations ?? test.annotations });
+      const { verdict, detail } = verdictOf({
+        status: last?.status,
+        annotations: last?.annotations ?? test.annotations,
+        errors: (last?.errors ?? []).flatMap((e) => (e.message === undefined ? [] : [e.message])),
+      });
       counts.set(verdict, (counts.get(verdict) ?? 0) + 1);
       return `  ${verdict.padEnd(16)} ${test.title}${detail === undefined ? '' : `  ${detail}`}`;
     });

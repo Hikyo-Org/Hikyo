@@ -145,7 +145,10 @@ criterion('US-DEV-09/AC1', async ({ page }) => {
 });
 
 criterion('US-DEV-09/AC2', async () => {
-  expect(declarationGuidance, 'neither `key --help` nor the values guide gives a minimal integer declaration').toMatch(/"type"\s*:\s*"integer"/);
+  // The criterion's common types: string, integer, URL and JSON object.
+  for (const type of ['string', 'integer', 'url', 'json']) {
+    expect(declarationGuidance, `neither \`key --help\` nor the values guide gives a minimal ${type} declaration`).toMatch(new RegExp(`"type"\\s*:\\s*"${type}"`));
+  }
 });
 
 criterion('US-DEV-09/AC3', async () => {
