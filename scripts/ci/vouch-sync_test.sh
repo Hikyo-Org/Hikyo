@@ -18,6 +18,7 @@ cat >"$work/bin/gh" <<'STUB'
 set -eu
 if [ "$1" = workflow ]; then
 	printf '%s|workflow %s\n' "$GH_TOKEN" "$*" >>"$FX/calls"
+	case "$*" in *"${STUB_FAIL_WORKFLOW:-//none//}"*) exit 1 ;; esac
 	exit 0
 fi
 [ "$1" = api ] || exit 9
@@ -88,7 +89,7 @@ if [ "$method" = GET ]; then
 		[ -f "$FX/branch" ] || fail 'Not Found (HTTP 404)'
 		reply "{\"content\":\"$(base64 <"$FX/commit-blob-$(cat "$FX/branch")" | tr -d '\n')\"}"
 		;;
-	"$repo/contents/.github/VOUCHED.td?ref=main")
+	"$repo/contents/.github/VOUCHED.td?ref=$MAIN")
 		reply "{\"content\":\"$(base64 <"$FX/vouched.td" | tr -d '\n')\"}"
 		;;
 	"$repo/pulls?state=open&base=main&head=o:automation/vouched&"*)
@@ -124,10 +125,15 @@ case "$method $url" in
 	cp "$FX/blob" "$FX/commit-blob-$sha"
 	reply "{\"sha\":\"$sha\",\"author\":{\"name\":\"app[bot]\",\"email\":\"${STUB_EMAIL:-777+app[bot]@users.noreply.github.com}\"},\"verification\":{\"verified\":${STUB_VERIFIED:-true}}}"
 	;;
-"POST $repo/git/refs") sed -n 's/^sha=//p' "$FX/fields" | tail -n 1 >"$FX/branch" ;;
+"POST $repo/git/refs")
+	[ "$(sed -n 's/^ref=//p' "$FX/fields" | tail -n 1)" = refs/heads/automation/vouched ] || fail 'ref create for an unexpected branch'
+	sed -n 's/^sha=//p' "$FX/fields" | tail -n 1 >"$FX/branch"
+	;;
 "PATCH $repo/git/refs/heads/automation/vouched") sed -n 's/^sha=//p' "$FX/fields" | tail -n 1 >"$FX/branch" ;;
 "DELETE $repo/git/refs/heads/automation/vouched") rm -f "$FX/branch" ;;
 "POST $repo/pulls")
+	[ "$(printf '%s' "$body" | jq -r '.head + " " + .base')" = 'automation/vouched main' ] || fail 'pull request create with an unexpected head or base'
+	[ -f "$FX/branch" ] || fail 'pull request create before its head branch exists'
 	printf '%s' "$body" | jq -r .title >"$FX/title"
 	printf '%s' "$body" | jq -r .body >"$FX/body"
 	printf '88' >"$FX/open"
@@ -175,7 +181,7 @@ labeled() {
 run_sync() {
 	(
 		cd "$work"
-		env PATH="$work/bin:$PATH" FX="$FX" MAIN="$main" TREE0="$tree0" TAB="$tab" GH_REPO=o/r APP_SLUG=app \
+		env PATH="$work/bin:$PATH" GH_BIN="$work/bin/gh" FX="$FX" MAIN="$main" TREE0="$tree0" TAB="$tab" GH_REPO=o/r APP_SLUG=app \
 			GITHUB_OUTPUT="$FX/output" VOUCH_NOW=1797422400 \
 			GH_TOKEN=read APP_TOKEN=write sh "$script"
 	) >"$FX/out" 2>"$FX/err"
@@ -186,7 +192,7 @@ run_plan() {
 	seen=$(wc -l <"$FX/calls")
 	(
 		cd "$work"
-		env PATH="$work/bin:$PATH" FX="$FX" MAIN="${PLAN_MAIN:-$main}" TREE0="$tree0" TAB="$tab" GH_REPO=o/r \
+		env PATH="$work/bin:$PATH" GH_BIN="$work/bin/gh" FX="$FX" MAIN="${PLAN_MAIN:-$main}" TREE0="$tree0" TAB="$tab" GH_REPO=o/r \
 			GITHUB_OUTPUT="$FX/output" VOUCH_NOW=1797422400 GH_TOKEN=read sh "$script" plan
 	) >"$FX/out" 2>"$FX/err" || { cat "$FX/err" >&2; fail "$name: plan failed"; }
 	if tail -n +"$((seen + 1))" "$FX/calls" | grep -v '^read|GET ' | grep -q .; then fail "$name: plan made a non-read call"; fi
@@ -370,13 +376,13 @@ changed=true
 '
 (
 	cd "$work"
-	env PATH="$work/bin:$PATH" FX="$FX" GH_REPO=o/r GH_TOKEN=gate ADMIT="$(printf '5 main\n6 dev\n')" sh "$script" dispatch
+	env PATH="$work/bin:$PATH" GH_BIN="$work/bin/gh" FX="$FX" GH_REPO=o/r GH_TOKEN=gate ADMIT="$(printf '5 main\n6 dev\n')" sh "$script" dispatch
 ) >"$FX/out" 2>"$FX/err" || { cat "$FX/err" >&2; fail 'dispatch failed'; }
 expect_count 'workflow run ci-queue-gate.yml -R o/r -f pr_number=5' 1
 expect_count 'workflow run ci-dev-gate.yml -R o/r -f pr_number=6' 1
 if (
 	cd "$work"
-	env PATH="$work/bin:$PATH" FX="$FX" GH_REPO=o/r GH_TOKEN=gate ADMIT='5 main; id' sh "$script" dispatch
+	env PATH="$work/bin:$PATH" GH_BIN="$work/bin/gh" FX="$FX" GH_REPO=o/r GH_TOKEN=gate ADMIT='5 main; id' sh "$script" dispatch
 ) >/dev/null 2>&1; then fail 'dispatch accepted a malformed line'; fi
 
 # The sign-off must equal the commit's author and GitHub must sign it; otherwise
@@ -447,7 +453,9 @@ if run_sync; then fail 'paging-bound: accepted a history past 30 pages'; fi
 # A malformed trust-list entry, or a failed read of it, stops the run before
 # anything is written; it never reads as an empty list.
 n=0
-for bad in 'github:a:b' ':x' 'github:' 'github:-x' "github:x$(printf '\t')y"; do
+# The last case is a denouncement behind a no-break space, which pr-gate trims
+# and awk would not: any non-ASCII byte stops the run.
+for bad in 'github:a:b' ':x' 'github:' 'github:-x' "github:x$(printf '\t')y" "$(printf '\302\240')-github:alice"; do
 	n=$((n + 1))
 	case_start "malformed-$n"
 	labeled 5 alice 11
@@ -466,4 +474,25 @@ case_start bad-login
 labeled 5 'a/b' 11
 expect_ok
 expect_nothing_written
+
+# A long author list keeps the pull request title under GitHub's 256 limit.
+case_start long-title
+long=abcdefghijklmnopqrstuvwxyz0123456789ab
+labeled 5 "a$long" 11
+labeled 6 "b$long" 12
+labeled 7 "c$long" 13
+labeled 8 "d$long" 14
+expect_ok
+expect_file title 'chore(vouch): vouch 4 fork authors
+'
+grep -q "github:d$long: #8" "$FX/body" || fail 'long-title: body lacks an author'
+
+# One failed gate dispatch does not stop the others, and the run still fails.
+case_start dispatch-failure
+if (
+	cd "$work"
+	env PATH="$work/bin:$PATH" GH_BIN="$work/bin/gh" FX="$FX" GH_REPO=o/r GH_TOKEN=gate STUB_FAIL_WORKFLOW=ci-queue-gate.yml \
+		ADMIT="$(printf '5 main\n6 dev\n')" sh "$script" dispatch
+) >/dev/null 2>&1; then fail 'dispatch-failure: a failed request was not reported'; fi
+expect_count 'workflow run ci-dev-gate.yml -R o/r -f pr_number=6' 1
 printf 'vouch-sync fixture passed\n'

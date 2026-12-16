@@ -64,6 +64,8 @@ repo_lower=$(lower "$GH_REPO")
 
 if [ "$mode" = dispatch ]; then
 	# Acceleration only: the gates also read the label on their own schedule.
+	# One failed request does not stop the rest; the run still fails afterwards.
+	failed=0
 	while read -r number base; do
 		[ -n "$number" ] || continue
 		is_number "$number" || die 'invalid pull request number'
@@ -72,12 +74,16 @@ if [ "$mode" = dispatch ]; then
 		dev) workflow=ci-dev-gate.yml ;;
 		*) die "unexpected base branch for #$number" ;;
 		esac
-		"$GH_BIN" workflow run "$workflow" -R "$GH_REPO" -f "pr_number=$number"
-		note "vouch-sync: asked $workflow to reassess #$number."
+		if "$GH_BIN" workflow run "$workflow" -R "$GH_REPO" -f "pr_number=$number"; then
+			note "vouch-sync: asked $workflow to reassess #$number."
+		else
+			failed=1
+			printf 'vouch-sync: could not ask %s to reassess #%s\n' "$workflow" "$number" >&2
+		fi
 	done <<ADMIT
 ${ADMIT:-}
 ADMIT
-	exit 0
+	exit "$failed"
 fi
 case "$mode" in plan | sync) ;; *) die "unknown mode '$mode'" ;; esac
 if [ "$mode" = sync ]; then : "${APP_TOKEN:?}" "${APP_SLUG:?}"; fi
@@ -132,8 +138,12 @@ is_sha "$main_sha" || die 'invalid main commit'
 # matching is case-insensitive, a leading "-" denounces, and a malformed entry
 # stops the run instead of being skipped (a skipped denouncement would turn a
 # denounced author into a new one).
-fetch_file main "$work/vouched.td" || die "$file is missing on main"
+# The file and the sync commit's parent must describe the same main revision.
+fetch_file "$main_sha" "$work/vouched.td" || die "$file is missing on main"
 [ "$(tr -d '\000' <"$work/vouched.td" | wc -c)" = "$(wc -c <"$work/vouched.td")" ] || die "$file contains a NUL byte"
+# pr-gate trims Unicode whitespace (strings.TrimSpace) that awk does not; refuse
+# any non-ASCII or control byte so both readers see the same entries.
+if LC_ALL=C grep -q "$(printf '[^\t\r -~]')" "$work/vouched.td"; then die "$file contains a non-ASCII or control byte"; fi
 awk 'function bad() { exit 3 }
 {
 	line = $0; gsub(/^[ \t\r\n]+|[ \t\r\n]+$/, "", line)
@@ -249,7 +259,9 @@ else
 	logins=$(awk -F '\t' '!seen[$2]++ { print $2 }' "$work/new" | paste -s -d, - | sed 's/,/, /g')
 	awk -F '\t' '{ k = $2; if (!(k in prs)) order[++n] = k; prs[k] = prs[k] (prs[k] == "" ? "" : ", ") "#" $3; if (index(" " lab[k] " ", " " $4 " ") == 0) lab[k] = lab[k] (lab[k] == "" ? "" : ", ") $4 }
 	END { for (i = 1; i <= n; i++) printf "- github:%s: %s (labeled by %s)\n", order[i], prs[order[i]], lab[order[i]] }' "$work/new" >"$work/list"
+	# PR titles are capped at 256 characters, so long author lists stay in the body.
 	title="chore(vouch): vouch $logins"
+	[ "${#title}" -le 120 ] || title="chore(vouch): vouch $(awk -F '\t' '!seen[$2]++' "$work/new" | wc -l | tr -d ' ') fork authors"
 	{
 		# shellcheck disable=SC2016 # Backticks are Markdown.
 		printf 'Adds fork authors a maintainer vouched for by labeling a pull request `%s` to `.github/VOUCHED.td`, so their later pull requests need no label.\n\n' "$label"
@@ -290,9 +302,9 @@ fi
 if [ ! -s "$work/new" ]; then
 	if [ -n "$open_pr" ]; then
 		write api -X POST "repos/$GH_REPO/issues/$open_pr/comments" \
-			-f 'body=Every vouched author is already listed in .github/VOUCHED.td on main, so vouch-sync closes this pull request.' >/dev/null
+			-f 'body=No eligible unlisted author remains (the entries are on main, or their vouched labels were removed), so vouch-sync closes this pull request.' >/dev/null
 		write api -X PATCH "repos/$GH_REPO/pulls/$open_pr" -f state=closed >/dev/null
-		note "vouch-sync: closed #$open_pr, because main already lists every vouched author."
+		note "vouch-sync: closed #$open_pr, because no eligible unlisted author remains."
 	fi
 	if [ -n "$branch_head" ]; then
 		write api -X DELETE "repos/$GH_REPO/git/refs/heads/$branch" >/dev/null
