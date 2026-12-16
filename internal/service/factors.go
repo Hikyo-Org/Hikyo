@@ -933,6 +933,9 @@ type RecoveryResult struct {
 // enforced by the DB CHECK), advances the generation and deletes every session
 // — all in one transaction. A losing CAS discards the authority (finding B22).
 func (s *Auth) ConsumeRecoveryCode(ctx context.Context, username, code string) (RecoveryResult, error) {
+	if err := refuseControlIdentifier(username); err != nil {
+		return RecoveryResult{}, err
+	}
 	username = canonicalIdentifier(username)
 	if s.Admission.AccountInBackoff(ctx, username) {
 		return RecoveryResult{}, admission.ErrOverloaded

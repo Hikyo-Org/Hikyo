@@ -2,6 +2,8 @@ package isolation
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"maps"
@@ -117,10 +119,13 @@ type countingShared struct {
 	calls    map[string]int
 	failures map[string]int64
 	last     map[string]time.Time
+	// clock models the datastore's now(): it advances only on a write, as two
+	// consecutive RecordAccountFailure statements stamp different instants.
+	clock time.Time
 }
 
 func newCountingShared() *countingShared {
-	return &countingShared{calls: map[string]int{}, failures: map[string]int64{}, last: map[string]time.Time{}}
+	return &countingShared{calls: map[string]int{}, failures: map[string]int64{}, last: map[string]time.Time{}, clock: time.Now()}
 }
 
 func (f *countingShared) count(name string) {
@@ -151,15 +156,16 @@ func (f *countingShared) AccountFailureState(_ context.Context, subject string) 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	n, ok := f.failures[subject]
-	return n, f.last[subject], time.Now(), ok, nil
+	return n, f.last[subject], f.clock, ok, nil
 }
 
-func (f *countingShared) RecordAccountFailure(_ context.Context, subject string, now time.Time) (int64, error) {
+func (f *countingShared) RecordAccountFailure(_ context.Context, subject string, _ time.Time) (int64, error) {
 	f.count("RecordAccountFailure")
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.failures[subject]++
-	f.last[subject] = now
+	f.clock = f.clock.Add(time.Millisecond)
+	f.last[subject] = f.clock
 	return f.failures[subject], nil
 }
 
@@ -254,6 +260,69 @@ func TestAttemptBucketsClearOnSuccessAndIgnoreUnknown(t *testing.T) {
 		}
 		if _, err := auth.LocalLogin(t.Context(), "factor-admin", factorAdmin.password, service.ArtifactCLI); err != nil {
 			t.Fatalf("an unknown identifier's failures throttled a real account: %v", err)
+		}
+	})
+}
+
+// The account (or stand-in) bucket is charged before the identifier's, so its
+// backoff deadline never ends after the identifier's. In HA mode the datastore
+// stamps each write with its own now(), so with the order swapped an unknown
+// identifier retried exactly at its identifier deadline would still be refused
+// by the later bucket, a 503 where a real account answers 401.
+func TestAttemptBucketChargeOrder(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		auth := authService(t, db)
+		shared := newCountingShared()
+		limiter := fixedClockLimiter(t)
+		limiter.UseShared(shared, slog.New(slog.DiscardHandler))
+		auth.Admission = limiter
+		attempt := func() error {
+			_, err := auth.LocalLogin(t.Context(), "ghost@example.test", "incorrect password", service.ArtifactCLI)
+			return err
+		}
+		for range admission.FailuresBeforeBackoff + 1 {
+			if err := attempt(); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatalf("failure = %v, want unauthenticated", err)
+			}
+		}
+		// The identifier bucket's subject is the hex SHA-256 of the presented
+		// string; its backoff is 1s at the first failure past the threshold.
+		// Retry exactly at that deadline.
+		sum := sha256.Sum256([]byte("ghost@example.test"))
+		shared.mu.Lock()
+		shared.clock = shared.last[hex.EncodeToString(sum[:])].Add(time.Second)
+		shared.mu.Unlock()
+		if err := attempt(); !errors.Is(err, domain.ErrUnauthenticated) {
+			t.Fatalf("attempt at the identifier deadline = %v, want unauthenticated", err)
+		}
+	})
+}
+
+// An identifier that frames another account's bucket key is refused before any
+// limiter work, whatever exists, so it can neither read nor charge that bucket.
+func TestFramedIdentifierIsRefusedWithoutCharging(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		factorAdmin := bootstrapFactorAdmin(t, db)
+		auth := factorAdmin.auth
+		shared := newCountingShared()
+		limiter := fixedClockLimiter(t)
+		limiter.UseShared(shared, slog.New(slog.DiscardHandler))
+		auth.Admission = limiter
+		accountID := queryString(t, db, "SELECT id FROM accounts WHERE username='factor-admin'")
+		for _, id := range []string{"\x00account\x00" + accountID, "\x00unresolved\x00ghost", "alice\x00", "tab\there", "del\x7f"} {
+			shared.reset()
+			if _, err := auth.LocalLogin(t.Context(), id, "incorrect password", service.ArtifactCLI); !errors.Is(err, domain.ErrInvalid) {
+				t.Fatalf("login %q = %v, want invalid", id, err)
+			}
+			if _, err := auth.ConsumeRecoveryCode(t.Context(), id, "incorrect code"); !errors.Is(err, domain.ErrInvalid) {
+				t.Fatalf("recovery %q = %v, want invalid", id, err)
+			}
+			if calls := shared.snapshot(); len(calls) != 0 {
+				t.Fatalf("%q reached the limiter: %v", id, calls)
+			}
+		}
+		if got := shared.remaining(); len(got) != 0 {
+			t.Fatalf("a refused identifier charged buckets: %v", got)
 		}
 	})
 }

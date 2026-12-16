@@ -974,7 +974,7 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 	if len(positional) != 1 {
-		return failf(ExitUsage, "usage: hikyo login <instance-url> [--device] [--provider kind:slug] | --local --as <username>")
+		return failf(ExitUsage, "usage: hikyo login <instance-url> [--device] [--provider kind:slug] | --local --as <username-or-email>")
 	}
 	if *local && (*device || *provider != "") {
 		return failf(ExitUsage, "--local cannot be combined with --device or --provider")
@@ -1021,7 +1021,7 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 
 	username := *as
 	if username == "" {
-		return failf(ExitUsage, "--as <username> is required for --local")
+		return failf(ExitUsage, "--as <username-or-email> is required for --local")
 	}
 	// No secret ever transits argv, in either direction: the password is
 	// prompted from the controlling terminal with echo off, so it is absent

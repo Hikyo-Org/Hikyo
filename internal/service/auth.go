@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -340,6 +341,9 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 		return LoginResult{}, fmt.Errorf("%w: unknown session artifact %q", domain.ErrInvalid, artifact)
 	}
 
+	if err := refuseControlIdentifier(username); err != nil {
+		return LoginResult{}, err
+	}
 	// Email login and its failure bucket use the same canonical identifier.
 	username = canonicalIdentifier(username)
 
@@ -408,6 +412,18 @@ func canonicalIdentifier(identifier string) string {
 	return identifier
 }
 
+// refuseControlIdentifier refuses an identifier carrying a NUL or any other
+// control character, before any limiter work and whether or not an account
+// exists. The limiter keys buckets on the raw string and frames the account
+// bucket with NUL, so this is what keeps a presented identifier from naming
+// (and reading or locking) another account's bucket.
+func refuseControlIdentifier(identifier string) error {
+	if strings.ContainsFunc(identifier, unicode.IsControl) {
+		return fmt.Errorf("%w: identifier contains a control character", domain.ErrInvalid)
+	}
+	return nil
+}
+
 // attemptBucket is the second failure bucket every attempt checks and charges,
 // beside the presented identifier's own. An identifier that resolved to an
 // account shares that account's bucket, so alternating username and email buys
@@ -415,7 +431,7 @@ func canonicalIdentifier(identifier string) string {
 // own, so an unknown identifier costs the same limiter reads and writes as a
 // real one (in HA mode each is a shared-store round trip) and the work does
 // not reveal existence. The NUL framing cannot collide with a presented
-// identifier.
+// identifier: refuseControlIdentifier rejects any identifier containing NUL.
 func attemptBucket(resolved bool, accountID, identifier string) string {
 	if resolved {
 		return "\x00account\x00" + accountID
