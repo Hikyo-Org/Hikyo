@@ -49,19 +49,32 @@ func expireRefusalWindow(t *testing.T, db *store.DB) {
 func runRefusalAuditLifecycle(t *testing.T, db *store.DB) {
 	t.Helper()
 	before := sealedRefusalCount(t, db)
-	sample := refusalStorageSample(t)
-	// Registry closure needs one durable fixture sample. Runtime Record has an
-	// approved 100 ms accounting budget and may return an unconfirmed result;
-	// it is not a fixture-construction guarantee under race instrumentation.
-	// Use its canonical transactional writer, then exercise the real sealer.
+	// Registry closure needs one durable fixture sample, then the real sealer.
+	stageRefusal(t, db, refusalStorageSample(t))
+	expireRefusalWindow(t, db)
+	waitForRefusalSeal(t, db, service.NewRefusalSignals(db), before+1)
+}
+
+// awaitRefusalWriter returns once the datastore can again commit a write to
+// the refusal row. It has no accounting budget, so a stall that outlived one
+// attempt is over before the next: serving again at once spends every attempt
+// inside one stall (#1923).
+func awaitRefusalWriter(t *testing.T, db *store.DB) {
+	t.Helper()
+	execRaw(t, db, "UPDATE auth_refusal_window SET state=state WHERE id=1")
+}
+
+// stageRefusal commits a fixture sample through the canonical writer. Runtime
+// Record has an approved 100 ms budget and may return an unconfirmed result,
+// so it is not a fixture-construction guarantee on a loaded runner.
+func stageRefusal(t *testing.T, db *store.DB, sample audit.RefusalSample) {
+	t.Helper()
 	if err := tx.Write(t.Context(), db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		_, err := az.UpdateRequestRefusals(ctx, &sample)
 		return err
 	}); err != nil {
-		t.Fatalf("stage refusal emitter fixture: %v", err)
+		t.Fatalf("stage refusal fixture: %v", err)
 	}
-	expireRefusalWindow(t, db)
-	waitForRefusalSeal(t, db, service.NewRefusalSignals(db), before+1)
 }
 
 // confirmedRefusal serves a refused request until its runtime accounting
@@ -70,7 +83,7 @@ func runRefusalAuditLifecycle(t *testing.T, db *store.DB) {
 // signals ADR); TestAuthenticationRefusalWireUnconfirmedAccounting owns that
 // outcome. A test that then asserts the retained sample must know the sample
 // was staged, so an unconfirmed attempt is logged and served again.
-func confirmedRefusal[T any](t *testing.T, signals *service.RefusalSignals, serve func() T) T {
+func confirmedRefusal[T any](t *testing.T, db *store.DB, signals *service.RefusalSignals, serve func() T) T {
 	t.Helper()
 	for attempt := 1; ; attempt++ {
 		before := signals.RefusalHealth().Failures
@@ -83,13 +96,14 @@ func confirmedRefusal[T any](t *testing.T, signals *service.RefusalSignals, serv
 			t.Fatalf("refusal accounting stayed unconfirmed: %+v", health)
 		}
 		t.Logf("refusal accounting attempt %d unconfirmed within its budget; serving again", attempt)
+		awaitRefusalWriter(t, db)
 	}
 }
 
 // sealRefusals seals expired staging through the runtime writer, which shares
 // Record's approved budget: a missed deadline is logged and sealed again, and
 // any other error fails at once. A retry after a lost receipt seals nothing.
-func sealRefusals(t *testing.T, signals *service.RefusalSignals) {
+func sealRefusals(t *testing.T, db *store.DB, signals *service.RefusalSignals) {
 	t.Helper()
 	for attempt := 1; ; attempt++ {
 		err := signals.Seal(t.Context())
@@ -100,6 +114,7 @@ func sealRefusals(t *testing.T, signals *service.RefusalSignals) {
 			t.Fatalf("refusal seal failed: %v", err)
 		}
 		t.Logf("refusal seal attempt %d missed its budget; sealing again", attempt)
+		awaitRefusalWriter(t, db)
 	}
 }
 
@@ -137,7 +152,7 @@ func TestRequestRefusalRevokedReplayIsRetainedAndCorrelated(t *testing.T) {
 		handler := server.New(&server.API{Auth: auth, Refusals: signals}, nil)
 		token := refusalSession(t, db, crypto.ArtifactCLISession, "revoked")
 		attempts := int64(0)
-		w := confirmedRefusal(t, signals, func() *httptest.ResponseRecorder {
+		w := confirmedRefusal(t, db, signals, func() *httptest.ResponseRecorder {
 			attempts++
 			r := httptest.NewRequest(http.MethodGet, api.PathPrefix+"/auth/whoami", nil)
 			r.RemoteAddr = "192.0.2.103:12345"
@@ -164,7 +179,7 @@ func TestRequestRefusalRevokedReplayIsRetainedAndCorrelated(t *testing.T) {
 		expireRefusalWindow(t, db)
 		// A fresh service object recovers durable pending data without a replay.
 		restarted := service.NewRefusalSignals(db)
-		sealRefusals(t, restarted)
+		sealRefusals(t, db, restarted)
 		page, err := (&service.Audits{DB: db}).InstanceQuery(t.Context(), root, store.AuditFilter{Limit: 100})
 		if err != nil {
 			t.Fatal(err)
@@ -197,8 +212,8 @@ func TestRequestRefusalRevokedReplayIsRetainedAndCorrelated(t *testing.T) {
 }
 
 // TestConfirmedRefusalServesAgainAfterUnconfirmedAccounting holds the staging
-// writer past Record's budget for the first attempt only, as a loaded runner
-// can. The helper must see that attempt unconfirmed and return the next one,
+// writer past every attempt's budget from the first one on, as a stalled
+// datastore can. The helper must see that attempt unconfirmed and return the next one,
 // whose sample the reader then retains.
 func TestConfirmedRefusalServesAgainAfterUnconfirmedAccounting(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
@@ -209,10 +224,13 @@ func TestConfirmedRefusalServesAgainAfterUnconfirmedAccounting(t *testing.T) {
 			t.Fatal(err)
 		}
 		attempts := 0
-		w := confirmedRefusal(t, signals, func() *httptest.ResponseRecorder {
+		w := confirmedRefusal(t, db, signals, func() *httptest.ResponseRecorder {
 			attempts++
 			if attempts == 1 {
-				defer holdRefusalWriter(t, db)()
+				// The stall outlives all three budgets, so an immediate
+				// re-serve would spend every attempt inside it (#1923).
+				// The deferred call starts the release timer once the request is served.
+				defer time.AfterFunc(5*service.RefusalDeadline, holdRefusalWriter(t, db))
 			}
 			r := httptest.NewRequest(http.MethodGet, api.PathPrefix+"/auth/whoami", nil)
 			r.RemoteAddr = "192.0.2.103:1234"
@@ -221,19 +239,19 @@ func TestConfirmedRefusalServesAgainAfterUnconfirmedAccounting(t *testing.T) {
 			h.ServeHTTP(w, r)
 			return w
 		})
-		// Only the held attempt is certain to miss; a later one may too on a loaded runner.
+		// Only the first attempt is certain to miss; a later one may too on a loaded runner.
 		if w.Code != http.StatusUnauthorized || attempts < 2 || signals.RefusalHealth().Failures != uint64(attempts-1) {
 			t.Fatalf("unconfirmed attempt not served again: %d attempts=%d %+v", w.Code, attempts, signals.RefusalHealth())
 		}
 		// A confirmed attempt is returned at once, never served again. This
 		// serve records nothing, so health cannot change and the check is exact.
 		served := 0
-		confirmedRefusal(t, signals, func() int { served++; return served })
+		confirmedRefusal(t, db, signals, func() int { served++; return served })
 		if served != 1 {
 			t.Fatalf("confirmed attempt served %d times", served)
 		}
 		expireRefusalWindow(t, db)
-		sealRefusals(t, signals)
+		sealRefusals(t, db, signals)
 		assertRetainedRefusalRequest(t, db, w.Header().Get(server.RefusalRequestIDHeader), "192.0.2.103")
 	})
 }
@@ -254,7 +272,7 @@ func TestRequestRefusalFailedDedicatedCommitDoesNotSuppressFallback(t *testing.T
 			return nil
 		})
 		path := api.PathPrefix + "/orgs/org_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fee/projects/prj_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fdd/environments/env_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fcc/settings"
-		w := confirmedRefusal(t, signals, func() *httptest.ResponseRecorder {
+		w := confirmedRefusal(t, db, signals, func() *httptest.ResponseRecorder {
 			r := httptest.NewRequest(http.MethodGet, path, nil)
 			r.RemoteAddr = "192.0.2.103:1234"
 			r.Header.Set("Authorization", "Bearer "+token)
@@ -272,7 +290,7 @@ func TestRequestRefusalFailedDedicatedCommitDoesNotSuppressFallback(t *testing.T
 			t.Fatalf("failed dedicated event appeared committed: %d", got)
 		}
 		expireRefusalWindow(t, db)
-		sealRefusals(t, signals)
+		sealRefusals(t, db, signals)
 		assertRetainedRefusalRequest(t, db, w.Header().Get(server.RefusalRequestIDHeader), "192.0.2.103")
 	})
 }
@@ -280,9 +298,7 @@ func TestRequestRefusalFailedDedicatedCommitDoesNotSuppressFallback(t *testing.T
 func TestRequestRefusalFailedSealRetainsPendingAndSinkFailurePreservesWire(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		s := service.NewRefusalSignals(db)
-		if err := s.Record(t.Context(), refusalStorageSample(t)); err != nil {
-			t.Fatal(err)
-		}
+		stageRefusal(t, db, refusalStorageSample(t))
 		expireRefusalWindow(t, db)
 		before := queryString(t, db, "SELECT state FROM auth_refusal_window WHERE id=1")
 		start := queryInt(t, db, "SELECT window_start FROM auth_refusal_window WHERE id=1")
@@ -300,9 +316,7 @@ func TestRequestRefusalFailedSealRetainsPendingAndSinkFailurePreservesWire(t *te
 		if before != queryString(t, db, "SELECT state FROM auth_refusal_window WHERE id=1") || start != queryInt(t, db, "SELECT window_start FROM auth_refusal_window WHERE id=1") {
 			t.Fatal("failed seal overwrote pending evidence")
 		}
-		if err := s.Seal(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		sealRefusals(t, db, s)
 		if got := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='auth.request_refused'"); got != 1 {
 			t.Fatalf("seal lost or duplicated: %d", got)
 		}
@@ -606,10 +620,7 @@ func sealedRefusalCount(t *testing.T, db *store.DB) int64 {
 
 func TestRequestRefusalWorkerRecoversQuietPendingWindow(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
-		s := service.NewRefusalSignals(db)
-		if err := s.Record(t.Context(), refusalStorageSample(t)); err != nil {
-			t.Fatal(err)
-		}
+		stageRefusal(t, db, refusalStorageSample(t))
 		expireRefusalWindow(t, db)
 		waitForRefusalSeal(t, db, service.NewRefusalSignals(db), 1)
 	})

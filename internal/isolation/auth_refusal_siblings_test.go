@@ -131,7 +131,7 @@ func TestSCIMRefusalOwnershipAcrossRealWire(t *testing.T) {
 		if err := svc.RevokeCredential(t.Context(), service.LocalPrincipal(orgAdmin), wireOrg, binding.ID, mint.Credential.ID); err != nil {
 			t.Fatal(err)
 		}
-		revoked := confirmedRefusal(t, signals, func() *httptest.ResponseRecorder { return call(binding.ID, mint.Token) })
+		revoked := confirmedRefusal(t, db, signals, func() *httptest.ResponseRecorder { return call(binding.ID, mint.Token) })
 		if miss.Code != http.StatusUnauthorized || revoked.Code != miss.Code || revoked.Body.String() != miss.Body.String() {
 			t.Fatal("SCIM artifact state enumerated")
 		}
@@ -161,7 +161,7 @@ func TestSCIMRefusalOwnershipAcrossRealWire(t *testing.T) {
 			t.Fatal("silent SCIM failure was not staged")
 		}
 		expireRefusalWindow(t, db)
-		sealRefusals(t, signals)
+		sealRefusals(t, db, signals)
 		assertRetainedRefusalRequest(t, db, revoked.Header().Get(server.RefusalRequestIDHeader), "192.0.2.103")
 	})
 }
@@ -191,7 +191,7 @@ func TestRequestRefusalConnectionAndWorkspaceWire(t *testing.T) {
 				r.Header.Set("Authorization", "DPoP "+token)
 				r.Header.Set("DPoP", "CANARY-RAW-PROOF")
 			}
-			w := confirmedRefusal(t, signals, func() *httptest.ResponseRecorder {
+			w := confirmedRefusal(t, db, signals, func() *httptest.ResponseRecorder {
 				w := httptest.NewRecorder()
 				h.ServeHTTP(w, r.Clone(r.Context()))
 				return w
@@ -204,7 +204,7 @@ func TestRequestRefusalConnectionAndWorkspaceWire(t *testing.T) {
 			}
 		}
 		expireRefusalWindow(t, db)
-		sealRefusals(t, signals)
+		sealRefusals(t, db, signals)
 		assertRetainedRefusalRequest(t, db, proofID, "192.0.2.103")
 	})
 }

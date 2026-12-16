@@ -91,3 +91,27 @@ If one of these tests fails again in CI with a missing sample, and no
 `refusal accounting attempt ... unconfirmed` or `refusal seal attempt ... missed
 its budget` line is logged, the mechanism above was wrong. Reopen the diagnosis
 from that trace.
+
+## Follow-up: issue #1923, a stall that outlives all three attempts
+
+`TestRequestRefusalMCPArtifactStatesAreSignalledUniformly/modern/postgres`
+failed once on ci-dev (run 49865072373, dev `952dff92d`) with two logged
+retries and `Healthy:false Failures:3 PendingSince:0 InFlight:0 Waiting:0`.
+
+- **Mechanism.** `confirmedRefusal` served again at once, so three attempts
+  covered only about three budgets (300 ms). One datastore stall longer than
+  that consumed all of them. The test server is shared by the whole shard and
+  its checkpoint and fsync queue is a known source of such stalls. CI did not
+  log the writer error, so the source of that stall is inferred, not observed.
+- **Not reproduced by load.** 20 idle runs and 30 runs under database
+  create and drop churn, all under `-race`, passed.
+- **Reproduced by injection.** Holding the refusal row for five budgets from the
+  first attempt gives the exact CI message on both engines.
+- **Repair.** Before serving or sealing again, the helpers now commit one write
+  to the refusal row with no accounting budget (`awaitRefusalWriter`). The
+  budget, the attempt limit and every assertion are unchanged. Production code
+  is unchanged. Setup writes that relied on one budgeted `Record` or `Seal` now
+  use the canonical writer or `sealRefusals`.
+- **Falsifier.** A datastore that stays slower than 100 ms per transaction after
+  that write still fails after three attempts. If this recurs, the stall
+  explanation is incomplete: capture the writer error before changing anything.

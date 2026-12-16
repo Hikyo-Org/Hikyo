@@ -296,7 +296,7 @@ func TestPreauthenticationRefusalsAreBoundedAndSecretFree(t *testing.T) {
 				// before taking the baseline, not after the first refusal below.
 				if start := queryInt(t, db, "SELECT window_start FROM auth_refusal_window WHERE id = 1"); start != 0 && time.Now().Unix()-start > 45 {
 					expireRefusalWindow(t, db)
-					sealRefusals(t, service.NewRefusalSignals(db))
+					sealRefusals(t, db, service.NewRefusalSignals(db))
 				}
 				var before audit.RefusalWindow
 				if err := json.Unmarshal([]byte(queryString(t, db, "SELECT state FROM auth_refusal_window WHERE id = 1")), &before); err != nil {
