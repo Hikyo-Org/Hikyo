@@ -494,24 +494,23 @@ fi
 # The workflows are parsed, not read line by line, so every YAML spelling of a step
 # (flow, quoted key, anchor or alias) is judged by that step's own `if:` (#1657).
 # A file the parser cannot read fails.
+# One interpreter judges every file: a start per file cost most of the script's run time (#1922).
 # Never import from the working directory: a checkout's own yaml.py must not judge it. PYTHONPATH
 # can name it too, so compare resolved paths. Both imports below start with this.
 no_checkout_imports='import os, sys
 sys.path = [p for p in sys.path if os.path.realpath(p or ".") != os.path.realpath(os.getcwd())]'
 python3 -c "$no_checkout_imports
 import yaml" 2>/dev/null || fail 'python3 needs PyYAML'
-for file in "$@"; do
-	{ printf '%s\n' "$no_checkout_imports" && cat <<'PY'; } | python3 - "$file" || fail "cache writer without trusted-main exact-miss guard in $(basename "$file")"
+{ printf '%s\n' "$no_checkout_imports" && cat <<'PY'; } | python3 - "$@" || exit 1
 import re
 import yaml
 
 MAIN = ("(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || "
         "github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'")
 DEV = "(github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/dev'"
-dev_seed = os.path.basename(sys.argv[1]) == "ci-feedback-backend-cache.yml"
 
 
-def guarded(condition):
+def guarded(condition, dev_seed):
     condition = " ".join(str(condition).split())
     hit = re.search(r"steps\.[A-Za-z0-9_-]+\.outputs\.cache-hit != 'true'", condition)
     if not hit:
@@ -523,25 +522,22 @@ def guarded(condition):
 
 
 # Aliases share containers, so walking every path to one is exponential. The answer depends only on
-# the node itself, never on how it was reached, so each is judged once.
-seen = set()
-
-
-def unguarded(node):
+# the node itself and its file, never on how it was reached, so each is judged once.
+def unguarded(node, dev_seed, seen):
     if not isinstance(node, (dict, list)) or id(node) in seen:
         return False
     seen.add(id(node))
     if isinstance(node, list):
-        return any(map(unguarded, node))
+        return any(unguarded(child, dev_seed, seen) for child in node)
     # GitHub resolves action names without regard to case.
     uses = str(node.get("uses", "")).strip().lower()
     # The combined action saves in its post step, so it is refused outright.
     if uses.startswith("actions/cache@"):
         print("use actions/cache/restore and actions/cache/save separately, not actions/cache", file=sys.stderr)
         return True
-    if uses.startswith("actions/cache/save@") and not guarded(node.get("if", "")):
+    if uses.startswith("actions/cache/save@") and not guarded(node.get("if", ""), dev_seed):
         return True
-    return any(map(unguarded, node.values()))
+    return any(unguarded(child, dev_seed, seen) for child in node.values())
 
 
 class Loader(yaml.SafeLoader):
@@ -552,9 +548,20 @@ class Loader(yaml.SafeLoader):
         super().flatten_mapping(node)
 
 
-with open(sys.argv[1], encoding="utf-8") as workflow:
-    sys.exit(unguarded(yaml.load(workflow, Loader)))
+for path in sys.argv[1:]:
+    name = os.path.basename(path)
+    passed = False
+    try:
+        with open(path, encoding="utf-8") as workflow:
+            document = yaml.load(workflow, Loader)
+        passed = not unguarded(document, name == "ci-feedback-backend-cache.yml", set())
+    finally:
+        # Also on a parse error or a refused merge key, so every refusal names its file.
+        if not passed:
+            print(f"cache policy fixture failed: cache writer without trusted-main exact-miss guard in {name}",
+                  file=sys.stderr, flush=True)
+    if not passed:
+        sys.exit(1)
 PY
-done
 
 printf 'cache policy fixture: approved runner lanes, stable Go keys, and trusted exact-miss writers verified\n'
