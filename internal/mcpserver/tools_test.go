@@ -562,6 +562,9 @@ func TestToolInputSchemaDescriptionsAndRequired(t *testing.T) {
 		props, _ := schema["properties"].(map[string]any)
 		for propName, raw := range props {
 			prop, _ := raw.(map[string]any)
+			if prop["required"] == true {
+				t.Fatalf("%s property %s has a boolean required marker", row.Name, propName)
+			}
 			desc, _ := prop["description"].(string)
 			if strings.Contains(desc, "required,") {
 				t.Fatalf("%s property %s description leaks required,: %q", row.Name, propName, desc)
@@ -574,22 +577,24 @@ func TestToolInputSchemaDescriptionsAndRequired(t *testing.T) {
 				reqSet[name] = true
 			}
 		}
-		for _, field := range []string{"org_id", "project_id"} {
-			if _, hasProp := props[field]; hasProp && !reqSet[field] {
+		wantDesc := map[string]string{
+			"org_id":     "the organisation immutable id",
+			"project_id": "the project immutable id",
+		}
+		switch row.Name {
+		case ToolInspectConfiguration, ToolListPendingChanges, ToolListRevisions:
+			wantDesc["environment_id"] = "the environment immutable id"
+		}
+		for field, want := range wantDesc {
+			prop, ok := props[field].(map[string]any)
+			if !ok {
+				t.Fatalf("%s input schema missing property %q", row.Name, field)
+			}
+			if prop["description"] != want {
+				t.Fatalf("%s property %s description = %q, want %q", row.Name, field, prop["description"], want)
+			}
+			if !reqSet[field] {
 				t.Fatalf("%s input schema dropped %q from required: %v", row.Name, field, reqRaw)
-			}
-		}
-		if _, hasEnv := props["environment_id"]; hasEnv && !reqSet["environment_id"] {
-			t.Fatalf("%s input schema dropped %q from required: %v", row.Name, "environment_id", reqRaw)
-		}
-		if prop, ok := props["org_id"].(map[string]any); ok {
-			if prop["description"] != "the organisation immutable id" {
-				t.Fatalf("%s org_id description = %q", row.Name, prop["description"])
-			}
-		}
-		if prop, ok := props["project_id"].(map[string]any); ok {
-			if prop["description"] != "the project immutable id" {
-				t.Fatalf("%s project_id description = %q", row.Name, prop["description"])
 			}
 		}
 	}
