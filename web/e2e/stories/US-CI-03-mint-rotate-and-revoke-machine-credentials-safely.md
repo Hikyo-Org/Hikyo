@@ -26,8 +26,7 @@ criteria:
     reason: "covered by the machine-access flow (flows/machine-access.spec.ts)"
   - id: AC6
     text: "The CLI says the machine credential was rejected (invalid, expired or revoked) and how to mint a new one."
-    mode: known-gap
-    issue: 1780
+    mode: auto
 ---
 As the person who owns CI credentials, I want to mint a credential with a lifetime, copy it once, rotate with overlap and revoke the old one so that routine re-minting does not break pipelines.
 

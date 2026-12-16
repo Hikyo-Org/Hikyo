@@ -13,8 +13,7 @@ criteria:
     issue: 1804
   - id: AC2
     text: "The CLI help or docs give a minimal declaration for common types (string, integer, URL, JSON object)."
-    mode: known-gap
-    issue: 1804
+    mode: auto
   - id: AC3
     text: "An invalid value is refused at save with the rule shown."
     mode: known-gap

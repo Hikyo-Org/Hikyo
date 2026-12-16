@@ -12,8 +12,7 @@ criteria:
     mode: auto
   - id: AC2
     text: "`run` without a developer credential refuses and names `hikyo dev session` (and the `--use-human-session` exception) as the next step."
-    mode: known-gap
-    issue: 1781
+    mode: auto
   - id: AC3
     text: "When no target resolves, the refusal mentions `.hikyo.json` as an option."
     mode: auto
@@ -25,8 +24,7 @@ criteria:
     mode: auto
   - id: AC6
     text: "A developer session that has expired, or that the server ended after a change to the developer's access, gives a message naming the command to renew."
-    mode: known-gap
-    issue: 1780
+    mode: auto
   - id: AC7
     text: "A user who signs in only through an identity provider is told to add a passkey or authenticator under Settings > Security before minting."
     mode: manual

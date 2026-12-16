@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { expect, type Cookie, type Page } from '@playwright/test';
-import { criterion, test } from '@dunky13/assero-playwright';
+import { criterion, test } from './story.ts';
 import { z } from 'zod';
 
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
@@ -145,7 +145,10 @@ criterion('US-DEV-09/AC1', async ({ page }) => {
 });
 
 criterion('US-DEV-09/AC2', async () => {
-  expect(declarationGuidance, 'known gap #1804: neither `key --help` nor the values guide gives a minimal integer declaration').toMatch(/"type"\s*:\s*"integer"/);
+  // The criterion's common types: string, integer, URL and JSON object.
+  for (const type of ['string', 'integer', 'url', 'json']) {
+    expect(declarationGuidance, `neither \`key --help\` nor the values guide gives a minimal ${type} declaration`).toMatch(new RegExp(`"type"\\s*:\\s*"${type}"`));
+  }
 });
 
 criterion('US-DEV-09/AC3', async () => {

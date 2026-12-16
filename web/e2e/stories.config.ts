@@ -7,7 +7,7 @@ export default defineConfig({
   fullyParallel: false, workers: 1, retries: 0,
   forbidOnly: process.env['CI'] !== undefined,
   globalSetup: './stories/global-setup.ts',
-  reporter: [['list']],
+  reporter: [['list'], ['./stories/reporter.ts']],
   use: {
     ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 },
     baseURL: BASE_URL, trace: 'retain-on-failure',

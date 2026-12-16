@@ -2,26 +2,16 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { Browser, BrowserContext, Page } from '@playwright/test';
-import type { SetupOnce } from '@dunky13/assero-playwright';
+import type { Browser, Page } from '@playwright/test';
 import { z } from 'zod';
 
 import { fixtureApiCall, zFixtureStaged } from '../fixtures/api.ts';
 import { enrolledAccount, signInAs, TotpLedger, type EnrolledAccount } from '../fixtures/accounts.ts';
 import { BASE_URL, readStorySeed, STORIES_PERSONAS, STORIES_STORAGE_STATE } from '../fixtures/instance.ts';
+import type { SetupOnce } from './story.ts';
 
 const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
-
-/**
- * shortcut: the package types a criterion's fixtures without the worker-scoped `browser` (it exists at
- * runtime); read it from the `context` fixture until `CriterionArgs` includes `PlaywrightWorkerArgs`.
- */
-export function browserOf(context: BrowserContext): Browser {
-  const browser = context.browser();
-  if (browser === null) throw new Error('the criterion context has no browser');
-  return browser;
-}
 
 export type Project = { org: string; project: string; env: string; path: string };
 
@@ -85,7 +75,7 @@ function readPersonas(): z.infer<typeof zPersonas> {
   return zPersonas.parse(JSON.parse(readFileSync(STORIES_PERSONAS, 'utf8')));
 }
 
-/** Atomic and 0600: credentials stay out of the assero cache and the run directory. */
+/** Atomic and 0600: credentials stay out of the setup cache and the run's output. */
 function savePersona(key: string, account: EnrolledAccount): void {
   const personas = readPersonas();
   personas[key] = {
@@ -197,11 +187,11 @@ async function projectsExist(value: unknown): Promise<boolean> {
 }
 
 /**
- * A story's setup, run once per run. Playwright restarts the worker after every failed test (under
- * `assero run` each open gap is one) and re-runs `beforeAll`; repeating the setup repeats its
+ * A story's setup, run once per run. Playwright restarts the worker after every failed test
+ * (an open known gap passes) and re-runs `beforeAll`; repeating the setup repeats its
  * publishes, which the product rate-limits, and re-observes state earlier criteria have changed.
  * The first execution stores what `build` returns in a private 0600 file and records an id through
- * the package's `setupOnce`; a restarted worker reads the same values back once the API confirms
+ * `setupOnce` (story.ts); a restarted worker reads the same values back once the API confirms
  * that every project they name still exists. Per-worker resources (the CLI home
  * and its login, temporary files) belong outside `build`.
  */
