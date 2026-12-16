@@ -6,16 +6,33 @@ import { isRunnable, loadCatalogue, parseStory, STORIES_DIR } from './catalogue.
 
 const catalogue = loadCatalogue();
 const specs = readdirSync(STORIES_DIR).filter((f) => f.endsWith('.spec.ts'));
-/** Every literal `criterion('KEY'` call, with the spec it is in. */
-const calls = specs.flatMap((spec) =>
-  [...readFileSync(join(STORIES_DIR, spec), 'utf8').matchAll(/\bcriterion\(\s*'([^']+)'/g)].map((m) => ({ spec, key: m[1] ?? '' })));
+/**
+ * The keys of every literal `criterion('KEY'` call in a spec source. Comment lines (`//`, and the `/*`
+ * and ` *` lines of a block comment) are dropped first, so commented-out criteria do not count.
+ */
+function criterionKeys(source: string): string[] {
+  const code = source.replace(/^\s*(\/\/|\/\*|\*).*$/gm, '');
+  return [...code.matchAll(/\bcriterion\(\s*'([^']+)'/g)].map((m) => m[1] ?? '');
+}
+
+const calls = specs.flatMap((spec) => criterionKeys(readFileSync(join(STORIES_DIR, spec), 'utf8')).map((key) => ({ spec, key })));
+
+describe('criterionKeys', () => {
+  it('ignores commented-out criteria', () => {
+    const source = "criterion('US-DEV-99/AC1', () => {});\n// criterion('US-DEV-99/AC2', () => {});\n/**\n * criterion('US-DEV-99/AC3', ...)\n */\n";
+    expect(criterionKeys(source)).toEqual(['US-DEV-99/AC1']);
+  });
+});
 
 describe('story catalogue', () => {
   it('parses every story', () => {
+    expect(catalogue.length).toBeGreaterThan(0);
     expect(catalogue.length).toBe(readdirSync(STORIES_DIR).filter((f) => f.startsWith('US-') && f.endsWith('.md')).length);
   });
 
   it('has a test in exactly one spec for every runnable criterion, in its own story spec', () => {
+    expect(specs.length).toBeGreaterThan(0);
+    expect(calls.length).toBeGreaterThan(0);
     const runnable = catalogue.flatMap((s) => s.criteria.filter((c) => isRunnable(s, c)).map((c) => ({ key: `${s.id}/${c.id}`, story: s })));
     const problems = runnable.flatMap(({ key, story }) => {
       const found = calls.filter((c) => c.key === key);

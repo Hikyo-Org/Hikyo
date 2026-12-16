@@ -12,6 +12,7 @@ import {
 import { z } from 'zod';
 
 import { criterionByKey, isRunnable } from './catalogue.ts';
+import { gapExpectsFailure } from './verdict.ts';
 
 export { expect };
 
@@ -60,7 +61,7 @@ export const test = base.extend<StoryFixtures, WorkerFixtures>({
   setupOnce: [
     async ({}, use, workerInfo) => {
       // The output directory is emptied at the start of every run, so the cache never outlives its database.
-      await use(setupOnceIn(process.env['HIKYO_STORIES_CACHE'] || join(workerInfo.project.outputDir, 'setup-cache.json')));
+      await use(setupOnceIn(join(workerInfo.project.outputDir, 'setup-cache.json')));
     },
     { scope: 'worker' },
   ],
@@ -88,11 +89,7 @@ export const test = base.extend<StoryFixtures, WorkerFixtures>({
       }
       await use(undefined);
       const gap = note(testInfo, 'known-gap');
-      if (gap !== undefined) {
-        // Only a failure naming the gap is the expected one; anything else (setup, a timeout) stays a failure.
-        const named = new RegExp(`known gap ${gap}\\b`);
-        if (testInfo.status === 'passed' || (testInfo.status === 'failed' && testInfo.errors.some((e) => named.test(e.message ?? '')))) testInfo.fail();
-      }
+      if (gap !== undefined && gapExpectsFailure(gap, testInfo.status ?? 'failed', testInfo.errors.map((e) => e.message))) testInfo.fail();
       const unexpected = testInfo.status !== 'passed' && testInfo.status !== 'skipped' && testInfo.status !== testInfo.expectedStatus;
       if (unexpected && testInfo.annotations.some((a) => a.type === 'critical')) {
         mkdirSync(dirname(marker), { recursive: true });

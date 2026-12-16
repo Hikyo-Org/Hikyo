@@ -106,7 +106,8 @@ body destructures only the fixtures it needs (`page`, `context`, `browser`, `sto
 - `story.assume(cond, reason)` skips the criterion as `assumption-unmet` when the environment lacks a
   prerequisite that is not a defect (an opt-in lane that is off).
 - `story.blocked(reason)` fails it as `blocked`: the environment should support the check but cannot.
-- `criterion(key, { critical: true }, body)`: when this criterion fails unexpectedly, the later
+- `criterion(key, { critical: true }, body)`: when this criterion fails unexpectedly (an open gap's
+  expected failure, a skip or `assumption-unmet` does not count), the later
   criteria of its spec are skipped as `not-reached` (a marker file under the run's output directory, so
   a restarted worker still sees it).
 
@@ -167,11 +168,13 @@ line per criterion and a summary line:
 | `not-reached` | It was skipped: after a failed `critical` criterion, after a failed step of a `serial` spec, or because the run stopped. |
 
 The exit status is Playwright's. Playwright's own output, traces and the setup cache are written to
-`web/test-results/stories/`, which Playwright empties at the start of every run.
+`web/test-results/stories/`, which Playwright empties at the start of every run. UI mode and the
+VS Code extension keep that directory between runs, so a stale `not-reached` marker or setup cache can
+survive there: delete `web/test-results/stories` to reset.
 
 - An unexpected failure makes Playwright restart its worker, which runs `beforeAll` again. Make setup
   run once per run: destructure the worker-scoped `setupOnce` fixture in `beforeAll`. It caches ids only,
-  in `web/test-results/stories/setup-cache.json` (0600; `HIKYO_STORIES_CACHE` moves it). `tenant.ts`
+  in `web/test-results/stories/setup-cache.json` (0600). `tenant.ts`
   wraps it: `storyAccount` resumes a persona, `signInOnce` resumes a browser session, and `setupValue`
   returns what a spec's setup built (projects, CLI results) instead of building it again, which would
   repeat its publishes and hit the product's rate limit. Each validates the cached id against the API,
