@@ -3,7 +3,7 @@ import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import type { EnrolledAccount } from '../fixtures/accounts.ts';
 import { readStorySeed } from '../fixtures/instance.ts';
 import type { CliHome, CliResult } from './cli.ts';
-import { ptyScript } from './pty-command.ts';
+import { ptyArguments, ptyScript } from './pty-command.ts';
 
 /** The CLI's environment: a minimal one, so an ambient `HIKYO_*` variable or token on the host never reaches the binary under test. */
 export function cliEnvironment(home: CliHome, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -20,8 +20,9 @@ export type Answer = { when: string; send: string | (() => Promise<string>) };
 /**
  * Run a verb that insists on a controlling terminal (`login`, `dev session`, the factor verbs) on a
  * pseudo-terminal and type the answers when their prompts appear, in any order and once each, as a person would.
- * `cat |` makes the input a pipe, which BSD `script` accepts (it refuses a socket). Output (stderr included)
- * arrives on one stream, and the exit status comes from a sentinel line after the child exits.
+ * `cat |` makes the input a pipe, which BSD `script` accepts (it refuses a socket, and a macOS FIFO is one). Output
+ * (stderr included) arrives on one stream, and the exit status comes from a sentinel line after the child exits.
+ * The command line is constant: the words reach the shell only through the environment ({@link ptyArguments}).
  */
 /** Index of the pending answer whose prompt appears earliest in `rest`, or -1 when none has appeared. */
 export function nextPrompt(rest: string, pending: readonly Pick<Answer, 'when'>[]): number {
@@ -36,11 +37,10 @@ export function nextPrompt(rest: string, pending: readonly Pick<Answer, 'when'>[
 
 export function onTerminal(home: CliHome, args: readonly string[], answers: readonly Answer[], cwd?: string, extraEnv: Record<string, string> = {}): Promise<CliResult> {
   const words = [readStorySeed().binary, ...args];
-  const pty = ptyScript(process.platform, words);
   // `cat` holds the pipeline open until its input ends, so the sentinel tells us when to close it.
-  const child = spawn('sh', ['-c', `cat | { ${pty.script}; echo "__EXIT__$?"; }`, 'sh', ...words], {
+  const child = spawn('sh', ['-c', `cat | { ${ptyScript(process.platform)}; echo "__EXIT__$?"; }`], {
     cwd,
-    env: cliEnvironment(home, { ...extraEnv, ...pty.env }),
+    env: cliEnvironment(home, { ...extraEnv, ...ptyArguments(words) }),
     stdio: ['pipe', 'pipe', 'pipe'],
     detached: true, // its own process group, so a failure can end the whole `cat | script` pipeline
   });
