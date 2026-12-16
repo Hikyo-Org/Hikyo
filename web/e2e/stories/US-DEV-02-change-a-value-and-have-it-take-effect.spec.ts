@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { expect, type Cookie } from '@playwright/test';
-import { criterion, test } from '@dunky13/assero-playwright';
+import { criterion, test } from './story.ts';
 
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';

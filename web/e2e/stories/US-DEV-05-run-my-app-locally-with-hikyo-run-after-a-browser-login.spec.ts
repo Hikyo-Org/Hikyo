@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { expect } from '@playwright/test';
-import { criterion, test } from '@dunky13/assero-playwright';
+import { criterion, test } from './story.ts';
 import { z } from 'zod';
 
 import type { EnrolledAccount } from '../fixtures/accounts.ts';
@@ -137,9 +137,10 @@ criterion('US-DEV-05/AC5', async () => {
 
 criterion('US-DEV-05/AC2', async () => {
   // Both halves are required: the dev session, and the gated exception.
-  expect(withoutCredential.stderr, 'known gap #1781').toMatch(/hikyo dev session[\s\S]*--use-human-session|--use-human-session[\s\S]*hikyo dev session/);
+  expect(withoutCredential.stderr).toMatch(/hikyo dev session[\s\S]*--use-human-session|--use-human-session[\s\S]*hikyo dev session/);
 });
 
 criterion('US-DEV-05/AC6', async () => {
-  expect(invalidated.stderr, 'known gap #1780: the message names the command that mints a new session').toContain('hikyo dev session');
+  // The mint command is bare `hikyo dev session` with scope flags; `dev session revoke` or `list` alone does not renew.
+  expect(invalidated.stderr, 'the message names the command that mints a new session').toMatch(/hikyo dev session(?! (?:revoke|list)\b)/);
 });

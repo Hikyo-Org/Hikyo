@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, type Browser } from '@playwright/test';
-import { criterion, test } from '@dunky13/assero-playwright';
+import { criterion, test } from './story.ts';
 import { z } from 'zod';
 
 import { signInAs, TotpLedger, type EnrolledAccount } from '../fixtures/accounts.ts';
@@ -197,7 +197,7 @@ criterion('US-EVAL-03/AC8', async () => {
 });
 
 criterion('US-EVAL-03/AC1', async () => {
-  expect(guideFailure, 'known gap #1784: the first command of first-project.mdx that fails when followed literally').toBeUndefined();
+  expect(guideFailure, 'the first command of first-project.mdx that fails when followed literally').toBeUndefined();
 });
 
 criterion('US-EVAL-03/AC2', async () => {
@@ -206,7 +206,7 @@ criterion('US-EVAL-03/AC2', async () => {
 
 criterion('US-EVAL-03/AC3', async () => {
   // The refusal must say the session ended and name the login that continues; today it is a bare "authentication required".
-  expect(seen.afterOrgCreate, 'known gap #1780').toMatch(/(session|signed out|ended)[\s\S]*hikyo login/i);
+  expect(seen.afterOrgCreate).toMatch(/(session|signed out|ended)[\s\S]*hikyo login/i);
 });
 
 criterion('US-EVAL-03/AC5', async () => {

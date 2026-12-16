@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import type { Browser, Cookie } from '@playwright/test';
-import type { SetupOnce } from '@dunky13/assero-playwright';
 import { z } from 'zod';
 
 import type { EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall, zFixtureStaged } from '../fixtures/api.ts';
 import type { StorySeed } from '../fixtures/instance.ts';
 import { approve, hikyo, startDeviceLogin, type CliHome, type CliResult } from './cli.ts';
+import type { SetupOnce } from './story.ts';
 import { signInOnce, storyAccount, type Project } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });

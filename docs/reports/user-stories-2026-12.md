@@ -4,6 +4,8 @@ Date: 13 December 2026. Hands-on hunt: 12 December 2026 against `dev` at `afe1ac
 
 This report covers a user-story programme: who uses Hikyo, what they expect, what happened when each journey was tried by hand, which issues were filed, which fixes were delivered, and the test framework that keeps the stories honest. It is written for the owner and for contributors picking up the remaining work.
 
+> Update, 2026-12-16: Hikyo no longer uses assero. The catalogue check, the `criterion()` binding and the verdicts now live in `web/e2e/stories/` (`catalogue.ts`, `story.ts`, `reporter.ts`), with the same story format; the [stories README](../../web/e2e/stories/README.md) describes them. The assero mentions below record the tooling as it was when this report was written.
+
 ## Summary
 
 **The stories make sense.** None of the 50 stories was dropped. The hands-on hunt confirmed that every story describes a real goal that Hikyo either supports or has promised. Where a story was revised, the story was wrong about Hikyo (for example it used environment names where the product needs IDs, or named the wrong Compose file), not the other way round. Twenty stories were kept as written, 29 were revised (one of them split), and the split produced one new story.

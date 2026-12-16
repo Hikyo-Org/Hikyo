@@ -1,13 +1,13 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { expect, type Browser, type BrowserContext } from '@playwright/test';
-import { criterion, test } from '@dunky13/assero-playwright';
+import { criterion, test } from './story.ts';
 import { zAuthMethods } from '@hikyo/zod';
 import { z } from 'zod';
 
 import type { EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall } from '../fixtures/api.ts';
 import { BASE_URL, passEnrolmentGate, readStorySeed, type StorySeed } from '../fixtures/instance.ts';
-import { privateStatePath, publishedProject, setupValue, signInOnce, storyAccount, zProject, type Project, browserOf } from './tenant.ts';
+import { privateStatePath, publishedProject, setupValue, signInOnce, storyAccount, zProject, type Project } from './tenant.ts';
 
 const DISPLAY_NAME = 'Dana Developer';
 const PASSWORD = 'a password long enough for dana';
@@ -103,8 +103,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
   }
 });
 
-criterion('US-ORG-01/AC1', async ({ context: fixtureContext }) => {
-  const browser = browserOf(fixtureContext);
+criterion('US-ORG-01/AC1', async ({ browser }) => {
   const context = await adminContext(browser);
   try {
     const page = await context.newPage();
@@ -117,8 +116,7 @@ criterion('US-ORG-01/AC1', async ({ context: fixtureContext }) => {
   }
 });
 
-criterion('US-ORG-01/AC2', async ({ context: fixtureContext }) => {
-  const browser = browserOf(fixtureContext);
+criterion('US-ORG-01/AC2', async ({ browser }) => {
   const context = await adminContext(browser);
   try {
     const page = await context.newPage();
@@ -147,8 +145,7 @@ criterion('US-ORG-01/AC2', async ({ context: fixtureContext }) => {
   }
 });
 
-criterion('US-ORG-01/AC3', async ({ context: fixtureContext }) => {
-  const browser = browserOf(fixtureContext);
+criterion('US-ORG-01/AC3', async ({ browser }) => {
   // Registration is closed unless an administrator opens it, and the invitee in beforeAll joined anyway.
   const response = await fetch(`${BASE_URL}/api/v1/auth/methods?org=${seed.org}`);
   expect(response.status).toBe(200);
@@ -165,8 +162,7 @@ criterion('US-ORG-01/AC3', async ({ context: fixtureContext }) => {
   }
 });
 
-criterion('US-ORG-01/AC4', async ({ context: fixtureContext }) => {
-  const browser = browserOf(fixtureContext);
+criterion('US-ORG-01/AC4', async ({ browser }) => {
   const context = await adminContext(browser);
   try {
     const page = await context.newPage();
@@ -193,8 +189,7 @@ criterion('US-ORG-01/AC4', async ({ context: fixtureContext }) => {
   }
 });
 
-criterion('US-ORG-01/AC6', async ({ context: fixtureContext }) => {
-  const browser = browserOf(fixtureContext);
+criterion('US-ORG-01/AC6', async ({ browser }) => {
   const context = await browser.newContext({ storageState: inviteeState });
   try {
     const page = await context.newPage();
@@ -208,5 +203,5 @@ criterion('US-ORG-01/AC6', async ({ context: fixtureContext }) => {
 
 criterion('US-ORG-01/AC5', async () => {
   // Revoked, replaced and expired all read alike today; the invitee should be told which causes are possible.
-  expect(refusedInvitation, 'known gap #1829').toMatch(/revoked/i);
+  expect(refusedInvitation).toMatch(/revoked/i);
 });

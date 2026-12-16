@@ -9,16 +9,14 @@ targets: [dev]
 criteria:
   - id: AC1
     text: "Every command in the first-project guide succeeds in order on a fresh instance; any required extra step (TOTP, step-up, re-login, key declaration) is in the doc where it is needed."
-    mode: known-gap
-    issue: 1784
+    mode: auto
   - id: AC2
     text: "For an account without an enrolled factor, `org create` names `hikyo account factor enrol-totp`."
     mode: known-gap
     issue: 1853
   - id: AC3
     text: "When the session ends after org creation, the CLI says why and how to continue."
-    mode: known-gap
-    issue: 1780
+    mode: auto
   - id: AC4
     text: "The guide gives a copy-paste minimal declaration for a plain string key; a malformed declaration is refused with the failing JSON location."
     mode: auto
