@@ -10,7 +10,7 @@ import {
 import { z } from 'zod';
 
 import { criterionByKey, isRunnable } from './catalogue.ts';
-import { gapFixedMessage, gapOutcome } from './verdict.ts';
+import { BlockedError, settleGap } from './verdict.ts';
 
 export { expect };
 
@@ -70,7 +70,7 @@ export const test = base.extend<StoryFixtures, WorkerFixtures>({
       },
       blocked: (reason) => {
         testInfo.annotations.push({ type: 'blocked', description: reason });
-        throw new Error(`blocked: ${reason}`);
+        throw new BlockedError(`blocked: ${reason}`);
       },
     });
   },
@@ -114,7 +114,10 @@ export function criterion(key: string, a: Body | { critical?: boolean }, b?: Bod
       test.skip(true, `not reached: ${cause}`);
     }
     try {
-      await settle(key, issue, testInfo, () => body({ page, context, browser, story, setupOnce }, testInfo));
+      await settleGap(key, issue, () => body({ page, context, browser, story, setupOnce }, testInfo), {
+        skipping: () => testInfo.expectedStatus === 'skipped',
+        note: (type, description) => testInfo.annotations.push({ type, description }),
+      });
     } catch (error) {
       // A skip (story.assume, test.skip) also throws; it sets the expected status to skipped first.
       if (critical && testInfo.expectedStatus !== 'skipped') {
@@ -124,19 +127,4 @@ export function criterion(key: string, a: Body | { critical?: boolean }, b?: Bod
       throw error;
     }
   });
-}
-
-/** Runs a body; for a known gap (`issue` set) an error naming it is the expected outcome and completing is a failure. */
-async function settle(key: string, issue: number | undefined, testInfo: TestInfo, run: () => Promise<void> | void): Promise<void> {
-  if (issue === undefined) return run();
-  let thrown: { error: unknown } | undefined;
-  try {
-    await run();
-  } catch (error) {
-    thrown = { error };
-  }
-  const outcome = gapOutcome(issue, thrown);
-  if (outcome === 'gap-open') testInfo.annotations.push({ type: 'gap-open', description: `#${String(issue)}` });
-  else if (outcome === 'gap-fixed') throw new Error(gapFixedMessage(key, issue));
-  else throw thrown?.error;
 }

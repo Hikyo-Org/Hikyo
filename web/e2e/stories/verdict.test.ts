@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { gapFixedMessage, gapOutcome, verdictOf } from './verdict.ts';
+import { BlockedError, gapFixedMessage, gapOutcome, settleGap, verdictOf } from './verdict.ts';
 
 describe('gapOutcome', () => {
   it('takes an error naming the gap for the open gap', () => {
@@ -17,6 +17,36 @@ describe('gapOutcome', () => {
   it('reports a body that completes as a fixed gap', () => {
     expect(gapOutcome(1234, undefined)).toBe('gap-fixed');
     expect(gapFixedMessage('US-DEV-99/AC1', 1234)).toBe('gap-fixed: known gap #1234 now passes; flip US-DEV-99/AC1 to auto and close #1234');
+  });
+});
+
+describe('settleGap', () => {
+  const ctx = (skipping = false) => {
+    const notes: string[] = [];
+    return { notes, skipping: () => skipping, note: (type: string, description: string) => { notes.push(`${type} ${description}`); } };
+  };
+  it('records an error naming the gap as the open gap', async () => {
+    const c = ctx();
+    await settleGap('US-DEV-99/AC1', 1234, () => { throw new Error('known gap #1234: missing'); }, c);
+    expect(c.notes).toEqual(['gap-open #1234']);
+  });
+  it('fails a known gap whose body completes', async () => {
+    await expect(settleGap('US-DEV-99/AC1', 1234, () => undefined, ctx())).rejects.toThrow(/^gap-fixed: known gap #1234/);
+  });
+  it('keeps a blocked criterion blocked even when its reason names the gap', async () => {
+    const c = ctx();
+    await expect(settleGap('US-DEV-99/AC1', 1234, () => { throw new BlockedError('blocked: blocked by known gap #1234'); }, c)).rejects.toBeInstanceOf(BlockedError);
+    expect(c.notes).toEqual([]);
+  });
+  it('keeps a skip a skip even when its reason names the gap', async () => {
+    const c = ctx(true);
+    const skip = new Error('known gap #1234');
+    await expect(settleGap('US-DEV-99/AC1', 1234, () => { throw skip; }, c)).rejects.toBe(skip);
+    expect(c.notes).toEqual([]);
+  });
+  it('runs an auto criterion unchanged', async () => {
+    const boom = new Error('boom');
+    await expect(settleGap('US-DEV-99/AC1', undefined, () => { throw boom; }, ctx())).rejects.toBe(boom);
   });
 });
 

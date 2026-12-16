@@ -14,6 +14,34 @@ export function gapOutcome(issue: number, thrown: { error: unknown } | undefined
 export const gapFixedMessage = (key: string, issue: number): string =>
   `gap-fixed: known gap #${String(issue)} now passes; flip ${key} to auto and close #${String(issue)}`;
 
+/** What `story.blocked` throws, so a blocked criterion is never read as its known gap. */
+export class BlockedError extends Error {}
+
+/**
+ * Runs a criterion body; for a known gap (`issue` set) an error naming it is the open gap and a body
+ * that completes is a failure. Story signals keep their meaning whatever their text: a skip
+ * (`story.assume`, `test.skip`) and a `story.blocked` error are rethrown before any gap matching.
+ */
+export async function settleGap(
+  key: string,
+  issue: number | undefined,
+  run: () => Promise<void> | void,
+  ctx: { skipping(): boolean; note(type: string, description: string): void },
+): Promise<void> {
+  if (issue === undefined) return run();
+  let thrown: { error: unknown } | undefined;
+  try {
+    await run();
+  } catch (error) {
+    if (error instanceof BlockedError || ctx.skipping()) throw error;
+    thrown = { error };
+  }
+  const outcome = gapOutcome(issue, thrown);
+  if (outcome === 'gap-open') ctx.note('gap-open', `#${String(issue)}`);
+  else if (outcome === 'gap-fixed') throw new Error(gapFixedMessage(key, issue));
+  else throw thrown?.error;
+}
+
 export type Verdict = 'passed' | 'gap-open' | 'gap-fixed' | 'failed' | 'assumption-unmet' | 'blocked' | 'not-reached';
 export const VERDICTS: readonly Verdict[] = ['passed', 'gap-open', 'gap-fixed', 'failed', 'assumption-unmet', 'blocked', 'not-reached'];
 
