@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, type BrowserContext } from '@playwright/test';
-import { criterion, test } from '@dunky13/assero-playwright';
+import { criterion, test } from './story.ts';
 import { z } from 'zod';
 
 import { signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
@@ -11,7 +11,7 @@ import { BASE_URL, readStorySeed, type StorySeed } from '../fixtures/instance.ts
 import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, type CliHome } from './cli.ts';
 import { publishSecret } from './helpers-deva.ts';
 import { mintDeveloperSession } from './helpers-terminal.ts';
-import { signInOnce, storyAccount, publishedProject, removeSecretFiles, secretFile, setupValue, zProject, type Project, browserOf } from './tenant.ts';
+import { signInOnce, storyAccount, publishedProject, removeSecretFiles, secretFile, setupValue, zProject, type Project } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
 const zAny = z.object({}).passthrough();
@@ -160,8 +160,7 @@ criterion('US-SEC-01/AC1', async ({ page }) => {
   await expect(refusal).toContainText('second factor in this session');
 });
 
-criterion('US-SEC-01/AC2', async ({ context: fixtureContext }) => {
-  const browser = browserOf(fixtureContext);
+criterion('US-SEC-01/AC2', async ({ browser }) => {
   const context = await browser.newContext({ storageState: reviewerState });
   try {
     const page = await context.newPage();
@@ -174,8 +173,7 @@ criterion('US-SEC-01/AC2', async ({ context: fixtureContext }) => {
   }
 });
 
-criterion('US-SEC-01/AC3', async ({ context: fixtureContext }) => {
-  const browser = browserOf(fixtureContext);
+criterion('US-SEC-01/AC3', async ({ browser }) => {
   const context = await browser.newContext({ storageState: reviewerState });
   try {
     const page = await context.newPage();
@@ -215,8 +213,7 @@ criterion('US-SEC-01/AC7', async () => {
   expect(reads.length).toBeGreaterThan(0);
 });
 
-criterion('US-SEC-01/AC8', async ({ context: fixtureContext }) => {
-  const browser = browserOf(fixtureContext);
+criterion('US-SEC-01/AC8', async ({ browser }) => {
   // The reviewer holds audit-read on the organisation and has signed in again: the instance trail (which holds the
   // instance's own configuration events) is a stricter gate, and the refusal must name it.
   const context = await browser.newContext({ storageState: reviewerState });

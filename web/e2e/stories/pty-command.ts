@@ -1,13 +1,20 @@
-/** Single-quote one word for a POSIX shell: nothing inside it is expanded. */
-export const quoteWord = (word: string): string => `'${word.replaceAll("'", "'\\''")}'`;
+/**
+ * Rebuilds `"$@"` from `HIKYO_PTY_ARGC` and `HIKYO_PTY_ARG_<i>`. `eval` only ever sees
+ * `set -- "$@" "${HIKYO_PTY_ARG_<n>}"` with `n` the loop counter, so no argument is parsed as shell text.
+ */
+const REBUILD_ARGS = String.raw`set --; i=0; while [ "$i" -lt "$HIKYO_PTY_ARGC" ]; do eval "set -- \"\$@\" \"\${HIKYO_PTY_ARG_$i}\""; i=$((i + 1)); done`;
 
 /**
- * The shell script and environment that run `words` on a pseudo-terminal, for `sh -c script sh ...words`.
- * Neither form lets a shell expand `$` or backticks in an argument: BSD `script` takes the words as arguments
- * (`"$@"`), and util-linux `script -c` takes one command string, which travels in the environment and is quoted
- * word by word, so the outer shell never parses it.
+ * The shell script that runs the words from {@link ptyArguments} on a pseudo-terminal. It is constant per platform:
+ * the words travel only in the environment. BSD `script` takes the command as arguments; util-linux `script -c`
+ * takes one command string, run by `/bin/sh`, which rebuilds the arguments itself.
  */
-export function ptyScript(platform: NodeJS.Platform, words: readonly string[]): { script: string; env: Record<string, string> } {
-  if (platform === 'darwin') return { script: 'script -q /dev/null "$@"', env: {} };
-  return { script: 'script -qec "$HIKYO_PTY_COMMAND" /dev/null', env: { HIKYO_PTY_COMMAND: words.map(quoteWord).join(' ') } };
+export function ptyScript(platform: NodeJS.Platform): string {
+  if (platform === 'darwin') return `${REBUILD_ARGS}; script -q /dev/null "$@"`;
+  return `script -qec '${REBUILD_ARGS}; exec "$@"' /dev/null`;
+}
+
+/** The environment that carries `words` to {@link ptyScript}, one variable per word. */
+export function ptyArguments(words: readonly string[]): Record<string, string> {
+  return Object.fromEntries([['HIKYO_PTY_ARGC', String(words.length)], ...words.map((word, i) => [`HIKYO_PTY_ARG_${String(i)}`, word])]);
 }

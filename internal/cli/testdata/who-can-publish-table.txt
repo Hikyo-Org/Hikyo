@@ -1,0 +1,8 @@
+STATE     PRINCIPAL                                            KIND     VIA
+can       mch_0193f0b4-1f2a-7c31-9c1e-000000000031 (deploy)    machine  rule rul_0193f0b4-1f2a-7c31-9c1e-000000000056
+can       usr_0193f0b4-1f2a-7c31-9c1e-000000000063 (WA Admin)  human    org grant
+excepted  usr_0193f0b4-1f2a-7c31-9c1e-000000000021             human    rule rul_0193f0b4-1f2a-7c31-9c1e-000000000051 limited to some keys
+excepted  usr_0193f0b4-1f2a-7c31-9c1e-000000000022             human    rule rul_0193f0b4-1f2a-7c31-9c1e-000000000052 except env:env_0193f0b4-1f2a-7c31-9c1e-000000000011
+none      usr_0193f0b4-1f2a-7c31-9c1e-000000000023             human    -
+none      usr_0193f0b4-1f2a-7c31-9c1e-000000000024             human    -
+none      usr_0193f0b4-1f2a-7c31-9c1e-000000000025             human    -

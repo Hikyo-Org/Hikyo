@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 
 import { classify, guideCommands, localizeLine, shellWords } from './guide-parse.ts';
-import { ptyScript, quoteWord } from './pty-command.ts';
+import { ptyArguments, ptyScript } from './pty-command.ts';
 
 const PAGE = new URL('../../../docs/site/src/content/docs/docs/first-project.mdx', import.meta.url);
 
@@ -74,15 +74,13 @@ describe('the first-project guide as the story walker reads it', () => {
 });
 
 describe('the pseudo-terminal command', () => {
-  it('keeps $ and backticks in an argument literal', () => {
-    const words = ['printf', '%s|', 'dollar$HOME', 'tick`id -u`', "it's"];
+  it('passes every argument through literally', () => {
+    const words = ['printf', '%s|', 'dollar$HOME', 'tick`id -u`', "it's", 'a "b" \\c', '', 'two\nlines', '$(id)'];
     for (const platform of ['darwin', 'linux'] as const) {
-      const { script, env } = ptyScript(platform, words);
       // Swap `script` for what it does with the command (BSD: run the arguments; util-linux: `sh -c` the string).
-      const stand = script.replace('script -q /dev/null ', '').replace('script -qec "$HIKYO_PTY_COMMAND" /dev/null', 'sh -c "$HIKYO_PTY_COMMAND"');
-      const ran = spawnSync('sh', ['-c', stand, 'sh', ...words], { env: { PATH: process.env['PATH'] ?? '', ...env }, encoding: 'utf8' });
-      expect(ran.stdout, platform).toBe("dollar$HOME|tick`id -u`|it's|");
+      const stand = ptyScript(platform).replace('script -q /dev/null ', '').replace("script -qec '", "sh -c '").replace(' /dev/null', '');
+      const ran = spawnSync('sh', ['-c', stand], { env: { PATH: process.env['PATH'] ?? '', ...ptyArguments(words) }, encoding: 'utf8' });
+      expect(ran.stdout, platform).toBe(`${words.slice(2).join('|')}|`);
     }
-    expect(quoteWord("a'b")).toBe(`'a'\\''b'`);
   });
 });

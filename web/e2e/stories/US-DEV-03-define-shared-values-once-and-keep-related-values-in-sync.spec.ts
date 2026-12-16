@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { criterion, test } from '@dunky13/assero-playwright';
+import { criterion, test } from './story.ts';
 import { z } from 'zod';
 
 import type { EnrolledAccount } from '../fixtures/accounts.ts';

@@ -21,8 +21,7 @@ criteria:
     mode: auto
   - id: AC5
     text: "An expired or revoked invitation shows a clear message."
-    mode: known-gap
-    issue: 1829
+    mode: auto
   - id: AC6
     text: "An invitee who follows the hand-over (establish a password, enrol a second factor) lands in the organisation with the invited role."
     mode: auto
