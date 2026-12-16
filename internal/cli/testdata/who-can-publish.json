@@ -1,0 +1,80 @@
+{
+  "can": [
+    {
+      "excepts": [],
+      "grants": [],
+      "kind": "machine",
+      "principal_id": "mch_0193f0b4-1f2a-7c31-9c1e-000000000031",
+      "principal_name": "deploy",
+      "rules": [
+        "rul_0193f0b4-1f2a-7c31-9c1e-000000000056"
+      ]
+    },
+    {
+      "excepts": [],
+      "grants": [],
+      "kind": "human",
+      "principal_id": "usr_0193f0b4-1f2a-7c31-9c1e-000000000021",
+      "rules": [
+        "rul_0193f0b4-1f2a-7c31-9c1e-000000000051"
+      ]
+    },
+    {
+      "excepts": [],
+      "grants": [
+        {
+          "org_id": "org_0193f0b4-1f2a-7c31-9c1e-000000000061"
+        }
+      ],
+      "kind": "human",
+      "principal_id": "usr_0193f0b4-1f2a-7c31-9c1e-000000000063",
+      "principal_name": "WA Admin",
+      "rules": []
+    }
+  ],
+  "environment": "env_0193f0b4-1f2a-7c31-9c1e-000000000011",
+  "excepted": [
+    {
+      "excepts": [
+        {
+          "environments": [
+            "env_0193f0b4-1f2a-7c31-9c1e-000000000011"
+          ],
+          "key_limited": false,
+          "keys": [],
+          "rule": "rul_0193f0b4-1f2a-7c31-9c1e-000000000052"
+        }
+      ],
+      "grants": [],
+      "kind": "human",
+      "principal_id": "usr_0193f0b4-1f2a-7c31-9c1e-000000000022",
+      "rules": []
+    }
+  ],
+  "key": "key_0193f0b4-1f2a-7c31-9c1e-000000000064",
+  "needs_see": [],
+  "none": [
+    {
+      "excepts": [],
+      "grants": [],
+      "kind": "human",
+      "principal_id": "usr_0193f0b4-1f2a-7c31-9c1e-000000000023",
+      "rules": []
+    },
+    {
+      "excepts": [],
+      "grants": [],
+      "kind": "human",
+      "principal_id": "usr_0193f0b4-1f2a-7c31-9c1e-000000000024",
+      "rules": []
+    },
+    {
+      "excepts": [],
+      "grants": [],
+      "kind": "human",
+      "principal_id": "usr_0193f0b4-1f2a-7c31-9c1e-000000000025",
+      "rules": []
+    }
+  ],
+  "permission": "publish"
+}
