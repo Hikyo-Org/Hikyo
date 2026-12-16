@@ -272,9 +272,13 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err != nil {
 			return err
 		}
+		env, err := resolved.Require(DimEnv)
+		if err != nil {
+			return err
+		}
 		var list apigen.ValueList
 		if reveal {
-			err = ceremony([]string{resolved.Get(DimEnv)}, disclosure{purpose: "reveal", keys: unit(nil)}, func() error {
+			err = ceremony([]string{env}, disclosure{purpose: "reveal", keys: unit(nil)}, func() error {
 				return client.Do(ctx, http.MethodPost, base+"/reveal", nil, &list)
 			})
 		} else {
@@ -293,10 +297,14 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err != nil {
 			return err
 		}
+		env, err := resolved.Require(DimEnv)
+		if err != nil {
+			return err
+		}
 		target := base + "/" + url.PathEscape(flags.positional())
 		var cell apigen.ValueCell
 		if reveal {
-			err = ceremony([]string{resolved.Get(DimEnv)}, disclosure{purpose: "reveal", keys: unit([]string{flags.positional()})}, func() error {
+			err = ceremony([]string{env}, disclosure{purpose: "reveal", keys: unit([]string{flags.positional()})}, func() error {
 				return client.Do(ctx, http.MethodPost, target+"/reveal", nil, &cell)
 			})
 		} else {
@@ -485,7 +493,10 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 			body.Revision = &revision
 		}
 		var out apigen.ExportedValues
-		exportEnv := resolved.Get(DimEnv)
+		exportEnv, err := resolved.Require(DimEnv)
+		if err != nil {
+			return err
+		}
 		// An export's unit is the secret keys of the REVISION it covers, not
 		// of the current list: a key added, deleted or reclassified since then
 		// would otherwise make the consent set differ from the exported set

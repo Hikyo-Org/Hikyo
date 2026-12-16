@@ -324,8 +324,12 @@ func runAccessRequest(ctx context.Context, ios IO, args []string) error {
 		// environment's window slides, the inline TOTP ceremony opens it; a
 		// passkey-only (window 0) environment needs the browser.
 		d := disclosure{purpose: "access"}
+		env, err := resolved.Require(DimEnv)
+		if err != nil {
+			return err
+		}
 		if err := withRevealCeremony(ctx, client, st, ios, artifact, project,
-			[]string{resolved.Get(DimEnv)}, d, act); err != nil {
+			[]string{env}, d, act); err != nil {
 			return err
 		}
 	case "approve", "reject":

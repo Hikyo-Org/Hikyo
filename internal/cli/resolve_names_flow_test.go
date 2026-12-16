@@ -209,3 +209,18 @@ func TestNamePinAgainstComposeConfigComparesAfterResolution(t *testing.T) {
 		}
 	}
 }
+
+// Where an environment is optional an empty value means a wider scope, so a stale
+// name must be refused, never dropped and never sent as a name.
+func TestStaleEnvironmentIsRefusedWhereItIsOptional(t *testing.T) {
+	for _, args := range [][]string{
+		{"audit", "query", "--org", "acme", "--project", "shop", "--env", "ghost"},
+		{"access", "grant", "list", "--org", "acme", "--project", "shop", "--env", "ghost"},
+	} {
+		server := newNameServer(t)
+		code, stderr := runNamed(t, server, args...)
+		if code != cli.ExitNotFound || !strings.Contains(stderr, `env "ghost" matches no env`) || len(server.requests) != 0 {
+			t.Fatalf("%v: code=%d stderr=%s requests=%q", args, code, stderr, server.requests)
+		}
+	}
+}

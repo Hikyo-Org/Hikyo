@@ -483,7 +483,7 @@ func addressed(ctx context.Context, resolved Resolved, dim Dimension, positional
 	}
 	id, err := resolved.Require(dim)
 	if err != nil {
-		if resolved.Get(dim) != "" {
+		if resolved.raw(dim) != "" {
 			return "", err // a value was given but did not resolve
 		}
 		return "", failf(ExitUsage, "usage: hikyo %s <%s> (or resolve --%s)", verb, dim, dim)

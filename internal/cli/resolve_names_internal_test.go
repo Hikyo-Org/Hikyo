@@ -35,3 +35,29 @@ func TestCandidatesAreCapped(t *testing.T) {
 		t.Fatalf("candidates=%q", got)
 	}
 }
+
+func TestDeferredDimensionCannotBeReadAsResolved(t *testing.T) {
+	refusal := failf(ExitNotFound, `env "ghost" matches no env`)
+	r := Resolved{
+		Values: map[Dimension]string{DimOrg: "org_1", DimProject: "prj_1", DimEnv: "ghost"},
+		names:  &targetNames{deferred: map[Dimension]error{DimEnv: refusal}},
+	}
+	if v, err := r.Optional(DimEnv); err == nil || v != "" {
+		t.Fatalf("Optional=%q,%v, want the deferred refusal", v, err)
+	}
+	if _, err := r.Require(DimEnv); err == nil {
+		t.Fatal("Require accepted a deferred dimension")
+	}
+	if _, err := NewTenantScope(r); err == nil {
+		t.Fatal("a deferred environment narrowed or widened the tenant scope instead of refusing")
+	}
+	if v, err := r.Optional(DimProject); err != nil || v != "prj_1" {
+		t.Fatalf("a resolved sibling must stay readable: %q,%v", v, err)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("Get on a tenant dimension must refuse so it cannot bypass the deferral")
+		}
+	}()
+	r.Get(DimEnv)
+}

@@ -469,7 +469,10 @@ func runPKIProfile(ctx context.Context, ios IO, args []string) error {
 		// context happens to select must not silently narrow a project-wide
 		// binding, or widen it later when the context changes.
 		if flags.Env != "" {
-			env := resolved.Get(DimEnv)
+			env, err := resolved.Require(DimEnv)
+			if err != nil {
+				return err
+			}
 			body.EnvironmentId = &env
 		}
 		if err := client.Do(ctx, http.MethodPost, profilePath+"/bindings", body, &out); err != nil {

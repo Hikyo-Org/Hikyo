@@ -79,9 +79,18 @@ type TenantScope struct {
 // hierarchy variant. Resolution may combine flag, environment, pin-file and
 // context values; the resulting tuple must still contain every parent.
 func NewTenantScope(resolved Resolved) (TenantScope, error) {
-	org := resolved.Get(DimOrg)
-	project := resolved.Get(DimProject)
-	environment := resolved.Get(DimEnv)
+	org, err := resolved.Optional(DimOrg)
+	if err != nil {
+		return TenantScope{}, err
+	}
+	project, err := resolved.Optional(DimProject)
+	if err != nil {
+		return TenantScope{}, err
+	}
+	environment, err := resolved.Optional(DimEnv)
+	if err != nil {
+		return TenantScope{}, err
+	}
 
 	if project != "" && org == "" {
 		return TenantScope{}, failf(ExitUsage,
@@ -124,8 +133,33 @@ func (s TenantScope) Get(d Dimension) string {
 	}
 }
 
-// Get returns a dimension's value.
-func (r Resolved) Get(d Dimension) string { return r.Values[d] }
+// Get returns a non-tenant dimension's value (the instance). The org, project
+// and environment dimensions refuse it: a value below the verb's resolution depth
+// may be an unresolved name whose refusal is deferred, and Get cannot carry that
+// error. Reading it raw would send the name or, where empty means a wider scope,
+// quietly widen the command. Use Require (the dimension is needed) or Optional
+// (unset is legitimate); both return the deferred refusal.
+func (r Resolved) Get(d Dimension) string {
+	if _, tenant := idPrefixes[d]; tenant {
+		panic("cli: Resolved.Get on " + string(d) + " bypasses deferred name refusals; use Require or Optional")
+	}
+	return r.Values[d]
+}
+
+// raw is the unchecked value, for the resolver itself: it decides whether a
+// value is a name, so it must see exactly what was given or resolved. Verbs never
+// use it.
+func (r Resolved) raw(d Dimension) string { return r.Values[d] }
+
+// Optional returns a dimension's value, "" only when it is truly unset, or the
+// deferred refusal when its name did not resolve.
+func (r Resolved) Optional(d Dimension) (string, error) {
+	v := r.Values[d]
+	if v != "" && r.names != nil && r.names.deferred[d] != nil {
+		return "", r.names.deferred[d]
+	}
+	return v, nil
+}
 
 // Require returns a dimension's value or a hard error naming what was missing
 // and where the CLI looked. Ambiguity is never a default: no dimension is

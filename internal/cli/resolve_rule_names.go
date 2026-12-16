@@ -33,7 +33,11 @@ func resolveRuleNames(ctx context.Context, client *Client, resolved Resolved, pr
 		}
 		return v
 	}
-	orgBase := api.PathPrefix + "/orgs/" + url.PathEscape(resolved.Get(DimOrg))
+	org, err := resolved.Require(DimOrg)
+	if err != nil {
+		return nil, empty, empty, empty, err
+	}
+	orgBase := api.PathPrefix + "/orgs/" + url.PathEscape(org)
 	envCache := map[string][]namedID{}
 	resolveItem := func(items []string, flagName string, one func(project, ref string) (string, error)) ([]string, error) {
 		out := make([]string, 0, len(items))

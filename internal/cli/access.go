@@ -225,7 +225,11 @@ func runAccessGrant(ctx context.Context, ios IO, args []string) error {
 		// which names the environments to reauthenticate over.
 		attempt := func() error { return client.Do(ctx, http.MethodPost, scope.path, body, &res) }
 		var err error
-		if env := resolved.Get(DimEnv); env != "" && !instanceScope && capability == "reveal" {
+		env, envErr := resolved.Optional(DimEnv)
+		if envErr != nil {
+			return envErr
+		}
+		if env != "" && !instanceScope && capability == "reveal" {
 			base, perr := projectBase(resolved)
 			if perr != nil {
 				return perr

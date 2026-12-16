@@ -226,7 +226,10 @@ func runHumanSession(ctx context.Context, ios IO, st *State, flags commonFlags, 
 	if err != nil {
 		return err
 	}
-	env := resolved.Get(DimEnv)
+	env, err := resolved.Require(DimEnv)
+	if err != nil {
+		return err
+	}
 	if echo := resolved.Echo(); echo != "" {
 		fmt.Fprintf(ios.Stderr, "target: %s [origin %s, artifact human-session]\n", echo, session.Origin)
 	}

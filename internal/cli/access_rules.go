@@ -133,11 +133,19 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	base := api.PathPrefix + "/orgs/" + url.PathEscape(resolved.Get(DimOrg))
+	org, err := resolved.Require(DimOrg)
+	if err != nil {
+		return err
+	}
+	base := api.PathPrefix + "/orgs/" + url.PathEscape(org)
 	var body apigen.CreateRuleRequest
 	if sub == "add" && !allProjects {
 		if len(inProject) == 0 {
-			inProject = []string{resolved.Get(DimProject)}
+			project, err := resolved.Require(DimProject)
+			if err != nil {
+				return err
+			}
+			inProject = []string{project}
 		}
 		ids, renv, rfolders, rkeys, err := resolveRuleNames(ctx, client, resolved, inProject, envs, folders, keys)
 		if err != nil {
@@ -178,7 +186,11 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 	switch sub {
 	case "list":
 		path := base + "/rules"
-		if project := resolved.Get(DimProject); project != "" {
+		project, err := resolved.Optional(DimProject)
+		if err != nil {
+			return err
+		}
+		if project != "" {
 			path = base + "/projects/" + url.PathEscape(project) + "/rules"
 		}
 		var list apigen.RuleList

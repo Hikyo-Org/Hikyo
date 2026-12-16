@@ -115,9 +115,13 @@ func openComposeStack(ctx context.Context, st *State, ios IO, flags commonFlags,
 	if err != nil {
 		return nil, err
 	}
+	org, project, env, err := resolved.tenantIDs()
+	if err != nil {
+		return nil, err
+	}
 	s := &composeStack{
 		cfg: cfg, cfgDir: cfgDir, client: client, entry: entry,
-		org: resolved.Get(DimOrg), project: resolved.Get(DimProject), env: resolved.Get(DimEnv),
+		org: org, project: project, env: env,
 		token: token, configOnly: opts.configOnly,
 	}
 	if cfg == nil {
@@ -251,7 +255,11 @@ func resolveMachineConfigTarget(ctx context.Context, st *State, ios IO, flags co
 		if resolved, err = resolveNamesViaHumanSession(ctx, st, ios, entry, resolved, conflicts); err != nil {
 			return nil, TrustEntry{}, Resolved{}, "", err
 		}
-		credential, err := st.developerCredentialFor(entry.Origin, resolved.Get(DimOrg), resolved.Get(DimProject), resolved.Get(DimEnv), ios.now())
+		org, project, env, err := resolved.tenantIDs()
+		if err != nil {
+			return nil, TrustEntry{}, Resolved{}, "", err
+		}
+		credential, err := st.developerCredentialFor(entry.Origin, org, project, env, ios.now())
 		if err != nil {
 			return nil, TrustEntry{}, Resolved{}, "", err
 		}

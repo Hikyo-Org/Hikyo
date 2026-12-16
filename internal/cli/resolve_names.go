@@ -331,7 +331,7 @@ func authenticatedNamedTarget(ctx context.Context, st *State, ios IO, flags comm
 // custody are all keyed by the immutable IDs, so a name must never reach them.
 func requireIDs(r Resolved, verb string) error {
 	for _, d := range []Dimension{DimOrg, DimProject, DimEnv} {
-		if v := r.Get(d); v != "" && !strings.HasPrefix(v, idPrefixes[d]) {
+		if v := r.raw(d); v != "" && !strings.HasPrefix(v, idPrefixes[d]) {
 			return failf(ExitUsage, "hikyo %s needs the %s ID (%s...), not the name %q: a workload credential cannot list names, and its local state and custody are keyed by the immutable ID. Find it with `hikyo %s list`",
 				verb, d, idPrefixes[d], v, map[Dimension]string{DimOrg: "org", DimProject: "project", DimEnv: "env"}[d])
 		}
@@ -462,8 +462,21 @@ func sameAfterResolution(ctx context.Context, r Resolved, err error) error {
 		return ce
 	}
 	id, lookupErr := r.names.lookup(ctx, ce.dim, ce.cfgVal)
-	if lookupErr != nil || id != r.Get(ce.dim) {
+	if lookupErr != nil || id != r.raw(ce.dim) {
 		return ce
 	}
 	return nil
+}
+
+// tenantIDs returns the org, project and environment of a fully addressed
+// command, or the first refusal (unset, or a name that did not resolve).
+func (r Resolved) tenantIDs() (org, project, env string, err error) {
+	if org, err = r.Require(DimOrg); err != nil {
+		return
+	}
+	if project, err = r.Require(DimProject); err != nil {
+		return
+	}
+	env, err = r.Require(DimEnv)
+	return
 }

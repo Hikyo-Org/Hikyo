@@ -49,7 +49,12 @@ func prepareDEKTarget(ctx context.Context, st *State, ios IO, flags commonFlags,
 		return nil, "", "", err
 	}
 	if !instanceScope {
-		org, project = resolved.Get(DimOrg), resolved.Get(DimProject)
+		if org, err = resolved.Require(DimOrg); err != nil {
+			return nil, "", "", err
+		}
+		if project, err = resolved.Require(DimProject); err != nil {
+			return nil, "", "", err
+		}
 	}
 	return client, org, project, nil
 }

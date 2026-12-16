@@ -250,8 +250,12 @@ func runApprovalRequest(ctx context.Context, ios IO, args []string) error {
 				base+"/approval-requests/"+url.PathEscape(id)+"/vote", body, &out)
 		}
 		purpose := sub
+		env, err := resolved.Require(DimEnv)
+		if err != nil {
+			return err
+		}
 		if err := withRevealCeremony(ctx, client, st, ios, artifact, project,
-			[]string{resolved.Get(DimEnv)}, approvalDisclosure(client, base, id, purpose), act); err != nil {
+			[]string{env}, approvalDisclosure(client, base, id, purpose), act); err != nil {
 			return err
 		}
 		return Render(ios.Stdout, f, approvalRequestTable([]apigen.ApprovalRequest{out}))
@@ -273,8 +277,12 @@ func runApprovalRequest(ctx context.Context, ios IO, args []string) error {
 		if sub == "bypass" {
 			purpose = "bypass"
 		}
+		env, err := resolved.Require(DimEnv)
+		if err != nil {
+			return err
+		}
 		if err := withRevealCeremony(ctx, client, st, ios, artifact, project,
-			[]string{resolved.Get(DimEnv)}, approvalDisclosure(client, base, id, purpose), act); err != nil {
+			[]string{env}, approvalDisclosure(client, base, id, purpose), act); err != nil {
 			return err
 		}
 		return Render(ios.Stdout, f, Table{
