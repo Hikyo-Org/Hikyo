@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,10 +56,14 @@ type Bundle struct {
 	clock          func() time.Time // nil is the real clock; tests move it
 	material       releasetrust.SnapshotMaterial
 	manifests      map[releaseidentity.Digest][]byte
+	planningOnly   bool // WithNightlyEvidence: some releases lack verified payloads
 }
 
 // Admission describes one bundled release to the operator's release trust.
 func (b Bundle) Admission(identity releaseidentity.Identity) (releasetrust.ReleaseAdmission, error) {
+	if b.planningOnly {
+		return releasetrust.ReleaseAdmission{}, errPlanningOnly
+	}
 	release, err := b.Release(identity)
 	if err != nil {
 		return releasetrust.ReleaseAdmission{}, err
@@ -68,6 +74,51 @@ func (b Bundle) Admission(identity releaseidentity.Identity) (releasetrust.Relea
 // MaterialDigest binds every loaded public document, including index and
 // signatures. Authenticated manifests independently bind loaded payload bytes.
 func (b Bundle) MaterialDigest() releaseidentity.Digest { return b.materialDigest }
+
+var errPlanningOnly = errors.New("a planning-only bundle view grants no release admission, rollback or build match")
+
+// WithNightlyEvidence returns a planning-only view that adds nightly releases
+// authenticated by their signed manifest under this bundle's snapshot, without
+// payload bytes. Route discovery uses it to avoid downloading every candidate;
+// the caller must then Load a complete bundle holding the route and plan again.
+func (b Bundle) WithNightlyEvidence(materials map[releaseidentity.Identity]releasetrust.NightlyMaterial) (Bundle, error) {
+	if len(materials) == 0 {
+		return b, nil
+	}
+	if !b.Valid() || len(b.nodes)+len(materials) > upgradecompat.MaxReleases {
+		return Bundle{}, errors.New("nightly evidence requires an authenticated bundle within the release bound")
+	}
+	view := b
+	view.nodes = slices.Clone(b.nodes)
+	view.releases = maps.Clone(b.releases)
+	view.manifests = maps.Clone(b.manifests)
+	view.materialDigest = ""
+	view.planningOnly = true
+	identities := slices.SortedFunc(maps.Keys(materials), func(a, c releaseidentity.Identity) int {
+		return strings.Compare(string(a.ManifestSHA256), string(c.ManifestSHA256))
+	})
+	for _, identity := range identities {
+		material := materials[identity]
+		release, err := releasetrust.VerifyNightlyManifest(b.snapshot, material)
+		if err != nil {
+			return Bundle{}, fmt.Errorf("authenticate nightly evidence: %w", err)
+		}
+		if release.Identity() != identity {
+			return Bundle{}, errors.New("nightly evidence differs from its requested identity")
+		}
+		if _, exists := view.manifests[identity.ManifestSHA256]; exists {
+			return Bundle{}, errors.New("duplicate nightly evidence manifest")
+		}
+		node, err := upgradecompat.Bind(release, material.Compatibility)
+		if err != nil {
+			return Bundle{}, err
+		}
+		view.nodes = append(view.nodes, node)
+		view.releases[identity] = release
+		view.manifests[identity.ManifestSHA256] = slices.Clone(material.Manifest)
+	}
+	return view, nil
+}
 
 func (b Bundle) Valid() bool                     { return b.snapshot.Valid() }
 func (b Bundle) Snapshot() releasetrust.Snapshot { return b.snapshot }
@@ -179,6 +230,9 @@ func (b Bundle) PlanAdmitted(source upgradecompat.InstalledSource, target releas
 // PlanRollback validates the journaled route for a security rollback. Neither
 // expiry nor revocation blocks it: returning to the journaled source is never refused.
 func (b Bundle) PlanRollback(source upgradecompat.InstalledSource, target releaseidentity.Identity, journaled releaseidentity.Digest, saved *upgradecompat.SavedRoute) (upgradecompat.Plan, error) {
+	if b.planningOnly {
+		return upgradecompat.Plan{}, errPlanningOnly
+	}
 	return upgradecompat.PlanRouteMatching(b.snapshot, source, target, b.nodes, b.bridges, b.now(), nil, journaled, saved)
 }
 
@@ -211,6 +265,9 @@ func (b Bundle) WithClock(now func() time.Time) Bundle {
 }
 
 func (b Bundle) Release(identity releaseidentity.Identity) (releasetrust.VerifiedRelease, error) {
+	if b.planningOnly {
+		return releasetrust.VerifiedRelease{}, errPlanningOnly
+	}
 	release, ok := b.releases[identity]
 	if !ok {
 		return releasetrust.VerifiedRelease{}, errors.New("release absent from authenticated bundle")
@@ -402,6 +459,9 @@ func (r *documentReader) read(name string) ([]byte, error) {
 // MatchBuild binds the embedded declaration's exact bytes to an authenticated
 // release envelope. The manifest's own digest cannot be embedded recursively.
 func (b Bundle) MatchBuild(embeddedDeclaration []byte) (upgradecompat.VerifiedNode, error) {
+	if b.planningOnly {
+		return upgradecompat.VerifiedNode{}, errPlanningOnly
+	}
 	declaration, err := upgradecompat.Parse(embeddedDeclaration)
 	if err != nil {
 		return upgradecompat.VerifiedNode{}, err

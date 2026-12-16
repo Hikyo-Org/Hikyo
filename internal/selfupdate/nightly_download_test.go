@@ -207,7 +207,6 @@ func TestNightlyDownloadsEvidenceDocumentsConcurrently(t *testing.T) {
 	documents := map[string]bool{"release-manifest.json": true, "release-manifest.sigstore.json": true, "nightly-policy.json": true, "sigstore-trusted-root.json": true, "upgrade-compatibility.json": true}
 	arrived := make(chan struct{}, len(documents))
 	released := make(chan struct{})
-	var once sync.Once
 	transport := installer.client.Transport
 	installer.client.Transport = roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		if strings.Contains(request.URL.Path, "/releases/download/") && documents[filepath.Base(request.URL.Path)] {
@@ -228,7 +227,7 @@ func TestNightlyDownloadsEvidenceDocumentsConcurrently(t *testing.T) {
 				return
 			}
 		}
-		once.Do(func() { close(released) })
+		close(released)
 	}()
 	if _, err := installer.PrepareNightly(t.Context(), status); err != nil {
 		t.Fatal(err)
@@ -237,5 +236,34 @@ func TestNightlyDownloadsEvidenceDocumentsConcurrently(t *testing.T) {
 	case <-released:
 	default:
 		t.Fatal("evidence documents were not requested concurrently")
+	}
+}
+
+func TestNightlyEvidenceDownloadsOnlySignedDocuments(t *testing.T) {
+	installer, status, _, _, _, _ := preparedNightlyFixture(t, nil)
+	transport := installer.client.Transport
+	requests := map[string]int{}
+	var mu sync.Mutex
+	installer.client.Transport = roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if strings.Contains(request.URL.Path, "/releases/download/") {
+			mu.Lock()
+			requests[filepath.Base(request.URL.Path)]++
+			mu.Unlock()
+		}
+		return transport.RoundTrip(request)
+	})
+	material, err := installer.NightlyEvidence(t.Context(), status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(requests) != 5 || requests["release-manifest.json"] != 1 || requests["upgrade-compatibility.json"] != 1 {
+		t.Fatalf("evidence fetched more than its signed documents: %v", requests)
+	}
+	if len(material.Manifest) == 0 || len(material.Bundle) == 0 || len(material.Policy) == 0 || len(material.TrustedRoot) == 0 || len(material.Compatibility) == 0 || material.Artifacts != nil {
+		t.Fatal("incomplete evidence material")
+	}
+	entries, err := os.ReadDir(installer.config.StateDir)
+	if err == nil && len(entries) != 0 {
+		t.Fatalf("evidence wrote state: %v", entries)
 	}
 }

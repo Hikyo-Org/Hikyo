@@ -101,91 +101,159 @@ func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer aut
 	revocations := onceRevocation(bridgeRevocation(cfg))
 	depths := map[releaseidentity.Identity]int{target.Identity: 0}
 	expandedDepth := 0
+	// Discovery authenticates candidate nightlies by signed evidence only and
+	// plans over that view. Only the found route's releases are fetched in full;
+	// the complete bundle then plans again before anything may execute.
+	evidenceSource, hasEvidence := routeEvidenceSource(installer)
+	evidence := map[releaseidentity.Identity]releasetrust.NightlyMaterial{}
+	visited := map[releaseidentity.Identity]bool{target.Identity: true}
+	// The view grows by each new candidate; the complete bundle and the view
+	// are rebuilt only when assembly changes the bundle directory.
+	var view upgradebundle.Bundle
+	loaded := ""
+	bundled := func(identity releaseidentity.Identity) bool {
+		_, err := result.Bundle.Release(identity)
+		return err == nil
+	}
 	for {
-		result.Bundle, err = loadGuardedBundleWith(ctx, revocations, result.Directory, pinned, floor)
-		if err != nil {
-			// A later step's failure keeps the earlier route refusal: a revoked bridge must still read as revoked.
-			return result, errors.Join(lastPlanError, err)
+		if result.Directory != loaded {
+			result.Bundle, err = loadGuardedBundleWith(ctx, revocations, result.Directory, pinned, floor)
+			if err != nil {
+				// A later step's failure keeps the earlier route refusal: a revoked bridge must still read as revoked.
+				return result, errors.Join(lastPlanError, err)
+			}
+			floor = result.Bundle.Snapshot().Floor()
+			if view, err = result.Bundle.WithNightlyEvidence(evidence); err != nil {
+				return result, errors.Join(lastPlanError, err)
+			}
+			loaded = result.Directory
 		}
-		floor = result.Bundle.Snapshot().Floor()
+		var found upgradecompat.Plan
+		var foundInstance string
 		var candidatePlan upgradecompat.Plan
 		var candidateInstance string
 		if resume {
 			// Physical schema may already belong to an intermediate hop. Retain
 			// the original source and route; apply reconciliation measures its
 			// exact durable position before any process can migrate or serve.
-			plan, planErr := result.Bundle.PlanAdmitted(previous.Source, target.Identity, previous.Route, previous.saved)
+			plan, planErr := view.PlanAdmitted(previous.Source, target.Identity, previous.Route, previous.saved)
 			if planErr == nil {
-				result.Plan, result.Instance = plan, previous.Instance
-				return completeAutomaticRouteExecutables(ctx, installer, source, result, allowStable)
+				found, foundInstance = plan, previous.Instance
+			} else {
+				// Keep the cause: a revoked bridge must read as revoked to the operator.
+				lastPlanError = fmt.Errorf("unfinished upgrade no longer has its exact authenticated original route: %w", planErr)
 			}
-			// Keep the cause: a revoked bridge must read as revoked to the operator.
-			lastPlanError = fmt.Errorf("unfinished upgrade no longer has its exact authenticated original route: %w", planErr)
 		} else {
-			for _, candidate := range result.Bundle.Sources(engine) {
+			for _, candidate := range view.Sources(engine) {
 				actual, inspectErr := database.Installed(ctx, candidate.Migrations)
 				digest, digestErr := candidate.Migrations.Digest()
 				if inspectErr != nil || digestErr != nil || actual.Source != candidate.Identity || actual.MigrationDigest != digest || actual.SchemaDigest != candidate.SchemaSHA256 || actual.InstanceID == "" {
 					continue
 				}
-				plan, planErr := result.Bundle.Plan(candidate, target.Identity)
+				plan, planErr := view.Plan(candidate, target.Identity)
 				if planErr == nil {
 					if len(plan.Steps()) == 0 {
-						result.Plan, result.Instance = plan, actual.InstanceID
-						return result, nil
+						found, foundInstance = plan, actual.InstanceID
+					} else {
+						candidatePlan, candidateInstance = plan, actual.InstanceID
 					}
-					candidatePlan, candidateInstance = plan, actual.InstanceID
 					break
 				}
 				lastPlanError = fmt.Errorf("installed source has no authenticated route: %w", planErr)
 			}
 		}
-		references, err := result.Bundle.ReferencedReleases(engine)
-		if err != nil {
-			return result, errors.Join(lastPlanError, err)
-		}
-		references = slices.DeleteFunc(references, func(identity releaseidentity.Identity) bool {
-			_, present := result.Executables[identity]
-			// Declaration and bridge verification require strictly increasing
-			// sequence edges. Nodes beyond the final target or before an exact
-			// installed release cannot participate in its route. This only prunes
-			// discovery; signatures, actual inspection and Plan grant authority.
-			return present || identity.Sequence > target.Identity.Sequence || (preferred.IsRelease() && identity.Sequence < preferred.Release.Sequence)
-		})
-		for _, identity := range references {
-			if depth, exists := depths[identity]; !exists || expandedDepth+1 < depth {
-				depths[identity] = expandedDepth + 1
+		var references []releaseidentity.Identity
+		if !found.Valid() {
+			references, err = view.ReferencedReleases(engine)
+			if err != nil {
+				return result, errors.Join(lastPlanError, err)
 			}
-		}
-		slices.SortFunc(references, func(a, b releaseidentity.Identity) int {
-			if depths[a] < depths[b] {
-				return -1
+			for _, identity := range references {
+				// Bundled releases need no fetch but still count toward the release bound.
+				if bundled(identity) {
+					visited[identity] = true
+				}
 			}
-			if depths[a] > depths[b] {
-				return 1
+			references = slices.DeleteFunc(references, func(identity releaseidentity.Identity) bool {
+				// Declaration and bridge verification require strictly increasing
+				// sequence edges. Nodes beyond the final target or before an exact
+				// installed release cannot participate in its route. This only prunes
+				// discovery; signatures, actual inspection and Plan grant authority.
+				return visited[identity] || identity.Sequence > target.Identity.Sequence || (preferred.IsRelease() && identity.Sequence < preferred.Release.Sequence)
+			})
+			for _, identity := range references {
+				if depth, exists := depths[identity]; !exists || expandedDepth+1 < depth {
+					depths[identity] = expandedDepth + 1
+				}
 			}
-			if preferred.IsRelease() {
-				if a == preferred.Release && b != preferred.Release {
+			slices.SortFunc(references, func(a, b releaseidentity.Identity) int {
+				if depths[a] < depths[b] {
 					return -1
 				}
-				if b == preferred.Release && a != preferred.Release {
+				if depths[a] > depths[b] {
 					return 1
 				}
+				if preferred.IsRelease() {
+					if a == preferred.Release && b != preferred.Release {
+						return -1
+					}
+					if b == preferred.Release && a != preferred.Release {
+						return 1
+					}
+				}
+				if a.Sequence > b.Sequence {
+					return -1
+				}
+				if a.Sequence < b.Sequence {
+					return 1
+				}
+				return strings.Compare(string(a.ManifestSHA256), string(b.ManifestSHA256))
+			})
+			// Unknown nodes at a shallower depth could supply a shorter route or
+			// change its deterministic tie break. Resolve that frontier first;
+			// older nodes beyond the found route cannot improve it.
+			if candidatePlan.Valid() && (len(references) == 0 || depths[references[0]] >= len(candidatePlan.Steps())) {
+				found, foundInstance = candidatePlan, candidateInstance
 			}
-			if a.Sequence > b.Sequence {
-				return -1
+		}
+		if found.Valid() {
+			if len(evidence) == 0 {
+				result.Plan, result.Instance = found, foundInstance
+				if len(found.Steps()) == 0 {
+					return result, nil
+				}
+				return completeAutomaticRouteExecutables(ctx, installer, source, result, allowStable)
 			}
-			if a.Sequence < b.Sequence {
-				return 1
+			// Fetch only the route's releases in full and plan again from the
+			// complete bundle: evidence never grants a route by itself.
+			needed := []releaseidentity.Identity{}
+			// A bridge may name a source release that is no node of this graph;
+			// only a node supplies the installed source's inspection candidate.
+			if source := found.Source(); source.IsRelease() {
+				if _, isEvidence := evidence[source.Release]; isEvidence || bundled(source.Release) {
+					needed = append(needed, source.Release)
+				}
 			}
-			return strings.Compare(string(a.ManifestSHA256), string(b.ManifestSHA256))
-		})
-		// Unknown nodes at a shallower depth could supply a shorter route or
-		// change its deterministic tie break. Resolve that frontier first;
-		// older nodes beyond the found route cannot improve it.
-		if candidatePlan.Valid() && (len(references) == 0 || depths[references[0]] >= len(candidatePlan.Steps())) {
-			result.Plan, result.Instance = candidatePlan, candidateInstance
-			return completeAutomaticRouteExecutables(ctx, installer, source, result, allowStable)
+			for _, step := range found.Steps() {
+				needed = append(needed, step.Target)
+			}
+			for _, identity := range needed {
+				visited[identity] = true
+				if _, present := result.Executables[identity]; present {
+					continue
+				}
+				prepared, err := prepareAutomaticRouteExecutable(ctx, installer, source, identity, allowStable)
+				if err != nil {
+					return result, errors.Join(lastPlanError, err)
+				}
+				result.Executables[identity] = prepared
+			}
+			clear(evidence)
+			loaded = "" // the next pass plans from the complete bundle alone
+			if result.Directory, err = assembleAutomaticRoute(ctx, installer, target, result.Executables); err != nil {
+				return result, errors.Join(lastPlanError, err)
+			}
+			continue
 		}
 		if len(references) == 0 {
 			if lastPlanError != nil {
@@ -193,30 +261,73 @@ func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer aut
 			}
 			return result, errors.New("installed database does not match an authenticated release or legacy bridge")
 		}
-		if len(result.Executables) >= upgradecompat.MaxReleases {
+		if len(visited) >= upgradecompat.MaxReleases {
 			return result, errors.Join(lastPlanError, errors.New("automatic upgrade graph exceeds release bound"))
 		}
 		identity := references[0]
+		visited[identity] = true
+		expandedDepth = depths[identity]
+		if hasEvidence && identity.Profile == releaseidentity.NightlyV1 {
+			material, err := fetchRouteEvidence(ctx, evidenceSource, source, identity)
+			if err != nil {
+				return result, errors.Join(lastPlanError, err)
+			}
+			if view, err = view.WithNightlyEvidence(map[releaseidentity.Identity]releasetrust.NightlyMaterial{identity: material}); err != nil {
+				return result, errors.Join(lastPlanError, err)
+			}
+			evidence[identity] = material
+			continue
+		}
 		prepared, err := prepareAutomaticRouteExecutable(ctx, installer, source, identity, allowStable)
 		if err != nil {
 			return result, errors.Join(lastPlanError, err)
 		}
 		result.Executables[identity] = prepared
-		expandedDepth = depths[identity]
-		evidence := make([]selfupdate.PreparedNightly, 0, len(result.Executables)-1)
-		for identity, prepared := range result.Executables {
-			if identity != target.Identity {
-				evidence = append(evidence, prepared)
-			}
-		}
-		slices.SortFunc(evidence, func(a, b selfupdate.PreparedNightly) int {
-			return strings.Compare(string(a.Identity.ManifestSHA256), string(b.Identity.ManifestSHA256))
-		})
-		result.Directory, err = installer.AssembleNightlyRoute(ctx, target, evidence)
-		if err != nil {
+		if result.Directory, err = assembleAutomaticRoute(ctx, installer, target, result.Executables); err != nil {
 			return result, errors.Join(lastPlanError, err)
 		}
 	}
+}
+
+func assembleAutomaticRoute(ctx context.Context, installer automaticReleasePreparer, target selfupdate.PreparedNightly, executables map[releaseidentity.Identity]selfupdate.PreparedNightly) (string, error) {
+	evidence := make([]selfupdate.PreparedNightly, 0, len(executables)-1)
+	for identity, prepared := range executables {
+		if identity != target.Identity {
+			evidence = append(evidence, prepared)
+		}
+	}
+	slices.SortFunc(evidence, func(a, b selfupdate.PreparedNightly) int {
+		return strings.Compare(string(a.Identity.ManifestSHA256), string(b.Identity.ManifestSHA256))
+	})
+	return installer.AssembleNightlyRoute(ctx, target, evidence)
+}
+
+type nightlyEvidenceSource interface {
+	NightlyEvidence(context.Context, updatecheck.Status) (releasetrust.NightlyMaterial, error)
+}
+
+// routeEvidenceSource finds an installer that can fetch signed evidence alone.
+// Others, such as the cached security installer, keep full preparation.
+func routeEvidenceSource(installer automaticReleasePreparer) (nightlyEvidenceSource, bool) {
+	if wrapped, ok := installer.(unattendedRouteInstaller); ok {
+		evidence, ok := wrapped.unattendedInstaller.(nightlyEvidenceSource)
+		return evidence, ok
+	}
+	evidence, ok := installer.(nightlyEvidenceSource)
+	return evidence, ok
+}
+
+func fetchRouteEvidence(ctx context.Context, evidence nightlyEvidenceSource, source automaticReleaseSource, identity releaseidentity.Identity) (releasetrust.NightlyMaterial, error) {
+	diagnostics.Printf(ctx, 1, "  Route candidate %s; fetching its signed evidence.", identity.Version)
+	release, err := source.ReleaseByVersion(ctx, identity.Version)
+	if err != nil {
+		return releasetrust.NightlyMaterial{}, err
+	}
+	status, err := nightlyStatus(release)
+	if err != nil {
+		return releasetrust.NightlyMaterial{}, err
+	}
+	return evidence.NightlyEvidence(ctx, status)
 }
 
 // Complete bundles can survive a restart independently of their executable
