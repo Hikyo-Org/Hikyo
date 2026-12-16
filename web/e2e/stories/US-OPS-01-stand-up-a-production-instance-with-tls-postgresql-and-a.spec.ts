@@ -3,8 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { expect } from '@playwright/test';
-import { criterion, test } from '@dunky13/assero-playwright';
+import { criterion, expect, test } from './story.ts';
 
 import { readStorySeed } from '../fixtures/instance.ts';
 import {

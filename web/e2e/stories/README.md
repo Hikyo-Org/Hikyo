@@ -60,11 +60,11 @@ signed release image. They are opt-in, so the default run is unchanged:
 ```sh
 HIKYO_STORIES_CONTAINERS=1 \
 HIKYO_STORIES_RELEASE_IMAGE=ghcr.io/hikyo-org/hikyo:nightly \
-  pnpm --dir web run stories --story US-EVAL-04
+  pnpm --dir web run stories --grep 'US-EVAL-04/'
 ```
 
 - Without `HIKYO_STORIES_CONTAINERS=1` these criteria are skipped as `assumption-unmet`; with it but no usable
-  Docker they are `blocked` (exit 2). Neither counts as passed.
+  Docker they are `blocked`, which fails the run. Neither counts as passed.
 - `HIKYO_STORIES_RELEASE_IMAGE` names a signed release image (a tag or digest). A source build cannot stand in:
   production boot refuses it by design (`binary has no bounded release compatibility declaration`, `no bounded
   production trust stamp`), and `server --dev` listens on loopback only. Without it, the production-boot criteria are

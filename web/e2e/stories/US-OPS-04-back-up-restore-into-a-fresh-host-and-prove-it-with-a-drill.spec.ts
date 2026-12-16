@@ -3,8 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
-import { expect } from '@playwright/test';
-import { criterion, test, type Story } from '@dunky13/assero-playwright';
+import { criterion, expect, test, type Story } from './story.ts';
 import { zAuditPage, zLoginResult, zOrgList, zValueList } from '@hikyo/zod';
 import { z } from 'zod';
 

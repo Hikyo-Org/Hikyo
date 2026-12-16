@@ -3,8 +3,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { expect, type Browser } from '@playwright/test';
-import { criterion, test } from '@dunky13/assero-playwright';
+import type { Browser } from '@playwright/test';
+import { criterion, expect, test } from './story.ts';
 
 import type { EnrolledAccount } from '../fixtures/accounts.ts';
 import { BASE_URL, readStorySeed } from '../fixtures/instance.ts';

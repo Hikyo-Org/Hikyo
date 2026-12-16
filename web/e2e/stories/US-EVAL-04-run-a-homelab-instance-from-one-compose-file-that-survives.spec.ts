@@ -2,8 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { expect } from '@playwright/test';
-import { criterion, test } from '@dunky13/assero-playwright';
+import { criterion, expect, test } from './story.ts';
 import { zLoginResult, zTotpEnrolStartResult } from '@hikyo/zod';
 import { z } from 'zod';
 

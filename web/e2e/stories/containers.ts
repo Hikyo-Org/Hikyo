@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Story } from '@dunky13/assero-playwright';
+import type { Story } from './story.ts';
 
 import { collect, type CliResult } from './cli.ts';
 
