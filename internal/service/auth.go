@@ -359,14 +359,14 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 	}
 	defer release()
 
-	var accountID string
-	out, err := s.attemptLogin(ctx, username, password, artifact, &accountID)
+	var bucket string
+	out, err := s.attemptLogin(ctx, username, password, artifact, &bucket)
 	switch {
 	case err == nil:
-		s.recordAttemptSuccess(username, accountID)
+		s.recordAttemptSuccess(username, bucket)
 		return out, nil
 	case errors.Is(err, domain.ErrUnauthenticated):
-		if crossed := s.recordAttemptFailure(username, accountID); crossed {
+		if crossed := s.recordAttemptFailure(username, bucket); crossed {
 			// Threshold crossing is its own audit event: a distributed
 			// attempt should be visible, not merely slowed.
 			s.recordThrottleCrossing(ctx, username)
@@ -408,28 +408,38 @@ func canonicalIdentifier(identifier string) string {
 	return identifier
 }
 
-// accountThrottleKey is the failure bucket shared by every identifier (username
-// or email) that resolves to one account, so alternating identifiers cannot buy
-// extra guesses. The NUL framing cannot collide with a presented identifier.
-func accountThrottleKey(accountID string) string { return "\x00account\x00" + accountID }
+// attemptBucket is the second failure bucket every attempt checks and charges,
+// beside the presented identifier's own. An identifier that resolved to an
+// account shares that account's bucket, so alternating username and email buys
+// no extra guesses. One that did not resolve gets a stand-in bucket of its
+// own, so an unknown identifier costs the same limiter reads and writes as a
+// real one (in HA mode each is a shared-store round trip) and the work does
+// not reveal existence. The NUL framing cannot collide with a presented
+// identifier.
+func attemptBucket(resolved bool, accountID, identifier string) string {
+	if resolved {
+		return "\x00account\x00" + accountID
+	}
+	return "\x00unresolved\x00" + identifier
+}
 
-// recordAttemptFailure charges a refused attempt to the presented identifier
-// and, when it resolved to a real account, to the account bucket too. It
-// reports whether either crossed the audit threshold.
-func (s *Auth) recordAttemptFailure(identifier, accountID string) bool {
-	crossed := s.Admission.RecordFailure(identifier)
-	if accountID != "" && s.Admission.RecordFailure(accountThrottleKey(accountID)) {
+// recordAttemptFailure charges a refused attempt to both buckets, the account
+// (or stand-in) bucket first so its backoff deadline never ends after the
+// identifier's. It reports whether either crossed the audit threshold.
+func (s *Auth) recordAttemptFailure(identifier, bucket string) bool {
+	crossed := s.Admission.RecordFailure(bucket)
+	if s.Admission.RecordFailure(identifier) {
 		crossed = true
 	}
 	return crossed
 }
 
-// recordAttemptSuccess resets both buckets.
-func (s *Auth) recordAttemptSuccess(identifier, accountID string) {
+// recordAttemptSuccess resets exactly the two buckets the attempt used: the
+// presented identifier's and the account's. Another identifier's own bucket for
+// the same account is not cleared; it only ever delays its own spelling.
+func (s *Auth) recordAttemptSuccess(identifier, bucket string) {
+	s.Admission.RecordSuccess(bucket)
 	s.Admission.RecordSuccess(identifier)
-	if accountID != "" {
-		s.Admission.RecordSuccess(accountThrottleKey(accountID))
-	}
 }
 
 // attemptLogin runs the three phases in the order their costs demand: read,
@@ -448,7 +458,7 @@ func (s *Auth) recordAttemptSuccess(identifier, accountID string) {
 // change between the read and the write. The write phase therefore re-reads
 // the row and refuses if its version counter or the instance epoch moved,
 // so a password changed mid-login cannot be used to mint a session.
-func (s *Auth) attemptLogin(ctx context.Context, username, password string, artifact Artifact, accountID *string) (LoginResult, error) {
+func (s *Auth) attemptLogin(ctx context.Context, username, password string, artifact Artifact, bucket *string) (LoginResult, error) {
 	// Phase 1 — read. A read transaction, so it does not queue behind the
 	// single writer.
 	var (
@@ -486,13 +496,12 @@ func (s *Auth) attemptLogin(ctx context.Context, username, password string, arti
 	if err != nil {
 		return LoginResult{}, err
 	}
-	// The account bucket spans every identifier of one account. Refuse at once,
-	// with no verifier work, exactly like the presented-identifier bucket.
-	if resolved {
-		*accountID = account.ID
-		if s.Admission.AccountInBackoff(ctx, accountThrottleKey(account.ID)) {
-			return LoginResult{}, admission.ErrOverloaded
-		}
+	// The second bucket spans every identifier of one account (see
+	// attemptBucket). Refuse at once, with no verifier work, exactly like the
+	// presented-identifier bucket.
+	*bucket = attemptBucket(resolved, account.ID, username)
+	if s.Admission.AccountInBackoff(ctx, *bucket) {
+		return LoginResult{}, admission.ErrOverloaded
 	}
 
 	// Phase 2 — verify, outside any transaction. Every non-verifying path

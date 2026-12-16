@@ -244,7 +244,7 @@ const usageText = `hikyo - environment and secret management
 authentication:
   hikyo login <instance-url> [--device] [--provider KIND:SLUG] [--name REF] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM] [--tls-profile strict|compat]
       [--trust-file PATH]
-  hikyo login <instance-url> --local --as USER [--name REF] [--socket PATH] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM]
+  hikyo login <instance-url> --local --as USER|EMAIL [--name REF] [--socket PATH] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM]
       [--tls-profile strict|compat] [--trust-file PATH]
                                                  terminal-native local login
       Use browser login (default) or --device for enrolled TOTP or passkeys.
@@ -252,7 +252,7 @@ authentication:
   hikyo whoami [--instance REF] [-o table|json]    describe the stored session
 
 accounts:
-  hikyo account establish-credential --instance <url|ref> [--as USER] [--socket PATH] [--trust-file PATH]
+  hikyo account establish-credential --instance <url|ref> [--as USER|EMAIL] [--socket PATH] [--trust-file PATH]
   hikyo account password set|change
       aliases: set the first password or replace an existing one
   hikyo account factor enrol-totp [--output-file PATH | --dangerously-print]
@@ -1746,7 +1746,7 @@ func runRecoveryCodes(ctx context.Context, ios IO, args []string) (returnErr err
 // credential-establishment authority, then establish a new password with it.
 func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 	if len(args) == 0 || args[0] != "begin" {
-		return failf(ExitUsage, "usage: hikyo account recovery begin --instance <url|ref> --as <username>")
+		return failf(ExitUsage, "usage: hikyo account recovery begin --instance <url|ref> --as <username-or-email>")
 	}
 	var (
 		as         string

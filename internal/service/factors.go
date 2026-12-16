@@ -943,14 +943,14 @@ func (s *Auth) ConsumeRecoveryCode(ctx context.Context, username, code string) (
 	}
 	defer release()
 
-	var accountID string
-	out, err := s.attemptRecovery(ctx, username, code, &accountID)
+	var bucket string
+	out, err := s.attemptRecovery(ctx, username, code, &bucket)
 	switch {
 	case err == nil:
-		s.recordAttemptSuccess(username, accountID)
+		s.recordAttemptSuccess(username, bucket)
 		return out, nil
 	case errors.Is(err, domain.ErrUnauthenticated):
-		if crossed := s.recordAttemptFailure(username, accountID); crossed {
+		if crossed := s.recordAttemptFailure(username, bucket); crossed {
 			s.recordThrottleCrossing(ctx, username)
 		}
 		return RecoveryResult{}, err
@@ -959,7 +959,7 @@ func (s *Auth) ConsumeRecoveryCode(ctx context.Context, username, code string) (
 	}
 }
 
-func (s *Auth) attemptRecovery(ctx context.Context, username, code string, accountID *string) (RecoveryResult, error) {
+func (s *Auth) attemptRecovery(ctx context.Context, username, code string, bucket *string) (RecoveryResult, error) {
 	// Phase 1 — read.
 	var (
 		account  authz.Account
@@ -998,12 +998,10 @@ func (s *Auth) attemptRecovery(ctx context.Context, username, code string, accou
 	if err != nil {
 		return RecoveryResult{}, err
 	}
-	// Shared per-account bucket across username and email; see attemptLogin.
-	if resolved {
-		*accountID = account.ID
-		if s.Admission.AccountInBackoff(ctx, accountThrottleKey(account.ID)) {
-			return RecoveryResult{}, admission.ErrOverloaded
-		}
+	// Second bucket shared across the account's identifiers; see attemptBucket.
+	*bucket = attemptBucket(resolved, account.ID, username)
+	if s.Admission.AccountInBackoff(ctx, *bucket) {
+		return RecoveryResult{}, admission.ErrOverloaded
 	}
 
 	// Phase 2 — match. Every non-matching path scans a set of the same size so
