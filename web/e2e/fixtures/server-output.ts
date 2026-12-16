@@ -15,6 +15,8 @@ export function captureOutput(logPath: string): {
   readonly keep: (chunk: Buffer) => void;
   readonly lastOutput: () => string;
   readonly logAvailable: () => boolean;
+  /** Resolves once the file has flushed and closed, or was dropped after an error. */
+  readonly close: () => Promise<void>;
 } {
   const tail: Buffer[] = [];
   let tailBytes = 0;
@@ -41,5 +43,11 @@ export function captureOutput(logPath: string): {
     },
     lastOutput: () => Buffer.concat(tail).subarray(-TAIL_BYTES).toString(),
     logAvailable: () => file !== undefined,
+    close: () => {
+      const open = file;
+      return open === undefined
+        ? Promise.resolve()
+        : new Promise((resolve) => open.once('close', () => resolve()).end());
+    },
   };
 }

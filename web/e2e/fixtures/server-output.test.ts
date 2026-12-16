@@ -14,14 +14,13 @@ const scratch = (): string => {
   directories.push(directory);
   return directory;
 };
-const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 50));
 
 test('writes everything to the log and keeps the tail', async () => {
   const path = join(scratch(), 'nested', 'server.log');
   const capture = captureOutput(path);
   capture.keep(Buffer.from('one\n'));
   capture.keep(Buffer.from('two\n'));
-  await settle();
+  await capture.close();
   expect(readFileSync(path, 'utf8')).toBe('one\ntwo\n');
   expect(capture.lastOutput()).toBe('one\ntwo\n');
   expect(capture.logAvailable()).toBe(true);
@@ -40,7 +39,7 @@ test('survives a log file that fails to open or write', async () => {
   // The path is an existing directory, so the open fails asynchronously.
   const capture = captureOutput(scratch());
   capture.keep(Buffer.from('before\n'));
-  await settle();
+  await capture.close();
   capture.keep(Buffer.from('after\n'));
   expect(capture.logAvailable()).toBe(false);
   expect(capture.lastOutput()).toBe('before\nafter\n');
