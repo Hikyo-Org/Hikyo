@@ -38,8 +38,7 @@ criteria:
     mode: auto
   - id: AC9
     text: "The default import target is one environment."
-    mode: known-gap
-    issue: 1793
+    mode: auto
   - id: AC10
     text: "Empty values import."
     mode: known-gap
@@ -57,16 +56,14 @@ criteria:
     issue: 1795
   - id: AC14
     text: "An environment under an approval policy refuses the import with a named reason."
-    mode: known-gap
-    issue: 1777
+    mode: auto
   - id: AC15
     text: "A protected environment asks for the ceremony before an import writes."
     mode: manual
     reason: "The ceremony needs a passkey that stories cannot present; the flow suite covers it (matrix.spec.ts)."
   - id: AC16
     text: "After a web import, the user is reminded that the source `.env` is still plaintext on disk."
-    mode: known-gap
-    issue: 1793
+    mode: auto
   - id: AC17
     text: "The review makes trimming visible: a value stored without its surrounding whitespace says so before the import writes it."
     mode: known-gap

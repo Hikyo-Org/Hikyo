@@ -154,8 +154,7 @@ async function readDotenv(browser: Browser, content: string): Promise<{ modal: L
 
 /** Continue to the final review, importing only into staging and classifying the new key as config. */
 async function reviewInStaging(modal: Locator): Promise<void> {
-  await modal.getByRole('checkbox', { name: 'qa' }).uncheck();
-  await modal.getByRole('checkbox', { name: 'development' }).uncheck();
+  await modal.getByRole('group', { name: 'Target environments' }).getByRole('checkbox', { name: 'staging', exact: true }).check();
   await modal.getByRole('button', { name: 'Review', exact: true }).click();
   await modal.getByRole('checkbox', { name: 'secret' }).uncheck();
   await modal.getByRole('button', { name: 'Review changes' }).click();
@@ -213,6 +212,18 @@ criterion('US-DEV-01/AC11', async () => {
   });
 });
 
+criterion('US-DEV-01/AC9', async () => {
+  expect(wizardTargets, 'at most one environment is preselected as an import target').toBeLessThanOrEqual(1);
+});
+
+criterion('US-DEV-01/AC14', async () => {
+  expect(said(coveredImport), 'the refusal names the approval policy').toMatch(/approval|approved/i);
+});
+
+criterion('US-DEV-01/AC16', async () => {
+  expect(resultText, 'the result step reminds that the .env is still plaintext').toMatch(/plaintext/i);
+});
+
 criterion('US-DEV-01/AC1', async () => {
   // JSON escapes a newline as `\n`; the PEM must arrive as three lines, not be refused or flattened.
   expect(pemExported, 'known gap #1794: the multi-line value is refused').toContain('-----BEGIN KEY-----\\nabc\\n-----END KEY-----');
@@ -235,10 +246,6 @@ criterion('US-DEV-01/AC6', async () => {
   expect(stripeClassification, 'known gap #1797: scaffold classifies a credential as config, the web wizard as secret').toBe('secret');
 });
 
-criterion('US-DEV-01/AC9', async () => {
-  expect(wizardTargets, 'known gap #1793: every environment is preselected as an import target').toBeLessThanOrEqual(1);
-});
-
 criterion('US-DEV-01/AC10', async () => {
   expect(emptyImport.code, `known gap #1793: ${said(emptyImport)}`).toBe(0);
 });
@@ -249,14 +256,6 @@ criterion('US-DEV-01/AC12', async () => {
 
 criterion('US-DEV-01/AC13', async () => {
   expect(`${importHelpLine}\n${said(noteImport)}`, 'known gap #1795: help says the import stages, and the import never says it publishes live').toMatch(/\b(publish(es|ed)?|live|immediately)\b/i);
-});
-
-criterion('US-DEV-01/AC14', async () => {
-  expect(said(coveredImport), 'known gap #1777: an approval-covered environment refuses with a generic message').toMatch(/approval|approved/i);
-});
-
-criterion('US-DEV-01/AC16', async () => {
-  expect(resultText, 'known gap #1793: the result step has no plaintext-file reminder').toMatch(/plaintext/i);
 });
 
 criterion('US-DEV-01/AC17', async () => {
