@@ -463,6 +463,13 @@ for bad in 'github:a:b' ':x' 'github:' 'github:-x' "github:x$(printf '\t')y" "$(
 	if run_sync; then fail "malformed: accepted '$bad'"; fi
 	[ ! -f "$FX/branch" ] || fail 'malformed: branch written'
 done
+# CRLF line endings stop the run: a CR on a denouncement would sort it after a
+# positive entry for the same login once the file is rebuilt.
+case_start crlf
+labeled 5 alice 11
+printf -- '-github:alice\r\ngithub:alice\n' >>"$FX/vouched.td"
+if run_sync; then fail 'crlf: accepted a CRLF trust list'; fi
+[ ! -f "$FX/branch" ] || fail 'crlf: branch written'
 case_start read-failure
 labeled 5 alice 11
 rm "$FX/vouched.td"

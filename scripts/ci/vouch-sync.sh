@@ -141,9 +141,10 @@ is_sha "$main_sha" || die 'invalid main commit'
 # The file and the sync commit's parent must describe the same main revision.
 fetch_file "$main_sha" "$work/vouched.td" || die "$file is missing on main"
 [ "$(tr -d '\000' <"$work/vouched.td" | wc -c)" = "$(wc -c <"$work/vouched.td")" ] || die "$file contains a NUL byte"
-# pr-gate trims Unicode whitespace (strings.TrimSpace) that awk does not; refuse
-# any non-ASCII or control byte so both readers see the same entries.
-if LC_ALL=C grep -q "$(printf '[^\t\r -~]')" "$work/vouched.td"; then die "$file contains a non-ASCII or control byte"; fi
+# pr-gate trims Unicode whitespace (strings.TrimSpace) that awk does not, and a
+# CR would change how a rebuilt entry sorts: refuse any non-ASCII byte and any
+# control byte but tab, so both readers see the same entries in the same order.
+if LC_ALL=C grep -q "$(printf '[^\t -~]')" "$work/vouched.td"; then die "$file contains a non-ASCII byte or a control byte other than tab"; fi
 awk 'function bad() { exit 3 }
 {
 	line = $0; gsub(/^[ \t\r\n]+|[ \t\r\n]+$/, "", line)
