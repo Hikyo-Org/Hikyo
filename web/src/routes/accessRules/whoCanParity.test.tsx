@@ -120,7 +120,9 @@ it('lists a key-limited holder apart from those an except leaves out (#1912)', a
   await settleTask();
 
   const captions = [...view.container.querySelectorAll('caption')].map((caption) => caption.textContent?.trim());
-  expect(captions).toContain('Limited by a folder or key restriction, check a specific key: 1');
+  expect(captions).toContain('Limited by a folder or key restriction: 1');
+  expect(view.container.textContent).toContain('This rule is limited by a folder or key restriction. Pick a key to check its reach.');
+  expect(view.container.textContent).not.toContain('Left out');
   expect(view.container.textContent).not.toContain('left out by an except');
   expect(view.container.textContent).not.toContain('limited to some keys');
 });

@@ -7,7 +7,7 @@ import { Button } from '../../ui/Button.tsx';
 import { Disclosure } from '../../ui/Disclosure.tsx';
 import { Glyph, type GlyphName } from '../../ui/Glyph.tsx';
 import { Select } from '../../ui/Select.tsx';
-import { envName, isKeyLimited, itemLabel, KEY_LIMITED_LABEL, keyItemOf, label, MACHINE_RULE_HINT, perm, PERM_GROUPS, PERMS, projectById, reach, rulesFromGrants, type Person, type PermId, type Rule, type World } from './model.ts';
+import { envName, isKeyLimited, itemLabel, KEY_LIMITED_LABEL, KEY_LIMITED_WHY, keyItemOf, label, MACHINE_RULE_HINT, perm, PERM_GROUPS, PERMS, projectById, reach, rulesFromGrants, type Person, type PermId, type Rule, type World } from './model.ts';
 import { Lock, MachineBadge, RulePerms, RuleWhere } from './parts.tsx';
 
 export type Question = { readonly perm: PermId; readonly project: string; readonly env: string; readonly key: string };
@@ -204,27 +204,32 @@ function Answer({
       .filter((r) => r.member === holder.principal_id && r.id !== rule?.id)
       .map((r) => reach(world, r, permId, project, env, key))
       .find((r) => r.hit && !r.ok);
-    const note = also?.hit === true && !also.ok ? <>Another of their rules has <bdi>{also.why}</bdi>, but an except only narrows its own rule.</> : undefined;
+    const note = also?.hit !== true || also.ok ? undefined
+      : also.why === KEY_LIMITED_WHY ? <>Another of their rules has {also.why}, which takes nothing from what this one gives.</>
+        : <>Another of their rules has <bdi>{also.why}</bdi>, but an except only narrows its own rule.</>;
     return { person: personOf(holder), rule, note };
   });
   const leftOut = (holder: Holder): Row => {
     // The row shows the first rule's card; the note names every rule's except, as the CLI does.
-    const whys = holder.excepts.map((except) => {
+    const note = holder.excepts.map((except, index) => {
       const left = [
         ...except.environments.map((id) => envName(world, id)),
         ...except.keys.map((item) => itemLabel(world, keyItemOf(item)).text),
       ].join(', ');
-      return [
+      // A key limit alone leaves nothing out: it is not yet known what the rule reaches.
+      const limitedOnly = except.key_limited && except.environments.length === 0;
+      const why = [
         ...(left === '' ? [] : [`has except ${left}`]),
-        ...(except.key_limited ? ['is limited by a folder or key restriction; check a specific key'] : []),
+        ...(except.key_limited ? ['is limited by a folder or key restriction'] : []),
       ].join(' and ');
+      const lead = index > 0 ? ' Another rule ' : limitedOnly ? 'This rule ' : 'Left out: this rule ';
+      return (
+        <Fragment key={except.rule}>
+          {lead}
+          <bdi>{why}</bdi>.{limitedOnly ? ' Pick a key to check its reach.' : null}
+        </Fragment>
+      );
     });
-    const note = whys.map((why, index) => (
-      <Fragment key={holder.excepts[index]?.rule}>
-        {index === 0 ? 'Left out: this rule ' : ' Another rule '}
-        <bdi>{why}</bdi>.
-      </Fragment>
-    ));
     return { person: personOf(holder), rule: ruleWith(holder.excepts[0]?.rule), note };
   };
   const excepted = answer.excepted.filter((holder) => !isKeyLimited(holder)).map(leftOut);

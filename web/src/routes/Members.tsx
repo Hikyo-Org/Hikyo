@@ -965,8 +965,12 @@ function Inspect({
         <ResolvedAnswer
           answers={resolved}
           capability={capability}
-          scopeText={projectContext ? dotted(compactScopeLabel(chosen)) : chosen.label}
-          perEnvironment={chosen.scope.kind === 'project'}
+          environments={environments}
+          environmentText={(environment) => {
+            const option = options.find((o) => o.scope.kind === 'environment' && o.scope.environment === environment);
+            if (option === undefined) return names.environment(environment);
+            return projectContext ? dotted(compactScopeLabel(option)) : option.label;
+          }}
           grants={grants}
           names={names}
         />
@@ -1033,26 +1037,20 @@ function Inspect({
 function ResolvedAnswer({
   answers,
   capability,
-  scopeText,
-  perEnvironment,
+  environments,
+  environmentText,
   grants,
   names,
 }: {
   answers: ReturnType<typeof useAccessAnswers>;
   capability: string;
-  scopeText: ReactNode;
-  /** A project scope: name the environment of each answer. */
-  perEnvironment: boolean;
+  /** The environment each answer was asked about, in the same order. */
+  environments: readonly string[];
+  environmentText: (environment: string) => ReactNode;
   grants: readonly Grant[];
   names: Names;
 }) {
-  const failed = answers.find((query) => query.isError);
-  if (failed !== undefined) return <Alert>{membersFailureText(failed.error)}</Alert>;
-  const data = answers.flatMap((query) => (query.data === undefined ? [] : [query.data]));
-  if (data.length !== answers.length) {
-    return <p className="inspect__answer" role="status">Asking the server who can…</p>;
-  }
-  type Holder = (typeof data)[number]['can'][number];
+  type Holder = NonNullable<(typeof answers)[number]['data']>['can'][number];
   const name = (h: Holder) => (
     <>
       {h.principal_name ?? principalLabel(h.principal_id, grants)}
@@ -1068,50 +1066,66 @@ function ResolvedAnswer({
     ));
   const via = (h: Holder) =>
     [...new Set([...h.grants.map((scope) => grantScopeLabel({ scope }, names)), ...(h.rules.length === 0 ? [] : ['an access rule'])])].join(', ');
+  const line = (environment: string, query: (typeof answers)[number]) => {
+    const question = (
+      <>
+        <strong className="mono">{capability}</strong> on <strong className="mono">{environmentText(environment)}</strong> →{' '}
+      </>
+    );
+    if (query.isError) return <Alert>{names.environment(environment)}: {membersFailureText(query.error)}</Alert>;
+    const answer = query.data;
+    if (answer === undefined) return <p className="inspect__answer">{question}Asking the server who can…</p>;
+    const limited = answer.excepted.filter(isKeyLimited);
+    return (
+      <>
+        <p className="inspect__answer">
+          {question}
+          {answer.can.length === 0 ? (
+            <>
+              <strong>nobody</strong> through a grant or access rule inside this organisation. An
+              instance-scope holder would not appear here.
+            </>
+          ) : (
+            answer.can.map((holder, index) => {
+              const sources = via(holder);
+              return (
+                <Fragment key={holder.principal_id}>
+                  {index === 0 ? null : ', '}
+                  <strong>{name(holder)}</strong>
+                  {sources === '' ? null : <> <span className="chrome-meta">(via {sources})</span></>}
+                </Fragment>
+              );
+            })
+          )}
+        </p>
+        {limited.length === 0 ? null : (
+          <p className="chrome-meta">
+            {KEY_LIMITED_LABEL} in {names.environment(environment)}: {named(limited)}. Use Who can reach one key?
+          </p>
+        )}
+        {answer.needs_see.length === 0 ? null : (
+          <p className="chrome-meta">
+            Has {capability} without See in {names.environment(environment)}, so cannot show a value there:{' '}
+            {named(answer.needs_see)}.
+          </p>
+        )}
+      </>
+    );
+  };
   return (
-    <>
-      {perEnvironment && data.length > 1 ? (
+    <div role="status">
+      {environments.length > 1 ? (
         <p className="chrome-meta">Each environment was asked separately, so this is not one view of the whole project.</p>
       ) : null}
-      {data.map((answer) => {
-        const limited = answer.excepted.filter(isKeyLimited);
-        return (
-          <Fragment key={answer.environment}>
-            <p className="inspect__answer" role="status">
-              <strong className="mono">{capability}</strong> on{' '}
-              <strong className="mono">{perEnvironment ? dotted(`env · ${names.environment(answer.environment)}`) : scopeText}</strong> →{' '}
-              {answer.can.length === 0 ? (
-                <>
-                  <strong>nobody</strong> through a grant or access rule inside this organisation. An
-                  instance-scope holder would not appear here.
-                </>
-              ) : (
-                answer.can.map((holder, index) => {
-                  const sources = via(holder);
-                  return (
-                    <Fragment key={holder.principal_id}>
-                      {index === 0 ? null : ', '}
-                      <strong>{name(holder)}</strong>
-                      {sources === '' ? null : <> <span className="chrome-meta">(via {sources})</span></>}
-                    </Fragment>
-                  );
-                })
-              )}
-            </p>
-            {limited.length === 0 ? null : (
-              <p className="chrome-meta">
-                {KEY_LIMITED_LABEL}: {named(limited)}. Use Who can reach one key?
-              </p>
-            )}
-            {answer.needs_see.length === 0 ? null : (
-              <p className="chrome-meta">
-                Has {capability} without See, so cannot show a value there: {named(answer.needs_see)}.
-              </p>
-            )}
-          </Fragment>
+      {environments.map((environment, index) => {
+        const query = answers[index];
+        return query === undefined ? null : (
+          <div key={environment} role="group" aria-label={names.environment(environment)}>
+            {line(environment, query)}
+          </div>
         );
       })}
-    </>
+    </div>
   );
 }
 

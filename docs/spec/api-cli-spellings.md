@@ -663,9 +663,9 @@ capability for one person; every verb is human-session only and needs
   (`rule.resolve`, `manage-members@project`) for one permission in one
   environment, optionally one key id. Without `--key`, a rule limited to some
   keys answers as `excepted`, "limited by a folder or key restriction, check a
-  specific key with --key" (no claim that a current key matches, #1912). Table columns: `STATE`
-  (`can`, `excepted`, `needs_see`, `none`), `PRINCIPAL`, `KIND`, `VIA`;
-  `-o json` is the response body.
+  specific key with --key" (no claim that a current key matches, #1912). Table
+  columns: `STATE` (`can`, `excepted`, `needs_see`, `none`), `PRINCIPAL`,
+  `KIND`, `VIA`; `-o json` is the response body.
 - An all-projects rule (#1446) reads back with `where.project_mode: all` and
   `projects` listing the org's current projects (a project listing: that
   project only), its folder items repeated

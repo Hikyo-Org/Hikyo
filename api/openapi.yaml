@@ -24490,7 +24490,10 @@ components:
             $ref: "#/components/schemas/RuleKeyItem"
         key_limited:
           type: boolean
-          description: No key was named and the rule reaches only some keys of the environment.
+          description: |
+            No key was named and the rule narrows folders or keys; lifting that
+            restriction would let it reach. It does not mean any current key
+            matches.
 
     Rule:
       type: object

@@ -362,7 +362,7 @@ export function reach(world: World, rule: Rule, id: PermId, project: string, env
     isFolder(item) ? item.folder === k.folder || (rule.keys.mode === 'all' && item.folder !== '' && k.folder.startsWith(`${item.folder}/`)) : item.key === k.id;
   const matched = key === undefined ? undefined : items.find((item) => matches(item, key));
   if (rule.keys.mode === 'only' && key !== undefined && matched === undefined) return MISS;
-  if (key === undefined || !KEY_AWARE.has(id)) return { hit: true, ok: false, why: 'a folder or key restriction' };
+  if (key === undefined || !KEY_AWARE.has(id)) return { hit: true, ok: false, why: KEY_LIMITED_WHY };
   if (rule.keys.mode === 'only') return OK;
   return matched === undefined ? OK : { hit: true, ok: false, why: `except ${itemLabel(world, matched).text}` };
 }
@@ -787,4 +787,7 @@ type AccessHolder = AccessResolution['can'][number];
  */
 export const isKeyLimited = (holder: AccessHolder) => holder.excepts.some((e) => e.key_limited && e.environments.length === 0);
 
-export const KEY_LIMITED_LABEL = 'Limited by a folder or key restriction, check a specific key';
+export const KEY_LIMITED_LABEL = 'Limited by a folder or key restriction';
+
+/** `reach`'s reason when only the key limit holds a rule back. */
+export const KEY_LIMITED_WHY = 'a folder or key restriction';
