@@ -134,11 +134,11 @@ func (s TenantScope) Get(d Dimension) string {
 }
 
 // Get returns a non-tenant dimension's value (the instance). The org, project
-// and environment dimensions refuse it: a value below the verb's resolution depth
-// may be an unresolved name whose refusal is deferred, and Get cannot carry that
-// error. Reading it raw would send the name or, where empty means a wider scope,
+// and environment dimensions refuse it: until a verb reads one through Require or
+// Optional it may still be an unresolved name, and Get cannot carry a failed
+// lookup. Reading it raw would send the name or, where empty means a wider scope,
 // quietly widen the command. Use Require (the dimension is needed) or Optional
-// (unset is legitimate); both return the deferred refusal.
+// (unset is legitimate); both resolve the name and return the refusal.
 func (r Resolved) Get(d Dimension) string {
 	if _, tenant := idPrefixes[d]; tenant {
 		panic("cli: Resolved.Get on " + string(d) + " bypasses deferred name refusals; use Require or Optional")
@@ -176,7 +176,8 @@ func (r Resolved) Require(d Dimension) (string, error) {
 		d, d, strings.ToUpper(string(d)), PinFileName)
 }
 
-// Echo renders the fully resolved target for the disclosure echo. It goes to
+// Echo renders the target as given (names stay names; each lookup is announced
+// separately as it happens) for the disclosure echo. It goes to
 // stderr, before acting, so the active target is visible exactly when it
 // matters without polluting parseable stdout.
 func (r Resolved) Echo() string {

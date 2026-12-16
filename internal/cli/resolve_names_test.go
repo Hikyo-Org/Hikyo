@@ -19,6 +19,7 @@ const (
 	nameStageID = "env_01989abc-def0-7123-8123-0000000000c2"
 	nameProdID  = "env_01989abc-def0-7123-8123-0000000000c3"
 	nameKeyID   = "key_01989abc-def0-7123-8123-0000000000d1"
+	nameProj3ID = "prj_01989abc-def0-7123-8123-0000000000b3"
 	nameProj2ID = "prj_01989abc-def0-7123-8123-0000000000b2"
 	nameDev2ID  = "env_01989abc-def0-7123-8123-0000000000c9"
 	nameBase    = "/api/v1/orgs/" + nameOrgID + "/projects/" + nameProjID
@@ -32,10 +33,13 @@ type nameServer struct {
 	lists    map[string]int
 	envs     string
 	raw      []string
+	// failEnvList makes the environment list answer 403, as for a caller without read.
+	failEnvList bool
 }
 
 func newNameServer(t *testing.T) *nameServer {
 	t.Helper()
+	cli.StrictIDShape(t)
 	s := &nameServer{lists: map[string]int{}, envs: `{"count":3,"items":[` +
 		`{"id":"` + nameDevID + `","name":"development","display_order":1,"created_at":"2026-01-01T00:00:00Z"},` +
 		`{"id":"` + nameStageID + `","name":"staging","display_order":2,"created_at":"2026-01-01T00:00:00Z"},` +
@@ -91,9 +95,14 @@ func (s *nameServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"error":{"code":"forbidden","message":"instance-config required"}}`)
 	case "/api/v1/orgs/" + nameOrgID + "/projects":
 		s.lists["projects"]++
-		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"`+nameProjID+`","name":"shop","created_at":"2026-01-01T00:00:00Z"},{"id":"`+nameProj2ID+`","name":"blog","created_at":"2026-01-01T00:00:00Z"}]}`)
+		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"`+nameProjID+`","name":"shop","created_at":"2026-01-01T00:00:00Z"},{"id":"`+nameProj2ID+`","name":"blog","created_at":"2026-01-01T00:00:00Z"},{"id":"`+nameProj3ID+`","name":"prj_web","created_at":"2026-01-01T00:00:00Z"}]}`)
 	case nameBase + "/environments":
 		s.lists["environments"]++
+		if s.failEnvList {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"error":{"code":"forbidden","message":"read required"}}`)
+			return
+		}
 		_, _ = io.WriteString(w, s.envs)
 	case "/api/v1/orgs/" + nameOrgID + "/projects/" + nameProj2ID + "/environments":
 		s.lists["environments2"]++

@@ -16,6 +16,7 @@ import (
 // A name pin, then a developer credential in custody (keyed by IDs), then run:
 // the names resolve through the stored human session before the custody lookup.
 func TestNamePinThenRunResolvesThroughHumanSession(t *testing.T) {
+	cli.StrictIDShape(t)
 	var paths []string
 	ios, _, stderr := definitionsTestIO(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path)
@@ -48,7 +49,44 @@ func TestNamePinThenRunResolvesThroughHumanSession(t *testing.T) {
 	}
 }
 
+// An environment whose NAME starts with an ID prefix resolves like any name, so
+// `dev session` and `run` look custody up under the same real ID.
+func TestEnvironmentNamedLikeAnIDAgreesBetweenDevSessionAndRun(t *testing.T) {
+	cli.StrictIDShape(t)
+	handler := func(paths *[]string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			*paths = append(*paths, r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/environments"):
+				_, _ = w.Write([]byte(`{"count":1,"items":[{"id":"` + developerEnv + `","name":"env_staging","display_order":1,"created_at":"2026-01-01T00:00:00Z"}]}`))
+			case strings.HasSuffix(r.URL.Path, "/delivery"):
+				_ = jsonwire.Encode(w, apigen.DeliveryResponse{CredentialId: developerID, Revision: 1, SchemaRevision: 1, Keys: []apigen.DeliveredKey{}})
+			default:
+				http.NotFound(w, r)
+			}
+		})
+	}
+	var mintPaths, runPaths []string
+	ios, _, stderr := definitionsTestIO(t, handler(&mintPaths))
+	ios.TerminalSession, _ = terminalSession(t, "y\n")
+	cli.Run(t.Context(), ios, []string{"dev", "session", "--instance", "local", "--org", developerOrg, "--project", developerProject, "--env", "env_staging"})
+	want := "/api/v1/orgs/" + developerOrg + "/projects/" + developerProject + "/environments/" + developerEnv + "/revisions/latest"
+	if len(mintPaths) < 2 || mintPaths[len(mintPaths)-1] != want {
+		t.Fatalf("dev session did not use the resolved ID: %v stderr=%s", mintPaths, stderr)
+	}
+	ios, _, stderr = definitionsTestIO(t, handler(&runPaths))
+	putDeveloperCredential(t, ios, developerID, time.Now().Add(time.Hour))
+	execs := 0
+	ios.Exec = func(string, []string, []string) error { execs++; return nil }
+	args := []string{"run", "--instance", "local", "--org", developerOrg, "--project", developerProject, "--env", "env_staging", "--", "true"}
+	if code := cli.Run(t.Context(), ios, args); code != cli.ExitOK || execs != 1 {
+		t.Fatalf("run did not find custody under the resolved ID: code=%d execs=%d stderr=%s", code, execs, stderr)
+	}
+}
+
 func TestNamePinThenRunWithoutHumanSessionRefuses(t *testing.T) {
+	cli.StrictIDShape(t)
 	ios, _, stderr := definitionsTestIO(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("a refused name reached %s", r.URL.Path)
 		http.NotFound(w, r)
@@ -139,7 +177,7 @@ func TestEnvironmentFlagsOfKeyEnvAndPolicyVerbsAcceptNames(t *testing.T) {
 
 func TestConfirmProtectedStaysIDOnly(t *testing.T) {
 	server := newNameServer(t)
-	code, stderr := runNamed(t, server, "values", "publish", "--versions", "ver_1", "--confirm-protected", "production", "--org", "acme", "--project", "shop", "--env", "development")
+	code, stderr := runNamed(t, server, "values", "publish", "--versions", "ver_1", "--confirm-protected", "env_staging", "--org", "acme", "--project", "shop", "--env", "development")
 	if code != cli.ExitUsage || !strings.Contains(stderr, "takes environment IDs") || len(server.requests) != 0 {
 		t.Fatalf("code=%d stderr=%s requests=%q", code, stderr, server.requests)
 	}
@@ -170,6 +208,7 @@ func TestStaleEnvironmentDoesNotBlockProjectLevelVerbs(t *testing.T) {
 // A name pin and a config ID for the same environment agree; different targets
 // stay a conflict.
 func TestNamePinAgainstComposeConfigComparesAfterResolution(t *testing.T) {
+	cli.StrictIDShape(t)
 	for _, tc := range []struct {
 		pinEnv string
 		ok     bool
@@ -238,23 +277,27 @@ func TestUnusedPinsMakeNoRequestsAndBlockNothing(t *testing.T) {
 		name, pin string
 		args      []string
 		want      string
+		// lists is the exact number of list calls per dimension the verb needs.
+		lists map[string]int
 	}{
-		{"dev session list", `{"org":"acme","project":"ghost"}`, []string{"dev", "session", "list"}, ""},
-		{"dev session revoke", `{"org":"acme","project":"ghost"}`, []string{"dev", "session", "revoke", "--all"}, "DELETE /api/v1/auth/developer-credentials"},
-		{"reencrypt", `{"org":"acme","project":"shop","env":"ghost"}`, []string{"reencrypt"}, "POST " + nameBase + "/reencrypt"},
-		{"scim binding list", `{"org":"acme","project":"ghost","env":"ghost"}`, []string{"scim", "binding", "list"}, "/scim"},
-		{"pki profile bind, project-wide", `{"org":"acme","project":"shop","env":"ghost"}`, []string{"pki", "profile", "bind", "pfl_1"}, "/bindings"},
+		{"dev session list", `{"org":"acme","project":"ghost"}`, []string{"dev", "session", "list"}, "GET /api/v1/auth/developer-credentials", map[string]int{}},
+		{"dev session revoke", `{"org":"acme","project":"ghost"}`, []string{"dev", "session", "revoke", "--all"}, "DELETE /api/v1/auth/developer-credentials", map[string]int{}},
+		{"reencrypt", `{"org":"acme","project":"shop","env":"ghost"}`, []string{"reencrypt"}, "POST " + nameBase + "/reencrypt", map[string]int{"orgs": 1, "projects": 1}},
+		{"scim binding list", `{"org":"acme","project":"ghost","env":"ghost"}`, []string{"scim", "binding", "list"}, "", map[string]int{"orgs": 1}},
+		{"pki profile bind, project-wide", `{"org":"acme","project":"shop","env":"ghost"}`, []string{"pki", "profile", "bind", "pfl_1"}, "/bindings", map[string]int{"orgs": 1, "projects": 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := newNameServer(t)
 			ios, _, stderr := definitionsTestIO(t, server)
 			writePin(t, ios.Workdir, tc.pin)
-			cli.Run(t.Context(), ios, append(tc.args, "--instance", "local"))
-			if strings.Contains(stderr.String(), "matches no") {
-				t.Fatalf("an unused pin was resolved: %s", stderr)
+			code := cli.Run(t.Context(), ios, append(tc.args, "--instance", "local"))
+			if code != cli.ExitOK || strings.Contains(stderr.String(), "matches no") {
+				t.Fatalf("an unused pin blocked the verb: code=%d stderr=%s", code, stderr)
 			}
-			if strings.Contains(tc.pin, "ghost") && (server.lists["environments"] != 0 || (tc.name != "reencrypt" && server.lists["projects"] != 0 && !strings.Contains(tc.pin, `"shop"`))) {
-				t.Fatalf("an unused pin made requests: %v", server.lists)
+			for _, dim := range []string{"orgs", "projects", "environments"} {
+				if server.lists[dim] != tc.lists[dim] {
+					t.Fatalf("%s list calls=%d, want %d (all: %v)", dim, server.lists[dim], tc.lists[dim], server.lists)
+				}
 			}
 			if tc.want != "" {
 				server.saw(t, tc.want)
@@ -316,4 +359,80 @@ func TestAccessRuleKeySelectorsShareOneCataloguePerProject(t *testing.T) {
 	}
 	server.saw(t, `"key":"`+nameKeyID+`"`)
 	server.saw(t, `"key":"key_01989abc-def0-7123-8123-0000000000d2"`)
+}
+
+// A refused or failed lookup is reported as it is, never replaced by a guessed ID.
+func TestListRefusalSurfacesInsteadOfBeingGuessedAsAnID(t *testing.T) {
+	for _, env := range []string{"development", "env_staging"} {
+		server := newNameServer(t)
+		server.failEnvList = true
+		code, stderr := runNamed(t, server, "values", "diff", "--org", "acme", "--project", "shop", "--left", env, "--right", "production")
+		if code == cli.ExitOK || !strings.Contains(stderr, "read required") || len(server.requests) != 0 {
+			t.Fatalf("%s: code=%d stderr=%s requests=%q", env, code, stderr, server.requests)
+		}
+	}
+}
+
+func TestAccessRuleProjectNamedLikeAnIDResolvesAsAName(t *testing.T) {
+	server := newNameServer(t)
+	code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read", "--in-project", "prj_web")
+	if code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	server.saw(t, `"projects":["`+nameProj3ID+`"]`)
+}
+
+// A folder item's X: prefix is always a project qualifier. A typo must be refused,
+// never sent as a literal folder that matches nothing and leaves the real one reachable.
+func TestAccessRuleFolderQualifierTypoIsRefused(t *testing.T) {
+	for _, flag := range []string{"--except-folder", "--only-folder"} {
+		server := newNameServer(t)
+		code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
+			"--in-project", "shop", flag, "shp:secrets")
+		if code != cli.ExitUsage || !strings.Contains(stderr, `"shp" before the colon must name a project`) || len(server.requests) != 0 {
+			t.Fatalf("%s: code=%d stderr=%s requests=%q", flag, code, stderr, server.requests)
+		}
+	}
+	// A literal colon in a folder path is written with an explicit qualifier.
+	server := newNameServer(t)
+	code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
+		"--in-project", "shop", "--except-folder", "shop:a:b")
+	if code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	server.saw(t, `"folder":"a:b"`)
+}
+
+func TestAccessWhoCanResolvesNamesAndTheKey(t *testing.T) {
+	server := newNameServer(t)
+	code, stderr := runNamed(t, server, "access", "who-can", "--permission", "read", "--org", "acme", "--project", "shop", "--env", "development", "--key", "API_HOST")
+	if code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	server.saw(t, "GET "+nameBase+"/environments/"+nameDevID+"/access?key="+nameKeyID+"&permission=read")
+}
+
+// Every tenant-scoped verb, run with name pins, must address objects by ID. The
+// fake server records any request whose org, project or environment path segment is
+// a name, so a verb added later that forgets to arm resolution fails here.
+func TestEveryTenantScopedVerbAddressesObjectsByID(t *testing.T) {
+	for _, args := range [][]string{
+		{"values", "list"}, {"values", "get", "API_HOST"}, {"values", "diff", "--left", "development", "--right", "production"},
+		{"values", "copy", "--from", "development", "--to", "staging", "--keys", "API_HOST"},
+		{"key", "list"}, {"key", "show", "API_HOST"}, {"folder", "list"}, {"env", "list"}, {"env", "show", "development"},
+		{"project", "list"}, {"project", "show", "shop"}, {"org", "show", "acme"}, {"project", "capacity", "get"},
+		{"access", "grant", "list"}, {"access", "member", "list"}, {"access", "rule", "list"},
+		{"access", "who-can", "--permission", "read", "--key", "API_HOST"}, {"access", "policy", "list"},
+		{"approval", "policy", "list"}, {"audit", "query"}, {"rotation", "list"}, {"ssh-ca", "list"},
+		{"env", "param", "list"}, {"scim", "binding", "list"}, {"pki", "issuer", "list"}, {"transit", "key", "list"},
+		{"adapter", "list"}, {"file-target", "list"}, {"org", "retention", "get"}, {"project", "retention", "get"},
+		{"reencrypt"}, {"incident", "open", "--scope", "project"},
+	} {
+		t.Run(strings.Join(args, "_"), func(t *testing.T) {
+			server := newNameServer(t) // fails the test on any raw path segment
+			ios, _, _ := definitionsTestIO(t, server)
+			writePin(t, ios.Workdir, `{"org":"acme","project":"shop","env":"development"}`)
+			cli.Run(t.Context(), ios, append(append([]string{}, args...), "--instance", "local"))
+		})
+	}
 }

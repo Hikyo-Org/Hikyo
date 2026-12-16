@@ -83,13 +83,12 @@ func TestIDShapeDecidesWhetherAValueIsLookedUp(t *testing.T) {
 	if got, err := r.ResolveRef(context.Background(), DimEnv, real); err != nil || got != real {
 		t.Fatalf("a real ID must pass through: %q, %v", got, err)
 	}
-	// Nothing matches and no list can be read: a prefixed value is passed on as an ID.
-	if got, err := r.ResolveRef(context.Background(), DimEnv, "env_nope"); err != nil || got != "env_nope" {
-		t.Fatalf("an unmatched prefixed value must pass on as an ID: %q, %v", got, err)
-	}
-	// An unprefixed unknown name is still refused.
-	if _, err := r.ResolveRef(context.Background(), DimEnv, "nope"); err == nil {
-		t.Fatal("an unknown name was accepted")
+	// A prefixed value that is not a real ID and matches nothing is refused, like
+	// any unknown name; it is never passed on as a guessed ID.
+	for _, unknown := range []string{"env_nope", "nope", "env_0198", "env_" + strings.ToUpper("0198abcd-def0-7123-8123-000000000003")[:35]} {
+		if got, err := r.ResolveRef(context.Background(), DimEnv, unknown); err == nil {
+			t.Fatalf("%q resolved to %q", unknown, got)
+		}
 	}
 	// The same rule for key selectors, one catalogue for all of them.
 	catalogue := &keyCatalogue{ctx: context.Background(), client: &Client{}, loaded: true,
@@ -101,6 +100,25 @@ func TestIDShapeDecidesWhetherAValueIsLookedUp(t *testing.T) {
 
 // A name pin resolves against config-supplied parents regardless of the order the
 // config is folded in, and a genuinely different target is still a conflict.
+// isImmutableID matches the API's ID pattern exactly: uuid.Parse alone also takes
+// 32-hex, braced and urn: forms the API never issues.
+func TestIsImmutableIDMatchesTheAPIPattern(t *testing.T) {
+	const body = "01989abc-def0-7123-8123-000000000003"
+	for value, want := range map[string]bool{
+		"env_" + body:                              true,
+		"env_" + strings.ToUpper(body):             true,
+		"env_" + strings.ReplaceAll(body, "-", ""): false,
+		"env_{" + body + "}":                       false,
+		"env_urn:uuid:" + body:                     false,
+		"prj_" + body:                              false,
+		"env_staging":                              false,
+	} {
+		if got := isImmutableID("env_", value); got != want {
+			t.Errorf("isImmutableID(%q)=%v, want %v", value, got, want)
+		}
+	}
+}
+
 func TestEnvironmentNameResolvesUnderConfigSuppliedParents(t *testing.T) {
 	strictIDShape(t)
 	const org, project = "org_01989abc-def0-7123-8123-000000000001", "prj_01989abc-def0-7123-8123-000000000002"

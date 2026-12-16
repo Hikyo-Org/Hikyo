@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"net/url"
 	"strings"
 
@@ -44,22 +43,21 @@ func resolveRuleNames(ctx context.Context, client *Client, resolved Resolved, pr
 		byName[p] = id
 		ids = append(ids, id)
 	}
-	// project maps a qualifier to a project ID. Items always carry one, so an
-	// unknown name is resolved (and refused if it does not exist). A folder
-	// qualifier is only recognised when it names a project, because a folder
-	// path may legitimately contain a colon; a known project name is mapped, never
-	// left behind as part of a literal path.
+	// project maps a qualifier to a project ID; it must resolve. Every `X:` prefix
+	// of a folder item is a project qualifier, never part of a literal path: a
+	// typo (`shp:secrets`) would otherwise become a folder that matches nothing and
+	// silently leave the intended folder reachable. A folder whose path contains a
+	// colon is written with an explicit qualifier (`shop:a:b`).
 	project := func(q string, item bool) (string, error) {
 		if id, ok := byName[q]; ok {
 			return id, nil
 		}
-		if strings.HasPrefix(q, idPrefixes[DimProject]) {
+		if serverIDShape(idPrefixes[DimProject], q) {
 			return q, nil
 		}
 		id, err := resolved.ResolveRef(ctx, DimProject, q)
-		var failure *Error
-		if err != nil && !item && errors.As(err, &failure) && failure.Code == ExitNotFound {
-			return q, nil
+		if err != nil && !item {
+			return "", failf(ExitUsage, "--only-folder/--except-folder: %q before the colon must name a project the rule covers (%v); write a folder path that contains a colon with an explicit qualifier, PROJECT:a:b", q, err)
 		}
 		return id, err
 	}

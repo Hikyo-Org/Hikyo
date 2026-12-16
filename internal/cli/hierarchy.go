@@ -488,7 +488,7 @@ func addressed(ctx context.Context, resolved Resolved, dim Dimension, positional
 		}
 		return "", failf(ExitUsage, "usage: hikyo %s <%s> (or resolve --%s)", verb, dim, dim)
 	}
-	// A pinned or flagged name below the verb's resolution depth resolves here.
+	// The value may still be a pinned or flagged name: it resolves here, on first read.
 	return resolved.ResolveRef(ctx, dim, id)
 }
 

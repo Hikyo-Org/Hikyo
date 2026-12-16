@@ -28,8 +28,7 @@ import (
 // for the rest of the command), an exact match, and a refusal that names the
 // field and lists the candidates when the name is unknown or ambiguous. Ambiguity
 // is never a default, for the same reason Resolve never assumes a dimension.
-// A value that only starts with an ID prefix (`env_staging`) is looked up as a
-// name first; if nothing matches it is passed on as an ID the server validates.
+// A value that only starts with an ID prefix (`env_staging`) is a name too.
 
 var idPrefixes = map[Dimension]string{DimOrg: "org_", DimProject: "prj_", DimEnv: "env_"}
 
@@ -170,10 +169,11 @@ func fetchNamed(ctx context.Context, client *Client, d Dimension, path string) (
 	return items, nil
 }
 
-// lookup maps one reference to an ID. A value of the real ID shape passes through
-// untouched. A value that only carries the prefix may be a name (`env_staging`),
-// so it is looked up first and, when nothing matches or the list is unavailable,
-// passed on as an ID the server validates.
+// lookup maps one reference to an ID. A value of the real ID shape (prefix plus
+// UUID) passes through untouched. Anything else is a name, even one that starts
+// with an ID prefix (`env_staging`): it is matched exactly, and a refusal, a
+// failed list or no match is returned as it is, never replaced by a guess that
+// the server would reject with a bare 400.
 func (c *targetNames) lookup(ctx context.Context, d Dimension, ref string) (string, error) {
 	if serverIDShape(idPrefixes[d], ref) {
 		return ref, nil
@@ -181,23 +181,13 @@ func (c *targetNames) lookup(ctx context.Context, d Dimension, ref string) (stri
 	if id, ok := c.aliases[d][ref]; ok {
 		return id, nil
 	}
-	prefixed := strings.HasPrefix(ref, idPrefixes[d])
-	if prefixed && c.client != nil && c.client.machine {
-		return ref, nil // a workload credential cannot list; it passes IDs
-	}
 	items, err := c.load(ctx, d)
 	if err != nil {
-		if prefixed {
-			return ref, nil
-		}
 		return "", err
 	}
 	id, err := pickNamed(string(d), ref, items)
 	if err != nil {
 		var failure *Error
-		if prefixed && errors.As(err, &failure) && failure.Code == ExitNotFound {
-			return ref, nil
-		}
 		if d == DimOrg && errors.As(err, &failure) && failure.Code == ExitNotFound {
 			return "", failf(ExitNotFound, "%v; only organisations your own grants name are listed, so pass the org ID if you reach it through an instance grant", err)
 		}
@@ -324,29 +314,18 @@ func (k *keyCatalogue) load() ([]namedID, error) {
 }
 
 // resolve maps a key name or ID to a key ID. Like the other dimensions, only the
-// real ID shape skips the catalogue; a value that merely starts with `key_` is
-// matched as a name first and otherwise passed on as an ID.
+// real ID shape skips the catalogue; a value that merely starts with `key_` is a
+// name, matched exactly.
 func (k *keyCatalogue) resolve(ref string) (string, error) {
 	if serverIDShape(keyIDPrefix, ref) {
 		return ref, nil
 	}
-	prefixed := strings.HasPrefix(ref, keyIDPrefix)
-	if prefixed && k.client.machine {
-		return ref, nil
-	}
 	items, err := k.load()
 	if err != nil {
-		if prefixed {
-			return ref, nil
-		}
 		return "", err
 	}
 	id, err := pickNamed("key", ref, items)
 	if err != nil {
-		var failure *Error
-		if prefixed && errors.As(err, &failure) && failure.Code == ExitNotFound {
-			return ref, nil
-		}
 		return "", err
 	}
 	announceResolved(k.client, "key", ref, id)
@@ -400,7 +379,7 @@ func authenticatedNamedTarget(ctx context.Context, st *State, ios IO, flags comm
 // custody are all keyed by the immutable IDs, so a name must never reach them.
 func requireIDs(r Resolved, verb string) error {
 	for _, d := range []Dimension{DimOrg, DimProject, DimEnv} {
-		if v := r.raw(d); v != "" && !strings.HasPrefix(v, idPrefixes[d]) {
+		if v := r.raw(d); v != "" && !serverIDShape(idPrefixes[d], v) {
 			return failf(ExitUsage, "hikyo %s needs the %s ID (%s...), not the name %q: a workload credential cannot list names, and its local state and custody are keyed by the immutable ID. Find it with `hikyo %s list`",
 				verb, d, idPrefixes[d], v, map[Dimension]string{DimOrg: "org", DimProject: "project", DimEnv: "env"}[d])
 		}
@@ -444,7 +423,7 @@ func (r Resolved) resolvePresence(ctx context.Context, p *apigen.KeyPresence) er
 // environment ID, or "".
 func badProtectedIDs(raw string) string {
 	for _, v := range splitList(raw) {
-		if !strings.HasPrefix(v, idPrefixes[DimEnv]) {
+		if !serverIDShape(idPrefixes[DimEnv], v) {
 			return v
 		}
 	}

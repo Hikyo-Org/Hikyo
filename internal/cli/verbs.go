@@ -330,9 +330,9 @@ hierarchy:
   hikyo project retention get|set --org <org> --project <project> [--max-age 720h --last-revisions 10 | --inherit]
   hikyo project capacity get|set --org <org> --project <project> [--max-keys <n> | --inherit]
   hikyo env list|show|create|rename|reorder|delete   --org/--project select the project
-  hikyo env param list --env <id>
-  hikyo env param add --env <id> --name <NAME> --pattern <RE2>
-  hikyo env param delete --env <id> --name <NAME>
+  hikyo env param list --env <env>
+  hikyo env param add --env <env> --name <NAME> --pattern <RE2>
+  hikyo env param delete --env <env> --name <NAME>
   hikyo env create --name <name> [--clone-from <env>]   clone copies that env's values
   hikyo env rename <env> --name <new-name>
       env create, rename and delete take [--confirm-widening <principal>]...:
@@ -786,6 +786,7 @@ access:
       [--only-env E | --except-env E | --only-env-name N | --except-env-name N]...
       [--only-folder F | --only-key K]...
       [--except-folder F | --except-key K]...   (items: [PROJECT:]ID or [PROJECT:]PATH)
+      (a folder item's X: prefix is always a project qualifier that must resolve; write a colon path as PROJECT:a:b)
   hikyo access rule remove <rule>
   hikyo access who-can --permission C [--key K] [--org O] [--project P] [--env E] [-o table|json]
   hikyo access member list [--org O] [--project P] [-o table|json]
@@ -2272,13 +2273,16 @@ func authenticatedTarget(ctx context.Context, st *State, ios IO, flags commonFla
 	if err != nil {
 		return nil, nil, Resolved{}, err
 	}
-	// Names become IDs once, here, so no verb sees a name (#1776).
+	// Arm lazy name resolution: a dimension becomes an ID when a verb first reads it (#1776).
 	return client, artifact, resolveTargetNames(ctx, client, resolved), nil
 }
 
 // authenticatedResolvedTarget authenticates against a target whose dimensions
 // the caller already resolved and validated. It lets safety-sensitive verbs
 // reject malformed scope before trust or session state can change the answer.
+// It does not arm name resolution, so it is only called by its wrappers:
+// authenticatedTarget and authenticatedNamedTarget (names resolve on read) and
+// authenticatedResolvedTargetFor (instance verbs, which address no tenant).
 func authenticatedResolvedTarget(st *State, ios IO, flags commonFlags, resolved Resolved) (*Client, AuthArtifact, Resolved, error) {
 	instance, err := instanceName(st, resolved)
 	if err != nil {
@@ -2328,7 +2332,7 @@ func authenticatedResolvedTarget(st *State, ios IO, flags commonFlags, resolved 
 		return nil, nil, Resolved{}, err
 	}
 	client.warn = ios.Stderr
-	// The disclosure echo: the fully resolved target, to stderr, before
+	// The disclosure echo: the target as given, to stderr, before
 	// acting — including which precedence level supplied each dimension.
 	if echo := resolved.Echo(); echo != "" {
 		fmt.Fprintf(ios.Stderr, "target: %s [origin %s, artifact human-session %s]\n",

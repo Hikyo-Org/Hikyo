@@ -38,17 +38,20 @@ as `API_HOST` or a `key_` ID.
 The CLI turns names into IDs once per command, when the command first reads a
 dimension: a pin the command never reads makes no request and cannot block it,
 and instance-level commands ignore the pin. A value of the real ID shape (the
-`org_`, `prj_`, `env_` or `key_` prefix followed by a UUID) is used as is, with no
-lookup. A name that merely starts with a prefix, such as `env_staging`, is matched
-as a name first and passed on as an ID only if nothing matches. Any other value is
-matched exactly against one list call per dimension. A name that matches no
+`org_`, `prj_`, `env_` or `key_` prefix followed by a canonical UUID) is used as
+is, with no lookup. Any other value is a name, including one that merely starts
+with a prefix, such as `env_staging`, and is matched exactly against one list call
+per dimension. A refused or failed lookup (for example a 403 on the list) is
+reported as it is; the CLI never guesses that an unmatched value is an ID. A name that matches no
 object, or more than one, is refused with a message that names the field and lists
 up to ten candidate names and IDs. Pass the ID to disambiguate.
 
 Resolving a project name lists the organisation's projects, which needs
-organisation-level `read`. A caller who holds only environment-level `crypto-use`
-(for `hikyo transit encrypt` and the other transit data verbs) must therefore pass
-the project ID rather than its name. Authorisation is unchanged.
+organisation-level `read`, and resolving an environment name lists the project's
+environments, which needs project-level `read`. A caller who holds only
+environment-level `crypto-use` (for `hikyo transit encrypt` and the other transit
+data verbs) must therefore pass the project and environment IDs rather than
+their names. Authorisation is unchanged.
 
 Organisation names are matched against the organisations your own grants name,
 not the instance-wide list, which is operator work. An organisation you reach

@@ -308,7 +308,7 @@ func foldConfigDim(r *Resolved, dim Dimension, cfgVal, cfgPath string, source So
 		if cur != cfgVal {
 			err := failf(ExitUsage, "%s is %q (from %s) but %q (from %s): refusing rather than picking one",
 				dim, cur, r.Sources[dim], cfgVal, cfgPath)
-			if prefix := idPrefixes[dim]; !strings.HasPrefix(cur, prefix) || !strings.HasPrefix(cfgVal, prefix) {
+			if prefix := idPrefixes[dim]; !serverIDShape(prefix, cur) || !serverIDShape(prefix, cfgVal) {
 				return &conflictError{error: err, dim: dim, cfgVal: cfgVal}
 			}
 			return err
