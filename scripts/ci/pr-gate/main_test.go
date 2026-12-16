@@ -432,17 +432,17 @@ func TestPolicyDecisionRequiresMachineReadableAuthority(t *testing.T) {
 func TestTrustdownPinnedSemantics(t *testing.T) {
 	for _, tc := range []struct {
 		name, contents string
-		want           bool
+		want           vouchListing
 		bad            bool
 	}{
-		{"vouched", "github:ValentinHL reason\n", true, false},
-		{"platformless", "VALENTINHL\n", true, false},
-		{"denounced first", "-github:valentinhl reason\ngithub:valentinhl\n", false, false},
-		{"vouched first", "github:valentinhl\n-github:valentinhl later\n", true, false},
-		{"other platform", "gitlab:valentinhl\n", false, false},
-		{"comments", " # ignore\n\ngithub:valentinhl details with spaces\n", true, false},
-		{"unsupported", "github:valentinhl:bad\n", false, true},
-		{"revoked", "# empty list\n", false, false},
+		{"vouched", "github:ValentinHL reason\n", vouchListed, false},
+		{"platformless", "VALENTINHL\n", vouchListed, false},
+		{"denounced first", "-github:valentinhl reason\ngithub:valentinhl\n", vouchDenounced, false},
+		{"vouched first", "github:valentinhl\n-github:valentinhl later\n", vouchListed, false},
+		{"other platform", "gitlab:valentinhl\n", vouchUnlisted, false},
+		{"comments", " # ignore\n\ngithub:valentinhl details with spaces\n", vouchListed, false},
+		{"unsupported", "github:valentinhl:bad\n", vouchUnlisted, true},
+		{"revoked", "# empty list\n", vouchUnlisted, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := trustdownVouched(tc.contents, "valentinhl")
@@ -452,6 +452,65 @@ func TestTrustdownPinnedSemantics(t *testing.T) {
 		})
 	}
 }
+
+// TestCurrentVouchLabel covers the maintainer label path: it applies only to an
+// unlisted author, needs the label now and a current writer's latest label event.
+func TestCurrentVouchLabel(t *testing.T) {
+	type ev = map[string]any
+	labeled := func(login string, id int) ev {
+		return ev{"event": "labeled", "label": ev{"name": "vouched"}, "actor": ev{"login": login, "id": id}}
+	}
+	unlabeled := ev{"event": "unlabeled", "label": ev{"name": "vouched"}, "actor": ev{"login": "maint", "id": 99}}
+	other := ev{"event": "labeled", "label": ev{"name": "bug"}, "actor": ev{"login": "nobody", "id": 5}}
+	for _, tc := range []struct {
+		name, contents, actorPermission string
+		label                           bool
+		events                          any
+		want, bad                       bool
+	}{
+		{"write actor passes", "", "write", true, []ev{labeled("maint", 99)}, true, false},
+		{"admin actor passes", "", "admin", true, []ev{labeled("maint", 99)}, true, false},
+		{"latest label wins over earlier", "", "write", true, []ev{labeled("rando", 5), unlabeled, labeled("maint", 99)}, true, false},
+		{"unrelated label events ignored", "", "write", true, []ev{labeled("maint", 99), other}, true, false},
+		{"triage actor refuses", "", "triage", true, []ev{labeled("maint", 99)}, false, false},
+		{"read actor refuses", "", "read", true, []ev{labeled("maint", 99)}, false, false},
+		{"maintain is not write", "", "maintain", true, []ev{labeled("maint", 99)}, false, false},
+		{"unlabel after label refuses", "", "write", true, []ev{labeled("maint", 99), unlabeled}, false, false},
+		{"relabel by non-writer refuses", "", "read", true, []ev{labeled("maint", 99), unlabeled, labeled("maint", 99)}, false, false},
+		{"actor id mismatch errors", "", "write", true, []ev{labeled("maint", 100)}, false, true},
+		{"label absent refuses", "", "write", false, []ev{labeled("maint", 99)}, false, false},
+		{"label without event refuses", "", "write", true, []ev{other}, false, false},
+		{"ghost actor refuses", "", "write", true, []ev{labeled("ghost", 10137)}, false, false},
+		{"bot actor refuses", "", "write", true, []ev{labeled("github-actions[bot]", 41898282)}, false, false},
+		{"malformed actor login errors", "", "write", true, []ev{labeled("a/b", 99)}, false, true},
+		{"missing actor errors", "", "write", true, []ev{{"event": "labeled", "label": ev{"name": "vouched"}}}, false, true},
+		{"malformed events errors", "", "write", true, "nope", false, true},
+		{"denounce beats label", "-github:valentinhl spam", "write", true, []ev{labeled("maint", 99)}, false, false},
+		{"listed passes without label", "github:valentinhl", "write", false, []ev{}, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			if err := f.c.initRepository(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if tc.label {
+				f.pr.Labels = append(f.pr.Labels, struct {
+					Name string `json:"name"`
+				}{"vouched"})
+			}
+			f.api.responses[f.c.endpoint("contents/.github/VOUCHED.td?ref=main")] = map[string]any{"type": "file", "encoding": "base64", "path": ".github/VOUCHED.td", "content": base64.StdEncoding.EncodeToString([]byte(tc.contents))}
+			f.api.responses[f.c.endpoint(fmt.Sprintf("issues/%d/events?per_page=100&page=1", f.pr.Number))] = tc.events
+			f.api.responses[f.c.endpoint("collaborators/maint/permission")] = map[string]any{"permission": tc.actorPermission, "user": map[string]int{"id": 99}}
+			f.api.responses[f.c.endpoint("collaborators/github-actions[bot]/permission")] = map[string]any{"permission": "write", "user": map[string]int{"id": 41898282}}
+			f.api.responses[f.c.endpoint("collaborators/rando/permission")] = map[string]any{"permission": "read", "user": map[string]int{"id": 5}}
+			got, err := f.c.currentVouch(context.Background(), f.pr)
+			if got != tc.want || (err != nil) != tc.bad {
+				t.Fatalf("got %v %v", got, err)
+			}
+		})
+	}
+}
+
 func TestCurrentForkAdmissionPrecedenceAndRevocation(t *testing.T) {
 	for _, tc := range []struct {
 		name, login, permission, contents string
@@ -708,5 +767,47 @@ func TestPublishRefusesEveryContextOutsideQueueAndDev(t *testing.T) {
 	f := ownedCheckFixture(t)
 	if err := f.c.publish(context.Background(), f.pr, (snapshot{PR: f.pr}).binding(10), nil, pending("legacy")); err == nil || len(f.api.writes) != 0 {
 		t.Fatalf("legacy context published: %v %v", err, f.api.writes)
+	}
+}
+
+// GitHub pages issue events 100 at a time; the latest vouch event may be on a
+// later page, and an unlabel there must still revoke.
+func TestCurrentVouchLabelReadsLaterEventPages(t *testing.T) {
+	for _, tc := range []struct {
+		name, last string
+		want       bool
+	}{{"labeled on page 2", "labeled", true}, {"unlabeled on page 2", "unlabeled", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			if err := f.c.initRepository(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			f.pr.Labels = append(f.pr.Labels, struct {
+				Name string `json:"name"`
+			}{"vouched"})
+			page1 := make([]map[string]any, 100)
+			for i := range page1 {
+				page1[i] = map[string]any{"event": "labeled", "label": map[string]string{"name": "vouched"}, "actor": map[string]any{"login": "rando", "id": 5}}
+			}
+			page2 := []map[string]any{{"event": tc.last, "label": map[string]string{"name": "vouched"}, "actor": map[string]any{"login": "maint", "id": 99}}}
+			f.api.responses[f.c.endpoint("issues/7/events?per_page=100&page=1")] = page1
+			f.api.responses[f.c.endpoint("issues/7/events?per_page=100&page=2")] = page2
+			f.api.responses[f.c.endpoint("collaborators/maint/permission")] = map[string]any{"permission": "write", "user": map[string]int{"id": 99}}
+			f.api.responses[f.c.endpoint("contents/.github/VOUCHED.td?ref=main")] = map[string]any{"type": "file", "encoding": "base64", "path": ".github/VOUCHED.td", "content": base64.StdEncoding.EncodeToString([]byte(""))}
+			got, err := f.c.currentVouch(context.Background(), f.pr)
+			if err != nil || got != tc.want {
+				t.Fatalf("got %v %v", got, err)
+			}
+		})
+	}
+}
+
+func TestPullDecodesLabels(t *testing.T) {
+	var p pull
+	if err := json.Unmarshal([]byte(`{"number":7,"labels":[{"id":1,"name":"bug"},{"id":2,"name":"vouched"}]}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Labels) != 2 || p.Labels[1].Name != "vouched" {
+		t.Fatalf("labels not decoded: %+v", p.Labels)
 	}
 }

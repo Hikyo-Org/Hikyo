@@ -1391,3 +1391,29 @@ func TestQueueGroupPendingAuthorityRevokesGreenWithoutRepeatedGrowth(t *testing.
 		}
 	}
 }
+
+// A label admits an unlisted fork author only while it stays on the PR: removing
+// it revokes the member at the group re-check.
+func TestQueueGroupMemberLabelRemovalRevokesVouch(t *testing.T) {
+	f := newQueueFixture(t)
+	f.pr.Head.Repo = repository{ID: 50, FullName: "fork/Hikyo"}
+	f.pr.Labels = append(f.pr.Labels, struct {
+		Name string `json:"name"`
+	}{"vouched"})
+	f.refresh()
+	f.groupRefresh()
+	f.api.responses[f.c.endpoint("contents/.github/VOUCHED.td?ref=main")] = map[string]string{"type": "file", "path": ".github/VOUCHED.td", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("github:someoneelse"))}
+	f.api.responses[f.c.endpoint("issues/7/events?per_page=100&page=1")] = []map[string]any{{"event": "labeled", "label": map[string]string{"name": "vouched"}, "actor": map[string]any{"login": "maint", "id": 99}}}
+	f.api.responses[f.c.endpoint("collaborators/maint/permission")] = map[string]any{"permission": "write", "user": map[string]int{"id": 99}}
+	f.q.dco = func(context.Context, pull) (int, error) { return 0, nil }
+	snap := queueSnapshot{Entries: []queueEntry{f.entry}}
+	if _, _, err := f.q.groupMembers(context.Background(), snap); err != nil {
+		t.Fatalf("labeled member refused: %v", err)
+	}
+	f.pr.Labels = nil
+	f.refresh()
+	f.groupRefresh()
+	if _, _, err := f.q.groupMembers(context.Background(), snap); err == nil || !strings.Contains(err.Error(), "fork vouch was revoked") {
+		t.Fatalf("label removal did not revoke the member: %v", err)
+	}
+}

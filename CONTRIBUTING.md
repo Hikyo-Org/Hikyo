@@ -165,7 +165,13 @@ pull request only after its author is listed in
 until then, `ci-queue-required` reports the author as not vouched and the pull
 request stays open. A maintainer vouches for you, usually after you have opened
 an issue about the change, and a maintainer approves each workflow run from a
-fork. CI runs fork code without secrets. A fork pull
+fork. A maintainer with write access vouches either by merging a change to
+`VOUCHED.td` or by adding the `vouched` label to one of your pull requests: the
+label admits that pull request, and the `vouch-sync` workflow then opens one
+pull request that adds you to `VOUCHED.td` so later pull requests need no label.
+The label takes effect at the next ten-minute sync, or at once when a
+maintainer runs `gh workflow run vouch-sync`; a denouncement in `VOUCHED.td`
+overrides it. CI runs fork code without secrets. A fork pull
 request that changes anything under `.github/` cannot pass CI; a maintainer
 lands such changes from a branch in this repository.
 

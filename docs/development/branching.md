@@ -40,7 +40,7 @@ only commits that passed the full merge queue may reach `main`.
 
 10. Once `dev` exists, `ci-queue-required` refuses a PR to main and asks to retarget
     it to dev, unless it is a same-repository `release/` or `hotfix/` branch, a
-    Dependabot PR (security updates ignore `target-branch`) or a change dev admission
+    vouch-sync's same-repository `automation/vouched` branch, a Dependabot PR (security updates ignore `target-branch`) or a change dev admission
     would refuse, such as a CI definition. This only routes work: anything let through
     still runs the full queue, so a branch name grants no authority.
 
