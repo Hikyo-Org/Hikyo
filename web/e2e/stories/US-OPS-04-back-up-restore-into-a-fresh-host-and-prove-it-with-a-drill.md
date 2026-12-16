@@ -62,14 +62,25 @@ As an operator, I want scheduled encrypted backups and a restore that works on a
 - AC7: NOT-TESTED: No rotations configured; doctor's rotation line mentions `held by a restore (release with hikyo rotation release-hold)`.
 - AC8: WORKS: `escrow --dev verify --root-key-file <copy> --assert-separate-custody` passed; doctor `root-escrow` flipped from warn to ok; UI banner gone. Without `--dev`: `no datastore configured: set HIKYO_DB ... or pass --dev`.
 
-## Executable result (2026-12-15)
+## Executable result (2026-12-16)
 
-The spec drives the real CLI against the suite instance (PostgreSQL), which runs with a backup schedule. Restores go into empty scratch databases on the suite's PostgreSQL server (`pg-scratch.ts`), never into the instance's own database; the damaged-archive restores target throwaway SQLite paths, since they are refused before the engine is checked.
+The spec drives the real CLI. AC3 and AC8 run on the story's own `server --dev` (SQLite) with the in-process schedule
+(`HIKYO_BACKUP_RECIPIENTS`, `HIKYO_BACKUP_DIR`) and a first administrator made the quick-start way (`admin create`,
+socket login, authenticator, step-up), so its scheduler, escrow and doctor state belong to no other story. The restore
+criteria use an export of the suite instance (PostgreSQL) restored into empty scratch databases that the suite's
+PostgreSQL container makes with its own `psql` (`HIKYO_STORIES_POSTGRES_CONTAINER`); without it they are
+`assumption-unmet`. The damaged-archive restores target throwaway SQLite paths, since they are refused before the engine
+is checked.
 
-- AC3: `doctor -o json` reports `backup-rpo` ok (`newest export is ... old (RPO ...)`) after the startup catch-up export.
+- AC3: the scheduler's startup export is in `HIKYO_BACKUP_DIR` and `doctor -o json` reports `backup-rpo` ok
+  (`newest export is ... old (RPO ...)`); nothing exports manually on that host, so the check is not vacuous.
 - AC4: a second `restore run` into the restored database: `restore target is not an empty datastore`.
 - AC5: fixed since the hands-on pass (#1865): `-o json` writes the report to stdout with `backup_created_at`; a drill into a used target reports `ok:false`, `failed_step:"preflight"`, `rto_met:false`; the live project is unchanged.
 - AC6: as in the hands-on pass, and no SQLite target is created.
-- AC7: still not reachable: a host with copies of the custody and root key restores (rc 0), then `hikyo server` refuses `invalid closed upgrade artifact`, so `rotation list` cannot be asked (gap: #1791). The spec creates no rotation yet.
 - AC8: refusals name the fix (`escrow root must be a separate custody file`, `root key does not match this datastore`); a passing verify turns doctor's `root-escrow` from warn to ok.
-- AC1: the fresh-host restore still fails `backup release trust differs from installation`, after writing the schema into the target (gap: #1791).
+- AC1: the full journey is written: restore on a fresh host, boot, `restore reconcile` and `admin reset-credential` for
+  the owner (a restore makes every restored authenticator inert), then read the organisations, the project's values and
+  the audit trail through the API. It stops at the first step today: `backup release trust differs from installation` (gap: #1791).
+- AC7: a host with copies of the custody and root key restores (rc 0), then `hikyo server` refuses `invalid closed
+  upgrade artifact` (gap: #1791). The setup creates no scheduled rotation: `rotation create` needs a dynamic provider that
+  the server probes over verify-full TLS, which the suite cannot host yet.

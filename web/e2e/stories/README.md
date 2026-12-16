@@ -13,7 +13,8 @@ add the PostgreSQL path and the cross-surface journeys.
 ./scripts/ci/start-ci-postgres.sh                     # disposable PostgreSQL on 127.0.0.1:5432
 pnpm --dir web run e2e:install                        # once: the browser
 pnpm --dir web build                                  # the SPA the server embeds
-pnpm --dir web run stories                            # all active stories; extra arguments go to Playwright
+HIKYO_STORIES_POSTGRES_CONTAINER=hikyo-ci-postgres \
+  pnpm --dir web run stories                          # all active stories; extra arguments go to Playwright
 pnpm --dir web run stories:check                      # the catalogue check: format, and every runnable key in exactly one spec
 pnpm --dir web run stories:check-issues               # every known gap's issue is still open (needs gh and a network)
 docker container rm --force hikyo-ci-postgres         # when done
@@ -22,6 +23,10 @@ docker container rm --force hikyo-ci-postgres         # when done
 - `HIKYO_STORIES_POSTGRES_DSN` selects another PostgreSQL. It defaults to the DSN
   `start-ci-postgres.sh` provides and the run fails fast, naming that script, when
   nothing answers there.
+- `HIKYO_STORIES_POSTGRES_CONTAINER` names the Docker container that runs that PostgreSQL (`hikyo-ci-postgres` for
+  `start-ci-postgres.sh`). Restore criteria (US-OPS-04) create empty scratch databases beside the suite's one with the
+  container's own `psql` (`docker exec`, as the DSN's role, which must be allowed to create databases) and drop them
+  afterwards. Unset, or when `docker exec` fails, those criteria are `assumption-unmet`.
 - The database must be empty. A run bootstraps the instance and creates a root key
   in a fresh state directory, so a second run against the same database cannot
   start. Remove the container between runs (it is started with `--rm`).
@@ -36,10 +41,6 @@ docker container rm --force hikyo-ci-postgres         # when done
   rate limits or admission caps (for example US-OPS-08 AC1, US-MCP-01 AC6) therefore need their own instance
   or a lowered override, or they would pass or fail wrongly here. The flows' fake adapters and disabled
   budgets are not used.
-- The instance also runs the in-process backup schedule (`HIKYO_BACKUP_RECIPIENTS` and `HIKYO_BACKUP_DIR`, both in its
-  temporary directory), so its startup exports once. Restore criteria (US-OPS-04) create empty scratch databases
-  beside the suite's one (`pg-scratch.ts`) and drop them afterwards, so the DSN's role must be allowed to create databases;
-  the disposable container's role is.
 - `stories` is plain Playwright with `e2e/stories.config.ts`. Its global setup builds the server
   binary with Go (unless `HIKYO_E2E_BINARY` names a prebuilt `-tags ui` binary) and starts it, so the
   full suite needs Go, the built SPA, the Playwright browser and an empty PostgreSQL, as listed above.
@@ -71,7 +72,8 @@ HIKYO_STORIES_RELEASE_IMAGE=ghcr.io/hikyo-org/hikyo:nightly \
   first boot downloads the image's release bundle from GitHub (about 190 MB).
 - With the lane on, global setup probes Docker once and builds a non-UI binary (`go build ./cmd/hikyo`). PostgreSQL 17
   comes from `postgres:17-alpine`.
-- Host ports come from a block of 20 starting at `HIKYO_STORIES_CONTAINER_PORT_BASE` (default 48971).
+- Host ports come from a block of 20 starting at `HIKYO_STORIES_CONTAINER_PORT_BASE` (default 48971). The servers
+  US-OPS-01 and US-OPS-04 start on the host for themselves use the same block, with or without the lane.
 - Every container and network carries `owner=user-stories-lane` and `hikyo-stories-run=<run id>`; each spec removes
   its own, and global teardown removes whatever is left with this run's label. Nothing else is pruned.
 

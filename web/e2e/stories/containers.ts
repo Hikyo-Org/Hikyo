@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,18 +10,24 @@ import { collect, type CliResult } from './cli.ts';
 
 /**
  * The opt-in container and install lane (README, "Container and install lane"). Global setup
- * probes Docker and builds what the lane needs once per run; every container, network and volume
- * carries OWNER plus this run's label, so teardown removes exactly what this run created.
+ * probes Docker and builds what the lane needs once per run; every container and network carries
+ * OWNER plus this run's label, so teardown removes exactly what this run created. Volumes are anonymous
+ * and go with their container (`rm --volumes`, `compose down --volumes`).
  */
 export const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
-const OWNER = 'owner=user-stories-lane';
+const OWNER_LABEL = { owner: 'user-stories-lane' };
+const OWNER = `owner=${OWNER_LABEL.owner}`;
 const RUN = 'HIKYO_STORIES_CONTAINER_RUN';
 const DOCKER_ERROR = 'HIKYO_STORIES_DOCKER_ERROR';
 const LANE_DIR = 'HIKYO_STORIES_LANE_DIR';
 export const UNATTENDED_COMPOSE = join(repoRoot, 'install/compose/server-unattended.yaml');
 
 const laneOn = (): boolean => process.env['HIKYO_STORIES_CONTAINERS'] === '1';
-const runId = (): string => process.env[RUN] ?? 'none';
+function runId(): string {
+  const id = process.env[RUN];
+  if (id === undefined) throw new Error(`${RUN} is unset: global setup did not prepare the container lane`);
+  return id;
+}
 const runLabel = (): string => `hikyo-stories-run=${runId()}`;
 
 /** True when lane setup may run: opted in and Docker answered in global setup. */
@@ -35,21 +41,38 @@ export function requireLane(story: Story): void {
 }
 
 /** A source build refuses production boot by design (no release stamp), so production paths need a signed image. */
-export const releaseImage = (): string => process.env['HIKYO_STORIES_RELEASE_IMAGE'] ?? '';
+export function releaseImage(): string | undefined {
+  const image = process.env['HIKYO_STORIES_RELEASE_IMAGE'];
+  return image === '' ? undefined : image;
+}
 export function requireReleaseImage(story: Story): string {
   requireLane(story);
-  story.assume(releaseImage() !== '', 'production boot needs a signed release image: set HIKYO_STORIES_RELEASE_IMAGE');
-  return releaseImage();
+  const image = releaseImage();
+  story.assume(image !== undefined, 'production boot needs a signed release image: set HIKYO_STORIES_RELEASE_IMAGE');
+  if (image === undefined) throw new Error('unreachable: story.assume ends the test without a release image');
+  return image;
 }
 
 /** Host ports for lane resources: a block of 20 that stays clear of the suite's server and local PostgreSQL. */
-export function lanePort(offset: number): number {
-  return Number(process.env['HIKYO_STORIES_CONTAINER_PORT_BASE'] ?? 48971) + offset;
+export function lanePort(offset: number, base = process.env['HIKYO_STORIES_CONTAINER_PORT_BASE'] ?? '48971'): number {
+  const start = Number(base);
+  if (!/^\d+$/.test(base) || start < 1024 || start + 19 > 65535) {
+    throw new Error(`HIKYO_STORIES_CONTAINER_PORT_BASE must be a port from 1024 to 65516, got ${JSON.stringify(base)}`);
+  }
+  if (!Number.isInteger(offset) || offset < 0 || offset > 19) throw new Error(`lane port offset ${String(offset)} is outside the block of 20`);
+  return start + offset;
+}
+
+/** The lane's private directory, made by global setup. */
+function laneDir(): string {
+  const dir = process.env[LANE_DIR];
+  if (dir === undefined) throw new Error(`${LANE_DIR} is unset: global setup did not prepare the container lane`);
+  return dir;
 }
 
 /** The non-UI binary global setup built for this run. */
 export function noUiBinary(): string {
-  return join(process.env[LANE_DIR] ?? '', 'hikyo-noui');
+  return join(laneDir(), 'hikyo-noui');
 }
 
 export function run(command: string, args: readonly string[], options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}): Promise<CliResult> {
@@ -75,7 +98,7 @@ export async function prepareLane(): Promise<void> {
   process.env[RUN] ??= `${Date.now().toString(36)}${randomBytes(2).toString('hex')}`;
   const probe = await docker(['info', '--format', '{{.ServerVersion}}']).catch((error: unknown) => ({ code: -1, stdout: '', stderr: String(error) }));
   if (probe.code !== 0) {
-    process.env[DOCKER_ERROR] = probe.stderr.trim().split('\n')[0] ?? `docker info exited ${String(probe.code)}`;
+    process.env[DOCKER_ERROR] = probe.stderr.trim().split('\n')[0] || `docker info exited ${String(probe.code)}`;
     return;
   }
   const dir = mkdtempSync(join(tmpdir(), 'hikyo-stories-lane-'));
@@ -90,21 +113,27 @@ export async function teardownLane(): Promise<void> {
   if (!laneOn() || process.env[RUN] === undefined) return;
   const filters = ['--filter', `label=${OWNER}`, '--filter', `label=${runLabel()}`];
   const failures: string[] = [];
+  /** Run one docker step; a non-zero exit is recorded and yields no ids, so the next step still runs. */
+  const step = async (args: readonly string[]): Promise<string[]> => {
+    const result = await docker(args);
+    if (result.code === 0) return result.stdout.split('\n').filter(Boolean);
+    failures.push(`docker ${args.slice(0, 2).join(' ')} exited ${String(result.code)}: ${result.stderr.trim()}`);
+    return [];
+  };
   if (process.env[DOCKER_ERROR] === undefined) {
-    const containers = (await docker(['ps', '-aq', ...filters])).stdout.split('\n').filter(Boolean);
-    if (containers.length > 0) {
-      const removed = await docker(['rm', '--force', '--volumes', ...containers]);
-      if (removed.code !== 0) failures.push(removed.stderr);
-    }
-    const networks = (await docker(['network', 'ls', '-q', ...filters])).stdout.split('\n').filter(Boolean);
-    if (networks.length > 0) {
-      const removed = await docker(['network', 'rm', ...networks]);
-      if (removed.code !== 0) failures.push(removed.stderr);
-    }
+    const containers = await step(['ps', '-aq', ...filters]);
+    if (containers.length > 0) await step(['rm', '--force', '--volumes', ...containers]);
+    const networks = await step(['network', 'ls', '-q', ...filters]);
+    if (networks.length > 0) await step(['network', 'rm', ...networks]);
   }
   const dir = process.env[LANE_DIR];
   if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
-  if (failures.length > 0) throw new Error(`lane teardown left resources labelled ${runLabel()}: ${failures.join('; ')}`);
+  if (failures.length > 0) throw new Error(`lane teardown may have left resources labelled ${runLabel()}: ${failures.join('; ')}`);
+}
+
+/** Throw a visible error when a Docker cleanup step failed. */
+function removed(what: string, result: CliResult): void {
+  if (result.code !== 0) throw new Error(`removing ${what} failed (exit ${String(result.code)}): ${result.stderr.trim()}`);
 }
 
 /** A disposable PostgreSQL of a given major version, published on 127.0.0.1. */
@@ -124,7 +153,7 @@ export async function startPostgres(major: number, port: number): Promise<Postgr
   return {
     name, psql,
     dsn: `postgres://hikyo:hikyo@127.0.0.1:${String(port)}/hikyo?sslmode=disable`,
-    remove: async () => { await docker(['rm', '--force', '--volumes', name]); },
+    remove: async () => { removed(name, await docker(['rm', '--force', '--volumes', name])); },
   };
 }
 
@@ -149,7 +178,7 @@ export type HomelabOptions = {
 
 export function homelab(options: HomelabOptions): Homelab {
   const project = laneName('compose');
-  const dir = mkdtempSync(join(process.env[LANE_DIR] ?? tmpdir(), 'compose-'));
+  const dir = mkdtempSync(join(laneDir(), 'compose-'));
   for (const sub of ['data', 'upgrade']) {
     mkdirSync(join(dir, sub));
     chmodSync(join(dir, sub), 0o700);
@@ -163,7 +192,8 @@ export function homelab(options: HomelabOptions): Homelab {
     HIKYO_SERVER_DATA_DIR: join(dir, 'data'),
     HIKYO_SERVER_ROOT_KEY_FILE: join(dir, 'root-key'),
   };
-  const labels = `{ owner: user-stories-lane, hikyo-stories-run: ${JSON.stringify(runId())} }`;
+  // JSON is YAML flow syntax, so the labels come from the same constant `OWNER` filters on.
+  const labels = JSON.stringify({ ...OWNER_LABEL, 'hikyo-stories-run': runId() });
   const ports = options.browserPort === undefined
     ? '!reset []'
     : `!override [${JSON.stringify(`127.0.0.1:${String(options.browserPort)}:8080`)}, ${JSON.stringify(`127.0.0.1:${String(options.browserPort + 1)}:8081`)}]`;
@@ -184,10 +214,66 @@ export function homelab(options: HomelabOptions): Homelab {
     project, container, dir, inputs, compose,
     logs: async () => { const out = await docker(['logs', container]); return out.stdout + out.stderr; },
     down: async () => {
-      await compose(['down', '--volumes', '--remove-orphans']);
+      // A failed `down` keeps the directory: its bind mounts may still be in use.
+      removed(`Compose project ${project}`, await compose(['down', '--volumes', '--remove-orphans']));
       rmSync(dir, { recursive: true, force: true });
     },
   };
+}
+
+/**
+ * Start a `hikyo server` on the host, wait until it logs `server ready` (or exits, or `ms` passes), call `whileServing`
+ * if it serves, then stop it and wait for its exit. `output` is everything it printed until it was ready or gave up.
+ */
+export async function serve<T>(
+  binary: string, args: readonly string[], options: { cwd: string; env: NodeJS.ProcessEnv },
+  whileServing: () => Promise<T>, ms = 60_000,
+): Promise<{ served: boolean; output: string; result: T | undefined }> {
+  const child = spawn(binary, [...args], { cwd: options.cwd, env: options.env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '';
+  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+  const served = await new Promise<boolean>((resolve, reject) => {
+    // A bound, not a wait for flakiness: a booting server prints `server ready` or its refusal within seconds.
+    const timer = setTimeout(() => resolve(false), ms);
+    const read = (chunk: Buffer): void => {
+      output += chunk.toString();
+      if (output.includes('server ready')) { clearTimeout(timer); resolve(true); }
+    };
+    child.stdout.on('data', read);
+    child.stderr.on('data', read);
+    child.once('error', (error) => { clearTimeout(timer); reject(error); });
+    void exited.then(() => { clearTimeout(timer); resolve(false); });
+  });
+  try {
+    const printed = output;
+    return { served, output: printed, result: served ? await whileServing() : undefined };
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await exited;
+  }
+}
+
+/** Where `hikyo server --dev` keeps the root key it generated, in its working directory. */
+export const DEV_ROOT_KEY = 'hikyo-dev.rootkey';
+
+/**
+ * `hikyo admin --dev create` on the host of a serving `server --dev` in `dir`, writing the authority to `authorityFile`.
+ * It refuses until the server has written its first configuration, a moment after `server ready`, so it is retried; the
+ * server then installs the configuration it committed, and answers 503 until `/readyz` on `operationalPort` says 200.
+ */
+export async function createFirstAdmin(
+  binary: string, dir: string, env: NodeJS.ProcessEnv, operationalPort: number, username: string, authorityFile: string,
+): Promise<void> {
+  // `admin` reads the root key from the environment only (fixtures/instance.ts does the same).
+  const adminEnv = { ...env, HIKYO_ROOT_KEY: readFileSync(join(dir, DEV_ROOT_KEY), 'utf8').trim() };
+  let last = '';
+  await until(async () => {
+    const created = await run(binary, ['admin', '--dev', 'create', '--username', username, '--output-file', authorityFile], { cwd: dir, env: adminEnv });
+    last = created.stderr;
+    return created.code === 0;
+  }, 20_000, () => Promise.resolve(`admin create kept failing: ${last}`));
+  const ready = () => fetch(`http://127.0.0.1:${String(operationalPort)}/readyz`).then((response) => response.status === 200, () => false);
+  await until(ready, 30_000, () => Promise.resolve('the configuration admin create committed never became ready'));
 }
 
 /** Poll until `ready` holds; after `ms`, throw the message `describe` builds then. */

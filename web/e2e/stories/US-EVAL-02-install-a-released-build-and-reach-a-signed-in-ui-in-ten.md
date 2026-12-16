@@ -9,8 +9,8 @@ targets: [dev]
 criteria:
   - id: AC1
     text: "Install and verify with `install.sh` or Homebrew plus documented cosign or verifier commands; no source build."
-    mode: manual
-    reason: "install.sh downloads and verifies about 900 MB per release (installation.mdx); a person runs it per release"
+    mode: known-gap
+    issue: 1809
   - id: AC2
     text: "Startup output names the URL to open and the next command to run."
     mode: known-gap
@@ -54,3 +54,15 @@ As a self-hoster trying Hikyo on my laptop or a spare VM, I want to install a si
 - AC4: WORKS.
 - AC5: WORKS for password+TOTP; CONFUSING for passkey and the CLI device flow.
 - AC6: NOT-TESTED (install writes to `/opt/homebrew`); cask content verified.
+
+## Executable result (2026-12-16)
+
+- AC1: checks what #1809 says the install docs lacked: `install.sh` with its prerequisites (curl, jq, cosign) and
+  download size, a Cosign command with the release workflow's signer identity, the standalone verifier binaries, and no
+  unpublished `hikyo@nightly` cask. `installation.mdx` now has all of them, so the check passes and assero reports
+  `gap-fixed`; #1809 stays open for its other parts (README production inputs, PostgreSQL floor, chart notes). The
+  900 MB install itself is not run.
+- AC2: the startup output names the URL (setup) but not `hikyo admin --dev create` (gap: #1811).
+- AC3: the login page renders (setup) without a pointer to the first-admin step (gap: #1811).
+- AC4: the released image serves the web UI (setup); a build without `-tags ui` answers a bare 404 at `/` (gap: #1907).
+- AC5: password and authenticator sign-in at `http://127.0.0.1:<port>` stays on the IP address.

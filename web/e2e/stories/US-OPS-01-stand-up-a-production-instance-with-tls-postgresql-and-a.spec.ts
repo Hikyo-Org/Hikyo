@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,7 +8,7 @@ import { criterion, test } from '@dunky13/assero-playwright';
 
 import { readStorySeed } from '../fixtures/instance.ts';
 import {
-  FIRST_BOOT_MS, homelab, lanePort, laneReady, repoRoot, requireLane, requireReleaseImage, run, startPostgres, waitForLog, type Postgres,
+  createFirstAdmin, FIRST_BOOT_MS, homelab, lanePort, laneReady, repoRoot, requireLane, requireReleaseImage, run, serve, startPostgres, waitForLog, type Postgres,
 } from './containers.ts';
 
 const readme = () => readFileSync(join(repoRoot, 'README.md'), 'utf8');
@@ -17,6 +17,8 @@ const selfHosting = () => readFileSync(join(repoRoot, 'docs/site/src/content/doc
 let postgres17: Postgres | undefined;
 /** A private HOME and working directory, so production commands touch nothing of the host's. */
 let work = '';
+/** AC3: what a restart with a narrowed HIKYO_TRUSTED_PROXY_CIDRS printed until it served. */
+let narrowedRestart = '';
 
 /** `hikyo <args>` in production mode (no `--dev`) with only the given environment. */
 function production(args: readonly string[], env: Record<string, string>) {
@@ -27,9 +29,34 @@ function production(args: readonly string[], env: Record<string, string>) {
   });
 }
 
+/**
+ * Start `server --dev` on its own SQLite store twice. Creating the first administrator adopts the configuration
+ * (`admin config status` then says `managed: true`); the second boot narrows the trusted proxy CIDRs in the
+ * environment, as the hands-on pass did. Returns the second boot's output.
+ */
+async function restartWithNarrowedProxies(): Promise<string> {
+  const dir = join(work, 'proxy');
+  mkdirSync(dir, { mode: 0o700 });
+  const port = lanePort(5);
+  const path = process.env['PATH'];
+  const environment = (cidrs: string): NodeJS.ProcessEnv => ({
+    ...(path === undefined ? {} : { PATH: path }), HOME: dir, TMPDIR: dir, HIKYO_STATE_DIR: dir,
+    HIKYO_DB: `sqlite:${join(dir, 'hikyo.db')}`, HIKYO_EXTERNAL_ORIGIN: `http://localhost:${String(port)}`, HIKYO_TRUSTED_PROXY_CIDRS: cidrs,
+  });
+  const args = ['server', '--dev', '--listen', `127.0.0.1:${String(port)}`, '--operational-listen', `127.0.0.1:${String(lanePort(6))}`];
+  const binary = readStorySeed().binary;
+  const boot = (cidrs: string, whileServing: () => Promise<void>) => serve(binary, args, { cwd: dir, env: environment(cidrs) }, whileServing);
+  const first = await boot('127.0.0.1/32', () => createFirstAdmin(binary, dir, environment('127.0.0.1/32'), lanePort(6), 'ops01-admin', join(dir, 'authority')));
+  if (!first.served) throw new Error(`setup: the first server --dev did not serve:\n${first.output.slice(-2_000)}`);
+  const second = await boot('10.0.0.0/8', () => Promise.resolve());
+  if (!second.served) throw new Error(`setup: the restarted server --dev did not serve:\n${second.output.slice(-2_000)}`);
+  return second.output;
+}
+
 test.beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), 'hikyo-story-ops01-'));
   writeFileSync(join(work, 'root-key'), `${randomBytes(32).toString('hex')}\n`, { mode: 0o600 });
+  narrowedRestart = await restartWithNarrowedProxies();
   if (laneReady()) postgres17 = await startPostgres(17, lanePort(2));
 });
 
@@ -101,4 +128,12 @@ criterion('US-OPS-01/AC6', () => {
   for (const input of ['HIKYO_UPGRADE_BUNDLE', 'HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY', 'HIKYO_UPGRADE_STATE_DIR']) {
     expect(production, `README "Run in production" names ${input}`).toContain(input);
   }
+});
+
+criterion('US-OPS-01/AC3', () => {
+  // shortcut: checks the defect that left the hands-on pass inconclusive (#1787: managed configuration keeps the adopted
+  // proxy CIDRs and ignores the environment silently); when it is fixed, add the audit check (a forwarded client address
+  // recorded through a trusted proxy, the proxy address through an untrusted one) before making this criterion auto.
+  expect(narrowedRestart, 'known gap #1787: a restart with a changed HIKYO_TRUSTED_PROXY_CIDRS neither applies it nor says that managed configuration owns it')
+    .toContain('HIKYO_TRUSTED_PROXY_CIDRS');
 });

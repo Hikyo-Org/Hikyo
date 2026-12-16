@@ -12,8 +12,9 @@ export type CliResult = { code: number; stdout: string; stderr: string };
 /** One persona's CLI: its own state directory, so sessions never leak between stories. */
 export type CliHome = { root: string; stateDir: string; trustFile: string };
 
-export function newCliHome(name = 'stories'): CliHome {
-  const seed = readStorySeed();
+/** `instance` defaults to the suite's own server; a story that boots its own passes that one's origin and socket. */
+export function newCliHome(name = 'stories', instance?: { origin: string; cliSocket: string }): CliHome {
+  const seed = instance ?? readStorySeed();
   const stateDir = mkdtempSync(join(tmpdir(), 'hikyo-story-cli-'));
   const trustFile = join(stateDir, 'trust.json');
   // The loopback http origin is trusted through the server's local CLI socket,
@@ -38,12 +39,11 @@ export function hikyo(home: CliHome, args: readonly string[]): Promise<CliResult
   return collect(spawn(readStorySeed().binary, [...args], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] }));
 }
 
-/**
- * Run a host-only operator verb (`backup`, `restore`, `escrow`) the way an operator does on the server host:
- * with that host's environment and working directory instead of a CLI home.
- */
-export function hikyoOnHost(environment: NodeJS.ProcessEnv, cwd: string, args: readonly string[]): Promise<CliResult> {
-  return collect(spawn(readStorySeed().binary, [...args], { cwd, env: environment, stdio: ['ignore', 'pipe', 'pipe'] }));
+/** The age recipient `backup keygen` prints for the identity it minted. */
+export function publicRecipient(keygenStderr: string): string {
+  const recipient = /public recipient \(safe to configure\): (age1\S+)/.exec(keygenStderr)?.[1];
+  if (recipient === undefined) throw new Error(`backup keygen printed no recipient:\n${keygenStderr}`);
+  return recipient;
 }
 
 export function collect(child: ReturnType<typeof spawn>): Promise<CliResult> {

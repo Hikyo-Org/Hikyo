@@ -9,7 +9,8 @@ targets: [dev]
 criteria:
   - id: AC1
     text: "A homelab Compose path lists every required input in one place. `install/compose/server.yaml` (marked \"Manual deployment only\") also requires upgrade-bundle directories and an upgrade operator key: either a homelab file needs only image, origin, datastore and root key, or the docs explain each extra input and where it comes from."
-    mode: auto
+    mode: known-gap
+    issue: 1812
   - id: AC2
     text: "A missing input fails at `docker compose config`, naming it."
     mode: auto
@@ -37,7 +38,7 @@ criteria:
   - id: AC9
     text: "After a reboot, a value published before it is still delivered, with no manual unseal or key entry."
     mode: manual
-    reason: "needs a signed-in persona at the instance's HTTPS origin, which the container lane does not provide (no reverse proxy); AC3 covers the unseal-free restart"
+    reason: "needs a published value and a delivery reader on the homelab instance (an organisation, project and machine credential, each behind MFA ceremonies), which the lane does not set up yet; AC3 covers sign-in after the restart"
 ---
 As a homelabber, I want one Docker Compose file that starts Hikyo with persistent storage and comes back by itself after a power cut so that I never have to run an unseal ceremony at 2 a.m. like with Vault.
 
@@ -67,3 +68,18 @@ As a homelabber, I want one Docker Compose file that starts Hikyo with persisten
 - AC6: NOT-TESTED (no hardware)
 - AC7: BROKEN: at `mem_limit: 256m` the first unattended boot was OOM-killed in a loop (exit 137, no log lines), leaving a partial `.stable-download-*` directory each time (7 directories, 438 MB). At 640m the first boot took about 96 s with no log output during the download and verification. First boot also needs GitHub egress to download the release. (gap: #1789)
 - AC8: BROKEN: the documented `docker exec -it hikyo …` fails with `No such container: hikyo`; the Compose service is `server` with no `container_name`, so the real name is `<project>-server-1`. The success hint `run hikyo login <instance-url> --local --as admin` is also wrong in a container, which has no socket. (gap: #1812)
+
+## Executable result (2026-12-16)
+
+The lane boots `server-unattended.yaml` unchanged except for labels, ports and test inputs, with the plaintext loopback
+origin `http://localhost:<port>`, which production accepts, so a browser can sign in without a TLS proxy.
+
+- AC1: no page under `docs/site` names every input the homelab file requires; `cloud-nightlies.mdx` comes closest and
+  lacks `HIKYO_TRUSTED_PROXY_CIDRS` (gap: #1812).
+- AC3: after `compose stop` and `start`, the first administrator signs in with password and authenticator in the browser.
+- AC4: `admin create` (the first administrator), `backup keygen`, `backup export` and `restore status` run in the
+  container through `docker compose exec server`. Passes on the nightly image; stable 1.1.0 still refuses host-local
+  commands in the container (#1633, open for stable releases). A full in-container `restore drill` needs a project with a
+  published value on that instance and is not run yet.
+- AC5: a start without the root key fails naming the missing file; the runbook does not say what is lost without the key (gap: #1812).
+- AC7: the runbook states first-boot egress, not memory (gap: #1789).

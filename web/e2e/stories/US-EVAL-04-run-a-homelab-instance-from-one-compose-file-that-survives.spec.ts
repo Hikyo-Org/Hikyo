@@ -1,10 +1,14 @@
-import { readFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect } from '@playwright/test';
 import { criterion, test } from '@dunky13/assero-playwright';
+import { zLoginResult, zTotpEnrolStartResult } from '@hikyo/zod';
 import { z } from 'zod';
 
+import { TotpLedger } from '../fixtures/accounts.ts';
+import { publicRecipient, type CliResult } from './cli.ts';
 import {
   docker, dockerEnv, FIRST_BOOT_MS, homelab, lanePort, laneReady, releaseImage, repoRoot, requireLane, requireReleaseImage,
   UNATTENDED_COMPOSE, waitReady, type Homelab,
@@ -14,32 +18,88 @@ const compose = readFileSync(UNATTENDED_COMPOSE, 'utf8');
 /** Every `${NAME:?message}` the homelab file requires. */
 const required = [...compose.matchAll(/\$\{(\w+):\?/g)].flatMap((match) => match[1] ?? []);
 /** The runbook the file's own header points to. */
-const runbookPath = /See (docs\/\S+\.md)/.exec(compose)?.[1] ?? '';
-const runbook = () => readFileSync(join(repoRoot, runbookPath), 'utf8');
-const containerDocs = () => readFileSync(join(repoRoot, 'docs/site/src/content/docs/docs/container-upgrades.mdx'), 'utf8');
+function runbookPath(): string {
+  const path = /See (docs\/\S+\.md)/.exec(compose)?.[1];
+  if (path === undefined) throw new Error('server-unattended.yaml no longer names its runbook (`See docs/...md`)');
+  return path;
+}
+const runbook = () => readFileSync(join(repoRoot, runbookPath()), 'utf8');
+const SITE_DOCS = join(repoRoot, 'docs/site/src/content/docs/docs');
+const containerDocs = () => readFileSync(join(SITE_DOCS, 'container-upgrades.mdx'), 'utf8');
 
 const BROWSER = lanePort(0);
+/** A plaintext loopback origin, which production accepts, so a browser can sign in without a TLS proxy. */
+const ORIGIN = `http://localhost:${String(BROWSER)}`;
 const zStartedAt = z.string().min(1);
+/** Where the server's data directory is mounted, so a file written there is readable on the host. */
+const DATA = '/var/lib/hikyo';
 let lab: Homelab | undefined;
+/** The first administrator of the homelab instance, with password and authenticator, for AC3's sign-in. */
+let signer: { username: string; password: string; ledger: TotpLedger } | undefined;
+/** What `admin create` in the container printed when setup made that administrator (AC4); it mints only the first one. */
+let adminCreated: CliResult | undefined;
+
+const hikyoIn = (current: Homelab, args: readonly string[]) => current.compose(['exec', '-T', 'server', '/usr/local/bin/hikyo', ...args]);
+
+async function post<T>(path: string, schema: z.ZodType<T>, body: Record<string, unknown>, bearer?: string): Promise<T> {
+  const response = await fetch(`${ORIGIN}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(bearer === undefined ? {} : { Authorization: `Bearer ${bearer}` }) },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`POST ${path} answered ${String(response.status)}: ${(await response.text()).slice(0, 300)}`);
+  return schema.parse(response.status === 204 ? {} : await response.json());
+}
+
+/** The documented first-admin path in the container, then the credential and an authenticator through the API. */
+async function enrolAdmin(current: Homelab, username: string): Promise<{ username: string; password: string; ledger: TotpLedger }> {
+  // The documented Compose path (the runbook's "Local operator commands"): no terminal, so the authority goes to a file.
+  const created = await hikyoIn(current, ['admin', 'create', '--username', username, '--output-file', `${DATA}/${username}-authority`]);
+  adminCreated = created;
+  if (created.code !== 0) throw new Error(`setup: admin create in the container failed: ${created.stderr.slice(-500)}`);
+  const file = join(current.dir, 'data', `${username}-authority`);
+  const authority = readFileSync(file, 'utf8').trim();
+  rmSync(file);
+  const password = randomBytes(24).toString('base64url');
+  await post('/api/v1/auth/credential/establish', z.object({}), { authority, password });
+  const login = await post('/api/v1/auth/local/login', zLoginResult, { username, password, artifact: 'cli' });
+  const bearer = login.session_token ?? '';
+  if (bearer === '') throw new Error('setup: the CLI login returned no session token');
+  const started = await post('/api/v1/auth/totp/enrol/start', zTotpEnrolStartResult, { password }, bearer);
+  const ledger = new TotpLedger(started.otpauth_uri, new Date());
+  await post('/api/v1/auth/totp/enrol/confirm', zLoginResult, { code: await ledger.next() }, bearer);
+  return { username, password, ledger };
+}
 
 test.beforeAll(async () => {
-  if (!laneReady() || releaseImage() === '') return;
-  test.setTimeout(FIRST_BOOT_MS + 60_000);
-  lab = homelab({ image: releaseImage(), browserPort: BROWSER });
+  // AC7's setup: the runbook states first-boot egress; the open part is memory.
+  if (!/network access to the release/i.test(runbook())) throw new Error(`setup: ${runbookPath()} no longer states first-boot egress`);
+  if (!laneReady()) return;
+  test.setTimeout(FIRST_BOOT_MS + 90_000);
+  // AC5's setup: a start without the root key fails naming the file. The mount is checked before the image is
+  // resolved, so this refusal needs no image and pulls none.
+  const keyless = homelab({ image: 'hikyo-stories-no-image:absent' });
+  const missing = join(keyless.dir, 'no-root-key');
+  let refused;
+  try {
+    refused = await keyless.compose(['up', '--detach', '--pull', 'never'], { ...keyless.inputs, HIKYO_SERVER_ROOT_KEY_FILE: missing });
+  } finally {
+    await keyless.down();
+  }
+  if (refused.code === 0 || !refused.stderr.includes(missing)) {
+    throw new Error(`setup: starting without the root key did not fail naming the file (exit ${String(refused.code)}): ${refused.stderr}`);
+  }
+  const image = releaseImage();
+  if (image === undefined) return;
+  lab = homelab({ image, origin: ORIGIN, browserPort: BROWSER });
   const up = await lab.compose(['up', '--detach']);
   if (up.code !== 0) throw new Error(`docker compose up failed: ${up.stderr}`);
   await waitReady(BROWSER + 1, lab);
+  signer = await enrolAdmin(lab, 'eval04-signer');
 });
 
 test.afterAll(async () => {
   await lab?.down();
-});
-
-criterion('US-EVAL-04/AC1', () => {
-  expect(required.length, 'server-unattended.yaml declares its required inputs').toBeGreaterThan(0);
-  expect(runbookPath, 'server-unattended.yaml names its runbook').not.toBe('');
-  const text = runbook();
-  for (const name of required) expect(text, `${runbookPath} lists ${name}`).toContain(name);
 });
 
 criterion('US-EVAL-04/AC2', async ({ story }) => {
@@ -55,7 +115,8 @@ criterion('US-EVAL-04/AC2', async ({ story }) => {
 criterion('US-EVAL-04/AC3', async ({ page, story }) => {
   requireReleaseImage(story);
   const current = lab;
-  if (current === undefined) throw new Error('the homelab instance was not set up');
+  const account = signer;
+  if (current === undefined || account === undefined) throw new Error('the homelab instance was not set up');
   test.setTimeout(FIRST_BOOT_MS);
   const startedAt = async () => zStartedAt.parse((await docker(['inspect', '--format', '{{.State.StartedAt}}', current.container])).stdout.trim());
   const before = await startedAt();
@@ -64,13 +125,19 @@ criterion('US-EVAL-04/AC3', async ({ page, story }) => {
   expect((await current.compose(['start'])).code).toBe(0);
   expect(await startedAt(), 'the container restarted').not.toBe(before);
   await waitReady(BROWSER + 1, current, 60_000);
-  await page.goto(`http://127.0.0.1:${String(BROWSER)}/login`);
-  await expect(page.getByRole('button', { name: /^Password\b/ })).toBeVisible();
+  await page.goto(`${ORIGIN}/login`);
+  await page.getByRole('button', { name: /^Password\b/ }).click();
+  await page.getByLabel('Username').fill(account.username);
+  await page.getByLabel('Password').fill(account.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByLabel('Authenticator code').fill(await account.ledger.next());
+  await page.getByRole('button', { name: 'Present code' }).click();
+  await expect(page, 'signed in after the restart').not.toHaveURL(/\/login(?:\?|$)/);
 });
 
 criterion('US-EVAL-04/AC8', () => {
   // A `docker exec … hikyo` only works for a container started with `--name hikyo`; Compose names it `<project>-server-1`.
-  const documents: Array<[string, string]> = [[runbookPath, runbook()], ['container-upgrades.mdx', containerDocs()]];
+  const documents: Array<[string, string]> = [[runbookPath(), runbook()], ['container-upgrades.mdx', containerDocs()]];
   for (const [file, text] of documents) {
     const lines = text.split('\n');
     lines.forEach((line, index) => {
@@ -83,31 +150,41 @@ criterion('US-EVAL-04/AC8', () => {
 
 criterion('US-EVAL-04/AC4', async ({ story }) => {
   requireReleaseImage(story);
-  if (lab === undefined) throw new Error('the homelab instance was not set up');
-  // The documented Compose path (container-upgrades.mdx): no terminal, so the authority goes to a file.
-  const created = await lab.compose(['exec', '-T', 'server', '/usr/local/bin/hikyo', 'admin', 'create', '--username', 'story-admin', '--output-file', '/var/lib/hikyo/admin-authority']);
-  expect(created.code, `admin create in the container failed: ${created.stderr.slice(-500)}`).toBe(0);
+  const current = lab;
+  if (current === undefined) throw new Error('the homelab instance was not set up');
+  // `admin create` ran in setup, which made AC3's administrator through the documented path; a second one is refused.
+  expect(adminCreated?.code, `admin create in the container failed: ${adminCreated?.stderr.slice(-500) ?? 'not run'}`).toBe(0);
+  expect(`${adminCreated?.stdout ?? ''}${adminCreated?.stderr ?? ''}`).toMatch(/created administrator "eval04-signer"/);
+  // The documented Compose path (the runbook's "Local operator commands"): no terminal, so disclosed values go to files.
+  const minted = await hikyoIn(current, ['backup', 'keygen', '--output-file', `${DATA}/backup-identity`]);
+  expect(minted.code, `backup keygen in the container failed: ${minted.stderr.slice(-500)}`).toBe(0);
+  const exported = await hikyoIn(current, ['backup', 'export', '--out', `${DATA}/backups`, '--recipient', publicRecipient(minted.stderr)]);
+  expect(exported.code, `backup export in the container failed: ${exported.stderr.slice(-500)}`).toBe(0);
+  expect(exported.stderr).toMatch(/wrote \/var\/lib\/hikyo\/backups\/\S+\.age /);
+  // shortcut: `restore status` passes the same host gate as `restore run` and `restore drill` (what #1112 broke); a full
+  // in-container drill needs a project with a published value on this instance, which needs an org admin's MFA session.
+  const restore = await hikyoIn(current, ['restore', 'status']);
+  expect(restore.code, `restore status in the container failed: ${restore.stderr.slice(-500)}`).toBe(0);
+  expect(restore.stdout + restore.stderr).toContain('has never been restored');
 });
 
-criterion('US-EVAL-04/AC5', async ({ story }) => {
+criterion('US-EVAL-04/AC1', () => {
+  // #1812: one site page with every input the homelab file requires.
+  const pages = readdirSync(SITE_DOCS).filter((name) => name.endsWith('.mdx'));
+  const complete = pages.filter((name) => {
+    const text = readFileSync(join(SITE_DOCS, name), 'utf8');
+    return required.every((input) => text.includes(input));
+  });
+  expect(complete, `known gap #1812: no page under docs/site names every input server-unattended.yaml requires (${required.join(', ')})`).not.toEqual([]);
+});
+
+criterion('US-EVAL-04/AC5', ({ story }) => {
   requireLane(story);
-  // The mount is checked before the image is resolved, so this refusal needs no image and pulls none.
-  const keyless = homelab({ image: 'hikyo-stories-no-image:absent' });
-  try {
-    const missing = join(keyless.dir, 'no-root-key');
-    const up = await keyless.compose(['up', '--detach', '--pull', 'never'], { ...keyless.inputs, HIKYO_SERVER_ROOT_KEY_FILE: missing });
-    expect(up.code, 'starting without the root key fails').not.toBe(0);
-    expect(up.stderr, 'the refusal names the missing root-key file').toContain(missing);
-  } finally {
-    await keyless.down();
-  }
   expect(runbook(), 'known gap #1812: the setup does not state what is lost without the root key')
     .toMatch(/without (?:the|this|its) root key|(?:lose|lost|losing) (?:the|this) root key|root key is lost/i);
 });
 
 criterion('US-EVAL-04/AC7', () => {
-  const text = runbook();
-  expect(text, 'the runbook states first-boot egress').toMatch(/network access to the release/i);
-  expect(text, 'known gap #1789: the runbook states no first-boot memory requirement')
+  expect(runbook(), 'known gap #1789: the runbook states no first-boot memory requirement')
     .toMatch(/\b\d+\s?(?:MiB|GiB|MB|GB)\b[^.]*\bmemory\b|\bmemory\b[^.]*\b\d+\s?(?:MiB|GiB|MB|GB)\b/i);
 });

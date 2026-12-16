@@ -15,8 +15,8 @@ criteria:
     mode: auto
   - id: AC3
     text: "Client IPs in the audit trail are the real client addresses when the proxy is in the trusted CIDRs, and the proxy address when it is not."
-    mode: manual
-    reason: "needs a reverse proxy in front of a signed-in audit reader at an HTTPS origin; the hands-on pass of 2026-12-12 was inconclusive, so a person reruns it until the lane has a proxy"
+    mode: known-gap
+    issue: 1787
   - id: AC4
     text: "A missing root key or TLS pair fails startup with a named error, never a silent fallback."
     mode: auto
@@ -51,3 +51,12 @@ As an operator, I want to run Hikyo in production on PostgreSQL behind my existi
 - AC4: Root key WORKS; TLS NOT-TESTED (earlier gate)
 - AC5: MISSING. (gap: #1809)
 - AC6: BROKEN: the README production command is refused with `HIKYO_UPGRADE_BUNDLE must name the authenticated offline release bundle`, and the README names none of the boot inputs (release bundle, operator key, installation state). (gap: #1809)
+
+## Executable result (2026-12-16)
+
+- AC3: the inconclusive hands-on result has a source-level cause. Creating the first administrator adopts the
+  configuration (`admin config status` then reports `managed: true`); from then on boot uses the managed node values
+  (`internal/app/app.go`, `cfg = effective`) and only `HIKYO_TLS_PROFILE` gets a warning when the environment differs. A
+  restart with `HIKYO_TRUSTED_PROXY_CIDRS` narrowed in the environment therefore keeps the adopted CIDRs and says nothing,
+  which is #1787 (open, names this criterion). The spec reproduces that restart on its own `server --dev` and fails until
+  the boot names the superseded variable; the audit-address check is added before this criterion becomes `auto`.

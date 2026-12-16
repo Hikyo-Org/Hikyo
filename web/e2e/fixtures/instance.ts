@@ -789,9 +789,7 @@ async function startInstanceAt(
   }
 
   const operationalBase = `http://127.0.0.1:${String(operationalPort)}`;
-  const environment = {
-    ...fixtureEnvironment(profile, dir, base), ...(profile === 'stories' ? backupSchedule(binary, dir) : {}), ...extraEnvironment,
-  };
+  const environment = { ...fixtureEnvironment(profile, dir, base), ...extraEnvironment };
   const proc = spawn(
     binary,
     [
@@ -877,21 +875,6 @@ async function startInstanceAt(
   await waitForManagedRuntime(instance);
 
   return instance;
-}
-
-/**
- * The in-process backup schedule an operator configures (US-OPS-04): an age recipient and a destination,
- * both inside the instance directory, which teardown removes with the identity in it.
- */
-function backupSchedule(binary: string, dir: string): NodeJS.ProcessEnv {
-  const backups = join(dir, 'backups');
-  mkdirSync(backups, { mode: 0o700 });
-  const minted = run(binary, ['backup', '--dev', 'keygen', '--output-file', join(dir, 'backup.identity')], {
-    cwd: dir, env: { PATH: process.env['PATH'], HOME: dir, TMPDIR: dir }, inheritEnv: false,
-  });
-  const recipient = /public recipient \(safe to configure\): (age1\S+)/.exec(minted.stderr)?.[1];
-  if (recipient === undefined) throw new Error(`backup keygen printed no recipient:\n${minted.stderr}`);
-  return { HIKYO_BACKUP_RECIPIENTS: recipient, HIKYO_BACKUP_DIR: backups };
 }
 
 /** adminEnv is what the `admin` verb needs to address this instance's store. */

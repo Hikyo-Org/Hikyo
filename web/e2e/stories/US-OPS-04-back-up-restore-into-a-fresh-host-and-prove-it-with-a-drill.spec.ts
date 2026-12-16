@@ -1,20 +1,21 @@
-import { spawn } from 'node:child_process';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
 import { expect } from '@playwright/test';
-import { criterion, test } from '@dunky13/assero-playwright';
+import { criterion, test, type Story } from '@dunky13/assero-playwright';
+import { zAuditPage, zLoginResult, zOrgList, zValueList } from '@hikyo/zod';
 import { z } from 'zod';
 
-import { type EnrolledAccount } from '../fixtures/accounts.ts';
+import { TotpLedger, type EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall } from '../fixtures/api.ts';
 import { BASE_URL, fixtureEnvironment, readStorySeed, type StorySeed } from '../fixtures/instance.ts';
-import { approve, hikyo, hikyoOnHost, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, type CliHome, type CliResult } from './cli.ts';
-import { createScratchDatabase, dropScratchDatabase } from './pg-scratch.ts';
-import { publishedProject, setupValue, signInOnce, storyAccount, zCliResult, zProject } from './tenant.ts';
+import { hikyo, newCliHome, publicRecipient, removeCliHome, type CliHome, type CliResult } from './cli.ts';
+import { createFirstAdmin, DEV_ROOT_KEY, lanePort, run, serve, until } from './containers.ts';
+import { onTerminal } from './helpers-terminal.ts';
+import { createScratchDatabase, dropScratchDatabase, scratchUnavailable } from './pg-scratch.ts';
+import { publishedProject, setupValue, storyAccount, zCliResult, zProject } from './tenant.ts';
 
 const zDoctor = z.object({
   status: z.string(),
@@ -24,22 +25,32 @@ const zDrill = z.object({
   ok: z.boolean(), failed_step: z.string(), backup_created_at: z.string(), rto_met: z.boolean(),
   values_readable: z.boolean(), credential: z.boolean(),
 });
-const zValues = z.object({ items: z.array(z.object({}).passthrough()), count: z.number() });
+const zFinding = z.object({ severity: z.string(), message: z.string() }).optional();
 const zBoot = z.object({ served: z.boolean(), output: z.string() });
-type Boot = z.infer<typeof zBoot>;
 
-let seed: StorySeed;
-let home: CliHome;
-let operator: EnrolledAccount;
-/** Per-worker temporary files (escrow copies); the setup's own files never outlive it. */
-const scratchDirs: string[] = [];
+/** This story's own instance (AC3, AC8) and, one after another, the restored hosts; each with its operational port after it. */
+const PRIVATE_PORT = lanePort(16);
+const RESTORED_PORT = lanePort(18);
 
-const zSetup = z.object({
-  project: zProject,
+/** AC3 and AC8, observed on the story's own instance: its scheduler, doctor and escrow state are nobody else's. */
+const zPrivate = z.object({
+  scheduledArchives: z.array(z.string()), rpo: zFinding, escrowBefore: zFinding, escrowAfter: zFinding,
+  sameFile: zCliResult, wrongKey: zCliResult, verified: zCliResult,
+});
+/** The restores into scratch PostgreSQL databases (AC1, AC4, AC5, AC7). */
+const zRestores = z.object({
   liveBefore: z.string(), liveAfter: z.string(), drill: zCliResult, failedDrill: zCliResult,
-  damaged: z.array(z.object({ label: z.string(), result: zCliResult, targetLeft: z.boolean() })),
   copiedRestore: zCliResult, copiedBoot: zBoot, refill: zCliResult,
   freshRestore: zCliResult, freshBoot: zBoot,
+  /** What the restored fresh host serves to the reconciled owner, or why it could not be read. */
+  freshData: z.object({ orgs: z.array(z.string()), values: z.string(), auditEvents: z.number() }).or(z.object({ error: z.string() })).optional(),
+});
+const zSetup = z.object({
+  project: zProject,
+  private: zPrivate,
+  damaged: z.array(z.object({ label: z.string(), result: zCliResult, targetLeft: z.boolean() })),
+  /** Set when scratch databases cannot be made here; the restore criteria are then `assumption-unmet`. */
+  restores: zRestores.or(z.object({ unavailable: z.string() })),
 });
 let setup: z.infer<typeof zSetup>;
 
@@ -55,68 +66,158 @@ function hostEnvironment(dir: string, db: string, origin = BASE_URL): NodeJS.Pro
   return { ...fixtureEnvironment('stories', dir, origin), HIKYO_DB: db };
 }
 
-/** The suite instance's own host: its datastore, dev root key and upgrade custody. */
-const live = (args: readonly string[]): Promise<CliResult> =>
-  hikyoOnHost(fixtureEnvironment('stories', seed.instanceDir, BASE_URL), seed.instanceDir, args);
+/** A host-only operator verb on the host whose state lives in `dir`, as an operator runs it there. */
+const onHost = (dir: string, env: NodeJS.ProcessEnv, args: readonly string[]): Promise<CliResult> => run(readStorySeed().binary, args, { cwd: dir, env });
 
-/** A private 0600 copy of the instance's dev root key, as recovered from separate custody. */
-function rootKeyCopy(dir: string): string {
-  const file = join(dir, 'recovered-root');
-  copyFileSync(join(seed.instanceDir, 'hikyo-dev.rootkey'), file);
+/** A private 0600 copy of the dev root key in `from`, as recovered from separate custody. */
+function rootKeyCopy(from: string, into: string): string {
+  const file = join(into, `recovered-root-${randomBytes(3).toString('hex')}`);
+  copyFileSync(join(from, DEV_ROOT_KEY), file);
   chmodSync(file, 0o600);
   return file;
 }
 
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  if (address === null || typeof address === 'string') throw new Error('no TCP port was assigned');
-  return address.port;
+/** `hikyo server --dev` on a host, on the restored hosts' ports; `whileServing` runs while it serves. */
+function bootRestored<T>(dir: string, db: string, whileServing: (origin: string) => Promise<T>) {
+  const origin = `http://localhost:${String(RESTORED_PORT)}`;
+  return serve(readStorySeed().binary, ['server', '--dev', '--listen', `127.0.0.1:${String(RESTORED_PORT)}`, '--operational-listen', `127.0.0.1:${String(RESTORED_PORT + 1)}`],
+    { cwd: dir, env: hostEnvironment(dir, db, origin) }, () => whileServing(origin));
 }
 
-/** Start `hikyo server --dev` on a restored host and report whether it serves; it is stopped either way. */
-async function boot(dir: string, db: string): Promise<Boot> {
-  const port = await freePort();
-  const origin = `http://localhost:${String(port)}`;
-  const child = spawn(readStorySeed().binary, ['server', '--dev', '--listen', `127.0.0.1:${String(port)}`, '--operational-listen', '127.0.0.1:0'],
-    { cwd: dir, env: hostEnvironment(dir, db, origin), stdio: ['ignore', 'pipe', 'pipe'] });
-  let output = '';
-  const served = await new Promise<boolean>((resolve, reject) => {
-    // A bound, not a wait for flakiness: a booting server prints one of the two lines within seconds.
-    const timer = setTimeout(() => resolve(false), 60_000);
-    const read = (chunk: Buffer): void => {
-      output += chunk.toString();
-      if (output.includes('server ready')) { clearTimeout(timer); resolve(true); }
-    };
-    child.stdout.on('data', read);
-    child.stderr.on('data', read);
-    child.once('error', (error) => { clearTimeout(timer); reject(error); });
-    child.once('exit', () => { clearTimeout(timer); resolve(false); });
-  });
-  if (child.exitCode === null) {
-    const exited = new Promise((resolve) => child.once('exit', resolve));
-    child.kill();
-    await exited;
+/** The line that says how a boot ended, for a failure message. */
+const verdict = (output: string): string => /startup failed.*|refusing to serve.*|server ready.*/.exec(output)?.[0] ?? output.slice(-400);
+
+/** `hikyo doctor -o json`; it exits non-zero when any finding is an error, and prints the findings either way. */
+async function doctor(home: CliHome, instance: string): Promise<z.infer<typeof zDoctor>> {
+  const result = await hikyo(home, ['doctor', '-o', 'json', '--instance', instance]);
+  if (result.stdout === '') throw new Error(`doctor printed nothing: ${result.stderr}`);
+  return zDoctor.parse(JSON.parse(result.stdout));
+}
+
+const finding = (report: z.infer<typeof zDoctor>, code: string) => {
+  const found = report.findings.find((item) => item.code === code);
+  return found === undefined ? undefined : { severity: found.severity, message: found.message };
+};
+
+async function postJson<T>(url: string, schema: z.ZodType<T>, body: Record<string, unknown>): Promise<T> {
+  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(`POST ${url} answered ${String(response.status)}: ${(await response.text()).slice(0, 300)}`);
+  return schema.parse(response.status === 204 ? {} : await response.json());
+}
+
+/**
+ * The first administrator of a fresh `server --dev`, the way the README's quick start makes one: `admin create`,
+ * the credential, a socket login, then an authenticator and a step-up. Returns its signed-in CLI home.
+ */
+async function firstAdmin(dir: string, env: NodeJS.ProcessEnv, origin: string): Promise<CliHome> {
+  const socket = env['HIKYO_CLI_SOCKET'];
+  if (socket === undefined) throw new Error('the host environment has no HIKYO_CLI_SOCKET');
+  const username = 'ops04-operator';
+  const password = randomBytes(24).toString('base64url');
+  const authorityFile = join(dir, 'authority');
+  await createFirstAdmin(readStorySeed().binary, dir, env, PRIVATE_PORT + 1, username, authorityFile);
+  await postJson(`${origin}/api/v1/auth/credential/establish`, z.object({}), { authority: readFileSync(authorityFile, 'utf8').trim(), password });
+  rmSync(authorityFile);
+  const home = newCliHome(new URL(origin).host, { origin, cliSocket: socket });
+  try {
+    const typed = { when: 'assword', send: password };
+    const login = await onTerminal(home, ['login', origin, '--local', '--as', username, '--socket', socket], [{ when: 'Record it [y/N]', send: 'y' }, typed]);
+    if (login.code !== 0) throw new Error(`login --local failed: ${login.stdout}`);
+    const uriFile = join(home.root, 'otpauth');
+    const enrol = await onTerminal(home, ['account', 'factor', 'enrol-totp', '--output-file', uriFile], [typed]);
+    if (enrol.code !== 0) throw new Error(`enrol-totp failed: ${enrol.stdout}`);
+    const ledger = new TotpLedger(readFileSync(uriFile, 'utf8').trim(), new Date());
+    for (const verb of ['confirm-totp', 'step-up']) {
+      const done = await onTerminal(home, ['account', 'factor', verb], [{ when: 'ode', send: () => ledger.next() }]);
+      if (done.code !== 0) throw new Error(`${verb} failed: ${done.stdout}`);
+    }
+    return home;
+  } catch (error) {
+    removeCliHome(home);
+    throw error;
   }
-  const verdict = /startup failed.*|server ready.*/.exec(output)?.[0] ?? output.slice(-400);
-  return { served, output: verdict };
+}
+
+/**
+ * AC3 and AC8 on the story's own `server --dev` (SQLite), which runs the in-process schedule an operator configures:
+ * HIKYO_BACKUP_RECIPIENTS and HIKYO_BACKUP_DIR. Nothing takes a manual export on this host, so a fresh `backup-rpo`
+ * can only come from the scheduler's startup export.
+ */
+async function privateInstance(dir: string, recipient: string): Promise<z.infer<typeof zPrivate>> {
+  const backups = join(dir, 'backups');
+  mkdirSync(backups, { mode: 0o700 });
+  const origin = `http://localhost:${String(PRIVATE_PORT)}`;
+  const env = { ...hostEnvironment(dir, `sqlite:${join(dir, 'hikyo.db')}`, origin), HIKYO_BACKUP_RECIPIENTS: recipient, HIKYO_BACKUP_DIR: backups };
+  const booted = await serve(readStorySeed().binary, ['server', '--dev', '--listen', `127.0.0.1:${String(PRIVATE_PORT)}`, '--operational-listen', `127.0.0.1:${String(PRIVATE_PORT + 1)}`],
+    { cwd: dir, env }, async () => {
+      const home = await firstAdmin(dir, env, origin);
+      try {
+        const instance = new URL(origin).host;
+        // The startup export runs beside the boot; doctor is asked once it has written its archive.
+        const archives = () => readdirSync(backups).filter((name) => name.endsWith('.age'));
+        // A timeout is not a setup failure: AC3 then reports the missing archive.
+        await until(() => Promise.resolve(archives().length > 0), 30_000, () => Promise.resolve('no startup export')).catch(() => undefined);
+        const scheduledArchives = archives();
+        const before = await doctor(home, instance);
+        const escrow = (file: string) => onHost(dir, env, ['escrow', '--dev', 'verify', '--root-key-file', file, '--assert-separate-custody']);
+        const sameFile = await escrow(join(dir, DEV_ROOT_KEY));
+        const wrongKeyFile = join(dir, 'wrong-root');
+        writeFileSync(wrongKeyFile, `${randomBytes(32).toString('hex')}\n`, { mode: 0o600 });
+        const wrongKey = await escrow(wrongKeyFile);
+        const custody = join(dir, 'escrow');
+        mkdirSync(custody, { mode: 0o700 });
+        const verified = await escrow(rootKeyCopy(dir, custody));
+        const after = await doctor(home, instance);
+        return {
+          scheduledArchives, rpo: finding(before, 'backup-rpo'), escrowBefore: finding(before, 'root-escrow'), escrowAfter: finding(after, 'root-escrow'),
+          sameFile, wrongKey, verified,
+        };
+      } finally {
+        removeCliHome(home);
+      }
+    });
+  if (booted.result === undefined) throw new Error(`the story's own server --dev did not serve: ${verdict(booted.output)}`);
+  return booted.result;
+}
+
+/**
+ * AC1, on a restored host while it serves: the owner is reconciled and given a new credential on the host (a restore
+ * makes every restored authenticator inert), then reads back the organisations, the project's values and the audit trail.
+ */
+async function readRestored(dir: string, env: NodeJS.ProcessEnv, origin: string, owner: EnrolledAccount, org: string, valuesPath: string) {
+  const adminEnv = { ...env, HIKYO_ROOT_KEY: readFileSync(join(dir, DEV_ROOT_KEY), 'utf8').trim() };
+  const reconciled = await onHost(dir, adminEnv, ['restore', '--dev', 'reconcile', '--principal', owner.principal]);
+  if (reconciled.code !== 0) throw new Error(`restore reconcile failed: ${reconciled.stderr}`);
+  const authorityFile = join(dir, 'owner-authority');
+  const reset = await onHost(dir, adminEnv, ['admin', '--dev', 'reset-credential', '--principal', owner.principal, '--factors', '--output-file', authorityFile]);
+  if (reset.code !== 0) throw new Error(`admin reset-credential failed: ${reset.stderr}`);
+  const password = randomBytes(24).toString('base64url');
+  await postJson(`${origin}/api/v1/auth/credential/establish`, z.object({}), { authority: readFileSync(authorityFile, 'utf8').trim(), password });
+  const login = await postJson(`${origin}/api/v1/auth/local/login`, zLoginResult, { username: owner.username, password, artifact: 'cli' });
+  const read = async <T>(path: string, schema: z.ZodType<T>): Promise<T> => {
+    const response = await fetch(`${origin}${path}`, { headers: { Authorization: `Bearer ${login.session_token ?? ''}` } });
+    if (!response.ok) throw new Error(`GET ${path} answered ${String(response.status)}: ${(await response.text()).slice(0, 300)}`);
+    return schema.parse(await response.json());
+  };
+  return {
+    orgs: (await read('/api/v1/orgs', zOrgList)).items.map((item) => item.id),
+    values: JSON.stringify((await read(valuesPath, zValueList)).items),
+    auditEvents: (await read(`/api/v1/orgs/${org}/audit`, zAuditPage)).items.length,
+  };
 }
 
 test.beforeAll(async ({ browser, setupOnce }) => {
-  // Two personas (each may wait for a TOTP step), an export, two drills, six restores and two server boots.
-  test.setTimeout(420_000);
-  seed = readStorySeed();
-  home = newCliHome();
+  // Two personas, the story's own instance with an administrator and two authenticator codes, an export, two drills,
+  // six restores and two restored boots.
+  test.setTimeout(480_000);
+  const seed: StorySeed = readStorySeed();
   const owner = await storyAccount(setupOnce, browser, 'ops04-owner', 'org-admin', true);
-  operator = await storyAccount(setupOnce, browser, 'ops04-operator', 'instance', true);
 
   setup = await setupValue(setupOnce, 'us-ops-04', zSetup, async () => {
     const project = await publishedProject(owner, seed.org);
     // Global setup resolved the suite's DSN into the environment every worker inherits.
-    const suiteDsn = process.env['HIKYO_STORIES_POSTGRES_DSN'] ?? '';
-    if (suiteDsn === '') throw new Error('HIKYO_STORIES_POSTGRES_DSN is not set in the worker');
+    const suiteDsn = process.env['HIKYO_STORIES_POSTGRES_DSN'];
+    if (suiteDsn === undefined || suiteDsn === '') throw new Error('HIKYO_STORIES_POSTGRES_DSN is not set in the worker');
     const work = privateDir('hikyo-story-ops04-');
     const databases: string[] = [];
     // Every host directory holds a root key copy or restored state; all are removed with `work`, whatever happens.
@@ -127,19 +228,22 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       databases.push(dsn);
       return dsn;
     };
-    try {
-      // Journey 1-2: a backup identity, and an export of this instance to its recipient. A second identity is the wrong key.
+    /** The suite instance's own host: its datastore, dev root key and upgrade custody. */
+    const live = (args: readonly string[]) => onHost(seed.instanceDir, fixtureEnvironment('stories', seed.instanceDir, BASE_URL), args);
+    const journeys = async (): Promise<z.infer<typeof zSetup>> => {
+      // Journey 1-2: a backup identity, and an export of the suite instance to its recipient. A second identity is the wrong key.
       const identity = join(work, 'identity');
       const wrongIdentity = join(work, 'other-identity');
       const minted = await live(['backup', '--dev', 'keygen', '--output-file', identity]);
+      const recipient = publicRecipient(minted.stderr);
       const other = await live(['backup', '--dev', 'keygen', '--output-file', wrongIdentity]);
-      expect(other.code, other.stderr).toBe(0);
-      const recipient = /public recipient \(safe to configure\): (age1\S+)/.exec(minted.stderr)?.[1];
-      expect(recipient, minted.stderr).toBeDefined();
-      const exported = await live(['backup', '--dev', 'export', '--out', join(work, 'out'), '--recipient', recipient ?? '']);
-      expect(exported.code, exported.stderr).toBe(0);
-      const archive = /wrote (\S+\.age) /.exec(exported.stderr)?.[1] ?? '';
-      expect(existsSync(archive), exported.stderr).toBe(true);
+      if (other.code !== 0) throw new Error(`the second backup keygen failed: ${other.stderr}`);
+      const exported = await live(['backup', '--dev', 'export', '--out', join(work, 'out'), '--recipient', recipient]);
+      const archive = /wrote (\S+\.age) /.exec(exported.stderr)?.[1];
+      if (exported.code !== 0 || archive === undefined || !existsSync(archive)) throw new Error(`backup export failed: ${exported.stderr}`);
+
+      // AC3 and AC8: the story's own instance schedules exports to the same recipient.
+      const own = await privateInstance(hostDir('hikyo-story-ops04-own-'), recipient);
 
       // AC6: a flipped byte, a truncated file and the wrong identity, each restored into a fresh SQLite target.
       const flipped = join(work, 'flipped.age');
@@ -154,20 +258,23 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       for (const [label, from, key] of cases) {
         const host = hostDir('hikyo-story-ops04-host-');
         const target = join(host, 'restored.db');
-        const result = await hikyoOnHost(hostEnvironment(host, `sqlite:${target}`), host, ['restore', '--dev', 'run', '--from', from, '--identity-file', key]);
+        const result = await onHost(host, hostEnvironment(host, `sqlite:${target}`), ['restore', '--dev', 'run', '--from', from, '--identity-file', key]);
         damaged.push({ label, result, targetLeft: existsSync(target) });
       }
+
+      const unavailable = await scratchUnavailable(suiteDsn);
+      if (unavailable !== undefined) return { project, private: own, damaged, restores: { unavailable } };
 
       // AC7 and AC4: a second host holding copies of this host's custody and root key restores into an empty database
       // (that works), tries to serve it, then restores again into the now non-empty database.
       const copied = hostDir('hikyo-story-ops04-copied-');
       cpSync(join(seed.instanceDir, 'development-upgrade'), join(copied, 'development-upgrade'), { recursive: true });
-      copyFileSync(join(seed.instanceDir, 'hikyo-dev.rootkey'), join(copied, 'hikyo-dev.rootkey'));
+      copyFileSync(join(seed.instanceDir, DEV_ROOT_KEY), join(copied, DEV_ROOT_KEY));
       const restoredDb = await scratch('ops04_copied');
-      const onCopied = (args: readonly string[]) => hikyoOnHost(hostEnvironment(copied, restoredDb), copied, args);
+      const onCopied = (args: readonly string[]) => onHost(copied, hostEnvironment(copied, restoredDb), args);
       const copiedRestore = await onCopied(['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]);
-      expect(copiedRestore.code, `the copied-custody restore that AC4 and AC7 start from failed:\n${copiedRestore.stderr}`).toBe(0);
-      const copiedBoot = await boot(copied, restoredDb);
+      if (copiedRestore.code !== 0) throw new Error(`the copied-custody restore that AC4 and AC7 start from failed:\n${copiedRestore.stderr}`);
+      const copiedBoot = await bootRestored(copied, restoredDb, () => Promise.resolve());
       const refill = await onCopied(['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]);
 
       // AC5, journey 3: a drill the non-empty database refuses, then one into an empty database, with the live project
@@ -176,69 +283,68 @@ test.beforeAll(async ({ browser, setupOnce }) => {
         const dsnFile = join(work, `${randomBytes(4).toString('hex')}.dsn`);
         writeFileSync(dsnFile, dsn, { mode: 0o600 });
         return live(['restore', '--dev', 'drill', '--from', archive, '--identity-file', identity,
-          '--root-key-file', rootKeyCopy(work), '--principal', owner.principal, '--project', `${project.org}/${project.project}`,
+          '--root-key-file', rootKeyCopy(seed.instanceDir, work), '--principal', owner.principal, '--project', `${project.org}/${project.project}`,
           '--target-postgres-dsn-file', dsnFile, '-o', 'json']);
       };
       const valuesPath = `${project.path}/environments/${project.env}/values`;
-      const liveBefore = JSON.stringify(await fixtureApiCall(owner.bearer, 'GET', valuesPath, zValues));
+      const liveValues = async () => JSON.stringify((await fixtureApiCall(owner.bearer, 'GET', valuesPath, zValueList)).items);
+      const liveBefore = await liveValues();
       const failedDrill = await drillInto(restoredDb);
       const drill = await drillInto(await scratch('ops04_drill'));
-      const liveAfter = JSON.stringify(await fixtureApiCall(owner.bearer, 'GET', valuesPath, zValues));
+      const liveAfter = await liveValues();
 
-      // AC1, journey 5: a new host with only the archive, the backup identity and the root key.
+      // AC1, journey 5-7: a new host with only the archive, the backup identity and the root key.
       const fresh = hostDir('hikyo-story-ops04-fresh-');
-      copyFileSync(join(seed.instanceDir, 'hikyo-dev.rootkey'), join(fresh, 'hikyo-dev.rootkey'));
+      copyFileSync(join(seed.instanceDir, DEV_ROOT_KEY), join(fresh, DEV_ROOT_KEY));
       const freshDb = await scratch('ops04_fresh');
-      const freshRestore = await hikyoOnHost(hostEnvironment(fresh, freshDb), fresh, ['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]);
-      const freshBoot = freshRestore.code === 0 ? await boot(fresh, freshDb) : { served: false, output: 'not started: the restore failed' };
+      const freshRestore = await onHost(fresh, hostEnvironment(fresh, freshDb), ['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]);
+      const freshBoot = freshRestore.code === 0
+        ? await bootRestored(fresh, freshDb, (origin) => readRestored(fresh, hostEnvironment(fresh, freshDb, origin), origin, owner, project.org, valuesPath)
+          .catch((error: unknown) => ({ error: String(error) })))
+        : { served: false, output: 'not started: the restore failed', result: undefined };
 
-      return { project, liveBefore, liveAfter, drill, failedDrill, damaged, copiedRestore, copiedBoot, refill, freshRestore, freshBoot };
-    } finally {
-      for (const dir of [...hosts, work]) rmSync(dir, { recursive: true, force: true });
-      for (const dsn of databases) await dropScratchDatabase(dsn);
-    }
+      return {
+        project, private: own, damaged,
+        restores: {
+          liveBefore, liveAfter, drill, failedDrill, copiedRestore, copiedBoot: { served: copiedBoot.served, output: verdict(copiedBoot.output) }, refill,
+          freshRestore, freshBoot: { served: freshBoot.served, output: verdict(freshBoot.output) }, freshData: freshBoot.result,
+        },
+      };
+    };
+    const outcome = await journeys().then((value) => ({ value }), (error: unknown) => ({ error }));
+    for (const dir of [...hosts, work]) rmSync(dir, { recursive: true, force: true });
+    // Every scratch database is dropped, even after one drop fails; the first failure is reported.
+    const drops = await Promise.allSettled(databases.map((dsn) => dropScratchDatabase(suiteDsn, dsn)));
+    const dropFailure = drops.find((settled): settled is PromiseRejectedResult => settled.status === 'rejected');
+    const dropped = dropFailure === undefined ? undefined : new Error('dropping a scratch database failed', { cause: dropFailure.reason });
+    if ('error' in outcome) throw dropped === undefined ? outcome.error : new AggregateError([outcome.error, dropped], 'US-OPS-04 setup failed, and so did its cleanup');
+    if (dropped !== undefined) throw dropped;
+    return outcome.value;
   });
-
-  // The operator's CLI session, for doctor.
-  const context = await browser.newContext();
-  try {
-    const page = await context.newPage();
-    await signInOnce(page, operator);
-    await approve(page, await startDeviceLogin(home, seed.origin));
-  } finally {
-    await context.close();
-  }
 });
 
-test.afterAll(() => {
-  stopDeviceLogins();
-  for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-  if (home !== undefined) removeCliHome(home);
-});
-
-/** `hikyo doctor -o json`; it exits non-zero when any finding is an error, and prints the findings either way. */
-async function doctor(): Promise<z.infer<typeof zDoctor>> {
-  const result = await hikyo(home, ['doctor', '-o', 'json', '--instance', 'stories']);
-  expect(result.stdout, result.stderr).not.toBe('');
-  return zDoctor.parse(JSON.parse(result.stdout));
+/** The restore journeys, or `assumption-unmet` when scratch databases cannot be made here. */
+function restores(story: Story): z.infer<typeof zRestores> {
+  const { restores: observed } = setup;
+  story.assume(!('unavailable' in observed), 'unavailable' in observed ? observed.unavailable : '');
+  if ('unavailable' in observed) throw new Error('unreachable: story.assume ends the test without scratch databases');
+  return observed;
 }
 
-const finding = (report: z.infer<typeof zDoctor>, code: string) => report.findings.find((item) => item.code === code);
-
-criterion('US-OPS-04/AC3', async () => {
-  // The suite instance runs the in-process schedule (HIKYO_BACKUP_RECIPIENTS and HIKYO_BACKUP_DIR), whose startup catch-up exports once.
-  const rpo = finding(await doctor(), 'backup-rpo');
+criterion('US-OPS-04/AC3', () => {
+  const { scheduledArchives, rpo } = setup.private;
+  expect(scheduledArchives, 'the scheduler wrote its startup export (nothing else exports on this host)').not.toEqual([]);
   expect(rpo?.severity, rpo?.message).toBe('ok');
   expect(rpo?.message).toMatch(/^newest export is .+ old \(RPO .+\)$/);
 });
 
-criterion('US-OPS-04/AC4', async () => {
-  const { refill } = setup;
+criterion('US-OPS-04/AC4', ({ story }) => {
+  const { refill } = restores(story);
   expect(refill.code, refill.stderr).not.toBe(0);
   expect(refill.stderr).toContain('restore target is not an empty datastore');
 });
 
-criterion('US-OPS-04/AC6', async () => {
+criterion('US-OPS-04/AC6', () => {
   for (const { label, result, targetLeft } of setup.damaged) {
     expect(result.code, `${label}: ${result.stderr}`).not.toBe(0);
     expect(result.stderr, label).toMatch(label === 'wrong identity'
@@ -248,26 +354,20 @@ criterion('US-OPS-04/AC6', async () => {
   }
 });
 
-criterion('US-OPS-04/AC8', async () => {
-  const dir = privateDir('hikyo-story-ops04-escrow-');
-  scratchDirs.push(dir);
-  expect(finding(await doctor(), 'root-escrow')?.severity, 'the escrow warning before any verify').toBe('warn');
+criterion('US-OPS-04/AC8', () => {
+  const { escrowBefore, sameFile, wrongKey, verified, escrowAfter } = setup.private;
+  expect(escrowBefore?.severity, 'the escrow warning before any verify').toBe('warn');
   // Refusals name what to do: use a separate custody copy, or the key that belongs to this datastore.
-  const same = await live(['escrow', '--dev', 'verify', '--root-key-file', join(seed.instanceDir, 'hikyo-dev.rootkey'), '--assert-separate-custody']);
-  expect(same.code).not.toBe(0);
-  expect(same.stderr).toContain('escrow root must be a separate custody file');
-  const wrongKey = join(dir, 'wrong-root');
-  writeFileSync(wrongKey, `${randomBytes(32).toString('hex')}\n`, { mode: 0o600 });
-  const wrong = await live(['escrow', '--dev', 'verify', '--root-key-file', wrongKey, '--assert-separate-custody']);
-  expect(wrong.code).not.toBe(0);
-  expect(wrong.stderr).toContain('root key does not match this datastore');
-  const verified = await live(['escrow', '--dev', 'verify', '--root-key-file', rootKeyCopy(dir), '--assert-separate-custody']);
+  expect(sameFile.code).not.toBe(0);
+  expect(sameFile.stderr).toContain('escrow root must be a separate custody file');
+  expect(wrongKey.code).not.toBe(0);
+  expect(wrongKey.stderr).toContain('root key does not match this datastore');
   expect(verified.code, verified.stderr).toBe(0);
-  expect(finding(await doctor(), 'root-escrow')?.severity, 'the escrow warning after a passing verify').toBe('ok');
+  expect(escrowAfter?.severity, 'the escrow warning after a passing verify').toBe('ok');
 });
 
-criterion('US-OPS-04/AC5', async () => {
-  const { drill, failedDrill, liveBefore, liveAfter } = setup;
+criterion('US-OPS-04/AC5', ({ story }) => {
+  const { drill, failedDrill, liveBefore, liveAfter } = restores(story);
   expect(drill.code, drill.stderr).toBe(0);
   const passed = zDrill.parse(JSON.parse(drill.stdout));
   expect(passed).toMatchObject({ ok: true, failed_step: '', rto_met: true, values_readable: true, credential: true });
@@ -280,23 +380,27 @@ criterion('US-OPS-04/AC5', async () => {
   expect(liveAfter, 'the drills changed the live project').toBe(liveBefore);
 });
 
-criterion('US-OPS-04/AC1', async () => {
-  // shortcut: stops once the restored host serves; when #1791 is fixed, sign in there and read the restored value and audit.
-  const { freshRestore, freshBoot } = setup;
-  expect(freshRestore.code === 0 && freshBoot.served,
-    `known gap #1791: a fresh host restore should serve; restore: ${freshRestore.stderr.trim()}; boot: ${freshBoot.output}`).toBe(true);
+criterion('US-OPS-04/AC1', ({ story }) => {
+  const { freshRestore, freshBoot, freshData, liveBefore } = restores(story);
+  const { org } = setup.project;
+  const back = freshData !== undefined && !('error' in freshData) && freshData.orgs.includes(org) && freshData.values === liveBefore && freshData.auditEvents > 0;
+  expect(freshRestore.code === 0 && freshBoot.served && back,
+    `known gap #1791: a fresh host should restore, serve, and give back org ${org}, its values and its audit; ` +
+    `restore: ${freshRestore.stderr.trim().slice(-400)}; boot: ${freshBoot.output}; data: ${JSON.stringify(freshData)}`).toBe(true);
 });
 
-criterion('US-OPS-04/AC2', async () => {
+criterion('US-OPS-04/AC2', () => {
   const docs = readFileSync(new URL('../../../docs/site/src/content/docs/docs/backup-and-restore.mdx', import.meta.url), 'utf8');
   const custody = /^## Custody separation\n([\s\S]*?)^## /m.exec(docs)?.[1] ?? '';
   expect(/operator pin/i.test(custody) && /installation state/i.test(custody),
     'known gap #1791: the custody section should list the operator pin and installation state a fresh host needs').toBe(true);
 });
 
-criterion('US-OPS-04/AC7', async () => {
-  // shortcut: a restored instance cannot serve yet, so `rotation list` cannot be asked; when #1791 is fixed this
-  // passes as gap-fixed, and the setup must then create a rotation before the export and assert its RESTORE HOLD line.
-  const { copiedBoot } = setup;
+criterion('US-OPS-04/AC7', ({ story }) => {
+  const { copiedBoot } = restores(story);
+  // shortcut: the restore creates no scheduled rotation, because `rotation create` needs a dynamic provider that the
+  // server probes over verify-full TLS (internal/service/dynamic.go), which this suite cannot host; once #1791 lets a
+  // restored host serve and a TLS PostgreSQL provider exists, create a rotation before the export and assert that
+  // `rotation list` on the restored host shows it held.
   expect(copiedBoot.served, `known gap #1791: the restored instance should serve so \`rotation list\` can report held rotations; ${copiedBoot.output}`).toBe(true);
 });

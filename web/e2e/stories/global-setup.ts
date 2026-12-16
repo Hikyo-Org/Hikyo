@@ -42,8 +42,11 @@ export default async function setup(): Promise<() => Promise<void>> {
   try {
     await prepareLane();
   } catch (error) {
-    await stopInstance();
-    await teardownLane();
+    try {
+      await stopInstance();
+    } finally {
+      await teardownLane();
+    }
     throw error;
   }
   return async () => {
