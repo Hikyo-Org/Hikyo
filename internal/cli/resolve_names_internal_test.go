@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -39,9 +40,9 @@ func TestCandidatesAreCapped(t *testing.T) {
 func TestDeferredDimensionCannotBeReadAsResolved(t *testing.T) {
 	refusal := failf(ExitNotFound, `env "ghost" matches no env`)
 	r := Resolved{
-		Values: map[Dimension]string{DimOrg: "org_1", DimProject: "prj_1", DimEnv: "ghost"},
-		names:  &targetNames{deferred: map[Dimension]error{DimEnv: refusal}},
+		Values: map[Dimension]string{DimOrg: "org_01989abc-def0-7123-8123-000000000001", DimProject: "prj_01989abc-def0-7123-8123-000000000002", DimEnv: "ghost"},
 	}
+	r.names = &targetNames{values: r.Values, done: map[Dimension]bool{}, failed: map[Dimension]error{DimEnv: refusal}}
 	if v, err := r.Optional(DimEnv); err == nil || v != "" {
 		t.Fatalf("Optional=%q,%v, want the deferred refusal", v, err)
 	}
@@ -51,7 +52,7 @@ func TestDeferredDimensionCannotBeReadAsResolved(t *testing.T) {
 	if _, err := NewTenantScope(r); err == nil {
 		t.Fatal("a deferred environment narrowed or widened the tenant scope instead of refusing")
 	}
-	if v, err := r.Optional(DimProject); err != nil || v != "prj_1" {
+	if v, err := r.Optional(DimProject); err != nil || v != "prj_01989abc-def0-7123-8123-000000000002" {
 		t.Fatalf("a resolved sibling must stay readable: %q,%v", v, err)
 	}
 	defer func() {
@@ -60,4 +61,73 @@ func TestDeferredDimensionCannotBeReadAsResolved(t *testing.T) {
 		}
 	}()
 	r.Get(DimEnv)
+}
+
+func armedNames(values map[Dimension]string, lists map[Dimension][]namedID) Resolved {
+	r := Resolved{Values: values}
+	r.names = &targetNames{ctx: context.Background(), values: r.Values, done: map[Dimension]bool{}, failed: map[Dimension]error{},
+		lists: lists, aliases: map[Dimension]map[string]string{}}
+	return r
+}
+
+// Only the real ID shape (prefix plus UUID) skips the lookup; a name that merely
+// starts with the prefix is matched as a name first.
+func TestIDShapeDecidesWhetherAValueIsLookedUp(t *testing.T) {
+	strictIDShape(t)
+	const real = "env_01989abc-def0-7123-8123-000000000003"
+	r := armedNames(map[Dimension]string{DimOrg: "org_01989abc-def0-7123-8123-000000000001", DimProject: "prj_01989abc-def0-7123-8123-000000000002"},
+		map[Dimension][]namedID{DimEnv: {{id: real, name: "env_staging"}}})
+	if got, err := r.ResolveRef(context.Background(), DimEnv, "env_staging"); err != nil || got != real {
+		t.Fatalf("a name starting with the prefix must resolve: %q, %v", got, err)
+	}
+	if got, err := r.ResolveRef(context.Background(), DimEnv, real); err != nil || got != real {
+		t.Fatalf("a real ID must pass through: %q, %v", got, err)
+	}
+	// Nothing matches and no list can be read: a prefixed value is passed on as an ID.
+	if got, err := r.ResolveRef(context.Background(), DimEnv, "env_nope"); err != nil || got != "env_nope" {
+		t.Fatalf("an unmatched prefixed value must pass on as an ID: %q, %v", got, err)
+	}
+	// An unprefixed unknown name is still refused.
+	if _, err := r.ResolveRef(context.Background(), DimEnv, "nope"); err == nil {
+		t.Fatal("an unknown name was accepted")
+	}
+	// The same rule for key selectors, one catalogue for all of them.
+	catalogue := &keyCatalogue{ctx: context.Background(), client: &Client{}, loaded: true,
+		items: []namedID{{id: "key_01989abc-def0-7123-8123-0000000000d1", name: "key_plain"}}}
+	if got, err := catalogue.resolve("key_plain"); err != nil || got != "key_01989abc-def0-7123-8123-0000000000d1" {
+		t.Fatalf("key name with the prefix: %q, %v", got, err)
+	}
+}
+
+// A name pin resolves against config-supplied parents regardless of the order the
+// config is folded in, and a genuinely different target is still a conflict.
+func TestEnvironmentNameResolvesUnderConfigSuppliedParents(t *testing.T) {
+	strictIDShape(t)
+	const org, project = "org_01989abc-def0-7123-8123-000000000001", "prj_01989abc-def0-7123-8123-000000000002"
+	const dev, staging = "env_01989abc-def0-7123-8123-000000000003", "env_01989abc-def0-7123-8123-000000000004"
+	for _, tc := range []struct {
+		cfgEnv string
+		same   bool
+	}{{dev, true}, {staging, false}} {
+		r := armedNames(map[Dimension]string{DimEnv: "development"}, map[Dimension][]namedID{DimEnv: {{id: dev, name: "development"}, {id: staging, name: "staging"}}})
+		r.Sources = map[Dimension]Source{}
+		// Parents arrive from the config after the env name was already present.
+		for _, f := range []struct {
+			dim Dimension
+			val string
+		}{{DimOrg, org}, {DimProject, project}, {DimEnv, tc.cfgEnv}} {
+			err := foldConfigDim(&r, f.dim, f.val, "hikyo-compose.yaml", SourceConfig)
+			if f.dim == DimEnv {
+				err = sameAfterResolution(context.Background(), r, err)
+				if tc.same != (err == nil) {
+					t.Fatalf("config env %s: same=%v err=%v", tc.cfgEnv, tc.same, err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got, err := r.Require(DimEnv); err != nil || got != dev {
+			t.Fatalf("env=%q, %v", got, err)
+		}
+	}
 }

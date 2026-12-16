@@ -116,17 +116,27 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 	}
 	// The raw spelling is validated before authentication; the request itself
 	// is rebuilt from IDs once names can be looked up (#1776).
-	inProject := slices.Clone(projects)
+	var inProject []string
 	if sub == "add" && !allProjects {
 		if len(projects) == 0 {
+			// The default project keeps the spelling it was given in (a name or an
+			// ID), so a PROJECT: qualifier written the same way still matches it.
 			project, err := resolved.Require(DimProject)
 			if err != nil {
 				return err
 			}
 			projects = stringList{project}
 		}
-		if _, err = ruleRequest(principal, capability, projects, envs, folders, keys); err != nil {
-			return err
+		inProject = slices.Clone(projects)
+		for _, item := range append(slices.Clone(envs.only), envs.except...) {
+			if err = ruleItemShape(item, len(projects), "--only-env/--except-env"); err != nil {
+				return err
+			}
+		}
+		for _, item := range append(slices.Clone(keys.only), keys.except...) {
+			if err = ruleItemShape(item, len(projects), "--only-key/--except-key"); err != nil {
+				return err
+			}
 		}
 	}
 	client, artifact, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, false)
@@ -140,13 +150,6 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 	base := api.PathPrefix + "/orgs/" + url.PathEscape(org)
 	var body apigen.CreateRuleRequest
 	if sub == "add" && !allProjects {
-		if len(inProject) == 0 {
-			project, err := resolved.Require(DimProject)
-			if err != nil {
-				return err
-			}
-			inProject = []string{project}
-		}
 		ids, renv, rfolders, rkeys, err := resolveRuleNames(ctx, client, resolved, inProject, envs, folders, keys)
 		if err != nil {
 			return err

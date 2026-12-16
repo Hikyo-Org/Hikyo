@@ -100,7 +100,7 @@ func (s *nameServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"`+nameDev2ID+`","name":"development","display_order":1,"created_at":"2026-01-01T00:00:00Z"}]}`)
 	case nameBase + "/keys":
 		s.lists["keys"]++
-		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"`+nameKeyID+`","name":"API_HOST","classification":"config"}]}`)
+		_, _ = io.WriteString(w, `{"count":2,"items":[{"id":"`+nameKeyID+`","name":"API_HOST","classification":"config"},{"id":"key_01989abc-def0-7123-8123-0000000000d2","name":"DB_URL","classification":"config"}]}`)
 	case "/api/v1/orgs/" + nameOrgID:
 		_, _ = io.WriteString(w, `{"id":"`+nameOrgID+`","name":"acme","active":true,"origin":"manual","created_at":"2026-01-01T00:00:00Z"}`)
 	case nameBase:

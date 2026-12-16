@@ -152,23 +152,23 @@ func (r Resolved) Get(d Dimension) string {
 func (r Resolved) raw(d Dimension) string { return r.Values[d] }
 
 // Optional returns a dimension's value, "" only when it is truly unset, or the
-// deferred refusal when its name did not resolve.
+// refusal when its name did not resolve. A name is resolved here, on first read.
 func (r Resolved) Optional(d Dimension) (string, error) {
-	v := r.Values[d]
-	if v != "" && r.names != nil && r.names.deferred[d] != nil {
-		return "", r.names.deferred[d]
+	if _, tenant := idPrefixes[d]; tenant && r.names != nil {
+		return r.names.dim(d)
 	}
-	return v, nil
+	return r.Values[d], nil
 }
 
 // Require returns a dimension's value or a hard error naming what was missing
 // and where the CLI looked. Ambiguity is never a default: no dimension is
 // ever silently assumed.
 func (r Resolved) Require(d Dimension) (string, error) {
-	if v := r.Values[d]; v != "" {
-		if r.names != nil && r.names.deferred[d] != nil {
-			return "", r.names.deferred[d]
-		}
+	v, err := r.Optional(d)
+	if err != nil {
+		return "", err
+	}
+	if v != "" {
 		return v, nil
 	}
 	return "", failf(ExitUsage,

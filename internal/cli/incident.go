@@ -90,9 +90,10 @@ func runIncident(ctx context.Context, ios IO, args []string) error {
 			return err
 		}
 	}
-	// Only an org or project incident addresses tenant dimensions; rebuild its
-	// body from IDs once authenticated.
-	tenantScope := sub == "open" && (scope == "org" || scope == "project")
+	// Every scope but an account incident addresses tenant dimensions (an adapter
+	// incident names its org and project too); rebuild its body from IDs once
+	// authenticated.
+	tenantScope := sub == "open" && scope != "account"
 	client, _, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, !tenantScope)
 	if err != nil {
 		return err

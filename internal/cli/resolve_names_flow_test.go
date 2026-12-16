@@ -224,3 +224,96 @@ func TestStaleEnvironmentIsRefusedWhereItIsOptional(t *testing.T) {
 		}
 	}
 }
+
+func writePin(t *testing.T, dir, pin string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, cli.PinFileName), []byte(pin), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A pin a verb never reads makes no request and blocks nothing.
+func TestUnusedPinsMakeNoRequestsAndBlockNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name, pin string
+		args      []string
+		want      string
+	}{
+		{"dev session list", `{"org":"acme","project":"ghost"}`, []string{"dev", "session", "list"}, ""},
+		{"dev session revoke", `{"org":"acme","project":"ghost"}`, []string{"dev", "session", "revoke", "--all"}, "DELETE /api/v1/auth/developer-credentials"},
+		{"reencrypt", `{"org":"acme","project":"shop","env":"ghost"}`, []string{"reencrypt"}, "POST " + nameBase + "/reencrypt"},
+		{"scim binding list", `{"org":"acme","project":"ghost","env":"ghost"}`, []string{"scim", "binding", "list"}, "/scim"},
+		{"pki profile bind, project-wide", `{"org":"acme","project":"shop","env":"ghost"}`, []string{"pki", "profile", "bind", "pfl_1"}, "/bindings"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := newNameServer(t)
+			ios, _, stderr := definitionsTestIO(t, server)
+			writePin(t, ios.Workdir, tc.pin)
+			cli.Run(t.Context(), ios, append(tc.args, "--instance", "local"))
+			if strings.Contains(stderr.String(), "matches no") {
+				t.Fatalf("an unused pin was resolved: %s", stderr)
+			}
+			if strings.Contains(tc.pin, "ghost") && (server.lists["environments"] != 0 || (tc.name != "reencrypt" && server.lists["projects"] != 0 && !strings.Contains(tc.pin, `"shop"`))) {
+				t.Fatalf("an unused pin made requests: %v", server.lists)
+			}
+			if tc.want != "" {
+				server.saw(t, tc.want)
+			}
+		})
+	}
+}
+
+func TestIncidentOpenForAnAdapterResolvesHierarchyNames(t *testing.T) {
+	server := newNameServer(t)
+	if code, stderr := runNamed(t, server, "incident", "open", "--scope", "adapter", "--adapter", "adp_1", "--org", "acme", "--project", "shop"); code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	server.saw(t, `"org":"`+nameOrgID+`"`)
+	server.saw(t, `"project":"`+nameProjID+`"`)
+}
+
+func TestAccessRuleQualifiersMatchWhicheverSpellingTheProjectUsed(t *testing.T) {
+	for _, args := range [][]string{
+		{"--in-project", "shop", "--only-env", nameProjID + ":development"},
+		{"--in-project", nameProjID, "--only-env", "shop:development"},
+		{"--in-project", "shop", "--only-env", "shop:development"},
+	} {
+		server := newNameServer(t)
+		code, stderr := runNamed(t, server, append([]string{"access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read"}, args...)...)
+		if code != cli.ExitOK {
+			t.Fatalf("%v: code=%d stderr=%s", args, code, stderr)
+		}
+		server.saw(t, `"environment":"`+nameDevID+`"`)
+	}
+}
+
+// A project selected by name keeps its binding through to the request: the
+// qualifier is stripped, never left behind as part of a literal folder path.
+func TestAccessRuleFolderQualifierOfANamedDefaultProjectIsNeverLiteral(t *testing.T) {
+	server := newNameServer(t)
+	ios, _, stderr := definitionsTestIO(t, server)
+	writePin(t, ios.Workdir, `{"org":"acme","project":"shop"}`)
+	code := cli.Run(t.Context(), ios, []string{"access", "rule", "add", "--principal", "usr_1", "--capability", "read", "--except-folder", "shop:secrets", "--instance", "local"})
+	if code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	server.saw(t, `"folder":"secrets"`)
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	for _, r := range server.requests {
+		if strings.Contains(r, "shop:secrets") {
+			t.Fatalf("the qualifier was sent as a literal folder path: %s", r)
+		}
+	}
+}
+
+func TestAccessRuleKeySelectorsShareOneCataloguePerProject(t *testing.T) {
+	server := newNameServer(t)
+	code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
+		"--in-project", "shop", "--only-key", "API_HOST", "--only-key", "shop:API_HOST", "--only-key", "DB_URL")
+	if code != cli.ExitOK || server.lists["keys"] != 1 {
+		t.Fatalf("code=%d key catalogue fetches=%d stderr=%s", code, server.lists["keys"], stderr)
+	}
+	server.saw(t, `"key":"`+nameKeyID+`"`)
+	server.saw(t, `"key":"key_01989abc-def0-7123-8123-0000000000d2"`)
+}

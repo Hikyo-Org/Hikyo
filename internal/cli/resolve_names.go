@@ -16,71 +16,77 @@ import (
 // Name resolution (#1776).
 //
 // Resolve decides WHICH value each dimension carries; this file turns a name
-// into the immutable ID the API takes. It runs once per command, right after
-// authentication, so every verb sees IDs and `--env production` means the same
-// thing in the docs, the pin file and the CLI.
+// into the immutable ID the API takes. Resolution is lazy: authentication arms a
+// per-command cache, and a dimension is looked up the first time a verb reads it
+// through Require or Optional. A verb therefore only ever resolves, and only ever
+// fails on, the dimensions it actually uses: a stale pin it never reads makes no
+// request and blocks nothing. `--env production` means the same thing in the
+// docs, the pin file and the CLI.
 //
-// A value that already carries its ID prefix is an ID and passes through with
+// A value of the real ID shape (prefix plus UUID) is an ID and passes through with
 // no server call. Anything else is a name: one list call per dimension (cached
 // for the rest of the command), an exact match, and a refusal that names the
 // field and lists the candidates when the name is unknown or ambiguous. Ambiguity
 // is never a default, for the same reason Resolve never assumes a dimension.
+// A value that only starts with an ID prefix (`env_staging`) is looked up as a
+// name first; if nothing matches it is passed on as an ID the server validates.
 
 var idPrefixes = map[Dimension]string{DimOrg: "org_", DimProject: "prj_", DimEnv: "env_"}
 
 const keyIDPrefix = "key_"
 
+// serverIDShape reports whether v is an ID the server issued: its prefix plus a
+// UUID. Anything else, even a value that only starts with the prefix, may be a
+// name. The package tests, whose fixtures predate the UUID shape, replace it in
+// TestMain; the name-resolution tests restore it.
+var serverIDShape = isImmutableID
+
 // targetNames is the per-command name cache shared by every copy of a Resolved.
 type targetNames struct {
+	// ctx is the command's context: lazy lookups run under it.
+	ctx    context.Context
 	client *Client
-	// scope holds the already resolved parent IDs the lists are fetched under.
-	org, project string
-	lists        map[Dimension][]namedID
-	aliases      map[Dimension]map[string]string
-	// deferred holds the refusal for a dimension below the verb's depth whose
-	// value did not resolve. Require returns it, so such a value can never be
-	// sent as a name; a verb that never uses the dimension never sees it.
-	deferred map[Dimension]error
+	// values is the Resolved's own value map, so a resolved ID replaces the name
+	// for every later reader and config folding sees the same dimensions.
+	values  map[Dimension]string
+	done    map[Dimension]bool
+	failed  map[Dimension]error
+	lists   map[Dimension][]namedID
+	aliases map[Dimension]map[string]string
 }
 
 type namedID struct{ id, name string }
 
-// resolveTargetNames replaces name-valued org, project and env dimensions with
-// IDs and arms r for later environment and key lookups.
-//
-// Dimensions down to depth must resolve or the command is refused. Dimensions
-// below it are resolved best effort: a verb that addresses an org must not fail
-// on a stale project pin it never uses. A failure there is deferred and returned
-// by Require, so a value that did not resolve is never sent as a name. Create
-// verbs sit above the dimension they create for the same reason.
-func resolveTargetNames(ctx context.Context, client *Client, r Resolved, depth TenantScopeKind) (Resolved, error) {
-	cache := &targetNames{client: client, lists: map[Dimension][]namedID{}, aliases: map[Dimension]map[string]string{}, deferred: map[Dimension]error{}}
-	out := Resolved{Values: map[Dimension]string{}, Sources: r.Sources, PinFilePath: r.PinFilePath, ContextName: r.ContextName, names: cache}
+// resolveTargetNames arms r for lazy name resolution. It makes no request.
+func resolveTargetNames(ctx context.Context, client *Client, r Resolved) Resolved {
+	out := Resolved{Values: map[Dimension]string{}, Sources: r.Sources, PinFilePath: r.PinFilePath, ContextName: r.ContextName}
 	for d, v := range r.Values {
 		out.Values[d] = v
 	}
-	for i, d := range []Dimension{DimOrg, DimProject, DimEnv} {
-		v := out.Values[d]
-		if v == "" {
-			continue
-		}
-		id, err := cache.lookup(ctx, d, v)
-		if err != nil {
-			if i < int(depth) {
-				return Resolved{}, err
-			}
-			cache.deferred[d] = err
-			continue
-		}
-		out.Values[d] = id
-		switch d {
-		case DimOrg:
-			cache.org = id
-		case DimProject:
-			cache.project = id
-		}
+	out.names = &targetNames{ctx: ctx, client: client, values: out.Values, done: map[Dimension]bool{}, failed: map[Dimension]error{},
+		lists: map[Dimension][]namedID{}, aliases: map[Dimension]map[string]string{}}
+	return out
+}
+
+// dim returns the dimension's ID, resolving its name (and its parents') on first
+// use. "" means the dimension is unset; a failed lookup returns its refusal every
+// time, so a name that did not resolve is never readable as if it had.
+func (c *targetNames) dim(d Dimension) (string, error) {
+	v := c.values[d]
+	if v == "" || c.done[d] {
+		return v, nil
 	}
-	return out, nil
+	if err := c.failed[d]; err != nil {
+		return "", err
+	}
+	id, err := c.lookup(c.ctx, d, v)
+	if err != nil {
+		c.failed[d] = err
+		return "", err
+	}
+	c.values[d] = id
+	c.done[d] = true
+	return id, nil
 }
 
 // listPath is the list endpoint for a dimension under the parents resolved so far.
@@ -91,15 +97,27 @@ func (c *targetNames) listPath(d Dimension) (string, error) {
 		// behind MFA and would dump every org to a typo.
 		return api.PathPrefix + "/me/orgs", nil
 	case DimProject:
-		if c.org == "" {
+		org, err := c.dim(DimOrg)
+		if err != nil {
+			return "", err
+		}
+		if org == "" {
 			return "", failf(ExitUsage, "a project name needs an organisation: pass --org")
 		}
-		return api.PathPrefix + "/orgs/" + url.PathEscape(c.org) + "/projects", nil
+		return api.PathPrefix + "/orgs/" + url.PathEscape(org) + "/projects", nil
 	default:
-		if c.org == "" || c.project == "" {
+		org, err := c.dim(DimOrg)
+		if err != nil {
+			return "", err
+		}
+		project, err := c.dim(DimProject)
+		if err != nil {
+			return "", err
+		}
+		if org == "" || project == "" {
 			return "", failf(ExitUsage, "an environment name needs an organisation and a project: pass --org and --project")
 		}
-		return api.PathPrefix + "/orgs/" + url.PathEscape(c.org) + "/projects/" + url.PathEscape(c.project) + "/environments", nil
+		return api.PathPrefix + "/orgs/" + url.PathEscape(org) + "/projects/" + url.PathEscape(project) + "/environments", nil
 	}
 }
 
@@ -152,21 +170,34 @@ func fetchNamed(ctx context.Context, client *Client, d Dimension, path string) (
 	return items, nil
 }
 
-// lookup maps one reference to an ID. IDs pass through untouched.
+// lookup maps one reference to an ID. A value of the real ID shape passes through
+// untouched. A value that only carries the prefix may be a name (`env_staging`),
+// so it is looked up first and, when nothing matches or the list is unavailable,
+// passed on as an ID the server validates.
 func (c *targetNames) lookup(ctx context.Context, d Dimension, ref string) (string, error) {
-	if strings.HasPrefix(ref, idPrefixes[d]) {
+	if serverIDShape(idPrefixes[d], ref) {
 		return ref, nil
 	}
 	if id, ok := c.aliases[d][ref]; ok {
 		return id, nil
 	}
+	prefixed := strings.HasPrefix(ref, idPrefixes[d])
+	if prefixed && c.client != nil && c.client.machine {
+		return ref, nil // a workload credential cannot list; it passes IDs
+	}
 	items, err := c.load(ctx, d)
 	if err != nil {
+		if prefixed {
+			return ref, nil
+		}
 		return "", err
 	}
 	id, err := pickNamed(string(d), ref, items)
 	if err != nil {
 		var failure *Error
+		if prefixed && errors.As(err, &failure) && failure.Code == ExitNotFound {
+			return ref, nil
+		}
 		if d == DimOrg && errors.As(err, &failure) && failure.Code == ExitNotFound {
 			return "", failf(ExitNotFound, "%v; only organisations your own grants name are listed, so pass the org ID if you reach it through an instance grant", err)
 		}
@@ -234,13 +265,10 @@ func (r Resolved) ResolveRef(ctx context.Context, d Dimension, ref string) (stri
 	if r.names == nil {
 		return ref, nil
 	}
-	id, err := r.names.lookup(ctx, d, ref)
-	if err == nil && r.Values[d] == ref {
-		// Later Get calls see the ID, not the name the pin or flag carried.
-		r.Values[d] = id
-		delete(r.names.deferred, d)
+	if r.Values[d] == ref {
+		return r.names.dim(d) // the pin or flag itself: resolve it once, for every reader
 	}
-	return id, err
+	return r.names.lookup(ctx, d, ref)
 }
 
 // ResolveEnvs maps environment names or IDs to IDs, in order. A Resolved that
@@ -264,33 +292,78 @@ func (r Resolved) ResolveEnvs(ctx context.Context, refs []string) ([]string, err
 	return out, nil
 }
 
-// resolveKeyRefs maps key names or IDs to key IDs through one list call under
-// keysBase (the project's `/keys` route), made only when a name is present.
+// keyCatalogue is one project's key list, fetched at most once, so every key
+// selector of a command resolves against the same snapshot: a rename between two
+// lookups cannot bind one repeated name to two keys.
+type keyCatalogue struct {
+	ctx    context.Context
+	client *Client
+	base   string // the project's `/keys` route
+	items  []namedID
+	loaded bool
+	err    error
+}
+
+func newKeyCatalogue(ctx context.Context, client *Client, keysBase string) *keyCatalogue {
+	return &keyCatalogue{ctx: ctx, client: client, base: keysBase}
+}
+
+func (k *keyCatalogue) load() ([]namedID, error) {
+	if !k.loaded {
+		k.loaded = true
+		var list apigen.KeyList
+		if err := k.client.Do(k.ctx, http.MethodGet, k.base, nil, &list); err != nil {
+			k.err = fmt.Errorf("resolving a key name (pass the key ID to skip the lookup): %w", err)
+			return nil, k.err
+		}
+		for _, key := range list.Items {
+			k.items = append(k.items, namedID{string(key.Id), string(key.Name)})
+		}
+	}
+	return k.items, k.err
+}
+
+// resolve maps a key name or ID to a key ID. Like the other dimensions, only the
+// real ID shape skips the catalogue; a value that merely starts with `key_` is
+// matched as a name first and otherwise passed on as an ID.
+func (k *keyCatalogue) resolve(ref string) (string, error) {
+	if serverIDShape(keyIDPrefix, ref) {
+		return ref, nil
+	}
+	prefixed := strings.HasPrefix(ref, keyIDPrefix)
+	if prefixed && k.client.machine {
+		return ref, nil
+	}
+	items, err := k.load()
+	if err != nil {
+		if prefixed {
+			return ref, nil
+		}
+		return "", err
+	}
+	id, err := pickNamed("key", ref, items)
+	if err != nil {
+		var failure *Error
+		if prefixed && errors.As(err, &failure) && failure.Code == ExitNotFound {
+			return ref, nil
+		}
+		return "", err
+	}
+	announceResolved(k.client, "key", ref, id)
+	return id, nil
+}
+
+// resolveKeyRefs maps key names or IDs to key IDs against one catalogue fetch
+// under keysBase, made only when a name is present.
 func resolveKeyRefs(ctx context.Context, client *Client, keysBase string, refs []string) ([]string, error) {
+	catalogue := newKeyCatalogue(ctx, client, keysBase)
 	out := make([]string, len(refs))
-	var items []namedID
-	loaded := false
 	for i, ref := range refs {
-		if strings.HasPrefix(ref, keyIDPrefix) {
-			out[i] = ref
-			continue
-		}
-		if !loaded {
-			var list apigen.KeyList
-			if err := client.Do(ctx, http.MethodGet, keysBase, nil, &list); err != nil {
-				return nil, fmt.Errorf("resolving a key name (pass the key ID to skip the lookup): %w", err)
-			}
-			for _, k := range list.Items {
-				items = append(items, namedID{string(k.Id), string(k.Name)})
-			}
-			loaded = true
-		}
-		id, err := pickNamed("key", ref, items)
+		id, err := catalogue.resolve(ref)
 		if err != nil {
 			return nil, err
 		}
 		out[i] = id
-		announceResolved(client, "key", ref, id)
 	}
 	return out, nil
 }
@@ -318,11 +391,7 @@ func authenticatedNamedTarget(ctx context.Context, st *State, ios IO, flags comm
 	if err != nil || skip {
 		return client, artifact, resolved, err
 	}
-	named, err := resolveTargetNames(ctx, client, resolved, TenantScopeEnvironment)
-	if err != nil {
-		return nil, nil, Resolved{}, err
-	}
-	return client, artifact, named, nil
+	return client, artifact, resolveTargetNames(ctx, client, resolved), nil
 }
 
 // requireIDs refuses a name in the machine-credential verbs (compose, file-sync,
@@ -337,31 +406,6 @@ func requireIDs(r Resolved, verb string) error {
 		}
 	}
 	return nil
-}
-
-// nameDepth is how deep authenticatedTarget resolves names for an operation: the
-// dimensions the verb addresses, not every one a pin file happens to carry. The
-// object a hierarchy verb names (and the one a create verb makes) is resolved
-// lazily through addressed, so a stale pin below the verb's depth never blocks it.
-func nameDepth(op AuthOperation) TenantScopeKind {
-	if d, err := scopedTargetDepth(op); err == nil {
-		return d
-	}
-	switch s := string(op); {
-	case strings.HasPrefix(s, "org "):
-		return TenantScopeInstance
-	case strings.HasPrefix(s, "scim "), strings.HasPrefix(s, "pki "):
-		// These read the environment dimension directly and treat "unset" as a
-		// wider scope, so a stale value must refuse here rather than defer.
-		return TenantScopeEnvironment
-	case strings.HasPrefix(s, "project capacity"):
-		return TenantScopeProject
-	case strings.HasPrefix(s, "project "):
-		return TenantScopeOrg
-	case strings.HasPrefix(s, "env "):
-		return TenantScopeProject
-	}
-	return TenantScopeProject
 }
 
 // resolveEnvFlag maps a single environment flag value (empty stays empty).
@@ -428,10 +472,7 @@ func resolveNamesViaHumanSession(ctx context.Context, st *State, ios IO, entry T
 		return Resolved{}, err
 	}
 	client.warn = ios.Stderr
-	named, err := resolveTargetNames(ctx, client, r, TenantScopeEnvironment)
-	if err != nil {
-		return Resolved{}, err
-	}
+	named := resolveTargetNames(ctx, client, r)
 	for _, ce := range conflicts {
 		if err := sameAfterResolution(ctx, named, ce); err != nil {
 			return Resolved{}, err
@@ -462,7 +503,8 @@ func sameAfterResolution(ctx context.Context, r Resolved, err error) error {
 		return ce
 	}
 	id, lookupErr := r.names.lookup(ctx, ce.dim, ce.cfgVal)
-	if lookupErr != nil || id != r.raw(ce.dim) {
+	have, haveErr := r.Optional(ce.dim)
+	if lookupErr != nil || haveErr != nil || id != have {
 		return ce
 	}
 	return nil

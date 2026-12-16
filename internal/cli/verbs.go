@@ -2272,11 +2272,7 @@ func authenticatedTarget(ctx context.Context, st *State, ios IO, flags commonFla
 		return nil, nil, Resolved{}, err
 	}
 	// Names become IDs once, here, so no verb sees a name (#1776).
-	named, err := resolveTargetNames(ctx, client, resolved, nameDepth(flags.operation))
-	if err != nil {
-		return nil, nil, Resolved{}, err
-	}
-	return client, artifact, named, nil
+	return client, artifact, resolveTargetNames(ctx, client, resolved), nil
 }
 
 // authenticatedResolvedTarget authenticates against a target whose dimensions
