@@ -65,9 +65,17 @@ func TestExportAuditSeparatesPublicParametersFromSecretDisclosure(t *testing.T) 
 }
 
 // Drive the CLI's browser-consent branch with real snapshot, export and audit
-// services. The small HTTP bridge retains the harness's short fixture IDs;
+// services. The small HTTP bridge serves the harness's short fixture rows, but the
+// CLI is addressed with wire-shaped IDs (prefix plus UUID), as a real server issues
+// them: a short fixture ID is not an ID, so the CLI would treat it as a name and
+// look it up. The bridge ignores the path IDs and answers for the fixture scope;
 // the separate transport conformance suite verifies the UUID wire contract.
 func TestParameterizedExportConsentDoesNotDuplicateConfigDisclosure(t *testing.T) {
+	const (
+		wireOrg     = "org_01989abc-def0-7123-8123-0000000000a1"
+		wireProject = "prj_01989abc-def0-7123-8123-0000000000b1"
+		wireEnv     = "env_01989abc-def0-7123-8123-0000000000c1"
+	)
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		fixture := ceremonyFixture(t, db, "parameter-export-ceremony")
 		auth := fixture.admin.auth
@@ -148,7 +156,7 @@ func TestParameterizedExportConsentDoesNotDuplicateConfigDisclosure(t *testing.T
 				callbackURI = consent.RedirectUri
 				encode(map[string]string{"state": "hik_1_hs_export", "expires_at": "2030-01-01T00:00:00Z"})
 			case strings.HasSuffix(r.URL.Path, "/auth/cli-reauth/redeem"):
-				encode(map[string]any{"session_id": opened.SessionID, "session_token": opened.SessionToken, "windows": []any{map[string]any{"environment_id": envA1, "session_id": opened.SessionID, "single_decision": true, "window_expires": opened.WindowExpires}}})
+				encode(map[string]any{"session_id": opened.SessionID, "session_token": opened.SessionToken, "windows": []any{map[string]any{"environment_id": wireEnv, "session_id": opened.SessionID, "single_decision": true, "window_expires": opened.WindowExpires}}})
 			default:
 				t.Errorf("unexpected consent/export request: %s %s", r.Method, r.URL.Path)
 				http.NotFound(w, r)
@@ -199,7 +207,7 @@ func TestParameterizedExportConsentDoesNotDuplicateConfigDisclosure(t *testing.T
 			}()
 			return nil
 		}
-		args := []string{"values", "export", "--reveal", "--param", "PR_NUMBER=321", "--format", "dotenv", "--dangerously-print", "--instance", "local", "--org", string(orgA), "--project", string(prjA1), "--env", string(envA1)}
+		args := []string{"values", "export", "--reveal", "--param", "PR_NUMBER=321", "--format", "dotenv", "--dangerously-print", "--instance", "local", "--org", wireOrg, "--project", wireProject, "--env", wireEnv}
 		if code := cli.Run(t.Context(), ios, args); code != cli.ExitOK {
 			t.Fatalf("exit %d, stderr=%s", code, stderr.String())
 		}
