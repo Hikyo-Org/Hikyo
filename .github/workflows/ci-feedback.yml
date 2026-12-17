@@ -306,8 +306,11 @@ jobs:
       - name: Reserve disk for shared Go cache restore
         timeout-minutes: 3
         run: ./scripts/ci/prepare-go-cache-disk.sh
+      # Read-only reuse of the go-test-v2 entry that ci.yml's test job family seeds
+      # (not a writer): a miss only lengthens the replayed job's compile.
       - name: Restore shared test Go cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 2
         with:
           path: ~/.cache/go-build
           key: go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('feedback-tools/go.mod', 'feedback-tools/go.sum', 'feedback-tools/scripts/ci/go-tool-modules.txt') }}

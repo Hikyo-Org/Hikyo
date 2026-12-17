@@ -125,6 +125,9 @@ func requireSupplyChainFeedbackJobs(raw []byte) error {
 		if strings.Contains(step.Run, "go run ./scripts/ci/run-job-steps") {
 			return fmt.Errorf("the PR head's own run-job-steps must never replay the PR head")
 		}
+		if step.Name == "Restore shared test Go cache" && step.Timeout != 2 {
+			return fmt.Errorf("the shared test Go cache restore must be bounded at two minutes")
+		}
 	}
 	// The replayed job fetches Cosign and Helm, so the fixtures job restores both read-only, bounded, before the replay.
 	pinnedRestores := []string{"Restore pinned Cosign", "Restore pinned Helm archive"}
