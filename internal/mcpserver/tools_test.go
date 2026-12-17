@@ -544,3 +544,58 @@ func bodyString(t *testing.T, h http.Handler, name, arguments string) string {
 	req.Header.Set("Authorization", "Bearer service-account-token")
 	return serve(t, h, req).Body.String()
 }
+
+func TestToolInputSchemaDescriptionsAndRequired(t *testing.T) {
+	registry := NewRegistry()
+	if err := RegisterProductionTools(registry, envServices()); err != nil {
+		t.Fatal(err)
+	}
+	rows := registry.Rows()
+	if len(rows) == 0 {
+		t.Fatal("expected registered production tools")
+	}
+	for _, row := range rows {
+		var schema map[string]any
+		if err := json.Unmarshal(row.InputSchema, &schema); err != nil {
+			t.Fatalf("%s decode input schema: %v", row.Name, err)
+		}
+		props, _ := schema["properties"].(map[string]any)
+		for propName, raw := range props {
+			prop, _ := raw.(map[string]any)
+			if prop["required"] == true {
+				t.Fatalf("%s property %s has a boolean required marker", row.Name, propName)
+			}
+			desc, _ := prop["description"].(string)
+			if strings.Contains(desc, "required,") {
+				t.Fatalf("%s property %s description leaks required,: %q", row.Name, propName, desc)
+			}
+		}
+		reqRaw, _ := schema["required"].([]any)
+		reqSet := make(map[string]bool, len(reqRaw))
+		for _, item := range reqRaw {
+			if name, ok := item.(string); ok {
+				reqSet[name] = true
+			}
+		}
+		wantDesc := map[string]string{
+			"org_id":     "the organisation immutable id",
+			"project_id": "the project immutable id",
+		}
+		switch row.Name {
+		case ToolInspectConfiguration, ToolListPendingChanges, ToolListRevisions:
+			wantDesc["environment_id"] = "the environment immutable id"
+		}
+		for field, want := range wantDesc {
+			prop, ok := props[field].(map[string]any)
+			if !ok {
+				t.Fatalf("%s input schema missing property %q", row.Name, field)
+			}
+			if prop["description"] != want {
+				t.Fatalf("%s property %s description = %q, want %q", row.Name, field, prop["description"], want)
+			}
+			if !reqSet[field] {
+				t.Fatalf("%s input schema dropped %q from required: %v", row.Name, field, reqRaw)
+			}
+		}
+	}
+}

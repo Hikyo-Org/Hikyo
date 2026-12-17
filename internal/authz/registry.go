@@ -1820,6 +1820,11 @@ type opSpec struct {
 	level    domain.Level // tenant ops: the depth the request must address
 	formula  Formula
 	storeOps map[StoreOp]bool
+	// destructive marks an operation that can destroy or overwrite state
+	// rather than only add to it. The MCP surface advertises it as
+	// destructiveHint; a dry run such as value.validate is not destructive
+	// even though it writes an audit event.
+	destructive bool
 	// postGrantForbidden records a dynamic refusal that is evaluated only
 	// after the static formula succeeds. Adapter configure/credential/adopt/
 	// sync then evaluate the full affected environment set and its bound
@@ -3447,7 +3452,8 @@ var operationTable = map[Operation]opSpec{
 			StoreScanningDismissalsExists: true, StoreScanningDismissalsInsert: true,
 			StoreKeysAssertActiveDEKVersion: true,
 		},
-		events: []audit.EventType{audit.EventValueStaged, audit.EventScanningFindingWarned, audit.EventScanningFindingDismissed},
+		destructive: true,
+		events:      []audit.EventType{audit.EventValueStaged, audit.EventScanningFindingWarned, audit.EventScanningFindingDismissed},
 	},
 	// `value.validate` runs the publish-time schema and presence checks and
 	// the Surface-1 scanner over a caller-supplied proposed change and reports
@@ -3463,7 +3469,8 @@ var operationTable = map[Operation]opSpec{
 			StoreCataloguePersonalRequiredList: true,
 			StoreEnvironmentParametersGet:      true, StoreAuditTenantInsert: true,
 		},
-		events: []audit.EventType{audit.EventValueChangeValidated},
+		destructive: false,
+		events:      []audit.EventType{audit.EventValueChangeValidated},
 	},
 	// `publish` alone commits. It reaches everything a materialization touches
 	// because it IS the materialization: the published cells, the immutable
@@ -6148,6 +6155,7 @@ type NetworkOperationPolicy struct {
 	Formula     []string
 	AuditedNone bool
 	ReadOnly    bool
+	Destructive bool
 }
 
 // LookupNetworkOperationPolicy returns the registered formula and successful
@@ -6157,7 +6165,7 @@ func LookupNetworkOperationPolicy(name string) (NetworkOperationPolicy, bool) {
 	if !ok {
 		return NetworkOperationPolicy{}, false
 	}
-	policy := NetworkOperationPolicy{AuditedNone: spec.auditedNone, ReadOnly: true}
+	policy := NetworkOperationPolicy{AuditedNone: spec.auditedNone, ReadOnly: true, Destructive: spec.destructive}
 	for _, atom := range spec.formula {
 		policy.Formula = append(policy.Formula, string(atom.Cap)+"@"+levelNames[atom.At])
 	}
