@@ -1,5 +1,6 @@
 import { createWriteStream, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import type { Writable } from 'node:stream';
 
 const TAIL_BYTES = 64 * 1024;
 
@@ -7,11 +8,16 @@ const TAIL_BYTES = 64 * 1024;
  * captureOutput keeps the last 64 KiB of a server's output in memory and, as
  * far as the file system allows, appends all of it to `logPath`.
  *
- * The file is a diagnostic only: when it cannot be opened or written, `keep`
- * stops writing it and the in-memory tail keeps working. Nothing here throws
- * or emits an unhandled `error` for a file problem.
+ * The file is a diagnostic only. When it cannot be opened or written, `keep`
+ * stops writing it and the in-memory tail keeps working; nothing here throws or
+ * emits an unhandled `error` for a file problem. While the file stream applies
+ * backpressure, chunks are dropped rather than queued, so slow storage cannot
+ * grow memory or block the server's stdout; the file then says how much it lost.
  */
-export function captureOutput(logPath: string): {
+export function captureOutput(
+  logPath: string,
+  open: (path: string) => Writable = (path) => createWriteStream(path, { flags: 'a' }),
+): {
   readonly keep: (chunk: Buffer) => void;
   readonly lastOutput: () => string;
   readonly logAvailable: () => boolean;
@@ -20,20 +26,37 @@ export function captureOutput(logPath: string): {
 } {
   const tail: Buffer[] = [];
   let tailBytes = 0;
-  let file: ReturnType<typeof createWriteStream> | undefined;
+  let file: Writable | undefined;
+  let blocked = false;
+  let dropped = 0;
+  const marker = (): string => `[log truncated: ${String(dropped)} bytes dropped under backpressure]\n`;
   try {
     mkdirSync(dirname(logPath), { recursive: true });
-    file = createWriteStream(logPath, { flags: 'a' });
-    file.on('error', () => {
-      file?.destroy();
+    const stream = open(logPath);
+    file = stream;
+    stream.on('error', () => {
+      stream.destroy();
       file = undefined;
+    });
+    stream.on('drain', () => {
+      blocked = false;
+      if (dropped > 0) {
+        blocked = !stream.write(marker());
+        dropped = 0;
+      }
     });
   } catch {
     file = undefined;
   }
   return {
     keep: (chunk) => {
-      file?.write(chunk);
+      if (file !== undefined) {
+        if (blocked) {
+          dropped += chunk.length;
+        } else if (!file.write(chunk)) {
+          blocked = true;
+        }
+      }
       tail.push(chunk);
       tailBytes += chunk.length;
       while (tailBytes > TAIL_BYTES && tail.length > 1) {
@@ -44,10 +67,17 @@ export function captureOutput(logPath: string): {
     lastOutput: () => Buffer.concat(tail).subarray(-TAIL_BYTES).toString(),
     logAvailable: () => file !== undefined,
     close: () => {
-      const open = file;
-      return open === undefined
-        ? Promise.resolve()
-        : new Promise((resolve) => open.once('close', () => resolve()).end());
+      const stream = file;
+      if (stream === undefined) return Promise.resolve();
+      return new Promise((resolve) => {
+        stream.once('close', () => resolve());
+        if (dropped > 0) {
+          stream.end(marker());
+          dropped = 0;
+        } else {
+          stream.end();
+        }
+      });
     },
   };
 }

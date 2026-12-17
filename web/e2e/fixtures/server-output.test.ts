@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Writable } from 'node:stream';
 import { afterEach, expect, test } from 'vitest';
 
 import { captureOutput } from './server-output.ts';
@@ -54,4 +55,53 @@ test('drops the oldest chunks once the tail exceeds 64 KiB', () => {
   expect(tail.length).toBeLessThanOrEqual(64 * 1024);
   expect(tail.startsWith('b')).toBe(true);
   expect(tail.endsWith('end')).toBe(true);
+});
+
+/** A writer that completes a write only when the test says so. */
+function slowWriter(): { stream: Writable; written: string[]; release: () => void } {
+  const written: string[] = [];
+  const pending: Array<() => void> = [];
+  const stream = new Writable({
+    highWaterMark: 4,
+    write(chunk: Buffer, _encoding, callback) {
+      written.push(chunk.toString());
+      pending.push(callback);
+    },
+  });
+  return { stream, written, release: () => pending.splice(0).forEach((callback) => callback()) };
+}
+
+test('drops chunks while the writer is blocked, then records how many', async () => {
+  const slow = slowWriter();
+  const capture = captureOutput(join(scratch(), 'server.log'), () => slow.stream);
+  capture.keep(Buffer.from('aaaaaa')); // above the high-water mark: blocks
+  capture.keep(Buffer.from('bbb'));
+  capture.keep(Buffer.from('cc'));
+  expect(slow.written).toEqual(['aaaaaa']);
+  const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+  slow.release();
+  await tick(); // drain is emitted on a later tick
+  expect(slow.written).toEqual(['aaaaaa', '[log truncated: 5 bytes dropped under backpressure]\n']);
+  capture.keep(Buffer.from('dd')); // the marker write itself blocked, so this is dropped too
+  slow.release();
+  await tick();
+  expect(slow.written.at(-1)).toBe('[log truncated: 2 bytes dropped under backpressure]\n');
+  slow.release();
+  await tick();
+  capture.keep(Buffer.from('ee'));
+  expect(slow.written.at(-1)).toBe('ee');
+  expect(capture.lastOutput()).toBe('aaaaaabbbccddee');
+});
+
+test('close() while blocked flushes the marker and resolves after the stream closes', async () => {
+  const slow = slowWriter();
+  const capture = captureOutput(join(scratch(), 'server.log'), () => slow.stream);
+  capture.keep(Buffer.from('aaaaaa'));
+  capture.keep(Buffer.from('lost'));
+  const closed = capture.close();
+  slow.release();
+  await new Promise((resolve) => setImmediate(resolve)); // the marker write follows the first
+  slow.release();
+  await closed;
+  expect(slow.written).toEqual(['aaaaaa', '[log truncated: 4 bytes dropped under backpressure]\n']);
 });
