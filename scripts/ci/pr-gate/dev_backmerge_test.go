@@ -15,6 +15,7 @@ import (
 func backmergeFixture(t *testing.T, headCopy, status, mergeBase string) (*queueFixture, string) {
 	t.Helper()
 	f := newDevFixture(t)
+	f.vouchByLabel()
 	main := strings.Repeat("e", 40)
 	put := func(revision, content string) {
 		f.api.responses[f.c.endpoint("contents/"+devGateWorkflowPath+"?ref="+revision)] = map[string]string{"type": "file", "path": devGateWorkflowPath, "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(content))}
@@ -102,18 +103,18 @@ func TestDevPublisherBackmergeRequiresSameRepository(t *testing.T) {
 	}
 }
 
-// What the sizing pins for a pass that takes the exception: one read more than the 45 of
+// What the sizing pins for a pass that takes the exception: one read more than the 49 of
 // TestDevAdmissionReadsThePullRequestTwice on dev, and one request more than every plain attempt-3 bypass (93 against 92 at k = 0).
 // The attempt-3 pass is base + 2k (see dev_revoke_test.go), so the ancestry read adds 1 at every k:
 // attempt3BackmergePassRequests is k = 1 (ci.yml only), attempt3BackmergePolicyFilesPassRequests is k = 4, and
 // attempt3BackmergeWorstPassRequests is k = attempt3PolicyFileCount, the dearest pass the hourly sizing pins.
 // All are the dearest pass for their k, whose supply-chain fixtures were skipped.
 const (
-	backmergePassReads                       = 46
-	attempt3BackmergePassRequests            = 96
-	attempt3BackmergePlainPassRequests       = 93
-	attempt3BackmergePolicyFilesPassRequests = 102
-	attempt3BackmergeWorstPassRequests       = 116
+	backmergePassReads                       = 50
+	attempt3BackmergePassRequests            = 100
+	attempt3BackmergePlainPassRequests       = 97
+	attempt3BackmergePolicyFilesPassRequests = 106
+	attempt3BackmergeWorstPassRequests       = 120
 )
 
 func backmergeAdmission(t *testing.T) *queueFixture {
@@ -138,6 +139,16 @@ func TestDevBackmergeAdmissionCostIsPinnedForTheSizing(t *testing.T) {
 		t.Fatalf("a backmerge admission spent %d reads, the sizing pins %d", total, backmergePassReads)
 	}
 	requireDevSuccess(t, f)
+}
+
+// The retry budget covers the typical label-vouched backmerge: its 50 reads include two live
+// vouch checks of 3 reads each (list, label history, labeler permission), and it writes twice.
+// nonGroupCost leaves one request beyond that.
+func TestNonGroupCostCoversLabelVouchedBackmerge(t *testing.T) {
+	const writes = 2
+	if nonGroupCost != backmergePassReads+writes+1 {
+		t.Fatalf("nonGroupCost %d must equal the label-vouched backmerge pass (%d reads, %d writes) plus one", nonGroupCost, backmergePassReads, writes)
+	}
 }
 
 func TestDevBackmergeAttempt3UnconfirmedPassCostIsPinnedForTheSizing(t *testing.T) {

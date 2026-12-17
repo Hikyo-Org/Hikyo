@@ -1425,6 +1425,20 @@ func TestQueueGroupPendingAuthorityRevokesGreenWithoutRepeatedGrowth(t *testing.
 	}
 }
 
+// vouchByLabel admits the PR author the way a maintainer usually does: the
+// author is unlisted, so each current vouch check reads the list, the label
+// history page and the labeler's permission (3 reads).
+func (f *queueFixture) vouchByLabel() {
+	f.pr.Labels = append(f.pr.Labels, struct {
+		Name string `json:"name"`
+	}{"vouched"})
+	f.api.responses[f.c.endpoint("pulls/7")] = f.pr
+	f.api.responses[f.c.endpoint("pulls?state=open&per_page=100&page=1")] = []pull{f.pr}
+	f.api.responses[f.c.endpoint("contents/.github/VOUCHED.td?ref=main")] = map[string]string{"type": "file", "path": ".github/VOUCHED.td", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("github:someoneelse"))}
+	f.api.responses[f.c.endpoint("issues/7/events?per_page=100&page=1")] = []map[string]any{{"event": "labeled", "label": map[string]string{"name": "vouched"}, "actor": map[string]any{"login": "maint", "id": 99}}}
+	f.api.responses[f.c.endpoint("collaborators/maint/permission")] = map[string]any{"permission": "write", "user": map[string]int{"id": 99}}
+}
+
 // A label admits an unlisted fork author only while it stays on the PR: removing
 // it revokes the member at the group re-check.
 func TestQueueGroupMemberLabelRemovalRevokesVouch(t *testing.T) {

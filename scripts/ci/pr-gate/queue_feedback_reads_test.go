@@ -187,11 +187,12 @@ func TestDevPreWriteReadsFitNonGroupCost(t *testing.T) {
 	}{
 		"normal": {func(t *testing.T) *queueFixture {
 			f := newDevFixture(t)
+			f.vouchByLabel()
 			f.c.repo = f.pr.Base.Repo
 			f.c.repo.DefaultBranch = "main"
 			return f
-		}, 42},
-		"backmerge": {backmergeAdmission, 43},
+		}, 46},
+		"backmerge": {backmergeAdmission, 47},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := tc.fixture(t)

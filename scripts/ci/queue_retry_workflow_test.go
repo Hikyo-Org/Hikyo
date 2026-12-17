@@ -173,9 +173,9 @@ func TestQueueRetryOnlyRerunsFailedHeadPublishers(t *testing.T) {
 		{"only replaced pending reconciles", []string{replaced(1, "publish-"+head), replaced(2, "dev-publish-"+head)}, "1", healthy, nil, false, ""},
 		{"nothing is rerun while the budget is spent", []string{job(1, "publish-"+head, "failure", reconcile)}, "1", spent, nil, false, "40 of 5000"},
 		// The reserve (480) is for merge-group jobs: another job is rerun only while its expected
-		// cost (49 requests) still leaves the reserve, the same rule the job itself defers on.
-		{"a non-group job one request short of cost plus reserve is held for the wait", []string{job(1, "publish-"+head, "failure", reconcile)}, "1", "528 1000 1795475603", nil, false, "Held for the group reserve (528 of 1000"},
-		{"a non-group job at cost plus reserve is rerun", []string{job(1, "publish-"+head, "failure", reconcile)}, "1", "529 1000 1795475603", []int{1}, false, ""},
+		// cost (53 requests) still leaves the reserve, the same rule the job itself defers on.
+		{"a non-group job one request short of cost plus reserve is held for the wait", []string{job(1, "publish-"+head, "failure", reconcile)}, "1", "532 1000 1795475603", nil, false, "Held for the group reserve (532 of 1000"},
+		{"a non-group job at cost plus reserve is rerun", []string{job(1, "publish-"+head, "failure", reconcile)}, "1", "533 1000 1795475603", []int{1}, false, ""},
 		// The jobs listing spends requests after the first read, so the decision uses a fresh balance.
 		// A spent window stops before the listing spends anything: after it the balance would look healthy.
 		{"a spent window is handed on before the jobs listing", []string{job(1, "group-"+head, "failure", groupReconcile)}, "1", "40 5000 1795475603|4000 5000 1795475603", nil, false, "40 of 5000"},
@@ -186,27 +186,27 @@ func TestQueueRetryOnlyRerunsFailedHeadPublishers(t *testing.T) {
 		{"a balance that is not a decimal number fails the step", []string{job(1, "group-"+head, "failure", groupReconcile)}, "1", "\"0x3e8\" 1000 1795475603", nil, true, ""},
 		// A hex limit makes the floor's [ -lt ] fail inside its if, which errexit ignores: the check must stop it.
 		{"a limit that is not a decimal number fails the step", []string{job(1, "group-"+head, "failure", groupReconcile)}, "1", "50 \"0x3e8\" 1795475603", nil, true, ""},
-		{"a non-group job the jobs listing leaves one short is held", []string{job(1, "publish-"+head, "failure", reconcile)}, "1", "529 1000 1795475603|528 1000 1795475603", nil, false, "Held for the group reserve (528 of 1000"},
+		{"a non-group job the jobs listing leaves one short is held", []string{job(1, "publish-"+head, "failure", reconcile)}, "1", "533 1000 1795475603|532 1000 1795475603", nil, false, "Held for the group reserve (532 of 1000"},
 		{"a non-group job at fifteen percent is deferred, not rerun into the reserve", []string{job(1, "publish-"+head, "failure", reconcile)}, "1", "150 1000 1795475603", nil, false, "Held for the group reserve (150 of 1000"},
-		{"a dev publisher is held below the reserve too", []string{job(1, "dev-publish-"+head, "failure", "Reconcile exact-head dev admission")}, "1", "528 1000 1795475603", nil, false, "Held for the group reserve"},
+		{"a dev publisher is held below the reserve too", []string{job(1, "dev-publish-"+head, "failure", "Reconcile exact-head dev admission")}, "1", "532 1000 1795475603", nil, false, "Held for the group reserve"},
 		{"a group job below the reserve is rerun while the publisher waits", []string{job(1, "publish-"+head, "failure", reconcile), job(2, "group-"+head, "failure", groupReconcile)}, "1", "249 1000 1795475603", []int{2}, false, "Held for the group reserve"},
 		{"a group job at fifteen percent is rerun", []string{job(1, "group-"+head, "failure", groupReconcile)}, "1", "150 1000 1795475603", []int{1}, false, ""},
 		// GitHub refuses a rerun of another job while the run is active again: one rerun per run.
 		{"a mixed failed set reruns only the group job", []string{job(1, "publish-"+head, "failure", reconcile), job(2, "group-"+head, "failure", groupReconcile), job(3, "dev-publish-"+head, "failure", "Reconcile exact-head dev admission")}, "1", healthy, []int{2}, false, ""},
 		{"several failed publishers of one kind use the run-level rerun", []string{job(1, "publish-"+head, "failure", reconcile), job(2, "publish-"+strings.Repeat("b", 40), "failure", reconcile)}, "1", healthy, []int{runLevel}, false, ""},
-		// The run-level rerun starts every failed job together: their combined cost must leave the reserve (2 x 49 above 480).
+		// The run-level rerun starts every failed job together: their combined cost must leave the reserve (2 x 53 above 480).
 		// Rerunning one would strand the other (the next attempt lists only its own jobs), so both are held for the wait.
-		{"several failed publishers that fit one by one but not together are all held", []string{job(1, "publish-"+head, "failure", reconcile), job(2, "publish-"+strings.Repeat("b", 40), "failure", reconcile)}, "1", "577 1000 1795475603", nil, false, "Held for the group reserve (577 of 1000"},
-		{"several failed publishers whose combined cost just fits use the run-level rerun", []string{job(1, "publish-"+head, "failure", reconcile), job(2, "publish-"+strings.Repeat("b", 40), "failure", reconcile)}, "1", "578 1000 1795475603", []int{runLevel}, false, ""},
-		{"several failed publishers the jobs listing leaves short together are all held", []string{job(1, "publish-"+head, "failure", reconcile), job(2, "publish-"+strings.Repeat("b", 40), "failure", reconcile)}, "1", "578 1000 1795475603|577 1000 1795475603", nil, false, "Held for the group reserve (577 of 1000"},
-		// 11 x 49 = 539 exceeds the 520 a fresh 1000-request window leaves above the reserve: the retry job never releases them
+		{"several failed publishers that fit one by one but not together are all held", []string{job(1, "publish-"+head, "failure", reconcile), job(2, "publish-"+strings.Repeat("b", 40), "failure", reconcile)}, "1", "585 1000 1795475603", nil, false, "Held for the group reserve (585 of 1000"},
+		{"several failed publishers whose combined cost just fits use the run-level rerun", []string{job(1, "publish-"+head, "failure", reconcile), job(2, "publish-"+strings.Repeat("b", 40), "failure", reconcile)}, "1", "586 1000 1795475603", []int{runLevel}, false, ""},
+		{"several failed publishers the jobs listing leaves short together are all held", []string{job(1, "publish-"+head, "failure", reconcile), job(2, "publish-"+strings.Repeat("b", 40), "failure", reconcile)}, "1", "586 1000 1795475603|585 1000 1795475603", nil, false, "Held for the group reserve (585 of 1000"},
+		// 10 x 53 = 530 exceeds the 520 a fresh 1000-request window leaves above the reserve: the retry job never releases them
 		// (known limit, routed to #1598: the operator completes such a set).
-		{"a set no fresh window could afford together is held for the wait, never released here", manyPublishers(11), "1", "700 1000 1795475603", nil, false, "Held for the group reserve (700 of 1000"},
-		{"an oversized set on the last attempts is still held, not released", manyPublishers(11), "2", "700 1000 1795475603", nil, false, "Held for the group reserve (700 of 1000"},
-		{"ten publishers wait for enough budget", manyPublishers(10), "1", "700 1000 1795475603", nil, false, "Held for the group reserve (700 of 1000"},
+		{"a set no fresh window could afford together is held for the wait, never released here", manyPublishers(10), "1", "700 1000 1795475603", nil, false, "Held for the group reserve (700 of 1000"},
+		{"an oversized set on the last attempts is still held, not released", manyPublishers(10), "2", "700 1000 1795475603", nil, false, "Held for the group reserve (700 of 1000"},
+		{"nine publishers wait for enough budget", manyPublishers(9), "1", "700 1000 1795475603", nil, false, "Held for the group reserve (700 of 1000"},
 		{"several failed group jobs use the run-level rerun", []string{job(1, "group-"+head, "failure", groupReconcile), job(2, "group-"+strings.Repeat("b", 40), "failure", groupReconcile)}, "1", healthy, []int{runLevel}, false, ""},
 		// A mixed run gains nothing from the hold: the wait would rerun the same single job, so it is rerun now.
-		{"a mixed run whose publishers do not fit together still reruns its first job at once", []string{job(1, "publish-"+head, "failure", reconcile), job(2, "publish-"+strings.Repeat("b", 40), "failure", reconcile), job(3, "dev-revoke", "failure", "Revoke")}, "1", "577 1000 1795475603", []int{1}, false, ""},
+		{"a mixed run whose publishers do not fit together still reruns its first job at once", []string{job(1, "publish-"+head, "failure", reconcile), job(2, "publish-"+strings.Repeat("b", 40), "failure", reconcile), job(3, "dev-revoke", "failure", "Revoke")}, "1", "585 1000 1795475603", []int{1}, false, ""},
 		{"another failed job in the run keeps the run-level rerun off", []string{job(1, "publish-"+head, "failure", reconcile), job(2, "publish-"+strings.Repeat("b", 40), "failure", reconcile), job(3, "discover", "failure", "Discover")}, "1", healthy, []int{1}, false, ""},
 		{"a held job in the run keeps the run-level rerun off", []string{job(1, "publish-"+head, "failure", reconcile), job(2, "group-"+head, "failure", groupReconcile)}, "1", "249 1000 1795475603", []int{2}, false, "Held for the group reserve"},
 		// Worker group jobs are named group-<sha> in the worker run and may spend the reserve.

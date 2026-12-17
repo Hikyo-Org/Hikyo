@@ -19,10 +19,11 @@ import (
 // scripts/ci/discover-dev-prs.sh.
 const groupReserve = 480
 
-// A confirmed backmerge spends 43 reads through admission (including two
-// live vouch checks), 3 confirmation reads and 2 writes. Allow one extra request above the full
-// pass before releasing work in the gate, retry workflow and dev sweep.
-const nonGroupCost = 49
+// A confirmed backmerge on the typical label-vouched path spends 47 reads through
+// admission (including two live vouch checks of 3 reads each), 3 confirmation reads and
+// 2 writes. Allow one extra request above the full pass before releasing work in the
+// gate, retry workflow and dev sweep.
+const nonGroupCost = 53
 
 // heldBackByReserve reports the roles that must leave the reserve alone: dev admission,
 // retirement, targeted queue admission and the admission and ambiguous head workers. A
