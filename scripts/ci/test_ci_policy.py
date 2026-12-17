@@ -24,6 +24,17 @@ class PolicyTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ci_timings.pages("incomplete", "jobs")
 
+    def test_timings_group_by_workflow_path(self):
+        def row(path, name, seconds, result="success"):
+            return dict(path=ci_timings.workflow_path(dict(path=path)), name=name, elapsed_s=seconds, result=result)
+
+        rows = [row(".github/workflows/a.yml@refs/heads/main", "CI", 10), row(".github/workflows/a.yml", "CI", 30),
+                row(".github/workflows/b.yml", "CI", 100), row(".github/workflows/b.yml", "CI", 5, "failure")]
+        stats = ci_timings.successful_stats(rows)
+        self.assertEqual(list(stats), [".github/workflows/a.yml", ".github/workflows/b.yml"])
+        self.assertEqual((stats[".github/workflows/a.yml"]["n"], stats[".github/workflows/b.yml"]["n"]), (2, 1))
+        self.assertEqual(stats[".github/workflows/b.yml"]["name"], "CI")
+
 
 if __name__ == "__main__":
     unittest.main()
