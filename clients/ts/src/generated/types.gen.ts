@@ -5045,7 +5045,7 @@ export type AccessExcept = {
      */
     keys: Array<RuleKeyItem>;
     /**
-     * No key was named and the rule narrows folders or keys; lifting that restriction would let it reach. It does not mean any current key matches.
+     * No key was named and the rule narrows folders or keys; lifting that restriction alone would let it reach unless an except also removes the environment (`environments` then names it). It does not mean any current key matches.
      */
     key_limited: boolean;
 };

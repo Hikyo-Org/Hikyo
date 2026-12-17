@@ -1634,8 +1634,9 @@ export const listProjectRules = <ThrowOnError extends boolean = false>(options: 
  * nothing from a sibling project appears. Without
  * `key` the question is about the whole environment, so a rule that
  * narrows folders or keys does not reach and is listed as `key_limited`:
- * lifting that restriction would let it reach, which is no claim that any
- * current key matches. A machine
+ * lifting that restriction alone would let it reach unless an except also
+ * removes the environment (`environments` then names it). That is no claim
+ * that any current key matches. A machine
  * whose project has machine reveal turned off holds no Reveal. The
  * answer discloses membership, so it needs `manage-members` at the
  * project and is audited as a membership read.

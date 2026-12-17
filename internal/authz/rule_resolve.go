@@ -44,7 +44,8 @@ type AccessExcept struct {
 	Envs   []domain.EnvID
 	Keys   []domain.RuleKeyItem
 	// KeyLimited is set when no key was named and the rule narrows folders or
-	// keys; lifting that restriction would let it reach. It does not mean any
+	// keys; lifting that restriction alone would let it reach unless an except
+	// also removes the environment (Envs then names it). It does not mean any
 	// current key matches.
 	KeyLimited bool
 }
