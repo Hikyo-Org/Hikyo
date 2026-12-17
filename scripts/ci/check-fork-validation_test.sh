@@ -45,7 +45,14 @@ if [ "$url" = repos/o/r/pulls/7 ] && [ "${MALFORMED_API:-false}" = true ]; then
 	exit 0
 fi
 case $url in
-*/compare/*) fixture=compare ;;
+*/compare/*)
+	fixture=compare
+	range=${url##*/compare/}
+	[ ! -f "$FIXTURES/compare-$range.json" ] || fixture=compare-$range
+	;;
+*/git/ref/heads/*) fixture=ref-${url##*/} ;;
+*/git/commits/*) fixture=commit-${url##*/} ;;
+*/git/trees/*) tree=${url##*/}; fixture=tree-${tree%%\?*} ;;
 */pulls/7/files*) fixture=files ;;
 */pulls/7/reviews*)
 	[ "${REVIEWS_ERROR:-false}" = false ] || exit 1
@@ -134,6 +141,55 @@ promotion() {
 	printf '[{"type":"creation"},{"type":"update"}]\n' >"$work/promotion-rules.json"
 	printf '[{"type":"pull_request"},{"type":"non_fast_forward"},{"type":"deletion"},{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"ci-dev-required","integration_id":15368}]}}]\n' >"$work/dev-rules.json"
 	jq -n --arg head "$head" '[{base:{ref:"dev",repo:{full_name:"o/r"}},merged_at:"2026-11-03T00:00:00Z",merge_commit_sha:$head}]' >"$work/head-pulls.json"
+}
+
+# The release app's main-to-dev back-merge: the head merges main side $main_side
+# into dev side $dev_side (dev's tip) over merge base $merge_base, and main has since
+# moved to $main_tip. Since the base, dev added dev-only.yml; main changed ci.yml,
+# added main-added.td and moved old.yml out of .github/. The head keeps dev's copies and
+# takes main's.
+dev_side=dddddddddddddddddddddddddddddddddddddddd
+main_side=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+main_tip=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+merge_base=cccccccccccccccccccccccccccccccccccccccc
+base_github='{"workflows/ci.yml":"7","workflows/old.yml":"3"}'
+dev_github='{"workflows/ci.yml":"7","workflows/old.yml":"3","workflows/dev-only.yml":"8"}'
+main_github='{"workflows/ci.yml":"9","main-added.td":"b"}'
+head_github='{"workflows/ci.yml":"9","workflows/dev-only.yml":"8","main-added.td":"b"}'
+# github_tree <commit> <hex digit> <entries>: the commit's .github/ holds entries
+# {path: digit}, blobs whose SHA repeats the digit, under a per-commit directory tree.
+github_tree() {
+	root=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee$2
+	jq -n --arg root "$root" '{tree: {sha: $root}, parents: []}' >"$work/commit-$1.json"
+	jq -n --arg sub "fffffffffffffffffffffffffffffffffffffff$2" '{truncated: false, tree: [
+		{path: ".github", mode: "040000", type: "tree", sha: $sub},
+		{path: "go.mod", mode: "100644", type: "blob", sha: ("5" * 40)}]}' >"$work/tree-$root.json"
+	jq -n --arg n "$2" --argjson entries "$3" '{truncated: false, tree: (
+		[{path: "workflows", mode: "040000", type: "tree", sha: (("6" * 39) + $n)}] +
+		($entries | to_entries | map({path: .key, mode: "100644", type: "blob", sha: (.value * 40)})))}' \
+		>"$work/tree-fffffffffffffffffffffffffffffffffffffff$2.json"
+}
+backmerge_head() {
+	github_tree "$head" 1 "$1"
+	jq --arg dev "$dev_side" --arg main "$main_side" '.parents = [{sha: $dev}, {sha: $main}]' "$work/commit-$head.json" >"$work/commit-new.json"
+	mv "$work/commit-new.json" "$work/commit-$head.json"
+}
+# backmerge <files>: a fresh fixture for a back-merge PR listing files.
+backmerge() {
+	fixture "$(printf '%s\n' "$1" | jq length)" "$1" "$done_run" success
+	same_repo
+	jq '.user = {id:320493937,login:"hikyo-nightly-release[bot]"} | .head.ref = "backmerge/auto-20261217-5067542" | .base.ref = "dev"' "$work/pr.json" >"$work/pr-new.json"
+	mv "$work/pr-new.json" "$work/pr.json"
+	github_tree "$merge_base" 5 "$base_github"
+	github_tree "$dev_side" 2 "$dev_github"
+	github_tree "$main_side" 3 "$main_github"
+	github_tree "$main_tip" 4 "$main_github"
+	backmerge_head "$head_github"
+	printf '{"ref":"refs/heads/dev","object":{"type":"commit","sha":"%s"}}\n' "$dev_side" >"$work/ref-dev.json"
+	printf '{"ref":"refs/heads/main","object":{"type":"commit","sha":"%s"}}\n' "$main_tip" >"$work/ref-main.json"
+	printf '{"status":"identical"}\n' >"$work/compare-$dev_side...$dev_side.json"
+	printf '{"status":"behind"}\n' >"$work/compare-$main_tip...$main_side.json"
+	printf '{"status":"diverged","merge_base_commit":{"sha":"%s"}}\n' "$merge_base" >"$work/compare-$dev_side...$main_side.json"
 }
 
 # A promotion that misses the exemption gets the ordinary requirement, not acceptance.
@@ -274,6 +330,152 @@ promotion
 jq '.head.repo = {id:2,full_name:"fork/r"}' "$work/pr.json" >"$work/pr-new.json"
 mv "$work/pr-new.json" "$work/pr.json"
 expect_reject 'a fork head claiming the promotion author'
+# A back-merge needs no second review only when its whole .github/ tree keeps the dev
+# side's copies or takes the main side's copies main's tip still has, where dev left
+# the merge base's copy.
+backmerge_files='[{"filename":".github/workflows/ci.yml"},{"filename":".github/main-added.td"},{"filename":"docs/old.yml","previous_filename":".github/workflows/old.yml"}]'
+backmerge "$backmerge_files"
+expect_accept 'a back-merge that keeps dev and takes main'
+backmerge '[{"filename":"docs/old.yml","previous_filename":".github/workflows/old.yml"}]'
+expect_accept 'a back-merge listing only a rename out of .github/ that main made'
+backmerge "$backmerge_files"
+printf '{"ref":"refs/heads/main","object":{"type":"commit","sha":"%s"}}\n' "$main_side" >"$work/ref-main.json"
+printf '{"status":"identical"}\n' >"$work/compare-$main_side...$main_side.json"
+rm "$work/commit-$main_tip.json"
+expect_accept 'a back-merge whose main side is main itself'
+backmerge "$backmerge_files"
+printf '{"ref":"refs/heads/dev","object":{"type":"commit","sha":"%s"}}\n' 4444444444444444444444444444444444444444 >"$work/ref-dev.json"
+printf '{"status":"behind"}\n' >"$work/compare-4444444444444444444444444444444444444444...$dev_side.json"
+github_tree 4444444444444444444444444444444444444444 7 "$dev_github"
+expect_accept 'a back-merge whose dev side dev has since moved past without changing .github/'
+# An older dev side whose copy dev's tip has since replaced with main's: in the
+# criss-cross merge into dev that older copy would win. Dev's tip must match the dev side.
+for dev_tip_github in \
+	'{"workflows/ci.yml":"9","workflows/old.yml":"3","workflows/dev-only.yml":"8"}' \
+	'{"workflows/ci.yml":"7","workflows/old.yml":"3","workflows/dev-only.yml":"8","workflows/later.yml":"1"}' \
+	'{"workflows/ci.yml":"7","workflows/old.yml":"3"}'; do
+	backmerge "$backmerge_files"
+	backmerge_head '{"workflows/ci.yml":"7","workflows/old.yml":"3","workflows/dev-only.yml":"8","main-added.td":"b"}'
+	printf '{"ref":"refs/heads/dev","object":{"type":"commit","sha":"%s"}}\n' 4444444444444444444444444444444444444444 >"$work/ref-dev.json"
+	printf '{"status":"behind"}\n' >"$work/compare-4444444444444444444444444444444444444444...$dev_side.json"
+	github_tree 4444444444444444444444444444444444444444 7 "$dev_tip_github"
+	expect_ordinary_review "a back-merge whose dev tip .github/ is $dev_tip_github, not the dev side's"
+done
+for mutation in \
+	'.user.id = 320493938' \
+	'.head.ref = "backmerge/main-into-dev-20261217"' \
+	'.head.ref = "backmerge/auto-20261217-5067542x"' \
+	'.head.ref = "release/nightly-20261217-5067542"' \
+	'.base.ref = "main"'; do
+	backmerge "$backmerge_files"
+	jq "$mutation" "$work/pr.json" >"$work/pr-new.json"
+	mv "$work/pr-new.json" "$work/pr.json"
+	expect_ordinary_review "a back-merge with $mutation"
+done
+backmerge "$backmerge_files"
+jq '.head.repo = {id:2,full_name:"fork/r"}' "$work/pr.json" >"$work/pr-new.json"
+mv "$work/pr-new.json" "$work/pr.json"
+expect_reject 'a fork head claiming the back-merge author'
+grep -F 'a fork PR that changes .github/' "$work/stderr" >/dev/null
+# A crafted head: dev's change reverted to main's copy, a dev-only file deleted (also
+# when listed only as a rename out of .github/), an edit of its own, a new file, a
+# changed mode, and main's older copy where main's tip has since changed it.
+for scenario in \
+	'dev changed a file, head took main'"'"'s copy:dev:{"workflows/ci.yml":"c","workflows/old.yml":"3","workflows/dev-only.yml":"8"}' \
+	'a dev-only file deleted:head:{"workflows/ci.yml":"9","main-added.td":"b"}' \
+	'an edit smuggled into the merge:head:{"workflows/ci.yml":"0","workflows/dev-only.yml":"8","main-added.td":"b"}' \
+	'a file of its own:head:{"workflows/ci.yml":"9","workflows/dev-only.yml":"8","main-added.td":"b","workflows/evil.yml":"0"}' \
+	'main'"'"'s tip changed the copy since:tip:{"workflows/ci.yml":"a","main-added.td":"b"}'; do
+	name=${scenario%%:*}
+	rest=${scenario#*:}
+	backmerge "$backmerge_files"
+	case ${rest%%:*} in
+	dev) github_tree "$dev_side" 2 "${rest#*:}" ;;
+	head) backmerge_head "${rest#*:}" ;;
+	tip) github_tree "$main_tip" 4 "${rest#*:}" ;;
+	esac
+	expect_ordinary_review "a back-merge where $name"
+done
+backmerge '[{"filename":"docs/dev-only.yml","previous_filename":".github/workflows/dev-only.yml"}]'
+backmerge_head '{"workflows/ci.yml":"9","main-added.td":"b"}'
+expect_ordinary_review 'a back-merge listing only a rename of a dev-only file out of .github/'
+for change in \
+	'(.tree[] | select(.path == "workflows/ci.yml")).mode = "100755"' \
+	'.truncated = true' \
+	'.tree = null'; do
+	backmerge "$backmerge_files"
+	jq "$change" "$work/tree-fffffffffffffffffffffffffffffffffffffff1.json" >"$work/tree-new.json"
+	mv "$work/tree-new.json" "$work/tree-fffffffffffffffffffffffffffffffffffffff1.json"
+	expect_ordinary_review "a back-merge whose head .github/ tree has $change"
+done
+for change in \
+	'(.tree[] | select(.path == ".github")).type = "blob"' \
+	'.tree += [{path: ".github", mode: "040000", type: "tree", sha: ("f" * 40)}]' \
+	'.tree |= map(select(.path != ".github"))'; do
+	backmerge "$backmerge_files"
+	jq "$change" "$work/tree-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee1.json" >"$work/tree-new.json"
+	mv "$work/tree-new.json" "$work/tree-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee1.json"
+	expect_ordinary_review "a back-merge whose head root tree has $change"
+done
+for status in ahead diverged; do
+	backmerge "$backmerge_files"
+	printf '{"status":"%s"}\n' "$status" >"$work/compare-$main_tip...$main_side.json"
+	expect_ordinary_review "a back-merge whose main side is $status of main"
+	backmerge "$backmerge_files"
+	printf '{"status":"%s"}\n' "$status" >"$work/compare-$dev_side...$dev_side.json"
+	expect_ordinary_review "a back-merge whose dev side is $status of dev"
+done
+for parents in \
+	'.parents = [.parents[1]]' \
+	'.parents += [{sha:"9999999999999999999999999999999999999999"}]' \
+	'.parents[0].sha = "dev"' \
+	'.parents[1].sha = "main"'; do
+	backmerge "$backmerge_files"
+	jq "$parents" "$work/commit-$head.json" >"$work/commit-new.json"
+	mv "$work/commit-new.json" "$work/commit-$head.json"
+	expect_ordinary_review "a back-merge head with $parents"
+done
+# A failed or malformed read never admits, and it is a fallback, not an API failure.
+for missing in "commit-$head" "commit-$dev_side" "commit-$main_side" "commit-$main_tip" "commit-$merge_base" \
+	ref-dev ref-main "compare-$dev_side...$dev_side" "compare-$main_tip...$main_side" "compare-$dev_side...$main_side" \
+	tree-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee1 tree-fffffffffffffffffffffffffffffffffffffff5; do
+	backmerge "$backmerge_files"
+	printf 'not json\n' >"$work/$missing.json"
+	expect_ordinary_review "a back-merge when $missing cannot be read"
+	grep -F 'back-merge exemption skipped: cannot read' "$work/stderr" >/dev/null
+	if grep -F 'api-failure' "$work/stderr" "$work/summary" >/dev/null; then
+		printf 'fork gate fixture failed: a back-merge fallback reported an API failure for %s\n' "$missing" >&2
+		exit 1
+	fi
+	approval
+	expect_accept "a back-merge when $missing cannot be read, with independent maintainer approval"
+done
+# Dev has moved, so its tip's .github/ is a read of its own, not the dev side's cache.
+for missing in commit-4444444444444444444444444444444444444444 tree-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee7 tree-fffffffffffffffffffffffffffffffffffffff7; do
+	backmerge "$backmerge_files"
+	printf '{"ref":"refs/heads/dev","object":{"type":"commit","sha":"%s"}}\n' 4444444444444444444444444444444444444444 >"$work/ref-dev.json"
+	printf '{"status":"behind"}\n' >"$work/compare-4444444444444444444444444444444444444444...$dev_side.json"
+	github_tree 4444444444444444444444444444444444444444 7 "$dev_github"
+	( PR_GATE_POLICY_ONLY=1 PR_GATE_ONCE=1 expect_accept 'a back-merge on a moved dev, before its tip read fails' )
+	printf 'not json\n' >"$work/$missing.json"
+	expect_ordinary_review "a back-merge on a moved dev when $missing cannot be read"
+	grep -F 'back-merge exemption skipped: cannot read' "$work/stderr" >/dev/null
+	if grep -F 'api-failure' "$work/stderr" "$work/summary" >/dev/null; then
+		printf 'fork gate fixture failed: a moved-dev fallback reported an API failure for %s\n' "$missing" >&2
+		exit 1
+	fi
+done
+backmerge "$backmerge_files"
+printf '{"status":"diverged"}\n' >"$work/compare-$dev_side...$main_side.json"
+expect_ordinary_review 'a back-merge without a merge base'
+# A head that moves after the exemption is superseded by the final re-read.
+backmerge "$backmerge_files"
+( PR_GATE_POLICY_ONLY=1 PR_GATE_ONCE=1 expect_accept 'policy-only back-merge' )
+grep -Fx '{"workflow_change_authorized":true}' "$work/stdout" >/dev/null
+reads=$(cat "$work/pr-calls")
+backmerge "$backmerge_files"
+( PR_GATE_POLICY_ONLY=1 PR_GATE_ONCE=1 HEAD_MOVES_AT=$reads expect_reject 'a back-merge whose head moved after the exemption' )
+grep -F 'PR head moved' "$work/stderr" >/dev/null
 for login in '[bot]' 'dependabot[other]' 'dependabot[bot][bot]' 'dependabot[bot]suffix' 'dependabot bot'; do
 	fixture 1 "$docs" "$done_run" success
 	jq --arg login "$login" '.user.login = $login' "$work/pr.json" >"$work/pr-new.json"
