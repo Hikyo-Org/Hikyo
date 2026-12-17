@@ -360,8 +360,9 @@ not spell out.
   the upgrade disabled as `disabled: <reason>`. In `--only-folder` and
   `--except-folder`, the text before the first colon is a project qualifier: a
   project ID or the project spelled as in `--in-project` (a typo or an empty
-  qualifier is refused); write a colon path as `PROJECT:a:b`. `--all-projects`
-  takes no colon in a folder item. `env create`, `env rename`
+  qualifier is refused); write a colon path as `PROJECT:a:b`. With
+  `--all-projects` a folder item takes no qualifier; write a path that contains a
+  colon with a leading colon (`:shop:secrets` is the path `shop:secrets`). `env create`, `env rename`
   and `env delete` take `--confirm-widening <principal>`, repeated, to confirm
   a change that gives those principals access through their rules. See
   [Identity and access](/docs/identity-and-access/#access-rules).

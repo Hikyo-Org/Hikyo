@@ -134,9 +134,11 @@ func TestEveryListedTenantScopedVerbAddressesObjectsByID(t *testing.T) {
 func TestRequestOracleChecksKeyResourceSegments(t *testing.T) {
 	const base = "/api/v1/orgs/" + nameOrgID + "/projects/" + nameProjID
 	for path, raw := range map[string]bool{
-		base + "/keys/API_HOST":     true,
-		base + "/keys/" + nameKeyID: false,
-		base + "/keys":              false,
+		base + "/keys/API_HOST":      true,
+		base + "/keys/" + nameKeyID:  false,
+		base + "/keys":               false,
+		base + "/keys/order":         true, // only environments have a reorder route
+		base + "/environments/order": false,
 		base + "/environments/" + nameDevID + "/transit-keys/payments": false, // a transit key is addressed by name
 	} {
 		r, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://x"+path, nil)

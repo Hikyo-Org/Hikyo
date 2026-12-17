@@ -434,7 +434,7 @@ func TestAllProjectsRuleRefusesColonInFolderItems(t *testing.T) {
 			server := newNameServer(t)
 			code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
 				"--all-projects", flag, item)
-			if code != cli.ExitUsage || !strings.Contains(stderr, "drop the PROJECT: qualifier") || server.served != 0 {
+			if code != cli.ExitUsage || !strings.Contains(stderr, "drop the PROJECT: qualifier") || !strings.Contains(stderr, "leading colon") || server.served != 0 {
 				t.Fatalf("%s %s: code=%d served=%d stderr=%s", flag, item, code, server.served, stderr)
 			}
 		}
@@ -460,6 +460,32 @@ func TestRuleItemsWithAnEmptyQualifierAreRefused(t *testing.T) {
 		code, stderr := runNamed(t, server, append([]string{"access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read"}, args...)...)
 		if code != cli.ExitUsage || !strings.Contains(stderr, "may not start with a colon") || server.served != 0 {
 			t.Fatalf("%v: code=%d served=%d stderr=%s", args, code, server.served, stderr)
+		}
+	}
+}
+
+// The escape for a literal folder path that contains a colon under --all-projects:
+// a leading colon. The path is sent unchanged, once per project, with the
+// all-projects selector, so it also covers projects created later.
+func TestAllProjectsRuleLiteralColonFolderNeedsTheLeadingColonEscape(t *testing.T) {
+	for _, flag := range []string{"--except-folder", "--only-folder"} {
+		server := newNameServer(t)
+		code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
+			"--all-projects", flag, ":shop:secrets")
+		if code != cli.ExitOK {
+			t.Fatalf("%s: code=%d stderr=%s", flag, code, stderr)
+		}
+		server.saw(t, `"project_mode":"all"`)
+		server.mu.Lock()
+		var post string
+		for _, r := range server.requests {
+			if strings.HasPrefix(r, "POST") && strings.Contains(r, "/rules") {
+				post = r
+			}
+		}
+		server.mu.Unlock()
+		if strings.Count(post, `"folder":"shop:secrets"`) != 3 || strings.Contains(post, `":shop:secrets"`) {
+			t.Fatalf("%s: the literal path must be sent unchanged for each of the 3 projects: %s", flag, post)
 		}
 	}
 }

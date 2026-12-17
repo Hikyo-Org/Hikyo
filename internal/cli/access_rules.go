@@ -102,11 +102,12 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "hikyo access rule add: a rule over all projects selects environments by name; use --only-env-name/--except-env-name")
 		case allProjects && len(keys.only)+len(keys.except) > 0:
 			return failf(ExitUsage, "hikyo access rule add: a rule over all projects narrows keys by folder only; a key belongs to one project")
-		case allProjects && slices.ContainsFunc(append(slices.Clone(folders.only), folders.except...), func(v string) bool { return strings.Contains(v, ":") }):
+		case allProjects && slices.ContainsFunc(slices.Concat(folders.only, folders.except), func(v string) bool { return strings.Contains(v, ":") && !strings.HasPrefix(v, ":") }):
 			// Such a rule applies its folders in every project, so a qualifier has
-			// nothing to select and a colon path cannot be told from a typo.
-			return failf(ExitUsage, "hikyo access rule add: a rule over all projects applies its folders in every project; drop the PROJECT: qualifier (a folder path that contains a colon cannot be used with --all-projects)")
-		case slices.ContainsFunc(slices.Concat(folders.only, folders.except, envs.only, envs.except, keys.only, keys.except), func(v string) bool { return strings.HasPrefix(v, ":") }):
+			// nothing to select and an unmarked colon path cannot be told from a typo.
+			return failf(ExitUsage, "hikyo access rule add: a rule over all projects applies its folders in every project; drop the PROJECT: qualifier. To apply a folder path that contains a colon in every project, write it with a leading colon (--only-folder :shop:secrets means the path shop:secrets)")
+		case slices.ContainsFunc(slices.Concat(envs.only, envs.except, keys.only, keys.except), func(v string) bool { return strings.HasPrefix(v, ":") }),
+			!allProjects && slices.ContainsFunc(slices.Concat(folders.only, folders.except), func(v string) bool { return strings.HasPrefix(v, ":") }):
 			return failf(ExitUsage, "hikyo access rule add: an item may not start with a colon: the project qualifier before it is empty")
 		}
 	}
@@ -354,9 +355,23 @@ func allProjectsRuleRequest(ctx context.Context, client *Client, base, principal
 	for _, p := range list.Items {
 		projects = append(projects, p.Id)
 	}
-	body, err := ruleRequest(principal, capability, projects, ruleAxisFlags{}, folders, ruleAxisFlags{})
+	// Folders apply in every project and carry no qualifier, so they are added
+	// here and never read as PROJECT: selectors. A leading colon marks a literal
+	// path that itself contains a colon (`:shop:secrets` is the path `shop:secrets`).
+	body, err := ruleRequest(principal, capability, projects, ruleAxisFlags{}, ruleAxisFlags{}, ruleAxisFlags{})
 	if err != nil {
 		return apigen.CreateRuleRequest{}, err
+	}
+	folderMode, items := folders.mode()
+	if folderMode == apigen.RuleAxisModeOnly {
+		body.Where.Keys.Mode = apigen.RuleAxisModeOnly
+	}
+	for _, v := range items {
+		path := strings.TrimPrefix(v, ":")
+		for _, project := range projects {
+			folder := path
+			body.Where.Keys.Items = append(body.Where.Keys.Items, apigen.RuleKeyItem{Project: project, Folder: &folder})
+		}
 	}
 	mode := apigen.RuleProjectModeAll
 	body.Where.ProjectMode = &mode
