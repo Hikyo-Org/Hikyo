@@ -42,8 +42,8 @@ func TestNightlyPromotionWorkflowBoundaries(t *testing.T) {
 	if !strings.Contains(raw, "\nname: nightly-promote\n") {
 		t.Fatal("the workflow display name changed")
 	}
-	if len(workflow.On) != 3 || len(workflow.Permissions) != 0 {
-		t.Fatal("promotion must have only schedule, manual and landing triggers and no default token permissions")
+	if len(workflow.On) != 4 || len(workflow.Permissions) != 0 {
+		t.Fatal("promotion must have only dev push, schedule, manual and landing triggers and no default token permissions")
 	}
 	var schedule []struct {
 		Cron string `yaml:"cron"`
@@ -65,8 +65,26 @@ func TestNightlyPromotionWorkflowBoundaries(t *testing.T) {
 	}
 
 	promote := workflow.Jobs["promote"]
-	if len(workflow.Jobs) != 3 || promote.If != "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'" {
-		t.Fatal("promotion must run only for the schedule or a manual run on main, never for a closed pull request")
+	var trigger map[string][]string
+	node := workflow.On["workflow_run"]
+	if err := node.Decode(&trigger); err != nil || !reflect.DeepEqual(trigger, map[string][]string{
+		"workflows": {"ci-dev"}, "branches": {"dev"}, "types": {"requested"},
+	}) {
+		t.Fatal("only a dev integration request may start queue-first promotion")
+	}
+	const conditionPromote = `github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       (vars.CI_QUEUE_FIRST == 'true' &&
+        ((github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.path == '.github/workflows/ci-dev.yml' &&
+          github.event.workflow_run.head_repository.id == github.repository_id &&
+          github.event.workflow_run.head_branch == 'dev') ||
+         (github.event_name == 'pull_request_target' && github.event.pull_request.merged &&
+          github.event.pull_request.head.repo.id == github.repository_id &&
+          github.event.pull_request.user.id == 320493937 &&
+          startsWith(github.event.pull_request.head.ref, 'release/nightly-')))))`
+	if len(workflow.Jobs) != 3 || !reflect.DeepEqual(strings.Fields(promote.If), strings.Fields(conditionPromote)) {
+		t.Fatalf("unexpected promotion authority: %s", promote.If)
 	}
 	if promote.Environment != "nightly-release" || promote.Concurrency["group"] != "nightly-promote" || promote.Concurrency["cancel-in-progress"] != false || promote.Concurrency["queue"] != "max" ||
 		!reflect.DeepEqual(promote.Permissions, map[string]string{"actions": "read", "checks": "read", "contents": "read", "pull-requests": "read"}) {
@@ -92,10 +110,11 @@ func TestNightlyPromotionWorkflowBoundaries(t *testing.T) {
 		case step.Run == "./scripts/release/nightly-backmerge.sh":
 			// Before promotion, which must still run when this fails.
 			// Its own deadline leaves promotion time inside the job's 15 minutes.
-			backmerged = !ran && step.If == "" && step.TimeoutMinutes == 5 && reflect.DeepEqual(step.Env, promoteEnv)
+			backmerged = !ran && step.If == "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" && step.TimeoutMinutes == 5 && reflect.DeepEqual(step.Env, promoteEnv)
 		case step.Run != "":
+			queuedEnv := map[string]string{"GH_TOKEN": "${{ github.token }}", "APP_TOKEN": "${{ steps.app.outputs.token }}", "GH_REPO": "${{ github.repository }}", "CI_QUEUE_FIRST": "${{ vars.CI_QUEUE_FIRST }}"}
 			ran = step.Run == "./scripts/release/nightly-promote.sh" && backmerged &&
-				step.If == "${{ !cancelled() && steps.app.outcome == 'success' }}" && reflect.DeepEqual(step.Env, promoteEnv)
+				step.If == "${{ !cancelled() && steps.app.outcome == 'success' }}" && reflect.DeepEqual(step.Env, queuedEnv)
 		default:
 			t.Fatalf("unexpected promotion step %q", step.Name)
 		}
@@ -135,7 +154,7 @@ func TestNightlyPromotionWorkflowBoundaries(t *testing.T) {
 		t.Fatalf("landing must require a merged same-repository promotion into main: %q", landed.If)
 	}
 	if !reflect.DeepEqual(landed.Permissions, map[string]string{"contents": "write"}) || len(landed.Steps) != 1 || landed.Steps[0].Uses != "" ||
-		!reflect.DeepEqual(landed.Steps[0].Env, map[string]string{"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}", "HEAD_REF": "${{ github.event.pull_request.head.ref }}"}) {
+		!reflect.DeepEqual(landed.Steps[0].Env, map[string]string{"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}", "QUEUE_FIRST": "${{ vars.CI_QUEUE_FIRST }}", "HEAD_REF": "${{ github.event.pull_request.head.ref }}"}) {
 		t.Fatal("landing must be a single checkout-free step with the workflow token and the branch name in env")
 	}
 	for _, job := range workflow.Jobs {

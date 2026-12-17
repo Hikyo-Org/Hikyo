@@ -4,6 +4,11 @@ needs: changes
 if: ${{ fromJSON(needs.changes.outputs.plan).test }}
 runs-on: ubuntu-latest
 timeout-minutes: 45
+name: ${{ matrix.lane == 'serial' && 'test_core_serial' || format('test_core_serial ({0})', matrix.lane) }}
+strategy:
+  fail-fast: false
+  matrix:
+    lane: ${{ fromJSON(github.event_name == 'merge_group' && '["app","packaged","lint"]' || '["serial"]') }}
 steps:
   - name: Check out the validated immutable revision
     uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -44,7 +49,7 @@ steps:
   - name: Test internal/app and internal/lint serially
     env:
       HIKYO_TEST_POSTGRES_DSN: postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test
-    run: ./scripts/ci/test-core-packages.sh serial
+    run: ./scripts/ci/test-core-packages.sh "${{ matrix.lane }}"
   - name: Remove CI PostgreSQL
     if: ${{ always() && steps.ci-postgres.outcome == 'success' }}
     run: docker container rm --force hikyo-ci-postgres

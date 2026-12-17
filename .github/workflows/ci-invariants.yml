@@ -9,27 +9,7 @@ name: ci-advisory-invariants
 on:
   # No `edited`: a base-branch edit cannot change what head-only tests read, and
   # it would only produce skipped rows with unrendered names.
-  pull_request:
-    types: [opened, synchronize, reopened]
-    paths:
-      - '**.go'
-      - go.mod
-      - go.sum
-      - .golangci.yml
-      - .golangci-strict.yml
-      - '.github/**'
-      - '.githooks/**'
-      - 'scripts/**'
-      - 'release/**'
-      # `.githooks/**`: the pre-push hook fixture runs inside ./scripts/ci.
-      # Non-Go inputs these suites read: the lint driver checks the store's SQL,
-      # migrations and upgrade genesis plus its embedded reviewed pins, and the
-      # CI policy tests read the release configuration and the web e2e inventory.
-      - 'internal/store/**'
-      - 'internal/lint/testdata/**'
-      - .goreleaser.yaml
-      - 'web/e2e/**'
-      - web/playwright.config.ts
+  workflow_call:
 
 permissions:
   contents: read

@@ -19,11 +19,12 @@ import (
 const (
 	supplyChainSelectKey      = "select-supply-chain"
 	supplyChainSelectName     = "select supply-chain fixtures"
-	supplyChainFixturesKey    = "supply-chain-fixtures"
+	supplyChainFixturesKey    = "replay"
+	eligibleFeedbackGuard     = "needs.eligibility.outputs.allowed == 'true' && (" + supplyChainMetadataGuard + ")"
 	supplyChainFixturesName   = "supply-chain fixtures"
 	supplyChainMetadataGuard  = "github.event.action != 'edited' || github.event.changes.base.ref.from != ''"
 	supplyChainFixturesGuard  = "(github.event.action != 'edited' || github.event.changes.base.ref.from != '') && needs.select-supply-chain.outputs.run == 'true'"
-	supplyChainReplayCommand  = "go run ./scripts/ci/run-job-steps .github/workflows/ci.yml supply-chain-checks"
+	supplyChainReplayCommand  = `go run ./scripts/ci/run-job-steps .github/workflows/ci.yml supply-chain-checks "${{ matrix.lane }}"`
 	supplyChainDropTooling    = "rm -rf feedback-tools"
 	supplyChainFixturesBudget = 20
 )
@@ -42,6 +43,7 @@ func requireSupplyChainFeedbackJobs(raw []byte) error {
 			Steps    []struct {
 				Name     string            `yaml:"name"`
 				ID       string            `yaml:"id"`
+				Env      map[string]string `yaml:"env"`
 				Run      string            `yaml:"run"`
 				Uses     string            `yaml:"uses"`
 				If       string            `yaml:"if"`
@@ -59,17 +61,27 @@ func requireSupplyChainFeedbackJobs(raw []byte) error {
 		return fmt.Errorf("the gate requires the selection job named %q", supplyChainSelectName)
 	}
 	fixtures, ok := got.Jobs[supplyChainFixturesKey]
-	if !ok || fixtures.Name != supplyChainFixturesName {
+	if !ok || fixtures.Name != "replay (${{ matrix.lane }})" {
 		return fmt.Errorf("the gate requires the fixtures job named %q", supplyChainFixturesName)
 	}
-	if selection.If != supplyChainMetadataGuard || !strings.HasPrefix(fixtures.If, "("+supplyChainMetadataGuard+")") {
+	if selection.Needs != "eligibility" || selection.If != eligibleFeedbackGuard || !strings.HasPrefix(fixtures.If, "("+supplyChainMetadataGuard+")") {
 		return fmt.Errorf("metadata-only edits must skip the supply-chain jobs like the feedback job")
 	}
 	if fixtures.If != supplyChainFixturesGuard || !reflect.DeepEqual(fixtures.Needs, supplyChainSelectKey) {
 		return fmt.Errorf("the fixtures run only when the selection job selects them")
 	}
-	if selection.Continue || fixtures.Continue || selection.Strategy != nil || fixtures.Strategy != nil {
-		return fmt.Errorf("the supply-chain jobs must be plain and fail closed, not a matrix lane")
+	verdict := got.Jobs["supply-chain-fixtures"]
+	if verdict.Name != supplyChainFixturesName || verdict.Continue || verdict.Strategy != nil ||
+		verdict.If != "${{ !cancelled() && needs.select-supply-chain.outputs.run == 'true' }}" ||
+		!reflect.DeepEqual(verdict.Needs, []interface{}{"select-supply-chain", "replay"}) ||
+		len(verdict.Steps) != 1 || verdict.Steps[0].If != "" || verdict.Steps[0].Continue ||
+		verdict.Steps[0].Env["RESULT"] != "${{ needs.replay.result }}" ||
+		verdict.Steps[0].Run != `test "$RESULT" = success` {
+		return fmt.Errorf("missing required replay aggregate")
+	}
+	want := map[string]interface{}{"fail-fast": false, "matrix": map[string]interface{}{"lane": []interface{}{"chart", "trust", "policy", "release"}}}
+	if selection.Continue || fixtures.Continue || selection.Strategy != nil || !reflect.DeepEqual(fixtures.Strategy, want) {
+		return fmt.Errorf("all four fixture lanes must be independently required")
 	}
 	if selection.Timeout != 3 || fixtures.Timeout != supplyChainFixturesBudget {
 		return fmt.Errorf("the supply-chain jobs keep their own bounded timeouts")
@@ -142,6 +154,7 @@ func TestFeedbackSupplyChainJobsAndMutations(t *testing.T) {
 		return nil
 	}
 	for name, mutation := range map[string]func(map[string]any){
+		"aggregate bypasses replay":          func(w map[string]interface{}) { delete(job(w, "supply-chain-fixtures"), "needs") },
 		"selection loses the metadata guard": func(w map[string]any) { delete(job(w, supplyChainSelectKey), "if") },
 		"fixtures lose the metadata guard": func(w map[string]any) {
 			job(w, supplyChainFixturesKey)["if"] = "needs.select-supply-chain.outputs.run == 'true'"

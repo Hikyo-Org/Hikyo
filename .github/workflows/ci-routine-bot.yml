@@ -1,0 +1,66 @@
+name: Merge verified dependency updates
+on:
+  workflow_run:
+    workflows: [gate-dev]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      vars.CI_ROUTINE_BOTS == 'true' && github.ref == 'refs/heads/main' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.path == '.github/workflows/ci-dev-gate.yml' &&
+      github.event.workflow_run.head_repository.id == github.repository_id &&
+      github.event.workflow_run.event == 'workflow_run'
+    runs-on: ubuntu-latest
+    environment: nightly-release
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      pull-requests: read
+    steps:
+      - name: Find published Dependabot heads before requesting write access
+        id: candidates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          heads=$(gh api --paginate "$repo/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion=="success" and (.name|startswith("dev-publish-"))) | .name[12:]')
+          gh api --paginate "$repo/pulls?state=open&base=dev&per_page=100" \
+            --jq '.[] | select(.user.id==49699333) | .head.sha' > "$RUNNER_TEMP/deps"
+          if grep -Fxf "$RUNNER_TEMP/deps" <<<"$heads" >"$RUNNER_TEMP/matched"; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.candidates.outputs.found == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+      - if: steps.candidates.outputs.found == 'true'
+        run: bash scripts/ci/build-queue-publisher.sh
+      - if: steps.candidates.outputs.found == 'true'
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        id: app
+        with:
+          client-id: ${{ vars.NIGHTLY_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.NIGHTLY_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Require exact green head and verified routine changes
+        if: steps.candidates.outputs.found == 'true'
+        run: python3 scripts/ci/routine_bot.py
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}

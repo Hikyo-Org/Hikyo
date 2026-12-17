@@ -47,6 +47,8 @@ func requireFeedbackWorkflow(raw []byte) error {
 		} `yaml:"concurrency"`
 		Permissions map[string]string `yaml:"permissions"`
 		Jobs        map[string]struct {
+			Uses     string            `yaml:"uses"`
+			Needs    interface{}       `yaml:"needs"`
 			Name     string            `yaml:"name"`
 			If       string            `yaml:"if"`
 			Timeout  int               `yaml:"timeout-minutes"`
@@ -73,18 +75,19 @@ func requireFeedbackWorkflow(raw []byte) error {
 	if got.Concurrency.Group != "ci-feedback-${{ github.event.pull_request.number }}-${{ github.event.action == 'edited' && github.event.changes.base.ref.from == '' && github.run_id || 'admitted' }}" || !got.Concurrency.Cancel {
 		return fmt.Errorf("new useful PR revisions must supersede older feedback; skipped metadata edits must remain isolated")
 	}
-	if !reflect.DeepEqual(got.Permissions, map[string]string{"contents": "read"}) {
+	if !reflect.DeepEqual(got.Permissions, map[string]string{"contents": "read", "pull-requests": "read"}) {
 		return fmt.Errorf("feedback execution must remain read-only")
 	}
 	job := got.Jobs["feedback"]
 	if job.Name != "${{ github.event.action == 'edited' && github.event.changes.base.ref.from == '' && 'metadata (ignored)' || 'feedback' }} (${{ matrix.lane }})" {
 		return fmt.Errorf("metadata skips must have a separate check name so they cannot hide the actual feedback verdict")
 	}
-	if job.If != "github.event.action != 'edited' || github.event.changes.base.ref.from != ''" {
+	if got.Jobs["eligibility"].Uses != "./.github/workflows/ci-eligibility.yml" ||
+		job.Needs != "eligibility" || job.If != eligibleFeedbackGuard {
 		return fmt.Errorf("push/open/reopen and genuine base edits must run; metadata-only edits must skip")
 	}
-	if len(got.Jobs) != 3 || job.Timeout != 4 {
-		return fmt.Errorf("all feedback runners include setup in their four-minute budgets; only the supply-chain selection and fixtures jobs sit beside them")
+	if len(got.Jobs) != 5 || job.Timeout != 4 {
+		return fmt.Errorf("all feedback runners include setup in their four-minute budgets; expected eligibility, feedback, selection, replay and aggregate")
 	}
 	if err := requireSupplyChainFeedbackJobs(raw); err != nil {
 		return err

@@ -1,0 +1,47 @@
+name: CI eligibility
+
+on:
+  workflow_call:
+    inputs:
+      advisory:
+        type: boolean
+        default: false
+    outputs:
+      lanes:
+        value: ${{ jobs.authorize.outputs.lanes }}
+      allowed:
+        value: ${{ jobs.authorize.outputs.allowed }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  authorize:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      allowed: ${{ steps.policy.outputs.allowed }}
+      lanes: ${{ steps.paths.outputs.lanes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - id: policy
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/build-queue-publisher.sh
+          "$RUNNER_TEMP/queue-publisher" --vouch-pr "$PR" --expected-head "$HEAD" >> "$GITHUB_OUTPUT"
+      - id: paths
+        if: inputs.advisory && steps.policy.outputs.allowed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/advisory.py >> "$GITHUB_OUTPUT"
