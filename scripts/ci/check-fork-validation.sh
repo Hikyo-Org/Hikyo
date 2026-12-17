@@ -220,12 +220,15 @@ on_history() {
 # main side's copy that main's tip still has where dev left the merge base's copy.
 # Dev's tip must hold exactly the dev side's .github/ files: with an older dev side,
 # a criss-cross merge into dev could let that side's copy override one dev already
-# took from main. A crafted merge therefore cannot revert or delete dev's current
-# .github/ files, add its own, or bring a main copy other than main's tip's. Any
-# unmet condition or failed read keeps the ordinary review.
+# took from main. A crafted merge therefore cannot revert or delete dev's own .github/
+# changes, add its own, or bring a main copy other than main's tip's. It does carry
+# main's reviewed changes, deletions included: a file dev kept at the merge base's
+# copy and main's side and tip both removed is removed. Any unmet condition or failed
+# read keeps the ordinary review.
 # Limit: this holds when the gate runs. Dev's .github/ can still change before this
 # PR merges, through another back-merge or a maintainer-reviewed workflow edit (dev
-# admission refuses only the CI definitions in devPolicyPaths outright).
+# admission refuses only the CI definitions in devPolicyPaths outright). Such a dev
+# push routes open release-app PRs into dev for reassessment (discover-dev-prs.sh).
 backmerge_already_reviewed() {
 	[ "$pr_author_id" = "$promotion_author_id" ] || return 1
 	refs=$(exemption_read "repos/$GH_REPO/pulls/$PR_NUMBER" --jq '[.head.ref, .base.ref] | join(" ")') || return 1

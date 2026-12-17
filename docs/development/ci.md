@@ -1331,10 +1331,11 @@ The pending and refusal records say only that the publisher did not finish (it
 failed or ran out of its budget) and that merging stays blocked. They name no
 cause, because every error reaches them, and the refusal says to fix an error that
 persists. A rerun is promised only while attempts remain; the records name what
-reassesses the head: a new push to this PR, a
-feedback result, a push to `main`, the schedule, or `gh workflow run gate-dev -f
-pr_number=N` (`gate-queue` for queue admission). A push to `dev` is not named: it
-reassesses nothing unless it changed the dev publisher. A trace whose feedback or
+reassesses the head: a new push to this PR, a feedback result, a push to `main`, the
+schedule, or `gh workflow run gate-dev -f pr_number=N` (`gate-queue` for queue
+admission). A push to `dev` is not named: it reassesses nothing unless it changed the
+dev publisher, or reassesses only the release app's PRs into `dev` when it changed
+other `.github/` files, to revoke a stale back-merge waiver. A trace whose feedback or
 protection read never returned has nothing to compare there, so that is not movement
 and attempt 3 publishes the refusal. A protection read that returned disabled, or a
 queue that is off in the reserve, is a different case and is judged as before. A dev
@@ -1433,12 +1434,16 @@ dev PR head); any other path is refused. Such a callback run belongs to the defa
 branch commit, not the PR head, so it cannot supersede the suite hosting
 `ci-dev-required`.
 
-Discovery on a push to `dev` selects no PR. A green `ci-dev-required` stays valid
-when `dev` moves: the check is not strict about the base, and GitHub itself refuses
-a merge that now conflicts. It reassesses every open PR only when the push changed
-`.github/workflows/ci-dev-gate.yml`, since the publisher contract compares the
-base's copy against main's and a backmerge that repairs it must release PRs
-refused earlier. The head's copy must always equal main's. The base's copy may differ
+Discovery on a push to `dev` selects no PR, unless the push changed `.github/`. A green
+`ci-dev-required` stays valid when `dev` moves: the check is not strict about the base,
+and GitHub itself refuses a merge that now conflicts. A push that changed other
+`.github/` files reassesses only the release app's open PRs into `dev`, because a
+back-merge's workflow-edit waiver requires dev's tip to hold its dev-side `.github/`
+files (`check-fork-validation.sh`); the revoke pass blocks them until re-proved. It
+reassesses every open PR when the push changed `.github/workflows/ci-dev-gate.yml`,
+since the publisher contract compares the base's copy against main's and a backmerge
+that repairs it must release PRs refused earlier.
+The head's copy must always equal main's. The base's copy may differ
 only for a same-repository head that is main's current head or contains it, which the
 gate checks through the compare API against the `main` ref it reads from the base
 repository (one extra read, spent only on that path). A head containing only an older
