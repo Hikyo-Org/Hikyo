@@ -1,6 +1,10 @@
 # A base retarget needs fresh feedback against the new base, and GitHub cannot
 # filter edited events by what changed, so title and body edits start this
-# workflow too. It never runs on opened, synchronize or reopened, so its suites
+# workflow too. So does the `vouched` label: the prefilter in ci-feedback.yml
+# skipped an author with no merged work here, and the label lets the next run
+# through. Any other label event is skipped by the job condition, and
+# unlabeling needs no run because the gates recheck the vouch live.
+# It never runs on opened, synchronize or reopened, so its suites
 # are never the oldest on a head and never host ci-dev-required or
 # ci-queue-required. A newer run of it therefore hides no record.
 # It shares ci-feedback's name because gate-dev and gate-queue select their
@@ -10,11 +14,10 @@ name: ci-feedback
 
 on:
   pull_request:
-    types: [edited, labeled, unlabeled]
+    types: [edited, labeled]
 
 permissions:
   contents: read
-  pull-requests: read
 
 jobs:
   retarget:
