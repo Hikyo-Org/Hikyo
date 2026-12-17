@@ -25,15 +25,28 @@ def module_patch(patch):
     return bool(removed) and len(removed) == len(added) and all(map(bump, removed, added))
 
 
+def modules(patch):
+    """The module paths a go.mod patch changes."""
+    return {m[1] for line in patch.splitlines() if line.startswith(("+", "-")) and (m := VERSION.fullmatch(line[1:]))}
+
+
+def sum_patch(patch, bumped):
+    """go.sum lines may only name a module the go.mod patch bumped (`module version[/go.mod] hash`)."""
+    names = [line[1:].split(" ")[0] for line in patch.splitlines() if line.startswith(("+", "-"))]
+    return bool(names) and bool(bumped) and all(name in bumped for name in names)
+
+
 def routine(files):
     paths = {f["filename"] for f in files}
     if not paths or not paths <= {"go.mod", "go.sum", "desktop/go.mod", "desktop/go.sum"}:
         return False
     if not all(name.replace("go.sum", "go.mod") in paths for name in paths):
         return False
+    bumped = {f["filename"]: modules(f["patch"]) for f in files if f.get("patch") and f["filename"].endswith(".mod")}
     return all(f["status"] == "modified" and f.get("patch")
                and sum(line.startswith(("+", "-")) for line in f["patch"].splitlines()) == f["changes"]
-               and (f["filename"].endswith(".sum") or module_patch(f["patch"])) for f in files)
+               and (sum_patch(f["patch"], bumped.get(f["filename"].replace("go.sum", "go.mod"), set()))
+                    if f["filename"].endswith(".sum") else module_patch(f["patch"])) for f in files)
 
 
 def read(path):
@@ -67,7 +80,7 @@ def consider(sha, repo):
     if not verified(pr, sha, repo):
         return
     commit = read(f"commits/{sha}")
-    if not commit.get("author") or commit["author"]["id"] != BOT or not commit["commit"]["verification"]["verified"]:
+    if not signed(commit):
         return
     files = read(path + "/files?per_page=100")
     if len(files) != pr["changed_files"] or not routine(files):
@@ -80,6 +93,14 @@ def consider(sha, repo):
     subprocess.run(["gh", "pr", "merge", str(number), "--repo", os.environ["GH_REPO"],
                     "--merge", "--match-head-commit", sha], check=True,
                    env={**os.environ, "GH_TOKEN": os.environ["APP_TOKEN"]})
+
+
+def signed(commit):
+    """The bot authored it and GitHub itself signed it: committer web-flow, a valid signature."""
+    verification = commit["commit"]["verification"]
+    return (bool(commit.get("author")) and commit["author"]["id"] == BOT
+            and bool(commit.get("committer")) and commit["committer"]["login"] == "web-flow"
+            and verification["verified"] is True and verification["reason"] == "valid")
 
 
 def green(check, sha):

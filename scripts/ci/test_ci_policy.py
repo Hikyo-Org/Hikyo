@@ -144,6 +144,34 @@ class PolicyTest(unittest.TestCase):
             with patch("subprocess.check_output", return_value="allowed=true\n"):
                 self.assertEqual(refresh_vouches.decide(pr), (True, False))
 
+    def test_go_sum_may_only_name_bumped_modules(self):
+        mod = {"status": "modified", "filename": "go.mod", "changes": 2,
+               "patch": "-\texample.org/tools v1.2.3\n+\texample.org/tools v1.3.0"}
+        total = {"status": "modified", "filename": "go.sum", "changes": 2,
+                 "patch": "-example.org/tools v1.2.3 h1:aaa=\n+example.org/tools v1.3.0 h1:bbb="}
+        self.assertTrue(bot.routine([mod, total]))
+        gomod_hash = {**total, "patch": "-example.org/tools v1.2.3/go.mod h1:aaa=\n+example.org/tools v1.3.0/go.mod h1:bbb="}
+        self.assertTrue(bot.routine([mod, gomod_hash]))
+        # An entry for a module the bump did not touch could carry anything.
+        smuggled = {**total, "patch": "-example.org/tools v1.2.3 h1:aaa=\n+evil.example/x v1.0.0 h1:bbb="}
+        self.assertFalse(bot.routine([mod, smuggled]))
+        self.assertFalse(bot.routine([mod, {**total, "patch": "+example.org/tools2 v1.3.0 h1:bbb=\n+example.org/tools v1.3.0 h1:ccc="}]))
+        # A go.sum with no matching bump in its own go.mod is not routine.
+        desktop = {**total, "filename": "desktop/go.sum"}
+        self.assertFalse(bot.routine([mod, total, desktop, {**mod, "filename": "desktop/go.mod", "patch": "-\tother.example/y v1.0.0\n+\tother.example/y v1.0.1"}]))
+
+    def test_commit_must_be_signed_by_github_for_the_bot(self):
+        commit = dict(author=dict(id=bot.BOT), committer=dict(login="web-flow"),
+                      commit=dict(verification=dict(verified=True, reason="valid")))
+        self.assertTrue(bot.signed(commit))
+        self.assertFalse(bot.signed({**commit, "committer": dict(login="dependabot[bot]")}))
+        self.assertFalse(bot.signed({**commit, "committer": None}))
+        self.assertFalse(bot.signed({**commit, "author": dict(id=42)}))
+        self.assertFalse(bot.signed({**commit, "author": None}))
+        for field in (dict(verified=False, reason="valid"), dict(verified=True, reason="expired_key"),
+                      dict(verified=True, reason="unknown_key")):
+            self.assertFalse(bot.signed({**commit, "commit": dict(verification=field)}))
+
     def test_timing_boundaries(self):
         self.assertEqual(ci_timings.peak([(0, 3), (3, 5), (1, 4), (7, 7)]), 2)
         self.assertEqual(ci_timings.summary(list(range(1, 21)))["p95"], 19)
