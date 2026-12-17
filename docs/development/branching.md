@@ -246,9 +246,10 @@ keep the first parent's mode and blob, or take the second parent's, which main's
 still has, where the first parent kept the merge base's copy. When the gate runs, the
 head therefore matches dev's current `.github/` except for copies main's tip holds
 and dev has not changed. It cannot revert or delete dev's current files, add its
-own, or bring a main copy other than main's tip's. A fork PR that changes `.github/` is refused outright. Any other case, or any
-failed read, needs one independent maintainer's exact-head approval, or a PR by the
-pinned BDFL who still has maintainer permission.
+own, or bring a main copy other than main's tip's. A fork PR that changes `.github/`
+is refused outright. Any other case, or any failed read, needs one independent
+maintainer's exact-head approval, or a PR by the pinned BDFL who still has maintainer
+permission.
 
 The back-merge fails the `nightly-promote` run when it is stuck: main conflicts with its
 branch or with dev, or the PR has not landed after six hours (for instance because dev's

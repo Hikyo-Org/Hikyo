@@ -450,6 +450,21 @@ for missing in "commit-$head" "commit-$dev_side" "commit-$main_side" "commit-$ma
 	approval
 	expect_accept "a back-merge when $missing cannot be read, with independent maintainer approval"
 done
+# Dev has moved, so its tip's .github/ is a read of its own, not the dev side's cache.
+for missing in commit-4444444444444444444444444444444444444444 tree-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee7 tree-fffffffffffffffffffffffffffffffffffffff7; do
+	backmerge "$backmerge_files"
+	printf '{"ref":"refs/heads/dev","object":{"type":"commit","sha":"%s"}}\n' 4444444444444444444444444444444444444444 >"$work/ref-dev.json"
+	printf '{"status":"behind"}\n' >"$work/compare-4444444444444444444444444444444444444444...$dev_side.json"
+	github_tree 4444444444444444444444444444444444444444 7 "$dev_github"
+	( PR_GATE_POLICY_ONLY=1 PR_GATE_ONCE=1 expect_accept 'a back-merge on a moved dev, before its tip read fails' )
+	printf 'not json\n' >"$work/$missing.json"
+	expect_ordinary_review "a back-merge on a moved dev when $missing cannot be read"
+	grep -F 'back-merge exemption skipped: cannot read' "$work/stderr" >/dev/null
+	if grep -F 'api-failure' "$work/stderr" "$work/summary" >/dev/null; then
+		printf 'fork gate fixture failed: a moved-dev fallback reported an API failure for %s\n' "$missing" >&2
+		exit 1
+	fi
+done
 backmerge "$backmerge_files"
 printf '{"status":"diverged"}\n' >"$work/compare-$dev_side...$main_side.json"
 expect_ordinary_review 'a back-merge without a merge base'
