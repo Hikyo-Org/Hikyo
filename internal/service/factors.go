@@ -944,14 +944,14 @@ func (s *Auth) ConsumeRecoveryCode(ctx context.Context, username, code string) (
 	}
 	defer release()
 
-	var bucket string
-	out, err := s.attemptRecovery(ctx, username, code, &bucket)
+	var throttle attemptThrottle
+	out, err := s.attemptRecovery(ctx, username, code, &throttle)
 	switch {
 	case err == nil:
-		s.recordAttemptSuccess(identifier, bucket)
+		s.recordAttemptSuccess(identifier, throttle)
 		return out, nil
 	case errors.Is(err, domain.ErrUnauthenticated):
-		if crossed := s.recordAttemptFailure(identifier, bucket); crossed {
+		if crossed := s.recordAttemptFailure(identifier, throttle); crossed {
 			s.recordThrottleCrossing(ctx, username)
 		}
 		return RecoveryResult{}, err
@@ -960,7 +960,7 @@ func (s *Auth) ConsumeRecoveryCode(ctx context.Context, username, code string) (
 	}
 }
 
-func (s *Auth) attemptRecovery(ctx context.Context, username, code string, bucket *string) (RecoveryResult, error) {
+func (s *Auth) attemptRecovery(ctx context.Context, username, code string, throttle *attemptThrottle) (RecoveryResult, error) {
 	// Phase 1 — read.
 	var (
 		account  authz.Account
@@ -974,7 +974,7 @@ func (s *Auth) attemptRecovery(ctx context.Context, username, code string, bucke
 		if epoch, err = az.CredentialEpoch(ctx); err != nil {
 			return err
 		}
-		account, err = accountByIdentifier(ctx, az, username)
+		account, err = accountByIdentifier(ctx, s.DB.Engine(), az, username)
 		switch {
 		case errors.Is(err, domain.ErrNotFound):
 			// Equalise the read shape: an unknown subject still issues the batch
@@ -999,16 +999,11 @@ func (s *Auth) attemptRecovery(ctx context.Context, username, code string, bucke
 	if err != nil {
 		return RecoveryResult{}, err
 	}
-	// Second bucket shared across the account's identifiers; a resolved account
-	// in account-wide backoff answers like an unknown identifier and never has
-	// its code matched. See attemptLogin.
-	*bucket = attemptBucket(resolved, account.ID, username)
-	held := false
-	if resolved {
-		held = s.Admission.AccountDelay(*bucket) > 0
-	} else if s.Admission.AccountInBackoff(ctx, *bucket) {
-		return RecoveryResult{}, admission.ErrOverloaded
-	}
+	// Second bucket shared across the account's identifiers; an identifier in
+	// account-wide backoff, resolved or not, answers like an unknown one and
+	// never has its code matched. See attemptLogin.
+	throttle.bucket = attemptBucket(resolved, account.ID, username)
+	throttle.held = s.Admission.AccountDelay(throttle.bucket) > 0
 
 	// Phase 2 — match. Every non-matching path scans a set of the same size so
 	// timing does not distinguish an unknown subject from a wrong code.
@@ -1017,7 +1012,7 @@ func (s *Auth) attemptRecovery(ctx context.Context, username, code string, bucke
 	case !resolved:
 		s.burnRecoveryMatch(ctx, code)
 		cause = "unknown-subject"
-	case held:
+	case throttle.held:
 		s.burnRecoveryMatch(ctx, code)
 		cause = "account-backoff"
 	case !haveBtch:

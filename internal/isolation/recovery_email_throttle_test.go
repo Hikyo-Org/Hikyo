@@ -24,6 +24,27 @@ import (
 // kind "identifier", NUL-framed (service.throttleKey).
 func identifierKey(identifier string) string { return "\x00identifier\x00" + identifier }
 
+// bucketSubject is the shared-store subject of a limiter key: its hex SHA-256.
+func bucketSubject(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
+}
+
+// hold puts a bucket into backoff in the fake store: six consecutive failures,
+// the last one now.
+func (f *countingShared) hold(key string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failures[bucketSubject(key)] = admission.FailuresBeforeBackoff + 1
+	f.last[bucketSubject(key)] = f.clock
+}
+
+func (f *countingShared) state(key string) (int64, time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.failures[bucketSubject(key)], f.last[bucketSubject(key)]
+}
+
 func fixedClockLimiter(t *testing.T) *admission.Limiter {
 	t.Helper()
 	now := time.Now()
@@ -296,9 +317,8 @@ func TestAttemptBucketChargeOrder(t *testing.T) {
 		// The identifier bucket's subject is the hex SHA-256 of the presented
 		// string; its backoff is 1s at the first failure past the threshold.
 		// Retry exactly at that deadline.
-		sum := sha256.Sum256([]byte(identifierKey("ghost@example.test")))
 		shared.mu.Lock()
-		shared.clock = shared.last[hex.EncodeToString(sum[:])].Add(time.Second)
+		shared.clock = shared.last[bucketSubject(identifierKey("ghost@example.test"))].Add(time.Second)
 		shared.mu.Unlock()
 		if err := attempt(); !errors.Is(err, domain.ErrUnauthenticated) {
 			t.Fatalf("attempt at the identifier deadline = %v, want unauthenticated", err)
@@ -374,6 +394,126 @@ func TestAccountBackoffIsIndistinguishableFromUnknown(t *testing.T) {
 		cause := queryString(t, db, "SELECT CAST(payload AS TEXT) FROM audit_instance_events WHERE type='auth.login' AND CAST(payload AS TEXT) LIKE '%account-backoff%' ORDER BY occurred_at DESC LIMIT 1")
 		if !strings.Contains(cause, "account-backoff") {
 			t.Fatalf("login audit payload = %s, want the account-backoff cause", cause)
+		}
+	})
+}
+
+// A held bucket, whether the subject resolved (the account bucket) or not (its
+// stand-in), answers the same 401 after the same limiter work, and the refusal,
+// which tested no guess, leaves the hold's count and deadline where they were.
+func TestHeldBucketRefusalIsUniformAndDoesNotRenew(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		factorAdmin := bootstrapFactorAdmin(t, db)
+		auth := factorAdmin.auth
+		accountID := queryString(t, db, "SELECT id FROM accounts WHERE username='factor-admin'")
+		shared := newCountingShared()
+		limiter := fixedClockLimiter(t)
+		limiter.UseShared(shared, slog.New(slog.DiscardHandler))
+		auth.Admission = limiter
+		flows := map[string]func(string, bool) error{
+			"login": func(id string, correct bool) error {
+				password := "incorrect password"
+				if correct {
+					password = factorAdmin.password
+				}
+				_, err := auth.LocalLogin(t.Context(), id, password, service.ArtifactCLI)
+				return err
+			},
+			"recovery": func(id string, _ bool) error {
+				_, err := auth.ConsumeRecoveryCode(t.Context(), id, "incorrect code")
+				return err
+			},
+		}
+		for name, flow := range flows {
+			accountKey := "\x00account\x00" + accountID
+			standInKey := "\x00unresolved\x00ghost"
+			shared.hold(accountKey)
+			shared.hold(standInKey)
+			var want map[string]int
+			for _, tc := range []struct {
+				id, key string
+			}{{"factor-admin", accountKey}, {"ghost", standInKey}} {
+				failures, last := shared.state(tc.key)
+				shared.reset()
+				if err := flow(tc.id, true); !errors.Is(err, domain.ErrUnauthenticated) {
+					t.Fatalf("%s %q with its bucket held = %v, want the uniform 401", name, tc.id, err)
+				}
+				got := shared.snapshot()
+				if want == nil {
+					want = got
+				}
+				if !maps.Equal(got, want) {
+					t.Fatalf("%s %q made limiter calls %v, want %v", name, tc.id, got, want)
+				}
+				if f, l := shared.state(tc.key); f != failures || !l.Equal(last) {
+					t.Fatalf("%s %q: a held refusal moved the hold from (%d, %v) to (%d, %v)", name, tc.id, failures, last, f, l)
+				}
+			}
+			// Identifier buckets are charged; reset them for the next flow.
+			shared.mu.Lock()
+			clear(shared.failures)
+			clear(shared.last)
+			shared.mu.Unlock()
+		}
+	})
+}
+
+// The threshold-crossing audit event follows the presented identifier's own
+// bucket, so the work a refusal does never depends on failures through another
+// sign-in name of the same account.
+func TestThrottleCrossingFollowsTheIdentifier(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		factorAdmin := bootstrapFactorAdmin(t, db)
+		auth := factorAdmin.auth
+		execRaw(t, db, "UPDATE accounts SET email='User@example.test', email_verified_at=created_at WHERE username='factor-admin'")
+		auth.Admission = fixedClockLimiter(t)
+		events := func() int64 {
+			return queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='auth.throttle_crossed'")
+		}
+		before := events()
+		for i := range admission.FailuresBeforeBackoff + 1 {
+			id := "factor-admin"
+			if i%2 == 1 {
+				id = "User@example.test"
+			}
+			if _, err := auth.LocalLogin(t.Context(), id, "incorrect password", service.ArtifactCLI); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatal(err)
+			}
+		}
+		if got := events(); got != before {
+			t.Fatalf("the account bucket crossing wrote %d throttle events, want none (neither identifier crossed)", got-before)
+		}
+		for range admission.FailuresBeforeBackoff + 1 {
+			if _, err := auth.LocalLogin(t.Context(), "ghost", "incorrect password", service.ArtifactCLI); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatal(err)
+			}
+		}
+		if got := events(); got != before+1 {
+			t.Fatalf("an identifier crossing wrote %d throttle events, want 1", got-before)
+		}
+	})
+}
+
+// A username holding a NUL still signs in on SQLite, which stores it; PostgreSQL
+// cannot hold one, so the identifier is simply unknown there and answers the
+// uniform 401 rather than a driver error.
+func TestNulUsernameLookupPerEngine(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		factorAdmin := bootstrapFactorAdmin(t, db)
+		auth := factorAdmin.auth
+		const username = "nul\x00user"
+		if db.Engine() == store.EnginePostgres {
+			if _, err := auth.LocalLogin(t.Context(), username, factorAdmin.password, service.ArtifactCLI); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatalf("postgres NUL identifier = %v, want the uniform 401", err)
+			}
+			if _, err := auth.ConsumeRecoveryCode(t.Context(), username, "incorrect code"); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatalf("postgres NUL identifier recovery = %v, want the uniform 401", err)
+			}
+			return
+		}
+		execRaw(t, db, "UPDATE accounts SET username='nul' || char(0) || 'user' WHERE username='factor-admin'")
+		if _, err := auth.LocalLogin(t.Context(), username, factorAdmin.password, service.ArtifactCLI); err != nil {
+			t.Fatalf("sqlite login by a username holding a NUL: %v", err)
 		}
 	})
 }
