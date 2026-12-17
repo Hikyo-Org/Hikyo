@@ -55,13 +55,35 @@ func runRefusalAuditLifecycle(t *testing.T, db *store.DB) {
 	waitForRefusalSeal(t, db, service.NewRefusalSignals(db), before+1)
 }
 
-// awaitRefusalWriter returns once the datastore can again commit a write to
-// the refusal row. It has no accounting budget, so a stall that outlived one
-// attempt is over before the next: serving again at once spends every attempt
-// inside one stall (#1923).
+// awaitRefusalWriter returns once the datastore can commit a write to the
+// refusal row, and leaves a warm connection in the pool. Every budgeted
+// attempt runs after it, so the 100 ms covers the accounting write itself and
+// not a connection dial or a stall that began earlier. A timed-out attempt
+// destroys the pool's only connection; the next one would then dial inside its
+// own budget, and a dial that costs about that budget on a saturated runner
+// repeats the miss (#1923). It has no budget of its own: it waits out a stall.
 func awaitRefusalWriter(t *testing.T, db *store.DB) {
 	t.Helper()
 	execRaw(t, db, "UPDATE auth_refusal_window SET state=state WHERE id=1")
+}
+
+// refusalDatastoreState says what the datastore was doing around an
+// unconfirmed attempt: pool connections, and on PostgreSQL the cumulative
+// checkpoint counters, so a stall from checkpoint I/O can be told apart from a
+// lock wait or a dial. The writer's own error is discarded by design (#1923).
+func refusalDatastoreState(t *testing.T, db *store.DB) string {
+	t.Helper()
+	if db.Engine() != store.EnginePostgres {
+		return "sqlite"
+	}
+	st := db.PG().Stat()
+	state := fmt.Sprintf("pool total=%d idle=%d dialed=%d", st.TotalConns(), st.IdleConns(), st.NewConnsCount())
+	var timed, requested int64
+	var writeMs, syncMs float64
+	if err := db.PG().QueryRow(t.Context(), "SELECT num_timed, num_requested, write_time, sync_time FROM pg_stat_checkpointer").Scan(&timed, &requested, &writeMs, &syncMs); err != nil {
+		return state + fmt.Sprintf("; checkpointer unreadable: %v", err)
+	}
+	return state + fmt.Sprintf("; checkpoints timed=%d requested=%d write=%.0fms sync=%.0fms", timed, requested, writeMs, syncMs)
 }
 
 // stageRefusal commits a fixture sample through the canonical writer. Runtime
@@ -86,6 +108,7 @@ func stageRefusal(t *testing.T, db *store.DB, sample audit.RefusalSample) {
 func confirmedRefusal[T any](t *testing.T, db *store.DB, signals *service.RefusalSignals, serve func() T) T {
 	t.Helper()
 	for attempt := 1; ; attempt++ {
+		awaitRefusalWriter(t, db)
 		before := signals.RefusalHealth().Failures
 		result := serve()
 		health := signals.RefusalHealth()
@@ -93,10 +116,9 @@ func confirmedRefusal[T any](t *testing.T, db *store.DB, signals *service.Refusa
 			return result
 		}
 		if attempt == 3 {
-			t.Fatalf("refusal accounting stayed unconfirmed: %+v", health)
+			t.Fatalf("refusal accounting stayed unconfirmed: %+v (%s)", health, refusalDatastoreState(t, db))
 		}
-		t.Logf("refusal accounting attempt %d unconfirmed within its budget; serving again", attempt)
-		awaitRefusalWriter(t, db)
+		t.Logf("refusal accounting attempt %d unconfirmed within its budget; serving again (%s)", attempt, refusalDatastoreState(t, db))
 	}
 }
 
@@ -106,6 +128,7 @@ func confirmedRefusal[T any](t *testing.T, db *store.DB, signals *service.Refusa
 func sealRefusals(t *testing.T, db *store.DB, signals *service.RefusalSignals) {
 	t.Helper()
 	for attempt := 1; ; attempt++ {
+		awaitRefusalWriter(t, db)
 		err := signals.Seal(t.Context())
 		if err == nil {
 			return
@@ -114,7 +137,6 @@ func sealRefusals(t *testing.T, db *store.DB, signals *service.RefusalSignals) {
 			t.Fatalf("refusal seal failed: %v", err)
 		}
 		t.Logf("refusal seal attempt %d missed its budget; sealing again", attempt)
-		awaitRefusalWriter(t, db)
 	}
 }
 
@@ -317,6 +339,8 @@ func TestRequestRefusalFailedSealRetainsPendingAndSinkFailurePreservesWire(t *te
 			t.Fatal("failed seal overwrote pending evidence")
 		}
 		sealRefusals(t, db, s)
+		// A seal that missed its budget and then succeeded is already counted.
+		sealed := s.RefusalHealth().Failures
 		if got := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='auth.request_refused'"); got != 1 {
 			t.Fatalf("seal lost or duplicated: %d", got)
 		}
@@ -333,7 +357,7 @@ func TestRequestRefusalFailedSealRetainsPendingAndSinkFailurePreservesWire(t *te
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		fail()
-		if w.Code != http.StatusUnauthorized || s.RefusalHealth().Healthy || s.RefusalHealth().Failures != 2 {
+		if w.Code != http.StatusUnauthorized || s.RefusalHealth().Healthy || s.RefusalHealth().Failures != sealed+1 {
 			t.Fatalf("sink failure changed refusal or hid failure: %d %+v", w.Code, s.RefusalHealth())
 		}
 	})
