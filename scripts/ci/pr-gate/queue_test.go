@@ -635,7 +635,10 @@ func TestQueueCompletedMetadataRunWaitsForSkippedJobToMaterialize(t *testing.T) 
 func TestQueueEligibilityDeniedRunIsNotEvidence(t *testing.T) {
 	// A newer run whose eligibility job succeeded and whose lanes were skipped
 	// must hold admission pending, not fail it and not reuse the older success.
-	for _, retarget := range []bool{false, true} {
+	for _, tc := range []struct {
+		retarget, placeholder bool
+	}{{false, false}, {true, false}, {false, true}, {true, true}} {
+		retarget := tc.retarget
 		f := newQueueFixture(t)
 		prefix, denied := "", f.feedbackRun
 		denied.ID = 103
@@ -646,21 +649,31 @@ func TestQueueEligibilityDeniedRunIsNotEvidence(t *testing.T) {
 			f.api.responses[f.c.endpoint(fmt.Sprintf("actions/workflows/ci-feedback.yml/runs?event=pull_request&head_sha=%s&per_page=100&page=1", f.pr.Head.SHA))] = map[string]any{"total_count": 2, "workflow_runs": []run{denied, f.feedbackRun}}
 		}
 		denied.Conclusion = "success"
-		setJobs(f, denied,
-			job{Name: prefix + eligibilityJobName, Status: "completed", Conclusion: "success"},
-			job{Name: prefix + "feedback (go)", Status: "completed", Conclusion: "skipped"},
-			job{Name: prefix + "feedback (frontend)", Status: "completed", Conclusion: "skipped"})
+		lanes := []string{prefix + "feedback (go)", prefix + "feedback (frontend)"}
+		if tc.placeholder {
+			// A job skipped by its if keeps the unrendered name GitHub could not expand.
+			placeholder := feedbackNameExpression
+			if retarget {
+				placeholder = retargetJobName
+			}
+			lanes = []string{placeholder}
+		}
+		jobs := []job{{Name: prefix + eligibilityJobName, Status: "completed", Conclusion: "success"}}
+		for _, lane := range lanes {
+			jobs = append(jobs, job{Name: lane, Status: "completed", Conclusion: "skipped"})
+		}
+		setJobs(f, denied, jobs...)
 		var output bytes.Buffer
 		f.q.output = &output
 		if err := f.admit(); err != nil {
-			t.Fatalf("retarget=%v: denied run became an operational failure: %v", retarget, err)
+			t.Fatalf("%+v: denied run became an operational failure: %v", tc, err)
 		}
 		if !strings.Contains(output.String(), "eligibility denied this run") {
-			t.Fatalf("retarget=%v: denial not reported: %s", retarget, output.String())
+			t.Fatalf("%+v: denial not reported: %s", tc, output.String())
 		}
 		f.assertNoSuccess(t)
 		if !blockingQueueCheck(newestQueueCheck(f.api.checks)) {
-			t.Fatalf("retarget=%v: denied run reused older successful feedback", retarget)
+			t.Fatalf("%+v: denied run reused older successful feedback", tc)
 		}
 	}
 }

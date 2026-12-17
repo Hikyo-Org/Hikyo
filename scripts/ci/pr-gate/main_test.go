@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -841,5 +842,26 @@ func TestVouchRequestRequiresOnePRAndExactHeadAlone(t *testing.T) {
 		if got := vouchRequestValid(tc.pr, tc.head, tc.other, tc.args); got != tc.want {
 			t.Errorf("%s: got %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+// main runs in a child process so that main()'s own flag wiring decides the exit code.
+func TestVouchPRMainRejectsEveryOtherRoleFlag(t *testing.T) {
+	if args := os.Getenv("PRGATE_MAIN_ARGS"); args != "" {
+		os.Args = append([]string{"pr-gate"}, strings.Fields(args)...)
+		main()
+		return
+	}
+	head := strings.Repeat("a", 40)
+	for _, mixed := range []string{"--dev", "--dev-pr=3", "--dev-revoke", "--discover-retirements", "--retire-checks", "--queue", "--targeted", "--repair-groups-only", "--dispatch-workers", "--head-worker=x"} {
+		t.Run(mixed, func(t *testing.T) {
+			cmd := exec.Command(os.Args[0], "-test.run=^TestVouchPRMainRejectsEveryOtherRoleFlag$")
+			cmd.Env = append(os.Environ(), "PRGATE_MAIN_ARGS=--vouch-pr=7 --expected-head="+head+" "+mixed)
+			out, err := cmd.CombinedOutput()
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(out), "cannot mix producer roles") {
+				t.Fatalf("--vouch-pr with %s must exit 1 before any read: %v\n%s", mixed, err, out)
+			}
+		})
 	}
 }
