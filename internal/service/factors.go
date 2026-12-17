@@ -952,7 +952,7 @@ func (s *Auth) ConsumeRecoveryCode(ctx context.Context, username, code string) (
 		return out, nil
 	case errors.Is(err, domain.ErrUnauthenticated):
 		if crossed := s.recordAttemptFailure(identifier, throttle); crossed {
-			s.recordThrottleCrossing(ctx, username)
+			s.recordThrottleCrossing(ctx, throttle.accountID)
 		}
 		return RecoveryResult{}, err
 	default:
@@ -1004,6 +1004,9 @@ func (s *Auth) attemptRecovery(ctx context.Context, username, code string, throt
 	// never has its code matched. See attemptLogin.
 	throttle.bucket = attemptBucket(resolved, account.ID, username)
 	throttle.held = s.Admission.AccountDelay(throttle.bucket) > 0
+	if resolved {
+		throttle.accountID = account.ID
+	}
 
 	// Phase 2 — match. Every non-matching path scans a set of the same size so
 	// timing does not distinguish an unknown subject from a wrong code.

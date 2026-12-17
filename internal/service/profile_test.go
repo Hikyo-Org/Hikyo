@@ -1,6 +1,11 @@
 package service
 
-import "testing"
+import (
+	"errors"
+	"testing"
+
+	"github.com/Hikyo-Org/hikyo/internal/domain"
+)
 
 func TestValidateAccountProfile(t *testing.T) {
 	for _, tc := range []struct {
@@ -20,5 +25,16 @@ func TestValidateAccountProfile(t *testing.T) {
 				t.Fatalf("validation=%v want valid=%v", err, tc.valid)
 			}
 		})
+	}
+}
+
+// Every path that writes a username applies refuseAtUsername, so none can leave
+// an account that sign-in and recovery (which read "@" as an email) cannot reach.
+func TestRefuseAtUsername(t *testing.T) {
+	if err := refuseAtUsername("alice"); err != nil {
+		t.Fatalf("plain username: %v", err)
+	}
+	if err := refuseAtUsername("alice@example.test"); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("username with @ = %v, want invalid", err)
 	}
 }

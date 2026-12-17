@@ -370,7 +370,7 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 		if crossed := s.recordAttemptFailure(identifier, throttle); crossed {
 			// Threshold crossing is its own audit event: a distributed
 			// attempt should be visible, not merely slowed.
-			s.recordThrottleCrossing(ctx, username)
+			s.recordThrottleCrossing(ctx, throttle.accountID)
 		}
 		return LoginResult{}, err
 	default:
@@ -449,6 +449,10 @@ func attemptBucket(resolved bool, accountID, identifier string) string {
 type attemptThrottle struct {
 	bucket string
 	held   bool
+	// accountID is the account the attempt resolved, "" when it did not. It is
+	// the one subject every record of the attempt names, the crossing audit
+	// included, so none of them re-resolves the identifier.
+	accountID string
 }
 
 // recordAttemptFailure charges a refused attempt: the account (or stand-in)
@@ -540,6 +544,9 @@ func (s *Auth) attemptLogin(ctx context.Context, username, password string, arti
 	// credential refusal.
 	throttle.bucket = attemptBucket(resolved, account.ID, username)
 	throttle.held = s.Admission.AccountDelay(throttle.bucket) > 0
+	if resolved {
+		throttle.accountID = account.ID
+	}
 
 	// Phase 2 — verify, outside any transaction. Every non-verifying path
 	// burns an equivalent derivation: returning early on an unknown account,
@@ -766,19 +773,14 @@ func (s *Auth) failLogin(ctx context.Context, az *authz.TxAuthorizer, now time.T
 	return az.RecordAuthEvent(ctx, e)
 }
 
-func (s *Auth) recordThrottleCrossing(ctx context.Context, username string) {
+func (s *Auth) recordThrottleCrossing(ctx context.Context, accountID string) {
 	// Best-effort for the CALLER — the login is already refused, and failing
 	// their request because a secondary observability event could not be
 	// written would turn a throttle into an outage — but never silent. A
 	// swallowed error here means a threshold crossing nobody sees, which is
 	// the opposite of what the event is for.
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
-		accountID := ""
-		resolved := false
-		if acc, err := accountByIdentifier(ctx, s.DB.Engine(), az, username); err == nil {
-			accountID, resolved = acc.ID, true
-		}
-		payload := audit.Payload{"scope": "account", "subject_resolved": resolved}
+		payload := audit.Payload{"scope": "account", "subject_resolved": accountID != ""}
 		if accountID != "" {
 			payload["account_id"] = accountID
 		}
