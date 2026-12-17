@@ -447,7 +447,7 @@ func TestQueueRetryWaitKeepsTheReserveForGroupJobs(t *testing.T) {
 		trustedRun("ci-queue-worker.yml", 3, failedGroupJob(31, "group-"+waitHead, "Reconcile one authenticated head without borrowing another lease")),
 	}
 	// Costs are counted before a rerun spends: the group job (41) may use the reserve, each
-	// other job (42) must leave 480 after it and after everything released before it.
+	// other job (49) must leave 480 after it and after everything released before it.
 	t.Run("below the reserve", func(t *testing.T) {
 		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 530, runs: runs}
 		_, out, err := f.run()
@@ -456,14 +456,14 @@ func TestQueueRetryWaitKeepsTheReserveForGroupJobs(t *testing.T) {
 		}
 	})
 	t.Run("one request short of every job", func(t *testing.T) {
-		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 604, runs: runs}
+		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 618, runs: runs}
 		_, out, err := f.run()
 		if err == nil || !reflect.DeepEqual(f.accepted(), []string{"31", "21"}) || !strings.Contains(out, "Held to protect the window: job:11") {
 			t.Fatalf("the last job would cross the reserve: %v %v\n%s", err, f.accepted(), out)
 		}
 	})
 	t.Run("exactly enough for every job", func(t *testing.T) {
-		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 605, runs: runs}
+		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 619, runs: runs}
 		_, out, err := f.run()
 		if err != nil || !reflect.DeepEqual(f.accepted(), []string{"31", "21", "11"}) {
 			t.Fatalf("every job fits, group jobs first: %v %v\n%s", err, f.accepted(), out)
@@ -491,10 +491,10 @@ func TestQueueRetryWaitCountsInFlightRerunsAgainstTheBudget(t *testing.T) {
 	}
 	// The live remaining never drops (spend 0): only the projection can stop the release.
 	t.Run("other jobs", func(t *testing.T) {
-		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 574, runs: otherRuns()}
+		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 586, runs: otherRuns()}
 		_, out, err := f.run()
 		if err == nil || len(f.accepted()) != 2 || !strings.Contains(out, "Held to protect the window:") {
-			t.Fatalf("574 left allows two 42-request reruns above the 480 reserve, no more: %v %v\n%s", err, f.accepted(), out)
+			t.Fatalf("586 left allows two 49-request reruns above the 480 reserve, no more: %v %v\n%s", err, f.accepted(), out)
 		}
 	})
 	t.Run("group jobs", func(t *testing.T) {
@@ -531,9 +531,9 @@ func TestQueueRetryWaitKeepsTheFirstPassOutstandingAfterAShortWait(t *testing.T)
 	for i := 0; i < 6; i++ {
 		runs = append(runs, trustedRun("ci-queue-gate.yml", 10+i, failedGroupJob(100+i, "publish-"+fmt.Sprintf("%040x", i+1), "Reconcile one authenticated head")))
 	}
-	// 574 left with 480 kept: two 42-request reruns fit, the third is held for the second pass.
+	// 586 left with 480 kept: two 49-request reruns fit, the third is held for the second pass.
 	// The reset is 30 seconds out; the spacing sleeps of the first pass use most of it.
-	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 30, recovers: true, limit: 1000, after: 574, preReset: 574, runs: runs}
+	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 30, recovers: true, limit: 1000, after: 586, preReset: 586, runs: runs}
 	_, out, err := f.run()
 	if err == nil || len(f.accepted()) != 2 || !strings.Contains(out, "Held for the reserve: waiting for the reset") {
 		t.Fatalf("a short wait keeps the first pass's cost, so the second pass releases nothing more: %v %v\n%s", err, f.accepted(), out)
@@ -549,14 +549,14 @@ func oversizedJobs(n int) []string {
 }
 
 // A newer run covers head 1 of an older run of 13 publishers: the older entry is cut to one job of an
-// unseen head and is released at one job's cost (42), not at the whole run's 546, which would not fit.
+// unseen head and is released at one job's cost (49), not at the whole run's 637, which would not fit.
 func TestQueueRetryWaitCutsAnOlderOversizedRunAtAFullJobCost(t *testing.T) {
 	now := int64(1795475603)
 	newer := failedGroupJob(901, "publish-"+fmt.Sprintf("%040x", 1), "Reconcile one authenticated head")
 	third := failedGroupJob(300, "publish-"+strings.Repeat("d", 40), "Reconcile one authenticated head")
 	runs := []waitRun{trustedRun("ci-queue-gate.yml", 3, third), trustedRun("ci-queue-gate.yml", 5, oversizedJobs(13)...), trustedRun("ci-queue-gate.yml", 9, newer)}
-	// 574 left above the 480 reserve: exactly two 42-request reruns fit.
-	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 574, runs: runs}
+	// 586 left above the 480 reserve: exactly two 49-request reruns fit.
+	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 586, runs: runs}
 	_, out, err := f.run()
 	if err == nil || !reflect.DeepEqual(f.accepted(), []string{"901", "101"}) {
 		t.Fatalf("the newer run's job and one job of the older run, then the window is full: %v %v\n%s", err, f.accepted(), out)
@@ -699,7 +699,7 @@ func TestQueueRetryWaitIgnoresRunsOlderThanThreeHours(t *testing.T) {
 }
 
 // Reproduces the gap between the Go deferral and the retry: a dev job that fails while
-// 480 to 521 requests remain (above the reserve, below reserve plus its own cost) was
+// 480 to 528 requests remain (above the reserve, below reserve plus its own cost) was
 // deferred by nobody and rerun by nobody. It now waits for the reset and is rerun once.
 func TestQueueRetryWaitReleasesANonGroupJobHeldBetweenTheReserveAndItsCost(t *testing.T) {
 	now := int64(1795475603)

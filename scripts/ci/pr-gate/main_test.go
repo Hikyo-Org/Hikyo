@@ -356,6 +356,14 @@ type fixture struct {
 	verifyCalls        int
 }
 
+func (f *queueFixture) listCurrentAuthor(t *testing.T) {
+	t.Helper()
+	f.api.responses[f.c.endpoint("contents/.github/VOUCHED.td?ref=main")] = map[string]string{
+		"type": "file", "encoding": "base64", "path": ".github/VOUCHED.td",
+		"content": base64.StdEncoding.EncodeToString([]byte("github:" + f.pr.User.Login + "\n")),
+	}
+}
+
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{}

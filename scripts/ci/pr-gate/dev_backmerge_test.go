@@ -102,18 +102,18 @@ func TestDevPublisherBackmergeRequiresSameRepository(t *testing.T) {
 	}
 }
 
-// What the sizing pins for a pass that takes the exception: one read more than the 43 of
-// TestDevAdmissionReadsThePullRequestTwice on dev, and one request more than every plain attempt-3 bypass (91 against 90 at k = 0).
+// What the sizing pins for a pass that takes the exception: one read more than the 45 of
+// TestDevAdmissionReadsThePullRequestTwice on dev, and one request more than every plain attempt-3 bypass (93 against 92 at k = 0).
 // The attempt-3 pass is base + 2k (see dev_revoke_test.go), so the ancestry read adds 1 at every k:
 // attempt3BackmergePassRequests is k = 1 (ci.yml only), attempt3BackmergePolicyFilesPassRequests is k = 4, and
 // attempt3BackmergeWorstPassRequests is k = attempt3PolicyFileCount, the dearest pass the hourly sizing pins.
 // All are the dearest pass for their k, whose supply-chain fixtures were skipped.
 const (
-	backmergePassReads                       = 44
-	attempt3BackmergePassRequests            = 94
-	attempt3BackmergePlainPassRequests       = 91
-	attempt3BackmergePolicyFilesPassRequests = 100
-	attempt3BackmergeWorstPassRequests       = 114
+	backmergePassReads                       = 46
+	attempt3BackmergePassRequests            = 96
+	attempt3BackmergePlainPassRequests       = 93
+	attempt3BackmergePolicyFilesPassRequests = 102
+	attempt3BackmergeWorstPassRequests       = 116
 )
 
 func backmergeAdmission(t *testing.T) *queueFixture {
