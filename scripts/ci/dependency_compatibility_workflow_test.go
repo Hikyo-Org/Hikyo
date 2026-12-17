@@ -33,8 +33,7 @@ func TestDependencyCompatibilityWorkflowScopeAndAuthority(t *testing.T) {
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
 	}](t, "ci-dependency-compatibility.yml")
-	trigger := workflow.On["pull_request"]
-	if len(workflow.On) != 1 || !reflect.DeepEqual(trigger.Types, []string{"opened", "synchronize", "reopened"}) || !reflect.DeepEqual(trigger.Paths, []string{"go.mod", "go.sum"}) {
+	if _, ok := workflow.On["workflow_call"]; len(workflow.On) != 1 || !ok || !reflect.DeepEqual(advisoryPaths(t, "ci-dependency-compatibility"), []string{"go.mod", "go.sum"}) {
 		t.Fatal("compatibility must automatically run for PR dependency selection changes with no privileged event")
 	}
 	if !reflect.DeepEqual(workflow.Permissions, map[string]string{"contents": "read"}) {

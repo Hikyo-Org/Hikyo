@@ -8,18 +8,7 @@ name: ci-advisory-golangci
 
 on:
   # No `edited`: a base-branch edit cannot change what head-only analysis reads.
-  pull_request:
-    types: [opened, synchronize, reopened]
-    paths:
-      - '**/*.go'
-      - go.mod
-      - go.sum
-      - .golangci.yml
-      - .golangci-strict.yml
-      - scripts/ci/golangci-lint-version
-      - scripts/ci/golangci-lint-new.sh
-      - scripts/ci/run-go-tool.sh
-      - .github/workflows/ci-golangci.yml
+  workflow_call:
 
 permissions:
   contents: read

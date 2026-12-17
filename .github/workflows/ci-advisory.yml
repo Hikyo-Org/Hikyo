@@ -1,0 +1,69 @@
+name: PR advisory checks
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: advisory-${{ github.event.pull_request.number }}-${{ github.event.label.name != '' && github.event.label.name != 'vouched' && github.run_id || 'current' }}
+  cancel-in-progress: true
+
+jobs:
+  eligibility:
+    if: github.event.label.name == '' || github.event.label.name == 'vouched'
+    uses: ./.github/workflows/ci-eligibility.yml
+    with:
+      advisory: true
+
+  ci-golangci:
+    needs: eligibility
+    if: needs.eligibility.outputs.allowed == 'true' && contains(fromJSON(needs.eligibility.outputs.lanes), 'ci-golangci')
+    uses: ./.github/workflows/ci-golangci.yml
+    permissions:
+      contents: read
+
+  ci-golangci-desktop:
+    needs: eligibility
+    if: needs.eligibility.outputs.allowed == 'true' && contains(fromJSON(needs.eligibility.outputs.lanes), 'ci-golangci-desktop')
+    uses: ./.github/workflows/ci-golangci-desktop.yml
+    permissions:
+      contents: read
+
+  ci-invariants:
+    needs: eligibility
+    if: needs.eligibility.outputs.allowed == 'true' && contains(fromJSON(needs.eligibility.outputs.lanes), 'ci-invariants')
+    uses: ./.github/workflows/ci-invariants.yml
+    permissions:
+      contents: read
+
+  ci-module-origins:
+    needs: eligibility
+    if: needs.eligibility.outputs.allowed == 'true' && contains(fromJSON(needs.eligibility.outputs.lanes), 'ci-module-origins')
+    uses: ./.github/workflows/ci-module-origins.yml
+    permissions:
+      contents: read
+
+  ci-dependency-compatibility:
+    needs: eligibility
+    if: needs.eligibility.outputs.allowed == 'true' && contains(fromJSON(needs.eligibility.outputs.lanes), 'ci-dependency-compatibility')
+    uses: ./.github/workflows/ci-dependency-compatibility.yml
+    permissions:
+      contents: read
+
+  ci-storybook:
+    needs: eligibility
+    if: needs.eligibility.outputs.allowed == 'true' && contains(fromJSON(needs.eligibility.outputs.lanes), 'ci-storybook')
+    uses: ./.github/workflows/ci-storybook.yml
+    permissions:
+      contents: read
+
+  ops-floor:
+    needs: eligibility
+    if: needs.eligibility.outputs.allowed == 'true' && contains(fromJSON(needs.eligibility.outputs.lanes), 'ops-floor')
+    uses: ./.github/workflows/ops-floor.yml
+    permissions:
+      contents: read
