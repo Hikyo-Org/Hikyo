@@ -218,9 +218,14 @@ on_history() {
 # parent on dev and a main-side parent on main (the merges API's order), and every
 # path in the whole .github/ tree must either keep the dev side's copy, or take the
 # main side's copy that main's tip still has where dev left the merge base's copy.
-# A crafted merge therefore cannot revert or delete dev's own .github/ changes, add
-# its own, or restore an older main copy. Any unmet condition or failed read keeps
-# the ordinary review.
+# Dev's tip must hold exactly the dev side's .github/ files: with an older dev side,
+# a criss-cross merge into dev could let that side's copy override one dev already
+# took from main. A crafted merge therefore cannot revert or delete dev's current
+# .github/ files, add its own, or bring a main copy other than main's tip's. Any
+# unmet condition or failed read keeps the ordinary review.
+# Limit: this holds when the gate runs. Dev's .github/ can still change before this
+# PR merges, through another back-merge or a maintainer-reviewed workflow edit (dev
+# admission refuses only the CI definitions in devPolicyPaths outright).
 backmerge_already_reviewed() {
 	[ "$pr_author_id" = "$promotion_author_id" ] || return 1
 	refs=$(exemption_read "repos/$GH_REPO/pulls/$PR_NUMBER" --jq '[.head.ref, .base.ref] | join(" ")') || return 1
@@ -237,16 +242,17 @@ backmerge_already_reviewed() {
 	printf '%s\n' "$dev_tip" "$main_tip" "$merge_base" | grep -Evq '^[0-9a-f]{40}$' && return 1
 	on_history "$dev_tip" "$dev_side" || return 1
 	on_history "$main_tip" "$main_side" || return 1
-	for commit in "$HEAD_SHA" "$dev_side" "$main_side" "$main_tip" "$merge_base"; do
+	for commit in "$HEAD_SHA" "$dev_side" "$dev_tip" "$main_side" "$main_tip" "$merge_base"; do
 		github_entries "$commit" || return 1
 	done
 	# shellcheck disable=SC2016 # jq variables, not shell ones.
 	jq -n -e --slurpfile head "$api_work/entries-$HEAD_SHA" --slurpfile dev "$api_work/entries-$dev_side" \
 		--slurpfile main "$api_work/entries-$main_side" --slurpfile tip "$api_work/entries-$main_tip" \
-		--slurpfile base "$api_work/entries-$merge_base" '
-		[$head[0], $dev[0], $main[0], $tip[0]] | map(keys) | add | unique |
+		--slurpfile base "$api_work/entries-$merge_base" --slurpfile dev_tip "$api_work/entries-$dev_tip" '
+		$dev_tip[0] == $dev[0] and
+		([$head[0], $dev[0], $main[0], $tip[0]] | map(keys) | add | unique |
 		all(.[]; $head[0][.] == $dev[0][.] or
-			($head[0][.] == $main[0][.] and $head[0][.] == $tip[0][.] and $dev[0][.] == $base[0][.]))' >/dev/null
+			($head[0][.] == $main[0][.] and $head[0][.] == $tip[0][.] and $dev[0][.] == $base[0][.])))' >/dev/null
 }
 
 require_workflow_review() {

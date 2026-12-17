@@ -346,7 +346,21 @@ expect_accept 'a back-merge whose main side is main itself'
 backmerge "$backmerge_files"
 printf '{"ref":"refs/heads/dev","object":{"type":"commit","sha":"%s"}}\n' 4444444444444444444444444444444444444444 >"$work/ref-dev.json"
 printf '{"status":"behind"}\n' >"$work/compare-4444444444444444444444444444444444444444...$dev_side.json"
-expect_accept 'a back-merge whose dev side dev has since moved past'
+github_tree 4444444444444444444444444444444444444444 7 "$dev_github"
+expect_accept 'a back-merge whose dev side dev has since moved past without changing .github/'
+# An older dev side whose copy dev's tip has since replaced with main's: in the
+# criss-cross merge into dev that older copy would win. Dev's tip must match the dev side.
+for dev_tip_github in \
+	'{"workflows/ci.yml":"9","workflows/old.yml":"3","workflows/dev-only.yml":"8"}' \
+	'{"workflows/ci.yml":"7","workflows/old.yml":"3","workflows/dev-only.yml":"8","workflows/later.yml":"1"}' \
+	'{"workflows/ci.yml":"7","workflows/old.yml":"3"}'; do
+	backmerge "$backmerge_files"
+	backmerge_head '{"workflows/ci.yml":"7","workflows/old.yml":"3","workflows/dev-only.yml":"8","VOUCHED.td":"b"}'
+	printf '{"ref":"refs/heads/dev","object":{"type":"commit","sha":"%s"}}\n' 4444444444444444444444444444444444444444 >"$work/ref-dev.json"
+	printf '{"status":"behind"}\n' >"$work/compare-4444444444444444444444444444444444444444...$dev_side.json"
+	github_tree 4444444444444444444444444444444444444444 7 "$dev_tip_github"
+	expect_ordinary_review "a back-merge whose dev tip .github/ is $dev_tip_github, not the dev side's"
+done
 for mutation in \
 	'.user.id = 320493938' \
 	'.head.ref = "backmerge/main-into-dev-20261217"' \

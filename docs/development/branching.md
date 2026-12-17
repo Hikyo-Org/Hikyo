@@ -239,12 +239,14 @@ can prove its whole `.github/` tree from dev and main (#1931). `backmerge/*` bra
 have no ruleset, so the gate trusts neither the branch name, the author nor the PR's
 file list alone. The PR must come from `hikyo-nightly-release[bot]` on a
 `backmerge/auto-<yyyymmdd>-<sha7>` branch of this repository into dev. Its head must be
-a two-parent merge whose first parent is on dev and whose second is on main. Every
-file under `.github/` at the head, either parent or main's current tip must then
-either keep the dev side's mode and blob, or take the main side's, which main's tip
-still has, where dev kept the merge base's copy. A crafted merge therefore cannot
-revert or delete dev's own `.github/` changes, add its own, or restore an older main
-copy. A fork PR that changes `.github/` is refused outright. Any other case, or any
+a two-parent merge whose first parent is on dev and whose second is on main, and
+dev's current tip must hold exactly the first parent's `.github/` files. Every file
+under `.github/` at the head, either parent or main's current tip must then either
+keep the first parent's mode and blob, or take the second parent's, which main's tip
+still has, where the first parent kept the merge base's copy. When the gate runs, the
+head therefore matches dev's current `.github/` except for copies main's tip holds
+and dev has not changed. It cannot revert or delete dev's current files, add its
+own, or bring a main copy other than main's tip's. A fork PR that changes `.github/` is refused outright. Any other case, or any
 failed read, needs one independent maintainer's exact-head approval, or a PR by the
 pinned BDFL who still has maintainer permission.
 
