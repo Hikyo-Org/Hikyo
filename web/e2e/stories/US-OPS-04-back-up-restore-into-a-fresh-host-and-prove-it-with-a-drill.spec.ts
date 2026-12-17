@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
 import { criterion, expect, test, type Story } from './story.ts';
-import { zAuditPage, zLoginResult, zOrgList, zValueList } from '@hikyo/zod';
+import { zAuditPage, zLoginResult, zOrg, zTotpEnrolStartResult, zValueList } from '@hikyo/zod';
 import { z } from 'zod';
 
 import { TotpLedger, type EnrolledAccount } from '../fixtures/accounts.ts';
@@ -42,7 +42,7 @@ const zRestores = z.object({
   copiedRestore: zCliResult, refill: zCliResult,
   freshRestore: zCliResult, freshBoot: zBoot,
   /** What the restored fresh host serves to the reconciled owner, or why it could not be read. */
-  freshData: z.object({ orgs: z.array(z.string()), values: z.string(), auditEvents: z.number() }).or(z.object({ error: z.string() })).optional(),
+  freshData: z.object({ org: z.string(), values: z.string(), auditEvents: z.number() }).or(z.object({ error: z.string() })).optional(),
 });
 const zSetup = z.object({
   project: zProject,
@@ -180,8 +180,8 @@ async function privateInstance(dir: string, recipient: string): Promise<z.infer<
 }
 
 /**
- * AC1, on a restored host while it serves: the owner is reconciled and given a new credential on the host (a restore
- * makes every restored authenticator inert), then reads back the organisations, the project's values and the audit trail.
+ * AC1, on a restored host while it serves: the owner is reconciled and given a new credential and authenticator on the host (a
+ * restore makes every restored authenticator inert), then reads back its organisation, the project's values and the audit trail.
  */
 async function readRestored(dir: string, env: NodeJS.ProcessEnv, origin: string, owner: EnrolledAccount, org: string, valuesPath: string) {
   const adminEnv = { ...env, HIKYO_ROOT_KEY: readFileSync(join(dir, DEV_ROOT_KEY), 'utf8').trim() };
@@ -193,13 +193,25 @@ async function readRestored(dir: string, env: NodeJS.ProcessEnv, origin: string,
   const password = randomBytes(24).toString('base64url');
   await postJson(`${origin}/api/v1/auth/credential/establish`, z.object({}), { authority: readFileSync(authorityFile, 'utf8').trim(), password });
   const login = await postJson(`${origin}/api/v1/auth/local/login`, zLoginResult, { username: owner.username, password, artifact: 'cli' });
+  // `--factors` left the owner with a password only; the audit read is MFA-mandatory, so enrol and step up as accounts.ts does.
+  const authed = (path: string, body: Record<string, unknown>, bearer: string) =>
+    fetch(`${origin}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bearer}` }, body: JSON.stringify(body) })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`POST ${path} answered ${String(response.status)}: ${(await response.text()).slice(0, 300)}`);
+        return response.json();
+      });
+  const enrolled = zTotpEnrolStartResult.parse(await authed('/api/v1/auth/totp/enrol/start', { password }, login.session_token ?? ''));
+  const ledger = new TotpLedger(enrolled.otpauth_uri, new Date());
+  const confirmed = zLoginResult.parse(await authed('/api/v1/auth/totp/enrol/confirm', { code: await ledger.next() }, login.session_token ?? ''));
+  const stepped = zLoginResult.parse(await authed('/api/v1/auth/totp/step-up', { code: await ledger.next() }, confirmed.session_token ?? ''));
   const read = async <T>(path: string, schema: z.ZodType<T>): Promise<T> => {
-    const response = await fetch(`${origin}${path}`, { headers: { Authorization: `Bearer ${login.session_token ?? ''}` } });
+    const response = await fetch(`${origin}${path}`, { headers: { Authorization: `Bearer ${stepped.session_token ?? ''}` } });
     if (!response.ok) throw new Error(`GET ${path} answered ${String(response.status)}: ${(await response.text()).slice(0, 300)}`);
     return schema.parse(await response.json());
   };
   return {
-    orgs: (await read('/api/v1/orgs', zOrgList)).items.map((item) => item.id),
+    // The owner's grant is org-scoped; listing every organisation is instance-config, so read its own by id.
+    org: (await read(`/api/v1/orgs/${org}`, zOrg)).id,
     values: JSON.stringify((await read(valuesPath, zValueList)).items),
     auditEvents: (await read(`/api/v1/orgs/${org}/audit`, zAuditPage)).items.length,
   };
@@ -381,7 +393,7 @@ criterion('US-OPS-04/AC5', ({ story }) => {
 criterion('US-OPS-04/AC1', ({ story }) => {
   const { freshRestore, freshBoot, freshData, liveBefore } = restores(story);
   const { org } = setup.project;
-  const back = freshData !== undefined && !('error' in freshData) && freshData.orgs.includes(org) && freshData.values === liveBefore && freshData.auditEvents > 0;
+  const back = freshData !== undefined && !('error' in freshData) && freshData.org === org && freshData.values === liveBefore && freshData.auditEvents > 0;
   expect(freshRestore.code === 0 && freshBoot.served && back,
     `known gap #1791: a fresh host should restore, serve, and give back org ${org}, its values and its audit; ` +
     `restore: ${freshRestore.stderr.trim().slice(-400)}; boot: ${freshBoot.output}; data: ${JSON.stringify(freshData)}`).toBe(true);

@@ -37,7 +37,7 @@ criteria:
     text: "After a CLI import, the user is reminded that the source `.env` is still plaintext on disk."
     mode: auto
   - id: AC9
-    text: "The default import target is one environment."
+    text: "No environment is preselected as an import target; the import writes only where the user chooses."
     mode: auto
   - id: AC10
     text: "Empty values import."

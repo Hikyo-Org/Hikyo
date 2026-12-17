@@ -163,6 +163,25 @@ export async function signInOnce(page: Page, account: EnrolledAccount): Promise<
   writeFileSync(file, JSON.stringify(await context.storageState()), { mode: 0o600 });
 }
 
+/**
+ * Present the second factor on the login page. A code the ledger hands out a step late is valid only until the
+ * current step ends, so a refused (401) or replayed (409) code is followed by a fresh one, as `establishChallengeSession` does.
+ */
+export async function presentCode(page: Page, ledger: TotpLedger): Promise<void> {
+  let last = 0;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await page.getByLabel('Authenticator code').fill(await ledger.next());
+    const [answer] = await Promise.all([
+      page.waitForResponse((response) => response.request().method() === 'POST' && /\/api\/v1\/auth\/login\/challenge\/[^/]+\/totp$/.test(new URL(response.url()).pathname)),
+      page.getByRole('button', { name: 'Present code' }).click(),
+    ]);
+    if (answer.ok()) return;
+    last = answer.status();
+    if (last !== 401 && last !== 409) throw new Error(`the login challenge answered ${String(last)}`);
+  }
+  throw new Error(`no authenticator code was accepted; the last answer was ${String(last)}`);
+}
+
 /** Every `Project` found anywhere inside a stored setup value. */
 function projectsIn(value: unknown): Project[] {
   const own = zProject.safeParse(value);

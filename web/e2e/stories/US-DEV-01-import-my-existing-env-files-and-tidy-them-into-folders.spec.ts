@@ -213,7 +213,7 @@ criterion('US-DEV-01/AC11', async () => {
 });
 
 criterion('US-DEV-01/AC9', async () => {
-  expect(wizardTargets, 'at most one environment is preselected as an import target').toBeLessThanOrEqual(1);
+  expect(wizardTargets, 'no environment is preselected as an import target').toBe(0);
 });
 
 criterion('US-DEV-01/AC14', async () => {

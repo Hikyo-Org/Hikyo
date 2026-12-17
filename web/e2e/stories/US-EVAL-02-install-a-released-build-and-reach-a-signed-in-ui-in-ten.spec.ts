@@ -9,7 +9,7 @@ import { criterion, expect, test } from './story.ts';
 import type { EnrolledAccount } from '../fixtures/accounts.ts';
 import { BASE_URL, readStorySeed } from '../fixtures/instance.ts';
 import { FIRST_BOOT_MS, homelab, lanePort, laneReady, noUiBinary, releaseImage, repoRoot, requireLane, until, waitReady, type Homelab } from './containers.ts';
-import { storyAccount } from './tenant.ts';
+import { presentCode, storyAccount } from './tenant.ts';
 
 /** A fresh `server --dev` as an evaluator starts it: its own empty directory, nothing created yet. */
 type Evaluation = { proc: ChildProcess; dir: string; origin: string; output: () => string };
@@ -119,8 +119,7 @@ criterion('US-EVAL-02/AC5', async ({ page }) => {
   await page.getByLabel('Username').fill(evaluator.username);
   await page.getByLabel('Password').fill(evaluator.password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.getByLabel('Authenticator code').fill(await evaluator.ledger.next());
-  await page.getByRole('button', { name: 'Present code' }).click();
+  await presentCode(page, evaluator.ledger);
   await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
   expect(new URL(page.url()).hostname, 'the session stays on the address the evaluator opened').toBe('127.0.0.1');
 });

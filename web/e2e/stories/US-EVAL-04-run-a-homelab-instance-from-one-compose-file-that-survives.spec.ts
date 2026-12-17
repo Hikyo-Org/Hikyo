@@ -12,6 +12,7 @@ import {
   docker, dockerEnv, FIRST_BOOT_MS, homelab, lanePort, laneReady, releaseImage, repoRoot, requireLane, requireReleaseImage,
   UNATTENDED_COMPOSE, waitReady, type Homelab,
 } from './containers.ts';
+import { presentCode } from './tenant.ts';
 
 const compose = readFileSync(UNATTENDED_COMPOSE, 'utf8');
 /** Every `${NAME:?message}` the homelab file requires. */
@@ -138,8 +139,7 @@ criterion('US-EVAL-04/AC3', async ({ page, story }) => {
   await page.getByLabel('Username').fill(account.username);
   await page.getByLabel('Password').fill(account.password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.getByLabel('Authenticator code').fill(await account.ledger.next());
-  await page.getByRole('button', { name: 'Present code' }).click();
+  await presentCode(page, account.ledger);
   await expect(page, 'signed in after the restart').not.toHaveURL(/\/login(?:\?|$)/);
 });
 
