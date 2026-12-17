@@ -1027,6 +1027,8 @@ jobs:
         with:
           name: e2e-server-logs-${{ matrix.project }}-${{ matrix.group }}
           path: web/e2e/.runs/server-*.log
+          # upload-artifact skips dot-directories such as .runs unless asked.
+          include-hidden-files: true
           retention-days: 7
   # Flow-registry EXECUTION closure, enforced once over every leg. Splitting the
   # flows across legs means no single leg runs them all, so the per-leg teardown
