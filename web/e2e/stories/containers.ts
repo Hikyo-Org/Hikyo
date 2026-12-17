@@ -108,7 +108,7 @@ export async function prepareLane(): Promise<void> {
   if (built.code !== 0) throw new Error(`building the non-UI binary failed: ${built.stderr}`);
 }
 
-/** Global teardown: remove this run's containers (with their anonymous volumes) and networks by label, then its files. */
+/** Global teardown: remove this run's containers (with their anonymous volumes) and networks by label, then, once that succeeded, its files. */
 export async function teardownLane(): Promise<void> {
   if (!laneOn() || process.env[RUN] === undefined) return;
   const filters = ['--filter', `label=${OWNER}`, '--filter', `label=${runLabel()}`];
@@ -127,8 +127,9 @@ export async function teardownLane(): Promise<void> {
     if (networks.length > 0) await step(['network', 'rm', ...networks]);
   }
   const dir = process.env[LANE_DIR];
+  // A container that may have survived still needs its Compose override and host files to be inspected and retired.
+  if (failures.length > 0) throw new Error(`lane teardown may have left resources labelled ${runLabel()}; their files are kept in ${dir ?? '(no lane directory)'}: ${failures.join('; ')}`);
   if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
-  if (failures.length > 0) throw new Error(`lane teardown may have left resources labelled ${runLabel()}: ${failures.join('; ')}`);
 }
 
 /** Throw a visible error when a Docker cleanup step failed. */

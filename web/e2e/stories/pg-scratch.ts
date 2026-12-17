@@ -33,13 +33,19 @@ export async function scratchUnavailable(dsn: string): Promise<string | undefine
   return psql(dsn, 'SELECT 1').then(() => undefined, (error: unknown) => String(error));
 }
 
-/** Create an empty database beside the one `dsn` names and return its DSN. */
-export async function createScratchDatabase(dsn: string, label: string): Promise<string> {
-  const name = scratchName(label);
-  await psql(dsn, `CREATE DATABASE ${name}`);
+/** The DSN of database `name` (from `scratchName`) beside the one `dsn` names. */
+export function scratchDsn(dsn: string, name: string): string {
+  if (!SAFE_NAME.test(name)) throw new Error(`unsafe scratch database name ${JSON.stringify(name)}`);
   const url = new URL(dsn);
   url.pathname = `/${name}`;
   return url.toString();
+}
+
+/** Create the empty database `scratchDsn` named, beside the suite's. */
+export async function createScratchDatabase(suiteDsn: string, scratch: string): Promise<void> {
+  const name = new URL(scratch).pathname.slice(1);
+  if (!SAFE_NAME.test(name)) throw new Error(`unsafe scratch database name ${JSON.stringify(name)}`);
+  await psql(suiteDsn, `CREATE DATABASE ${name}`);
 }
 
 /** Drop a database `createScratchDatabase` made, ending any session still connected to it. */

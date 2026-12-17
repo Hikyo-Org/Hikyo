@@ -13,8 +13,8 @@ import { BASE_URL, fixtureEnvironment, readStorySeed, type StorySeed } from '../
 import { hikyo, newCliHome, publicRecipient, removeCliHome, type CliHome, type CliResult } from './cli.ts';
 import { createFirstAdmin, DEV_ROOT_KEY, lanePort, run, serve, until } from './containers.ts';
 import { onTerminal } from './helpers-terminal.ts';
-import { createScratchDatabase, dropScratchDatabase, scratchUnavailable } from './pg-scratch.ts';
-import { publishedProject, setupValue, storyAccount, zCliResult, zProject } from './tenant.ts';
+import { createScratchDatabase, dropScratchDatabase, scratchDsn, scratchName, scratchUnavailable } from './pg-scratch.ts';
+import { privateStatePath, publishedProject, setupValue, storyAccount, zCliResult, zProject } from './tenant.ts';
 
 const zDoctor = z.object({
   status: z.string(),
@@ -53,9 +53,42 @@ const zSetup = z.object({
 });
 let setup: z.infer<typeof zSetup>;
 
+/**
+ * What the setup owns outside its worker: host directories (root key copies, restored state) and scratch databases.
+ * Each is recorded before it is made (a directory as soon as it exists), so a setup interrupted before its cleanup
+ * leaves a record the next setup retires first. The record goes once everything in it is gone.
+ */
+const OWNED = privateStatePath('ops04-owned');
+const zOwned = z.object({ dirs: z.array(z.string()), databases: z.array(z.string()) });
+type Owned = z.infer<typeof zOwned>;
+
+function readOwned(): Owned {
+  return existsSync(OWNED) ? zOwned.parse(JSON.parse(readFileSync(OWNED, 'utf8'))) : { dirs: [], databases: [] };
+}
+
+function own(kind: keyof Owned, item: string): void {
+  const owned = readOwned();
+  owned[kind].push(item);
+  writeFileSync(OWNED, JSON.stringify(owned), { mode: 0o600 });
+}
+
+/** Remove every recorded directory and drop every recorded database, even after one drop fails; the first failure is thrown. */
+async function retireOwned(suiteDsn: string): Promise<void> {
+  const { dirs, databases } = readOwned();
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  const drops = await Promise.allSettled(databases.map((dsn) => dropScratchDatabase(suiteDsn, dsn)));
+  const failed = drops.find((settled): settled is PromiseRejectedResult => settled.status === 'rejected');
+  if (failed !== undefined) {
+    writeFileSync(OWNED, JSON.stringify({ dirs: [], databases }), { mode: 0o600 });
+    throw new Error('dropping a scratch database failed', { cause: failed.reason });
+  }
+  rmSync(OWNED, { force: true });
+}
+
 /** A private (0700, canonical) directory: development custody refuses anything looser, and the CLI socket path must be canonical. */
 function privateDir(prefix: string): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  own('dirs', dir);
   chmodSync(dir, 0o700);
   return dir;
 }
@@ -229,14 +262,14 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     // Global setup resolved the suite's DSN into the environment every worker inherits.
     const suiteDsn = process.env['HIKYO_STORIES_POSTGRES_DSN'];
     if (suiteDsn === undefined || suiteDsn === '') throw new Error('HIKYO_STORIES_POSTGRES_DSN is not set in the worker');
+    // What an interrupted earlier setup left behind goes first.
+    await retireOwned(suiteDsn);
     const work = privateDir('hikyo-story-ops04-');
-    const databases: string[] = [];
-    // Every host directory holds a root key copy or restored state; all are removed with `work`, whatever happens.
-    const hosts: string[] = [];
-    const hostDir = (prefix: string): string => { const dir = privateDir(prefix); hosts.push(dir); return dir; };
+    // Every host directory holds a root key copy or restored state; all are retired with the scratch databases, whatever happens.
     const scratch = async (label: string): Promise<string> => {
-      const dsn = await createScratchDatabase(suiteDsn, label);
-      databases.push(dsn);
+      const dsn = scratchDsn(suiteDsn, scratchName(label));
+      own('databases', dsn);
+      await createScratchDatabase(suiteDsn, dsn);
       return dsn;
     };
     /** The suite instance's own host: its datastore, dev root key and upgrade custody. */
@@ -254,7 +287,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       if (exported.code !== 0 || archive === undefined || !existsSync(archive)) throw new Error(`backup export failed: ${exported.stderr}`);
 
       // AC3 and AC8: the story's own instance schedules exports to the same recipient.
-      const own = await privateInstance(hostDir('hikyo-story-ops04-own-'), recipient);
+      const own = await privateInstance(privateDir('hikyo-story-ops04-own-'), recipient);
 
       // AC6: a flipped byte, a truncated file and the wrong identity, each restored into a fresh SQLite target.
       const flipped = join(work, 'flipped.age');
@@ -267,7 +300,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       const damaged = [];
       const cases: [string, string, string][] = [['flipped byte', flipped, identity], ['truncated', truncated, identity], ['wrong identity', archive, wrongIdentity]];
       for (const [label, from, key] of cases) {
-        const host = hostDir('hikyo-story-ops04-host-');
+        const host = privateDir('hikyo-story-ops04-host-');
         const target = join(host, 'restored.db');
         const result = await onHost(host, hostEnvironment(host, `sqlite:${target}`), ['restore', '--dev', 'run', '--from', from, '--identity-file', key]);
         damaged.push({ label, result, targetLeft: existsSync(target) });
@@ -278,7 +311,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
 
       // AC4: a second host holding copies of this host's custody and root key restores into an empty database (that
       // works), then restores again into the now non-empty database.
-      const copied = hostDir('hikyo-story-ops04-copied-');
+      const copied = privateDir('hikyo-story-ops04-copied-');
       cpSync(join(seed.instanceDir, 'development-upgrade'), join(copied, 'development-upgrade'), { recursive: true });
       copyFileSync(join(seed.instanceDir, DEV_ROOT_KEY), join(copied, DEV_ROOT_KEY));
       const restoredDb = await scratch('ops04_copied');
@@ -304,7 +337,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       const liveAfter = await liveValues();
 
       // AC1, journey 5-7: a new host with only the archive, the backup identity and the root key.
-      const fresh = hostDir('hikyo-story-ops04-fresh-');
+      const fresh = privateDir('hikyo-story-ops04-fresh-');
       copyFileSync(join(seed.instanceDir, DEV_ROOT_KEY), join(fresh, DEV_ROOT_KEY));
       const freshDb = await scratch('ops04_fresh');
       const freshRestore = await onHost(fresh, hostEnvironment(fresh, freshDb), ['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]);
@@ -322,11 +355,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       };
     };
     const outcome = await journeys().then((value) => ({ value }), (error: unknown) => ({ error }));
-    for (const dir of [...hosts, work]) rmSync(dir, { recursive: true, force: true });
-    // Every scratch database is dropped, even after one drop fails; the first failure is reported.
-    const drops = await Promise.allSettled(databases.map((dsn) => dropScratchDatabase(suiteDsn, dsn)));
-    const dropFailure = drops.find((settled): settled is PromiseRejectedResult => settled.status === 'rejected');
-    const dropped = dropFailure === undefined ? undefined : new Error('dropping a scratch database failed', { cause: dropFailure.reason });
+    const dropped = await retireOwned(suiteDsn).then(() => undefined, (error: unknown) => error);
     if ('error' in outcome) throw dropped === undefined ? outcome.error : new AggregateError([outcome.error, dropped], 'US-OPS-04 setup failed, and so did its cleanup');
     if (dropped !== undefined) throw dropped;
     return outcome.value;
