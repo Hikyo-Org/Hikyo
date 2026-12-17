@@ -108,3 +108,31 @@ func TestRunnableSkipsRestorePreparationByName(t *testing.T) {
 		t.Fatalf("got %v, %v; want only the fixture step", got, err)
 	}
 }
+
+func TestEveryFixtureHasOneOwner(t *testing.T) {
+	steps, err := load("../../../.github/workflows/ci.yml", "supply-chain-checks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int{}
+	for _, lane := range []string{"chart", "trust", "policy", "release"} {
+		group, err := fixtureLane(steps, lane)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if group[0].Name != "Install pinned Cosign" || group[1].Name != "Install pinned Helm" {
+			t.Fatal("fixture tools must be ready before execution")
+		}
+		for _, s := range group[2:] {
+			counts[s.Name]++
+		}
+	}
+	for _, s := range steps[2:] {
+		if counts[s.Name] != 1 {
+			t.Fatalf("%s runs %d times", s.Name, counts[s.Name])
+		}
+	}
+	if _, err := fixtureLane(steps, "unknown"); err == nil {
+		t.Fatal("accepted unknown lane")
+	}
+}

@@ -10,14 +10,15 @@ name: ci-feedback
 
 on:
   pull_request:
-    types: [edited]
+    types: [edited, labeled, unlabeled]
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   retarget:
     # Empty-string comparison also preserves legitimate numeric branch names;
     # GitHub's loose equality would consider the previous ref "0" equal to null.
-    if: github.event.changes.base.ref.from != ''
+    if: github.event.changes.base.ref.from != '' || github.event.label.name == 'vouched'
     uses: ./.github/workflows/ci-feedback.yml

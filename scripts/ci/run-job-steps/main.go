@@ -161,12 +161,53 @@ func execute(steps []step) error {
 	return nil
 }
 
+// Keep each lane in workflow order. New steps stay covered by the release
+// lane unless their measured cost justifies a different assignment.
+func fixtureLane(steps []step, lane string) ([]step, error) {
+	if lane != "chart" && lane != "trust" && lane != "policy" && lane != "release" {
+		return nil, fmt.Errorf("unknown fixture lane %q", lane)
+	}
+	var selected []step
+	for _, s := range steps {
+		owner := fixtureOwner(s.Name)
+		if owner == "setup" || owner == lane {
+			selected = append(selected, s)
+		}
+	}
+	if len(selected) <= 2 {
+		return nil, fmt.Errorf("empty fixture lane %q", lane)
+	}
+	return selected, nil
+}
+
+func fixtureOwner(name string) string {
+	switch name {
+	case "Install pinned Helm", "Install pinned Cosign":
+		return "setup"
+	case "Chart check fixture":
+		return "chart"
+	case "Readable restore drill signs and verifies with actual offline Cosign",
+		"In-process verifier accepts actual offline Cosign bundles",
+		"Native package verifier refusal tests":
+		return "trust"
+	case "Trusted CI scripts fixture", "Completion-driven PR gate and workflow trust fixtures",
+		"Staged impact CI fixtures", "CI job registry and workflow bijection fixture",
+		"Cache policy fixture", "Nightly release fixture", "Pinned installer fixture":
+		return "policy"
+	default:
+		return "release"
+	}
+}
+
 func main() {
-	if len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: run-job-steps <workflow.yml> <job>")
+	if len(os.Args) != 3 && (len(os.Args) != 4 || os.Args[2] != "supply-chain-checks") {
+		fmt.Fprintln(os.Stderr, "usage: run-job-steps <workflow.yml> <job> [fixture-lane]")
 		os.Exit(2)
 	}
 	steps, err := load(os.Args[1], os.Args[2])
+	if err == nil && len(os.Args) == 4 {
+		steps, err = fixtureLane(steps, os.Args[3])
+	}
 	if err == nil && len(steps) == 0 {
 		err = fmt.Errorf("%s job %q has no runnable steps", os.Args[1], os.Args[2])
 	}
