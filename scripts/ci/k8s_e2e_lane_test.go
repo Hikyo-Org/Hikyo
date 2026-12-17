@@ -58,7 +58,7 @@ func TestK8sE2ELaneArgument(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.Command(bash, append([]string{filepath.Join(dir, "k8s-e2e.sh")}, tc.args...)...)
+			cmd := exec.CommandContext(t.Context(), bash, append([]string{filepath.Join(dir, "k8s-e2e.sh")}, tc.args...)...)
 			cmd.Dir = root
 			cmd.Env = []string{"PATH=" + bin}
 			out, err := cmd.CombinedOutput()

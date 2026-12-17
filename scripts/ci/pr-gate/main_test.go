@@ -856,7 +856,7 @@ func TestVouchPRMainRejectsEveryOtherRoleFlag(t *testing.T) {
 	head := strings.Repeat("a", 40)
 	for _, mixed := range []string{"--dev", "--dev-pr=3", "--dev-revoke", "--discover-retirements", "--retire-checks", "--queue", "--targeted", "--repair-groups-only", "--dispatch-workers", "--head-worker=x"} {
 		t.Run(mixed, func(t *testing.T) {
-			cmd := exec.Command(os.Args[0], "-test.run=^TestVouchPRMainRejectsEveryOtherRoleFlag$")
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestVouchPRMainRejectsEveryOtherRoleFlag$")
 			// No credentials: a regressed role check must fail offline, never reach the API.
 			env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 				return strings.HasPrefix(kv, "GH_") || strings.HasPrefix(kv, "GITHUB_")
