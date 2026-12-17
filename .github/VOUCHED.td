@@ -20,4 +20,6 @@
 #   -github:username reason for denouncement
 #
 # Keep entries sorted alphabetically.
+github:flaviomartil
+github:oleg-koval
 github:valentinhl
