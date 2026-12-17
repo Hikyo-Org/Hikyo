@@ -173,7 +173,7 @@ a session created by a still-valid old password or factor cannot read or regrant
    instance-capability target or an account with a linked identity needs the host-local
    command. Never expose the host command as a network route.
 3. Deliver the authority out of band to the verified owner, who runs
-   `hikyo account establish-credential --instance INSTANCE --as USER`.
+   `hikyo account establish-credential --instance INSTANCE --as USER|EMAIL`.
 4. **Do not regrant while a compromised password, factor, IdP, provisioner or policy
    writer can still act.** A reset replaces at most the password. Remove or replace the
    other methods through their owners: enrolled factors, passkeys and recovery codes

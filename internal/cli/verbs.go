@@ -244,7 +244,7 @@ const usageText = `hikyo - environment and secret management
 authentication:
   hikyo login <instance-url> [--device] [--provider KIND:SLUG] [--name REF] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM] [--tls-profile strict|compat]
       [--trust-file PATH]
-  hikyo login <instance-url> --local --as USER [--name REF] [--socket PATH] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM]
+  hikyo login <instance-url> --local --as USER|EMAIL [--name REF] [--socket PATH] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM]
       [--tls-profile strict|compat] [--trust-file PATH]
                                                  terminal-native local login
       Use browser login (default) or --device for enrolled TOTP or passkeys.
@@ -252,7 +252,7 @@ authentication:
   hikyo whoami [--instance REF] [-o table|json]    describe the stored session
 
 accounts:
-  hikyo account establish-credential --instance <url|ref> [--as USER] [--socket PATH] [--trust-file PATH]
+  hikyo account establish-credential --instance <url|ref> [--as USER|EMAIL] [--socket PATH] [--trust-file PATH]
   hikyo account password set|change
       aliases: set the first password or replace an existing one
   hikyo account factor enrol-totp [--output-file PATH | --dangerously-print]
@@ -260,7 +260,7 @@ accounts:
   hikyo account factor step-up
   hikyo account passkey enrol|list|remove          browser-only; refused on the terminal
   hikyo account recovery-codes regenerate [--output-file PATH | --dangerously-print]
-  hikyo account recovery begin --instance <url|ref> --as USER [--socket PATH] [--trust-file PATH]
+  hikyo account recovery begin --instance <url|ref> --as USER|EMAIL [--socket PATH] [--trust-file PATH]
       [--output-file PATH | --dangerously-print]
   hikyo account reset-credential <principal> [--output-file PATH | --dangerously-print]
 
@@ -959,7 +959,7 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 	local := fs.Bool("local", false, "terminal password login for unenrolled accounts (password prompted, never argv)")
 	device := fs.Bool("device", false, "RFC 8628 device-code flow")
 	provider := fs.String("provider", "", "preselect a browser provider: kind:slug, or an unambiguous slug")
-	as := fs.String("as", "", "username to log in as")
+	as := fs.String("as", "", "username or email to log in as")
 	name := fs.String("name", "", "local reference to record this instance under (default: its host)")
 	socket := fs.String("socket", "", "same-user local CLI socket for a loopback HTTP instance")
 	trustFile := fs.String("trust-file", "", "provisioned trust bundle (the CI path)")
@@ -975,7 +975,7 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 	if len(positional) != 1 {
-		return failf(ExitUsage, "usage: hikyo login <instance-url> [--device] [--provider kind:slug] | --local --as <username>")
+		return failf(ExitUsage, "usage: hikyo login <instance-url> [--device] [--provider kind:slug] | --local --as <username-or-email>")
 	}
 	if *local && (*device || *provider != "") {
 		return failf(ExitUsage, "--local cannot be combined with --device or --provider")
@@ -1022,7 +1022,7 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 
 	username := *as
 	if username == "" {
-		return failf(ExitUsage, "--as <username> is required for --local")
+		return failf(ExitUsage, "--as <username-or-email> is required for --local")
 	}
 	// No secret ever transits argv, in either direction: the password is
 	// prompted from the controlling terminal with echo off, so it is absent
@@ -1497,7 +1497,7 @@ func runEstablishCredential(ctx context.Context, ios IO, args []string) error {
 		socket    string
 	)
 	st, flags, err := parseCommon("account establish-credential", ios, args, func(fs *flag.FlagSet) {
-		fs.StringVar(&as, "as", "", "the username the authority was minted for (display only)")
+		fs.StringVar(&as, "as", "", "the username or email the authority was minted for (display only)")
 		fs.StringVar(&trustFile, "trust-file", "", "provisioned trust bundle")
 		fs.StringVar(&socket, "socket", "", "same-user local CLI socket for a loopback HTTP instance")
 	})
@@ -1555,10 +1555,21 @@ func runEstablishCredential(ctx context.Context, ios IO, args []string) error {
 	// No session, no assurance, no window - by design. Say so, because a user
 	// who expects to be logged in now would otherwise read the silence as a
 	// failure.
-	fmt.Fprintf(ios.Stderr,
-		"credential established at %s. It creates no session: log in with\n    hikyo login %s --local --as %s\n",
-		entry.Origin, entry.Origin, cmp.Or(as, "<username>"))
+	_, _ = fmt.Fprint(ios.Stderr, establishedNextStep(entry.Origin, as))
 	return nil
+}
+
+// establishedNextStep is the ready-to-paste login hint. The identifier is
+// user-typed (a username or an email), so it is shell-quoted; the placeholder
+// shown when none was given is not.
+func establishedNextStep(origin, as string) string {
+	who := "<username>"
+	if as != "" {
+		who = shellQuote(as)
+	}
+	return fmt.Sprintf(
+		"credential established at %s. It creates no session: log in with\n    hikyo login %s --local --as %s\n",
+		origin, origin, who)
 }
 
 // ---------------------------------------------------------------------------
@@ -1747,7 +1758,7 @@ func runRecoveryCodes(ctx context.Context, ios IO, args []string) (returnErr err
 // credential-establishment authority, then establish a new password with it.
 func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 	if len(args) == 0 || args[0] != "begin" {
-		return failf(ExitUsage, "usage: hikyo account recovery begin --instance <url|ref> --as <username>")
+		return failf(ExitUsage, "usage: hikyo account recovery begin --instance <url|ref> --as <username-or-email>")
 	}
 	var (
 		as         string
@@ -1757,7 +1768,7 @@ func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 		dangerous  bool
 	)
 	st, flags, err := parseCommon("account recovery begin", ios, args[1:], func(fs *flag.FlagSet) {
-		fs.StringVar(&as, "as", "", "the username to recover")
+		fs.StringVar(&as, "as", "", "the username or email of the account to recover")
 		fs.StringVar(&trustFile, "trust-file", "", "provisioned trust bundle")
 		fs.StringVar(&socket, "socket", "", "same-user local CLI socket for a loopback HTTP instance")
 		fs.StringVar(&outputFile, "output-file", "", "write the authority to a file this command creates (0600)")
@@ -1767,7 +1778,7 @@ func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 		return err
 	}
 	if as == "" {
-		return failf(ExitUsage, "--as <username> is required")
+		return failf(ExitUsage, "--as <username-or-email> is required")
 	}
 	target := flags.Instance
 	if target == "" {
@@ -1803,10 +1814,16 @@ func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 	if _, err := sink.WriteOnce("credential-establishment authority", result.Authority); err != nil {
 		return failf(ExitRefused, "disclosing the authority: %v", err)
 	}
-	fmt.Fprintf(ios.Stderr,
-		"recovery authority issued. It creates no session: establish a new password with\n    hikyo account establish-credential --instance %s --as %s\n",
-		entry.Origin, as)
+	_, _ = fmt.Fprint(ios.Stderr, recoveryNextStep(entry.Origin, as))
 	return nil
+}
+
+// recoveryNextStep is the ready-to-paste follow-up command. The identifier is
+// user-typed (a username or an email), so it is shell-quoted.
+func recoveryNextStep(origin, as string) string {
+	return fmt.Sprintf(
+		"recovery authority issued. It creates no session: establish a new password with\n    hikyo account establish-credential --instance %s --as %s\n",
+		origin, shellQuote(as))
 }
 
 // persistRotatedSession replaces the stored artifact's token after an

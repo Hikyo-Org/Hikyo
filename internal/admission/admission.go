@@ -165,6 +165,9 @@ type SharedStore interface {
 	// RecordAccountFailure atomically increments the count and stamps the
 	// failure instant in one statement.
 	RecordAccountFailure(ctx context.Context, subject string, now time.Time) (failures int64, err error)
+	// TouchAccountFailure is RecordAccountFailure's shape and cost without its
+	// effect: the count and failure instant stay as they are.
+	TouchAccountFailure(ctx context.Context, subject string) error
 	ClearAccount(ctx context.Context, subject string) error
 }
 
@@ -667,6 +670,26 @@ func (l *Limiter) sharedRecordFailure(presented string) (crossedThreshold bool) 
 		return false
 	}
 	return failures == FailuresBeforeBackoff+1
+}
+
+// RecordHeldFailure is for an attempt refused because its account bucket was
+// already in backoff, which tested no guess. Under the shared store it makes the
+// same one datastore write RecordFailure does, so the refusal costs the same
+// round trip as a tested failure and its timing does not reveal the hold, but
+// the write leaves the count and the failure instant alone, so unauthenticated
+// refusals cannot renew the hold. In process there is no round trip to match.
+// It never reports a threshold crossing.
+func (l *Limiter) RecordHeldFailure(presented string) {
+	l.lifecycle.RLock()
+	defer l.lifecycle.RUnlock()
+	if l.shared == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), sharedTimeout)
+	defer cancel()
+	if err := l.shared.TouchAccountFailure(ctx, sharedAccountSubject(presented)); err != nil {
+		l.logger().Error("admission: shared account touch unreachable", "err", err)
+	}
 }
 
 // recordFailure advances key's backoff state. l.mu must be held.

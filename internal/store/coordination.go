@@ -557,6 +557,25 @@ func (c *coordinationTx) RecordAccountFailure(ctx context.Context, subject strin
 	return failures, nil
 }
 
+// TouchAccountFailure is one write statement against the account row that
+// changes nothing: a refusal that tested no guess costs a datastore round trip
+// like a failure but cannot renew a hold. An absent row is left absent.
+func (c *coordinationTx) TouchAccountFailure(ctx context.Context, subject string) error {
+	var err error
+	switch c.db.engine {
+	case EnginePostgres:
+		_, err = pggen.New(c.db.pool).CoordinationTouchAccountFailure(ctx, pggen.CoordinationTouchAccountFailureParams{Bucket: AccountBucket, Subject: subject, WindowStart: pgtype.Timestamptz{Time: accountWindow, Valid: true}})
+	case EngineSQLite:
+		_, err = sqlitegen.New(c.db.sqWrite).CoordinationTouchAccountFailure(ctx, sqlitegen.CoordinationTouchAccountFailureParams{Bucket: AccountBucket, Subject: subject, WindowStart: fixedStamp(accountWindow)})
+	default:
+		return fmt.Errorf("store: coordination touch failure on unknown engine %q", c.db.engine)
+	}
+	if err != nil {
+		return fmt.Errorf("store: touch account failure %s: %w", subject, err)
+	}
+	return nil
+}
+
 // PruneAccountBackoff drops account rows whose last failure fell before cutoff,
 // so unique unknown usernames cannot accumulate permanent rows. The cutoff is
 // well past the maximum backoff, so a live backoff is never swept.

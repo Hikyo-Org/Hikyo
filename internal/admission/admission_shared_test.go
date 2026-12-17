@@ -66,6 +66,12 @@ func (f *fakeShared) RecordAccountFailure(_ context.Context, subject string, now
 	return f.failures[subject], nil
 }
 
+func (f *fakeShared) TouchAccountFailure(_ context.Context, subject string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.err
+}
+
 func (f *fakeShared) ClearAccount(_ context.Context, subject string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -180,5 +186,22 @@ func TestSharedCounterErrorsFailClosed(t *testing.T) {
 	}
 	if d := l.AccountDelay("alice"); d <= 0 {
 		t.Fatalf("AccountDelay = %v while unreachable, want a positive hold-off", d)
+	}
+}
+
+// A held refusal is a write on the shared store that renews nothing: the count
+// and the failure instant stay put, and it never reports a crossing.
+func TestRecordHeldFailureDoesNotAdvanceTheHold(t *testing.T) {
+	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	store := newFakeShared()
+	l := sharedLimiter(t, store, &now)
+	for range FailuresBeforeBackoff + 1 {
+		l.RecordFailure("acct")
+	}
+	subject := sharedAccountSubject("acct")
+	failures, last := store.failures[subject], store.lastFailure[subject]
+	l.RecordHeldFailure("acct")
+	if store.failures[subject] != failures || !store.lastFailure[subject].Equal(last) {
+		t.Fatalf("a held failure moved the hold from (%d, %v) to (%d, %v)", failures, last, store.failures[subject], store.lastFailure[subject])
 	}
 }

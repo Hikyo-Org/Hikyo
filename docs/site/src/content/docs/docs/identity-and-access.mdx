@@ -355,7 +355,7 @@ unambiguous. If the signed-in browser session lacks the second factor the
 account has enrolled, the consent page asks you to sign out and sign in again
 with it, then approve again.
 
-The terminal-native `--local --as USER` login prompts for the password on the
+The terminal-native `--local --as USER|EMAIL` login prompts for the password on the
 controlling terminal and never accepts it on argv. It is only for accounts with
 no enrolled factor: once an account has TOTP or a passkey, the server refuses
 `--local` after the password is verified and points to browser or device login.

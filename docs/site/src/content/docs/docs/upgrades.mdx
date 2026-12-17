@@ -274,6 +274,17 @@ For cloud VMs, use the [deployment-specific upgrade guide](/docs/cloud-upgrades/
 For a fresh Docker nightly and its image replacement commands, use
 [cloud nightlies](/docs/cloud-nightlies/).
 
+## Sign-in throttle upgrade notes
+
+Sign-in and recovery failure counters are now keyed by kind (the presented
+identifier, the account behind it) and an account's failures through its
+username and its email count together. Counters written by the previous
+release use the old key and are not read after the upgrade, so a sign-in
+backoff that was live at the moment of the upgrade is not carried over and its
+count starts again from zero. A backoff never lasts longer than 60 seconds, so
+the effect is at most that window of lost delay; the instance admission limits
+and the password or recovery code still apply. Stale rows age out on their own.
+
 ## One-command nightly upgrade
 
 For the explicit first-deployment Docker/Kubernetes opt-in, see

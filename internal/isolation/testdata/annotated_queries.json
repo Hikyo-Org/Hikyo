@@ -1,4 +1,4 @@
-        [
+[
   {
     "engine": "postgres",
     "name": "AdapterHealthCounts",
@@ -589,6 +589,13 @@
     "annotation": "instance-scoped",
     "hash": "e6aa94ab9a0c4dc8808539b7834148c12bdffebaba4a7743c4cbb71107d6b293",
     "reason": "Installation-wide authenticated MCP rate/concurrency admission. Coordination admitted datastore transaction; principal/org IDs are counter dimensions, not grants to tenant data. Class88 advisory lock encloses prune/count/rate-lock/update/claim; global count intentionally enforces instance capacity alongside per-principal/org limits."
+  },
+  {
+    "engine": "postgres",
+    "name": "CoordinationTouchAccountFailure",
+    "annotation": "instance-scoped",
+    "hash": "1689baa7a9190c995e6d200bb3261ef979104bc31cf78e95951e6b8c9c451ec1",
+    "reason": "Shared pre-authentication admission backoff infrastructure. Coordination admitted datastore transaction; touches only the instance-scoped admission_counters account row keyed by the hashed subject (a no-op write that keeps the shape of a failure record), with no tenant rows and no state change."
   },
   {
     "engine": "postgres",
@@ -4774,6 +4781,13 @@
     "annotation": "instance-scoped",
     "hash": "1b7b9b2e462169f882e87bd44ee6cac082a13dfeb8ac38e79037fe221a23c203",
     "reason": "Installation-wide authenticated MCP rate/concurrency admission. Coordination admitted datastore transaction; principal/org IDs are counter dimensions, not grants to tenant data. Class88 advisory lock encloses prune/count/rate-lock/update/claim; global count intentionally enforces instance capacity alongside per-principal/org limits."
+  },
+  {
+    "engine": "sqlite",
+    "name": "CoordinationTouchAccountFailure",
+    "annotation": "instance-scoped",
+    "hash": "1689baa7a9190c995e6d200bb3261ef979104bc31cf78e95951e6b8c9c451ec1",
+    "reason": "Shared pre-authentication admission backoff infrastructure. Coordination admitted datastore transaction; touches only the instance-scoped admission_counters account row keyed by the hashed subject (a no-op write that keeps the shape of a failure record), with no tenant rows and no state change."
   },
   {
     "engine": "sqlite",

@@ -162,7 +162,7 @@ export const Recover: Story = {
 export const Recovered: Story = {
   parameters: { app: app({ path: '/establish?mode=recover', responses: [recovered] }) },
   play: async ({ canvas }) => {
-    await userEvent.type(canvas.getByLabelText('Username'), 'alice');
+    await userEvent.type(canvas.getByLabelText('Username or email'), 'alice');
     await userEvent.type(canvas.getByLabelText('Recovery code'), 'aaaa-bbbb');
     await userEvent.click(canvas.getByRole('button', { name: 'Continue' }));
     await expect(await canvas.findByText(/your recovery code was accepted/i)).toBeVisible();
