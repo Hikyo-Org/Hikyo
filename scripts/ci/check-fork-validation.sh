@@ -8,6 +8,8 @@
 #      currently authorized maintainer's latest approval on this exact head,
 #      or is authored by the pinned BDFL who still has maintainer permission,
 #      or is a nightly promotion of a PR merge result on protected dev,
+#      or is the release app's main-to-dev back-merge whose .github/ changes
+#      equal a commit on main,
 #   3. fork-ci's latest run for this PR (run title "fork-ci #N") and HEAD_SHA
 #      completed, and its aggregate gate ("validation / ci-required")
 #      succeeded. Another PR sharing the commit may target a different base,
@@ -173,11 +175,56 @@ promotion_already_reviewed() {
 	case "$merged" in '' | 0 | *[!0-9]*) return 1 ;; esac
 }
 
+# Prints a JSON object of every entry under .github/ at commit $1, keyed by the
+# @tsv-escaped path the changed-file list uses, valued "<mode> <sha>".
+github_entries() {
+	tree=$(gh_read "repos/$GH_REPO/git/commits/$1" --jq '.tree.sha') || return 1
+	printf '%s\n' "$tree" | grep -Eq '^[0-9a-f]{40}$' || return 1
+	sub=$(gh_read "repos/$GH_REPO/git/trees/$tree" --jq '
+		if .truncated != false or (.tree | type) != "array" then error("incomplete root tree") else
+		[.tree[] | select(.path == ".github")] | if length == 0 then "absent"
+		elif length == 1 and .[0].type == "tree" then .[0].sha else error("unexpected .github entry") end end') || return 1
+	[ "$sub" != absent ] || { printf '{}\n'; return 0; }
+	printf '%s\n' "$sub" | grep -Eq '^[0-9a-f]{40}$' || return 1
+	gh_read "repos/$GH_REPO/git/trees/$sub?recursive=1" --jq '
+		if .truncated != false or (.tree | type) != "array" then error("incomplete .github tree") else
+		[.tree[] | {key: ([".github/" + .path] | @tsv), value: "\(.mode) \(.sha)"}] | from_entries end'
+}
+
+# The release app's main-to-dev back-merge carries main's reviewed .github/ files.
+# backmerge/* branches have no ruleset, so neither the name nor the author is
+# trusted: the head must be a two-parent merge whose second parent (the main side,
+# as the merges API records it) is on main, and every .github/ path this PR changes
+# must have the same mode and blob at the head, on that parent and on main's current
+# tip, so an older main copy cannot roll back a later fix. A path absent from all is
+# equal. Any unmet condition or failed read keeps the ordinary review.
+backmerge_already_reviewed() {
+	[ "$pr_author_id" = "$promotion_author_id" ] || return 1
+	refs=$(gh_read "repos/$GH_REPO/pulls/$PR_NUMBER" --jq '[.head.ref, .base.ref] | join(" ")') || return 1
+	printf '%s\n' "$refs" | grep -Eq '^backmerge/auto-[0-9]{8}-[0-9a-f]{7} dev$' || return 1
+	merge=$(gh_read "repos/$GH_REPO/git/commits/$HEAD_SHA" --jq '[(.parents | length | tostring), (.parents[1].sha // "")] | join(" ")') ||
+		return 1
+	printf '%s\n' "$merge" | grep -Eq '^2 [0-9a-f]{40}$' || return 1
+	main_side=${merge#2 }
+	main_tip=$(gh_read "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha') || return 1
+	printf '%s\n' "$main_tip" | grep -Eq '^[0-9a-f]{40}$' || return 1
+	on_main=$(gh_read "repos/$GH_REPO/compare/$main_tip...$main_side" --jq '.status') || return 1
+	case "$on_main" in behind | identical) ;; *) return 1 ;; esac
+	head_entries=$(github_entries "$HEAD_SHA") || return 1
+	side_entries=$(github_entries "$main_side") || return 1
+	tip_entries=$side_entries
+	[ "$main_tip" = "$main_side" ] || tip_entries=$(github_entries "$main_tip") || return 1
+	# The same classification that required this review: every listed name and previous name under .github/.
+	printf '%s\n' "$files" | tr '\t' '\n' | grep '^\.github/' |
+		jq -R -s -e --argjson head "$head_entries" --argjson side "$side_entries" --argjson tip "$tip_entries" '
+			split("\n") | map(select(. != "")) | length > 0 and all(.[]; $head[.] == $side[.] and $head[.] == $tip[.])' >/dev/null
+}
+
 require_workflow_review() {
 	check_current_pr
 	[ "$head_repository" = "$GH_REPO" ] ||
 		fail 'a fork PR that changes .github/ needs a maintainer to land it from a branch in this repository'
-	if promotion_already_reviewed; then
+	if promotion_already_reviewed || backmerge_already_reviewed; then
 		[ "${PR_GATE_POLICY_ONLY:-0}" = 1 ] || check_current_pr
 		return
 	fi

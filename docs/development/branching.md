@@ -234,6 +234,16 @@ it. Dev's ruleset has `require_extra_approval_for_unattributed_changes` with 0 r
 approvals; its effect on the App PR is confirmed on the first run, and a blocked PR shows
 up through the six-hour rule.
 
+An automatic back-merge that changes `.github/` needs no second approval when it only
+carries main's reviewed copies (#1931). `backmerge/*` branches have no ruleset, so the
+gate trusts neither the branch name nor the author alone: the PR must come from
+`hikyo-nightly-release[bot]` on a `backmerge/auto-<yyyymmdd>-<sha7>` branch of this
+repository into dev, its head must be a two-parent merge whose second (main-side)
+parent is on main, and every `.github/` path the PR lists, including previous names
+of renames, must have the same mode and blob at the head, on that parent and on main's
+current tip, so an older main copy cannot roll back a later fix. Any other case, or any
+failed read, needs one independent maintainer's exact-head approval.
+
 The back-merge fails the `nightly-promote` run when it is stuck: main conflicts with its
 branch or with dev, or the PR has not landed after six hours (for instance because dev's
 required-signatures rule rejects the API-created merge commit). Promotion still runs.
