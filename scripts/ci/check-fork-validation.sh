@@ -8,8 +8,8 @@
 #      currently authorized maintainer's latest approval on this exact head,
 #      or is authored by the pinned BDFL who still has maintainer permission,
 #      or is a nightly promotion of a PR merge result on protected dev,
-#      or is the release app's main-to-dev back-merge whose .github/ changes
-#      equal a commit on main,
+#      or is the release app's main-to-dev back-merge whose .github/ tree keeps
+#      dev's copies and takes only main's copies that main's current tip still has,
 #   3. fork-ci's latest run for this PR (run title "fork-ci #N") and HEAD_SHA
 #      completed, and its aggregate gate ("validation / ci-required")
 #      succeeded. Another PR sharing the commit may target a different base,
@@ -175,49 +175,78 @@ promotion_already_reviewed() {
 	case "$merged" in '' | 0 | *[!0-9]*) return 1 ;; esac
 }
 
-# Prints a JSON object of every entry under .github/ at commit $1, keyed by the
-# @tsv-escaped path the changed-file list uses, valued "<mode> <sha>".
+# The back-merge exemption only ever withholds admission, so its failed reads are a
+# fallback to the ordinary review, not a gate failure: keep them out of the verdict.
+exemption_read() (
+	GITHUB_STEP_SUMMARY=
+	gh_read "$@" 2>/dev/null && exit 0
+	printf 'PR validation gate: back-merge exemption skipped: cannot read %s\n' "$1" >&2
+	exit 1
+)
+
+# Writes $api_work/entries-$1: a JSON object of every non-tree entry under .github/
+# at commit $1, keyed by path, valued "<mode> <sha>". Trees are implied by their files.
 github_entries() {
-	tree=$(gh_read "repos/$GH_REPO/git/commits/$1" --jq '.tree.sha') || return 1
+	[ ! -f "$api_work/entries-$1" ] || return 0
+	tree=$(exemption_read "repos/$GH_REPO/git/commits/$1" --jq '.tree.sha') || return 1
 	printf '%s\n' "$tree" | grep -Eq '^[0-9a-f]{40}$' || return 1
-	sub=$(gh_read "repos/$GH_REPO/git/trees/$tree" --jq '
+	sub=$(exemption_read "repos/$GH_REPO/git/trees/$tree" --jq '
 		if .truncated != false or (.tree | type) != "array" then error("incomplete root tree") else
 		[.tree[] | select(.path == ".github")] | if length == 0 then "absent"
 		elif length == 1 and .[0].type == "tree" then .[0].sha else error("unexpected .github entry") end end') || return 1
-	[ "$sub" != absent ] || { printf '{}\n'; return 0; }
+	if [ "$sub" = absent ]; then
+		printf '{}\n' >"$api_work/entries-$1"
+		return 0
+	fi
 	printf '%s\n' "$sub" | grep -Eq '^[0-9a-f]{40}$' || return 1
-	gh_read "repos/$GH_REPO/git/trees/$sub?recursive=1" --jq '
+	exemption_read "repos/$GH_REPO/git/trees/$sub?recursive=1" --jq '
 		if .truncated != false or (.tree | type) != "array" then error("incomplete .github tree") else
-		[.tree[] | {key: ([".github/" + .path] | @tsv), value: "\(.mode) \(.sha)"}] | from_entries end'
+		[.tree[] | select(.type != "tree") | {key: (".github/" + .path), value: "\(.mode) \(.sha)"}] | from_entries end' \
+		>"$api_work/entries-$1.new" || return 1
+	mv "$api_work/entries-$1.new" "$api_work/entries-$1"
+}
+
+# Prints the status of compare/$1...$2 when it shows $2 on $1's history.
+on_history() {
+	status=$(exemption_read "repos/$GH_REPO/compare/$1...$2" --jq '.status') || return 1
+	case "$status" in behind | identical) ;; *) return 1 ;; esac
 }
 
 # The release app's main-to-dev back-merge carries main's reviewed .github/ files.
 # backmerge/* branches have no ruleset, so neither the name nor the author is
-# trusted: the head must be a two-parent merge whose second parent (the main side,
-# as the merges API records it) is on main, and every .github/ path this PR changes
-# must have the same mode and blob at the head, on that parent and on main's current
-# tip, so an older main copy cannot roll back a later fix. A path absent from all is
-# equal. Any unmet condition or failed read keeps the ordinary review.
+# trusted, nor the PR's file list. The head must be a two-parent merge of a dev-side
+# parent on dev and a main-side parent on main (the merges API's order), and every
+# path in the whole .github/ tree must either keep the dev side's copy, or take the
+# main side's copy that main's tip still has where dev left the merge base's copy.
+# A crafted merge therefore cannot revert or delete dev's own .github/ changes, add
+# its own, or restore an older main copy. Any unmet condition or failed read keeps
+# the ordinary review.
 backmerge_already_reviewed() {
 	[ "$pr_author_id" = "$promotion_author_id" ] || return 1
-	refs=$(gh_read "repos/$GH_REPO/pulls/$PR_NUMBER" --jq '[.head.ref, .base.ref] | join(" ")') || return 1
+	refs=$(exemption_read "repos/$GH_REPO/pulls/$PR_NUMBER" --jq '[.head.ref, .base.ref] | join(" ")') || return 1
 	printf '%s\n' "$refs" | grep -Eq '^backmerge/auto-[0-9]{8}-[0-9a-f]{7} dev$' || return 1
-	merge=$(gh_read "repos/$GH_REPO/git/commits/$HEAD_SHA" --jq '[(.parents | length | tostring), (.parents[1].sha // "")] | join(" ")') ||
+	parents=$(exemption_read "repos/$GH_REPO/git/commits/$HEAD_SHA" --jq '[(.parents | length | tostring), .parents[].sha] | join(" ")') ||
 		return 1
-	printf '%s\n' "$merge" | grep -Eq '^2 [0-9a-f]{40}$' || return 1
-	main_side=${merge#2 }
-	main_tip=$(gh_read "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha') || return 1
-	printf '%s\n' "$main_tip" | grep -Eq '^[0-9a-f]{40}$' || return 1
-	on_main=$(gh_read "repos/$GH_REPO/compare/$main_tip...$main_side" --jq '.status') || return 1
-	case "$on_main" in behind | identical) ;; *) return 1 ;; esac
-	head_entries=$(github_entries "$HEAD_SHA") || return 1
-	side_entries=$(github_entries "$main_side") || return 1
-	tip_entries=$side_entries
-	[ "$main_tip" = "$main_side" ] || tip_entries=$(github_entries "$main_tip") || return 1
-	# The same classification that required this review: every listed name and previous name under .github/.
-	printf '%s\n' "$files" | tr '\t' '\n' | grep '^\.github/' |
-		jq -R -s -e --argjson head "$head_entries" --argjson side "$side_entries" --argjson tip "$tip_entries" '
-			split("\n") | map(select(. != "")) | length > 0 and all(.[]; $head[.] == $side[.] and $head[.] == $tip[.])' >/dev/null
+	printf '%s\n' "$parents" | grep -Eq '^2 [0-9a-f]{40} [0-9a-f]{40}$' || return 1
+	parents=${parents#2 }
+	dev_side=${parents% *}
+	main_side=${parents#* }
+	dev_tip=$(exemption_read "repos/$GH_REPO/git/ref/heads/dev" --jq '.object.sha') || return 1
+	main_tip=$(exemption_read "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha') || return 1
+	merge_base=$(exemption_read "repos/$GH_REPO/compare/$dev_side...$main_side" --jq '.merge_base_commit.sha') || return 1
+	printf '%s\n' "$dev_tip" "$main_tip" "$merge_base" | grep -Evq '^[0-9a-f]{40}$' && return 1
+	on_history "$dev_tip" "$dev_side" || return 1
+	on_history "$main_tip" "$main_side" || return 1
+	for commit in "$HEAD_SHA" "$dev_side" "$main_side" "$main_tip" "$merge_base"; do
+		github_entries "$commit" || return 1
+	done
+	# shellcheck disable=SC2016 # jq variables, not shell ones.
+	jq -n -e --slurpfile head "$api_work/entries-$HEAD_SHA" --slurpfile dev "$api_work/entries-$dev_side" \
+		--slurpfile main "$api_work/entries-$main_side" --slurpfile tip "$api_work/entries-$main_tip" \
+		--slurpfile base "$api_work/entries-$merge_base" '
+		[$head[0], $dev[0], $main[0], $tip[0]] | map(keys) | add | unique |
+		all(.[]; $head[0][.] == $dev[0][.] or
+			($head[0][.] == $main[0][.] and $head[0][.] == $tip[0][.] and $dev[0][.] == $base[0][.]))' >/dev/null
 }
 
 require_workflow_review() {

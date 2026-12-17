@@ -234,15 +234,19 @@ it. Dev's ruleset has `require_extra_approval_for_unattributed_changes` with 0 r
 approvals; its effect on the App PR is confirmed on the first run, and a blocked PR shows
 up through the six-hour rule.
 
-An automatic back-merge that changes `.github/` needs no second approval when it only
-carries main's reviewed copies (#1931). `backmerge/*` branches have no ruleset, so the
-gate trusts neither the branch name nor the author alone: the PR must come from
-`hikyo-nightly-release[bot]` on a `backmerge/auto-<yyyymmdd>-<sha7>` branch of this
-repository into dev, its head must be a two-parent merge whose second (main-side)
-parent is on main, and every `.github/` path the PR lists, including previous names
-of renames, must have the same mode and blob at the head, on that parent and on main's
-current tip, so an older main copy cannot roll back a later fix. Any other case, or any
-failed read, needs one independent maintainer's exact-head approval.
+An automatic back-merge that changes `.github/` needs no second approval when the gate
+can prove its whole `.github/` tree from dev and main (#1931). `backmerge/*` branches
+have no ruleset, so the gate trusts neither the branch name, the author nor the PR's
+file list alone. The PR must come from `hikyo-nightly-release[bot]` on a
+`backmerge/auto-<yyyymmdd>-<sha7>` branch of this repository into dev. Its head must be
+a two-parent merge whose first parent is on dev and whose second is on main. Every
+file under `.github/` at the head, either parent or main's current tip must then
+either keep the dev side's mode and blob, or take the main side's, which main's tip
+still has, where dev kept the merge base's copy. A crafted merge therefore cannot
+revert or delete dev's own `.github/` changes, add its own, or restore an older main
+copy. A fork PR that changes `.github/` is refused outright. Any other case, or any
+failed read, needs one independent maintainer's exact-head approval, or a PR by the
+pinned BDFL who still has maintainer permission.
 
 The back-merge fails the `nightly-promote` run when it is stuck: main conflicts with its
 branch or with dev, or the PR has not landed after six hours (for instance because dev's
