@@ -136,3 +136,21 @@ func TestEveryFixtureHasOneOwner(t *testing.T) {
 		t.Fatal("accepted unknown lane")
 	}
 }
+
+func TestLaneArgumentIsOptionalAndOnlyForSupplyChainChecks(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		want bool
+	}{
+		"old form":                     {[]string{"run", "ci.yml", "supply-chain-checks"}, true},
+		"old form for another job":     {[]string{"run", "ci.yml", "other"}, true},
+		"lane for supply-chain-checks": {[]string{"run", "ci.yml", "supply-chain-checks", "chart"}, true},
+		"lane for another job":         {[]string{"run", "ci.yml", "other", "chart"}, false},
+		"no job":                       {[]string{"run", "ci.yml"}, false},
+		"extra argument":               {[]string{"run", "ci.yml", "supply-chain-checks", "chart", "x"}, false},
+	} {
+		if got := validArgs(tc.args); got != tc.want {
+			t.Errorf("%s: validArgs = %v, want %v", name, got, tc.want)
+		}
+	}
+}

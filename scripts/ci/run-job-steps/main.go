@@ -199,8 +199,14 @@ func fixtureOwner(name string) string {
 	}
 }
 
+// validArgs keeps the two-argument form every caller already uses; only the
+// supply-chain-checks job takes the optional fixture lane.
+func validArgs(args []string) bool {
+	return len(args) == 3 || len(args) == 4 && args[2] == "supply-chain-checks"
+}
+
 func main() {
-	if len(os.Args) != 3 && (len(os.Args) != 4 || os.Args[2] != "supply-chain-checks") {
+	if !validArgs(os.Args) {
 		fmt.Fprintln(os.Stderr, "usage: run-job-steps <workflow.yml> <job> [fixture-lane]")
 		os.Exit(2)
 	}
