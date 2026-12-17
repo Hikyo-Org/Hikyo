@@ -197,7 +197,7 @@ identity_policy = {
     'repository_id': '1316165429', 'repository_owner_uri': 'https://github.com/Hikyo-Org',
     'repository_owner_id': '316726515', 'runner_environment': 'github-hosted', 'require_sct': True,
     'rekor_log_id': 'c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d',
-    'checkpoint_origin': 'rekor.sigstore.dev - 1193050959916656506',
+    'checkpoint_origin': 'rekor.sigstore.dev - 4550998590437189948',
 }
 stable_tag_pattern = re.compile(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?')
 key_name_pattern = re.compile(r'[A-Za-z0-9._-]+')
@@ -392,8 +392,10 @@ def certificate_policy(bundle_path, commit, ref='refs/heads/main', workflow_path
     if base64.b64decode(entry['logId']['keyId'], validate=True).hex() != 'c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d':
         fail('transparency log differs from pinned nightly policy')
     proof = entry['inclusionProof']
+    # Any shard of the pinned log: Rekor rotates shards under one key, which
+    # Cosign already used to verify this checkpoint (mirrors sameRekorV1Log).
     checkpoint = proof['checkpoint']['envelope'].splitlines()
-    if len(checkpoint) < 3 or checkpoint[0] != 'rekor.sigstore.dev - 1193050959916656506' or not re.fullmatch(r'[1-9][0-9]*', str(proof['treeSize'])) or checkpoint[1] != str(proof['treeSize']):
+    if len(checkpoint) < 3 or not re.fullmatch(r'rekor\.sigstore\.dev - [1-9][0-9]{0,19}', checkpoint[0]) or not re.fullmatch(r'[1-9][0-9]*', str(proof['treeSize'])) or checkpoint[1] != str(proof['treeSize']):
         fail('transparency checkpoint differs from pinned nightly policy')
     if not entry['inclusionPromise']['signedEntryTimestamp'] or not re.fullmatch(r'[1-9][0-9]*', str(entry['integratedTime'])):
         fail('authenticated integrated timestamp is required')

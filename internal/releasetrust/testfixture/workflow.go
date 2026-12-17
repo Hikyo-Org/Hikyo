@@ -79,7 +79,8 @@ func WorkflowSigner(t testing.TB) (releasetrust.StablePolicy, []byte, func([]byt
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy := releasetrust.StablePolicy{NightlyPolicy: releasetrust.NightlyPolicy{Schema: "hikyo.dev/stable-policy/v1", TrustedRootSHA256: releaseidentity.Hash(rootRaw), Issuer: "https://token.actions.githubusercontent.com", RepositoryURI: "https://github.com/synthetic/hikyo", RepositoryID: "123", RepositoryOwnerURI: "https://github.com/synthetic", RepositoryOwnerID: "456", WorkflowPath: ".github/workflows/release.yml", ProtectedRef: "refs/tags/v*", RunnerEnvironment: "github-hosted", RevokedManifests: []releaseidentity.Digest{}, RequireSCT: ptr(true), RekorLogID: rekorID, CheckpointOrigin: "rekor.fixture.invalid - 1"}, MinimumReleaseSequence: 1, NightlyPolicies: []releaseidentity.Digest{}, Bridges: []releaseidentity.Digest{}}
+	// The pin names another shard than the signed checkpoint (tree 1), as after a Rekor shard rotation.
+	policy := releasetrust.StablePolicy{NightlyPolicy: releasetrust.NightlyPolicy{Schema: "hikyo.dev/stable-policy/v1", TrustedRootSHA256: releaseidentity.Hash(rootRaw), Issuer: "https://token.actions.githubusercontent.com", RepositoryURI: "https://github.com/synthetic/hikyo", RepositoryID: "123", RepositoryOwnerURI: "https://github.com/synthetic", RepositoryOwnerID: "456", WorkflowPath: ".github/workflows/release.yml", ProtectedRef: "refs/tags/v*", RunnerEnvironment: "github-hosted", RevokedManifests: []releaseidentity.Digest{}, RequireSCT: ptr(true), RekorLogID: rekorID, CheckpointOrigin: "rekor.fixture.invalid - 2"}, MinimumReleaseSequence: 1, NightlyPolicies: []releaseidentity.Digest{}, Bridges: []releaseidentity.Digest{}}
 	return policy, rootRaw, func(payload []byte, commit, tag string) []byte {
 		workflow := policy.RepositoryURI + "/" + policy.WorkflowPath + "@" + "refs/tags/" + tag
 		uri, err := url.Parse(workflow)

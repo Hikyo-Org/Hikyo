@@ -126,7 +126,11 @@ class BootstrapBoundaries(unittest.TestCase):
     def test_full_certificate_claim_policy_before_execution(self):
         workflow = 'https://github.com/Hikyo-Org/Hikyo/.github/workflows/nightly.yml@refs/heads/main'
         values = {8: 'https://token.actions.githubusercontent.com', 9: workflow, 10: 'a' * 40, 11: 'github-hosted', 12: 'https://github.com/Hikyo-Org/Hikyo', 13: 'a' * 40, 14: 'refs/heads/main', 15: '1316165429', 16: 'https://github.com/Hikyo-Org', 17: '316726515', 18: workflow, 19: 'a' * 40}
-        for replacement in (None, (11, 'self-hosted'), (15, '999'), (17, '999')):
+        shard = 'rekor.sigstore.dev - 4550998590437189948'
+        cases = [(None, shard, True), ((11, 'self-hosted'), shard, False), ((15, '999'), shard, False), ((17, '999'), shard, False),
+            (None, 'rekor.sigstore.dev - 1193050959916656506', True), (None, 'rekor.sigstore.dev - 0', False),
+            (None, 'evil.rekor.sigstore.dev - 1', False), (None, 'log2025-1.rekor.sigstore.dev', False)]
+        for replacement, origin, success in cases:
             claims = dict(values)
             if replacement:
                 claims[replacement[0]] = replacement[1]
@@ -136,10 +140,10 @@ class BootstrapBoundaries(unittest.TestCase):
             subprocess.run(args, check=True, capture_output=True)
             # These synthetic bytes test policy decoding only. The production
             # shell must first pass Cosign; the prior test proves that order.
-            bundle = {'mediaType': 'application/vnd.dev.sigstore.bundle.v0.3+json', 'verificationMaterial': {'certificate': {'rawBytes': base64.b64encode((self.root / 'fixture.der').read_bytes()).decode()}, 'tlogEntries': [{'logId': {'keyId': base64.b64encode(bytes.fromhex('c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d')).decode()}, 'inclusionProof': {'treeSize': '1', 'checkpoint': {'envelope': 'rekor.sigstore.dev - 1193050959916656506\n1\nfixture\n'}}, 'inclusionPromise': {'signedEntryTimestamp': 'fixture'}, 'integratedTime': '1'}]}}
+            bundle = {'mediaType': 'application/vnd.dev.sigstore.bundle.v0.3+json', 'verificationMaterial': {'certificate': {'rawBytes': base64.b64encode((self.root / 'fixture.der').read_bytes()).decode()}, 'tlogEntries': [{'logId': {'keyId': base64.b64encode(bytes.fromhex('c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d')).decode()}, 'inclusionProof': {'treeSize': '1', 'checkpoint': {'envelope': origin + '\n1\nfixture\n'}}, 'inclusionPromise': {'signedEntryTimestamp': 'fixture'}, 'integratedTime': '1'}]}}
             path = self.root / 'certificate.sigstore.json'
             path.write_text(json.dumps(bundle))
-            self.run_verify('certificate-policy', path, 'a' * 40, success=replacement is None)
+            self.run_verify('certificate-policy', path, 'a' * 40, success=success)
 
     def test_signature_failure_stops_before_policy_or_download(self):
         # Execute the production shell's signature-verification section with a
@@ -240,22 +244,28 @@ class BootstrapBoundaries(unittest.TestCase):
         self.sign_authorization()
         self.run_verify('authorize', self.root, manifest, self.state, success=False)
 
-    # The committed trust is workflow-signed under the recovery-signed stable
-    # policy. The recovery pin, policy signature (OpenSSL), policy validation,
-    # delegation checks and certificate claims run for real; only Cosign is a
-    # recording stand-in unless real Cosign is on PATH (see the last test).
-    # Expectations come from the committed trust, which each published release advances.
+    # The workflow tests use the last workflow-signed trust (v1.1.0), frozen in
+    # install/testdata so a recovery re-authorization of release/trust cannot
+    # invalidate them. Its stable policy names the Rekor shard pinned before the
+    # 2026-12-17 rotation, so the extracted verifier's policy identity pins that
+    # origin, the same way fixtures substitute the recovery key. The recovery pin,
+    # policy signature (OpenSSL), policy validation, delegation checks and
+    # certificate claims run for real; only Cosign is a recording stand-in unless
+    # real Cosign is on PATH (see the last test).
+    def workflow_trust_path(self):
+        return pathlib.Path(sys.argv[1]).parent / 'testdata/stable-workflow-v1.1.0'
+
     def committed_path(self):
         return pathlib.Path(sys.argv[1]).parent.parent / 'release/trust'
 
     def committed(self, name='metadata'):
-        return json.loads((self.committed_path() / (name + '.json')).read_text())
+        return json.loads((self.workflow_trust_path() / (name + '.json')).read_text())
 
     def stable_fixture(self, cosign_status=0):
-        trust = self.committed_path()
-        for name in ('recovery-1.pub', 'metadata.json', 'metadata.sigstore.json', 'catalog.json', 'catalog.sigstore.json', 'stable-policy.json', 'stable-policy.sigstore.json', 'stable-trusted-root.json'):
+        trust = self.workflow_trust_path()
+        for name in ('recovery-1.pub', 'metadata.json', 'metadata.sigstore.json', 'catalog.json', 'catalog.sigstore.json', 'stable-policy.json', 'stable-policy.sigstore.json', 'stable-trusted-root.json', 'policy.json'):
             shutil.copy(trust / name, self.root / name)
-        shutil.copy(trust / 'nightly/policy.json', self.root / 'policy.json')
+        self.verifier.write_text(helper.replace("'checkpoint_origin': 'rekor.sigstore.dev - 4550998590437189948'", "'checkpoint_origin': 'rekor.sigstore.dev - 1193050959916656506'"))
         self.state = self.root / 'state'
         self.state.mkdir(mode=0o700)
         self.cosign = self.root / 'cosign'
@@ -289,6 +299,23 @@ class BootstrapBoundaries(unittest.TestCase):
         self.assertEqual((self.root / 'cosign.argv').read_text().splitlines(), expected)
         floor = json.loads((self.state / 'bootstrap-trust.json').read_text())
         self.assertEqual((floor['metadata_sequence'], floor['catalog_sequence']), (metadata['sequence'], catalog['sequence']))
+
+    # The real committed trust, verified with the production pins. Cosign is
+    # required only when the committed metadata is workflow-signed.
+    def test_committed_trust_authorizes(self):
+        trust = self.committed_path()
+        for name in ('recovery-1.pub', 'metadata.json', 'metadata.sigstore.json', 'catalog.json', 'catalog.sigstore.json', 'stable-policy.json', 'stable-policy.sigstore.json', 'stable-trusted-root.json'):
+            shutil.copy(trust / name, self.root / name)
+        shutil.copy(trust / 'nightly/policy.json', self.root / 'policy.json')
+        metadata = json.loads((trust / 'metadata.json').read_text())
+        cosign = shutil.which('cosign')
+        if metadata['event']['signed_by'] != 'recovery-1' and not cosign:
+            self.skipTest('committed trust is workflow-signed and cosign is not on PATH')
+        self.state = self.root / 'state'
+        self.state.mkdir(mode=0o700)
+        self.run_verify('authorize', self.root, self.manifest(), self.state, *([cosign] if cosign else []))
+        floor = json.loads((self.state / 'bootstrap-trust.json').read_text())
+        self.assertEqual((floor['metadata_sequence'], floor['catalog_sequence']), (metadata['sequence'], json.loads((trust / 'catalog.json').read_text())['sequence']))
 
     def test_workflow_path_refuses_failed_cosign_without_state(self):
         manifest = self.stable_fixture(cosign_status=1)
@@ -359,7 +386,7 @@ class BootstrapBoundaries(unittest.TestCase):
         subprocess.run(['openssl', 'genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256', '-out', str(key)], check=True, capture_output=True)
         subprocess.run(['openssl', 'pkey', '-in', str(key), '-pubout', '-out', str(self.root / 'recovery-1.pub')], check=True, capture_output=True)
         key_digest = hashlib.sha256((self.root / 'recovery-1.pub').read_bytes()).hexdigest()
-        self.verifier.write_text(helper.replace('1eb7ad2092668b73621c21a1eeb801ed6391bc794df1909abce8e1d45e03a229', key_digest))
+        self.verifier.write_text(self.verifier.read_text().replace('1eb7ad2092668b73621c21a1eeb801ed6391bc794df1909abce8e1d45e03a229', key_digest))
         def sign(name):
             result = subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(key), str(self.root / (name + '.json'))], check=True, capture_output=True)
             (self.root / (name + '.sigstore.json')).write_text(json.dumps({'base64Signature': base64.b64encode(result.stdout).decode()}))
