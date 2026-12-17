@@ -11,19 +11,20 @@
 #   pool    every package except isolation, app and lint, concurrently
 #   serial  prepare the lint cache, then internal/app and internal/lint, alone,
 #           in the test_core_serial job
-# Both modes run the same inventory checks, so a package cannot drop out of both.
+#   app, packaged, lint  the three serial commands on independent queue runners
+# All modes run the same inventory checks, so a package cannot drop out of both.
 set -euo pipefail
 mode=${1:-pool}
 case "$mode" in
-  pool | serial) ;;
+  pool | serial | app | packaged | lint) ;;
   *)
-    echo "test core: unknown mode '$mode' (want pool or serial)" >&2
+    echo "test core: unknown mode '$mode' (want pool, serial, app, packaged or lint)" >&2
     exit 2
     ;;
 esac
 # Compile the lint matrix before Go's package-test alarm starts, in serial mode
 # only (the sole consumer is internal/lint, which runs alone on its own runner).
-if [[ "$mode" == serial ]]; then
+if [[ "$mode" == serial || "$mode" == lint ]]; then
   go run ./scripts/ci/prepare-lint-cache
 fi
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/hikyo-test-core.XXXXXX")
@@ -56,12 +57,18 @@ else
   # package alarm. -skip and -run take the same pattern, so every test runs
   # exactly once; a renamed test falls into the first invocation, never out.
   packaged='Packaged|^TestActualDefaultDevCLIStartsAndRestarts$'
-  go test -count=1 -skip "$packaged" "$app_package" || status=1
-  go test -count=1 -run "$packaged" "$app_package" || status=1
+  if [[ "$mode" == serial || "$mode" == app ]]; then
+    go test -count=1 -skip "$packaged" "$app_package" || status=1
+  fi
+  if [[ "$mode" == serial || "$mode" == packaged ]]; then
+    go test -count=1 -run "$packaged" "$app_package" || status=1
+  fi
   # The vet driver compiles and analyzes every context; measured 331 s on a
   # hosted runner after the lint cache is prepared (invariants run
   # 44714758733, head 2ad5ad17f; 461 s in the earlier run 44694008741), so
   # 20 m is 2.6x to 3.6x headroom without hiding a hang.
-  go test -count=1 -timeout=20m "$lint_package" || status=1
+  if [[ "$mode" == serial || "$mode" == lint ]]; then
+    go test -count=1 -timeout=20m "$lint_package" || status=1
+  fi
 fi
 exit "$status"
