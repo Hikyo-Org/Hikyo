@@ -7,7 +7,7 @@ only commits that passed the full merge queue may reach `main`.
 ## Required behavior
 
 1. Feature PRs require bounded feedback, resolved review threads, cryptographic
-   commit signatures, matching DCO sign-offs, fork vouching where applicable, and
+   commit signatures, matching DCO sign-offs, author vouching on every PR, and
    trusted workflow authority. They do not enter the full merge queue.
 2. Every merge to `dev` requests the complete validation graph against its exact
    merged SHA. One active full run finishes; only the newest pending run is kept.

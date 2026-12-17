@@ -1082,7 +1082,7 @@ rule and attempt bound. It pages through every failed and cancelled run of that 
 rerun per run as above. A window that has already recovered when the job starts (a reset
 passed in between, or the sleeper queued behind another) skips only the sleep; the sweep
 still runs. If a non-group job then does not fit above the reserve (remaining between 502
-and 532, say), the job waits for the reset once and releases the held set once; a hold
+and 554, say), the job waits for the reset once and releases the held set once; a hold
 that only group jobs suffer also waits for the reset once and releases the held group jobs, newest run per job name first (job names carry the kind and head, `group-<head>` for a group worker job and `publish-<head>` otherwise, so a group job is classified as a group job). The wait never sleeps past 66 minutes from its start (the second sleep is capped at the time left minus the 65 seconds the budget read after it can back off) and names the held jobs when the reset is later. The reruns are spaced 15 seconds apart. A released rerun spends only after
 it starts, so the live `rate_limit` does not show it yet: each is counted at its expected
 cost (45 reads for a group job, 53 otherwise) against the live remaining minus every rerun released so far

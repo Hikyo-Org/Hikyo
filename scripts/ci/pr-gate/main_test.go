@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -856,7 +857,11 @@ func TestVouchPRMainRejectsEveryOtherRoleFlag(t *testing.T) {
 	for _, mixed := range []string{"--dev", "--dev-pr=3", "--dev-revoke", "--discover-retirements", "--retire-checks", "--queue", "--targeted", "--repair-groups-only", "--dispatch-workers", "--head-worker=x"} {
 		t.Run(mixed, func(t *testing.T) {
 			cmd := exec.Command(os.Args[0], "-test.run=^TestVouchPRMainRejectsEveryOtherRoleFlag$")
-			cmd.Env = append(os.Environ(), "PRGATE_MAIN_ARGS=--vouch-pr=7 --expected-head="+head+" "+mixed)
+			// No credentials: a regressed role check must fail offline, never reach the API.
+			env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+				return strings.HasPrefix(kv, "GH_") || strings.HasPrefix(kv, "GITHUB_")
+			})
+			cmd.Env = append(env, "PRGATE_MAIN_ARGS=--vouch-pr=7 --expected-head="+head+" "+mixed)
 			out, err := cmd.CombinedOutput()
 			var exit *exec.ExitError
 			if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(out), "cannot mix producer roles") {

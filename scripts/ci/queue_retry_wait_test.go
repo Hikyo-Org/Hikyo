@@ -726,7 +726,7 @@ func TestQueueRetryWaitReleasesHeldGroupJobsAfterOneReset(t *testing.T) {
 	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 502, runs: runs}
 	f.recovered = true
 	recorded, out, err := f.run()
-	// 502 left fits some 45-request group reruns above a fifth of 1000; the rest wait for
+	// 502 left fits six 45-request group reruns above a fifth of 1000 (502 - 6x45 = 232); the rest wait for
 	// the one reset and are released after it, newest run first.
 	want := []string{"111", "110", "109", "108", "107", "106", "105", "104", "103", "102", "101", "100"}
 	if err != nil || !reflect.DeepEqual(f.accepted(), want) || strings.Count(recorded, "sleep 515") != 1 || !strings.Contains(out, "Held for the reserve: waiting for the reset") {
