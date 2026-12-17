@@ -65,7 +65,7 @@ jobs:
           # repository token) and, for any job that does not gate a merge-queue head, the
           # reserve (480 requests, the original derivation, superseded by the honest bound in the
           # sizing table of docs/development/ci.md: the 232 that nothing can defer, plus two overlapping merge
-          # groups of three attempts at about 41 reads each) for group jobs: it is rerun only while its expected cost (53 requests)
+          # groups of three attempts at about 45 reads each) for group jobs: it is rerun only while its expected cost (53 requests)
           # still leaves the reserve, the same rule the job itself defers on. Below that, hand
           # the run to rerun-after-reset, which reruns it after the reset, or leave it to the
           # operator (gh workflow run ci-queue-gate.yml -f pr_number=<n>). The core and graphql
@@ -185,7 +185,7 @@ jobs:
     # pages through every failed and cancelled run of that period for each workflow.
     # At most one rerun is requested per run (GitHub refuses a second while the run is
     # active again), through the run-level endpoint when the run's failed set is exactly
-    # the set wanted. Reruns are spaced, and each is counted at its expected cost (41 reads
+    # the set wanted. Reruns are spaced, and each is counted at its expected cost (45 reads
     # for a group job, 53 otherwise) against the remaining budget before it is released,
     # because a released rerun spends only after it starts: it stops while that projection
     # would cross a fifth of the window (non-group jobs: the 480-request reserve), so the
@@ -220,11 +220,11 @@ jobs:
           # minutes, so at most two groups finish within one window) of three attempts at about
           # 41 reads each is 246, plus the 232 requests a window spends on work that cannot defer
           # (event discovery, retry listings, other workflows) is 478, rounded to 480. That is the
-          # original derivation; the honest bound is in the sizing table of docs/development/ci.md.
+          # original derivation (listed author; a label-vouched member costs 45, group_cost below); the honest bound is in the sizing table of docs/development/ci.md.
           # Keep in step with groupReserve in
           # scripts/ci/pr-gate/reserve.go and the other readers of rate_limit.
           reserve=480
-          group_cost=41
+          group_cost=45
           other_cost=53
           budget() { # sets remaining, limit and reset (epoch seconds) of the bucket (core or graphql) with the fewest requests left, from the free rate_limit read; returns 1 when that read fails
             local line r l rs

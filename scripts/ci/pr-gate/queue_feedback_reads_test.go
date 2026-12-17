@@ -208,6 +208,51 @@ func TestDevPreWriteReadsFitNonGroupCost(t *testing.T) {
 	}
 }
 
+// A group pass reads every member's vouch twice (initial and final proof), so a
+// label-vouched member (list, label history and labeler permission) costs more
+// than a listed one. The retry
+// workflow's group_cost is the label-vouched figure, counted the same way as
+// nonGroupCost; the requested callback returns before any member is read.
+const (
+	groupPassListedReads = 41
+	groupPassLabelReads  = 45
+	groupRequestedReads  = 17
+	groupRequestedWrites = 1
+)
+
+func TestGroupPassReadsArePinnedForTheRetryBudget(t *testing.T) {
+	for name, tc := range map[string]struct {
+		label     bool
+		completed bool
+		reads     int64
+		writes    int64
+	}{
+		"completed, listed author":        {false, true, groupPassListedReads, 2},
+		"completed, label-vouched author": {true, true, groupPassLabelReads, 2},
+		"requested callback, listed":      {false, false, groupRequestedReads, groupRequestedWrites},
+		"requested callback, label":       {true, false, groupRequestedReads, groupRequestedWrites},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newQueueFixture(t)
+			if tc.label {
+				f.vouchByLabel()
+			}
+			if !tc.completed {
+				f.groupRun.Status, f.groupRun.Conclusion = "in_progress", ""
+				f.groupRefresh()
+			}
+			counter := &successReads{countingAPI: countingAPI{inner: f.api}}
+			f.c.api = counter
+			if err := f.group(); err != nil {
+				t.Fatal(err)
+			}
+			if counter.reads.Load() != tc.reads || counter.writes.Load() != tc.writes {
+				t.Fatalf("group pass = %d reads and %d writes, want %d and %d: update group_cost in ci-queue-retry.yml and the sizing in docs/development/ci.md", counter.reads.Load(), counter.writes.Load(), tc.reads, tc.writes)
+			}
+		})
+	}
+}
+
 // lateRetargetAPI shows a retarget run only from the second listing of that source on.
 type lateRetargetAPI struct {
 	api
