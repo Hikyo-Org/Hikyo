@@ -28,6 +28,8 @@ let coveredImport: CliResult;
 // The CLI's own line for `values import --from-dotenv`, and what the web wizard showed (AC2, AC3, AC9, AC16, AC17).
 let importHelpLine = '';
 let wizardTargets = 0;
+/** The environments of the wizard's project that hold the imported REMINDER_HOST afterwards (AC9). */
+let importedTo: string[] = [];
 let reviewText = '';
 let resultText = '';
 let quoted: Project;
@@ -35,6 +37,7 @@ let cleanup: Project;
 let web: Project;
 
 const scope = (project: Project) => scopeFor(project);
+const zValues = z.object({ items: z.array(z.object({ name: z.string(), set: z.boolean() })) });
 
 /** definitions scaffold, plan and apply for a .env, so its keys are declared before the values import. */
 async function declareFromDotenv(file: string, project: Project): Promise<void> {
@@ -55,7 +58,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
   developer = dev.session;
   const account = dev.account;
 
-  const setup = await setupValue(setupOnce, 'us-dev-01', z.object({ pem: zCliResult, pemExported: z.string(), stripeClassification: z.string(), emptyImport: zCliResult, undeclaredImport: zCliResult, changedImport: zCliResult, noteImport: zCliResult, coveredImport: zCliResult, importHelpLine: z.string(), wizardTargets: z.number(), reviewText: z.string(), resultText: z.string(), quoted: zProject, cleanup: zProject, web: zProject }), async () => {
+  const setup = await setupValue(setupOnce, 'us-dev-01', z.object({ pem: zCliResult, pemExported: z.string(), stripeClassification: z.string(), emptyImport: zCliResult, undeclaredImport: zCliResult, changedImport: zCliResult, noteImport: zCliResult, coveredImport: zCliResult, importHelpLine: z.string(), wizardTargets: z.number(), importedTo: z.array(z.string()), reviewText: z.string(), resultText: z.string(), quoted: zProject, cleanup: zProject, web: zProject }), async () => {
     // AC1: a multi-line double-quoted value, as a Doppler export writes a PEM key.
     const pemFile = secretFile(PEM);
     pem = await hikyo(home, ['definitions', 'scaffold', '--from', pemFile]);
@@ -125,10 +128,16 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     // The web wizard's project: three environments, so a default target can be told from a chosen one.
     web = await blankProject(account, seed.org, ['qa', 'development']);
     await walkWizard(browser);
+    // AC9's second half: where the import actually wrote. A failed read fails the setup, so absence is real.
+    for (const env of ['staging', 'qa', 'development']) {
+      const listed = await hikyoOk(home, ['values', 'list', '-o', 'json', ...scopeFor(web, env)]);
+      const cell = zValues.parse(JSON.parse(listed.stdout)).items.find((item) => item.name === 'REMINDER_HOST');
+      if (cell?.set === true) importedTo.push(env);
+    }
 
-    return { pem, pemExported, stripeClassification, emptyImport, undeclaredImport, changedImport, noteImport, coveredImport, importHelpLine, wizardTargets, reviewText, resultText, quoted, cleanup, web };
+    return { pem, pemExported, stripeClassification, emptyImport, undeclaredImport, changedImport, noteImport, coveredImport, importHelpLine, wizardTargets, importedTo, reviewText, resultText, quoted, cleanup, web };
   });
-  ({ pem, pemExported, stripeClassification, emptyImport, undeclaredImport, changedImport, noteImport, coveredImport, importHelpLine, wizardTargets, reviewText, resultText, quoted, cleanup, web } = setup);});
+  ({ pem, pemExported, stripeClassification, emptyImport, undeclaredImport, changedImport, noteImport, coveredImport, importHelpLine, wizardTargets, importedTo, reviewText, resultText, quoted, cleanup, web } = setup);});
 
 test.afterAll(() => {
   stopDeviceLogins();
@@ -214,6 +223,7 @@ criterion('US-DEV-01/AC11', async () => {
 
 criterion('US-DEV-01/AC9', async () => {
   expect(wizardTargets, 'no environment is preselected as an import target').toBe(0);
+  expect(importedTo, 'the import wrote only to the environment the user chose').toEqual(['staging']);
 });
 
 criterion('US-DEV-01/AC14', async () => {

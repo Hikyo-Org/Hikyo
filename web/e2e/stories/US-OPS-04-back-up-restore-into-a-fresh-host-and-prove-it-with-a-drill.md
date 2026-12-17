@@ -70,17 +70,21 @@ socket login, authenticator, step-up), so its scheduler, escrow and doctor state
 criteria use an export of the suite instance (PostgreSQL) restored into empty scratch databases that the suite's
 PostgreSQL container makes with its own `psql` (`HIKYO_STORIES_POSTGRES_CONTAINER`); without it they are
 `assumption-unmet`. The damaged-archive restores target throwaway SQLite paths, since they are refused before the engine
-is checked.
+is checked. Each scratch database is recorded with the container and DSN host:port that made it; an interrupted run's
+databases are dropped only on that same server, else kept on record, and never hold up the checks that need none.
 
 - AC3: the scheduler's startup export is in `HIKYO_BACKUP_DIR` and `doctor -o json` reports `backup-rpo` ok
-  (`newest export is ... old (RPO ...)`); nothing exports manually on that host, so the check is not vacuous.
-- AC4: a second `restore run` into the restored database: `restore target is not an empty datastore`.
+  (`newest export is ... old (RPO ...)`); nothing exports manually on that host, so the check is not vacuous. The archive
+  is published before the scheduler records the success, so doctor is read once `backup-rpo` carries that date.
+- AC4: a second `restore run` into the restored database: `restore target is not an empty datastore`. When the first
+  copied-custody restore fails, AC4 and AC5's used-target drill say so; the other criteria keep their observations.
 - AC5: fixed since the hands-on pass (#1865): `-o json` writes the report to stdout with `backup_created_at`; a drill into a used target reports `ok:false`, `failed_step:"preflight"`, `rto_met:false`; the live project is unchanged.
 - AC6: as in the hands-on pass, and no SQLite target is created.
 - AC8: refusals name the fix (`escrow root must be a separate custody file`, `root key does not match this datastore`); a passing verify turns doctor's `root-escrow` from warn to ok.
 - AC1: the full journey is written: restore on a fresh host, boot, `restore reconcile` and `admin reset-credential` for
-  the owner (a restore makes every restored authenticator inert), then read the organisations, the project's values and
-  the audit trail through the API. It stops at the first step today: `backup release trust differs from installation` (gap: #1791).
+  the owner (a restore makes every restored authenticator inert), then read the organisation, the project's values and
+  the project's first audit event (by id, captured before the export) through the API. The owner is granted
+  `audit-read` on the org before the export, so the restored host has it too. It stops at the first step today: `backup release trust differs from installation` (gap: #1791).
 - AC7: manual. `rotation create` needs a dynamic provider that the server probes over verify-full TLS, which the suite
   cannot host; and a host with copies of the custody and root key restores (rc 0) but `hikyo server` then refuses
   `invalid closed upgrade artifact` (#1791), so `rotation list` cannot be asked there.

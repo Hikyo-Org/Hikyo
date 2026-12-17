@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import { run } from './containers.ts';
+import type { ScratchServer } from './owned-inventory.ts';
 
 /**
  * Empty scratch databases on the suite's PostgreSQL server, for restores that must not touch the instance's
@@ -16,11 +17,19 @@ export function scratchName(label: string, suffix = randomBytes(4).toString('hex
   return name;
 }
 
+/** The database a DSN names, decoded as the Go driver decodes it. */
+const databaseName = (dsn: string): string => decodeURIComponent(new URL(dsn).pathname.slice(1));
+
+/** The server scratch databases are made on: the configured container and the suite DSN's host:port; `undefined` without a container. */
+export function scratchServer(dsn: string): ScratchServer | undefined {
+  const container = process.env[CONTAINER];
+  return container === undefined || container === '' ? undefined : { container, server: new URL(dsn).host };
+}
+
 async function psql(dsn: string, sql: string): Promise<void> {
   const container = process.env[CONTAINER];
   if (container === undefined || container === '') throw new Error(`${CONTAINER} is not set`);
-  const url = new URL(dsn);
-  const result = await run('docker', ['exec', container, 'psql', '-U', decodeURIComponent(url.username), '-d', url.pathname.slice(1),
+  const result = await run('docker', ['exec', container, 'psql', '-U', decodeURIComponent(new URL(dsn).username), '-d', databaseName(dsn),
     '-v', 'ON_ERROR_STOP=1', '-c', sql]);
   if (result.code !== 0) throw new Error(`psql in ${container} failed (exit ${String(result.code)}): ${result.stderr.trim()}`);
 }
@@ -43,14 +52,13 @@ export function scratchDsn(dsn: string, name: string): string {
 
 /** Create the empty database `scratchDsn` named, beside the suite's. */
 export async function createScratchDatabase(suiteDsn: string, scratch: string): Promise<void> {
-  const name = new URL(scratch).pathname.slice(1);
+  const name = databaseName(scratch);
   if (!SAFE_NAME.test(name)) throw new Error(`unsafe scratch database name ${JSON.stringify(name)}`);
   await psql(suiteDsn, `CREATE DATABASE ${name}`);
 }
 
-/** Drop a database `createScratchDatabase` made, ending any session still connected to it. */
-export async function dropScratchDatabase(suiteDsn: string, scratchDsn: string): Promise<void> {
-  const name = new URL(scratchDsn).pathname.slice(1);
+/** Drop the database `name` that `createScratchDatabase` made beside the suite's, ending any session still connected to it. */
+export async function dropScratchDatabase(suiteDsn: string, name: string): Promise<void> {
   if (!SAFE_NAME.test(name)) throw new Error(`unsafe scratch database name ${JSON.stringify(name)}`);
   await psql(suiteDsn, `DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
 }

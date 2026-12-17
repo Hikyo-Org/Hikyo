@@ -1,5 +1,6 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -75,11 +76,16 @@ export function noUiBinary(): string {
   return join(laneDir(), 'hikyo-noui');
 }
 
-export function run(command: string, args: readonly string[], options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}): Promise<CliResult> {
-  return collect(spawn(command, [...args], { cwd: options.cwd ?? repoRoot, env: options.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'] }));
+/** `signal` kills the command and rejects the result, so a probe `until` gave up on does not keep running. */
+export function run(command: string, args: readonly string[], options: { cwd?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {}): Promise<CliResult> {
+  return collect(spawn(command, [...args], {
+    cwd: options.cwd ?? repoRoot, env: options.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'],
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+  }));
 }
 
-export const docker = (args: readonly string[], env?: NodeJS.ProcessEnv): Promise<CliResult> => run('docker', args, env === undefined ? {} : { env });
+export const docker = (args: readonly string[], env?: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<CliResult> =>
+  run('docker', args, { ...(env === undefined ? {} : { env }), ...(signal === undefined ? {} : { signal }) });
 
 /** Only what the docker CLI itself needs: inherited HIKYO_* variables would override a story's Compose inputs. */
 export function dockerEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -113,9 +119,15 @@ export async function teardownLane(): Promise<void> {
   if (!laneOn() || process.env[RUN] === undefined) return;
   const filters = ['--filter', `label=${OWNER}`, '--filter', `label=${runLabel()}`];
   const failures: string[] = [];
-  /** Run one docker step; a non-zero exit is recorded and yields no ids, so the next step still runs. */
+  /** Run one docker step; a non-zero exit or a command that cannot start is recorded and yields no ids, so the next step still runs. */
   const step = async (args: readonly string[]): Promise<string[]> => {
-    const result = await docker(args);
+    let result: CliResult;
+    try {
+      result = await docker(args);
+    } catch (error) {
+      failures.push(`docker ${args.slice(0, 2).join(' ')} could not run: ${String(error)}`);
+      return [];
+    }
     if (result.code === 0) return result.stdout.split('\n').filter(Boolean);
     failures.push(`docker ${args.slice(0, 2).join(' ')} exited ${String(result.code)}: ${result.stderr.trim()}`);
     return [];
@@ -138,7 +150,7 @@ function removed(what: string, result: CliResult): void {
 }
 
 /** A disposable PostgreSQL of a given major version, published on 127.0.0.1. */
-export type Postgres = { name: string; dsn: string; psql: (sql: string) => Promise<CliResult>; remove: () => Promise<void> };
+export type Postgres = { name: string; dsn: string; psql: (sql: string, signal?: AbortSignal) => Promise<CliResult>; remove: () => Promise<void> };
 
 export async function startPostgres(major: number, port: number): Promise<Postgres> {
   const name = laneName(`pg${String(major)}`);
@@ -149,8 +161,9 @@ export async function startPostgres(major: number, port: number): Promise<Postgr
   ]);
   if (started.code !== 0) throw new Error(`starting PostgreSQL ${String(major)} failed: ${started.stderr}`);
   // TCP inside the container: the image's init server listens on the socket only, so this answers only once the real server runs.
-  const psql = (sql: string) => docker(['exec', name, 'psql', '-h', '127.0.0.1', '-U', 'hikyo', '-d', 'hikyo', '-tAc', sql]);
-  await until(async () => (await psql('select 1')).code === 0, 60_000, async () => `PostgreSQL ${String(major)} did not accept connections: ${(await docker(['logs', name])).stderr.slice(-1_000)}`);
+  const psql = (sql: string, signal?: AbortSignal) => docker(['exec', name, 'psql', '-h', '127.0.0.1', '-U', 'hikyo', '-d', 'hikyo', '-tAc', sql], undefined, signal);
+  await until(async (signal) => (await psql('select 1', signal)).code === 0, 60_000,
+    async (signal) => `PostgreSQL ${String(major)} did not accept connections: ${(await docker(['logs', name], undefined, signal)).stderr.slice(-1_000)}`);
   return {
     name, psql,
     dsn: `postgres://hikyo:hikyo@127.0.0.1:${String(port)}/hikyo?sslmode=disable`,
@@ -165,7 +178,7 @@ export type Homelab = {
   dir: string;
   inputs: Record<string, string>;
   compose: (args: readonly string[], inputs?: Record<string, string>) => Promise<CliResult>;
-  logs: () => Promise<string>;
+  logs: (signal?: AbortSignal) => Promise<string>;
   down: () => Promise<void>;
 };
 
@@ -213,7 +226,7 @@ export function homelab(options: HomelabOptions): Homelab {
   const container = `${project}-server-1`;
   return {
     project, container, dir, inputs, compose,
-    logs: async () => { const out = await docker(['logs', container]); return out.stdout + out.stderr; },
+    logs: async (signal?: AbortSignal) => { const out = await docker(['logs', container], undefined, signal); return out.stdout + out.stderr; },
     down: async () => {
       // A failed `down` keeps the directory: its bind mounts may still be in use.
       removed(`Compose project ${project}`, await compose(['down', '--volumes', '--remove-orphans']));
@@ -224,7 +237,7 @@ export function homelab(options: HomelabOptions): Homelab {
 
 /**
  * Start a `hikyo server` on the host, wait until it logs `server ready` (or exits, or `ms` passes), call `whileServing`
- * if it serves, then stop it and wait for its exit. `output` is everything it printed until it was ready or gave up.
+ * if it serves, then stop it (`stopProcess`) and wait for its exit. `output` is everything it printed until it was ready or gave up.
  */
 export async function serve<T>(
   binary: string, args: readonly string[], options: { cwd: string; env: NodeJS.ProcessEnv },
@@ -249,17 +262,35 @@ export async function serve<T>(
     const printed = output;
     return { served, output: printed, result: served ? await whileServing() : undefined };
   } finally {
-    if (child.exitCode === null && child.signalCode === null) child.kill();
-    await exited;
+    await stopProcess(child);
   }
 }
+
+/**
+ * Stop a child and resolve once it is gone: SIGTERM, then SIGKILL after `graceMs` (a server may keep draining
+ * requests past its own grace period). A child that never started or already exited resolves at once.
+ */
+export async function stopProcess(child: ChildProcess, graceMs = 10_000): Promise<void> {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = once(child, 'exit');
+  const force = setTimeout(() => child.kill('SIGKILL'), graceMs);
+  try {
+    child.kill('SIGTERM');
+    await exited;
+  } finally {
+    clearTimeout(force);
+  }
+}
+
+/** `admin create`'s refusal before the server has written its first configuration (internal/service/self_config_seed_nodes.go). */
+const ADMIN_NOT_YET = 'fresh server configuration is required';
 
 /** Where `hikyo server --dev` keeps the root key it generated, in its working directory. */
 export const DEV_ROOT_KEY = 'hikyo-dev.rootkey';
 
 /**
  * `hikyo admin --dev create` on the host of a serving `server --dev` in `dir`, writing the authority to `authorityFile`.
- * It refuses until the server has written its first configuration, a moment after `server ready`, so it is retried; the
+ * It refuses until the server has written its first configuration, a moment after `server ready`, so that refusal is retried; the
  * server then installs the configuration it committed, and answers 503 until `/readyz` on `operationalPort` says 200.
  */
 export async function createFirstAdmin(
@@ -268,38 +299,61 @@ export async function createFirstAdmin(
   // `admin` reads the root key from the environment only (fixtures/instance.ts does the same).
   const adminEnv = { ...env, HIKYO_ROOT_KEY: readFileSync(join(dir, DEV_ROOT_KEY), 'utf8').trim() };
   let last = '';
-  await until(async () => {
-    const created = await run(binary, ['admin', '--dev', 'create', '--username', username, '--output-file', authorityFile], { cwd: dir, env: adminEnv });
+  await until(async (signal) => {
+    const created = await run(binary, ['admin', '--dev', 'create', '--username', username, '--output-file', authorityFile], { cwd: dir, env: adminEnv, signal });
+    if (created.code === 0) return true;
+    // Any other failure is final: once the account exists (say its authority was not delivered), a retry only reports "already has an account".
+    if (!created.stderr.includes(ADMIN_NOT_YET)) throw new Error(`admin create failed (exit ${String(created.code)}): ${created.stderr}`);
     last = created.stderr;
-    return created.code === 0;
+    return false;
   }, 20_000, () => Promise.resolve(`admin create kept failing: ${last}`));
-  const ready = () => fetch(`http://127.0.0.1:${String(operationalPort)}/readyz`).then((response) => response.status === 200, () => false);
+  const ready = (signal: AbortSignal) => fetch(`http://127.0.0.1:${String(operationalPort)}/readyz`, { signal }).then((response) => response.status === 200, () => false);
   await until(ready, 30_000, () => Promise.resolve('the configuration admin create committed never became ready'));
 }
 
-/** Poll until `ready` holds; after `ms`, throw the message `describe` builds then. */
-export async function until(ready: () => Promise<boolean>, ms: number, describe: () => Promise<string>): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!(await ready())) {
-    if (Date.now() > deadline) throw new Error(await describe());
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
+/** How long `until` lets `describe` run before it reports without the diagnostic. */
+const DESCRIBE_MS = 10_000;
+
+/**
+ * Poll until `ready` holds; after `ms`, throw the message `describe` builds then. The deadline also ends a pending probe:
+ * `ready` gets a signal that aborts at the deadline (pass it on to `run`, `docker` or `fetch`), and an answer that
+ * arrives after it counts as a miss. `describe` gets its own signal and bound.
+ */
+export async function until(
+  ready: (signal: AbortSignal) => Promise<boolean>, ms: number, describe: (signal: AbortSignal) => Promise<string>,
+): Promise<void> {
+  const deadline = AbortSignal.timeout(ms);
+  const expired = once(deadline, 'abort').then(() => false);
+  for (;;) {
+    // A probe the deadline cancelled rejects with its reason (fetch) or an AbortError caused by it (spawn): a miss, not a failure.
+    const probe = ready(deadline).catch((error: unknown) => {
+      if (deadline.aborted && (error === deadline.reason || (error instanceof Error && error.cause === deadline.reason))) return false;
+      throw error;
+    });
+    if ((await Promise.race([probe, expired])) && !deadline.aborted) return;
+    if (deadline.aborted) {
+      const diagnostic = AbortSignal.timeout(DESCRIBE_MS);
+      const unknown = once(diagnostic, 'abort').then(() => `gave up after ${String(ms / 1000)} s; the diagnostic did not finish within ${String(DESCRIBE_MS / 1000)} s`);
+      throw new Error(await Promise.race([describe(diagnostic), unknown]));
+    }
+    await Promise.race([new Promise((resolve) => setTimeout(resolve, 1_000)), expired]);
   }
 }
 
 /** First boot downloads and verifies the image's own release bundle (about 190 MB), so readiness can take minutes. */
 export const FIRST_BOOT_MS = 240_000;
 
-const tail = async (lab: Homelab) => (await lab.logs()).slice(-2_000);
+const tail = async (lab: Homelab, signal: AbortSignal) => (await lab.logs(signal)).slice(-2_000);
 
 export async function waitReady(operationalPort: number, lab: Homelab, ms = FIRST_BOOT_MS): Promise<void> {
-  const ready = () => fetch(`http://127.0.0.1:${String(operationalPort)}/readyz`).then((response) => response.status === 200, () => false);
-  await until(ready, ms, async () => `the homelab instance was not ready within ${String(ms / 1000)} s; its log ends:\n${await tail(lab)}`);
+  const ready = (signal: AbortSignal) => fetch(`http://127.0.0.1:${String(operationalPort)}/readyz`, { signal }).then((response) => response.status === 200, () => false);
+  await until(ready, ms, async (signal) => `the homelab instance was not ready within ${String(ms / 1000)} s; its log ends:\n${await tail(lab, signal)}`);
 }
 
 /** Wait until the instance's log matches `pattern` (a refusal is logged, then the restart policy retries). */
 export async function waitForLog(lab: Homelab, pattern: RegExp, ms = FIRST_BOOT_MS): Promise<string> {
   let text = '';
-  await until(async () => pattern.test((text = await lab.logs())), ms,
-    async () => `no log line matched ${String(pattern)} within ${String(ms / 1000)} s; the log ends:\n${await tail(lab)}`);
+  await until(async (signal) => pattern.test((text = await lab.logs(signal))), ms,
+    async (signal) => `no log line matched ${String(pattern)} within ${String(ms / 1000)} s; the log ends:\n${await tail(lab, signal)}`);
   return text;
 }

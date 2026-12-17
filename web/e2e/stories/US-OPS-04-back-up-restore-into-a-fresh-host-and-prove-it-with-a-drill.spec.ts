@@ -3,22 +3,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
+import type { Page } from '@playwright/test';
 import { criterion, expect, test, type Story } from './story.ts';
 import { zAuditPage, zLoginResult, zOrg, zTotpEnrolStartResult, zValueList } from '@hikyo/zod';
 import { z } from 'zod';
 
-import { TotpLedger, type EnrolledAccount } from '../fixtures/accounts.ts';
+import { signInAs, TotpLedger, type EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall } from '../fixtures/api.ts';
 import { BASE_URL, fixtureEnvironment, readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, publicRecipient, removeCliHome, type CliHome, type CliResult } from './cli.ts';
 import { createFirstAdmin, DEV_ROOT_KEY, lanePort, run, serve, until } from './containers.ts';
 import { onTerminal } from './helpers-terminal.ts';
-import { createScratchDatabase, dropScratchDatabase, scratchDsn, scratchName, scratchUnavailable } from './pg-scratch.ts';
-import { privateStatePath, publishedProject, setupValue, storyAccount, zCliResult, zProject } from './tenant.ts';
+import { own, retireOwned, type ScratchRecord } from './owned-inventory.ts';
+import { createScratchDatabase, dropScratchDatabase, scratchDsn, scratchName, scratchServer, scratchUnavailable } from './pg-scratch.ts';
+import { privateStatePath, publishedProject, setupValue, storyAccount, zCliResult, zProject, type Project } from './tenant.ts';
 
 const zDoctor = z.object({
   status: z.string(),
-  findings: z.array(z.object({ code: z.string(), severity: z.string(), message: z.string() }).passthrough()),
+  findings: z.array(z.object({ code: z.string(), severity: z.string(), message: z.string(), effective_at: z.string() }).passthrough()),
 });
 const zDrill = z.object({
   ok: z.boolean(), failed_step: z.string(), backup_created_at: z.string(), rto_met: z.boolean(),
@@ -36,13 +38,16 @@ const zPrivate = z.object({
   scheduledArchives: z.array(z.string()), rpo: zFinding, escrowBefore: zFinding, escrowAfter: zFinding,
   sameFile: zCliResult, wrongKey: zCliResult, verified: zCliResult,
 });
+/** The project's first audit event on the live host before the export, which AC1 looks for on the restored host. */
+const zAuditMark = z.object({ id: z.string(), seq: z.string(), type: z.string() });
 /** The restores into scratch PostgreSQL databases (AC1, AC4, AC5). */
 const zRestores = z.object({
-  liveBefore: z.string(), liveAfter: z.string(), drill: zCliResult, failedDrill: zCliResult,
-  copiedRestore: zCliResult, refill: zCliResult,
-  freshRestore: zCliResult, freshBoot: zBoot,
+  liveBefore: z.string(), liveAfter: z.string(), drill: zCliResult, copiedRestore: zCliResult,
+  /** Absent when `copiedRestore` failed: there is then no used target to refill or to drill into. */
+  refill: zCliResult.optional(), failedDrill: zCliResult.optional(),
+  auditMark: zAuditMark, freshRestore: zCliResult, freshBoot: zBoot,
   /** What the restored fresh host serves to the reconciled owner, or why it could not be read. */
-  freshData: z.object({ org: z.string(), values: z.string(), auditEvents: z.number() }).or(z.object({ error: z.string() })).optional(),
+  freshData: z.object({ org: z.string(), values: z.string(), auditMarkBack: z.boolean() }).or(z.object({ error: z.string() })).optional(),
 });
 const zSetup = z.object({
   project: zProject,
@@ -54,41 +59,18 @@ const zSetup = z.object({
 let setup: z.infer<typeof zSetup>;
 
 /**
- * What the setup owns outside its worker: host directories (root key copies, restored state) and scratch databases.
- * Each is recorded before it is made (a directory as soon as it exists), so a setup interrupted before its cleanup
- * leaves a record the next setup retires first. The record goes once everything in it is gone.
+ * What the setup owns outside its worker: host directories (root key copies, restored state) and scratch databases,
+ * each recorded before it is made (a directory as soon as it exists). A database is bound to the server that made it.
  */
 const OWNED = privateStatePath('ops04-owned');
-const zOwned = z.object({ dirs: z.array(z.string()), databases: z.array(z.string()) });
-type Owned = z.infer<typeof zOwned>;
 
-function readOwned(): Owned {
-  return existsSync(OWNED) ? zOwned.parse(JSON.parse(readFileSync(OWNED, 'utf8'))) : { dirs: [], databases: [] };
-}
-
-function own(kind: keyof Owned, item: string): void {
-  const owned = readOwned();
-  owned[kind].push(item);
-  writeFileSync(OWNED, JSON.stringify(owned), { mode: 0o600 });
-}
-
-/** Remove every recorded directory and drop every recorded database, even after one drop fails; the first failure is thrown. */
-async function retireOwned(suiteDsn: string): Promise<void> {
-  const { dirs, databases } = readOwned();
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
-  const drops = await Promise.allSettled(databases.map((dsn) => dropScratchDatabase(suiteDsn, dsn)));
-  const failed = drops.find((settled): settled is PromiseRejectedResult => settled.status === 'rejected');
-  if (failed !== undefined) {
-    writeFileSync(OWNED, JSON.stringify({ dirs: [], databases }), { mode: 0o600 });
-    throw new Error('dropping a scratch database failed', { cause: failed.reason });
-  }
-  rmSync(OWNED, { force: true });
-}
+/** Scratch databases that stay recorded, named without their DSN (which carries the suite's password). */
+const listed = (kept: readonly ScratchRecord[]) => kept.map(({ container, server, name }) => `${name} on ${server} (${container || 'container unknown'})`).join(', ');
 
 /** A private (0700, canonical) directory: development custody refuses anything looser, and the CLI socket path must be canonical. */
 function privateDir(prefix: string): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
-  own('dirs', dir);
+  own(OWNED, (owned) => owned.dirs.push(dir));
   chmodSync(dir, 0o700);
   return dir;
 }
@@ -185,12 +167,17 @@ async function privateInstance(dir: string, recipient: string): Promise<z.infer<
       const home = await firstAdmin(dir, env, origin);
       try {
         const instance = new URL(origin).host;
-        // The startup export runs beside the boot; doctor is asked once it has written its archive.
+        // The startup export runs beside the boot and publishes its archive before the scheduler records the success
+        // doctor reports (`backup-rpo` dated by it), so doctor is asked until both are there.
         const archives = () => readdirSync(backups).filter((name) => name.endsWith('.age'));
-        // A timeout is not a setup failure: AC3 then reports the missing archive.
-        await until(() => Promise.resolve(archives().length > 0), 30_000, () => Promise.resolve('no startup export')).catch(() => undefined);
+        let before = await doctor(home, instance);
+        const recorded = async () => {
+          before = await doctor(home, instance);
+          return archives().length > 0 && before.findings.some((item) => item.code === 'backup-rpo' && item.effective_at !== '-');
+        };
+        // A timeout is not a setup failure: AC3 then reports the missing archive or the unrecorded export.
+        await until(recorded, 30_000, () => Promise.resolve('no recorded startup export')).catch(() => undefined);
         const scheduledArchives = archives();
-        const before = await doctor(home, instance);
         const escrow = (file: string) => onHost(dir, env, ['escrow', '--dev', 'verify', '--root-key-file', file, '--assert-separate-custody']);
         const sameFile = await escrow(join(dir, DEV_ROOT_KEY));
         const wrongKeyFile = join(dir, 'wrong-root');
@@ -216,7 +203,7 @@ async function privateInstance(dir: string, recipient: string): Promise<z.infer<
  * AC1, on a restored host while it serves: the owner is reconciled and given a new credential and authenticator on the host (a
  * restore makes every restored authenticator inert), then reads back its organisation, the project's values and the audit trail.
  */
-async function readRestored(dir: string, env: NodeJS.ProcessEnv, origin: string, owner: EnrolledAccount, org: string, valuesPath: string) {
+async function readRestored(dir: string, env: NodeJS.ProcessEnv, origin: string, owner: EnrolledAccount, project: Project, mark: z.infer<typeof zAuditMark>) {
   const adminEnv = { ...env, HIKYO_ROOT_KEY: readFileSync(join(dir, DEV_ROOT_KEY), 'utf8').trim() };
   const reconciled = await onHost(dir, adminEnv, ['restore', '--dev', 'reconcile', '--principal', owner.principal]);
   if (reconciled.code !== 0) throw new Error(`restore reconcile failed: ${reconciled.stderr}`);
@@ -244,9 +231,10 @@ async function readRestored(dir: string, env: NodeJS.ProcessEnv, origin: string,
   };
   return {
     // The owner's grant is org-scoped; listing every organisation is instance-config, so read its own by id.
-    org: (await read(`/api/v1/orgs/${org}`, zOrg)).id,
-    values: JSON.stringify((await read(valuesPath, zValueList)).items),
-    auditEvents: (await read(`/api/v1/orgs/${org}/audit`, zAuditPage)).items.length,
+    org: (await read(`/api/v1/orgs/${project.org}`, zOrg)).id,
+    values: JSON.stringify((await read(`${project.path}/environments/${project.env}/values`, zValueList)).items),
+    auditMarkBack: (await read(`${project.path}/audit?limit=1000&after_seq=${String(BigInt(mark.seq) - 1n)}`, zAuditPage)).items
+      .some((event) => event.id === mark.id),
   };
 }
 
@@ -262,19 +250,46 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     // Global setup resolved the suite's DSN into the environment every worker inherits.
     const suiteDsn = process.env['HIKYO_STORIES_POSTGRES_DSN'];
     if (suiteDsn === undefined || suiteDsn === '') throw new Error('HIKYO_STORIES_POSTGRES_DSN is not set in the worker');
-    // What an interrupted earlier setup left behind goes first.
-    await retireOwned(suiteDsn);
+    const here = scratchServer(suiteDsn);
+    const retire = () => retireOwned(OWNED, here, (name) => dropScratchDatabase(suiteDsn, name));
+    // What an interrupted earlier setup left behind goes first. Databases another server made, or that will not drop,
+    // stay recorded for a run that can drop them; they do not stop the checks that need no scratch database.
+    const leftover = await retire();
+    if (leftover.kept.length > 0) {
+      process.stderr.write(`US-OPS-04: ${OWNED} keeps scratch databases this run cannot drop: ${listed(leftover.kept)}\n`);
+    }
     const work = privateDir('hikyo-story-ops04-');
     // Every host directory holds a root key copy or restored state; all are retired with the scratch databases, whatever happens.
     const scratch = async (label: string): Promise<string> => {
-      const dsn = scratchDsn(suiteDsn, scratchName(label));
-      own('databases', dsn);
+      if (here === undefined) throw new Error('unreachable: scratchUnavailable vouched for the PostgreSQL container');
+      const name = scratchName(label);
+      own(OWNED, (owned) => owned.databases.push({ ...here, name }));
+      const dsn = scratchDsn(suiteDsn, name);
       await createScratchDatabase(suiteDsn, dsn);
       return dsn;
     };
     /** The suite instance's own host: its datastore, dev root key and upgrade custody. */
     const live = (args: readonly string[]) => onHost(seed.instanceDir, fixtureEnvironment('stories', seed.instanceDir, BASE_URL), args);
-    const journeys = async (): Promise<z.infer<typeof zSetup>> => {
+    const journeys = async (page: Page): Promise<z.infer<typeof zSetup>> => {
+      // AC1 reads the restored trail as the owner, so the owner gets audit-read on the org before the export. The grant
+      // ends the owner's sessions; the live reads after it go through a new browser sign-in.
+      await fixtureApiCall(owner.bearer, 'POST', `/api/v1/orgs/${project.org}/grants`, z.object({}).passthrough(), { principal: owner.principal, capability: 'audit-read' });
+      await signInAs(page, owner);
+      const liveRead = async <T>(path: string, schema: z.ZodType<T>): Promise<T> => {
+        const response = await page.request.get(`${BASE_URL}${path}`);
+        if (!response.ok()) throw new Error(`GET ${path} answered ${String(response.status())}: ${(await response.text()).slice(0, 300)}`);
+        return schema.parse(await response.json());
+      };
+      // The project's first audit event (oldest first), for AC1 to find again on the restored host.
+      let auditMark: z.infer<typeof zAuditMark> | undefined;
+      for (let after = 0n; auditMark === undefined;) {
+        const trail = await liveRead(`${project.path}/audit?limit=1000&after_seq=${String(after)}`, zAuditPage);
+        const first = trail.items[0];
+        if (first !== undefined) auditMark = { id: first.id, seq: String(first.seq), type: first.type };
+        else if (trail.exhausted) throw new Error(`project ${project.project} has no audit event for the backup to carry`);
+        after = trail.next_after_seq;
+      }
+
       // Journey 1-2: a backup identity, and an export of the suite instance to its recipient. A second identity is the wrong key.
       const identity = join(work, 'identity');
       const wrongIdentity = join(work, 'other-identity');
@@ -287,7 +302,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       if (exported.code !== 0 || archive === undefined || !existsSync(archive)) throw new Error(`backup export failed: ${exported.stderr}`);
 
       // AC3 and AC8: the story's own instance schedules exports to the same recipient.
-      const own = await privateInstance(privateDir('hikyo-story-ops04-own-'), recipient);
+      const ownHost = await privateInstance(privateDir('hikyo-story-ops04-own-'), recipient);
 
       // AC6: a flipped byte, a truncated file and the wrong identity, each restored into a fresh SQLite target.
       const flipped = join(work, 'flipped.age');
@@ -307,7 +322,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       }
 
       const unavailable = await scratchUnavailable(suiteDsn);
-      if (unavailable !== undefined) return { project, private: own, damaged, restores: { unavailable } };
+      if (unavailable !== undefined) return { project, private: ownHost, damaged, restores: { unavailable } };
 
       // AC4: a second host holding copies of this host's custody and root key restores into an empty database (that
       // works), then restores again into the now non-empty database.
@@ -317,8 +332,9 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       const restoredDb = await scratch('ops04_copied');
       const onCopied = (args: readonly string[]) => onHost(copied, hostEnvironment(copied, restoredDb), args);
       const copiedRestore = await onCopied(['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]);
-      if (copiedRestore.code !== 0) throw new Error(`the copied-custody restore that AC4 starts from failed:\n${copiedRestore.stderr}`);
-      const refill = await onCopied(['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]);
+      // Without the used target this restore makes, AC4 and AC5's refused drill report why; nothing else depends on it.
+      const used = copiedRestore.code === 0;
+      const refill = used ? await onCopied(['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]) : undefined;
 
       // AC5, journey 3: a drill the non-empty database refuses, then one into an empty database, with the live project
       // read before and after. The passing drill runs last, so it is the one the instance records as its latest.
@@ -329,10 +345,9 @@ test.beforeAll(async ({ browser, setupOnce }) => {
           '--root-key-file', rootKeyCopy(seed.instanceDir, work), '--principal', owner.principal, '--project', `${project.org}/${project.project}`,
           '--target-postgres-dsn-file', dsnFile, '-o', 'json']);
       };
-      const valuesPath = `${project.path}/environments/${project.env}/values`;
-      const liveValues = async () => JSON.stringify((await fixtureApiCall(owner.bearer, 'GET', valuesPath, zValueList)).items);
+      const liveValues = async () => JSON.stringify((await liveRead(`${project.path}/environments/${project.env}/values`, zValueList)).items);
       const liveBefore = await liveValues();
-      const failedDrill = await drillInto(restoredDb);
+      const failedDrill = used ? await drillInto(restoredDb) : undefined;
       const drill = await drillInto(await scratch('ops04_drill'));
       const liveAfter = await liveValues();
 
@@ -342,20 +357,25 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       const freshDb = await scratch('ops04_fresh');
       const freshRestore = await onHost(fresh, hostEnvironment(fresh, freshDb), ['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]);
       const freshBoot = freshRestore.code === 0
-        ? await bootRestored(fresh, freshDb, (origin) => readRestored(fresh, hostEnvironment(fresh, freshDb, origin), origin, owner, project.org, valuesPath)
+        ? await bootRestored(fresh, freshDb, (origin) => readRestored(fresh, hostEnvironment(fresh, freshDb, origin), origin, owner, project, auditMark)
           .catch((error: unknown) => ({ error: String(error) })))
         : { served: false, output: 'not started: the restore failed', result: undefined };
 
       return {
-        project, private: own, damaged,
+        project, private: ownHost, damaged,
         restores: {
           liveBefore, liveAfter, drill, failedDrill, copiedRestore, refill,
-          freshRestore, freshBoot: { served: freshBoot.served, output: verdict(freshBoot.output) }, freshData: freshBoot.result,
+          auditMark, freshRestore, freshBoot: { served: freshBoot.served, output: verdict(freshBoot.output) }, freshData: freshBoot.result,
         },
       };
     };
-    const outcome = await journeys().then((value) => ({ value }), (error: unknown) => ({ error }));
-    const dropped = await retireOwned(suiteDsn).then(() => undefined, (error: unknown) => error);
+    const ownerSession = await browser.newContext();
+    const outcome = await ownerSession.newPage().then(journeys).then((value) => ({ value }), (error: unknown) => ({ error }));
+    await ownerSession.close();
+    // This run's own databases must go; a drop that fails fails the setup, and the record stays for the next run.
+    const dropped = await retire().then(
+      ({ failures }) => failures.length === 0 ? undefined : new AggregateError(failures, `dropping a scratch database failed; ${OWNED} keeps its record`),
+      (error: unknown) => error);
     if ('error' in outcome) throw dropped === undefined ? outcome.error : new AggregateError([outcome.error, dropped], 'US-OPS-04 setup failed, and so did its cleanup');
     if (dropped !== undefined) throw dropped;
     return outcome.value;
@@ -377,8 +397,13 @@ criterion('US-OPS-04/AC3', () => {
   expect(rpo?.message).toMatch(/^newest export is .+ old \(RPO .+\)$/);
 });
 
+/** Why a criterion that needs the used target the copied-custody restore makes could not prepare it. */
+const noUsedTarget = (copiedRestore: CliResult) =>
+  new Error(`could not prepare the used target: the copied-custody restore failed (exit ${String(copiedRestore.code)}):\n${copiedRestore.stderr}`);
+
 criterion('US-OPS-04/AC4', ({ story }) => {
-  const { refill } = restores(story);
+  const { copiedRestore, refill } = restores(story);
+  if (refill === undefined) throw noUsedTarget(copiedRestore);
   expect(refill.code, refill.stderr).not.toBe(0);
   expect(refill.stderr).toContain('restore target is not an empty datastore');
 });
@@ -406,25 +431,26 @@ criterion('US-OPS-04/AC8', () => {
 });
 
 criterion('US-OPS-04/AC5', ({ story }) => {
-  const { drill, failedDrill, liveBefore, liveAfter } = restores(story);
+  const { drill, failedDrill, copiedRestore, liveBefore, liveAfter } = restores(story);
   expect(drill.code, drill.stderr).toBe(0);
   const passed = zDrill.parse(JSON.parse(drill.stdout));
   expect(passed).toMatchObject({ ok: true, failed_step: '', rto_met: true, values_readable: true, credential: true });
   expect(Number.isNaN(Date.parse(passed.backup_created_at)), passed.backup_created_at).toBe(false);
+  expect(liveAfter, 'the drills changed the live project').toBe(liveBefore);
   // A drill into a used target fails, says where, and still names the backup it rehearsed.
+  if (failedDrill === undefined) throw noUsedTarget(copiedRestore);
   expect(failedDrill.code).not.toBe(0);
   expect(zDrill.parse(JSON.parse(failedDrill.stdout))).toMatchObject({
     ok: false, failed_step: 'preflight', rto_met: false, backup_created_at: passed.backup_created_at,
   });
-  expect(liveAfter, 'the drills changed the live project').toBe(liveBefore);
 });
 
 criterion('US-OPS-04/AC1', ({ story }) => {
-  const { freshRestore, freshBoot, freshData, liveBefore } = restores(story);
+  const { freshRestore, freshBoot, freshData, liveBefore, auditMark } = restores(story);
   const { org } = setup.project;
-  const back = freshData !== undefined && !('error' in freshData) && freshData.org === org && freshData.values === liveBefore && freshData.auditEvents > 0;
+  const back = freshData !== undefined && !('error' in freshData) && freshData.org === org && freshData.values === liveBefore && freshData.auditMarkBack;
   expect(freshRestore.code === 0 && freshBoot.served && back,
-    `known gap #1791: a fresh host should restore, serve, and give back org ${org}, its values and its audit; ` +
+    `known gap #1791: a fresh host should restore, serve, and give back org ${org}, its values and the project's ${auditMark.type} audit event ${auditMark.id}; ` +
     `restore: ${freshRestore.stderr.trim().slice(-400)}; boot: ${freshBoot.output}; data: ${JSON.stringify(freshData)}`).toBe(true);
 });
 

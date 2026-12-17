@@ -9,8 +9,8 @@ import { z } from 'zod';
 import { TotpLedger } from '../fixtures/accounts.ts';
 import { publicRecipient, type CliResult } from './cli.ts';
 import {
-  docker, dockerEnv, FIRST_BOOT_MS, homelab, lanePort, laneReady, releaseImage, repoRoot, requireLane, requireReleaseImage,
-  UNATTENDED_COMPOSE, waitReady, type Homelab,
+  docker, dockerEnv, FIRST_BOOT_MS, homelab, lanePort, repoRoot, requireLane, requireReleaseImage, UNATTENDED_COMPOSE, waitReady,
+  type Homelab,
 } from './containers.ts';
 import { presentCode } from './tenant.ts';
 
@@ -33,13 +33,21 @@ const ORIGIN = `http://localhost:${String(BROWSER)}`;
 const zStartedAt = z.string().min(1);
 /** Where the server's data directory is mounted, so a file written there is readable on the host. */
 const DATA = '/var/lib/hikyo';
-let lab: Homelab | undefined;
 /** The first administrator of the homelab instance, with password and authenticator, for AC3's sign-in. */
-let signer: { username: string; password: string; ledger: TotpLedger } | undefined;
-/** What `admin create` in the container printed when setup made that administrator (AC4); it mints only the first one. */
+type Signer = { username: string; password: string; ledger: TotpLedger };
+/** The homelab instance, kept for teardown from the moment it is created. */
+let lab: Homelab | undefined;
+/** What `admin create` in the container printed when setup made the first administrator (AC4); it mints only the first one. */
 let adminCreated: CliResult | undefined;
+/*
+ * Each prerequisite is built once per worker by the first criterion that needs it, so a failing one fails only its
+ * criteria: the instance and its first administrator (AC3, AC4, AC10), then the backup (AC4, AC10).
+ */
+let instance: Promise<{ lab: Homelab; signer: Signer }> | undefined;
 /** `backup keygen` and `backup export` in the container (AC4); the archive is what AC10 restores. */
-let backup: { minted: CliResult; exported: CliResult; archive: string } | undefined;
+let backup: Promise<{ minted: CliResult; exported: CliResult; archive: string }> | undefined;
+/** The instance boots, then the first administrator enrols. */
+const INSTANCE_MS = FIRST_BOOT_MS + 90_000;
 
 const hikyoIn = (current: Homelab, args: readonly string[]) => current.compose(['exec', '-T', 'server', '/usr/local/bin/hikyo', ...args]);
 
@@ -54,7 +62,7 @@ async function post<T>(path: string, schema: z.ZodType<T>, body: Record<string, 
 }
 
 /** The documented first-admin path in the container, then the credential and an authenticator through the API. */
-async function enrolAdmin(current: Homelab, username: string): Promise<{ username: string; password: string; ledger: TotpLedger }> {
+async function enrolAdmin(current: Homelab, username: string): Promise<Signer> {
   // The documented Compose path (the runbook's "Local operator commands"): no terminal, so the authority goes to a file.
   const created = await hikyoIn(current, ['admin', 'create', '--username', username, '--output-file', `${DATA}/${username}-authority`]);
   adminCreated = created;
@@ -73,39 +81,31 @@ async function enrolAdmin(current: Homelab, username: string): Promise<{ usernam
   return { username, password, ledger };
 }
 
-test.beforeAll(async () => {
-  // AC7's setup: the runbook states first-boot egress; the open part is memory.
-  if (!/network access to the release/i.test(runbook())) throw new Error(`setup: ${runbookPath()} no longer states first-boot egress`);
-  if (!laneReady()) return;
-  test.setTimeout(FIRST_BOOT_MS + 90_000);
-  // AC5's setup: a start without the root key fails naming the file. The mount is checked before the image is
-  // resolved, so this refusal needs no image and pulls none.
-  const keyless = homelab({ image: 'hikyo-stories-no-image:absent' });
-  const missing = join(keyless.dir, 'no-root-key');
-  let refused;
-  try {
-    refused = await keyless.compose(['up', '--detach', '--pull', 'never'], { ...keyless.inputs, HIKYO_SERVER_ROOT_KEY_FILE: missing });
-  } finally {
-    await keyless.down();
-  }
-  if (refused.code === 0 || !refused.stderr.includes(missing)) {
-    throw new Error(`setup: starting without the root key did not fail naming the file (exit ${String(refused.code)}): ${refused.stderr}`);
-  }
-  const image = releaseImage();
-  if (image === undefined) return;
-  lab = homelab({ image, origin: ORIGIN, browserPort: BROWSER });
-  const up = await lab.compose(['up', '--detach']);
-  if (up.code !== 0) throw new Error(`docker compose up failed: ${up.stderr}`);
-  await waitReady(BROWSER + 1, lab);
-  signer = await enrolAdmin(lab, 'eval04-signer');
-  // The documented Compose path (the runbook's "Local operator commands"): no terminal, so disclosed values go to files.
-  const minted = await hikyoIn(lab, ['backup', 'keygen', '--output-file', `${DATA}/backup-identity`]);
-  if (minted.code !== 0) throw new Error(`setup: backup keygen in the container failed: ${minted.stderr.slice(-500)}`);
-  const exported = await hikyoIn(lab, ['backup', 'export', '--out', `${DATA}/backups`, '--recipient', publicRecipient(minted.stderr)]);
-  const archive = /wrote (\/var\/lib\/hikyo\/backups\/\S+\.age) /.exec(exported.stderr)?.[1];
-  if (exported.code !== 0 || archive === undefined) throw new Error(`setup: backup export in the container failed: ${exported.stderr.slice(-500)}`);
-  backup = { minted, exported, archive };
-});
+function homelabInstance(image: string): Promise<{ lab: Homelab; signer: Signer }> {
+  instance ??= (async () => {
+    const current = homelab({ image, origin: ORIGIN, browserPort: BROWSER });
+    lab = current;
+    const up = await current.compose(['up', '--detach']);
+    if (up.code !== 0) throw new Error(`setup: docker compose up failed: ${up.stderr}`);
+    await waitReady(BROWSER + 1, current);
+    return { lab: current, signer: await enrolAdmin(current, 'eval04-signer') };
+  })();
+  return instance;
+}
+
+function homelabBackup(image: string): Promise<{ minted: CliResult; exported: CliResult; archive: string }> {
+  backup ??= (async () => {
+    const { lab: current } = await homelabInstance(image);
+    // The documented Compose path (the runbook's "Local operator commands"): no terminal, so disclosed values go to files.
+    const minted = await hikyoIn(current, ['backup', 'keygen', '--output-file', `${DATA}/backup-identity`]);
+    if (minted.code !== 0) throw new Error(`setup: backup keygen in the container failed: ${minted.stderr.slice(-500)}`);
+    const exported = await hikyoIn(current, ['backup', 'export', '--out', `${DATA}/backups`, '--recipient', publicRecipient(minted.stderr)]);
+    const archive = /wrote (\/var\/lib\/hikyo\/backups\/\S+\.age) /.exec(exported.stderr)?.[1];
+    if (exported.code !== 0 || archive === undefined) throw new Error(`setup: backup export in the container failed: ${exported.stderr.slice(-500)}`);
+    return { minted, exported, archive };
+  })();
+  return backup;
+}
 
 test.afterAll(async () => {
   await lab?.down();
@@ -122,11 +122,9 @@ criterion('US-EVAL-04/AC2', async ({ story }) => {
 });
 
 criterion('US-EVAL-04/AC3', async ({ page, story }) => {
-  requireReleaseImage(story);
-  const current = lab;
-  const account = signer;
-  if (current === undefined || account === undefined) throw new Error('the homelab instance was not set up');
-  test.setTimeout(FIRST_BOOT_MS);
+  const image = requireReleaseImage(story);
+  test.setTimeout(INSTANCE_MS + 90_000);
+  const { lab: current, signer: account } = await homelabInstance(image);
   const startedAt = async () => zStartedAt.parse((await docker(['inspect', '--format', '{{.State.StartedAt}}', current.container])).stdout.trim());
   const before = await startedAt();
   // A reboot: the process and its memory are gone, the disks stay, and nobody types anything.
@@ -156,14 +154,15 @@ criterion('US-EVAL-04/AC8', () => {
   }
 });
 
-criterion('US-EVAL-04/AC4', ({ story }) => {
-  requireReleaseImage(story);
-  // Both ran in setup through the documented path: `admin create` made AC3's administrator (a second one is refused),
-  // then `backup keygen` and `backup export` wrote the archive AC10 restores.
-  expect(adminCreated?.code, `admin create in the container failed: ${adminCreated?.stderr.slice(-500) ?? 'not run'}`).toBe(0);
+criterion('US-EVAL-04/AC4', async ({ story }) => {
+  const image = requireReleaseImage(story);
+  test.setTimeout(INSTANCE_MS + 60_000);
+  // Both run in setup through the documented path, which throws with the command's output on a non-zero exit: `admin create`
+  // made AC3's administrator (a second one is refused), then `backup keygen` and `backup export` write the archive AC10 restores.
+  await homelabInstance(image);
   expect(`${adminCreated?.stdout ?? ''}${adminCreated?.stderr ?? ''}`).toMatch(/created administrator "eval04-signer"/);
-  expect(backup?.exported.code, `backup export in the container failed: ${backup?.exported.stderr.slice(-500) ?? 'not run'}`).toBe(0);
-  expect(backup?.exported.stderr).toMatch(/wrote \/var\/lib\/hikyo\/backups\/\S+\.age /);
+  const { exported } = await homelabBackup(image);
+  expect(exported.stderr).toMatch(/wrote \/var\/lib\/hikyo\/backups\/\S+\.age /);
 });
 
 criterion('US-EVAL-04/AC1', () => {
@@ -176,22 +175,38 @@ criterion('US-EVAL-04/AC1', () => {
   expect(complete, `known gap #1812: no page under docs/site names every input server-unattended.yaml requires (${required.join(', ')})`).not.toEqual([]);
 });
 
-criterion('US-EVAL-04/AC5', ({ story }) => {
-  requireLane(story);
+criterion('US-EVAL-04/AC5', async ({ story }) => {
+  // Setup: a start without the root key fails naming the file. The daemon resolves the image before it checks the
+  // bind mount, so the probe needs an image already present locally, and pulls none.
+  const image = requireReleaseImage(story);
+  story.assume((await docker(['image', 'inspect', image])).code === 0, `the root-key refusal needs ${image} present locally (docker pull it)`);
+  const keyless = homelab({ image });
+  const missing = join(keyless.dir, 'no-root-key');
+  let refused;
+  try {
+    refused = await keyless.compose(['up', '--detach', '--pull', 'never'], { ...keyless.inputs, HIKYO_SERVER_ROOT_KEY_FILE: missing });
+  } finally {
+    await keyless.down();
+  }
+  if (refused.code === 0 || !refused.stderr.includes(missing)) {
+    throw new Error(`setup: starting without the root key did not fail naming the file (exit ${String(refused.code)}): ${refused.stderr}`);
+  }
   expect(runbook(), 'known gap #1812: the setup does not state what is lost without the root key')
     .toMatch(/without (?:the|this|its) root key|(?:lose|lost|losing) (?:the|this) root key|root key is lost/i);
 });
 
 criterion('US-EVAL-04/AC7', () => {
+  // Setup: the runbook states first-boot egress; the open part is memory.
+  if (!/network access to the release/i.test(runbook())) throw new Error(`setup: ${runbookPath()} no longer states first-boot egress`);
   expect(runbook(), 'known gap #1789: the runbook states no first-boot memory requirement')
     .toMatch(/\b\d+\s?(?:MiB|GiB|MB|GB)\b[^.]*\bmemory\b|\bmemory\b[^.]*\b\d+\s?(?:MiB|GiB|MB|GB)\b/i);
 });
 
 criterion('US-EVAL-04/AC10', async ({ story }) => {
-  requireReleaseImage(story);
-  const current = lab;
-  const archive = backup?.archive;
-  if (current === undefined || archive === undefined) throw new Error('the homelab instance was not set up');
+  const image = requireReleaseImage(story);
+  test.setTimeout(INSTANCE_MS + 60_000);
+  const { lab: current } = await homelabInstance(image);
+  const { archive } = await homelabBackup(image);
   // `restore run` through the documented Compose path, into an empty target beside the live datastore: restore never
   // merges into the instance's own database.
   const restored = await current.compose(['exec', '-T', '-e', `HIKYO_DB=sqlite:${DATA}/restored.db`, 'server', '/usr/local/bin/hikyo',
