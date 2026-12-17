@@ -455,6 +455,9 @@ func resolveNamesViaHumanSession(ctx context.Context, st *State, ios IO, entry T
 		return Resolved{}, err
 	}
 	client.warn = ios.Stderr
+	// A refusal here is reported by developerNameRefusal, not with the generic
+	// login hint (#1938).
+	client.noHints = true
 	named := resolveTargetNames(ctx, client, r)
 	for _, ce := range conflicts {
 		if err := sameAfterResolution(ctx, named, ce); err != nil {
@@ -510,4 +513,29 @@ func (r Resolved) tenantIDs() (org, project, env string, err error) {
 	}
 	env, err = r.Require(DimEnv)
 	return
+}
+
+// developerNameRefusal reports a failure to resolve pinned names on the developer
+// run path. The names resolve through the human session, and when the server has
+// ended that session, which ends the developer credential with it, the lookup is
+// refused. A directory pinned by ID goes straight to the credential and gets the
+// developer renewal hint, so a name-pinned one must get the same recovery rather
+// than the generic login hint (#1938). The scope flags carry what the pins say
+// (`hikyo dev session` accepts names); other failures pass through unchanged.
+func developerNameRefusal(entry TrustEntry, r Resolved, err error) error {
+	var failure *Error
+	if err == nil || !errors.As(err, &failure) || failure.Code != ExitAuth {
+		return err
+	}
+	var scope string
+	for _, d := range []struct {
+		dim  Dimension
+		flag string
+	}{{DimOrg, "--org"}, {DimProject, "--project"}, {DimEnv, "--env"}} {
+		if v := r.raw(d.dim); v != "" {
+			scope += " " + d.flag + " " + shellWord(v)
+		}
+	}
+	client := &Client{Entry: entry}
+	return &Error{Code: ExitAuth, Err: fmt.Errorf("the pinned names could not be resolved (%w)\nhint: %s", failure.Err, client.developerRenewalHint(scope))}
 }
