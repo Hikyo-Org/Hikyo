@@ -35,15 +35,14 @@ criteria:
     reason: "enhancement awaiting an owner decision; nothing to verify yet"
   - id: AC8
     text: "Environments are addressed by name where the docs use names, for example `values list --env <name>`."
-    mode: known-gap
-    issue: 1776
+    mode: auto
 ---
 As a developer with five environments, I want to set `LOG_LEVEL` and `API_HOST` in all of them in one action, and keep `DATABASE_URL` in step with `DB_HOST`, so that I am not retyping the same value five times.
 
 ## Assumptions users bring
 
 - A base environment flows down; a missing key falls back to the base; `${env.KEY}` references resolve at fetch.
-- Environment names are refused where IDs work today (#1776), so the executable criteria use IDs.
+- Environment names were refused until #1776 was fixed; AC8 now checks them, and the other criteria keep using IDs.
 
 ## Journey
 

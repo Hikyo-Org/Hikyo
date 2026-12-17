@@ -27,7 +27,7 @@ const REST = [
   'hikyo values set LOG_LEVEL --context checkout-dev --value-file ./log-level.txt',
   'rm ./log-level.txt',
   'hikyo values publish --context checkout-dev --versions <version-id-from-set>',
-  'hikyo key show <key-id-from-create> --context checkout-dev',
+  'hikyo key show LOG_LEVEL --context checkout-dev',
   'hikyo values get LOG_LEVEL --context checkout-dev',
   'hikyo values diff --context checkout-dev --left <development-env-id> --right <production-env-id>',
 ];
