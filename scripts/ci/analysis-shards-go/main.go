@@ -1058,8 +1058,8 @@ const raceProcessSetupSeconds = 20.0
 // a shard at half of test-race-packages.sh's -timeout=20m: hosted runs of one
 // unchanged internal/app target list took from 779 s to over 1200 s. A unit
 // that fits no shard goes to the cheapest one, as before. More shards help only
-// split suites: a whole package nearing the budget (internal/upgradecustody,
-// 558 s with setup) must be split through test-race-packages.sh's split-suite
+// split suites: a whole package nearing the budget (internal/upgradecustody, api,
+// 558 s and 601 s with setup) must be split through test-race-packages.sh's split-suite
 // allowlist and raceTargetSeconds entries.
 const raceInvocationBudgetSeconds = 600.0
 
@@ -1266,11 +1266,12 @@ var racePackageSeconds = map[string]float64{
 // runnable examples, and gives missing weights its one-second fallback, so
 // targets measured at one second or less are omitted. Each split suite is
 // scaled to racePackageSeconds. Keep internal/lint whole so its repository
-// load is not repeated across processes. scripts/ci and
+// load is not repeated across processes. api, scripts/ci and
 // internal/upgradecustody are split because each outgrew the per-invocation
 // budget as one process. Updating these estimates changes
 // placement only, never the target union or DB scheduling.
 var raceTargetSeconds = map[string]map[string]float64{
+	"api": {},
 	"internal/app": {
 		"TestAbsentRevocationListFallsBackToExpiryWithAWarning":                           32.92,
 		"TestActivatingStrictClosesClassicalKeepAliveAndServesOnlyHybrid":                 17.09,
