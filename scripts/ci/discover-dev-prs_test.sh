@@ -154,6 +154,10 @@ routes 'dev push when compare fails' "$every"
 rm "$work/compare.fail"
 compare '{"status":"ahead","files":[{"filename":".github/fixture-only.yml","previous_filename":7}]}'
 routes 'dev push with a malformed previous name' "$every"
+compare '{"status":"ahead","files":[{"filename":7}]}'
+routes 'dev push with a non-string file name' "$every"
+compare '{"status":"ahead","files":[{"filename":"api/x.go"},".github/fixture-only.yml"]}'
+routes 'dev push with a non-object file entry' "$every"
 push_event refs/heads/main "$previous"
 routes 'main push with back-merges open' "$every"
 reset
