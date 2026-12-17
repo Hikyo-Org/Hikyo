@@ -552,7 +552,7 @@ type CoordinationTouchAccountFailureParams struct {
 // held) makes one write statement against the same row as a failure but changes
 // nothing, so its cost matches and the hold cannot be renewed. An absent row
 // updates nothing.
-// hikyo:reason Shared pre-authentication admission counter/backoff infrastructure. Coordination admitted datastore transaction; bucket/subject keys carry uniform refusal state, not tenant resources. Atomic upserts and fixed account sentinel preserved; Postgres failure stamps use now() and monotonic GREATEST.
+// hikyo:reason Shared pre-authentication admission backoff infrastructure. Coordination admitted datastore transaction; touches only the instance-scoped admission_counters account row keyed by the hashed subject (a no-op write that keeps the shape of a failure record), with no tenant rows and no state change.
 // hikyo:instance-scoped
 func (q *Queries) CoordinationTouchAccountFailure(ctx context.Context, arg CoordinationTouchAccountFailureParams) (int64, error) {
 	result, err := q.db.Exec(ctx, coordinationTouchAccountFailure, arg.Bucket, arg.Subject, arg.WindowStart)
