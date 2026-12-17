@@ -137,6 +137,24 @@ func TestEveryFixtureHasOneOwner(t *testing.T) {
 	}
 }
 
+func TestFixtureLaneFailsWhenANamedStepIsGone(t *testing.T) {
+	steps, err := load("../../../.github/workflows/ci.yml", "supply-chain-checks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, s := range steps {
+		if s.Name != "Cache policy fixture" {
+			continue
+		}
+		without := append(append([]step{}, steps[:i]...), steps[i+1:]...)
+		if _, err := fixtureLane(without, "policy"); err == nil || !strings.Contains(err.Error(), "Cache policy fixture") {
+			t.Fatalf("a removed named step must fail the lane, got %v", err)
+		}
+		return
+	}
+	t.Fatal("Cache policy fixture is not in supply-chain-checks")
+}
+
 func TestLaneArgumentIsOptionalAndOnlyForSupplyChainChecks(t *testing.T) {
 	for name, tc := range map[string]struct {
 		args []string
