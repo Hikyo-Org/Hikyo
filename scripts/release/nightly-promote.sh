@@ -194,7 +194,7 @@ while IFS=$tab read -r number head ref armed created; do
 	if [ "${CI_QUEUE_FIRST:-}" = true ]; then
 		stuck_reason "$head" "$created"
 		[ -z "$suites_problem" ] || die "cannot establish active promotion state for #$number"
-		if [ -z "$reason" ]; then
+		if [ -z "$reason" ] && [ "$armed" = true ]; then
 			note "nightly-promote: #$number is active. Reconcile the newest dev tip when it lands."
 			exit 0
 		fi

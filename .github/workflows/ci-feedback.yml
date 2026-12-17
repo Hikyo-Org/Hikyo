@@ -279,10 +279,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
       - name: Check out immutable feedback tooling without credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 1
@@ -292,6 +288,10 @@ jobs:
           sparse-checkout: scripts/ci
           fetch-depth: 1
           persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: feedback-tools/go.mod
+          cache: false
       - name: Restore shared Go module cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         timeout-minutes: 2
@@ -326,12 +326,16 @@ jobs:
         with:
           path: ~/.cache/hikyo-pinned-tools/helm-linux-amd64
           key: pinned-tool-v1-${{ runner.os }}-helm-linux-amd64-${{ hashFiles('feedback-tools/scripts/ci/pinned-tools/helm-linux-amd64.pin') }}
-      # The tooling checkout only keys the restore. The ci.yml job starts from a
+      - name: Build the lane-aware runner from integration tooling
+        working-directory: feedback-tools
+        run: go build -o "$RUNNER_TEMP/run-job-steps" ./scripts/ci/run-job-steps
+      # The ci.yml job starts from a
       # clean tree, and fixtures such as floor_test.sh refuse a dirty one in CI.
       - name: Remove the tooling checkout before the replay
         run: rm -rf feedback-tools
       - name: Replay the supply-chain-checks job steps
-        run: go run ./scripts/ci/run-job-steps .github/workflows/ci.yml supply-chain-checks "${{ matrix.lane }}"
+        run: |
+          "$RUNNER_TEMP/run-job-steps" .github/workflows/ci.yml supply-chain-checks "${{ matrix.lane }}"
 
   supply-chain-fixtures:
     name: supply-chain fixtures

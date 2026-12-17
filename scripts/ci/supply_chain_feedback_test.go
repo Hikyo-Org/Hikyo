@@ -24,7 +24,7 @@ const (
 	supplyChainFixturesName   = "supply-chain fixtures"
 	supplyChainMetadataGuard  = "github.event.action != 'edited' || github.event.changes.base.ref.from != ''"
 	supplyChainFixturesGuard  = "(github.event.action != 'edited' || github.event.changes.base.ref.from != '') && needs.select-supply-chain.outputs.run == 'true'"
-	supplyChainReplayCommand  = `go run ./scripts/ci/run-job-steps .github/workflows/ci.yml supply-chain-checks "${{ matrix.lane }}"`
+	supplyChainReplayCommand  = `"$RUNNER_TEMP/run-job-steps" .github/workflows/ci.yml supply-chain-checks "${{ matrix.lane }}"`
 	supplyChainDropTooling    = "rm -rf feedback-tools"
 	supplyChainFixturesBudget = 20
 )
@@ -100,7 +100,7 @@ func requireSupplyChainFeedbackJobs(raw []byte) error {
 		return fmt.Errorf("the fixtures must test the exact PR head without credentials")
 	}
 	last := fixtures.Steps[len(fixtures.Steps)-1]
-	if last.If != "" || last.Continue || last.Run != supplyChainReplayCommand {
+	if last.If != "" || last.Continue || strings.TrimSpace(last.Run) != supplyChainReplayCommand {
 		return fmt.Errorf("the fixtures job must replay the ci.yml job's steps")
 	}
 	// The ci.yml job starts from a clean tree, and fixtures such as floor_test.sh refuse a dirty one under CI.

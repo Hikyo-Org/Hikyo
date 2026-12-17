@@ -158,16 +158,16 @@ func TestFeedbackRetargetRunsInItsOwnWorkflow(t *testing.T) {
 		Types []string `yaml:"types"`
 	}
 	node = retarget.On["pull_request"]
-	if err := node.Decode(&edited); err != nil || retarget.Name != "ci-feedback" || len(retarget.On) != 1 || !reflect.DeepEqual(edited.Types, []string{"edited"}) {
-		t.Fatal("ci-feedback-retarget must run only on PR edits, under the name gate-dev and gate-queue call back on")
+	if err := node.Decode(&edited); err != nil || retarget.Name != "ci-feedback" || len(retarget.On) != 1 || !reflect.DeepEqual(edited.Types, []string{"edited", "labeled", "unlabeled"}) {
+		t.Fatal("ci-feedback-retarget must run only on PR edits and label changes, under the name gate-dev and gate-queue call back on")
 	}
 	job, ok := retarget.Jobs["retarget"]
 	// The gate reads lanes as "retarget / feedback (...)" and a skipped edit as one
 	// "retarget" job, so the job must keep its key as its name.
-	if len(retarget.Jobs) != 1 || !ok || job.Name != "" || job.If != "github.event.changes.base.ref.from != ''" || job.Uses != "./.github/workflows/ci-feedback.yml" || job.Secrets != nil || job.With != nil {
-		t.Fatal("only a genuine base retarget may run ci-feedback, under the job name the gate reads")
+	if len(retarget.Jobs) != 1 || !ok || job.Name != "" || job.If != "github.event.changes.base.ref.from != '' || github.event.label.name == 'vouched'" || job.Uses != "./.github/workflows/ci-feedback.yml" || job.Secrets != nil || job.With != nil {
+		t.Fatal("only a genuine base retarget or vouched label change may run ci-feedback, under the job name the gate reads")
 	}
-	if !reflect.DeepEqual(retarget.Permissions, map[string]string{"contents": "read"}) {
+	if !reflect.DeepEqual(retarget.Permissions, map[string]string{"contents": "read", "pull-requests": "read"}) {
 		t.Fatal("retarget feedback must stay read-only")
 	}
 }

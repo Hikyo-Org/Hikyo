@@ -36,7 +36,13 @@ def reconcile(pr, workflow, allowed):
     for run in selected:
         action = "rerun" if allowed else "cancel"
         endpoint = f"repos/{os.environ['GH_REPO']}/actions/runs/{int(run['id'])}/{action}"
-        subprocess.run(["gh", "api", "-X", "POST", endpoint], check=True)
+        result = subprocess.run(["gh", "api", "-X", "POST", endpoint], capture_output=True, text=True)
+        if result.returncode:
+            if not allowed and "(HTTP 409)" in result.stderr:
+                current = json.loads(subprocess.check_output(["gh", "api", endpoint.rsplit("/", 1)[0]]))
+                if current["status"] == "completed":
+                    continue
+            raise SystemExit(result.stderr.strip() or f"Could not {action} run {run['id']}")
 
 
 def main():
@@ -52,8 +58,11 @@ def main():
                 continue
             result = subprocess.check_output([publisher, "--vouch-pr", str(pr["number"]),
                                               "--expected-head", pr["head"]["sha"]], text=True)
+            allowed = result.strip() == "allowed=true"
             for workflow in ("ci-feedback", "ci-advisory"):
-                reconcile(pr, workflow, result.strip() == "allowed=true")
+                reconcile(pr, workflow, allowed)
+            if not allowed:
+                reconcile(pr, "ci-feedback-retarget", False)
 
 
 if __name__ == "__main__":

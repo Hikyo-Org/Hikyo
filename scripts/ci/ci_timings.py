@@ -48,7 +48,7 @@ def measure(root, run):
             if job["name"] not in ("ci-dev-required", "ci-queue-required") or job.get("runner_name")]
     windows = list(intervals(jobs))
     elapsed = timestamp(run["updated_at"]) - timestamp(run["created_at"])
-    result = dict(id=run["id"], name=run["name"], head=run["head_sha"], event=run["event"],
+    result = dict(id=run["id"], name=run["name"], workflow_id=run["workflow_id"], head=run["head_sha"], event=run["event"],
                   result=run["conclusion"], attempts=run["run_attempt"], elapsed_s=elapsed,
                   first_runner_s=min(a for a, _ in windows) - timestamp(run["created_at"]) if windows else None,
                   runner_minutes=sum(b - a for a, b in windows) / 60 if windows else None,
@@ -66,9 +66,13 @@ def main():
     completed = [measure(root, run) for run in runs if run["status"] == "completed"]
     rows = [r for r, _ in completed]
     windows = [pair for _, spans in completed for pair in spans]
-    names = {r["name"] for r in rows if r["result"] == "success"}
-    stats = {name: summary([r["elapsed_s"] for r in rows if r["name"] == name and r["result"] == "success"])
-             for name in sorted(names)}
+    successful = {}
+    for row in rows:
+        if row["result"] == "success":
+            _, values = successful.setdefault(row["workflow_id"], (row["name"], []))
+            values.append(row["elapsed_s"])
+    stats = {workflow_id: dict(name=name, **summary(values))
+             for workflow_id, (name, values) in sorted(successful.items())}
     print(json.dumps(dict(runs=rows, incomplete=len(runs) - len(rows),
                           observed_peak=peak(windows) if windows else None, successful_seconds=stats), indent=2))
 

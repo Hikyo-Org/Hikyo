@@ -504,7 +504,7 @@ func requireRestoreBeforeConsumer(root, tool string, restoreIdx int, runs []stri
 	}
 	for i, run := range runs {
 		// The fixtures job replays supply-chain-checks, whose steps fetch the tools in replayedTools.
-		replayed := replayedTools[tool] && strings.Contains(run, "run-job-steps .github/workflows/ci.yml supply-chain-checks")
+		replayed := replayedTools[tool] && strings.Contains(run, "run-job-steps") && strings.Contains(run, " .github/workflows/ci.yml supply-chain-checks")
 		if direct.MatchString(run) || replayed || (scripted && strings.Contains(run, "scripts/ci/k8s-e2e.sh")) {
 			if restoreIdx > i {
 				return fmt.Errorf("restore of %s (step %d) runs after its first consumer (step %d)", tool, restoreIdx, i)
@@ -528,7 +528,7 @@ func TestPinnedToolReuseRestoreOrderingAndPinsAreEnforced(t *testing.T) {
 		t.Error("a restore without a consumer was accepted")
 	}
 	// The supply-chain replay consumes the tools the ci.yml job fetches, derived from the job.
-	replay := "go run ./scripts/ci/run-job-steps .github/workflows/ci.yml supply-chain-checks"
+	replay := "\"$RUNNER_TEMP/run-job-steps\" .github/workflows/ci.yml supply-chain-checks"
 	for _, tool := range []string{"cosign-linux-amd64", "helm-linux-amd64"} {
 		if err := requireRestoreBeforeConsumer(root, tool, 0, []string{replay}); err != nil {
 			t.Error(err)
