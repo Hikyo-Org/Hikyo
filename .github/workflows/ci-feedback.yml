@@ -27,7 +27,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 concurrency:
   # The newest useful head/base revision supersedes this PR's older work.
@@ -39,12 +38,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  eligibility:
-    uses: ./.github/workflows/ci-eligibility.yml
   feedback:
-    name: ${{ github.event.action == 'edited' && github.event.changes.base.ref.from == '' && 'metadata (ignored)' || 'feedback' }} (${{ matrix.lane }})
-    needs: eligibility
-    if: needs.eligibility.outputs.allowed == 'true' && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    # Prefilter: same-repo head, the `vouched` label, or an author association
+    # that has landed work here. It reads only the event payload, so a skipped
+    # contributor run costs no runner and no API read. Scheduling only, not a
+    # trust boundary: the gates recheck the vouch live from main, and a skipped
+    # run counts as no evidence there (scripts/ci/pr-gate feedback). A rerun
+    # reuses the original payload, so the label or a new push revives a skip.
+    name: feedback (${{ matrix.lane }})
+    if: (github.event.pull_request.head.repo.full_name == github.repository || contains(github.event.pull_request.labels.*.name, 'vouched') || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR","CONTRIBUTOR"]'), github.event.pull_request.author_association)) && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
     runs-on: ubuntu-latest
     timeout-minutes: 4
     # All three complete lanes are required for a successful workflow conclusion.
@@ -229,8 +231,7 @@ jobs:
   # fails when the list misses one.
   select-supply-chain:
     name: select supply-chain fixtures
-    needs: eligibility
-    if: needs.eligibility.outputs.allowed == 'true' && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    if: (github.event.pull_request.head.repo.full_name == github.repository || contains(github.event.pull_request.labels.*.name, 'vouched') || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR","CONTRIBUTOR"]'), github.event.pull_request.author_association)) && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:

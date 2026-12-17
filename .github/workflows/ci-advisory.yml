@@ -1,4 +1,5 @@
-name: PR advisory checks
+# Routes the advisory suites by changed path.
+name: ci-advisory
 
 on:
   pull_request:
@@ -13,57 +14,74 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  eligibility:
-    if: github.event.label.name == '' || github.event.label.name == 'vouched'
-    uses: ./.github/workflows/ci-eligibility.yml
-    with:
-      advisory: true
+  # Prefilter: same-repo head, the `vouched` label, or an author association
+  # that has landed work here. It reads only the event payload, so a skipped
+  # contributor run costs no runner and no API read. Scheduling only, not a
+  # trust boundary: advisory suites never block a merge, and the gates recheck
+  # the vouch live from main. A rerun reuses the original payload, so the label
+  # or a new push revives a skipped run.
+  route:
+    if: (github.event.pull_request.head.repo.full_name == github.repository || contains(github.event.pull_request.labels.*.name, 'vouched') || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR","CONTRIBUTOR"]'), github.event.pull_request.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      lanes: ${{ steps.paths.outputs.lanes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - id: paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/advisory.py >> "$GITHUB_OUTPUT"
 
   ci-golangci:
-    needs: eligibility
-    if: needs.eligibility.outputs.allowed == 'true' && contains(fromJSON(needs.eligibility.outputs.lanes), 'ci-golangci')
+    needs: route
+    if: needs.route.result == 'success' && contains(fromJSON(needs.route.outputs.lanes), 'ci-golangci')
     uses: ./.github/workflows/ci-golangci.yml
     permissions:
       contents: read
 
   ci-golangci-desktop:
-    needs: eligibility
-    if: needs.eligibility.outputs.allowed == 'true' && contains(fromJSON(needs.eligibility.outputs.lanes), 'ci-golangci-desktop')
+    needs: route
+    if: needs.route.result == 'success' && contains(fromJSON(needs.route.outputs.lanes), 'ci-golangci-desktop')
     uses: ./.github/workflows/ci-golangci-desktop.yml
     permissions:
       contents: read
 
   ci-invariants:
-    needs: eligibility
-    if: needs.eligibility.outputs.allowed == 'true' && contains(fromJSON(needs.eligibility.outputs.lanes), 'ci-invariants')
+    needs: route
+    if: needs.route.result == 'success' && contains(fromJSON(needs.route.outputs.lanes), 'ci-invariants')
     uses: ./.github/workflows/ci-invariants.yml
     permissions:
       contents: read
 
   ci-module-origins:
-    needs: eligibility
-    if: needs.eligibility.outputs.allowed == 'true' && contains(fromJSON(needs.eligibility.outputs.lanes), 'ci-module-origins')
+    needs: route
+    if: needs.route.result == 'success' && contains(fromJSON(needs.route.outputs.lanes), 'ci-module-origins')
     uses: ./.github/workflows/ci-module-origins.yml
     permissions:
       contents: read
 
   ci-dependency-compatibility:
-    needs: eligibility
-    if: needs.eligibility.outputs.allowed == 'true' && contains(fromJSON(needs.eligibility.outputs.lanes), 'ci-dependency-compatibility')
+    needs: route
+    if: needs.route.result == 'success' && contains(fromJSON(needs.route.outputs.lanes), 'ci-dependency-compatibility')
     uses: ./.github/workflows/ci-dependency-compatibility.yml
     permissions:
       contents: read
 
   ci-storybook:
-    needs: eligibility
-    if: needs.eligibility.outputs.allowed == 'true' && contains(fromJSON(needs.eligibility.outputs.lanes), 'ci-storybook')
+    needs: route
+    if: needs.route.result == 'success' && contains(fromJSON(needs.route.outputs.lanes), 'ci-storybook')
     uses: ./.github/workflows/ci-storybook.yml
     permissions:
       contents: read
 
   ops-floor:
-    needs: eligibility
-    if: needs.eligibility.outputs.allowed == 'true' && contains(fromJSON(needs.eligibility.outputs.lanes), 'ops-floor')
+    needs: route
+    if: needs.route.result == 'success' && contains(fromJSON(needs.route.outputs.lanes), 'ops-floor')
     uses: ./.github/workflows/ops-floor.yml
     permissions:
       contents: read

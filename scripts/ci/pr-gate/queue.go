@@ -675,10 +675,6 @@ type feedbackSource struct {
 	skipped                  []string
 }
 
-// eligibilityJobName is the ci-eligibility.yml job as GitHub names it under its
-// ci-feedback caller.
-const eligibilityJobName = "eligibility / authorize"
-
 var feedbackSources = [...]feedbackSource{
 	{file: "ci-feedback.yml", path: feedbackWorkflowPath, name: "ci-feedback", skipped: []string{skippedFeedbackName, feedbackNameExpression, normalizedFeedbackNameExpression}},
 	{file: "ci-feedback-retarget.yml", path: retargetWorkflowPath, name: "ci-feedback", prefix: retargetJobName + " / ", skipped: []string{retargetJobName}},
@@ -819,14 +815,8 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 				ignoredLanes["metadata (ignored) (tooling)"] = true
 			}
 		}
-		// A run whose eligibility job succeeded but whose useful lanes were all
-		// skipped was denied by policy. It proves nothing about the head.
-		eligible, live := false, 0
 		for _, j := range jobs {
 			lanes[j.Name]++
-			if j.Name == s.prefix+eligibilityJobName {
-				eligible = j.Status == "completed" && j.Conclusion == "success"
-			}
 			if ignoredLanes[j.Name] {
 				if j.Status != "completed" || j.Conclusion != "skipped" {
 					return nil, errors.New("invalid ignored metadata feedback")
@@ -835,9 +825,6 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 			}
 			if usefulLanes[j.Name] {
 				admitted++
-				if j.Status != "completed" || j.Conclusion != "skipped" {
-					live++
-				}
 				if j.HeadSHA != r.HeadSHA {
 					return nil, errors.New("feedback job source mismatch")
 				}
@@ -860,9 +847,12 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 			}
 			continue
 		}
-		if r.Status == "completed" && eligible && lanes[s.prefix+eligibilityJobName] == 1 && live == 0 {
-			// Do not fall through to an older success: this newer run denied the head.
-			_, err := fmt.Fprintf(q.output, "PR #%d head=%s feedback_run=%d attempt=%d: eligibility denied this run; admission remains pending.\n", p.Number, r.HeadSHA, r.ID, r.Attempt)
+		if r.Status == "completed" && prefilterSkipped(jobs, supply) {
+			// The workflow's event-payload prefilter skipped every job. That
+			// proves nothing about the head, and it is not an ignored metadata
+			// edit (those were recognized above), so do not fall through to an
+			// older success or to the missing-lane error: admission is pending.
+			_, err := fmt.Fprintf(q.output, "PR #%d head=%s feedback_run=%d attempt=%d: the prefilter skipped this run; admission remains pending.\n", p.Number, r.HeadSHA, r.ID, r.Attempt)
 			return nil, err
 		}
 		if r.Status == "completed" && (admitted != len(usefulLanes) || !completeLanes(usefulLanes)) {
@@ -881,6 +871,15 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 		return &r, nil
 	}
 	return nil, nil
+}
+
+// prefilterSkipped reports whether every job of a completed run, lanes and
+// supply-chain jobs alike, was skipped. A run in which something ran is judged
+// by its lanes instead. The caller has already set aside the recognized
+// ignored-metadata shapes, so the remaining all-skipped run is the prefilter's.
+func prefilterSkipped(lanes, supply []job) bool {
+	all := append(slices.Clone(lanes), supply...)
+	return len(lanes) > 0 && !slices.ContainsFunc(all, func(j job) bool { return j.Status != "completed" || j.Conclusion != "skipped" })
 }
 
 func (q *queueController) sourceBoundForkFeedback(ctx context.Context, r run, p pull) error {

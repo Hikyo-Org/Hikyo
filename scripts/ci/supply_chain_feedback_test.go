@@ -20,7 +20,7 @@ const (
 	supplyChainSelectKey      = "select-supply-chain"
 	supplyChainSelectName     = "select supply-chain fixtures"
 	supplyChainFixturesKey    = "replay"
-	eligibleFeedbackGuard     = "needs.eligibility.outputs.allowed == 'true' && (" + supplyChainMetadataGuard + ")"
+	eligibleFeedbackGuard     = prefilterGuard + " && (" + supplyChainMetadataGuard + ")"
 	supplyChainFixturesName   = "supply-chain fixtures"
 	supplyChainMetadataGuard  = "github.event.action != 'edited' || github.event.changes.base.ref.from != ''"
 	supplyChainFixturesGuard  = "(github.event.action != 'edited' || github.event.changes.base.ref.from != '') && needs.select-supply-chain.outputs.run == 'true'"
@@ -28,6 +28,12 @@ const (
 	supplyChainDropTooling    = "rm -rf feedback-tools"
 	supplyChainFixturesBudget = 20
 )
+
+// prefilterGuard is the runner-free, API-free event-payload prefilter that
+// replaced the eligibility job: same-repo head, the `vouched` label, or an author
+// association with landed work. It saves runner minutes only. The gates recheck
+// the vouch live from main, and treat a prefilter-skipped run as no evidence.
+const prefilterGuard = "(github.event.pull_request.head.repo.full_name == github.repository || contains(github.event.pull_request.labels.*.name, 'vouched') || contains(fromJSON('[\"OWNER\",\"MEMBER\",\"COLLABORATOR\",\"CONTRIBUTOR\"]'), github.event.pull_request.author_association))"
 
 func requireSupplyChainFeedbackJobs(raw []byte) error {
 	var got struct {
@@ -41,15 +47,16 @@ func requireSupplyChainFeedbackJobs(raw []byte) error {
 			Outputs  map[string]string `yaml:"outputs"`
 			Env      map[string]string `yaml:"env"`
 			Steps    []struct {
-				Name     string            `yaml:"name"`
-				ID       string            `yaml:"id"`
-				Env      map[string]string `yaml:"env"`
-				Run      string            `yaml:"run"`
-				Uses     string            `yaml:"uses"`
-				If       string            `yaml:"if"`
-				With     map[string]string `yaml:"with"`
-				Continue bool              `yaml:"continue-on-error"`
-				Timeout  int               `yaml:"timeout-minutes"`
+				Name      string            `yaml:"name"`
+				ID        string            `yaml:"id"`
+				Directory string            `yaml:"working-directory"`
+				Env       map[string]string `yaml:"env"`
+				Run       string            `yaml:"run"`
+				Uses      string            `yaml:"uses"`
+				If        string            `yaml:"if"`
+				With      map[string]string `yaml:"with"`
+				Continue  bool              `yaml:"continue-on-error"`
+				Timeout   int               `yaml:"timeout-minutes"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
 	}
@@ -64,7 +71,7 @@ func requireSupplyChainFeedbackJobs(raw []byte) error {
 	if !ok || fixtures.Name != "replay (${{ matrix.lane }})" {
 		return fmt.Errorf("the gate requires the fixtures job named %q", supplyChainFixturesName)
 	}
-	if selection.Needs != "eligibility" || selection.If != eligibleFeedbackGuard || !strings.HasPrefix(fixtures.If, "("+supplyChainMetadataGuard+")") {
+	if selection.Needs != nil || selection.If != eligibleFeedbackGuard || !strings.HasPrefix(fixtures.If, "("+supplyChainMetadataGuard+")") {
 		return fmt.Errorf("metadata-only edits must skip the supply-chain jobs like the feedback job")
 	}
 	if fixtures.If != supplyChainFixturesGuard || !reflect.DeepEqual(fixtures.Needs, supplyChainSelectKey) {

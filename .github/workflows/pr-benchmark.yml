@@ -17,12 +17,12 @@ concurrency:
   queue: max
 
 jobs:
-  eligibility:
-    if: github.run_attempt > 1
-    uses: ./.github/workflows/ci-eligibility.yml
   request:
-    needs: eligibility
-    if: ${{ !cancelled() && (github.run_attempt == 1 || needs.eligibility.outputs.allowed == 'true') }}
+    # Reruns pass the same prefilter as ci-feedback (event payload only: same-repo
+    # head, the `vouched` label or an author association with landed work). A rerun
+    # reuses the first event's payload, so a later vouch does not revive a skip.
+    # pr-benchmark-control verify below remains the admission for the request.
+    if: ${{ github.run_attempt == 1 || (github.event.pull_request.head.repo.full_name == github.repository || contains(github.event.pull_request.labels.*.name, 'vouched') || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR","CONTRIBUTOR"]'), github.event.pull_request.author_association)) }}
     name: Check benchmark request
     runs-on: ubuntu-latest
     timeout-minutes: 5
