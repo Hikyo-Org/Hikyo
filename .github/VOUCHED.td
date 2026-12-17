@@ -7,6 +7,9 @@
 #   -github:username reason for denouncement
 #
 # Keep entries sorted alphabetically.
+github:DefinitelyFrenchName
 github:dependabot[bot]
+github:Dunky13
 github:hikyo-nightly-release[bot]
+github:SharpMox
 github:valentinhl
