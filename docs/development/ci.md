@@ -2,7 +2,7 @@
 
 Feature PRs target **dev** and receive automatic **ci-feedback**. Required
 **ci-dev-required** admission verifies the exact head's three feedback lanes,
-signatures/DCO, fork vouch and trusted workflow authority. Dev has no full merge
+signatures/DCO, author vouch (every PR, not only fork PRs) and trusted workflow authority. Dev has no full merge
 queue. Each merged dev SHA requests full **ci-dev** integration validation:
 one active run finishes, with only the newest pending run retained.
 
@@ -712,7 +712,7 @@ The trusted queue publisher binds repository, merge-group workflow, run, attempt
 exact group head, and live main. PR-controlled artifacts are not executable policy. Workflow byte identity normally matches trusted
 main; the existing explicit exact-head workflow-change approval policy remains
 the sole exception. Revoked or stale approval does not authorize a later head.
-An admission result is neither source review nor full merge proof. Fork vouching and
+An admission result is neither source review nor full merge proof. Author vouching (every PR, writers and bots included) and
 GitHub's fork-run approval remain separate admission boundaries.
 
 GitHub branch rules match a required check name and, when configured, its app;
@@ -1473,7 +1473,7 @@ on it, because events and the retry path settle checks first. An empty selection
 skips the publisher job.
 
 A dev publisher whose final checks see `dev`, the rules, the feedback attempt, the
-fork vouch or the verifier result change publishes its pending barrier and fails, so
+author vouch or the verifier result change publishes its pending barrier and fails, so
 the retry reassesses that head within minutes. A moved head instead leaves the job
 green, since the new head's own event reassesses it. When only the verifier or vouch
 changed, the reserve replaces the barrier with its pending record, and on attempt 3
@@ -1483,7 +1483,7 @@ waits for the next PR event, feedback callback, `main` push, scheduled run or di
 the schedule to hours, so dispatch when it matters:
 `gh workflow run ci-dev-gate.yml --ref main -f pr_number=N`.
 
-The final authority reads of an admission (policy verifier, fork vouching, DCO,
+The final authority reads of an admission (policy verifier, author vouching, DCO,
 feedback) run at once and are judged in their former order; the final role
 inventory is still read last. None of them is skipped or reused. The feedback run
 lists are read again; only the two feedback workflow definitions (ID, path, name)
@@ -1574,7 +1574,7 @@ hold preserves mandatory queue protection; old unleased templates refuse before
 publication and new production writers stay skipped while unset/false.
 
 A complete fresh reconciliation repeats current policy, workflow authority,
-fork vouch, DCO, source attempt, role/member and historical collision checks.
+author vouch, DCO, source attempt, role/member and historical collision checks.
 Only then may an identical terminal binding and outcome require no mutation.
 Changed bindings or verdicts create one new queued generation; authenticated
 nonterminal generations can be reused. A failed initial owned-history scan
