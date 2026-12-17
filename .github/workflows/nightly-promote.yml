@@ -34,8 +34,9 @@ jobs:
           github.event.workflow_run.path == '.github/workflows/ci-dev.yml' &&
           github.event.workflow_run.head_repository.id == github.repository_id &&
           github.event.workflow_run.head_branch == 'dev') ||
-         (github.event_name == 'pull_request_target' && github.event.pull_request.merged &&
-          github.event.pull_request.head.repo.id == github.repository_id &&
+         (github.event_name == 'pull_request_target' && github.event.pull_request.merged == true &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.base.ref == 'main' &&
           github.event.pull_request.user.id == 320493937 &&
           startsWith(github.event.pull_request.head.ref, 'release/nightly-')))))
     runs-on: ubuntu-latest
