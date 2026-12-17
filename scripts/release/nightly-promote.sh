@@ -191,16 +191,17 @@ while IFS=$tab read -r number head ref armed created; do
 		same_created=$created
 		continue
 	fi
-	if [ "${CI_QUEUE_FIRST:-}" = true ]; then
-		stuck_reason "$head" "$created"
-		[ -z "$suites_problem" ] || die "cannot establish active promotion state for #$number"
-		if [ -z "$reason" ]; then
-			note "nightly-promote: #$number is active. Reconcile the newest dev tip when it lands."
-			exit 0
-		fi
-	fi
 	# Replacing a promotion that could not land must not hide why main stopped moving.
 	stuck_reason "$head" "$created"
+	# Queue-first keeps a healthy armed promotion and reconciles the newest dev tip
+	# when it lands. A failed merge group dequeues the PR and disarms it, so an
+	# unarmed one is dead, not waiting, and is replaced like any other.
+	if [ "${CI_QUEUE_FIRST:-}" = true ] && [ "$armed" = true ] && [ -z "$reason" ]; then
+		note "nightly-promote: #$number is active. Reconcile the newest dev tip when it lands."
+		# An earlier superseded promotion that was stuck keeps its failing exit.
+		[ "$stuck" = false ] || exit 1
+		exit 0
+	fi
 	[ -z "$reason" ] || { report_stuck "$number"; stuck=true; }
 	write api -X POST "repos/$GH_REPO/issues/$number/comments" \
 		-f "body=A newer eligible dev commit exists, so nightly-promote.yml replaces this promotion." >/dev/null

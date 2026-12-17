@@ -551,4 +551,43 @@ if GH_BIN=$work/gh GO_BIN=$work/go CALLS=$work/calls READS=$work/reads PROOF_CAL
 	fail 'a missing repository id was accepted'
 fi
 
+# Queue-first: an unarmed promotion was dequeued by a failed merge group, so it
+# is replaced rather than waited for; an armed healthy one is kept.
+reset
+export CI_QUEUE_FIRST=true DEV_REF="$dev"
+PULLS=$(pull 41 "$old" "$stale" null)
+export PULLS
+expect_ok 'unarmed promotion under queue-first'
+expect_calls 'unarmed promotion under queue-first' "app-token|POST repos/o/r/issues/41/comments body=...
+app-token|PATCH repos/o/r/pulls/41 state=closed
+app-token|DELETE repos/o/r/git/refs/heads/$stale
+$create"
+
+# Queue-first: an unreadable head (suite count) is closed and replaced and
+# reported, like the legacy path, not a fatal error before anything is replaced.
+reset
+export CI_QUEUE_FIRST=true DEV_REF="$dev"
+PULLS=$(pull 41 "$old" "$stale" "$armed")
+suites 5000
+export PULLS
+run
+[ "$status" -ne 0 ] || fail 'an unreadable queue-first promotion stayed green'
+grep -F 'promotion #41' "$work/err" >/dev/null || fail 'unreadable promotion report lacks its number'
+grep -F "app-token|PATCH repos/o/r/pulls/41 state=closed" "$work/calls" >/dev/null || fail 'unreadable promotion was not closed'
+grep -F "POST repos/o/r/pulls" "$work/calls" >/dev/null || fail 'unreadable promotion was not replaced'
+
+# Queue-first: an active promotion must not drop an earlier superseded one's report.
+reset
+export CI_QUEUE_FIRST=true DEV_REF="$dev"
+PULLS=$(printf '%s\n%s\n' "$(pull 40 "$old" release/nightly-20261031-ccccccc "$armed")" "$(pull 41 "$old" "$stale" "$armed" O/R 60)" | jq -sc add)
+CHECKS=$(check in_progress null 'Admission pending' 'Waiting')
+export PULLS CHECKS
+expect_ok 'two active promotions'
+expect_calls 'two active promotions' ''
+PULLS=$(printf '%s\n%s\n' "$(pull 40 "$old" release/nightly-20261031-ccccccc "$armed" O/R "$hours4")" "$(pull 41 "$old" "$stale" "$armed")" | jq -sc add)
+export PULLS
+run
+[ "$status" -ne 0 ] || fail 'an active promotion hid an earlier stuck one'
+grep -F 'promotion #40' "$work/err" >/dev/null || fail 'the earlier stuck promotion was not reported'
+
 printf 'nightly promote fixture: no-ops, refusals, stuck promotions, in-flight handling and the exact write sequence behaved\n'
