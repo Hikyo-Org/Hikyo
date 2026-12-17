@@ -1410,6 +1410,13 @@ func (c *controller) refuseCheckIdentity(ctx context.Context, p pull, err error)
 func sameSourceEvent(a, b run) bool {
 	return a.ID == b.ID && a.Attempt == b.Attempt && a.WorkflowID == b.WorkflowID && a.Path == b.Path && a.Event == b.Event && a.HeadSHA == b.HeadSHA && a.Repository.ID == b.Repository.ID && a.HeadRepository.ID == b.HeadRepository.ID
 }
+
+// vouchRequestValid accepts --vouch-pr only as a read-only check of one PR at
+// one exact head, alone.
+func vouchRequestValid(pr int, head string, otherRole bool, args int) bool {
+	return pr > 0 && shaPattern.MatchString(head) && !otherRole && args == 0
+}
+
 func main() {
 	vouchPR := flag.Int("vouch-pr", 0, "read-only eligibility check for an exact PR head")
 	discoverRetirement := flag.Bool("discover-retirements", false, "discover complete bounded main-history retirement targets without writing checks")
@@ -1426,6 +1433,11 @@ func main() {
 	headWorker := flag.String("head-worker", "", "reconcile one typed discovery record under its exact head lease")
 	flag.Parse()
 	if *vouchPR != 0 {
+		otherRole := *devMode || *devPR != 0 || *devRevoke || *discoverRetirement || *retire || *queueMode || *targeted || *repairOnly || *dispatch || *headWorker != ""
+		if !vouchRequestValid(*vouchPR, *expectedHead, otherRole, flag.NArg()) {
+			fmt.Fprintln(os.Stderr, "vouch check requires one PR and its exact expected head and cannot mix producer roles")
+			os.Exit(1)
+		}
 		c := controller{api: ghAPI{}, repoName: os.Getenv("GH_REPO"), checkName: queueCheckName}
 		ok, err := c.eligibleHead(context.Background(), *vouchPR, *expectedHead)
 		if err != nil {

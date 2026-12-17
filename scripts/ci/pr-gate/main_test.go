@@ -821,3 +821,25 @@ func TestPullDecodesLabels(t *testing.T) {
 		t.Fatalf("labels not decoded: %+v", p.Labels)
 	}
 }
+
+func TestVouchRequestRequiresOnePRAndExactHeadAlone(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	for name, tc := range map[string]struct {
+		pr    int
+		head  string
+		other bool
+		args  int
+		want  bool
+	}{
+		"exact":         {7, head, false, 0, true},
+		"negative PR":   {-1, head, false, 0, false},
+		"missing head":  {7, "", false, 0, false},
+		"malformed":     {7, "abc", false, 0, false},
+		"mixed role":    {7, head, true, 0, false},
+		"extra operand": {7, head, false, 1, false},
+	} {
+		if got := vouchRequestValid(tc.pr, tc.head, tc.other, tc.args); got != tc.want {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+		}
+	}
+}
