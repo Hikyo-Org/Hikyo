@@ -146,7 +146,7 @@ promotion() {
 # The release app's main-to-dev back-merge: the head merges main side $main_side
 # into dev side $dev_side (dev's tip) over merge base $merge_base, and main has since
 # moved to $main_tip. Since the base, dev added dev-only.yml; main changed ci.yml,
-# added VOUCHED.td and moved old.yml out of .github/. The head keeps dev's copies and
+# added main-added.td and moved old.yml out of .github/. The head keeps dev's copies and
 # takes main's.
 dev_side=dddddddddddddddddddddddddddddddddddddddd
 main_side=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -154,8 +154,8 @@ main_tip=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 merge_base=cccccccccccccccccccccccccccccccccccccccc
 base_github='{"workflows/ci.yml":"7","workflows/old.yml":"3"}'
 dev_github='{"workflows/ci.yml":"7","workflows/old.yml":"3","workflows/dev-only.yml":"8"}'
-main_github='{"workflows/ci.yml":"9","VOUCHED.td":"b"}'
-head_github='{"workflows/ci.yml":"9","workflows/dev-only.yml":"8","VOUCHED.td":"b"}'
+main_github='{"workflows/ci.yml":"9","main-added.td":"b"}'
+head_github='{"workflows/ci.yml":"9","workflows/dev-only.yml":"8","main-added.td":"b"}'
 # github_tree <commit> <hex digit> <entries>: the commit's .github/ holds entries
 # {path: digit}, blobs whose SHA repeats the digit, under a per-commit directory tree.
 github_tree() {
@@ -333,7 +333,7 @@ expect_reject 'a fork head claiming the promotion author'
 # A back-merge needs no second review only when its whole .github/ tree keeps the dev
 # side's copies or takes the main side's copies main's tip still has, where dev left
 # the merge base's copy.
-backmerge_files='[{"filename":".github/workflows/ci.yml"},{"filename":".github/VOUCHED.td"},{"filename":"docs/old.yml","previous_filename":".github/workflows/old.yml"}]'
+backmerge_files='[{"filename":".github/workflows/ci.yml"},{"filename":".github/main-added.td"},{"filename":"docs/old.yml","previous_filename":".github/workflows/old.yml"}]'
 backmerge "$backmerge_files"
 expect_accept 'a back-merge that keeps dev and takes main'
 backmerge '[{"filename":"docs/old.yml","previous_filename":".github/workflows/old.yml"}]'
@@ -355,7 +355,7 @@ for dev_tip_github in \
 	'{"workflows/ci.yml":"7","workflows/old.yml":"3","workflows/dev-only.yml":"8","workflows/later.yml":"1"}' \
 	'{"workflows/ci.yml":"7","workflows/old.yml":"3"}'; do
 	backmerge "$backmerge_files"
-	backmerge_head '{"workflows/ci.yml":"7","workflows/old.yml":"3","workflows/dev-only.yml":"8","VOUCHED.td":"b"}'
+	backmerge_head '{"workflows/ci.yml":"7","workflows/old.yml":"3","workflows/dev-only.yml":"8","main-added.td":"b"}'
 	printf '{"ref":"refs/heads/dev","object":{"type":"commit","sha":"%s"}}\n' 4444444444444444444444444444444444444444 >"$work/ref-dev.json"
 	printf '{"status":"behind"}\n' >"$work/compare-4444444444444444444444444444444444444444...$dev_side.json"
 	github_tree 4444444444444444444444444444444444444444 7 "$dev_tip_github"
@@ -382,10 +382,10 @@ grep -F 'a fork PR that changes .github/' "$work/stderr" >/dev/null
 # changed mode, and main's older copy where main's tip has since changed it.
 for scenario in \
 	'dev changed a file, head took main'"'"'s copy:dev:{"workflows/ci.yml":"c","workflows/old.yml":"3","workflows/dev-only.yml":"8"}' \
-	'a dev-only file deleted:head:{"workflows/ci.yml":"9","VOUCHED.td":"b"}' \
-	'an edit smuggled into the merge:head:{"workflows/ci.yml":"0","workflows/dev-only.yml":"8","VOUCHED.td":"b"}' \
-	'a file of its own:head:{"workflows/ci.yml":"9","workflows/dev-only.yml":"8","VOUCHED.td":"b","workflows/evil.yml":"0"}' \
-	'main'"'"'s tip changed the copy since:tip:{"workflows/ci.yml":"a","VOUCHED.td":"b"}'; do
+	'a dev-only file deleted:head:{"workflows/ci.yml":"9","main-added.td":"b"}' \
+	'an edit smuggled into the merge:head:{"workflows/ci.yml":"0","workflows/dev-only.yml":"8","main-added.td":"b"}' \
+	'a file of its own:head:{"workflows/ci.yml":"9","workflows/dev-only.yml":"8","main-added.td":"b","workflows/evil.yml":"0"}' \
+	'main'"'"'s tip changed the copy since:tip:{"workflows/ci.yml":"a","main-added.td":"b"}'; do
 	name=${scenario%%:*}
 	rest=${scenario#*:}
 	backmerge "$backmerge_files"
@@ -397,7 +397,7 @@ for scenario in \
 	expect_ordinary_review "a back-merge where $name"
 done
 backmerge '[{"filename":"docs/dev-only.yml","previous_filename":".github/workflows/dev-only.yml"}]'
-backmerge_head '{"workflows/ci.yml":"9","VOUCHED.td":"b"}'
+backmerge_head '{"workflows/ci.yml":"9","main-added.td":"b"}'
 expect_ordinary_review 'a back-merge listing only a rename of a dev-only file out of .github/'
 for change in \
 	'(.tree[] | select(.path == "workflows/ci.yml")).mode = "100755"' \
