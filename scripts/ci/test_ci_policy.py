@@ -1,5 +1,7 @@
+import itertools
 import json
 from pathlib import Path
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -42,7 +44,7 @@ class PolicyTest(unittest.TestCase):
         self.assertTrue(bot.green(check, "abc"))
         self.assertFalse(bot.green({**check, "conclusion": "skipped"}, "abc"))
 
-    def test_trust_edit_scope(self):
+    def test_trust_edit_scope(self):  # affected(), matches()
         diff = "-github:old\n+github:Name[bot]\n+-github:bad denied\n+# unrelated"
         self.assertEqual(refresh_vouches.affected(diff), {"old", "name[bot]", "bad"})
         pr = dict(number=4, head=dict(sha="abc", ref="branch", repo=dict(id=5)))
@@ -51,6 +53,96 @@ class PolicyTest(unittest.TestCase):
         self.assertTrue(refresh_vouches.matches(run, pr))
         self.assertFalse(refresh_vouches.matches({**run, "head_repository": dict(id=6)}, pr))
         self.assertFalse(refresh_vouches.matches({**run, "head_sha": "def"}, pr))
+
+    def test_matches_skips_unassociated_runs_on_a_shared_head(self):
+        pr = dict(number=4, head=dict(sha="abc", ref="branch", repo=dict(id=5)))
+        run = dict(event="pull_request", head_sha="abc", head_branch="branch",
+                   head_repository=dict(id=5), pull_requests=[])
+        self.assertTrue(refresh_vouches.matches(run, pr))
+        self.assertFalse(refresh_vouches.matches(run, pr, shared=True))
+        self.assertTrue(refresh_vouches.matches({**run, "pull_requests": [dict(number=4)]}, pr, shared=True))
+        other = dict(number=9, head=dict(sha="abc", ref="branch", repo=dict(id=5)))
+        self.assertEqual(len(refresh_vouches.sharers(pr, [pr, other, dict(number=7, head=dict(sha="x", repo=dict(id=5)))])), 2)
+
+    def test_post_tolerates_only_the_named_status(self):
+        def fail(status):
+            return subprocess.CompletedProcess(["gh"], 1, "", f"gh: Conflict (HTTP {status})")
+        with patch.dict("os.environ", {"GH_REPO": "o/r"}):
+            with patch("subprocess.run", return_value=fail(409)):
+                self.assertFalse(refresh_vouches.api_post("actions/runs/1/cancel", 409))
+            with patch("subprocess.run", return_value=fail(403)):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    refresh_vouches.api_post("actions/runs/1/cancel", 409)
+            with patch("subprocess.run", return_value=fail(403)):
+                self.assertFalse(refresh_vouches.api_post("actions/runs/1/rerun", 403))
+
+    def reconcile(self, runs, allowed, jobs=None, polled=None, deadline=None):
+        pr = dict(number=4, head=dict(sha="abc", ref="branch", repo=dict(id=5)))
+        posts = []
+        later = iter(polled or [])
+        with patch.object(refresh_vouches, "runs_of", side_effect=lambda *a: next(later, runs)), \
+             patch.object(refresh_vouches, "pages", side_effect=lambda endpoint: [dict(jobs=[dict(name=n) for n in jobs or []])]), \
+             patch.object(refresh_vouches, "api_post", side_effect=lambda endpoint, status: posts.append(endpoint)), \
+             patch("time.sleep"), patch("time.monotonic", side_effect=itertools.count(0, 1000)):
+            refresh_vouches.reconcile(pr, ("ci-feedback", "ci-feedback-retarget"), allowed, deadline=deadline)
+        return posts
+
+    def test_denial_cancels_active_runs_of_both_workflows(self):
+        runs = [dict(id=7, status="in_progress"), dict(id=8, status="queued"), dict(id=5, status="completed", conclusion="success")]
+        self.assertEqual(self.reconcile(runs, False), ["actions/runs/7/cancel", "actions/runs/8/cancel"])
+
+    def test_grant_reruns_only_a_newest_denied_run(self):
+        done = lambda i, c: dict(id=i, status="completed", conclusion=c)
+        # Cancelled by the denial: rerun the newest across both workflows.
+        self.assertEqual(self.reconcile([done(3, "cancelled"), done(9, "cancelled"), done(5, "success")], True), ["actions/runs/9/rerun"])
+        # The newest run succeeded or failed on its own: leave it.
+        self.assertEqual(self.reconcile([done(9, "failure"), done(3, "cancelled")], True), [])
+        self.assertEqual(self.reconcile([done(9, "success")], True), [])
+        self.assertEqual(self.reconcile([], True), [])
+        # Skipped by the prefilter (lanes skipped, no eligibility job): denied.
+        self.assertEqual(self.reconcile([done(9, "skipped"), done(3, "success")], True, jobs=["feedback (${{ matrix.lane }})", "select supply-chain fixtures"]), ["actions/runs/9/rerun"])
+        # A skipped caller job (unrelated label) is no verdict: look at the next run.
+        self.assertEqual(self.reconcile([done(9, "skipped"), done(3, "success")], True, jobs=["retarget"]), [])
+        self.assertEqual(self.reconcile([done(9, "skipped"), done(3, "cancelled")], True, jobs=["advise"]), ["actions/runs/3/rerun"])
+
+    def test_grant_waits_for_active_runs_then_applies_the_rule(self):
+        done = lambda i, c: dict(id=i, status="completed", conclusion=c)
+        active = [dict(id=9, status="in_progress")]
+        # Still running when the budget ends: its own verdict stands.
+        # (a fake clock ticks 1000 per read, so a 2500 deadline allows three polls)
+        self.assertEqual(self.reconcile(active, True, deadline=2500), [])
+        self.assertEqual(self.reconcile(active, True, deadline=-1), [])
+        # Finished while waiting, cancelled by a denial that raced it: rerun.
+        self.assertEqual(self.reconcile(active, True, polled=[[done(9, "cancelled")]], deadline=2500), ["actions/runs/9/rerun"])
+
+    def test_one_pull_request_failure_does_not_stop_the_rest(self):
+        prs = [dict(number=n, user=dict(login="Dev"), head=dict(sha="a" * 40, ref=f"b{n}", repo=dict(id=n))) for n in (1, 2)]
+        env = {"BEFORE": "1" * 40, "GITHUB_SHA": "2" * 40, "RUNNER_TEMP": "/tmp/x", "GH_REPO": "o/r"}
+        seen = []
+
+        def decide(pr):
+            if pr["number"] == 1:
+                return False, True
+            return True, False
+
+        with patch.dict("os.environ", env), \
+             patch("subprocess.check_output", return_value="+github:dev\n"), \
+             patch.object(refresh_vouches, "pages", return_value=[prs]), \
+             patch.object(refresh_vouches, "decide", side_effect=decide), \
+             patch.object(refresh_vouches, "reconcile", side_effect=lambda pr, w, allowed, *a: seen.append((pr["number"], w[0], allowed))):
+            with self.assertRaises(SystemExit) as stop:
+                refresh_vouches.main()
+        # PR 1's publisher failure counts as not allowed; PR 2 is still processed.
+        self.assertEqual(seen, [(1, "ci-feedback", False), (1, "ci-advisory", False), (2, "ci-feedback", True), (2, "ci-advisory", True)])
+        self.assertIn("1 reconcile", str(stop.exception))
+
+    def test_decide_treats_a_publisher_failure_as_not_allowed(self):
+        pr = dict(number=3, head=dict(sha="abc"))
+        with patch.dict("os.environ", {"RUNNER_TEMP": "/tmp/x"}):
+            with patch("subprocess.check_output", side_effect=subprocess.CalledProcessError(1, "p")):
+                self.assertEqual(refresh_vouches.decide(pr), (False, True))
+            with patch("subprocess.check_output", return_value="allowed=true\n"):
+                self.assertEqual(refresh_vouches.decide(pr), (True, False))
 
     def test_timing_boundaries(self):
         self.assertEqual(ci_timings.peak([(0, 3), (3, 5), (1, 4), (7, 7)]), 2)
