@@ -125,6 +125,15 @@ INSERT INTO admission_counters (bucket, subject, window_start, failures, until_a
 			       until_at = max(admission_counters.until_at, excluded.until_at)
 			 RETURNING failures;
 
+-- A refusal of an attempt that tested no guess (its account bucket was already
+-- held) makes one write statement against the same row as a failure but changes
+-- nothing, so its cost matches and the hold cannot be renewed. An absent row
+-- updates nothing.
+-- hikyo:reason Shared pre-authentication admission counter/backoff infrastructure. Coordination admitted datastore transaction; bucket/subject keys carry uniform refusal state, not tenant resources. Atomic upserts and fixed account sentinel preserved; Postgres failure stamps use now() and monotonic GREATEST.
+-- hikyo:instance-scoped
+-- name: CoordinationTouchAccountFailure :execrows
+UPDATE admission_counters SET failures = failures WHERE bucket = sqlc.arg(bucket) AND subject = sqlc.arg(subject) AND window_start = sqlc.arg(window_start);
+
 -- hikyo:reason Shared pre-authentication admission counter/backoff infrastructure. Coordination admitted datastore transaction; bucket/subject keys carry uniform refusal state, not tenant resources. Atomic upserts and fixed account sentinel preserved; Postgres failure stamps use now() and monotonic GREATEST.
 -- hikyo:instance-scoped
 -- name: CoordinationPruneAccountBackoff :exec

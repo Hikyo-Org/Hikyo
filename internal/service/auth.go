@@ -453,12 +453,16 @@ type attemptThrottle struct {
 
 // recordAttemptFailure charges a refused attempt: the account (or stand-in)
 // bucket first, so its backoff deadline never ends after the identifier's, then
-// the presented identifier's own. A held attempt does not charge the bucket. It
-// reports whether the identifier's own bucket crossed the audit threshold, so
-// the response work depends on this identifier's history alone and not on
-// failures through another sign-in name of the same account.
+// the presented identifier's own. A held attempt tested no guess, so it only
+// touches the bucket: the same shared-store write as a tested failure, so its
+// timing does not reveal the hold, but no renewal of it. The result reports
+// whether the identifier's own bucket crossed the audit threshold, so the
+// response work depends on this identifier's history alone and not on failures
+// through another sign-in name of the same account.
 func (s *Auth) recordAttemptFailure(identifier string, t attemptThrottle) bool {
-	if !t.held {
+	if t.held {
+		s.Admission.RecordHeldFailure(t.bucket)
+	} else {
 		s.Admission.RecordFailure(t.bucket)
 	}
 	return s.Admission.RecordFailure(identifier)

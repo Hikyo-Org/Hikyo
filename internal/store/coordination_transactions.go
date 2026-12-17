@@ -181,6 +181,10 @@ func (c *Coordination) RecordAccountFailure(ctx context.Context, subject string,
 	return result, nil
 }
 
+func (c *Coordination) TouchAccountFailure(ctx context.Context, subject string) error {
+	return c.transaction(ctx, false, func(q *coordinationTx) error { return q.TouchAccountFailure(ctx, subject) })
+}
+
 func (c *Coordination) PruneAccountBackoff(ctx context.Context, cutoff time.Time) error {
 	return c.transaction(ctx, false, func(q *coordinationTx) error { return q.PruneAccountBackoff(ctx, cutoff) })
 }

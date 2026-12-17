@@ -198,6 +198,13 @@ func (f *countingShared) RecordAccountFailure(_ context.Context, subject string,
 	return f.failures[subject], nil
 }
 
+// TouchAccountFailure counts as the one account write RecordAccountFailure is:
+// the point of the call is that a held refusal costs the same round trip.
+func (f *countingShared) TouchAccountFailure(_ context.Context, _ string) error {
+	f.count("RecordAccountFailure")
+	return nil
+}
+
 func (f *countingShared) ClearAccount(_ context.Context, subject string) error {
 	f.count("ClearAccount")
 	f.mu.Lock()
@@ -448,6 +455,14 @@ func TestHeldBucketRefusalIsUniformAndDoesNotRenew(t *testing.T) {
 				if f, l := shared.state(tc.key); f != failures || !l.Equal(last) {
 					t.Fatalf("%s %q: a held refusal moved the hold from (%d, %v) to (%d, %v)", name, tc.id, failures, last, f, l)
 				}
+			}
+			// A refusal that is not held makes the same calls as a held one.
+			shared.reset()
+			if err := flow("fresh-identifier", true); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatalf("%s fresh unknown identifier = %v, want the uniform 401", name, err)
+			}
+			if got := shared.snapshot(); !maps.Equal(got, want) {
+				t.Fatalf("%s: a non-held refusal made limiter calls %v, a held one %v; the difference is a timing channel", name, got, want)
 			}
 			// Identifier buckets are charged; reset them for the next flow.
 			shared.mu.Lock()
