@@ -1531,8 +1531,11 @@ jobs:
         with:
           ref: ${{ inputs.revision }}
           persist-credentials: false
+      # Only the lanes that run internal/app need PostgreSQL (app, packaged and the
+      # serial lane of a pull request); the lint lane never reads it.
       - name: Start healthy PostgreSQL with Docker Hub cache fallback
         id: ci-postgres
+        if: ${{ matrix.lane != 'lint' }}
         run: ./scripts/ci/start-ci-postgres.sh
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -1559,7 +1562,10 @@ jobs:
       # compiler and vet entries. Both restores share one content-addressed cache.
       # The seed rotates weekly, so the key is a prefix: actions/cache restores
       # the newest seed for these modules, then any seed for this runner ABI.
+      # About 2.3 GB: only the lanes that run internal/lint read it (the app and
+      # packaged lanes never compile the lint matrix, so they skip the restore).
       - name: Restore lint driver Go cache
+        if: ${{ matrix.lane == 'serial' || matrix.lane == 'lint' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build
