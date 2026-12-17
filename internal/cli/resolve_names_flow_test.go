@@ -434,7 +434,7 @@ func TestAllProjectsRuleRefusesColonInFolderItems(t *testing.T) {
 			server := newNameServer(t)
 			code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
 				"--all-projects", flag, item)
-			if code != cli.ExitUsage || !strings.Contains(stderr, "drop the PROJECT: qualifier") || !strings.Contains(stderr, "leading colon") || server.served != 0 {
+			if code != cli.ExitUsage || !strings.Contains(stderr, "drop the PROJECT: qualifier") || !strings.Contains(stderr, "--literal-folders") || server.served != 0 {
 				t.Fatalf("%s %s: code=%d served=%d stderr=%s", flag, item, code, server.served, stderr)
 			}
 		}
@@ -464,28 +464,51 @@ func TestRuleItemsWithAnEmptyQualifierAreRefused(t *testing.T) {
 	}
 }
 
-// The escape for a literal folder path that contains a colon under --all-projects:
-// a leading colon. The path is sent unchanged, once per project, with the
-// all-projects selector, so it also covers projects created later.
-func TestAllProjectsRuleLiteralColonFolderNeedsTheLeadingColonEscape(t *testing.T) {
+// No input the previous CLI accepted changes meaning: a folder item with a colon
+// under --all-projects is refused (not reinterpreted, not stripped), and the
+// explicit opt-in --literal-folders sends every item byte for byte, once per
+// project, with the all-projects selector so future projects stay covered.
+func TestAllProjectsLiteralFoldersSendsItemsUnchanged(t *testing.T) {
 	for _, flag := range []string{"--except-folder", "--only-folder"} {
-		server := newNameServer(t)
-		code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
-			"--all-projects", flag, ":shop:secrets")
-		if code != cli.ExitOK {
-			t.Fatalf("%s: code=%d stderr=%s", flag, code, stderr)
-		}
-		server.saw(t, `"project_mode":"all"`)
-		server.mu.Lock()
-		var post string
-		for _, r := range server.requests {
-			if strings.HasPrefix(r, "POST") && strings.Contains(r, "/rules") {
-				post = r
+		for _, item := range []string{":secrets", ":shop:secrets", "shop:secrets", "shp:secrets", "a:b"} {
+			server := newNameServer(t)
+			code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
+				"--all-projects", flag, item)
+			if code != cli.ExitUsage || !strings.Contains(stderr, "--literal-folders") || server.served != 0 {
+				t.Fatalf("%s %s without the flag: code=%d served=%d stderr=%s", flag, item, code, server.served, stderr)
+			}
+			server = newNameServer(t)
+			code, stderr = runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
+				"--all-projects", "--literal-folders", flag, item)
+			if code != cli.ExitOK {
+				t.Fatalf("%s %s with the flag: code=%d stderr=%s", flag, item, code, stderr)
+			}
+			server.saw(t, `"project_mode":"all"`)
+			server.mu.Lock()
+			var post string
+			for _, r := range server.requests {
+				if strings.HasPrefix(r, "POST") && strings.Contains(r, "/rules") {
+					post = r
+				}
+			}
+			server.mu.Unlock()
+			if strings.Count(post, `"folder":"`+item+`"`) != 3 {
+				t.Fatalf("%s %s: the item must be sent unchanged for each of the 3 projects: %s", flag, item, post)
 			}
 		}
-		server.mu.Unlock()
-		if strings.Count(post, `"folder":"shop:secrets"`) != 3 || strings.Contains(post, `":shop:secrets"`) {
-			t.Fatalf("%s: the literal path must be sent unchanged for each of the 3 projects: %s", flag, post)
+	}
+}
+
+// For a rule over selected projects the flag keeps the same promise: every folder
+// item is literal and applies in every project of the rule, no qualifier is read.
+func TestLiteralFoldersOnASelectedProjectRuleSendsItemsUnchanged(t *testing.T) {
+	for _, item := range []string{":secrets", "shop:secrets", "shp:secrets"} {
+		server := newNameServer(t)
+		code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
+			"--in-project", "shop", "--literal-folders", "--except-folder", item)
+		if code != cli.ExitOK {
+			t.Fatalf("%s: code=%d stderr=%s", item, code, stderr)
 		}
+		server.saw(t, `"folder":"`+item+`"`)
 	}
 }

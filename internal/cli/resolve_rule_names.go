@@ -60,7 +60,7 @@ func resolveRuleNames(ctx context.Context, client *Client, resolved Resolved, pr
 			return q, nil
 		}
 		if !item {
-			return "", failf(ExitUsage, "--only-folder/--except-folder: %q before the colon is not a project this rule names; qualify the folder with a project ID or with the project spelled as in --in-project, and write a folder path that contains a colon as PROJECT:a:b", q)
+			return "", failf(ExitUsage, "--only-folder/--except-folder: %q before the colon is not a project this rule names; qualify the folder with a project ID or with the project spelled as in --in-project, write a folder path that contains a colon as PROJECT:a:b, or pass --literal-folders to send every folder item exactly as written", q)
 		}
 		return resolved.ResolveRef(ctx, DimProject, q)
 	}
@@ -139,6 +139,10 @@ func resolveRuleNames(ctx context.Context, client *Client, resolved Resolved, pr
 		if out[i].except, err = resolveItem(ax.in.except, ax.flag, ax.one); err != nil {
 			return fail(err)
 		}
+	}
+	if folders.literal {
+		out[2] = ruleAxisFlags{only: folders.only, except: folders.except, literal: true}
+		return ids, out[0], out[2], out[1], nil
 	}
 	for _, v := range folders.only {
 		q, err := qualify(v, false)

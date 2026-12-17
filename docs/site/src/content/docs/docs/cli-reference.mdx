@@ -361,8 +361,9 @@ not spell out.
   `--except-folder`, the text before the first colon is a project qualifier: a
   project ID or the project spelled as in `--in-project` (a typo or an empty
   qualifier is refused); write a colon path as `PROJECT:a:b`. With
-  `--all-projects` a folder item takes no qualifier; write a path that contains a
-  colon with a leading colon (`:shop:secrets` is the path `shop:secrets`). `env create`, `env rename`
+  `--all-projects` a folder item takes no qualifier and a colon is refused;
+  `--literal-folders` sends every folder item exactly as written, with no
+  qualifier read, in every project the rule covers. `env create`, `env rename`
   and `env delete` take `--confirm-widening <principal>`, repeated, to confirm
   a change that gives those principals access through their rules. See
   [Identity and access](/docs/identity-and-access/#access-rules).

@@ -66,9 +66,11 @@ reachable. Write a folder path that contains a colon with an explicit qualifier,
 `--except-folder shop:a:b`. An empty qualifier (`:secrets`) is refused. A rule over
 all projects (`--all-projects`) applies its folders in every project, so a
 qualifier has nothing to select and a folder item with an unmarked colon is
-refused as a likely typo. To apply a folder path that contains a colon in every
-project, including projects created later, write it with a leading colon:
-`--except-folder :shop:secrets` means the path `shop:secrets`.
+refused as a likely typo. No input is reinterpreted: to send folder items exactly
+as written, with no qualifier read, pass `--literal-folders`. The items are then
+applied in every project the rule covers, and for `--all-projects` that includes
+projects created later: `--all-projects --literal-folders --except-folder
+:shop:secrets` sends the path `:shop:secrets` unchanged.
 
 A rule selects environments by **name**: `--only-env-name` and
 `--except-env-name` (repeatable) match that name in every project the rule

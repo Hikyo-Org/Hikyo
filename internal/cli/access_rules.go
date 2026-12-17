@@ -36,7 +36,12 @@ import (
 // by unqualified folders only.
 
 // ruleAxisFlags collects one axis's only- and except-items.
-type ruleAxisFlags struct{ only, except stringList }
+type ruleAxisFlags struct {
+	only, except stringList
+	// literal (folders only) sends every item exactly as written, applied in every
+	// project the rule covers, and reads no PROJECT: qualifier.
+	literal bool
+}
 
 func (a ruleAxisFlags) mode() (apigen.RuleAxisMode, []string) {
 	if len(a.only) > 0 {
@@ -65,6 +70,7 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 			fs.Var(&envs.except, "except-env", "repeatable: cover every environment except this one ([PROJECT:]ENV)")
 			fs.Var(&envNames.only, "only-env-name", "repeatable: cover only environments with this name, in every project of the rule")
 			fs.Var(&envNames.except, "except-env-name", "repeatable: cover every environment except those with this name, in every project of the rule")
+			fs.BoolVar(&folders.literal, "literal-folders", false, "send every --only-folder/--except-folder item exactly as written, in every project the rule covers; no PROJECT: qualifier is read")
 			fs.Var(&folders.only, "only-folder", "repeatable: cover only keys in this folder ([PROJECT:]PATH)")
 			fs.Var(&folders.except, "except-folder", "repeatable: cover every key except this folder and its subfolders ([PROJECT:]PATH)")
 			fs.Var(&keys.only, "only-key", "repeatable: cover only this key ([PROJECT:]KEY)")
@@ -102,13 +108,15 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "hikyo access rule add: a rule over all projects selects environments by name; use --only-env-name/--except-env-name")
 		case allProjects && len(keys.only)+len(keys.except) > 0:
 			return failf(ExitUsage, "hikyo access rule add: a rule over all projects narrows keys by folder only; a key belongs to one project")
-		case allProjects && slices.ContainsFunc(slices.Concat(folders.only, folders.except), func(v string) bool { return strings.Contains(v, ":") && !strings.HasPrefix(v, ":") }):
+		case allProjects && !folders.literal && slices.ContainsFunc(slices.Concat(folders.only, folders.except), func(v string) bool { return strings.Contains(v, ":") }):
 			// Such a rule applies its folders in every project, so a qualifier has
-			// nothing to select and an unmarked colon path cannot be told from a typo.
-			return failf(ExitUsage, "hikyo access rule add: a rule over all projects applies its folders in every project; drop the PROJECT: qualifier. To apply a folder path that contains a colon in every project, write it with a leading colon (--only-folder :shop:secrets means the path shop:secrets)")
+			// nothing to select and a colon path cannot be told from a typo. No string
+			// is reinterpreted: the caller either drops the colon or opts in to literal
+			// folders.
+			return failf(ExitUsage, "hikyo access rule add: a rule over all projects applies its folders in every project; drop the PROJECT: qualifier. To send a folder path that contains a colon exactly as written, pass --literal-folders")
 		case slices.ContainsFunc(slices.Concat(envs.only, envs.except, keys.only, keys.except), func(v string) bool { return strings.HasPrefix(v, ":") }),
-			!allProjects && slices.ContainsFunc(slices.Concat(folders.only, folders.except), func(v string) bool { return strings.HasPrefix(v, ":") }):
-			return failf(ExitUsage, "hikyo access rule add: an item may not start with a colon: the project qualifier before it is empty")
+			!folders.literal && slices.ContainsFunc(slices.Concat(folders.only, folders.except), func(v string) bool { return strings.HasPrefix(v, ":") }):
+			return failf(ExitUsage, "hikyo access rule add: an item may not start with a colon: the project qualifier before it is empty (to send a folder path exactly as written, pass --literal-folders)")
 		}
 	}
 
@@ -313,7 +321,7 @@ func ruleRequest(principal, capability string, projects []string, envs, folders,
 	for _, v := range folderItems {
 		targets := projects
 		path := v
-		if i := strings.Index(v, ":"); i > 0 {
+		if i := strings.Index(v, ":"); i > 0 && !folders.literal {
 			switch {
 			case slices.Contains(projects, v[:i]):
 				targets, path = []string{v[:i]}, v[i+1:]
@@ -356,8 +364,8 @@ func allProjectsRuleRequest(ctx context.Context, client *Client, base, principal
 		projects = append(projects, p.Id)
 	}
 	// Folders apply in every project and carry no qualifier, so they are added
-	// here and never read as PROJECT: selectors. A leading colon marks a literal
-	// path that itself contains a colon (`:shop:secrets` is the path `shop:secrets`).
+	// here and never read as PROJECT: selectors. Items reach this point either
+	// colon-free or under --literal-folders, and are sent exactly as written.
 	body, err := ruleRequest(principal, capability, projects, ruleAxisFlags{}, ruleAxisFlags{}, ruleAxisFlags{})
 	if err != nil {
 		return apigen.CreateRuleRequest{}, err
@@ -367,9 +375,8 @@ func allProjectsRuleRequest(ctx context.Context, client *Client, base, principal
 		body.Where.Keys.Mode = apigen.RuleAxisModeOnly
 	}
 	for _, v := range items {
-		path := strings.TrimPrefix(v, ":")
 		for _, project := range projects {
-			folder := path
+			folder := v
 			body.Where.Keys.Items = append(body.Where.Keys.Items, apigen.RuleKeyItem{Project: project, Folder: &folder})
 		}
 	}

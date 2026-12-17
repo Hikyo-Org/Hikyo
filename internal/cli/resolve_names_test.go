@@ -90,9 +90,10 @@ var (
 func rawName(r *http.Request, body []byte) string {
 	parts := strings.Split(r.URL.Path, "/")
 	for i := 0; i+1 < len(parts); i++ {
-		// `.../environments/order` is the environment reorder route, the only
-		// collection action in these resources.
-		reorder := parts[i] == "environments" && parts[i+1] == "order"
+		// PUT `.../environments/order` is the environment reorder route, the only
+		// collection action in these resources. `order` is also a valid environment
+		// name, so any other method on that path is addressing it by name.
+		reorder := r.Method == http.MethodPut && parts[i] == "environments" && parts[i+1] == "order"
 		if prefix := pathPrefixes[parts[i]]; prefix != "" && parts[i+1] != "" && !reorder && !idShaped(prefix, parts[i+1]) {
 			return "path segment " + parts[i+1]
 		}

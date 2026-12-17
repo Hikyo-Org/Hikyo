@@ -133,17 +133,23 @@ func TestEveryListedTenantScopedVerbAddressesObjectsByID(t *testing.T) {
 
 func TestRequestOracleChecksKeyResourceSegments(t *testing.T) {
 	const base = "/api/v1/orgs/" + nameOrgID + "/projects/" + nameProjID
-	for path, raw := range map[string]bool{
-		base + "/keys/API_HOST":      true,
-		base + "/keys/" + nameKeyID:  false,
-		base + "/keys":               false,
-		base + "/keys/order":         true, // only environments have a reorder route
-		base + "/environments/order": false,
-		base + "/environments/" + nameDevID + "/transit-keys/payments": false, // a transit key is addressed by name
+	for _, tc := range []struct {
+		method, path string
+		raw          bool
+	}{
+		{http.MethodGet, base + "/keys/API_HOST", true},
+		{http.MethodGet, base + "/keys/" + nameKeyID, false},
+		{http.MethodGet, base + "/keys", false},
+		{http.MethodGet, base + "/keys/order", true}, // only environments have a reorder route
+		{http.MethodPut, base + "/keys/order", true},
+		{http.MethodPut, base + "/environments/order", false}, // the reorder route
+		{http.MethodGet, base + "/environments/order", true},  // `order` is also an environment name
+		{http.MethodPatch, base + "/environments/order", true},
+		{http.MethodGet, base + "/environments/" + nameDevID + "/transit-keys/payments", false}, // a transit key is addressed by name
 	} {
-		r, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://x"+path, nil)
-		if got := rawName(r, nil) != ""; got != raw {
-			t.Errorf("rawName(%s) flagged=%v, want %v", path, got, raw)
+		r, _ := http.NewRequestWithContext(t.Context(), tc.method, "https://x"+tc.path, nil)
+		if got := rawName(r, nil) != ""; got != tc.raw {
+			t.Errorf("rawName(%s %s) flagged=%v, want %v", tc.method, tc.path, got, tc.raw)
 		}
 	}
 }
