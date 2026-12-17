@@ -159,7 +159,7 @@ func TestQueueHealthyAdmissionPreservesBudgetSpentOnSetup(t *testing.T) {
 	for _, count := range f.api.reads {
 		total += count
 	}
-	if total != 31 || verifications != 2 || dcoChecks != 2 || newestQueueCheck(f.api.checks).Conclusion != "success" {
+	if total != 33 || verifications != 2 || dcoChecks != 2 || newestQueueCheck(f.api.checks).Conclusion != "success" {
 		t.Fatalf("setup-aged admission did not retain its complete proof: reads=%d authority=%d DCO=%d", total, verifications, dcoChecks)
 	}
 }
@@ -190,8 +190,8 @@ func TestDevPreWriteReadsFitNonGroupCost(t *testing.T) {
 			f.c.repo = f.pr.Base.Repo
 			f.c.repo.DefaultBranch = "main"
 			return f
-		}, 40},
-		"backmerge": {backmergeAdmission, 41},
+		}, 42},
+		"backmerge": {backmergeAdmission, 43},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := tc.fixture(t)

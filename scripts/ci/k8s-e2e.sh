@@ -12,6 +12,11 @@
 # deleting something this script did not create is the one move that is never
 # safe.
 set -euo pipefail
+lane=${1:-all}
+case "$lane" in
+	all | operator | chart | replacements) ;;
+	*) echo "unknown k8s lane: $lane" >&2; exit 2 ;;
+esac
 "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/configure-docker-mirror.sh"
 
 cd "$(git rev-parse --show-toplevel)"
@@ -48,6 +53,7 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
+operator_suite() {
 cat >"$config" <<'EOF'
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
@@ -83,6 +89,10 @@ go test -count=1 -tags k8se2e -run 'TestK8sOperator' ./internal/isolation/ -time
 # coverage, and each runner owns only the cluster it created.
 kind delete cluster --name "$CLUSTER" >/dev/null
 created=false
+}
+
+if [[ "$lane" == operator || "$lane" == all ]]; then operator_suite; fi
+if [[ "$lane" == operator ]]; then exit 0; fi
 
 echo "k8s-e2e: building release-shaped UI binary for Helm readiness and authenticated doctor gate"
 if [ "$(uname -s)" = Linux ]; then
@@ -105,6 +115,7 @@ if [ "$(uname -s)" = Linux ]; then
 fi
 ./scripts/ci/install-corepack.sh
 ./scripts/ci/build-spa.sh --verify
+chart_suite() {
 HIKYO_CHART_FIXTURE_OUTPUT="$image_root/chart-fixture" \
 	HIKYO_CHART_FIXTURE_COMMIT="$(git rev-parse HEAD)" \
 	go test -count=1 -run '^TestWriteChartFixture$' ./scripts/ci/chartfixture
@@ -114,7 +125,10 @@ CGO_ENABLED=0 GOOS=linux go build -trimpath -tags ui \
 	-o "$image_root/hikyo-ui" ./cmd/hikyo
 HIKYO_CHART_KIND_BINARY="$image_root/hikyo-ui" \
 	HIKYO_CHART_KIND_PUBLIC_DIR="$image_root/chart-fixture/public" ./scripts/ci/chart-kind.sh
+}
 
+if [[ "$lane" == chart || "$lane" == all ]]; then chart_suite; fi
+if [[ "$lane" == chart ]]; then exit 0; fi
 
 # Reuse the signed Linux fixture across sequential Docker and singleton chart
 # replacement checks. chart-kind has already removed its owned cluster, so only

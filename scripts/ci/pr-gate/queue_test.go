@@ -1413,7 +1413,40 @@ func TestQueueGroupMemberLabelRemovalRevokesVouch(t *testing.T) {
 	f.pr.Labels = nil
 	f.refresh()
 	f.groupRefresh()
-	if _, _, err := f.q.groupMembers(context.Background(), snap); err == nil || !strings.Contains(err.Error(), "fork vouch was revoked") {
+	if _, _, err := f.q.groupMembers(context.Background(), snap); err == nil || !strings.Contains(err.Error(), "vouch was revoked") {
 		t.Fatalf("label removal did not revoke the member: %v", err)
+	}
+}
+
+func TestEligibilityBindsCurrentOpenHead(t *testing.T) {
+	f := newQueueFixture(t)
+	for _, tc := range []struct {
+		head, state, author string
+		want                bool
+	}{
+		{f.pr.Head.SHA, "open", "valentinhl", true},
+		{strings.Repeat("b", 40), "open", "valentinhl", false},
+		{f.pr.Head.SHA, "closed", "valentinhl", false},
+		{f.pr.Head.SHA, "open", "unlisted[bot]", false},
+	} {
+		f.pr.State, f.pr.User.Login = tc.state, tc.author
+		f.refresh()
+		ok, err := f.c.eligibleHead(context.Background(), f.pr.Number, tc.head)
+		if err != nil || ok != tc.want {
+			t.Fatalf("eligibility(%+v) = %v, %v", tc, ok, err)
+		}
+	}
+}
+
+func TestSameRepoVouchIsRequired(t *testing.T) {
+	for _, group := range []bool{false, true} {
+		f := newQueueFixture(t)
+		f.api.responses[f.c.endpoint("contents/.github/VOUCHED.td?ref=main")] = map[string]string{"type": "file", "path": ".github/VOUCHED.td", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("github:someoneelse"))}
+		if group {
+			_ = f.group()
+		} else {
+			_ = f.admit()
+		}
+		f.assertNoSuccess(t)
 	}
 }

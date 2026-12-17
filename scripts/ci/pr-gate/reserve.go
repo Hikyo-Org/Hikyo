@@ -19,11 +19,10 @@ import (
 // scripts/ci/discover-dev-prs.sh.
 const groupReserve = 480
 
-// nonGroupCost is the expected cost of one non-group pass (a dev publish takes about 42
-// reads). A job that passes the check must also afford itself, so it defers below
-// groupReserve+nonGroupCost, the same threshold the retry and wait workflows use
-// (`other_cost=42` in .github/workflows/ci-queue-retry.yml) before they rerun one.
-const nonGroupCost = 42
+// A confirmed backmerge spends 43 reads through admission (including two
+// live vouch checks), 3 confirmation reads and 2 writes. Allow one extra request above the full
+// pass before releasing work in the gate, retry workflow and dev sweep.
+const nonGroupCost = 49
 
 // heldBackByReserve reports the roles that must leave the reserve alone: dev admission,
 // retirement, targeted queue admission and the admission and ambiguous head workers. A

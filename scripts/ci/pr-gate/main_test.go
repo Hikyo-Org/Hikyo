@@ -356,6 +356,14 @@ type fixture struct {
 	verifyCalls        int
 }
 
+func (f *queueFixture) listCurrentAuthor(t *testing.T) {
+	t.Helper()
+	f.api.responses[f.c.endpoint("contents/.github/VOUCHED.td?ref=main")] = map[string]string{
+		"type": "file", "encoding": "base64", "path": ".github/VOUCHED.td",
+		"content": base64.StdEncoding.EncodeToString([]byte("github:" + f.pr.User.Login + "\n")),
+	}
+}
+
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{}
@@ -468,6 +476,7 @@ func TestCurrentVouchLabel(t *testing.T) {
 		events                          any
 		want, bad                       bool
 	}{
+		{"self label", "", "write", true, []ev{labeled("valentinhl", 12)}, false, false},
 		{"write actor passes", "", "write", true, []ev{labeled("maint", 99)}, true, false},
 		{"admin actor passes", "", "admin", true, []ev{labeled("maint", 99)}, true, false},
 		{"latest label wins over earlier", "", "write", true, []ev{labeled("rando", 5), unlabeled, labeled("maint", 99)}, true, false},
@@ -520,11 +529,12 @@ func TestCurrentForkAdmissionPrecedenceAndRevocation(t *testing.T) {
 		{"vouched", "valentinhl", "read", "github:valentinhl", true, false},
 		{"revoked", "valentinhl", "read", "# removed", false, false},
 		{"denounced", "valentinhl", "read", "-github:valentinhl reason", false, false},
-		{"collaborator precedes denial", "valentinhl", "write", "-github:valentinhl reason", true, false},
-		{"admin", "valentinhl", "admin", "", true, false},
+		{"denial overrides writer", "valentinhl", "write", "-github:valentinhl reason", false, false},
+		{"admin", "valentinhl", "admin", "", false, false},
 		{"maintain is not upstream short circuit", "valentinhl", "maintain", "", false, false},
-		{"literal bot", "dependabot[bot]", "", "", true, false},
-		{"API unavailable", "valentinhl", "error", "github:valentinhl", false, true},
+		{"listed bot", "dependabot[bot]", "", "github:dependabot[bot]", true, false},
+		{"literal bot", "dependabot[bot]", "", "", false, false},
+		{"author permission unused", "valentinhl", "error", "github:valentinhl", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)

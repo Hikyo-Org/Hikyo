@@ -1058,7 +1058,7 @@ run is active again (403, "the workflow run containing this job is already runni
 so at most one rerun is requested per run per pass. Several failed jobs of one run go
 together through the run-level endpoint (`rerun-failed-jobs`, which reruns every failed
 and cancelled job) only when the run's failed and cancelled set is exactly the wanted
-set and all of one kind and, for non-group jobs, their combined cost (42 reads each) still leaves the reserve (`remaining - n x 42 >= 480`). Two or more non-group jobs that are the run's whole failed set and fit one by one but not together are all held (`exhausted=true`, no request) and handed to the wait, which reruns the set once the window has reset and the set's full cost fits above the reserve; rerunning only one would strand the rest, because the next attempt lists only its own jobs. The wait gives a run-level entry no special treatment: it is released only when its full cost fits above the floor, and otherwise held like any job. A run-level entry cut down to one job after a newer run takes some of its heads carries one job's cost. Known limits, routed to #1598 together: a set whose full cost exceeds what any fresh window gives non-group work (n x 42 above 520 on a 1000-request window: 13 or more publishers) never fits and stays held, and the operator must act; a set of 12 is usually held too, because the sweep's own listings and other callers spend after the reset and 12 x 42 needs about 984 left (an 11-set tolerates about 58 requests spent); and a run that also failed another job takes the single-job path below, which strands its siblings. Otherwise the highest-priority job (a group job first) is
+set and all of one kind and, for non-group jobs, their combined cost (49 requests each) still leaves the reserve (`remaining - n x 49 >= 480`). Two or more non-group jobs that are the run's whole failed set and fit one by one but not together are all held (`exhausted=true`, no request) and handed to the wait, which reruns the set once the window has reset and the set's full cost fits above the reserve; rerunning only one would strand the rest, because the next attempt lists only its own jobs. The wait gives a run-level entry no special treatment: it is released only when its full cost fits above the floor, and otherwise held like any job. A run-level entry cut down to one job after a newer run takes some of its heads carries one job's cost. Known limits, routed to #1598 together: a set whose full cost exceeds what any fresh window gives non-group work (n x 49 above 520 on a 1000-request window: 11 or more publishers) never fits and stays held, and the operator must act; a set of 10 can also be held, because the sweep's own listings and other callers spend after the reset and 10 x 49 needs 970 left; and a run that also failed another job takes the single-job path below, which strands its siblings. Otherwise the highest-priority job (a group job first) is
 rerun by job id and the rest are left for that rerun's own completion, which fires the
 retry again within the attempt bound. A pending reconcile that a newer one replaced
 ends cancelled without running a step and is never wanted, so it keeps the run-level
@@ -1069,9 +1069,9 @@ listing spends core requests, so the decision uses the balance it left), it read
 counted; the core and graphql buckets are separate, and the one with the fewest
 requests left decides, the absolute count the Go gate checks per bucket) and, while less than a tenth of the budget is left, reruns
 nothing and hands the run to the `rerun-after-reset` job. Group jobs are rerun first,
-and any other job is rerun only while its expected cost (42 reads) still leaves the
+and any other job is rerun only while its expected cost (49 requests) still leaves the
 reserve (see "API reserve for merge-queue groups" below), which is also the threshold
-below which the job defers itself (it defers when `remaining - 42 < 480`, in either
+below which the job defers itself (it defers when `remaining - 49 < 480`, in either
 bucket); the others are held and handed straight to the wait, so a deferral costs
 no attempt it cannot recover. That job is a designed wait: it sleeps
 until the window's reset plus 5 seconds (refusing a reset more than 61 minutes away),
@@ -1082,10 +1082,10 @@ rule and attempt bound. It pages through every failed and cancelled run of that 
 rerun per run as above. A window that has already recovered when the job starts (a reset
 passed in between, or the sleeper queued behind another) skips only the sleep; the sweep
 still runs. If a non-group job then does not fit above the reserve (remaining between 480
-and 521, say), the job waits for the reset once and releases the held set once; a hold
+and 528, say), the job waits for the reset once and releases the held set once; a hold
 that only group jobs suffer also waits for the reset once and releases the held group jobs, newest run per job name first (job names carry the kind and head, `group-<head>` for a group worker job and `publish-<head>` otherwise, so a group job is classified as a group job). The wait never sleeps past 66 minutes from its start (the second sleep is capped at the time left minus the 65 seconds the budget read after it can back off) and names the held jobs when the reset is later. The reruns are spaced 15 seconds apart. A released rerun spends only after
 it starts, so the live `rate_limit` does not show it yet: each is counted at its expected
-cost (41 reads for a group job, 42 otherwise) against the live remaining minus every rerun released so far
+cost (41 reads for a group job, 49 otherwise) against the live remaining minus every rerun released so far
 (part of that cost may already show in the live balance, so the sweep holds more, never less). A second pass after the
 reset keeps that released total when the last release was under 120 seconds earlier, and starts from zero otherwise.
 A run-level entry of an older run is cut to one job of a head no newer run has, so a head is not rerun twice; its other unseen heads are held and named with the operator command, since a run takes one rerun per pass. The job stops starting reruns when that projection
@@ -1130,13 +1130,13 @@ merge-queue head (dev publishers, queue PR-admission publishers and head workers
 retirement jobs, the retry reruns of such jobs, and the scheduled dev sweep) first
 reads `rate_limit`, which costs nothing, and defers while either the core or the
 graphql bucket would be left with fewer than 480 after the job's own expected cost
-(42 reads), that is, below 522: it spends and writes nothing, its Reconcile
+(49 requests), that is, below 529: it spends and writes nothing, its Reconcile
 step fails, and the retry and wait workflows rerun it after the reset. A retirement
 job (`tidy-checks`) is not one the retry follows: its deferral is completed by the next
 hourly discovery, a push or a manual dispatch, which is acceptable because it only
 retires records of heads that are no longer active and so gates no merge. To a
 contributor a deferral looks like a red gate job whose log says "deferred: ... too few to
-leave the 480 kept for merge-group jobs after this job's own 42; this job spent nothing and
+leave the 480 kept for merge-group jobs after this job's own 49; this job spent nothing and
 is rerun after the reset"; the
 retry hands it to the wait job, which reruns it after the reset. The last run attempt
 spends instead of deferring, since nothing reruns after it; a spent window there ends as
@@ -1159,7 +1159,7 @@ passes of two overlapping groups (2 x 3 x 41 = 246). On top of that come the pas
 group's `requested` callback (measured on the fixtures: 17 reads and 1 write, about 18, so
 about 36 more for two groups), the worker dispatch (a group job, which never defers),
 the other workflows (under about 100 an hour, which do not check the reserve) and
-concurrent non-group jobs that all pass the check together and then spend 42 each. Group
+concurrent non-group jobs that all pass the check together and then spend 49 each. Group
 demand alone can exceed 480 within an hour, and so can the overshoot of those others.
 The sizing is in the interim exception below. The residual is
 completed by
@@ -1175,7 +1175,7 @@ exception, decided by the owner on 2026-11-26, is that a merge group can occasio
 dequeued and re-queued when ungated spend exceeds the reserve: the group's check then
 waits for the reset (up to about 61 minutes after a 36 to 73 minute merge CI) and can pass
 the 120-minute response timeout, which the live ruleset 20539346 already has. No App token
-exists, so the reserve stays at R = 480 (defer below 522) and the exception ends when the
+exists, so the reserve stays at R = 480 (defer below 529) and the exception ends when the
 separate token of #1598 (https://github.com/Hikyo-Org/Hikyo/issues/1598) lands.
 
 Sizing, per hour (M measured, E estimated; the incident hour is 2026-11-23 21:00-22:00 UTC):
@@ -1186,18 +1186,18 @@ Sizing, per hour (M measured, E estimated; the incident hour is 2026-11-23 21:00
 | Retry first pass | 75 | M: 75 executed retry runs x at least one jobs listing |
 | Two groups, three attempts | 246 | M: 2 x 3 x 41 |
 | `requested` passes of two groups | 36 | M: about 18 each (fixtures) |
-| Gated concurrency margin | 184 | E: 4 lanes x 46 (a dev pass is the gate's 42 plus the 3 reads of its post-write confirmation listing plus the 1 ancestry read of the backmerge exception, spent only where dev's publisher copy differs from main's; the 42 covers both feedback sources); `max-parallel: 2` on the dev publisher and head-worker matrices now bounds it per run, runs can overlap |
-| **Measured total** | **643** | |
+| Gated concurrency margin | 192 | E: 4 lanes x 48 requests. A backmerge uses 43 reads before success, including ancestry and two live vouch checks, 3 confirmation reads and 2 writes. The retry threshold leaves one extra request. |
+| **Measured total** | **651** | |
 | Retry wait sweeps | at least 62 | E: 2 sweeps x (6 run listings + jobs listing per failed run in 3 h) |
-| Attempt-3 bypass of a pass with an unconfirmable success | 114 per job | M: counted on the dev fixture of a backmerge pass with the supply-chain fixtures skipped. The pass costs base + 2k, k <= 11 (`len(devPolicyPaths)`): `devPolicyRefusal` reads every changed `devPolicyPaths` file at main and at head (2 requests per file), and a backmerge carries main's copies, so all 11 can match. `ci.yml` among them adds 1 more (`supplyChainRefusal` at base; the head copy is shared with `devPolicyRefusal` through the per-pass contents memo). Plain pass: 90 at k = 0, 93 at k = 1 (`ci.yml` only), 99 at k = 4 (`ci.yml`, `ci-dev.yml`, `ci-job-registry.json`, `plan-merge-group.sh`), 113 at k = 11. Backmerge path (1 ancestry read more): 91, 94, 100 and 114. The worst, 114 (109 reads, 5 writes), is the figure the sizing pins; at most about 113 on main, an upper bound that includes the `devPolicyRefusal` and `supplyChainRefusal` reads only the dev check pays, derived, not measured. With the real `supply-chain-fixture-inputs.txt`, `ci.yml` is a listed input, so a PR editing it selects the fixtures; the skipped-fixtures `ci.yml` reads are therefore a conservative upper bound, not observed on the real list. #1738 shares one per-pass contents memo (path and revision keyed, never reused across passes). Without any policy-file reads it is 86 reads and 5 writes: the pass 41 + 2 (40 + 2 on main, a derived upper bound that includes the one read of the base supply-chain input list; only the dev check pays it, because `supplyChainRefusal` runs inside `devPolicyRefusal`), the confirmation listing 12, the fail-closed POST with its fail-safe re-list and re-POST (`queue_refresh.go`) 6 + 2, and the admission-reserve refusal phase (`withAdmissionBudget`, `refuseAdmission`) 26 + 1, plus the 1 ancestry read. Each feedback workflow definition is read once per process (#1612), so the retarget source adds no reads of its own beyond its run listing, which is already inside those counts. The last attempt spends instead of deferring, which is why it is ungated there; the 114 is what such a pass costs on every attempt, not only attempt 3 |
+| Attempt-3 bypass of a pass with an unconfirmable success | 116 per job | M: counted on the dev fixture of a backmerge pass with the supply-chain fixtures skipped. The pass costs base + 2k, k <= 11 (`len(devPolicyPaths)`): `devPolicyRefusal` reads every changed `devPolicyPaths` file at main and at head (2 requests per file), and a backmerge carries main's copies, so all 11 can match. `ci.yml` among them adds 1 more (`supplyChainRefusal` at base; the head copy is shared with `devPolicyRefusal` through the per-pass contents memo). Plain pass: 92 at k = 0, 95 at k = 1 (`ci.yml` only), 101 at k = 4 (`ci.yml`, `ci-dev.yml`, `ci-job-registry.json`, `plan-merge-group.sh`), 115 at k = 11. Backmerge path (1 ancestry read more): 93, 96, 102 and 116. The worst, 116 (111 reads, 5 writes), is the figure the sizing pins; at most about 115 on main, an upper bound that includes the `devPolicyRefusal` and `supplyChainRefusal` reads only the dev check pays, derived, not measured. With the real `supply-chain-fixture-inputs.txt`, `ci.yml` is a listed input, so a PR editing it selects the fixtures; the skipped-fixtures `ci.yml` reads are therefore a conservative upper bound, not observed on the real list. #1738 shares one per-pass contents memo (path and revision keyed, never reused across passes). Without any policy-file reads it is 88 reads and 5 writes: the pass 43 + 2 (42 + 2 on main, a derived upper bound that includes the one read of the base supply-chain input list; only the dev check pays it, because `supplyChainRefusal` runs inside `devPolicyRefusal`), the confirmation listing 12, the fail-closed POST with its fail-safe re-list and re-POST (`queue_refresh.go`) 6 + 2, and the admission-reserve refusal phase (`withAdmissionBudget`, `refuseAdmission`) 26 + 1, plus the 1 ancestry read. Each feedback workflow definition is read once per process (#1612), so the retarget source adds no reads of its own beyond its run listing, which is already inside those counts. The last attempt spends instead of deferring, which is why it is ungated there; the 116 is what such a pass costs on every attempt, not only attempt 3 |
 | Ungated in-repo workflows (`perf-control`, `ci-feedback`, `report-dco`, `tidy-checks`, `pr-benchmark`, advisory jobs, queue report) | 60 to 550 | E: about 55 runs an hour at 1 to 10 calls; per-run calls are not logged |
 | First revocation pass (`dev-revoke`) | 70 | E: 7 events x (3 + 7 heads); 7 push runs in the busiest hour of the last 100, 7 open dev PRs; never deferred |
-| **Honest lower bound** | **949** | measured plus the lower estimates |
+| **Honest lower bound** | **959** | measured plus the lower estimates |
 
-R = 480 is below 949. With 662 allowed to gated work (1000 - 522 + 184), the pinned
-worst case at the lower bound is 662 + (949 - 184) = 1,427 requests, 42.7% over the window (main: 662 + 764 = about 1,426, 42.6%, an upper bound that includes dev-only reads, derived, not measured). That is
-above the 25% over-window the owner accepted for the exception (Q2), by 17.7 points. For main's figure (about 1,426): the
-coordinator accepted this figure on 2026-11-26 only in its earlier, smaller form, as part of the dated interim exception, which ends when #1598 lands. The owner accepted 1,396 (39.6%) for the #1598 interim; on 2026-11-26 the coordinator accepted figures up to a ceiling of about 1,420 requests an hour (42%). The dev-publisher backmerge admission hotfix adds 5 requests (1 ancestry read in each of 4 lanes, 1 in the attempt-3 bypass). The retarget feedback source took dev to ~1,425/h (42.5%), above that 1,420 ceiling, and the owner accepted it on 2026-11-27 as an interim exception, ceiling ~1,430/h; follow-up #1612 reads each feedback workflow definition once per process, which takes 2 reads off a pass and 6 off the attempt-3 bypass and removes the retarget term, removed by #1598. The one read of the base supply-chain input list that a skipped fixtures job costs adds 1 request to the attempt-3 bypass on dev. The attempt-3 pass is base + 2k, k <= 11 changed `devPolicyPaths` files (2 requests each, 3 reads of `ci.yml` in all when it is among them, the head read shared): k = 4 measures 100 on the backmerge path (99 on the plain pass), k = 11 measures 114 (113). Priced at k = 11 the sizing is the honest bound 949 and the true dev worst case is 1,427/h (42.7%), within the ~1,430/h interim ceiling, with main at about 1,426/h (42.6%, derived). #1738 restores headroom with one shared per-pass contents memo: 3 requests an hour under the ~1,430/h ceiling, up from 2. Priced components: 1,427/h (42.7%) is the base, for a backmerge whose file list fits one page (≤99 files, because a page of exactly 100 makes `pullFiles` read a second one) with k ≤ 11 policy files; recent backmerges touched 3 to 79 files. Pagination adds 29 requests per pass for a list of up to 30 pages, so the bound is about 1,456/h (662 + (949 + 29 - 184), 45.6% over the window): 114 with 11 files, 115 with 101 files, and 143 at 2,901 to 2,999 files, while at exactly 3,000 files all 30 pages are full, the list is incomplete and the pass refuses before reading policy files. The gated margin (4 lanes x 46) assumes k = 0; each gated lane pays 2k+1 more per attempt when k policy files change (k ≤ 11), up to +23 per lane, so the bound is about 1,548/h (1,456 + 4 x 23 = 1,548, 54.8% over the window). Not priced: gated-lane pagination, +29 requests per lane, which could reach about 1,664/h (1,548 + 4 x 29 = 1,664, 66.4% over the window) and is in #1738's scope. The owner accepted the priced figures on 2026-12-08, and the full model moves to #1738. Main's figure is an upper bound that includes dev-only reads: `devPolicyRefusal` and `supplyChainRefusal` run only for the dev check, so main never pays them; a measured main figure is in #1738's scope. `TestDevAttempt3PolicyFilePassCostIsPinnedForTheSizing` and its backmerge twin build the k = 11 fixture from `devPolicyPaths`, so adding an entry breaks the pin until the sizing is redone. Any further request per pass needs the owner.
+R = 480 is below 959. With 663 allowed to gated work (1000 - 529 + 192), the pinned
+worst case at the lower bound is 663 + (959 - 192) = 1,430 requests, 43.0% over the window (main: 663 + 766 = about 1,429, 42.9%, an upper bound that includes dev-only reads, derived, not measured). That is
+above the 25% over-window the owner accepted for the exception (Q2), by 18 points. For main's figure (about 1,429): the
+coordinator accepted this figure on 2026-11-26 only in its earlier, smaller form, as part of the dated interim exception, which ends when #1598 lands. The owner accepted 1,396 (39.6%) for the #1598 interim; on 2026-11-26 the coordinator accepted figures up to a ceiling of about 1,420 requests an hour (42%). The dev-publisher backmerge admission hotfix adds 5 requests (1 ancestry read in each of 4 lanes, 1 in the attempt-3 bypass). The retarget feedback source took dev to ~1,425/h (42.5%), above that 1,420 ceiling, and the owner accepted it on 2026-11-27 as an interim exception, ceiling ~1,430/h; follow-up #1612 reads each feedback workflow definition once per process, which takes 2 reads off a pass and 6 off the attempt-3 bypass and removes the retarget term, removed by #1598. The one read of the base supply-chain input list that a skipped fixtures job costs adds 1 request to the attempt-3 bypass on dev. The attempt-3 pass is base + 2k, k <= 11 changed `devPolicyPaths` files (2 requests each, 3 reads of `ci.yml` in all when it is among them, the head read shared): k = 4 measures 102 on the backmerge path (101 on the plain pass), k = 11 measures 116 (115). Priced at k = 11 the sizing is the honest bound 959 and the true dev worst case is 1,430/h (43.0%), within the ~1,430/h interim ceiling, with main at about 1,429/h (42.9%, derived). #1738 restores headroom with one shared per-pass contents memo: the two additional vouch reads now consume the remaining headroom. Priced components: 1,430/h (43.0%) is the base, for a backmerge whose file list fits one page (≤99 files, because a page of exactly 100 makes `pullFiles` read a second one) with k ≤ 11 policy files; recent backmerges touched 3 to 79 files. Pagination adds 29 requests per pass for a list of up to 30 pages, so the bound is about 1,459/h (663 + (959 + 29 - 192), 45.9% over the window): 116 with 11 files, 117 with 101 files, and 145 at 2,901 to 2,999 files, while at exactly 3,000 files all 30 pages are full, the list is incomplete and the pass refuses before reading policy files. The gated margin (4 lanes x 48) assumes k = 0; each gated lane pays 2k+1 more per attempt when k policy files change (k ≤ 11), up to +23 per lane, so the bound is about 1,551/h (1,459 + 4 x 23 = 1,551, 55.1% over the window). Not priced: gated-lane pagination, +29 requests per lane, which could reach about 1,667/h (1,551 + 4 x 29 = 1,667, 66.7% over the window) and is in #1738's scope. The 2026-12-08 acceptance covered the previous figures. The revised estimates need owner review under #1738. Main's figure is an upper bound that includes dev-only reads: `devPolicyRefusal` and `supplyChainRefusal` run only for the dev check, so main never pays them; a measured main figure is in #1738's scope. `TestDevAttempt3PolicyFilePassCostIsPinnedForTheSizing` and its backmerge twin build the k = 11 fixture from `devPolicyPaths`, so adding an entry breaks the pin until the sizing is redone. Any further request per pass needs the owner.
 
 Every feedback listing lists the runs of both sources, because only the list shows whether a head has
 retarget runs; GitHub can also list one late. Only the workflow definitions are read once per
@@ -1205,15 +1205,15 @@ process. These counts come from a head without retarget runs. A title or body ed
 retarget run, and each one newer than the selected feedback run costs one jobs read in every listing,
 which no row here counts. The post-write
 confirmation listing is gated spend, inside the dev pass after the reserve check, so it is in
-the margin (45 per pass, 46 on the backmerge path) and not an ungated row: a created-record pass that confirms costs 43 + 2
-requests (44 + 2 when it takes the backmerge exception) and fits. The bound counts one attempt-3 bypass per hour. A pass whose confirmation
-never catches up costs up to 113 on dev (114 with the backmerge ancestry read; at most about 112 and 113 on main, upper bounds that include dev-only reads) on every attempt, ungated at attempt 3 (counted on the fixture), and a lane that lags costs
-that, not 45, in the margin as well. Attempts 1 and 2 of such a pass are gated like any pass;
-under sustained listing lag on a fan-out, each of N heads can spend 113 ungated at attempt 3
-(N x 113, or 114 each on the backmerge path), and N lagging lanes cost 113 (114) each in the margin. That is disclosed here, not counted:
+the margin (47 per pass, 48 on the backmerge path) and not an ungated row: a created-record pass that confirms costs 45 + 2
+requests (46 + 2 when it takes the backmerge exception) and fits. The bound counts one attempt-3 bypass per hour. A pass whose confirmation
+never catches up costs up to 115 on dev (116 with the backmerge ancestry read; at most about 114 and 115 on main, upper bounds that include dev-only reads) on every attempt, ungated at attempt 3 (counted on the fixture), and a lane that lags costs
+that, not 47, in the margin as well. Attempts 1 and 2 of such a pass are gated like any pass;
+under sustained listing lag on a fan-out, each of N heads can spend 115 ungated at attempt 3
+(N x 115, or 116 each on the backmerge path), and N lagging lanes cost 115 (116) each in the margin. That is disclosed here, not counted:
 it needs a sustained GitHub listing outage at the same time. A listing is only needed when the
 pass created its record with a POST (a PATCH in place keeps a lower ID than any later
-revocation), so 45 (46 on the backmerge path) is a ceiling for the normal case, not the usual cost. The
+revocation), so 47 (48 on the backmerge path) is a ceiling for the normal case, not the usual cost. The
 retirement fan-outs of `ci-check-retirement.yml` are not capped and not counted (hourly
 discovery, small). Expected drop frequency (an estimate): ungated spend near the incident
 level while a merge group is in flight. Over the last seven days 25 of 168 hours (15%) had
@@ -1244,7 +1244,7 @@ was not chosen.
 
 The first pass is never rerun. GitHub reruns a job together with every job that needs it,
 and every dev publisher needs `dev-revoke`, so a rerun would cost one reconcile per head
-(about N x 42, and at attempt 3 the reserve bypass applies to all of them). The structure
+(about N x 49, and at attempt 3 the reserve bypass applies to all of them). The structure
 prevents it: the job has `continue-on-error: true`, so a failed first pass does not fail the
 job. The publisher itself is cut at two minutes, inside a four-minute job timeout; the checkout
 and the build of the publisher sit outside that cut, so a slow or failed checkout or build, or the
@@ -1464,7 +1464,7 @@ start, at most 720 runs) and the epoch number is added as a stable offset: windo
 consecutive within an epoch and the sequence restarts at an arbitrary offset once per
 epoch, a shift of at most one cycle (a `shortcut:` in the script; a persisted cursor would
 remove it and needs a write the job does not have). If the count cannot be read the clock hour stands in. Unless a bucket can afford
-one publisher above the reserve (522) the sweep selects nothing. The cap delays drift detection and recovery of a
+one publisher above the reserve (529) the sweep selects nothing. The cap delays drift detection and recovery of a
 missed event by up to that many hours; it removes neither, and no correctness depends
 on it, because events and the retry path settle checks first. An empty selection leaves the run green and
 skips the publisher job.

@@ -174,9 +174,7 @@ while IFS=$tab read -r number listed_login; do
 	"$GH_BIN" api "repos/$GH_REPO/pulls/$number" --jq \
 		'[.state, .base.ref, (.head.repo.full_name // "-"), .user.login, (.user.id | tostring), .user.type] | @tsv' >"$work/pr"
 	IFS=$tab read -r state base head_repo author author_id author_type <"$work/pr"
-	# Same-repository branches need no vouch. Bots and collaborators with write
-	# access pass pr-gate without a list entry. A deleted account (ghost, or a
-	# permission read of 404) is never vouched.
+	# Only persist external contributors here. Automation enrollment is explicit.
 	[ "$(lower "$head_repo")" != "$repo_lower" ] || continue
 	[ "$author_type" != Bot ] || continue
 	[ "$author" != ghost ] || continue
@@ -205,6 +203,7 @@ while IFS=$tab read -r number listed_login; do
 $(tail -n 1 "$work/events")
 EVENT
 	[ "$event" = labeled ] || continue
+	[ "$labeler_id" != "$author_id" ] || continue
 	[ "$labeler" != ghost ] || continue
 	is_login "$labeler" || continue
 	is_number "$labeler_id" || continue
