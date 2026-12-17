@@ -119,6 +119,44 @@ for mutation in '.before="0000000000000000000000000000000000000000"' 'del(.befor
   jq "$mutation" "$work/event.json" >"$work/new.json"; mv "$work/new.json" "$work/event.json"
   selects "dev push with $mutation" all
 done
+# A dev push that changes .github/ can outgrow a back-merge's workflow-edit waiver
+# (check-fork-validation.sh requires dev's tip to hold the back-merge's dev-side
+# .github/), so it routes every open release-app PR into dev, and nothing else.
+app_head=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+backmerge_pulls() {
+  jq -n --arg head "$head" --arg app "$app_head" '[[
+    {number:7,state:"open",user:{id:10},base:{ref:"dev",repo:{full_name:"owner/repo"}},head:{sha:$head,ref:"feature"}},
+    {number:8,state:"open",user:{id:320493937},base:{ref:"dev",repo:{full_name:"owner/repo"}},head:{sha:$app,ref:"backmerge/auto-20261217-abcdef0"}},
+    {number:9,state:"open",user:{id:320493937},base:{ref:"main",repo:{full_name:"owner/repo"}},head:{sha:"ffffffffffffffffffffffffffffffffffffffff",ref:"release/nightly-20261217-abcdef0"}}
+  ]]' >"$work/pulls.json"
+}
+routes() { # $1 label, $2 expected jq array
+  local out
+  out=$(run)
+  jq -e --argjson want "$2" 'sort_by(.pr) == $want' <<<"$out" >/dev/null ||
+    { printf 'dev push discovery: %s expected %s, got %s\n' "$1" "$2" "$out" >&2; exit 1; }
+}
+app_only="[{\"pr\":8,\"head\":\"$app_head\"}]"
+every="[{\"pr\":7,\"head\":\"$head\"},{\"pr\":8,\"head\":\"$app_head\"}]"
+backmerge_pulls
+push_event refs/heads/dev "$previous"
+compare '{"status":"ahead","files":[{"filename":"api/x.go"},{"filename":".github/fixture-only.yml"}]}'
+routes 'dev push changing .github/' "$app_only"
+compare '{"status":"ahead","files":[{"filename":"docs/x.md","previous_filename":".github/fixture-only.yml"}]}'
+routes 'dev push renaming a file out of .github/' "$app_only"
+compare '{"status":"ahead","files":[{"filename":"api/x.go"},{"filename":"docs/.github/x.md"}]}'
+routes 'dev push outside .github/' '[]'
+compare "{\"status\":\"ahead\",\"files\":[{\"filename\":\"$gate\"}]}"
+routes 'dev push changing the publisher' "$every"
+compare '{"status":"ahead","files":[{"filename":".github/fixture-only.yml"}]}'
+: >"$work/compare.fail"
+routes 'dev push when compare fails' "$every"
+rm "$work/compare.fail"
+compare '{"status":"ahead","files":[{"filename":".github/fixture-only.yml","previous_filename":7}]}'
+routes 'dev push with a malformed previous name' "$every"
+push_event refs/heads/main "$previous"
+routes 'main push with back-merges open' "$every"
+reset
 push_event refs/heads/main "$previous"
 compare '{"status":"ahead","files":[{"filename":"api/x.go"}]}'
 selects 'main push' all

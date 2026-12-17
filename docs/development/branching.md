@@ -245,11 +245,18 @@ under `.github/` at the head, either parent or main's current tip must then eith
 keep the first parent's mode and blob, or take the second parent's, which main's tip
 still has, where the first parent kept the merge base's copy. When the gate runs, the
 head therefore matches dev's current `.github/` except for copies main's tip holds
-and dev has not changed. It cannot revert or delete dev's current files, add its
-own, or bring a main copy other than main's tip's. A fork PR that changes `.github/`
-is refused outright. Any other case, or any failed read, needs one independent
-maintainer's exact-head approval, or a PR by the pinned BDFL who still has maintainer
-permission.
+and dev has not changed. It cannot revert or delete dev's own changes, add its own
+files, or bring a main copy other than main's tip's. It does carry main's reviewed
+changes, deletions included: a file dev left at the merge base's copy and main
+removed is removed. A fork PR that changes `.github/` is refused outright. Any other
+case, or any failed read, needs one independent maintainer's exact-head approval, or
+a PR by the pinned BDFL who still has maintainer permission.
+
+The proof holds when the gate runs. A later dev push that changes `.github/` routes
+every open PR into dev by `hikyo-nightly-release[bot]` through gate-dev's revocation
+and reassessment, so a waiver dev has outgrown turns pending and is re-proved or
+refused. Dev has no merge queue or up-to-date requirement, so a back-merge can still
+merge in the minutes between that push and its revocation.
 
 The back-merge fails the `nightly-promote` run when it is stuck: main conflicts with its
 branch or with dev, or the PR has not landed after six hours (for instance because dev's

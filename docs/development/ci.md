@@ -1334,7 +1334,9 @@ persists. A rerun is promised only while attempts remain; the records name what
 reassesses the head: a new push to this PR, a
 feedback result, a push to `main`, the schedule, or `gh workflow run gate-dev -f
 pr_number=N` (`gate-queue` for queue admission). A push to `dev` is not named: it
-reassesses nothing unless it changed the dev publisher. A trace whose feedback or
+reassesses nothing unless it changed the dev publisher, or reassesses only the release
+app's PRs into `dev` when it changed other `.github/` files, to revoke a stale
+back-merge waiver. A trace whose feedback or
 protection read never returned has nothing to compare there, so that is not movement
 and attempt 3 publishes the refusal. A protection read that returned disabled, or a
 queue that is off in the reserve, is a different case and is judged as before. A dev
