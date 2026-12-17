@@ -327,12 +327,18 @@ jobs:
         with:
           path: ~/.cache/hikyo-pinned-tools/helm-linux-amd64
           key: pinned-tool-v1-${{ runner.os }}-helm-linux-amd64-${{ hashFiles('feedback-tools/scripts/ci/pinned-tools/helm-linux-amd64.pin') }}
-      # The tooling checkout only keys the restore. The ci.yml job starts from a
-      # clean tree, and fixtures such as floor_test.sh refuse a dirty one in CI.
+      # The replayer comes from the immutable tooling, not the PR head: a head that
+      # predates the lane argument would reject it, and every selected lane would fail
+      # before running a fixture. It still replays the PR head's own ci.yml steps.
+      - name: Build the lane-aware replayer from the immutable tooling
+        working-directory: feedback-tools
+        run: go build -o "$RUNNER_TEMP/run-job-steps" ./scripts/ci/run-job-steps
+      # The tooling checkout keys the restores and supplies the replayer. The ci.yml
+      # job starts from a clean tree, and fixtures such as floor_test.sh refuse a dirty one in CI.
       - name: Remove the tooling checkout before the replay
         run: rm -rf feedback-tools
       - name: Replay the supply-chain-checks job steps
-        run: go run ./scripts/ci/run-job-steps .github/workflows/ci.yml supply-chain-checks "${{ matrix.lane }}"
+        run: '"$RUNNER_TEMP/run-job-steps" .github/workflows/ci.yml supply-chain-checks "${{ matrix.lane }}"'
 
   supply-chain-fixtures:
     name: supply-chain fixtures

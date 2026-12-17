@@ -24,7 +24,8 @@ const (
 	supplyChainFixturesName   = "supply-chain fixtures"
 	supplyChainMetadataGuard  = "github.event.action != 'edited' || github.event.changes.base.ref.from != ''"
 	supplyChainFixturesGuard  = "(github.event.action != 'edited' || github.event.changes.base.ref.from != '') && needs.select-supply-chain.outputs.run == 'true'"
-	supplyChainReplayCommand  = `go run ./scripts/ci/run-job-steps .github/workflows/ci.yml supply-chain-checks "${{ matrix.lane }}"`
+	supplyChainReplayCommand  = `"$RUNNER_TEMP/run-job-steps" .github/workflows/ci.yml supply-chain-checks "${{ matrix.lane }}"`
+	supplyChainBuildCommand   = `go build -o "$RUNNER_TEMP/run-job-steps" ./scripts/ci/run-job-steps`
 	supplyChainDropTooling    = "rm -rf feedback-tools"
 	supplyChainFixturesBudget = 20
 )
@@ -113,6 +114,17 @@ func requireSupplyChainFeedbackJobs(raw []byte) error {
 	// The ci.yml job starts from a clean tree, and fixtures such as floor_test.sh refuse a dirty one under CI.
 	if drop := fixtures.Steps[len(fixtures.Steps)-2]; drop.If != "" || drop.Run != supplyChainDropTooling {
 		return fmt.Errorf("the fixtures job must remove the feedback-tools checkout before the replay")
+	}
+	// The replayer is built from the trusted tooling checkout before it is removed, so a
+	// PR head that predates the lane argument still replays: the built binary, not the
+	// head's runner, reads the head's ci.yml.
+	if build := fixtures.Steps[len(fixtures.Steps)-3]; build.If != "" || build.Continue || build.Run != supplyChainBuildCommand || build.Directory != "feedback-tools" {
+		return fmt.Errorf("the fixtures job must build run-job-steps from the immutable feedback-tools before removing it")
+	}
+	for _, step := range fixtures.Steps {
+		if strings.Contains(step.Run, "go run ./scripts/ci/run-job-steps") {
+			return fmt.Errorf("the PR head's own run-job-steps must never replay the PR head")
+		}
 	}
 	// The replayed job fetches Cosign and Helm, so the fixtures job restores both read-only, bounded, before the replay.
 	pinnedRestores := []string{"Restore pinned Cosign", "Restore pinned Helm archive"}
