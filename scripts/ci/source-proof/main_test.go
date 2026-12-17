@@ -791,3 +791,24 @@ func TestShardInventoryMatchesWorkflowPlanner(t *testing.T) {
 		t.Fatalf("source-proof shard inventory %v differs from ci.yml planner counts %v", got, want)
 	}
 }
+
+func TestCandidateIsNeverProof(t *testing.T) {
+	f := newFixture(t, "dev", devProducer)
+	f.dev = testSource
+	args := []string{"--repository", f.repo.FullName, "--mode", "dev", "--candidate-only", "--commit", testSource, "--authority-commit", testMain}
+	var output strings.Builder
+	check := func(want bool, extra ...string) {
+		t.Helper()
+		err := execute(context.Background(), append(args, extra...), &output, f)
+		if (err == nil) != want || output.Len() != 0 {
+			t.Fatalf("eligibility=%v output=%q error=%v", want, output.String(), err)
+		}
+	}
+	check(true)
+	check(false, "--output", filepath.Join(t.TempDir(), "receipt"))
+	f.dev = testDev
+	check(false)
+	f.dev = testSource
+	f.files[testSource+":.github/workflows/ci.yml"] = []byte("changed")
+	check(false)
+}
