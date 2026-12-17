@@ -1,16 +1,19 @@
-# Routes the advisory suites by changed path.
+# Routes the advisory suites by changed path. A label-only sibling
+# (ci-advisory-vouched.yml) calls this workflow when a maintainer vouches, so
+# no other label event reruns the suites.
 name: ci-advisory
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened]
+  workflow_call:
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: advisory-${{ github.event.pull_request.number }}-${{ github.event.label.name != '' && github.event.label.name != 'vouched' && github.run_id || 'current' }}
+  group: advisory-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
