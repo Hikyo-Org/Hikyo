@@ -551,6 +551,30 @@ if GH_BIN=$work/gh GO_BIN=$work/go CALLS=$work/calls READS=$work/reads PROOF_CAL
 	fail 'a missing repository id was accepted'
 fi
 
+# Queue-first: a hotfix defers promotion only while it can still land.
+hotfix='{"merge_method":"merge"}'
+reset
+export CI_QUEUE_FIRST=true DEV_REF="$dev"
+PULLS=$(pull 42 "$old" hotfix/urgent "$hotfix" O/R "$hours4")
+export PULLS
+run
+[ "$status" -ne 0 ] || fail 'a hotfix past max_age deferred promotion forever'
+[ ! -s "$work/calls" ] || fail "a stuck hotfix caused writes: $(cat "$work/calls")"
+grep -F 'hotfix #42' "$work/err" >/dev/null || fail 'stuck hotfix report lacks its number'
+grep -F 'not landed after more than 3 hours' "$work/err" >/dev/null || fail 'stuck hotfix report lacks the age'
+PULLS=$(pull 42 "$old" hotfix/urgent "$hotfix")
+CHECKS=$(check completed '"failure"' 'Admission refused' 'Needs approval')
+export PULLS CHECKS
+run
+[ "$status" -ne 0 ] || fail 'a hotfix with a refused check deferred promotion forever'
+grep -F 'the ci-queue-required check is completed/failure' "$work/err" >/dev/null || fail 'refused hotfix report lacks its check'
+CHECKS=$(check in_progress null 'Admission pending' 'Waiting')
+export CHECKS
+expect_ok 'a fresh hotfix with a pending check'
+expect_calls 'a fresh hotfix with a pending check' ''
+suites 10 5000
+expect_refused 'a hotfix whose suites cannot be counted'
+
 # Queue-first: an unarmed promotion was dequeued by a failed merge group, so it
 # is replaced rather than waited for; an armed healthy one is kept.
 reset

@@ -93,14 +93,6 @@ if printf '%s' "$compare" | jq -e '(.commits | length) as $listed | .total_commi
 fi
 
 repo_lower=$(printf '%s' "$GH_REPO" | tr '[:upper:]' '[:lower:]')
-if [ "${CI_QUEUE_FIRST:-}" = true ]; then
-	hotfixes=$("$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
-		".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\" and (.head.ref | startswith(\"hotfix/\")) and .auto_merge != null and .draft != true) | .number")
-	if [ -n "$hotfixes" ]; then
-		note 'nightly-promote: prioritizing a hotfix with auto-merge enabled.'
-		exit 0
-	fi
-fi
 open=$("$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
 	".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\" and (.head.ref | startswith(\"release/nightly-\"))) | [.number, ((.head.sha // \"\") | if . == \"\" then \"-\" else . end), .head.ref, (.auto_merge != null), ((.created_at | fromdateiso8601?) // \"-\")] | @tsv")
 # Sets suites_problem to why commit $1's check suite count cannot vouch for a
@@ -167,7 +159,7 @@ stuck_reason() {
 quote_check() { printf '%s' "$check" | jq -r "$1 // \"\"" | tr -cd '[:print:]\n' | head -n 20 | cut -c1-300 | sed 's/##\[/## [/g; s/^/    | /'; }
 report_stuck() {
 	{
-		printf 'nightly-promote: promotion #%s (%s/%s/pull/%s) is stuck: %s.\n' "$1" "$server" "$GH_REPO" "$1" "$reason"
+		printf 'nightly-promote: %s #%s (%s/%s/pull/%s) is stuck: %s.\n' "${2:-promotion}" "$1" "$server" "$GH_REPO" "$1" "$reason"
 		printf '  Check title:\n%s\n  Check summary:\n%s\n' "$(quote_check .output.title)" "$(quote_check .output.summary)"
 		printf '  Read the check and the merge queue run, fix the cause, and run nightly-promote again.\n'
 	} >&2
@@ -180,6 +172,32 @@ same=
 same_armed=false
 same_created=0
 tab=$(printf '\t')
+if [ "${CI_QUEUE_FIRST:-}" = true ]; then
+	# An armed hotfix lands first, but only while it can: past max_age or with a
+	# refused or unreadable check it is stuck, and holding promotion for it
+	# silently would leave main stopped behind a green run. Report it and fail.
+	hotfixes=$("$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
+		".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\" and (.head.ref | startswith(\"hotfix/\")) and .auto_merge != null and .draft != true) | [.number, ((.head.sha // \"\") | if . == \"\" then \"-\" else . end), ((.created_at | fromdateiso8601?) // \"-\")] | @tsv")
+	deferring=false
+	while IFS=$tab read -r number head created; do
+		[ -n "$number" ] || continue
+		printf '%s\n' "$number" | grep -Eq '^[1-9][0-9]*$' || die 'invalid hotfix pull request number'
+		stuck_reason "$head" "$created"
+		if [ -n "$reason" ]; then
+			report_stuck "$number" hotfix
+			stuck=true
+		else
+			deferring=true
+		fi
+	done <<EOF
+$hotfixes
+EOF
+	[ "$stuck" = false ] || exit 1
+	if [ "$deferring" = true ]; then
+		note 'nightly-promote: prioritizing a hotfix with auto-merge enabled.'
+		exit 0
+	fi
+fi
 while IFS=$tab read -r number head ref armed created; do
 	[ -n "$number" ] || continue
 	printf '%s\n' "$number" | grep -Eq '^[1-9][0-9]*$' || die 'invalid pull request number'
