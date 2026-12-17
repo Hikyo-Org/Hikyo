@@ -139,7 +139,7 @@ func TestRequestOracleChecksKeyResourceSegments(t *testing.T) {
 		base + "/keys":              false,
 		base + "/environments/" + nameDevID + "/transit-keys/payments": false, // a transit key is addressed by name
 	} {
-		r, _ := http.NewRequest(http.MethodGet, "https://x"+path, nil)
+		r, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://x"+path, nil)
 		if got := rawName(r, nil) != ""; got != raw {
 			t.Errorf("rawName(%s) flagged=%v, want %v", path, got, raw)
 		}
