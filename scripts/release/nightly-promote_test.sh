@@ -119,6 +119,7 @@ fail() {
 }
 # Defaults describe an ordinary promotion; each case overrides what it tests.
 reset() {
+	unset CI_QUEUE_FIRST
 	DEV_REF=$main COMPARE=$content PULLS='[]' CHECKS='{"check_runs":[]}' BRANCH_REF=404
 	DEV_COMMIT=$dev PROOF_FAIL='' MERGE_FAIL='' DELETE_MISSING=''
 	CHECKS_FAIL='' CHECKS2='' SUITES_FILE=$work/suites SUITES_OID='' SUITES_REPO=''
@@ -169,6 +170,26 @@ expect_calls 'ordinary promotion' "$create"
 grep -F -- "--mode dev --latest --authority-commit $main" "$work/proof" >/dev/null || fail 'dev commit not selected under main authority'
 grep -F "$dev" "$work/body" >/dev/null || fail 'PR body lacks the commit'
 grep -F 'https://github.com/o/r/actions/runs/77' "$work/body" >/dev/null || fail 'PR body lacks the proof run'
+
+reset
+export CI_QUEUE_FIRST=true DEV_REF="$dev"
+expect_ok 'queue-first promotion'
+expect_calls 'queue-first promotion' "$create"
+grep -F -- "--commit $dev --authority-commit $main --candidate-only" "$work/proof" >/dev/null || fail 'unchecked dev tip'
+grep -F 'Full validation is pending' "$work/body" >/dev/null || fail 'premature proof'
+PROOF_FAIL=1
+expect_refused 'mismatched dev authority'
+PROOF_FAIL=''
+PULLS=$(pull 41 "$old" "$stale" '{"merge_method":"merge"}')
+expect_ok 'coalesce newer dev while active'
+expect_calls 'coalesce newer dev while active' ''
+
+PULLS=$(pull 42 "$old" hotfix/urgent '{"merge_method":"merge"}')
+expect_ok 'prioritize an armed hotfix'
+expect_calls 'prioritize an armed hotfix' ''
+PULLS=$(pull 42 "$old" hotfix/urgent '{"merge_method":"merge"}' other/fork)
+expect_ok 'fork cannot stall promotion'
+expect_calls 'fork cannot stall promotion' "$create"
 
 # Statuses are the dev commit relative to main.
 reset

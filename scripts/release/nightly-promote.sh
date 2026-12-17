@@ -1,5 +1,5 @@
 #!/bin/sh
-# Lands the last green dev commit on main through the merge queue, so the
+# Lands an eligible dev commit on main through the merge queue, so the
 # nightly can build it from main with main's signing identity. Runs from main's
 # own checkout: nothing from dev is executed, only its commit id is read.
 #
@@ -54,15 +54,23 @@ if [ -z "$dev_sha" ]; then
 	exit 0
 fi
 
-# A failure here is the signal: no green dev commit, or a CI definition on main
-# that dev has not taken back yet.
-proof=$("$GO_BIN" -C "$repo_root" run -p 2 ./scripts/ci/source-proof \
-	--repository "$GH_REPO" --mode dev --latest --authority-commit "$GITHUB_SHA") ||
-	die 'no verified green dev commit to promote'
-commit=$(printf '%s' "$proof" | jq -er '.commit')
-run_id=$(printf '%s' "$proof" | jq -er '.run_id')
-printf '%s\n' "$commit" | grep -Eq '^[0-9a-f]{40}$' || die 'invalid dev commit from source proof'
-printf '%s\n' "$run_id" | grep -Eq '^[1-9][0-9]*$' || die 'invalid source proof run'
+if [ "${CI_QUEUE_FIRST:-}" = true ]; then
+	commit=$dev_sha
+	printf '%s\n' "$commit" | grep -Eq '^[0-9a-f]{40}$' || die 'invalid dev tip'
+	"$GO_BIN" -C "$repo_root" run -p 2 ./scripts/ci/source-proof \
+		--repository "$GH_REPO" --mode dev --commit "$commit" --authority-commit "$GITHUB_SHA" --candidate-only ||
+		die 'dev tip is not eligible for the main queue'
+else
+	# A failure here is the signal: no green dev commit, or a CI definition on main
+	# that dev has not taken back yet.
+	proof=$("$GO_BIN" -C "$repo_root" run -p 2 ./scripts/ci/source-proof \
+		--repository "$GH_REPO" --mode dev --latest --authority-commit "$GITHUB_SHA") ||
+		die 'no verified green dev commit to promote'
+	commit=$(printf '%s' "$proof" | jq -er '.commit')
+	run_id=$(printf '%s' "$proof" | jq -er '.run_id')
+	printf '%s\n' "$commit" | grep -Eq '^[0-9a-f]{40}$' || die 'invalid dev commit from source proof'
+	printf '%s\n' "$run_id" | grep -Eq '^[1-9][0-9]*$' || die 'invalid source proof run'
+fi
 
 # Commits the dev commit has that main lacks. Main carries merge commits dev
 # lacks, so diverged is the ordinary case.
@@ -85,6 +93,14 @@ if printf '%s' "$compare" | jq -e '(.commits | length) as $listed | .total_commi
 fi
 
 repo_lower=$(printf '%s' "$GH_REPO" | tr '[:upper:]' '[:lower:]')
+if [ "${CI_QUEUE_FIRST:-}" = true ]; then
+	hotfixes=$("$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
+		".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\" and (.head.ref | startswith(\"hotfix/\")) and .auto_merge != null and .draft != true) | .number")
+	if [ -n "$hotfixes" ]; then
+		note 'nightly-promote: prioritizing a hotfix with auto-merge enabled.'
+		exit 0
+	fi
+fi
 open=$("$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
 	".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\" and (.head.ref | startswith(\"release/nightly-\"))) | [.number, ((.head.sha // \"\") | if . == \"\" then \"-\" else . end), .head.ref, (.auto_merge != null), ((.created_at | fromdateiso8601?) // \"-\")] | @tsv")
 # Sets suites_problem to why commit $1's check suite count cannot vouch for a
@@ -175,11 +191,19 @@ while IFS=$tab read -r number head ref armed created; do
 		same_created=$created
 		continue
 	fi
+	if [ "${CI_QUEUE_FIRST:-}" = true ]; then
+		stuck_reason "$head" "$created"
+		[ -z "$suites_problem" ] || die "cannot establish active promotion state for #$number"
+		if [ -z "$reason" ]; then
+			note "nightly-promote: #$number is active. Reconcile the newest dev tip when it lands."
+			exit 0
+		fi
+	fi
 	# Replacing a promotion that could not land must not hide why main stopped moving.
 	stuck_reason "$head" "$created"
 	[ -z "$reason" ] || { report_stuck "$number"; stuck=true; }
 	write api -X POST "repos/$GH_REPO/issues/$number/comments" \
-		-f "body=A newer green dev commit exists, so nightly-promote.yml replaces this promotion." >/dev/null
+		-f "body=A newer eligible dev commit exists, so nightly-promote.yml replaces this promotion." >/dev/null
 	write api -X PATCH "repos/$GH_REPO/pulls/$number" -f state=closed >/dev/null
 	if ! write api -X DELETE "repos/$GH_REPO/git/refs/heads/$ref" >/dev/null 2>"$work/err"; then
 		grep -E 'Reference does not exist|\(HTTP 404\)' "$work/err" >/dev/null || { cat "$work/err" >&2; exit 1; }
@@ -212,8 +236,12 @@ elif [ "$existing" != "$commit" ]; then
 	die "$branch already exists at $existing, not $commit"
 fi
 
-body=$(printf 'Promotes the last green dev commit %s to main, so the next nightly is built and signed from main.\n\nSource proof: %s/%s/actions/runs/%s\n\nOpened and queued by nightly-promote.yml. Do not push to this branch.\n' \
-	"$commit" "$server" "$GH_REPO" "$run_id")
+if [ "${CI_QUEUE_FIRST:-}" = true ]; then
+	body=$(printf 'Promotes dev commit %s. Full validation is pending on the exact merge group.\n\nOpened and queued by nightly-promote.yml. Do not push to this branch.\n' "$commit")
+else
+	body=$(printf 'Promotes the last green dev commit %s to main, so the next nightly is built and signed from main.\n\nSource proof: %s/%s/actions/runs/%s\n\nOpened and queued by nightly-promote.yml. Do not push to this branch.\n' \
+		"$commit" "$server" "$GH_REPO" "$run_id")
+fi
 number=$(write api -X POST "repos/$GH_REPO/pulls" -f "title=chore(release): promote dev $short to main for the nightly" \
 	-f "head=$branch" -f base=main -f "body=$body" --jq '.number')
 printf '%s\n' "$number" | grep -Eq '^[1-9][0-9]*$' || die 'invalid pull request number from GitHub'
