@@ -13,6 +13,7 @@ import (
 )
 
 func TestCandidateConfigurationFailureKeepsRestoreRequired(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []string{"authentication", "tls", "proxy", "next-root"} {
 		t.Run(failure, func(t *testing.T) {
 			cfg := devConfig(t)

@@ -15,7 +15,8 @@ Full vertical, both engines (sqlite + postgres):
   `access_policy_bypassers`, `access_requests`, `access_votes` (proof-bound,
   project/environment classes) and `access_grants` (class `authn`, the
   time-bound grant rows). Env deletion cascades requests and rows.
-- **Chokepoint**: `ListGrantsForPrincipal` unions the principal's
+- **Chokepoint**: `ListGrantsForPrincipalInOrg` (authorize()'s read, narrowed
+  from `ListGrantsForPrincipal`, which keeps the same shape) unions the principal's
   `access_grants` rows whose `expires_at` is after the transaction clock, under
   the same privacy and restore-reconciliation gates. The service `authorize`
   prelude fixes the clock (`TxAuthorizer.SetClock`); an unset clock is the wall

@@ -114,9 +114,9 @@ uses it, even where a code would have worked, and no code prompt is offered for
 it. A purpose without a handoff, such as a machine reveal grant, is refused with
 the reason. So is a chosen browser where an authenticator code would otherwise have
 been offered (the environment's window is above 0) on a host with no graphical
-session: on any platform but macOS and Windows, none of `DISPLAY`, `WAYLAND_DISPLAY` and `BROWSER`
-set (`xdg-open` and VS Code Remote honour `BROWSER`). macOS and Windows are not
-checked, because `open` over SSH still reaches the GUI session, and at a 0-window
+session: an SSH session (`SSH_CONNECTION` or `SSH_TTY` set) on any platform, or, on any platform
+but macOS and Windows, neither `DISPLAY` nor `WAYLAND_DISPLAY` set. A set `BROWSER`
+(honoured by `xdg-open` and VS Code Remote) counts as a graphical session. At a 0-window
 or protected environment the handoff is the only way and is not refused up front. The CLI does
 not fall back to a typed code for these windows. Account-security proofs, such as
 `access registration set` and `delete`, `account recovery-codes regenerate`,
@@ -360,6 +360,10 @@ not spell out.
   the upgrade disabled as `disabled: <reason>`. `env create`, `env rename`
   and `env delete` take `--confirm-widening <principal>`, repeated, to confirm
   a change that gives those principals access through their rules. See
+  [Identity and access](/docs/identity-and-access/#access-rules).
+- **Who can.** `access who-can --env E --permission C [--key K]` asks the server
+  which people and machines hold one permission in one environment. It needs
+  `manage-members` on the project and a human session. See
   [Identity and access](/docs/identity-and-access/#access-rules).
 - **Restores.** `instance-config apply` takes
   `--confirm-restored-credentials` (adopt refuses it) to confirm you reviewed the restored

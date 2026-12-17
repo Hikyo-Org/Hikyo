@@ -129,6 +129,7 @@ func deploymentIntent(d *bootstrapDeployment) configrollout.Intent {
 }
 
 func TestBootstrapDeploymentDatabaseProofPrecedesSignedSubmitAndTransport(t *testing.T) {
+	t.Parallel()
 	d, _, client := deploymentAdapterFixture(t, true)
 	pool, err := d.db.PreparePostgresPool(t.Context(), 1)
 	if err != nil {
@@ -179,6 +180,7 @@ func TestBootstrapDeploymentDatabaseProofPrecedesSignedSubmitAndTransport(t *tes
 }
 
 func TestBootstrapDeploymentRejectsReplacedAliasAndExpiredPrivateProof(t *testing.T) {
+	t.Parallel()
 	d, _, _ := deploymentAdapterFixture(t, true)
 	sources := d.installed
 	sources.DatabaseSource = "database-next"
@@ -206,6 +208,7 @@ func TestBootstrapDeploymentRejectsReplacedAliasAndExpiredPrivateProof(t *testin
 }
 
 func TestBootstrapDeploymentRootPrepareIsSealedButNotPersisted(t *testing.T) {
+	t.Parallel()
 	d, _, client := deploymentAdapterFixture(t, false)
 	seed, err := d.SeedSources(t.Context())
 	if err != nil || seed != d.installed {
@@ -302,6 +305,7 @@ func (p *bootDeploymentProbe) VerifyInstalled(context.Context, *runtimeconfig.Bu
 }
 
 func TestBootstrapDeploymentBootSeedsSelectorsAndKeepsPendingRepairFenced(t *testing.T) {
+	t.Parallel()
 	cfg := devConfig(t)
 	pending := false
 	resources := defaultBootResources()
@@ -375,6 +379,7 @@ func TestBootstrapDeploymentRefusesUninitializedHAEnrollmentBeforeReadingCustody
 }
 
 func TestBootstrapDeploymentEnrollmentPinsStandaloneNode(t *testing.T) {
+	t.Parallel()
 	d, srv, _ := deploymentAdapterFixture(t, false)
 	enrollment := d.enrollment
 	enrollment.Target.StableNodeID = "another-node"
@@ -538,6 +543,7 @@ func TestBootstrapDeploymentSignerFileIsClosedSet(t *testing.T) {
 // same closed error, which is what makes an open job unrecoverable across the
 // switch (registered gap G-2).
 func TestBootstrapDeploymentRefusesEveryOperationOnAPreRolloverRow(t *testing.T) {
+	t.Parallel()
 	for _, from := range []string{"compatibility", "earlier strict generation"} {
 		t.Run(from, func(t *testing.T) {
 			d, _, client := deploymentAdapterFixture(t, false)
@@ -613,6 +619,7 @@ func TestCompatRolloutAuthorityNeedsAnEnrollment(t *testing.T) {
 }
 
 func TestCompatRolloutAuthorityIsAudited(t *testing.T) {
+	t.Parallel()
 	provider, srv, _ := deploymentAdapterFixture(t, false)
 	sc := store.Config{Engine: store.EngineSQLite, Path: provider.cfg.Store.Path}
 	count := func() int64 { return countInstanceEvents(t, sc, string(audit.EventConfigRolloutAuthorityCompat)) }

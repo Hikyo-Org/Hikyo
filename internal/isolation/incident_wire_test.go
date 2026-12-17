@@ -3,11 +3,14 @@ package isolation
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,12 +24,10 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
-// The incident routes (#1039 S4) carry x-hikyo-class: unauthenticated, the
-// credential-reset precedent, because their authority is dynamic: an account
-// target needs credential-reset at its single org or at the instance, which only
-// the service can resolve from the target. That class leaves them out of the
-// tenant probe harness, so these tests are their probe and their route tests: the
-// real router over the real services, both engines.
+// The incident routes (#1039 S4) are dynamic-class (tenant-isolation ADR): an
+// account target needs credential-reset at its single org or at the instance,
+// which only the service can resolve from the target. These tests are the class
+// probe and the route tests: the real router over the real services, both engines.
 
 // The wire validates ids as prefixed UUIDs, so the principals these tests name in
 // a request body cannot be the harness's short fixture ids.
@@ -37,6 +38,8 @@ const (
 	wireMember    = domain.PrincipalID("usr_00000000-0000-7000-8000-0000000000a4")
 	wireTarget    = domain.PrincipalID("usr_00000000-0000-7000-8000-0000000000b1")
 	wireGhost     = domain.PrincipalID("usr_00000000-0000-7000-8000-0000000000b2")
+	wireMulti     = domain.PrincipalID("usr_00000000-0000-7000-8000-0000000000b3")
+	wireInstance  = domain.PrincipalID("usr_00000000-0000-7000-8000-0000000000a5")
 	wireNoIncId   = "inc_00000000-0000-7000-8000-000000000000"
 )
 
@@ -235,11 +238,15 @@ func TestIncidentWireLifecycle(t *testing.T) {
 	})
 }
 
+// This is the dynamic class's probe (tenant-isolation ADR): every wire route of
+// that class is driven here, and a new one without a probe fails at the end.
+//
 // An operator of another org, a member of the same org without the incident
 // capability and a caller who is signed in but holds nothing all get the answer a
-// nonexistent incident gets, byte for byte, on all six routes, and nothing moves:
-// no item or incident changes and the only audit rows added are the denials
-// themselves (grant.denied, the security trail's record of a refusal).
+// nonexistent incident gets, byte for byte, on every incident route, and nothing moves:
+// no item or incident changes, no fixture-table row moves and the only audit rows
+// added are the denials themselves (grant.denied, the security trail's record of
+// a refusal), each naming an operation the route registers.
 func TestIncidentWireRefusalsAreUniformAcrossTenants(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		iw := newIncidentWire(t, db)
@@ -275,31 +282,87 @@ func TestIncidentWireRefusalsAreUniformAcrossTenants(t *testing.T) {
 		type probe struct {
 			name, method, suffix string
 			body                 any
+			route                string // the wire-registry key this probe covers
 		}
+		const item = "http:POST /api/v1/incidents/{incident}"
+		probed := map[string]bool{}
 		probes := func(id string) []probe {
 			return []probe{
-				{"get", http.MethodGet, id, nil},
-				{"items", http.MethodGet, id + "/items?limit=5", nil},
-				{"resume", http.MethodPost, id + "/resume", map[string]any{"proof": "000000", "items_digest": "0000000000000000000000000000000000000000000000000000000000000000"}},
-				{"attest", http.MethodPost, id + "/items/" + itemID + "/attest", nil},
-				{"close", http.MethodPost, id + "/close", map[string]bool{"with_residuals": true}},
+				{"get", http.MethodGet, id, nil, "http:GET /api/v1/incidents/{incident}"},
+				{"items", http.MethodGet, id + "/items?limit=5", nil, "http:GET /api/v1/incidents/{incident}/items"},
+				{"resume", http.MethodPost, id + "/resume", map[string]any{"proof": "000000", "items_digest": "0000000000000000000000000000000000000000000000000000000000000000"}, item + "/resume"},
+				{"attest", http.MethodPost, id + "/items/" + itemID + "/attest", nil, item + "/items/{item}/attest"},
+				{"close", http.MethodPost, id + "/close", map[string]bool{"with_residuals": true}, item + "/close"},
+				{"release", http.MethodPost, id + "/release", map[string]any{"principal": string(wireTarget), "proof": "000000"}, item + "/release"},
 			}
 		}
 		// The security trail records a denial for the caller's own refusal, so the
 		// count is part of what the two reads must share (tenant-isolation ADR:
 		// equal refusal reads for missing and inaccessible).
-		denials := func() int64 {
-			return queryInt(t, db, `SELECT (SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'grant.denied') + (SELECT COUNT(*) FROM audit_instance_events WHERE type = 'grant.denied')`)
+		trails := []string{"audit_tenant_events", "audit_instance_events"}
+		marks := func() (out [2]int64) {
+			for i, table := range trails {
+				out[i] = queryInt(t, db, `SELECT COALESCE(MAX(seq), 0) FROM `+table)
+			}
+			return out
+		}
+		// deniedSince returns the operation each grant.denied row after mark names.
+		deniedSince := func(mark [2]int64) (ops []authz.Operation) {
+			for i, table := range trails {
+				dec := jsontext.NewDecoder(strings.NewReader(queryStrings(t, db,
+					fmt.Sprintf(`SELECT CAST(payload AS TEXT) FROM %s WHERE type = 'grant.denied' AND seq > %d ORDER BY seq`, table, mark[i]))))
+				for dec.PeekKind() != 0 {
+					var row struct {
+						Operation authz.Operation `json:"operation"`
+					}
+					if err := json.UnmarshalDecode(dec, &row); err != nil {
+						t.Fatalf("decode %s payload: %v", table, err)
+					}
+					ops = append(ops, row.Operation)
+				}
+			}
+			return ops
 		}
 		type result struct {
-			code    int
-			body    []byte
-			denials int64
+			code int
+			body []byte
+			ops  []authz.Operation
 		}
 		run := func(tok, method, path string, body any) result {
-			d := denials()
+			mark := marks()
 			c, b := iw.call(t, tok, method, path, body)
-			return result{c, b, denials() - d}
+			return result{c, b, deniedSince(mark)}
+		}
+		// assertNamed holds the class contract that the service names the authority
+		// it required: a refused real target is denied under one of the route's
+		// registered operations.
+		assertNamed := func(who, route string, ops []authz.Operation) {
+			t.Helper()
+			allowed := facts.WireRoutes()[route]
+			if len(ops) == 0 {
+				t.Errorf("%s: %s refused without a grant.denied row", who, route)
+			}
+			for _, op := range ops {
+				if !slices.Contains(allowed, op) {
+					t.Errorf("%s: %s was denied under %q, the route registers %v", who, route, op, allowed)
+				}
+			}
+		}
+		// same compares a refused foreign target with a nonexistent one and marks
+		// the route probed, so a route counts only once a comparison has run.
+		same := func(who, route string, foreign, miss result) {
+			t.Helper()
+			if miss.code != http.StatusNotFound {
+				t.Fatalf("%s: a nonexistent target answers %d %s, want 404", who, miss.code, miss.body)
+			}
+			if foreign.code != miss.code || !bytes.Equal(foreign.body, miss.body) {
+				t.Errorf("%s: foreign target answered %d %q, nonexistent %d %q", who, foreign.code, foreign.body, miss.code, miss.body)
+			}
+			if len(foreign.ops) != len(miss.ops) {
+				t.Errorf("%s: a foreign target wrote %d grant.denied rows, a nonexistent one %d", who, len(foreign.ops), len(miss.ops))
+			}
+			assertNamed(who, route, foreign.ops)
+			probed[route] = true
 		}
 		// Wire ids must match the API's id shape, so the org and project the
 		// foreign probes name are seeded under a UUID-shaped id.
@@ -312,6 +375,13 @@ func TestIncidentWireRefusalsAreUniformAcrossTenants(t *testing.T) {
 		)
 		execRaw(t, db, `INSERT INTO orgs (id, name, active, metadata, created_at) VALUES ('`+orgReal+`', 'org-real', TRUE, '{}', `+ts+`)`)
 		execRaw(t, db, `INSERT INTO projects (id, org_id, name, created_at) VALUES ('`+prjReal+`', '`+orgReal+`', 'prj-real', `+ts+`)`)
+		rows := rowCounts(t, db)
+		assertRows := func(when string) {
+			t.Helper()
+			if got := rowCounts(t, db); !maps.Equal(got, rows) {
+				t.Errorf("%s moved fixture-table rows: %v -> %v", when, rows, got)
+			}
+		}
 		type opening struct {
 			name          string
 			foreign, miss map[string]string
@@ -328,31 +398,109 @@ func TestIncidentWireRefusalsAreUniformAcrossTenants(t *testing.T) {
 			for i, pr := range probes(real.Id) {
 				g := run(tok, ghosts[i].method, "/incidents/"+ghosts[i].suffix, ghosts[i].body)
 				r := run(tok, pr.method, "/incidents/"+pr.suffix, pr.body)
-				if g.code != http.StatusNotFound {
-					t.Fatalf("%s: a nonexistent incident answers %d %s, want 404", pr.name, g.code, g.body)
-				}
-				if r.code != g.code || !bytes.Equal(r.body, g.body) {
-					t.Errorf("%s as %s: foreign incident answered %d %q, nonexistent %d %q", pr.name, p, r.code, r.body, g.code, g.body)
-				}
-				if r.denials != g.denials {
-					t.Errorf("%s as %s: a foreign incident wrote %d grant.denied rows, a nonexistent one %d", pr.name, p, r.denials, g.denials)
-				}
+				same(pr.name+" as "+string(p), pr.route, r, g)
 			}
 			// Opening a target the caller has no authority over reads like opening
 			// one that does not exist, for every scope kind.
 			for _, o := range openings {
 				want := run(tok, http.MethodPost, "/incidents", o.miss)
 				got := run(tok, http.MethodPost, "/incidents", o.foreign)
-				if got.code != http.StatusNotFound || got.code != want.code || !bytes.Equal(got.body, want.body) {
-					t.Errorf("open %s as %s answered %d %q, a missing target %d %q", o.name, p, got.code, got.body, want.code, want.body)
-				}
-				if got.denials != want.denials {
-					t.Errorf("open %s as %s wrote %d grant.denied rows, a missing target %d", o.name, p, got.denials, want.denials)
-				}
+				same("open "+o.name+" as "+string(p), "http:POST /api/v1/incidents", got, want)
 			}
 		}
 		if after := ledger(); after != before {
 			t.Fatalf("refused probes moved the ledger:\n before %s\n after  %s", before, after)
+		}
+		assertRows("refused incident probes")
+
+		// An account in several orgs, and in none of them alone, has an incident
+		// only instance authority covers. An org operator is as foreign to it, and
+		// to opening it, as to a nonexistent one.
+		for _, stmt := range []string{
+			`INSERT INTO principals (id, kind, created_at) VALUES ('` + string(wireMulti) + `', 'human', ` + ts + `)`,
+			`INSERT INTO principals (id, kind, created_at) VALUES ('` + string(wireInstance) + `', 'human', ` + ts + `)`,
+			`INSERT INTO accounts (id, principal_id, username, display_name, created_at) VALUES ('acc_wire_x', '` + string(wireMulti) + `', 'wire-multi', 'Wire Multi', ` + ts + `)`,
+			`INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_wire_x1', '` + string(wireMulti) + `', 'read', 'org_a', ` + ts + `)`,
+			`INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_wire_x2', '` + string(wireMulti) + `', 'read', 'org_b', ` + ts + `)`,
+			`INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_wire_ix', '` + string(wireInstance) + `', 'credential-reset', NULL, ` + ts + `)`,
+		} {
+			execRaw(t, db, stmt)
+		}
+		openMulti := map[string]string{"scope_kind": "account", "principal": string(wireMulti)}
+		instance := iw.session(t, wireInstance)
+		spanning := decodeWire[apigen.Incident](t, mustCall(t, iw, instance, http.MethodPost, "/incidents", openMulti))
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM incidents WHERE id = '`+spanning.Id+`' AND org_id = ''`); n != 1 {
+			t.Fatalf("the multi-org account incident is not instance-owned")
+		}
+		spanningItems := decodeWire[apigen.IncidentItemList](t, mustCall(t, iw, instance, http.MethodGet, "/incidents/"+spanning.Id+"/items?limit=1", nil)).Items
+		if len(spanningItems) != 1 {
+			t.Fatal("the instance incident listed no items")
+		}
+		tokens[wireResponder] = owner // org_a's operator, foreign to an instance incident
+		spanningState := ledger()
+		spanningAudit := func() string {
+			return queryStrings(t, db, `SELECT id || '=' || status || '|' FROM incidents ORDER BY id`) +
+				queryStrings(t, db, `SELECT id || '=' || outcome || ':' || reason || '|' FROM incident_items ORDER BY id`)
+		}
+		spanningBefore := spanningAudit()
+		rows = rowCounts(t, db)
+		itemID = spanningItems[0].Id
+		for _, p := range append([]domain.PrincipalID{wireResponder}, callers...) {
+			tok := tokens[p]
+			ghosts := probes(ghost)
+			for i, pr := range probes(spanning.Id) {
+				g := run(tok, ghosts[i].method, "/incidents/"+ghosts[i].suffix, ghosts[i].body)
+				r := run(tok, pr.method, "/incidents/"+pr.suffix, pr.body)
+				same("instance "+pr.name+" as "+string(p), pr.route, r, g)
+			}
+			want := run(tok, http.MethodPost, "/incidents", map[string]string{"scope_kind": "account", "principal": string(wireGhost)})
+			got := run(tok, http.MethodPost, "/incidents", openMulti)
+			same("open multi-org account as "+string(p), "http:POST /api/v1/incidents", got, want)
+		}
+		if after := spanningAudit(); after != spanningBefore {
+			t.Fatalf("refused instance probes moved the ledger:\n before %s\n after  %s", spanningBefore, after)
+		}
+		if after := ledger(); after != spanningState {
+			t.Fatalf("refused instance probes wrote audit rows:\n before %s\n after  %s", spanningState, after)
+		}
+		assertRows("refused instance probes")
+
+		// Credential reset, the other dynamic route: its refusals are a uniform
+		// 401. It audits an unknown target as a refused reset, so its probe runs
+		// after the ledger comparison and asserts that no authority was minted.
+		// The linked identity puts wireTarget out of network reach for everyone,
+		// so it goes first: the foreign target must be one that can be reset.
+		execRaw(t, db, `DELETE FROM external_identities WHERE id = 'xid_wire'`)
+		authorities := func() int64 {
+			return queryInt(t, db, `SELECT COUNT(*) FROM credential_authorities`)
+		}
+		minted := authorities()
+		const resetRoute = "http:POST /api/v1/accounts/{principal}/credential-reset"
+		reset := func(tok string, target domain.PrincipalID) result {
+			return run(tok, http.MethodPost, "/accounts/"+string(target)+"/credential-reset", nil)
+		}
+		for _, p := range callers {
+			miss := reset(tokens[p], wireGhost)
+			got := reset(tokens[p], wireTarget)
+			if miss.code != http.StatusUnauthorized || got.code != miss.code || !bytes.Equal(got.body, miss.body) {
+				t.Errorf("credential reset as %s: foreign target answered %d %q, a missing one %d %q", p, got.code, got.body, miss.code, miss.body)
+			}
+			assertNamed("credential reset as "+string(p), resetRoute, got.ops)
+			probed[resetRoute] = true
+		}
+		if n := authorities(); n != minted {
+			t.Errorf("refused resets minted %d authorities", n-minted)
+		}
+		assertRows("refused resets")
+		// Positive control: the same target resets for its operator, so the 401s
+		// above are refusals.
+		if got := reset(owner, wireTarget); got.code != http.StatusOK {
+			t.Fatalf("control reset by the authorized operator = %d %s, want 200", got.code, got.body)
+		}
+		for key, class := range facts.Wire() {
+			if class == authz.ClassDynamic && strings.HasPrefix(key, "http:") && !probed[key] {
+				t.Errorf("dynamic route %q has no foreign-versus-nonexistent probe", key)
+			}
 		}
 	})
 }

@@ -79,7 +79,8 @@ var PermittedChanges = map[string]bool{
 	// MLDSA65EnumGrowth, the one-time amendment of 2026-11-04,
 	// MintReauthEnumGrowth, the one-time amendment of 2026-11-23, and
 	// AccessReauthEnumGrowth, the one-time amendment of the same date for
-	// emergency temporary access.
+	// emergency temporary access. The one non-enum exception, a frozen
+	// x-hikyo-class change, is DynamicClassAmendment in freeze_contract.go.
 
 	// Documentation-only movement. It changes no wire behaviour, and refusing
 	// it would make improving a description a breaking change.

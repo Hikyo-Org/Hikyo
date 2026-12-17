@@ -1027,6 +1027,58 @@ func TestMalformedRequestNamesTheOffendingMemberAndNothingElse(t *testing.T) {
 	}
 }
 
+func TestEnumRefusalListsTheAllowedValues(t *testing.T) {
+	srv := newTestServer(t, stubAuth{}, stubOrgs{})
+	const scope = "/orgs/org_0198a0a0-0000-7000-8000-000000000001/projects/prj_0198a0a0-0000-7000-8000-000000000001"
+	for _, tc := range []struct {
+		name, path string
+		body       map[string]any
+		want       string
+	}{
+		{"provider kind", "/dynamic-providers",
+			map[string]any{"kind": "mysql", "origin": "h:1/d", "grant_role": "r", "credential": "x"}, "kind: one of postgres"},
+		{"rule type", "/keys",
+			map[string]any{"name": "K", "classification": "config", "declaration": map[string]any{"rule": map[string]any{"type": "strin"}}},
+			"type: one of string, integer, boolean, enum, url, json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, payload := call(t, srv, http.MethodPost, api.PathPrefix+scope+tc.path, "", tc.body)
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Fatalf("status %d, want 400: %s", resp.StatusCode, payload)
+			}
+			if d := decodeError(t, payload).Error.Detail; d == nil || *d != tc.want {
+				t.Fatalf("detail = %v, want %q", d, tc.want)
+			}
+		})
+	}
+}
+
+type approvalRequiredRefusal struct{}
+
+func (approvalRequiredRefusal) Error() string { return service.ErrApprovalRequired.Error() }
+func (approvalRequiredRefusal) Unwrap() error { return service.ErrApprovalRequired }
+func (approvalRequiredRefusal) SafeDetail() string {
+	return "environment " + testEnvID2 + " requires an approved change request; stage the change as a draft and publish it through an approval request"
+}
+
+// An approval-required refusal that carries a SafeDetail reaches the wire as the 409 detail.
+func TestApprovalRequiredConflictDetailReachesTheWire(t *testing.T) {
+	refusal := approvalRequiredRefusal{}
+	srv := newValueServer(t, stubEnvs{}, stubValues{stubHierarchy{err: refusal}})
+	resp, payload := call(t, srv, http.MethodPost, api.PathPrefix+copyRoutePath, "hik_1_cli_x",
+		map[string]any{
+			"source_environment_id":       testEnvID,
+			"keys":                        []string{"TOKEN"},
+			"destination_environment_ids": []string{testEnvID2},
+		})
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("status %d, want 409", resp.StatusCode)
+	}
+	if d := decodeError(t, payload).Error.Detail; d == nil || !strings.Contains(*d, "requires an approved change request") || !strings.Contains(*d, testEnvID2) {
+		t.Fatalf("detail = %v, want the approval-required reason naming %q", d, testEnvID2)
+	}
+}
+
 func TestUnknownRequestMembersAreRefused(t *testing.T) {
 	// additionalProperties:false on every request body, enforced at runtime:
 	// silently dropping an unknown member hides a client that believes

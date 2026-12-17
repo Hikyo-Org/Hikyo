@@ -2,12 +2,14 @@ package authn
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // The grant surface (#55, permission-model ADR). It lives on the enumerated
@@ -42,30 +44,27 @@ type GrantLine struct {
 	Origins   []Origin
 }
 
-// GrantRowsForPrincipal lists the principal's grants WITH their row ids. It
-// is a separate name from Grants (which authorize() calls) so the grant
-// surface's read is visible in the trusted-query registry as its own entry.
-func (r *Resolver) GrantRowsForPrincipal(ctx context.Context, p domain.PrincipalID) ([]GrantRow, error) {
-	var out []GrantRow
-	if r.sq != nil {
-		rows, err := r.sq.ListGrantRowsForPrincipal(ctx, string(p))
-		if err != nil {
-			return nil, err
-		}
-		for _, row := range rows {
-			g, err := grantFrom(row.Capability, row.OrgID.String, row.ProjectID.String, row.EnvID.String)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, GrantRow{ID: row.ID, Grant: g})
-		}
-		return out, nil
-	}
-	rows, err := r.pg.ListGrantRowsForPrincipal(ctx, string(p))
+// The narrowed grant reads select the same five columns, so their generated row
+// types share these shapes.
+func sqliteGrantRows[T ~struct {
+	ID         string
+	Capability string
+	OrgID      sql.NullString
+	ProjectID  sql.NullString
+	EnvID      sql.NullString
+}](rows []T, err error) ([]GrantRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, row := range rows {
+	var out []GrantRow
+	for _, raw := range rows {
+		row := struct {
+			ID         string
+			Capability string
+			OrgID      sql.NullString
+			ProjectID  sql.NullString
+			EnvID      sql.NullString
+		}(raw)
 		g, err := grantFrom(row.Capability, row.OrgID.String, row.ProjectID.String, row.EnvID.String)
 		if err != nil {
 			return nil, err
@@ -73,6 +72,92 @@ func (r *Resolver) GrantRowsForPrincipal(ctx context.Context, p domain.Principal
 		out = append(out, GrantRow{ID: row.ID, Grant: g})
 	}
 	return out, nil
+}
+
+func pgGrantRows[T ~struct {
+	ID         string
+	Capability string
+	OrgID      pgtype.Text
+	ProjectID  pgtype.Text
+	EnvID      pgtype.Text
+}](rows []T, err error) ([]GrantRow, error) {
+	if err != nil {
+		return nil, err
+	}
+	var out []GrantRow
+	for _, raw := range rows {
+		row := struct {
+			ID         string
+			Capability string
+			OrgID      pgtype.Text
+			ProjectID  pgtype.Text
+			EnvID      pgtype.Text
+		}(raw)
+		g, err := grantFrom(row.Capability, row.OrgID.String, row.ProjectID.String, row.EnvID.String)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, GrantRow{ID: row.ID, Grant: g})
+	}
+	return out, nil
+}
+
+// GrantRowsForPrincipal lists the principal's grants WITH their row ids. It
+// is a separate name from Grants (which authorize() calls) so the grant
+// surface's read is visible in the trusted-query registry as its own entry.
+func (r *Resolver) GrantRowsForPrincipal(ctx context.Context, p domain.PrincipalID) ([]GrantRow, error) {
+	if r.sq != nil {
+		rows, err := r.sq.ListGrantRowsForPrincipal(ctx, string(p))
+		return sqliteGrantRows(rows, err)
+	}
+	rows, err := r.pg.ListGrantRowsForPrincipal(ctx, string(p))
+	return pgGrantRows(rows, err)
+}
+
+// GrantRowsForPrincipalInOrg is GrantRowsForPrincipal narrowed to the
+// instance-scope rows and the rows in org; an empty org is instance rows only.
+func (r *Resolver) GrantRowsForPrincipalInOrg(ctx context.Context, p domain.PrincipalID, org domain.OrgID) ([]GrantRow, error) {
+	if r.sq != nil {
+		rows, err := r.sq.ListGrantRowsForPrincipalInOrg(ctx, sqlitegen.ListGrantRowsForPrincipalInOrgParams{
+			PrincipalID: string(p), OrgID: nullString(string(org)),
+		})
+		return sqliteGrantRows(rows, err)
+	}
+	rows, err := r.pg.ListGrantRowsForPrincipalInOrg(ctx, pggen.ListGrantRowsForPrincipalInOrgParams{
+		PrincipalID: string(p), OrgID: pgText(string(org)),
+	})
+	return pgGrantRows(rows, err)
+}
+
+// GrantRowsForPrincipalByCapability is GrantRowsForPrincipal narrowed to one
+// capability.
+func (r *Resolver) GrantRowsForPrincipalByCapability(ctx context.Context, p domain.PrincipalID, capability domain.Capability) ([]GrantRow, error) {
+	if r.sq != nil {
+		rows, err := r.sq.ListGrantRowsForPrincipalByCapability(ctx, sqlitegen.ListGrantRowsForPrincipalByCapabilityParams{
+			PrincipalID: string(p), Capability: string(capability),
+		})
+		return sqliteGrantRows(rows, err)
+	}
+	rows, err := r.pg.ListGrantRowsForPrincipalByCapability(ctx, pggen.ListGrantRowsForPrincipalByCapabilityParams{
+		PrincipalID: string(p), Capability: string(capability),
+	})
+	return pgGrantRows(rows, err)
+}
+
+// FindGrantRows reads the rows holding exactly g's capability and scope.
+func (r *Resolver) FindGrantRows(ctx context.Context, p domain.PrincipalID, g domain.Grant) ([]GrantRow, error) {
+	if r.sq != nil {
+		rows, err := r.sq.FindGrantRows(ctx, sqlitegen.FindGrantRowsParams{
+			PrincipalID: string(p), Capability: string(g.Capability), OrgID: nullString(string(g.Scope.Org)),
+			ProjectID: nullString(string(g.Scope.Project)), EnvID: nullString(string(g.Scope.Env)),
+		})
+		return sqliteGrantRows(rows, err)
+	}
+	rows, err := r.pg.FindGrantRows(ctx, pggen.FindGrantRowsParams{
+		PrincipalID: string(p), Capability: string(g.Capability), OrgID: pgText(string(g.Scope.Org)),
+		ProjectID: pgText(string(g.Scope.Project)), EnvID: pgText(string(g.Scope.Env)),
+	})
+	return pgGrantRows(rows, err)
 }
 
 // PrincipalFootprintOrgs lists every org holding any row about the principal:

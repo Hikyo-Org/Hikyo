@@ -14,6 +14,7 @@ import (
 )
 
 func TestUnattendedScratchPreservesUnownedDataAndReusesOwnedSchema(t *testing.T) {
+	t.Parallel()
 	live := upgradeDrillDatabase(t, store.EnginePostgres)
 	scratch := upgradeDrillDatabase(t, store.EnginePostgres)
 	reference := upgradeDrillDatabase(t, store.EnginePostgres)

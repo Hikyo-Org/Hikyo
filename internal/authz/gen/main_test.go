@@ -97,6 +97,42 @@ func TestWireRejectsInvalidMissingConflictingAndStaleMetadata(t *testing.T) {
 	}
 }
 
+// A dynamic row names the authorities the service chooses between: two or more
+// operations, the reason no single one is primary, and never a contract primary.
+func TestWireDynamicClassNamesItsAuthorities(t *testing.T) {
+	// A third operation, so a case with a contract primary can still list two
+	// others and be refused for the primary alone.
+	cat := testCatalog()
+	cat.Operations["OpList"], cat.Classes["OpList"] = "list", "ClassTenant"
+	row := wireRow{Ops: []string{"OpRead", "OpWrite"}, NoPrimary: "chosen from the target"}
+	for _, tc := range []struct {
+		name, authzOp string
+		extra         wireRow
+		wantErr       bool
+	}{
+		{name: "valid", extra: row},
+		{name: "one operation", extra: wireRow{Ops: []string{"OpRead"}, NoPrimary: row.NoPrimary}, wantErr: true},
+		{name: "no operation", extra: wireRow{Events: []string{"EventRead"}}, wantErr: true},
+		{name: "contract primary", authzOp: "read", extra: wireRow{Ops: []string{"OpWrite", "OpList"}, Index: 2}, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops := map[string]api.Operation{"read": {ID: "read", Method: "GET", Path: "/value", Class: "dynamic", AuthzOp: tc.authzOp}}
+			// The contract primary must not be refused for its class alone.
+			cat := cat
+			if tc.authzOp != "" {
+				cat.Classes = map[string]string{"OpRead": "ClassDynamic", "OpWrite": "ClassTenant", "OpList": "ClassTenant"}
+			}
+			b, err := renderWire(ops, wireExtras{Version: 1, Extensions: map[string]wireRow{"http:GET /value": tc.extra}}, cat)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, want error %v", err, tc.wantErr)
+			}
+			if !tc.wantErr && !bytes.Contains(b, []byte("Class: ClassDynamic")) {
+				t.Fatalf("dynamic class not rendered: %s", b)
+			}
+		})
+	}
+}
+
 func TestForwarderAllowlistKeepsGoSignatureAndDocs(t *testing.T) {
 	for _, test := range []struct{ name, annotation, target string }{
 		{"same name", "", "Renamed"},

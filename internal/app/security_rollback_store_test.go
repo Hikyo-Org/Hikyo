@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -240,6 +239,7 @@ func (f *rollbackFixture) rollback(ctx context.Context, basis upgrade.RollbackBa
 }
 
 func TestRollbackRestoresTheFencedSnapshotAndNothingElse(t *testing.T) {
+	t.Parallel()
 	rollbackEngines(t, checkRollbackRestoresTheFencedSnapshotAndNothingElse)
 }
 
@@ -284,6 +284,7 @@ func checkRollbackRestoresTheFencedSnapshotAndNothingElse(t *testing.T, engine s
 }
 
 func TestRollbackRefusesAnythingButTheFencedSnapshotsOwnRows(t *testing.T) {
+	t.Parallel()
 	rollbackEngines(t, checkRollbackRefusesAnythingButTheFencedSnapshotsOwnRows)
 }
 
@@ -332,6 +333,7 @@ func checkRollbackRefusesAnythingButTheFencedSnapshotsOwnRows(t *testing.T, engi
 }
 
 func TestRollbackRefusesAnArchiveFromAnotherRouteBeforePublishing(t *testing.T) {
+	t.Parallel()
 	rollbackEngines(t, checkRollbackRefusesAnArchiveFromAnotherRouteBeforePublishing)
 }
 
@@ -358,6 +360,7 @@ func checkRollbackRefusesAnArchiveFromAnotherRouteBeforePublishing(t *testing.T,
 }
 
 func TestRollbackReadFailuresAreNotPermission(t *testing.T) {
+	t.Parallel()
 	rollbackEngines(t, checkRollbackReadFailuresAreNotPermission)
 }
 
@@ -406,6 +409,7 @@ func rollbackEngines(t *testing.T, check func(*testing.T, store.Engine)) {
 }
 
 func TestRollbackPostgresRefusesWhileAnotherSessionIsConnected(t *testing.T) {
+	t.Parallel()
 	f := newRollbackFixture(t, store.EnginePostgres)
 	f.moveOn(t, nil)
 	other, err := sql.Open("pgx", f.cfg.DSN)
@@ -460,6 +464,7 @@ func (f *rollbackFixture) journaledRollback(t *testing.T, phase string, mutate f
 }
 
 func TestRollbackJournaledLeavesAJournalTheSourceAccepts(t *testing.T) {
+	t.Parallel()
 	rollbackEngines(t, func(t *testing.T, engine store.Engine) {
 		f := newRollbackFixture(t, engine)
 		f.moveOn(t, nil)
@@ -490,6 +495,7 @@ func TestRollbackJournaledLeavesAJournalTheSourceAccepts(t *testing.T) {
 }
 
 func TestRollbackJournaledResumesFromRollingBack(t *testing.T) {
+	t.Parallel()
 	rollbackEngines(t, func(t *testing.T, engine store.Engine) {
 		f := newRollbackFixture(t, engine)
 		f.moveOn(t, nil)
@@ -527,12 +533,13 @@ func TestRollbackJournaledResumesFromRollingBack(t *testing.T) {
 }
 
 func TestRollbackPreflightRefusesObjectsTheRoleDoesNotOwn(t *testing.T) {
+	t.Parallel()
 	f := newRollbackFixture(t, store.EnginePostgres)
 	if err := upgrade.PreflightPostgresRollback(t.Context(), f.cfg); err != nil {
 		t.Fatalf("an owned schema was refused: %v", err)
 	}
 	// Roles are cluster-wide, so a unique name keeps an interrupted run from blocking the next.
-	role := fmt.Sprintf("rollback_preflight_%d", time.Now().UnixNano())
+	role := scratchName("rollback_preflight")
 	if _, err := execSQL(t, f.cfg, `CREATE ROLE `+role); err != nil {
 		t.Fatal(err)
 	}

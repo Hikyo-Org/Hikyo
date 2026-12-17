@@ -304,6 +304,7 @@ export function HistoryDrawer({
       })),
       keyId,
     });
+    const asking = sheet;
     withCeremony(unit, 'restore', () => {
       restore.mutate(
         keyName === null ? { revision } : { revision, key: keyName },
@@ -316,17 +317,23 @@ export function HistoryDrawer({
                 result.preview.token,
               );
             }
-            setSheet({
-              kind: 'restore',
-              revision,
-              keyId,
-              keyName,
-              keys: sheetRevisionKeys(sheet),
-              result: {
-                changes: result.changes,
-                preview: { environments: result.preview.environments },
-              },
-            });
+            // The preview holds config plaintext: after a cancel or a scope change,
+            // a late answer must not bring it back. The drafts are staged either way.
+            setSheet((current) =>
+              current !== asking
+                ? current
+                : {
+                    kind: 'restore',
+                    revision,
+                    keyId,
+                    keyName,
+                    keys: sheetRevisionKeys(asking),
+                    result: {
+                      changes: result.changes,
+                      preview: { environments: result.preview.environments },
+                    },
+                  },
+            );
             setOutcome(
               `Staged ${String(result.changes.length)} draft${result.changes.length === 1 ? '' : 's'} from r${String(revision)}. Nothing is published yet.`,
             );

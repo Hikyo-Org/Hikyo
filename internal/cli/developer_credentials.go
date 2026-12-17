@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
@@ -115,10 +113,7 @@ func runDeveloper(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 	for _, target := range []struct{ name, prefix, value string }{{"organisation", "org_", org}, {"project", "prj_", project}, {"environment", "env_", env}} {
-		if !strings.HasPrefix(target.value, target.prefix) {
-			return failf(ExitUsage, "developer credential %s must be an immutable %s ID", target.name, strings.TrimSuffix(target.prefix, "_"))
-		}
-		if _, err := uuid.Parse(strings.TrimPrefix(target.value, target.prefix)); err != nil {
+		if !isImmutableID(target.prefix, target.value) {
 			return failf(ExitUsage, "developer credential %s must be an immutable %s ID", target.name, strings.TrimSuffix(target.prefix, "_"))
 		}
 	}
@@ -127,7 +122,7 @@ func runDeveloper(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 	if existing.ID != "" {
-		return failf(ExitRefused, "a live developer credential already matches this environment; revoke it before minting another")
+		return failf(ExitRefused, "a live developer credential (%s) already matches this environment; revoke it with `hikyo dev session revoke --id %s%s` before minting another", existing.ID, existing.ID, client.instanceFlag())
 	}
 	var revision apigen.RevisionDetail
 	if err := client.Do(ctx, http.MethodGet, base+"/environments/"+url.PathEscape(env)+"/revisions/latest", nil, &revision); err != nil {
@@ -175,7 +170,12 @@ func runDeveloper(ctx context.Context, ios IO, args []string) error {
 	request := apigen.MintDeveloperCredentialRequest{KeyIds: keys, ConsentCurrentAndFuture: true, LifetimeSeconds: int64(ttl / time.Second), PersonalConsent: &personal}
 	var minted apigen.MintDeveloperCredentialResult
 	mintPath := base + "/environments/" + url.PathEscape(env) + "/developer-credentials"
-	if err := client.Do(ctx, http.MethodPost, mintPath, request, &minted); err != nil {
+	// The wrapper below already names TOTP step-up; a second TOTP hint would
+	// repeat it, but login and passkey hints still apply.
+	client.noTOTPStepUpHint = true
+	err = client.Do(ctx, http.MethodPost, mintPath, request, &minted)
+	client.noTOTPStepUpHint = false
+	if err != nil {
 		var failure *Error
 		if errors.As(err, &failure) && (failure.Code == ExitAuth || failure.Code == ExitRefused || failure.Code == ExitNotFound) {
 			return &Error{Code: failure.Code, Err: fmt.Errorf("developer credential mint refused: %w; if your login lacks the required MFA assurance, run `hikyo account factor step-up` and retry; the fresh developer ceremony does not upgrade login assurance", err)}

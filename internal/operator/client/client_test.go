@@ -2,7 +2,13 @@ package client
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/pem"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -382,5 +388,42 @@ func TestReportPostsUnderTheBearer(t *testing.T) {
 	}
 	if _, err := c.Tombstone(t.Context(), "o", "p", "e", "", apigen.DeliveryTargetTombstoneRequest{}); err == nil {
 		t.Fatal("a tombstone without a credential must be refused")
+	}
+}
+
+// A rejected credential and an untrusted certificate stay FetchFailed (the
+// condition vocabulary is closed) but name their remedy in the message.
+func TestFetchFailureMessagesNameTheRemedy(t *testing.T) {
+	unauthorized := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	defer unauthorized.Close()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "unrelated CA"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unrelatedCA := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	for _, tc := range []struct {
+		name   string
+		server *httptest.Server
+		ca     []byte
+		want   string
+	}{
+		{"401", unauthorized, caPEM(t, unauthorized), "the server rejected the credential"},
+		{"wrong CA", unauthorized, unrelatedCA, "spec.caBundle"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := NewClient(tc.server.URL, tc.ca, "ua")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, outcome, err := c.Fetch(context.Background(), FetchRequest{Org: "o", Project: "p", Environment: "e", Bearer: "t"})
+			if outcome != OutcomeFetchFailed || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("outcome=%v err=%v, want FetchFailed naming %q", outcome, err, tc.want)
+			}
+		})
 	}
 }

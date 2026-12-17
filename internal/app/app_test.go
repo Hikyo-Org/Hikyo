@@ -427,6 +427,7 @@ func TestSchemaAheadOfBinaryRefusesToServe(t *testing.T) {
 }
 
 func TestExplicitMigrateThenBootWithoutAutoMigrate(t *testing.T) {
+	t.Parallel()
 	cfg := devConfig(t)
 	if err := RunMigrate(t.Context(), cfg, testLogger()); err != nil {
 		t.Fatal(err)

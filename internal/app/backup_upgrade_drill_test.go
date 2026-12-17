@@ -46,7 +46,7 @@ func upgradeDrillDatabase(t *testing.T, engine store.Engine) store.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := fmt.Sprintf("hikyo_f4_drill_%d", time.Now().UnixNano())
+	name := scratchName("hikyo_f4_drill")
 	ident := pgx.Identifier{name}.Sanitize()
 	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+ident); err != nil {
 		admin.Close(t.Context())
@@ -232,6 +232,7 @@ func newUpgradeDrillFixtureWith(t *testing.T, engine store.Engine, secret, hiera
 }
 
 func TestLegacyDrillFixtureRefusesCLILoginEvidence(t *testing.T) {
+	t.Parallel()
 	const childVariable = "HIKYO_TEST_LEGACY_CLI_EVIDENCE"
 	if child := os.Getenv(childVariable); child != "" {
 		engine, evidence, ok := strings.Cut(child, "/")
@@ -274,6 +275,7 @@ func TestLegacyDrillFixtureRefusesCLILoginEvidence(t *testing.T) {
 }
 
 func TestLegacyDrillFixtureRefusesProjectCapacityEvidence(t *testing.T) {
+	t.Parallel()
 	const childVariable = "HIKYO_TEST_LEGACY_CAPACITY_EVIDENCE"
 	if child := os.Getenv(childVariable); child != "" {
 		engine, evidence, ok := strings.Cut(child, "/")
@@ -317,7 +319,7 @@ func TestLegacyDrillFixtureRefusesProjectCapacityEvidence(t *testing.T) {
 }
 
 // The runtime-created fixture includes migrations 45 through 87 (88 on
-// PostgreSQL), then 89 through 106, while the sole admitted legacy genesis
+// PostgreSQL), then 89 through 107, while the sole admitted legacy genesis
 // ends at 44. Model that historical archive by removing only the enumerated,
 // pristine additions. Any recorded diagnostics, audit policy, privacy
 // restriction, configuration, ceremony, adapter finding, contact email, issuer
@@ -355,10 +357,11 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// 00103 (the instance-admin step-up posture), 00104 (environment selectors
 	// by name, on the rules and rule_items tables the 00070 reversal drops whole)
 	// 00105 (authority index on rotations, which goes with that table) and 00106
-	// (authority establishment stamp) are on both engines.
-	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106)
+	// (authority establishment stamp) and 00107 (grant read indexes) are on both
+	// engines.
+	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107)
 	if len(current.Entries) != len(legacy.Entries)+len(versions) || !slices.Equal(current.Entries[:len(legacy.Entries)], legacy.Entries) {
-		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 106 only")
+		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 107 only")
 	}
 	for i, version := range versions {
 		if current.Entries[len(legacy.Entries)+i].Version != version {
@@ -494,6 +497,10 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 			t.Fatal("legacy drill fixture cannot discard policy, privacy, configuration, ceremony, adapter finding, contact email, issuer trust, parameter, registration, delivery-target, SSH certificate, PKI, temporary-access, file-target, member-access-rule or manual-pairing evidence", query, err)
 		}
 	}
+	// Reverse 00107: indexes only.
+	drillExec(t, db, "DROP INDEX grants_principal_org")
+	drillExec(t, db, "DROP INDEX grants_org")
+	drillExec(t, db, "DROP INDEX grants_principal_capability")
 	// Reverse 00106 (it only adds this column) only after
 	// proving no establishment is recorded.
 	drillExec(t, db, "ALTER TABLE credential_authorities DROP COLUMN established_in_incident")
@@ -781,7 +788,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// Reverse 00100.
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN install_profile_at")
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN fresh_install")
-	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106)")
+	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107)")
 }
 
 // reverseAWSAdapter undoes 00067 on a pristine fixture. On PostgreSQL only
@@ -1000,6 +1007,7 @@ func reverseSocialSigninPostgres(t *testing.T, db *store.DB) {
 }
 
 func TestUpgradeDrillActualBothEngineRecoveryAndConfigOnlyEscrow(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		for _, secret := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/secret=%t", engine, secret), func(t *testing.T) {
@@ -1039,6 +1047,7 @@ func TestUpgradeDrillActualBothEngineRecoveryAndConfigOnlyEscrow(t *testing.T) {
 }
 
 func TestUpgradeDrillRefusesMissingOrWrongPrivateCustody(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"missing hierarchy", "wrong root", "wrong age", "changed receipt", "changed original path"} {
 		t.Run(name, func(t *testing.T) {
 			f := newUpgradeDrillFixture(t, store.EngineSQLite, false, name != "missing hierarchy")
@@ -1078,6 +1087,7 @@ func TestUpgradeDrillRefusesMissingOrWrongPrivateCustody(t *testing.T) {
 }
 
 func TestUpgradeDrillAppliedLedgerKeepsSourceAuthorityAndRotatesScratch(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			f := newUpgradeDrillFixture(t, engine, true, true)
@@ -1215,6 +1225,7 @@ func exportDrillPreparation(t *testing.T, cfg store.Config, options backup.Optio
 // v2 receipt, the hybrid fingerprint, the held-identity lookup, the scratch
 // restore, and the public gate over the signed attestation.
 func TestUpgradeDrillHybridBothEngineRecovery(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		for _, secret := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/secret=%t", engine, secret), func(t *testing.T) {
@@ -1248,6 +1259,7 @@ func TestUpgradeDrillHybridBothEngineRecovery(t *testing.T) {
 // algorithm, a different hybrid identity, and a substituted receipt inventory
 // each fail before any attestation exists.
 func TestUpgradeDrillHybridRefusesCustodyMismatch(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"other hybrid identity", "x25519 identity", "classical fingerprint swapped in", "mixed inventory"} {
 		t.Run(name, func(t *testing.T) {
 			f := newUpgradeDrillFixtureWith(t, store.EngineSQLite, false, true, backup.GenerateHybridIdentity)

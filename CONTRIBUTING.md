@@ -222,7 +222,8 @@ Before you request review, run the checks for what you touched:
     echo 'PyYAML missing or not the pinned version'
   ```
 
-  If it prints, create a virtual environment with
+  If it prints, unset `PYTHONPATH` (a copy there wins over any install) and
+  create a virtual environment with
   `python3 -m venv ~/.venvs/hikyo`, install the pin with
   `~/.venvs/hikyo/bin/python -m pip install -r scripts/ci/release-admission/requirements.txt`
   and put `~/.venvs/hikyo/bin` first on `PATH`.
@@ -245,6 +246,13 @@ trailer block next to `Signed-off-by`.
 
 You do not need to reproduce the full release gate locally; CI is the source of
 truth for that.
+
+User stories, the cross-surface journeys of one persona on PostgreSQL, live in
+`web/e2e/stories/`. Start `./scripts/ci/start-ci-postgres.sh`, then
+`pnpm --dir web run stories`; `pnpm --dir web run stories:check` verifies that the
+story catalogue and its specs agree (it also runs in `pnpm --dir web test`). The runner, catalogue
+check and verdict reporter live in that directory. The [stories README](web/e2e/stories/README.md)
+covers the story format, known gaps, verdicts and how to add a story.
 
 For browser flow tests, run `pnpm --dir web run e2e:install`, then
 `pnpm --dir web run e2e` from the repository root. Local development can leave

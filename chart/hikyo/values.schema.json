@@ -10,6 +10,36 @@
     "upgrade"
   ],
   "properties": {
+    "releaseTrust": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "admissionPolicy": {"type": "object"},
+        "mode": {"enum": ["", "compat", "strict"]},
+        "approvedSHA256": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+        "pqRoot": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingConfigMap": {"type": "string"},
+            "sha256": {"type": "string", "pattern": "^([0-9a-f]{64})?$"}
+          }
+        },
+        "pqEvidenceExistingConfigMap": {"type": "string"},
+        "pqEvidenceItems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "path"],
+            "properties": {
+              "key": {"type": "string"},
+              "path": {"type": "string", "pattern": "^(keyset(\\.sigset)?\\.json|keys/[^/\\\\]+|snapshots/[0-9a-f]{64}/(metadata|catalog|stable-policy|nightly-policy)\\.sigset\\.json|releases/[0-9a-f]{64}\\.sigset\\.json)$"}
+            }
+          }
+        }
+      }
+    },
     "securityMaintenance": {
       "type": "object",
       "additionalProperties": false,

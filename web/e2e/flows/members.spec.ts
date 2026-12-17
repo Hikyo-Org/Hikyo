@@ -191,13 +191,13 @@ test.describe('members and grants', () => {
     // (#59's history project), so a label is ambiguous.
     await page.getByLabel('On', { exact: true }).selectOption(`env:${seed.project}:${seed.dev}`);
     const answer = page.locator('.inspect__answer');
-    await expect(answer).toContainText('grant line');
+    await expect(answer).toContainText('→');
 
     // The creator's org-admin template is org-scoped, so it covers production
     // even though production holds no narrower `read` line of its own.
     await page.getByLabel('On', { exact: true }).selectOption(`env:${seed.project}:${seed.prod}`);
-    await expect(answer).toContainText('1 grant line');
-    await expect(answer).toContainText(ADMIN.displayName);
+    await expect(answer).toContainText(`${ADMIN.displayName} (via`);
+    await expect(answer).toContainText('· every project)');
     await expect(answer).not.toContainText(seed.principal);
   });
 
@@ -496,6 +496,13 @@ test.describe('members and grants', () => {
     await expect(ask.getByRole('rowheader', { name: username })).toHaveCount(0);
     // The answer is a side panel over the page; close it to reach the rules.
     await page.keyboard.press('Escape');
+
+    // The tab counts the rule too (#1474): key-limited, so it is a part, not the whole.
+    await page.getByRole('tab', { name: 'Who can…?' }).click();
+    await page.getByLabel('Capability').selectOption('publish');
+    await page.getByLabel('On', { exact: true }).selectOption(`env:${seed.project}:${seed.dev}`);
+    await expect(page.locator('#members-inspect').getByText(/^Only part of it/)).toContainText(username);
+    await page.getByRole('tab', { name: 'Members' }).click();
 
     await rules.getByRole('button', { name: `Edit rule 1 of ${username}` }).click();
     const edit = page.getByRole('dialog', { name: `Edit rule · ${username}` });

@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 
-import { zRuleCapability } from '@hikyo/zod';
+import { zAccessResolution, zRuleCapability } from '@hikyo/zod';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { grantRows, IDS, makeWorld, PAYMENTS_KEYS, WEB_KEYS } from './fixture.ts';
 import {
+  acrossEnvironments,
   ALL,
   allowed,
   mergeByName,
@@ -24,8 +25,6 @@ import {
   reach,
   reachOf,
   reachText,
-  resolve,
-  ruleHolders,
   rulesFromGrants,
   rulesFromServer,
   savePlan,
@@ -61,7 +60,15 @@ function only(rules: Omit<Rule, 'id' | 'member' | 'source'>[]): World {
   };
 }
 
-const state = (world: World, member: string, id: PermId, env: string, k?: Key) => resolve(world, member, id, PAY, env, k).state;
+/** How a member's rules reach a place; who actually holds it is the server's answer. */
+function reaching(world: World, member: string, id: PermId, project: string, env: string, k: Key | undefined) {
+  const hits = world.rules.filter((r) => r.member === member).map((r) => reach(world, r, id, project, env, k));
+  const ok = hits.some((r) => r.hit && r.ok);
+  const why = hits.flatMap((r) => (r.hit && !r.ok ? [r.why] : []))[0];
+  return { state: ok ? 'yes' : why === undefined ? 'no' : 'excepted', ...(why === undefined ? {} : { why }) };
+}
+
+const state = (world: World, member: string, id: PermId, env: string, k?: Key) => reaching(world, member, id, PAY, env, k).state;
 
 describe('the vocabulary', () => {
   it('names exactly the capabilities the server accepts on a rule', () => {
@@ -132,7 +139,7 @@ describe('from the listings', () => {
 
     const world = { ...makeWorld(), rules };
     expect(state(world, IDS.sam, 'reveal', PROD, DB_PASSWORD)).toBe('yes');
-    expect(resolve(world, IDS.sam, 'read', IDS.web, IDS.webProd, undefined).state).toBe('yes');
+    expect(reaching(world, IDS.sam, 'read', IDS.web, IDS.webProd, undefined).state).toBe('yes');
     expect(state(world, IDS.ci, 'publish', STAGING, DB_PASSWORD)).toBe('yes');
     expect(state(world, IDS.ci, 'publish', PROD, DB_PASSWORD)).toBe('no');
     expect(state(world, 'prn_x', 'edit', DEV, LOG_LEVEL)).toBe('yes');
@@ -160,7 +167,7 @@ describe('all-projects rules from the listings (#1446)', () => {
     const world = { ...makeWorld(), rules: rule === undefined ? [] : [rule] };
     expect(state(world, IDS.chen, 'edit', PROD, STRIPE_SECRET)).toBe('yes');
     expect(state(world, IDS.chen, 'edit', PROD, DB_PASSWORD)).toBe('excepted');
-    expect(resolve(world, IDS.chen, 'edit', IDS.web, IDS.webProd, undefined).state).not.toBe('no');
+    expect(reaching(world, IDS.chen, 'edit', IDS.web, IDS.webProd, undefined).state).not.toBe('no');
   });
 
   it('keeps a rule without project_mode, from a server before revision 21, on its listed projects', () => {
@@ -255,20 +262,20 @@ describe('evaluation, as the server decides it', () => {
     const world = makeWorld();
     // Bob: Publisher and Reveal except prod, plus See on prod.
     expect(state(world, IDS.bob, 'read', PROD, DB_PASSWORD)).toBe('yes');
-    expect(resolve(world, IDS.bob, 'edit', PAY, PROD, DB_PASSWORD)).toMatchObject({ state: 'excepted', why: 'except prod' });
+    expect(reaching(world, IDS.bob, 'edit', PAY, PROD, DB_PASSWORD)).toMatchObject({ state: 'excepted', why: 'except prod' });
     expect(state(world, IDS.bob, 'edit', STAGING, DB_PASSWORD)).toBe('yes');
   });
 
   it('an only-environments rule reaches nothing in a project it names no environment of', () => {
     const world = only([{ perms: ['edit'], projects: [PAY, IDS.web], envs: { mode: 'only', items: [{ project: PAY, environment: PROD }] }, keys: ALL }]);
     expect(state(world, IDS.chen, 'edit', PROD, DB_PASSWORD)).toBe('yes');
-    expect(resolve(world, IDS.chen, 'edit', IDS.web, IDS.webProd, undefined).state).toBe('no');
+    expect(reaching(world, IDS.chen, 'edit', IDS.web, IDS.webProd, undefined).state).toBe('no');
   });
 
   it('a folder except covers its subfolders; an only-pick matches the folder exactly', () => {
     const nested: Key = { id: 'key_nested', name: 'REPLICA_PASSWORD', folder: 'db/replica', secret: true };
     const except = only([{ perms: ['read', 'reveal'], projects: [PAY], envs: ALL, keys: ALL }, { perms: ['edit'], projects: [PAY], envs: ALL, keys: { mode: 'all', items: [{ project: PAY, folder: 'db' }] } }]);
-    expect(resolve(except, IDS.chen, 'edit', PAY, PROD, nested)).toMatchObject({ state: 'excepted', why: 'except db/' });
+    expect(reaching(except, IDS.chen, 'edit', PAY, PROD, nested)).toMatchObject({ state: 'excepted', why: 'except db/' });
     expect(state(except, IDS.chen, 'edit', PROD, DB_PASSWORD)).toBe('excepted');
     expect(state(except, IDS.chen, 'edit', PROD, LOG_LEVEL)).toBe('yes');
 
@@ -295,14 +302,14 @@ describe('evaluation, as the server decides it', () => {
 
   it('a key leaving an excepted folder widens access', () => {
     const world = makeWorld();
-    expect(resolve(world, IDS.dana, 'reveal', PAY, PROD, DB_PASSWORD)).toMatchObject({ state: 'excepted', why: 'except db/' });
+    expect(reaching(world, IDS.dana, 'reveal', PAY, PROD, DB_PASSWORD)).toMatchObject({ state: 'excepted', why: 'except db/' });
     expect(state(world, IDS.dana, 'reveal', PROD, { ...DB_PASSWORD, folder: 'app' })).toBe('yes');
   });
 
   it('a key-narrowed rule counts only for a permission checked against one key', () => {
     const world = makeWorld();
     // Dana's Reveal history excludes db/, but reaches the config key outside that folder.
-    expect(resolve(world, IDS.dana, 'reveal-history', PAY, PROD, LOG_LEVEL)).toMatchObject({ state: 'yes' });
+    expect(reaching(world, IDS.dana, 'reveal-history', PAY, PROD, LOG_LEVEL)).toMatchObject({ state: 'yes' });
     expect(state(world, IDS.dana, 'reveal-history', PROD, DB_PASSWORD)).toBe('excepted');
     // Asked for the whole environment, Chen's single-key Reveal does not count.
     expect(state(world, IDS.chen, 'reveal', STAGING, undefined)).toBe('excepted');
@@ -349,19 +356,8 @@ describe('evaluation, as the server decides it', () => {
     expect(state(folder, IDS.chen, 'definitions-edit', DEV, DB_PASSWORD)).toBe('yes');
     expect(state(folder, IDS.chen, 'definitions-edit', DEV, LOG_LEVEL)).toBe('no');
     const excepted = only([{ perms: ['definitions-edit'], projects: [PAY], envs: { mode: 'all', items: [{ project: PAY, environment: PROD }] }, keys: ALL }]);
-    expect(resolve(excepted, IDS.chen, 'definitions-edit', PAY, DEV, LOG_LEVEL)).toMatchObject({ state: 'yes' });
-    expect(resolve(excepted, IDS.chen, 'definitions-edit', PAY, PROD, LOG_LEVEL)).toMatchObject({ state: 'excepted', why: 'except prod' });
-  });
-
-  it('showing a secret needs See in the same environment, from a rule or a grant', () => {
-    const world = makeWorld();
-    // Alice's folder rule gives Reveal on db/ and her Publisher rule gives See.
-    expect(state(world, IDS.alice, 'reveal', PROD, DB_PASSWORD)).toBe('yes');
-    const blind = only([{ perms: ['reveal'], projects: [PAY], envs: ALL, keys: ALL }]);
-    expect(state(blind, IDS.chen, 'reveal', PROD, DB_PASSWORD)).toBe('needsSee');
-    const see = { principal_id: IDS.chen, capability: 'read', scope: { org_id: IDS.org, project_id: PAY } };
-    const withGrant: World = { ...blind, rules: [...blind.rules, ...rulesFromGrants([see])] };
-    expect(state(withGrant, IDS.chen, 'reveal', PROD, DB_PASSWORD)).toBe('yes');
+    expect(reaching(excepted, IDS.chen, 'definitions-edit', PAY, DEV, LOG_LEVEL)).toMatchObject({ state: 'yes' });
+    expect(reaching(excepted, IDS.chen, 'definitions-edit', PAY, PROD, LOG_LEVEL)).toMatchObject({ state: 'excepted', why: 'except prod' });
   });
 
   it('a rule drops what its shape cannot carry', () => {
@@ -393,10 +389,10 @@ describe('reach and saving', () => {
     expect(reach(world, listed('all'), 'read', IDS.web, IDS.webDev, undefined)).toEqual({ hit: true, ok: true });
     expect(reach(world, listed('only'), 'read', IDS.web, IDS.webProd, undefined)).toEqual({ hit: true, ok: true });
     expect(reachOf(world, listed('only')).environments).toBe(2);
-    // Who can...? asks resolve, which answers the same by name.
+    // The note under a Who can...? answer matches by name too.
     const asked = { ...world, rules: [listed('all')] };
-    expect(resolve(asked, IDS.chen, 'read', IDS.web, IDS.webProd, undefined)).toMatchObject({ state: 'excepted', why: 'except prod' });
-    expect(resolve(asked, IDS.chen, 'read', IDS.web, IDS.webDev, undefined).state).toBe('yes');
+    expect(reaching(asked, IDS.chen, 'read', IDS.web, IDS.webProd, undefined)).toMatchObject({ state: 'excepted', why: 'except prod' });
+    expect(reaching(asked, IDS.chen, 'read', IDS.web, IDS.webDev, undefined).state).toBe('yes');
     // A legacy grant has no names: its items alone, so web's prod stays out.
     const legacy: Rule = { ...listed('only'), envs: { mode: 'only', items: [{ project: PAY, environment: PROD }] } };
     expect(reach(world, legacy, 'read', IDS.web, IDS.webProd, undefined)).toEqual({ hit: false });
@@ -426,8 +422,6 @@ describe('reach and saving', () => {
     if (disabled === undefined) throw new Error('no rule');
     expect(reach(world, disabled, 'read', PAY, PROD, undefined)).toEqual({ hit: false });
     expect(state(world, IDS.chen, 'read', PROD)).toBe('no');
-    const prod = { value: 'prod', label: 'prod', scope: { kind: 'environment', org: IDS.org, project: PAY, environment: PROD }, level: 'environment', group: '', isProtected: null } as const;
-    expect(ruleHolders(world, 'read', prod)).toEqual([]);
     expect(reachOf(world, disabled)).toMatchObject({ environments: 0, keys: 0, secrets: 0, protectedEnvs: 0, grows: null });
     // The same rule working reaches every environment.
     const { fault: _, ...working } = disabled;
@@ -567,22 +561,13 @@ describe("an all-projects rule from a project's listing (#1446)", () => {
   if (webSecret === undefined) throw new Error('no web key');
 
   it('excepts the folder in every covered project, not only the listed one', () => {
-    expect(resolve(world, IDS.chen, 'edit', IDS.web, IDS.webProd, webSecret).state).toBe('excepted');
-    expect(resolve(world, IDS.chen, 'edit', IDS.payments, IDS.payProd, STRIPE_SECRET).state).toBe('yes');
+    expect(reaching(world, IDS.chen, 'edit', IDS.web, IDS.webProd, webSecret).state).toBe('excepted');
+    expect(reaching(world, IDS.chen, 'edit', IDS.payments, IDS.payProd, STRIPE_SECRET).state).toBe('yes');
     // Every web key is in app/, so the rule reaches none of them; payments
     // keeps its six keys outside app/.
     expect(reachOf(world, rule).keys).toBe(PAYMENTS_KEYS.filter((k) => k.folder !== 'app').length);
   });
 
-  it('answers no org-scope holder, as the server does: a rule reaches projects and environments only', () => {
-    const unnarrowed = { ...rule, keys: ALL };
-    const all = { ...world, rules: [unnarrowed] };
-    const org = { value: 'org', label: 'org', scope: { kind: 'org', org: IDS.org }, level: 'org', group: '', isProtected: null } as const;
-    expect(ruleHolders(all, 'edit', org)).toEqual([]);
-    // The same rule does answer a project scope, so the empty org answer is the scope's.
-    const project = { ...org, scope: { kind: 'project', org: IDS.org, project: IDS.web } } as const;
-    expect(ruleHolders(all, 'edit', project)).toHaveLength(1);
-  });
 });
 
 describe('environments by name (#1447)', () => {
@@ -648,5 +633,31 @@ describe('keyScopeText', () => {
   it('reads a widening gain narrowed by its key selector', () => {
     expect(keyScopeText({ mode: 'only', items: [{ project: IDS.payments, folder: 'db' }] })).toBe('only db/');
     expect(keyScopeText({ mode: 'all', items: [{ project: IDS.payments, folder: '' }, { project: IDS.payments, key: 'key_1' }] })).toBe('all except (no folder), key_1');
+  });
+});
+
+describe("the server's answers across environments (#1474)", () => {
+  // Two environments of one project, as `rule.resolve` answered them.
+  const answer = (name: string) =>
+    zAccessResolution.parse(JSON.parse(readFileSync(new URL(`../../../../internal/cli/testdata/who-can-${name}.json`, import.meta.url), 'utf8')));
+  const prod = answer('reveal');
+  const other = answer('reveal-unprotected');
+  const ids = (holders: readonly { principal_id: string }[]) => holders.map((h) => h.principal_id.slice(-2)).sort();
+
+  it('holds in all of them, in a part, or Reveal without See', () => {
+    expect(ids(prod.needs_see)).toEqual(['23']);
+    expect(ids(other.needs_see)).toEqual([]);
+    const { whole, part, blind } = acrossEnvironments([prod, other]);
+    expect(ids(whole)).toEqual(['24', '63']);
+    expect(ids(part)).toEqual(['22', '23']);
+    expect(ids(blind.map((b) => b.holder))).toEqual(['23']);
+    // Only where See is missing: the other environment's See is not denied.
+    expect(blind.map((b) => b.environments)).toEqual([[prod.environment]]);
+  });
+
+  it('is all or nothing over one environment', () => {
+    const { whole, part } = acrossEnvironments([prod]);
+    expect(ids(whole)).toEqual(ids(prod.can));
+    expect(part).toEqual([]);
   });
 });

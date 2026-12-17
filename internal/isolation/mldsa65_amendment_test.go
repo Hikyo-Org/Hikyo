@@ -236,8 +236,8 @@ func TestMLDSA65OverHTTP(t *testing.T) {
 		}
 		// The contract itself still refuses any other value.
 		for _, other := range []string{"mldsa44", "mldsa87", "MLDSA65"} {
-			if got := detail(post(envPath+"/transit-keys", map[string]any{"name": "pq-other", "algorithm": other}, http.StatusBadRequest)); got != "algorithm" {
-				t.Errorf("transit %s refusal detail %q, want the contract's field", other, got)
+			if got := detail(post(envPath+"/transit-keys", map[string]any{"name": "pq-other", "algorithm": other}, http.StatusBadRequest)); got != "algorithm: one of xchacha20-poly1305, ed25519, hmac-sha256, mldsa65" {
+				t.Errorf("transit %s refusal detail %q, want the contract field with its allowed values", other, got)
 			}
 		}
 		if n := rows("transit_keys"); n != 1 {

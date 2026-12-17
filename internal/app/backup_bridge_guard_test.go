@@ -107,6 +107,7 @@ func writeSignedBundle(t *testing.T, f *trustfixture.Fixture, releases []trustfi
 // written, so no operator attestation can be minted for it. Mutating the
 // loadGuardedBundle call in either command makes this test fail.
 func TestUpgradeExportAndDrillRefuseARevokedBridge(t *testing.T) {
+	t.Parallel()
 	f := newUpgradeDrillFixture(t, store.EngineSQLite, true, true)
 	migrations, err := upgrade.PinnedLegacyManifest(releaseidentity.SQLite)
 	if err != nil {
@@ -178,6 +179,7 @@ func TestUpgradeExportAndDrillRefuseARevokedBridge(t *testing.T) {
 // rollback call sites (the gate, automatic_release.go, security_rollback.go and
 // maintenance_configuration.go) use PlanAdmitted and PlanRollback accordingly.
 func TestRouteDerivationsForAdmissionResumeAndRollback(t *testing.T) {
+	t.Parallel()
 	f := newUpgradeDrillFixture(t, store.EngineSQLite, true, true)
 	migrations, err := upgrade.PinnedLegacyManifest(releaseidentity.SQLite)
 	if err != nil {
@@ -251,6 +253,7 @@ func installedFrom(from releaseidentity.Identity, source upgradecompat.Installed
 // reads its evidence. (The loaded bundle carries no revocation lookup there, so
 // revocation cannot block it either; PlanRollback guarantees that regardless.)
 func TestSecurityRollbackRouteCheckIgnoresExpiryAndRevocation(t *testing.T) {
+	t.Parallel()
 	f := newUpgradeDrillFixture(t, store.EngineSQLite, true, true)
 	migrations, err := upgrade.PinnedLegacyManifest(releaseidentity.SQLite)
 	if err != nil {
@@ -370,6 +373,7 @@ func offConfig(state string) *config.Config {
 // New-admission discovery journals its route, so it plans over a guarded bundle: a
 // bridge the stored list revokes is not a route.
 func TestNewAdmissionDiscoveryRefusesARevokedBridge(t *testing.T) {
+	t.Parallel()
 	f := newUpgradeDrillFixture(t, store.EngineSQLite, true, true)
 	migrations, err := upgrade.PinnedLegacyManifest(releaseidentity.SQLite)
 	if err != nil {
@@ -404,6 +408,7 @@ func TestNewAdmissionDiscoveryRefusesARevokedBridge(t *testing.T) {
 // An automatic upgrade interrupted before the bridge's not_after resumes its
 // journaled route after it; the journaled digest pins that route.
 func TestAutomaticResumeKeepsTheJournaledRouteAfterNotAfter(t *testing.T) {
+	t.Parallel()
 	f := newUpgradeDrillFixture(t, store.EngineSQLite, true, true)
 	migrations, err := upgrade.PinnedLegacyManifest(releaseidentity.SQLite)
 	if err != nil {
@@ -452,6 +457,7 @@ func TestAutomaticResumeKeepsTheJournaledRouteAfterNotAfter(t *testing.T) {
 // The guard is attached by loadGuardedBundle, and the backup commands and the
 // backup admission reach a bundle only through it.
 func TestGuardedBundleRefusesARevokedBridgeAndBackupCodeUsesNothingElse(t *testing.T) {
+	t.Parallel()
 	f := newUpgradeDrillFixture(t, store.EngineSQLite, true, true)
 	migrations, err := upgrade.PinnedLegacyManifest(releaseidentity.SQLite)
 	if err != nil {

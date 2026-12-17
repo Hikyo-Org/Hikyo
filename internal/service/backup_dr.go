@@ -477,16 +477,19 @@ func (s *Backup) LastPruneSuccess(ctx context.Context) (time.Time, bool, error) 
 // of the archive, the versions involved, the clock, and the step verdicts.
 // It carries no secret material by construction: there is no field for one.
 type DrillReport struct {
-	Archive        string
-	ArchiveDigest  string
-	Engine         store.Engine
-	SchemaVersion  int64
-	BinaryVersion  string
-	Elapsed        time.Duration
-	RTOTarget      time.Duration
-	ValuesReadable bool
-	Principal      string
-	Minted         bool
+	Archive       string
+	ArchiveDigest string
+	Engine        store.Engine
+	SchemaVersion int64
+	// BackupCreatedAt is when the archive was taken (its manifest); zero when
+	// the manifest was unreadable.
+	BackupCreatedAt time.Time
+	BinaryVersion   string
+	Elapsed         time.Duration
+	RTOTarget       time.Duration
+	ValuesReadable  bool
+	Principal       string
+	Minted          bool
 	// FailedStep names the first step that did not complete; empty when
 	// every step passed. A recorded failure is still a completed drill: the
 	// operator learns the recovery path is broken while it is still a drill.
@@ -497,6 +500,11 @@ type DrillReport struct {
 func (d DrillReport) OK() bool {
 	return d.FailedStep == "" && d.ValuesReadable && d.Minted && d.Elapsed <= d.RTOTarget
 }
+
+// RTOMet is the drill's recovery verdict: the restore finished inside the
+// budget AND every step passed, since a restore that cannot serve values has
+// not recovered. The elapsed clock alone is Elapsed against RTOTarget.
+func (d DrillReport) RTOMet() bool { return d.OK() }
 
 // ErrNoSecretToProve reports that the restored instance holds no `secret`
 // value at all, so the drill cannot prove protected values are readable.
@@ -565,7 +573,7 @@ func (s *Backup) RecordDrill(ctx context.Context, rep DrillReport) error {
 				"binary_version":       rep.BinaryVersion,
 				"elapsed_ms":           rep.Elapsed.Milliseconds(),
 				"rto_target_ms":        rep.RTOTarget.Milliseconds(),
-				"rto_met":              rep.Elapsed <= rep.RTOTarget,
+				"rto_met":              rep.RTOMet(),
 				"values_readable":      rep.ValuesReadable,
 				"reconciled_principal": rep.Principal,
 				"credential_minted":    rep.Minted,

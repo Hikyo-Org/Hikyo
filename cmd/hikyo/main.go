@@ -678,7 +678,7 @@ server:
                                         hikyo server --help lists every flag
   hikyo migrate [--dev]
   sudo hikyo upgrade [--target VERSION] [--config FILE]
-                                        verified in-place upgrade on a Linux systemd host
+                                        verified in-place upgrade on a Linux systemd host (nightly channel, SQLite systemd installs only)
   hikyo upgrade                         macOS/Windows: install the newest verified CLI release
   hikyo upgrade operator rotate --statement FILE --signature FILE --new-public-key FILE
 

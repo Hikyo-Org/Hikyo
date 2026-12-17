@@ -35,6 +35,7 @@ func nodePostgresConfig(t *testing.T) *config.Config {
 }
 
 func TestNodeRuntimePostgresPoolAppliesWithoutReplacingIdentity(t *testing.T) {
+	t.Parallel()
 	srv, err := Boot(t.Context(), nodePostgresConfig(t), testLogger())
 	if err != nil {
 		t.Fatal(err)

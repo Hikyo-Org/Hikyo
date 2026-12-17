@@ -154,6 +154,9 @@ spec:
           env:
             - name: HIKYO_ROOT_KEY_FILE
               value: /run/hikyo-root-key/root-key
+            {{- with include "hikyo.releaseTrust.env" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- if .Values.database.storageMonitoring.enabled }}
             - name: HIKYO_PG_STORAGE_KUBELET_URL
               value: {{ .Values.database.storageMonitoring.kubeletURL | quote }}
@@ -342,6 +345,9 @@ spec:
               mountPath: /run/hikyo-tls
               readOnly: true
           {{- end }}
+            {{- with include "hikyo.releaseTrust.volumeMounts" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -515,3 +521,6 @@ spec:
             medium: Memory
             sizeLimit: 1Mi
       {{- end }}
+        {{- with include "hikyo.releaseTrust.volumes" . }}
+        {{- . | nindent 8 }}
+        {{- end }}

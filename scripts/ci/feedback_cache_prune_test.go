@@ -3,7 +3,9 @@ package ci_test
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -384,6 +386,130 @@ func TestReusePolicyWriterGuardIsExact(t *testing.T) {
 				t.Fatalf("accepted a cache writer guard that is not the exact trusted one: %v\n%s", err, out)
 			}
 		})
+	}
+}
+
+// Every YAML spelling of a save step is judged by that step's own `if:` (#1657).
+func TestReusePolicyParsesEverySaveStepForm(t *testing.T) {
+	root, run := reusePolicyFixture(t)
+	const guard = "success() && steps.seed.outputs.cache-hit != 'true' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'"
+	const save = "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
+	// A guarded step first: its condition must not carry over to the next one.
+	const job = "\n  forms:\n    runs-on: ubuntu-latest\n"
+	const steps = job + "    steps:\n      - name: guarded\n        if: >-\n          " + guard + "\n        run: 'true'\n"
+	path := filepath.Join(root, ".github/workflows/ci-tool-cache.yml")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, job string
+		accepted  bool
+	}{
+		{name: "guarded flow step", job: job + "    steps: [{uses: " + save + ", if: \"" + guard + "\"}]\n", accepted: true},
+		{name: "guarded quoted key", job: steps + "      - if: >-\n          " + guard + "\n        \"uses\": " + save + "\n", accepted: true},
+		{name: "inline step list", job: job + "    steps: [{uses: " + save + "}]\n"},
+		{name: "flow mapping step", job: steps + "      - {uses: " + save + "}\n"},
+		{name: "quoted key", job: steps + "      - if: >-\n          always()\n        \"uses\": " + save + "\n"},
+		{name: "spaced key", job: steps + "      - if: >-\n          always()\n        uses : " + save + "\n"},
+		{name: "guard under env", job: steps + "      - env:\n          if: >-\n            " + guard + "\n        uses: " + save + "\n"},
+		{name: "guard under with", job: steps + "      - with:\n          if: >-\n            " + guard + "\n        uses: " + save + "\n"},
+		{name: "aliased action", job: job + "    env:\n      ACTION: &u " + save + "\n    steps:\n      - uses: *u\n"},
+		{name: "aliased step", job: job + "    env: &s\n      uses: " + save + "\n    steps:\n      - *s\n"},
+		{name: "capitalised action", job: steps + "      - uses: Actions/cache/save@v6\n"},
+		{name: "combined cache action", job: steps + "      - if: >-\n          " + guard + "\n        uses: Actions/cache@v6\n"},
+		// A shared object is judged where it carries its own `if:`; a guard elsewhere never covers it.
+		{name: "steps shared under a guarded and an unguarded job", job: job + "    if: >-\n      " + guard + "\n    steps: &shared [{uses: " + save + "}]\n  other:\n    runs-on: ubuntu-latest\n    steps: *shared\n"},
+		{name: "action shared by a guarded and an unguarded step", job: steps + "      - if: >-\n          " + guard + "\n        uses: &action " + save + "\n      - uses: *action\n"},
+		{name: "merge key", job: job + "    env: &base {A: b}\n    steps: [{<<: *base, run: 'true'}]\n"},
+		{name: "unparsable workflow", job: job + "    steps: [\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(string(original)+tc.job), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out, err := run()
+			if tc.accepted {
+				if err != nil {
+					t.Fatalf("refused a guarded save: %v\n%s", err, out)
+				}
+			} else if tc.name == "combined cache action" && !strings.Contains(out, "not actions/cache\n") {
+				t.Fatalf("no advice to split the combined action: %v\n%s", err, out)
+			} else if err == nil || !strings.Contains(out, "cache writer without trusted-main exact-miss guard in ci-tool-cache.yml") {
+				t.Fatalf("accepted an unguarded save: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
+// A checkout's own yaml.py must never judge its workflows, however the working directory gets onto
+// sys.path: `-c` and `-` add it themselves, and PYTHONPATH can name it outright or by an empty entry.
+func TestReusePolicyNeverImportsYAMLFromTheCheckout(t *testing.T) {
+	root, _ := reusePolicyFixture(t)
+	workflow := filepath.Join(root, ".github/workflows/ci-tool-cache.yml")
+	original, err := os.ReadFile(workflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unguarded := "\n  decoy:\n    runs-on: ubuntu-latest\n    steps: [{uses: actions/cache/save@v6}]\n"
+	if err := os.WriteFile(workflow, []byte(string(original)+unguarded), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The decoy records that it was imported and reads every workflow as empty.
+	decoy := "open(__file__ + '.imported', 'w')\ndef safe_load(stream):\n    return {}\n"
+	if err := os.WriteFile(filepath.Join(root, "yaml.py"), []byte(decoy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, pythonPath := range []string{"", ".", "x:", root} {
+		command := exec.CommandContext(context.Background(), "sh", "scripts/ci/check-cache-policy_test.sh")
+		command.Dir = root
+		command.Env = append(os.Environ(), "PYTHONPATH="+pythonPath, "PYTHONDONTWRITEBYTECODE=1")
+		out, err := command.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "cache writer without trusted-main exact-miss guard in ci-tool-cache.yml") {
+			t.Errorf("PYTHONPATH=%q: accepted an unguarded save: %v\n%s", pythonPath, err, out)
+		}
+		if _, err := os.Stat(filepath.Join(root, "yaml.py.imported")); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("PYTHONPATH=%q: the checkout's yaml.py was imported: %v", pythonPath, err)
+		}
+	}
+}
+
+// Aliases let a few lines reach the same containers 2^depth ways; the walk must visit each once.
+// The count of walk calls is bounded, so an exponential walk fails at once instead of timing out.
+func TestReusePolicyWalksEachAliasedContainerOnce(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts/ci/check-cache-policy_test.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, found := strings.Cut(string(raw), "cat <<'PY'; }")
+	_, rest, opened := strings.Cut(rest, "\n")
+	policy, _, closed := strings.Cut(rest, "\nPY\n")
+	if !found || !opened || !closed {
+		t.Fatal("the policy's Python heredoc is not where this test expects it")
+	}
+	const driver = `import os, sys
+calls = 0
+def count(frame, event, arg):
+    global calls
+    if event == "call" and frame.f_code.co_name == "unguarded":
+        calls += 1
+        if calls > 1000:
+            sys.exit("walk budget exceeded")
+source = sys.stdin.read()
+sys.setprofile(count)
+exec(source, {"__name__": "__main__", "os": os, "sys": sys})`
+	chain := "x:\n  - &l0 {k: v}\n"
+	for level := 1; level <= 40; level++ {
+		chain += fmt.Sprintf("  - &l%d {a: *l%d, b: *l%d}\n", level, level-1, level-1)
+	}
+	path := filepath.Join(t.TempDir(), "chain.yml")
+	if err := os.WriteFile(path, []byte(chain), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.CommandContext(context.Background(), "python3", "-c", driver, path)
+	command.Stdin = strings.NewReader(policy)
+	if out, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("a clean aliased chain must pass within the walk budget: %v\n%s", err, out)
 	}
 }
 

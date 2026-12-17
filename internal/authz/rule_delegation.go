@@ -2,7 +2,9 @@ package authz
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 )
@@ -39,7 +41,7 @@ func (a *TxAuthorizer) AuthorizeRuleList(ctx context.Context, caller Identity, s
 		return a.Authorize(ctx, caller, OpRuleListProject, scope)
 	}
 	if rulesApply(caller) {
-		rules, err := a.r.Rules(ctx, caller.Principal)
+		rules, err := a.r.RulesWithin(ctx, caller.Principal, scope.Org, scope.Project)
 		if err != nil {
 			return nil, err
 		}
@@ -54,14 +56,22 @@ func (a *TxAuthorizer) AuthorizeRuleList(ctx context.Context, caller Identity, s
 
 // RulesManageable evaluates a listing against one live authorization snapshot.
 // Key metadata is shared only inside this call, never across later mutations.
-func (a *TxAuthorizer) RulesManageable(ctx context.Context, caller Identity, targets []domain.Rule, project domain.ProjectID) ([]bool, error) {
+// Every target belongs to scope's project, and the caller's rules are bound
+// within it, so rules of other organisations cost no environment read (#1656).
+func (a *TxAuthorizer) RulesManageable(ctx context.Context, caller Identity, targets []domain.Rule, scope domain.Scope) ([]bool, error) {
+	project := scope.Project
+	for _, target := range targets {
+		if target.Org != scope.Org {
+			return nil, fmt.Errorf("authz: invalid rule authorization target")
+		}
+	}
 	grants, err := a.callerGrants(ctx, caller)
 	if err != nil {
 		return nil, err
 	}
 	var rules []domain.Rule
 	if rulesApply(caller) {
-		rules, err = a.r.Rules(ctx, caller.Principal)
+		rules, err = a.r.RulesWithin(ctx, caller.Principal, scope.Org, project)
 		if err != nil {
 			return nil, err
 		}
@@ -74,18 +84,23 @@ func (a *TxAuthorizer) RulesManageable(ctx context.Context, caller Identity, tar
 	// One environment read per org and project for every target, as for key metadata:
 	// the same transaction, so no row can change between targets.
 	envRefs := map[domain.Scope][]domain.EnvRef{}
+	// The held rules' keys are the same for every target: prepared once.
+	ruleKeys, holdsRule := heldKeyIDs(rules, domain.CapManageMembers, scope.Org)
 	held := make([]bool, len(targets))
 	for i, target := range targets {
-		if target.Capability == domain.CapRead {
-			target.Where.KeyMode, target.Where.Keys = domain.AxisAll, nil
-		}
+		target.Where = delegatedWhere(target)
 		resolve := func(id string) (domain.RuleKey, error) {
 			address := keyAddress{org: target.Org, id: id}
 			if key, ok := folders[address]; ok {
+				if key.ID == "" {
+					return key, domain.ErrNotFound
+				}
 				return key, nil
 			}
 			key, err := a.r.ResolveRuleKey(ctx, string(target.Org), string(project), id, "")
-			if err == nil {
+			// An absent key is remembered as the zero key: rules of other
+			// projects name keys this one does not have, for every target.
+			if err == nil || errors.Is(err, domain.ErrNotFound) {
 				folders[address] = key
 			}
 			return key, err
@@ -101,7 +116,7 @@ func (a *TxAuthorizer) RulesManageable(ctx context.Context, caller Identity, tar
 			}
 			return got, err
 		}
-		held[i], err = a.ruleSelectorHeldResolving(ctx, domain.Scope{Org: target.Org, Project: project}, grants, rules, domain.CapManageMembers, target.Where, resolve, refs)
+		held[i], err = a.ruleSelectorHeldResolving(ctx, domain.Scope{Org: target.Org, Project: project}, grants, rules, domain.CapManageMembers, target.Where, withTargetKeyIDs(ruleKeys, holdsRule, target.Where.KeysIn(project)), resolve, refs)
 		if err != nil {
 			return nil, err
 		}
@@ -110,9 +125,7 @@ func (a *TxAuthorizer) RulesManageable(ctx context.Context, caller Identity, tar
 }
 
 func (a *TxAuthorizer) ruleDelegationHeld(ctx context.Context, f Formula, chain domain.Scope, grants []domain.Grant, rules []domain.Rule, target domain.Rule) (bool, error) {
-	if target.Capability == domain.CapRead {
-		target.Where.KeyMode, target.Where.Keys = domain.AxisAll, nil
-	}
+	target.Where = delegatedWhere(target)
 	for _, atom := range f {
 		if evaluate(Formula{atom}, chain, grants) {
 			continue
@@ -155,10 +168,7 @@ func (a *TxAuthorizer) RuleFutureProjectsHeld(ctx context.Context, caller Identi
 	if err != nil || !manage {
 		return false, false, err
 	}
-	w := target.Where
-	if target.Capability == domain.CapRead {
-		w.KeyMode, w.Keys = domain.AxisAll, nil
-	}
+	w := delegatedWhere(target)
 	capability, err = a.ruleSelectorHeld(ctx, chain, grants, rules, target.Capability, w)
 	return manage, capability, err
 }
@@ -179,11 +189,7 @@ func (a *TxAuthorizer) RuleCapabilityHeld(ctx context.Context, caller Identity, 
 			return false, err
 		}
 	}
-	w := target.Where
-	// See always confers the whole environment's catalogue (ADR D5).
-	if target.Capability == domain.CapRead {
-		w.KeyMode, w.Keys = domain.AxisAll, nil
-	}
+	w := delegatedWhere(target)
 	return a.ruleSelectorHeld(ctx, domain.Scope{Org: target.Org, Project: project}, grants, rules, target.Capability, w)
 }
 
@@ -194,10 +200,10 @@ func (a *TxAuthorizer) ruleSelectorHeld(ctx context.Context, chain domain.Scope,
 	refs := func() ([]domain.EnvRef, error) {
 		return a.r.RuleEnvRefs(ctx, string(chain.Org), string(chain.Project))
 	}
-	return a.ruleSelectorHeldResolving(ctx, chain, grants, rules, capability, target, resolve, refs)
+	return a.ruleSelectorHeldResolving(ctx, chain, grants, rules, capability, target, selectorKeyIDs(rules, capability, chain, target), resolve, refs)
 }
 
-func (a *TxAuthorizer) ruleSelectorHeldResolving(ctx context.Context, chain domain.Scope, grants []domain.Grant, rules []domain.Rule, capability domain.Capability, target domain.Where, resolve func(string) (domain.RuleKey, error), envRefs func() ([]domain.EnvRef, error)) (bool, error) {
+func (a *TxAuthorizer) ruleSelectorHeldResolving(ctx context.Context, chain domain.Scope, grants []domain.Grant, rules []domain.Rule, capability domain.Capability, target domain.Where, keyIDs []string, resolve func(string) (domain.RuleKey, error), envRefs func() ([]domain.EnvRef, error)) (bool, error) {
 	// Legacy grants still satisfy the same atom. Environment grants can cover
 	// an only-environments selector, but never an all/future selector.
 	if evaluate(Formula{{Cap: capability, At: domain.LevelProject}}, chain, grants) {
@@ -208,6 +214,19 @@ func (a *TxAuthorizer) ruleSelectorHeldResolving(ctx context.Context, chain doma
 	refs, err := envRefs()
 	if err != nil {
 		return false, err
+	}
+	// Every key is read before the first answer that depends on the project,
+	// whether or not it exists, so a refusal costs the same in each (#1611).
+	keys := map[string]domain.RuleKey{}
+	for _, id := range keyIDs {
+		key, err := resolve(id)
+		if errors.Is(err, domain.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		keys[id] = key
 	}
 	target = target.BindEnvs(refs)
 	// An only list naming nothing is no rule (Validate refuses it). It is
@@ -263,9 +282,9 @@ func (a *TxAuthorizer) ruleSelectorHeldResolving(ctx context.Context, chain doma
 				if item.IsFolder {
 					continue
 				}
-				key, err := resolve(item.KeyID)
-				if err != nil {
-					return false, err
+				key, ok := keys[item.KeyID]
+				if !ok {
+					return false, domain.ErrNotFound
 				}
 				folders[item.KeyID] = key.Folder
 				allFolders[item.KeyID] = key.Folder
@@ -280,4 +299,65 @@ func (a *TxAuthorizer) ruleSelectorHeldResolving(ctx context.Context, chain doma
 		return domain.WhereUnionContainsInProject(selectors, target, chain.Project, allFolders), nil
 	}
 	return false, nil
+}
+
+// delegatedWhere is the selector a delegation check proves: See always confers
+// the whole environment's catalogue (ADR D5), so it narrows no keys.
+func delegatedWhere(target domain.Rule) domain.Where {
+	w := target.Where
+	if target.Capability == domain.CapRead {
+		w.KeyMode, w.Keys = domain.AxisAll, nil
+	}
+	return w
+}
+
+// selectorKeyIDs lists the keys a rule-based selector check reads: the single
+// keys of every rule held for capability in chain's org, whatever projects
+// those name, and the target's in chain's project. With no such rule it reads
+// none. It depends on the held rules and the requested ids alone, never on
+// what exists, so missingScopeRefusalWork reads the same number (#1611).
+func selectorKeyIDs(rules []domain.Rule, capability domain.Capability, chain domain.Scope, target domain.Where) []string {
+	ids, held := heldKeyIDs(rules, capability, chain.Org)
+	return withTargetKeyIDs(ids, held, target.KeysIn(chain.Project))
+}
+
+// heldKeyIDs is the held-rule half of selectorKeyIDs, sorted and unique, and
+// whether any rule is held for capability in org.
+func heldKeyIDs(rules []domain.Rule, capability domain.Capability, org domain.OrgID) (ids []string, held bool) {
+	for _, rule := range rules {
+		if rule.Org != org || rule.Capability != capability || rule.Validate() != nil {
+			continue
+		}
+		held = true
+		if capability == domain.CapRead {
+			continue
+		}
+		for _, items := range rule.Where.Keys {
+			for _, item := range items {
+				if !item.IsFolder {
+					ids = append(ids, item.KeyID)
+				}
+			}
+		}
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids), held
+}
+
+// withTargetKeyIDs merges the target's single keys into the held rules' keys.
+// It never writes to ids, which a batch shares between targets.
+func withTargetKeyIDs(ids []string, held bool, target []domain.RuleKeyItem) []string {
+	if !held {
+		return nil
+	}
+	out := slices.Clip(ids)
+	for _, item := range target {
+		if item.IsFolder {
+			continue
+		}
+		if i, found := slices.BinarySearch(out, item.KeyID); !found {
+			out = slices.Insert(out, i, item.KeyID)
+		}
+	}
+	return out
 }

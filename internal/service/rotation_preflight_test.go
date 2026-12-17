@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -210,5 +211,32 @@ func TestRootRotationReauthorizesAfterRootSourceRead(t *testing.T) {
 	after, err := ks.ActiveMasterWrappers(t.Context())
 	if err != nil || len(after) != len(before) {
 		t.Fatalf("revoked rotation changed master wrappers: before=%d after=%d, %v", len(before), len(after), err)
+	}
+}
+
+func TestRootRotationPreconditionsAreConflictsWithTheirReason(t *testing.T) {
+	s, actor := selfConfigFixture(t)
+	key := func(context.Context) ([]byte, error) { return bytes.Repeat([]byte{0x42}, crypto.KeySize), nil }
+	for _, tc := range []struct {
+		name   string
+		phase  RootKeyRotationPhase
+		source *rotationSourceProbe
+		want   string
+	}{
+		{"prepare without a new root source", RootRotatePrepare,
+			&rotationSourceProbe{next: func(context.Context) ([]byte, error) { return nil, ErrNoNewRootSource }}, "select an enrolled root source with the HIKYO_NEW_ROOT_SOURCE node override"},
+		{"verify before prepare", RootRotateVerify, &rotationSourceProbe{current: key}, "run --prepare before --verify"},
+		{"finalize before prepare", RootRotateFinalize, &rotationSourceProbe{current: key}, "run --prepare before finalizing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rotation := &Rotation{DB: s.DB, Keyring: s.Keyring, RootKey: tc.source}
+			_, err := rotation.RotateRootKey(t.Context(), actor, tc.phase)
+			if !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("err = %v, want a conflict", err)
+			}
+			if d := safeDetail(t, err); !strings.Contains(d, tc.want) {
+				t.Fatalf("detail = %q, want it to contain %q", d, tc.want)
+			}
+		})
 	}
 }

@@ -148,7 +148,18 @@ manage are not named, so a listed principal who can only through those is
 shown with no sources.
 The question needs `manage-members` at the project itself (a rule alone does not
 satisfy it), works for human sessions only, and is audited as a membership
-read. The `hikyo access who-can` command follows.
+read. The same question from the CLI, and from **Who can...?** on the Members
+page, asks this operation:
+
+```bash
+hikyo access who-can --project <project-id> --env <env-id> \
+  --permission reveal --key <key-id>
+```
+
+It prints one row per principal with its group and the grants or rules that
+decide it; `-o json` prints the response body. Environment selectors match by
+name, so "all except prod" excepts every environment named `prod` in the
+projects the rule covers, including one created later.
 
 ## Human onboarding
 
@@ -314,8 +325,8 @@ protected environment, or no authenticator enrolled), it opens your browser to
 approve the access with a passkey, then continues; the approval covers that
 environment and no keys. If the browser cannot be opened the command fails, and when
 you chose the browser (`--approve-in-browser` or `reauth.method`) where a code would
-have worked, it refuses up front on a host other than macOS or Windows with none of `DISPLAY`,
-`WAYLAND_DISPLAY` and `BROWSER` set. At a 0-window or protected environment the
+have worked, it refuses up front over SSH, or on a host other than macOS or Windows with neither
+`DISPLAY` nor `WAYLAND_DISPLAY` set, unless `BROWSER` is set. At a 0-window or protected environment the
 handoff is the only way, so it is not refused up front there. The designation
 as a bypasser is checked when the access is taken, not when the browser approval
 is offered. `--duration` defaults to 1h, capped by the

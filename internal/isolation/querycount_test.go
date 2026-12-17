@@ -33,6 +33,8 @@ type countingSqliteTx struct {
 	n  *int
 	// names, when set, records each statement's sqlc name in order.
 	names *[]string
+	// observe, when set, sees each query's text and bound arguments.
+	observe func(q string, args []any)
 }
 
 // recordStatement appends q's sqlc name ("-- name: X :kind") to names.
@@ -55,6 +57,9 @@ func (c countingSqliteTx) PrepareContext(ctx context.Context, q string) (*sql.St
 func (c countingSqliteTx) QueryContext(ctx context.Context, q string, args ...interface{}) (*sql.Rows, error) {
 	*c.n++
 	recordStatement(c.names, q)
+	if c.observe != nil {
+		c.observe(q, args)
+	}
 	return c.tx.QueryContext(ctx, q, args...)
 }
 func (c countingSqliteTx) QueryRowContext(ctx context.Context, q string, args ...interface{}) *sql.Row {
@@ -67,6 +72,8 @@ type countingPGTx struct {
 	tx    pgx.Tx
 	n     *int
 	names *[]string
+	// observe, when set, sees each query's text and bound arguments.
+	observe func(q string, args []any)
 }
 
 func (c countingPGTx) Exec(ctx context.Context, q string, args ...interface{}) (pgconn.CommandTag, error) {
@@ -77,6 +84,9 @@ func (c countingPGTx) Exec(ctx context.Context, q string, args ...interface{}) (
 func (c countingPGTx) Query(ctx context.Context, q string, args ...interface{}) (pgx.Rows, error) {
 	*c.n++
 	recordStatement(c.names, q)
+	if c.observe != nil {
+		c.observe(q, args)
+	}
 	return c.tx.Query(ctx, q, args...)
 }
 func (c countingPGTx) QueryRow(ctx context.Context, q string, args ...interface{}) pgx.Row {
@@ -114,6 +124,13 @@ func countedResolver(t *testing.T, ctx context.Context, db *store.DB, fn func(*a
 // statements fn issued, in order.
 func countedStatements(t *testing.T, ctx context.Context, db *store.DB, fn func(*authn.Resolver)) []string {
 	t.Helper()
+	return observedStatements(t, ctx, db, nil, fn)
+}
+
+// observedStatements is countedStatements that also hands each query's bound
+// arguments to observe.
+func observedStatements(t *testing.T, ctx context.Context, db *store.DB, observe func(string, []any), fn func(*authn.Resolver)) []string {
+	t.Helper()
 	count := 0
 	var names []string
 	if db.Engine() == store.EnginePostgres {
@@ -122,7 +139,7 @@ func countedStatements(t *testing.T, ctx context.Context, db *store.DB, fn func(
 			t.Fatal(err)
 		}
 		defer func() { _ = pgtx.Rollback(ctx) }()
-		fn(authn.NewPG(countingPGTx{tx: pgtx, n: &count, names: &names}))
+		fn(authn.NewPG(countingPGTx{tx: pgtx, n: &count, names: &names, observe: observe}))
 		return names
 	}
 	sqtx, err := db.SQLiteRead().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -130,7 +147,7 @@ func countedStatements(t *testing.T, ctx context.Context, db *store.DB, fn func(
 		t.Fatal(err)
 	}
 	defer func() { _ = sqtx.Rollback() }()
-	fn(authn.NewSQLite(countingSqliteTx{tx: sqtx, n: &count, names: &names}))
+	fn(authn.NewSQLite(countingSqliteTx{tx: sqtx, n: &count, names: &names, observe: observe}))
 	return names
 }
 

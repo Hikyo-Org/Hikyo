@@ -42,6 +42,15 @@ const (
 // but the environment's policy has not been satisfied yet.
 var ErrApprovalRequired = fmt.Errorf("%w: service: this environment requires an approved change-request before publish", domain.ErrConflict)
 
+// errApprovalRequiredFor is ErrApprovalRequired carrying the reason for the
+// caller, who already addressed env and holds the operation.
+func errApprovalRequiredFor(env domain.EnvID) error {
+	return &detailErr{
+		detail: fmt.Sprintf("environment %s requires an approved change request; stage the change as a draft and publish it through an approval request", env),
+		err:    ErrApprovalRequired,
+	}
+}
+
 // ErrApprovalNotSatisfied is returned when a named request cannot be merged:
 // not enough approvals from currently-eligible approvers, or a reject stands.
 var ErrApprovalNotSatisfied = fmt.Errorf("%w: service: the approval request has not reached its quorum", domain.ErrConflict)

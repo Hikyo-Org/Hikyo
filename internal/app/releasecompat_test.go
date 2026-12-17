@@ -3,12 +3,10 @@ package app
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"net/url"
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/buildcompat"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
@@ -18,6 +16,7 @@ import (
 )
 
 func TestReleaseCompatibilityMatchesActualBothEngineSchemas(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("HIKYO_TEST_POSTGRES_DSN")
 	if dsn == "" {
 		if os.Getenv("CI") == "true" {
@@ -29,7 +28,7 @@ func TestReleaseCompatibilityMatchesActualBothEngineSchemas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := fmt.Sprintf("hikyo_f1_release_%d", time.Now().UnixNano())
+	name := scratchName("hikyo_f1_release")
 	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 		admin.Close(t.Context())
 		t.Fatal(err)
