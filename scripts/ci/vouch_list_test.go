@@ -29,7 +29,7 @@ func TestVouchListEnrollsCurrentWritersAndBots(t *testing.T) {
 	if !slices.IsSortedFunc(logins, func(a, b string) int { return strings.Compare(lower(a), lower(b)) }) {
 		t.Fatalf("VOUCHED.td entries are not sorted case-insensitively: %v", logins)
 	}
-	for _, want := range []string{"DefinitelyFrenchName", "Dunky13", "SharpMox", "dependabot[bot]", "hikyo-nightly-release[bot]", "valentinhl"} {
+	for _, want := range []string{"DefinitelyFrenchName", "Dunky13", "SharpMox", "dependabot[bot]", "hikyo-nightly-release[bot]", "posthog-eu[bot]", "valentinhl"} {
 		if !slices.Contains(logins, want) {
 			t.Errorf("%s is not enrolled in VOUCHED.td", want)
 		}
