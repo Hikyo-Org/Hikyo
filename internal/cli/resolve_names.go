@@ -486,9 +486,15 @@ func sameAfterResolution(ctx context.Context, r Resolved, err error) error {
 		return ce
 	}
 	id, lookupErr := r.names.lookup(ctx, ce.dim, ce.cfgVal)
+	if lookupErr != nil {
+		return lookupErr // unknown, ambiguous or refused: keep its candidates and status
+	}
 	have, haveErr := r.Optional(ce.dim)
-	if lookupErr != nil || haveErr != nil || id != have {
-		return ce
+	if haveErr != nil {
+		return haveErr
+	}
+	if id != have {
+		return ce // both resolved, to different objects: a real conflict
 	}
 	return nil
 }

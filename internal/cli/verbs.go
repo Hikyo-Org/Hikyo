@@ -786,7 +786,7 @@ access:
       [--only-env E | --except-env E | --only-env-name N | --except-env-name N]...
       [--only-folder F | --only-key K]...
       [--except-folder F | --except-key K]...   (items: [PROJECT:]ID or [PROJECT:]PATH)
-      (a folder item's X: prefix is always a project qualifier that must resolve; write a colon path as PROJECT:a:b;
+      (a folder item's X: prefix is always a project qualifier: an ID, or the project spelled as in --in-project; write a colon path as PROJECT:a:b;
       an empty qualifier (:path) is refused, and --all-projects takes no colon in a folder item)
   hikyo access rule remove <rule>
   hikyo access who-can --permission C [--key K] [--org O] [--project P] [--env E] [-o table|json]

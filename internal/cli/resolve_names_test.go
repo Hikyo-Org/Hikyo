@@ -74,7 +74,7 @@ func idShaped(prefix, v string) bool {
 
 var (
 	// pathPrefixes are the segments that must be followed by an ID.
-	pathPrefixes = map[string]string{"orgs": "org_", "projects": "prj_", "environments": "env_"}
+	pathPrefixes = map[string]string{"orgs": "org_", "projects": "prj_", "environments": "env_", "keys": "key_"}
 	// fieldPrefixes are the query parameters and JSON members that carry an ID.
 	fieldPrefixes = map[string]string{
 		"org": "org_", "org_id": "org_", "project": "prj_", "project_id": "prj_", "projects": "prj_",

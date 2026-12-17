@@ -37,7 +37,9 @@ hikyo dev session revoke --all
 
 The organisation, project and environment selectors accept names or IDs, and the
 CLI resolves them to the immutable `org_`, `prj_` and `env_` UUID IDs before it
-mints or looks up a credential. A minted credential stays bound to the exact
+mints or looks up a credential. Resolving a name uses your stored human session for the instance, so a name-based
+launch (`hikyo run --env development`) needs that session; pinned IDs launch
+without one. A minted credential stays bound to the exact
 origin and the immutable scope; custody is keyed by the IDs, so a name is only a
 way to select them. Log in with the account assurance required by
 your instance; `hikyo account factor step-up` raises a password-only session when

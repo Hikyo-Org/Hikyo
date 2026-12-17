@@ -43,11 +43,15 @@ func resolveRuleNames(ctx context.Context, client *Client, resolved Resolved, pr
 		byName[p] = id
 		ids = append(ids, id)
 	}
-	// project maps a qualifier to a project ID; it must resolve. Every `X:` prefix
-	// of a folder item is a project qualifier, never part of a literal path: a
-	// typo (`shp:secrets`) would otherwise become a folder that matches nothing and
-	// silently leave the intended folder reachable. A folder whose path contains a
-	// colon is written with an explicit qualifier (`shop:a:b`).
+	// project maps a qualifier to a project ID. Every `X:` prefix of a folder item
+	// is a project qualifier, never part of a literal path: a typo (`shp:secrets`)
+	// would otherwise become a folder that matches nothing and silently leave the
+	// intended folder reachable. A folder qualifier is accepted only when it is a
+	// project ID or is spelled exactly as the rule names that project (--in-project,
+	// or the default project's own spelling). A folder whose path contains a colon,
+	// and so was never a qualifier, is written with an explicit one (`<project>:a:b`);
+	// `shop:secrets` under a project selected by ID is therefore refused instead of
+	// quietly changing meaning because `shop` happens to be that project's name.
 	project := func(q string, item bool) (string, error) {
 		if id, ok := byName[q]; ok {
 			return id, nil
@@ -55,11 +59,10 @@ func resolveRuleNames(ctx context.Context, client *Client, resolved Resolved, pr
 		if serverIDShape(idPrefixes[DimProject], q) {
 			return q, nil
 		}
-		id, err := resolved.ResolveRef(ctx, DimProject, q)
-		if err != nil && !item {
-			return "", failf(ExitUsage, "--only-folder/--except-folder: %q before the colon must name a project the rule covers (%v); write a folder path that contains a colon with an explicit qualifier, PROJECT:a:b", q, err)
+		if !item {
+			return "", failf(ExitUsage, "--only-folder/--except-folder: %q before the colon is not a project this rule names; qualify the folder with a project ID or with the project spelled as in --in-project, and write a folder path that contains a colon as PROJECT:a:b", q)
 		}
-		return id, err
+		return resolved.ResolveRef(ctx, DimProject, q)
 	}
 	qualify := func(v string, item bool) (string, error) {
 		if i := strings.Index(v, ":"); i > 0 {

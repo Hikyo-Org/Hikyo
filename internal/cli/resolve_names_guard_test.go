@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
@@ -127,5 +128,20 @@ func TestEveryListedTenantScopedVerbAddressesObjectsByID(t *testing.T) {
 				t.Errorf("the verb never made its own request: %s", stderr)
 			}
 		})
+	}
+}
+
+func TestRequestOracleChecksKeyResourceSegments(t *testing.T) {
+	const base = "/api/v1/orgs/" + nameOrgID + "/projects/" + nameProjID
+	for path, raw := range map[string]bool{
+		base + "/keys/API_HOST":     true,
+		base + "/keys/" + nameKeyID: false,
+		base + "/keys":              false,
+		base + "/environments/" + nameDevID + "/transit-keys/payments": false, // a transit key is addressed by name
+	} {
+		r, _ := http.NewRequest(http.MethodGet, "https://x"+path, nil)
+		if got := rawName(r, nil) != ""; got != raw {
+			t.Errorf("rawName(%s) flagged=%v, want %v", path, got, raw)
+		}
 	}
 }

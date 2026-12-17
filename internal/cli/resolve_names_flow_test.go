@@ -389,13 +389,27 @@ func TestAccessRuleFolderQualifierTypoIsRefused(t *testing.T) {
 		server := newNameServer(t)
 		code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
 			"--in-project", "shop", flag, "shp:secrets")
-		if code != cli.ExitUsage || !strings.Contains(stderr, `"shp" before the colon must name a project`) || len(server.requests) != 0 {
+		if code != cli.ExitUsage || !strings.Contains(stderr, `"shp" before the colon is not a project this rule names`) || len(server.requests) != 0 {
 			t.Fatalf("%s: code=%d stderr=%s requests=%q", flag, code, stderr, server.requests)
 		}
 	}
-	// A literal colon in a folder path is written with an explicit qualifier.
+	// A project selected by ID does not make its name a qualifier: `shop:secrets`
+	// must not quietly become `secrets`. The literal path needs an explicit qualifier.
 	server := newNameServer(t)
 	code, stderr := runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
+		"--in-project", nameProjID, "--except-folder", "shop:secrets")
+	if code != cli.ExitUsage || !strings.Contains(stderr, `"shop" before the colon is not a project this rule names`) || len(server.requests) != 0 {
+		t.Fatalf("code=%d stderr=%s requests=%q", code, stderr, server.requests)
+	}
+	server = newNameServer(t)
+	if code, stderr = runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
+		"--in-project", nameProjID, "--except-folder", nameProjID+":shop:secrets"); code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	server.saw(t, `"folder":"shop:secrets"`)
+	// A literal colon in a folder path is written with an explicit qualifier.
+	server = newNameServer(t)
+	code, stderr = runNamed(t, server, "access", "rule", "add", "--org", "acme", "--principal", "usr_1", "--capability", "read",
 		"--in-project", "shop", "--except-folder", "shop:a:b")
 	if code != cli.ExitOK {
 		t.Fatalf("code=%d stderr=%s", code, stderr)

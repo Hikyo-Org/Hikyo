@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -157,5 +158,21 @@ func TestEnvironmentNameResolvesUnderConfigSuppliedParents(t *testing.T) {
 		if got, err := r.Require(DimEnv); err != nil || got != dev {
 			t.Fatalf("env=%q, %v", got, err)
 		}
+	}
+}
+
+// A config comparison keeps the lookup's own diagnostics (candidates, ambiguity,
+// status); only two successful lookups that differ are reported as a conflict.
+func TestConfigComparisonKeepsLookupErrors(t *testing.T) {
+	strictIDShape(t)
+	const dev = "env_01989abc-def0-7123-8123-000000000003"
+	r := armedNames(map[Dimension]string{DimOrg: "org_01989abc-def0-7123-8123-000000000001", DimProject: "prj_01989abc-def0-7123-8123-000000000002", DimEnv: dev},
+		map[Dimension][]namedID{DimEnv: {{id: dev, name: "development"}}})
+	r.Sources = map[Dimension]Source{}
+	err := foldConfigDim(&r, DimEnv, "ghost", "hikyo-compose.yaml", SourceConfig)
+	err = sameAfterResolution(context.Background(), r, err)
+	var failure *Error
+	if err == nil || !errors.As(err, &failure) || failure.Code != ExitNotFound || !strings.Contains(err.Error(), `"development"`) {
+		t.Fatalf("want the lookup's not-found refusal with candidates, got %v", err)
 	}
 }
