@@ -110,12 +110,15 @@ func TestAdmissionInconsistentJobRecord(t *testing.T) {
 }
 
 func TestInconsistentMetadataOnlyJobIsPending(t *testing.T) {
-	for _, name := range []string{"metadata (ignored) (go)", supplyChainFixturesName} {
+	// A metadata-only run skips its ignored lanes and both supply-chain jobs, so
+	// each skip is expected and must not outrank the inconsistent record.
+	for _, name := range []string{"metadata (ignored) (go)", supplyChainSelectName, supplyChainFixturesName} {
 		f := newQueueFixture(t)
 		r := f.feedbackRun
 		jobs := []job{
 			{ID: 201, RunID: r.ID, Attempt: r.Attempt, Name: "metadata (ignored) (go)", Status: "completed", Conclusion: "skipped"},
 			{ID: 202, RunID: r.ID, Attempt: r.Attempt, Name: "metadata (ignored) (frontend)", Status: "completed", Conclusion: "skipped"},
+			{ID: 204, RunID: r.ID, Attempt: r.Attempt, Name: supplyChainSelectName, Status: "completed", Conclusion: "skipped"},
 			{ID: 205, RunID: r.ID, Attempt: r.Attempt, Name: supplyChainFixturesName, Status: "completed", Conclusion: "skipped"},
 		}
 		for i := range jobs {

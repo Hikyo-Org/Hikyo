@@ -839,7 +839,8 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 		}
 		// A consistent failure of a completed run refuses now; the readers below do that.
 		failed := r.Status == "completed" && slices.ContainsFunc(judged, func(j job) bool {
-			expectedSkip := j.Conclusion == "skipped" && (ignoredLanes[j.Name] || slices.Contains(s.skipped, j.Name) || j.Name == s.prefix+supplyChainFixturesName)
+			// A metadata-only run skips its ignored lanes and both supply-chain jobs.
+			expectedSkip := j.Conclusion == "skipped" && (ignoredLanes[j.Name] || slices.Contains(s.skipped, j.Name) || j.Name == s.prefix+supplyChainFixturesName || !useful && j.Name == s.prefix+supplyChainSelectName)
 			return j.Status == "completed" && j.Conclusion != "success" && !expectedSkip
 		})
 		if detail, expired := inconsistentJob(r.ID, judged, time.Now()); detail != "" && !failed {
