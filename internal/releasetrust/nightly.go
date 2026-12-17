@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strings"
 
@@ -297,7 +298,7 @@ func verifyWorkflowEnvelopeReader(policy NightlyPolicy, trustedRoot, rawBundle [
 	if err := checkpoint.UnmarshalText([]byte(proof.GetCheckpoint().GetEnvelope())); err != nil {
 		return err
 	}
-	if hex.EncodeToString(entries[0].GetLogId().GetKeyId()) != string(policy.RekorLogID) || !sameRekorV1Log(checkpoint.Origin, policy.CheckpointOrigin) || proof.GetTreeSize() < 1 || checkpoint.Size != uint64(proof.GetTreeSize()) {
+	if hex.EncodeToString(entries[0].GetLogId().GetKeyId()) != string(policy.RekorLogID) || !sameRekorV1Log(checkpoint.Origin, policy.CheckpointOrigin) || proof.GetTreeSize() < 1 || checkpoint.Size > math.MaxInt64 || int64(checkpoint.Size) != proof.GetTreeSize() {
 		return errors.New("nightly checkpoint identity or tree size differs from pinned evidence")
 	}
 	// Rekor v1's SET authenticates a global index, but its Merkle proof uses

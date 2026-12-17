@@ -35,8 +35,14 @@ See the [trust record](../../release/trust/BOOTSTRAP.md#rekor-shard-rotation-202
 1. After merge, run `gh workflow run nightly-manual.yml` (or wait for the
    schedule) and confirm publish succeeds. Until a new-shard nightly exists, the
    upgrade bootstrap refuses the latest (old-shard) nightly.
-2. Publish the next stable release soon: until then `install.sh` refuses fresh
+2. Confirm the docs deploy serves the matching bootstrap: until it does, the old
+   `hikyo.app/upgrade-nightly.sh` refuses the rotated policy. This prints `1`:
+
+   ```sh
+   curl -fsS https://hikyo.app/upgrade-nightly.sh | grep -c 'rekor.sigstore.dev - 4550998590437189948'
+   ```
+3. Publish the next stable release soon: until then `install.sh` refuses fresh
    stable installs with `metadata: trust rollback refused`. Stable 1.1.x
    installations upgrade once with the manual procedure.
-3. Plan the Rekor v2 migration separately. It needs a TSA in the policy and
+4. Plan the Rekor v2 migration separately. It needs a TSA in the policy and
    changes the integrated-time contract in this profile.
