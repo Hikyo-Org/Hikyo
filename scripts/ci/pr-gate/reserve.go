@@ -9,15 +9,15 @@ import (
 
 // groupReserve is the share of the shared token's hourly API window kept for the
 // merge-queue group jobs (#1553). Merge CI takes 36 to 73 minutes, so at most two groups
-// finish in one window, and each may run three attempts of about 41 reads: 2 x 3 x 41 =
-// 246, plus the 232 requests an hour that nothing defers (event discovery, retry listings,
-// other workflows): 478, rounded up to 480. That is the original derivation, which assumed
-// nothing else spends; the honest bound, which exceeds 480, is the sizing table of the
+// finish in one window, and each may run three attempts of about 45 reads (a label-vouched member): 2 x 3 x 45 =
+// 270, plus the 232 requests an hour that nothing defers (event discovery, retry listings,
+// other workflows): 502. That is the original derivation, which assumed
+// nothing else spends; the honest bound, which exceeds 502, is the sizing table of the
 // interim exception in docs/development/ci.md. Every job that does not gate a merge-queue head checks
 // the free rate_limit endpoint first and defers instead of spending below it. Keep it in
-// step with `reserve=480` in .github/workflows/ci-queue-retry.yml and the sweep in
+// step with `reserve=502` in .github/workflows/ci-queue-retry.yml and the sweep in
 // scripts/ci/discover-dev-prs.sh.
-const groupReserve = 480
+const groupReserve = 502
 
 // A confirmed backmerge on the typical label-vouched path spends 47 reads through
 // admission (including two live vouch checks of 3 reads each), 3 confirmation reads and

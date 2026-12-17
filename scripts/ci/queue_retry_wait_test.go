@@ -447,23 +447,23 @@ func TestQueueRetryWaitKeepsTheReserveForGroupJobs(t *testing.T) {
 		trustedRun("ci-queue-worker.yml", 3, failedGroupJob(31, "group-"+waitHead, "Reconcile one authenticated head without borrowing another lease")),
 	}
 	// Costs are counted before a rerun spends: the group job (45) may use the reserve, each
-	// other job (53) must leave 480 after it and after everything released before it.
+	// other job (53) must leave 502 after it and after everything released before it.
 	t.Run("below the reserve", func(t *testing.T) {
-		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 530, runs: runs}
+		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 552, runs: runs}
 		_, out, err := f.run()
 		if err == nil || !reflect.DeepEqual(f.accepted(), []string{"31"}) || !strings.Contains(out, "Held to protect the window: job:21 job:11") {
 			t.Fatalf("below the reserve only the group job may spend: %v %v\n%s", err, f.accepted(), out)
 		}
 	})
 	t.Run("one request short of every job", func(t *testing.T) {
-		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 630, runs: runs}
+		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 652, runs: runs}
 		_, out, err := f.run()
 		if err == nil || !reflect.DeepEqual(f.accepted(), []string{"31", "21"}) || !strings.Contains(out, "Held to protect the window: job:11") {
 			t.Fatalf("the last job would cross the reserve: %v %v\n%s", err, f.accepted(), out)
 		}
 	})
 	t.Run("exactly enough for every job", func(t *testing.T) {
-		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 631, runs: runs}
+		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 653, runs: runs}
 		_, out, err := f.run()
 		if err != nil || !reflect.DeepEqual(f.accepted(), []string{"31", "21", "11"}) {
 			t.Fatalf("every job fits, group jobs first: %v %v\n%s", err, f.accepted(), out)
@@ -491,10 +491,10 @@ func TestQueueRetryWaitCountsInFlightRerunsAgainstTheBudget(t *testing.T) {
 	}
 	// The live remaining never drops (spend 0): only the projection can stop the release.
 	t.Run("other jobs", func(t *testing.T) {
-		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 586, runs: otherRuns()}
+		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 608, runs: otherRuns()}
 		_, out, err := f.run()
 		if err == nil || len(f.accepted()) != 2 || !strings.Contains(out, "Held to protect the window:") {
-			t.Fatalf("586 left allows two 53-request reruns above the 480 reserve, no more: %v %v\n%s", err, f.accepted(), out)
+			t.Fatalf("608 left allows two 53-request reruns above the 502 reserve, no more: %v %v\n%s", err, f.accepted(), out)
 		}
 	})
 	t.Run("group jobs", func(t *testing.T) {
@@ -531,9 +531,9 @@ func TestQueueRetryWaitKeepsTheFirstPassOutstandingAfterAShortWait(t *testing.T)
 	for i := 0; i < 6; i++ {
 		runs = append(runs, trustedRun("ci-queue-gate.yml", 10+i, failedGroupJob(100+i, "publish-"+fmt.Sprintf("%040x", i+1), "Reconcile one authenticated head")))
 	}
-	// 586 left with 480 kept: two 53-request reruns fit, the third is held for the second pass.
+	// 608 left with 502 kept: two 53-request reruns fit, the third is held for the second pass.
 	// The reset is 30 seconds out; the spacing sleeps of the first pass use most of it.
-	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 30, recovers: true, limit: 1000, after: 586, preReset: 586, runs: runs}
+	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 30, recovers: true, limit: 1000, after: 608, preReset: 608, runs: runs}
 	_, out, err := f.run()
 	if err == nil || len(f.accepted()) != 2 || !strings.Contains(out, "Held for the reserve: waiting for the reset") {
 		t.Fatalf("a short wait keeps the first pass's cost, so the second pass releases nothing more: %v %v\n%s", err, f.accepted(), out)
@@ -555,8 +555,8 @@ func TestQueueRetryWaitCutsAnOlderOversizedRunAtAFullJobCost(t *testing.T) {
 	newer := failedGroupJob(901, "publish-"+fmt.Sprintf("%040x", 1), "Reconcile one authenticated head")
 	third := failedGroupJob(300, "publish-"+strings.Repeat("d", 40), "Reconcile one authenticated head")
 	runs := []waitRun{trustedRun("ci-queue-gate.yml", 3, third), trustedRun("ci-queue-gate.yml", 5, oversizedJobs(13)...), trustedRun("ci-queue-gate.yml", 9, newer)}
-	// 586 left above the 480 reserve: exactly two 53-request reruns fit.
-	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 586, runs: runs}
+	// 608 left above the 502 reserve: exactly two 53-request reruns fit.
+	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 608, runs: runs}
 	_, out, err := f.run()
 	if err == nil || !reflect.DeepEqual(f.accepted(), []string{"901", "101"}) {
 		t.Fatalf("the newer run's job and one job of the older run, then the window is full: %v %v\n%s", err, f.accepted(), out)
@@ -601,8 +601,8 @@ func TestQueueRetryWaitSendsNoRerunRequestAfterSixtySixMinutes(t *testing.T) {
 func TestQueueRetryWaitStillWaitsWhenOnlyTheReserveIsGone(t *testing.T) {
 	now := int64(1795475603)
 	run := trustedRun("ci-queue-gate.yml", 1, failedGroupJob(11, "publish-"+waitHead, "Reconcile one authenticated head"))
-	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 479, runs: []waitRun{run}}
-	// 470 of 1000 is 47 percent, above the tenth the old rule kept, but below the 480 reserve.
+	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 501, runs: []waitRun{run}}
+	// 470 of 1000 is 47 percent, above the tenth the old rule kept, but below the 502 reserve.
 	f.preReset = 470
 	recorded, _, _ := f.run()
 	if !strings.Contains(recorded, "sleep 605") {
@@ -699,7 +699,7 @@ func TestQueueRetryWaitIgnoresRunsOlderThanThreeHours(t *testing.T) {
 }
 
 // Reproduces the gap between the Go deferral and the retry: a dev job that fails while
-// 480 to 532 requests remain (above the reserve, below reserve plus its own cost) was
+// 502 to 554 requests remain (above the reserve, below reserve plus its own cost) was
 // deferred by nobody and rerun by nobody. It now waits for the reset and is rerun once.
 func TestQueueRetryWaitReleasesANonGroupJobHeldBetweenTheReserveAndItsCost(t *testing.T) {
 	now := int64(1795475603)
@@ -723,10 +723,10 @@ func TestQueueRetryWaitReleasesHeldGroupJobsAfterOneReset(t *testing.T) {
 	for i := 0; i < 12; i++ {
 		runs = append(runs, trustedRun("ci-queue-worker.yml", 10+i, failedGroupJob(100+i, "group-"+fmt.Sprintf("%040x", i+1), "Reconcile one authenticated head without borrowing another lease")))
 	}
-	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 480, runs: runs}
+	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 502, runs: runs}
 	f.recovered = true
 	recorded, out, err := f.run()
-	// 480 left fits seven 45-request group reruns above a fifth of 1000; the other five wait for
+	// 502 left fits some 45-request group reruns above a fifth of 1000; the rest wait for
 	// the one reset and are released after it, newest run first.
 	want := []string{"111", "110", "109", "108", "107", "106", "105", "104", "103", "102", "101", "100"}
 	if err != nil || !reflect.DeepEqual(f.accepted(), want) || strings.Count(recorded, "sleep 515") != 1 || !strings.Contains(out, "Held for the reserve: waiting for the reset") {
@@ -802,7 +802,7 @@ func deadlineWaitRun(t *testing.T, resetIn int64) (string, string, error) {
 		failing = append(failing, trustedRun("ci-dev-gate.yml", 30+i, failedGroupJob(300+i, "dev-publish-"+fmt.Sprintf("%040x", 50+i), "Reconcile exact-head dev admission")))
 		listFail[30+i] = 99
 	}
-	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + resetIn, recovers: true, limit: 1000, after: 480, runs: append(runs, failing...), failures: failures, listFail: listFail}
+	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + resetIn, recovers: true, limit: 1000, after: 502, runs: append(runs, failing...), failures: failures, listFail: listFail}
 	f.recovered = true
 	return f.run()
 }
