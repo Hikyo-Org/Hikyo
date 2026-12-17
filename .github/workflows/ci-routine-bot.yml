@@ -1,4 +1,6 @@
-name: Merge verified dependency updates
+# Merges a Dependabot Go bump whose exact head is green on ci-dev-required and whose
+# diff is a routine minor or patch bump. Reads only; the merge uses the App token.
+name: ci-routine-bot
 on:
   workflow_run:
     workflows: [gate-dev]

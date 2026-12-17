@@ -1,19 +1,31 @@
-name: Reconcile changed vouches
+# A trusted edit of the allowlist on main changes what the gates will accept for
+# open PRs. Cancel the runs of a PR whose author lost the vouch, and rerun the
+# newest run that a denial cancelled or the prefilter skipped. The gates recheck
+# the vouch live, so this only saves runner time; it never admits anything.
+name: ci-refresh-vouches
 on:
   push:
     branches: [main]
     paths: [.github/VOUCHED.td]
 
-permissions:
-  actions: write
-  contents: read
-  pull-requests: read
+permissions: {}
+
+# One reconcile at a time and none dropped: each diffs its own before and after.
+concurrency:
+  group: ci-refresh-vouches
+  cancel-in-progress: false
+  queue: max
 
 jobs:
   reconcile:
     if: github.ref == 'refs/heads/main' && !github.event.deleted
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The script waits up to 25 minutes for runs still active on a grant.
+    timeout-minutes: 35
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
