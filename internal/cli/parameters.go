@@ -47,7 +47,7 @@ func runEnvParam(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	target, err := prepareScopedTarget(st, ios, flags)
+	target, err := prepareScopedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

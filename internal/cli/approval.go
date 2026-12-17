@@ -70,7 +70,7 @@ func runApprovalPolicy(ctx context.Context, ios IO, args []string) error {
 	st, flags, err := parseCommon("approval policy "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.StringVar(&format, "o", "table", "output format: table or json")
 		if sub == "create" || sub == "update" {
-			fs.StringVar(&env, "covers", "", "environment id this policy covers; empty means every environment")
+			fs.StringVar(&env, "covers", "", "environment name or ID this policy covers; empty means every environment")
 			fs.IntVar(&minApprovals, "min-approvals", 1, "approvals required to merge")
 			fs.IntVar(&ttl, "ttl", 86400, "request expiry in seconds")
 			fs.BoolVar(&allowSelf, "allow-self-approval", false, "let the requester approve their own change")
@@ -102,12 +102,15 @@ func runApprovalPolicy(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "usage: hikyo approval policy delete <policy>")
 		}
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
 	base, err := projectBase(resolved)
 	if err != nil {
+		return err
+	}
+	if err := resolved.resolveEnvFlag(ctx, &env); err != nil {
 		return err
 	}
 	input := func() apigen.ApprovalPolicyInput {
@@ -213,7 +216,7 @@ func runApprovalRequest(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "hikyo approval request bypass requires --reason")
 		}
 	}
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -221,7 +224,7 @@ func runApprovalRequest(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	base, err := environmentBase(project, resolved, flags, "approval request "+sub)
+	base, err := environmentBase(ctx, project, resolved, flags, "approval request "+sub)
 	if err != nil {
 		return err
 	}
@@ -247,8 +250,12 @@ func runApprovalRequest(ctx context.Context, ios IO, args []string) error {
 				base+"/approval-requests/"+url.PathEscape(id)+"/vote", body, &out)
 		}
 		purpose := sub
+		env, err := resolved.Require(DimEnv)
+		if err != nil {
+			return err
+		}
 		if err := withRevealCeremony(ctx, client, st, ios, artifact, project,
-			[]string{resolved.Get(DimEnv)}, approvalDisclosure(client, base, id, purpose), act); err != nil {
+			[]string{env}, approvalDisclosure(client, base, id, purpose), act); err != nil {
 			return err
 		}
 		return Render(ios.Stdout, f, approvalRequestTable([]apigen.ApprovalRequest{out}))
@@ -270,8 +277,12 @@ func runApprovalRequest(ctx context.Context, ios IO, args []string) error {
 		if sub == "bypass" {
 			purpose = "bypass"
 		}
+		env, err := resolved.Require(DimEnv)
+		if err != nil {
+			return err
+		}
 		if err := withRevealCeremony(ctx, client, st, ios, artifact, project,
-			[]string{resolved.Get(DimEnv)}, approvalDisclosure(client, base, id, purpose), act); err != nil {
+			[]string{env}, approvalDisclosure(client, base, id, purpose), act); err != nil {
 			return err
 		}
 		return Render(ios.Stdout, f, Table{

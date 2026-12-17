@@ -80,7 +80,7 @@ func runServiceAccount(ctx context.Context, ios IO, args []string) error {
 		return failf(ExitUsage, "usage: hikyo sa delete --id <id>")
 	}
 
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -198,7 +198,7 @@ func runServiceAccountCredential(ctx context.Context, ios IO, args []string) (re
 		defer sink.AbortOnReturn(&returnErr)
 	}
 
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -328,7 +328,7 @@ func runCredentialPolicy(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 
-	client, _, _, err := authenticatedTarget(st, ios, flags)
+	client, _, err := authenticatedClient(st, ios, flags)
 	if err != nil {
 		return err
 	}

@@ -27,16 +27,21 @@ access to one unprotected environment for a fixed working session. Log in and
 select the trusted instance, organisation and project, then mint interactively:
 
 ```bash
-hikyo dev session --env <development-env-id> --ttl 8h
-hikyo run --env <development-env-id> -- pnpm dev
+hikyo dev session --env development --ttl 8h
+hikyo run --env development -- pnpm dev
 hikyo dev session list
 hikyo dev session revoke --id <credential-id>
 # End all your delegations on the selected instance:
 hikyo dev session revoke --all
 ```
 
-The selected organisation, project and environment must use immutable
-`org_`, `prj_` and `env_` UUID IDs. Log in with the account assurance required by
+The organisation, project and environment selectors accept names or IDs, and the
+CLI resolves them to the immutable `org_`, `prj_` and `env_` UUID IDs before it
+mints or looks up a credential. Resolving a name uses your stored human session for the instance, so a name-based
+launch (`hikyo run --env development`) needs that session; pinned IDs launch
+without one. A minted credential stays bound to the exact
+origin and the immutable scope; custody is keyed by the IDs, so a name is only a
+way to select them. Log in with the account assurance required by
 your instance; `hikyo account factor step-up` raises a password-only session when
 required. Fresh delegation reauthentication is a separate ceremony.
 

@@ -456,16 +456,46 @@ func TestDeveloperRunPreservesExplicitMachinePrecedence(t *testing.T) {
 	}
 }
 
-func TestDeveloperMintRefusesMutableTargetNamesBeforeNetwork(t *testing.T) {
-	calls := 0
-	ios, _, stderr := definitionsTestIO(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; http.NotFound(w, r) }))
+func developerNameArgs(env string) []string {
+	return []string{"dev", "session", "--instance", "local", "--org", developerOrg, "--project", developerProject, "--env", env}
+}
+
+func TestDeveloperMintResolvesEnvironmentNameBeforeScopeChecks(t *testing.T) {
+	var paths []string
+	ios, _, stderr := definitionsTestIO(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		if strings.HasSuffix(r.URL.Path, "/environments") {
+			w.Header().Set("Content-Type", "application/json")
+			_ = jsonwire.Encode(w, apigen.EnvironmentList{Count: 1, Items: []apigen.Environment{{Id: developerEnv, Name: "development"}}})
+			return
+		}
+		http.NotFound(w, r)
+	}))
 	ios.TerminalSession, _ = terminalSession(t, "y\n")
-	args := []string{"dev", "session", "--instance", "local", "--org", developerOrg, "--project", developerProject, "--env", "development"}
-	if code := cli.Run(t.Context(), ios, args); code != cli.ExitUsage || !strings.Contains(stderr.String(), "immutable env ID") {
-		t.Fatalf("code=%d stderr=%s", code, stderr.String())
+	cli.Run(t.Context(), ios, developerNameArgs("development"))
+	if strings.Contains(stderr.String(), "immutable") {
+		t.Fatalf("a name must resolve before the immutable-ID check: %s", stderr.String())
 	}
-	if calls != 0 {
-		t.Fatalf("mutable target reached network: %d", calls)
+	want := "/api/v1/orgs/" + developerOrg + "/projects/" + developerProject + "/environments/" + developerEnv + "/revisions/latest"
+	if len(paths) < 2 || !strings.HasSuffix(paths[0], "/environments") || paths[1] != want {
+		t.Fatalf("paths=%v, want the env list then %s", paths, want)
+	}
+}
+
+func TestDeveloperMintRefusesUnknownEnvironmentNameWithCandidates(t *testing.T) {
+	ios, _, stderr := definitionsTestIO(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/environments") {
+			w.Header().Set("Content-Type", "application/json")
+			_ = jsonwire.Encode(w, apigen.EnvironmentList{Count: 1, Items: []apigen.Environment{{Id: developerEnv, Name: "development"}}})
+			return
+		}
+		t.Errorf("a refused name reached %s", r.URL.Path)
+		http.NotFound(w, r)
+	}))
+	ios.TerminalSession, _ = terminalSession(t, "y\n")
+	code := cli.Run(t.Context(), ios, developerNameArgs("production"))
+	if code != cli.ExitNotFound || !strings.Contains(stderr.String(), `env "production" matches no env`) || !strings.Contains(stderr.String(), `"development" (`+developerEnv+`)`) {
+		t.Fatalf("code=%d stderr=%s", code, stderr.String())
 	}
 }
 

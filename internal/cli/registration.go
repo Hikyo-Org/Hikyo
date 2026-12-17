@@ -74,11 +74,14 @@ func runAccessRegistration(ctx context.Context, ios IO, args []string) error {
 		return failf(ExitUsage,
 			"hikyo access registration addresses an organisation (--org) or the instance (--instance-scope): a project has no registration policy")
 	}
-	path := strings.TrimSuffix(scope.path, "/grants") + "/registration-policy"
-	client, _, _, err := authenticatedResolvedTarget(st, ios, flags, resolved)
+	client, _, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, instanceScope)
 	if err != nil {
 		return err
 	}
+	if scope, err = resolveAccessScope(resolved, flags, instanceScope, "access registration "+sub); err != nil {
+		return err
+	}
+	path := strings.TrimSuffix(scope.path, "/grants") + "/registration-policy"
 	switch sub {
 	case "show":
 		var policy apigen.RegistrationPolicy

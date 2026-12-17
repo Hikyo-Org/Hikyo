@@ -57,6 +57,21 @@ hikyo access rule list --project <project-id>
 hikyo access rule remove <rule-id>
 ```
 
+In `--only-folder` and `--except-folder`, everything before the first colon is a
+project qualifier. It must be a project ID or the project spelled exactly as the
+rule names it (`--in-project`, or the default project's own spelling), so
+`shop:secrets` under a project selected by ID is refused rather than quietly
+becoming `secrets`; a typo is refused, never sent as a literal folder that would leave the intended one
+reachable. Write a folder path that contains a colon with an explicit qualifier,
+`--except-folder shop:a:b`. An empty qualifier (`:secrets`) is refused. A rule over
+all projects (`--all-projects`) applies its folders in every project, so a
+qualifier has nothing to select and a folder item with an unmarked colon is
+refused as a likely typo. No input is reinterpreted: to send folder items exactly
+as written, with no qualifier read, pass `--literal-folders`. The items are then
+applied in every project the rule covers, and for `--all-projects` that includes
+projects created later: `--all-projects --literal-folders --except-folder
+:shop:secrets` sends the path `:shop:secrets` unchanged.
+
 A rule selects environments by **name**: `--only-env-name` and
 `--except-env-name` (repeatable) match that name in every project the rule
 covers, including environments created or renamed to it later. `--only-env`

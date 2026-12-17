@@ -155,7 +155,7 @@ func runSSHCA(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	target, err := prepareScopedTarget(st, ios, flags)
+	target, err := prepareScopedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -363,7 +363,7 @@ func runSSHProfile(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	target, err := prepareScopedTarget(st, ios, flags)
+	target, err := prepareScopedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -504,7 +504,7 @@ func runSSHCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 			}
 		}
 	}
-	target, err := prepareScopedTarget(st, ios, flags)
+	target, err := prepareScopedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

@@ -330,14 +330,14 @@ hierarchy:
   hikyo project retention get|set --org <org> --project <project> [--max-age 720h --last-revisions 10 | --inherit]
   hikyo project capacity get|set --org <org> --project <project> [--max-keys <n> | --inherit]
   hikyo env list|show|create|rename|reorder|delete   --org/--project select the project
-  hikyo env param list --env <id>
-  hikyo env param add --env <id> --name <NAME> --pattern <RE2>
-  hikyo env param delete --env <id> --name <NAME>
+  hikyo env param list --env <env>
+  hikyo env param add --env <env> --name <NAME> --pattern <RE2>
+  hikyo env param delete --env <env> --name <NAME>
   hikyo env create --name <name> [--clone-from <env>]   clone copies that env's values
   hikyo env rename <env> --name <new-name>
       env create, rename and delete take [--confirm-widening <principal>]...:
       the principals the change gives access through their access rules
-  hikyo env reorder <env-id,env-id,...>             the whole ordered set, once each
+  hikyo env reorder <env,env,...>                     the whole ordered set, once each
   hikyo folder list|show|create|rename|delete       --org/--project select the project
   hikyo folder create --path <path>
   hikyo folder rename <folder> --path <new-path>
@@ -786,6 +786,9 @@ access:
       [--only-env E | --except-env E | --only-env-name N | --except-env-name N]...
       [--only-folder F | --only-key K]...
       [--except-folder F | --except-key K]...   (items: [PROJECT:]ID or [PROJECT:]PATH)
+      (a folder item's X: prefix is always a project qualifier: an ID, or the project spelled as in --in-project; write a colon path as PROJECT:a:b;
+      an empty qualifier (:path) is refused; with --all-projects a folder item takes no qualifier and a colon is refused;
+      --literal-folders sends every folder item exactly as written, in every project the rule covers)
   hikyo access rule remove <rule>
   hikyo access who-can --permission C [--key K] [--org O] [--project P] [--env E] [-o table|json]
   hikyo access member list [--org O] [--project P] [-o table|json]
@@ -2048,7 +2051,7 @@ func runOrg(ctx context.Context, ios IO, args []string) error {
 	case origin != "" && origin != "manual" && origin != "registration":
 		return failf(ExitUsage, "usage: hikyo org list [--origin manual|registration]")
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -2074,7 +2077,7 @@ func runOrg(ctx context.Context, ios IO, args []string) error {
 		})
 
 	case "show":
-		id, err := addressed(resolved, DimOrg, flags.positional(), "org show")
+		id, err := addressed(ctx, resolved, DimOrg, flags.positional(), "org show")
 		if err != nil {
 			return err
 		}
@@ -2101,7 +2104,7 @@ func runOrg(ctx context.Context, ios IO, args []string) error {
 		})
 
 	case "rename":
-		id, err := addressed(resolved, DimOrg, flags.positional(), "org rename")
+		id, err := addressed(ctx, resolved, DimOrg, flags.positional(), "org rename")
 		if err != nil {
 			return err
 		}
@@ -2117,7 +2120,7 @@ func runOrg(ctx context.Context, ios IO, args []string) error {
 		})
 
 	case "delete":
-		id, err := addressed(resolved, DimOrg, flags.positional(), "org delete")
+		id, err := addressed(ctx, resolved, DimOrg, flags.positional(), "org delete")
 		if err != nil {
 			return err
 		}
@@ -2261,15 +2264,14 @@ func commonFlagsForOperation(name string) (commonFlags, error) {
 // the record carries that origin, and a mismatch is a hard refusal rather
 // than a best-effort send.
 func authenticatedClient(st *State, ios IO, flags commonFlags) (*Client, AuthArtifact, error) {
-	client, artifact, _, err := authenticatedTarget(st, ios, flags)
+	client, artifact, _, err := authenticatedResolvedTargetFor(st, ios, flags)
 	return client, artifact, err
 }
 
-// authenticatedTarget is authenticatedClient plus the resolved target, for the
-// verbs that address a scope rather than the instance. The resolution is the
-// same one either way — the hierarchy verbs must not invent a second
-// precedence chain.
-func authenticatedTarget(st *State, ios IO, flags commonFlags) (*Client, AuthArtifact, Resolved, error) {
+// authenticatedResolvedTargetFor resolves and authenticates without turning
+// names into IDs: the instance-level verbs never address an org, project or
+// environment and must not fail on a pin file they do not use.
+func authenticatedResolvedTargetFor(st *State, ios IO, flags commonFlags) (*Client, AuthArtifact, Resolved, error) {
 	resolved, err := Resolve(st, ios.Env, flags.Flags, ios.Workdir)
 	if err != nil {
 		return nil, nil, Resolved{}, err
@@ -2277,9 +2279,29 @@ func authenticatedTarget(st *State, ios IO, flags commonFlags) (*Client, AuthArt
 	return authenticatedResolvedTarget(st, ios, flags, resolved)
 }
 
+// authenticatedTarget is authenticatedClient plus the resolved target, for the
+// verbs that address a scope rather than the instance. The resolution is the
+// same one either way — the hierarchy verbs must not invent a second
+// precedence chain.
+func authenticatedTarget(ctx context.Context, st *State, ios IO, flags commonFlags) (*Client, AuthArtifact, Resolved, error) {
+	resolved, err := Resolve(st, ios.Env, flags.Flags, ios.Workdir)
+	if err != nil {
+		return nil, nil, Resolved{}, err
+	}
+	client, artifact, resolved, err := authenticatedResolvedTarget(st, ios, flags, resolved)
+	if err != nil {
+		return nil, nil, Resolved{}, err
+	}
+	// Arm lazy name resolution: a dimension becomes an ID when a verb first reads it (#1776).
+	return client, artifact, resolveTargetNames(ctx, client, resolved), nil
+}
+
 // authenticatedResolvedTarget authenticates against a target whose dimensions
 // the caller already resolved and validated. It lets safety-sensitive verbs
 // reject malformed scope before trust or session state can change the answer.
+// It does not arm name resolution, so it is only called by its wrappers:
+// authenticatedTarget and authenticatedNamedTarget (names resolve on read) and
+// authenticatedResolvedTargetFor (instance verbs, which address no tenant).
 func authenticatedResolvedTarget(st *State, ios IO, flags commonFlags, resolved Resolved) (*Client, AuthArtifact, Resolved, error) {
 	instance, err := instanceName(st, resolved)
 	if err != nil {
@@ -2329,7 +2351,7 @@ func authenticatedResolvedTarget(st *State, ios IO, flags commonFlags, resolved 
 		return nil, nil, Resolved{}, err
 	}
 	client.warn = ios.Stderr
-	// The disclosure echo: the fully resolved target, to stderr, before
+	// The disclosure echo: the target as given, to stderr, before
 	// acting — including which precedence level supplied each dimension.
 	if echo := resolved.Echo(); echo != "" {
 		fmt.Fprintf(ios.Stderr, "target: %s [origin %s, artifact human-session %s]\n",
