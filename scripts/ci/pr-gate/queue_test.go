@@ -632,6 +632,39 @@ func TestQueueCompletedMetadataRunWaitsForSkippedJobToMaterialize(t *testing.T) 
 	}
 }
 
+func TestQueueEligibilityDeniedRunIsNotEvidence(t *testing.T) {
+	// A newer run whose eligibility job succeeded and whose lanes were skipped
+	// must hold admission pending, not fail it and not reuse the older success.
+	for _, retarget := range []bool{false, true} {
+		f := newQueueFixture(t)
+		prefix, denied := "", f.feedbackRun
+		denied.ID = 103
+		if retarget {
+			prefix, denied = retargetJobName+" / ", retargetRun(f, 103)
+			f.retargetRefresh(denied)
+		} else {
+			f.api.responses[f.c.endpoint(fmt.Sprintf("actions/workflows/ci-feedback.yml/runs?event=pull_request&head_sha=%s&per_page=100&page=1", f.pr.Head.SHA))] = map[string]any{"total_count": 2, "workflow_runs": []run{denied, f.feedbackRun}}
+		}
+		denied.Conclusion = "success"
+		setJobs(f, denied,
+			job{Name: prefix + eligibilityJobName, Status: "completed", Conclusion: "success"},
+			job{Name: prefix + "feedback (go)", Status: "completed", Conclusion: "skipped"},
+			job{Name: prefix + "feedback (frontend)", Status: "completed", Conclusion: "skipped"})
+		var output bytes.Buffer
+		f.q.output = &output
+		if err := f.admit(); err != nil {
+			t.Fatalf("retarget=%v: denied run became an operational failure: %v", retarget, err)
+		}
+		if !strings.Contains(output.String(), "eligibility denied this run") {
+			t.Fatalf("retarget=%v: denial not reported: %s", retarget, output.String())
+		}
+		f.assertNoSuccess(t)
+		if !blockingQueueCheck(newestQueueCheck(f.api.checks)) {
+			t.Fatalf("retarget=%v: denied run reused older successful feedback", retarget)
+		}
+	}
+}
+
 func TestQueueCompletedMetadataRunDiagnosticFailureRemainsBlocked(t *testing.T) {
 	f := newQueueFixture(t)
 	f.feedbackRun.Conclusion = "skipped"

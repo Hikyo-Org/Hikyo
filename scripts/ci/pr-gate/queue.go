@@ -675,6 +675,10 @@ type feedbackSource struct {
 	skipped                  []string
 }
 
+// eligibilityJobName is the ci-eligibility.yml job as GitHub names it under its
+// ci-feedback caller.
+const eligibilityJobName = "eligibility / authorize"
+
 var feedbackSources = [...]feedbackSource{
 	{file: "ci-feedback.yml", path: feedbackWorkflowPath, name: "ci-feedback", skipped: []string{skippedFeedbackName, feedbackNameExpression, normalizedFeedbackNameExpression}},
 	{file: "ci-feedback-retarget.yml", path: retargetWorkflowPath, name: "ci-feedback", prefix: retargetJobName + " / ", skipped: []string{retargetJobName}},
@@ -815,8 +819,14 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 				ignoredLanes["metadata (ignored) (tooling)"] = true
 			}
 		}
+		// A run whose eligibility job succeeded but whose useful lanes were all
+		// skipped was denied by policy. It proves nothing about the head.
+		eligible, live := false, 0
 		for _, j := range jobs {
 			lanes[j.Name]++
+			if j.Name == s.prefix+eligibilityJobName {
+				eligible = j.Status == "completed" && j.Conclusion == "success"
+			}
 			if ignoredLanes[j.Name] {
 				if j.Status != "completed" || j.Conclusion != "skipped" {
 					return nil, errors.New("invalid ignored metadata feedback")
@@ -825,6 +835,9 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 			}
 			if usefulLanes[j.Name] {
 				admitted++
+				if j.Status != "completed" || j.Conclusion != "skipped" {
+					live++
+				}
 				if j.HeadSHA != r.HeadSHA {
 					return nil, errors.New("feedback job source mismatch")
 				}
@@ -846,6 +859,11 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 				return nil, err
 			}
 			continue
+		}
+		if r.Status == "completed" && eligible && lanes[s.prefix+eligibilityJobName] == 1 && live == 0 {
+			// Do not fall through to an older success: this newer run denied the head.
+			_, err := fmt.Fprintf(q.output, "PR #%d head=%s feedback_run=%d attempt=%d: eligibility denied this run; admission remains pending.\n", p.Number, r.HeadSHA, r.ID, r.Attempt)
+			return nil, err
 		}
 		if r.Status == "completed" && (admitted != len(usefulLanes) || !completeLanes(usefulLanes)) {
 			return nil, errors.New("missing or duplicated useful feedback lane")
