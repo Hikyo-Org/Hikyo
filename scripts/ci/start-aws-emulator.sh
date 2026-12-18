@@ -10,7 +10,7 @@ set -eu
 "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/configure-docker-mirror.sh" >&2
 
 MOTO_IMAGE='motoserver/moto@sha256:91fd602a21f49cf9eb82fdf474015a3c131d40104c8297ea6a2ca920708ae32c'
-PORT=5443
+PORT=${HIKYO_TEST_MOTO_PORT:-5443}
 
 if [ "$#" -ne 1 ]; then
 	printf 'usage: %s <certificate-directory>\n' "$0" >&2
@@ -29,16 +29,7 @@ docker run --detach --rm --name hikyo-aws-emulator \
 	--publish "127.0.0.1:$PORT:$PORT" \
 	--volume "$cert_dir:/certs:ro" \
 	"$MOTO_IMAGE" -H 0.0.0.0 -p "$PORT" -s -c /certs/cert.pem -k /certs/key.pem >/dev/null
-attempt=0
-until curl --silent --fail --cacert "$cert_dir/cert.pem" "https://127.0.0.1:$PORT/moto-api/" >/dev/null 2>&1; do
-	attempt=$((attempt + 1))
-	if [ "$attempt" -ge 60 ]; then
-		docker logs hikyo-aws-emulator >&2 || true
-		printf 'aws emulator did not become ready on port %s\n' "$PORT" >&2
-		exit 1
-	fi
-	sleep 1
-done
+"$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/wait-emulator-ready.sh" hikyo-aws-emulator "$PORT" /moto-api/ "$cert_dir/cert.pem"
 printf 'HIKYO_TEST_AWS_ENDPOINT=https://127.0.0.1:%s\n' "$PORT"
 printf 'HIKYO_TEST_AWS_ACCOUNT=123456789012\n'
 printf 'HIKYO_TEST_AWS_REGION=us-east-1\n'
