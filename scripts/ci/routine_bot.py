@@ -108,8 +108,9 @@ def consider(sha, repo):
         return
     if not admitted(number, sha):
         return
-    fresh = read(path)  # a hold label added while the checks ran still stops the merge
-    if not verified(fresh, sha, repo) or blocked(fresh, reviews):
+    # A hold label or change request added while the slow checks ran still stops the merge.
+    fresh, reviews = read(path), read(path + "/reviews?per_page=100")
+    if not verified(fresh, sha, repo) or len(reviews) >= 100 or blocked(fresh, reviews):
         return
     subprocess.run(["gh", "pr", "merge", str(number), "--repo", os.environ["GH_REPO"],
                     "--merge", "--match-head-commit", sha], check=True,

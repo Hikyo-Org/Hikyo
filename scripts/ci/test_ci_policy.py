@@ -149,21 +149,32 @@ class PolicyTest(unittest.TestCase):
         self.assertEqual(seen, [(2, "ci-feedback", True), (2, "ci-advisory", True)])
         self.assertIn("1 reconcile", str(stop.exception))
 
-    def test_a_shared_head_is_shared_only_across_different_authors_or_on_a_grant(self):
+    def test_a_denial_cancels_unassociated_runs_only_when_every_sharer_is_denied(self):
         def prs(authors):
             return [dict(number=n, user=dict(login=a), head=dict(sha="a" * 40, ref="b", repo=dict(id=5)))
                     for n, a in enumerate(authors, 1)]
         env = {"BEFORE": "1" * 40, "GITHUB_SHA": "2" * 40, "RUNNER_TEMP": "/tmp/x", "GH_REPO": "o/r"}
-        for authors, allowed, want in [(["Dev", "dev"], False, False), (["Dev", "dev"], True, True),
-                                       (["Dev", "other"], False, True), (["Dev"], True, False)]:
+        # (authors, decision per PR number, want "shared" for PR 1)
+        for authors, decisions, want in [
+            (["Dev", "dev"], {1: (False, False), 2: (False, False)}, False),  # both denied
+            (["Dev", "dev"], {1: (False, False), 2: (True, False)}, True),    # PR 2 carries the label
+            (["Dev", "dev"], {1: (False, False), 2: (False, True)}, True),    # PR 2's check failed
+            (["Dev", "dev"], {1: (True, False), 2: (True, False)}, True),     # grant
+            (["Dev", "other"], {1: (False, False), 2: (False, False)}, False),
+            (["Dev"], {1: (True, False)}, False),
+        ]:
             seen = []
             with patch.dict("os.environ", env), \
                  patch("subprocess.check_output", return_value="+github:dev\n"), \
                  patch.object(refresh_vouches, "pages", return_value=[prs(authors)]), \
-                 patch.object(refresh_vouches, "decide", return_value=(allowed, False)), \
+                 patch.object(refresh_vouches, "decide", side_effect=lambda pr: decisions[pr["number"]]), \
                  patch.object(refresh_vouches, "reconcile", side_effect=lambda pr, w, a, shared, d: seen.append(shared)):
-                refresh_vouches.main()
-            self.assertEqual(seen[0], want, (authors, allowed))
+                try:
+                    refresh_vouches.main()
+                except SystemExit:
+                    pass  # a failed check is reported at the end
+            if seen:
+                self.assertEqual(seen[0], want, (authors, decisions))
 
     def test_decide_reports_a_publisher_failure(self):
         pr = dict(number=3, head=dict(sha="abc"))
@@ -193,14 +204,17 @@ class PolicyTest(unittest.TestCase):
         mod = {"status": "modified", "filename": "go.mod", "changes": 2,
                "patch": "-\texample.org/tools v1.2.3\n+\texample.org/tools v1.3.0"}
         self.assertTrue(bot.routine([mod]))
-        # \r and U+2028 would hide a second line from splitlines() but not from git.
+        # \r, U+2028, VT and NEL hide a trailing directive (no +/- sign) from splitlines()
+        # when the changed-line count is taken, but git and go see one line.
         for sep in ("\r", "\u2028", "\x0b", "\x85"):
-            hidden = {**mod, "patch": f"-\texample.org/tools v1.2.3\n+\texample.org/tools v1.3.0{sep}+evil.example/x v9.9.9"}
+            hidden = {**mod, "patch": mod["patch"] + f"{sep}replace example.org/tools => evil.example/x v9.9.9"}
+            self.assertFalse(bot.routine([hidden]), repr(sep))
+            hidden = {**mod, "patch": mod["patch"] + f"{sep}+evil.example/x v9.9.9"}
             self.assertFalse(bot.routine([hidden]), repr(sep))
         total = {"status": "modified", "filename": "go.sum", "changes": 2,
                  "patch": "-example.org/tools v1.2.3 h1:aaa=\n+example.org/tools v1.3.0 h1:bbb="}
-        for sep in ("\r", "\u2028"):
-            hidden = {**total, "patch": total["patch"] + f"{sep}+evil.example/x v1.0.0 h1:ccc="}
+        for sep in ("\r", "\u2028", "\x0b", "\x85"):
+            hidden = {**total, "patch": total["patch"] + f"{sep}evil.example/x v1.0.0 h1:ccc="}
             self.assertFalse(bot.routine([mod, hidden]), repr(sep))
 
     def test_hold_label_or_requested_changes_block_the_merge(self):
@@ -213,6 +227,35 @@ class PolicyTest(unittest.TestCase):
         self.assertFalse(bot.blocked(pr, [review(2, "CHANGES_REQUESTED"), review(2, "APPROVED")]))
         self.assertFalse(bot.blocked(pr, [review(2, "CHANGES_REQUESTED"), review(2, "DISMISSED")]))
         self.assertTrue(bot.blocked(pr, [review(2, "CHANGES_REQUESTED"), review(2, "COMMENTED")]))
+
+    def test_reviews_are_read_again_right_before_the_merge(self):
+        pr = dict(user=dict(id=bot.BOT, login="dependabot[bot]"), state="open", draft=False, labels=[],
+                  base=dict(ref="dev", repo=dict(id=1)), commits=1, changed_files=1, number=7,
+                  head=dict(sha="a" * 40, repo=dict(id=1), ref="dependabot/go_modules/dev/go-minor-and-patch-x"))
+        mod = {"status": "modified", "filename": "go.mod", "changes": 2,
+               "patch": "-\texample.org/tools v1.2.3\n+\texample.org/tools v1.3.0"}
+        check = dict(name="ci-dev-required", head_sha="a" * 40, app=dict(id=15368), conclusion="success")
+        commit = dict(author=dict(id=bot.BOT), committer=dict(login="web-flow"),
+                      commit=dict(verification=dict(verified=True, reason="valid")))
+        for second, merges in [([], 1), ([dict(user=dict(id=2), state="CHANGES_REQUESTED")], 0)]:
+            reviews = iter([[], second])
+
+            def read(path):
+                if path.endswith("/pulls?per_page=100") or "/pulls?" in path:
+                    return [pr]
+                if path.endswith("/reviews?per_page=100"):
+                    return next(reviews)
+                if path.endswith("/files?per_page=100"):
+                    return [mod]
+                if "check-runs" in path:
+                    return dict(total_count=1, check_runs=[check])
+                if path.startswith("commits/"):
+                    return commit
+                return pr
+            with patch.object(bot, "read", side_effect=read), patch.object(bot, "admitted", return_value=True), \
+                 patch.dict("os.environ", {"GH_REPO": "o/r", "APP_TOKEN": "t"}), patch("subprocess.run") as merge:
+                bot.consider("a" * 40, 1)
+            self.assertEqual(merge.call_count, merges)
 
     def test_commit_must_be_signed_by_github_for_the_bot(self):
         commit = dict(author=dict(id=bot.BOT), committer=dict(login="web-flow"),

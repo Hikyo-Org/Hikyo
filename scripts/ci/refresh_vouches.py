@@ -130,16 +130,25 @@ def main():
     open_prs = [pr for page in pages("pulls?state=open&per_page=100") for pr in page]
     deadline = time.monotonic() + WAIT_SECONDS
     failures = 0
+    decisions = {}
+
+    def once(p):
+        if p["number"] not in decisions:
+            decisions[p["number"]] = decide(p)
+        return decisions[p["number"]]
+
     for pr in open_prs:
         if not pr["head"]["repo"] or pr["user"]["login"].casefold() not in changed:
             continue
         sharing = sharers(pr, open_prs)
-        # A run without an association on a shared head cannot be told apart. When
-        # every sharing PR has one author the denial is the same for all of them,
-        # so a denial still cancels it; a grant leaves it (one rerun per PR).
-        same_author = len({p["user"]["login"].casefold() for p in sharing}) == 1
-        allowed, failed = decide(pr)
-        shared = len(sharing) > 1 and (allowed or not same_author)
+        allowed, failed = once(pr)
+        # A run without an association on a shared head cannot be told apart, and
+        # sharers can differ (a per-PR vouched label). A denial cancels it only when
+        # every PR on the head is denied; a failed check counts as not denied, and
+        # a grant leaves it (one rerun per PR).
+        everyone_denied = all(not d[0] and not d[1] for d in
+                              (once(p) for p in sharing))
+        shared = len(sharing) > 1 and not (not allowed and everyone_denied)
         if shared:
             print(f"PR #{pr['number']}: head shared with another open PR, skipping runs without an association",
                   file=sys.stderr)
