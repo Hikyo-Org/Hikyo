@@ -56,6 +56,7 @@ func failPublicListen(resources *bootResources, injected error) {
 type bootResourceRecord struct {
 	database       *store.DB
 	listeners      []net.Listener
+	listenAddrs    []string
 	databaseCloses int
 	listenerCloses int
 	closeOrder     []string
@@ -75,6 +76,7 @@ func recordingBootResources(record *bootResourceRecord) bootResources {
 	}
 	resources.listen = func(network, address string) (net.Listener, error) {
 		ln, err := net.Listen(network, address)
+		record.listenAddrs = append(record.listenAddrs, address)
 		record.listeners = append(record.listeners, ln)
 		return ln, err
 	}
