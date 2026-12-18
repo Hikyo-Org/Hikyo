@@ -343,6 +343,26 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if traces != 1 {
 		return fmt.Errorf("web requires exactly one Playwright traces upload, got %d", traces)
 	}
+	// The flow run log gets the same per-attempt suffix; its aggregator downloads
+	// by the flow-log-* pattern, so every attempt's log merges (the closure check
+	// is a set of executed claims, so duplicates are harmless).
+	flowName := "flow-log-${{ matrix.project }}-${{ matrix.group }}"
+	flows := 0
+	for _, value := range webSteps {
+		step, _ := value.(map[string]any)
+		with, _ := step["with"].(map[string]any)
+		if with["path"] != "web/e2e/.runs/pinned.log" {
+			continue
+		}
+		flows++
+		if with["name"] != flowName+"-${{ github.run_attempt }}" {
+			return fmt.Errorf("web flow log upload must be named per run attempt: %v", with["name"])
+		}
+		with["name"] = flowName
+	}
+	if flows != 1 {
+		return fmt.Errorf("web requires exactly one flow log upload, got %d", flows)
+	}
 	if core, ok := workflow.Jobs["test_core"]; ok {
 		populate := 0
 		for _, value := range core["steps"].([]any) {

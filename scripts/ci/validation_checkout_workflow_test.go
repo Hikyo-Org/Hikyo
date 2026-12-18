@@ -8,6 +8,44 @@ import (
 	"testing"
 )
 
+// isolationDeadlineStep is the only step allowed between validation and
+// checkout, and only in isolation_shard: it records a deadline from the clock
+// and a constant, reads no source, and must match exactly (#1955).
+var isolationDeadlineStep = mainValidationStep{
+	Name: "Record the job deadline",
+	Env:  map[string]string{"JOB_TIMEOUT_MINUTES": "20", "DUMP_MARGIN_SECONDS": "90"},
+	Run:  isolationDeadlineRun,
+}
+
+// checkoutIndex is 1, or 2 when exactly the isolation deadline step sits
+// between validation and checkout; any other step there leaves the index 1 so
+// the checkout assertions fail.
+func checkoutIndex(job string, steps []mainValidationStep) int {
+	if job == "isolation_shard" && len(steps) > 2 && reflect.DeepEqual(steps[1], isolationDeadlineStep) {
+		return 2
+	}
+	return 1
+}
+
+func TestCheckoutIndexAllowsOnlyTheExactDeadlineStep(t *testing.T) {
+	validate, checkout := mainValidationStep{Name: "validate"}, mainValidationStep{Name: "checkout"}
+	other := mainValidationStep{Name: "Record the job deadline", Run: "echo hi"}
+	for name, tc := range map[string]struct {
+		job   string
+		steps []mainValidationStep
+		want  int
+	}{
+		"exact deadline step in isolation_shard": {"isolation_shard", []mainValidationStep{validate, isolationDeadlineStep, checkout}, 2},
+		"exact deadline step in another job":     {"race_shard", []mainValidationStep{validate, isolationDeadlineStep, checkout}, 1},
+		"altered deadline step":                  {"isolation_shard", []mainValidationStep{validate, other, checkout}, 1},
+		"arbitrary step before checkout":         {"isolation_shard", []mainValidationStep{validate, {Name: "x", Run: "curl evil"}, checkout}, 1},
+	} {
+		if got := checkoutIndex(tc.job, tc.steps); got != tc.want {
+			t.Errorf("%s: checkoutIndex = %d, want %d", name, got, tc.want)
+		}
+	}
+}
+
 // Each job independently binds its source before checkout, including the
 // always-running aggregate when planning or another dependency has failed.
 func TestValidationCheckoutWorkflowPolicy(t *testing.T) {
@@ -33,14 +71,15 @@ func TestValidationCheckoutWorkflowPolicy(t *testing.T) {
 		if len(job.Steps) < 2 || !reflect.DeepEqual(job.Steps[0], guard) {
 			t.Fatalf("%s must independently validate source before all other steps", name)
 		}
-		checkout := job.Steps[1]
+		at := checkoutIndex(name, job.Steps)
+		checkout := job.Steps[at]
 		if checkout.Name != "Check out the validated immutable revision" || checkout.Uses != "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" || checkout.If != "" || checkout.With["ref"] != "${{ inputs.revision }}" || checkout.With["persist-credentials"] != "false" {
 			t.Fatalf("%s must check out only its validated immutable input without credentials", name)
 		}
 		if fullHistory[name] && checkout.With["fetch-depth"] != "0" {
 			t.Fatalf("%s must preserve full history", name)
 		}
-		for _, later := range job.Steps[2:] {
+		for _, later := range job.Steps[at+1:] {
 			if strings.HasPrefix(later.Uses, "actions/checkout@") {
 				t.Fatalf("%s changes source after its validated checkout", name)
 			}
