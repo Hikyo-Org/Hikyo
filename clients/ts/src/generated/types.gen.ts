@@ -8798,6 +8798,12 @@ export type StartCliLoginErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -8914,6 +8920,12 @@ export type ShowCliLoginTransactionErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -8985,6 +8997,12 @@ export type ApproveCliLoginErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -9058,6 +9076,12 @@ export type RedeemCliLoginErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -9126,6 +9150,12 @@ export type PollCliDeviceErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -9640,6 +9670,12 @@ export type ListOrgsErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -9711,6 +9747,12 @@ export type CreateOrgErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -9790,6 +9832,12 @@ export type DeleteOrgErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -9929,6 +9977,12 @@ export type RenameOrgErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -10251,6 +10305,12 @@ export type SetOrgIdentityErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -10320,6 +10380,12 @@ export type ClearOrgIdentityImageErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -10455,6 +10521,12 @@ export type SetOrgIdentityImageErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -12051,6 +12123,12 @@ export type RevokeInstanceGrantErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -12125,6 +12203,12 @@ export type ListInstanceGrantsErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -12196,6 +12280,12 @@ export type CreateInstanceGrantErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -12269,6 +12359,12 @@ export type ApplyInstanceTemplateErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -12340,6 +12436,12 @@ export type InviteInstanceMemberErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -12422,6 +12524,12 @@ export type DeleteInstanceRegistrationPolicyErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -12496,6 +12604,12 @@ export type GetInstanceRegistrationPolicyErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -12567,6 +12681,12 @@ export type PutInstanceRegistrationPolicyErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -12663,6 +12783,12 @@ export type RevokeOrgGrantErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -12742,6 +12868,12 @@ export type ListOrgGrantsErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -12819,6 +12951,12 @@ export type CreateOrgGrantErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -12888,6 +13026,12 @@ export type ListOrgRulesErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -12965,6 +13109,12 @@ export type CreateRuleErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -13051,6 +13201,12 @@ export type ReplaceRulesErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -13142,6 +13298,12 @@ export type RevokeRuleErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -13219,6 +13381,12 @@ export type ApplyOrgTemplateErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -13295,6 +13463,12 @@ export type InviteOrgMemberErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -13375,6 +13549,12 @@ export type ListOrgEmailInvitationsErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -13452,6 +13632,12 @@ export type InviteOrgMemberByEmailErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -13525,6 +13711,12 @@ export type RevokeOrgEmailInvitationErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -13602,6 +13794,12 @@ export type DeleteOrgRegistrationPolicyErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -13682,6 +13880,12 @@ export type GetOrgRegistrationPolicyErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -13758,6 +13962,12 @@ export type PutOrgRegistrationPolicyErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -13858,6 +14068,12 @@ export type RevokeProjectGrantErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -13941,6 +14157,12 @@ export type ListProjectGrantsErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -14022,6 +14244,12 @@ export type CreateProjectGrantErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -14095,6 +14323,12 @@ export type ListProjectRulesErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -14190,6 +14424,12 @@ export type ResolveAccessErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -14270,6 +14510,12 @@ export type ApplyProjectTemplateErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -14365,6 +14611,12 @@ export type RevokeEnvGrantErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -14459,6 +14711,12 @@ export type CreateEnvGrantErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -14543,6 +14801,12 @@ export type ApplyEnvTemplateErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -15277,6 +15541,12 @@ export type SetMachineRevealErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -16788,6 +17058,12 @@ export type CopyValuesErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -17154,6 +17430,12 @@ export type RevealValuesErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -17238,6 +17520,12 @@ export type RevealValueErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -17460,6 +17748,12 @@ export type SetMyPersonalValueErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -17554,6 +17848,12 @@ export type RevealMyPersonalValueErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -17632,6 +17932,12 @@ export type ListPersonalValueCountsErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -17709,6 +18015,12 @@ export type GetPersonalOffboardingReportErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -17794,6 +18106,12 @@ export type ListPersonalValueMembersErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -17884,6 +18202,12 @@ export type DeletePersonalValueMemberErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -17964,6 +18288,12 @@ export type RevealValueDiffErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -18093,6 +18423,12 @@ export type SignupVerifyErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -18174,6 +18510,12 @@ export type TestInstanceMailErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -18247,6 +18589,12 @@ export type GetInstanceMailErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -18893,6 +19241,12 @@ export type UpdateMyProfileErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -19237,6 +19591,12 @@ export type OpenIncidentErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -20277,6 +20637,12 @@ export type ListOidcProvidersErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -20347,6 +20713,12 @@ export type DeleteOidcProviderErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -20416,6 +20788,12 @@ export type GetOidcProviderErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -20494,6 +20872,12 @@ export type PutOidcProviderErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -20568,6 +20952,12 @@ export type ListOauth2ProvidersErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -20638,6 +21028,12 @@ export type DeleteOauth2ProviderErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -20707,6 +21103,12 @@ export type GetOauth2ProviderErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -20785,6 +21187,12 @@ export type PutOauth2ProviderErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -20859,6 +21267,12 @@ export type GetRetentionHealthErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -20924,6 +21338,12 @@ export type GetUpdateStatusErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -20988,6 +21408,12 @@ export type GetSecurityMaintenanceErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -21060,6 +21486,12 @@ export type RequestInstanceUpdateErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -21134,6 +21566,12 @@ export type GetInstanceUpdateJobErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -21192,6 +21630,12 @@ export type ListSamlProvidersErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -21263,6 +21707,12 @@ export type DeleteSamlProviderErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -21332,6 +21782,12 @@ export type GetSamlProviderErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -21409,6 +21865,12 @@ export type PatchSamlProviderErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -21496,6 +21958,12 @@ export type PutSamlProviderErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -21582,6 +22050,12 @@ export type RefreshSamlProviderMetadataErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -21656,6 +22130,12 @@ export type ListSamlSpKeysErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -21720,6 +22200,12 @@ export type RotateSamlSpKeyErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -21800,6 +22286,12 @@ export type RetireSamlSpKeyErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -21878,6 +22370,12 @@ export type CompromiseRetireSamlSpKeyErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -22356,6 +22854,12 @@ export type GetInstanceConfigErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -22436,6 +22940,12 @@ export type PreviewInstanceConfigAdoptionErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -22518,6 +23028,12 @@ export type AdoptInstanceConfigErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -22598,6 +23114,12 @@ export type ApplyInstanceConfigErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -22680,6 +23202,12 @@ export type TestInstanceConfigMailErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -22754,6 +23282,12 @@ export type GetCredentialPolicyErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -22826,6 +23360,12 @@ export type SetCredentialPolicyErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -22890,6 +23430,12 @@ export type ListFederationIssuersErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -22962,6 +23508,12 @@ export type CreateFederationIssuerErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -23045,6 +23597,12 @@ export type DeleteFederationIssuerErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -23135,6 +23693,12 @@ export type UpdateFederationIssuerErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -23842,6 +24406,12 @@ export type ListScimBindingsErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -23918,6 +24488,12 @@ export type CreateScimBindingErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -24002,6 +24578,12 @@ export type DeleteScimBindingErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -24075,6 +24657,12 @@ export type GetScimBindingErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -24170,6 +24758,12 @@ export type DeleteScimMappingErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -24253,6 +24847,12 @@ export type ListScimMappingsErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -24333,6 +24933,12 @@ export type CreateScimMappingErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -24424,6 +25030,12 @@ export type UpdateScimMappingErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -24507,6 +25119,12 @@ export type ListScimCredentialsErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -24587,6 +25205,12 @@ export type MintScimCredentialErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -24677,6 +25301,12 @@ export type RevokeScimCredentialErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -24757,6 +25387,12 @@ export type GetScimCredentialErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -24831,6 +25467,12 @@ export type ListScimDirectoryUsersErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -24904,6 +25546,12 @@ export type ListScimDirectoryGroupsErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -26300,6 +26948,12 @@ export type PrepareRemotePairingErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -26381,6 +27035,12 @@ export type ListRemotePairingInvitesErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -26461,6 +27121,12 @@ export type CreateRemotePairingInviteErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -26545,6 +27211,12 @@ export type RevokeRemotePairingInviteErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -26625,6 +27297,12 @@ export type PairRemoteErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -26707,6 +27385,12 @@ export type StartRemotePairingErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -26787,6 +27471,12 @@ export type FinishRemotePairingErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -26869,6 +27559,12 @@ export type RedeemRemotePairingErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -26943,6 +27639,12 @@ export type ServeDirectoryErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -27007,6 +27709,12 @@ export type ListRemotesErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -27079,6 +27787,12 @@ export type AddRemoteErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -27163,6 +27877,12 @@ export type RemoveRemoteErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -27236,6 +27956,12 @@ export type ShowRemoteErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -27318,6 +28044,12 @@ export type RenameRemoteErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -27392,6 +28124,12 @@ export type ListInstanceConnectionsErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -27464,6 +28202,12 @@ export type MintInstanceConnectionErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -27533,6 +28277,12 @@ export type RevokeInstanceConnectionErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -27613,6 +28363,12 @@ export type ShowInstanceConnectionErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -27685,6 +28441,12 @@ export type RemoveWorkspaceOriginErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -27749,6 +28511,12 @@ export type ListWorkspaceOriginsErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -27821,6 +28589,12 @@ export type AddWorkspaceOriginErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -27896,6 +28670,12 @@ export type StartWorkspaceHandoffErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -27962,6 +28742,12 @@ export type ApproveWorkspaceHandoffErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -28026,6 +28812,12 @@ export type RedeemWorkspaceHandoffErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -28360,6 +29152,12 @@ export type PublishPendingChangesErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -28786,6 +29584,12 @@ export type VoteApprovalRequestErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -28874,6 +29678,12 @@ export type GetApprovalCeremonyErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -28947,6 +29757,12 @@ export type ListAccessPoliciesErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -29028,6 +29844,12 @@ export type CreateAccessPolicyErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -29113,6 +29935,12 @@ export type DeleteAccessPolicyErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -29194,6 +30022,12 @@ export type UpdateAccessPolicyErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -29350,6 +30184,12 @@ export type CreateAccessRequestErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -29443,6 +30283,12 @@ export type EmergencyAccessErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -29539,6 +30385,12 @@ export type VoteAccessRequestErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -29627,6 +30479,12 @@ export type CancelAccessRequestErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -29714,6 +30572,12 @@ export type RevokeAccessRequestErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -29885,6 +30749,12 @@ export type RevealRevisionDiffErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -30527,6 +31397,12 @@ export type ExportValuesErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -30749,6 +31625,12 @@ export type QueryOrgAuditErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -30890,6 +31772,12 @@ export type ExportOrgAuditErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -31051,6 +31939,12 @@ export type QueryProjectAuditErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -31196,6 +32090,12 @@ export type ExportProjectAuditErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -31361,6 +32261,12 @@ export type QueryEnvAuditErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -31510,6 +32416,12 @@ export type ExportEnvAuditErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -31662,6 +32574,12 @@ export type QueryInstanceAuditErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -31799,6 +32717,12 @@ export type ExportInstanceAuditErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -31863,6 +32787,12 @@ export type RotateTokenKeyErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -31935,6 +32865,12 @@ export type RotateDekErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -32009,6 +32945,12 @@ export type ReencryptInstanceErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -32214,6 +33156,12 @@ export type ReencryptProjectErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -32281,6 +33229,12 @@ export type RotateScanningKeyErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -32413,6 +33367,12 @@ export type CreateAdapterErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -32614,6 +33574,12 @@ export type UpdateAdapterOriginErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -32691,6 +33657,12 @@ export type CancelAdapterMoveErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -32829,6 +33801,12 @@ export type ResumeAdapterMoveErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -32966,6 +33944,12 @@ export type SetAdapterCredentialErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -33102,6 +34086,12 @@ export type AddAdapterTargetErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -33305,6 +34295,12 @@ export type UpdateAdapterTargetErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -33448,6 +34444,12 @@ export type SyncAdapterTargetErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -33526,6 +34528,12 @@ export type PauseAdapterTargetErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -33603,6 +34611,12 @@ export type ResumeAdapterTargetErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -33740,6 +34754,12 @@ export type AdoptAdapterTargetNamesErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -34617,6 +35637,12 @@ export type MintLeaseErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -35022,6 +36048,12 @@ export type CreateRotationErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -35320,6 +36352,12 @@ export type ResumeRotationErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -35409,6 +36447,12 @@ export type ReleaseRotationHoldErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -35497,6 +36541,12 @@ export type RunRotationNowErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -36534,6 +37584,12 @@ export type IssueSshCertificateErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -36714,6 +37770,12 @@ export type ListPkiIssuersErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -36785,6 +37847,12 @@ export type CreatePkiIssuerErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -36862,6 +37930,12 @@ export type ShowPkiIssuerErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -36935,6 +38009,12 @@ export type RotatePkiIssuerErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -37019,6 +38099,12 @@ export type InstallPkiIssuerCertificateErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -37101,6 +38187,12 @@ export type ReleasePkiIssuerHoldErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -37186,6 +38278,12 @@ export type RetirePkiIssuerErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -37270,6 +38368,12 @@ export type RevokePkiIssuerErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -37347,6 +38451,12 @@ export type GetPkiIssuerCrlErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -37422,6 +38532,12 @@ export type PublishPkiIssuerCrlErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -37496,6 +38612,12 @@ export type ListPkiProfilesErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -37567,6 +38689,12 @@ export type CreatePkiProfileErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -37651,6 +38779,12 @@ export type DeletePkiProfileErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -37727,6 +38861,12 @@ export type ShowPkiProfileErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -37800,6 +38940,12 @@ export type UpdatePkiProfileErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -37884,6 +39030,12 @@ export type BindPkiProfileErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -37967,6 +39119,12 @@ export type UnbindPkiProfileErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -38172,6 +39330,12 @@ export type IssueCertificateErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -38322,6 +39486,12 @@ export type RenewCertificateErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -39034,6 +40204,12 @@ export type TransitEncryptErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -39131,6 +40307,12 @@ export type TransitDecryptErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -39230,6 +40412,12 @@ export type TransitRewrapErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -39327,6 +40515,12 @@ export type TransitDataKeyErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -39426,6 +40620,12 @@ export type TransitSignErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -39523,6 +40723,12 @@ export type TransitVerifyErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -39622,6 +40828,12 @@ export type TransitHmacErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -39720,6 +40932,12 @@ export type TransitVerifyHmacErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -39813,6 +41031,12 @@ export type MintDeveloperCredentialErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
@@ -40242,6 +41466,12 @@ export type GetDeveloperCredentialPolicyErrors = {
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
      *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
      */
     403: Error;
     /**
@@ -40322,6 +41552,12 @@ export type SetDeveloperCredentialPolicyErrors = {
      * naming the step-up discloses nothing the uniform 404 was protecting,
      * and hiding it would tell a capability holder the object is missing.
      * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
      *
      */
     403: Error;
