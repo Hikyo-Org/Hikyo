@@ -49,7 +49,7 @@ if [ "$1 $2 $3 $4 $5" = "api markdown -f mode=markdown -f" ]; then
 	printf '%s' "$GH_HTML"
 elif [ "$1" = api ]; then
 	case "$2" in
-		repos/o/r/commits/abc123/pulls) json=$GH_PULLS ;;
+		repos/o/r/commits/abc123/pulls?per_page=100) json=$GH_PULLS ;;
 		*/20) json='{"state":"closed"}' ;;
 		*/30) json='{"state":"open","pull_request":{}}' ;;
 		*/40) exit 1 ;;
@@ -94,6 +94,10 @@ fi
 			{"number": 98, "body": "closes #1", "merged_at": "t", "merge_commit_sha": "other", "base": map[string]any{"ref": "dev"}, "user": map[string]any{"login": "a"}}}},
 		{"a pull request into another base does not count", "", "", nil, true, []map[string]any{
 			{"number": 98, "body": "closes #1", "merged_at": "t", "merge_commit_sha": "abc123", "base": map[string]any{"ref": "main"}, "user": map[string]any{"login": "a"}}}},
+		{"an unmerged pull request does not count", "", "", nil, true, []map[string]any{
+			{"number": 98, "body": "closes #1", "merged_at": nil, "merge_commit_sha": "abc123", "base": map[string]any{"ref": "dev"}, "user": map[string]any{"login": "a"}}}},
+		{"a null body closes nothing", "", "", nil, false, []map[string]any{
+			{"number": 98, "body": nil, "merged_at": "t", "merge_commit_sha": "abc123", "base": map[string]any{"ref": "dev"}, "user": map[string]any{"login": "a"}}}},
 		{"dependabot bodies are ignored", "", "<p>closes #1</p>\n", nil, false, []map[string]any{
 			{"number": 98, "body": "closes #1", "merged_at": "t", "merge_commit_sha": "abc123", "base": map[string]any{"ref": "dev"}, "user": map[string]any{"login": "dependabot[bot]"}}}},
 		{"body is data", "closes #1 $(touch pwned) `touch pwned`\n\"; touch pwned <b>x</b>", "<p>closes #1 $(touch pwned) <code>touch pwned</code>\n\"; touch pwned <b>x</b></p>\n", []string{"1"}, false, nil},
@@ -124,10 +128,9 @@ fi
 			if (err != nil) != tc.fails {
 				t.Fatalf("err = %v:\n%s", err, out)
 			}
-			if tc.pulls == nil {
-				if text, err := os.ReadFile(filepath.Join(dir, "text")); err != nil || string(text) != tc.body {
-					t.Fatalf("rendered text = %q, %v; want the body verbatim", text, err)
-				}
+			// The renderer gets the body verbatim; a null body is empty, never "null".
+			if text, err := os.ReadFile(filepath.Join(dir, "text")); (tc.pulls == nil || err == nil) && (err != nil || string(text) != tc.body) {
+				t.Fatalf("rendered text = %q, %v; want %q", text, err, tc.body)
 			}
 			var want strings.Builder
 			for _, number := range tc.closed {
