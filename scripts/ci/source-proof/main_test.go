@@ -812,3 +812,27 @@ func TestCandidateIsNeverProof(t *testing.T) {
 	f.files[testSource+":.github/workflows/ci.yml"] = []byte("changed")
 	check(false)
 }
+
+// A queue producer proves the serial core and kind jobs per lane; every other
+// producer proves the single unsplit job.
+func TestExpectedJobsSplitLanesOnlyForTheQueueProducer(t *testing.T) {
+	lanes := map[string][]string{"test_core_serial": {"app", "packaged", "lint"}, "k8s-e2e": {"operator", "chart", "replacements"}}
+	for _, queue := range []bool{false, true} {
+		wanted := expectedJobs(selectedRun{producer: producer{Queue: queue}})
+		for job, names := range lanes {
+			_, whole := wanted["validation / "+job]
+			if whole == queue {
+				t.Fatalf("queue=%v: unsplit %s present=%v", queue, job, whole)
+			}
+			for _, lane := range names {
+				expected, split := wanted["validation / "+job+" ("+lane+")"]
+				if split != queue || (queue && len(expected.Steps) == 0) {
+					t.Fatalf("queue=%v: lane %s of %s present=%v steps=%v", queue, lane, job, split, expected.Steps)
+				}
+			}
+		}
+		if _, proof := wanted["merge-group-proof"]; proof != queue {
+			t.Fatalf("queue=%v: merge-group-proof present=%v", queue, proof)
+		}
+	}
+}

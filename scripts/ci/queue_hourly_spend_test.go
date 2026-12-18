@@ -151,6 +151,41 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	if mainWorst != 1447 {
 		t.Fatalf("main's derived worst case %d (want 1447)", mainWorst)
 	}
+	// Retarget feedback callbacks and the unvouch dispatch (2026-12-18). The passes are gated
+	// (held back by the reserve), so only their ungated reads raise the bound. E: 8 retarget
+	// runs an hour (the busiest hour of 14 days counted 4 label or rename events on PRs, doubled
+	// for body edits the events feed lacks). Both gates drop the completed callback of a run
+	// that concluded skipped, so every run pays its requested callback and only a run that did
+	// something (a base retarget or the vouched label; 1 of the 8, against 6 of the last 100
+	// hosted runs) also pays its completed one. 3 discovery + 1 setup reads per callback;
+	// 1 unvouch dispatch an hour (1 write + 3 discovery reads).
+	const (
+		retargetRuns      = 8
+		retargetActive    = 1 // runs an hour that did not conclude skipped
+		callbackUngated   = 3 + 1
+		unvouchDispatches = 1
+		unvouchRequests   = 1 + 3
+		ceiling           = 1488 // owner-accepted interim ceiling, 2026-12-18 (1,470 before the retarget callbacks, 2026-12-17)
+	)
+	callbackSpend := (retargetRuns+retargetActive)*callbackUngated + unvouchDispatches*unvouchRequests
+	withCallbacks := honest + callbackSpend
+	devWithCallbacks := gatedBound + (withCallbacks - margin)
+	mainWithCallbacks := gatedBound + (withCallbacks - baseListRead - margin)
+	if callbackSpend != 40 || withCallbacks != 1043 || devWithCallbacks != 1488 || mainWithCallbacks != 1487 {
+		t.Fatalf("retarget callback pricing changed: spend %d (want 40), honest %d (want 1043), dev %d (want 1488), main %d (want 1487)", callbackSpend, withCallbacks, devWithCallbacks, mainWithCallbacks)
+	}
+	if devWithCallbacks != ceiling {
+		t.Fatalf("dev %d differs from the accepted interim ceiling %d: the owner must accept the new figure and docs/development/ci.md must follow", devWithCallbacks, ceiling)
+	}
+	callbackIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "ci", "pr-gate", "queue_retarget_callback_cost_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]int{"retargetQueueRequestedReads": 33, "retargetQueueSkippedReads": 40, "retargetQueueLaneReads": 38, "retargetDevRequestedReads": 40, "retargetDevSkippedReads": 51, "retargetDevLaneReads": 49} {
+		if !regexp.MustCompile(`(?m)^\s*` + name + `\s+= ` + strconv.Itoa(want) + `$`).Match(callbackIn) {
+			t.Fatalf("the callback pass cost %s pinned here (%d) must be the one scripts/ci/pr-gate/queue_retarget_callback_cost_test.go counts", name, want)
+		}
+	}
 	measuredIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "ci", "pr-gate", "dev_revoke_test.go"))
 	if err != nil {
 		t.Fatal(err)
@@ -195,6 +230,11 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	for _, want := range []string{"https://github.com/Hikyo-Org/Hikyo/issues/1598", "R = 502", "691", "1003", "dequeued and re-queued", "105 at k = 4 (`ci.yml`, `ci-dev.yml`, `ci-job-registry.json`, `plan-merge-group.sh`), 119 at k = 11", "Backmerge path (1 ancestry read more): 97, 100, 106 and 120", "The worst, 120 (115 reads, 5 writes), is the figure the sizing pins", "k = 4 measures 106 on the backmerge path (105 on the plain pass), k = 11 measures 120 (119)", "the true dev worst case is 1,448/h (44.8%), 18 above the ~1,430/h interim ceiling", "one shared per-pass contents memo", "a conservative upper bound, not observed on the real list", "accepted this figure on 2026-11-26", "the owner accepted it on 2026-11-27 as an interim exception, ceiling ~1,430/h; follow-up #1612 reads each feedback workflow definition once per process", "above that 1,420 ceiling", "dev-revoke", "(main: 653 + 794 = about 1,447, 44.7%, an upper bound that includes dev-only reads, derived, not measured)", "Main's figure is an upper bound that includes dev-only reads", "a measured main figure is in #1738's scope", "With " + strconv.Itoa(gatedBound) + " allowed to gated work"} {
 		if !strings.Contains(section, want) {
 			t.Fatalf("the interim exception section of docs/development/ci.md must state the sizing: missing %q", want)
+		}
+	}
+	for _, want := range []string{"Retarget feedback callbacks (2026-12-18).", "33 on `requested`, 40 on a completed skipped run", "gate-dev 40, 51 (avoided) and 49", "40 on dev and 33 on main, where it cost 91 and 73", "Assumed event rate, an estimate: 8 retarget runs an hour", "36 `labeled` and 7 `renamed` events", "1003 + 36 + 4 = 1043", "653 + (1043 - 208) = 1,488/h (48.8%)", "main's derived figure is about 1,487/h", "the owner accepted 1,488/h dev (about 1,487/h main) as the interim ceiling on 2026-12-18", "within the owner-accepted interim ceiling of 1,488/h"} {
+		if strings.Count(section, want) != 1 {
+			t.Fatalf("the interim exception section of docs/development/ci.md must state the retarget callback pricing once: %q", want)
 		}
 	}
 	// Whole sentences for the current figures, each exactly once: a bare number would match anywhere in the section.

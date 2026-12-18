@@ -6,13 +6,7 @@
 name: ci-advisory-module-origins
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-    paths:
-      - '**/go.mod'
-      - '**/go.sum'
-      - scripts/ci/verify-module-origins.sh
-      - .github/workflows/ci-module-origins.yml
+  workflow_call:
 
 permissions:
   contents: read

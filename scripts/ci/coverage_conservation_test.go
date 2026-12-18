@@ -171,6 +171,9 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if err := normalizeSnapshotConcurrency(workflow.Jobs["release-snapshot"]); err != nil {
 		return err
 	}
+	if err := normalizeKindLanes(workflow.Jobs["k8s-e2e"]); err != nil {
+		return err
+	}
 	if err := normalizeTestCoreSerial(workflow.Jobs); err != nil {
 		return err
 	}
@@ -1121,4 +1124,32 @@ func moveFixtureBeforeModuleOrigins(j map[string]map[string]any, back int) {
 	moved := slices.Delete(slices.Clone(steps), fixture, fixture+1)
 	check := slices.IndexFunc(moved, func(s any) bool { return reflect.DeepEqual(s, moduleOriginsExpected) })
 	j["supply-chain-checks"]["steps"] = slices.Insert(moved, check-back, steps[fixture])
+}
+
+// Reconstruct the original all-in-one invocation only after proving the queue
+// schedules every independent environment and no lane may fail silently.
+func normalizeKindLanes(job map[string]any) error {
+	const name = `${{ matrix.lane == 'all' && 'k8s-e2e' || format('k8s-e2e ({0})', matrix.lane) }}`
+	const lanes = `${{ fromJSON(github.event_name == 'merge_group' && '["operator","chart","replacements"]' || '["all"]') }}`
+	expected := map[string]interface{}{"fail-fast": false, "matrix": map[string]string{"lane": lanes}}
+	data, err := yaml.Marshal(expected)
+	if err != nil {
+		return err
+	}
+	actual, err := yaml.Marshal(job["strategy"])
+	if err != nil || string(data) != string(actual) || job["name"] != name {
+		return fmt.Errorf("incomplete kind queue matrix")
+	}
+	delete(job, "name")
+	delete(job, "strategy")
+	for _, raw := range job["steps"].([]interface{}) {
+		step := raw.(map[string]interface{})
+		if step["name"] == "Operator kind e2e" && step["run"] == `./scripts/ci/k8s-e2e.sh "$LANE"` &&
+			reflect.DeepEqual(step["env"], map[string]interface{}{"LANE": "${{ matrix.lane }}"}) {
+			step["run"] = "./scripts/ci/k8s-e2e.sh"
+			delete(step, "env")
+			return nil
+		}
+	}
+	return fmt.Errorf("missing kind lane invocation")
 }

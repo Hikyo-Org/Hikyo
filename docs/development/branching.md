@@ -4,12 +4,63 @@ Feature pull requests target `dev`. `main` remains the default, trusted release
 branch. This flow deliberately permits a temporarily broken integration branch;
 only commits that passed the full merge queue may reach `main`.
 
+## Admission and promotion modes
+
+Every PR, including same-repository work, requires an entry in
+`.github/VOUCHED.td` on main or the `vouched` label applied by another
+current writer or administrator. Keep the trust list sorted. Remove an entry
+and its label to revoke both grants. Denouncements take precedence over a
+label. A file edit reconciles open heads (`ci-refresh-vouches`): runs are
+cancelled for an author who lost the vouch and rerun when a denial cancelled
+them. Feedback and advisory runs start behind a prefilter on the event payload
+alone (same-repository head, the `vouched` label, or an author association of
+`OWNER`, `MEMBER`, `COLLABORATOR` or `CONTRIBUTOR`). The prefilter only saves
+runner time; the gates recheck the vouch live from main and count a run that
+the prefilter skipped as no evidence. Applying the `vouched` label starts a
+fresh feedback and advisory run through two label-only workflows
+(`ci-feedback-retarget.yml` and `ci-advisory-vouched.yml`); no other label
+event reruns anything. GitHub fork execution approval remains a separate
+safeguard.
+
+Deploy trusted policy code to main before the workflows that invoke it.
+List approved automation explicitly. Back-merge the approved CI definitions
+to dev before switching modes. Keep both repository variables unset until
+the corresponding hosted checks have passed.
+
+- `CI_QUEUE_FIRST=true` selects the live dev tip on a dev push after checking
+  its CI definitions against the approved main commit. The candidate check
+  cannot produce a successful validation receipt. The protected merge group
+  runs the release checks against the actual candidate, including separate
+  app, packaged CLI, lint, operator, chart and replacement legs. A healthy
+  in-flight promotion finishes before its successor. An armed same-repository
+  hotfix takes precedence over opening a new promotion, until it is three
+  hours old or its queue check is refused, when promotion reports it stuck and
+  fails. An unarmed promotion (a failed merge group disarms it) is replaced. Scheduled promotion
+  remains available for reconciliation. Publication stays on the nightly clock.
+- `CI_ROUTINE_BOTS=true` enables protected merge for a single verified
+  Dependabot commit in the Go minor-and-patch group targeting dev. The
+  classifier checks root and desktop Go manifests, rejects sensitive module
+  names and ambiguous changes, and requires a current successful dev check.
+  Other dependency changes retain normal oversight. Existing promotion and
+  back-merge automation retain their own protections.
+- To roll back queue-first promotion, unset its variable, allow active work
+  to settle and confirm the next dev push has complete source proof before
+  using scheduled promotion. Disabling bot merging is independent. Neither
+  switch disables the vouch requirement.
+
+The scheduled mode described below remains the default. Measure workflow
+elapsed time separately from merge wait. Run `python3 scripts/ci/ci_timings.py
+YYYY-MM-DD..YYYY-MM-DD` in an authenticated checkout for each comparison
+window. Split the window into smaller ranges if the API truncates results.
+The report covers completed runs created in the window and their attempts.
+It cannot measure unrelated repositories sharing the same runner allowance.
+
 ## Required behavior
 
 1. Feature PRs require bounded feedback, resolved review threads, cryptographic
    commit signatures, matching DCO sign-offs, author vouching on every PR, and
    trusted workflow authority. They do not enter the full merge queue.
-2. Every merge to `dev` requests the complete validation graph against its exact
+2. In scheduled mode every merge to `dev` requests the complete validation graph against its exact
    merged SHA. One active full run finishes; only the newest pending run is kept.
    Opening or updating an unrelated feature PR does not cancel integration proof.
 3. A release candidate is a fixed branch created from a selected `dev` commit.
