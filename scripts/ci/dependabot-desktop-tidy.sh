@@ -20,7 +20,8 @@
 #         which is also the commit's author.
 # A PR that cannot be tidied or committed to, or has an unexpected branch, is
 # reported and skipped; the others still run, and the mode exits nonzero at the
-# end. A failed API call or an unsigned or misattributed commit stops the run.
+# end. A refused commit write is skipped the same way. A failed read, or an
+# unsigned or misattributed commit, stops the run.
 set -eu
 
 : "${GH_REPO:?}" "${GH_TOKEN:?}"

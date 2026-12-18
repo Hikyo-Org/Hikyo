@@ -85,7 +85,7 @@ printf 'commit %s\n' "$branch" >>"$FX/calls"
 want=$STALE
 if [ "$branch" = dependabot/go_modules/dev/go-group-1 ]; then want=${BRANCH1_HEAD:-$STALE}; fi
 [ "$(printf '%s' "$input" | jq -r .expectedHeadOid)" = "$want" ] || { echo 'Expected branch to point to another commit' >&2; exit 1; }
-reply "{\"data\":{\"createCommitOnBranch\":{\"commit\":{\"oid\":\"4444444444444444444444444444444444444444\",\"author\":{\"name\":\"${STUB_AUTHOR:-app[bot]}\",\"email\":\"777+app[bot]@users.noreply.github.com\"},\"signature\":{\"isValid\":true}}}}}"
+reply "{\"data\":{\"createCommitOnBranch\":{\"commit\":{\"oid\":\"4444444444444444444444444444444444444444\",\"author\":{\"name\":\"${STUB_AUTHOR:-app[bot]}\",\"email\":\"777+app[bot]@users.noreply.github.com\"},\"signature\":{\"isValid\":${STUB_VALID:-true}}}}}}"
 STUB
 chmod +x "$work/bin/go" "$work/bin/gh"
 
@@ -134,6 +134,10 @@ rm -r "$work/out/9"
 fx
 if STUB_AUTHOR='someone' run push "$work/out" >/dev/null 2>&1; then fail 'wrong author passed'; fi
 
+# push: an unsigned commit fails the run.
+fx
+if STUB_VALID=false run push "$work/out" >/dev/null 2>&1; then fail 'unsigned commit passed'; fi
+
 # push: an unexpected branch name skips that PR (#1, handled first), the later
 # one is still pushed, and the run fails.
 fx
@@ -147,6 +151,5 @@ rm -r "$work/out/9"
 fx
 PR1_HEAD=$clean run push "$work/out" >/dev/null || fail 'moved PR failed the run'
 ! grep -q '^app|' "$work/fx/calls" || fail 'wrote to a moved PR'
-
 
 printf 'dependabot-desktop-tidy_test: ok\n'
