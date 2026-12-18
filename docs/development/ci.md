@@ -76,7 +76,7 @@ requires the existing custody secret configuration.
 
 ## The complete workflow map
 
-The source contains 57 YAML workflow files. GitHub's sidebar also contains
+The source contains 59 YAML workflow files. GitHub's sidebar also contains
 provider-generated and historical entries; deleting YAML does not erase history.
 
 | Responsibility | Files | Why they remain separate |
@@ -91,6 +91,7 @@ provider-generated and historical entries; deleting YAML does not erase history.
 | Dev issue closing | `dev-close-issues.yml` | After a merge into dev, closes the open issues the PR body names with a closing keyword and a bare `#N` (GitHub does this only for the default branch). Keywords in code or HTML comments and Dependabot PRs are ignored. `pull_request_target` with no checkout; the only write is `issues`. |
 | Reporting | `dco-report.yml`, `fuzz-report.yml`, `startup-report.yml` | Write-capable reports run separately from PR validation: `dco-report.yml`, `fuzz-report.yml` and `startup-report.yml` execute trusted code, while `ci-dev-race.yml`'s `report` and `report-dispatch` jobs check out the default branch and run its copy of the script, never dev's. The `report` job's own definition is dev's, since it runs in the dispatched run, whose workflow file is dev's: a change to it reaches `issues: write` only through dev admission, where changes to `.github/` need maintainer exact-head approval. `fuzz-report.yml` also keeps the one issue open while dev is red (the daily dev race run reports itself from `ci-dev-race.yml`). `startup-report.yml` keeps one issue open while a workflow's latest `pull_request_target` run failed to start or cannot be read, which otherwise posts no check, and closes it once they all start again. Alert issues count only those `github-actions[bot]` opened, because anyone can open an issue with the same title. |
 | Queue diagnostics | `ci-queue-report.yml` | Mirror merge-group progress onto the PR head (title shows failures and progress; the summary links the run). Neither grants merge authority. |
+| Auto-retry | `ci-auto-retry.yml`, `ci-auto-requeue.yml` | Opt-in checkbox comment on each PR; once a maintainer ticks it, trusted main tooling reruns failed PR checks, and requeues the PR when the merge queue removed it for failed checks (see [Automatic CI retry](#automatic-ci-retry)). Neither runs PR code; the requeue is its own file, triggered only by `dequeued`. |
 | Performance | `benchmark-control.yml`, `pr-benchmark.yml`, `codspeed.yml`, `matrix-performance.yml`, `floor-bench.yml` | Budget control, PR measurement, main measurement, browser measurement, and native floor enforcement retain distinct trust/hardware contracts. |
 | Nightly desktop | `nightly-desktop.yml` | Advisory macOS validation of the dev and main heads (owner decision 2026-11-25), kept off the dev and queue critical paths. Holds the only `issues: write` permission in its own report job. |
 | Maintenance | `reliability.yml` | Original daily security and weekly integration/race/channel checks, plus one manual menu. |
@@ -661,6 +662,17 @@ dispatch the workflow manually when a fresher result matters.
 Between 16 October and 3 November 2026 the 15-minute `queue-gate` schedule ran
 100 times in 17.7 days: gaps of 109 minutes at the shortest, 253 at the median
 and 623 at the longest. A repair that waits for it is not a repair.
+
+## Automatic CI retry
+
+`ci-auto-retry.yml` keeps one comment per PR (hidden marker `<!-- hikyo-ci-auto-retry enabled_by=<login> requeues=<n> -->`) with the checkbox "Automatically retry failed CI". It is posted on `pull_request_target` (opened, reopened, synchronize) when absent and never rewritten by that path; run the workflow manually with `pr_number` (or empty for every open PR) to backfill.
+
+- **Who may toggle:** ticking is honored only when the editor has `admin`, `maintain` or `write` permission (the `collaborators/<login>/permission` check `perf-control` uses). Otherwise the box is reverted. The comment shows "Enabled by @login"; unticking disables. Only the hidden state authorizes retries, so an unverified tick does nothing.
+- **Reruns:** a failed `pull_request` run of `ci-feedback` or a `ci-advisory-*` workflow gets `rerun-failed-jobs` when the PR is open, the run's head is the PR's current head, and `run_attempt` is below 3 (two retries). Cancelled runs and `perf-pr` are ignored; the `gate-*` workflows keep `ci-queue-retry.yml`.
+- **Requeue:** `ci-auto-requeue.yml` runs on `pull_request_target: dequeued`. It cannot hang off the failed `trusted-merge-ci` run: that run completes about a minute before GitHub ejects the PR, which waits for `ci-queue-required`. It queries the PR timeline and requeues only when the PR's latest merge-queue event (add or removal) is a `RemovedFromMergeQueueEvent` with reason `failed_checks`, so a lagging read that still shows an older removal is not trusted (GitHub's record, not the webhook's undocumented `reason`), so a maintainer's manual dequeue or a merge is never undone. It enqueues exactly the head the event carries (`expectedHeadOid`) and, when the live head differs, logs that and does nothing. It also requires the PR to be open, unmerged, not currently queued, and fewer than two requeues recorded. GitHub starts no `merge_group` run for an entry enqueued with `GITHUB_TOKEN`, so only the enqueue uses a token from a dedicated GitHub App (variable `CI_RETRY_APP_CLIENT_ID`, secret `CI_RETRY_APP_PRIVATE_KEY`; repository permissions Contents and Pull requests read and write, and allowed by main's ruleset to merge). Without the app, or if GitHub refuses, the job fails and the error is written into the comment of a PR that opted in; a failed token mint is non-fatal so it cannot fail every PR's dequeue.
+- **State line:** only the toggle path changes `enabled_by` and only the bot changes `requeues`; if an editor rewrites the hidden line, the toggle restores the previous one and logs "State line restored".
+- **Dev PRs:** `pull_request_target` runs the base branch's workflow file, so PRs into `dev` get the comment (and the requeue) only once `dev` carries these workflows (the main-to-dev merge-back); until then use the manual backfill, which also runs from main.
+- **Status:** the comment keeps the last five actions. Writes re-read the comment and recompute if a user edited it meanwhile; a tiny window between that read and the write remains.
 
 ## Coverage and trust rules
 
