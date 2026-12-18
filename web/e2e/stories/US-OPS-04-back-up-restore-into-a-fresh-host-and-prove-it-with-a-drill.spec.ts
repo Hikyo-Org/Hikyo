@@ -54,8 +54,8 @@ const zSetup = z.object({
   /** `failed`: the story's own server did not serve or its first admin could not be made; AC3 and AC8 fail with that cause. */
   private: zPrivate.or(z.object({ failed: z.string() })),
   damaged: z.array(z.object({ label: z.string(), result: zCliResult, targetLeft: z.boolean() })),
-  /** Set when scratch databases cannot be made here: `unset`, the restore criteria are `assumption-unmet`; `unreachable`, `blocked`. */
-  restores: zRestores.or(z.object({ unset: z.string() })).or(z.object({ unreachable: z.string() })),
+  /** Without restore results: `unset`, the restore criteria are `assumption-unmet`; `unreachable`, `blocked`; `failed`, they fail with the cause. */
+  restores: zRestores.or(z.object({ unset: z.string() })).or(z.object({ unreachable: z.string() })).or(z.object({ failed: z.string() })),
 });
 let setup: z.infer<typeof zSetup>;
 
@@ -421,9 +421,10 @@ test.beforeAll(async ({ browser, setupOnce }) => {
         };
       };
       const restored = await scratchJourneys().catch((error: unknown) => {
-        // A taken name blocks the restores like any other failed CREATE; it never sinks the criteria that need no scratch database.
+        // A taken name blocks the restores like any other failed CREATE; any other error fails them. Neither sinks the
+        // criteria that need no scratch database.
         if (error instanceof ScratchCreateFailed || error instanceof ScratchNameTaken) return { unreachable: error.message };
-        throw error;
+        return { failed: String(error) };
       });
       return { project, private: ownHost, damaged, restores: restored };
     };
@@ -449,6 +450,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
 /** The restore journeys; `assumption-unmet` without a configured container, `blocked` when it cannot answer `psql`. */
 function restores(story: Story): z.infer<typeof zRestores> {
   const { restores: observed } = setup;
+  if ('failed' in observed) throw new Error(`the restore journeys failed: ${observed.failed}`);
   if ('unreachable' in observed) story.blocked(observed.unreachable);
   story.assume(!('unset' in observed), 'unset' in observed ? observed.unset : '');
   if ('unset' in observed) throw new Error('unreachable: story.assume ends the test without scratch databases');
