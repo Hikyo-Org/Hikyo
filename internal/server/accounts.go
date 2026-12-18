@@ -9,7 +9,7 @@ import (
 
 // Administrator-issued credential reset (#54, human-auth ADR - Recovery).
 //
-// The route is enumeration-uniform (classified unauthenticated): every failure
+// The route is enumeration-uniform (dynamic class): every failure
 // that could reveal the target's grant shape — an unknown target, a caller
 // lacking credential-reset, an org-P holder reaching for an org-O target, and a
 // target holding an instance capability (break-glass only) — answers the same

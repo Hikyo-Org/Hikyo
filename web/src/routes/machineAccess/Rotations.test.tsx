@@ -21,6 +21,7 @@ import {
 import { MAX_RUN_PAGES } from '../../api/rotations.ts';
 import { ReadOnlyContext } from '../../ui/ReadOnlyContext.ts';
 import type { CeremonyRequest } from '../Ceremony.tsx';
+import { formatWhen } from '../../lib/formatWhen.ts';
 import { RotationsPanel } from './Rotations.tsx';
 
 // The modal needs the auth provider; the act's wiring is what these tests own, so
@@ -108,6 +109,7 @@ it('names why a rotation halted, in the CLI sentence, on the notice and on the r
     await settleTask();
     const notice = container.querySelector('.notice')?.textContent ?? '';
     expect(notice).toContain(`Rotation ${HALTED_ROTATION} is halted (retries_exhausted): the retry window ran out before a run could publish or extend the credential.`);
+    expect(notice).toContain('A halted rotation is not extended again.');
     const row = container.querySelector(`[data-rotation="${HALTED_ROTATION}"]`)!;
     expect(row.textContent).toContain('Halt reason');
     expect(row.textContent).toContain('retries_exhausted: the retry window ran out');
@@ -742,6 +744,47 @@ it('pauses without a ceremony, carrying the generation it read, and says the cre
     expect(acts(sent)).toEqual([{ method: 'POST', path: `${rotationPath(ROTATION)}/pause`, search: '', body: { expected_generation: 1n } }]);
     expect(sent.some((r) => r.path === windowPath)).toBe(false);
     expect(container.querySelector('.rotations__done')?.textContent).toContain(`Rotation ${ROTATION} paused.`);
+  } finally {
+    await unmount();
+  }
+});
+
+it('names the later expiry while an extend of the credential is unsettled', async () => {
+  actStub(reads([{ ...rotationList().items[0], credential_expires_possibly_until: '2099-02-01T00:00:00Z' }]));
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    await click(buttonNamed(container, 'Pause DATABASE_PASSWORD'));
+    expect(dialog().textContent).toContain(
+      'stays valid until 2099-01-31T00:00:00Z, possibly until 2099-02-01T00:00:00Z: an extend of it is unsettled; this revokes nothing.',
+    );
+  } finally {
+    await unmount();
+  }
+});
+
+it.each(['pause', 'delete'] as const)('words the %s done message from the reply, not the list', async (verb) => {
+  const reply = { ...rotationList().items[0], generation: 2, credential_expires_possibly_until: '2099-02-01T00:00:00Z' };
+  const route = verb === 'pause' ? `POST ${rotationPath(ROTATION)}/pause` : `DELETE ${rotationPath(ROTATION)}`;
+  actStub({ ...reads(rotationList().items), [route]: () => Response.json({ ...reply, state: verb === 'pause' ? 'paused' : 'disabled' }) });
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    const label = verb === 'pause' ? 'Pause' : 'Delete';
+    await click(buttonNamed(container, `${label} DATABASE_PASSWORD`));
+    await click(buttonNamed(dialog(), label));
+    expect(container.querySelector('.rotations__done')?.textContent).toContain('possibly until 2099-02-01T00:00:00Z');
+  } finally {
+    await unmount();
+  }
+});
+
+it('shows the later expiry on the row while an extend is unsettled', async () => {
+  actStub(reads([{ ...rotationList().items[0], credential_expires_possibly_until: '2099-02-01T00:00:00Z' }]));
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    expect(container.textContent).toContain(`, possibly until ${formatWhen('2099-02-01T00:00:00Z')}: an extend of it is unsettled`);
   } finally {
     await unmount();
   }

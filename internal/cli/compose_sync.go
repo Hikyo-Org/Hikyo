@@ -50,7 +50,7 @@ func runComposeSync(ctx context.Context, ios IO, args []string) error {
 	}
 
 	// (2) Render (conditional).
-	stack, err := openComposeStack(st, ios, flags, composeStackOptions{projectDir: projectDir, requireConfig: true})
+	stack, err := openComposeStack(ctx, st, ios, flags, composeStackOptions{projectDir: projectDir, requireConfig: true})
 	if err != nil {
 		return err
 	}

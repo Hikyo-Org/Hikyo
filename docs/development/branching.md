@@ -40,7 +40,7 @@ only commits that passed the full merge queue may reach `main`.
 
 10. Once `dev` exists, `ci-queue-required` refuses a PR to main and asks to retarget
     it to dev, unless it is a same-repository `release/` or `hotfix/` branch, a
-    Dependabot PR (security updates ignore `target-branch`) or a change dev admission
+    vouch-sync's same-repository `automation/vouched` branch, a Dependabot PR (security updates ignore `target-branch`) or a change dev admission
     would refuse, such as a CI definition. This only routes work: anything let through
     still runs the full queue, so a branch name grants no authority.
 
@@ -233,6 +233,30 @@ and a `backmerge/*` PR opened by hand takes precedence: no automatic one is open
 it. Dev's ruleset has `require_extra_approval_for_unattributed_changes` with 0 required
 approvals; its effect on the App PR is confirmed on the first run, and a blocked PR shows
 up through the six-hour rule.
+
+An automatic back-merge that changes `.github/` needs no second approval when the gate
+can prove its whole `.github/` tree from dev and main (#1931). `backmerge/*` branches
+have no ruleset, so the gate trusts neither the branch name, the author nor the PR's
+file list alone. The PR must come from `hikyo-nightly-release[bot]` on a
+`backmerge/auto-<yyyymmdd>-<sha7>` branch of this repository into dev. Its head must be
+a two-parent merge whose first parent is on dev and whose second is on main, and
+dev's current tip must hold exactly the first parent's `.github/` files. Every file
+under `.github/` at the head, either parent or main's current tip must then either
+keep the first parent's mode and blob, or take the second parent's, which main's tip
+still has, where the first parent kept the merge base's copy. When the gate runs, the
+head therefore matches dev's current `.github/` except for copies main's tip holds
+and dev has not changed. It cannot revert or delete dev's own changes, add its own
+files, or bring a main copy other than main's tip's. It does carry main's reviewed
+changes, deletions included: a file dev left at the merge base's copy and main
+removed is removed. A fork PR that changes `.github/` is refused outright. Any other
+case, or any failed read, needs one independent maintainer's exact-head approval, or
+a PR by the pinned BDFL who still has maintainer permission.
+
+The proof holds when the gate runs. A later dev push that changes `.github/` routes
+every open PR into dev by `hikyo-nightly-release[bot]` through gate-dev's revocation
+and reassessment, so a waiver dev has outgrown turns pending and is re-proved or
+refused. Dev has no merge queue or up-to-date requirement, so a back-merge can still
+merge in the minutes between that push and its revocation.
 
 The back-merge fails the `nightly-promote` run when it is stuck: main conflicts with its
 branch or with dev, or the PR has not landed after six hours (for instance because dev's

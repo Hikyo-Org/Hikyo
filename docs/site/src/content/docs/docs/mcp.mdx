@@ -26,6 +26,9 @@ HIKYO_MCP_ENABLED=true
 HIKYO_MCP_ALLOWED_ORIGINS=
 ```
 
+With `HIKYO_MCP_ENABLED` unset or `false` the route is not mounted, so `/mcp`
+answers `404 not found` to every caller.
+
 `HIKYO_EXTERNAL_ORIGIN` has no path or trailing slash. The endpoint appends
 `/mcp`. Leave the browser-origin list empty for Go, Inspector, Codex, Claude
 Code, and OpenAI API clients because they do not send an `Origin` header. Add
@@ -57,6 +60,14 @@ HIKYO_MCP_WRITE_ENABLED=true
 | --- | --- | --- | --- |
 | `hikyo_stage_change` | `value.stage` | `edit` on the environment | Stages one `set` or `unset` as the caller's own pending draft. Returns the version id and any secret-scanner findings. |
 | `hikyo_validate_change` | `value.validate` | `edit` on the environment | Reports what publish would refuse for a proposed `set` or `unset`, plus scanner findings. Stages nothing. |
+
+These variables set the flags only for an instance that has not adopted managed
+configuration. Creating the first administrator provisions managed configuration,
+so on a new instance they count only if set before that step; changing them later
+has no effect. After adoption the environment variables are ignored: the flags
+live in [managed configuration](/docs/managed-configuration/) as owner settings
+`HIKYO_MCP_ENABLED` and `HIKYO_MCP_WRITE_ENABLED`, changed by publishing the
+protected project and applying it with a browser-authorized reauthentication.
 
 Both tools are audited with `origin=mcp`. Neither publishes or delivers: a
 staged draft is inert until a separate publish, and no MCP tool publishes.
@@ -239,7 +250,7 @@ calls plus validation and staging. All seven tools were advertised, but only
 those four were invoked. The measured initialization and subsequent protocol
 headers were `2025-06-18`. Typed config/secret checks and all-frame canary/token
 exclusion passed. This does not establish public HTTPS or final-candidate
-acceptance. Current Go SDK `v1.9.0` and Inspector `2.11.0` are source pins, not
+acceptance. Current Go SDK `v1.9.1` and Inspector `2.11.0` are source pins, not
 new deployed passes. Current Claude and Responses remain unverified. See the
 [current client support table and evidence](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/reports/mcp-current-client-651.md).
 

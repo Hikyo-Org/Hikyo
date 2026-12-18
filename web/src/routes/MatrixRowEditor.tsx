@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { generatePath, Link } from 'react-router';
 
-import { isDemo, demoRole, demoCanEdit } from '../demo/config.ts';
+import { isDemo, demoPreviewable, demoRole, demoCanEdit } from '../demo/config.ts';
 import { useSensitiveState } from '../api/sensitiveMutation.ts';
 import { historyHref } from '../api/history.ts';
 import type { MatrixKeyList, MatrixSignalCell } from '../api/matrix.ts';
@@ -78,6 +78,7 @@ export function MatrixRowEditor({
   rows,
   busy,
   mutationError,
+  demo: demoProp = isDemo,
   onClose,
   onApply,
   onCopy,
@@ -88,10 +89,13 @@ export function MatrixRowEditor({
   rows: readonly EditorRow[];
   busy: boolean;
   mutationError: string | null;
+  /** The hosted demo's restrictions and notes; defaults to the build mode so a story can show them. */
+  demo?: boolean;
   onClose: () => void;
   onApply: (changes: readonly MatrixEditorChange[]) => Promise<void>;
   onCopy: (destinations: readonly string[], confirmProtected: boolean) => void;
 }) {
+  const demo = (isDemo || demoPreviewable) && demoProp;
   const initialDrafts = useMemo(
     () =>
       new Map(
@@ -138,7 +142,7 @@ export function MatrixRowEditor({
   const disclosure = useCellDisclosure(refData, keyRecord, sourceRow);
   // Degraded columns (#451) are never editable here: bulk edit and fill-all
   // target only the columns whose reads succeeded.
-  const canEdit = (id: string) => !isDemo || demoCanEdit(demoRole(), id);
+  const canEdit = (id: string) => !demo || demoCanEdit(demoRole(), id);
   const editableRows = rows.filter((row) => !row.degraded && canEdit(row.environmentId));
   const visibleRows = editAll ? editableRows : [sourceRow];
   // A copy destination or bulk edit for a since-degraded column (#451) is dropped
@@ -229,7 +233,7 @@ export function MatrixRowEditor({
         </Button>
       ) : null}
       <Link className="btn" to={declarationHref} onClick={onClose}>
-        {isDemo ? 'View declaration' : 'Edit declaration'}
+        {demo ? 'View declaration' : 'Edit declaration'}
       </Link>
       {/*
         The per-key history entry point. Per-key history is a FILTER over
@@ -249,7 +253,7 @@ export function MatrixRowEditor({
         type="submit"
         form={formId}
         variant="primary"
-        disabled={(isDemo && demoRole() === 'viewer') || changes.length === 0 || busy || applying}
+        disabled={(demo && demoRole() === 'viewer') || changes.length === 0 || busy || applying}
       >
         {busy || applying ? 'Saving drafts…' : `Save ${String(changes.length)} draft${changes.length === 1 ? '' : 's'}`}
       </Button>
@@ -316,7 +320,7 @@ export function MatrixRowEditor({
               disclosure, and the LABEL carries the mode ("Edit all environments"
               becomes "Back to <env> only"), which an `aria-pressed` toggle may not
               do: a flipping label plus a flipping state says the same thing twice. */}
-          {rows.length > 1 && (!isDemo || editableRows.length > 1) ? (
+          {rows.length > 1 && (!demo || editableRows.length > 1) ? (
             <Button
               className="matrix-row-editor__toggle"
               type="button"
@@ -497,6 +501,9 @@ export function MatrixRowEditor({
                         <small aria-hidden="true">{`re-masks in ${plural(disclosure.revealed.remaining, 'second')}`}</small>
                       </p>
                     ) : null}
+                    {demo && rowEnvironmentId === environmentId && disclosure.revealed !== null ? (
+                      <p className="hint-wrap">The real product asks you to reauthenticate before it reveals a secret.</p>
+                    ) : null}
                     {editAll ? null : (
                     <Button
                       type="button"
@@ -531,7 +538,7 @@ export function MatrixRowEditor({
             )}
           </p>
 
-          {!isDemo && !secret && sourceSet ? (
+          {!demo && !secret && sourceSet ? (
             <Button
               className="matrix-row-editor__toggle"
               type="button"

@@ -35,7 +35,7 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 	if err != nil {
 		return err
 	}
-	client, artifact, _, err := authenticatedTarget(state, ios, flags)
+	client, artifact, err := authenticatedClient(state, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -64,6 +64,10 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 	}
 	operation := "self-config.apply"
 	var applyRequest *apigen.InstanceConfigApplyRequest
+	// Refused on a headless host before any durable request, so no prepared
+	// job is created for a ceremony that cannot be approved here.
+	var open func(string) error
+	var openErr error
 	if idempotency == "" {
 		idempotency = rand.Text()
 	}
@@ -84,6 +88,9 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 		target.PreviewToken = preview.PreviewToken
 		target.To = ""
 		operation = "self-config.adopt"
+		if open, openErr = browserOnlyOpener(ios, client.Entry.Name, operation); openErr != nil {
+			return openErr
+		}
 	case "apply", "test-email":
 		if !status.Managed || revision < 1 || expected < 1 {
 			return failf(ExitUsage, "%s needs a managed project, --revision N and --expected-generation N", sub)
@@ -94,9 +101,15 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 			}
 			target.Action = "mail-test"
 			operation = "self-config.test"
+			if open, openErr = browserOnlyOpener(ios, client.Entry.Name, operation); openErr != nil {
+				return openErr
+			}
 		} else if to != "" {
 			return failf(ExitUsage, "--to is only valid for test-email")
 		} else {
+			if open, openErr = browserOnlyOpener(ios, client.Entry.Name, operation); openErr != nil {
+				return openErr
+			}
 			// Emit the exact retry key before the first durable request. A
 			// preparation or browser failure must not hide a live job's key.
 			fmt.Fprintf(ios.Stderr, "Apply retry key: --idempotency-key %s (revision %d, expected generation %d).\n", idempotency, revision, expected)
@@ -126,7 +139,7 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 		return failf(ExitUsage, "unknown configuration action %q", sub)
 	}
 	fmt.Fprintf(ios.Stderr, "Authorize %s on owner %s, revision %d, generation %d in the browser.\n", target.Action, target.OwnerInstanceId, target.Revision, target.ExpectedGeneration)
-	if err := runCLIReauthHandoffTarget(ctx, client, state, human, "self-config", operation, nil, nil, &target, ios.OpenURL); err != nil {
+	if err := runCLIReauthHandoffTarget(ctx, client, state, human, "self-config", operation, nil, nil, &target, open); err != nil {
 		return err
 	}
 	switch sub {
@@ -155,11 +168,13 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 }
 
 func renderSelfConfig(ios IO, format Format, status apigen.InstanceConfigStatus) error {
-	desired := "none"
-	if status.DesiredRevision != nil {
-		desired = strconv.FormatInt(*status.DesiredRevision, 10)
+	revision := func(r *int64) string {
+		if r == nil {
+			return "none"
+		}
+		return strconv.FormatInt(*r, 10)
 	}
-	return Render(ios.Stdout, format, Table{Columns: []string{"OWNER", "STATE", "GENERATION", "DESIRED REVISION"}, Rows: [][]string{{status.OwnerInstanceId, string(status.State), strconv.FormatInt(status.Generation, 10), desired}}, JSON: status})
+	return Render(ios.Stdout, format, Table{Columns: []string{"OWNER", "STATE", "GENERATION", "DESIRED REVISION", "LATEST REVISION"}, Rows: [][]string{{status.OwnerInstanceId, string(status.State), strconv.FormatInt(status.Generation, 10), revision(status.DesiredRevision), revision(status.LatestRevision)}}, JSON: status})
 }
 func adoptionRows(preview apigen.InstanceConfigAdoptionPreview) [][]string {
 	rows := make([][]string, 0, len(preview.ConfiguredKeys))

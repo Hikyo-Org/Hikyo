@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"net/url"
 
 	"github.com/Hikyo-Org/hikyo/api"
@@ -22,8 +23,8 @@ type scopedTarget struct {
 // scope validation. In particular, a missing session must still win over a
 // missing org, and successful authentication must still echo before that error.
 // DEK and machine delivery commands have different contracts and do not use it.
-func prepareScopedTarget(st *State, ios IO, flags commonFlags) (scopedTarget, error) {
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+func prepareScopedTarget(ctx context.Context, st *State, ios IO, flags commonFlags) (scopedTarget, error) {
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return scopedTarget{}, err
 	}

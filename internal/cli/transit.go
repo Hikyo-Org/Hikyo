@@ -142,8 +142,8 @@ func runTransit(ctx context.Context, ios IO, args []string) error {
 // transitBase resolves an authenticated client and the environment-scoped key
 // URL. Authentication and missing organization, project, or environment errors
 // are returned to the caller.
-func transitBase(ios IO, st *State, flags commonFlags) (*Client, string, error) {
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+func transitBase(ctx context.Context, ios IO, st *State, flags commonFlags) (*Client, string, error) {
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return nil, "", err
 	}
@@ -213,7 +213,7 @@ func runTransitKey(ctx context.Context, ios IO, args []string) error {
 	} else if len(flags.positionals) != 1 || name == "" {
 		return failf(ExitUsage, "usage: hikyo transit key %s takes exactly one key name, got %d", sub, len(flags.positionals))
 	}
-	client, base, err := transitBase(ios, st, flags)
+	client, base, err := transitBase(ctx, ios, st, flags)
 	if err != nil {
 		return err
 	}
@@ -384,7 +384,7 @@ func runTransitData(ctx context.Context, ios IO, sub string, args []string) (ret
 	if keyVersion > 0 {
 		version = &keyVersion
 	}
-	client, base, err := transitBase(ios, st, flags)
+	client, base, err := transitBase(ctx, ios, st, flags)
 	if err != nil {
 		return err
 	}

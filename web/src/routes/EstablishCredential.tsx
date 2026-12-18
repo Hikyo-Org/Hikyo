@@ -34,7 +34,7 @@ import { Button } from '../ui/Button.tsx';
  * uniformly, and this page keeps that oracle closed rather than reopening it
  * with helpful wording.
  *
- * `?mode=recover` (#571) is the lost-second-factor entry: username plus one
+ * `?mode=recover` (#571) is the lost-second-factor entry: username or email plus one
  * recovery code spend for an authority, which is handed straight into this
  * same form. The mode is a query parameter because it is navigation, not
  * state; the authority itself is component state only.
@@ -173,7 +173,7 @@ export function EstablishCredential() {
         <div className="login__card">
           <h1 className="login__title">Credential established</h1>
           <p className="login__lede" role="status">
-            Sign in with your username and the password you just set. The authority is spent.
+            Sign in with your username or email and the password you just set. The authority is spent.
           </p>
           <Link className="btn btn--primary" to={surfaceById('login').path}>
             Sign in
@@ -339,7 +339,7 @@ function RecoveryForm({
     event.preventDefault();
     setFailure(null);
     if (username.trim() === '' || code.trim() === '') {
-      setFailure('Enter your username and one unused recovery code.');
+      setFailure('Enter your username or email and one unused recovery code.');
       return;
     }
     setPending(true);
@@ -369,7 +369,7 @@ function RecoveryForm({
         )}
 
         <div className="field">
-          <label htmlFor={usernameId}>Username</label>
+          <label htmlFor={usernameId}>Username or email</label>
           <input
             id={usernameId}
             name="username"

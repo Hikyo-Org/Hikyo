@@ -60,7 +60,7 @@ they never manufacture a durable safety hold.
 
 ## Release evidence and source roles
 
-The fixed policy owns repository/owner IDs, authority, Go 1.27.4, root
+The fixed policy owns repository/owner IDs, authority, Go 1.27.5, root
 `go.work` absence, the fourteen trusted regular Git blobs, seven historical
 helper pins, the exact 48 queue jobs, and all original bounds.
 The inventories include three isolation, three fuzz and twelve race shards.

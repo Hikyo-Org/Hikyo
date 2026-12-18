@@ -17,7 +17,7 @@ prereleases; source builds are available for local evaluation and development.
 | Install stable %STABLE_VERSION% | [Stable downloads](#stable-downloads) | Verified release archives, packages, image and chart |
 | Try Hikyo locally | [Getting started](/docs/getting-started/) | Loopback-only server, SQLite, embedded web UI |
 | Try the latest `main` build | [Unsigned development snapshot](#unsigned-development-snapshots) | Exact-commit archive for six desktop/server targets |
-| Use hosted instances from a Mac window | [Desktop app](/docs/desktop-app/) | Native client with no server, from a separate release channel (not published yet) |
+| Use hosted instances from a Mac window | [Desktop app](/docs/desktop-app/) | macOS 13+ only; native client with no server, from a separate release channel (not published yet) |
 | Install the macOS CLI | [macOS DMG and Homebrew](#macos-dmg-and-homebrew) | Apple Silicon or Intel executable from a published release |
 | Run a signed nightly on a systemd host | [Upgrades](/docs/upgrades/#one-command-nightly-upgrade) | `sudo hikyo upgrade` with verified release evidence and a tested encrypted backup |
 | Pull a nightly for Docker or Kubernetes | [Nightly container images](#nightly-container-images) | Distroless image for Linux amd64 and arm64 |
@@ -57,6 +57,8 @@ incomplete; do not replace verification with a checksum from the same download.
 | Helm chart | `oci://ghcr.io/hikyo-org/charts/hikyo`, version `%STABLE_VERSION%` |
 
 Use the image and chart digests in the release notes for repeatable deployments.
+A PostgreSQL datastore must run PostgreSQL 18 or later; Hikyo refuses an older
+server at startup. SQLite needs no separate server.
 For native installation, Compose and Helm runtime inputs, continue with
 [self-hosting](/docs/self-hosting/) and the
 [manual installation runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md).
@@ -71,6 +73,56 @@ For native installation, Compose and Helm runtime inputs, continue with
   Homebrew cask is published, with a separate tap publication step after each
   release; use the verified DMG until the cask carries %STABLE_VERSION%.
 </Callout>
+
+## Install with install.sh
+
+Each stable release publishes `install.sh` (about 11 KB, with its
+`install.sh.sigstore.json` bundle) as a release asset. It needs `curl`, `jq` and
+`cosign` on a Linux or macOS host (x86_64 or arm64), fetches the pinned trust
+root, then downloads and verifies the complete release: every archive, package,
+verifier and SBOM with its signature bundle. That is about 900 MB for 1.1.0, and
+the script prints no progress while it runs (tracked in
+[#1810](https://github.com/Hikyo-Org/Hikyo/issues/1810)). It installs `hikyo`
+into `/usr/local/bin`, or into `HIKYO_INSTALL_DIR`, and refuses to install when
+verification fails.
+
+```sh
+curl --fail --location --proto '=https' --tlsv1.2 \
+  -o install.sh \
+  https://github.com/Hikyo-Org/Hikyo/releases/download/v%STABLE_VERSION%/install.sh
+less install.sh
+HIKYO_INSTALL_DIR="$HOME/.local/bin" sh install.sh
+```
+
+Read the script before you run it, and optionally verify it first with the
+Cosign command in the next section (`install.sh` is a signed release asset). Without a pinned post-quantum root
+the script verifies the release on classical signatures only and prints a `compat` warning.
+Set `HIKYO_RELEASE_TRUST=strict` and `HIKYO_RELEASE_APPROVED_SHA256` to the
+release manifest digest obtained from a second channel to require that digest.
+
+## Verify one archive with Cosign
+
+Without a Hikyo checkout or Go, you can check that an archive was built by this
+repository's release workflow. Download the archive and its
+`.sigstore.json` bundle, then run Cosign with the workflow identity of the
+release tag:
+
+```sh
+cosign verify-blob \
+  --bundle hikyo_%STABLE_VERSION%_Darwin_arm64.tar.gz.sigstore.json \
+  --certificate-identity https://github.com/Hikyo-Org/Hikyo/.github/workflows/release.yml@refs/tags/v%STABLE_VERSION% \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  hikyo_%STABLE_VERSION%_Darwin_arm64.tar.gz
+```
+
+`Verified OK` proves provenance for that file. It does not check the pinned
+release trust, the signed latest release or rollback state: use the bundle
+verification below, or `install.sh`, for those guarantees.
+
+The release also carries standalone verifier binaries named
+`hikyo-release-verifier_<OS>_<arch>` (Linux, Darwin and Windows `.exe`; each
+about 27 to 30 MB, with its own `.sigstore.json`). `install.sh` downloads and pins
+the one for your platform; you can verify one with the Cosign command above.
 
 ## Verify a stable bundle
 
@@ -212,17 +264,10 @@ A nightly may omit both DMGs when Apple notarization or ticket stapling fails;
 use an earlier release that includes the pair, or build from source. A missing
 DMG is not a reason to disable Gatekeeper or remove quarantine.
 
-Homebrew installs the executable from the same DMG. The nightly and stable
-channels have separate casks and cannot be installed together:
-
-```sh
-# Signed development nightly, after its protected tap PR is merged:
-brew install --cask hikyo-org/tap/hikyo@nightly
-```
-
-The stable `hikyo` cask is published as `Casks/hikyo.rb` on the tap's `main`
-branch. Each release updates it through a separate protected tap PR. Install it
-with:
+Homebrew installs the executable from the same DMG. Only the stable cask is
+published; no nightly cask is published yet. The stable `hikyo` cask is
+published as `Casks/hikyo.rb` on the tap's `main` branch. Each release updates it
+through a separate protected tap PR. Install it with:
 
 ```sh
 brew install --cask hikyo-org/tap/hikyo
@@ -236,7 +281,7 @@ brew tap hikyo-org/tap https://github.com/Hikyo-Org/homebrew-tap
 ```
 
 If Homebrew instead reports that the cask is unavailable, check that the
-matching `Casks/hikyo@nightly.rb` or `Casks/hikyo.rb` exists in the tap's `main`
+`Casks/hikyo.rb` exists in the tap's `main`
 branch. Tapping alone cannot install a cask that has not been published.
 Use the DMG download while the tap PR awaits review.
 

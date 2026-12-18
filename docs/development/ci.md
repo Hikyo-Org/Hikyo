@@ -44,6 +44,7 @@ for activation, promotion and operator commands.
 | Measure performance | `perf-codspeed` or `perf-control` | Measurements preserve the paid-run budget. Required benchmark smoke does not use paid runners. |
 | Validate desktop nightly | `nightly-desktop` | Daily at 03:41 UTC or manual on main. Runs the macOS desktop validation against the dev and main heads and keeps one `ci: nightly desktop validation failing` issue open until a green night. Advisory: not required by dev or the queue. |
 | Promote dev to main for the nightly | `nightly-promote` | Daily at 22:17 UTC or manual on main. First back-merges main into dev through a `backmerge/auto-*` PR with auto-merge when dev lacks real main commits (also right after each merged same-repository PR into main whose head is not `release/nightly-*`, so fork PRs wait for the next run; stuck after 6 hours or a conflict fails the run; a hand-made `backmerge/*` PR takes precedence). Then opens a `release/nightly-*` PR for the last green dev commit when main lacks it and queues it. A merged promotion starts the nightly. |
+| Make vouch labels durable | `vouch-sync` | Every ten minutes or manually; a `vouched` label event only starts it on the default branch through a `relay` job (the `nightly-release` environment admits main only). A read-only `plan` job compares by content, and only when something differs does `sync` (environment, App token) rebuild the single branch `automation/vouched` from main with one App-signed commit adding labeled fork authors to `.github/VOUCHED.td` and keep exactly one PR from it to main (never auto-merged; closed when nothing is left). `dispatch` starts `gate-queue` or `gate-dev` for open labeled PRs. Never executes PR code. |
 | Publish nightly builds | `nightly-release` | Scheduled publication or the repository-dispatch path, built and signed from main after complete verified source proof of that exact commit. A commit that is already published is skipped. The independent `promotion-health` job fails the run when the latest scheduled or manual `nightly-promote` run did not succeed or none completed in 36 hours, without blocking publication. |
 | Check compatibility before tagging | `release-compatibility-check` | Manual, on main, read-only. For a given `X.Y.Z` it generates the upgrade-compatibility declaration at main's tip and compares it with the highest earlier stable release's signed declaration, and requires the reviewed release-source edge from that release (see [online signing](../release/online-signing.md)). It tags and publishes nothing and `release-build` does not depend on it. Dispatch works only from main, so it goes live when a promotion lands it there. |
 | Prepare the security patch tag | `security-patch-plan` | Every push to main, hourly, or manual on main. Read-only plan job, then an issue job that writes the one issue "Security patch release: maintainer action needed" with the exact tag and ceremony commands for a merged Dependabot security update, or closes it. Tags and publishes nothing (see [online signing](../release/online-signing.md)). Its triggers run only from main, so it goes live when a promotion lands it there. |
@@ -689,6 +690,23 @@ packages once, inside `test_core`; a failure fails that required job.
 loads that must not contend with the concurrent package pool) run alone, app
 then lint, in the parallel required job `test_core_serial` via
 `scripts/ci/test-core-packages.sh serial`; `test_core` runs every other package.
+Each of the two `internal/app` invocations in that job has Go's 10 m package
+alarm. A slow `internal/app` test therefore calls `t.Parallel()` when it shares
+no process state that another test can change. A parallel test may touch a
+process-wide setting only if the setting is safe to write concurrently and every
+parallel test writes the same value. The one known case is `Boot`, which calls
+`debug.SetMemoryLimit` with a value derived from the container memory limit when
+`GOMEMLIMIT` is unset. A test that sets the environment, the working directory,
+the default logger or a package variable stays sequential. So does a test that:
+
+- holds a sub-second or otherwise short lease or deadline against the shared
+  database, or asserts within a short wall-clock bound;
+- listens again on a port it released;
+- asserts on a process-wide counter or setting, such as `remotefetch.Dials()` or
+  the memory limit.
+
+Go finishes every sequential test before any parallel one resumes, so the two
+kinds do not overlap.
 
 The trusted queue publisher binds repository, merge-group workflow, run, attempt,
 exact group head, and live main. PR-controlled artifacts are not executable policy. Workflow byte identity normally matches trusted
@@ -1313,10 +1331,11 @@ The pending and refusal records say only that the publisher did not finish (it
 failed or ran out of its budget) and that merging stays blocked. They name no
 cause, because every error reaches them, and the refusal says to fix an error that
 persists. A rerun is promised only while attempts remain; the records name what
-reassesses the head: a new push to this PR, a
-feedback result, a push to `main`, the schedule, or `gh workflow run gate-dev -f
-pr_number=N` (`gate-queue` for queue admission). A push to `dev` is not named: it
-reassesses nothing unless it changed the dev publisher. A trace whose feedback or
+reassesses the head: a new push to this PR, a feedback result, a push to `main`, the
+schedule, or `gh workflow run gate-dev -f pr_number=N` (`gate-queue` for queue
+admission). A push to `dev` is not named: it reassesses nothing unless it changed the
+dev publisher, or reassesses only the release app's PRs into `dev` when it changed
+other `.github/` files, to revoke a stale back-merge waiver. A trace whose feedback or
 protection read never returned has nothing to compare there, so that is not movement
 and attempt 3 publishes the refusal. A protection read that returned disabled, or a
 queue that is off in the reserve, is a different case and is judged as before. A dev
@@ -1415,12 +1434,16 @@ dev PR head); any other path is refused. Such a callback run belongs to the defa
 branch commit, not the PR head, so it cannot supersede the suite hosting
 `ci-dev-required`.
 
-Discovery on a push to `dev` selects no PR. A green `ci-dev-required` stays valid
-when `dev` moves: the check is not strict about the base, and GitHub itself refuses
-a merge that now conflicts. It reassesses every open PR only when the push changed
-`.github/workflows/ci-dev-gate.yml`, since the publisher contract compares the
-base's copy against main's and a backmerge that repairs it must release PRs
-refused earlier. The head's copy must always equal main's. The base's copy may differ
+Discovery on a push to `dev` selects no PR, unless the push changed `.github/`. A green
+`ci-dev-required` stays valid when `dev` moves: the check is not strict about the base,
+and GitHub itself refuses a merge that now conflicts. A push that changed other
+`.github/` files reassesses only the release app's open PRs into `dev`, because a
+back-merge's workflow-edit waiver requires dev's tip to hold its dev-side `.github/`
+files (`check-fork-validation.sh`); the revoke pass blocks them until re-proved. It
+reassesses every open PR when the push changed `.github/workflows/ci-dev-gate.yml`,
+since the publisher contract compares the base's copy against main's and a backmerge
+that repairs it must release PRs refused earlier.
+The head's copy must always equal main's. The base's copy may differ
 only for a same-repository head that is main's current head or contains it, which the
 gate checks through the compare API against the `main` ref it reads from the base
 repository (one extra read, spent only on that path). A head containing only an older

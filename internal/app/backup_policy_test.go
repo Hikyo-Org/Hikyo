@@ -214,6 +214,7 @@ func TestCustodyBackupPolicyAgainstRealVault(t *testing.T) {
 // its stored managed configuration, and a legacy source (no ledger) falls back
 // to the environment seed, which is then the only policy there is.
 func TestAutomaticCustodyPolicySeamOnRealSources(t *testing.T) {
+	t.Parallel()
 	hybrid := hybridRecipients(t, 1)[0]
 	_, classical, err := backup.GenerateIdentity()
 	if err != nil {
@@ -286,9 +287,9 @@ func TestRunAutomaticUpgradeCallsThePolicySeamBeforeAnyEffect(t *testing.T) {
 			case *ast.SelectorExpr:
 				name = fun.Sel.Name
 			}
-			// First sighting, except FenceAndStop: the early restore-required
-			// guard also stops the service and is unrelated to the export path.
-			if _, seen := positions[name]; !seen || name == "FenceAndStop" {
+			// First sighting. The export path stops the service only through
+			// lockRecordAndFence.
+			if _, seen := positions[name]; !seen {
 				positions[name] = call.Pos()
 			}
 			return true
@@ -298,7 +299,7 @@ func TestRunAutomaticUpgradeCallsThePolicySeamBeforeAnyEffect(t *testing.T) {
 	if !ok {
 		t.Fatal("RunAutomaticUpgrade no longer checks the custody identity against the effective backup policy")
 	}
-	for _, effect := range []string{"openAutomaticCustody", "writeAutomaticJournal", "PublishPublicEvidence", "FenceAndStop", "prepareAutomaticEvidence"} {
+	for _, effect := range []string{"openAutomaticCustody", "writeAutomaticJournal", "PublishPublicEvidence", "lockRecordAndFence", "prepareAutomaticEvidence"} {
 		if at, present := positions[effect]; !present {
 			t.Fatalf("expected RunAutomaticUpgrade to call %s", effect)
 		} else if effect == "openAutomaticCustody" && at > seam {

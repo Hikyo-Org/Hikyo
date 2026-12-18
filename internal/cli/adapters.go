@@ -409,7 +409,11 @@ func runAdapterCeremony(ctx context.Context, ios IO, client *Client, st *State, 
 	if len(environments) == 0 {
 		return failf(ExitRefused, "adapter reauthentication requires at least one target environment")
 	}
-	return runCLIAdapterReauth(ctx, client, st, session, operation, environments, ios.OpenURL)
+	open, err := browserOnlyOpener(ios, client.Entry.Name, operation)
+	if err != nil {
+		return err
+	}
+	return runCLIAdapterReauth(ctx, client, st, session, operation, environments, open)
 }
 
 func runAdapter(ctx context.Context, ios IO, args []string) error {
@@ -476,7 +480,7 @@ func runAdapter(ctx context.Context, ios IO, args []string) error {
 			fs.StringVar(&visibility, "visibility", "", "GitHub organization visibility: all, private, or selected")
 			fs.StringVar(&selectedRepositories, "selected-repository-ids", "", "comma-separated GitHub numeric repository ids")
 			fs.StringVar(&prefix, "prefix", "", "structural name prefix")
-			fs.StringVar(&keys, "keys", "", "comma-separated immutable key ids")
+			fs.StringVar(&keys, "keys", "", "comma-separated key names or IDs")
 			selection.flags(fs)
 			gitlab.flags(fs)
 			awsDestination.flags(fs)
@@ -547,7 +551,7 @@ func runAdapter(ctx context.Context, ios IO, args []string) error {
 			}
 		}
 	}
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -560,6 +564,9 @@ func runAdapter(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 	base := adapterBase(org, project)
+	if keys, err = resolveKeyList(ctx, client, base+"/keys", keys); err != nil {
+		return err
+	}
 	adapterID := flags.positional()
 	var selectedMove apigen.AdapterMove
 	if sub == "update" && moveID != "" {
@@ -814,7 +821,7 @@ func runAdapterCredential(ctx context.Context, ios IO, args []string) error {
 	if adapterID == "" {
 		return failf(ExitUsage, "adapter credential %s requires --adapter", sub)
 	}
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -903,7 +910,7 @@ func runAdapterTarget(ctx context.Context, ios IO, args []string) error {
 			fs.StringVar(&visibility, "visibility", "", "GitHub organization visibility: all, private, or selected")
 			fs.StringVar(&selectedRepositories, "selected-repository-ids", "", "comma-separated GitHub numeric repository ids")
 			fs.StringVar(&prefix, "prefix", "", "structural prefix")
-			fs.StringVar(&keys, "keys", "", "comma-separated key ids")
+			fs.StringVar(&keys, "keys", "", "comma-separated key names or IDs")
 			selection.flags(fs)
 			gitlab.flags(fs)
 			awsDestination.flags(fs)
@@ -932,11 +939,16 @@ func runAdapterTarget(ctx context.Context, ios IO, args []string) error {
 	if err := kvAddressing(&kind, &owner, &repo, mount, kvPath, destinationEnvironment, visibility, selectedRepositories); err != nil {
 		return err
 	}
-	prepared, err := prepareScopedTarget(st, ios, flags)
+	prepared, err := prepareScopedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
 	client, artifact, base := prepared.client, prepared.artifact, prepared.base
+	if sub == "add" { // key IDs go to the project-level target body
+		if keys, err = resolveKeyList(ctx, client, base+"/keys", keys); err != nil {
+			return err
+		}
+	}
 	switch sub {
 	case "list":
 		var out apigen.AdapterTargetList
@@ -1047,7 +1059,7 @@ func runAdapterAction(ctx context.Context, ios IO, sub string, args []string) er
 	if err != nil {
 		return err
 	}
-	prepared, err := prepareScopedTarget(st, ios, flags)
+	prepared, err := prepareScopedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -1112,7 +1124,7 @@ func runAdapterAdopt(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "adapter adopt names must be unique")
 		}
 	}
-	prepared, err := prepareScopedTarget(st, ios, flags)
+	prepared, err := prepareScopedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

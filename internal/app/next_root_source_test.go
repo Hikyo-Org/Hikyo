@@ -53,6 +53,7 @@ func TestNextRootSeedRequiresExactEnrolledProjection(t *testing.T) {
 }
 
 func TestNextRootPreparationRejectsUnavailableSources(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"unknown", "missing", "permissions", "format", "unenrolled"} {
 		t.Run(mode, func(t *testing.T) {
 			d, srv, _ := deploymentAdapterFixture(t, false)
@@ -88,6 +89,7 @@ func TestNextRootPreparationRejectsUnavailableSources(t *testing.T) {
 }
 
 func TestNextRootLiveSelectionKeepsRotationSeparate(t *testing.T) {
+	t.Parallel()
 	for _, postgres := range []bool{false, true} {
 		name := "sqlite"
 		if postgres {

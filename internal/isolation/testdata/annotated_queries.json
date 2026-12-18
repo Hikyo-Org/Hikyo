@@ -1,4 +1,4 @@
-        [
+[
   {
     "engine": "postgres",
     "name": "AdapterHealthCounts",
@@ -589,6 +589,13 @@
     "annotation": "instance-scoped",
     "hash": "e6aa94ab9a0c4dc8808539b7834148c12bdffebaba4a7743c4cbb71107d6b293",
     "reason": "Installation-wide authenticated MCP rate/concurrency admission. Coordination admitted datastore transaction; principal/org IDs are counter dimensions, not grants to tenant data. Class88 advisory lock encloses prune/count/rate-lock/update/claim; global count intentionally enforces instance capacity alongside per-principal/org limits."
+  },
+  {
+    "engine": "postgres",
+    "name": "CoordinationTouchAccountFailure",
+    "annotation": "instance-scoped",
+    "hash": "1689baa7a9190c995e6d200bb3261ef979104bc31cf78e95951e6b8c9c451ec1",
+    "reason": "Shared pre-authentication admission backoff infrastructure. Coordination admitted datastore transaction; touches only the instance-scoped admission_counters account row keyed by the hashed subject (a no-op write that keeps the shape of a failure record), with no tenant rows and no state change."
   },
   {
     "engine": "postgres",
@@ -1277,6 +1284,13 @@
   },
   {
     "engine": "postgres",
+    "name": "FindGrantRows",
+    "annotation": "authn-resolution",
+    "hash": "55ab63778f0c647ae79061ed70e9998ab8bde4b0fed0432b5c0133d58bea8c8a",
+    "reason": "Grant creation deduplicates under the principal-row lock by reading the rows of one principal, capability and exact scope, a subset of what ListGrantRowsForPrincipal already returns to the same writers; it writes nothing."
+  },
+  {
+    "engine": "postgres",
     "name": "GetAccountByEmail",
     "annotation": "authn-resolution",
     "hash": "ee2d6684b3d1493dbcfd6a17f4a73edfc77ed32f6a7e4cacf9131dc0455fd1fe",
@@ -1863,6 +1877,20 @@
   },
   {
     "engine": "postgres",
+    "name": "IncidentOrgMemberExists",
+    "annotation": "authn-resolution",
+    "hash": "7be21dbee83e255dbbaae74ad47228b4bf566fa57d0f0ccab3a21d3609634d33",
+    "reason": "Incident member candidacy reads only whether one principal has a grant or a rule in the incident's own org, inside the incident's own authorized transaction; only a flag is returned."
+  },
+  {
+    "engine": "postgres",
+    "name": "IncidentRuleCount",
+    "annotation": "authn-resolution",
+    "hash": "62e39e8007d51e771c44e746b99e11e213218aff9be5326b8e2a31f9a2156293",
+    "reason": "The incident account census reads only how many rules the incident's own target holds in one org of its footprint, inside the incident's own authorized transaction; only a count is returned."
+  },
+  {
+    "engine": "postgres",
     "name": "InsertAccessGrant",
     "annotation": "authn-resolution",
     "hash": "f577672c33b3e0c1eaab66675e4733c8d0009222648c6728a8c80650d9cfa139"
@@ -2253,9 +2281,30 @@
   },
   {
     "engine": "postgres",
+    "name": "ListGrantRowsForPrincipalByCapability",
+    "annotation": "authn-resolution",
+    "hash": "dd6fdf40396fb9c1c0889754a854853b9521f88ad509ab127eca26b360ff6436",
+    "reason": "The cross-org footprint refusal reads one principal's rows for one capability, a subset of what ListGrantRowsForPrincipal already returns to the same writers; it writes nothing."
+  },
+  {
+    "engine": "postgres",
+    "name": "ListGrantRowsForPrincipalInOrg",
+    "annotation": "authn-resolution",
+    "hash": "cd5371abb13ad6e9032bce3bfd938279107b20eb9811c320d662516ed349b499",
+    "reason": "Grant writers decide the grantor's authority over one org from one principal's instance-scope rows and its rows in that org; it is a subset of what ListGrantRowsForPrincipal already returns to the same writers and writes nothing."
+  },
+  {
+    "engine": "postgres",
     "name": "ListGrantsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "6c9b7db704a5df071ed7720dfa3469c5ab303e9b887a9e7f6cfb9c2cf4bcb50a"
+  },
+  {
+    "engine": "postgres",
+    "name": "ListGrantsForPrincipalInOrg",
+    "annotation": "authn-resolution",
+    "hash": "87e7d1547c8d7a145fe5f1c685161ba4df2056790f197263e65cfc0dd3ad552b",
+    "reason": "The authorization chokepoint evaluates a formula from one principal's instance-scope rows and its rows in the addressed org, a subset of what ListGrantsForPrincipal returns to the same caller; it writes nothing."
   },
   {
     "engine": "postgres",
@@ -2536,14 +2585,14 @@
     "name": "ListRuleEnvRefsInOrg",
     "annotation": "authn-resolution",
     "hash": "8131753e024283485f970ef327ca6e3994503774b985be3bce0af810da9e4c64",
-    "reason": "Every read of a principal's rules not confined to one project binds its environment-name rule items to the environments of each rule's org: authorize() before it decides whether to mint a proof, so it runs even when authorization is then refused; the other authz checks reading one principal's rules, the caller's or another's, before or after the caller is authorized (rule delegation and listing, approval, developer, key-definition and personal-eligibility checks, the recorded-authority check of credential rotation, and the machine widening gates); and the organisation visibility of the org rail and its avatar read (OrgsForPrincipal, OrgVisibleTo), which reads the principal's own rules and authorizes nothing. A rule create over several or all projects binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved, and the org's rule listing binds the listed rules' items after the caller was authorized, only when a rule it shows names an environment; ids and names only, scoped to the org."
+    "reason": "Every read of a principal's rules not confined to one project binds its environment-name rule items to the environments of each rule's org: authorize() before it decides whether to mint a proof, so it runs even when authorization is then refused; the other authz checks reading one principal's rules, the caller's or another's, before or after the caller is authorized (rule capability bounds, approval, developer, key-definition and personal-eligibility checks, the recorded-authority check of credential rotation, and the machine widening gates); and the organisation visibility of the org rail and its avatar read (OrgsForPrincipal, OrgVisibleTo), which reads the principal's own rules and authorizes nothing. A rule create over several or all projects binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved, and the org's rule listing binds the listed rules' items after the caller was authorized, only when a rule it shows names an environment; ids and names only, scoped to the org."
   },
   {
     "engine": "postgres",
     "name": "ListRuleEnvRefsInProject",
     "annotation": "authn-resolution",
     "hash": "8e00c4d7e08da0b73665f45bc98be465ec286df51ddba5133922cac4af0e95f0",
-    "reason": "authorize() binds the caller's own environment-name rule items, and a rule target's selector, to the chain project's environments before it decides whether to mint a proof, so it runs even when authorization is then refused and returns nothing beyond that decision; a rule create over one project binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved; the project's rule listing (only when a rule it shows names an environment), who-can and the widening censuses bind rule items to one project's environments after the caller was authorized in that project. Ids and names only, scoped to the org and project."
+    "reason": "authorize() binds the caller's own environment-name rule items, and a rule target's selector, to the chain project's environments before it decides whether to mint a proof, so it runs even when authorization is then refused and returns nothing beyond that decision; a rule create over one project binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved; the rule-listing admission read binds the caller's rules to the requested project before the caller is proved, doing equal work for existing and missing projects; the project's rule listing (only when a rule it shows names an environment), who-can and the widening censuses bind rule items to one project's environments after the caller was authorized in that project. Ids and names only, scoped to the org and project."
   },
   {
     "engine": "postgres",
@@ -4735,6 +4784,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "CoordinationTouchAccountFailure",
+    "annotation": "instance-scoped",
+    "hash": "1689baa7a9190c995e6d200bb3261ef979104bc31cf78e95951e6b8c9c451ec1",
+    "reason": "Shared pre-authentication admission backoff infrastructure. Coordination admitted datastore transaction; touches only the instance-scoped admission_counters account row keyed by the hashed subject (a no-op write that keeps the shape of a failure record), with no tenant rows and no state change."
+  },
+  {
+    "engine": "sqlite",
     "name": "CoordinationTransportPolicy",
     "annotation": "instance-scoped",
     "hash": "8c4603acca1eb298be5f746597cc4a49f06a8100b0a0bf8c459cbf4fe223c67c",
@@ -5420,6 +5476,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "FindGrantRows",
+    "annotation": "authn-resolution",
+    "hash": "4c86da8c4a1e76266c4b4184bba8c1198436aa9062b187cceea461bb6c713860",
+    "reason": "Grant creation deduplicates under the principal-row lock by reading the rows of one principal, capability and exact scope, a subset of what ListGrantRowsForPrincipal already returns to the same writers; it writes nothing."
+  },
+  {
+    "engine": "sqlite",
     "name": "GetAccountByEmail",
     "annotation": "authn-resolution",
     "hash": "7860b570f2a18a0a634221ea91359962b667b3d94f6e7b147547e8eef8a1fd16",
@@ -6006,6 +6069,20 @@
   },
   {
     "engine": "sqlite",
+    "name": "IncidentOrgMemberExists",
+    "annotation": "authn-resolution",
+    "hash": "7be21dbee83e255dbbaae74ad47228b4bf566fa57d0f0ccab3a21d3609634d33",
+    "reason": "Incident member candidacy reads only whether one principal has a grant or a rule in the incident's own org, inside the incident's own authorized transaction; only a flag is returned."
+  },
+  {
+    "engine": "sqlite",
+    "name": "IncidentRuleCount",
+    "annotation": "authn-resolution",
+    "hash": "62e39e8007d51e771c44e746b99e11e213218aff9be5326b8e2a31f9a2156293",
+    "reason": "The incident account census reads only how many rules the incident's own target holds in one org of its footprint, inside the incident's own authorized transaction; only a count is returned."
+  },
+  {
+    "engine": "sqlite",
     "name": "InsertAccessGrant",
     "annotation": "authn-resolution",
     "hash": "8ce5844cf2ba36359e3856f77f705229b730bb136e4ea2f424769dd80159b18c"
@@ -6396,9 +6473,30 @@
   },
   {
     "engine": "sqlite",
+    "name": "ListGrantRowsForPrincipalByCapability",
+    "annotation": "authn-resolution",
+    "hash": "dd6fdf40396fb9c1c0889754a854853b9521f88ad509ab127eca26b360ff6436",
+    "reason": "The cross-org footprint refusal reads one principal's rows for one capability, a subset of what ListGrantRowsForPrincipal already returns to the same writers; it writes nothing."
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListGrantRowsForPrincipalInOrg",
+    "annotation": "authn-resolution",
+    "hash": "cd5371abb13ad6e9032bce3bfd938279107b20eb9811c320d662516ed349b499",
+    "reason": "Grant writers decide the grantor's authority over one org from one principal's instance-scope rows and its rows in that org; it is a subset of what ListGrantRowsForPrincipal already returns to the same writers and writes nothing."
+  },
+  {
+    "engine": "sqlite",
     "name": "ListGrantsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "6c9b7db704a5df071ed7720dfa3469c5ab303e9b887a9e7f6cfb9c2cf4bcb50a"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListGrantsForPrincipalInOrg",
+    "annotation": "authn-resolution",
+    "hash": "87e7d1547c8d7a145fe5f1c685161ba4df2056790f197263e65cfc0dd3ad552b",
+    "reason": "The authorization chokepoint evaluates a formula from one principal's instance-scope rows and its rows in the addressed org, a subset of what ListGrantsForPrincipal returns to the same caller; it writes nothing."
   },
   {
     "engine": "sqlite",
@@ -6679,14 +6777,14 @@
     "name": "ListRuleEnvRefsInOrg",
     "annotation": "authn-resolution",
     "hash": "8131753e024283485f970ef327ca6e3994503774b985be3bce0af810da9e4c64",
-    "reason": "Every read of a principal's rules not confined to one project binds its environment-name rule items to the environments of each rule's org: authorize() before it decides whether to mint a proof, so it runs even when authorization is then refused; the other authz checks reading one principal's rules, the caller's or another's, before or after the caller is authorized (rule delegation and listing, approval, developer, key-definition and personal-eligibility checks, the recorded-authority check of credential rotation, and the machine widening gates); and the organisation visibility of the org rail and its avatar read (OrgsForPrincipal, OrgVisibleTo), which reads the principal's own rules and authorizes nothing. A rule create over several or all projects binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved, and the org's rule listing binds the listed rules' items after the caller was authorized, only when a rule it shows names an environment; ids and names only, scoped to the org."
+    "reason": "Every read of a principal's rules not confined to one project binds its environment-name rule items to the environments of each rule's org: authorize() before it decides whether to mint a proof, so it runs even when authorization is then refused; the other authz checks reading one principal's rules, the caller's or another's, before or after the caller is authorized (rule capability bounds, approval, developer, key-definition and personal-eligibility checks, the recorded-authority check of credential rotation, and the machine widening gates); and the organisation visibility of the org rail and its avatar read (OrgsForPrincipal, OrgVisibleTo), which reads the principal's own rules and authorizes nothing. A rule create over several or all projects binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved, and the org's rule listing binds the listed rules' items after the caller was authorized, only when a rule it shows names an environment; ids and names only, scoped to the org."
   },
   {
     "engine": "sqlite",
     "name": "ListRuleEnvRefsInProject",
     "annotation": "authn-resolution",
     "hash": "8e00c4d7e08da0b73665f45bc98be465ec286df51ddba5133922cac4af0e95f0",
-    "reason": "authorize() binds the caller's own environment-name rule items, and a rule target's selector, to the chain project's environments before it decides whether to mint a proof, so it runs even when authorization is then refused and returns nothing beyond that decision; a rule create over one project binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved; the project's rule listing (only when a rule it shows names an environment), who-can and the widening censuses bind rule items to one project's environments after the caller was authorized in that project. Ids and names only, scoped to the org and project."
+    "reason": "authorize() binds the caller's own environment-name rule items, and a rule target's selector, to the chain project's environments before it decides whether to mint a proof, so it runs even when authorization is then refused and returns nothing beyond that decision; a rule create over one project binds the names it was sent before it authorizes the caller, returning nothing of them until the caller is proved; the rule-listing admission read binds the caller's rules to the requested project before the caller is proved, doing equal work for existing and missing projects; the project's rule listing (only when a rule it shows names an environment), who-can and the widening censuses bind rule items to one project's environments after the caller was authorized in that project. Ids and names only, scoped to the org and project."
   },
   {
     "engine": "sqlite",

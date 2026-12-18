@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/api"
@@ -304,12 +305,14 @@ func (s *Grants) grantOneWithInvalidation(
 		return zero, nil, err
 	}
 
-	grantorGrants, err := az.CallerGrantRows(ctx, caller)
+	// Only instance-scope rows and rows in the target's org can cover the
+	// target scope or let the grantor hand out there what it does not hold.
+	grantorGrants, err := az.CallerGrantRowsInOrg(ctx, caller, spec.Scope.Org)
 	if err != nil {
 		return zero, nil, err
 	}
 	if spec.Target != s.invitee || s.invitee == "" {
-		if err := checkTargetFootprint(ctx, az, grantorGrants, grantor, spec.Target, spec.Scope.Org); err != nil {
+		if err := checkTargetFootprint(ctx, az, memberManagementRows(ctx, az, caller), grantor, spec.Target, spec.Scope.Org); err != nil {
 			return zero, nil, err
 		}
 	}
@@ -679,7 +682,9 @@ func hasOrigin(ctx context.Context, az *authz.TxAuthorizer, grantID string, o au
 // grantable. Only the actor-driven writers call it (grants, rules, and the
 // principals named on policy and SSH profile rosters); SCIM, break-glass and
 // restore legitimately cross orgs.
-func checkTargetFootprint(ctx context.Context, az *authz.TxAuthorizer, actorGrants []authz.GrantRow, actor, target domain.PrincipalID, org domain.OrgID) error {
+// memberManagement is from memberManagementRows, shared by every target one
+// write checks.
+func checkTargetFootprint(ctx context.Context, az *authz.TxAuthorizer, memberManagement func() ([]authz.GrantRow, error), actor, target domain.PrincipalID, org domain.OrgID) error {
 	// Instance-scope grants are gated by the instance formula; a self-grant
 	// reveals nothing (org creation grants its creator the first membership).
 	if org == "" || actor == target {
@@ -692,6 +697,13 @@ func checkTargetFootprint(ctx context.Context, az *authz.TxAuthorizer, actorGran
 	// Read the footprint even for a missing principal, so both answers cost the
 	// same round trips.
 	footprint, err := az.PrincipalFootprintOrgs(ctx, target)
+	if err != nil {
+		return err
+	}
+	// The one place authority in other orgs matters; `manage-members` rows are
+	// all unheldGrantReach reads. Read before any answer that depends on the
+	// target, so a missing one costs what a foreign one does (#1611).
+	actorGrants, err := memberManagement()
 	if err != nil {
 		return err
 	}
@@ -710,6 +722,14 @@ func checkTargetFootprint(ctx context.Context, az *authz.TxAuthorizer, actorGran
 	return nil
 }
 
+// memberManagementRows reads the caller's `manage-members` rows on first use
+// and hands the same answer to every later target.
+func memberManagementRows(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity) func() ([]authz.GrantRow, error) {
+	return sync.OnceValues(func() ([]authz.GrantRow, error) {
+		return az.CallerGrantRowsByCapability(ctx, caller, domain.CapManageMembers)
+	})
+}
+
 // checkNamedPrincipals locks the actor and every principal a roster write names,
 // in one sorted pass, and applies checkTargetFootprint to each named one not
 // already stored on the roster being edited (kept). The whole set is locked
@@ -723,10 +743,7 @@ func checkNamedPrincipals(ctx context.Context, az *authz.TxAuthorizer, caller au
 	}
 	actor := caller.Principal
 	named = slices.Compact(slices.Sorted(slices.Values(slices.Concat(named, []string{string(actor)}))))
-	actorGrants, err := az.CallerGrantRows(ctx, caller)
-	if err != nil {
-		return err
-	}
+	memberManagement := memberManagementRows(ctx, az, caller)
 	for _, id := range named {
 		target := domain.PrincipalID(id)
 		if slices.Contains(kept, id) || target == actor {
@@ -735,7 +752,7 @@ func checkNamedPrincipals(ctx context.Context, az *authz.TxAuthorizer, caller au
 			}
 			continue
 		}
-		if err := checkTargetFootprint(ctx, az, actorGrants, actor, target, org); err != nil {
+		if err := checkTargetFootprint(ctx, az, memberManagement, actor, target, org); err != nil {
 			return err
 		}
 	}
@@ -909,7 +926,7 @@ func writeGrantRow(ctx context.Context, az *authz.TxAuthorizer, spec GrantSpec, 
 
 func writeGrantRowState(ctx context.Context, az *authz.TxAuthorizer, spec GrantSpec, origin authz.Origin, now time.Time) (GrantResult, error) {
 	var out GrantResult
-	rows, err := az.GrantRowsForPrincipal(ctx, spec.Target)
+	rows, err := az.FindGrantRows(ctx, spec.Target, domain.Grant{Capability: spec.Capability, Scope: spec.Scope})
 	if err != nil {
 		return GrantResult{}, err
 	}

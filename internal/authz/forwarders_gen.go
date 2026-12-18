@@ -630,6 +630,12 @@ func (a *TxAuthorizer) FederationIssuers(ctx context.Context) ([]FederationIssue
 	return a.r.FederationIssuers(ctx)
 }
 
+// FindGrantRows reads the rows holding exactly this capability and scope —
+// the dedup read every create performs under the principal-row lock.
+func (a *TxAuthorizer) FindGrantRows(ctx context.Context, p domain.PrincipalID, g domain.Grant) ([]GrantRow, error) {
+	return a.r.FindGrantRows(ctx, p, g)
+}
+
 // GetRule reads one stored rule, ungated; valid is false for a stored rule
 // that no longer validates (the caller should delete it).
 func (a *TxAuthorizer) GetRule(ctx context.Context, id string) (StoredRule, bool, error) {
@@ -676,9 +682,21 @@ func (a *TxAuthorizer) GrantOriginsForPrincipal(ctx context.Context, p domain.Pr
 }
 
 // GrantRowsForPrincipal lists a principal's grants with their row ids — the
-// dedup read every create performs under the principal-row lock.
+// revoke and lockout paths' read under the principal-row lock.
 func (a *TxAuthorizer) GrantRowsForPrincipal(ctx context.Context, p domain.PrincipalID) ([]GrantRow, error) {
 	return a.r.GrantRowsForPrincipal(ctx, p)
+}
+
+// GrantRowsForPrincipalByCapability lists a principal's rows for one
+// capability, at every scope.
+func (a *TxAuthorizer) GrantRowsForPrincipalByCapability(ctx context.Context, p domain.PrincipalID, capability domain.Capability) ([]GrantRow, error) {
+	return a.r.GrantRowsForPrincipalByCapability(ctx, p, capability)
+}
+
+// GrantRowsForPrincipalInOrg lists a principal's instance-scope rows and
+// its rows in org: every row that can cover a scope in that org.
+func (a *TxAuthorizer) GrantRowsForPrincipalInOrg(ctx context.Context, p domain.PrincipalID, org domain.OrgID) ([]GrantRow, error) {
+	return a.r.GrantRowsForPrincipalInOrg(ctx, p, org)
 }
 
 // GrantsForResetTarget reads the credential-reset target's full grant set for
@@ -751,8 +769,19 @@ func (a *TxAuthorizer) IncidentMemberAccountExists(ctx context.Context, p domain
 	return a.r.IncidentMemberAccountExists(ctx, p)
 }
 
+// IncidentOrgMemberExists reports whether a principal has a grant or a rule
+// in the org, without reading anyone else's.
+func (a *TxAuthorizer) IncidentOrgMemberExists(ctx context.Context, org domain.OrgID, p domain.PrincipalID) (bool, error) {
+	return a.r.IncidentOrgMemberExists(ctx, org, p)
+}
+
 func (a *TxAuthorizer) IncidentRefusedCount(ctx context.Context, incidentID string) (int64, error) {
 	return a.r.IncidentRefusedCount(ctx, incidentID)
+}
+
+// IncidentRuleCount counts one principal's rules in one org.
+func (a *TxAuthorizer) IncidentRuleCount(ctx context.Context, org domain.OrgID, p domain.PrincipalID) (int64, error) {
+	return a.r.IncidentRuleCount(ctx, org, p)
 }
 
 // IncompatiblePasswordKDFCount is for startup/configuration admission, not a

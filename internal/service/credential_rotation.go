@@ -132,6 +132,9 @@ type RotationView struct {
 	// value that is not one of them); empty unless the state is halted. Never the
 	// stored text itself: an archive can carry anything in that column.
 	HaltReason string
+	// CredentialPossiblyUntil is set while an extend of the delivered credential is
+	// unsettled: CredentialExpiresAt may then move as far as this.
+	CredentialPossiblyUntil string
 	// LastRunSummary is the rotation's newest run with its stamp parsed, nil when it
 	// has never run. The owed-drop counts are the record's OwedDropRuns and
 	// OwedDropRunsVersionsChanged.
@@ -151,6 +154,11 @@ type RotationLastRunView struct {
 // reads, so the halt reason is never passed on raw and the stamps are parsed once.
 func newRotationView(rec store.RotationRecord) (RotationView, error) {
 	view := RotationView{RotationRecord: rec, HaltReason: rotationHaltWord(rec.State, rec.RawHaltReason)}
+	possibly, err := credentialPossiblyUntil(rec)
+	if err != nil {
+		return RotationView{}, err
+	}
+	view.CredentialPossiblyUntil = possibly
 	if rec.LastRun != nil {
 		phaseAt, err := time.Parse(time.RFC3339Nano, rec.LastRun.PhaseAt)
 		if err != nil {
@@ -159,6 +167,19 @@ func newRotationView(rec store.RotationRecord) (RotationView, error) {
 		view.LastRunSummary = &RotationLastRunView{ID: rec.LastRun.ID, Phase: rec.LastRun.Phase, ErrorCode: rotationErrorWord(rec.LastRun.ErrorCode), PhaseAt: phaseAt}
 	}
 	return view, nil
+}
+
+// credentialPossiblyUntil is the VALID UNTIL an unsettled extend may have set, or
+// empty when the recorded one is settled.
+func credentialPossiblyUntil(rec store.RotationRecord) (string, error) {
+	if !rec.CredentialExtendUnsettled || rec.CredentialExpiresAt == "" {
+		return "", nil
+	}
+	delivered, err := time.Parse(time.RFC3339Nano, rec.CredentialExpiresAt)
+	if err != nil {
+		return "", fmt.Errorf("service: rotation %s credential expiry %q: %w", rec.ID, rec.CredentialExpiresAt, err)
+	}
+	return delivered.Add(rotationSlack).UTC().Format(time.RFC3339Nano), nil
 }
 
 // summarizedRotationView returns the view of one rotation a response carries, with
@@ -547,6 +568,13 @@ func insertRotationConfigured(ctx context.Context, r store.Repos, proof authz.Pr
 	}
 	if rec.CredentialExpiresAt != "" {
 		payload["credential_expires_at"] = rec.CredentialExpiresAt
+	}
+	possibly, err := credentialPossiblyUntil(rec)
+	if err != nil {
+		return err
+	}
+	if possibly != "" {
+		payload["credential_expires_possibly_until"] = possibly
 	}
 	ev, err := domainEvent(ctx, audit.EventRotationConfigured, principal, audit.Object{Type: "rotation", ID: rec.ID}, payload)
 	if err != nil {

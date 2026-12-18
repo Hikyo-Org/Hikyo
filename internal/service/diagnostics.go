@@ -68,7 +68,7 @@ func (s *Retention) diagnosticHealth(meta store.OpsMetadata, censusAt time.Time,
 	if !h.Volume.Known {
 		message := "Datastore filesystem capacity is unavailable; verify capacity with the host storage monitor"
 		if s.DB.Engine() == store.EnginePostgres {
-			message = "PostgreSQL volume capacity is not measurable from the application host; configure monitoring on the database storage host"
+			message = "PostgreSQL volume capacity is not measurable from the application host; monitor the volume on the database storage host, or on Kubernetes set HIKYO_PG_STORAGE_KUBELET_URL, HIKYO_PG_STORAGE_NAMESPACE, HIKYO_PG_STORAGE_PVC and HIKYO_PG_STORAGE_NODE together so Hikyo can measure it"
 			if s.Diagnostics != nil && s.Diagnostics.Volume != nil {
 				message = "Configured PostgreSQL volume measurement is unavailable; verify the database storage mapping, credentials and fresh kubelet statistics"
 			}

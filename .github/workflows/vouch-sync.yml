@@ -1,0 +1,125 @@
+name: vouch-sync
+
+# Keeps one pull request to main that adds maintainer-vouched fork authors to
+# .github/VOUCHED.td (#813). A maintainer vouches for an author by adding the
+# `vouched` label to one of that author's pull requests; pr-gate honours the
+# label itself, and this workflow makes the grant durable. It runs only the
+# default branch's script and never checks out or executes pull request code.
+#
+# pull_request_target runs on the PR's base ref, which may be dev, and the
+# nightly-release environment (home of the App key) admits only main. So that
+# event runs just `relay`, which starts this workflow on the default branch with
+# workflow_dispatch; every other job runs on schedule or dispatch only. While
+# pull_request_target runs end in startup_failure (#1697) the schedule picks a
+# label up within ten minutes, and `gh workflow run vouch-sync` runs it at once.
+on:
+  schedule:
+    - cron: '3,13,23,33,43,53 * * * *'
+  workflow_dispatch:
+  pull_request_target:
+    types: [labeled, unlabeled]
+
+permissions:
+  contents: read
+
+# One run at a time: the single branch automation/vouched and its single pull
+# request are rebuilt from main on every run, so labels on several pull requests
+# cannot open competing pull requests.
+concurrency:
+  group: vouch-sync
+  cancel-in-progress: false
+
+jobs:
+  relay:
+    if: github.event_name == 'pull_request_target' && github.event.label.name == 'vouched'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      # No checkout: nothing from the pull request or the repository runs here.
+      - name: Start vouch-sync on the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run vouch-sync.yml --ref "$DEFAULT_BRANCH"
+
+  # Read-only: decides whether anything must be written, so an idle run takes no
+  # environment deployment and mints no App token.
+  plan:
+    if: github.event_name != 'pull_request_target'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      admit: ${{ steps.plan.outputs.admit }}
+      changed: ${{ steps.plan.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Plan the .github/VOUCHED.td sync
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: ./scripts/ci/vouch-sync.sh plan
+
+  sync:
+    needs: plan
+    if: needs.plan.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: nightly-release
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Mint scoped vouch app token
+        id: app
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.NIGHTLY_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.NIGHTLY_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Sync .github/VOUCHED.td
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          GH_REPO: ${{ github.repository }}
+        run: ./scripts/ci/vouch-sync.sh sync
+
+  # Asks the PR gates to reassess freshly labeled pull requests now instead of at
+  # their next scheduled run. The only job with actions: write besides relay.
+  dispatch:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.admit != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Reassess labeled pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ADMIT: ${{ needs.plan.outputs.admit }}
+        run: ./scripts/ci/vouch-sync.sh dispatch

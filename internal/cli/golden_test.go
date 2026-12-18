@@ -417,7 +417,7 @@ func TestAnUnestablishedReferenceIsRefusedNotPrompted(t *testing.T) {
 		t.Fatalf("exit %d, want %d", code, cli.ExitRefused)
 	}
 	msg := stderr.String()
-	for _, want := range []string{"not in the local trust store", "--trust-file", "HIKYO_TRUST_BUNDLE"} {
+	for _, want := range []string{"not in the local trust store", "hikyo context create <name> --instance <url> --trust-file <bundle>"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("refusal does not mention %q:\n%s", want, msg)
 		}
@@ -569,7 +569,7 @@ func TestTargetResolutionPrecedence(t *testing.T) {
 				t.Fatal(err)
 			}
 			for dim, want := range tc.want {
-				if got := resolved.Get(dim); got != want.value {
+				if got, err := resolved.Optional(dim); err != nil || got != want.value {
 					t.Errorf("%s = %q, want %q", dim, got, want.value)
 				}
 				if got := resolved.Sources[dim]; got != want.source {

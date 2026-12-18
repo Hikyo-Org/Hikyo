@@ -37,6 +37,12 @@ func chargeDefaultAtEntry(ctx context.Context, db *store.DB, budget *Budget, act
 	return chargeDefaultAtEntryWeighted(ctx, db, budget, actor, authOp, classifyOp, scope, 1, now)
 }
 
+// bulkWriteWeight is the default-budget charge for a bulk value write of cells
+// cells: one unit per started BudgetBulkWriteCellsPerCharge, at least one.
+func bulkWriteWeight(cells int) int {
+	return max(1, (cells+BudgetBulkWriteCellsPerCharge-1)/BudgetBulkWriteCellsPerCharge)
+}
+
 // chargeDefaultAtEntryWeighted applies one default-budget rate charge per unit
 // of caller-controlled work while taking the operation's concurrency slot only
 // once. This prevents bulk endpoints from multiplying durable writes behind a
@@ -182,6 +188,9 @@ const (
 	// § 179 fail-closed default for any category not named above.
 	BudgetDefaultRatePerMin     = 60
 	BudgetDefaultOrgConcurrency = 8
+	// § 179 bulk value writes (import, copy) charge the default rate one unit
+	// per started block of this many written cells.
+	BudgetBulkWriteCellsPerCharge = 1000
 	// § 151 (§ 8) schema-revision rate limit, per project.
 	BudgetSchemaRevisionPerHour = 60
 	// Transit data plane (transit ADR D9, #156): rate-only, per principal and

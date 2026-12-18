@@ -311,3 +311,54 @@ func testReauthAmendment(t *testing.T, pair func(*testing.T) (string, string), g
 		})
 	}
 }
+
+// The one-time dynamic-class amendment (api-cli-surface, 2026-12-13). The base
+// is the current spec with credential reset's class put back.
+func TestFreezeAllowsOnlyTheDynamicClassAmendment(t *testing.T) {
+	current := string(mustRead(t, "openapi.yaml"))
+	// reclass sets the probe class of one path's first operation.
+	reclass := func(spec, path, from, to string) string {
+		t.Helper()
+		i := strings.Index(spec, "\n  "+path+":\n")
+		if i < 0 {
+			t.Fatalf("spec has no path %s", path)
+		}
+		head, tail := spec[:i], spec[i:]
+		old := "x-hikyo-class: " + from + "\n"
+		if j := strings.Index(tail, old); j < 0 {
+			t.Fatalf("%s is not classed %s", path, from)
+		}
+		return head + strings.Replace(tail, old, "x-hikyo-class: "+to+"\n", 1)
+	}
+	const reset, logout = "/api/v1/accounts/{principal}/credential-reset", "/api/v1/auth/logout"
+	base := reclass(current, reset, "dynamic", "unauthenticated")
+
+	if got := contractViolations(t, base, current); len(got) > 0 {
+		t.Fatalf("the exact class change was refused:\n%s", render(got))
+	}
+	// refused asserts that one class finding, on path, is reported.
+	refused := func(t *testing.T, base, revised, path string) {
+		t.Helper()
+		got := contractViolations(t, base, revised)
+		if len(got) != 1 || got[0].ID != "hikyo-contract-changed" || got[0].Path != path || !strings.Contains(got[0].Text, "x-hikyo-class") {
+			t.Errorf("guard reported:\n%s", render(got))
+		}
+	}
+	for name, tc := range map[string]struct{ base, revised, path string }{
+		"reset to another class":   {base, reclass(current, reset, "dynamic", "instance"), reset},
+		"reset from another class": {reclass(current, reset, "dynamic", "tenant"), current, reset},
+		"the amendment reversed":   {current, base, reset},
+		"another route":            {base, reclass(current, logout, "unauthenticated", "dynamic"), logout},
+	} {
+		t.Run(name, func(t *testing.T) { refused(t, tc.base, tc.revised, tc.path) })
+	}
+	t.Run("without the allowance", func(t *testing.T) {
+		all := api.DynamicClassAmendment
+		t.Cleanup(func() { api.DynamicClassAmendment = all })
+		if len(all) != 1 {
+			t.Fatalf("the amendment names one finding, the exception lists %d", len(all))
+		}
+		api.DynamicClassAmendment = nil
+		refused(t, base, current, reset)
+	})
+}

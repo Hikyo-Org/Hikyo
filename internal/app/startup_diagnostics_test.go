@@ -14,6 +14,7 @@ import (
 )
 
 func TestServerDiagnosticsLevelsAndReadiness(t *testing.T) {
+	t.Parallel()
 	for level := 0; level <= 3; level++ {
 		t.Run(fmt.Sprint(level), func(t *testing.T) {
 			cfg := devConfig(t)
@@ -87,6 +88,7 @@ func TestServerDiagnosticsDoNotClaimSuccessAfterListenerFailure(t *testing.T) {
 }
 
 func TestMigrateDiagnosticsLevelsAndNoOp(t *testing.T) {
+	t.Parallel()
 	for level := 0; level <= 3; level++ {
 		t.Run(fmt.Sprint(level), func(t *testing.T) {
 			cfg := devConfig(t)

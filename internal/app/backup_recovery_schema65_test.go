@@ -281,6 +281,7 @@ func copyRecoveryFixtureTable(t *testing.T, source, destination *sql.DB, table s
 }
 
 func TestRecoveryTransactionsUseSchema65GrantProjection(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			f := recoverySchema65Fixture(t, engine)
@@ -331,6 +332,7 @@ func TestRecoveryTransactionsUseSchema65GrantProjection(t *testing.T) {
 // fallback through its own. Each authority source below is held by its own
 // principal, and a principal with none stays denied.
 func TestRecoveryTransactionsUseSchema87ContainmentFreeProjections(t *testing.T) {
+	t.Parallel()
 	const at = "2026-09-05T00:00:00Z"
 	seed := func(t *testing.T, exec func(string, ...any), _ *crypto.Keyring) {
 		t.Helper()

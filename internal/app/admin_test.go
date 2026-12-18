@@ -27,6 +27,7 @@ func TestAdminAuthRefusesUnverifiedLegacySchema(t *testing.T) {
 }
 
 func TestAdminAuthWarnsWhenRootRotationPending(t *testing.T) {
+	t.Parallel()
 	cfg := devConfig(t)
 	auth, closeDB, err := adminAuth(t.Context(), cfg, testLogger())
 	if err != nil {
@@ -68,6 +69,7 @@ func TestAdminAuthWarnsWhenRootRotationPending(t *testing.T) {
 }
 
 func TestAdminAuthResourceOwnership(t *testing.T) {
+	t.Parallel()
 	t.Run("invalid candidate configuration opens no runtime database", func(t *testing.T) {
 		record := &bootResourceRecord{}
 		cfg := devConfig(t)
@@ -103,4 +105,16 @@ func TestAdminAuthResourceOwnership(t *testing.T) {
 			t.Fatal("database remained open after cleanup")
 		}
 	})
+}
+
+func TestAdminCreateNextStepsCoverContainersAndHosts(t *testing.T) {
+	got := adminCreateNextSteps("https://hikyo.example", "ada")
+	for _, want := range []string{
+		"`hikyo login https://hikyo.example --device`, which also works from another machine",
+		"`hikyo login https://hikyo.example --local --as ada` signs in with the account password over HTTPS, in containers too, until the account enrolls a factor",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("next steps lack %q:\n%s", want, got)
+		}
+	}
 }

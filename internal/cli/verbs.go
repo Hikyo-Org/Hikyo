@@ -244,7 +244,7 @@ const usageText = `hikyo - environment and secret management
 authentication:
   hikyo login <instance-url> [--device] [--provider KIND:SLUG] [--name REF] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM] [--tls-profile strict|compat]
       [--trust-file PATH]
-  hikyo login <instance-url> --local --as USER [--name REF] [--socket PATH] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM]
+  hikyo login <instance-url> --local --as USER|EMAIL [--name REF] [--socket PATH] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM]
       [--tls-profile strict|compat] [--trust-file PATH]
                                                  terminal-native local login
       Use browser login (default) or --device for enrolled TOTP or passkeys.
@@ -252,7 +252,7 @@ authentication:
   hikyo whoami [--instance REF] [-o table|json]    describe the stored session
 
 accounts:
-  hikyo account establish-credential --instance <url|ref> [--as USER] [--socket PATH] [--trust-file PATH]
+  hikyo account establish-credential --instance <url|ref> [--as USER|EMAIL] [--socket PATH] [--trust-file PATH]
   hikyo account password set|change
       aliases: set the first password or replace an existing one
   hikyo account factor enrol-totp [--output-file PATH | --dangerously-print]
@@ -260,7 +260,7 @@ accounts:
   hikyo account factor step-up
   hikyo account passkey enrol|list|remove          browser-only; refused on the terminal
   hikyo account recovery-codes regenerate [--output-file PATH | --dangerously-print]
-  hikyo account recovery begin --instance <url|ref> --as USER [--socket PATH] [--trust-file PATH]
+  hikyo account recovery begin --instance <url|ref> --as USER|EMAIL [--socket PATH] [--trust-file PATH]
       [--output-file PATH | --dangerously-print]
   hikyo account reset-credential <principal> [--output-file PATH | --dangerously-print]
 
@@ -330,14 +330,14 @@ hierarchy:
   hikyo project retention get|set --org <org> --project <project> [--max-age 720h --last-revisions 10 | --inherit]
   hikyo project capacity get|set --org <org> --project <project> [--max-keys <n> | --inherit]
   hikyo env list|show|create|rename|reorder|delete   --org/--project select the project
-  hikyo env param list --env <id>
-  hikyo env param add --env <id> --name <NAME> --pattern <RE2>
-  hikyo env param delete --env <id> --name <NAME>
+  hikyo env param list --env <env>
+  hikyo env param add --env <env> --name <NAME> --pattern <RE2>
+  hikyo env param delete --env <env> --name <NAME>
   hikyo env create --name <name> [--clone-from <env>]   clone copies that env's values
   hikyo env rename <env> --name <new-name>
       env create, rename and delete take [--confirm-widening <principal>]...:
       the principals the change gives access through their access rules
-  hikyo env reorder <env-id,env-id,...>             the whole ordered set, once each
+  hikyo env reorder <env,env,...>                     the whole ordered set, once each
   hikyo folder list|show|create|rename|delete       --org/--project select the project
   hikyo folder create --path <path>
   hikyo folder rename <folder> --path <new-path>
@@ -411,7 +411,7 @@ secret scanning:                                   local only: nothing is sent t
   hikyo scan --range A..B                           the commits of an explicit range
       [--config FILE] [--suppressions FILE] [--exclude-path GLOB]... [--exclude-rule ID]...
       [--timeout 10m]
-      exits 0 clean, 1 findings, 2 usage or config, 4 refused or failed, 6 no git
+      exits 0 clean, 1 findings, 2 usage or config, 4 refused or failed (a git mode outside a repository), 6 git missing or older than 2.45
 
   the ruleset is the server's value-entry ruleset. Output never carries the
   matched text; a finding is path:line, rule and fingerprint. Suppress one
@@ -786,7 +786,11 @@ access:
       [--only-env E | --except-env E | --only-env-name N | --except-env-name N]...
       [--only-folder F | --only-key K]...
       [--except-folder F | --except-key K]...   (items: [PROJECT:]ID or [PROJECT:]PATH)
+      (a folder item's X: prefix is always a project qualifier: an ID, or the project spelled as in --in-project; write a colon path as PROJECT:a:b;
+      an empty qualifier (:path) is refused; with --all-projects a folder item takes no qualifier and a colon is refused;
+      --literal-folders sends every folder item exactly as written, in every project the rule covers)
   hikyo access rule remove <rule>
+  hikyo access who-can --permission C [--key K] [--org O] [--project P] [--env E] [-o table|json]
   hikyo access member list [--org O] [--project P] [-o table|json]
   hikyo access member invite <username> [--display-name NAME] [--template T] [--org O | --instance-scope] [--output-file PATH | --dangerously-print]
   hikyo access member remove --principal <id>
@@ -895,7 +899,9 @@ oidc federation:
     github-actions  repository_id, repository_owner_id, event_name,
                     ref_protected, runner_environment, job_workflow_ref
     kubernetes      /kubernetes.io/serviceaccount/uid
-    Forgejo issuers are refused: Forgejo exposes no immutable repository id.
+    forgejo         none: a Forgejo issuer can be registered, but creating a
+                    binding on it is refused, since Forgejo exposes no immutable
+                    repository id.
   pinning a name where an id exists lets a renamed-and-reused path inherit the
   binding, so there is no override.
   these required pins are JSON strings, which is how GitHub and Kubernetes emit
@@ -956,7 +962,7 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 	local := fs.Bool("local", false, "terminal password login for unenrolled accounts (password prompted, never argv)")
 	device := fs.Bool("device", false, "RFC 8628 device-code flow")
 	provider := fs.String("provider", "", "preselect a browser provider: kind:slug, or an unambiguous slug")
-	as := fs.String("as", "", "username to log in as")
+	as := fs.String("as", "", "username or email to log in as")
 	name := fs.String("name", "", "local reference to record this instance under (default: its host)")
 	socket := fs.String("socket", "", "same-user local CLI socket for a loopback HTTP instance")
 	trustFile := fs.String("trust-file", "", "provisioned trust bundle (the CI path)")
@@ -972,7 +978,7 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 	if len(positional) != 1 {
-		return failf(ExitUsage, "usage: hikyo login <instance-url> [--device] [--provider kind:slug] | --local --as <username>")
+		return failf(ExitUsage, "usage: hikyo login <instance-url> [--device] [--provider kind:slug] | --local --as <username-or-email>")
 	}
 	if *local && (*device || *provider != "") {
 		return failf(ExitUsage, "--local cannot be combined with --device or --provider")
@@ -1019,7 +1025,7 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 
 	username := *as
 	if username == "" {
-		return failf(ExitUsage, "--as <username> is required for --local")
+		return failf(ExitUsage, "--as <username-or-email> is required for --local")
 	}
 	// No secret ever transits argv, in either direction: the password is
 	// prompted from the controlling terminal with echo off, so it is absent
@@ -1494,7 +1500,7 @@ func runEstablishCredential(ctx context.Context, ios IO, args []string) error {
 		socket    string
 	)
 	st, flags, err := parseCommon("account establish-credential", ios, args, func(fs *flag.FlagSet) {
-		fs.StringVar(&as, "as", "", "the username the authority was minted for (display only)")
+		fs.StringVar(&as, "as", "", "the username or email the authority was minted for (display only)")
 		fs.StringVar(&trustFile, "trust-file", "", "provisioned trust bundle")
 		fs.StringVar(&socket, "socket", "", "same-user local CLI socket for a loopback HTTP instance")
 	})
@@ -1552,10 +1558,21 @@ func runEstablishCredential(ctx context.Context, ios IO, args []string) error {
 	// No session, no assurance, no window - by design. Say so, because a user
 	// who expects to be logged in now would otherwise read the silence as a
 	// failure.
-	fmt.Fprintf(ios.Stderr,
-		"credential established at %s. It creates no session: log in with\n    hikyo login %s --local --as %s\n",
-		entry.Origin, entry.Origin, cmp.Or(as, "<username>"))
+	_, _ = fmt.Fprint(ios.Stderr, establishedNextStep(entry.Origin, as))
 	return nil
+}
+
+// establishedNextStep is the ready-to-paste login hint. The identifier is
+// user-typed (a username or an email), so it is shell-quoted; the placeholder
+// shown when none was given is not.
+func establishedNextStep(origin, as string) string {
+	who := "<username>"
+	if as != "" {
+		who = shellQuote(as)
+	}
+	return fmt.Sprintf(
+		"credential established at %s. It creates no session: log in with\n    hikyo login %s --local --as %s\n",
+		origin, origin, who)
 }
 
 // ---------------------------------------------------------------------------
@@ -1744,7 +1761,7 @@ func runRecoveryCodes(ctx context.Context, ios IO, args []string) (returnErr err
 // credential-establishment authority, then establish a new password with it.
 func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 	if len(args) == 0 || args[0] != "begin" {
-		return failf(ExitUsage, "usage: hikyo account recovery begin --instance <url|ref> --as <username>")
+		return failf(ExitUsage, "usage: hikyo account recovery begin --instance <url|ref> --as <username-or-email>")
 	}
 	var (
 		as         string
@@ -1754,7 +1771,7 @@ func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 		dangerous  bool
 	)
 	st, flags, err := parseCommon("account recovery begin", ios, args[1:], func(fs *flag.FlagSet) {
-		fs.StringVar(&as, "as", "", "the username to recover")
+		fs.StringVar(&as, "as", "", "the username or email of the account to recover")
 		fs.StringVar(&trustFile, "trust-file", "", "provisioned trust bundle")
 		fs.StringVar(&socket, "socket", "", "same-user local CLI socket for a loopback HTTP instance")
 		fs.StringVar(&outputFile, "output-file", "", "write the authority to a file this command creates (0600)")
@@ -1764,7 +1781,7 @@ func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 		return err
 	}
 	if as == "" {
-		return failf(ExitUsage, "--as <username> is required")
+		return failf(ExitUsage, "--as <username-or-email> is required")
 	}
 	target := flags.Instance
 	if target == "" {
@@ -1800,10 +1817,16 @@ func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 	if _, err := sink.WriteOnce("credential-establishment authority", result.Authority); err != nil {
 		return failf(ExitRefused, "disclosing the authority: %v", err)
 	}
-	fmt.Fprintf(ios.Stderr,
-		"recovery authority issued. It creates no session: establish a new password with\n    hikyo account establish-credential --instance %s --as %s\n",
-		entry.Origin, as)
+	_, _ = fmt.Fprint(ios.Stderr, recoveryNextStep(entry.Origin, as))
 	return nil
+}
+
+// recoveryNextStep is the ready-to-paste follow-up command. The identifier is
+// user-typed (a username or an email), so it is shell-quoted.
+func recoveryNextStep(origin, as string) string {
+	return fmt.Sprintf(
+		"recovery authority issued. It creates no session: establish a new password with\n    hikyo account establish-credential --instance %s --as %s\n",
+		origin, shellQuote(as))
 }
 
 // persistRotatedSession replaces the stored artifact's token after an
@@ -2028,7 +2051,7 @@ func runOrg(ctx context.Context, ios IO, args []string) error {
 	case origin != "" && origin != "manual" && origin != "registration":
 		return failf(ExitUsage, "usage: hikyo org list [--origin manual|registration]")
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -2054,7 +2077,7 @@ func runOrg(ctx context.Context, ios IO, args []string) error {
 		})
 
 	case "show":
-		id, err := addressed(resolved, DimOrg, flags.positional(), "org show")
+		id, err := addressed(ctx, resolved, DimOrg, flags.positional(), "org show")
 		if err != nil {
 			return err
 		}
@@ -2081,7 +2104,7 @@ func runOrg(ctx context.Context, ios IO, args []string) error {
 		})
 
 	case "rename":
-		id, err := addressed(resolved, DimOrg, flags.positional(), "org rename")
+		id, err := addressed(ctx, resolved, DimOrg, flags.positional(), "org rename")
 		if err != nil {
 			return err
 		}
@@ -2097,7 +2120,7 @@ func runOrg(ctx context.Context, ios IO, args []string) error {
 		})
 
 	case "delete":
-		id, err := addressed(resolved, DimOrg, flags.positional(), "org delete")
+		id, err := addressed(ctx, resolved, DimOrg, flags.positional(), "org delete")
 		if err != nil {
 			return err
 		}
@@ -2241,15 +2264,14 @@ func commonFlagsForOperation(name string) (commonFlags, error) {
 // the record carries that origin, and a mismatch is a hard refusal rather
 // than a best-effort send.
 func authenticatedClient(st *State, ios IO, flags commonFlags) (*Client, AuthArtifact, error) {
-	client, artifact, _, err := authenticatedTarget(st, ios, flags)
+	client, artifact, _, err := authenticatedResolvedTargetFor(st, ios, flags)
 	return client, artifact, err
 }
 
-// authenticatedTarget is authenticatedClient plus the resolved target, for the
-// verbs that address a scope rather than the instance. The resolution is the
-// same one either way — the hierarchy verbs must not invent a second
-// precedence chain.
-func authenticatedTarget(st *State, ios IO, flags commonFlags) (*Client, AuthArtifact, Resolved, error) {
+// authenticatedResolvedTargetFor resolves and authenticates without turning
+// names into IDs: the instance-level verbs never address an org, project or
+// environment and must not fail on a pin file they do not use.
+func authenticatedResolvedTargetFor(st *State, ios IO, flags commonFlags) (*Client, AuthArtifact, Resolved, error) {
 	resolved, err := Resolve(st, ios.Env, flags.Flags, ios.Workdir)
 	if err != nil {
 		return nil, nil, Resolved{}, err
@@ -2257,9 +2279,29 @@ func authenticatedTarget(st *State, ios IO, flags commonFlags) (*Client, AuthArt
 	return authenticatedResolvedTarget(st, ios, flags, resolved)
 }
 
+// authenticatedTarget is authenticatedClient plus the resolved target, for the
+// verbs that address a scope rather than the instance. The resolution is the
+// same one either way — the hierarchy verbs must not invent a second
+// precedence chain.
+func authenticatedTarget(ctx context.Context, st *State, ios IO, flags commonFlags) (*Client, AuthArtifact, Resolved, error) {
+	resolved, err := Resolve(st, ios.Env, flags.Flags, ios.Workdir)
+	if err != nil {
+		return nil, nil, Resolved{}, err
+	}
+	client, artifact, resolved, err := authenticatedResolvedTarget(st, ios, flags, resolved)
+	if err != nil {
+		return nil, nil, Resolved{}, err
+	}
+	// Arm lazy name resolution: a dimension becomes an ID when a verb first reads it (#1776).
+	return client, artifact, resolveTargetNames(ctx, client, resolved), nil
+}
+
 // authenticatedResolvedTarget authenticates against a target whose dimensions
 // the caller already resolved and validated. It lets safety-sensitive verbs
 // reject malformed scope before trust or session state can change the answer.
+// It does not arm name resolution, so it is only called by its wrappers:
+// authenticatedTarget and authenticatedNamedTarget (names resolve on read) and
+// authenticatedResolvedTargetFor (instance verbs, which address no tenant).
 func authenticatedResolvedTarget(st *State, ios IO, flags commonFlags, resolved Resolved) (*Client, AuthArtifact, Resolved, error) {
 	instance, err := instanceName(st, resolved)
 	if err != nil {
@@ -2269,6 +2311,8 @@ func authenticatedResolvedTarget(st *State, ios IO, flags commonFlags, resolved 
 	if err != nil {
 		return nil, nil, Resolved{}, err
 	}
+	// A URL reference selects an entry; sessions and settings are keyed by its name.
+	instance = entry.Name
 	sessions, err := st.Sessions()
 	if err != nil {
 		return nil, nil, Resolved{}, err
@@ -2307,7 +2351,7 @@ func authenticatedResolvedTarget(st *State, ios IO, flags commonFlags, resolved 
 		return nil, nil, Resolved{}, err
 	}
 	client.warn = ios.Stderr
-	// The disclosure echo: the fully resolved target, to stderr, before
+	// The disclosure echo: the target as given, to stderr, before
 	// acting — including which precedence level supplied each dimension.
 	if echo := resolved.Echo(); echo != "" {
 		fmt.Fprintf(ios.Stderr, "target: %s [origin %s, artifact human-session %s]\n",

@@ -1,0 +1,119 @@
+---
+title: Git-governed definitions
+description: Review key declarations in Git and apply them with the CLI, while values stay in Hikyo and never enter the repository.
+editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs/docs/git-governed-definitions.mdx
+---
+
+A project's definitions are its shape: which keys exist, their classification
+and their declarations. Its values are the contents of each cell. A project can
+be Git-governed for its shape and still edited through the UI, CLI or API for
+its contents.
+
+**Values never live in Git.** Neither `definitions export` nor the bundle that
+`definitions apply` reads carries a value, and Hikyo cannot see your repository.
+
+## The two modes
+
+Every project has a definitions source, `db` by default.
+
+- `db`: definitions are edited through the browser, CLI or API. `export`, `check`,
+  `plan` and `apply` also work; Git is optional.
+- `git`: ordinary definition edits are refused with a notice that names
+  `definitions plan` and `definitions apply`; `apply` is the only definition
+  write that is accepted. Value editing is unaffected.
+
+Switch the mode under the project's settings in the browser (Definitions source,
+`db` or `git`) or with `PUT /api/v1/orgs/{org}/projects/{project}/definitions/settings`.
+The CLI has no command for it today. Each actual change of mode
+is recorded in the audit trail as `settings.definitions_source_changed`.
+
+## The loop
+
+```bash
+hikyo definitions export --context <ctx> --output-file definitions-bundle.json   # commit this file
+hikyo definitions plan --context <ctx> --file definitions-bundle.json
+hikyo definitions apply --context <ctx> --plan <plan-id> --file definitions-bundle.json \
+  --commit "$(git rev-parse --short=12 HEAD)" --ref "$GIT_REF"
+```
+
+`plan` shows what a bundle would change and refuses a based bundle whose
+`base_revision` is not the current definitions revision: re-export and rebase.
+`apply` re-checks the plan against current state when it runs. A bundle without
+a `base_revision`, such as a scaffold of an existing `.env` (see
+[value workflows](/docs/values-workflows/#import-an-existing-env)), is additive:
+it adds entries and never deletes.
+
+`--commit`, `--ref` and `--actor` are labels shown in the audit trail; they never
+influence a decision. Keep each label short: a value containing a run of 32 or
+more token-like characters, such as a full 40-character commit SHA or a long
+branch name, is currently refused as looking like a credential
+([#1778](https://github.com/Hikyo-Org/Hikyo/issues/1778)).
+
+## Check states
+
+`check` compares a bundle with the database, writes nothing, and exits `0` only
+for `equal`, `1` for any other state, and `2` on an error.
+
+| State | Meaning |
+| --- | --- |
+| `equal` | Nothing in the bundle differs from the database, and the bundle's base revision equals the current revision or the bundle has none. |
+| `file_ahead` | The bundle differs from the database, and its base revision is current (or it has none). |
+| `db_ahead` | The database revision is newer than the bundle's base, and the bundle's entries match the database. |
+| `diverged` | The database revision is newer than the bundle's base, and the bundle differs. |
+
+Two consequences:
+
+- An additive bundle is `equal` when its entries are already present, even if the
+  database holds other entries. `equal` is not proof that the file lists everything.
+- A based bundle with a stale `base_revision` is `db_ahead` and exits `1` even
+  when its definitions match.
+
+An intentional edit to the bundle is `file_ahead` until it is applied, so do not
+gate a change on `check` before `apply`.
+
+## Revisions
+
+A non-empty `apply` raises the definitions revision by one. An `apply` that
+changes nothing leaves it as it is. In a `db` project other definition edits
+raise it too. The bundle file's `base_revision` is not rewritten, so after an
+`apply` that changed definitions the committed file is stale.
+
+## Refreshing the bundle after an apply
+
+1. Note the `revision` the `apply` printed.
+2. Run `check` on the bundle you applied. `db_ahead` means its definitions match
+   the database. `equal` means the apply changed nothing (the revision is
+   unchanged) or the bundle is additive, which is never `db_ahead`; the bundle
+   needs no refresh then. `diverged` means something else changed the definitions in
+   between: stop and review the audit trail before going on.
+3. `export` to a new path (`--output-file` never overwrites an existing file) and
+   confirm the exported `base_revision` equals the `revision` from step 1. A
+   higher number means another write landed after yours; review it first.
+4. Move the export over `definitions-bundle.json`, commit it, and `check` now
+   exits `0`. A pipeline can gate on `check` from here on.
+
+## Detecting unexpected changes
+
+In a `git` project, a definition write that bypassed `apply` is a defect: alert
+on it. `db_ahead` alone does not show one, because two applies that take the
+definitions from A to B and back to A leave the original export reporting
+`db_ahead`. Instead:
+
+1. Read the current revision: the `base_revision` of a fresh `definitions export`
+   (to a new path).
+2. Read the `revision` of the latest `definitions.applied` event:
+   `hikyo audit query --org ORG --project PROJECT --operation 'definitions.applied' -o json`.
+   The value is `payload.revision` on each item. Results are pages of at most
+   `--limit` events (100 by default) in ascending `seq` order, so the first page
+   is the oldest. While `exhausted` is `false`, repeat the query with
+   `--after-seq` set to the page's `next_after_seq` and `--to-seq` set to the
+   first page's `upper_seq`. The latest event is the last item returned across all pages.
+3. A current revision higher than that one means a write landed after the last
+   `apply`. Find it with `--operation 'settings.key_*'` and
+   `--operation 'settings.environment_*'`. Ordinary edits, and `apply`'s own
+   changes, are audited under these types, not under `definitions.*`.
+
+Edits made while the project was in `db` mode are permitted: check the
+`settings.definitions_source_changed` events for when the mode changed.
+
+For the command surface see the [CLI reference](/docs/cli-reference/#definitions).

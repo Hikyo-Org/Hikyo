@@ -263,7 +263,7 @@ func runImport(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, c)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, c)
 	if err != nil {
 		return err
 	}
@@ -290,7 +290,7 @@ func runImport(ctx context.Context, ios IO, args []string) error {
 			*envSlug, sourcePath, template, candidates, *outDir)
 	}
 
-	envID, err := addressed(resolved, DimEnv, "", "import --environment")
+	envID, err := addressed(ctx, resolved, DimEnv, "", "import --environment")
 	if err != nil {
 		return err
 	}
@@ -684,7 +684,7 @@ func runValuesImport(ctx context.Context, ios IO, args []string) error {
 		manifest = &parsed
 	}
 
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -692,7 +692,7 @@ func runValuesImport(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	env, err := addressed(resolved, DimEnv, flags.Env, "values import")
+	env, err := addressed(ctx, resolved, DimEnv, flags.Env, "values import")
 	if err != nil {
 		return err
 	}
@@ -902,7 +902,7 @@ func runValuesImportDotenv(ctx context.Context, ios IO, st *State, flags commonF
 		}{Key: apigen.KeyName(e.Key), Value: e.Value})
 	}
 
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -910,7 +910,7 @@ func runValuesImportDotenv(ctx context.Context, ios IO, st *State, flags commonF
 	if err != nil {
 		return err
 	}
-	env, err := addressed(resolved, DimEnv, flags.Env, "values import")
+	env, err := addressed(ctx, resolved, DimEnv, flags.Env, "values import")
 	if err != nil {
 		return err
 	}

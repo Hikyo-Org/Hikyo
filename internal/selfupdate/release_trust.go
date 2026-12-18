@@ -1,8 +1,8 @@
 package selfupdate
 
 import (
+	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
@@ -17,6 +17,31 @@ func (i *Installer) releaseTrust() (releasetrust.ReleasePolicy, string, error) {
 		return policy, "", fmt.Errorf("selfupdate: release trust settings: %w", err)
 	}
 	return policy, filepath.Join(i.config.StateDir, "release-trust.json"), nil
+}
+
+// lockInstall holds the installed-release lock across a replacement of the
+// running executable. See releasetrust.ReleasePolicy.LockInstall.
+func (i *Installer) lockInstall() (func() error, error) {
+	policy, statePath, err := i.releaseTrust()
+	if err != nil {
+		return nil, err
+	}
+	unlock, err := policy.LockInstall(statePath)
+	if err != nil {
+		return nil, fmt.Errorf("selfupdate: release trust: %w", err)
+	}
+	return unlock, nil
+}
+
+// releaseInstallLock unlocks and returns what Apply should report after err.
+func releaseInstallLock(err error, unlock func() error) error {
+	unlockErr := unlock()
+	var staged *StagedNightly
+	// The CLI treats a staging notice as success: a lock failure replaces it.
+	if unlockErr != nil && errors.As(err, &staged) {
+		return fmt.Errorf("selfupdate: release install lock: %w", unlockErr)
+	}
+	return errors.Join(err, unlockErr)
 }
 
 // admit applies strict release trust to a classically verified release, before
@@ -46,11 +71,6 @@ func (i *Installer) recordInstall(identity releaseidentity.Identity) error {
 	policy, statePath, err := i.releaseTrust()
 	if err != nil {
 		return err
-	}
-	if i.config.ReleaseTrust.Strict() {
-		if err := os.MkdirAll(i.config.StateDir, 0o700); err != nil {
-			return err
-		}
 	}
 	if err := policy.RecordInstall(releasetrust.ReleaseMark{Sequence: identity.Sequence, Manifest: identity.ManifestSHA256}, statePath); err != nil {
 		return fmt.Errorf("selfupdate: release trust: %w", err)

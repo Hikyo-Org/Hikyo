@@ -981,6 +981,10 @@ export type CredentialRotation = {
      * When the credential currently delivered into the keys lapses (the delivered role's VALID UNTIL, from the latest published run). Null until a run has published, or when the role never expires. Pausing or deleting the rotation does not revoke it.
      */
     credential_expires_at?: string | null;
+    /**
+     * Set while an extend of the delivered credential has not settled: it stays valid until credential_expires_at at least, and possibly until this. Absent otherwise.
+     */
+    credential_expires_possibly_until?: string | null;
     generation: number;
     created_at: Timestamp;
     updated_at: Timestamp;
@@ -2196,6 +2200,9 @@ export type RecoveryCodesResult = {
 };
 
 export type RecoveryBeginRequest = {
+    /**
+     * The account's sign-in identifier, a username or an email address.
+     */
     username: string;
     code: string;
 };

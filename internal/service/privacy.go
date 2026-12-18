@@ -242,6 +242,9 @@ func (s *Auth) CorrectPrivacySubject(ctx context.Context, principal, username, d
 			return PrivacyReceipt{}, errors.New("privacy: identity labels must not contain text direction controls")
 		}
 	}
+	if err := refuseAtUsername(username); err != nil {
+		return PrivacyReceipt{}, err
+	}
 	var out PrivacyReceipt
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		if err := az.LockTargetPrincipal(ctx, domain.PrincipalID(principal)); err != nil {

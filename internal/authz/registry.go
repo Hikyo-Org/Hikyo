@@ -1797,6 +1797,10 @@ const (
 	ClassUnauthenticated
 	// ClassSystem: no network route may exist; local-authority preconditions.
 	ClassSystem
+	// ClassDynamic: the service chooses the required authority from the target.
+	// Human-session only; a foreign-org target answers byte-identically to a
+	// nonexistent one, and every dynamic route has a probe.
+	ClassDynamic
 )
 
 // Atom is one conjunct of an authorization formula: the principal must hold
@@ -1816,6 +1820,11 @@ type opSpec struct {
 	level    domain.Level // tenant ops: the depth the request must address
 	formula  Formula
 	storeOps map[StoreOp]bool
+	// destructive marks an operation that can destroy or overwrite state
+	// rather than only add to it. The MCP surface advertises it as
+	// destructiveHint; a dry run such as value.validate is not destructive
+	// even though it writes an audit event.
+	destructive bool
 	// postGrantForbidden records a dynamic refusal that is evaluated only
 	// after the static formula succeeds. Adapter configure/credential/adopt/
 	// sync then evaluate the full affected environment set and its bound
@@ -1884,7 +1893,7 @@ func (r *Registry) permitsEvent(operation Operation, event audit.EventType) bool
 
 // registrableClasses is the set of classes an operation registry row may carry.
 // Production mints only tenant- and instance-class operations; the
-// unauthenticated, system and stub classes are wire/verb classifications
+// unauthenticated, system, dynamic and stub classes are wire/verb classifications
 // (classify.go), never operation rows, so a row bearing one is a registry
 // programming error.
 var registrableClasses = map[Class]bool{
@@ -3443,7 +3452,8 @@ var operationTable = map[Operation]opSpec{
 			StoreScanningDismissalsExists: true, StoreScanningDismissalsInsert: true,
 			StoreKeysAssertActiveDEKVersion: true,
 		},
-		events: []audit.EventType{audit.EventValueStaged, audit.EventScanningFindingWarned, audit.EventScanningFindingDismissed},
+		destructive: true,
+		events:      []audit.EventType{audit.EventValueStaged, audit.EventScanningFindingWarned, audit.EventScanningFindingDismissed},
 	},
 	// `value.validate` runs the publish-time schema and presence checks and
 	// the Surface-1 scanner over a caller-supplied proposed change and reports
@@ -3459,7 +3469,8 @@ var operationTable = map[Operation]opSpec{
 			StoreCataloguePersonalRequiredList: true,
 			StoreEnvironmentParametersGet:      true, StoreAuditTenantInsert: true,
 		},
-		events: []audit.EventType{audit.EventValueChangeValidated},
+		destructive: false,
+		events:      []audit.EventType{audit.EventValueChangeValidated},
 	},
 	// `publish` alone commits. It reaches everything a materialization touches
 	// because it IS the materialization: the published cells, the immutable
@@ -6144,6 +6155,7 @@ type NetworkOperationPolicy struct {
 	Formula     []string
 	AuditedNone bool
 	ReadOnly    bool
+	Destructive bool
 }
 
 // LookupNetworkOperationPolicy returns the registered formula and successful
@@ -6153,7 +6165,7 @@ func LookupNetworkOperationPolicy(name string) (NetworkOperationPolicy, bool) {
 	if !ok {
 		return NetworkOperationPolicy{}, false
 	}
-	policy := NetworkOperationPolicy{AuditedNone: spec.auditedNone, ReadOnly: true}
+	policy := NetworkOperationPolicy{AuditedNone: spec.auditedNone, ReadOnly: true, Destructive: spec.destructive}
 	for _, atom := range spec.formula {
 		policy.Formula = append(policy.Formula, string(atom.Cap)+"@"+levelNames[atom.At])
 	}
@@ -6283,6 +6295,7 @@ type FormulaPin struct {
 var classNames = map[Class]string{
 	ClassTenant: "tenant", ClassInstance: "instance",
 	ClassUnauthenticated: "unauthenticated", ClassSystem: "system", ClassStub: "stub",
+	ClassDynamic: "dynamic",
 }
 
 var levelNames = map[domain.Level]string{

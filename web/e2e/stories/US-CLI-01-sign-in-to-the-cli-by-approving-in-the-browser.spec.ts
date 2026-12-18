@@ -1,0 +1,58 @@
+import { expect } from '@playwright/test';
+import { criterion, test } from './story.ts';
+import { z } from 'zod';
+
+import { signInAs, type EnrolledAccount } from '../fixtures/accounts.ts';
+import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
+import { approve, hikyo, newCliHome, removeCliHome, startDeviceLogin, stopDeviceLogins, storedToken, type CliHome, type DeviceLogin } from './cli.ts';
+import { storyAccount } from './tenant.ts';
+
+const zWhoami = z.object({ principal: z.object({ id: z.string() }) });
+
+// Specs are loaded by `--list` before any instance exists: touch the seed only in hooks.
+let seed: StorySeed;
+let home: CliHome;
+let developer: EnrolledAccount;
+let login: DeviceLogin;
+let token = '';
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(async ({ browser, setupOnce }) => {
+  // Account enrolment and a second sign-in can each wait for the next TOTP step.
+  test.setTimeout(120_000);
+  seed = readStorySeed();
+  home = newCliHome();
+  developer = await storyAccount(setupOnce, browser, 'cli01-dev', 'org', false);
+});
+
+test.afterAll(() => {
+  stopDeviceLogins();
+  if (home !== undefined) removeCliHome(home);
+});
+
+criterion('US-CLI-01/AC1', async () => {
+  login = await startDeviceLogin(home, seed.origin);
+  expect(login.userCode).toMatch(/^[0-9A-Z]{8}$/);
+});
+
+criterion('US-CLI-01/AC2', async ({ page }) => {
+  await signInAs(page, developer);
+  await approve(page, login);
+  const done = await login.finished;
+  expect(done.stdout).toContain('logged in to');
+  token = storedToken(home, 'stories');
+});
+
+criterion('US-CLI-01/AC3', async () => {
+  const who = await hikyo(home, ['whoami', '-o', 'json']);
+  expect(who.code, who.stderr).toBe(0);
+  expect(zWhoami.parse(JSON.parse(who.stdout)).principal.id).toBe(developer.principal);
+});
+
+criterion('US-CLI-01/AC4', async () => {
+  const out = await hikyo(home, ['logout']);
+  expect(out.code, out.stderr).toBe(0);
+  const old = await fetch(`${seed.origin}/api/v1/auth/whoami`, { headers: { Authorization: `Bearer ${token}` } });
+  expect(old.status).toBe(401);
+});

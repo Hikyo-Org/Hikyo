@@ -30,6 +30,7 @@ func authenticateDrillFixture(t *testing.T, f upgradeDrillFixture) *backupreceip
 }
 
 func TestRecoveryCapabilityExpiresWithOwnerAndArchive(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		for _, expiry := range []string{"owner", "archive"} {
 			t.Run(string(engine)+"/"+expiry, func(t *testing.T) {
@@ -100,6 +101,7 @@ func assertExpiredRecovery(t *testing.T, db *store.RecoveryDB) {
 }
 
 func TestPostgresRestoreDestinationRefusesExpiredOwnerAndOccupiedTarget(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"expired owner", "occupied target", "expired archive", "wrong schema"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := newUpgradeDrillFixture(t, store.EnginePostgres, false, true)
@@ -186,6 +188,7 @@ func TestPostgresRestoreDestinationRefusesExpiredOwnerAndOccupiedTarget(t *testi
 }
 
 func TestRestoreSchemaRechecksPreflightBeforeAnyGooseWrite(t *testing.T) {
+	t.Parallel()
 	f := newUpgradeDrillFixture(t, store.EnginePostgres, false, true)
 	archive := authenticateDrillFixture(t, f)
 	plain, err := archive.Open()
@@ -247,6 +250,7 @@ func terminateRecoveryOwner(t *testing.T, native *pgx.Conn) {
 }
 
 func TestRecoveryPostgresRollsBackWhenMigrationOwnerDies(t *testing.T) {
+	t.Parallel()
 	f := newUpgradeDrillFixture(t, store.EnginePostgres, true, true)
 	if _, err := DrillUpgrade(t.Context(), f.request); err != nil {
 		t.Fatal(err)
@@ -294,6 +298,7 @@ func TestRecoveryPostgresRollsBackWhenMigrationOwnerDies(t *testing.T) {
 }
 
 func TestRestorePostgresRollsBackWhenMigrationOwnerDies(t *testing.T) {
+	t.Parallel()
 	f := newUpgradeDrillFixture(t, store.EnginePostgres, false, true)
 	archive := authenticateDrillFixture(t, f)
 	cfg := f.request.Scratch

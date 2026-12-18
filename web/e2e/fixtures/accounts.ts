@@ -27,8 +27,23 @@ export const TOTP_STEP_MS = TOTP_PERIOD * 1000;
 export class TotpLedger {
   private last: number;
 
+  /** Called with the step each code spends, so a restarted worker can resume (see `resumed`). */
+  onSpend: ((step: number) => void) | undefined;
+
   constructor(readonly otpauth: string, createdAt: Date) {
     this.last = Math.floor(createdAt.getTime() / TOTP_STEP_MS) - 1;
+  }
+
+  /** The last step this ledger spent. */
+  get position(): number {
+    return this.last;
+  }
+
+  /** A ledger that continues after `last`, the position an earlier worker persisted. */
+  static resumed(otpauth: string, last: number): TotpLedger {
+    const ledger = new TotpLedger(otpauth, new Date(0));
+    ledger.last = last;
+    return ledger;
   }
 
   /** Return the next unspent TOTP code, waiting for a new step if necessary. */
@@ -39,6 +54,7 @@ export class TotpLedger {
       await new Promise((resolve) => setTimeout(resolve, (now() + 1) * TOTP_STEP_MS - Date.now() + 50));
     }
     this.last = want;
+    this.onSpend?.(want);
     return totpCode(this.otpauth, new Date(want * TOTP_STEP_MS));
   }
 }
@@ -62,8 +78,10 @@ export type EnrolledAccount = {
 export type AccountGrant = 'org' | 'org-admin' | 'instance';
 
 /** Run `work` on a page holding the suite's shared, stepped-up administrator session. */
-export async function withSharedAdmin<T>(browser: Browser, work: (page: Page) => Promise<T>): Promise<T> {
-  const admin = await browser.newContext({ storageState: STORAGE_STATE });
+export async function withSharedAdmin<T>(
+  browser: Browser, work: (page: Page) => Promise<T>, storageState = STORAGE_STATE,
+): Promise<T> {
+  const admin = await browser.newContext({ storageState });
   try {
     return await work(await admin.newPage());
   } finally {
@@ -77,23 +95,26 @@ export async function withSharedAdmin<T>(browser: Browser, work: (page: Page) =>
  * establishes its password and enrols an authenticator. `stepUp` steps its CLI
  * session up with the second code, for a flow that acts as a bearer; a flow
  * that drives the account in a browser leaves it off and spends the second
- * code on `signInAs` instead, so its proofs start at the third.
+ * code on `signInAs` instead, so its proofs start at the third. `tenant` defaults
+ * to the flow fixture's organisation and session; the user stories pass their own.
  */
 export async function enrolledAccount(
   browser: Browser,
   label: string,
   grant: AccountGrant,
   stepUp = grant === 'instance',
+  tenant: { org: string; storageState: string } = { org: readSeed().org, storageState: STORAGE_STATE },
 ): Promise<EnrolledAccount> {
   const username = `${label}-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
   const password = randomBytes(24).toString('base64url');
   const invitation = await withSharedAdmin(browser, (page) =>
     grant === 'instance'
       ? browserApi(page, 'POST', '/api/v1/instance/invitations', zInvitationResult, { username, template: 'operator' })
-      : browserApi(page, 'POST', `/api/v1/orgs/${readSeed().org}/invitations`, zInvitationResult, {
+      : browserApi(page, 'POST', `/api/v1/orgs/${tenant.org}/invitations`, zInvitationResult, {
           username,
           ...(grant === 'org-admin' ? { template: 'admin' } : {}),
         }),
+    tenant.storageState,
   );
   const established = await fetch(`${BASE_URL}/api/v1/auth/credential/establish`, {
     method: 'POST',

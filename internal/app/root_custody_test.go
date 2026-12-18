@@ -13,6 +13,7 @@ import (
 )
 
 func TestUnattendedRootCustodyFollowsEnrollment(t *testing.T) {
+	t.Parallel()
 	if unattendedRootCustody(&config.Config{}) != nil {
 		t.Fatal("a host or manual installation must not claim runtime-owned custody")
 	}

@@ -75,6 +75,7 @@ func archiveCount(t *testing.T, dir string) int {
 }
 
 func TestMigrationRefusesUnverifiedExistingSchemaBeforeWrites(t *testing.T) {
+	t.Parallel()
 	for _, configured := range []bool{false, true} {
 		t.Run(fmt.Sprint(configured), func(t *testing.T) {
 			fixture := newStoreFixture(t)

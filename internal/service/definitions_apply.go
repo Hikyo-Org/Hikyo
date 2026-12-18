@@ -53,15 +53,15 @@ func sanitizeProvenance(field, s string) (string, error) {
 		return "", nil
 	}
 	if len(s) > MaxProvenanceBytes {
-		return "", fmt.Errorf("%w: %s exceeds %d bytes", domain.ErrInvalid, field, MaxProvenanceBytes)
+		return "", invalidDetail("%s exceeds %d bytes", field, MaxProvenanceBytes)
 	}
 	for _, r := range s {
 		if r < 0x20 || r == 0x7f {
-			return "", fmt.Errorf("%w: %s contains a control character", domain.ErrInvalid, field)
+			return "", invalidDetail("%s contains a control character", field)
 		}
 	}
 	if audit.RedactTokens(s) != s || bearerShapedRe.MatchString(s) {
-		return "", fmt.Errorf("%w: %s looks like a credential; provenance is a label, not a secret", domain.ErrInvalid, field)
+		return "", invalidDetail("%s looks like a credential; provenance is a label, not a secret", field)
 	}
 	return s, nil
 }

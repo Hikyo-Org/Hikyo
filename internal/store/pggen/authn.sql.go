@@ -1545,6 +1545,52 @@ func (q *Queries) IncidentMemberAccountExists(ctx context.Context, id string) (I
 	return i, err
 }
 
+const incidentOrgMemberExists = `-- name: IncidentOrgMemberExists :one
+SELECT CASE WHEN EXISTS (
+  SELECT 1 FROM grants AS g INNER JOIN grant_origins AS o ON o.grant_id = g.id
+  WHERE g.principal_id = $1 AND g.org_id = $2
+) OR EXISTS (
+  SELECT 1 FROM rules AS r
+  WHERE r.principal_id = $1 AND r.org_id = $2
+) THEN 1 ELSE 0 END AS member
+`
+
+type IncidentOrgMemberExistsParams struct {
+	PrincipalID string
+	OrgID       pgtype.Text
+}
+
+// Incident member candidacy for ONE principal: the same grant-with-origin or
+// rule rows the org listing selects from, without reading the org's membership.
+// hikyo:reason Incident member candidacy reads only whether one principal has a grant or a rule in the incident's own org, inside the incident's own authorized transaction; only a flag is returned.
+// hikyo:authn-resolution
+func (q *Queries) IncidentOrgMemberExists(ctx context.Context, arg IncidentOrgMemberExistsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, incidentOrgMemberExists, arg.PrincipalID, arg.OrgID)
+	var member int32
+	err := row.Scan(&member)
+	return member, err
+}
+
+const incidentRuleCount = `-- name: IncidentRuleCount :one
+SELECT COUNT(*) FROM rules WHERE principal_id = $1 AND org_id = $2
+`
+
+type IncidentRuleCountParams struct {
+	PrincipalID string
+	OrgID       string
+}
+
+// Incident account census: how many rules one principal holds in one org,
+// counted from the stored rows whatever its privacy or containment.
+// hikyo:reason The incident account census reads only how many rules the incident's own target holds in one org of its footprint, inside the incident's own authorized transaction; only a count is returned.
+// hikyo:authn-resolution
+func (q *Queries) IncidentRuleCount(ctx context.Context, arg IncidentRuleCountParams) (int64, error) {
+	row := q.db.QueryRow(ctx, incidentRuleCount, arg.PrincipalID, arg.OrgID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const insertAccount = `-- name: InsertAccount :exec
 INSERT INTO accounts (id, principal_id, username, display_name, created_at)
 VALUES ($1, $2, $3, $4, $5)
@@ -2215,6 +2261,9 @@ type ListGrantsForPrincipalRow struct {
 // without client cooperation, and a restored or privacy-erased principal's
 // temporary rows are inert under exactly the same gates as their permanent
 // ones.
+//
+// ListGrantsForPrincipalInOrg below repeats every gate here in each of its
+// arms. Change both together; TestNarrowedGrantReadKeepsEveryGate checks it.
 // hikyo:authn-resolution
 func (q *Queries) ListGrantsForPrincipal(ctx context.Context, arg ListGrantsForPrincipalParams) ([]ListGrantsForPrincipalRow, error) {
 	rows, err := q.db.Query(ctx, listGrantsForPrincipal, arg.PrincipalID, arg.Now)
@@ -2225,6 +2274,108 @@ func (q *Queries) ListGrantsForPrincipal(ctx context.Context, arg ListGrantsForP
 	var items []ListGrantsForPrincipalRow
 	for rows.Next() {
 		var i ListGrantsForPrincipalRow
+		if err := rows.Scan(
+			&i.Capability,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvID,
+			&i.SelfConfigOrgID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGrantsForPrincipalInOrg = `-- name: ListGrantsForPrincipalInOrg :many
+SELECT g.capability, g.org_id, g.project_id, g.env_id,
+  CAST(COALESCE((SELECT org_id FROM self_config_binding WHERE id = 1), '') AS TEXT) AS self_config_org_id
+FROM grants AS g
+JOIN principals AS p ON p.id = g.principal_id
+WHERE g.principal_id = $1
+  AND g.org_id IS NULL
+  AND p.privacy_state = 'active'
+  AND p.containment_state = 'none'
+  AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+UNION ALL
+SELECT g.capability, g.org_id, g.project_id, g.env_id,
+  CAST(COALESCE((SELECT org_id FROM self_config_binding WHERE id = 1), '') AS TEXT) AS self_config_org_id
+FROM grants AS g
+JOIN principals AS p ON p.id = g.principal_id
+WHERE g.principal_id = $1
+  AND g.org_id = $2
+  AND p.privacy_state = 'active'
+  AND p.containment_state = 'none'
+  AND p.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+UNION ALL
+SELECT j.capability, j.org_id, j.project_id, j.env_id,
+  CAST(COALESCE((SELECT org_id FROM self_config_binding WHERE id = 1), '') AS TEXT) AS self_config_org_id
+FROM access_grants AS j
+JOIN principals AS jp ON jp.id = j.principal_id
+WHERE j.principal_id = $1
+  AND j.expires_at > $3
+  AND j.org_id IS NULL
+  AND jp.privacy_state = 'active'
+  AND jp.containment_state = 'none'
+  AND jp.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+UNION ALL
+SELECT j.capability, j.org_id, j.project_id, j.env_id,
+  CAST(COALESCE((SELECT org_id FROM self_config_binding WHERE id = 1), '') AS TEXT) AS self_config_org_id
+FROM access_grants AS j
+JOIN principals AS jp ON jp.id = j.principal_id
+WHERE j.principal_id = $1
+  AND j.expires_at > $3
+  AND j.org_id = $2
+  AND jp.privacy_state = 'active'
+  AND jp.containment_state = 'none'
+  AND jp.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+UNION ALL
+SELECT '', NULL, NULL, NULL,
+  CAST(COALESCE((SELECT org_id FROM self_config_binding WHERE id = 1), '') AS TEXT) AS self_config_org_id
+FROM principals AS mp
+WHERE mp.id = $1
+  AND mp.privacy_state = 'active'
+  AND mp.containment_state = 'none'
+  AND mp.reconciled_epoch >= (SELECT restore_epoch FROM auth_instance_state WHERE auth_instance_state.id = 1)
+  AND (EXISTS (SELECT 1 FROM grants AS mg WHERE mg.principal_id = $1)
+    OR EXISTS (SELECT 1 FROM access_grants AS mj WHERE mj.principal_id = $1 AND mj.expires_at > $3))
+`
+
+type ListGrantsForPrincipalInOrgParams struct {
+	PrincipalID string
+	OrgID       pgtype.Text
+	Now         pgtype.Timestamptz
+}
+
+type ListGrantsForPrincipalInOrgRow struct {
+	Capability      string
+	OrgID           pgtype.Text
+	ProjectID       pgtype.Text
+	EnvID           pgtype.Text
+	SelfConfigOrgID string
+}
+
+// ListGrantsForPrincipal narrowed to what can decide anything inside one org
+// (#1691): instance-scope rows and that org's rows, under the same gates. A
+// NULL org_id argument matches no org row. The last arm is one marker row, with
+// an empty capability, returned exactly when the full read would return any
+// row: the protected-org marker travels on the rows, so a principal whose only
+// grants lie in other orgs must still carry it.
+// hikyo:reason The authorization chokepoint evaluates a formula from one principal's instance-scope rows and its rows in the addressed org, a subset of what ListGrantsForPrincipal returns to the same caller; it writes nothing.
+// hikyo:authn-resolution
+func (q *Queries) ListGrantsForPrincipalInOrg(ctx context.Context, arg ListGrantsForPrincipalInOrgParams) ([]ListGrantsForPrincipalInOrgRow, error) {
+	rows, err := q.db.Query(ctx, listGrantsForPrincipalInOrg, arg.PrincipalID, arg.OrgID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGrantsForPrincipalInOrgRow
+	for rows.Next() {
+		var i ListGrantsForPrincipalInOrgRow
 		if err := rows.Scan(
 			&i.Capability,
 			&i.OrgID,

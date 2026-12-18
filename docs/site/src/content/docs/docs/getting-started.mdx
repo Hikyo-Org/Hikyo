@@ -37,7 +37,7 @@ The guide describes `main`, so a published release can be behind it.
 
 You need:
 
-- Go 1.27.4 or newer within the Go 1.27 line.
+- Go 1.27.5 or newer within the Go 1.27 line.
 - Node.js 26.12.1, matching the repository's `.nvmrc`.
 - Corepack 0.35.0 with pnpm 12.21.0.
 
@@ -73,8 +73,11 @@ binds to an IP address.
 On Linux and macOS, the owner-only socket directory lets the CLI authenticate
 the local server by operating-system identity before sending credentials over
 loopback HTTP. The directory must have mode `0700`; the server refuses wider
-permissions. Keep it out of version control. Windows CLI connections require
-HTTPS rather than this Unix-socket evaluation path.
+permissions. Unix socket paths are
+limited to about 100 characters, and the server refuses to start when
+`$PWD/.hikyo-runtime/hikyo.sock` is longer: use a shorter working directory. Keep
+it out of version control. Windows CLI connections require HTTPS rather than this
+Unix-socket evaluation path.
 
 Check the server from another terminal:
 

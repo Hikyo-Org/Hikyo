@@ -490,7 +490,10 @@ export const regenerateRecoveryCodes = <ThrowOnError extends boolean = false>(op
  * session, no assurance, no reauthentication window** — the holder
  * establishes a new password with the authority and then logs in.
  *
- * Rides the instance-wide admission budget; an unknown username, an absent
+ * The `username` field carries the account's sign-in identifier: a username
+ * or an email address, the same as login accepts.
+ *
+ * Rides the instance-wide admission budget; an unknown identifier, an absent
  * batch, a stale epoch and a non-matching code all answer the same `401`.
  *
  */
@@ -2216,6 +2219,12 @@ export const initializeValue = <ThrowOnError extends boolean = false>(options: O
  *
  * A protected destination refuses the copy unless `confirm_protected`
  * says so, by name.
+ *
+ * Every destination is checked before any is written. Each destination
+ * then commits on its own, so a request that fails part-way can leave
+ * earlier destinations written. Repeating the request copies the
+ * current source values to every named destination again, including
+ * ones already written.
  *
  */
 export const copyValues = <ThrowOnError extends boolean = false>(options: Options<CopyValuesData, ThrowOnError>): RequestResult<CopyValuesResponses, CopyValuesErrors, ThrowOnError> => (options.client ?? client).post<CopyValuesResponses, CopyValuesErrors, ThrowOnError>({

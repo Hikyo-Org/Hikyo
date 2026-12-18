@@ -73,6 +73,9 @@ type pull struct {
 		ID    int64  `json:"id"`
 		Login string `json:"login"`
 	} `json:"user"`
+	Labels []struct {
+		Name string `json:"name"`
+	} `json:"labels,omitzero"`
 }
 
 // GitHub evaluates every PR of a stack against the rules of the stack base, so
@@ -1136,11 +1139,23 @@ func refused(summary string) outcome {
 	return outcome{Status: "completed", Conclusion: "failure", Title: "PR validation refused", Summary: summary}
 }
 
+// vouchListing is how the default-branch trust list names an author.
+type vouchListing int
+
+const (
+	vouchUnlisted vouchListing = iota
+	vouchListed
+	vouchDenounced
+)
+
+// vouchLabel is the label a maintainer adds to a PR to admit its unlisted author.
+const vouchLabel = "vouched"
+
 // Trustdown parsing follows mitchellh/vouch's file.nu and lib.nu at
 // d66fa29a64600490892131ad87597c30c91fcac4: platformless entries default to
 // github; matching is case-insensitive; the first match decides. Unsupported
 // malformed handles are rejected instead of silently authorizing a user.
-func trustdownVouched(contents, login string) (bool, error) {
+func trustdownVouched(contents, login string) (vouchListing, error) {
 	type entry struct {
 		user, platform string
 		deny           bool
@@ -1162,25 +1177,36 @@ func trustdownVouched(contents, login string) (bool, error) {
 			platform, user = parts[0], parts[1]
 		}
 		if len(parts) > 2 || platform == "" || user == "" || strings.ContainsAny(handle, "\t\r\x00") || strings.HasPrefix(user, "-") {
-			return false, errors.New("unsupported malformed Trustdown entry")
+			return vouchUnlisted, errors.New("unsupported malformed Trustdown entry")
 		}
 		entries = append(entries, entry{user: user, platform: platform, deny: deny})
 	}
 	for _, e := range entries {
 		if e.platform == "github" && e.user == strings.ToLower(login) {
-			return !e.deny, nil
+			if e.deny {
+				return vouchDenounced, nil
+			}
+			return vouchListed, nil
 		}
 	}
-	return false, nil
+	return vouchUnlisted, nil
 }
-func (c *controller) currentVouch(ctx context.Context, p pull) (bool, error) {
-	login := p.User.Login
-	if p.User.ID <= 0 || !regexp.MustCompile(`^[A-Za-z0-9-]+(\[bot\])?$`).MatchString(login) {
-		return false, errors.New("invalid fork author identity")
-	}
-	if strings.HasSuffix(login, "[bot]") {
-		return true, nil
-	}
+
+var (
+	authorPattern = regexp.MustCompile(`^[A-Za-z0-9-]+(\[bot\])?$`)
+	actorPattern  = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
+)
+
+// vouchEventPages bounds the label history read: 3000 events on one PR.
+const vouchEventPages = 30
+
+// canWrite is the permission that lets a collaborator vouch or be vouched
+// without a list entry. maintain is deliberately not included.
+func canWrite(permission string) bool { return permission == "admin" || permission == "write" }
+
+// collaboratorPermission reads a login's current permission and requires the
+// response to describe the expected account id.
+func (c *controller) collaboratorPermission(ctx context.Context, login string, id int64) (string, error) {
 	var permission struct {
 		Permission string `json:"permission"`
 		User       struct {
@@ -1188,12 +1214,87 @@ func (c *controller) currentVouch(ctx context.Context, p pull) (bool, error) {
 		} `json:"user"`
 	}
 	if err := c.api.read(ctx, c.endpoint("collaborators/"+login+"/permission"), &permission); err != nil {
+		return "", err
+	}
+	if permission.User.ID != id || permission.Permission == "" {
+		return "", errors.New("invalid current collaborator permission response")
+	}
+	return permission.Permission, nil
+}
+
+type labelEvent struct {
+	Event string `json:"event"`
+	Label *struct {
+		Name string `json:"name"`
+	} `json:"label"`
+	Actor *struct {
+		ID    int64  `json:"id"`
+		Login string `json:"login"`
+	} `json:"actor"`
+}
+
+// labelVouched reports whether this PR carries the vouch label and the latest
+// vouch-label event on it is a label added by a current admin or writer. An
+// unlabel after the last label, or a labeler who lost write access, refuses.
+func (c *controller) labelVouched(ctx context.Context, p pull) (bool, error) {
+	present := false
+	for _, l := range p.Labels {
+		present = present || l.Name == vouchLabel
+	}
+	if !present {
+		return false, nil
+	}
+	var last *labelEvent
+	for page := 1; ; page++ {
+		if page > vouchEventPages {
+			return false, errors.New("vouch label history is too long to read")
+		}
+		var list []labelEvent
+		if err := c.api.read(ctx, c.endpoint(fmt.Sprintf("issues/%d/events?per_page=100&page=%d", p.Number, page)), &list); err != nil {
+			return false, err
+		}
+		for i := range list {
+			if e := &list[i]; (e.Event == "labeled" || e.Event == "unlabeled") && e.Label != nil && e.Label.Name == vouchLabel {
+				last = e
+			}
+		}
+		if len(list) < 100 {
+			break
+		}
+	}
+	if last == nil || last.Event != "labeled" {
+		return false, nil
+	}
+	if last.Actor == nil || last.Actor.ID <= 0 {
+		return false, errors.New("invalid vouch label actor")
+	}
+	// A bot or a deleted account (GitHub's ghost) is not a maintainer.
+	if strings.HasSuffix(last.Actor.Login, "[bot]") || last.Actor.Login == "ghost" {
+		return false, nil
+	}
+	if !actorPattern.MatchString(last.Actor.Login) {
+		return false, errors.New("invalid vouch label actor")
+	}
+	permission, err := c.collaboratorPermission(ctx, last.Actor.Login, last.Actor.ID)
+	if err != nil {
 		return false, err
 	}
-	if permission.User.ID != p.User.ID || permission.Permission == "" {
-		return false, errors.New("invalid current collaborator permission response")
+	return canWrite(permission), nil
+}
+
+func (c *controller) currentVouch(ctx context.Context, p pull) (bool, error) {
+	login := p.User.Login
+	if p.User.ID <= 0 || !authorPattern.MatchString(login) {
+		return false, errors.New("invalid fork author identity")
 	}
-	if permission.Permission == "admin" || permission.Permission == "write" {
+	if strings.HasSuffix(login, "[bot]") {
+		return true, nil
+	}
+	permission, err := c.collaboratorPermission(ctx, login, p.User.ID)
+	if err != nil {
+		return false, err
+	}
+	if canWrite(permission) {
 		return true, nil
 	}
 	if c.repo.DefaultBranch == "" {
@@ -1215,7 +1316,17 @@ func (c *controller) currentVouch(ctx context.Context, p pull) (bool, error) {
 	if err != nil {
 		return false, errors.New("invalid default-branch vouch file contents")
 	}
-	return trustdownVouched(string(contents), login)
+	listing, err := trustdownVouched(string(contents), login)
+	if err != nil {
+		return false, err
+	}
+	switch listing {
+	case vouchListed:
+		return true, nil
+	case vouchDenounced:
+		return false, nil // an explicit denouncement beats a maintainer's label
+	}
+	return c.labelVouched(ctx, p)
 }
 
 func (c *controller) blockMovement(ctx context.Context, number int, phase string) error {

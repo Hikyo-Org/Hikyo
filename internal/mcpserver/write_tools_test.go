@@ -119,6 +119,11 @@ func TestWriteCatalogAdvertisesExactlyTheTwoWriteTools(t *testing.T) {
 		if !want[name] {
 			t.Fatalf("unexpected tool %q", name)
 		}
+		for property, raw := range entry["inputSchema"].(map[string]any)["properties"].(map[string]any) {
+			if description, _ := raw.(map[string]any)["description"].(string); strings.HasPrefix(description, "required,") {
+				t.Fatalf("%s.%s description leaks the required tag: %q", name, property, description)
+			}
+		}
 		if name != ToolStageChange && name != ToolValidateChange {
 			continue
 		}
@@ -129,7 +134,10 @@ func TestWriteCatalogAdvertisesExactlyTheTwoWriteTools(t *testing.T) {
 			}
 		}
 		annotations := entry["annotations"].(map[string]any)
-		if annotations["readOnlyHint"] != false || annotations["idempotentHint"] != false || annotations["destructiveHint"] != true || annotations["openWorldHint"] != false {
+		// Staging is destructive; validation is a dry run and only writes its
+		// audit event, so it is not advertised as destructive.
+		destructive := name == ToolStageChange
+		if annotations["readOnlyHint"] != false || annotations["idempotentHint"] != false || annotations["destructiveHint"] != destructive || annotations["openWorldHint"] != false {
 			t.Fatalf("%s annotations = %v", name, annotations)
 		}
 		schema := entry["inputSchema"].(map[string]any)
@@ -392,5 +400,56 @@ func TestWriteToolErrorsCollapseExceptSafeDetail(t *testing.T) {
 	}
 	if values.lastOp != "" {
 		t.Fatal("service reached without admission")
+	}
+}
+
+func TestWriteToolInputSchemaDescriptionsAndRequired(t *testing.T) {
+	registry := NewRegistry()
+	if err := RegisterWriteTools(registry, WriteServices{Admission: fakeAdmission{}, Staging: &fakeValues{}, Validation: &fakeValues{}}); err != nil {
+		t.Fatal(err)
+	}
+	rows := registry.Rows()
+	if len(rows) == 0 {
+		t.Fatal("expected registered write tools")
+	}
+	wantRequired := []string{"org_id", "project_id", "environment_id", "key_name", "operation"}
+	wantDesc := map[string]string{
+		"org_id":         "the organisation immutable id",
+		"project_id":     "the project immutable id",
+		"environment_id": "the environment immutable id",
+		"key_name":       "the declared key name",
+		"operation":      "set proposes a value; unset proposes a clear",
+	}
+	for _, row := range rows {
+		schema := decode(t, string(row.InputSchema))
+		props, _ := schema["properties"].(map[string]any)
+		for propName, raw := range props {
+			prop, _ := raw.(map[string]any)
+			desc, _ := prop["description"].(string)
+			if strings.Contains(desc, "required,") {
+				t.Fatalf("%s property %s description leaks required,: %q", row.Name, propName, desc)
+			}
+		}
+		for field, want := range wantDesc {
+			prop, ok := props[field].(map[string]any)
+			if !ok {
+				t.Fatalf("%s input schema missing property %q", row.Name, field)
+			}
+			if prop["description"] != want {
+				t.Fatalf("%s property %s description = %q, want %q", row.Name, field, prop["description"], want)
+			}
+		}
+		reqRaw, _ := schema["required"].([]any)
+		reqSet := make(map[string]bool, len(reqRaw))
+		for _, item := range reqRaw {
+			if name, ok := item.(string); ok {
+				reqSet[name] = true
+			}
+		}
+		for _, field := range wantRequired {
+			if !reqSet[field] {
+				t.Fatalf("%s input schema dropped %q from required: %v", row.Name, field, reqRaw)
+			}
+		}
 	}
 }

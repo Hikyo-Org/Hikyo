@@ -18,7 +18,7 @@ import (
 // ClassStub marks a CLI verb that is not an operation yet: it refuses (exit
 // 2), reaches no server and no store, and has no entry in the operation
 // registry — the totality check enforces exactly that. It is deliberately
-// not one of the ADR's four probe classes: classifying an unimplemented
+// not one of the ADR's five probe classes: classifying an unimplemented
 // verb as tenant-scoped or unauthenticated now would let the eventual
 // implementation ride in on a stale class without ever meeting its probe
 // contract. When a verb's ticket lands, its class here changes and the

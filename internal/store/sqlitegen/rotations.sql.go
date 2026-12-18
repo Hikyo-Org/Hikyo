@@ -413,6 +413,60 @@ func (q *Queries) RotationExistsInInstance(ctx context.Context, rotationID strin
 	return count, err
 }
 
+const rotationExtendOutcomes = `-- name: RotationExtendOutcomes :many
+SELECT run_id,outcome FROM rotation_effects WHERE org_id=?1 AND project_id=?2 AND environment_id=?3 AND kind='extend' AND run_id IN (/*SLICE:run_ids*/?) ORDER BY created_at,id
+`
+
+type RotationExtendOutcomesParams struct {
+	ChainOrg     string
+	ChainProject string
+	ChainEnv     string
+	RunIds       []string
+}
+
+type RotationExtendOutcomesRow struct {
+	RunID   string
+	Outcome sql.NullString
+}
+
+// The extends of the delivered runs of a page, oldest first: the store reads from them whether one may
+// still move a run's VALID UNTIL. One query for the whole page, never one per rotation.
+func (q *Queries) RotationExtendOutcomes(ctx context.Context, arg RotationExtendOutcomesParams) ([]RotationExtendOutcomesRow, error) {
+	query := rotationExtendOutcomes
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.ChainOrg)
+	queryParams = append(queryParams, arg.ChainProject)
+	queryParams = append(queryParams, arg.ChainEnv)
+	if len(arg.RunIds) > 0 {
+		for _, v := range arg.RunIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:run_ids*/?", strings.Repeat(",?", len(arg.RunIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:run_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RotationExtendOutcomesRow
+	for rows.Next() {
+		var i RotationExtendOutcomesRow
+		if err := rows.Scan(&i.RunID, &i.Outcome); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const rotationGet = `-- name: RotationGet :one
 SELECT id,environment_id,provider_id,key_id,username_key_id,interval_seconds,revocation_delay_seconds,authority_principal_id,created_by,state,next_run_at,generation,created_at,updated_at,restore_hold,halt_reason FROM rotations WHERE id=?1 AND org_id=?2 AND project_id=?3 AND environment_id=?4
 `

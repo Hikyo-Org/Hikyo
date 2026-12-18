@@ -165,7 +165,13 @@ pull request only after its author is listed in
 until then, `ci-queue-required` reports the author as not vouched and the pull
 request stays open. A maintainer vouches for you, usually after you have opened
 an issue about the change, and a maintainer approves each workflow run from a
-fork. CI runs fork code without secrets. A fork pull
+fork. A maintainer with write access vouches either by merging a change to
+`VOUCHED.td` or by adding the `vouched` label to one of your pull requests: the
+label admits that pull request, and the `vouch-sync` workflow then opens one
+pull request that adds you to `VOUCHED.td` so later pull requests need no label.
+The label takes effect at the next ten-minute sync, or at once when a
+maintainer runs `gh workflow run vouch-sync`; a denouncement in `VOUCHED.td`
+overrides it. CI runs fork code without secrets. A fork pull
 request that changes anything under `.github/` cannot pass CI; a maintainer
 lands such changes from a branch in this repository.
 
@@ -216,7 +222,8 @@ Before you request review, run the checks for what you touched:
     echo 'PyYAML missing or not the pinned version'
   ```
 
-  If it prints, create a virtual environment with
+  If it prints, unset `PYTHONPATH` (a copy there wins over any install) and
+  create a virtual environment with
   `python3 -m venv ~/.venvs/hikyo`, install the pin with
   `~/.venvs/hikyo/bin/python -m pip install -r scripts/ci/release-admission/requirements.txt`
   and put `~/.venvs/hikyo/bin` first on `PATH`.
@@ -239,6 +246,13 @@ trailer block next to `Signed-off-by`.
 
 You do not need to reproduce the full release gate locally; CI is the source of
 truth for that.
+
+User stories, the cross-surface journeys of one persona on PostgreSQL, live in
+`web/e2e/stories/`. Start `./scripts/ci/start-ci-postgres.sh`, then
+`pnpm --dir web run stories`; `pnpm --dir web run stories:check` verifies that the
+story catalogue and its specs agree (it also runs in `pnpm --dir web test`). The runner, catalogue
+check and verdict reporter live in that directory. The [stories README](web/e2e/stories/README.md)
+covers the story format, known gaps, verdicts and how to add a story.
 
 For browser flow tests, run `pnpm --dir web run e2e:install`, then
 `pnpm --dir web run e2e` from the repository root. Local development can leave

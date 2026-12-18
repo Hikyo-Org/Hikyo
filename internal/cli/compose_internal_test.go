@@ -128,7 +128,7 @@ func TestOpenComposeStackNoConfig(t *testing.T) {
 	ios, _, _ := composeIO(stateDir, t.TempDir(), "wl_token", nil)
 	runFlags := composeCommonFlags(t, "run")
 	runFlags.Flags = Flags{Instance: "local", Org: "org_1", Project: "prj_1", Env: "env_1"}
-	stack, err := openComposeStack(st, ios, runFlags, composeStackOptions{})
+	stack, err := openComposeStack(t.Context(), st, ios, runFlags, composeStackOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestOpenComposeStackRuntimeDirUnresolved(t *testing.T) {
 	st, stateDir := machineState(t, server.URL, SPKIFingerprint(server.Certificate()))
 	ios, _, _ := composeIO(stateDir, projectDir, "wl_token", map[string]string{"HIKYO_COMPOSE_DOCKER": "/usr/bin/false"})
 	doctorFlags := composeCommonFlags(t, "compose doctor")
-	stack, err := openComposeStack(st, ios, doctorFlags, composeStackOptions{requireConfig: true})
+	stack, err := openComposeStack(t.Context(), st, ios, doctorFlags, composeStackOptions{requireConfig: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,6 +185,100 @@ func TestOpenComposeStackRuntimeDirUnresolved(t *testing.T) {
 	_, _, err = composeRenderCore(t.Context(), ios, st, composeCommonFlags(t, "compose render"), "", false)
 	if err == nil || !strings.Contains(err.Error(), "no runtime directory") {
 		t.Fatalf("render err=%v, want unresolved runtime refusal", err)
+	}
+}
+
+// An unreachable server during the flush must not hide the local checks: doctor
+// reports server_unreachable as a warning and still runs them.
+func TestComposeDoctorRunsLocalChecksWhenTheServerIsUnreachable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("runtime-dir refusal requires a non-root process")
+	}
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	st, stateDir := machineState(t, server.URL, SPKIFingerprint(server.Certificate()))
+	origin := server.URL
+	server.Close() // refuse every connection
+
+	projectDir := t.TempDir()
+	content := "version: 1\ninstance: " + origin + "\norg: org_1\nproject: prj_1\nenvironment: env_1\nslug: acme\ntargets:\n  api:\n    keys: [key_1]\n    services: [api]\n"
+	if err := os.WriteFile(filepath.Join(projectDir, composeConfigName), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ios, _, _ := composeIO(stateDir, projectDir, "wl_token", map[string]string{"HIKYO_COMPOSE_DOCKER": "/usr/bin/false"})
+	flags := composeCommonFlags(t, "compose doctor")
+	stack, err := openComposeStack(t.Context(), st, ios, flags, composeStackOptions{requireConfig: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A pending record makes the flush reach for the network.
+	if err := compose.Append(stack.stateDir, []compose.OfflineRecord{{
+		RecordID: "rec_0", KeyID: "key_1", KeyName: "TOKEN", Classification: "config", CredentialID: "cred_1",
+		OccurredAt: time.Now().Add(-time.Minute).Format(time.RFC3339Nano), ServedFrom: time.Now().Add(-time.Hour).Format(time.RFC3339Nano),
+		Generation: "v1-00000000000000000000000000000000", SnapshotReceipt: "receipt",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	findings, err := composeDoctorGather(t.Context(), ios, st, flags, "", true)
+	if err != nil {
+		t.Fatalf("an unreachable server aborted doctor: %v", err)
+	}
+	var unreachable *compose.Finding
+	for i := range findings {
+		if findings[i].Code == "server_unreachable" {
+			unreachable = &findings[i]
+		}
+	}
+	if unreachable == nil || unreachable.Severity != compose.SeverityWarn {
+		t.Fatalf("findings = %+v, want a server_unreachable warning", findings)
+	}
+	if !hasCode(findings, "docker_missing") && !hasCode(findings, "docker_config_failed") {
+		t.Fatalf("local docker checks did not run: %+v", findings)
+	}
+	// The local never_rendered check still runs offline (nothing was rendered).
+	if !hasCode(findings, "never_rendered") {
+		t.Fatalf("never_rendered skipped offline: %+v", findings)
+	}
+}
+
+// With no pending records the flush makes no call, but an unreachable server is
+// still a warning, not an error, so the exit does not depend on pending state.
+func TestComposeDoctorUnreachableServerWithoutPendingRecordsIsAWarning(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("runtime-dir refusal requires a non-root process")
+	}
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	st, stateDir := machineState(t, server.URL, SPKIFingerprint(server.Certificate()))
+	origin := server.URL
+	server.Close()
+	projectDir := t.TempDir()
+	content := "version: 1\ninstance: " + origin + "\norg: org_1\nproject: prj_1\nenvironment: env_1\nslug: acme\ntargets:\n  api:\n    keys: [key_1]\n    services: [api]\n"
+	if err := os.WriteFile(filepath.Join(projectDir, composeConfigName), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ios, _, _ := composeIO(stateDir, projectDir, "wl_token", map[string]string{"HIKYO_COMPOSE_DOCKER": "/usr/bin/false"})
+	findings, err := composeDoctorGather(t.Context(), ios, st, composeCommonFlags(t, "compose doctor"), "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasCode(findings, "catalogue_unavailable") || !hasCode(findings, "server_unreachable") {
+		t.Fatalf("findings = %+v", findings)
+	}
+	for _, f := range findings {
+		if f.Code == "server_unreachable" && f.Severity != compose.SeverityWarn {
+			t.Fatalf("server_unreachable must warn: %+v", f)
+		}
+	}
+}
+
+func TestTmpfsUnverifiableFindingIsPerPlatform(t *testing.T) {
+	if got := tmpfsUnverifiableFinding("linux"); len(got) != 0 {
+		t.Fatalf("linux can verify tmpfs: %+v", got)
+	}
+	for _, goos := range []string{"darwin", "windows", "freebsd"} {
+		got := tmpfsUnverifiableFinding(goos)
+		if len(got) != 1 || got[0].Severity != compose.SeverityWarn || !strings.Contains(got[0].Message, "tmpfs not verifiable on this platform") {
+			t.Fatalf("%s: %+v", goos, got)
+		}
 	}
 }
 
@@ -205,6 +299,9 @@ func TestRunRefusesWithoutMachineCredential(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "accepts only a machine credential") {
 		t.Fatalf("message did not name the machine-only refusal: %s", stderr)
+	}
+	if !strings.Contains(stderr.String(), "hikyo dev session --env <env>") {
+		t.Fatalf("run refusal does not name the developer-credential mint command: %s", stderr)
 	}
 }
 
@@ -348,7 +445,7 @@ func TestResolveMachineTargetRejectsSparseConfigBeforeTrustLookup(t *testing.T) 
 			stateDir := t.TempDir()
 			ios, _, _ := composeIO(stateDir, t.TempDir(), "", nil)
 			st := &State{dir: stateDir}
-			_, _, _, _, err := resolveMachineTarget(st, ios, commonFlags{}, &tc.cfg, "hikyo-compose.yaml", "compose")
+			_, _, _, _, err := resolveMachineTarget(t.Context(), st, ios, commonFlags{}, &tc.cfg, "hikyo-compose.yaml", "compose")
 			if err == nil {
 				t.Fatal("sparse config was accepted")
 			}

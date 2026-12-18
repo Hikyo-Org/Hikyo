@@ -36,7 +36,12 @@ import (
 // by unqualified folders only.
 
 // ruleAxisFlags collects one axis's only- and except-items.
-type ruleAxisFlags struct{ only, except stringList }
+type ruleAxisFlags struct {
+	only, except stringList
+	// literal (folders only) sends every item exactly as written, applied in every
+	// project the rule covers, and reads no PROJECT: qualifier.
+	literal bool
+}
 
 func (a ruleAxisFlags) mode() (apigen.RuleAxisMode, []string) {
 	if len(a.only) > 0 {
@@ -65,6 +70,7 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 			fs.Var(&envs.except, "except-env", "repeatable: cover every environment except this one ([PROJECT:]ENV)")
 			fs.Var(&envNames.only, "only-env-name", "repeatable: cover only environments with this name, in every project of the rule")
 			fs.Var(&envNames.except, "except-env-name", "repeatable: cover every environment except those with this name, in every project of the rule")
+			fs.BoolVar(&folders.literal, "literal-folders", false, "send every --only-folder/--except-folder item exactly as written, in every project the rule covers; no PROJECT: qualifier is read")
 			fs.Var(&folders.only, "only-folder", "repeatable: cover only keys in this folder ([PROJECT:]PATH)")
 			fs.Var(&folders.except, "except-folder", "repeatable: cover every key except this folder and its subfolders ([PROJECT:]PATH)")
 			fs.Var(&keys.only, "only-key", "repeatable: cover only this key ([PROJECT:]KEY)")
@@ -102,12 +108,51 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "hikyo access rule add: a rule over all projects selects environments by name; use --only-env-name/--except-env-name")
 		case allProjects && len(keys.only)+len(keys.except) > 0:
 			return failf(ExitUsage, "hikyo access rule add: a rule over all projects narrows keys by folder only; a key belongs to one project")
-		case allProjects && slices.ContainsFunc(append(slices.Clone(folders.only), folders.except...), func(v string) bool { return strings.HasPrefix(v, "prj_") && strings.Contains(v, ":") }):
-			return failf(ExitUsage, "hikyo access rule add: a rule over all projects applies its folders in every project; drop the PROJECT: qualifier")
+		case allProjects && !folders.literal && slices.ContainsFunc(slices.Concat(folders.only, folders.except), func(v string) bool { return strings.Contains(v, ":") }):
+			// Such a rule applies its folders in every project, so a qualifier has
+			// nothing to select and a colon path cannot be told from a typo. No string
+			// is reinterpreted: the caller either drops the colon or opts in to literal
+			// folders.
+			return failf(ExitUsage, "hikyo access rule add: a rule over all projects applies its folders in every project; drop the PROJECT: qualifier. To send a folder path that contains a colon exactly as written, pass --literal-folders")
+		case slices.ContainsFunc(slices.Concat(envs.only, envs.except, keys.only, keys.except), func(v string) bool { return strings.HasPrefix(v, ":") }),
+			!folders.literal && slices.ContainsFunc(slices.Concat(folders.only, folders.except), func(v string) bool { return strings.HasPrefix(v, ":") }):
+			return failf(ExitUsage, "hikyo access rule add: an item may not start with a colon: the project qualifier before it is empty (to send a folder path exactly as written, pass --literal-folders)")
 		}
 	}
 
 	resolved, err := Resolve(st, ios.Env, flags.Flags, ios.Workdir)
+	if err != nil {
+		return err
+	}
+	if _, err = resolved.Require(DimOrg); err != nil {
+		return err
+	}
+	// The raw spelling is validated before authentication; the request itself
+	// is rebuilt from IDs once names can be looked up (#1776).
+	var inProject []string
+	if sub == "add" && !allProjects {
+		if len(projects) == 0 {
+			// The default project keeps the spelling it was given in (a name or an
+			// ID), so a PROJECT: qualifier written the same way still matches it.
+			project, err := resolved.Require(DimProject)
+			if err != nil {
+				return err
+			}
+			projects = stringList{project}
+		}
+		inProject = slices.Clone(projects)
+		for _, item := range append(slices.Clone(envs.only), envs.except...) {
+			if err = ruleItemShape(item, len(projects), "--only-env/--except-env"); err != nil {
+				return err
+			}
+		}
+		for _, item := range append(slices.Clone(keys.only), keys.except...) {
+			if err = ruleItemShape(item, len(projects), "--only-key/--except-key"); err != nil {
+				return err
+			}
+		}
+	}
+	client, artifact, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, false)
 	if err != nil {
 		return err
 	}
@@ -116,24 +161,15 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 	base := api.PathPrefix + "/orgs/" + url.PathEscape(org)
-
 	var body apigen.CreateRuleRequest
 	if sub == "add" && !allProjects {
-		if len(projects) == 0 {
-			project, err := resolved.Require(DimProject)
-			if err != nil {
-				return err
-			}
-			projects = stringList{project}
-		}
-		body, err = ruleRequest(principal, capability, projects, envs, folders, keys)
+		ids, renv, rfolders, rkeys, err := resolveRuleNames(ctx, client, resolved, inProject, envs, folders, keys)
 		if err != nil {
 			return err
 		}
-	}
-	client, artifact, _, err := authenticatedResolvedTarget(st, ios, flags, resolved)
-	if err != nil {
-		return err
+		if body, err = ruleRequest(principal, capability, ids, renv, rfolders, rkeys); err != nil {
+			return err
+		}
 	}
 	if sub == "add" && allProjects {
 		if body, err = allProjectsRuleRequest(ctx, client, base, principal, capability, folders); err != nil {
@@ -166,7 +202,11 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 	switch sub {
 	case "list":
 		path := base + "/rules"
-		if project := resolved.Get(DimProject); project != "" {
+		project, err := resolved.Optional(DimProject)
+		if err != nil {
+			return err
+		}
+		if project != "" {
 			path = base + "/projects/" + url.PathEscape(project) + "/rules"
 		}
 		var list apigen.RuleList
@@ -281,7 +321,7 @@ func ruleRequest(principal, capability string, projects []string, envs, folders,
 	for _, v := range folderItems {
 		targets := projects
 		path := v
-		if i := strings.Index(v, ":"); i > 0 {
+		if i := strings.Index(v, ":"); i > 0 && !folders.literal {
 			switch {
 			case slices.Contains(projects, v[:i]):
 				targets, path = []string{v[:i]}, v[i+1:]
@@ -323,9 +363,22 @@ func allProjectsRuleRequest(ctx context.Context, client *Client, base, principal
 	for _, p := range list.Items {
 		projects = append(projects, p.Id)
 	}
-	body, err := ruleRequest(principal, capability, projects, ruleAxisFlags{}, folders, ruleAxisFlags{})
+	// Folders apply in every project and carry no qualifier, so they are added
+	// here and never read as PROJECT: selectors. Items reach this point either
+	// colon-free or under --literal-folders, and are sent exactly as written.
+	body, err := ruleRequest(principal, capability, projects, ruleAxisFlags{}, ruleAxisFlags{}, ruleAxisFlags{})
 	if err != nil {
 		return apigen.CreateRuleRequest{}, err
+	}
+	folderMode, items := folders.mode()
+	if folderMode == apigen.RuleAxisModeOnly {
+		body.Where.Keys.Mode = apigen.RuleAxisModeOnly
+	}
+	for _, v := range items {
+		for _, project := range projects {
+			folder := v
+			body.Where.Keys.Items = append(body.Where.Keys.Items, apigen.RuleKeyItem{Project: project, Folder: &folder})
+		}
 	}
 	mode := apigen.RuleProjectModeAll
 	body.Where.ProjectMode = &mode
@@ -390,7 +443,7 @@ func ruleTable(list apigen.RuleList) Table {
 			case it.Folder != nil && *it.Folder == "":
 				keyItems = append(keyItems, qualify(it.Project, "folder:(root)"))
 			case it.Folder != nil:
-				keyItems = append(keyItems, qualify(it.Project, "folder:"+*it.Folder))
+				keyItems = append(keyItems, qualify(it.Project, "folder:"+displaySafe(*it.Folder)))
 			case it.Key != nil:
 				keyItems = append(keyItems, qualify(it.Project, "key:"+*it.Key))
 			}

@@ -31,10 +31,10 @@ func TestEmailLoginCanonicalThrottle(t *testing.T) {
 		if _, err := auth.LocalLogin(t.Context(), "Unknown@exAMPle.com", "incorrect password", service.ArtifactCLI); !errors.Is(err, admission.ErrOverloaded) {
 			t.Fatalf("domain case bypass = %v, want overload", err)
 		}
-		if auth.Admission.AccountDelay("Unknown@example.com") <= 0 {
+		if auth.Admission.AccountDelay(identifierKey("Unknown@example.com")) <= 0 {
 			t.Fatal("canonical email failure bucket has no backoff")
 		}
-		if auth.Admission.AccountDelay("unknown@example.com") != 0 {
+		if auth.Admission.AccountDelay(identifierKey("unknown@example.com")) != 0 {
 			t.Fatal("local-part case was incorrectly folded")
 		}
 	})

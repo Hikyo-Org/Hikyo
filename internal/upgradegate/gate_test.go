@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -68,14 +69,27 @@ func gateConfig(t *testing.T, engine releaseidentity.Engine) upgrade.Config {
 // GateCurrentSchemaForTest derives the current-target fixture catalog from the
 // embedded migrations, never the immutable historical genesis pin.
 // The separate scratch database leaves the gate's fresh source untouched.
+// The digest is derived once per engine: it depends only on the embedded
+// migrations, and replaying them under -race costs about 15s on SQLite (#1927).
 func GateCurrentSchemaForTest(t *testing.T, engine releaseidentity.Engine) releaseidentity.Digest {
 	t.Helper()
+	currentSchemas.Lock()
+	defer currentSchemas.Unlock()
+	if digest, ok := currentSchemas.digests[engine]; ok {
+		return digest
+	}
 	_, catalog, err := upgrade.BuildScratchSchema(t.Context(), gateConfig(t, engine), store.MigrationsFS, "migrations/"+string(engine))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return catalog.Digest()
+	currentSchemas.digests[engine] = catalog.Digest()
+	return currentSchemas.digests[engine]
 }
+
+var currentSchemas = struct {
+	sync.Mutex
+	digests map[releaseidentity.Engine]releaseidentity.Digest
+}{digests: map[releaseidentity.Engine]releaseidentity.Digest{}}
 
 func signedFreshGate(t *testing.T, engine releaseidentity.Engine) (Request, []byte, func(upgradecompat.VerifiedNode) error) {
 	t.Helper()

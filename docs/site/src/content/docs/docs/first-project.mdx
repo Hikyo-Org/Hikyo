@@ -7,7 +7,14 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 This guide starts after the local server and first administrator exist. It
 creates a small project and writes one non-secret configuration value.
 Use the same working directory as the getting-started guide, where the local
-server's owner-only `.hikyo-runtime` socket directory was created.
+server's owner-only `.hikyo-runtime` socket directory was created, and keep the
+`localhost` address it used: the CLI remembers each origin it trusts as a
+separate entry, and a command with no `--instance` only works while exactly one
+entry exists. Make `hikyo` resolvable first:
+
+```bash
+export PATH="$PWD/bin:$PATH"
+```
 
 Prefer the browser? [Operate Hikyo from the browser](/docs/browser-operations/)
 covers the same journey, and the rest of the lifecycle, from the embedded web
@@ -19,7 +26,7 @@ but IDs keep every target explicit while learning the model.
 ## 1. Log in and enrol a second factor
 
 ```bash
-hikyo login http://127.0.0.1:8080 --local --as admin --socket "$PWD/.hikyo-runtime/hikyo.sock"
+hikyo login http://localhost:8080 --local --as admin --socket "$PWD/.hikyo-runtime/hikyo.sock"
 hikyo account factor enrol-totp --output-file ./hikyo-otpauth-uri
 hikyo account factor confirm-totp
 hikyo account factor step-up
@@ -44,12 +51,21 @@ json` if you need it for later membership administration. Creation atomically
 grants the creator the organisation `admin` template.
 
 Changing your own grants revokes your current session. Organisation creation
-performs that change automatically. Log in and step up again before continuing:
+performs that change automatically, so the next command reports
+`authentication required`. The terminal login used so far
+(`--local`) cannot start a session once a second factor is enrolled; it is
+refused with "an enrolled factor is required". Sign in again with the factor, then
+step up:
 
 ```bash
-hikyo login http://127.0.0.1:8080 --local --as admin --socket "$PWD/.hikyo-runtime/hikyo.sock"
+hikyo login http://localhost:8080 --device
 hikyo account factor step-up
 ```
+
+`--device` prints a URL and a code. Open the URL in any browser, sign in with
+your password and authenticator code, and authorize the code. Plain
+`hikyo login http://localhost:8080` opens that browser sign-in directly when the
+CLI runs on a machine with a graphical session.
 
 ## 3. Create a project and environments
 
@@ -66,7 +82,7 @@ inherit between environments; each cell starts as `absent`.
 
 ```bash
 hikyo context create checkout-dev \
-  --instance http://127.0.0.1:8080 \
+  --instance http://localhost:8080 \
   --org <org-id> \
   --project <project-id> \
   --env <development-env-id>
@@ -103,7 +119,7 @@ leaves the key optional so production may remain absent.
 ## 6. Inspect the result
 
 ```bash
-hikyo key show <key-id-from-create> --context checkout-dev
+hikyo key show LOG_LEVEL --context checkout-dev
 hikyo values get LOG_LEVEL --context checkout-dev
 hikyo values diff \
   --context checkout-dev \

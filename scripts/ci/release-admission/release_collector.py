@@ -237,7 +237,7 @@ class Collector:
         m.require(len(set(names)) == len(names), 'unique-tree-paths')
         return raw, index
 
-    def _files(self, commit, paths, destination, go=('1.27.4',)):
+    def _files(self, commit, paths, destination, go=('1.27.5',)):
         m = self.m
         root, root_index = self._tree(commit['treeSHA'])
         m.require(not any(row['path'] == 'go.work' for row in root['tree']), 'root-go-work-absent')
@@ -648,7 +648,7 @@ class Collector:
                   and change_review['previousCommitSHA'] != selection['mergeSHA'], 'prior-reviewed-source-baseline')
         baseline = self._commit(change_review['previousCommitSHA'], ('reviewBaselineCommit',))
         baseline_files = self._files(baseline, self.p['trustedPaths'], ('reviewBaselineSource',),
-                                    go=('1.27.3', '1.27.4'))
+                                    go=('1.27.3', '1.27.4', '1.27.5'))
         m.require(_pins(baseline_files['files']) == change_review['previousFileSHA256s'],
                   'whole-reviewed-baseline-vector')
         m.require(baseline['sha'] in [lineage['anchor']['sha'], *[c['sha'] for c in lineage['commits']]],

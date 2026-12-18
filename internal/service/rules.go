@@ -665,7 +665,7 @@ func prepareRuleCreate(ctx context.Context, az *authz.TxAuthorizer, actor Actor,
 	if err != nil {
 		return preparedRule{}, err
 	}
-	if err := checkTargetFootprint(ctx, az, grantorGrants, caller.Principal, spec.Target, spec.Org); err != nil {
+	if err := checkTargetFootprint(ctx, az, memberManagementRows(ctx, az, caller), caller.Principal, spec.Target, spec.Org); err != nil {
 		return preparedRule{}, err
 	}
 	if err := az.LockTargetPrincipal(ctx, spec.Target); err != nil {
@@ -1044,7 +1044,7 @@ func ruleLinesManageable(ctx context.Context, az *authz.TxAuthorizer, caller aut
 	for i, line := range lines {
 		targets[i] = domain.Rule{Org: scope.Org, Capability: line.Capability, Where: lineWhere(line)}
 	}
-	return az.RulesManageable(ctx, caller, targets, scope.Project)
+	return az.RulesManageable(ctx, caller, targets, scope)
 }
 
 // manageableProjectRules lists the project's rule lines the caller may manage.
@@ -1577,7 +1577,7 @@ func checkHiddenExceptionsKept(ctx context.Context, az *authz.TxAuthorizer, call
 		if len(candidates) == 0 {
 			continue
 		}
-		manageable, err := az.RulesManageable(ctx, caller, candidates, project)
+		manageable, err := az.RulesManageable(ctx, caller, candidates, domain.Scope{Org: org, Project: project})
 		if err != nil {
 			return err
 		}

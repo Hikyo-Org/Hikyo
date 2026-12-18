@@ -159,6 +159,10 @@ containers:
       - {{ . | quote }}
       {{- end }}
       - --config=/etc/hikyo/security-maintenance.json
+    {{- with include "hikyo.releaseTrust.env" $root }}
+    env:
+      {{- . | nindent 6 }}
+    {{- end }}
     securityContext:
       allowPrivilegeEscalation: false
       capabilities:
@@ -167,6 +171,9 @@ containers:
     resources:
       {{- toYaml $c.resources | nindent 6 }}
     volumeMounts:
+      {{- with include "hikyo.releaseTrust.volumeMounts" $root }}
+      {{- . | nindent 6 }}
+      {{- end }}
       - name: state
         mountPath: /var/lib/hikyo-security-maintenance
       - name: config
@@ -182,6 +189,9 @@ containers:
       - name: tmp
         mountPath: /tmp
 volumes:
+  {{- with include "hikyo.releaseTrust.volumes" $root }}
+  {{- . | nindent 2 }}
+  {{- end }}
   - name: state
     persistentVolumeClaim:
       claimName: {{ $name }}-state
@@ -197,7 +207,92 @@ volumes:
     emptyDir: {}
 {{- end -}}
 
+{{/*
+Release trust (DEC-14), rendered identically into the server and the coordinator, so the
+two cannot run different postures. The render refuses what the binary would refuse at
+start. Tolerates --reuse-values.
+*/}}
+{{- define "hikyo.releaseTrust.env" -}}
+{{- $t := .Values.releaseTrust | default dict -}}
+{{- with $t.mode }}
+- name: HIKYO_RELEASE_TRUST
+  value: {{ . | quote }}
+{{- end }}
+{{- if ($t.pqRoot | default dict).existingConfigMap }}
+- name: HIKYO_PQ_ROOT_FILE
+  value: /run/hikyo-pq-root/root.json
+- name: HIKYO_PQ_ROOT_SHA256
+  value: {{ $t.pqRoot.sha256 | quote }}
+{{- end }}
+{{- if $t.pqEvidenceExistingConfigMap }}
+- name: HIKYO_PQ_EVIDENCE_DIR
+  value: /run/hikyo-pq-evidence
+{{- end }}
+{{- with $t.approvedSHA256 }}
+- name: HIKYO_RELEASE_APPROVED_SHA256
+  value: {{ join "," . | quote }}
+{{- end }}
+{{- end -}}
+
+{{- define "hikyo.releaseTrust.volumeMounts" -}}
+{{- $t := .Values.releaseTrust | default dict -}}
+{{- if ($t.pqRoot | default dict).existingConfigMap }}
+- name: pq-root
+  mountPath: /run/hikyo-pq-root
+  readOnly: true
+{{- end }}
+{{- if $t.pqEvidenceExistingConfigMap }}
+- name: pq-evidence
+  mountPath: /run/hikyo-pq-evidence
+  readOnly: true
+{{- end }}
+{{- end -}}
+
+{{- define "hikyo.releaseTrust.volumes" -}}
+{{- $t := .Values.releaseTrust | default dict -}}
+{{- with ($t.pqRoot | default dict).existingConfigMap }}
+- name: pq-root
+  configMap:
+    name: {{ . | quote }}
+{{- end }}
+{{- with $t.pqEvidenceExistingConfigMap }}
+- name: pq-evidence
+  configMap:
+    name: {{ . | quote }}
+    # A ConfigMap key cannot hold a slash, so items place each key in the verifier's tree.
+    items: {{- toYaml $t.pqEvidenceItems | nindent 6 }}
+{{- end }}
+{{- end -}}
+
+{{- define "hikyo.releaseTrust.validate" -}}
+{{- $t := .Values.releaseTrust | default dict -}}
+{{- $root := $t.pqRoot | default dict -}}
+{{- $pinned := or $root.existingConfigMap $root.sha256 -}}
+{{- if and $pinned (not (and $root.existingConfigMap $root.sha256)) -}}
+  {{- fail "releaseTrust.pqRoot.existingConfigMap and releaseTrust.pqRoot.sha256 must be set together" -}}
+{{- end -}}
+{{- if and $pinned (eq (toString $t.mode) "compat") -}}
+  {{- fail "releaseTrust.pqRoot pins a PQ root, which cannot run under releaseTrust.mode=compat" -}}
+{{- end -}}
+{{- if and $t.pqEvidenceExistingConfigMap (not $pinned) -}}
+  {{- fail "releaseTrust.pqEvidenceExistingConfigMap needs a pinned releaseTrust.pqRoot" -}}
+{{- end -}}
+{{- $paths := list -}}
+{{- range $t.pqEvidenceItems -}}{{- $paths = append $paths .path -}}{{- end -}}
+{{- if $t.pqEvidenceExistingConfigMap -}}
+  {{- if not (and (has "keyset.json" $paths) (has "keyset.sigset.json" $paths)) -}}
+    {{- fail "releaseTrust.pqEvidenceItems must map the whole evidence tree, starting with keyset.json and keyset.sigset.json" -}}
+  {{- end -}}
+{{- else if $paths -}}
+  {{- fail "releaseTrust.pqEvidenceItems needs releaseTrust.pqEvidenceExistingConfigMap" -}}
+{{- end -}}
+{{- if and $t.approvedSHA256 (not (or $pinned (eq (toString $t.mode) "strict"))) -}}
+  {{- fail "releaseTrust.approvedSHA256 needs strict release trust: set releaseTrust.mode=strict or pin releaseTrust.pqRoot" -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "hikyo.server.validate" -}}
+{{- include "hikyo.releaseTrust.validate" . -}}
 {{- if include "hikyo.coordinator.enabled" . -}}
   {{- $coordinator := (.Values.securityMaintenance | default dict).coordinator | default dict -}}
   {{- if and (((.Values.networkPolicy | default dict).egress | default dict).restricted) (empty ((($coordinator.egress | default dict).apiServer | default dict).to)) -}}

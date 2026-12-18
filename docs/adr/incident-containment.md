@@ -4,6 +4,8 @@
 
 > **Declared amendment (2026-11-23, [#1471](https://github.com/Hikyo-Org/Hikyo/issues/1471), owner decision B; operative when the slice 4 pull request ([#1549](https://github.com/Hikyo-Org/Hikyo/issues/1549)) wires the incident owner functions into the running server; slice 3 adds them, undispatched):** scheduled rotations become an account-scope ledger object kind. A contained account's live rotations are listed by authority principal and halted with the dedicated halt word `incident_contained`, independently of the `account.contain` item. Org scope inherits through the accounts it selects, including one contained before the incident opened (owner answer of 2026-12-03), project and adapter scopes select no account and list no rotation, and release never resumes a halt. The normative text is the [amendment below](#amendment-scheduled-rotations-are-an-account-scope-object-kind-1471). Independent Standards and Spec review ran in rounds on the implementation pull request, which records each round and its repairs; cross-provider review did not run and is not CLEAN. Maintainer security review and the human merge gate remain required. Historical text below is preserved.
 
+> **Declared amendment (2026-12-13, [#1569](https://github.com/Hikyo-Org/Hikyo/issues/1569); operative when the implementing pull request merges; independent review is recorded on that pull request, and no cross-provider review is claimed):** the incident routes move from `x-hikyo-class: unauthenticated` to the [tenant-isolation ADR](./tenant-isolation.md)'s dynamic-authority class, replacing the slice 4 decision's precedent. The disposition is recorded under the [review record](#review-record). No route, authorization formula or response changes.
+
 > **Status: accepted by the owner on 2026-11-12 as recommended, options O1 to O8 as listed in the [Decision record](#decision-record). Operative per scope only when the implementation pull requests merge.**
 > Accepting this ADR selects the options. It adds no command, capability or schema today,
 > and it authorizes no implementation, release or production change. The amendments it
@@ -477,9 +479,14 @@ after the release, with nothing on the rotation to show the incident.
   publish transaction aborts that publish). A run already past its publish is not undone: an
   in-flight revoke finishes under the executor's own fence and the credential already
   delivered keeps its expiry, with one exception. Before it extends a delivered credential
-  the executor checks the rotation and its authority, and then calls the provider. A halt
-  that lands between that check and the extend call does not stop the call, so one extension
-  of 24 hours can still go through. After that the halted rotation is not extended again.
+  the executor checks the rotation and its authority, opens the provider, and checks both
+  again right before the extend call. A halt that lands between the two checks stops the call
+  and the extend intent closes as skipped. The gap that remains is from the second check until
+  the provider applies the call: the provider is another system, so a halt that lands there
+  does not stop it, and one extension of 24 hours can still go through. After that the halted
+  rotation is not extended again. A halt, pause or delete recorded while an extend is
+  unsettled reports, besides the recorded expiry, the one that extend may set
+  (`credential_expires_possibly_until`).
 - The halt does not depend on the `account.contain` item. Items are independent owners that
   each read their own state (Concurrency and fencing), so the rotation halt may run before,
   after or without the containment. The owner refuses an incident that is not an account or
@@ -515,21 +522,19 @@ after the release, with nothing on the rotation to show the incident.
   Each dispatches between the org and instance incident operations inside the service, like
   credential reset, so the routes are human-session only and carry no single contract operation.
   The CLI verb is `hikyo incident` and the web surface is Incidents at `/orgs/:org/incidents`.
-- Probe class: the routes carry `x-hikyo-class: unauthenticated` with
-  `x-hikyo-artifacts: [human-session]`, the credential-reset precedent. Only part of the surface is
-  dynamic. Opening an org, project or adapter incident names its `org` in the body, and every
-  `{incident}` route authorizes on the organisation stored on the incident, so those paths could
-  be classed like any tenant route. What no path or body field names is the authority for an
-  account incident (credential-reset at the account's single org, or at the instance when its
-  footprint spans several orgs or none) and for an instance incident, which has no org at all;
-  only the service can resolve those from the target. One class per route cannot differ by
-  request, so all six routes carry the dynamic class. It is a declaration that authority is
-  dynamic, not that the routes are open: every route needs a human session that passed
-  multi-factor sign-in, and each service call authorizes inside its own transaction. Because the harness does not reach them, `TestIncidentWireRefusalsAreUniformAcrossTenants`
-  is their probe: an operator of another org and a caller with no capability get a byte-identical
-  `404` for a foreign incident and a nonexistent one on get, items, resume, attest, close and open,
-  and the ledger does not move. `TestIncidentAuthorizationRefusals` covers the same at the service,
-  including the item views.
+- Probe class: the routes carry `x-hikyo-class: dynamic` with
+  `x-hikyo-artifacts: [human-session]`, the
+  [tenant-isolation ADR](./tenant-isolation.md)'s dynamic-authority class, shared with
+  credential reset. The authority for an account incident (credential-reset at the account's
+  single org, or at the instance when its footprint spans several orgs or none) and for an
+  instance incident, which has no org at all, is resolved by the service from the target. One
+  class per route cannot differ by request, so every incident route carries the class. It is a
+  declaration that authority is dynamic, not that the routes are open: every route needs a
+  human session that passed multi-factor sign-in, and each service call authorizes inside its
+  own transaction. `TestIncidentWireRefusalsAreUniformAcrossTenants` is the class probe: an
+  operator of another org and a caller with no capability get a byte-identical `404` for a
+  foreign incident and a nonexistent one on every incident route, and the ledger does not move.
+  `TestIncidentAuthorizationRefusals` covers the same at the service, including the item views.
 - Resume is the one operation here that acts on the incident's objects, so it needs a fresh
   account-security proof of its own, bound to that call and checked in its first write
   transaction: the operator's TOTP code, or the password for an account with no confirmed factor
@@ -659,7 +664,7 @@ after the release, with nothing on the rotation to show the incident.
   principals exist without a proof. A wrong proof is `401`, a
   missing proof is the proof refusal, an account with no proof credential is `400` with detail
   `no_proof_credential`, and a release condition not met is `409`. Each proof is spent once.
-  The CLI is unauthenticated (like resume) and needs a human session, and prompts for the proof
+  The CLI verb is dynamic-class (like resume) and needs a human session, and prompts for the proof
   only after `--yes`.
 
 ## Not decided here
@@ -772,3 +777,8 @@ class the routes that name an org (org, project and adapter opens and every `{in
 with the tenant probe harness, leaving the dynamic class to account and instance incidents, is
 [#1569](https://github.com/Hikyo-Org/Hikyo/issues/1569). The maintainer security review and the
 human merge gate remain required.
+
+#1569 disposition (2026-12-13): every incident route became dynamic-authority
+(`x-hikyo-class: dynamic`). A route carries one class, and the `{incident}` routes include
+instance incidents, which have no org. The tenant-harness split for the org-bearing routes was
+not taken.

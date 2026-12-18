@@ -93,6 +93,38 @@ checks out or runs a file from the fetched commits, the alert becomes real.
 - **Vouch a contributor:** merge a change that adds `github:<login>` to
   `.github/VOUCHED.td`. A PR cannot vouch for itself, because both checks read
   the default branch. Then re-run the fork PR's `fork-ci` and `trusted-ci`.
+- **Vouch with a label:** a maintainer with write access adds the `vouched`
+  label to the contributor's PR (create the label once in the repository).
+  `pr-gate` (`currentVouch`) then admits that PR when the author is not listed:
+  the label must be on the PR now, and the latest `vouched` label event must be
+  a label added by an actor whose current permission is `admin` or `write`. An
+  unlabel, a label by anyone else, or a denouncement in `VOUCHED.td` refuses.
+  The label is per PR; it never vouches for the author's other PRs.
+- **`vouch-sync`** (`.github/workflows/vouch-sync.yml`, `scripts/ci/vouch-sync.sh`)
+  makes label grants durable. It runs every ten minutes and on
+  `gh workflow run vouch-sync`. A `labeled` or `unlabeled` event of `vouched`
+  runs only a `relay` job that starts the workflow on the default branch,
+  because `pull_request_target` runs on the PR's base ref and the
+  `nightly-release` environment (holding the App key) admits only `main`.
+  The read-only `plan` job lists every PR (open or closed) carrying the label,
+  applies the same labeler rule, skips authors already in `VOUCHED.td` (vouched
+  or denounced), collaborators with write access, bots and same-repo branches,
+  and compares the result by content with the branch and PR. Only when
+  something differs does `sync` run: it takes the environment, mints the App
+  token (so an idle run creates no deployment) and force-resets the single
+  branch `automation/vouched` to main plus one App-created commit that adds the
+  authors in sorted order, then opens or updates exactly one PR from that branch
+  to main. It never auto-merges, and closes the PR and deletes the branch when
+  nothing is left to add. The commit is created through the API as the nightly
+  release App, so GitHub signs it, and its `Signed-off-by` is the App's bot
+  identity, which equals the commit author as `scripts/ci/check-dco.sh`
+  requires. `dispatch` starts `gate-queue` or `gate-dev` for open labeled PRs
+  of new authors, so admission does not wait for the gates' own schedules.
+  Review and merge the sync PR like any change to main.
+- **#1697:** `pull_request_target` runs end in `startup_failure` until an org
+  admin fixes it, so `labeled` does not trigger anything yet. The label still
+  takes effect at the next ten-minute `vouch-sync` run or the gates' schedules,
+  or at once with `gh workflow run vouch-sync`.
 - **Approving fork runs:** every fork push needs a maintainer to approve its
   `fork-ci` run (`all_external_contributors`). Check the diff for `.github/`
   changes first. The gate treats a run awaiting approval

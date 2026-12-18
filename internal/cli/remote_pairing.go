@@ -60,7 +60,7 @@ func runRemotePairing(ctx context.Context, ios IO, args []string) (returnErr err
 			return failf(ExitRefused, "the pairing code has nowhere to go: %v", err)
 		}
 		defer sink.AbortOnReturn(&returnErr)
-		client, _, _, err := authenticatedTarget(st, ios, flags)
+		client, _, err := authenticatedClient(st, ios, flags)
 		if err != nil {
 			return err
 		}
@@ -93,7 +93,7 @@ func runRemotePairing(ctx context.Context, ios IO, args []string) (returnErr err
 	if err != nil {
 		return err
 	}
-	client, _, _, err := authenticatedTarget(st, ios, flags)
+	client, _, err := authenticatedClient(st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -141,7 +141,7 @@ func runRemoteInvite(ctx context.Context, ios IO, args []string) (returnErr erro
 		return failf(ExitUsage, "usage: hikyo remote-invite revoke --id <invitation-id>")
 	}
 	if sub != "create" {
-		client, _, _, err := authenticatedTarget(st, ios, flags)
+		client, _, err := authenticatedClient(st, ios, flags)
 		if err != nil {
 			return err
 		}
@@ -169,7 +169,7 @@ func runRemoteInvite(ctx context.Context, ios IO, args []string) (returnErr erro
 	if err != nil {
 		return failf(ExitRefused, "reading the pairing code: %v", err)
 	}
-	client, _, _, err := authenticatedTarget(st, ios, flags)
+	client, _, err := authenticatedClient(st, ios, flags)
 	if err != nil {
 		return err
 	}

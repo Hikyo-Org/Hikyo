@@ -5,8 +5,8 @@ import hashlib
 from bounded import digest, require, strict_json
 
 _DESIGN_PINS = {
-    'POLICY.md': (32456, 'e6f62e0c0e0c315521c81e112253ef85bd15bcbaacbfab69c9bc776c90299a23'),
-    'CONTRACTS.json': (27915, '6b73182ba0cdc1ca65aee4c0bdc4a278278c01baf116a26f98c8c3c6c64df30e'),
+    'POLICY.md': (32456, 'ef20ca8f44089a4ea226c8ba8384a3d2c382dc1e51b06395982d765e374215b2'),
+    'CONTRACTS.json': (27915, '81434e7cf9277cfd67bfd6d149da481614fa09f0f79bed0834b1c124d37e61d5'),
     'CONFORMANCE-CASES.json': (12980, '612e1ea45838bd7440cf3355bf8be3f3397d39af4cd9c8f1ad98c2b82e8f1d7d'),
 }
 _constants = {'repository': {'owner': 'Hikyo-Org',
@@ -30,7 +30,7 @@ _constants = {'repository': {'owner': 'Hikyo-Org',
                   'scripts/ci/pr-gate/queue.go',
                   'scripts/ci/start-ci-postgres.sh'],
  'requiredAbsentPaths': ['go.work'],
- 'goDirective': '1.27.4',
+ 'goDirective': '1.27.5',
  'requiredCIJobs': {'workflow': {'merge-group-proof': 'success',
                                  'validation / analysis_shards': 'success',
                                  'validation / app-build': 'success',
@@ -564,7 +564,7 @@ ROOT_HOLD_REASONS = frozenset(_constants['rootSafetyHoldReasons'])
 EVIDENCE_MODE = 'explicit-post-merge-release-approval'
 ACCEPTANCE_SERIES = 'hikyo-158-banked-series-20261022'
 HORIZON = '2026-10-26T12:22:56Z'
-GO_DIRECTIVE = '1.27.4'
+GO_DIRECTIVE = '1.27.5'
 REQUIRED_ABSENT_PATHS = frozenset({'go.work'})
 COLLECTION_REQUESTS = 1200
 COLLECTION_RAW_BYTES = 24_000_000

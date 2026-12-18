@@ -33,7 +33,7 @@ esac
 script_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
 manifest=$script_dir/go-tool-modules.txt
 if [ "$tool" = golangci-lint ]; then
-	manifest=$script_dir/golangci-lint-version
+	manifest=$script_dir/$tool-version
 	version=$(tr -d '\r' <"$manifest")
 else
 	version=$(awk -F '@' -v module="$module" '$1 == module { print $2 }' "$manifest")

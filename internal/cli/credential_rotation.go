@@ -24,6 +24,9 @@ func credentialRotationTable(list apigen.CredentialRotationList) Table {
 		if r.CredentialExpiresAt != nil {
 			expires = r.CredentialExpiresAt.UTC().Format(time.RFC3339)
 		}
+		if r.CredentialExpiresPossiblyUntil != nil {
+			expires += ", possibly until " + r.CredentialExpiresPossiblyUntil.UTC().Format(time.RFC3339)
+		}
 		// The cell follows the state, like the HALTED line: a halted rotation always
 		// says why, a missing reason reading as unknown.
 		halt := "-"
@@ -141,7 +144,7 @@ func runCredentialRotation(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -221,6 +224,11 @@ func runCredentialRotation(ctx context.Context, ios IO, args []string) error {
 		if provider == "" || key == "" || usernameKey == "" || interval == "" || delay == "" {
 			return failf(ExitUsage, "rotation create requires --provider, --key, --username-key, --interval and --revocation-delay")
 		}
+		pair, err := resolveKeyRefs(ctx, client, projectPath+"/keys", []string{key, usernameKey})
+		if err != nil {
+			return err
+		}
+		key, usernameKey = pair[0], pair[1]
 		intervalSeconds, err := durationSeconds("--interval", interval, false)
 		if err != nil {
 			return err
@@ -375,8 +383,17 @@ func noteCredentialExpiry(ios IO, r apigen.CredentialRotation, verb string) {
 	if r.CredentialExpiresAt == nil {
 		return
 	}
-	_, _ = fmt.Fprintf(ios.Stderr, "rotation %s %s; the credential already delivered stays valid until %s\n",
-		r.Id, verb, r.CredentialExpiresAt.UTC().Format(time.RFC3339))
+	_, _ = fmt.Fprintf(ios.Stderr, "rotation %s %s; the credential already delivered stays valid until %s%s\n",
+		r.Id, verb, r.CredentialExpiresAt.UTC().Format(time.RFC3339), possiblyUntilNote(r))
+}
+
+// possiblyUntilNote qualifies an expiry while an extend of the credential is
+// unsettled, in the browser's words (web/src/api/rotations.ts).
+func possiblyUntilNote(r apigen.CredentialRotation) string {
+	if r.CredentialExpiresPossiblyUntil == nil {
+		return ""
+	}
+	return fmt.Sprintf(", possibly until %s: an extend of it is unsettled", r.CredentialExpiresPossiblyUntil.UTC().Format(time.RFC3339))
 }
 
 // versionsChangedCode is the run error code of a drop the executor refuses because
@@ -504,7 +521,7 @@ func noteHalted(ios IO, r apigen.CredentialRotation) {
 		return
 	}
 	word := haltReasonWord(r.HaltReason)
-	_, _ = fmt.Fprintf(ios.Stderr, "HALTED: rotation %s is halted (%s): %s; it starts no run and does not extend the delivered credential until a person resumes it: hikyo rotation resume %s\n", r.Id, word, haltReasonSentence(word), r.Id)
+	_, _ = fmt.Fprintf(ios.Stderr, "HALTED: rotation %s is halted (%s): %s; it starts no run, and the delivered credential is not extended again unless a person resumes it: hikyo rotation resume %s\n", r.Id, word, haltReasonSentence(word), r.Id)
 }
 
 // deletedMark qualifies a deleted rotation: it is gone from the list unless asked for
@@ -545,7 +562,7 @@ func noteRestoreHold(ios IO, r apigen.CredentialRotation) {
 	}
 	until := "no recorded expiry"
 	if r.CredentialExpiresAt != nil {
-		until = "the delivered credential lapses at " + r.CredentialExpiresAt.UTC().Format(time.RFC3339)
+		until = "the delivered credential lapses at " + r.CredentialExpiresAt.UTC().Format(time.RFC3339) + possiblyUntilNote(r)
 	}
 	_, _ = fmt.Fprintf(ios.Stderr, "RESTORE HOLD: rotation %s is held after a restore and starts no run (%s); reconcile its grants and provider credential, then run: hikyo rotation release-hold %s\n", r.Id, until, r.Id)
 }

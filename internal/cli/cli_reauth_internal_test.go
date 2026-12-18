@@ -88,6 +88,7 @@ func TestAdapterCreateCeremonyPrecedesSecretInputAndMutationDispatch(t *testing.
 			record("secret")
 			return "forgejo-pat", nil
 		},
+		HostOS: "darwin",
 		OpenURL: func(browserURL string) error {
 			record("open")
 			if parsed, err := url.Parse(browserURL); err != nil || parsed.Path != "/reauth/cli" || parsed.Query().Get("transaction") != handoff {
@@ -105,6 +106,9 @@ func TestAdapterCreateCeremonyPrecedesSecretInputAndMutationDispatch(t *testing.
 	code := Run(t.Context(), ios, []string{"adapter", "create", "--instance", "local", "--org", "org_one", "--project", "prj_one", "--env", "env_one", "--origin", "https://forgejo.example", "--kind", "repository", "--owner", "team", "--repo", "app", "--keys", "key_one"})
 	if code != ExitOK {
 		t.Fatalf("exit=%d stderr=%q", code, stderr.String())
+	}
+	if want := "Opening a browser to approve adapter.configure on local; waiting (Ctrl-C to cancel)."; !strings.Contains(stderr.String(), want) {
+		t.Fatalf("stderr lacks %q: %s", want, stderr.String())
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -405,5 +409,39 @@ func TestRedeemCLIReauthSilentlyReplacesStoredBearer(t *testing.T) {
 	}
 	if strings.Contains(string(raw), oldBearer) {
 		t.Fatalf("old bearer remained after rotation: %s", raw)
+	}
+}
+
+// Adapter ceremonies have no typed-code path: a host with no graphical session
+// is refused before any handoff starts, and no URL is printed.
+func TestAdapterCeremonyRefusesOnAHeadlessHost(t *testing.T) {
+	starts := 0
+	server := newRevisionAwareFixtureServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/auth/cli-reauth/start" {
+			starts++
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	stateDir := t.TempDir()
+	st := &State{dir: stateDir}
+	if err := st.Trust().Put(pinnedTestEntry("local", server)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutSession(SessionArtifact{Instance: "local", Origin: server.URL, Token: "s", SessionID: "ses_old", Principal: "usr_one", ExpiresAt: "2030-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	ios := IO{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: &stderr, HostOS: "linux",
+		Env: Env{Getenv: func(name string) string {
+			if name == "HIKYO_STATE_DIR" {
+				return stateDir
+			}
+			return "" // no DISPLAY, WAYLAND_DISPLAY or BROWSER
+		}},
+		OpenURL: func(string) error { t.Error("opened a browser on a headless host"); return nil }}
+	code := Run(t.Context(), ios, []string{"adapter", "create", "--instance", "local", "--org", "org_one", "--project", "prj_one", "--env", "env_one", "--origin", "https://forgejo.example", "--kind", "repository", "--owner", "team", "--repo", "app", "--keys", "key_one"})
+	if code != ExitAuth || starts != 0 || !strings.Contains(stderr.String(), "no graphical session") || strings.Contains(stderr.String(), "/reauth/cli") {
+		t.Fatalf("exit=%d starts=%d stderr=%q", code, starts, stderr.String())
 	}
 }

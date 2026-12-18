@@ -33,7 +33,8 @@ Issue: https://github.com/Hikyo-Org/Hikyo/issues/76 (parent #41). ADRs on the
 - **Restore reconciliation** — migration `00016_restore_reconciliation.sql`
   (both engines): `auth_instance_state.restore_epoch`,
   `auth_instance_state.reactivated_at`, `principals.reconciled_epoch`. The
-  gate is a conjunct of `ListGrantsForPrincipal` itself, so authorize() cannot
+  gate is a conjunct of `ListGrantsForPrincipal` itself and of every arm of
+  `ListGrantsForPrincipalInOrg`, the read authorize() makes, so authorize() cannot
   forget it and the pinned query count is unchanged. `InsertPrincipal` /
   `InsertMachinePrincipal` stamp new principals as born-reconciled.
 - **Operator surface** — `hikyo backup export|keygen`, `hikyo restore

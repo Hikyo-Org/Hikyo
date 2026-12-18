@@ -101,6 +101,18 @@ function alertText(container: HTMLElement): string | null {
 }
 
 describe('MatrixKeyCreate', () => {
+  it('suggests a type from the first value and applies it only on request', async () => {
+    const view = await render();
+    await act(async () => set(byLabel(view.container, 'matrix-create-value'), '42'));
+    expect(byLabel(view.container, 'matrix-create-type')).toHaveProperty('value', 'string');
+    const use = [...view.container.querySelectorAll('button')].find((b) => b.textContent === 'Use int');
+    if (use === undefined) throw new Error('no suggestion');
+    await act(async () => use.click());
+    expect(byLabel(view.container, 'matrix-create-type')).toHaveProperty('value', 'integer');
+    expect(view.container.textContent).not.toContain('looks like');
+    await view.unmount();
+  });
+
   it('sends symbolic all presence as a mode, never derived from the environment set', async () => {
     const view = await render();
     await act(async () => radio(view.container, 'matrix-create-required', 'all').click());

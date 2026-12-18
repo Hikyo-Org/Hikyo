@@ -70,7 +70,7 @@ func templateLabel[T ~string](wire T) string {
 // runAccess dispatches grant, rule, member, registration, policy, and request commands,
 // returning syntax errors or the selected command's error.
 func runAccess(ctx context.Context, ios IO, args []string) error {
-	sub, rest, err := subverb("access", args, "grant", "rule", "member", "invitation", "registration", "policy", "request")
+	sub, rest, err := subverb("access", args, "grant", "rule", "who-can", "member", "invitation", "registration", "policy", "request")
 	if err != nil {
 		return err
 	}
@@ -81,6 +81,8 @@ func runAccess(ctx context.Context, ios IO, args []string) error {
 		return runAccessInvitation(ctx, ios, rest)
 	case "rule":
 		return runAccessRule(ctx, ios, rest)
+	case "who-can":
+		return runAccessWhoCan(ctx, ios, rest)
 	case "policy":
 		return runAccessPolicy(ctx, ios, rest)
 	case "request":
@@ -193,8 +195,11 @@ func runAccessGrant(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	client, artifact, _, err := authenticatedResolvedTarget(st, ios, flags, resolved)
+	client, artifact, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, instanceScope)
 	if err != nil {
+		return err
+	}
+	if scope, err = resolveAccessScope(resolved, flags, instanceScope, "access grant "+sub); err != nil {
 		return err
 	}
 
@@ -222,7 +227,11 @@ func runAccessGrant(ctx context.Context, ios IO, args []string) error {
 		// which names the environments to reauthenticate over.
 		attempt := func() error { return client.Do(ctx, http.MethodPost, scope.path, body, &res) }
 		var err error
-		if env := resolved.Get(DimEnv); env != "" && !instanceScope && capability == "reveal" {
+		env, envErr := resolved.Optional(DimEnv)
+		if envErr != nil {
+			return envErr
+		}
+		if env != "" && !instanceScope && capability == "reveal" {
 			base, perr := projectBase(resolved)
 			if perr != nil {
 				return perr
@@ -321,11 +330,14 @@ func runAccessMember(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	scope, err := resolveAccessScope(resolved, flags, instanceScope, "access member "+sub)
+	if _, err = resolveAccessScope(resolved, flags, instanceScope, "access member "+sub); err != nil {
+		return err
+	}
+	client, _, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, instanceScope)
 	if err != nil {
 		return err
 	}
-	client, _, _, err := authenticatedResolvedTarget(st, ios, flags, resolved)
+	scope, err := resolveAccessScope(resolved, flags, instanceScope, "access member "+sub)
 	if err != nil {
 		return err
 	}
@@ -409,8 +421,11 @@ func runAccessMemberInvite(ctx context.Context, ios IO, args []string) (returnEr
 		return failf(ExitUsage,
 			"hikyo access member invite addresses an organisation (--org) or the instance (--instance-scope): a project has no accounts of its own")
 	}
-	client, _, _, err := authenticatedResolvedTarget(st, ios, flags, resolved)
+	client, _, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, instanceScope)
 	if err != nil {
+		return err
+	}
+	if scope, err = resolveAccessScope(resolved, flags, instanceScope, "access member invite"); err != nil {
 		return err
 	}
 	body := apigen.InviteMemberRequest{Username: username}
@@ -498,7 +513,7 @@ func runProjectSettings(ctx context.Context, ios IO, args []string) error {
 	if err := flags.checkNoPositionals("project-settings " + sub); err != nil {
 		return err
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -602,7 +617,7 @@ func runMachineReveal(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "usage: hikyo project-settings machine-reveal set --enabled true|false")
 		}
 	}
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
