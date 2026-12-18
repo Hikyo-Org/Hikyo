@@ -3,6 +3,7 @@ package authz
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -42,10 +43,14 @@ func (a *TxAuthorizer) AdmitOperation(ctx context.Context, caller Identity) erro
 	// The enrolment gate (#760): a password-assured session minted for an
 	// unenrolled account under a `required` second-factor policy is confined to
 	// the enrolment allowlist. Deny-by-default — every other operation is refused
-	// with the same uniform nonexistent shape until a factor stands and a
-	// reissued session lifts the flag.
+	// with a forbidden refusal until a factor stands and a reissued session
+	// lifts the flag (#1853). It is not the uniform 404: the gate fires before
+	// the grant check and for every operation alike, so it says nothing about
+	// any object or about what the caller may reach, only about the caller's own
+	// session, which whoami already reports as `enrolment_required`.
 	if caller.EnrolmentRequired && !enrolmentGateAllows(op.ID) {
-		return a.refuseAdmission(ctx, caller, op.ID, class, "enrolment-required")
+		a.refuseAdmission(ctx, caller, op.ID, class, "enrolment-required")
+		return ErrEnrolmentRequired
 	}
 	return nil
 }
@@ -64,9 +69,16 @@ func enrolmentGateAllows(id string) bool {
 	}
 }
 
+// ErrEnrolmentRequired is the enrolment gate's refusal: a session confined to
+// factor enrolment reached for another operation. It still wraps ErrNotFound,
+// so every ceremony that swallows an admission refusal as its own uniform answer
+// (the OIDC and OAuth2 callbacks) is unchanged; only the wire writer, which
+// matches it before the domain classes, renders it as `forbidden`.
+var ErrEnrolmentRequired = fmt.Errorf("%w: enrolment required", domain.ErrNotFound)
+
 // refuseAdmission records a named admission refusal on the security trail and
-// returns the uniform nonexistent shape. The wire response never distinguishes a
-// class mismatch from the enrolment gate; the cause lives only in the trail.
+// returns the uniform nonexistent shape; the caller may substitute a narrower
+// refusal for a cause that discloses nothing beyond the caller's own session.
 func (a *TxAuthorizer) refuseAdmission(ctx context.Context, caller Identity, operationID, class, cause string) error {
 	id, err := audit.NewEventID()
 	if err != nil {

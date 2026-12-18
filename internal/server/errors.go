@@ -10,6 +10,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
 	"github.com/Hikyo-Org/hikyo/internal/admission"
+	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/deliverytarget"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
@@ -265,6 +266,11 @@ var wireErrorRules = []struct {
 
 	{adapter.ErrProviderBusy, apigen.ErrorCodeConflict},
 	{adapter.ErrSuperseded, apigen.ErrorCodeConflict},
+
+	// A session confined to factor enrolment is told so (#1853): the gate fires
+	// before authorization and for every path alike, so it reveals only the
+	// caller's own state. It wraps ErrNotFound, hence this rule precedes it.
+	{authz.ErrEnrolmentRequired, apigen.ErrorCodeForbidden},
 
 	// Domain and admission classes are deliberately last: specific service
 	// errors may wrap one of these while carrying a narrower public meaning.

@@ -29,7 +29,7 @@ func TestEnrolmentGateCredentialInventory(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				srv := httptest.NewServer(server.New(&server.API{Auth: auth, Admission: auth.Admission}, nil))
+				srv := httptest.NewServer(server.New(&server.API{Auth: auth, Orgs: &service.Orgs{DB: db}, Admission: auth.Admission}, nil))
 				t.Cleanup(srv.Close)
 				get := func(path string) *http.Response {
 					t.Helper()
@@ -60,8 +60,13 @@ func TestEnrolmentGateCredentialInventory(t *testing.T) {
 				if !status.HasPassword || status.Confirmed || status.Pending || status.HasPasskey || status.CanReauthOidc || status.Establish != nil {
 					t.Fatalf("password-only credential inventory = %+v", status)
 				}
-				if response := get("/me/profile"); response.StatusCode != http.StatusNotFound {
-					t.Fatalf("gated ordinary account read = %d, want 404", response.StatusCode)
+				if response := get("/me/profile"); response.StatusCode != http.StatusForbidden {
+					t.Fatalf("gated ordinary account read = %d, want 403", response.StatusCode)
+				}
+				// #1853: an administrator's instance-scope operation gets the same
+				// refusal, not a "not found" that hides why.
+				if response := get("/orgs"); response.StatusCode != http.StatusForbidden {
+					t.Fatalf("gated administrator org list = %d, want 403", response.StatusCode)
 				}
 				identity, err := auth.Identity(t.Context(), login.SessionToken)
 				if err != nil || !identity.EnrolmentRequired {

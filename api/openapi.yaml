@@ -17647,6 +17647,12 @@ components:
         naming the step-up discloses nothing the uniform 404 was protecting,
         and hiding it would tell a capability holder the object is missing.
         Grant refusal on a tenant-scoped operation is always the 404.
+
+        A session confined to factor enrolment (`whoami.enrolment_required`)
+        is also refused here, on every operation outside the enrolment
+        allowlist and before any grant check. The refusal concerns only the
+        caller's own session, never an object, so it is the same for every
+        path and cannot be used to probe tenancy.
       content:
         application/json:
           schema:

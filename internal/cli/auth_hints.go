@@ -126,6 +126,13 @@ func (c *Client) authHint(ctx context.Context, path string, status int) string {
 		}
 		return ""
 	}
+	if who.EnrolmentRequired != nil && *who.EnrolmentRequired {
+		// The enrolment gate refuses everything but factor enrolment (#1853);
+		// step-up comes only after a factor stands.
+		inst := c.instanceFlag()
+		return "this account has no second factor yet and this session may only enrol one; run `hikyo account factor enrol-totp" + inst +
+			"`, then `hikyo account factor confirm-totp" + inst + "`, then `hikyo account factor step-up" + inst + "`"
+	}
 	if hint := c.stepUpHint(who); hint != "" {
 		return hint
 	}

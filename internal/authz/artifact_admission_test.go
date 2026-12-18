@@ -59,8 +59,8 @@ func TestAdmitOperationEnrolmentGate(t *testing.T) {
 		EnrolmentRequired: true,
 	}
 
-	// A non-allowlisted operation is refused with the uniform nonexistent shape,
-	// and the denial names the enrolment gate as the cause.
+	// A non-allowlisted operation is refused as forbidden (not the uniform
+	// nonexistent shape, #1853), and the denial names the enrolment gate.
 	blocked, err := operation.NewContract(
 		"key.list", "key.list", []string{"read@project"}, []string{operation.ArtifactHumanSession},
 	)
@@ -70,8 +70,8 @@ func TestAdmitOperationEnrolmentGate(t *testing.T) {
 	blockedCtx := operation.WithContract(context.Background(), blocked)
 
 	authorizer := &TxAuthorizer{}
-	if err := authorizer.AdmitOperation(blockedCtx, flagged); !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("gated session on a non-allowlisted operation error = %v, want not-found", err)
+	if err := authorizer.AdmitOperation(blockedCtx, flagged); !errors.Is(err, ErrEnrolmentRequired) {
+		t.Fatalf("gated session on a non-allowlisted operation error = %v, want enrolment-required (forbidden)", err)
 	}
 	denials := authorizer.PendingDenials()
 	if len(denials) != 1 || denials[0].Event.Payload["cause"] != "enrolment-required" {
