@@ -154,22 +154,25 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	// Retarget feedback callbacks and the unvouch dispatch (2026-12-18). The passes are gated
 	// (held back by the reserve), so only their ungated reads raise the bound. E: 8 retarget
 	// runs an hour (the busiest hour of 14 days counted 4 label or rename events on PRs, doubled
-	// for body edits the events feed lacks), 2 callbacks each, 3 discovery + 1 setup reads per
-	// callback; 1 unvouch dispatch an hour (1 write + 3 discovery reads).
+	// for body edits the events feed lacks). Both gates drop the completed callback of a run
+	// that concluded skipped, so every run pays its requested callback and only a run that did
+	// something (a base retarget or the vouched label; 1 of the 8, against 6 of the last 100
+	// hosted runs) also pays its completed one. 3 discovery + 1 setup reads per callback;
+	// 1 unvouch dispatch an hour (1 write + 3 discovery reads).
 	const (
 		retargetRuns      = 8
-		retargetCallbacks = 2
+		retargetActive    = 1 // runs an hour that did not conclude skipped
 		callbackUngated   = 3 + 1
 		unvouchDispatches = 1
 		unvouchRequests   = 1 + 3
 		ceiling           = 1470 // owner-accepted interim ceiling, 2026-12-17
 	)
-	callbackSpend := retargetRuns*retargetCallbacks*callbackUngated + unvouchDispatches*unvouchRequests
+	callbackSpend := (retargetRuns+retargetActive)*callbackUngated + unvouchDispatches*unvouchRequests
 	withCallbacks := honest + callbackSpend
 	devWithCallbacks := gatedBound + (withCallbacks - margin)
 	mainWithCallbacks := gatedBound + (withCallbacks - baseListRead - margin)
-	if callbackSpend != 68 || withCallbacks != 1071 || devWithCallbacks != 1516 || mainWithCallbacks != 1515 {
-		t.Fatalf("retarget callback pricing changed: spend %d (want 68), honest %d (want 1071), dev %d (want 1516), main %d (want 1515)", callbackSpend, withCallbacks, devWithCallbacks, mainWithCallbacks)
+	if callbackSpend != 40 || withCallbacks != 1043 || devWithCallbacks != 1488 || mainWithCallbacks != 1487 {
+		t.Fatalf("retarget callback pricing changed: spend %d (want 40), honest %d (want 1043), dev %d (want 1488), main %d (want 1487)", callbackSpend, withCallbacks, devWithCallbacks, mainWithCallbacks)
 	}
 	if devWithCallbacks <= ceiling {
 		t.Fatalf("dev %d is within the accepted ceiling %d: drop \"pending owner acceptance\" from docs/development/ci.md", devWithCallbacks, ceiling)
@@ -229,7 +232,7 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 			t.Fatalf("the interim exception section of docs/development/ci.md must state the sizing: missing %q", want)
 		}
 	}
-	for _, want := range []string{"Retarget feedback callbacks (2026-12-18).", "33 on `requested`, 40 on a completed skipped run", "gate-dev 40, 51 and 49", "91 on dev (40 + 51) and 73 on main (33 + 40)", "Assumed event rate, an estimate: 8 retarget runs an hour", "36 `labeled` and 7 `renamed` events", "1003 + 64 + 4 = 1071", "653 + (1071 - 208) = 1,516/h (51.6%)", "main's derived figure is about 1,515/h", "**pending owner acceptance**"} {
+	for _, want := range []string{"Retarget feedback callbacks (2026-12-18).", "33 on `requested`, 40 on a completed skipped run", "gate-dev 40, 51 (avoided) and 49", "40 on dev and 33 on main, where it cost 91 and 73", "Assumed event rate, an estimate: 8 retarget runs an hour", "36 `labeled` and 7 `renamed` events", "1003 + 36 + 4 = 1043", "653 + (1043 - 208) = 1,488/h (48.8%)", "main's derived figure is about 1,487/h", "**pending owner acceptance**"} {
 		if strings.Count(section, want) != 1 {
 			t.Fatalf("the interim exception section of docs/development/ci.md must state the retarget callback pricing once: %q", want)
 		}

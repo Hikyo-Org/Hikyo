@@ -86,3 +86,74 @@ func TestRetargetCallbackPassCostsArePinnedForTheHourlyModel(t *testing.T) {
 		})
 	}
 }
+
+// A retarget run that does nothing (a title or body edit, a label other than
+// `vouched`) leaves one skipped `retarget` job. It must be set aside as ignored
+// in both gates, even as the newest run by ID and even while its run is still
+// in flight, so it never holds admission pending and never replaces the earlier
+// success with an older or newer verdict.
+func TestSkippedRetargetRunIsIgnoredNotPendingInBothGates(t *testing.T) {
+	t.Setenv("GITHUB_REF", "refs/heads/main")
+	for _, dev := range []bool{false, true} {
+		for _, status := range []string{"completed", "in_progress", "queued"} {
+			name := map[bool]string{false: "queue", true: "dev"}[dev] + "/" + status
+			t.Run(name, func(t *testing.T) {
+				var f *queueFixture
+				if dev {
+					f = newDevFixture(t)
+					f.c.repo = f.pr.Base.Repo
+					f.c.repo.DefaultBranch = "main"
+				} else {
+					f = newQueueFixture(t)
+				}
+				r := retargetRun(f, 999) // newest by ID, newer than the feedback run
+				r.Status, r.Conclusion = status, ""
+				if status == "completed" {
+					r.Conclusion = "skipped"
+				}
+				f.retargetRefresh(r)
+				setJobs(f, r, job{Name: retargetJobName, Status: "completed", Conclusion: "skipped"})
+				var err error
+				if dev {
+					err = f.q.executeDev(context.Background(), "workflow_run", event{Repository: f.c.repo, Run: r}, f.pr.Number)
+				} else {
+					f.c.expectedHead = r.HeadSHA
+					e := f.event
+					e.Run = r
+					err = f.q.execute(context.Background(), "workflow_run", e)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(f.api.checks) == 0 || f.api.checks[len(f.api.checks)-1].Conclusion != "success" || blockingQueueCheck(newestQueueCheck(f.api.checks)) {
+					t.Fatalf("a skipped retarget run held admission pending: %+v", f.api.checks)
+				}
+				if got := boundRun(t, f); got != f.feedbackRun.ID {
+					t.Fatalf("admission bound run %d, want the earlier feedback run %d", got, f.feedbackRun.ID)
+				}
+			})
+		}
+	}
+}
+
+// The one shape the filter cannot settle: a retarget run seen in flight before
+// GitHub lists any job. It could still be a base retarget, so admission stays
+// pending (never an older success) until a later reassessment; the workflow
+// condition drops only the completed callback of a run that concluded skipped.
+func TestRetargetRunWithoutJobsYetStaysPending(t *testing.T) {
+	f := newQueueFixture(t)
+	r := retargetRun(f, 999)
+	r.Status, r.Conclusion = "queued", ""
+	f.retargetRefresh(r)
+	setJobs(f, r)
+	f.c.expectedHead = r.HeadSHA
+	e := f.event
+	e.Run = r
+	if err := f.q.execute(context.Background(), "workflow_run", e); err != nil {
+		t.Fatal(err)
+	}
+	f.assertNoSuccess(t)
+	if !blockingQueueCheck(newestQueueCheck(f.api.checks)) {
+		t.Fatalf("an in-flight retarget run with no jobs must hold admission pending: %+v", f.api.checks)
+	}
+}

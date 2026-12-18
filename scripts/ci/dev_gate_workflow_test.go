@@ -45,7 +45,7 @@ func TestDevGateExecutesOnlyTrustedMainCodeUnderDistinctHeadLease(t *testing.T) 
 		t.Fatal("dev target publisher must listen only to dev PRs")
 	}
 	discover, publish := workflow.Jobs["discover"], workflow.Jobs["publish"]
-	if discover.If != "(github.event_name != 'pull_request_target' || github.event.pull_request.base.ref == 'dev') && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1)" {
+	if discover.If != "(github.event_name != 'pull_request_target' || github.event.pull_request.base.ref == 'dev') && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1) && !(github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/ci-feedback-retarget.yml' && github.event.workflow_run.conclusion == 'skipped')" {
 		t.Fatal("a stacked PR event must skip dev discovery instead of failing it, and every other event must still reach it")
 	}
 	if publish.If != "${{ !cancelled() && needs.discover.result == 'success' && needs.discover.outputs.work != '[]' }}" {
