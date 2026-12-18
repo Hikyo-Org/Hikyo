@@ -187,7 +187,7 @@ func TestUnvouchDispatchesDevGateWithoutCheckout(t *testing.T) {
 		!reflect.DeepEqual(job.Permissions, map[string]string{"actions": "write"}) {
 		t.Fatalf("only the vouched label, with only the dispatch grant: %+v", job)
 	}
-	if len(job.Steps) != 1 || job.Steps[0].Uses != "" || job.Steps[0].Run != `gh workflow run ci-dev-gate.yml --ref "$DEFAULT_BRANCH" -f pr_number="$PR"` {
+	if len(job.Steps) != 1 || job.Steps[0].Uses != "" || strings.Join(strings.Fields(job.Steps[0].Run), " ") != `gh api -X POST "repos/$GH_REPO/actions/workflows/ci-dev-gate.yml/dispatches" -f ref="$DEFAULT_BRANCH" -f "inputs[pr_number]=$PR"` {
 		t.Fatalf("it checks out nothing and dispatches gate-dev for the PR from the default branch: %+v", job.Steps)
 	}
 	// The dispatch input must stay the one gate-dev accepts.
