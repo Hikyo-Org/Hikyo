@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import { afterEach, expect, test } from 'vitest';
 
-import { captureOutput } from './server-output.ts';
+import { captureOutput, serverLogName } from './server-output.ts';
 
 const directories: string[] = [];
 afterEach(() => {
@@ -98,10 +98,22 @@ test('close() while blocked flushes the marker and resolves after the stream clo
   const capture = captureOutput(join(scratch(), 'server.log'), () => slow.stream);
   capture.keep(Buffer.from('aaaaaa'));
   capture.keep(Buffer.from('lost'));
-  const closed = capture.close();
+  const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+  let settled = false;
+  const closed = capture.close().then(() => { settled = true; });
+  await tick();
+  expect(settled).toBe(false); // the first write is still held
   slow.release();
-  await new Promise((resolve) => setImmediate(resolve)); // the marker write follows the first
+  await tick(); // the marker write follows the first and is now held
+  expect(settled).toBe(false);
+  expect(slow.stream.closed).toBe(false);
   slow.release();
   await closed;
+  expect(slow.stream.closed).toBe(true);
   expect(slow.written).toEqual(['aaaaaa', '[log truncated: 4 bytes dropped under backpressure]\n']);
+});
+
+test('names the log per spawned process, so a reused port never shares a file', () => {
+  expect(serverLogName(28795, 101)).not.toBe(serverLogName(28795, 102));
+  expect(serverLogName(28795, 101)).toMatch(/^server-.*\.log$/); // the CI upload glob is server-*.log
 });

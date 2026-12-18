@@ -19,7 +19,7 @@ import { zLoginResult } from '@hikyo/zod';
 import { browserApi } from './api.ts';
 import { seedTenant, totpCode } from './seed.ts';
 import { startMailSink } from './mail.ts';
-import { captureOutput } from './server-output.ts';
+import { captureOutput, serverLogName } from './server-output.ts';
 import { SECURITY_SEEDED, seedSecurityTenant, type SecuritySeed } from '../security/seed.ts';
 import { instanceFetch as fetch, SERVING_HOST, trustInstanceCertificate } from './instance-fetch.ts';
 
@@ -834,7 +834,7 @@ async function startInstanceAt(
   // upload already carries: an HTTP 500 leaves its cause only in this log, and
   // teardown deletes the instance directory (#1902). A file problem never
   // fails the harness; the tail above keeps working.
-  const { keep, lastOutput, close } = captureOutput(join(repoRoot, 'web', 'test-results', `server-${String(port)}.log`));
+  const { keep, lastOutput, close } = captureOutput(join(repoRoot, 'web', 'test-results', serverLogName(port, proc.pid)));
   // `close`, not `exit`: the child's stdio can still hold output after it exits.
   logClosed = new Promise<void>((resolve) => proc.once('close', () => resolve())).then(close);
   proc.stdout?.on('data', keep);

@@ -5,6 +5,15 @@ import type { Writable } from 'node:stream';
 const TAIL_BYTES = 64 * 1024;
 
 /**
+ * serverLogName is one file per spawned server. The pairing peer reuses its
+ * port every time it starts, and a port-only name would append a later peer's
+ * output to an earlier one's with nothing marking the boundary. It keeps the
+ * `server-*.log` shape CI uploads.
+ */
+export const serverLogName = (port: number, pid: number | undefined): string =>
+  `server-${String(port)}-${String(pid ?? 'nopid')}.log`;
+
+/**
  * captureOutput keeps the last 64 KiB of a server's output in memory and, as
  * far as the file system allows, appends all of it to `logPath`.
  *
