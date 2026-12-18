@@ -758,7 +758,9 @@ The operator uses this closed reason set:
 | `Ready=False` | `Blocked` | A refusal or failure is active. |
 | `Synced=True` | `Delivered` | Full delivery was written. |
 | `Synced=True` | `Current` | The conditional cursor was current; nothing was written. |
-| `Synced=False` | `FetchFailed` | Network, 5xx, 429, 401, TokenRequest, or federation failure; retain and retry. A rejected credential (401) and an untrusted server certificate say so in the condition message, with the remedy (mint a new credential; check `caBundle`). |
+| `Synced=False` | `FetchFailed` | Network error, 5xx, 429, TokenRequest, or federation failure; retain and retry. |
+| `Synced=False` | `Unauthenticated` | The server answered 401: the credential was rejected. The condition message names the remedy for the credential mode (mint a new credential and update the bootstrap Secret, or check the federation issuer); retain and retry. |
+| `Synced=False` | `TrustFailed` | The server certificate failed TLS verification. Check the `HikyoInstance` `spec.caBundle`; retain and retry. |
 | `Synced=False` | `NotMaterialized` | No published revision exists; retain or remain empty and retry. |
 | `Designation=False` | `SecretNotDesignated` | Bootstrap Secret lacks the required designation. |
 | `Designation=False` | `ServiceAccountNotDesignated` | ServiceAccount lacks the required designation. |
@@ -790,8 +792,9 @@ The managed Secret has three distinct lifecycle outcomes:
 1. Deleting the CR with `creationPolicy: Owner` lets Kubernetes garbage-collect
    the Secret. `Orphan` removes the owner reference during deletion and leaves
    the Secret standing unowned.
-2. An unreachable server, 5xx, 429, or 401 retains the last-synced Secret and
-   reports `Synced=False/FetchFailed`. Retry backoff is jittered from 1 second
+2. An unreachable server, an untrusted server certificate, 5xx, 429, or 401
+   retains the last-synced Secret and reports `Synced=False` with `FetchFailed`,
+   `TrustFailed`, or `Unauthenticated`. Retry backoff is jittered from 1 second
    to 5 minutes. There is no staleness bound and no timeout scrub.
 3. An authoritative refusal under a still-working credential converges the
    Secret to current authority. Lost environment access scrubs it; mapped keys

@@ -160,7 +160,7 @@ is active) and type `Synced` plus the specific ones:
 | `Ready=True` | `Reconciled` | `Synced=True` and no refusal or failure is active |
 | `Ready=False` | `Blocked` | a refusal or failure is active |
 | `Synced=True` | `Delivered` / `Current` | full delivery written / cursor answered current |
-| `Synced=False` | `FetchFailed` | network error, 5xx, 429, **401** — retain last Secret, requeue with backoff |
+| `Synced=False` | `FetchFailed` | network error, 5xx, 429 — retain last Secret, requeue with backoff. 401 reports `Unauthenticated` and a TLS trust failure `TrustFailed` (same retain and backoff; #1817) |
 | `Synced=False` | `NotMaterialized` | server says no published revision (409) — retain/empty, requeue |
 | `Designation=False` | `SecretNotDesignated` / `ServiceAccountNotDesignated` / `InstanceMismatch` | designation labels missing or naming another instance |
 | `Designation=False` | `AudienceMissing` | SA path with an instance lacking `audience` |

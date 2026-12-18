@@ -255,7 +255,7 @@ redacted.
   added by a human is therefore visible within the hour; for the target
   persona that latency is accepted. A 401 is the
   same dead credential the fetch path already surfaces through
-  `Synced=False/FetchFailed`; the server shows the row `reporter-revoked`
+  `Synced=False/Unauthenticated` (reported to vocabulary 1 as `FetchFailed`); the server shows the row `reporter-revoked`
   when no live credential remains, or `stale` otherwise. Because the
   capability probe (D10) already established that the route exists, a 404
   always means "not authorized for this target" and says nothing about the

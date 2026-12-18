@@ -12,7 +12,9 @@ import (
 
 // The server vocabulary must be the operator's closed condition set, no more
 // and no less. A new operator condition fails here until a new vocabulary
-// version carries it.
+// version carries it. The operator-local Synced reasons Unauthenticated and
+// TrustFailed are the exception: the reporter folds them into FetchFailed
+// (reportReason), so vocabulary 1 never sees them.
 func TestVocabularyV1MatchesOperatorConditions(t *testing.T) {
 	operator := map[string][]string{
 		hikyov1.ConditionReady:            {hikyov1.ReasonReconciled, hikyov1.ReasonBlocked},
@@ -26,6 +28,9 @@ func TestVocabularyV1MatchesOperatorConditions(t *testing.T) {
 		hikyov1.ConditionPinExpired:       {hikyov1.ReasonPinExpired},
 		hikyov1.ConditionUnreconciled:     {hikyov1.ReasonNamespaceNotBound},
 	}
+	operator[hikyov1.ConditionSynced] = slices.DeleteFunc(operator[hikyov1.ConditionSynced], func(r string) bool {
+		return r == hikyov1.ReasonUnauthenticated || r == hikyov1.ReasonTrustFailed
+	})
 	types := ConditionTypes(1)
 	if len(types) != len(operator) {
 		t.Fatalf("vocabulary 1 has %d types, operator has %d", len(types), len(operator))
