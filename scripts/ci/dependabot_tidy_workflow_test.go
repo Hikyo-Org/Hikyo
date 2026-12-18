@@ -53,6 +53,10 @@ func TestDependabotTidyWorkflowContract(t *testing.T) {
 	if len(workflow.Permissions) != 1 || workflow.Permissions["contents"] != "read" {
 		t.Errorf("top-level permissions: %v", workflow.Permissions)
 	}
+	// TIDY_* are the script's fixture seams; GOSUMDB=off would drop verification.
+	if strings.Contains(string(raw), "TIDY_GO") || strings.Contains(string(raw), "TIDY_REMOTE") {
+		t.Error("the workflow must not set the fixture's TIDY_GOPROXY, TIDY_GOSUMDB or TIDY_REMOTE")
+	}
 	if workflow.Concurrency.Group != "dependabot-tidy" || workflow.Concurrency.CancelInProgress {
 		t.Errorf("concurrency: %+v", workflow.Concurrency)
 	}

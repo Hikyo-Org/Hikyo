@@ -91,6 +91,7 @@ case "$method $url" in
 	case ${STUB_PATCH:-ok} in
 	ok) reply '{}' ;;
 	moved) printf 'gh: Update is not a fast forward (HTTP 422)\n' >&2; exit 1 ;;
+	gone) printf 'gh: Reference does not exist (HTTP 422)\n' >&2; exit 1 ;;
 	*) printf 'gh: Resource not accessible by integration (HTTP 403)\n' >&2; exit 1 ;;
 	esac
 	;;
@@ -157,6 +158,23 @@ run plan
 STUB_PATCH=moved apply_pr1 || fail "moved branch failed: $(cat "$fx/log")"
 grep -F 'moved since plan' "$fx/log" >/dev/null || fail "moved: $(cat "$fx/log")"
 
+# So is a branch deleted since plan.
+reset
+run plan
+STUB_PATCH=gone apply_pr1 || fail "deleted branch failed: $(cat "$fx/log")"
+grep -F 'lost its branch' "$fx/log" >/dev/null || fail "gone: $(cat "$fx/log")"
+
+# A failing pull request fails the run after the others are committed, and apply
+# never runs go.
+reset
+run plan
+mkdir "$work/nogo"
+printf '#!/bin/sh\nexit 99\n' >"$work/nogo/go"
+chmod +x "$work/nogo/go"
+! PATH="$work/nogo:$PATH" PRS="$(printf '6 %s dependabot/go_modules/dev/e\n1 %s dependabot/go_modules/dev/a' "$broken" "$untidy")" run apply || fail 'failed #6 passed'
+grep -F '#6 failed' "$fx/log" >/dev/null || fail "#6: $(cat "$fx/log")"
+grep -Fx 'app|PATCH repos/o/r/git/refs/heads/dependabot/go_modules/dev/a' "$fx/calls" >/dev/null || fail "#6 blocked #1: $(cat "$fx/calls")"
+
 # Every other failure fails the run before or instead of moving the ref.
 for case in 'STUB_BLOB=fail:blob refused' 'STUB_AUTHOR=someone:differs from' 'STUB_VERIFIED=false:did not sign' 'STUB_PATCH=denied:could not update'; do
 	setting=${case%%:*}
@@ -174,7 +192,9 @@ done
 
 # Malformed plan lines are refused.
 reset
-! PRS="1 $untidy feature" run apply || fail 'non-Dependabot branch accepted'
-grep -F 'invalid pull request' "$fx/log" >/dev/null || fail "malformed: $(cat "$fx/log")"
+for line in "1 $untidy feature" "1 $untidy dependabot/go_modules/../main"; do
+	! PRS=$line run apply || fail "accepted '$line'"
+	grep -F 'invalid pull request' "$fx/log" >/dev/null || fail "malformed: $(cat "$fx/log")"
+done
 
 printf 'dependabot-tidy fixture: ok\n'
