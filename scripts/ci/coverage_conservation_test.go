@@ -253,7 +253,7 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 			"name": "Upload e2e server logs", "if": "failure()",
 			"uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
 			"with": map[string]any{
-				"name": "e2e-server-logs-${{ matrix.project }}-${{ matrix.group }}",
+				"name": "e2e-server-logs-${{ matrix.project }}-${{ matrix.group }}-${{ github.run_attempt }}",
 				"path": "web/e2e/.runs/server-*.log", "include-hidden-files": true,
 				"retention-days": 7,
 			},
@@ -319,6 +319,26 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 				with["path"] = "~/go/pkg/mod"
 			}
 		}
+	}
+	// #1954 names the failure traces per run attempt so a re-run leg's upload cannot
+	// collide with the first attempt's. Require the reviewed name, then restore the frozen one.
+	tracesName := "playwright-traces-${{ matrix.project }}-${{ matrix.group }}"
+	traces := 0
+	webSteps, _ := workflow.Jobs["web"]["steps"].([]any)
+	for _, value := range webSteps {
+		step, _ := value.(map[string]any)
+		with, _ := step["with"].(map[string]any)
+		if with["path"] != "web/test-results/" {
+			continue
+		}
+		traces++
+		if with["name"] != tracesName+"-${{ github.run_attempt }}" {
+			return fmt.Errorf("web traces upload must be named per run attempt: %v", with["name"])
+		}
+		with["name"] = tracesName
+	}
+	if traces != 1 {
+		return fmt.Errorf("web requires exactly one Playwright traces upload, got %d", traces)
 	}
 	if core, ok := workflow.Jobs["test_core"]; ok {
 		populate := 0
