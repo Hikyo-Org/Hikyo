@@ -59,13 +59,20 @@ step; later inventory changes are a reviewed recovery re-signing (see
 A reviewed public trust change activated the policy on 2026-10-29, and v1.0.0 was
 published under it on 2026-11-01. The existing root remains online-generated.
 
-## Rekor shard rotation (2026-12-17)
+## Rekor shard rotation (2026-12-11)
 
 Public Rekor v1 rotated its active shard from tree `1193050959916656506` to
 `4550998590437189948` under the same log key
 (`c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d`). New
 signatures carry the new checkpoint origin, which the pinned policies refused
 (`nightly checkpoint identity or tree size differs from pinned evidence`).
+Rekor evidence (`https://rekor.sigstore.dev/api/v1/log`, observed 2026-12-13):
+tree `1193050959916656506` is frozen at 4225160524 entries and tree
+`4550998590437189948` is active. The last old entry (log index 4347064785) was
+integrated at 2026-12-11 14:03:40Z with origin `rekor.sigstore.dev -
+1193050959916656506`, and the first new one (4347064786, shard index 0) at
+14:18:56Z with origin `rekor.sigstore.dev - 4550998590437189948`.
+
 The recovery re-authorization pins `rekor.sigstore.dev - 4550998590437189948` in
 the nightly and stable policies and the upgrade bootstrap verifier:
 

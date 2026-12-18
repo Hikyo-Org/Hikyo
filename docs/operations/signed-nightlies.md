@@ -62,12 +62,23 @@ authorization; never turn verification off to clear a failed run.
 Rekor v1 periodically rotates its active shard under the same log key. Verifiers
 accept a checkpoint from any `rekor.sigstore.dev - <tree ID>` shard of the pinned
 log key, so a rotation needs no action. Clients older than the
-[2026-12-17 rotation](../../release/trust/BOOTSTRAP.md#rekor-shard-rotation-2026-12-17)
+[2026-12-11 rotation](../../release/trust/BOOTSTRAP.md#rekor-shard-rotation-2026-12-11)
 compare the policy's origin exactly; pinning a new origin for them follows that
 worked example. A changed log key still fails with `nightly checkpoint identity
 or tree size differs from pinned evidence`, and a Rekor v2 bundle with `nightly
 requires same-entry signed integrated time and inclusion proof/checkpoint`. Both
 need a reviewed policy change.
+
+To see a rotation, compare the pinned origin with the live log. Verifiers accept
+a pin on a frozen shard, so re-pin through a recovery-signed policy only when a
+policy is re-signed anyway, after confirming the log ID and trusted root are
+unchanged.
+
+```sh
+curl -s https://rekor.sigstore.dev/api/v1/log |
+  jq '{active: .treeID, frozen: [.inactiveShards[] | {treeID, treeSize}]}'
+jq -r .checkpoint_origin release/trust/nightly/policy.json
+```
 
 Prepare a directory containing only the reviewed policy JSON and a separate
 directory containing the current bridge statement JSONs (empty initially).

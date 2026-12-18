@@ -247,7 +247,7 @@ class BootstrapBoundaries(unittest.TestCase):
     # The workflow tests use the last workflow-signed trust (v1.1.0), frozen in
     # install/testdata so a recovery re-authorization of release/trust cannot
     # invalidate them. Its stable policy names the Rekor shard pinned before the
-    # 2026-12-17 rotation, so the extracted verifier's policy identity pins that
+    # 2026-12-11 rotation, so the extracted verifier's policy identity pins that
     # origin, the same way fixtures substitute the recovery key. The recovery pin,
     # policy signature (OpenSSL), policy validation, delegation checks and
     # certificate claims run for real; only Cosign is a recording stand-in unless

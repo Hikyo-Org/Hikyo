@@ -1,8 +1,8 @@
-# Rekor shard rotation hotfix (2026-12-17)
+# Rekor shard rotation hotfix
 
 ## Result
 
-Nightly publication failed from 2026-12-17 with `nightly checkpoint identity or
+Nightly publication failed after the 2026-12-11 rotation with `nightly checkpoint identity or
 tree size differs from pinned evidence`. Public Rekor v1 had rotated its active
 shard from `rekor.sigstore.dev - 1193050959916656506` to
 `rekor.sigstore.dev - 4550998590437189948` under the unchanged log key
@@ -18,7 +18,13 @@ This hotfix:
   keep verifying and later same-key rotations need no re-signing;
 - freezes the last workflow-signed trust (v1.1.0) as the bootstrap test fixture.
 
-See the [trust record](../../release/trust/BOOTSTRAP.md#rekor-shard-rotation-2026-12-17).
+See the [trust record](../../release/trust/BOOTSTRAP.md#rekor-shard-rotation-2026-12-11).
+
+This bundle also carries the intent of two earlier drafts. #1873 (pin the new
+nightly shard) and #1882 (a compiled list of frozen shards) are superseded by
+the any-shard check; their Rekor evidence, handoff note and real v1.0.0 and
+v1.1.0 manifest tests are kept. A compiled shard list is not used: it would
+need a code change for every rotation and contradicts the any-shard check.
 
 ## Evidence
 
