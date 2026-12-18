@@ -1,0 +1,36 @@
+# #1962: tidy desktop/ on Dependabot Go pull requests (PR #1965)
+
+## Result
+
+`.github/workflows/dependabot-desktop-tidy.yml` runs `scripts/ci/dependabot-desktop-tidy.sh`
+every 30 minutes on main, or on demand. For each open same-repository Dependabot
+`go_modules` PR into dev:
+
+1. A read-only `tidy` job runs `go -C desktop mod tidy` on the PR head.
+2. Only when that changes something, `push` (in the `nightly-release` environment) adds
+   one App-signed, signed-off commit holding `desktop/go.mod` and `desktop/go.sum`. It
+   fast-forwards only, and only while the PR head is still the one tidied.
+
+The `mod tidy -diff` feedback check is unchanged. Option 2 (multi-directory groups) is
+already configured and still produced the root-only #1946; the evaluation is in PR #1965.
+
+## Evidence
+
+- Replaying #1946's Dependabot commit `0632b7ae` with the tidy reproduces the manual fix
+  `2c6e1981` byte for byte.
+- `TestDependabotDesktopTidyFixture` and `TestDependabotDesktopTidyWorkflowContract`
+  in `scripts/ci/` pass, along with the full `scripts/ci` package.
+
+## Remaining work
+
+- Runtime proof: after merge, watch the first run with an open Dependabot Go PR into dev.
+  To start one at once, run `gh workflow run dependabot-desktop-tidy --repo Hikyo-Org/Hikyo --ref main`.
+  Expect `push` to add a `fix(deps): tidy the desktop module for the Go bump` commit
+  that GitHub shows as Verified, and `feedback (go)` to go green.
+- Security updates into main are deliberately skipped, because `security-patch-plan`
+  qualifies only all-Dependabot commits. Those PRs still need a manual
+  `go -C desktop mod tidy`.
+- After the App commit, Dependabot stops rebasing the PR. Comment `@dependabot recreate`
+  to rebuild it, and the next run tidies it again.
+- If a third script needs the App-commit sequence that `vouch-sync.sh` and this script
+  share, extract it into a shared helper.
