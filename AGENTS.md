@@ -26,6 +26,9 @@ or a directory outside the checkout, reference each image as
 `![After, 1440px](./after-1440.png)` with a path relative to the body file, and
 pass every file to `--attach`:
 
+`--body-file` replaces the whole PR body, so start the file from the current
+body (`gh pr view <number> --json body -q .body`) and add the references to it.
+
 ```sh
 gh pr edit <number> --body-file /path/to/body.md \
   --attach /path/to/before-1440.png --attach /path/to/after-1440.png

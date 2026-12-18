@@ -144,3 +144,16 @@ func TestDeveloperSessionNoteRendersUntrustedPinsSafely(t *testing.T) {
 		t.Fatalf("the note must quote the control characters, got %q", note)
 	}
 }
+
+// A control character plus a substitution must stay literal in the pasted command:
+// displaySafe's double quotes alone would still expand $().
+func TestDeveloperSessionNoteShellQuotesControlBearingPins(t *testing.T) {
+	ios, _, stderr := definitionsTestIO(t, http.HandlerFunc(refuseEverything))
+	credential, _ := putDeveloperCredential(t, ios, developerID, time.Now().Add(time.Hour))
+	useRealSessionToken(t, ios, credential.Origin)
+	writeDevPin(t, ios.Workdir, `{"org":"acme","project":"shop$(printf INJECTED)\n","env":"development"}`)
+	cli.Run(t.Context(), ios, []string{"run", "--instance", "local", "--", "true"})
+	if out := stderr.String(); !strings.Contains(out, `--project '"shop$(printf INJECTED)\n"'`) {
+		t.Fatalf("the pin must be single-quoted after sanitizing:\n%s", out)
+	}
+}

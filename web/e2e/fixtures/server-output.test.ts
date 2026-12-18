@@ -46,15 +46,19 @@ test('survives a log file that fails to open or write', async () => {
   expect(capture.lastOutput()).toBe('before\nafter\n');
 });
 
-test('drops the oldest chunks once the tail exceeds 64 KiB', () => {
+test('drops the oldest chunks once the tail exceeds 64 KiB', async () => {
   const capture = captureOutput(join(scratch(), 'server.log'));
-  capture.keep(Buffer.alloc(40 * 1024, 'a'));
-  capture.keep(Buffer.alloc(40 * 1024, 'b'));
-  capture.keep(Buffer.from('end'));
-  const tail = capture.lastOutput();
-  expect(tail.length).toBeLessThanOrEqual(64 * 1024);
-  expect(tail.startsWith('b')).toBe(true);
-  expect(tail.endsWith('end')).toBe(true);
+  try {
+    capture.keep(Buffer.alloc(40 * 1024, 'a'));
+    capture.keep(Buffer.alloc(40 * 1024, 'b'));
+    capture.keep(Buffer.from('end'));
+    const tail = capture.lastOutput();
+    expect(tail.length).toBeLessThanOrEqual(64 * 1024);
+    expect(tail.startsWith('b')).toBe(true);
+    expect(tail.endsWith('end')).toBe(true);
+  } finally {
+    await capture.close();
+  }
 });
 
 /** A writer that completes a write only when the test says so. */

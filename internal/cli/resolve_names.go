@@ -541,11 +541,9 @@ func developerNameRefusal(entry TrustEntry, r Resolved, err error) error {
 		flag string
 	}{{DimOrg, "--org"}, {DimProject, "--project"}, {DimEnv, "--env"}} {
 		if v := r.raw(d.dim); v != "" {
-			shown := displaySafe(v)
-			if shown == v {
-				shown = shellWord(v)
-			}
-			scope += " " + d.flag + " " + shown
+			// displaySafe's double-quoted form still expands $() and backticks, so
+			// the sanitized text is always shell-quoted as well.
+			scope += " " + d.flag + " " + shellWord(displaySafe(v))
 		}
 	}
 	client := &Client{Entry: entry}
