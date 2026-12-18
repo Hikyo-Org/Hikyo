@@ -30,7 +30,8 @@ async function psql(dsn: string, sql: string, onSpawn?: (pid: number) => void): 
   const container = process.env[CONTAINER];
   if (container === undefined || container === '') throw new Error(`${CONTAINER} is not set`);
   const result = await run('docker', ['exec', container, 'psql', '-U', decodeURIComponent(new URL(dsn).username), '-d', databaseName(dsn),
-    '-v', 'ON_ERROR_STOP=1', '-c', sql], onSpawn === undefined ? {} : { onSpawn });
+    // VERBOSITY=verbose prefixes each error with its SQLSTATE, which the server never localizes.
+    '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose', '-c', sql], onSpawn === undefined ? {} : { onSpawn });
   if (result.code !== 0) throw new Error(`psql in ${container} failed (exit ${String(result.code)}): ${result.stderr.trim()}`);
 }
 
@@ -60,7 +61,8 @@ export async function createScratchDatabase(suiteDsn: string, scratch: string, o
   try {
     await psql(suiteDsn, `CREATE DATABASE ${name}`, onSpawn);
   } catch (error) {
-    if (error instanceof Error && error.message.includes(`database "${name}" already exists`)) {
+    // 42P04 is duplicate_database; the message text around it follows the server's lc_messages.
+    if (error instanceof Error && /\b42P04:/.test(error.message)) {
       throw new ScratchNameTaken(`scratch database ${name} already exists, so another run made it`, { cause: error });
     }
     throw error;
