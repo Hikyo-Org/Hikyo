@@ -19,6 +19,7 @@ import { zLoginResult } from '@hikyo/zod';
 import { browserApi } from './api.ts';
 import { seedTenant, totpCode } from './seed.ts';
 import { startMailSink } from './mail.ts';
+import { captureOutput, serverLogName } from './server-output.ts';
 import { SECURITY_SEEDED, seedSecurityTenant, type SecuritySeed } from '../security/seed.ts';
 import { instanceFetch as fetch, SERVING_HOST, trustInstanceCertificate } from './instance-fetch.ts';
 
@@ -199,6 +200,8 @@ type Instance = {
   environment: NodeJS.ProcessEnv;
   /** Set before a deliberate kill so the death-report handler stays quiet. */
   expectedExit?: boolean;
+  /** Resolves once the child's stdio has drained and its server log is closed. */
+  logClosed: Promise<void>;
 };
 
 /**
@@ -225,6 +228,14 @@ type Cookie = {
 };
 
 let instances: Instance[] = [];
+
+/** A killed child normally closes within milliseconds; a hang must not stall teardown. */
+async function logsClosed(list: readonly Instance[]): Promise<void> {
+  await Promise.race([
+    Promise.all(list.map((instance) => instance.logClosed)),
+    new Promise((resolve) => setTimeout(resolve, 10_000).unref()),
+  ]);
+}
 let mailSink: Awaited<ReturnType<typeof startMailSink>> | null = null;
 let tlsFront: Server | null = null;
 let oidcProcess: ChildProcess | null = null;
@@ -806,23 +817,26 @@ async function startInstanceAt(
       env: environment,
     },
   );
-  const instance: Instance = { proc, dir, binary, base, operationalBase, host, cookies: [], profile, environment };
+  // Late-bound: the log capture below needs the child, the instance needs the promise.
+  let logClosed: Promise<void> = Promise.resolve();
+  const instance: Instance = {
+    proc, dir, binary, base, operationalBase, host, cookies: [], profile, environment,
+    get logClosed() { return logClosed; },
+  };
   instances.push(instance);
   // The last 64 KiB of output is kept regardless of verbosity: when the server
   // dies unexpectedly mid-suite, the diagnosis lives in this buffer and nowhere
   // else, the suite has been killed by an undiagnosable ERR_CONNECTION_REFUSED
   // before. stdout gets the same treatment so a full pipe can never block the
   // server either.
-  const tail: Buffer[] = [];
-  let tailBytes = 0;
-  const keep = (chunk: Buffer): void => {
-    tail.push(chunk);
-    tailBytes += chunk.length;
-    while (tailBytes > 64 * 1024 && tail.length > 1) {
-      tailBytes -= tail[0]!.length;
-      tail.shift();
-    }
-  };
+  //
+  // The whole output also goes to web/test-results/, the directory CI's failure
+  // upload already carries: an HTTP 500 leaves its cause only in this log, and
+  // teardown deletes the instance directory (#1902). A file problem never
+  // fails the harness; the tail above keeps working.
+  const { keep, lastOutput, close } = captureOutput(join(repoRoot, 'web', 'test-results', serverLogName(port, proc.pid)));
+  // `close`, not `exit`: the child's stdio can still hold output after it exits.
+  logClosed = new Promise<void>((resolve) => proc.once('close', () => resolve())).then(close);
   proc.stdout?.on('data', keep);
   proc.stderr?.on('data', (chunk: Buffer) => {
     keep(chunk);
@@ -830,7 +844,6 @@ async function startInstanceAt(
       process.stderr.write(chunk);
     }
   });
-  const lastOutput = (): string => Buffer.concat(tail).subarray(-64 * 1024).toString();
   proc.on('exit', (code, signal) => {
     if (instance.expectedExit) {
       return;
@@ -1137,7 +1150,7 @@ export async function startPairingPeer(): Promise<{
   origin: string;
   spki_pin: string;
   createInvitation: (code: string) => Promise<string>;
-  stop: () => void;
+  stop: () => Promise<void>;
 }> {
   const shared = dirname(readSeed().dbPath);
   const certificate = join(shared, 'front.crt');
@@ -1148,11 +1161,12 @@ export async function startPairingPeer(): Promise<{
     process.env['HIKYO_E2E_BINARY'] ?? join(shared, 'hikyo'),
     { HIKYO_TLS_CERT_FILE: certificate, HIKYO_TLS_KEY_FILE: join(shared, 'front.key') },
   );
-  const stop = (): void => {
+  const stop = async (): Promise<void> => {
     peer.expectedExit = true;
     peer.proc.kill('SIGKILL');
     rmSync(peer.dir, { recursive: true, force: true });
     instances = instances.filter((instance) => instance !== peer);
+    await logsClosed([peer]);
   };
   try {
     const ledger = join(peer.dir, 'totp.json');
@@ -1167,7 +1181,7 @@ export async function startPairingPeer(): Promise<{
     await api(peer, 'POST', '/api/v1/orgs', { name: 'peer-co' });
     await signIn(peer, draw);
   } catch (error) {
-    stop();
+    await stop();
     throw error;
   }
   return {
@@ -2246,6 +2260,8 @@ export async function stopInstance(): Promise<void> {
       instance.proc.kill('SIGKILL');
       rmSync(instance.dir, { recursive: true, force: true });
     }
+    // The failure artifact is uploaded after teardown: finish each log first.
+    await logsClosed(instances);
     instances = [];
   } catch (error) {
     instanceCleanupError = new Error('instance cleanup failed', { cause: error });
