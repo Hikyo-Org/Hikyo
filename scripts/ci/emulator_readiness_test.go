@@ -52,6 +52,8 @@ func TestEmulatorStartFailsFastWhenEndpointNeverAnswers(t *testing.T) {
 				"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 				tc.portEnv+"="+portOf(t, listener),
 				"HIKYO_EMULATOR_READY_SECONDS=2",
+				// Skip the CI-only Docker mirror setup, which would reconfigure and restart the runner's real daemon.
+				"GITHUB_ACTIONS=",
 			)
 			// The killed sh can leave curl holding the output pipe; stop waiting for it.
 			cmd.WaitDelay = time.Second
