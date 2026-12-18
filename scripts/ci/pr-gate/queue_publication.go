@@ -151,7 +151,7 @@ func (s *queueReconciliation) reapplyRevocation(write context.Context, p pull, b
 	if first == nil {
 		return nil
 	}
-	again := revoked("The dev publisher or main changed while an older pass was finishing; this head is blocked until its exact-head reconciliation finishes.")
+	again := revoked("The dev publisher, dev's .github/ or main changed while an older pass was finishing; this head is blocked until its exact-head reconciliation finishes.")
 	again.StartedAt = first.StartedAt
 	if _, err := s.publishRecord(write, p, b, written, again); err != nil {
 		return err
