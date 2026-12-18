@@ -143,22 +143,27 @@ gets stuck:
    dropped that group, the rerun fails and its pull requests must be queued again. A run that is
    cancelled but cannot be rerun fails the job with an error naming it. Just before cancelling,
    it rereads the run and skips it if the stuck job started or a newer attempt exists. The pause
-   artifact also records each run and attempt the tick may cancel. For 24 hours, every later
-   tick reruns a recorded `ci-dev`, `ci-main` or `ci-merge-group` run that is still cancelled on
-   that attempt, so a rescue killed or timed out between cancel and rerun, or a cancel slower
-   than its two-minute wait, still ends in a rerun. It reads only pause artifacts uploaded on
+   artifact also records each run and attempt the tick may cancel. After its scan, every tick
+   for the next 23 hours (inside the 24-hour pause, so a rerun still starts GitHub-hosted)
+   rereads and reruns a recorded `ci-dev`, `ci-main` or `ci-merge-group` run that is still
+   cancelled on that attempt, so a rescue killed or timed out between cancel and rerun, or a
+   cancel slower than its two-minute wait, still ends in a rerun. It reads only pause artifacts uploaded on
    main in this repository and skips unreadable ones. It cannot tell who cancelled a recorded
    run: one that a person or `tidy-runs` cancels within the window is rerun once (the new
    attempt no longer matches the record). A run still cancelled after the window is left for a
-   manual rerun; the watchdog log names every run it cancels. Detection takes 10 to 20 minutes, more
-   when GitHub delays the schedule.
+   manual rerun; the watchdog log names every run it cancels. Detection takes 10 to 20 minutes,
+   more when GitHub delays the schedule.
 
 Turn it on: create an org token (`blacksmith org-token create --label hikyo-ci-watchdog`, org
 admins only), store it as the repository secret `BLACKSMITH_TOKEN`, set a Blacksmith spend limit
-on the dashboard, confirm cross-branch cache sharing is off there (see below), set the repository variable `CI_BLACKSMITH` to `on`, then dispatch
-`ci-blacksmith-watchdog` on main. Turn it off by setting `CI_BLACKSMITH` to `off`: new jobs stay
-on GitHub-hosted runners and the rescue keeps clearing runs already queued on Blacksmith. Delete
-the variable once none remain to stop the watchdog.
+on the dashboard, confirm cross-branch cache sharing is off there (see below), set the repository
+variable `CI_BLACKSMITH` to `on`, then dispatch `ci-blacksmith-watchdog` on main. Turn it off by
+setting `CI_BLACKSMITH` to `off`: new jobs stay on GitHub-hosted runners and the rescue keeps
+clearing runs already routed to Blacksmith and rerunning the ones it cancelled. An empty
+Blacksmith queue is not enough to stop it: a job can still be waiting on its dependencies with
+a Blacksmith label, and a cancelled run can still be waiting for its rerun. Delete the variable
+to stop the watchdog only after 24 hours on `off` with no `ci-dev`, `ci-main` or
+`ci-merge-group` run started while it was `on` still in progress.
 
 Effects to expect:
 

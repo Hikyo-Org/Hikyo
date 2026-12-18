@@ -141,12 +141,31 @@ jobs:
               page=$((page + 1))
             done
           }
-          # Runs an earlier tick recorded and that are still cancelled on the recorded attempt. Any
-          # workflow, a pull request's included, can upload an artifact by this name: trust only
-          # those uploaded on main in this repository, and rerun only the three CI workflows.
+          for status in queued in_progress; do
+            pages "repos/$GH_REPO/actions/runs?status=$status&per_page=100" '
+              .workflow_runs[]
+              | select(.path | split("@")[0] | IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml"))
+              | select(now - (.created_at | fromdate) > 600)
+              | "\(.id) \(.run_attempt)"'
+          done >"$RUNNER_TEMP/candidates"
+          while read -r id attempt; do
+            [[ "$id" =~ ^[1-9][0-9]*$ && "$attempt" =~ ^[1-9][0-9]*$ ]] || exit 1
+            pages "repos/$GH_REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" "$STUCK_JOBS" >"$RUNNER_TEMP/jobs"
+            count=$(wc -l <"$RUNNER_TEMP/jobs")
+            if [[ "$count" -gt 0 ]]; then
+              echo "::warning::Run $id attempt $attempt has $count job(s) stuck in the Blacksmith queue."
+              printf '%s %s\n' "$id" "$attempt" >>"$RUNNER_TEMP/stuck"
+            fi
+          done <"$RUNNER_TEMP/candidates"
+          # After the scan, so a deferral here never hides a stuck run: runs an earlier tick recorded
+          # and that are still cancelled on the recorded attempt. Any workflow, a pull request's
+          # included, can upload an artifact by this name: trust only those uploaded on main in this
+          # repository, and rerun only the three CI workflows. Under 23 hours old, so the pause that
+          # ci.yml honours for 24 still holds when the rerun's changes job starts.
+          rm -f "$RUNNER_TEMP/jobs"
           pages "repos/$GH_REPO/actions/artifacts?name=blacksmith-pause&per_page=100" '
             .artifacts[]
-            | select((.expired | not) and now - (.created_at | fromdate) < 86400)
+            | select((.expired | not) and now - (.created_at | fromdate) < 82800)
             | select(.workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)
             | .id' >"$RUNNER_TEMP/pauses"
           # In this shell, not a pipeline, so a deferral ends the step.
@@ -169,26 +188,9 @@ jobs:
               | "\(.run_attempt) \(.status) \(.conclusion)"') || state=
             if [[ "$state" == "$attempt completed cancelled" ]]; then
               echo "::warning::Run $id attempt $attempt was cancelled by an earlier rescue and not rerun."
-              printf '%s\n' "$id" >>"$RUNNER_TEMP/orphans"
+              printf '%s %s\n' "$id" "$attempt" >>"$RUNNER_TEMP/orphans"
             fi
           done <"$RUNNER_TEMP/recorded"
-          unset id attempt
-          for status in queued in_progress; do
-            pages "repos/$GH_REPO/actions/runs?status=$status&per_page=100" '
-              .workflow_runs[]
-              | select(.path | split("@")[0] | IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml"))
-              | select(now - (.created_at | fromdate) > 600)
-              | "\(.id) \(.run_attempt)"'
-          done >"$RUNNER_TEMP/candidates"
-          while read -r id attempt; do
-            [[ "$id" =~ ^[1-9][0-9]*$ && "$attempt" =~ ^[1-9][0-9]*$ ]] || exit 1
-            pages "repos/$GH_REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" "$STUCK_JOBS" >"$RUNNER_TEMP/jobs"
-            count=$(wc -l <"$RUNNER_TEMP/jobs")
-            if [[ "$count" -gt 0 ]]; then
-              echo "::warning::Run $id attempt $attempt has $count job(s) stuck in the Blacksmith queue."
-              printf '%s %s\n' "$id" "$attempt" >>"$RUNNER_TEMP/stuck"
-            fi
-          done <"$RUNNER_TEMP/candidates"
           finish true
 
       # Before any cancel, so the record exists and the rerun's changes job already sees the pause.
@@ -216,13 +218,16 @@ jobs:
               failed=1
             fi
           }
-          while read -r id <&3; do
+          while read -r id attempt <&3; do
+            # A recheck and a rerun.
             left=$(headroom) || left=
-            if ! [[ "$left" =~ ^[0-9]+$ ]] || ((left < 1)); then
+            if ! [[ "$left" =~ ^[0-9]+$ ]] || ((left < 2)); then
               echo "::warning::Deferred the rerun of run $id: the rate limit is unreadable or near the merge-group reserve."
               continue
             fi
-            rerun "$id"
+            # Someone may have rerun it since the scan; the rerun endpoint cannot name an attempt.
+            current=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '"\(.run_attempt) \(.status) \(.conclusion)"') || current=
+            if [[ "$current" == "$attempt completed cancelled" ]]; then rerun "$id"; else echo "Run $id moved on since the scan; left alone."; fi
           done 3<"$RUNNER_TEMP/orphans"
           while read -r id attempt <&3; do
             # A cancel, a recheck of up to three reads, up to 24 status reads and a rerun.
